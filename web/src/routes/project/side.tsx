@@ -12,9 +12,8 @@ import LockSimpleOpenIcon from "~icons/ph/lock-simple-open"
 import type { Schemas } from "@/api/client"
 import { projectAlertsQuery, projectQuery, projectTimelineQuery } from "@/api/queries"
 import { AlertList, AlertsRefused, RecentNote } from "@/components/alerts"
-import { Gaps } from "@/components/view-gaps"
 import { Ago } from "@/components/bits"
-import { refusedAmong, RefusedKinds } from "@/components/refused"
+import { refusedAmong, RefusedKinds, Unusable } from "@/components/refused"
 import { StatusDot, StatusPill } from "@/components/status"
 import { Drawer } from "@zeabur-oss/design-system/components/drawer"
 import { Timeline, TimelineItem } from "@zeabur-oss/design-system/components/timeline"
@@ -36,7 +35,7 @@ import { useDatabases } from "@/components/databases"
 import { storageRows, type StorageRow } from "@/model/database-parts"
 import { engineName } from "@/model/databases"
 import { useSentence, useT, type Translate } from "@/i18n"
-import { gapText } from "@/lib/gap"
+import { isRefused, reasonOf } from "@/lib/status"
 import { databaseLink, podEventsLink, serviceLink } from "@/lib/place"
 import { useQuantityFormat } from "@/lib/quantity"
 import { cn } from "@/lib/utils"
@@ -117,7 +116,7 @@ export function Activity({
   project: string
   services: Service[]
   events: Event[]
-  unreadable: Schemas.UnreadableView[]
+  unreadable: Schemas.Status[]
   framed?: boolean
 }) {
   const t = useT()
@@ -142,7 +141,7 @@ export function Activity({
   return (
     <section aria-labelledby="project-activity" className="flex flex-col gap-3">
       <Heading id="project-activity" title={t("project.activity")} />
-      <RefusedKinds unreadable={refusedAmong(unreadable, refusedPlaces.events)} line />
+      <RefusedKinds errors={refusedAmong(unreadable, refusedPlaces.events)} line />
       {framed ? (
         <div className="max-h-120 overflow-y-auto rounded-xl border border-v2-border bg-card px-4 py-3">
           {list}
@@ -486,9 +485,15 @@ function UnreadRoutes({ routes }: { routes: Schemas.Route[] }) {
     <p
       key={route.name}
       className="type-meta text-muted-foreground"
-      title={(route.unread ?? []).map((u) => gapText(t, u)).join("\n")}
+      title={(route.errors ?? []).map(reasonOf).join("\n")}
     >
-      {t("domains.unreadable", route.name, (route.unread ?? []).map((u) => u.path).join(", "))}
+      {t(
+        "domains.unreadable",
+        route.name,
+        (route.errors ?? [])
+          .flatMap((e) => e.details?.causes?.map((c) => c.field ?? "") ?? [])
+          .join(", "),
+      )}
     </p>
   ))
 }
@@ -501,15 +506,15 @@ function Domains({
 }: {
   project: string
   data: Project
-  refused: Schemas.UnreadableView[]
+  refused: Schemas.Status[]
 }) {
   const t = useT()
   const [query, setQuery] = useState("")
   const domains = byException(projectDomains(data))
-  const unread = data.routes.filter((r) => (r.unread?.length ?? 0) > 0)
+  const unread = data.routes.filter((r) => (r.errors?.length ?? 0) > 0)
   return (
     <div className="flex flex-col gap-3">
-      <RefusedKinds unreadable={refused} line />
+      <RefusedKinds errors={refused} line />
       <UnreadRoutes routes={unread} />
       <FilterBox value={query} onChange={setQuery} label={t("domains.filter")} />
       <DomainList project={project} domains={domains} needle={query.trim().toLowerCase()} />
@@ -694,7 +699,7 @@ function Storage({
 }: {
   project: string
   data: Project
-  refused: Schemas.UnreadableView[]
+  refused: Schemas.Status[]
 }) {
   const t = useT()
   const { memoryParts } = useQuantityFormat()
@@ -703,7 +708,7 @@ function Storage({
   const [totalValue, totalUnit] = memoryParts(total)
   return (
     <div className="flex flex-col gap-3">
-      <RefusedKinds unreadable={refused} line />
+      <RefusedKinds errors={refused} line />
       {known ? (
         <p className="type-meta text-muted-foreground">
           {t("storage.onVolumes", `${totalValue} ${totalUnit}`, sized.length)}
@@ -727,7 +732,7 @@ export function ObjectStorageSection({
   const t = useT()
   const data = useObjectStorage(project).data
   if (!data) return null
-  if (data.items.length === 0 && data.state !== "installed" && data.state !== "refused") return null
+  if (data.items.length === 0 && data.error && !isRefused(data.error)) return null
   return (
     <StoreSection
       bare={bare}
@@ -736,7 +741,7 @@ export function ObjectStorageSection({
       count={data.items.length}
       button={(size) => <NewObjectStorageButton project={project} data={data} size={size} />}
     >
-      {data.items.length === 0 && data.state === "installed" ? (
+      {data.items.length === 0 && !data.error ? (
         <p className="border-t border-rule py-2.5 type-meta text-muted-foreground">
           {t("s3.empty")}
         </p>
@@ -791,9 +796,7 @@ function Backups({ project }: { project: string }) {
   const data = useBackups(project).data
   if (!data) return null
   const targets = data.coverage.filter((c) => c.target.kind !== "namespace")
-  const missing = targets.filter(
-    (c) => c.scheduledBy.length === 0 && (c.unreadable?.length ?? 0) === 0,
-  ).length
+  const missing = targets.filter((c) => c.scheduledBy.length === 0 && c.errors.length === 0).length
   return (
     <div className="flex flex-col gap-1">
       {missing > 1 ? (
@@ -815,7 +818,7 @@ function Backups({ project }: { project: string }) {
 /** What Falco saw in the project's containers, when there is something to say. */
 function useProjectAlerts(project: string) {
   const data = useQuery(projectAlertsQuery(project)).data
-  const said = data?.state === "refused" || (data?.state === "installed" && data.items.length > 0)
+  const said = isRefused(data?.error) || (!data?.error && (data?.items.length ?? 0) > 0)
   return said ? data : undefined
 }
 
@@ -839,7 +842,7 @@ function Alerts({ project, services }: { project: string; services: Service[] })
   return (
     <div className="flex flex-col gap-3">
       <AlertsRefused data={data} />
-      <Gaps gaps={data.unread ?? []} />
+      <Unusable errors={data.errors} />
       <RecentNote />
       <AlertList alerts={data.items} place={place} />
     </div>
@@ -867,9 +870,7 @@ function useBackupLine(project: string, t: Translate): Line | undefined {
   const failing = failingCoverage(data.coverage).length
   if (targets.length === 0 && failing === 0) return undefined
   const scheduled = targets.filter((c) => c.scheduledBy.length > 0).length
-  const missing = targets.filter(
-    (c) => c.scheduledBy.length === 0 && (c.unreadable?.length ?? 0) === 0,
-  ).length
+  const missing = targets.filter((c) => c.scheduledBy.length === 0 && c.errors.length === 0).length
   return {
     part: "backups",
     title: t("backups.title"),
@@ -910,7 +911,7 @@ function useStorageLine(
 const alertsLine = (t: Translate, alerts: Schemas.RuntimeAlerts): Line => ({
   part: "alerts",
   title: t("alerts.title"),
-  count: alerts.state === "refused" ? "—" : folded(alerts.items).length,
+  count: isRefused(alerts.error) ? "—" : folded(alerts.items).length,
   ...(alerts.items.length > 0 ? { health: "warn" as const } : {}),
 })
 
@@ -927,13 +928,13 @@ function domainsLine(t: Translate, domains: Domain[]): Line {
 }
 
 /** Whether a route was listed but could not be read whole: its domains may be missing. */
-const hasUnreadRoutes = (data: Project) => data.routes.some((r) => (r.unread?.length ?? 0) > 0)
+const hasUnreadRoutes = (data: Project) => data.routes.some((r) => (r.errors?.length ?? 0) > 0)
 
 const storesLine = (
   t: Translate,
-  stores: { items: readonly unknown[]; state?: string } | undefined,
+  stores: { items: readonly unknown[]; error?: Schemas.Status | null } | undefined,
 ): Line[] =>
-  stores && (stores.items.length > 0 || stores.state === "refused")
+  stores && (stores.items.length > 0 || isRefused(stores.error))
     ? [{ part: "objectStorage", title: t("s3.title"), count: stores.items.length }]
     : []
 
@@ -997,7 +998,7 @@ export function Resources({
 }: {
   project: string
   data: Project
-  unreadable: Schemas.UnreadableView[]
+  unreadable: Schemas.Status[]
 }) {
   const t = useT()
   const [open, setOpen] = useState<Part>()

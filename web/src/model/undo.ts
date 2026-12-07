@@ -7,7 +7,7 @@ import type { Schemas } from "@/api/client"
 
 type Change = Schemas.Change
 type WorkloadRef = Schemas.WorkloadRef
-type Applied = Schemas.ObjectReference
+type Applied = Schemas.Applied
 
 /** A workload's pods as the project document last reported them. */
 export interface Pods {
@@ -33,7 +33,9 @@ export function undoOf(
   if (changes.length === 0) return undefined
   // Objects written as YAML: every object the apply wrote, the last created deleted first.
   if (changes.every((c) => c.op === "create" && c.yaml)) {
-    const deletes = applied.map(deletionOf)
+    const deletes = applied.map((a) =>
+      deletionOf({ ...a.target, resourceVersion: a.resourceVersion }),
+    )
     return deletes.length > 0 && deletes.every((d): d is Change => d !== undefined)
       ? deletes.toReversed()
       : undefined
@@ -52,8 +54,10 @@ function undoOne(change: Change, podsOf: PodsOf, applied: readonly Applied[]): C
   if (change.op === "create") {
     const object: Record<string, unknown> = isRecord(change.object) ? change.object : {}
     const name = isRecord(object.metadata) ? object.metadata.name : undefined
-    const created = applied.find((a) => a.kind === object.kind && a.name === name)
-    return created ? deletionOf(created) : undefined
+    const created = applied.find((a) => a.target.kind === object.kind && a.target.name === name)
+    return created
+      ? deletionOf({ ...created.target, resourceVersion: created.resourceVersion })
+      : undefined
   }
   if (change.op !== "scale") return undefined
   const before = podsOf(change.workload)?.desired
@@ -62,15 +66,20 @@ function undoOne(change: Change, podsOf: PodsOf, applied: readonly Applied[]): C
 }
 
 /** The deletion of an object just created, at the version it was created at; `undefined` when
- * that version is not known. It names the resource by its kind, which the plan resolves. */
-export function deletionOf(created: Applied): Change | undefined {
-  if (!created.resourceVersion || !created.apiVersion) return undefined
+ * that version is not known. */
+export function deletionOf(created: {
+  apiVersion: string
+  plural: string
+  name: string
+  resourceVersion?: string | null
+}): Change | undefined {
+  if (!created.resourceVersion) return undefined
   const [group = "", version = created.apiVersion] = created.apiVersion.includes("/")
     ? created.apiVersion.split("/")
     : ["", created.apiVersion]
   return {
     op: "delete",
-    resource: { group, version, resource: created.kind },
+    resource: { group, version, resource: created.plural },
     name: created.name,
     resourceVersion: created.resourceVersion,
   }

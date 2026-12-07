@@ -23,7 +23,7 @@
 use axum::extract::State;
 use serde::Serialize;
 use utoipa::ToSchema;
-use zeabur_core::problem::{Kind, Problem};
+use zeabur_core::problem::{Kind, Problem, Status};
 use zeabur_graph::Workload;
 use zeabur_kube::k8s_openapi::api::apps::v1::DeploymentCondition;
 use zeabur_kube::k8s_openapi::api::core::v1::Pod;
@@ -37,7 +37,6 @@ use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Person};
 use crate::projects::not_found;
 use crate::timeline::history;
-use crate::views::UnreadableView;
 
 /// Where a rollout stands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
@@ -118,7 +117,7 @@ pub struct RolloutProgress {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rollback: Option<PlanRequest>,
     /// Reads the person was refused.
-    pub unreadable: Vec<UnreadableView>,
+    pub errors: Vec<Status>,
 }
 
 /// The condition of `type_` of a Deployment.
@@ -285,7 +284,7 @@ pub(crate) async fn rollout(
         .iter()
         .find(|s| s.workload.kind == workload_kind && s.workload.name == name)
         .ok_or_else(|| not_found(&project, workload_kind.as_str(), &name))?;
-    let mut unreadable = read.document.unreadable.clone();
+    let mut unreadable = read.document.errors.clone();
     let releases = history(cluster, &project, &mut unreadable)
         .await?
         .of(workload, &read.snapshot.pods);
@@ -337,7 +336,7 @@ pub(crate) async fn rollout(
         diagnoses,
         evidence,
         rollback,
-        unreadable,
+        errors: unreadable,
     }))
 }
 

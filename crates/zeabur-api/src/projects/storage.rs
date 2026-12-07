@@ -15,7 +15,7 @@
 
 use serde::Serialize;
 use utoipa::ToSchema;
-use zeabur_core::problem::{Kind, Problem};
+use zeabur_core::problem::{Kind, Problem, Status};
 use zeabur_kube::k8s_openapi::api::core::v1::{PersistentVolume, PersistentVolumeClaim};
 use zeabur_kube::k8s_openapi::api::storage::v1::StorageClass;
 use zeabur_kube::{Cluster, ClusterExt, ResourceRef};
@@ -24,7 +24,6 @@ use zeabur_model::ObjectReference;
 use crate::error::{ApiError, Problems};
 use crate::extract::{Json, Path};
 use crate::handlers::Person;
-use crate::views::UnreadableView;
 
 /// The annotation marking the cluster's default `StorageClass` [k8s-default-class].
 ///
@@ -120,7 +119,7 @@ pub struct ProjectStorage {
     pub claims: Vec<ClaimStorage>,
     /// What could not be read: `storageclasses.storage.k8s.io`, `persistentvolumeclaims`,
     /// `persistentvolumes`.
-    pub unreadable: Vec<UnreadableView>,
+    pub errors: Vec<Status>,
 }
 
 /// The `StorageClasses` a new volume of the project can use, and what each of its claims is
@@ -188,14 +187,14 @@ async fn read(cluster: &dyn Cluster, project: &str) -> Result<ProjectStorage, Ap
         id: format!("projects/{project}/storage"),
         classes,
         claims,
-        unreadable,
+        errors: unreadable,
     })
 }
 
-fn refused(error: zeabur_kube::ClusterError, resource: &str) -> Result<UnreadableView, ApiError> {
+fn refused(error: zeabur_kube::ClusterError, resource: &str) -> Result<Status, ApiError> {
     error
         .into_unreadable(resource)
-        .map(UnreadableView::from)
+        .map(zeabur_kube::Unreadable::into_status)
         .map_err(|e| ApiError::from(e.into_problem(resource)))
 }
 

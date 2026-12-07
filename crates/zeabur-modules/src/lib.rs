@@ -4,7 +4,6 @@ use zeabur_kube::{DynamicObject, ResourceRef};
 
 #[macro_use]
 mod plain_resource;
-mod view;
 
 pub mod alertmanager;
 pub mod backups;
@@ -109,8 +108,8 @@ pub struct HttpApi {
 pub enum Reading<R> {
     /// The objects read.
     Objects(Vec<DynamicObject>),
-    /// The component's API is not served.
-    NotInstalled,
+    /// The component's API is not served; `R` is the caller's record of it.
+    NotInstalled(R),
     /// The read was refused; `R` is the caller's record of the refusal.
     Refused(R),
 }
@@ -147,6 +146,8 @@ pub fn modules() -> Vec<&'static Module> {
 /// fall back to a default object.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NotReadable {
+    /// The object's `apiVersion`.
+    pub api_version: String,
     /// The object's kind.
     pub kind: String,
     /// The object's name.
@@ -167,6 +168,21 @@ impl std::fmt::Display for NotReadable {
 
 impl std::error::Error for NotReadable {}
 
+impl NotReadable {
+    /// The answer Kubernetes gives for an object that does not match its definition: `422
+    /// Invalid`, with a cause that names the whole object.
+    #[must_use]
+    pub fn status(&self) -> zeabur_model::Status {
+        zeabur_model::Status::invalid_field(
+            &self.api_version,
+            &self.kind,
+            &self.name,
+            "",
+            &self.error,
+        )
+    }
+}
+
 /// `object` as the typed kind `K`, or why it is not one.
 ///
 /// # Errors
@@ -176,11 +192,10 @@ pub fn try_parsed<K>(object: &DynamicObject) -> Result<K, NotReadable>
 where
     K: kube::Resource + serde::de::DeserializeOwned,
 {
+    let types = object.types.clone().unwrap_or_default();
     object.clone().try_parse().map_err(|e| NotReadable {
-        kind: object
-            .types
-            .as_ref()
-            .map_or_else(String::new, |t| t.kind.clone()),
+        api_version: types.api_version,
+        kind: types.kind,
         name: object.metadata.name.clone().unwrap_or_default(),
         error: e.to_string(),
     })

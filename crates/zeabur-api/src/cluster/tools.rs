@@ -35,10 +35,9 @@ use crate::access::Handoff;
 use crate::error::{ApiError, Problems};
 use crate::extract::{Json, Path, WebSocketUpgrade};
 use crate::handlers::{AppState, Credential, Person};
-use crate::plan_token::{self as token, TokenError};
+use crate::plan_token::{self as token, TokenError, token_problem};
 use crate::pods::exec::Terminal;
 use crate::projects::writes::terminal::{Planner, list_pods, local_mode, tools_plan};
-use crate::projects::writes::token_problem;
 use crate::tools::{CLUSTER_ADMIN, Scope, ToolsStatus};
 
 /// Sealed plans of this module start with this, so no other plan's token opens as one.
@@ -55,7 +54,8 @@ pub struct ClusterToolsPlan {
     pub expires_at: Timestamp,
     /// The namespace of the pod.
     pub namespace: String,
-    /// The pod it starts, or the one it uses.
+    /// The pod it uses, or the start of the name of the pod it starts; kube-apiserver adds the
+    /// rest.
     pub pod: String,
     /// The writes, in order; none when it uses a running pod.
     pub writes: Vec<ShellWrite>,
@@ -84,7 +84,6 @@ pub struct ClusterToolsApplied {
 struct Claims {
     person: String,
     groups: Vec<String>,
-    made_at: String,
     pod: String,
     expires_at: i64,
 }
@@ -126,7 +125,6 @@ async fn compute(
     zeabur: &dyn Cluster,
     handoff: &Handoff,
     person: &str,
-    made_at: &str,
 ) -> Result<Computed, ApiError> {
     let settings = &state.settings.terminal;
     let namespace = settings.namespace.clone();
@@ -137,14 +135,7 @@ async fn compute(
         handoff: Some(handoff),
         zeabur: Some(zeabur),
     };
-    let plan = tools_plan(
-        &planner,
-        handoff,
-        &namespace,
-        ToolsScope::Cluster,
-        &pods,
-        made_at,
-    );
+    let plan = tools_plan(&planner, handoff, &namespace, ToolsScope::Cluster, &pods);
     let pod = plan
         .objects
         .first()
@@ -204,20 +195,11 @@ pub(crate) async fn plan(
         .await
         .map_err(|e| ApiError::from(e.into_problem("your identity")))?;
     let now = (state.clock)();
-    let made_at = token::whole_second(now)?.to_string();
-    let computed = compute(
-        &state,
-        zeabur.as_ref(),
-        &handoff,
-        &identity.username,
-        &made_at,
-    )
-    .await?;
+    let computed = compute(&state, zeabur.as_ref(), &handoff, &identity.username).await?;
     let expires_at = token::expiry(now)?;
     let claims = Claims {
         person: identity.username,
         groups: identity.groups,
-        made_at,
         pod: computed.pod.clone(),
         expires_at: expires_at.as_second(),
     };
@@ -277,20 +259,14 @@ pub(crate) async fn apply(
     require_admin(cluster.as_ref(), WHAT, CLUSTER_ADMIN).await?;
     let handoff = handoff.ok_or_else(local_mode)?;
     let zeabur = crate::tools::zeabur(&state)?;
-    let computed = compute(
-        &state,
-        zeabur.as_ref(),
-        &handoff,
-        &claims.person,
-        &claims.made_at,
-    )
-    .await?;
+    let computed = compute(&state, zeabur.as_ref(), &handoff, &claims.person).await?;
     if computed.pod != claims.pod {
         return Err(moved("Your cluster tools pod"));
     }
+    let mut pod = computed.pod.clone();
     for (target, body, refused) in computed.writes() {
         for dry_run in [true, false] {
-            send(
+            let written = send(
                 zeabur.as_ref(),
                 target.clone(),
                 WriteBody::Create(body.clone()),
@@ -298,10 +274,19 @@ pub(crate) async fn apply(
                 refused.clone(),
             )
             .await?;
+            if let Some(name) = written
+                .object
+                .as_ref()
+                .and_then(|o| o.pointer("/metadata/name"))
+                .and_then(Value::as_str)
+                .filter(|_| !dry_run)
+            {
+                name.clone_into(&mut pod);
+            }
         }
     }
     Ok(Json(ClusterToolsApplied {
-        pod: computed.pod,
+        pod,
         namespace: computed.namespace,
     }))
 }

@@ -185,7 +185,7 @@ export const en = {
   "refused.terminal": "Opening a terminal",
   "refused.reveal": "Showing secret values",
   "refused.listThese": "Listing these",
-  "undecoded.line": "Some objects are not shown: this version of Zeabur cannot read them.",
+  "unusable.line": "Some objects are not shown: Zeabur cannot read them.",
   // Status words
   "status.ready": "Ready",
   "status.rollingOut": "Rolling out",
@@ -784,9 +784,9 @@ export const en = {
   "builds.word.sourceFailed": "Can't get the source",
   "builds.word.builderMissing": "Builder not found",
   "builds.word.retrying": "Retrying",
-  "builds.refused.deployKey":
+  "builds.rejected.deployKey":
     "The Git host refused the deploy key. Add it to the repository's deploy keys, without write access.",
-  "builds.refused.token":
+  "builds.rejected.token":
     "The Git host refused the access token. Check that it can still read the repository.",
   "builds.showKey": "Show deploy key",
   "builds.defaultBranch": "default branch",
@@ -2540,8 +2540,8 @@ export const en = {
   "clusterBackups.verdict.failed": "The last backup didn't finish.",
   "clusterBackups.verdict.running": "A backup is running.",
   "clusterBackups.verdict.ok": "Backups run on schedule.",
-  "clusterBackups.verdict.unreadable":
-    "Can't tell how backups are doing. Some Velero objects couldn't be read.",
+  "clusterBackups.verdict.unknown":
+    "Can't tell how backups are doing: some of Velero's objects could not be read.",
   "clusterBackups.sizeUnknown": "Can't tell the size: a volume backup couldn't be read",
   "clusterBackups.unreadable": (names: string) => `Can't tell: ${names} couldn't be read`,
   "clusterBackups.lastGood": "Last complete backup",
@@ -3382,12 +3382,8 @@ export const en = {
   "db.backup.unmanaged":
     "This database runs on MongoDB Controllers for Kubernetes, which has no backups for a MongoDBCommunity database. Zeabur can't back it up or restore it.",
   "db.backup.none": "Not backed up",
-  "db.gap.unset": (field: string, version: string) => `${field} is not set (${version})`,
-  "db.gap.unread": (field: string, version: string, error: string) =>
-    `${field} cannot be read (${version}): ${error}`,
   "db.backup.unknown":
     "Zeabur cannot tell how backups are set up, so it does not change them. The fields it could not read are listed above.",
-  "db.gap.title": "Zeabur cannot tell",
   "db.backup.last": "Last backup",
   "db.backup.noRun": "No backup yet",
   "db.backup.setUp": "Set up backups",

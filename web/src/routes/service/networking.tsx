@@ -120,7 +120,7 @@ export function NetworkingTab({
   network: Network
   /** Absent when it was not read. */
   reachability?: Schemas.NetworkPolicyReachability
-  unreadable: Schemas.UnreadableView[]
+  unreadable: Schemas.Status[]
 }) {
   const t = useT()
   const routes = publicRoutesOf(network, service)
@@ -267,7 +267,7 @@ export function NetworkingTab({
                 }}
               />
             ) : null}
-            <RefusedKinds unreadable={refusedRoutes} />
+            <RefusedKinds errors={refusedRoutes} />
             {listed === 0 ? (
               adding === undefined && refusedRoutes.length === 0 ? (
                 <Empty variant="outline" size="inline">
@@ -557,7 +557,7 @@ export function NetworkingTab({
             service={service}
             endpoints={endpoints}
             plan={planner.plan}
-            refused={<RefusedKinds unreadable={[...refusedEndpoints, ...refusedNodes]} />}
+            refused={<RefusedKinds errors={[...refusedEndpoints, ...refusedNodes]} />}
             empty={
               refusedEndpoints.length > 0 ? null : (
                 <Empty variant="outline" size="inline">
@@ -590,7 +590,7 @@ export function NetworkingTab({
           plan={planner.plan}
         />
       ) : null}
-      <RefusedKinds unreadable={refusedAmong(unreadable, refusedPlaces.policies)} />
+      <RefusedKinds errors={refusedAmong(unreadable, refusedPlaces.policies)} />
       {planner.dialog}
     </div>
   )
@@ -1170,7 +1170,7 @@ function IssuerChoice({
 }) {
   const t = useT()
   const data = useQuery(clusterIssuersQuery).data
-  const issuers = data?.state === "installed" ? data.issuers : []
+  const issuers = data && !data.error ? data.issuers : []
   const others = issuers.filter((i) => i.name !== data?.default)
   if (others.length === 0) return null
   const chosen = issuers.find((i) => i.name === (value || data?.default))

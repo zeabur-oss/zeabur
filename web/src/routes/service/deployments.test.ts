@@ -22,7 +22,7 @@ function emptyTab(
     id: name,
     items: timeline,
     truncated: false,
-    unreadable: [],
+    errors: [],
   })
   return renderToStaticMarkup(
     createElement(

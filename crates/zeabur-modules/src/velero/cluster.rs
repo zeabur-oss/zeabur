@@ -64,10 +64,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use utoipa::ToSchema;
 use zeabur_kube::DynamicObject;
-use zeabur_model::ObjectReference;
 use zeabur_model::http_route::HttpRoute;
 use zeabur_model::kernel::dns::is_dns_label;
 use zeabur_model::kernel::s3::is_bucket_name;
+use zeabur_model::{ObjectReference, Status};
 
 pub use super::crd::Download;
 use super::crd::{
@@ -195,10 +195,10 @@ pub struct Location {
     /// Velero's message about the last check.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub message: Option<String>,
-    /// Why the object could not be read, when it does not match its definition. Every other field
-    /// is then empty or unknown, and the row counts for nothing.
+    /// Why the object could not be read: `422 Invalid` when it does not match its definition.
+    /// Every other field is then empty or unknown, and the row counts for nothing.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub unreadable: Option<String>,
+    pub error: Option<Status>,
 }
 
 /// When backups run and what they take.
@@ -233,10 +233,10 @@ pub struct ScheduleView {
     pub validation_errors: Vec<String>,
     /// It is the schedule Zeabur sets up ([`SCHEDULE`]).
     pub zeabur: bool,
-    /// Why the object could not be read, when it does not match its definition. Every other field
-    /// is then empty or unknown, and the row counts for nothing.
+    /// Why the object could not be read: `422 Invalid` when it does not match its definition.
+    /// Every other field is then empty or unknown, and the row counts for nothing.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub unreadable: Option<String>,
+    pub error: Option<Status>,
     /// Where its object is on the Objects page.
     pub object: ObjectReference,
 }
@@ -298,20 +298,20 @@ pub struct BackupView {
     /// Bytes its file-system backups copied.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub bytes: Option<u64>,
-    /// Why `bytes` is not known: a volume backup of it does not match its definition, so any sum
-    /// of the others would be too small.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub bytes_unreadable: Option<String>,
+    /// Why `bytes` is not known: its volume backups that do not match their definition, so any
+    /// sum of the others would be too small.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub bytes_errors: Vec<Status>,
     /// Why it did not finish well.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub failure: Option<Failure>,
     /// Velero's own words for it (`failureReason`, `validationErrors`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
-    /// Why the object could not be read, when it does not match its definition. Every other field
-    /// is then empty or unknown, and the row counts for nothing.
+    /// Why the object could not be read: `422 Invalid` when it does not match its definition.
+    /// Every other field is then empty or unknown, and the row counts for nothing.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub unreadable: Option<String>,
+    pub error: Option<Status>,
     /// Where its object is on the Objects page.
     pub object: ObjectReference,
 }
@@ -320,7 +320,7 @@ impl BackupView {
     /// A backup that does not read as its kind: only its name and why. Its outcome is unknown, so
     /// no answer about the newest backup rests on it.
     #[must_use]
-    pub fn unreadable(namespace: &str, name: &str, error: &str) -> Self {
+    pub fn unreadable(namespace: &str, name: &str, error: Status) -> Self {
         Self {
             name: name.to_owned(),
             schedule: None,
@@ -336,10 +336,10 @@ impl BackupView {
             errors: 0,
             warnings: 0,
             bytes: None,
-            bytes_unreadable: None,
+            bytes_errors: Vec::new(),
             failure: None,
             reason: None,
-            unreadable: Some(error.to_owned()),
+            error: Some(error),
             object: super::BACKUPS.object(namespace, name),
         }
     }
@@ -386,10 +386,10 @@ pub struct RestoreView {
     /// The only kinds it restores (`includedResources`), as `resource.group`; empty for all.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub resources: Vec<String>,
-    /// Why the object could not be read, when it does not match its definition. Every other field
-    /// is then empty or unknown, and the row counts for nothing.
+    /// Why the object could not be read: `422 Invalid` when it does not match its definition.
+    /// Every other field is then empty or unknown, and the row counts for nothing.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub unreadable: Option<String>,
+    pub error: Option<Status>,
     /// Where its object is on the Objects page.
     pub object: ObjectReference,
 }
@@ -397,7 +397,7 @@ pub struct RestoreView {
 impl Location {
     /// A location that does not read as its kind: only its name and why.
     #[must_use]
-    pub fn unreadable(namespace: &str, name: &str, error: &str) -> Self {
+    pub fn unreadable(namespace: &str, name: &str, error: Status) -> Self {
         Self {
             name: name.to_owned(),
             namespace: namespace.to_owned(),
@@ -413,7 +413,7 @@ impl Location {
             state: CoverageState::Unknown,
             last_validated_at: None,
             message: None,
-            unreadable: Some(error.to_owned()),
+            error: Some(error),
         }
     }
 }
@@ -421,7 +421,7 @@ impl Location {
 impl ScheduleView {
     /// A schedule that does not read as its kind: only its name and why.
     #[must_use]
-    pub fn unreadable(namespace: &str, name: &str, error: &str) -> Self {
+    pub fn unreadable(namespace: &str, name: &str, error: Status) -> Self {
         Self {
             name: name.to_owned(),
             namespace: namespace.to_owned(),
@@ -435,7 +435,7 @@ impl ScheduleView {
             last_backup: None,
             validation_errors: Vec::new(),
             zeabur: name == SCHEDULE,
-            unreadable: Some(error.to_owned()),
+            error: Some(error),
             object: super::SCHEDULES.object(namespace, name),
         }
     }
@@ -444,7 +444,7 @@ impl ScheduleView {
 impl RestoreView {
     /// A restore that does not read as its kind: only its name and why.
     #[must_use]
-    pub fn unreadable(namespace: &str, name: &str, error: &str) -> Self {
+    pub fn unreadable(namespace: &str, name: &str, error: Status) -> Self {
         Self {
             name: name.to_owned(),
             backup: String::new(),
@@ -458,7 +458,7 @@ impl RestoreView {
             warnings: 0,
             reason: None,
             resources: Vec::new(),
-            unreadable: Some(error.to_owned()),
+            error: Some(error),
             object: RESTORES.object(namespace, name),
         }
     }
@@ -505,7 +505,7 @@ pub fn location(object: &BackupStorageLocation) -> Location {
         state: CoverageState::Unknown,
         last_validated_at: status.last_validation_time.map(|t| t.0),
         message: filled(status.message.as_ref()),
-        unreadable: None,
+        error: None,
     }
 }
 
@@ -556,7 +556,7 @@ pub fn schedule(object: &Schedule) -> ScheduleView {
         last_backup: status.last_backup.map(|t| t.0),
         validation_errors: status.validation_errors.unwrap_or_default(),
         zeabur: object.metadata.name.as_deref() == Some(SCHEDULE),
-        unreadable: None,
+        error: None,
         object: super::SCHEDULES.object(&namespace(&object.metadata), &name(&object.metadata)),
     }
 }
@@ -703,12 +703,12 @@ pub fn backup(
         errors,
         warnings: count(status.warnings).unwrap_or(0),
         bytes: bytes.get(&name).copied(),
-        bytes_unreadable: None,
+        bytes_errors: Vec::new(),
         reason: reason(
             status.failure_reason.as_ref(),
             status.validation_errors.as_deref(),
         ),
-        unreadable: None,
+        error: None,
         object: super::BACKUPS.object(&namespace(&object.metadata), &name),
         name,
     }
@@ -755,7 +755,7 @@ pub fn restore(object: &Restore) -> RestoreView {
             status.failure_reason.as_ref(),
             status.validation_errors.as_deref(),
         ),
-        unreadable: None,
+        error: None,
         object: RESTORES.object(&namespace(&object.metadata), &name(&object.metadata)),
     }
 }
@@ -2033,7 +2033,7 @@ mod tests {
         );
         let view = schedule(&crate::try_parsed(&pending).unwrap());
         assert_eq!(view.last_backup, None);
-        assert_eq!(view.unreadable, None);
+        assert_eq!(view.error, None);
         assert!(unread::<Schedule>(&odd));
     }
 

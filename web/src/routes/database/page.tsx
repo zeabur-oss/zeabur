@@ -19,7 +19,7 @@ import { databasesQuery, objectQuery, objectsQuery, projectQuery } from "@/api/q
 import { Ago, More } from "@/components/bits"
 import { ConnectServices } from "@/components/connect"
 import { InstallAlert } from "@/components/install-alert"
-import { Gaps } from "@/components/view-gaps"
+import { Unusable } from "@/components/refused"
 import { CopyText } from "@/components/copy-text"
 import { CoverageRow, POINTS_SHOWN, PointList, useBackups } from "@/components/backups"
 import { DocsLink } from "@/components/docs-link"
@@ -169,7 +169,7 @@ export function DatabasePage() {
     <Body
       project={project}
       database={database}
-      backupsReadable={operator?.backups === "installed"}
+      backupsReadable={operator !== undefined && !operator.backupsError}
       operator={operator?.component ?? undefined}
       restartable={operator?.restart === true}
       updatedAt={query.dataUpdatedAt}
@@ -507,7 +507,7 @@ function Overview({
           </SummaryCardAside>
         ) : null}
       </SummaryCard>
-      <Gaps gaps={[...(database.unread ?? []), ...(database.backups.unread ?? [])]} />
+      <Unusable errors={[...(database.errors ?? []), ...(database.backups.errors ?? [])]} />
       <Cautions project={project} database={database} />
       <Warnings events={events} onEvents={onEvents} />
       <Connection project={project} database={database} />
@@ -930,7 +930,7 @@ function Runs({ project, database }: { project: string; database: Database }) {
       c.target.engine === database.engine,
   )
   if (!coverage) return null
-  const schedule = database.backups.schedules.find((s) => !s.paused && !s.unreadable)
+  const schedule = database.backups.schedules.find((s) => !s.paused && !s.error)
   return (
     <Section id="db-runs" title={t("db.backup.runs")}>
       <ul className="flex flex-col">

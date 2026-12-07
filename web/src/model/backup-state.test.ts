@@ -23,6 +23,7 @@ const coverage = (
   state,
   scheduledBy: [],
   points,
+  errors: [],
 })
 
 describe("a target's state badge", () => {

@@ -22,10 +22,9 @@ use k8s_openapi::jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use zeabur_kube::DynamicObject;
-use zeabur_model::ViewGap;
+use zeabur_model::Status;
 
-use crate::backups::{Findings, Outcome, Run, Schedule, Target, TargetKind};
-use crate::view::unique;
+use crate::backups::{Findings, Outcome, Run, Schedule, Target, TargetKind, Unread};
 use crate::{Module, Read};
 
 /// `batch/v1` `Job`, in the project's namespace: MOCO and mariadb-operator take each backup in a
@@ -385,7 +384,7 @@ pub struct Backups {
     /// The fields of the database or of its store that do not read, so what backups can do is not
     /// known. The answers above that need them are then empty.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub unread: Vec<ViewGap>,
+    pub errors: Vec<Status>,
 }
 
 /// Why a database cannot archive its write-ahead log.
@@ -521,12 +520,11 @@ pub struct Database {
     pub unmanaged: bool,
     /// The fields that do not read, each leaving out only what needs it: the state without the
     /// instance count, the connection without the bootstrap, a shown value without its field.
+    /// When the object does not match its definition at all, the error names no field and
+    /// everything else is empty: the row stands for an object that is there, not for a healthy
+    /// one.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub unread: Vec<ViewGap>,
-    /// Why it could not be read, when it does not match its definition. Everything else is then
-    /// empty: the row stands for an object that is there, not for a healthy one.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub unreadable: Option<String>,
+    pub errors: Vec<Status>,
 }
 
 impl Database {
@@ -584,10 +582,21 @@ impl Database {
             pods: Vec::new(),
             restored: None,
             unmanaged: provider.unmanaged,
-            unread: Vec::new(),
-            unreadable: Some(error.to_string()),
+            errors: vec![Status::invalid_field(
+                &format!("{}/{}", read.group, read.version),
+                read.kind,
+                &name,
+                "",
+                &error.error,
+            )],
             name,
         }
+    }
+
+    /// Why the object does not read at all, when it does not match its definition.
+    #[must_use]
+    pub fn unread(&self) -> Option<&Status> {
+        self.errors.iter().find(|e| e.names_whole_object())
     }
 
     /// The database as a backup target.
@@ -602,37 +611,25 @@ impl Database {
 
     /// Its schedules and backups, as the project's backups read them. A database that does not
     /// read, whose backup fields do not, or whose backup objects the person may not read
-    /// (`refused`), comes with a schedule that does not read, so its state is unknown and not a
-    /// guess from what is left.
+    /// (`refused`), comes with that failure as an unread input, so its state is unknown and not
+    /// a guess from what is left.
     #[must_use]
-    pub fn backup_findings(&self, refused: bool) -> Findings {
-        let why = self.unreadable.clone().or_else(|| {
-            if refused {
-                return Some("its backup objects are not readable".to_owned());
-            }
-            let gaps = unique(&self.backups.unread);
-            (!gaps.is_empty()).then(|| {
-                gaps.iter()
-                    .map(ToString::to_string)
-                    .collect::<Vec<_>>()
-                    .join("; ")
-            })
-        });
-        let mut schedules = self.backups.schedules.clone();
-        schedules.extend(why.map(|why| Schedule {
-            name: format!(
-                "{}/{}",
-                self.origin.namespace.as_deref().unwrap_or_default(),
-                self.name
-            ),
-            provider: self.provider.clone(),
-            targets: vec![self.backup_target()],
-            unreadable: Some(why),
-            ..Schedule::default()
-        }));
+    pub fn backup_findings(&self, refused: Option<&Status>) -> Findings {
+        let why = self
+            .unread()
+            .or(refused)
+            .into_iter()
+            .chain(&self.backups.errors);
         Findings {
-            schedules,
+            schedules: self.backups.schedules.clone(),
             runs: self.backups.runs.clone(),
+            unread: why
+                .map(|error| Unread {
+                    provider: self.provider.clone(),
+                    targets: vec![self.backup_target()],
+                    error: error.clone(),
+                })
+                .collect(),
         }
     }
 }
@@ -674,7 +671,7 @@ pub(crate) fn job_runs(
                 Outcome::Running
             };
             Run {
-                unreadable: None,
+                error: None,
                 name: job.metadata.name.clone().unwrap_or_default(),
                 provider: provider.to_owned(),
                 targets: vec![target.clone()],

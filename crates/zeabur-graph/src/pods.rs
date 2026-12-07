@@ -20,7 +20,7 @@ use k8s_openapi::jiff::Timestamp;
 use zeabur_model::adapters::selector;
 use zeabur_model::{
     ContainerStatusSummary, ContainerTermination, ContainerWaiting, Health, LocalObjectRef,
-    ObjectReference, PodSummary, StatusCause, WorkloadKind, WorkloadRef,
+    ObjectReference, PodCause, PodSummary, WorkloadKind, WorkloadRef,
 };
 
 use crate::snapshot::{Snapshot, name_of};
@@ -275,7 +275,7 @@ pub fn summary(namespace: &str, pod: &Pod, now: Option<Timestamp>) -> PodSummary
         .iter()
         .flatten()
         .any(|owner| owner.kind == "Job");
-    summary.cause = StatusCause::of(summary.reason.as_deref(), task);
+    summary.cause = PodCause::of(summary.reason.as_deref(), task);
     summary.health = crate::health::pod_health(&summary, now);
     summary
 }

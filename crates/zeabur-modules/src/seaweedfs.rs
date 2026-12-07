@@ -27,16 +27,12 @@ use serde::Serialize;
 use serde_json::{Value, json};
 use utoipa::ToSchema;
 use zeabur_kube::DynamicObject;
-use zeabur_model::ViewGap;
+use zeabur_model::Status as ApiStatus;
 use zeabur_model::readiness::{self, Condition, GenericStatus, Reason, Status};
 
 use self::crd::{ConditionStatus, ReclaimPolicy, SeaweedRef};
 use crate::databases::{self, Connection, State};
-use crate::view::unique;
 use crate::{Module, NotReadable, Read, filled, try_parsed};
-
-/// The `apiVersion` the views read, named in a gap.
-const OPERATOR: &str = "seaweed.seaweedfs.com/v1";
 
 /// The module.
 pub static MODULE: Module = Module {
@@ -203,25 +199,25 @@ pub struct ObjectStorage {
     /// The buckets, access keys and IAM objects that do not read as their kinds, each leaving out
     /// only what needs it: the connection without a key it may be, a shown list without them.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub unread: Vec<ViewGap>,
+    pub errors: Vec<ApiStatus>,
 }
 
 /// The objects that do not read, by the conclusion that needs them.
 #[derive(Default)]
 struct Gaps {
     /// A value only shown.
-    shown: Vec<ViewGap>,
+    shown: Vec<ApiStatus>,
     /// Where to connect and the access key.
-    connection: Vec<ViewGap>,
+    connection: Vec<ApiStatus>,
 }
 
 fn name_of(object: &DynamicObject) -> String {
     object.metadata.name.clone().unwrap_or_default()
 }
 
-/// The gap an object that does not read leaves: whatever it says may be about any store.
-fn unreadable(kind: &str, error: &NotReadable) -> ViewGap {
-    ViewGap::unread(".", OPERATOR, &error.error).of(&format!("{kind} {}", error.name))
+/// The error an object that does not read leaves: whatever it says may be about any store.
+fn unreadable(error: &NotReadable) -> ApiStatus {
+    ApiStatus::invalid_field(API_VERSION, &error.kind, &error.name, "", &error.error)
 }
 
 /// The name of the `Seaweed` that `reference` points at, from an object of `namespace`; `None`
@@ -241,12 +237,12 @@ struct Located<'a, K> {
     store: Option<String>,
 }
 
-/// Each of `objects` that reads as `K`, with its store. One that does not read is a gap in
-/// `unread`: it may be any store's.
+/// Each of `objects` that reads as `K`, with its store. One that does not read is an error in
+/// `errors`: it may be any store's.
 fn locate<'a, K>(
     objects: &'a [DynamicObject],
     store_of: impl Fn(&K) -> Option<&SeaweedRef>,
-    unread: &mut Vec<ViewGap>,
+    errors: &mut Vec<ApiStatus>,
 ) -> Vec<Located<'a, K>>
 where
     K: kube::Resource + serde::de::DeserializeOwned,
@@ -264,7 +260,7 @@ where
                 })
             }
             Err(error) => {
-                unread.push(unreadable(&error.kind, &error));
+                errors.push(unreadable(&error));
                 None
             }
         })
@@ -551,7 +547,7 @@ fn iam_origins(
 /// One `Seaweed` as an object store, with its buckets and the access key services use.
 ///
 /// A `Seaweed` with no `status` yet is progressing. A bucket, access key or IAM object that does
-/// not read as its kind is named in `unread`: it may be this store's, so what needs it is left
+/// not read as its kind is named in `errors`: it may be this store's, so what needs it is left
 /// out.
 ///
 /// # Errors
@@ -664,7 +660,7 @@ pub fn object_storage(
         created_at: seaweed.metadata.creation_timestamp.as_ref().map(|t| t.0),
         object: written(seaweed),
         pods: Vec::new(),
-        unread: unique(&[gaps.shown, gaps.connection].concat()),
+        errors: [gaps.shown, gaps.connection].concat(),
         name,
     })
 }
@@ -697,7 +693,7 @@ impl ObjectStorage {
             created_at: seaweed.metadata.creation_timestamp.as_ref().map(|t| t.0),
             object: written(seaweed),
             pods: Vec::new(),
-            unread: Vec::new(),
+            errors: vec![unreadable(error)],
             name,
         }
     }
@@ -706,6 +702,14 @@ impl ObjectStorage {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn named(errors: &[ApiStatus]) -> Vec<String> {
+        errors
+            .iter()
+            .filter_map(|e| e.details.as_ref())
+            .map(|d| format!("{} {}", d.kind, d.name))
+            .collect()
+    }
 
     fn object(value: Value) -> DynamicObject {
         serde_json::from_value(value).unwrap()
@@ -817,7 +821,7 @@ mod tests {
         );
         assert_eq!(store.version.as_deref(), Some("4.48"));
         assert_eq!(store.message, None);
-        assert_eq!(store.unread, Vec::<ViewGap>::new());
+        assert_eq!(store.errors, []);
         let connection = store.connection.unwrap();
         assert_eq!(
             (connection.host.as_str(), connection.port),
@@ -879,7 +883,7 @@ mod tests {
                 (store.state, store.members, store.ready),
                 (State::Progressing, 4, 0)
             );
-            assert_eq!(store.unread, []);
+            assert_eq!(store.errors, []);
         }
     }
 
@@ -921,6 +925,8 @@ mod tests {
             assert_eq!((row.members, row.ready), (0, 0));
             assert!(row.connection.is_none() && row.buckets.is_empty());
             assert_eq!(row.object["kind"], "Seaweed");
+            assert_eq!(named(&row.errors), ["Seaweed files"]);
+            assert!(row.errors[0].names_whole_object());
         }
     }
 
@@ -962,11 +968,7 @@ mod tests {
         let names: Vec<_> = store.buckets.iter().map(|b| b.s3_name.as_str()).collect();
         assert_eq!(names, ["media"]);
         assert_eq!(store.buckets[0].used_bytes, Some(5));
-        let gapped: Vec<_> = store
-            .unread
-            .iter()
-            .filter_map(|g| g.object.as_deref())
-            .collect();
+        let gapped = named(&store.errors);
         assert_eq!(gapped, ["Bucket uploads", "Bucket no-spec"]);
     }
 
@@ -995,12 +997,7 @@ mod tests {
             )
             .unwrap();
             assert!(store.connection.is_none());
-            assert!(
-                store
-                    .unread
-                    .iter()
-                    .any(|g| g.object.as_deref() == Some("S3Credentials files-app"))
-            );
+            assert_eq!(named(&store.errors), ["S3Credentials files-app"]);
         }
     }
 
@@ -1036,11 +1033,7 @@ mod tests {
         let key = store.access_key.unwrap();
         assert_eq!(key.id.as_deref(), Some("AKIA1"));
         assert_eq!(key.phase.as_deref(), Some("Ready"));
-        let gapped: Vec<_> = store
-            .unread
-            .iter()
-            .filter_map(|g| g.object.as_deref())
-            .collect();
+        let gapped = named(&store.errors);
         assert_eq!(gapped, ["S3Policy read-only"]);
     }
 
@@ -1111,7 +1104,7 @@ mod tests {
         let connection = store.connection.unwrap();
         assert_eq!(connection.secret, "alice-s3-secret");
         // The examples are manifests to apply: they have no `status`, which is not a gap.
-        assert_eq!(store.unread, []);
+        assert_eq!(store.errors, []);
     }
 
     #[test]
@@ -1134,7 +1127,7 @@ mod tests {
         assert_eq!(store.version.as_deref(), Some("4.48"));
         // No `Ready` condition yet: the operator has not reported.
         assert_eq!(store.state, State::Progressing);
-        assert_eq!(store.unread, Vec::<ViewGap>::new());
+        assert_eq!(store.errors, []);
         assert_eq!(store.buckets[0].phase.as_deref(), Some("ANewPhase"));
         assert_eq!(store.buckets[0].deletes_contents, None);
         assert_eq!(store.buckets[0].message.as_deref(), Some("m"));

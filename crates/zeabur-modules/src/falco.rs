@@ -20,10 +20,9 @@ use k8s_openapi::jiff::Timestamp;
 use serde::Serialize;
 use utoipa::ToSchema;
 use zeabur_kube::DynamicObject;
-use zeabur_model::{ObjectReference, ViewGap};
+use zeabur_model::{ObjectReference, Status};
 
 use self::crd::{PolicyResult, Report};
-use crate::view::unique;
 use crate::{Module, Read};
 
 pub mod crd;
@@ -126,12 +125,12 @@ pub struct Alerts {
     /// The alerts, newest first.
     pub items: Vec<Alert>,
     /// The reports that do not read as their kind, so their alerts are not known.
-    pub unread: Vec<ViewGap>,
+    pub errors: Vec<Status>,
 }
 
 /// Falco's alerts in the namespaced `reports`, newest first.
 ///
-/// A report that does not read as its kind is named in `unread`; the others still read.
+/// A report that does not read as its kind is named in `errors`; the others still read.
 #[must_use]
 pub fn alerts(reports: &[DynamicObject]) -> Alerts {
     collect("PolicyReport", reports)
@@ -139,7 +138,7 @@ pub fn alerts(reports: &[DynamicObject]) -> Alerts {
 
 /// Falco's alerts in the cluster-wide `reports`, newest first.
 ///
-/// A report that does not read as its kind is named in `unread`; the others still read.
+/// A report that does not read as its kind is named in `errors`; the others still read.
 #[must_use]
 pub fn cluster_alerts(reports: &[DynamicObject]) -> Alerts {
     collect("ClusterPolicyReport", reports)
@@ -153,7 +152,7 @@ fn collect(kind: &str, reports: &[DynamicObject]) -> Alerts {
         let report = match serde_json::from_value::<Report>(object.data.clone()) {
             Ok(report) => report,
             Err(error) => {
-                gaps.push(ViewGap::unread(".", VERSION, &error).of(&name));
+                gaps.push(Status::invalid_field(VERSION, kind, &name, "", &error));
                 continue;
             }
         };
@@ -179,7 +178,7 @@ fn collect(kind: &str, reports: &[DynamicObject]) -> Alerts {
     });
     Alerts {
         items,
-        unread: unique(&gaps),
+        errors: gaps,
     }
 }
 
@@ -355,12 +354,12 @@ mod tests {
         ]);
         assert_eq!(found.items.len(), 1);
         assert_eq!(found.items[0].user.as_deref(), Some("root"));
-        assert_eq!(found.unread.len(), 3);
+        assert_eq!(found.errors.len(), 3);
         assert!(
             found
-                .unread
+                .errors
                 .iter()
-                .all(|g| g.object.as_deref() == Some("bad"))
+                .all(|e| e.details.as_ref().map(|d| d.name.as_str()) == Some("bad"))
         );
     }
 
@@ -372,7 +371,7 @@ mod tests {
         }))
         .unwrap();
         let found = alerts(&[empty]);
-        assert_eq!((found.items, found.unread), (Vec::new(), Vec::new()));
+        assert_eq!((found.items, found.errors), (Vec::new(), Vec::new()));
     }
 
     #[test]
@@ -385,7 +384,7 @@ mod tests {
             // The sample sets no `source`, so none of its results is falcosidekick's.
             let found = alerts(&[object]);
             assert_eq!(found.items, []);
-            assert_eq!(found.unread, []);
+            assert_eq!(found.errors, []);
         }
     }
 

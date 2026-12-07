@@ -14,7 +14,7 @@
 use axum::extract::State;
 use serde::Serialize;
 use utoipa::ToSchema;
-use zeabur_core::problem::{Kind, Problem};
+use zeabur_core::problem::{Kind, Problem, Status};
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_model::{Health, ObjectReference};
 use zeabur_modules::Reading;
@@ -23,7 +23,7 @@ use crate::cluster::{disks, modules, node_health};
 use crate::error::{ApiError, Problems};
 use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Person};
-use crate::views::{DiskState, MetricsState, UnreadableView};
+use crate::views::{DiskState, MetricsState};
 
 /// What one container uses.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
@@ -70,7 +70,7 @@ pub struct ProjectUsage {
     /// Every pod with a sample, by name. A running pod missing here has none yet.
     pub pods: Vec<PodUsage>,
     /// What could not be read.
-    pub unreadable: Vec<UnreadableView>,
+    pub errors: Vec<Status>,
 }
 
 /// What each pod of a project uses now, from metrics-server: CPU in millicores and memory (the
@@ -98,7 +98,7 @@ pub(crate) async fn get(
         sampled_at: None,
         window: None,
         pods: Vec::new(),
-        unreadable: Vec::new(),
+        errors: Vec::new(),
     };
     match read {
         Ok(Reading::Objects(objects)) => match zeabur_modules::try_parsed_all(&objects) {
@@ -112,10 +112,10 @@ pub(crate) async fn get(
             }
             Err(_) => usage.state = MetricsState::Unavailable,
         },
-        Ok(Reading::NotInstalled) => usage.state = MetricsState::NotInstalled,
+        Ok(Reading::NotInstalled(_)) => usage.state = MetricsState::NotInstalled,
         Ok(Reading::Refused(refusal)) => {
             usage.state = MetricsState::Unreadable;
-            usage.unreadable.push(refusal);
+            usage.errors.push(refusal);
         }
         Err(_) => usage.state = MetricsState::Unavailable,
     }
@@ -177,7 +177,7 @@ pub struct VolumeUsageList {
     /// Every claim the store has values for, by claim.
     pub items: Vec<VolumeUsage>,
     /// The settings ConfigMap or the store, when the person may not read it.
-    pub unreadable: Vec<UnreadableView>,
+    pub errors: Vec<Status>,
 }
 
 /// How full each volume of the project is, by claim, from the kubelets' volume metrics in the
@@ -223,6 +223,6 @@ pub(crate) async fn volumes(
                 available_bytes: disk.available_bytes,
             })
             .collect(),
-        unreadable: asked.unreadable,
+        errors: asked.errors,
     }))
 }

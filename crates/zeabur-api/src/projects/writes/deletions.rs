@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use zeabur_core::problem::{Kind, Problem, ProblemAt};
+use zeabur_core::problem::{Kind, Problem, ProblemAt, Status};
 use zeabur_kube::k8s_openapi::api::apps::v1::ReplicaSet;
 use zeabur_kube::k8s_openapi::api::core::v1::PersistentVolumeSpec;
 use zeabur_kube::{Cluster, ClusterExt as _};
@@ -12,7 +12,6 @@ use zeabur_plan::json::read_at;
 use zeabur_plan::{Change, Fetched, PlanRequest};
 
 use crate::error::ApiError;
-use crate::views::UnreadableView;
 
 /// The lists that say what uses an object: the pods and the workloads, whose templates and own
 /// specs read ConfigMaps, Secrets and claims and whose pods Services select.
@@ -66,12 +65,12 @@ pub(super) async fn with_plurals(
 /// uses would look as if only the workload used it.
 pub(super) fn refuse_unread_users(
     request: &PlanRequest,
-    unreadable: &[UnreadableView],
+    unreadable: &[Status],
 ) -> Result<(), ApiError> {
-    let unread: Vec<&str> = unreadable
+    let unread: Vec<String> = unreadable
         .iter()
-        .map(|u| u.resource.as_str())
-        .filter(|r| USERS.contains(r))
+        .map(Status::resource)
+        .filter(|r| USERS.contains(&r.as_str()))
         .collect();
     if unread.is_empty() {
         return Ok(());
@@ -337,12 +336,9 @@ mod tests {
 
     use super::*;
 
-    fn unreadable(resource: &str) -> UnreadableView {
-        serde_json::from_value(json!({
-            "resource": resource,
-            "kubernetes": {"code": 403, "reason": "Forbidden", "message": "forbidden"}
-        }))
-        .unwrap()
+    fn unreadable(resource: &str) -> Status {
+        let (kind, group) = resource.split_once('.').unwrap_or((resource, ""));
+        Status::forbidden(group, kind, "forbidden")
     }
 
     fn delete(owned: bool) -> PlanRequest {

@@ -18,6 +18,7 @@ use std::collections::BTreeMap;
 use serde::Serialize;
 use utoipa::ToSchema;
 use zeabur_core::names::{LABEL_PROJECT, is_system_namespace};
+use zeabur_core::problem::Status;
 use zeabur_kube::ClusterError;
 use zeabur_kube::k8s_openapi::api::core::v1::Namespace;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
@@ -29,7 +30,7 @@ use super::{WIDE_LIMIT, modules, optional, refused};
 use crate::error::{ApiError, Problems, list_read};
 use crate::extract::Json;
 use crate::handlers::Person;
-use crate::views::{MetricsState, PodScan, UnreadableView};
+use crate::views::{MetricsState, PodScan};
 
 /// How many pods set no limit, for each resource.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, ToSchema)]
@@ -108,7 +109,7 @@ pub struct ClusterUsage {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub window: Option<String>,
     /// What could not be read.
-    pub unreadable: Vec<UnreadableView>,
+    pub errors: Vec<Status>,
 }
 
 #[derive(Default)]
@@ -132,9 +133,9 @@ fn resources(amount: Amount, pods: Option<u64>) -> ResourceList {
 /// Adds each sample to its namespace; returns whether usage was read, and the newest sample's
 /// timestamp and window.
 fn add_usage(
-    metrics: Result<Reading<UnreadableView>, ClusterError>,
+    metrics: Result<Reading<Status>, ClusterError>,
     sums: &mut BTreeMap<String, Sum>,
-    unreadable: &mut Vec<UnreadableView>,
+    unreadable: &mut Vec<Status>,
 ) -> (MetricsState, Option<Timestamp>, Option<String>) {
     let mut timestamp = None;
     let mut window = None;
@@ -163,7 +164,7 @@ fn add_usage(
             }
             MetricsState::Available
         }
-        Ok(Reading::NotInstalled) => MetricsState::NotInstalled,
+        Ok(Reading::NotInstalled(_)) => MetricsState::NotInstalled,
         Ok(Reading::Refused(refusal)) => {
             unreadable.push(refusal);
             MetricsState::Unreadable
@@ -274,6 +275,6 @@ pub(crate) async fn get(Person(cluster): Person) -> Result<Json<ClusterUsage>, A
         metrics: state,
         sampled_at: timestamp,
         window,
-        unreadable,
+        errors: unreadable,
     }))
 }

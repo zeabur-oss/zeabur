@@ -32,15 +32,17 @@ describe("undoOf", () => {
   test("a creation is undone by deleting what was created, at the version it was created at", () => {
     const applied = [
       {
-        apiVersion: "networking.k8s.io/v1",
-        kind: "NetworkPolicy",
-        namespace: "shop",
-        name: "zeabur-isolate-api",
+        target: {
+          apiVersion: "networking.k8s.io/v1",
+          kind: "NetworkPolicy",
+          plural: "networkpolicies",
+          name: "zeabur-isolate-api",
+        },
         resourceVersion: "812",
       },
     ]
     expect(undoOf([{ op: "create", object: isolate }], pods({}), applied)).toStrictEqual([
-      { ...remove, resource: { ...policies, resource: "NetworkPolicy" }, resourceVersion: "812" },
+      { ...remove, resourceVersion: "812" },
     ])
     // Without the version the creation returned there is nothing safe to delete.
     expect(undoOf([{ op: "create", object: isolate }], pods({}))).toBe(undefined)

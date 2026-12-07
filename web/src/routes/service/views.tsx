@@ -102,12 +102,12 @@ export function Events({
 }: {
   events: Event[]
   pod?: string
-  unreadable: Schemas.UnreadableView[]
+  unreadable: Schemas.Status[]
   onPod: (pod?: string) => void
 }) {
   return (
     <div className="flex flex-col gap-4">
-      <RefusedKinds unreadable={refusedAmong(unreadable, refusedPlaces.events)} />
+      <RefusedKinds errors={refusedAmong(unreadable, refusedPlaces.events)} />
       <EventsTab events={events} pod={pod} onClearPod={() => onPod(undefined)} />
     </div>
   )

@@ -126,7 +126,7 @@ export function offered(creatable: Schemas.CreatableList | undefined) {
   const fixed = items.filter(
     (k) => commonKinds.includes(k.kind) && ["", "apps", "batch"].includes(k.group),
   )
-  const rest = items.filter((k) => !fixed.includes(k) && k.access !== "denied")
+  const rest = items.filter((k) => !fixed.includes(k) && !k.access.denied)
   return {
     common: commonKinds
       .map((name) => fixed.find((k) => k.kind === name))

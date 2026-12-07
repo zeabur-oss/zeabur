@@ -18,9 +18,9 @@
 use axum::extract::State;
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
-use zeabur_core::problem::{Kind, Problem};
+use zeabur_core::problem::{Kind, Problem, Status};
 use zeabur_kube::Cluster;
-use zeabur_model::ObjectReference;
+use zeabur_model::{AccessReview, ObjectReference};
 
 use super::store::{Stored, can_change_config_map, read_config_map, write_config_map_key};
 use crate::error::{ApiError, Problems};
@@ -28,8 +28,6 @@ use crate::extract::Json;
 use crate::handlers::{AppState, Person};
 use crate::members::handlers::you;
 use crate::members::has_device_bound_passkey;
-use crate::projects::namespace::Permission;
-use crate::views::UnreadableView;
 
 /// The ConfigMap Zeabur Identity reads its settings from, in its namespace.
 pub const CONFIG_MAP: &str = "zeabur-identity-settings";
@@ -68,12 +66,12 @@ pub struct SignInSetting {
     /// The ConfigMap the settings are kept in.
     pub stored_in: ObjectReference,
     /// Whether the person may change them, as far as their RBAC rules in that namespace tell.
-    pub can_change: Permission,
+    pub can_change: AccessReview,
     /// Whether the person is an admin account with a device-bound passkey, which turning on
     /// `adminAal3` needs.
     pub device_bound_passkey: bool,
     /// The ConfigMap, when it could not be read.
-    pub unreadable: Vec<UnreadableView>,
+    pub errors: Vec<Status>,
 }
 
 /// A change of how admin accounts sign in. A field left out stays as it is.
@@ -118,7 +116,7 @@ async fn view(cluster: &dyn Cluster, namespace: &str) -> SignInSetting {
         stored_in: ObjectReference::complete("v1", "ConfigMap", Some(namespace), CONFIG_MAP),
         can_change,
         device_bound_passkey: device_bound_passkey.unwrap_or(false),
-        unreadable: stored.unreadable.into_iter().collect(),
+        errors: stored.errors.into_iter().collect(),
     }
 }
 
@@ -201,7 +199,7 @@ mod tests {
     fn stored(data: &serde_json::Value) -> Stored {
         Stored {
             object: Some(serde_json::from_value(json!({"data": data})).unwrap()),
-            unreadable: None,
+            errors: None,
         }
     }
 

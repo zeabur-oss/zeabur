@@ -14,6 +14,7 @@
 use axum::extract::State;
 use serde::Serialize;
 use utoipa::ToSchema;
+use zeabur_core::problem::Status;
 use zeabur_gaps::{Reach, Wide};
 use zeabur_kube::k8s_openapi::api::apps::v1::{DaemonSet, Deployment};
 use zeabur_kube::k8s_openapi::api::core::v1::Node;
@@ -26,7 +27,6 @@ use crate::error::{ApiError, Problems};
 use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Person};
 use crate::projects::ProjectRead;
-use crate::views::UnreadableView;
 
 /// The incidents found, and the reads that were refused.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
@@ -35,13 +35,13 @@ pub struct IncidentList {
     /// The incidents, sorted by id.
     pub items: Vec<Incident>,
     /// Reads the person was refused; incidents they would have shown are missing.
-    pub unreadable: Vec<UnreadableView>,
+    pub errors: Vec<Status>,
 }
 
 pub(crate) fn allowed<T>(
     result: Result<T, ClusterError>,
     resource: &str,
-    unreadable: &mut Vec<UnreadableView>,
+    unreadable: &mut Vec<Status>,
 ) -> Result<T, ApiError>
 where
     T: Default,
@@ -61,7 +61,7 @@ where
 /// The cluster's components; `None` when their Deployments could not be listed.
 pub(crate) async fn components(
     cluster: &dyn Cluster,
-    unreadable: &mut Vec<UnreadableView>,
+    unreadable: &mut Vec<Status>,
 ) -> Result<Option<Vec<zeabur_gaps::Component>>, ApiError> {
     let (deployments, daemon_sets) = futures_util::join!(
         cluster.list::<Deployment>(None),
@@ -76,7 +76,7 @@ pub(crate) async fn components(
 /// The components and nodes of the cluster, as far as the person may list them.
 async fn causes(
     cluster: &dyn Cluster,
-    unreadable: &mut Vec<UnreadableView>,
+    unreadable: &mut Vec<Status>,
 ) -> Result<
     (
         Vec<zeabur_gaps::Component>,
@@ -105,7 +105,7 @@ async fn causes(
 pub(crate) async fn of_project(
     cluster: &dyn Cluster,
     read: &ProjectRead,
-    unreadable: &mut Vec<UnreadableView>,
+    unreadable: &mut Vec<Status>,
 ) -> Result<Vec<Incident>, ApiError> {
     let (components, nodes, classes) = causes(cluster, unreadable).await?;
     let project = &read.document.project;
@@ -131,9 +131,12 @@ pub(crate) async fn project(
 ) -> Result<Json<IncidentList>, ApiError> {
     let cluster = cluster.as_ref();
     let read = crate::projects::read(cluster, &project, (state.clock)()).await?;
-    let mut unreadable = read.document.unreadable.clone();
+    let mut unreadable = read.document.errors.clone();
     let items = of_project(cluster, &read, &mut unreadable).await?;
-    Ok(Json(IncidentList { items, unreadable }))
+    Ok(Json(IncidentList {
+        items,
+        errors: unreadable,
+    }))
 }
 
 /// Every incident on the cluster: a component down or a node not ready, with the domains and
@@ -161,5 +164,8 @@ pub(crate) async fn cluster(Person(cluster): Person) -> Result<Json<IncidentList
         pods: &pods,
     };
     let items = zeabur_gaps::incidents(&components, &nodes, &classes, &[], &wide);
-    Ok(Json(IncidentList { items, unreadable }))
+    Ok(Json(IncidentList {
+        items,
+        errors: unreadable,
+    }))
 }

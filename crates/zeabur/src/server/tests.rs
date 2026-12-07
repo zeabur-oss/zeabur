@@ -212,7 +212,7 @@ impl Rig {
         self.post_json(
             "/api/v1/projects/shop/apply",
             session,
-            &json!({"token": plan["token"]}),
+            &json!({"changes": change["changes"], "writes": plan["objects"]}),
         )
         .await
     }

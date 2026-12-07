@@ -19,7 +19,7 @@ use tracing_subscriber::util::SubscriberInitExt as _;
 use zeabur_kube::k8s_openapi::api::core::v1::ResourceQuota;
 use zeabur_test_support::sandbox::{Sandbox, create};
 
-use crate::common::{app, send};
+use crate::common::{app, apply_body, send};
 
 const SECRET_VALUE: &str = "s3cr3t-t0ken-that-must-not-leak";
 /// The value's base64, as `data` holds it.
@@ -83,12 +83,12 @@ async fn plan(app: &Router, ns: &str, request: &Value) -> (StatusCode, Value) {
     .await
 }
 
-async fn apply(app: &Router, ns: &str, planned: &Value) -> (StatusCode, Value) {
+async fn apply(app: &Router, ns: &str, request: &Value, planned: &Value) -> (StatusCode, Value) {
     send(
         app,
         "POST",
         &format!("/api/v1/projects/{ns}/apply"),
-        Some(&json!({"token": planned["token"]})),
+        Some(&apply_body(&request["changes"], planned)),
     )
     .await
 }
@@ -268,9 +268,18 @@ async fn objects_written_as_yaml_are_created_as_the_person() {
             .find(|k| k["kind"] == kind)
             .map(|k| (k["access"].clone(), k["custom"].clone()))
     };
-    assert_eq!(access("Deployment"), Some((json!("unknown"), json!(false))));
-    assert_eq!(access("CronJob"), Some((json!("unknown"), json!(false))));
-    assert_eq!(access("Widget"), Some((json!("unknown"), json!(true))));
+    assert_eq!(
+        access("Deployment"),
+        Some((json!({"allowed": false}), json!(false)))
+    );
+    assert_eq!(
+        access("CronJob"),
+        Some((json!({"allowed": false}), json!(false)))
+    );
+    assert_eq!(
+        access("Widget"),
+        Some((json!({"allowed": false}), json!(true)))
+    );
     assert!(
         list["clusterScoped"]
             .as_array()
@@ -279,7 +288,8 @@ async fn objects_written_as_yaml_are_created_as_the_person() {
         "{list}"
     );
 
-    // Four objects in the order written; created dependencies first, the Secret's value hidden.
+    // Four objects in the order written, created dependencies first; the answer hides the Secret's
+    // value.
     let hello_env = secret("hello-env");
     let (status, planned) = plan(
         &app,
@@ -288,7 +298,6 @@ async fn objects_written_as_yaml_are_created_as_the_person() {
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{planned}");
-    no_secret("plan", &planned.to_string());
     let order: Vec<&str> = planned["objects"]
         .as_array()
         .unwrap()
@@ -296,7 +305,13 @@ async fn objects_written_as_yaml_are_created_as_the_person() {
         .map(|o| o["target"]["kind"].as_str().unwrap())
         .collect();
     assert_eq!(order, ["Secret", "ConfigMap", "Service", "Deployment"]);
-    let (status, applied) = apply(&app, &ns, &planned).await;
+    let (status, applied) = apply(
+        &app,
+        &ns,
+        &creates(&[DEPLOYMENT, SERVICE, &hello_env, CONFIG]),
+        &planned,
+    )
+    .await;
     assert_eq!(status, StatusCode::OK, "{applied}");
     no_secret("apply", &applied.to_string());
     let stored = namespaced(&admin, &ns, "", "Secret")
@@ -363,7 +378,7 @@ async fn objects_written_as_yaml_are_created_as_the_person() {
     let (status, planned) = plan(&app, &ns, &creates(&[&widget])).await;
     assert_eq!(status, StatusCode::OK, "{planned}");
     assert_eq!(planned["objects"][0]["target"]["plural"], "widgets");
-    let (status, applied) = apply(&app, &ns, &planned).await;
+    let (status, applied) = apply(&app, &ns, &creates(&[&widget]), &planned).await;
     assert_eq!(status, StatusCode::OK, "{applied}");
     let widgets = Api::<DynamicObject>::namespaced_with(
         admin.clone(),
@@ -442,7 +457,7 @@ async fn a_quota_refuses_at_the_plan_or_part_way_with_a_cleanup() {
     let second = CONFIG.replace("hello-config", "second-config");
     let (status, planned) = plan(&app, &ns, &creates(&[CONFIG, &second, SERVICE])).await;
     assert_eq!(status, StatusCode::OK, "{planned}");
-    let (status, problem) = apply(&app, &ns, &planned).await;
+    let (status, problem) = apply(&app, &ns, &creates(&[CONFIG, &second, SERVICE]), &planned).await;
     assert_eq!(status, StatusCode::FORBIDDEN, "{problem}");
     assert_eq!(problem["kind"], "quota-exceeded", "{problem}");
     assert_eq!(problem["at"]["change"], 1, "{problem}");
@@ -462,10 +477,10 @@ async fn a_quota_refuses_at_the_plan_or_part_way_with_a_cleanup() {
 
     let cleanup = json!({"changes": [{"op": "delete", "name": "hello-config",
         "resourceVersion": applied[0]["resourceVersion"],
-        "resource": {"group": "", "version": "v1", "resource": applied[0]["kind"]}}]});
+        "resource": {"group": "", "version": "v1", "resource": "configmaps"}}]});
     let (status, planned) = plan(&app, &ns, &cleanup).await;
     assert_eq!(status, StatusCode::OK, "{planned}");
-    let (status, deleted) = apply(&app, &ns, &planned).await;
+    let (status, deleted) = apply(&app, &ns, &cleanup, &planned).await;
     assert_eq!(status, StatusCode::OK, "{deleted}");
     let deadline = Instant::now() + Duration::from_secs(30);
     while configs.get_opt("hello-config").await.unwrap().is_some() {

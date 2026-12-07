@@ -56,7 +56,7 @@ mod tests {
     use zeabur_kube::k8s_openapi::api::rbac::v1::{Role, RoleBinding};
     use zeabur_test_support::sandbox::{PERSON, Sandbox, create};
 
-    use crate::common::{app, plan_and_apply, planned_and_applied, send};
+    use crate::common::{app, apply_body, plan_and_apply, planned_and_applied, send};
 
     const SECRET_VALUE: &str = "s3cr3t-value-that-must-not-leak";
 
@@ -185,8 +185,8 @@ mod tests {
         modules.sort_unstable();
         assert_eq!(modules, ["cloudnative-pg", "k8up", "velero"]);
         assert!(
-            providers.iter().all(|p| p["state"] == "not-installed"
-                || (p["module"] == "cloudnative-pg" && p["state"] == "refused")),
+            providers.iter().all(|p| p["error"]["reason"] == "NotFound"
+                || (p["module"] == "cloudnative-pg" && p["error"]["reason"] == "Forbidden")),
             "{body}"
         );
 
@@ -226,7 +226,8 @@ mod tests {
     /// Writes as the person: a field Helm owns is not taken over; a change goes through plan and
     /// apply and lands as the field manager `zeabur`; of 64 concurrent applies of one plan exactly
     /// one succeeds; a write the person's role does not allow is refused by the dry run and
-    /// writes nothing.
+    /// writes nothing; an edit by someone else between plan and apply is refused; a write whose
+    /// answer is lost is reported as unknown.
     #[tokio::test]
     #[ignore = "needs a disposable cluster"]
     #[expect(clippy::too_many_lines, reason = "one scenario, read top to bottom")]
@@ -295,7 +296,12 @@ mod tests {
         // A new variable: plan, apply, and it lands as `zeabur`, Helm's field untouched.
         let (status, plan) = post(&app, &plan_uri, &set_env("FROM_ZEABUR", "yes")).await;
         assert_eq!(status, StatusCode::OK, "{plan}");
-        let (status, applied) = post(&app, &apply_uri, &json!({"token": plan["token"]})).await;
+        let (status, applied) = post(
+            &app,
+            &apply_uri,
+            &apply_body(&set_env("FROM_ZEABUR", "yes")["changes"], &plan),
+        )
+        .await;
         assert_eq!(status, StatusCode::OK, "{applied}");
         let web = deployments.get("web").await.unwrap();
         let env = web
@@ -334,7 +340,7 @@ mod tests {
         // Of 64 concurrent applies of one plan, exactly one succeeds.
         let (status, plan) = post(&app, &plan_uri, &set_env("RACE", "won")).await;
         assert_eq!(status, StatusCode::OK, "{plan}");
-        let race = json!({"token": plan["token"]});
+        let race = apply_body(&set_env("RACE", "won")["changes"], &plan);
         let racers: Vec<_> = (0..64)
             .map(|_| {
                 let app = app.clone();
@@ -370,7 +376,8 @@ mod tests {
             "changes": [{"op": "set", "key": "MODE", "value": "b"}]}]});
         let (status, plan) = post(&app, &plan_uri, &change).await;
         assert_eq!(status, StatusCode::OK, "{plan}");
-        let (status, problem) = post(&app, &apply_uri, &json!({"token": plan["token"]})).await;
+        let (status, problem) =
+            post(&app, &apply_uri, &apply_body(&change["changes"], &plan)).await;
         assert_eq!(status, StatusCode::FORBIDDEN, "{problem}");
         assert_eq!(
             problem["denied"],
@@ -383,7 +390,8 @@ mod tests {
         let restart = json!({"changes": [{"op": "restart", "workload": {"kind": "Deployment", "name": "web"}}]});
         let (status, plan) = post(&app, &plan_uri, &restart).await;
         assert_eq!(status, StatusCode::OK, "{plan}");
-        let (status, applied) = post(&app, &apply_uri, &json!({"token": plan["token"]})).await;
+        let (status, applied) =
+            post(&app, &apply_uri, &apply_body(&restart["changes"], &plan)).await;
         assert_eq!(status, StatusCode::OK, "{applied}");
         let web = deployments.get("web").await.unwrap();
         assert!(
@@ -391,6 +399,43 @@ mod tests {
                 .pointer("/spec/template/metadata/annotations/kubectl.kubernetes.io~1restartedAt")
                 .is_some()
         );
+
+        // Someone else edits the Deployment between plan and apply: the plan's preconditions
+        // refuse the apply, and their edit stays.
+        let late = set_env("LATE", "no");
+        let (status, plan) = post(&app, &plan_uri, &late).await;
+        assert_eq!(status, StatusCode::OK, "{plan}");
+        deployments
+            .patch(
+                "web",
+                &PatchParams::default(),
+                &Patch::Merge(json!({"spec": {"template": {"metadata": {"annotations": {
+                    "example.com/edited-by": "someone-else"}}}}})),
+            )
+            .await
+            .unwrap();
+        let (status, problem) = post(&app, &apply_uri, &apply_body(&late["changes"], &plan)).await;
+        assert_eq!(status, StatusCode::CONFLICT, "{problem}");
+        let web = deployments.get("web").await.unwrap().data.to_string();
+        assert!(
+            web.contains("someone-else") && !web.contains("LATE"),
+            "{web}"
+        );
+
+        // The answer to a write is lost after kube-apiserver took it: the apply names that write
+        // as unknown, and the write is there.
+        let lossy = crate::common::app(
+            &zeabur_kube::recording::Recording::new(person.clone()).losing_answers_to("web"),
+        );
+        let lost = set_env("LOST", "yes");
+        let (status, plan) = post(&lossy, &plan_uri, &lost).await;
+        assert_eq!(status, StatusCode::OK, "{plan}");
+        let (status, problem) =
+            post(&lossy, &apply_uri, &apply_body(&lost["changes"], &plan)).await;
+        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{problem}");
+        assert_eq!(problem["unknown"]["name"], "web", "{problem}");
+        let web = deployments.get("web").await.unwrap().data.to_string();
+        assert!(web.contains("LOST"), "{web}");
     }
 
     /// Releases and the second set of writes as the person: the releases a Deployment's
@@ -530,7 +575,10 @@ mod tests {
         let (status, problem) = post(
             &app,
             &format!("/api/v1/projects/{ns}/apply"),
-            &json!({"token": plan["token"]}),
+            &apply_body(
+                &json!([{"op": "expandVolume", "claim": "uploads", "size": "2Gi"}]),
+                &plan,
+            ),
         )
         .await;
         assert!(status.is_client_error(), "{status} {problem}");
@@ -730,8 +778,8 @@ mod tests {
 
     /// A person who may `list` and `patch` a Secret but not `get` it can set and remove one key,
     /// and the other keys stay: a key change is a merge patch of that key, which reads nothing. The
-    /// plan shows no value, and a YAML edit of that Secret is refused with the denied `get`. A
-    /// ConfigMap's keys edit the same way.
+    /// plan shows no value read from the cluster, and a YAML edit of that Secret is refused with
+    /// the denied `get`. A ConfigMap's keys edit the same way.
     ///
     /// `list` and `watch` return a Secret's values as `get` does [k8s-rbac-secrets], so a Role with
     /// `list` and `patch` but not `get` is the person who cannot read them.
@@ -769,9 +817,14 @@ mod tests {
                 "changes": [{"op": "set", "key": "password", "value": "hunter3"}]}]),
         )
         .await;
-        for value in ["hunter3", "aHVudGVyMw==", "hunter2", "aHVudGVyMg=="] {
+        // The value typed comes back in the write; the one read from the cluster never shows.
+        for value in ["hunter2", "aHVudGVyMg=="] {
             assert!(!plan.to_string().contains(value), "{value} in {plan}");
         }
+        assert_eq!(
+            plan["objects"][0]["after"]["data"]["password"], "(hidden)",
+            "{plan}"
+        );
         planned_and_applied(
             &app,
             &ns,
@@ -980,13 +1033,10 @@ mod tests {
         let (status, applied) =
             plan_and_apply(&app, &ns, json!([{"op": "create", "object": preset}])).await;
         assert_eq!(status, StatusCode::OK, "{applied}");
-        let (status, plan) = post(
-            &app,
-            &format!("/api/v1/projects/{ns}/plan"),
-            &json!({"changes": [{"op": "delete", "resource": resource,
-                                 "name": "zeabur-isolate-web"}]}),
-        )
-        .await;
+        let undo = json!([{"op": "delete", "resource": resource, "name": "zeabur-isolate-web"}]);
+        let plan_uri = format!("/api/v1/projects/{ns}/plan");
+        let apply_uri = format!("/api/v1/projects/{ns}/apply");
+        let (status, plan) = post(&app, &plan_uri, &json!({"changes": undo})).await;
         assert_eq!(status, StatusCode::OK, "{plan}");
         policies
             .patch(
@@ -996,12 +1046,7 @@ mod tests {
             )
             .await
             .unwrap();
-        let (status, problem) = post(
-            &app,
-            &format!("/api/v1/projects/{ns}/apply"),
-            &json!({"token": plan["token"]}),
-        )
-        .await;
+        let (status, problem) = post(&app, &apply_uri, &apply_body(&undo, &plan)).await;
         assert_eq!(status, StatusCode::CONFLICT, "{problem}");
         assert!(
             policies
@@ -1019,21 +1064,12 @@ mod tests {
                    "metadata": {"name": "settings", "namespace": ns}, "data": {"MODE": "a"}}),
         )
         .await;
-        let (status, plan) = post(
-            &app,
-            &format!("/api/v1/projects/{ns}/plan"),
-            &json!({"changes": [{"op": "delete",
-                "resource": {"group": "", "version": "v1", "resource": "configmaps"},
-                "name": "settings"}]}),
-        )
-        .await;
+        let delete = json!([{"op": "delete",
+            "resource": {"group": "", "version": "v1", "resource": "configmaps"},
+            "name": "settings"}]);
+        let (status, plan) = post(&app, &plan_uri, &json!({"changes": delete})).await;
         assert_eq!(status, StatusCode::OK, "{plan}");
-        let (status, problem) = post(
-            &app,
-            &format!("/api/v1/projects/{ns}/apply"),
-            &json!({"token": plan["token"]}),
-        )
-        .await;
+        let (status, problem) = post(&app, &apply_uri, &apply_body(&delete, &plan)).await;
         assert_eq!(status, StatusCode::FORBIDDEN, "{problem}");
         assert_eq!(
             problem["denied"],
@@ -1090,22 +1126,22 @@ mod tests {
         set_rules(read(&ns)).await;
         let namespace_uri = format!("/api/v1/projects/{ns}/namespace");
         // RBAC follows a Role's change within moments; wait for the answer wanted.
-        let can_change = |wanted: &'static str| {
+        let can_change = |wanted: bool| {
             let app = app.clone();
             let uri = namespace_uri.clone();
             async move {
                 for _ in 0..50 {
                     let (status, body) = call(&app, "GET", &uri).await;
                     let body: Value = serde_json::from_str(&body).unwrap_or(Value::Null);
-                    if status == StatusCode::OK && body["canChange"] == wanted {
+                    if status == StatusCode::OK && body["canChange"]["allowed"] == wanted {
                         return body;
                     }
                     tokio::time::sleep(std::time::Duration::from_millis(200)).await;
                 }
-                panic!("canChange never became {wanted}");
+                panic!("canChange.allowed never became {wanted}");
             }
         };
-        let namespace = can_change("denied").await;
+        let namespace = can_change(false).await;
         assert_eq!(namespace["adopted"], false);
 
         let (status, plan) = post(
@@ -1118,7 +1154,7 @@ mod tests {
         let (status, problem) = post(
             &app,
             &format!("/api/v1/projects/{ns}/apply"),
-            &json!({"token": plan["token"]}),
+            &apply_body(&json!([{"op": "adopt"}]), &plan),
         )
         .await;
         assert_eq!(status, StatusCode::FORBIDDEN, "{problem}");
@@ -1130,7 +1166,7 @@ mod tests {
         let mut patching = read(&ns);
         patching[0]["verbs"] = json!(["get", "patch"]);
         set_rules(patching).await;
-        can_change("allowed").await;
+        can_change(true).await;
         let before = namespace_labels(&admin, &ns).await;
         planned_and_applied(&app, &ns, json!([{"op": "adopt"}])).await;
         let mut expected = before.clone();
@@ -1455,8 +1491,12 @@ mod tests {
         let history = until(&app, &history_uri, 30, |h| h["state"] != "unavailable").await;
         assert_eq!(history["state"], "unreadable", "{history}");
         assert_eq!(
-            history["unreadable"][0]["resource"],
-            format!("services/proxy ({ns}/vm)")
+            (
+                &history["errors"][0]["details"]["kind"],
+                &history["errors"][0]["details"]["name"]
+            ),
+            (&json!("services/proxy"), &json!("vm")),
+            "{history}"
         );
 
         create(

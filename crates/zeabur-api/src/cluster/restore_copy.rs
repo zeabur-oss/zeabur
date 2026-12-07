@@ -43,7 +43,7 @@ pub struct Copy {
     pub inventory: Option<Inventory>,
     /// Why Velero's list could not be read.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub unread: Option<String>,
+    pub error: Option<zeabur_model::Status>,
 }
 
 /// The routes of a namespace.

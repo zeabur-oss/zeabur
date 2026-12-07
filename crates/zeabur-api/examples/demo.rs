@@ -2355,11 +2355,11 @@ struct Run {
     clippy::cast_possible_truncation,
     reason = "sample restart times, rounded to a second"
 )]
-fn store(path: &str) -> Result<Value, zeabur_core::problem::KubernetesStatus> {
+fn store(path: &str) -> Result<Value, zeabur_core::problem::Status> {
     if std::env::var("ZEABUR_DEMO_FORBID")
         .is_ok_and(|list| list.split(',').any(|r| r == "services/proxy"))
     {
-        return Err(zeabur_core::problem::KubernetesStatus::new(
+        return Err(zeabur_core::problem::Status::new(
             403,
             "Forbidden",
             "services \"vmsingle-vm-victoria-metrics-k8s-stack:8428\" is forbidden: User \

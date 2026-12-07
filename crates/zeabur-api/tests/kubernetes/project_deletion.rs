@@ -111,7 +111,7 @@ async fn a_project_with_a_database_goes_away() {
         .as_array()
         .unwrap()
         .iter()
-        .filter_map(|a| a["kind"].as_str())
+        .filter_map(|a| a["target"]["kind"].as_str())
         .collect();
     assert_eq!(kinds, ["Cluster", "Namespace"], "{applied}");
     assert!(
@@ -200,7 +200,7 @@ async fn a_project_held_by_a_finalizer_without_a_controller_is_force_deleted() {
         .as_array()
         .unwrap()
         .iter()
-        .filter_map(|a| Some((a["kind"].as_str()?, a["name"].as_str()?)))
+        .filter_map(|a| Some((a["target"]["kind"].as_str()?, a["target"]["name"].as_str()?)))
         .collect();
     assert_eq!(written, [("ConfigMap", "held")], "{applied}");
     gone(&namespaces, &ns, WAIT).await;

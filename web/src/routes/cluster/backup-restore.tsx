@@ -38,6 +38,7 @@ import { FormButtons, Section } from "@/routes/cluster/section"
 import { Alert, AlertDescription } from "@zeabur-oss/design-system/components/alert"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import { Select } from "@zeabur-oss/design-system/components/select"
+import { reasonOf } from "@/lib/status"
 
 type Request = Schemas.BackupsPlanRequest
 type OnPlan = (request: Request, title: string, action?: string) => void
@@ -231,9 +232,9 @@ export function CopyFacts({ copy }: { copy: Copy }) {
           <Listed text={t("clusterBackups.copy.secrets", copy.source)} names={inventory.secrets} />
         </>
       )}
-      {copy.unread ? (
+      {copy.error ? (
         <p className="type-meta text-muted-foreground">
-          {t("clusterBackups.copy.unread", copy.unread)}
+          {t("clusterBackups.copy.unread", reasonOf(copy.error))}
         </p>
       ) : null}
       {copy.sameName ? null : (
@@ -472,13 +473,13 @@ export function RestoreList({
                 <span className="shrink-0 sm:w-24" />
               )}
             </div>
-            {r.unreadable ? (
+            {r.error ? (
               <p className="type-meta text-fail-strong" translate="no">
-                {r.unreadable}
+                {reasonOf(r.error)}
               </p>
             ) : null}
             <span className="type-meta text-muted-foreground">
-              {(r.unreadable
+              {(r.error
                 ? []
                 : [
                     t("clusterBackups.restoredFrom", r.backup),

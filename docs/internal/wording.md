@@ -227,7 +227,7 @@ names a concept again.
 
 | Concept | Schema | Shape | Not |
 |---|---|---|---|
-| A Kubernetes object, or a field in it | `ObjectReference` | core/v1 `ObjectReference`: `apiVersion`, `kind`, `namespace`, `name`, `uid`, `resourceVersion`, `fieldPath` | `origin` as a type, `ObjectLink`, `Applied`, a `plural` field. A link to the Objects page uses the kind; the route resolves it |
+| A Kubernetes object, or a field in it | `ObjectReference` | core/v1 `ObjectReference`: `apiVersion`, `kind`, `namespace`, `name`, `uid`, `resourceVersion`, `fieldPath` | `origin` as a type, `ObjectLink`, a `plural` field. A link to the Objects page uses the kind; the route resolves it. What an apply wrote is `Applied`, the write's target with the `resourceVersion`, `uid` and `generation` it returned |
 | What a conclusion rests on | `Evidence` | An `ObjectReference` and the `value` read at it | A value on `ObjectReference` |
 | Why something could not be read or done | `Status` | metav1 `Status`: `code`, `reason`, `message`, `details` | Lists of names, `unreadable`, `refused` |
 | Whether the person may do something | `AccessReview` | `SubjectAccessReviewStatus`: `allowed`, `denied`, `reason`, `evaluationError` | Booleans with other names |

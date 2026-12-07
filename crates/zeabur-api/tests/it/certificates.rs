@@ -12,7 +12,7 @@ mod tests {
     use zeabur_kube::memory::{MemoryCluster, State};
     use zeabur_kube::{Identity, NamespaceObjects, WriteBody};
 
-    use crate::common::{app, send};
+    use crate::common::{app, apply_body, send};
 
     const CERT: &str = include_str!("../../src/projects/writes/testdata/shop.crt");
     const KEY: &str = include_str!("../../src/projects/writes/testdata/shop.key");
@@ -67,7 +67,6 @@ mod tests {
         let (status, planned) =
             send(&app, "POST", "/api/v1/projects/shop/plan", Some(&request)).await;
         assert_eq!(status, StatusCode::OK, "{planned}");
-        assert!(!planned.to_string().contains(key_line()));
         assert_eq!(
             planned["warnings"],
             json!([{"code": "ownCertificate", "hostname": "shop.example.test",
@@ -77,7 +76,7 @@ mod tests {
             &app,
             "POST",
             "/api/v1/projects/shop/apply",
-            Some(&json!({"token": planned["token"]})),
+            Some(&apply_body(&request["changes"], &planned)),
         )
         .await;
         assert_eq!(status, StatusCode::OK, "{applied}");

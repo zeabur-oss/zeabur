@@ -64,10 +64,15 @@ describe("the list of namespaces to adopt", () => {
   })
 
   test("leaves out the namespaces the person may not adopt", () => {
-    const refused = [summary("shop", { adopted: true }), summary("blog", { canAdopt: "denied" })]
+    const refused = [
+      summary("shop", { adopted: true }),
+      summary("blog", { canAdopt: { allowed: false, denied: true } }),
+    ]
     expect(otherNamespaces(refused, false)).toStrictEqual([])
     expect(mayAdoptNone(refused)).toBe(true)
-    expect(mayAdoptNone([...refused, summary("legacy", { canAdopt: "unknown" })])).toBe(false)
+    expect(mayAdoptNone([...refused, summary("legacy", { canAdopt: { allowed: false } })])).toBe(
+      false,
+    )
     expect(mayAdoptNone([summary("shop", { adopted: true })])).toBe(false)
   })
 
@@ -119,15 +124,15 @@ describe("adopting and letting go, as a plan", () => {
 
 describe("without the right to patch the namespace", () => {
   test("the details are read-only only when the rules say no", () => {
-    expect(mayChange({ canChange: "denied" })).toBe(false)
-    expect(mayChange({ canChange: "allowed" })).toBe(true)
+    expect(mayChange({ canChange: { allowed: false, denied: true } })).toBe(false)
+    expect(mayChange({ canChange: { allowed: true } })).toBe(true)
     // Another authorizer may allow it: the plan's dry run decides.
-    expect(mayChange({ canChange: "unknown" })).toBe(true)
+    expect(mayChange({ canChange: { allowed: false } })).toBe(true)
   })
 
   test("adopting follows its own answer, which can say no where the details say yes", () => {
-    expect(mayAdopt({ canAdopt: "denied" })).toBe(false)
-    expect(mayAdopt({ canAdopt: "unknown" })).toBe(true)
+    expect(mayAdopt({ canAdopt: { allowed: false, denied: true } })).toBe(false)
+    expect(mayAdopt({ canAdopt: { allowed: false } })).toBe(true)
   })
 
   test("the help says what else the role allows", () => {

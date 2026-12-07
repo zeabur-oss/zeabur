@@ -11,6 +11,7 @@ import { objectPlace } from "@/lib/objects"
 import { cn } from "@/lib/utils"
 import { finishedOf, stateBadge } from "@/model/backup-state"
 import type { Health } from "@/model/service"
+import { isRefused, subjectOf } from "@/lib/status"
 
 type Outcome = Schemas.BackupOutcome
 export type Coverage = Schemas.BackupCoverage
@@ -58,7 +59,7 @@ export const toolsOf = (coverage: Coverage) => [
 ]
 
 /** A target's newest backup that reads. */
-export const lastOf = (coverage: Coverage) => coverage.points.find((r) => !r.unreadable)
+export const lastOf = (coverage: Coverage) => coverage.points.find((r) => !r.error)
 
 /** A target's newest finished backup that reads: the one its state rests on. */
 
@@ -107,7 +108,7 @@ export function CoverageRow({
 }) {
   const t = useT()
   const providers = toolsOf(coverage)
-  const unreadable = (coverage.unreadable?.length ?? 0) > 0
+  const unreadable = coverage.errors.length > 0
   return (
     <li className={cn(row, "flex-wrap")}>
       <div className={cn("flex min-w-0 flex-1 flex-col", action && "min-w-48")}>
@@ -118,7 +119,7 @@ export function CoverageRow({
           className={cn("type-meta text-muted-foreground", !detail && !unreadable && "truncate")}
         >
           {unreadable
-            ? t("backups.unreadable", (coverage.unreadable ?? []).join(", "))
+            ? t("backups.unreadable", coverage.errors.map(subjectOf).join(", "))
             : (detail ?? (providers.length > 0 ? providers.join(", ") : t("backups.unscheduled")))}
         </span>
       </div>
@@ -185,7 +186,7 @@ function PointRow({
 /** What the provider says of a backup, or why it cannot be read; a stalled one says so. */
 function PointNote({ run, stalled }: { run: Schemas.BackupRun; stalled: boolean }) {
   const t = useT()
-  const note = stalled ? t("db.backup.stalledNote") : (run.unreadable ?? run.message ?? "")
+  const note = stalled ? t("db.backup.stalledNote") : (run.error?.message ?? run.message ?? "")
   return (
     <span
       className={cn(
@@ -210,8 +211,8 @@ function PointOutcome({ run, stalled }: { run: Schemas.BackupRun; stalled: boole
 
 export function ProviderNotes({ data }: { data: Schemas.ProjectBackups }) {
   const t = useT()
-  const installed = data.providers.filter((p) => p.state === "installed")
-  const refused = data.providers.filter((p) => p.state === "refused")
+  const installed = data.providers.filter((p) => !p.error)
+  const refused = data.providers.filter((p) => isRefused(p.error))
   return (
     <>
       {installed.length === 0 && refused.length === 0 ? (

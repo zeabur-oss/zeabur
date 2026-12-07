@@ -109,7 +109,7 @@ mod tests {
         );
         assert_eq!(classes[0]["bindingMode"], "WaitForFirstConsumer");
         assert_eq!(classes[0]["origin"]["kind"], "StorageClass");
-        assert_eq!(body["unreadable"], json!([]));
+        assert_eq!(body["errors"], json!([]));
     }
 
     #[tokio::test]
@@ -141,16 +141,13 @@ mod tests {
         });
         let body = storage(&cluster).await;
         assert_eq!(body["classes"], json!([]));
-        let refused: Vec<&str> = body["unreadable"]
+        let refused: Vec<&str> = body["errors"]
             .as_array()
             .unwrap()
             .iter()
-            .map(|u| u["resource"].as_str().unwrap())
+            .map(|u| u["details"]["kind"].as_str().unwrap())
             .collect();
-        assert_eq!(
-            refused,
-            ["storageclasses.storage.k8s.io", "persistentvolumes"]
-        );
+        assert_eq!(refused, ["storageclasses", "persistentvolumes"]);
         let claims = body["claims"].as_array().unwrap();
         assert_eq!(claims.len(), 2);
         assert!(claims.iter().all(|c| c.get("pinned").is_none()));

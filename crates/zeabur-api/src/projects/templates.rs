@@ -9,7 +9,6 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::Deserialize;
 use serde_json::Value;
-use sha2::{Digest as _, Sha256};
 use zeabur_catalog::{Catalog, RenderError, RenderOptions};
 use zeabur_core::problem::{Kind, Problem, ProblemAt};
 use zeabur_kube::k8s_openapi::api::core::v1::ConfigMap;
@@ -21,12 +20,10 @@ use crate::error::ApiError;
 /// The template a `pageServer` change deploys.
 pub(crate) const PAGE_SERVER_TEMPLATE: &str = "error-pages";
 
-/// A request with its templates opened, and the digest of what they rendered.
+/// A request with its templates opened.
 #[derive(Debug)]
 pub(crate) struct Opened {
     pub(crate) request: PlanRequest,
-    /// SHA-256 of the rendered objects, in hex; `None` when the request has no template.
-    pub(crate) digest: Option<String>,
     /// Each template that runs on some architectures only.
     pub(crate) placements: Vec<Placement>,
 }
@@ -101,13 +98,11 @@ pub(crate) fn open(
     {
         return Ok(Opened {
             request,
-            digest: None,
             placements: Vec::new(),
         });
     }
     let mut changes = Vec::with_capacity(request.changes.len());
     let mut placements = Vec::new();
-    let mut digest = Sha256::new();
     for (index, change) in request.changes.into_iter().enumerate() {
         let objects = if let Change::Template(template) = &change {
             let inputs = &template.inputs;
@@ -158,9 +153,6 @@ pub(crate) fn open(
                     format!("Zeabur could not write a template's object as YAML: {e}"),
                 ))
             })?;
-            digest.update(yaml.len().to_string());
-            digest.update(":");
-            digest.update(&yaml);
             changes.push(Change::Create {
                 // Opened from `yaml`, so the raw `object` stays empty.
                 object: Value::Null,
@@ -170,7 +162,6 @@ pub(crate) fn open(
     }
     Ok(Opened {
         request: PlanRequest { changes },
-        digest: Some(hex::encode(digest.finalize())),
         placements,
     })
 }
@@ -260,28 +251,6 @@ fn at(change: usize, problem: Problem) -> ApiError {
         }),
         ..problem
     })
-}
-
-/// [`open`], for a plan whose templates rendered `planned`.
-///
-/// # Errors
-///
-/// As [`open`], and `409` when the templates now render other objects.
-pub(crate) fn open_as_planned(
-    catalog: &Catalog,
-    namespace: &str,
-    cluster_issuer: Option<&str>,
-    request: PlanRequest,
-    planned: Option<&str>,
-) -> Result<PlanRequest, ApiError> {
-    let opened = open(catalog, namespace, cluster_issuer, request)?;
-    if opened.digest.as_deref() != planned {
-        return Err(ApiError::from(Problem::new(
-            Kind::Changed,
-            "A template in this plan changed after the plan was made.",
-        )));
-    }
-    Ok(opened.request)
 }
 
 /// The catalog renders any kind, so its objects stay raw `Value`s.

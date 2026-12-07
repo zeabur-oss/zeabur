@@ -272,7 +272,7 @@ mod tests {
         let (status, answer) =
             send(&app, "GET", "/api/v1/projects/shop/recommendations", None).await;
         assert_eq!(status, StatusCode::OK, "{answer}");
-        assert_eq!(answer["state"], "not-installed");
+        assert_eq!(crate::read_error(&answer), "NotFound");
         assert_eq!(answer["measured"], json!([]));
         assert_eq!(answer["unmeasured"], json!([]));
     }
@@ -297,7 +297,7 @@ mod tests {
         let (status, answer) =
             send(&app, "GET", "/api/v1/projects/shop/recommendations", None).await;
         assert_eq!(status, StatusCode::OK, "{answer}");
-        assert_eq!(answer["state"], "installed");
+        assert_eq!(crate::read_error(&answer), "");
         assert_eq!(
             answer["measured"][0]["workload"],
             json!({"kind": "Deployment", "name": "web"})

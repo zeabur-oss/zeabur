@@ -128,7 +128,7 @@ export function Layers({
   fixLead?: string
   action?: ReactNode
   evidence?: Schemas.Evidence[]
-  fields?: Schemas.FieldCause[]
+  fields?: Schemas.StatusCause[]
   lastSeen?: string | null
   children?: ReactNode
 }) {
@@ -205,7 +205,7 @@ function Evidence({
   fields,
 }: {
   evidence: Schemas.Evidence[]
-  fields: Schemas.FieldCause[]
+  fields: Schemas.StatusCause[]
 }) {
   return (
     <dl className="grid grid-cols-pairs gap-x-4 gap-y-1 font-mono text-xs">

@@ -15,7 +15,7 @@ mod tests {
     use zeabur_kube::{DynamicObject, NamespaceObjects, SecretSummary, ServedResource};
     use zeabur_telemetry::Feature;
 
-    use crate::common::send;
+    use crate::common::{apply_body, send};
     use crate::support::{TestApi, recorder, taken};
 
     const TRACE: &str = "/api/v1/projects/shop/services/deployment/web/trace";
@@ -178,7 +178,7 @@ mod tests {
             &app,
             "POST",
             "/api/v1/projects/shop/apply",
-            Some(&json!({"token": planned["token"]})),
+            Some(&apply_body(&fix["changes"], &planned)),
         )
         .await;
         assert_eq!(status, StatusCode::OK, "{applied}");
@@ -229,7 +229,7 @@ mod tests {
             "trace.address.elsewhere"
         );
         assert_eq!(domain["hops"][2]["status"], "unknown");
-        assert_eq!(trace["unreadable"][0]["resource"], "deployments.apps");
+        assert_eq!(trace["errors"][0]["details"]["kind"], "deployments");
     }
 
     #[tokio::test]

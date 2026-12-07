@@ -45,18 +45,16 @@ use futures_util::StreamExt as _;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use utoipa::ToSchema;
-use zeabur_core::problem::{Denied, Kind, Problem};
+use zeabur_core::problem::{Denied, Kind, Problem, Status};
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_kube::{Cluster, ClusterError, ResourceRef, ServedResource};
 use zeabur_model::readiness::{self, GenericStatus, Readiness};
-use zeabur_model::{ObjectReference, Provenance};
+use zeabur_model::{AccessReview, ObjectReference, Provenance};
 
 use crate::error::{ApiError, Problems, get_read, read_problem};
 use crate::extract::{Json, Path};
 use crate::handlers::Person;
-use crate::projects::namespace::Permission;
-use crate::views::UnreadableView;
 
 /// How many kinds are listed at the same time.
 const CONCURRENCY: usize = 8;
@@ -91,18 +89,6 @@ pub(crate) const CURATED: [(&str, &str); 15] = [
     ("autoscaling", "horizontalpodautoscalers"),
     ("policy", "poddisruptionbudgets"),
 ];
-
-/// Whether the person may list a kind, as a list answered.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
-pub enum ObjectAccess {
-    /// The list was answered.
-    Allowed,
-    /// The list was refused.
-    Denied,
-    /// Not listed: only reading it tells.
-    Unknown,
-}
 
 /// The parameters of the objects list (for the description; parsed by hand like
 /// [`crate::query`]).
@@ -174,8 +160,9 @@ pub struct ObjectKind {
     pub generated: bool,
     /// One of the kinds a project usually holds, read without being asked for.
     pub curated: bool,
-    /// Whether the person may list it.
-    pub access: ObjectAccess,
+    /// Whether the person may list it, as the list answered: neither allowed nor denied when it
+    /// was not listed.
+    pub access: AccessReview,
     /// Whether it was read in this answer; when `false`, `items` is empty and says nothing.
     pub listed: bool,
     /// By name; empty when not `listed`.
@@ -193,7 +180,7 @@ pub struct ObjectList {
     /// Every kind that controllers do not generate was read (`?all=true`).
     pub scanned: bool,
     /// Kinds the person may not list.
-    pub unreadable: Vec<UnreadableView>,
+    pub errors: Vec<Status>,
 }
 
 /// One object as YAML.
@@ -227,9 +214,9 @@ pub struct ObjectDocument {
     /// The tool that manages it, if any.
     pub provenance: Provenance,
     /// Whether you may change it: one `SelfSubjectAccessReview` of a `patch` on it.
-    pub can_edit: Permission,
+    pub can_edit: AccessReview,
     /// Whether you may delete it: one `SelfSubjectAccessReview` of a `delete` on it.
-    pub can_delete: Permission,
+    pub can_delete: AccessReview,
 }
 
 const fn segment(group: &str) -> &str {
@@ -265,7 +252,7 @@ fn summary(project: &str, resource: &ResourceRef, metadata: ObjectMeta) -> Objec
     }
 }
 
-fn unreadable(error: ClusterError, resource: &ResourceRef) -> Result<UnreadableView, ApiError> {
+fn unreadable(error: ClusterError, resource: &ResourceRef) -> Result<Status, ApiError> {
     error
         .into_unreadable(&resource.key())
         .map(Into::into)
@@ -352,7 +339,7 @@ pub(crate) async fn list(
                 kind: s.kind.clone(),
                 generated: GENERATED.contains(&pair),
                 curated: CURATED.contains(&pair),
-                access: ObjectAccess::Unknown,
+                access: AccessReview::default(),
                 listed: false,
                 items: Vec::new(),
             };
@@ -360,7 +347,7 @@ pub(crate) async fn list(
         })
         .collect();
     let wanted = |kind: &ObjectKind| {
-        kind.access != ObjectAccess::Denied
+        !kind.access.is_denied()
             && ((kind.curated && requested.is_empty())
                 || requested.contains(&key(&kind.group, &kind.resource))
                 || (all && !kind.generated))
@@ -397,12 +384,12 @@ pub(crate) async fn list(
                 objects.sort_by(|a, b| a.name.cmp(&b.name));
                 kind.items = objects;
                 kind.listed = true;
-                kind.access = ObjectAccess::Allowed;
+                kind.access = AccessReview::allowed();
             }
             Ok(None) => kind.listed = true,
             Err(error) => {
                 refused.push(unreadable(error, &resource)?);
-                kind.access = ObjectAccess::Denied;
+                kind.access = AccessReview::denied();
             }
         }
     }
@@ -414,7 +401,7 @@ pub(crate) async fn list(
         && lists_nothing(cluster, &project).await
     {
         return Err(ApiError::from(Problem {
-            kubernetes: refused.into_iter().next().map(|r| r.kubernetes),
+            kubernetes: refused.into_iter().next(),
             ..Problem::new(
                 Kind::Forbidden,
                 format!("You do not have permission to list anything in project {project}."),
@@ -426,7 +413,7 @@ pub(crate) async fn list(
         id: format!("projects/{project}/objects"),
         items: kinds.into_iter().map(|(k, _)| k).collect(),
         scanned: all,
-        unreadable: refused,
+        errors: refused,
     }))
 }
 
@@ -584,7 +571,7 @@ async fn may_change(
     resource: &ResourceRef,
     project: &str,
     name: &str,
-) -> (Permission, Permission) {
+) -> (AccessReview, AccessReview) {
     let review = |verb: &str| {
         Denied::new(
             verb,

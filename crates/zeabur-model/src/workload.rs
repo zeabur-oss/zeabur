@@ -33,7 +33,7 @@ pub struct PodSummary {
     pub reason: Option<String>,
     /// What that reason means, when Zeabur knows it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub cause: Option<crate::StatusCause>,
+    pub cause: Option<crate::PodCause>,
     /// When it was created.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub created_at: Option<Timestamp>,

@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::provenance::Provenance;
 use crate::source::ObjectReference;
-use crate::view_gap::ViewGap;
+use crate::status::Status;
 
 /// The application protocol a Service port speaks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -209,7 +209,7 @@ pub struct Route {
     /// what it says about hostnames and backends may be incomplete, and a change that could
     /// depend on them is refused.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub unread: Vec<ViewGap>,
+    pub errors: Vec<Status>,
     /// The tool that manages the Ingress, if any.
     pub provenance: Provenance,
     /// The Ingress object.

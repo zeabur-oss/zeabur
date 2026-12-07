@@ -15,7 +15,7 @@ mod tests {
     use zeabur_kube::{Identity, NamespaceObjects};
     use zeabur_telemetry::{Feature, Source};
 
-    use crate::common::send;
+    use crate::common::{apply_body, send};
     use crate::support::{Seen, TestApi, recorder, taken};
 
     fn cluster() -> MemoryCluster {
@@ -84,12 +84,12 @@ mod tests {
         planned
     }
 
-    async fn apply(app: &Router, planned: &Value) -> StatusCode {
+    async fn apply(app: &Router, changes: &Value, planned: &Value) -> StatusCode {
         send(
             app,
             "POST",
             "/api/v1/projects/shop/apply",
-            Some(&json!({"token": planned["token"]})),
+            Some(&apply_body(changes, planned)),
         )
         .await
         .0
@@ -98,7 +98,7 @@ mod tests {
     async fn used(changes: Value) -> Vec<Feature> {
         let (app, seen) = api(&cluster());
         let planned = plan(&app, &changes).await;
-        assert_eq!(apply(&app, &planned).await, StatusCode::OK);
+        assert_eq!(apply(&app, &changes, &planned).await, StatusCode::OK);
         taken(&seen)
     }
 
@@ -124,7 +124,7 @@ mod tests {
             app,
             "POST",
             "/api/v1/projects/shop/apply",
-            Some(&json!({"token": planned["token"], "via": via})),
+            Some(&json!({"changes": changes, "writes": apply_body(changes, &planned)["writes"], "via": via})),
         )
         .await;
         assert_eq!(status, StatusCode::OK, "{body}");
@@ -136,7 +136,7 @@ mod tests {
         let (app, seen) = api(&cluster());
         let planned = plan(&app, &changes).await;
         assert_eq!(taken(&seen), Vec::<Feature>::new());
-        assert_eq!(apply(&app, &planned).await, StatusCode::OK);
+        assert_eq!(apply(&app, &changes, &planned).await, StatusCode::OK);
         assert_eq!(taken(&seen), [Feature::ServiceCreated(Source::Image)]);
 
         let (app, seen) = api(&cluster());
@@ -151,11 +151,12 @@ mod tests {
     async fn nothing_is_sent_when_the_apply_fails() {
         let cluster = cluster();
         let (app, seen) = api(&cluster);
-        let planned = plan(&app, &json!([deployment()])).await;
+        let changes = json!([deployment()]);
+        let planned = plan(&app, &changes).await;
         cluster.update(|s| {
             s.forbidden_writes.insert("Deployment/api".to_owned());
         });
-        assert_ne!(apply(&app, &planned).await, StatusCode::OK);
+        assert_ne!(apply(&app, &changes, &planned).await, StatusCode::OK);
         assert_eq!(taken(&seen), Vec::<Feature>::new());
     }
 
@@ -177,7 +178,7 @@ mod tests {
                 "hostname": "web.apps.example.com"}]);
             let planned = plan(&app, &add).await;
             let before = cluster.inspect(|s| s.object_reads).unwrap();
-            assert_eq!(apply(&app, &planned).await, StatusCode::OK);
+            assert_eq!(apply(&app, &add, &planned).await, StatusCode::OK);
             cluster.inspect(|s| s.object_reads).unwrap() - before
         };
         let used: zeabur_api::used::Used = std::sync::Arc::new(|_| {});

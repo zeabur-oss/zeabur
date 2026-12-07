@@ -179,7 +179,7 @@ mod tests {
         .await;
         assert_eq!(status, StatusCode::OK, "{list}");
         assert_eq!(list["items"].as_array().unwrap().len(), 1);
-        assert_eq!(list["unreadable"][0]["resource"], "nodes");
+        assert_eq!(list["errors"][0]["details"]["kind"], "nodes");
     }
 
     #[tokio::test]
@@ -198,6 +198,6 @@ mod tests {
         let (status, list) = send(&app(&cluster), "GET", "/api/v1/cluster/incidents", None).await;
         assert_eq!(status, StatusCode::OK, "{list}");
         assert_eq!(list["items"], json!([]));
-        assert_eq!(list["unreadable"], json!([]));
+        assert_eq!(list["errors"], json!([]));
     }
 }

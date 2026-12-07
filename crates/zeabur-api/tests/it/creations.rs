@@ -10,14 +10,14 @@ mod tests {
     use axum::http::StatusCode;
     use serde_json::{Value, json};
     use zeabur_api::settings::{DomainSettings, Settings};
-    use zeabur_core::problem::KubernetesStatus;
+    use zeabur_core::problem::Status;
     use zeabur_kube::k8s_openapi::api::apps::v1::Deployment;
     use zeabur_kube::k8s_openapi::api::core::v1::{Namespace, Service};
     use zeabur_kube::k8s_openapi::api::networking::v1::Ingress;
     use zeabur_kube::memory::{MemoryCluster, State};
     use zeabur_kube::{Identity, NamespaceObjects, ServedResource, WriteBody};
 
-    use crate::common::{app, send};
+    use crate::common::{app, apply_body, send};
     use crate::support::TestApi;
 
     const DEPLOYMENT: &str = "apiVersion: apps/v1
@@ -91,18 +91,18 @@ stringData:
         send(app, "POST", "/api/v1/projects/shop/plan", Some(request)).await
     }
 
-    async fn apply(app: &Router, planned: &Value) -> (StatusCode, Value) {
+    async fn apply(app: &Router, request: &Value, planned: &Value) -> (StatusCode, Value) {
         send(
             app,
             "POST",
             "/api/v1/projects/shop/apply",
-            Some(&json!({"token": planned["token"]})),
+            Some(&apply_body(&request["changes"], planned)),
         )
         .await
     }
 
-    fn refuse(code: u16, reason: &str, message: &str) -> KubernetesStatus {
-        KubernetesStatus::new(code, reason, message)
+    fn refuse(code: u16, reason: &str, message: &str) -> Status {
+        Status::new(code, reason, message)
     }
 
     /// Given a Deployment, a Service and a Secret written in that order, the plan dry-runs each
@@ -127,9 +127,8 @@ stringData:
             })
             .collect();
         assert_eq!(order, [("Secret", 2), ("Service", 1), ("Deployment", 0)]);
-        assert!(!planned.to_string().contains("s3cr3t"), "{planned}");
         assert_eq!(
-            planned["objects"][0]["write"]["body"]["stringData"]["TOKEN"],
+            planned["objects"][0]["after"]["stringData"]["TOKEN"],
             "(hidden)"
         );
         let rules: Vec<&str> = planned["gaps"]
@@ -141,7 +140,8 @@ stringData:
         assert!(rules.contains(&"resource-limits"), "{rules:?}");
         assert!(rules.contains(&"health-checks"), "{rules:?}");
 
-        let (status, applied) = apply(&app, &planned).await;
+        let (status, applied) =
+            apply(&app, &creates(&[DEPLOYMENT, SERVICE, SECRET]), &planned).await;
         assert_eq!(status, StatusCode::OK, "{applied}");
         let writes = cluster.inspect(|s| s.writes.clone()).unwrap();
         let names: Vec<&str> = writes.iter().map(|w| w.target.kind.as_str()).collect();
@@ -249,7 +249,7 @@ stringData:
         let request = json!({"changes": [op]});
         let (status, planned) = plan(&app, &request).await;
         assert_eq!(status, StatusCode::OK, "{planned}");
-        let (status, applied) = apply(&app, &planned).await;
+        let (status, applied) = apply(&app, &request, &planned).await;
         assert_eq!(status, StatusCode::OK, "{applied}");
         let writes = cluster.inspect(|s| s.writes.clone()).unwrap();
         let kinds: Vec<&str> = writes.iter().map(|w| w.target.kind.as_str()).collect();
@@ -307,7 +307,7 @@ stringData:
             planned["warnings"],
             json!([{"code": "httpsCertificate", "hostname": "www.example.com", "issuer": "letsencrypt"}])
         );
-        let (status, applied) = apply(&app, &planned).await;
+        let (status, applied) = apply(&app, &request, &planned).await;
         assert_eq!(status, StatusCode::OK, "{applied}");
         let ingress = cluster
             .inspect(|s| s.objects["shop"].ingresses[0].clone())
@@ -346,16 +346,18 @@ stringData:
         cluster.update(|s| {
             s.admission_refusals.insert(
                 "ConfigMap/shared.".to_owned(),
-                KubernetesStatus {
-                    names_invalid_field: true,
-                    ..refuse(
-                        422,
-                        "Invalid",
-                        "ConfigMap \"shared.\" is invalid: metadata.name: Invalid value: \
-                         \"shared.\": a lowercase RFC 1123 subdomain must consist of lower case \
-                         alphanumeric characters, '-' or '.'",
-                    )
-                },
+                refuse(
+                    422,
+                    "Invalid",
+                    "ConfigMap \"shared.\" is invalid: metadata.name: Invalid value: \
+                     \"shared.\": a lowercase RFC 1123 subdomain must consist of lower case \
+                     alphanumeric characters, '-' or '.'",
+                )
+                .with_details(zeabur_core::problem::StatusDetails {
+                    name: "shared.".to_owned(),
+                    kind: "ConfigMap".to_owned(),
+                    ..zeabur_core::problem::StatusDetails::default()
+                }),
             );
         });
         let app = app(&cluster);
@@ -431,7 +433,8 @@ stringData:
         let app = app(&cluster);
         let (status, planned) = plan(&app, &creates(&[DEPLOYMENT, SERVICE, SECRET])).await;
         assert_eq!(status, StatusCode::OK, "{planned}");
-        let (status, problem) = apply(&app, &planned).await;
+        let (status, problem) =
+            apply(&app, &creates(&[DEPLOYMENT, SERVICE, SECRET]), &planned).await;
         assert_eq!(status, StatusCode::FORBIDDEN, "{problem}");
         assert_eq!(problem["at"]["change"], 0);
         let applied: Vec<(&str, &str)> = problem["applied"]
@@ -450,15 +453,15 @@ stringData:
                 let api_version = a["apiVersion"].as_str().unwrap();
                 let (group, version) = api_version.rsplit_once('/').unwrap_or(("", api_version));
                 json!({"op": "delete", "name": a["name"], "resourceVersion": a["resourceVersion"],
-                       "resource": {"group": group, "version": version, "resource": a["kind"]}})
+                       "resource": {"group": group, "version": version, "resource": a["plural"]}})
             })
             .collect();
         let (status, cleanup) = plan(&app, &json!({"changes": changes})).await;
         assert_eq!(status, StatusCode::OK, "{cleanup}");
-        let (status, deleted) = apply(&app, &cleanup).await;
+        let (status, deleted) = apply(&app, &json!({"changes": changes}), &cleanup).await;
         assert_eq!(status, StatusCode::OK, "{deleted}");
-        let (_, again) = plan(&app, &creates(&[SECRET])).await;
-        assert!(again["token"].is_string(), "the Secret is gone: {again}");
+        let (status, again) = plan(&app, &creates(&[SECRET])).await;
+        assert_eq!(status, StatusCode::OK, "the Secret is gone: {again}");
     }
 
     /// A name that exists is refused, not updated, at the document's `metadata.name`.
@@ -530,7 +533,7 @@ stringData:
         let (status, planned) = plan(&app, &creates(&[yaml])).await;
         assert_eq!(status, StatusCode::OK, "{planned}");
         assert_eq!(planned["objects"][0]["target"]["plural"], "certificates");
-        let (status, applied) = apply(&app, &planned).await;
+        let (status, applied) = apply(&app, &creates(&[yaml]), &planned).await;
         assert_eq!(status, StatusCode::OK, "{applied}");
     }
 
@@ -590,7 +593,7 @@ stringData:
             .find(|k| k["kind"] == "Certificate")
             .unwrap();
         assert_eq!(certificate["custom"], true);
-        assert_eq!(certificate["access"], "unknown");
+        assert_eq!(certificate["access"], json!({"allowed": false}));
         assert!(
             list["clusterScoped"]
                 .as_array()

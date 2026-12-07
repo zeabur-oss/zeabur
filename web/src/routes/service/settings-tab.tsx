@@ -68,7 +68,7 @@ export function SettingsTab({
   project: string
   service: Service
   network: Network
-  unreadable: Schemas.UnreadableView[]
+  unreadable: Schemas.Status[]
   mode?: ServiceMode
   onMode: (mode?: ServiceMode) => void
 }) {
@@ -125,7 +125,7 @@ export function SettingsTab({
           ) : null}
           <Part id="storage">
             <div className="flex flex-col gap-4">
-              <RefusedKinds unreadable={refusedAmong(unreadable, refusedPlaces.claims)} />
+              <RefusedKinds errors={refusedAmong(unreadable, refusedPlaces.claims)} />
               <StorageTab project={project} service={service} />
             </div>
           </Part>

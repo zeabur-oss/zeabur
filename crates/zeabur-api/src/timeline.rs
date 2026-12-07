@@ -38,6 +38,7 @@ use axum::extract::State;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use utoipa::ToSchema;
+use zeabur_core::problem::Status;
 use zeabur_graph::{Snapshot, Workload};
 use zeabur_kube::k8s_openapi::api::apps::v1::{ControllerRevision, ReplicaSet};
 use zeabur_kube::k8s_openapi::api::core::v1::Pod;
@@ -53,7 +54,6 @@ use crate::handlers::{AppState, Person};
 use crate::incidents::allowed;
 use crate::projects::not_found;
 use crate::projects::writes::releases::History;
-use crate::views::UnreadableView;
 
 /// How many entries a timeline holds at most.
 pub(crate) const LIMIT: usize = 200;
@@ -174,7 +174,7 @@ pub struct Timeline {
     /// Older entries were left out.
     pub truncated: bool,
     /// Reads the person was refused; their entries are missing.
-    pub unreadable: Vec<UnreadableView>,
+    pub errors: Vec<Status>,
 }
 
 fn tool(entry: &ManagedFieldsEntry) -> ManagerTool {
@@ -596,7 +596,7 @@ pub(crate) fn newest(mut items: Vec<TimelineEntry>) -> (Vec<TimelineEntry>, bool
 pub(crate) async fn history(
     cluster: &dyn Cluster,
     project: &str,
-    unreadable: &mut Vec<UnreadableView>,
+    unreadable: &mut Vec<Status>,
 ) -> Result<History, ApiError> {
     let (replica_sets, revisions) = futures_util::join!(
         cluster.list::<ReplicaSet>(Some(project)),
@@ -621,7 +621,7 @@ pub(crate) async fn project(
 ) -> Result<Json<Timeline>, ApiError> {
     let cluster = cluster.as_ref();
     let read = crate::projects::read(cluster, &project, (state.clock)()).await?;
-    let mut unreadable = read.document.unreadable.clone();
+    let mut unreadable = read.document.errors.clone();
     let history = history(cluster, &project, &mut unreadable).await?;
     let sources = Sources {
         snapshot: &read.snapshot,
@@ -637,7 +637,7 @@ pub(crate) async fn project(
         id: format!("{}/timeline", id::project(&project)),
         items,
         truncated,
-        unreadable,
+        errors: unreadable,
     }))
 }
 
@@ -663,7 +663,7 @@ pub(crate) async fn service(
         .into_iter()
         .find(|w| w.kind() == workload_kind && w.name() == name)
         .ok_or_else(|| not_found(&project, workload_kind.as_str(), &name))?;
-    let mut unreadable = read.document.unreadable.clone();
+    let mut unreadable = read.document.errors.clone();
     let history = history(cluster, &project, &mut unreadable).await?;
     let sources = Sources {
         snapshot: &read.snapshot,
@@ -675,7 +675,7 @@ pub(crate) async fn service(
         id: format!("{}/timeline", id::service(&project, workload_kind, &name)),
         items,
         truncated,
-        unreadable,
+        errors: unreadable,
     }))
 }
 

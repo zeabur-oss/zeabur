@@ -220,7 +220,7 @@ export function ProjectsPage() {
               }
             />
           ) : (
-            <NoProjects denied={projects.data.canCreate === "denied"} />
+            <NoProjects denied={projects.data.canCreate.denied === true} />
           )}
           <HiddenProjects count={hidden} />
           <OtherSection items={items} />

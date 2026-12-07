@@ -82,7 +82,7 @@ export const projectUsage = (over: Partial<Schemas.ProjectUsage> = {}): Schemas.
   id: "shop",
   pods: [],
   state: "available",
-  unreadable: [],
+  errors: [],
   ...over,
 })
 
@@ -241,7 +241,7 @@ export const objectSummary = (
 })
 
 export const objectKind = (over: Partial<Schemas.ObjectKind> = {}): Schemas.ObjectKind => ({
-  access: "allowed",
+  access: { allowed: true },
   curated: false,
   generated: false,
   group: "",
@@ -257,7 +257,7 @@ export const objectList = (over: Partial<Schemas.ObjectList> = {}): Schemas.Obje
   id: "objects",
   items: [],
   scanned: true,
-  unreadable: [],
+  errors: [],
   ...over,
 })
 
@@ -293,8 +293,12 @@ export const projectBuilds = (
   builds: [],
   keelWebhook: "http://keel.test/webhook",
   runs: [],
-  state: "not-installed",
-  unreadable: [],
+  error: {
+    code: 404,
+    reason: "NotFound",
+    message: "the server could not find the requested resource",
+  },
+  errors: [],
   ...over,
 })
 

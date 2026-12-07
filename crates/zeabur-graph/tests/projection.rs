@@ -122,8 +122,13 @@ mod tests {
         let mut project = project(&snapshot(deployment(&json!([])), &json!({})));
         with_http_routes(&mut project, &[route]);
         let odd = project.route("odd").unwrap();
-        assert_eq!(odd.unread.len(), 1);
-        assert_eq!(odd.unread[0].path, "spec");
+        let fields: Vec<_> = odd
+            .errors
+            .iter()
+            .flat_map(zeabur_model::Status::causes)
+            .map(|c| c.field.as_str())
+            .collect();
+        assert_eq!(fields, ["spec"]);
     }
 
     #[test]

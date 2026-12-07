@@ -13,7 +13,7 @@
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use zeabur_kube::DynamicObject;
-use zeabur_model::ViewGap;
+use zeabur_model::Status;
 
 use crate::{Module, Read, filled, try_parsed};
 
@@ -61,7 +61,7 @@ pub struct Plan {
     pub applying: Vec<String>,
     /// Fields that could not be read, so a conclusion above is not known.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub unread: Vec<ViewGap>,
+    pub errors: Vec<Status>,
 }
 
 /// What system-upgrade-controller adds to the cluster's upgrades.
@@ -75,7 +75,7 @@ pub struct Upgrades {
 
 /// Each Plan's fields from its object, sorted by namespace and name.
 ///
-/// A Plan that does not read as its kind is one row with no fields and the reason in `unread`. One
+/// A Plan that does not read as its kind is one row with no fields and the reason in `errors`. One
 /// with no `status` is a Plan the controller has not reported on yet.
 #[must_use]
 pub fn plans(objects: &[DynamicObject]) -> Vec<Plan> {
@@ -91,9 +91,15 @@ fn plan(object: &DynamicObject) -> Plan {
         Ok(parsed) => parsed,
         Err(error) => {
             return Plan {
+                errors: vec![Status::invalid_field(
+                    VERSION,
+                    "Plan",
+                    &name,
+                    "",
+                    &error.error,
+                )],
                 namespace,
                 name,
-                unread: vec![ViewGap::unread(".", VERSION, &error.error)],
                 ..Plan::default()
             };
         }
@@ -106,7 +112,7 @@ fn plan(object: &DynamicObject) -> Plan {
         version: filled(parsed.spec.version.as_ref()),
         latest_version: filled(status.latest_version.as_ref()),
         applying: status.applying,
-        unread: Vec::new(),
+        errors: Vec::new(),
     }
 }
 
@@ -132,7 +138,7 @@ mod tests {
         assert_eq!(plans[0].latest_version.as_deref(), Some("v1.36.5-k3s1"));
         assert_eq!(plans[0].applying, ["node-1"]);
         assert!(plans[0].version.is_none());
-        assert_eq!(plans[0].unread, []);
+        assert_eq!(plans[0].errors, []);
     }
 
     #[test]
@@ -157,9 +163,9 @@ mod tests {
         let by_name = |name: &str| plans.iter().find(|p| p.name == name).unwrap();
         assert_eq!(by_name("new").version.as_deref(), Some("v1.36.5+k3s1"));
         assert_eq!(by_name("new").applying, Vec::<String>::new());
-        assert_eq!(by_name("new").unread, []);
+        assert_eq!(by_name("new").errors, []);
         for unreadable in [by_name("odd"), by_name("bare")] {
-            assert_eq!(unreadable.unread.len(), 1);
+            assert_eq!(unreadable.errors.len(), 1);
             assert_eq!(unreadable.namespace, "system-upgrade");
             assert_eq!(
                 (
@@ -184,7 +190,7 @@ mod tests {
         assert_eq!(plans[0].name, "k3s-agent");
         assert_eq!(plans[0].version.as_deref(), Some("v1.20.11+k3s1"));
         // An example has no `status`: the controller writes it.
-        assert_eq!(plans[0].unread, []);
+        assert_eq!(plans[0].errors, []);
     }
 
     #[test]
@@ -195,7 +201,7 @@ mod tests {
             "spec": {"channel": "c", "futureField": [1], "window": {"days": ["mon"]}},
             "status": {"latestVersion": "v1", "applying": [], "conditions": [{"type": "Complete", "status": "Maybe"}]}
         }))]);
-        assert_eq!(plans[0].unread, []);
+        assert_eq!(plans[0].errors, []);
         assert_eq!(plans[0].latest_version.as_deref(), Some("v1"));
     }
 }
