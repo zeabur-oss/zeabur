@@ -22,7 +22,7 @@ const reloaderState = (data?: Schemas.ConfigReloadView) => {
   if (!data) return undefined
   if (data.health == null) return "unknown"
   if (data.health === "ok") return "running"
-  return data.deployments.length === 0 ? "notInstalled" : "stopped"
+  return data.health === "idle" ? "notInstalled" : "stopped"
 }
 
 /** Whether Stakater Reloader replaces the service's pods when a ConfigMap or Secret it reads

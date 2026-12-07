@@ -19,7 +19,7 @@ const readyWord = {
   ok: "ready",
   fail: "notReady",
   warn: "notReady",
-  progress: "unknown",
+  progress: "notReady",
   idle: "unknown",
 } as const
 
