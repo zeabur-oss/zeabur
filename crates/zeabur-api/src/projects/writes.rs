@@ -766,7 +766,7 @@ async fn dry_run(
             dry_run: true,
             ..write.clone()
         };
-        if let Err(error) = cluster.write(&dry).await {
+        if let Err(error) = write_once(cluster, &reviewed.target, &dry).await {
             let problem = refused(cluster, namespace, &reviewed.target, write, error).await;
             return Err(ApiError::from(refusal(
                 problem,
@@ -796,8 +796,8 @@ async fn report_used(
     }
 }
 
-/// Writes `write`. kube-apiserver makes the `default` ServiceAccount of a new namespace on its
-/// own, and may be first; its token is then switched off by a patch.
+/// Writes or dry-runs `write`. kube-apiserver makes the `default` ServiceAccount of a new namespace
+/// on its own, and may be first; its token is then switched off by a patch.
 async fn write_once(
     cluster: &dyn Cluster,
     target: &Target,
