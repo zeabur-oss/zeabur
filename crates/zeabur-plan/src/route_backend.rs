@@ -125,6 +125,10 @@ pub(crate) trait RouteBackend: Sync {
     fn is_last_host(&self, object: &Value, hostname: &str) -> Result<bool, PlanError>;
 
     /// Sends `hostname` of route `name` to `to`, or stops its redirect when `to` is `None`.
+    #[expect(
+        clippy::disallowed_types,
+        reason = "a plan's working object is a Value edited by JSON Patch"
+    )]
     fn redirect(
         &self,
         planner: &mut Planner<'_>,
@@ -340,6 +344,10 @@ impl RouteBackend for TraefikIngress {
     }
 
     /// A Traefik `redirectRegex` Middleware the Ingress lists first. Needs Traefik.
+    #[expect(
+        clippy::disallowed_types,
+        reason = "a plan's working object is a Value edited by JSON Patch"
+    )]
     fn redirect(
         &self,
         planner: &mut Planner<'_>,
@@ -483,6 +491,10 @@ impl RouteBackend for GatewayApi {
     }
 
     /// A `RequestRedirect` filter, on a route of the hostname's own.
+    #[expect(
+        clippy::disallowed_types,
+        reason = "a plan's working object is a Value edited by JSON Patch"
+    )]
     fn redirect(
         &self,
         planner: &mut Planner<'_>,
