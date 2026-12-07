@@ -611,19 +611,27 @@ mod tests {
     }
 
     #[test]
-    fn a_finalizer_gone_from_either_of_two_objects_of_one_kind_and_name_changes_the_pins() {
-        let reviewed = forced(&terminating(), backups([&["a", "b"], &["a", "b"]])).unwrap();
-        for changed in [
-            backups([&["a"], &["a", "b"]]),
-            backups([&["a", "b"], &["a"]]),
-        ] {
-            let now = forced(&terminating(), changed).unwrap();
-            assert_ne!(
-                zeabur_plan::versions(&reviewed),
-                zeabur_plan::versions(&now),
-                "{now:?}"
-            );
-        }
+    fn each_of_two_objects_of_one_kind_and_name_tests_its_own_finalizers() {
+        let reviewed = forced(&terminating(), backups([&["a", "b"], &["a"]])).unwrap();
+        let tested: Vec<Value> = reviewed
+            .objects
+            .iter()
+            .filter_map(|o| match &o.write {
+                Write::Patch { operations } => operations
+                    .iter()
+                    .find(|op| op["op"] == "test" && op["path"] == "/metadata/finalizers")
+                    .map(|op| op["value"].clone()),
+                Write::Create { .. }
+                | Write::MergePatch { .. }
+                | Write::Delete { .. }
+                | Write::EphemeralContainers { .. } => None,
+            })
+            .collect();
+        assert_eq!(
+            tested,
+            vec![json!(["a", "b"]), json!(["a"])],
+            "{reviewed:?}"
+        );
     }
 
     #[test]

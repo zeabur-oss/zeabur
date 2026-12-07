@@ -243,6 +243,7 @@ pub fn builtin_resources() -> Vec<ServedResource> {
         r("", "persistentvolumeclaims", "PersistentVolumeClaim", true),
         r("", "pods", "Pod", true),
         r("", "secrets", "Secret", true),
+        r("", "serviceaccounts", "ServiceAccount", true),
         r("", "services", "Service", true),
         r("apps", "daemonsets", "DaemonSet", true),
         r("apps", "deployments", "Deployment", true),

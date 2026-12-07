@@ -35,10 +35,9 @@ use crate::access::Handoff;
 use crate::error::{ApiError, Problems};
 use crate::extract::{Json, Path, WebSocketUpgrade};
 use crate::handlers::{AppState, Credential, Person};
-use crate::plan_token::{self as token, TokenError};
+use crate::plan_token::{self as token, TokenError, token_problem};
 use crate::pods::exec::Terminal;
 use crate::projects::writes::terminal::{Planner, list_pods, local_mode, tools_plan};
-use crate::projects::writes::token_problem;
 use crate::tools::{CLUSTER_ADMIN, Scope, ToolsStatus};
 
 /// Sealed plans of this module start with this, so no other plan's token opens as one.

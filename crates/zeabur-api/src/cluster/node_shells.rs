@@ -38,9 +38,8 @@ use zeabur_plan::node_shell::{self as shell, NAMESPACE, NodeShell, ShellState};
 use crate::error::{ApiError, Problems, get_read, list_read, read_problem, review_refusal};
 use crate::extract::{Json, Path, WebSocketUpgrade};
 use crate::handlers::{AppState, Person};
-use crate::plan_token::{self as token, TokenError};
+use crate::plan_token::{self as token, TokenError, token_problem};
 use crate::pods::exec::{self, ServerFrame, Terminal};
-use crate::projects::writes::token_problem;
 
 /// Sealed plans of this module start with this, so no other plan's token opens as one.
 const PREFIX: &str = "s1.";

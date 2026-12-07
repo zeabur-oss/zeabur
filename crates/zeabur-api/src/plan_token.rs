@@ -1,17 +1,17 @@
-//! The plan token: what makes an apply carry out exactly the plan a person confirmed.
+//! The plan token of the cluster families, members and tools pods.
 //!
-//! A token is `v2.<sealed>`: the claims as JSON, encrypted and authenticated with AES-256-GCM
+//! It makes an apply carry out exactly the plan a person confirmed. Project plans have none:
+//! their apply takes the reviewed writes back (`projects::writes`).
+//!
+//! A token is `<prefix><sealed>`: the claims as JSON, encrypted and authenticated with AES-256-GCM
 //! [sp800-38d] under a key only the server holds, as an AEAD [rfc5116], then base64url without
-//! padding. The claims bind the person (user name and groups), the project, the request as made,
-//! the `resourceVersion` of every object it writes, when it was made (the restart annotation's
-//! value) and when it expires. Nothing is stored on the server: apply opens the token, checks the
-//! expiry, reads the project again, refuses when any of those objects changed, and computes the
-//! same writes from the claims.
+//! padding. Each family's claims bind the person, the request as made, the versions of the objects
+//! it writes and when it expires. Nothing is stored on the server.
 //!
 //! The claims are encrypted, not only signed, because the request may hold a Secret value the
 //! person typed: the token travels through the browser, its history and logs, and must not carry
-//! that value in a readable form. The version prefix is the associated data, so a token of
-//! another format never opens as this one.
+//! that value in a readable form. The prefix is the associated data, so a token of one family
+//! never opens as another's.
 //!
 //! [rfc5116]: https://www.rfc-editor.org/rfc/rfc5116
 //! [sp800-38d]: https://doi.org/10.6028/NIST.SP.800-38D
@@ -23,11 +23,11 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use zeabur_core::crypto::{RandomError, hmac_sha256, open, random, seal};
 use zeabur_core::problem::{Kind, Problem};
 use zeabur_kube::k8s_openapi::jiff::{RoundMode, SignedDuration, Timestamp, TimestampRound, Unit};
-pub use zeabur_plan::token::{Claims, LIFETIME_SECONDS};
 
 use crate::error::ApiError;
 
-const PREFIX: &str = "v2.";
+/// How long a plan may be applied after it was made, in seconds.
+pub const LIFETIME_SECONDS: i64 = 600;
 
 /// `now` to the whole second, as a plan records when it was made and an evidence bundle when it
 /// was read.
@@ -108,15 +108,6 @@ pub enum TokenError {
     Expired,
 }
 
-/// Seals `claims` into a token.
-///
-/// # Errors
-///
-/// When the system random number generator fails (each token has a fresh nonce).
-pub fn sign(key: &PlanKey, claims: &Claims) -> Result<String, RandomError> {
-    sign_as(key, PREFIX, claims)
-}
-
 /// Seals any claims under `prefix`, which is also the associated data: a token sealed under one
 /// prefix never opens under another.
 pub(crate) fn sign_as<T: serde::Serialize>(
@@ -143,66 +134,74 @@ pub(crate) fn open_as<T: serde::de::DeserializeOwned>(
     serde_json::from_slice(&json).map_err(|_e| TokenError::Malformed)
 }
 
-/// The claims of `token`, if it opens under `key` and has not expired at `now` (seconds since
-/// the Unix epoch).
-///
-/// # Errors
-///
-/// [`TokenError`].
-pub fn verify(key: &PlanKey, token: &str, now: i64) -> Result<Claims, TokenError> {
-    let claims: Claims = open_as(key, PREFIX, token)?;
-    if now >= claims.expires_at {
-        return Err(TokenError::Expired);
-    }
-    Ok(claims)
+/// The problem for a plan token that does not open.
+pub(crate) fn token_problem(error: TokenError) -> ApiError {
+    let kind = match error {
+        TokenError::Expired => Kind::PlanExpired,
+        TokenError::Altered | TokenError::Malformed => Kind::BadRequest,
+    };
+    let detail = match error {
+        TokenError::Expired => "The plan expired.",
+        TokenError::Altered => "The plan token was altered, or it is not from this server.",
+        TokenError::Malformed => "The plan token is malformed.",
+    };
+    let mut problem = Problem::new(kind, detail);
+    let (fix, key) = match error {
+        TokenError::Expired => (
+            "Plans last ten minutes. Make the plan again.",
+            zeabur_core::message::Message::new("problem.planExpired.fix.again")
+                .with("minutes", (LIFETIME_SECONDS / 60).to_string()),
+        ),
+        TokenError::Altered | TokenError::Malformed => (
+            "Make the plan again; a plan applies only with the token it came with, \
+             unchanged, on the server that made it.",
+            zeabur_core::message::Message::new("problem.badRequest.fix.planToken"),
+        ),
+    };
+    problem.fix_for_occasion(fix, key);
+    ApiError::from(problem)
 }
 
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeMap;
-
-    use zeabur_plan::{Change, DataEdit, DataKind, PlanRequest};
+    use serde::{Deserialize, Serialize};
 
     use super::*;
+
+    const PREFIX: &str = "t1.";
+
+    #[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
+    struct Claims {
+        person: String,
+        password: String,
+    }
 
     fn claims() -> Claims {
         Claims {
             person: "alice".to_owned(),
-            groups: vec!["dev".to_owned()],
-            project: "shop".to_owned(),
-            request: PlanRequest {
-                changes: Vec::new(),
-            },
-            versions: BTreeMap::from([("Deployment/web".to_owned(), "41".to_owned())]),
-            templates: None,
-            made_at: "2026-10-15T00:00:00Z".to_owned(),
-            expires_at: 1_000,
+            password: "s3cr3t-p4ssw0rd-value".to_owned(),
         }
     }
 
     #[test]
-    fn a_token_verifies_until_it_expires() {
+    fn a_token_opens_under_its_own_key_and_prefix_only() {
         let key = PlanKey::random().unwrap();
-        let token = sign(&key, &claims()).unwrap();
-        assert!(token.starts_with(PREFIX));
-        assert_eq!(verify(&key, &token, 999).unwrap(), claims());
-        assert_eq!(verify(&key, &token, 1_000), Err(TokenError::Expired));
-    }
-
-    #[test]
-    fn a_tampered_or_foreign_token_is_refused() {
-        let key = PlanKey::random().unwrap();
-        let token = sign(&key, &claims()).unwrap();
-        // A token from another key (another process).
+        let token = sign_as(&key, PREFIX, &claims()).unwrap();
+        assert_eq!(open_as::<Claims>(&key, PREFIX, &token).unwrap(), claims());
         let elsewhere = PlanKey::random().unwrap();
-        assert_eq!(verify(&elsewhere, &token, 0), Err(TokenError::Altered));
-        // Garbage, a wrong prefix, or a truncated token.
-        assert_eq!(verify(&key, "v2.abc", 0), Err(TokenError::Altered));
-        assert_eq!(verify(&key, "v2.!!", 0), Err(TokenError::Malformed));
-        assert_eq!(verify(&key, "nope", 0), Err(TokenError::Malformed));
-        let v1 = format!("v1.{}", token.strip_prefix(PREFIX).unwrap());
-        assert_eq!(verify(&key, &v1, 0), Err(TokenError::Malformed));
-        // Every single changed byte of the sealed part is caught.
+        assert_eq!(
+            open_as::<Claims>(&elsewhere, PREFIX, &token),
+            Err(TokenError::Altered)
+        );
+        let other = format!("t2.{}", token.strip_prefix(PREFIX).unwrap());
+        assert_eq!(
+            open_as::<Claims>(&key, "t2.", &other),
+            Err(TokenError::Altered)
+        );
+        assert_eq!(
+            open_as::<Claims>(&key, PREFIX, "nope"),
+            Err(TokenError::Malformed)
+        );
         let sealed = URL_SAFE_NO_PAD
             .decode(token.strip_prefix(PREFIX).unwrap())
             .unwrap();
@@ -213,7 +212,7 @@ mod tests {
             }
             let forged = format!("{PREFIX}{}", URL_SAFE_NO_PAD.encode(&altered));
             assert_eq!(
-                verify(&key, &forged, 0),
+                open_as::<Claims>(&key, PREFIX, &forged),
                 Err(TokenError::Altered),
                 "byte {i}"
             );
@@ -222,29 +221,13 @@ mod tests {
 
     #[test]
     fn a_secret_value_never_appears_in_the_token() {
-        let secret = "s3cr3t-p4ssw0rd-value";
-        let mut with_secret = claims();
-        with_secret.request = PlanRequest {
-            changes: vec![Change::Data {
-                kind: DataKind::Secret,
-                name: "db".to_owned(),
-                changes: vec![DataEdit {
-                    op: "set".to_owned(),
-                    key: "PASSWORD".to_owned(),
-                    value: Some(secret.to_owned()),
-                }],
-            }],
-        };
         let key = PlanKey::random().unwrap();
-        let token = sign(&key, &with_secret).unwrap();
+        let token = sign_as(&key, PREFIX, &claims()).unwrap();
         let bytes = URL_SAFE_NO_PAD
             .decode(token.strip_prefix(PREFIX).unwrap())
             .unwrap();
-        let needle = secret.as_bytes();
-        assert!(!bytes.windows(needle.len()).any(|w| w == needle));
-        assert!(!token.contains(secret));
-        // Nor in its base64 or in the other readable claims (person, project).
+        let needle = claims().password.into_bytes();
+        assert!(!bytes.windows(needle.len()).any(|w| w == needle.as_slice()));
         assert!(!bytes.windows(5).any(|w| w == b"alice"));
-        assert_eq!(verify(&key, &token, 0).unwrap(), with_secret);
     }
 }

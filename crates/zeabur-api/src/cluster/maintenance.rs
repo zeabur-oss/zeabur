@@ -29,8 +29,7 @@ use zeabur_kube::{
 use crate::error::{ApiError, Problems, get_read, read_problem};
 use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Person};
-use crate::plan_token::{self as token, TokenError};
-use crate::projects::writes::token_problem;
+use crate::plan_token::{self as token, TokenError, token_problem};
 
 /// Sealed plans of this module start with this, so no other plan's token opens as one.
 const PREFIX: &str = "d1.";

@@ -1,5 +1,8 @@
-//! A [`Cluster`] that notes every call it passes on, for the cost runs and for tests that must
-//! show a meaningful call was made or left out.
+//! A [`Cluster`] that notes every call it passes on.
+//!
+//! The cost runs use it, and so do tests that must show a meaningful call was made or left out. It
+//! can also lose the answer to the writes of one object, for tests of a write whose outcome is
+//! unknown.
 //!
 //! The log names semantic calls (`namespace_objects shop`), not HTTP requests. One call can send
 //! several requests and another none; the cost run counts the requests where the server sees them.
@@ -17,16 +20,17 @@ use zeabur_core::problem::Denied;
 
 use crate::objects::{AccessRules, ResourceRef, ServedResource};
 use crate::port::{
-    Answer, Cluster, ClusterEvents, ClusterFacts, ClusterPods, ExecRequest, ExecSession,
-    ExecStream, ExitStatus, Identity, IssuedToken, LogLines, LogOptions, NamespaceObjects,
-    ObjectStates, RawList, ServicePort, WriteRequest, Written,
+    Answer, Cluster, ClusterError, ClusterEvents, ClusterFacts, ClusterPods, ExecRequest,
+    ExecSession, ExecStream, ExitStatus, Identity, IssuedToken, LogLines, LogOptions,
+    NamespaceObjects, ObjectStates, RawList, ServicePort, WriteRequest, Written,
 };
 
-/// Wraps a [`Cluster`] and logs each call made through it.
-#[derive(Debug)]
+/// Wraps a [`Cluster`] and logs each call made through it; a clone shares the log.
+#[derive(Debug, Clone)]
 pub struct Recording<C> {
     inner: C,
     calls: Arc<Mutex<Vec<String>>>,
+    lost: Option<String>,
 }
 
 impl<C> Recording<C> {
@@ -35,6 +39,17 @@ impl<C> Recording<C> {
         Self {
             inner,
             calls: Arc::default(),
+            lost: None,
+        }
+    }
+
+    /// Sends each write (not a dry run) of the object `name` on, then loses its answer: the
+    /// caller gets [`ClusterError::Transport`], as when the connection drops after the request.
+    #[must_use]
+    pub fn losing_answers_to(self, name: &str) -> Self {
+        Self {
+            lost: Some(name.to_owned()),
+            ..self
         }
     }
 
@@ -297,7 +312,15 @@ impl<C: Cluster> Cluster for Recording<C> {
 
     fn write<'a>(&'a self, request: &'a WriteRequest) -> Answer<'a, Written> {
         self.note(format!("write {}", request.target.name));
-        self.inner.write(request)
+        if request.dry_run || self.lost.as_deref() != Some(request.target.name.as_str()) {
+            return self.inner.write(request);
+        }
+        Box::pin(async move {
+            self.inner.write(request).await?;
+            Err(ClusterError::Transport(
+                "the connection closed before the answer".to_owned(),
+            ))
+        })
     }
 
     fn proxy_get<'a>(

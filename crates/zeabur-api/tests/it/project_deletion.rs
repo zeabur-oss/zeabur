@@ -14,7 +14,7 @@ mod tests {
     use zeabur_kube::memory::{MemoryCluster, State};
     use zeabur_kube::{DynamicObject, NamespaceObjects, ServedResource};
 
-    use crate::common::{app, plan_and_apply, send};
+    use crate::common::{app, apply_body, plan_and_apply, send};
 
     fn namespace(name: &str, extra: &Value) -> Namespace {
         let mut object = json!({"apiVersion": "v1", "kind": "Namespace",
@@ -463,7 +463,10 @@ mod tests {
             &app,
             "POST",
             "/api/v1/projects/shop/apply",
-            Some(&json!({"token": planned["token"]})),
+            Some(&apply_body(
+                &json!([{"op": "forceDeleteProject"}]),
+                &planned,
+            )),
         )
         .await;
         assert_eq!(status, StatusCode::CONFLICT, "{problem}");

@@ -4,6 +4,7 @@
 // that was left open can try again; nothing is kept once it is closed.
 import { toast } from "sonner"
 
+import { applyPlan } from "@/api/apply"
 import { ApiError, localProblem, toProblem, type Problem, type Schemas } from "@/api/client"
 import * as zeabur from "@/api/zeabur"
 import { buildsQuery, refresh, refreshProject } from "@/api/queries"
@@ -68,7 +69,7 @@ export async function waitForToken(
 
 async function planAndApply(project: string, changes: Schemas.Change[]) {
   const plan = await zeabur.planProject(project, { changes })
-  await zeabur.applyProject(project, { token: plan.token })
+  await applyPlan(project, changes, plan)
 }
 
 export interface UploadStart {

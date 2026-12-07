@@ -26,7 +26,7 @@ use zeabur_kube::k8s_openapi::api::core::v1::Pod;
 use zeabur_kube::k8s_openapi::jiff::{SignedDuration, Timestamp};
 use zeabur_test_support::sandbox::{PERSON, Sandbox, create};
 
-use crate::common::send;
+use crate::common::{apply_body, send};
 
 /// Long enough for a node to pull an image.
 const WAIT: Duration = Duration::from_secs(180);
@@ -124,7 +124,7 @@ async fn plan_and_apply(app: &Router, project: &str, change: Value) -> Value {
         app,
         "POST",
         &format!("/api/v1/projects/{project}/apply"),
-        Some(&json!({"token": planned["token"]})),
+        Some(&apply_body(&json!([change]), &planned)),
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{applied}");

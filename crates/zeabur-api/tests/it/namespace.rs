@@ -459,6 +459,26 @@ mod tests {
         assert_eq!(status, StatusCode::NOT_FOUND);
     }
 
+    /// Given a cluster that refuses objects in a namespace that does not exist, when a new project
+    /// is applied, then the Namespace is written first and every write inside it is dry-run after
+    /// that and before it is sent.
+    #[tokio::test]
+    async fn a_new_projects_writes_are_each_dry_run_once_its_namespace_exists() {
+        let cluster = cluster();
+        cluster.update(|s| s.namespace_lifecycle = true);
+        let app = app(&cluster);
+        let (status, applied) = plan_and_apply(
+            &app,
+            "my-app",
+            json!([{"op": "createProject", "displayName": "My app"}]),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{applied}");
+        let (writes, dry_runs) = cluster.inspect(|s| (s.writes.len(), s.dry_runs)).unwrap();
+        assert!(writes > 1, "{applied}");
+        assert_eq!(dry_runs, writes, "every write is dry-run first");
+    }
+
     #[tokio::test]
     async fn a_new_project_is_one_created_namespace_with_the_label_and_shows_in_the_list() {
         let cluster = cluster();

@@ -17,7 +17,7 @@ mod tests {
     use zeabur_kube::memory::{MemoryCluster, State};
     use zeabur_kube::{Identity, NamespaceObjects, ServedResource, WriteBody};
 
-    use crate::common::{app, send};
+    use crate::common::{app, apply_body, send};
     use crate::support::TestApi;
 
     const IMAGE: &str = "zot.zot.svc:5000/shop/site:pending";
@@ -99,7 +99,7 @@ mod tests {
             app,
             "POST",
             "/api/v1/projects/shop/apply",
-            Some(&json!({"token": planned["token"]})),
+            Some(&apply_body(&request["changes"], &planned)),
         )
         .await;
         assert_eq!(status, StatusCode::OK, "{applied}");

@@ -2,10 +2,11 @@
 // to the outcome. Success names what changed and offers View (where to see it) or Undo (where the
 // change can be taken back, model/undo.ts). When the project moved on since the review and nothing
 // was written, the change is planned again and shown with what is new (replan.ts). Other failures
-// give the reason in plain words and, when the plan ran out, "Review again"; when Helm would undo
-// it, the kubectl terminal with `helm list` typed in.
+// give the reason in plain words; when Helm would undo it, the kubectl terminal with `helm list`
+// typed in.
 import { toast } from "sonner"
 
+import { applyPlan } from "@/api/apply"
 import { toProblem, type Schemas } from "@/api/client"
 import * as zeabur from "@/api/zeabur"
 import { refreshProject, refreshProjects } from "@/api/queries"
@@ -19,18 +20,15 @@ import { namespaceOps } from "@/model/project"
 /** Toasts with an action stay long enough to reach it. */
 const WITH_ACTION_MS = 10_000
 
-async function apply(project: string, token: string, via?: Schemas.Via) {
-  return await zeabur.applyProject(project, { token, via })
-}
-
 async function planAndApply(project: string, changes: Schemas.Change[]) {
   const plan = await zeabur.planProject(project, { changes })
-  return apply(project, plan.token)
+  return applyPlan(project, changes, plan)
 }
 
 export interface Confirmed {
   project: string
-  token: string
+  /** The plan the person confirmed. */
+  plan: Schemas.PlanResponse
   ask: PlanAsk
   t: Translate
   locale: Locale
@@ -51,10 +49,10 @@ export interface Confirmed {
 
 /** Applies a confirmed plan and reports the outcome in a toast. */
 export async function carryOut(confirmed: Confirmed): Promise<void> {
-  const { project, token, ask, t, locale, view, navigate } = confirmed
+  const { project, plan, ask, t, locale, view, navigate } = confirmed
   const id = toast.loading(t("plan.applying"), { description: ask.title })
   try {
-    const { applied } = await apply(project, token, ask.via)
+    const { applied } = await applyPlan(project, ask.changes, plan, ask.via)
     const undo = confirmed.undo?.(applied)
     markCreated(ask.changes)
     void refreshProject(project)
