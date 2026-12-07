@@ -90,7 +90,7 @@ pub fn read(url: &str) -> Option<GitRepository> {
 /// an access token for it needs. Nothing is fetched; `422` for an address Zeabur Builder does not
 /// take.
 #[utoipa::path(get, path = "/api/v1/git/repository", tag = "projects",
-    operation_id = "readGitRepository",
+    operation_id = "inspectGitRepository",
     params(RepositoryQuery),
     responses((status = 200, body = GitRepository), Problems<422>))]
 pub(crate) async fn repository(

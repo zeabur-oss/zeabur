@@ -308,7 +308,7 @@ export const capabilitiesQuery = queryOptions({
 export const gitRepositoryQuery = (url: string) =>
   queryOptions({
     queryKey: ["git-repository", url],
-    queryFn: async ({ signal }) => await zeabur.readGitRepository({ url }, { signal }),
+    queryFn: async ({ signal }) => await zeabur.inspectGitRepository({ url }, { signal }),
     staleTime: Infinity,
   })
 

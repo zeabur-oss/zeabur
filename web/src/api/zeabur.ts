@@ -12777,7 +12777,7 @@ export type GetTemplateReadmeParams = {
   language?: ReadmeLanguage
 }
 
-export type ReadGitRepositoryParams = {
+export type InspectGitRepositoryParams = {
   /**
    * `https://host/owner/repo(.git)`, `git@host:owner/repo.git` or
    * `ssh://git@host/owner/repo.git`.
@@ -14182,7 +14182,7 @@ export const getZeaburUpgrade = async (
   })
 }
 
-export const getReadGitRepositoryUrl = (params: ReadGitRepositoryParams) => {
+export const getInspectGitRepositoryUrl = (params: InspectGitRepositoryParams) => {
   const normalizedParams = new URLSearchParams()
 
   Object.entries(params || {}).forEach(([key, value]) => {
@@ -14203,11 +14203,11 @@ export const getReadGitRepositoryUrl = (params: ReadGitRepositoryParams) => {
 an access token for it needs. Nothing is fetched; `422` for an address Zeabur Builder does not
 take.
  */
-export const readGitRepository = async (
-  params: ReadGitRepositoryParams,
+export const inspectGitRepository = async (
+  params: InspectGitRepositoryParams,
   options?: Parameters<typeof zeaburFetch>[1],
 ): Promise<GitRepository> => {
-  return zeaburFetch<GitRepository>(getReadGitRepositoryUrl(params), {
+  return zeaburFetch<GitRepository>(getInspectGitRepositoryUrl(params), {
     ...options,
     method: "GET",
   })

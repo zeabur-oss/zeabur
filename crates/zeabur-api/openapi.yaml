@@ -1581,7 +1581,7 @@ paths:
         Reads a repository address as Zeabur Builder does: its host and path, and what a deploy key or
         an access token for it needs. Nothing is fetched; `422` for an address Zeabur Builder does not
         take.
-      operationId: readGitRepository
+      operationId: inspectGitRepository
       parameters:
       - name: url
         in: query
