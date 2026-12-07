@@ -215,6 +215,7 @@ test("a folder whose files cannot be counted can still be left undeleted", async
           {
             name: "uploads",
             s3Name: "uploads",
+            health: "ok",
             phase: "Ready",
             deletesContents: false,
             origin: origin("Bucket", "uploads"),
