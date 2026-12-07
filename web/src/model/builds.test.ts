@@ -7,6 +7,7 @@ import {
   builtContainers,
   durationOf,
   failureText,
+  notReadyMessage,
   reasonKey,
   repositoryOf,
   runsLatest,
@@ -159,6 +160,15 @@ describe("failureText", () => {
       "BuildReason",
     )
     expect(failureText(undefined, undefined)).toBeUndefined()
+  })
+})
+
+describe("notReadyMessage", () => {
+  test("only a Ready condition that is False speaks", () => {
+    const said = (status: string) => [{ type: "Ready", status, message: "pushing failed" }]
+    expect(notReadyMessage(build({ conditions: said("False") }))).toBe("pushing failed")
+    expect(notReadyMessage(build({ conditions: said("True") }))).toBeUndefined()
+    expect(notReadyMessage(build({ conditions: [] }))).toBeUndefined()
   })
 })
 

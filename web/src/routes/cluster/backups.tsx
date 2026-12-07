@@ -17,7 +17,7 @@ import { Ago } from "@/components/bits"
 import { ObjectName } from "@/components/backups"
 import { OpenComponentButton } from "@/components/component-installs"
 import { FormField, NumberInput } from "@/components/form-field"
-import { PlanDiffs, PlanFrame, writeAction } from "@/components/cluster-plan"
+import { ClusterWriteLines, PlanDiffs, PlanFrame, writeAction } from "@/components/cluster-plan"
 import { GateTip, gateOf } from "@/components/gate"
 import { LoadingRows } from "@/components/page"
 import { Problem } from "@/components/problem"
@@ -979,20 +979,16 @@ function PlanDialog({
 
 function Planned({ writes }: { writes: Schemas.ClusterWrite[] }) {
   const t = useT()
-  if (writes.length === 0) return <p>{t("clusterBackups.plan.nothing")}</p>
   return (
     <>
-      <ul className="flex flex-col gap-1">
-        {writes.map((w) => (
-          <li key={`${w.write.type}/${w.target.kind}/${w.target.namespace ?? ""}/${w.target.name}`}>
-            {t(`clusterBackups.plan.${writeAction(w)}`, writeThing(t, w))}
-          </li>
-        ))}
-      </ul>
+      <ClusterWriteLines
+        writes={writes}
+        line={(w) => t(`clusterBackups.plan.${writeAction(w)}`, writeThing(t, w))}
+      />
       {writes.some((w) => w.target.kind === "Secret") ? (
         <p className="type-meta text-muted-foreground">{t("clusterBackups.plan.keysHidden")}</p>
       ) : null}
-      <PlanDiffs writes={writes} />
+      {writes.length > 0 ? <PlanDiffs writes={writes} /> : null}
     </>
   )
 }
