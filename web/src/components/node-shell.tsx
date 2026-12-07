@@ -44,7 +44,6 @@ export function NodeShells({ node }: { node: string }) {
           <span className="sm:sr-only">{t("nodeShell.action")}</span>
         </Button>
       </Tooltip>
-      <ShellPods node={node} />
       {opening ? (
         <NodeShellDialog
           request={{ op: "open", node }}
@@ -54,6 +53,11 @@ export function NodeShells({ node }: { node: string }) {
       ) : null}
     </>
   )
+}
+
+/** The shell pods open on one node, for a cluster administrator. */
+export function NodeShellPods({ node }: { node: string }) {
+  return useClusterAdmin() ? <ShellPods node={node} /> : null
 }
 
 function ShellPods({ node }: { node: string }) {

@@ -10,7 +10,7 @@ import { LoadingRows } from "@/components/page"
 import { Problem } from "@/components/problem"
 import { StatusDot, StatusPill } from "@/components/status"
 import { NotRead } from "@/components/unreachable"
-import { NodeShells } from "@/components/node-shell"
+import { NodeShellPods, NodeShells } from "@/components/node-shell"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import {
   Popover,
@@ -540,6 +540,7 @@ function NodeRow({
           count
         />
       </div>
+      <NodeShellPods node={node.name} />
       <NodeDialog node={node.name} action={action} onClose={() => setAction(undefined)} />
       {metrics === "available" && !node.usage ? (
         <span className="sr-only">{t("cluster.noUsageYet")}</span>
