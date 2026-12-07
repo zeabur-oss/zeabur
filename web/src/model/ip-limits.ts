@@ -67,6 +67,37 @@ export function isUnchanged(was: Was, on: boolean, cidrs: string[]): boolean {
   return !on || cidrs.join() === was.cidrs.join()
 }
 
+/** The addresses an Ingress lets through now: `loading` until read, and `unknown` with the
+ * error when its Middleware cannot be read. */
+export type Allowed =
+  | { is: "known"; cidrs: string[] }
+  | { is: "loading" }
+  | { is: "unknown"; error: unknown }
+
+/** What the form has typed or switched; each part is unset until changed. */
+export interface AllowForm {
+  on?: boolean
+  text?: string
+}
+
+/** An Ingress's allow list as the form has it, and the change it asks for. A list that is not
+ * known changes nothing: it is not "on, empty". */
+export function allowOf(
+  ingress: { name: string; listed: boolean },
+  allowed: Allowed,
+  form: AllowForm,
+) {
+  const was = { on: ingress.listed, cidrs: allowed.is === "known" ? allowed.cidrs : [] }
+  const on = form.on ?? was.on
+  const text = form.text ?? was.cidrs.join("\n")
+  const cidrs = splitAddresses(text)
+  const changes =
+    allowed.is !== "known" || isUnchanged(was, on, cidrs)
+      ? []
+      : [allowChange(ingress.name, on, cidrs)]
+  return { on, text, cidrs, changes }
+}
+
 /** The change of an Ingress's allow list. */
 export function allowChange(ingress: string, on: boolean, cidrs: string[]): Schemas.Change {
   return {

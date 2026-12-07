@@ -2,6 +2,8 @@ import { describe, expect, test } from "bun:test"
 
 import {
   allowChange,
+  allowOf,
+  type Allowed,
   egressChange,
   isAddress,
   isUnchanged,
@@ -83,5 +85,28 @@ describe("the form of a limit", () => {
       enabled: false,
       cidrs: [],
     })
+  })
+})
+
+describe("allowOf", () => {
+  const listed = { name: "api", listed: true }
+
+  test("a list that cannot be read is unknown, not on and empty, and changes nothing", () => {
+    const allow = allowOf(listed, { is: "unknown", error: new Error("forbidden") }, {})
+    expect(allow.changes).toEqual([])
+    expect(allowOf(listed, { is: "unknown", error: undefined }, { on: false }).changes).toEqual([])
+  })
+
+  test("a list still loading changes nothing", () => {
+    expect(allowOf(listed, { is: "loading" }, { text: "203.0.113.0/24" }).changes).toEqual([])
+  })
+
+  test("a read list changes only when the form differs from it", () => {
+    const known: Allowed = { is: "known", cidrs: ["203.0.113.0/24"] }
+    expect(allowOf(listed, known, {}).changes).toEqual([])
+    expect(allowOf(listed, known, { on: false }).changes).toEqual([allowChange("api", false, [])])
+    expect(allowOf(listed, known, { text: "198.51.100.7/32" }).changes).toEqual([
+      allowChange("api", true, ["198.51.100.7/32"]),
+    ])
   })
 })

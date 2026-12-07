@@ -86,7 +86,10 @@ export function withAccess(route?: Schemas.Route): Schemas.Route | undefined {
   return route && (isGateway(route) || servedByTraefik(route)) ? route : undefined
 }
 
-/** Whether a row opens the access drawer. A rule without a host still has its Ingress's password
- * and allow list; an HTTPRoute has neither, and a redirect needs a host. */
-export const opensAccess = (route: Schemas.Route, host?: string | null) =>
-  Boolean(host) || !isGateway(route)
+/** A Traefik Middleware of the project, as the object reader addresses it. */
+export const middlewareAddress = (name: string) => ({
+  group: "traefik.io",
+  version: "v1alpha1",
+  resource: "middlewares",
+  name,
+})

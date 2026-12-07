@@ -4408,15 +4408,11 @@ export const en = {
   "issuers.staging": "Staging",
   "issuers.wildcards": "signs wildcard domains",
   "issuers.noWildcard": "no wildcard domains",
-  "domainAccess.open": (host: string) => `Access settings for ${host}`,
-  "domainAccess.title": (host: string) => `Access to ${host}`,
-  "domainAccess.planTitle": (host: string) => `Change access to ${host}`,
-  "domainAccess.lead": "Send visitors to another domain, or ask them for a password first.",
-  "domainAccess.leadAllow":
-    "Send visitors to another domain, ask them for a password, or let in only some IP addresses.",
+  "domainAccess.open": (host: string) => `Redirect for ${host}`,
+  "domainAccess.title": (host: string) => `Redirect for ${host}`,
+  "domainAccess.planTitle": (host: string) => `Change the redirect of ${host}`,
+  "domainAccess.lead": "Show the service on this domain, or send visitors to another domain.",
   "domainAccess.allow": "Only let in these IP addresses",
-  "domainAccess.allowShared": (hosts: string) =>
-    `This domain shares its settings with ${hosts}, so the same list applies there too.`,
   "domainAccess.allowed": "Some IPs only",
   "domainAccess.goes": (host: string) => `When someone opens ${host}`,
   "domainAccess.serve": (service: string) => `Show ${service}`,
@@ -4433,10 +4429,6 @@ export const en = {
   "domainAccess.password": "Ask for a password",
   "domainAccess.passwordHint":
     "Visitors enter a username and password before they see the service. Zeabur keeps only a hash of the password.",
-  "domainAccess.passwordShared": (hosts: string) =>
-    `The password also covers ${hosts}, because they share this Ingress.`,
-  "domainAccess.gatewayNoPassword":
-    "Gateway API has no filter that asks for a password, so this domain's HTTPRoute can't ask for one.",
   "domainAccess.gatewayMoves": (hosts: string) =>
     `A redirect applies to the whole HTTPRoute, so this domain moves to a route of its own. ${hosts} stay where they are.`,
   "domainAccess.passwordSet": "A password is set.",
@@ -4448,6 +4440,14 @@ export const en = {
   "domainAccess.nothing": "Nothing changed.",
   "domainAccess.redirects": "Redirects",
   "domainAccess.protected": "Password protected",
+  "domainAccess.theRedirect": "this domain's redirect",
+  "ingressAccess.heading": "Password and allowed IPs",
+  "ingressAccess.open": (name: string) => `Password and allowed IPs for ${name}`,
+  "ingressAccess.title": (name: string) => `Password and allowed IPs for ${name}`,
+  "ingressAccess.planTitle": (name: string) => `Change access to ${name}`,
+  "ingressAccess.lead": (hosts: string) => `They apply to every domain on this Ingress (${hosts}).`,
+  "ingressAccess.leadNoHost": "They apply to every request this Ingress serves.",
+  "ingressAccess.theList": "the allowed IPs",
   "domainPages.open": (host: string) => `Maintenance and error pages for ${host}`,
   "domainPages.title": (host: string) => `Maintenance and error pages for ${host}`,
   "domainPages.planTitle": (host: string) => `Change the pages of ${host}`,

@@ -81,7 +81,7 @@ Once the status is **Valid configuration**, open the address in a browser. Confi
 
 ## Side panel changes also go into the draft
 
-The certificate, redirect and password, and maintenance and error page side panels all end with an **Add to changes** button. These changes go into the same draft as added and renamed domains. The domain row shows **Changed**, with an **Undo** button beside it. Once you've finished editing, click **Review changes** at the bottom of the page, check the changes, and apply them together. For a single kind of change, the button names the action, such as **Add domain**. For multiple kinds, it says **Apply N changes**.
+The certificate, redirect, password and allowed IPs, and maintenance and error page side panels all end with an **Add to changes** button. These changes go into the same draft as added and renamed domains. The domain row shows **Changed**, with an **Undo** button beside it. Once you've finished editing, click **Review changes** at the bottom of the page, check the changes, and apply them together. For a single kind of change, the button names the action, such as **Add domain**. For multiple kinds, it says **Apply N changes**.
 
 If you change the same setting twice, the second change replaces the first. The draft keeps only the latest version.
 
@@ -160,13 +160,13 @@ If the domain is on a Gateway, the certificate is configured on the Gateway, and
 
 ## Redirect one domain to another
 
-You can set a redirect when the cluster serves domains with Traefik, or when the domain is on a Gateway. In the source domain's row, click **Access settings for app.example.com**, select **Send them to another domain**, and enter the **Domain to send them to**.
+You can set a redirect when the cluster serves domains with Traefik, or when the domain is on a Gateway. In the source domain's row, click **Redirect for app.example.com**, select **Send them to another domain**, and enter the **Domain to send them to**.
 
 Enter only the destination hostname, such as `www.example.com`. The redirect uses HTTPS and preserves the path: `app.example.com/docs` redirects to `https://www.example.com/docs`. The destination domain must already have its own DNS, route, and valid certificate.
 
 For **Redirect type**, choose **Temporary (302)** or **Permanent (301)**. Browsers remember permanent redirects and keep redirecting even after you turn them off, so test the destination with a temporary redirect first.
 
-![The access panel for app.example.com, with a choice between Show web and Send them to another domain, and Ask for a password below](../images/shots/domain-access.avif)
+![The redirect panel for app.example.com, with a choice between Show web and Send them to another domain](../images/shots/domain-access.avif)
 
 Click **Add to changes**, review and apply from the bottom of the page, then open the source domain to test it. The redirect only applies to this domain. Other domains on the same route still show the original service. Wildcard domains can't be a redirect's source or destination.
 
@@ -176,17 +176,17 @@ To turn off a redirect, select **Show web** (`web` is the service name) in the s
 
 ## Require a password for visitors
 
-In the domain row, click **Access settings for app.example.com**, turn on **Ask for a password**, and enter a **Username** and **Password**. The username can't contain spaces or colons. The password must be at least 8 characters and no more than 72 bytes. Only domains the cluster serves with Traefik can have a password. You can't currently set one here for domains on a Gateway.
+A password belongs to an Ingress, not to one domain. Under **Password and allowed IPs** below the domains, click the button in the Ingress's row, turn on **Ask for a password**, and enter a **Username** and **Password**. The username can't contain spaces or colons. The password must be at least 8 characters and no more than 72 bytes. Only domains the cluster serves with Traefik can have a password. You can't currently set one here for domains on a Gateway.
 
 <Callout type="warn">
 First, confirm that all protected domains use HTTPS. Over HTTP alone, the username and password travel in plain text.
 </Callout>
 
-The password applies to the entire route. If the panel lists domains such as `www.example.com` that share the same route, they require the same username and password. After adding, reviewing, and applying the change, open the address in a private browsing window. Confirm that it prompts for a password and shows the service after you enter it.
+The password applies to every domain on the Ingress, which the panel lists, so they all require the same username and password. After adding, reviewing, and applying the change, open the address in a private browsing window. Confirm that it prompts for a password and shows the service after you enter it.
 
-The cluster only stores the password's hash. If you forget the password, you must replace it. If a password is already set, click **Change** to replace the username and password. Turn off **Ask for a password** and apply the change to remove password protection from this route.
+The cluster only stores the password's hash. If you forget the password, you must replace it. If a password is already set, click **Change** to replace the username and password. Turn off **Ask for a password** and apply the change to remove password protection from this Ingress.
 
-Redirects run before password checks. If the source domain also has a redirect, visitors go straight to the destination without entering a password. To protect the destination, set a password in the destination domain's own panel.
+Redirects run before password checks. If the source domain also has a redirect, visitors go straight to the destination without entering a password. To protect the destination, set a password on the destination's Ingress.
 
 ## Rename domains, remove domains, and clean up DNS
 
@@ -198,7 +198,7 @@ For domain changes you haven't applied yet, click **Undo** in the row, or click 
 
 ## Verify the result
 
-In the service's **Networking** tab, under **Public domains**, each domain row shows its DNS and certificate status, along with the service and port under **Sends to**. For domains with a redirect or password, the button beside the domain shows the current setting.
+In the service's **Networking** tab, under **Public domains**, each domain row shows its DNS and certificate status, along with the service and port under **Sends to**. A domain with a redirect shows **Redirects**. Under **Password and allowed IPs**, each Ingress row shows **Password protected** or **Some IPs only** when they are set.
 
 ## Troubleshooting
 
@@ -207,7 +207,7 @@ In the service's **Networking** tab, under **Public domains**, each domain row s
 | No **Add domain** button | Check for a private address under **Private network**, then confirm that you have permission to change domains. |
 | **Points elsewhere** | Compare the DNS records with the destination shown on screen. A CDN or proxy in front of the cluster can also cause this status. In that case, confirm that the CDN's origin points to the cluster. |
 | DNS is correct, but the certificate stays pending or shows **Certificate failed** | Expand **cert-manager says**. Check the issuer and the DNS records or entry point settings needed for validation. |
-| No access button | An Ingress controller other than Traefik serves the domain. The Ingress controller is the cluster component that receives outside requests. Configure these settings in that component's own settings. |
+| No redirect button, and the Ingress isn't under **Password and allowed IPs** | An Ingress controller other than Traefik serves the domain. The Ingress controller is the cluster component that receives outside requests. Configure these settings in that component's own settings. |
 | **Not confirmed** status, or the browser can't connect | Check DNS, the entry address, service readiness, and connection rules, in that order. Zeabur OSS checks from inside the cluster, so its results may differ from your browser's. |
 
 To temporarily block visitors while keeping the domain and service, use [maintenance mode](./maintenance.mdx).

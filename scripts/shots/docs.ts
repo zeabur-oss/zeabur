@@ -839,7 +839,7 @@ test("ip-limit-form", async ({ page, shot }) => {
     waitUntil: "networkidle",
   })
   await expect(page.locator("main h1")).toBeVisible()
-  await page.locator('[data-testid="domain-access"]').first().click()
+  await page.locator('[data-testid="ingress-access"]').first().click()
   await expect(page.locator('[data-testid="domain-allow"]')).toBeVisible()
   await page.locator('[data-testid="domain-allow"] [data-slot="switch"]').click()
   await page.locator('[data-testid="domain-allow"] textarea').fill("203.0.113.0/24\n2001:db8::/32")

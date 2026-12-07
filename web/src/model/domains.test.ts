@@ -5,7 +5,6 @@ import {
   domainsLead,
   filterRoutes,
   isSslip,
-  opensAccess,
   plainFirst,
   recordsFor,
   wildcardFor,
@@ -155,20 +154,5 @@ describe("dnsSetup", () => {
     expect(
       dnsSetup("shop.example.com", check({ dns: "elsewhere", resolved: ["198.51.100.7"] })),
     ).toMatchObject({ as: "elsewhere", resolved: ["198.51.100.7"] })
-  })
-})
-
-describe("opensAccess", () => {
-  const of = (kind: "Ingress" | "HTTPRoute") =>
-    ({ name: "api", origin: { kind, name: "api" } }) as Schemas.Route
-
-  test("a rule without a host opens its Ingress's password and allow list", () => {
-    expect(opensAccess(of("Ingress"), undefined)).toBe(true)
-    expect(opensAccess(of("Ingress"), "app.example.com")).toBe(true)
-  })
-
-  test("an HTTPRoute rule without a host has nothing to open", () => {
-    expect(opensAccess(of("HTTPRoute"), undefined)).toBe(false)
-    expect(opensAccess(of("HTTPRoute"), "app.example.com")).toBe(true)
   })
 })
