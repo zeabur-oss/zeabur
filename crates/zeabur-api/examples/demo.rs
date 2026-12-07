@@ -86,7 +86,8 @@
 //! a node shell Bob left behind, which ended when its time ran out; a node shell's terminal is the
 //! in-memory cluster's echo shell, with a root prompt. `ZEABUR_DEMO_TOOLS=1` hands the session a
 //! made-up token, so the kubectl terminal is offered: a project's, and the whole cluster's from the
-//! Cluster page's header.
+//! Cluster page's header. `ZEABUR_DEMO_EDITED=1` adds Trivy Operator's `HelmChart` as Zeabur wrote
+//! it, with `.spec.version` changed by kubectl, so its plan shows the field conflict.
 //!
 //! Node maintenance: `vps-3` holds Zeabur itself, a bare pod (`lab/debug-toolbox`) and `shop`'s
 //! `db-0` on a local-path volume pinned to it, so the node list counts what a drain would move and
@@ -1296,6 +1297,7 @@ fn state() -> State {
         .chain(k8up())
         .chain(alerting())
         .chain(cluster_issuers())
+        .chain(edited_chart())
         .chain([helm_chart_config_crd()])
         .collect(),
         // The metrics store where Zeabur's recommendation installs it.
@@ -2500,6 +2502,20 @@ fn disks(objects: &mut BTreeMap<String, NamespaceObjects>) -> Vec<Value> {
 }
 
 /// k3s's own pods in kube-system.
+/// `ZEABUR_DEMO_EDITED`: Trivy Operator's `HelmChart`, whose version kubectl changed.
+fn edited_chart() -> Option<DynamicObject> {
+    std::env::var_os("ZEABUR_DEMO_EDITED")?;
+    Some(from(json!({
+        "apiVersion": "helm.cattle.io/v1", "kind": "HelmChart",
+        "metadata": {"name": "trivy-operator", "namespace": "kube-system", "managedFields": [
+            {"manager": "zeabur", "operation": "Apply", "apiVersion": "helm.cattle.io/v1",
+             "fieldsType": "FieldsV1", "fieldsV1": {"f:spec": {"f:chart": {}}}},
+            {"manager": "kubectl-edit", "operation": "Update", "apiVersion": "helm.cattle.io/v1",
+             "fieldsType": "FieldsV1", "fieldsV1": {"f:spec": {"f:version": {}}}}]},
+        "spec": {"chart": "trivy-operator", "version": "0.30.0", "targetNamespace": "trivy-system"}
+    })))
+}
+
 /// The `ClusterIssuers`: `letsencrypt` answers HTTP-01 challenges through Traefik, and
 /// `letsencrypt-dns` answers DNS-01 challenges through Cloudflare, which wildcard domains need.
 fn cluster_issuers() -> Vec<DynamicObject> {

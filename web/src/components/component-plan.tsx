@@ -24,7 +24,7 @@ import { StatusPill } from "@/components/status"
 import { YamlBlock } from "@/components/yaml"
 import { useT } from "@/i18n"
 import { kindName } from "@/i18n/kind-name"
-import { dismissInstall, installOf, installs, startInstall } from "@/lib/installs"
+import { type Install, dismissInstall, installOf, installs, startInstall } from "@/lib/installs"
 import { useNow } from "@/lib/page-visible"
 import { Alert, AlertDescription } from "@zeabur-oss/design-system/components/alert"
 import { Button } from "@zeabur-oss/design-system/components/button"
@@ -359,10 +359,7 @@ function useApplying(
   planned: Schemas.ComponentPlan | undefined,
 ) {
   const install = installOf(installs.useValue(), id)
-  const mine =
-    install?.action === action && install.values === values && install.takeOver === takeOver
-      ? install
-      : undefined
+  const mine = install && runs(install, action, values, takeOver) ? install : undefined
   const start = (version: string) => startInstall({ id, name, action, values, takeOver }, version)
   return {
     shown: mine?.plan ?? planned,
@@ -371,6 +368,13 @@ function useApplying(
     error: mine?.error,
   }
 }
+
+const runs = (
+  install: Install,
+  action: Schemas.ComponentAction,
+  values: Values,
+  takeOver: Schemas.TakeOver[],
+) => install.action === action && install.values === values && install.takeOver === takeOver
 
 /** The footer button of each action: before it starts, and while it runs. */
 const labels = {
