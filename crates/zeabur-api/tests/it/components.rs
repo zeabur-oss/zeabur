@@ -1360,6 +1360,38 @@ mod tests {
         assert_eq!(catalog["error"], "dns error: no such host");
     }
 
+    /// Asks for `catalog.json` and wakes whoever waits.
+    #[derive(Default)]
+    struct Asked(tokio::sync::Notify);
+
+    impl Fetch for Asked {
+        fn get(
+            &self,
+            url: String,
+            _etag: Option<String>,
+        ) -> BoxFuture<'_, Result<Fetched, String>> {
+            self.0.notify_one();
+            Box::pin(async move { Err(format!("{url}: not served")) })
+        }
+    }
+
+    #[tokio::test]
+    async fn the_in_cluster_server_reads_the_catalog_before_any_request() {
+        let cluster = cluster();
+        let asked = Arc::new(Asked::default());
+        let _app = TestApi::new(&cluster)
+            .with_settings(zeabur_api::Settings {
+                namespace: Some("zeabur".to_owned()),
+                ..zeabur_api::Settings::default()
+            })
+            .with_terminals(&cluster)
+            .with_catalog(Arc::<Asked>::clone(&asked))
+            .router();
+        tokio::time::timeout(std::time::Duration::from_secs(5), asked.0.notified())
+            .await
+            .expect("the catalog is read at start");
+    }
+
     /// The cluster of [`cluster`], serving CRDs, Deployments and ClusterRoles.
     fn cluster_with_crds() -> MemoryCluster {
         let cluster = cluster();
