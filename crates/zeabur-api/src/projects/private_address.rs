@@ -241,7 +241,11 @@ pub(crate) async fn get(
         notes.push(DraftNote::OtherPorts { ports: others });
     }
     Ok(Json(Draft {
-        changes: vec![Change::Create { object, yaml: None }],
+        changes: vec![Change::Create {
+            object,
+            yaml: None,
+            generate: BTreeMap::new(),
+        }],
         notes,
     }))
 }

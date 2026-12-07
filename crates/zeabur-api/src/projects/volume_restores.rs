@@ -234,7 +234,11 @@ pub(crate) async fn draft(
     let name = restore_name(&claim, now);
     let restore = |into| {
         k8up::restore(&schedule, &claim, &name, &form.snapshot, into)
-            .map(|object| Change::Create { object, yaml: None })
+            .map(|object| Change::Create {
+                object,
+                yaml: None,
+                generate: BTreeMap::new(),
+            })
             .map_err(|e| internal("K8up restore", &e))
     };
     let read = |e| read_problem(e, &format!("project {project}"), project_read(&project));
@@ -248,7 +252,11 @@ pub(crate) async fn draft(
             let object = serde_json::to_value(new_claim(&source, into, &form.snapshot))
                 .map_err(|e| internal("claim", &e))?;
             vec![
-                Change::Create { object, yaml: None },
+                Change::Create {
+                    object,
+                    yaml: None,
+                    generate: BTreeMap::new(),
+                },
                 restore(RestoreInto::NewClaim(into))?,
             ]
         }

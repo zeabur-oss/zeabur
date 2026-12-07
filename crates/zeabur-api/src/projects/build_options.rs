@@ -10,6 +10,8 @@
 //!
 //! Nothing is written.
 
+use std::collections::BTreeMap;
+
 use axum::extract::State;
 use serde::Deserialize;
 use utoipa::ToSchema;
@@ -82,7 +84,11 @@ fn secret_object(build: &str, secret: &str, set: &[NameValue]) -> Result<Change,
             format!("Zeabur could not write the Secret of the build variables: {e}"),
         ))
     })?;
-    Ok(Change::Create { object, yaml: None })
+    Ok(Change::Create {
+        object,
+        yaml: None,
+        generate: BTreeMap::new(),
+    })
 }
 
 /// The changes that give `build` the options of `form`.

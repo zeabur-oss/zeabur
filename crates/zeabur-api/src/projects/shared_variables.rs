@@ -89,5 +89,9 @@ pub(crate) async fn draft(
             format!("Zeabur could not write the group as JSON: {e}"),
         ))
     })?;
-    Ok(Json(Draft::of(vec![Change::Create { object, yaml: None }])))
+    Ok(Json(Draft::of(vec![Change::Create {
+        object,
+        yaml: None,
+        generate: BTreeMap::new(),
+    }])))
 }

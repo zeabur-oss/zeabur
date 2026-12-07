@@ -121,7 +121,8 @@ mod tests {
             .unwrap();
         assert_eq!(
             secret["fill"],
-            json!({"type": "generated", "template": "miniflux"}),
+            json!({"type": "random",
+                   "values": {"admin-password": {"bytes": 32, "encoding": "base64url"}}}),
             "{secret}"
         );
         let (status, applied) = send(

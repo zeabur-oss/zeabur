@@ -4,6 +4,7 @@
 //! that measures it. Both are changes of the plan, so the person sees them before the apply.
 
 use std::borrow::Cow;
+use std::collections::BTreeMap;
 
 use zeabur_core::problem::{Denied, Kind, Problem};
 use zeabur_kube::{Cluster, ClusterExt as _};
@@ -87,7 +88,11 @@ async fn created(
                 format!("Zeabur could not write the VerticalPodAutoscaler: {e}"),
             ))
         })?;
-        out.push(Change::Create { object, yaml: None });
+        out.push(Change::Create {
+            object,
+            yaml: None,
+            generate: BTreeMap::new(),
+        });
     }
     Ok(out)
 }

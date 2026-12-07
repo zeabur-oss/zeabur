@@ -7,6 +7,8 @@
 //!   `from` reach every pod of the project.
 //! - `GET /projects/{p}/network-policy/disallow?policy=`: delete that policy.
 
+use std::collections::BTreeMap;
+
 use axum::extract::RawQuery;
 use zeabur_core::problem::{Kind, Problem};
 use zeabur_model::kernel::dns::{is_dns_label, is_dns_subdomain};
@@ -69,6 +71,7 @@ pub(crate) async fn isolate(_person: Person, Path(project): Path<String>) -> Jso
     Json(Draft::of(vec![Change::Create {
         object: serde_json::to_value(project_policy(&project)).unwrap_or_default(),
         yaml: None,
+        generate: BTreeMap::new(),
     }]))
 }
 
@@ -93,6 +96,7 @@ pub(crate) async fn allow(
     Ok(Json(Draft::of(vec![Change::Create {
         object: serde_json::to_value(allow_from(&project, &from)).unwrap_or_default(),
         yaml: None,
+        generate: BTreeMap::new(),
     }])))
 }
 

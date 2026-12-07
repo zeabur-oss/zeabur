@@ -38,6 +38,17 @@ pub fn random<const N: usize>() -> Result<[u8; N], RandomError> {
     Ok(bytes)
 }
 
+/// `len` bytes from the system CSPRNG.
+///
+/// # Errors
+///
+/// When the random number generator fails.
+pub fn random_bytes(len: usize) -> Result<Vec<u8>, RandomError> {
+    let mut bytes = vec![0_u8; len];
+    aws_lc_rs::rand::fill(&mut bytes).map_err(|_unspecified| RandomError)?;
+    Ok(bytes)
+}
+
 /// A random token of `N` bytes, as lower-case hex (`2 * N` characters).
 ///
 /// # Errors

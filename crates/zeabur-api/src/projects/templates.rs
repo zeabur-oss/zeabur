@@ -13,11 +13,11 @@ use serde::Deserialize;
     reason = "templates render objects of any kind"
 )]
 use serde_json::Value;
-use zeabur_catalog::{Catalog, RenderError, RenderOptions, Template};
+use zeabur_catalog::{Catalog, Encoding, RenderError, RenderOptions, Template};
 use zeabur_core::problem::{Kind, Problem, ProblemAt};
 use zeabur_kube::k8s_openapi::api::core::v1::{ConfigMap, Secret};
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
-use zeabur_plan::{Change, ErrorPageHtml, FILLED_AT_APPLY, PlanRequest, Warning};
+use zeabur_plan::{Change, ErrorPageHtml, PlanRequest, Random, RandomEncoding, Warning};
 
 use crate::error::ApiError;
 
@@ -30,9 +30,6 @@ pub(crate) struct Opened {
     pub(crate) request: PlanRequest,
     /// Each template that runs on some architectures only.
     pub(crate) placements: Vec<Placement>,
-    /// The template of each opened change that creates a Secret of generated inputs, by the
-    /// change's index: the apply fills in their values ([`zeabur_plan::Fill::Generated`]).
-    pub(crate) generated: BTreeMap<usize, String>,
 }
 
 /// The architectures a template runs on, and whether its pods select them.
@@ -106,12 +103,10 @@ pub(crate) fn open(
         return Ok(Opened {
             request,
             placements: Vec::new(),
-            generated: BTreeMap::new(),
         });
     }
     let mut changes = Vec::with_capacity(request.changes.len());
     let mut placements = Vec::new();
-    let mut generated = BTreeMap::new();
     for (index, change) in request.changes.into_iter().enumerate() {
         let objects = if let Change::Template(template) = &change {
             let inputs = &template.inputs;
@@ -130,18 +125,7 @@ pub(crate) fn open(
             let offered = catalog
                 .template(&template.template)
                 .map_err(|e| problem(&e, index, &template.template))?;
-            for secret in generated_secrets(&offered) {
-                generated.insert(changes.len(), offered.id.clone());
-                changes.push(Change::Create {
-                    object: serde_json::to_value(&secret).map_err(|e| {
-                        ApiError::from(Problem::new(
-                            Kind::Internal,
-                            format!("Zeabur could not write a generated Secret: {e}"),
-                        ))
-                    })?,
-                    yaml: None,
-                });
-            }
+            changes.extend(generated_secrets(&offered)?);
             if !architectures.is_empty() {
                 placements.push(Placement {
                     template: template.template.clone(),
@@ -181,13 +165,13 @@ pub(crate) fn open(
                 // Opened from `yaml`, so the raw `object` stays empty.
                 object: Value::Null,
                 yaml: Some(yaml),
+                generate: BTreeMap::new(),
             });
         }
     }
     Ok(Opened {
         request: PlanRequest { changes },
         placements,
-        generated,
     })
 }
 
@@ -214,68 +198,47 @@ pub(crate) fn check_forms(catalog: &Catalog, request: &PlanRequest) -> Result<()
     Ok(())
 }
 
-/// A Secret for each name the generated inputs of `template` share, with the template's labels
-/// and a stand-in for each value.
-fn generated_secrets(template: &Template) -> Vec<Secret> {
+/// A create of a Secret for each name the generated inputs of `template` share, with the
+/// template's labels. The apply makes the values.
+fn generated_secrets(template: &Template) -> Result<Vec<Change>, ApiError> {
     template
         .generated_inputs()
         .into_iter()
-        .map(|(name, keys)| Secret {
-            metadata: ObjectMeta {
-                name: Some(name.to_owned()),
-                labels: Some(template.labels.clone()),
-                ..ObjectMeta::default()
-            },
-            type_: Some("Opaque".to_owned()),
-            string_data: Some(
-                keys.into_keys()
-                    .map(|key| (key.to_owned(), FILLED_AT_APPLY.to_owned()))
-                    .collect(),
-            ),
-            ..Secret::default()
-        })
-        .collect()
-}
-
-/// New values for the generated inputs of template `id` that Secret `secret` holds, by key. `keys`
-/// are the keys the plan left to the apply.
-///
-/// # Errors
-///
-/// `404` for a template Zeabur does not offer; `409` when the template's generated keys of the
-/// Secret are not `keys`, as when the template changed after the plan; `500` when the system
-/// random number generator fails.
-pub(crate) fn generated_values(
-    catalog: &Catalog,
-    id: &str,
-    secret: &str,
-    keys: &BTreeSet<String>,
-) -> Result<Vec<(String, String)>, ApiError> {
-    let template = catalog
-        .template(id)
-        .map_err(|e| ApiError::from(Problem::new(Kind::NotFound, e.to_string())))?;
-    let inputs = template.generated_inputs();
-    let wanted = inputs.get(secret).cloned().unwrap_or_default();
-    if !wanted.keys().copied().eq(keys.iter().map(String::as_str)) {
-        return Err(ApiError::from(Problem::new(
-            Kind::Conflict,
-            format!(
-                "Template {id} changed after the plan: Secret {secret} holds other generated \
-                 values now. Plan the change again."
-            ),
-        )));
-    }
-    wanted
-        .into_iter()
-        .map(|(key, how)| {
-            how.make()
-                .map(|value| (key.to_owned(), value))
-                .map_err(|e| {
-                    ApiError::from(Problem::new(
-                        Kind::Internal,
-                        format!("Zeabur could not make a generated value: {e}"),
-                    ))
+        .map(|(name, keys)| {
+            let secret = Secret {
+                metadata: ObjectMeta {
+                    name: Some(name.to_owned()),
+                    labels: Some(template.labels.clone()),
+                    ..ObjectMeta::default()
+                },
+                type_: Some("Opaque".to_owned()),
+                ..Secret::default()
+            };
+            let object = serde_json::to_value(&secret).map_err(|e| {
+                ApiError::from(Problem::new(
+                    Kind::Internal,
+                    format!("Zeabur could not write a generated Secret: {e}"),
+                ))
+            })?;
+            let generate = keys
+                .into_iter()
+                .map(|(key, how)| {
+                    let encoding = match how.encoding {
+                        Encoding::Base64url => RandomEncoding::Base64url,
+                        Encoding::Hex => RandomEncoding::Hex,
+                    };
+                    let random = Random {
+                        bytes: how.bytes,
+                        encoding,
+                    };
+                    (key.to_owned(), random)
                 })
+                .collect();
+            Ok(Change::Create {
+                object,
+                yaml: None,
+                generate,
+            })
         })
         .collect()
 }
@@ -478,25 +441,26 @@ mod tests {
     }
 
     #[test]
-    fn the_apply_makes_each_generated_value_the_plan_left_and_refuses_other_keys() {
+    fn a_generated_input_opens_as_a_secret_whose_value_the_apply_makes() {
         let catalog = fixture();
-        let keys = BTreeSet::from(["admin-password".to_owned()]);
-        let made = generated_values(&catalog, "miniflux", "miniflux-secrets", &keys).unwrap();
-        let again = generated_values(&catalog, "miniflux", "miniflux-secrets", &keys).unwrap();
-        assert_eq!(made.len(), 1);
-        assert_eq!(made[0].0, "admin-password");
-        assert_ne!(made[0].1, FILLED_AT_APPLY);
-        assert_ne!(made, again);
-        let other = BTreeSet::from(["password".to_owned()]);
-        for (case, name, keys) in [
-            ("other keys", "miniflux-secrets", &other),
-            ("another Secret", "old-secrets", &keys),
-        ] {
-            let problem = generated_values(&catalog, "miniflux", name, keys)
-                .unwrap_err()
-                .0;
-            assert_eq!(problem.kind, Kind::Conflict, "{case}");
-        }
+        let request: PlanRequest = serde_json::from_value(json!({"changes": [
+            {"op": "template", "template": "miniflux",
+             "revision": catalog.template("miniflux").unwrap().revision,
+             "domain": "rss.example.com"},
+        ]}))
+        .unwrap();
+        let opened = open(&catalog, "shop", Some("letsencrypt"), request).unwrap();
+        let Some(Change::Create {
+            object, generate, ..
+        }) = opened.request.changes.first()
+        else {
+            panic!("no create first: {:?}", opened.request.changes);
+        };
+        assert_eq!(object["kind"], "Secret");
+        assert_eq!(object["metadata"]["name"], "miniflux-secrets");
+        assert_eq!(object.get("stringData"), None);
+        let keys: Vec<&str> = generate.keys().map(String::as_str).collect();
+        assert_eq!(keys, ["admin-password"]);
     }
 
     /// `zeaburctl templates export` prints what the web interface's plan writes: its Secrets and
@@ -526,10 +490,9 @@ mod tests {
             })],
         };
         check_forms(&catalog, &request).unwrap();
-        let opened = open(&catalog, "shop", Some("letsencrypt"), request).unwrap();
-        let generated: Vec<&str> = opened.generated.values().map(String::as_str).collect();
-        assert_eq!(generated, ["wordpress"]);
-        let opened = opened.request;
+        let opened = open(&catalog, "shop", Some("letsencrypt"), request)
+            .unwrap()
+            .request;
         let kinds: Vec<zeabur_plan::ServedKind> = exported
             .iter()
             .map(|o| {
@@ -575,7 +538,7 @@ mod tests {
             .map(|mut o| {
                 if let Some(data) = o.get_mut("stringData").and_then(Value::as_object_mut) {
                     for value in data.values_mut() {
-                        *value = json!(FILLED_AT_APPLY);
+                        *value = json!(zeabur_plan::FILLED_AT_APPLY);
                     }
                 }
                 (key(&o), o)
