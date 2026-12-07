@@ -30,7 +30,7 @@ export function NetworkSettings({ project }: { project: string }) {
   }
   if (!reach) return null
   return (
-    <section id="network">
+    <section>
       <SectionLabel>{t("network.title")}</SectionLabel>
       <Card variant="list">
         <CardRow
