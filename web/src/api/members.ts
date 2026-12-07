@@ -24,7 +24,7 @@ export type SetupLink = Schemas.SetupLinkView
 export type MemberChange = Schemas.MemberChange
 type MemberPlan = Schemas.MemberPlan
 
-/** The objects a change to the members writes, and the token that applies them; writes nothing. */
+/** The objects a change to the members writes; writes nothing. */
 export const memberPlanQuery = (change: MemberChange) =>
   queryOptions({
     queryKey: ["member-plan", change],
@@ -33,8 +33,12 @@ export const memberPlanQuery = (change: MemberChange) =>
     ...reviewOnce,
   })
 
-export async function applyMemberChange(token: string): Promise<Schemas.MemberApplied> {
-  return await zeabur.applyMemberChange({ token })
+/** Applies the writes a plan of `change` returned. */
+export async function applyMemberChange(
+  change: MemberChange,
+  writes: Schemas.ClusterWrite[],
+): Promise<Schemas.MemberApplied> {
+  return await zeabur.applyMemberChange({ change, writes })
 }
 
 export async function revokeInvitation(name: string): Promise<void> {

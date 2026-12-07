@@ -217,12 +217,6 @@ fn token(name: &str) -> Result<String, ApiError> {
     Ok(format!("{name}.{}", URL_SAFE_NO_PAD.encode(secret)))
 }
 
-/// `sha256:<hex>` of a token, as Zeabur Identity compares it.
-#[must_use]
-pub(crate) fn token_hash(token: &str) -> String {
-    zeabur_identity_api::token_hash(token.as_bytes())
-}
-
 /// The link that redeems `token`: the token in the fragment, which browsers send to no server.
 #[must_use]
 pub(crate) fn link(issuer: &str, token: &str) -> String {
@@ -248,7 +242,7 @@ pub(crate) fn invitation(
         name,
         InvitationSpec {
             user: username.clone(),
-            token_hash: token_hash(token),
+            token_hash: zeabur_identity_api::token_hash(token.as_bytes()),
             expires_at,
         },
     );
@@ -274,6 +268,44 @@ pub(crate) fn invitation(
     invitation
 }
 
+/// An `Invitation` and the token whose hash it holds.
+pub(crate) struct MadeInvitation {
+    pub(crate) invitation: Invitation,
+    pub(crate) token: String,
+    pub(crate) expires_at: Timestamp,
+}
+
+/// A new invitation, with a random name and token, for the `User` `user` (its `uid` is the
+/// owner's), lasting `seconds` from `now`.
+pub(crate) fn made_invitation(
+    namespace: &str,
+    user: &ObjectMeta,
+    now: Timestamp,
+    seconds: i64,
+) -> Result<MadeInvitation, ApiError> {
+    let suffix = random::<8>().map_err(|_random| {
+        ApiError::from(Problem::new(
+            Kind::Internal,
+            "Zeabur could not make a random name.",
+        ))
+    })?;
+    let name = format!("inv-{}", hex::encode(suffix));
+    let token = token(&name)?;
+    let expires_at = now
+        .checked_add(SignedDuration::from_secs(seconds))
+        .map_err(|_overflow| {
+            ApiError::from(Problem::new(
+                Kind::Internal,
+                "The link would expire past the last time Zeabur can represent.",
+            ))
+        })?;
+    Ok(MadeInvitation {
+        invitation: invitation(namespace, &name, user, &token, expires_at.as_second()),
+        token,
+        expires_at,
+    })
+}
+
 /// Makes an invitation for the `User` `user` (as read, with its `uid`) lasting `seconds` from
 /// `now`, and returns its link. Then it deletes the member's other invitations, so an older link
 /// stops working. Every request deletes the others only after its own invitation exists, so of
@@ -286,39 +318,17 @@ pub(crate) async fn issue(
     now: Timestamp,
     seconds: i64,
 ) -> Result<(String, String, Timestamp), ApiError> {
-    let suffix = random::<8>().map_err(|_random| {
-        ApiError::from(Problem::new(
-            Kind::Internal,
-            "Zeabur could not make a random name.",
-        ))
-    })?;
-    let name = format!("inv-{}", hex::encode(suffix));
-    let token = token(&name)?;
-    let user = &user.metadata;
-    let expires_at = now
-        .checked_add(SignedDuration::from_secs(seconds))
-        .map_err(|_overflow| {
-            ApiError::from(Problem::new(
-                Kind::Internal,
-                "The link would expire past the last time Zeabur can represent.",
-            ))
-        })?;
-    let object = to_json(&invitation(
-        namespace,
-        &name,
-        user,
-        &token,
-        expires_at.as_second(),
-    ))?;
+    let made = made_invitation(namespace, &user.metadata, now, seconds)?;
+    let name = made.invitation.name().to_owned();
     send(
         cluster,
         IdentityKind::Invitation,
         namespace,
         &name,
-        WriteBody::Create(object),
+        WriteBody::Create(to_json(&made.invitation)?),
     )
     .await?;
-    let username = user.name.clone().unwrap_or_default();
+    let username = user.name();
     let all = read::<Invitation>(cluster, namespace, IdentityKind::Invitation)
         .await
         .map_err(|e| read_error(e, namespace, IdentityKind::Invitation))?;
@@ -331,7 +341,7 @@ pub(crate) async fn issue(
             delete(cluster, IdentityKind::Invitation, namespace, earlier).await?;
         }
     }
-    Ok((link(issuer, &token), name, expires_at))
+    Ok((link(issuer, &made.token), name, made.expires_at))
 }
 
 /// Reads `username`'s `User`; `None` when there is none.
@@ -399,7 +409,7 @@ mod tests {
         assert_eq!(object["metadata"]["labels"][EXPIRY_BUCKET_LABEL], "2");
         assert_eq!(object["metadata"]["ownerReferences"][0]["uid"], "u-1");
         let hash = object["spec"]["tokenHash"].as_str().unwrap();
-        assert_eq!(hash, token_hash(&token));
+        assert_eq!(hash, zeabur_identity_api::token_hash(token.as_bytes()));
         assert!(!object.to_string().contains(secret));
         assert_eq!(
             link("https://id.example.com/", &token),

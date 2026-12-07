@@ -228,21 +228,14 @@ export function accessGains(
   }
 }
 
-export type MemberWrite = Schemas.MemberWrite
-
-/** A planned write's object as the plan names it: the invitation's random name is made at apply. */
-export function writtenName(write: Pick<MemberWrite, "kind" | "name">): string {
-  return write.kind === "Invitation" && write.name.endsWith("-") ? `${write.name}…` : write.name
-}
-
 /** How many writes of each action a plan has. */
-export function writeCounts(writes: readonly Pick<MemberWrite, "action">[]): {
+export function writeCounts(actions: readonly ("create" | "patch" | "delete")[]): {
   create: number
   patch: number
   delete: number
 } {
   const counts = { create: 0, patch: 0, delete: 0 }
-  for (const w of writes) counts[w.action] += 1
+  for (const action of actions) counts[action] += 1
   return counts
 }
 

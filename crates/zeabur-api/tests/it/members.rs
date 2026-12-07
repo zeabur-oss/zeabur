@@ -9,6 +9,7 @@ mod tests {
     use zeabur_api::settings::IdentitySettings;
     use zeabur_kube::memory::{MemoryCluster, State};
     use zeabur_kube::{DynamicObject, Identity, ServedResource, WriteBody};
+    use zeabur_plan::FILLED_AT_APPLY;
     use zeabur_telemetry::Feature;
 
     use crate::common::send;
@@ -182,7 +183,7 @@ mod tests {
             &app,
             "POST",
             "/api/v1/members/apply",
-            Some(&json!({"token": plan["token"]})),
+            Some(&json!({"change": change, "writes": plan["writes"]})),
         )
         .await;
         (status, applied, plan)
@@ -192,19 +193,23 @@ mod tests {
         change_with(cluster, settings(), change).await
     }
 
-    /// A plan's writes, as `action Kind/name`.
+    /// A plan's writes, as `verb Kind/name`; an invitation made, by the prefix of its random
+    /// name.
     fn planned(plan: &Value) -> Vec<String> {
         plan["writes"]
             .as_array()
             .unwrap()
             .iter()
             .map(|w| {
-                format!(
-                    "{} {}/{}",
-                    w["action"].as_str().unwrap(),
-                    w["kind"].as_str().unwrap(),
-                    w["name"].as_str().unwrap()
-                )
+                let verb = w["write"]["type"].as_str().unwrap();
+                let kind = w["target"]["kind"].as_str().unwrap();
+                let name = w["target"]["name"].as_str().unwrap();
+                let name = if verb == "create" && kind == "Invitation" {
+                    "inv-"
+                } else {
+                    name
+                };
+                format!("{verb} {kind}/{name}")
             })
             .collect()
     }
@@ -486,12 +491,11 @@ mod tests {
             let app = app.clone();
             async move {
                 let (_, plan) = send(&app, "POST", "/api/v1/members/plan", Some(&change)).await;
-                let token = &plan["token"];
                 send(
                     &app,
                     "POST",
                     "/api/v1/members/apply",
-                    Some(&json!({"token": token})),
+                    Some(&json!({"change": change, "writes": plan["writes"]})),
                 )
                 .await
             }
@@ -502,7 +506,13 @@ mod tests {
             &app,
             "POST",
             "/api/v1/members/apply",
-            Some(&json!({"token": "m1.nope"})),
+            Some(
+                &json!({"change": {"op": "remove", "username": "bob"}, "writes": [{
+                    "target": {"apiVersion": "v1", "kind": "Secret", "plural": "secrets",
+                               "namespace": NS, "name": "bob"},
+                    "write": {"type": "delete"}
+                }]}),
+            ),
         )
         .await;
         assert_ne!(status, StatusCode::OK);
@@ -523,9 +533,13 @@ mod tests {
         )
         .await;
         assert_eq!(status, StatusCode::OK, "{plan}");
-        assert!(plan["token"].as_str().unwrap().starts_with("m1."));
+        assert_eq!(plan.get("token"), None);
         assert_eq!(plan["newMember"], true);
-        assert_eq!(plan["linkSeconds"], 7 * 24 * 3600);
+        assert_eq!(
+            plan["writes"][2]["write"]["body"]["metadata"]["ownerReferences"][0]["uid"],
+            FILLED_AT_APPLY,
+            "a new member's uid is known only at apply"
+        );
         assert_eq!(
             planned(&plan),
             [
@@ -542,13 +556,13 @@ mod tests {
         );
         assert_eq!(writes(&cluster).len(), 0);
 
-        let (status, applied, _) = change(
+        let (status, applied, plan_of_apply) = change(
             &cluster,
             json!({"op": "invite", "username": "cy", "displayName": "Cy", "admin": true}),
         )
         .await;
         assert_eq!(status, StatusCode::OK, "{applied}");
-        let link = &applied["link"];
+        let link = &plan_of_apply["link"];
         assert_eq!(link["createdMember"], true);
         let url = link["url"].as_str().unwrap();
         let token = url
@@ -569,6 +583,16 @@ mod tests {
         assert!(!stored.contains(token.split_once('.').unwrap().1));
         assert_eq!(invitation.data["spec"]["user"], "cy");
         assert_eq!(
+            invitation.metadata.owner_references.as_ref().unwrap()[0].uid,
+            dynamic(&cluster, NS, "cy").metadata.uid.unwrap(),
+            "the new member's uid is filled in at apply"
+        );
+        assert_eq!(
+            invitation.data["spec"]["tokenHash"],
+            zeabur_identity_api::token_hash(token.as_bytes()),
+            "the hash in the reviewed write is the one written"
+        );
+        assert_eq!(
             dynamic(&cluster, NS, "cy").data["spec"]["accountType"],
             "Admin"
         );
@@ -583,11 +607,11 @@ mod tests {
         assert_eq!(plan["newMember"], false);
         assert_eq!(
             planned(&plan),
-            ["delete Invitation/inv-bob", "create Invitation/inv-"]
+            ["create Invitation/inv-", "delete Invitation/inv-bob"]
         );
         let made = writes(&cluster);
         assert!(made[0].starts_with("create Invitation/inv-"), "{made:?}");
-        assert_eq!(applied["link"]["createdMember"], false);
+        assert_eq!(plan["link"]["createdMember"], false);
         assert_eq!(writes(&cluster).len(), 2);
         let (status, ..) = change(&cluster, json!({"op": "invite", "username": "Bob Smith"})).await;
         assert_eq!(status, StatusCode::BAD_REQUEST);
@@ -599,7 +623,7 @@ mod tests {
         let (status, applied, plan) =
             change(&cluster, json!({"op": "remove", "username": "bob"})).await;
         assert_eq!(status, StatusCode::OK, "{applied}");
-        assert_eq!(applied.get("link"), None);
+        assert_eq!(plan.get("link"), None);
         let made = writes(&cluster);
         assert_eq!(
             made[..3],
@@ -611,13 +635,13 @@ mod tests {
         );
         assert_eq!(made.last().unwrap(), "delete User/bob");
         assert_eq!(planned(&plan), made);
-        assert_eq!(plan["writes"][0]["namespace"], "blog");
-        assert_eq!(plan["writes"][2].get("namespace"), None);
+        assert_eq!(plan["writes"][0]["target"]["namespace"], "blog");
+        assert_eq!(plan["writes"][2]["target"]["namespace"], "");
         let credential = plan["writes"]
             .as_array()
             .unwrap()
             .iter()
-            .find(|w| w["kind"] == "Credential")
+            .find(|w| w["target"]["kind"] == "Credential")
             .unwrap();
         assert_eq!(
             credential.get("beforeYaml"),
@@ -812,17 +836,24 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_plan_is_refused_once_the_member_changed_and_a_project_token_never_applies() {
+    async fn a_plan_is_refused_once_the_member_changed_or_its_writes_were_changed() {
         let cluster = signed_in("zeabur:ada");
         let app = TestApi::new(&cluster).with_settings(settings()).router();
-        let (status, plan) = send(
+        let change = json!({"op": "access", "username": "bob", "admin": true});
+        let (status, plan) = send(&app, "POST", "/api/v1/members/plan", Some(&change)).await;
+        assert_eq!(status, StatusCode::OK, "{plan}");
+        let mut moved = plan["writes"].clone();
+        let user = moved.as_array_mut().unwrap().last_mut().unwrap();
+        assert_eq!(user["target"]["kind"], "User");
+        user["target"]["namespace"] = json!("kube-system");
+        let (status, body) = send(
             &app,
             "POST",
-            "/api/v1/members/plan",
-            Some(&json!({"op": "access", "username": "bob", "admin": true})),
+            "/api/v1/members/apply",
+            Some(&json!({"change": change, "writes": moved})),
         )
         .await;
-        assert_eq!(status, StatusCode::OK, "{plan}");
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
         cluster.update(|s| {
             if let Some(bob) = s
                 .dynamic
@@ -836,21 +867,138 @@ mod tests {
             &app,
             "POST",
             "/api/v1/members/apply",
-            Some(&json!({"token": plan["token"]})),
+            Some(&json!({"change": change, "writes": plan["writes"]})),
         )
         .await;
         assert_eq!(status, StatusCode::CONFLICT, "{body}");
         assert_eq!(writes(&cluster).len(), 0);
-        let sealed = plan["token"].as_str().unwrap().strip_prefix("m1.").unwrap();
-        let project_token = format!("v2.{sealed}");
-        let (status, _) = send(
+    }
+
+    #[tokio::test]
+    async fn an_apply_refuses_to_remove_or_demote_the_person_who_sends_it() {
+        let other = signed_in("zeabur:bob");
+        let planner = TestApi::new(&other).with_settings(settings()).router();
+        let cluster = signed_in("zeabur:ada");
+        let app = TestApi::new(&cluster).with_settings(settings()).router();
+        for (change, key) in [
+            (
+                json!({"op": "remove", "username": "ada"}),
+                "members.removeSelf",
+            ),
+            (
+                json!({"op": "access", "username": "ada", "admin": false, "projects": []}),
+                "members.demoteSelf",
+            ),
+        ] {
+            let (status, plan) =
+                send(&planner, "POST", "/api/v1/members/plan", Some(&change)).await;
+            assert_eq!(status, StatusCode::OK, "{plan}");
+            let (status, body) = send(
+                &app,
+                "POST",
+                "/api/v1/members/apply",
+                Some(&json!({"change": change, "writes": plan["writes"]})),
+            )
+            .await;
+            assert_eq!(status, StatusCode::CONFLICT, "{body}");
+            assert_eq!(body["summary"]["key"], key);
+        }
+        assert_eq!(writes(&cluster).len(), 0);
+    }
+
+    #[tokio::test]
+    async fn an_invitation_of_a_member_removed_since_the_plan_is_refused() {
+        let cluster = signed_in("zeabur:ada");
+        let app = TestApi::new(&cluster).with_settings(settings()).router();
+        let invite = json!({"op": "invite", "username": "bob"});
+        let (status, plan) = send(&app, "POST", "/api/v1/members/plan", Some(&invite)).await;
+        assert_eq!(status, StatusCode::OK, "{plan}");
+        let made = plan["writes"].as_array().unwrap()[0].clone();
+        assert_eq!(
+            made["write"]["body"]["metadata"]["ownerReferences"][0]["uid"],
+            FILLED_AT_APPLY
+        );
+        cluster.update(|s| {
+            s.dynamic.retain(|o| {
+                !(o.types.as_ref().is_some_and(|t| t.kind == "User")
+                    && o.metadata.name.as_deref() == Some("bob"))
+            });
+        });
+        let (status, body) = send(
             &app,
             "POST",
             "/api/v1/members/apply",
-            Some(&json!({"token": project_token})),
+            Some(&json!({"change": invite, "writes": plan["writes"]})),
         )
         .await;
-        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert_eq!(status, StatusCode::CONFLICT, "{body}");
+        assert_eq!(writes(&cluster).len(), 0);
+    }
+
+    #[tokio::test]
+    async fn an_invitation_planned_before_another_one_is_refused() {
+        let cluster = signed_in("zeabur:ada");
+        let app = TestApi::new(&cluster).with_settings(settings()).router();
+        let invite = json!({"op": "invite", "username": "bob"});
+        let (_, first) = send(&app, "POST", "/api/v1/members/plan", Some(&invite)).await;
+        let (_, second) = send(&app, "POST", "/api/v1/members/plan", Some(&invite)).await;
+        let apply = |plan: &Value| json!({"change": invite, "writes": plan["writes"]});
+        let (status, body) =
+            send(&app, "POST", "/api/v1/members/apply", Some(&apply(&first))).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let made = writes(&cluster);
+        let (status, body) =
+            send(&app, "POST", "/api/v1/members/apply", Some(&apply(&second))).await;
+        assert_eq!(status, StatusCode::CONFLICT, "{body}");
+        assert_eq!(writes(&cluster), made);
+    }
+
+    #[tokio::test]
+    async fn a_deletion_of_an_object_already_gone_is_done_and_another_members_object_is_refused() {
+        let cluster = signed_in("zeabur:ada");
+        let app = TestApi::new(&cluster).with_settings(settings()).router();
+        let invite = json!({"op": "invite", "username": "bob"});
+        let (status, plan) = send(&app, "POST", "/api/v1/members/plan", Some(&invite)).await;
+        assert_eq!(status, StatusCode::OK, "{plan}");
+        cluster.update(|s| {
+            s.dynamic
+                .retain(|o| o.metadata.name.as_deref() != Some("inv-bob"));
+        });
+        let (status, body) = send(
+            &app,
+            "POST",
+            "/api/v1/members/apply",
+            Some(&json!({"change": invite, "writes": plan["writes"]})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let made = writes(&cluster);
+        assert_eq!(made.len(), 1, "{made:?}");
+        assert!(made[0].starts_with("create Invitation/"), "{made:?}");
+
+        let cluster = signed_in("zeabur:ada");
+        let app = TestApi::new(&cluster).with_settings(settings()).router();
+        let remove = json!({"op": "remove", "username": "bob"});
+        let (status, plan) = send(&app, "POST", "/api/v1/members/plan", Some(&remove)).await;
+        assert_eq!(status, StatusCode::OK, "{plan}");
+        let mut writes_sent = plan["writes"].clone();
+        writes_sent.as_array_mut().unwrap().insert(
+            0,
+            json!({
+                "target": {"apiVersion": "identity.zeabur.com/v1alpha1", "kind": "Credential",
+                           "plural": "credentials", "namespace": NS, "name": "ada-1"},
+                "write": {"type": "delete", "uid": "uid-ada-1"}
+            }),
+        );
+        let (status, body) = send(
+            &app,
+            "POST",
+            "/api/v1/members/apply",
+            Some(&json!({"change": remove, "writes": writes_sent})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+        assert_eq!(writes(&cluster).len(), 0);
     }
 
     /// Turning on AAL3 needs a device-bound passkey of your own, so you can still sign in after.

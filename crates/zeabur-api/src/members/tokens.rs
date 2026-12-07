@@ -176,7 +176,7 @@ pub(crate) async fn list(
     Ok(items)
 }
 
-fn no_token(name: &str) -> ApiError {
+pub(crate) fn no_token(name: &str) -> ApiError {
     ApiError::from(Problem::new(
         Kind::NotFound,
         format!("There is no API token {name}."),

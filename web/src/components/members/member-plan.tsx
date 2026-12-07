@@ -8,17 +8,16 @@ import {
   refreshMembers,
   type MemberChange,
 } from "@/api/members"
-import { WrittenList } from "@/components/cluster-plan"
+import { WrittenList, writeAction } from "@/components/cluster-plan"
 import { DescribeYaml } from "@/components/describe-yaml"
 import { Consequence, Frame } from "@/components/members/frame"
 import { LoadingRows } from "@/components/page"
-import { useSecondsLeft } from "@/components/plan/expiry"
 import { SealedFooter } from "@/components/plan/sealed-footer"
 import { Problem } from "@/components/problem"
 import { YamlDiff } from "@/components/yaml"
 import { projectsQuery } from "@/api/queries"
 import { useT } from "@/i18n"
-import { writeCounts, writtenName, type MemberWrite } from "@/model/members"
+import { writeCounts } from "@/model/members"
 import { projectMention } from "@/model/project"
 import { Button } from "@zeabur-oss/design-system/components/button"
 
@@ -44,22 +43,22 @@ export function MemberPlan({
   /** Back to the form; Cancel when there is none. */
   onBack?: () => void
   onClose: () => void
-  onApplied: (applied: Schemas.MemberApplied) => void
+  /** What apply made, with an invitation's link from the plan. */
+  onApplied: (applied: Schemas.MemberApplied & { link?: Schemas.SetupLinkView }) => void
 }) {
   const t = useT()
   // Planning writes nothing, so it is a query.
   const plan = useQuery(memberPlanQuery(change))
   const apply = useMutation({
-    mutationFn: (token: string) => applyMemberChange(token),
-    onSuccess: (applied) => {
+    mutationFn: (planned: Schemas.MemberPlan) => applyMemberChange(change, planned.writes),
+    onSuccess: (applied, planned) => {
       refreshMembers()
-      onApplied(applied)
+      onApplied({ ...applied, link: planned.link ?? undefined })
     },
     onError: refreshMembers,
   })
-  const left = useSecondsLeft(plan.data?.expiresAt)
-  const writes = plan.data?.writes ?? []
-  const nothing = plan.data !== undefined && writes.length === 0
+  const shown = plan.data?.writes ?? []
+  const nothing = plan.data !== undefined && shown.length === 0
   const ready = plan.data && !plan.isFetching
   return (
     <Frame
@@ -68,7 +67,7 @@ export function MemberPlan({
       onClose={onClose}
       footer={
         <SealedFooter
-          left={left}
+          left={undefined}
           ready={Boolean(ready)}
           onReplan={() => void plan.refetch()}
           back={
@@ -89,7 +88,7 @@ export function MemberPlan({
             variant={destructive ? "destructive" : "default"}
             disabled={!ready || nothing}
             loading={apply.isPending}
-            onClick={() => plan.data && apply.mutate(plan.data.token)}
+            onClick={() => plan.data && apply.mutate(plan.data)}
           >
             {action}
           </Button>
@@ -112,7 +111,7 @@ export function MemberPlan({
               </p>
             ))
           )}
-          {writes.length > 0 ? <Writes writes={writes} /> : null}
+          {shown.length > 0 ? <Writes writes={shown} /> : null}
         </>
       )}
       {apply.isError ? <Problem error={apply.error} /> : null}
@@ -133,9 +132,9 @@ export function useProjectMention(): (project: string) => string {
   }
 }
 
-function Writes({ writes }: { writes: MemberWrite[] }) {
+function Writes({ writes }: { writes: Schemas.ClusterWrite[] }) {
   const t = useT()
-  const counts = writeCounts(writes)
+  const counts = writeCounts(writes.map(writeAction))
   const said = [
     counts.create > 0 ? t("members.plan.creates", counts.create) : "",
     counts.patch > 0 ? t("members.plan.changes", counts.patch) : "",
@@ -148,15 +147,10 @@ function Writes({ writes }: { writes: MemberWrite[] }) {
           <p className="text-sm">{said.join(t("common.sep"))}</p>
           <WrittenList
             items={writes.map((write) => ({
-              kind: write.kind,
-              name: writtenName(write),
-              state:
-                write.action === "create"
-                  ? t("plan.create")
-                  : write.action === "delete"
-                    ? t("plan.delete")
-                    : t("members.plan.changed"),
-              place: write.namespace ?? undefined,
+              kind: write.target.kind,
+              name: write.target.name,
+              state: stateOf(t, write),
+              place: write.target.namespace || undefined,
             }))}
           />
         </div>
@@ -165,7 +159,7 @@ function Writes({ writes }: { writes: MemberWrite[] }) {
         <div className="flex flex-col gap-4">
           {writes.map((write) => (
             <Written
-              key={`${write.action}:${write.kind}/${write.namespace ?? ""}/${write.name}`}
+              key={`${writeAction(write)}:${write.target.kind}/${write.target.namespace}/${write.target.name}`}
               write={write}
             />
           ))}
@@ -175,16 +169,21 @@ function Writes({ writes }: { writes: MemberWrite[] }) {
   )
 }
 
-function Written({ write }: { write: MemberWrite }) {
+function stateOf(t: ReturnType<typeof useT>, write: Schemas.ClusterWrite): string {
+  const action = writeAction(write)
+  return action === "create"
+    ? t("plan.create")
+    : action === "delete"
+      ? t("plan.delete")
+      : t("members.plan.changed")
+}
+
+function Written({ write }: { write: Schemas.ClusterWrite }) {
   const t = useT()
   const mention = useProjectMention()
-  const name = `${write.kind}/${writtenName(write)}`
-  const label =
-    write.action === "create"
-      ? t("plan.create")
-      : write.action === "delete"
-        ? t("plan.delete")
-        : t("members.plan.changed")
+  const { kind, namespace } = write.target
+  const name = `${kind}/${write.target.name}`
+  const label = stateOf(t, write)
   const shown = write.beforeYaml != null || write.afterYaml != null
   return (
     <section aria-label={name} className="flex min-w-0 flex-col gap-2">
@@ -192,9 +191,9 @@ function Written({ write }: { write: MemberWrite }) {
         <span className="min-w-0 font-mono text-sm font-medium break-all" translate="no">
           {name}
         </span>
-        {write.namespace ? (
+        {namespace ? (
           <span className="type-meta text-muted-foreground" translate="no">
-            {t("members.plan.in", mention(write.namespace))}
+            {t("members.plan.in", mention(namespace))}
           </span>
         ) : null}
         <span className="type-meta text-muted-foreground">{label}</span>
