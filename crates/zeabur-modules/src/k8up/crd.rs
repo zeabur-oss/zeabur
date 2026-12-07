@@ -6,6 +6,7 @@
 //!
 //! [k8up-api]: https://docs.k8up.io/k8up/2.16/references/api-reference.html
 
+use k8s_openapi::api::core::v1::{LocalObjectReference, PodSecurityContext, ResourceRequirements};
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::{LabelSelector, Time};
 use kube::CustomResource;
 use schemars::JsonSchema;
@@ -20,12 +21,12 @@ pub struct ScheduleSpec {
     /// The backend of each job, unless the job names its own.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub backend: Option<Backend>,
-    /// The Pod security context of each job, unless the job names its own; copied as it is.
+    /// The Pod security context of each job, unless the job names its own.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub pod_security_context: Option<Value>,
-    /// The `PodConfig` of each job, unless the job names its own; copied as it is.
+    pub pod_security_context: Option<PodSecurityContext>,
+    /// The `PodConfig` of each job, unless the job names its own.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub pod_config_ref: Option<Value>,
+    pub pod_config_ref: Option<LocalObjectReference>,
     /// The backups.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub backup: Option<ScheduleBackup>,
@@ -85,6 +86,8 @@ pub struct Backend {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub s3: Option<S3>,
     /// The other fields.
+    ///
+    /// Edge: the other backends and their settings, copied to a run as they are.
     #[serde(flatten)]
     pub other: Map<String, Value>,
 }
@@ -100,6 +103,8 @@ pub struct S3 {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bucket: Option<String>,
     /// The other fields.
+    ///
+    /// Edge: the bucket's other settings, copied to a run as they are.
     #[serde(flatten)]
     pub other: Map<String, Value>,
 }
@@ -124,48 +129,48 @@ pub struct BackupSpec {
     /// Where it writes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub backend: Option<Backend>,
-    /// Copied as it is.
+    /// The Pod security context of its job.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub pod_security_context: Option<Value>,
-    /// Copied as it is.
+    pub pod_security_context: Option<PodSecurityContext>,
+    /// The `PodConfig` of its job.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub pod_config_ref: Option<Value>,
-    /// Copied as it is.
+    pub pod_config_ref: Option<LocalObjectReference>,
+    /// How long its job may run, in seconds.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub active_deadline_seconds: Option<Value>,
-    /// Copied as it is.
+    pub active_deadline_seconds: Option<i64>,
+    /// The cluster name of its metrics.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub cluster_name: Option<Value>,
-    /// Copied as it is.
+    pub cluster_name: Option<String>,
+    /// How many failed jobs it keeps.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub failed_jobs_history_limit: Option<Value>,
-    /// Copied as it is.
+    pub failed_jobs_history_limit: Option<i64>,
+    /// How many jobs it keeps.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub keep_jobs: Option<Value>,
-    /// Copied as it is.
+    pub keep_jobs: Option<i64>,
+    /// The Prometheus push gateway.
     #[serde(default, rename = "promURL", skip_serializing_if = "Option::is_none")]
-    pub prom_url: Option<Value>,
-    /// Copied as it is.
+    pub prom_url: Option<String>,
+    /// The resources of its job.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub resources: Option<Value>,
-    /// Copied as it is.
+    pub resources: Option<ResourceRequirements>,
+    /// Where it sends its statistics.
     #[serde(default, rename = "statsURL", skip_serializing_if = "Option::is_none")]
-    pub stats_url: Option<Value>,
-    /// Copied as it is.
+    pub stats_url: Option<String>,
+    /// How many successful jobs it keeps.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub successful_jobs_history_limit: Option<Value>,
-    /// Copied as it is.
+    pub successful_jobs_history_limit: Option<i64>,
+    /// The restic tags of its snapshots.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tags: Option<Value>,
-    /// Copied as it is.
+    pub tags: Option<Vec<String>>,
+    /// The volumes its job mounts.
+    ///
+    /// Edge: K8up's own volume sources, copied to a run as they are.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub volumes: Option<Value>,
 }
 
 /// `Restore`: one snapshot written back.
-#[derive(
-    CustomResource, Debug, Clone, PartialEq, Eq, Default, Deserialize, Serialize, JsonSchema,
-)]
+#[derive(CustomResource, Debug, Clone, PartialEq, Default, Deserialize, Serialize, JsonSchema)]
 #[kube(
     group = "k8up.io",
     version = "v1",
@@ -187,12 +192,12 @@ pub struct RestoreSpec {
     /// Where it reads.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub backend: Option<Backend>,
-    /// Copied as it is.
+    /// The Pod security context of its job.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub pod_security_context: Option<Value>,
-    /// Copied as it is.
+    pub pod_security_context: Option<PodSecurityContext>,
+    /// The `PodConfig` of its job.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub pod_config_ref: Option<Value>,
+    pub pod_config_ref: Option<LocalObjectReference>,
 }
 
 /// Where a `Restore` writes the files.

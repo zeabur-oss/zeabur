@@ -30,6 +30,7 @@ pub mod cluster;
 pub mod crd;
 pub mod server;
 
+use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_kube::DynamicObject;
 
 use self::crd::{Backup, BackupPhase, Schedule as VeleroSchedule};
@@ -145,6 +146,9 @@ fn backup_outcome(backup: &Backup) -> Outcome {
 ///
 /// Velero keeps the `Backup`s in step with its object storage and deletes one with its files when
 /// it expires [velero-works], so all of them count, not only the newest runs.
+///
+/// Edge: takes the generic list ([`crate::Reading::Objects`]); each object reads alone, so one that
+/// does not read is named.
 #[must_use]
 pub fn stored(namespace: &str, backups: &[DynamicObject], unread: &mut Vec<NotReadable>) -> bool {
     let mut stored = false;
@@ -173,15 +177,18 @@ fn unknown_scope(namespace: &str, volumes: &[String]) -> Vec<Target> {
     .targets(namespace, volumes)
 }
 
-fn namespaced_name(object: &DynamicObject) -> (&str, &str) {
+fn namespaced_name(metadata: &ObjectMeta) -> (&str, &str) {
     (
-        object.metadata.namespace.as_deref().unwrap_or_default(),
-        object.metadata.name.as_deref().unwrap_or_default(),
+        metadata.namespace.as_deref().unwrap_or_default(),
+        metadata.name.as_deref().unwrap_or_default(),
     )
 }
 
 /// What Velero's objects say about `namespace` and its claims (`volumes`), with every run. An
 /// object that does not read is a row of its own that may cover the namespace.
+///
+/// Edge: takes the generic list ([`crate::Reading::Objects`]); each object reads alone, so one that
+/// does not read is named.
 #[must_use]
 pub fn findings(
     namespace: &str,
@@ -191,7 +198,7 @@ pub fn findings(
 ) -> Findings {
     let mut out = Findings::default();
     for object in schedules {
-        let (object_namespace, object_name) = namespaced_name(object);
+        let (object_namespace, object_name) = namespaced_name(&object.metadata);
         let mut row = Schedule {
             object: Some(SCHEDULES.object(object_namespace, object_name)),
             name: format!("{object_namespace}/{object_name}"),
@@ -221,7 +228,7 @@ pub fn findings(
     }
     out.schedules.sort_by(|a, b| a.name.cmp(&b.name));
     for object in backups {
-        let (object_namespace, object_name) = namespaced_name(object);
+        let (object_namespace, object_name) = namespaced_name(&object.metadata);
         let mut row = Run {
             error: None,
             name: object_name.to_owned(),

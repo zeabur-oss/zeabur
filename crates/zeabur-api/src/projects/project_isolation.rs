@@ -79,7 +79,7 @@ pub(crate) async fn isolate(
 ) -> Json<IsolationChanges> {
     Json(IsolationChanges {
         changes: vec![Change::Create {
-            object: project_policy(&project),
+            object: serde_json::to_value(project_policy(&project)).unwrap_or_default(),
             yaml: None,
         }],
     })
@@ -105,7 +105,7 @@ pub(crate) async fn allow(
     }
     Ok(Json(IsolationChanges {
         changes: vec![Change::Create {
-            object: allow_from(&project, &from),
+            object: serde_json::to_value(allow_from(&project, &from)).unwrap_or_default(),
             yaml: None,
         }],
     }))

@@ -48,6 +48,8 @@ pub struct BackupSpec {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ttl: Option<String>,
     /// The fields Zeabur does not read, kept as they are.
+    ///
+    /// Edge: the rest of the spec, kept whole so the object serializes as it was read.
     #[serde(flatten)]
     pub other: Map<String, Value>,
 }
@@ -135,6 +137,8 @@ pub struct ScheduleSpec {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub paused: Option<bool>,
     /// The fields Zeabur does not read, kept as they are.
+    ///
+    /// Edge: the rest of the spec, kept whole so the object serializes as it was read.
     #[serde(flatten)]
     pub other: Map<String, Value>,
 }
@@ -176,6 +180,8 @@ pub struct BackupStorageLocationSpec {
     /// The bucket.
     pub object_storage: ObjectStorage,
     /// The fields Zeabur does not read, kept as they are.
+    ///
+    /// Edge: the rest of the spec, kept whole so the object serializes as it was read.
     #[serde(flatten)]
     pub other: Map<String, Value>,
 }
@@ -196,6 +202,8 @@ pub struct ObjectStorage {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ca_cert_ref: Option<SecretKeySelector>,
     /// The fields Zeabur does not read, kept as they are.
+    ///
+    /// Edge: the rest of the spec, kept whole so the object serializes as it was read.
     #[serde(flatten)]
     pub other: Map<String, Value>,
 }
@@ -234,6 +242,8 @@ pub enum StorageLocationPhase {
 )]
 pub struct PodVolumeBackupSpec {
     /// The fields Zeabur does not read.
+    ///
+    /// Edge: the rest of the spec, kept whole so the object serializes as it was read.
     #[serde(flatten)]
     pub other: Map<String, Value>,
 }

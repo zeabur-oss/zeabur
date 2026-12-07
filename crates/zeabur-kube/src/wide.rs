@@ -192,8 +192,9 @@ struct RawCondition {
 }
 
 impl ClusterPod {
-    /// The pod a Pod's JSON describes, as kube-apiserver answered it. `object` is the wire
-    /// object, an edge.
+    /// The pod a Pod's JSON describes, as kube-apiserver answered it.
+    ///
+    /// Edge: `object` is the write path's answer, which is JSON for every kind.
     ///
     /// # Errors
     ///
@@ -254,14 +255,15 @@ impl From<RawPod> for ClusterPod {
     }
 }
 
-/// A pod as JSON (from kube-apiserver or a test) reduced to a [`ClusterPod`].
+/// `pod` reduced to a [`ClusterPod`].
 ///
 /// # Errors
 ///
-/// When the JSON is not a pod.
+/// When `pod` does not write as JSON.
 #[cfg(any(test, feature = "memory"))]
-pub(crate) fn slim_pod(value: serde_json::Value) -> Result<ClusterPod, ClusterError> {
-    serde_json::from_value::<RawPod>(value)
+pub(crate) fn slim_pod(pod: &k8s_openapi::api::core::v1::Pod) -> Result<ClusterPod, ClusterError> {
+    serde_json::to_value(pod)
+        .and_then(serde_json::from_value::<RawPod>)
         .map(ClusterPod::from)
         .map_err(|e| ClusterError::Decode(e.to_string()))
 }
@@ -335,9 +337,13 @@ pub(crate) async fn serves(
 mod tests {
     use super::*;
 
+    fn pod(value: serde_json::Value) -> k8s_openapi::api::core::v1::Pod {
+        serde_json::from_value(value).unwrap()
+    }
+
     #[test]
     fn a_pod_is_decoded_slim_with_sidecars_and_pod_level_resources() {
-        let pod = slim_pod(serde_json::json!({
+        let pod = slim_pod(&pod(serde_json::json!({
             "metadata": {"name": "web-1", "namespace": "shop", "labels": {"app": "web"}},
             "spec": {
                 "nodeName": "node-1",
@@ -353,7 +359,7 @@ mod tests {
                 "resources": {"limits": {"memory": "1Gi"}}
             },
             "status": {"phase": "Running", "containerStatuses": []}
-        }))
+        })))
         .unwrap();
         assert_eq!(pod.node_name.as_deref(), Some("node-1"));
         assert_eq!(pod.containers[0].requests["cpu"], "100m");
@@ -368,7 +374,7 @@ mod tests {
 
     #[test]
     fn a_pods_controller_mirror_deletion_and_claims_are_kept() {
-        let pod = slim_pod(serde_json::json!({
+        let pod = slim_pod(&pod(serde_json::json!({
             "metadata": {"name": "canal-x", "namespace": "kube-system",
                 "deletionTimestamp": "2026-10-23T10:00:00Z",
                 "annotations": {MIRROR: "abc"},
@@ -381,7 +387,7 @@ mod tests {
                 {"name": "data", "persistentVolumeClaim": {"claimName": "data-0"}},
                 {"name": "tmp", "emptyDir": {}}
             ]}
-        }))
+        })))
         .unwrap();
         assert_eq!(pod.controller.as_deref(), Some("DaemonSet"));
         assert!(pod.mirror && pod.terminating);

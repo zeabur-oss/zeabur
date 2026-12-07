@@ -424,6 +424,10 @@ pub fn credentials_name(build: &str) -> String {
 }
 
 /// How a value of Zeabur Builder's types is written in its objects, such as `Succeeded`.
+fn written<T: Serialize>(value: T) -> Option<String> {
+    crate::wire_name(&value)
+}
+
 /// The kstatus readiness of a builder object by the generic rule, and its conditions as the API
 /// sends them. A condition of a type this version does not know is left out: the typed read lost
 /// its name.
@@ -452,13 +456,6 @@ fn kstatus(
         readiness::generic(metadata, &status).readiness,
         status.conditions,
     )
-}
-
-fn written<T: Serialize>(value: T) -> Option<String> {
-    match serde_json::to_value(value) {
-        Ok(serde_json::Value::String(text)) => Some(text),
-        _ => None,
-    }
 }
 
 /// The `Build`s, sorted by name, read at `now` (see [`ZeaburBuilderProblem::lasting`]).

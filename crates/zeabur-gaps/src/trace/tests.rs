@@ -1,6 +1,10 @@
-use serde_json::json;
+use serde_json::{Value, json};
 
 use super::*;
+
+fn typed<T: serde::de::DeserializeOwned>(value: Value) -> T {
+    serde_json::from_value(value).unwrap()
+}
 
 fn snapshot() -> Snapshot {
     Snapshot {
@@ -64,12 +68,12 @@ fn statuses(trace: &RouteTrace) -> Vec<(HopStep, HopStatus)> {
 fn a_certificate_that_is_not_ready_and_a_port_the_service_lacks_fail_their_hops() {
     let snapshot = snapshot();
     let project = zeabur_graph::project(&snapshot);
-    let certificates = [json!({
+    let certificates: [Certificate; 1] = [typed(json!({
         "metadata": {"name": "web-tls"},
         "spec": {"secretName": "web-tls"},
         "status": {"conditions": [{"type": "Ready", "status": "False", "reason": "Failed",
             "message": "challenge failed"}]}
-    })];
+    }))];
     let resolved = BTreeMap::new();
     let input = input(
         &snapshot,
@@ -286,19 +290,19 @@ fn a_new_ingress_without_status_borrows_the_address_of_one_of_its_class() {
 fn a_certificate_being_issued_is_not_a_failure_and_says_what_its_challenge_waits_for() {
     let snapshot = snapshot();
     let project = zeabur_graph::project(&snapshot);
-    let certificates = [json!({
+    let certificates: [Certificate; 1] = [typed(json!({
         "metadata": {"name": "web-tls"},
         "spec": {"secretName": "web-tls"},
         "status": {"conditions": [
             {"type": "Ready", "status": "False", "reason": "DoesNotExist"},
             {"type": "Issuing", "status": "True", "reason": "DoesNotExist"}]}
-    })];
-    let challenges = [json!({
+    }))];
+    let challenges: [Challenge; 1] = [typed(json!({
         "metadata": {"name": "web-tls-1-2-3"},
         "spec": {"dnsName": "shop.example.test", "type": "HTTP-01"},
         "status": {"state": "pending",
             "reason": "Waiting for HTTP-01 challenge propagation: wrong status code '404'"}
-    })];
+    }))];
     let resolved = BTreeMap::new();
     let mut input = input(
         &snapshot,
@@ -335,14 +339,14 @@ fn a_certificate_being_issued_is_not_a_failure_and_says_what_its_challenge_waits
 fn a_failed_issuance_reports_cert_managers_reason_and_words() {
     let snapshot = snapshot();
     let project = zeabur_graph::project(&snapshot);
-    let certificates = [json!({
+    let certificates: [Certificate; 1] = [typed(json!({
         "metadata": {"name": "web-tls"},
         "spec": {"secretName": "web-tls"},
         "status": {"conditions": [
             {"type": "Ready", "status": "False", "reason": "DoesNotExist"},
             {"type": "Issuing", "status": "False", "reason": "Failed",
                 "message": "The certificate request has failed to complete and will be retried"}]}
-    })];
+    }))];
     let resolved = BTreeMap::new();
     let input = input(
         &snapshot,
@@ -380,11 +384,11 @@ fn a_certificates_readiness_follows_its_ready_condition_and_its_conditions_are_s
     let project = zeabur_graph::project(&snapshot);
     let resolved = BTreeMap::new();
     for (conditions, readiness) in cases {
-        let certificates = [json!({
+        let certificates: [Certificate; 1] = [typed(json!({
             "metadata": {"name": "web-tls"},
             "spec": {"secretName": "web-tls"},
             "status": if conditions.is_null() { json!({}) } else { json!({"conditions": conditions}) }
-        })];
+        }))];
         let input = input(
             &snapshot,
             &[],

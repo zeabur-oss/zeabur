@@ -67,7 +67,6 @@ use k8s_openapi::api::networking::v1::{
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::{LabelSelector, ObjectMeta};
 use k8s_openapi::apimachinery::pkg::util::intstr::IntOrString;
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 use utoipa::ToSchema;
 use zeabur_model::adapters::selector::{is_empty, matches};
 use zeabur_model::kernel::isolation::{PLATFORM_LABEL, PROJECT_POLICY, project_policy};
@@ -1190,11 +1189,7 @@ pub fn unprotected(input: Input<'_>, exposed: Exposed<'_>) -> Option<Gap> {
     }
     let objects = vec![project_policy(input.namespace)];
     let mut applied = input.policies.to_vec();
-    applied.extend(
-        objects
-            .iter()
-            .filter_map(|o| serde_json::from_value(o.clone()).ok()),
-    );
+    applied.extend(objects.iter().cloned());
     let after_input = Input {
         policies: &applied,
         ..input
@@ -1216,7 +1211,7 @@ pub fn unprotected(input: Input<'_>, exposed: Exposed<'_>) -> Option<Gap> {
                     cuts(&before, &after, &open, exposed, after_input).join(","),
                 ),
             fix: Fix::new(FixKind::Plan, "networkPolicy.isolateProject")
-                .with("objects", Value::Array(objects).to_string()),
+                .with("objects", serde_json::to_string(&objects).unwrap_or_default()),
             citations: vec![
                 Citation {
                     title: "Network Policies: the two sorts of pod isolation".to_owned(),
@@ -1440,7 +1435,7 @@ pub fn presets(namespace: &str, target: &Workload, others: &[Workload]) -> Vec<P
 
 #[cfg(test)]
 mod tests {
-    use serde_json::json;
+    use serde_json::{Value, json};
 
     use super::*;
 
@@ -1628,7 +1623,7 @@ mod tests {
         // kube-proxy forwards a node port and a load balancer address the same way, from
         // addresses outside the cluster's pods, so one check covers both.
         let workloads = [workload("db", "db")];
-        let applied = [object(project_policy("shop"))];
+        let applied = [project_policy("shop")];
         assert_eq!(
             blocks_internet(input(&workloads, &applied, &[]), &workloads[0].id),
             None
@@ -1656,9 +1651,8 @@ mod tests {
         // Only other projects lose access: the internet, egress and the ingress controller stay.
         assert_eq!(gap.message.params["cuts"], "otherNamespaces");
         assert_eq!(gap.fix.kind, FixKind::Plan);
-        let objects: Vec<Value> = serde_json::from_str(&gap.fix.params["objects"]).unwrap();
-        assert_eq!(objects, [project_policy("shop")]);
-        let applied: Vec<NetworkPolicy> = objects.into_iter().map(object).collect();
+        let applied: Vec<NetworkPolicy> = serde_json::from_str(&gap.fix.params["objects"]).unwrap();
+        assert_eq!(applied, [project_policy("shop")]);
         let r = reachability(input(&workloads, &applied, &connections));
         assert!(r.project_policy);
         assert_eq!(r.connections[0].access, Access::Allowed);
@@ -1688,7 +1682,7 @@ mod tests {
         let policies = [deny("deny-web", &json!({"matchLabels": {"app": "web"}}))];
         let gap = unprotected(input(&workloads, &policies, &[]), Exposed::default()).unwrap();
         assert_eq!(gap.message.params["services"], "api");
-        let objects: Vec<Value> = serde_json::from_str(&gap.fix.params["objects"]).unwrap();
+        let objects: Vec<NetworkPolicy> = serde_json::from_str(&gap.fix.params["objects"]).unwrap();
         assert_eq!(objects, [project_policy("shop")]);
     }
 
@@ -1704,7 +1698,7 @@ mod tests {
     fn a_policy_that_lets_a_namespace_in_whole_is_listed() {
         let workloads = [workload("api", "api")];
         let policies = [
-            object(project_policy("shop")),
+            project_policy("shop"),
             allow_from(
                 "zeabur-allow-from-blog",
                 &json!([{"namespaceSelector": {"matchLabels": {NAMESPACE_NAME_LABEL: "blog"}}}]),

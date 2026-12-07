@@ -122,6 +122,9 @@ fn first_user(spec: &MongoDBCommunitySpec, name: &str) -> Option<AppUser> {
 ///
 /// A replica set with no status yet is starting.
 ///
+/// Edge: takes an object of the generic list ([`crate::Reading::Objects`]) and reads it as its
+/// kind, so one that does not read is named.
+///
 /// # Errors
 ///
 /// When the object does not read as its kind: a missing `spec.users`, a status

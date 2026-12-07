@@ -74,6 +74,9 @@ fn acme_solvers(acme: &Acme) -> (Vec<String>, bool) {
 
 /// The spec and status of `object`, and the gap when a part does not read. A status that does not
 /// read leaves the spec; a spec that does not read leaves nothing.
+///
+/// Edge: reads the spec alone when the whole object does not read, so it removes `status` from the
+/// generic object.
 fn parts(object: &DynamicObject) -> (Option<ClusterIssuer>, Option<Status>) {
     let name = object.metadata.name.as_deref().unwrap_or_default();
     match try_parsed::<ClusterIssuer>(object) {
@@ -116,6 +119,9 @@ fn parts(object: &DynamicObject) -> (Option<ClusterIssuer>, Option<Status>) {
 
 /// One `ClusterIssuer` as Zeabur shows it. A part that does not read is an error in `errors`, and
 /// the conclusions that need it are unknown: a spec that does not read cannot issue wildcards.
+///
+/// Edge: takes an object of the generic list ([`crate::Reading::Objects`]) and reads it as its
+/// kind, so one that does not read is named.
 #[must_use]
 pub fn issuer(object: &DynamicObject) -> IssuerView {
     let (issuer, gap) = parts(object);

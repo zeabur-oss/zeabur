@@ -718,11 +718,11 @@ pub fn cluster_gaps(classes: &[IngressClassFact], namespaces: &[NamespaceFact]) 
                     message: Message::new("gap.projectWithoutNetworkPolicy")
                         .with("namespace", &namespace.name)
                         .with("policy", PROJECT_POLICY),
-                    // The fix param `objects` is a JSON array of the objects to create: a wire
-                    // edge.
+                    // The fix param `objects` is a JSON array of the objects to create.
                     fix: Fix::new(FixKind::Plan, "networkPolicy.isolateProject").with(
                         "objects",
-                        serde_json::json!([project_policy(&namespace.name)]).to_string(),
+                        serde_json::to_string(&[project_policy(&namespace.name)])
+                            .unwrap_or_default(),
                     ),
                     citations: project_policy_citations(),
                 }),
@@ -734,6 +734,7 @@ pub fn cluster_gaps(classes: &[IngressClassFact], namespaces: &[NamespaceFact]) 
 
 #[cfg(test)]
 mod tests {
+    use k8s_openapi::api::networking::v1::NetworkPolicy;
     use serde_json::{Value, json};
 
     use super::*;
@@ -787,8 +788,9 @@ mod tests {
         let gaps = cluster_gaps(&[], &labelled);
         let subjects: Vec<&ObjectReference> = gaps.iter().map(|g| &g.subject).collect();
         assert_eq!(subjects, [&ObjectReference::object("Namespace", "shop")]);
-        let objects: Value = serde_json::from_str(&gaps[0].fix.params["objects"]).unwrap();
-        assert_eq!(objects, json!([project_policy("shop")]));
+        let objects: Vec<NetworkPolicy> =
+            serde_json::from_str(&gaps[0].fix.params["objects"]).unwrap();
+        assert_eq!(objects, [project_policy("shop")]);
     }
 
     #[test]

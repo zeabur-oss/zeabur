@@ -57,6 +57,8 @@ pub struct Replset {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub volume_spec: Option<VolumeSpec>,
     /// The members' resources, shown as they are.
+    ///
+    /// Edge: shown as the operator stores them, so a quantity keeps its number or string form.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub resources: Option<Value>,
 }

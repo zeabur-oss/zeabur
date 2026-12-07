@@ -56,6 +56,8 @@ pub struct MariaDbSpec {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub storage: Option<Storage>,
     /// The container's resources, shown as they are.
+    ///
+    /// Edge: shown as the operator stores them, so a quantity keeps its number or string form.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub resources: Option<Value>,
 }

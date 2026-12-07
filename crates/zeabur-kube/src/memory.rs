@@ -91,6 +91,8 @@ pub struct State {
     /// resources or `metrics.k8s.io`.
     pub served: Vec<ServedResource>,
     /// Objects of the resources in `served`, as JSON with `apiVersion` and `kind`.
+    ///
+    /// Edge: objects of any kind, as kube-apiserver stores them.
     pub dynamic: Vec<DynamicObject>,
     /// The `additionalPrinterColumns` of a served custom resource's CRD, by resource key
     /// (`widgets.example.com`); a resource not here has none, and its Table shows `Age`.
@@ -202,6 +204,8 @@ pub struct PrinterColumn {
 
 /// The Table rendering of `items`, as kube-apiserver renders a custom resource: `Name`, then
 /// `columns`, or `Age` when there are none. A `date` cell is the time since it, against `now`.
+///
+/// Edge: the objects are of any kind, and a printer column holds any JSON.
 fn render_table(items: &[DynamicObject], columns: &[PrinterColumn], now: i64) -> Table {
     let age = [PrinterColumn {
         name: "Age".to_owned(),
@@ -262,6 +266,8 @@ fn render_table(items: &[DynamicObject], columns: &[PrinterColumn], now: i64) ->
 
 /// The value at `path` in `value`, for the JSON paths printer columns use: `.field`, `[*]`,
 /// `[?(@.field == "value")]`. A list gives its first match, as kube-apiserver prints a column.
+///
+/// Edge: a printer column names a path into an object of any kind.
 fn json_path<'v>(value: &'v Value, path: &str) -> Option<&'v Value> {
     let mut at = value;
     let mut rest = path;
@@ -315,6 +321,8 @@ pub struct Run {
 /// How a Service answers a `GET` through the service proxy: from the path and query, its JSON,
 /// or the status kube-apiserver passes on (`403` for a refused proxy, `503` when the Service has
 /// no ready endpoint).
+///
+/// Edge: a proxied Service answers free-form JSON.
 pub type ProxyAnswer = fn(&str) -> Result<Value, Status>;
 
 /// [`ProxyAnswer`] for a body that is text.
@@ -376,17 +384,21 @@ pub fn builtin_resources() -> Vec<ServedResource> {
     ]
 }
 
+/// Edge: the generic read path answers objects of any kind.
 fn to_dynamic<T: Serialize>(object: &T) -> Result<DynamicObject, ClusterError> {
     serde_json::to_value(object)
         .and_then(serde_json::from_value)
         .map_err(|e| ClusterError::Decode(e.to_string()))
 }
 
+/// Edge: the generic read path answers objects of any kind.
 fn all<T: Serialize>(items: &[T]) -> Result<Vec<DynamicObject>, ClusterError> {
     items.iter().map(to_dynamic).collect()
 }
 
 /// The objects of `namespace` (every namespace when `None`) in a map of objects per namespace.
+///
+/// Edge: the generic read path answers objects of any kind.
 fn in_namespace<T: Serialize>(
     objects: &BTreeMap<String, Vec<T>>,
     namespace: Option<&str>,
@@ -409,6 +421,8 @@ impl State {
     }
 
     /// The typed objects of `resource` in one namespace's objects.
+    ///
+    /// Edge: the generic read path answers objects of any kind.
     fn builtin_in(
         &self,
         resource: &ResourceRef,
@@ -465,6 +479,8 @@ impl State {
     }
 
     /// Every object of `resource`, built-in or dynamic, in `namespace` (all when `None`).
+    ///
+    /// Edge: the generic read path answers objects of any kind.
     fn objects_of(
         &self,
         resource: &ResourceRef,
@@ -504,6 +520,8 @@ impl State {
     }
 
     /// Deletes the object `current`.
+    ///
+    /// Edge: the object is of any kind, as stored.
     fn delete(
         &mut self,
         request: &WriteRequest,
@@ -547,6 +565,8 @@ impl State {
 
     /// The object `target` names, as JSON: from [`State::dynamic`], or the typed objects of its
     /// namespace (a Secret without its values).
+    ///
+    /// Edge: the object is of any kind, as stored.
     fn stored(&self, target: &ObjectTarget) -> Result<Option<Value>, ClusterError> {
         if let Some(object) = self.dynamic.iter().find(|o| is_target(o, target)) {
             return json(object).map(Some);
@@ -590,6 +610,8 @@ impl State {
 
     /// Puts `object` where [`State::stored`] finds it, replacing what was there. An object of a
     /// kind held nowhere else goes to [`State::dynamic`].
+    ///
+    /// Edge: the object is of any kind, as stored.
     fn store(&mut self, target: &ObjectTarget, object: Value) -> Result<(), ClusterError> {
         if let Some(slot) = self.dynamic.iter_mut().find(|o| is_target(o, target)) {
             *slot = decode(object)?;
@@ -736,6 +758,8 @@ impl MemoryCluster {
     /// `request` under a name made from its body's `metadata.generateName` when it creates an
     /// object with no `metadata.name`, as kube-apiserver makes one. A dry run stores nothing, so
     /// it keeps the prefix as its name.
+    ///
+    /// Edge: the body is an object of any kind.
     fn named(&self, request: &WriteRequest) -> Result<Option<WriteRequest>, ClusterError> {
         let WriteBody::Create(body) = &request.body else {
             return Ok(None);
@@ -1243,9 +1267,7 @@ impl Cluster for MemoryCluster {
                 if matches!(phase, Some("Succeeded" | "Failed")) {
                     continue;
                 }
-                let value =
-                    serde_json::to_value(pod).map_err(|e| ClusterError::Decode(e.to_string()))?;
-                pods.push(crate::wide::slim_pod(value)?);
+                pods.push(crate::wide::slim_pod(pod)?);
             }
             let truncated = pods.len() > limit;
             pods.truncate(limit);
@@ -1281,6 +1303,7 @@ impl Cluster for MemoryCluster {
         })
     }
 
+    /// Edge: any kind the cluster serves.
     fn list_objects<'a>(
         &'a self,
         resource: &'a ResourceRef,
@@ -1435,6 +1458,7 @@ impl Cluster for MemoryCluster {
         })
     }
 
+    /// Edge: any kind the cluster serves.
     fn get_object<'a>(
         &'a self,
         resource: &'a ResourceRef,
@@ -1503,6 +1527,8 @@ impl Cluster for MemoryCluster {
     ///
     /// [k8s-validation]: https://kubernetes.io/docs/reference/using-api/api-concepts/#field-validation
     /// [k8s-generation]: https://github.com/kubernetes/community/blob/master/contributors/devel/sig-architecture/api-conventions.md#metadata
+    ///
+    /// Edge: the written object is of any kind, as stored.
     #[expect(clippy::too_many_lines, reason = "the steps of one write, in order")]
     fn write<'a>(&'a self, request: &'a WriteRequest) -> Answer<'a, Written> {
         Box::pin(async move {
@@ -1839,6 +1865,8 @@ async fn echo_shell(
 }
 
 /// Whether the dynamic object `object` is the one `target` names.
+///
+/// Edge: the object is of any kind.
 fn is_target(object: &DynamicObject, target: &ObjectTarget) -> bool {
     object
         .types
@@ -1848,15 +1876,19 @@ fn is_target(object: &DynamicObject, target: &ObjectTarget) -> bool {
         && object.metadata.name.as_deref() == Some(target.name.as_str())
 }
 
+/// Edge: objects are stored as the JSON of any kind.
 fn json<T: Serialize>(object: &T) -> Result<Value, ClusterError> {
     serde_json::to_value(object).map_err(|e| ClusterError::Decode(e.to_string()))
 }
 
+/// Edge: objects are stored as the JSON of any kind.
 fn decode<T: DeserializeOwned>(object: Value) -> Result<T, ClusterError> {
     serde_json::from_value(object).map_err(|e| ClusterError::Decode(e.to_string()))
 }
 
 /// The object called `name` in `items`, as JSON.
+///
+/// Edge: objects are stored as the JSON of any kind.
 fn find<T>(items: &[T], name: &str) -> Result<Option<Value>, ClusterError>
 where
     T: kube::Resource + Serialize,
@@ -1874,6 +1906,7 @@ fn creates_namespace(request: &WriteRequest) -> bool {
     request.target.kind == "Namespace" && matches!(request.body, WriteBody::Create(_))
 }
 
+/// Edge: objects are stored as the JSON of any kind.
 fn put<T>(items: &mut Vec<T>, name: &str, object: Value) -> Result<(), ClusterError>
 where
     T: kube::Resource + DeserializeOwned,
@@ -1891,6 +1924,8 @@ where
 
 /// A new object as kube-apiserver stores it: in the target's namespace, with generation 1 for
 /// the kinds that keep one; refused (`400`) when its kind's schema does not know a field.
+///
+/// Edge: the body is an object of any kind.
 fn created(target: &ObjectTarget, body: &Value) -> Result<Value, ClusterError> {
     if let Some(field) = unknown_field(&target.kind, body) {
         return Err(ClusterError::Status(Status::new(
@@ -1917,6 +1952,8 @@ fn created(target: &ObjectTarget, body: &Value) -> Result<Value, ClusterError> {
 
 /// A written Secret's `data` and `stringData`, kept as its values for
 /// [`Cluster::reveal_secret`]; `stringData` wins, as in kube-apiserver.
+///
+/// Edge: the object is of any kind; only a Secret is read.
 fn keep_string_data(state: &mut State, target: &ObjectTarget, object: &Value) {
     let data = object
         .get("data")
@@ -1942,6 +1979,8 @@ fn keep_string_data(state: &mut State, target: &ObjectTarget, object: &Value) {
 
 /// `current` after the JSON Patch `operations`, with the next generation when its `spec`
 /// changed; `422` when an operation fails or the result has a field its kind does not know.
+///
+/// Edge: the object is of any kind, and the patch a JSON Patch.
 fn patched(
     target: &ObjectTarget,
     current: &Value,
@@ -1962,6 +2001,8 @@ fn patched(
 }
 
 /// `document` with the JSON Patch `operations` applied, all or nothing.
+///
+/// Edge: the object is of any kind, and the patch a JSON Patch.
 fn apply_patch(document: &Value, operations: &[Value]) -> Result<Value, ClusterError> {
     let patch: json_patch::Patch = serde_json::from_value(Value::Array(operations.to_vec()))
         .map_err(|_malformed| not_applied())?;
@@ -1976,6 +2017,8 @@ fn apply_patch(document: &Value, operations: &[Value]) -> Result<Value, ClusterE
 /// or a new one has no image or a name another container of the pod has.
 ///
 /// [k8s-pod-strategy]: https://github.com/kubernetes/kubernetes/blob/master/pkg/registry/core/pod/strategy.go
+///
+/// Edge: the Pod is stored as JSON and the patch is a JSON Patch.
 fn with_ephemeral_containers(current: &Value, operations: &Value) -> Result<Value, ClusterError> {
     let operations = operations.as_array().map_or(&[][..], Vec::as_slice);
     let patched = apply_patch(current, operations)?;
@@ -2030,6 +2073,8 @@ fn with_ephemeral_containers(current: &Value, operations: &Value) -> Result<Valu
 ///
 /// [k8s-delete-options]: https://kubernetes.io/docs/reference/kubernetes-api/common-definitions/delete-options/
 /// [k8s-store]: https://github.com/kubernetes/kubernetes/blob/master/staging/src/k8s.io/apiserver/pkg/registry/generic/registry/store.go
+///
+/// Edge: the object is of any kind, as stored.
 fn check_preconditions(
     target: &ObjectTarget,
     current: &Value,
@@ -2101,11 +2146,15 @@ fn invalid(why: &str) -> ClusterError {
 ///
 /// The object is read into its k8s-openapi type, which drops unknown fields, and written back:
 /// a field that did not survive is unknown.
+///
+/// Edge: compares an object of any kind with what its type keeps.
 fn unknown_field(kind: &str, object: &Value) -> Option<String> {
+    /// Edge: the object as its type keeps it.
     fn through<T: DeserializeOwned + Serialize>(object: &Value) -> Result<Value, String> {
         let typed: T = serde_json::from_value(object.clone()).map_err(|e| e.to_string())?;
         serde_json::to_value(typed).map_err(|e| e.to_string())
     }
+    /// Edge: compares two objects of any kind.
     fn missing(sent: &Value, kept: &Value, path: &str) -> Option<String> {
         match (sent, kept) {
             (Value::Object(sent), Value::Object(kept)) => sent

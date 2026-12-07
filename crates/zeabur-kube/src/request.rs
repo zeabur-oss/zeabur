@@ -19,8 +19,9 @@ use kube::core::Status;
 
 use crate::port::{ClusterError, FIELD_MANAGER, Preconditions};
 
-/// A `POST` of `object` (the wire JSON, an edge) to the collection at `path`, with the query of
-/// [`query`].
+/// A `POST` of `object` to the collection at `path`, with the query of [`query`].
+///
+/// Edge: `object` is the wire JSON of any kind.
 ///
 /// This is a workaround. When kube's `PostParams` can ask for field validation
 /// ([kube-rs/kube#2177]), build it with `kube::core::Request::create` and remove this function.

@@ -1210,7 +1210,7 @@ pub fn paused_cron_jobs(namespace: &str, name: &str, source: &str) -> ConfigMap 
 /// The JSON Patch that makes the `Restore` `restore` own an object, so the garbage collector
 /// deletes the object with it; `None` when `restore` has no `uid` yet.
 ///
-/// The patch is the wire body of the write, so it is a `Value`.
+/// Edge: the patch is the wire body of the write.
 #[must_use]
 pub fn owned_by(restore: &Restore) -> Option<Value> {
     let uid = restore.metadata.uid.as_deref()?;
@@ -1320,6 +1320,7 @@ impl Serialize for Route {
     }
 }
 
+/// Edge: the cluster port answers a route of either kind as a [`DynamicObject`].
 impl TryFrom<DynamicObject> for Route {
     type Error = serde_json::Error;
 
@@ -1341,6 +1342,7 @@ impl TryFrom<DynamicObject> for Route {
     }
 }
 
+/// Edge: a route of either kind reads by its `apiVersion` and `kind`.
 impl<'de> Deserialize<'de> for Route {
     fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let object = DynamicObject::deserialize(deserializer)?;

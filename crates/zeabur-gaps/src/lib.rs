@@ -22,7 +22,7 @@ pub use rules::{
     evaluate, retired_classes,
 };
 pub use trace::{
-    Certificates, Resolved, TraceInput, diagnoses as trace_diagnoses, ingress_addresses,
-    names_to_resolve, trace,
+    Certificate, Certificates, Challenge, Resolved, TraceInput, diagnoses as trace_diagnoses,
+    ingress_addresses, names_to_resolve, trace,
 };
 pub use zeabur_model::kernel::names::GatewayRef;

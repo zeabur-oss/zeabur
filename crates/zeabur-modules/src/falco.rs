@@ -131,6 +131,9 @@ pub struct Alerts {
 /// Falco's alerts in the namespaced `reports`, newest first.
 ///
 /// A report that does not read as its kind is named in `errors`; the others still read.
+///
+/// Edge: takes the generic list ([`crate::Reading::Objects`]); each object reads alone, so one that
+/// does not read is named.
 #[must_use]
 pub fn alerts(reports: &[DynamicObject]) -> Alerts {
     collect("PolicyReport", reports)
@@ -139,11 +142,16 @@ pub fn alerts(reports: &[DynamicObject]) -> Alerts {
 /// Falco's alerts in the cluster-wide `reports`, newest first.
 ///
 /// A report that does not read as its kind is named in `errors`; the others still read.
+///
+/// Edge: takes the generic list ([`crate::Reading::Objects`]); each object reads alone, so one that
+/// does not read is named.
 #[must_use]
 pub fn cluster_alerts(reports: &[DynamicObject]) -> Alerts {
     collect("ClusterPolicyReport", reports)
 }
 
+/// Edge: takes the generic list ([`crate::Reading::Objects`]); each object reads alone, so one that
+/// does not read is named.
 fn collect(kind: &str, reports: &[DynamicObject]) -> Alerts {
     let mut items = Vec::new();
     let mut gaps = Vec::new();

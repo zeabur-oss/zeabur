@@ -72,6 +72,8 @@ struct Facts<'a> {
     /// Its declaration, for an object of a declared kind.
     declaration: Option<&'a Declaration>,
     /// The object, for the fields a declaration names.
+    ///
+    /// Edge: an object of a kind the catalogue declares, read only at the paths it names.
     object: Option<&'a Value>,
     /// From discovery, or of a declared kind, rather than one of the snapshot's built-in lists.
     custom: bool,
@@ -345,6 +347,8 @@ impl<'a> Placer<'a> {
     }
 
     /// The objects `parent` names in `object`.
+    ///
+    /// Edge: `object` is of a declared kind; the declaration names the fields to read.
     fn parents(&self, parent: &Parent, object: &Value) -> Vec<ObjectKey> {
         if let Some(NameField {
             path,
@@ -381,6 +385,8 @@ impl<'a> Placer<'a> {
     }
 
     /// The objects of the kind `selects` names that `object` selects.
+    ///
+    /// Edge: `object` is of a declared kind; the declaration names the selector field.
     fn selected(&self, selects: &Selects, object: &Value) -> Vec<ObjectKey> {
         let at = selects
             .selectors_path
@@ -685,6 +691,8 @@ const fn capability(declared: Declared) -> Option<Capability> {
 }
 
 /// The value at a dot-delimited field `path` of `object`.
+///
+/// Edge: `path` comes from a catalogue declaration, so the field has no type here.
 fn field<'v>(object: &'v Value, path: &str) -> Option<&'v Value> {
     path.split('.').try_fold(object, |at, name| at.get(name))
 }

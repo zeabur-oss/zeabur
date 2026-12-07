@@ -97,6 +97,8 @@ pub struct DeclaredObject {
     /// The fields of its `status` that kstatus reads.
     pub status: GenericStatus,
     /// The object as kube-apiserver sent it, for the fields a declaration names.
+    ///
+    /// Edge: an object of a kind the catalogue declares, read only at the paths it names.
     pub object: serde_json::Value,
 }
 
@@ -121,7 +123,8 @@ impl Snapshot {
     /// Adds `object` to the list of its `kind`, as a cluster reader would: a Secret without its
     /// values, keeping only how many keys it holds. `Ok(false)` for a kind a snapshot does not
     /// hold (an `Event`, an `HTTPRoute`), which is left to the caller.
-    /// `object` is a wire object of any kind, the cluster reader's answer: an edge.
+    ///
+    /// Edge: `object` is a wire object of any kind, the cluster reader's answer.
     ///
     /// # Errors
     ///

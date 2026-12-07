@@ -8,10 +8,10 @@
 //! port of the containers, when the containers declare exactly one, is pointed at it.
 
 use axum::extract::State;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use utoipa::ToSchema;
 use zeabur_core::problem::Status;
-use zeabur_gaps::{Certificates, TraceInput};
+use zeabur_gaps::{Certificate, Certificates, Challenge, TraceInput};
 use zeabur_kube::ResourceRef;
 use zeabur_kube::k8s_openapi::apimachinery::pkg::util::intstr::IntOrString;
 use zeabur_model::{Diagnosis, HopStatus, HopStep, RouteTrace, Service, WorkloadKind, id};
@@ -60,35 +60,11 @@ fn challenges() -> ResourceRef {
     ResourceRef::new("acme.cert-manager.io", "v1", "challenges", "Challenge")
 }
 
-/// The conditions of a cert-manager `Certificate`, as far as `ready` reads them.
-#[derive(Default, Deserialize)]
-#[serde(default)]
-struct Conditioned {
-    status: ConditionStatus,
-}
-
-#[derive(Default, Deserialize)]
-#[serde(default)]
-struct ConditionStatus {
-    conditions: Vec<Condition>,
-}
-
-#[derive(Deserialize)]
-struct Condition {
-    #[serde(rename = "type")]
-    type_: String,
-    status: String,
-}
-
-/// Whether the Certificate has the condition `Ready` set to `True`. `certificate` is a raw wire
-/// format and an edge: `zeabur_gaps::TraceInput` takes the cert-manager objects as JSON.
-fn ready(certificate: &serde_json::Value) -> bool {
-    Conditioned::deserialize(certificate).is_ok_and(|c| {
-        c.status
-            .conditions
-            .iter()
-            .any(|c| c.type_ == "Ready" && c.status == "True")
-    })
+/// `object` as `T`; the default when it does not read, as the trace reads a cert-manager object.
+fn cert_manager<T: Default + serde::de::DeserializeOwned>(object: zeabur_kube::DynamicObject) -> T {
+    serde_json::to_value(object)
+        .and_then(serde_json::from_value)
+        .unwrap_or_default()
 }
 
 /// The way traffic travels to one service, hop by hop: DNS, the ingress controller's address and
@@ -134,13 +110,12 @@ pub(crate) async fn of_service(
     let classes = crate::gaps::ingress_class_facts(cluster, &mut unreadable).await?;
     let classes_readable = unreadable.len() == refused;
     let components = crate::incidents::components(cluster, &mut unreadable).await?;
-    // The listed objects are JSON for `zeabur_gaps::TraceInput`, which reads them itself.
     let resource = certificates();
     let listed = match cluster.list_objects(&resource, Some(project)).await {
         Ok(Some(objects)) => Some(
             objects
                 .into_iter()
-                .filter_map(|o| serde_json::to_value(o).ok())
+                .map(cert_manager::<Certificate>)
                 .collect::<Vec<_>>(),
         ),
         Ok(None) => None,
@@ -161,15 +136,12 @@ pub(crate) async fn of_service(
     // The challenges say what an issuing certificate waits for; read only while one is.
     let mut challenge_values = Vec::new();
     if let Certificates::Listed(listed) = certificates
-        && listed.iter().any(|c| !ready(c))
+        && listed.iter().any(|c| !c.ready())
     {
         let resource = challenges();
         match cluster.list_objects(&resource, Some(project)).await {
             Ok(Some(objects)) => {
-                challenge_values = objects
-                    .into_iter()
-                    .filter_map(|o| serde_json::to_value(o).ok())
-                    .collect();
+                challenge_values = objects.into_iter().map(cert_manager::<Challenge>).collect();
             }
             Ok(None) => {}
             Err(error) => {

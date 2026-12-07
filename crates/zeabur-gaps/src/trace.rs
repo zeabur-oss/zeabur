@@ -44,8 +44,6 @@ use k8s_openapi::api::networking::v1::{Ingress, IngressServiceBackend};
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use k8s_openapi::jiff::Timestamp;
 use serde::Deserialize;
-use serde::de::DeserializeOwned;
-use serde_json::Value;
 use zeabur_graph::Snapshot;
 use zeabur_model::http_route::{ConditionStatus, HttpRoute};
 use zeabur_model::readiness::{self, Condition, GenericStatus};
@@ -70,12 +68,11 @@ pub enum Resolved {
     Unknown,
 }
 
-/// cert-manager's `Certificates` of the namespace, as far as they were read. They stay JSON, the
-/// cluster port's answer for a kind that has no typed struct: an edge.
+/// cert-manager's `Certificates` of the namespace, as far as they were read.
 #[derive(Debug, Clone, Copy)]
 pub enum Certificates<'a> {
     /// Listed.
-    Listed(&'a [Value]),
+    Listed(&'a [Certificate]),
     /// cert-manager is not installed.
     NotInstalled,
     /// The person may not list them.
@@ -95,9 +92,8 @@ pub struct TraceInput<'a> {
     pub components: Option<&'a [Component]>,
     /// The namespace's Certificates.
     pub certificates: Certificates<'a>,
-    /// The namespace's ACME `Challenges`, as JSON like the `Certificates` (an edge); empty when
-    /// none is under way or they were not read.
-    pub challenges: &'a [Value],
+    /// The namespace's ACME `Challenges`; empty when none is under way or they were not read.
+    pub challenges: &'a [Challenge],
     /// The names looked up, by name.
     pub resolved: &'a BTreeMap<String, Resolved>,
     /// Whether the Services could be listed.
@@ -620,22 +616,23 @@ const fn not_checked() -> CertificateCheck {
     }
 }
 
-/// The fields of a cert-manager `Certificate` the trace reads.
-#[derive(Default, Deserialize)]
+/// The fields of a cert-manager `cert-manager.io/v1` `Certificate` the trace reads. An object that
+/// does not read reads as the default: no Secret, no conditions.
+#[derive(Debug, Clone, Default, Deserialize)]
 #[serde(default)]
-struct CertificateView {
+pub struct Certificate {
     metadata: ObjectMeta,
     spec: CertificateSpec,
     status: CertificateStatus,
 }
 
-#[derive(Default, Deserialize)]
+#[derive(Debug, Clone, Default, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 struct CertificateSpec {
     secret_name: Option<String>,
 }
 
-#[derive(Default, Deserialize)]
+#[derive(Debug, Clone, Default, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 struct CertificateStatus {
     #[serde(flatten)]
@@ -643,32 +640,35 @@ struct CertificateStatus {
     not_after: Option<String>,
 }
 
-/// The fields of a cert-manager ACME `Challenge` the trace reads.
-#[derive(Default, Deserialize)]
+/// The fields of a cert-manager `acme.cert-manager.io/v1` `Challenge` the trace reads. An object
+/// that does not read reads as the default: no DNS name, so no host.
+#[derive(Debug, Clone, Default, Deserialize)]
 #[serde(default)]
-struct ChallengeView {
+pub struct Challenge {
     spec: ChallengeSpec,
     status: ChallengeStatus,
 }
 
-#[derive(Default, Deserialize)]
+#[derive(Debug, Clone, Default, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 struct ChallengeSpec {
     dns_name: String,
 }
 
-#[derive(Default, Deserialize)]
+#[derive(Debug, Clone, Default, Deserialize)]
 #[serde(default)]
 struct ChallengeStatus {
     state: String,
     reason: String,
 }
 
-fn read<T: Default + DeserializeOwned>(object: &Value) -> T {
-    T::deserialize(object).unwrap_or_default()
-}
+impl Certificate {
+    /// Whether its `Ready` condition is `True`.
+    #[must_use]
+    pub fn ready(&self) -> bool {
+        status(self.condition("Ready")) == "True"
+    }
 
-impl CertificateView {
     fn condition(&self, kind: &str) -> Option<&Condition> {
         self.status
             .generic
@@ -692,18 +692,14 @@ fn reason_and_message(condition: Option<&Condition>) -> (String, String) {
 }
 
 /// The ACME challenge cert-manager runs for `host`, if one is under way.
-fn challenge(input: &TraceInput<'_>, host: &str) -> Option<ChallengeView> {
-    input
-        .challenges
-        .iter()
-        .map(read::<ChallengeView>)
-        .find(|c| {
-            let name = c.spec.dns_name.as_str();
-            name == host
-                || name
-                    .strip_prefix("*.")
-                    .is_some_and(|base| host.split_once('.').is_some_and(|(_, r)| r == base))
-        })
+fn challenge<'a>(input: &TraceInput<'a>, host: &str) -> Option<&'a Challenge> {
+    input.challenges.iter().find(|c| {
+        let name = c.spec.dns_name.as_str();
+        name == host
+            || name
+                .strip_prefix("*.")
+                .is_some_and(|base| host.split_once('.').is_some_and(|(_, r)| r == base))
+    })
 }
 
 /// The certificate hop of `host` and how its certificate stands, when `ingress` lists the host
@@ -756,7 +752,6 @@ fn certificate(
     if let Certificates::Listed(certificates) = input.certificates
         && let Some(certificate) = certificates
             .iter()
-            .map(read::<CertificateView>)
             .find(|c| c.spec.secret_name.as_deref() == Some(secret))
     {
         let certificate_name = certificate.metadata.name.as_deref().unwrap_or_default();
@@ -791,7 +786,7 @@ fn certificate(
         let ChallengeStatus {
             state: challenge_state,
             reason: challenge_reason,
-        } = challenge.unwrap_or_default().status;
+        } = challenge.cloned().unwrap_or_default().status;
         let challenge_failed = matches!(challenge_state.as_str(), "invalid" | "errored");
         let issuing_now = status(issuing) == "True";
         let (hop, check) = if status(ready) == "True" {

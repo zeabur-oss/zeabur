@@ -77,6 +77,9 @@ pub struct Upgrades {
 ///
 /// A Plan that does not read as its kind is one row with no fields and the reason in `errors`. One
 /// with no `status` is a Plan the controller has not reported on yet.
+///
+/// Edge: takes the generic list ([`crate::Reading::Objects`]); each object reads alone, so one that
+/// does not read is named.
 #[must_use]
 pub fn plans(objects: &[DynamicObject]) -> Vec<Plan> {
     let mut plans: Vec<Plan> = objects.iter().map(plan).collect();
@@ -84,6 +87,8 @@ pub fn plans(objects: &[DynamicObject]) -> Vec<Plan> {
     plans
 }
 
+/// Edge: takes an object of the generic list ([`crate::Reading::Objects`]) and reads it as its
+/// kind, so one that does not read is named.
 fn plan(object: &DynamicObject) -> Plan {
     let namespace = object.metadata.namespace.clone().unwrap_or_default();
     let name = object.metadata.name.clone().unwrap_or_default();

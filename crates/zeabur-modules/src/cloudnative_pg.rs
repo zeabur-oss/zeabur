@@ -140,6 +140,8 @@ fn target_named(cluster: &str) -> Option<Target> {
 }
 
 /// The databases (one per `Cluster`), sorted by name.
+///
+/// Edge: takes the generic list ([`crate::Reading::Objects`]); only names are read.
 #[must_use]
 pub fn databases(clusters: &[DynamicObject]) -> Vec<Target> {
     let mut out: Vec<Target> = clusters
@@ -235,6 +237,9 @@ fn seconds(setting: &str) -> Option<u64> {
 }
 
 /// An `ObjectStore` of the `Cluster`'s namespace, as read.
+///
+/// Edge: takes an object of the generic list ([`crate::Reading::Objects`]) and reads it as its
+/// kind, so one that does not read is named.
 struct StoreRead<'a> {
     object: &'a DynamicObject,
     store: ObjectStore,
@@ -424,6 +429,9 @@ fn unreadable_store(name: &str, error: &str) -> ApiStatus {
 /// The `Cluster` also stays as read for [`Database::object`], so an edit starts from every field
 /// the cluster has. A `Cluster` with no status yet is starting.
 ///
+/// Edge: takes an object of the generic list ([`crate::Reading::Objects`]) and reads it as its
+/// kind, so one that does not read is named.
+///
 /// # Errors
 ///
 /// When the cluster does not read as its kind: a missing `spec` or a field of another shape than
@@ -580,7 +588,7 @@ pub fn database(
         created_at: object.metadata.creation_timestamp.as_ref().map(|t| t.0),
         object: databases::written(object),
         pods: Vec::new(),
-        restored: databases::restored(object),
+        restored: databases::restored(&object.metadata),
         unmanaged: false,
         errors: Vec::new(),
         name,
@@ -591,6 +599,9 @@ pub fn database(
 ///
 /// An object that does not read as its kind stays as a row marked unreadable with the reason: it
 /// covers no database, and no run of it counts as a backup.
+///
+/// Edge: takes the generic list ([`crate::Reading::Objects`]); each object reads alone, so one that
+/// does not read is named.
 #[must_use]
 pub fn findings(
     namespace: &str,
@@ -600,8 +611,9 @@ pub fn findings(
     all_findings(namespace, scheduled, backups, None)
 }
 
-/// The cluster `object` is for, from its raw `spec.cluster.name`: an object that does not read
-/// can still say whose it is. This is an edge: the object is the cluster port's answer.
+/// The cluster `object` is for, from its raw `spec.cluster.name`.
+///
+/// Edge: an object that does not read can still say whose it is.
 fn cluster_of(object: &DynamicObject) -> Option<&str> {
     object
         .data
@@ -629,6 +641,9 @@ const fn outcome(phase: Option<&BackupPhase>) -> Outcome {
 
 /// Every schedule and run, of `only` cluster when given; the runs unsorted. An object that does
 /// not read stays, marked unreadable, for the cluster it names, or for each when it names none.
+///
+/// Edge: takes the generic list ([`crate::Reading::Objects`]); each object reads alone, so one that
+/// does not read is named.
 fn all_findings(
     namespace: &str,
     scheduled: &[DynamicObject],

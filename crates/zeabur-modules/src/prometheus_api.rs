@@ -268,6 +268,8 @@ pub struct PrometheusRestart {
 /// Each pod's values from a range query's answer (`resultType: matrix`), on `times`, multiplied
 /// by `scale`. `NaN` and infinities, which PromQL gives for a division by zero, are gaps.
 ///
+/// Edge: the answer is the service proxy's JSON body; `data` reads it as typed results.
+///
 /// # Errors
 ///
 /// When the store answered `status: error`, or with something else than a matrix.
@@ -336,6 +338,8 @@ struct InstantSample {
 }
 
 /// The results of a successful answer whose `resultType` is `kind`.
+///
+/// Edge: the answer is the service proxy's JSON body, read here as typed results.
 fn data<T: serde::de::DeserializeOwned>(
     answer: &Value,
     kind: &str,
@@ -378,6 +382,8 @@ impl PrometheusSample {
 
 /// Each series of an instant query's answer (`resultType: vector`). `NaN` and infinities are
 /// left out.
+///
+/// Edge: the answer is the service proxy's JSON body; `data` reads it as typed results.
 ///
 /// # Errors
 ///

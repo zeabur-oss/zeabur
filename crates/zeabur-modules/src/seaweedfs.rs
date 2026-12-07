@@ -24,7 +24,7 @@ use std::collections::BTreeMap;
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use k8s_openapi::jiff::Timestamp;
 use serde::Serialize;
-use serde_json::{Value, json};
+use serde_json::Value;
 use utoipa::ToSchema;
 use zeabur_kube::DynamicObject;
 use zeabur_model::readiness::{self, Condition, GenericStatus, Readiness, Reason, Status};
@@ -201,6 +201,7 @@ pub struct ObjectStorage {
     pub created_at: Option<Timestamp>,
     /// The object as written, without `status` and `managedFields`.
     #[schema(value_type = Object)]
+    // Edge: the `Seaweed` as written, for the YAML view.
     pub object: Value,
     /// The pods it owns, by name, along owner references; empty when they
     /// cannot be read.
@@ -220,6 +221,7 @@ struct Gaps {
     connection: Vec<ApiStatus>,
 }
 
+/// Edge: the name of an object of any kind the store reads.
 fn name_of(object: &DynamicObject) -> String {
     object.metadata.name.clone().unwrap_or_default()
 }
@@ -239,6 +241,9 @@ fn store_in(namespace: Option<&str>, reference: &SeaweedRef) -> Option<String> {
 }
 
 /// An object of a `Seaweed`'s namespace, with the store it belongs to.
+///
+/// Edge: takes an object of the generic list ([`crate::Reading::Objects`]) and reads it as its
+/// kind, so one that does not read is named.
 struct Located<'a, K> {
     object: &'a DynamicObject,
     kind: K,
@@ -248,6 +253,9 @@ struct Located<'a, K> {
 
 /// Each of `objects` that reads as `K`, with its store. One that does not read is an error in
 /// `errors`: it may be any store's.
+///
+/// Edge: takes the generic list ([`crate::Reading::Objects`]); each object reads alone, so one that
+/// does not read is named.
 fn locate<'a, K>(
     objects: &'a [DynamicObject],
     store_of: impl Fn(&K) -> Option<&SeaweedRef>,
@@ -418,6 +426,9 @@ fn state(metadata: &ObjectMeta, status: &GenericStatus, members: i64, ready: i64
 }
 
 /// The IAM objects of a namespace besides its `S3Credentials`.
+///
+/// Edge: takes the generic list ([`crate::Reading::Objects`]); each object reads alone, so one that
+/// does not read is named.
 #[derive(Debug, Clone, Copy)]
 pub struct Iam<'a> {
     /// Its `S3Identity` objects.
@@ -428,19 +439,17 @@ pub struct Iam<'a> {
     pub bindings: &'a [DynamicObject],
 }
 
-/// The object as written, without `status` and `managedFields`: the YAML view, whose fields are
-/// the cluster's, so it is JSON.
+/// The object as written, without `status` and `managedFields`, and with its `apiVersion` and
+/// `kind`: the YAML view.
+///
+/// Edge: the `Seaweed` as written, for the YAML view.
 fn written(object: &DynamicObject) -> Value {
-    let mut value = serde_json::to_value(object).unwrap_or_default();
-    if let Some(map) = value.as_object_mut() {
-        map.remove("status");
-        map.insert("apiVersion".to_owned(), json!(API_VERSION));
-        map.insert("kind".to_owned(), json!("Seaweed"));
-        if let Some(metadata) = map.get_mut("metadata").and_then(Value::as_object_mut) {
-            metadata.remove("managedFields");
-        }
-    }
-    value
+    let mut object = object.clone();
+    object.types = Some(kube::api::TypeMeta {
+        api_version: API_VERSION.to_owned(),
+        kind: "Seaweed".to_owned(),
+    });
+    databases::written(&object)
 }
 
 /// The quantity of a `requests` entry, as the object states it.
@@ -573,6 +582,9 @@ fn iam_origins(
 /// not read as its kind is named in `errors`: it may be this store's, so what needs it is left
 /// out.
 ///
+/// Edge: takes an object of the generic list ([`crate::Reading::Objects`]) and reads it as its
+/// kind, so one that does not read is named.
+///
 /// # Errors
 ///
 /// When the `Seaweed` does not read as its kind: a missing `spec` or part count, a `status` of
@@ -694,6 +706,8 @@ pub fn object_storage(
 impl ObjectStorage {
     /// A row for `seaweed`, which does not read because of `error`. Everything else is empty: the
     /// row stands for an object that is there, not for a healthy one.
+    ///
+    /// Edge: the object does not read as a `Seaweed`, so only its generic fields are known.
     #[must_use]
     pub fn unreadable(namespace: &str, seaweed: &DynamicObject, error: &NotReadable) -> Self {
         let name = name_of(seaweed);

@@ -265,6 +265,9 @@ fn connection(namespace: &str, name: &str, spec: &MariaDbSpec) -> (Connection, O
 /// the server has. A `Backup` of it that does not read is a gap of the backups, named in
 /// `Backups::errors`: what backups can do is not known, and the server still shows.
 ///
+/// Edge: takes an object of the generic list ([`crate::Reading::Objects`]) and reads it as its
+/// kind, so one that does not read is named. A backup that does not read can still say whose it is.
+///
 /// # Errors
 ///
 /// When the `MariaDB` or one of its backup Jobs does not read as its kind.
@@ -359,7 +362,7 @@ pub fn database(
         created_at: object.metadata.creation_timestamp.as_ref().map(|t| t.0),
         object: databases::written(object),
         pods: Vec::new(),
-        restored: databases::restored(object),
+        restored: databases::restored(&object.metadata),
         unmanaged: false,
         errors: Vec::new(),
         name,
