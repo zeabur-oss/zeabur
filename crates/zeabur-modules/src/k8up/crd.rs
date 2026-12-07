@@ -6,7 +6,10 @@
 //!
 //! [k8up-api]: https://docs.k8up.io/k8up/2.16/references/api-reference.html
 
-use k8s_openapi::api::core::v1::{LocalObjectReference, PodSecurityContext, ResourceRequirements};
+use k8s_openapi::api::core::v1::{
+    Container, EnvFromSource, LocalObjectReference, PodSecurityContext, ResourceRequirements,
+    SecretKeySelector,
+};
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::{LabelSelector, Time};
 use kube::CustomResource;
 use schemars::JsonSchema;
@@ -57,6 +60,9 @@ pub struct ScheduleBackup {
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct Prune {
+    /// The cron expression.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub schedule: Option<String>,
     /// What a prune keeps.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub retention: Option<Retention>,
@@ -86,8 +92,15 @@ pub struct Retention {
 }
 
 /// A restic backend. Zeabur reads where an S3 backend writes; the rest is copied as it is.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
 pub struct Backend {
+    /// The key of the Secret that holds the restic repository's password.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub repo_password_secret_ref: Option<SecretKeySelector>,
+    /// More variables of each job.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub env_from: Option<Vec<EnvFromSource>>,
     /// An S3 bucket.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub s3: Option<S3>,
@@ -100,7 +113,7 @@ pub struct Backend {
 
 /// An S3 bucket of a backend. Zeabur reads the endpoint and the bucket; the rest is copied as it
 /// is.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize, JsonSchema)]
 pub struct S3 {
     /// The endpoint's URL; absent when the operator's default applies.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -108,11 +121,54 @@ pub struct S3 {
     /// The bucket, with a path after it; absent when the operator's default applies.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bucket: Option<String>,
+    /// The key of the Secret that holds the access key ID.
+    #[serde(
+        default,
+        rename = "accessKeyIDSecretRef",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub access_key_id_secret_ref: Option<SecretKeySelector>,
+    /// The key of the Secret that holds the secret access key.
+    #[serde(
+        default,
+        rename = "secretAccessKeySecretRef",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub secret_access_key_secret_ref: Option<SecretKeySelector>,
     /// The other fields.
     ///
     /// Edge: the bucket's other settings, copied to a run as they are.
     #[serde(flatten)]
     pub other: Map<String, CopiedSetting>,
+}
+
+/// `PodConfig`: what K8up merges into the pods of a job that names it.
+#[derive(CustomResource, Debug, Clone, PartialEq, Deserialize, Serialize, JsonSchema)]
+#[kube(group = "k8up.io", version = "v1", kind = "PodConfig", namespaced)]
+pub struct PodConfigSpec {
+    /// The pod template.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub template: Option<PodConfigTemplate>,
+}
+
+/// The pod template of a `PodConfig`. The CRD keeps no field of its `metadata`.
+#[derive(Debug, Clone, PartialEq, Default, Deserialize, Serialize, JsonSchema)]
+pub struct PodConfigTemplate {
+    /// The parts of the pod spec that K8up merges into its pods.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spec: Option<PodConfigPodSpec>,
+}
+
+/// The parts of a pod spec Zeabur sets in a `PodConfig`.
+#[derive(Debug, Clone, PartialEq, Default, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct PodConfigPodSpec {
+    /// The pod's security context.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub security_context: Option<PodSecurityContext>,
+    /// The containers, which K8up merges by name.
+    #[serde(default)]
+    pub containers: Vec<Container>,
 }
 
 /// `Backup`: one backup of the claims of its namespace.

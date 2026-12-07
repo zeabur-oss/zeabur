@@ -63,6 +63,7 @@ mod trace;
 mod usage;
 #[cfg(test)]
 mod velero;
+mod volume_backups;
 mod volume_restores;
 mod writes;
 mod zeabur_version;

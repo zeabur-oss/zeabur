@@ -2449,6 +2449,23 @@ export type BackupDeletion = {
 }
 
 /**
+ * The keys of the bucket.
+ */
+export type BackupKeys =
+  | {
+      /** The access key ID. */
+      accessKey: string
+      /** The secret access key. */
+      secretKey: string
+      type: "typed"
+    }
+  | {
+      /** The destination's name. */
+      name: string
+      type: "destination"
+    }
+
+/**
  * A catalogue component, as an install link names it.
  */
 export type ComponentRef = {
@@ -2527,6 +2544,52 @@ export type BackupSchedule = {
   /** What it covers in the project. */
   targets: BackupTarget[]
 }
+
+/**
+ * When a backup runs, in UTC: daily, or weekly on `day`.
+ */
+export type BackupTime = {
+  /**
+   * The day of a weekly backup, Sunday 0.
+   * @minimum 0
+   * @maximum 6
+   */
+  day: number
+  /**
+   * Minutes past midnight.
+   * @minimum 0
+   * @maximum 1439
+   */
+  minute: number
+  /** Weekly on `day`; daily when false. */
+  weekly: boolean
+}
+
+/**
+ * Who K8up's backup and prune pods run as: the service's own user.
+ */
+export type BackupUser =
+  | {
+      type: "root"
+    }
+  | {
+      /**
+       * The `fsGroup`.
+       * @nullable
+       */
+      fsGroup?: number | null
+      /**
+       * The group ID.
+       * @nullable
+       */
+      group?: number | null
+      type: "user"
+      /**
+       * The user ID.
+       * @nullable
+       */
+      user?: number | null
+    }
 
 /**
  * The cluster's backups in one state. An open set.
@@ -12317,6 +12380,44 @@ export type UploadedSource = {
 }
 
 /**
+ * A schedule of backups of one claim, to an S3 bucket.
+ */
+export type VolumeBackupForm = {
+  /** Who the backup and prune pods run as. */
+  as: BackupUser
+  /** The bucket. */
+  bucket: string
+  /** The bucket's endpoint: an `http` or `https` URL. */
+  endpoint: string
+  /**
+   * One backup a day, for this many days.
+   * @minimum 1
+   * @maximum 365
+   */
+  keepDays: number
+  /**
+   * The newest backups to keep, whatever their age.
+   * @minimum 0
+   * @maximum 100
+   */
+  keepLast: number
+  /**
+   * One backup a week, for this many weeks.
+   * @minimum 0
+   * @maximum 520
+   */
+  keepWeekly: number
+  /** The bucket's keys. */
+  keys: BackupKeys
+  /** The folder in the bucket; `<project>/<claim>` when empty. */
+  path?: string
+  /** The bucket's region; the store's default when empty. */
+  region?: string
+  /** When the backups run. */
+  time: BackupTime
+}
+
+/**
  * A `Restore` of a claim's backups.
  */
 export type VolumeRestore = {
@@ -16071,6 +16172,29 @@ export const getVolumeUsage = async (
   return zeaburFetch<VolumeUsageList>(getGetVolumeUsageUrl(project), {
     ...options,
     method: "GET",
+  })
+}
+
+export const getPlanVolumeBackupsUrl = (project: ProjectName, claim: string) => {
+  return `/api/v1/projects/${encodeURIComponent(String(project))}/volumes/${encodeURIComponent(String(claim))}/backups/plan`
+}
+
+/**
+ * @summary The changes that back `claim` up on a schedule: the Secret `<claim>-backup` with the keys and
+a new restic password, a `PodConfig` when the pods do not run as root, the claim labelled and
+annotated for K8up, and the `Schedule` `<claim>-backup`. Nothing is written.
+ */
+export const planVolumeBackups = async (
+  project: ProjectName,
+  claim: string,
+  volumeBackupForm: VolumeBackupForm,
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<Draft> => {
+  return zeaburFetch<Draft>(getPlanVolumeBackupsUrl(project, claim), {
+    ...options,
+    method: "POST",
+    headers: getHeaders({ "Content-Type": "application/json" }, options?.headers),
+    body: JSON.stringify(volumeBackupForm),
   })
 }
 

@@ -27,6 +27,7 @@ mod tests {
     fn the_k8up_kinds_are_in_its_crds() {
         aligned::<k8up::crd::Schedule>("k8up");
         aligned::<k8up::crd::Backup>("k8up");
+        aligned::<k8up::crd::PodConfig>("k8up");
         aligned::<k8up::crd::Restore>("k8up");
         aligned::<k8up::crd::Snapshot>("k8up");
     }

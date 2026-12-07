@@ -19,6 +19,12 @@ export const rules = {
     maximum: 365,
     default: 7,
   },
+  "BackupTime.day": {
+    maximum: 6,
+  },
+  "BackupTime.minute": {
+    maximum: 1439,
+  },
   "BuildInput.directory": {
     maxLength: 1024,
     pattern: "^([A-Za-z0-9_@+-][A-Za-z0-9._@+-]*(/[A-Za-z0-9_@+-][A-Za-z0-9._@+-]*)*)?$",
@@ -179,6 +185,16 @@ export const rules = {
   },
   SslipName: {
     pattern: "\\.(sslip|nip)\\.io$",
+  },
+  "VolumeBackupForm.keepDays": {
+    minimum: 1,
+    maximum: 365,
+  },
+  "VolumeBackupForm.keepLast": {
+    maximum: 100,
+  },
+  "VolumeBackupForm.keepWeekly": {
+    maximum: 520,
   },
   "VolumeRequest.claimName": {
     maxLength: 253,

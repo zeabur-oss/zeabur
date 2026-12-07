@@ -277,6 +277,7 @@ macro_rules! handlers {
             projects::bucket_files::make_folder,
             projects::bucket_files::rename,
             projects::database_export::export,
+            projects::volume_backups::draft,
             projects::volume_restores::get,
             projects::volume_restores::draft,
             projects::builds::get,
