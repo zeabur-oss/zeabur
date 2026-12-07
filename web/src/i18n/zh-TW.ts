@@ -1205,12 +1205,12 @@ export const zhTW: Messages = {
   "settings.timeZone": "時區",
   "settings.timeZoneBrowser": (zone) => `這台裝置（${zone}）`,
   "settings.timeZoneHint": "kubectl 和大部分日誌都用 UTC 顯示時間。",
-  "settings.terminal": "從終端機使用",
+  "settings.terminal": "從終端機連線到叢集",
   "settings.terminalLead":
-    "用一個透過 Zeabur Identity 登入的 kubeconfig，kubectl、zeaburctl ui 和 zeaburctl up 就會以你自己的身分操作。Claude Code 或 Codex 這類 Coding Agent 可以替你寫這個 kubeconfig，貼上這段提示即可：",
+    "有了用 Zeabur Identity 登入的 kubeconfig，就能以你自己的身分執行 kubectl、zeaburctl ui 和 zeaburctl up。想讓 Claude Code 或 Codex 這類 Coding Agent 幫你寫，把這段提示複製給它：",
   "settings.terminalPrompt": (origin, page) =>
-    `照著 ${page} 的「用 kubectl 登入」，幫我寫一個用我自己的帳號登入 Zeabur 開源版叢集的 kubeconfig。\nZeabur 開源版在 ${origin}。\n照頁面說的找出 CA 憑證、API 位址和簽發者。如果是用管理員的 kubeconfig 或在伺服器上讀到的，只拿來讀這些值，不要複製進新的 kubeconfig。\n最後用新的 kubeconfig 執行 kubectl auth whoami，讓我在瀏覽器登入，再把印出的結果給我看。`,
-  "settings.terminalSteps": "自己設定的步驟",
+    `照著 ${page} 的「用 kubectl 登入」，幫我寫一個用我自己的帳號登入 Zeabur 開源版叢集的 kubeconfig。\nZeabur 開源版在 ${origin}。\n照頁面說的找出 CA 憑證、API 位址和簽發者。如果是用管理員的 kubeconfig 或在伺服器上讀到的，只把這些值複製進新的 kubeconfig，不要複製管理員的憑證。\n最後用新的 kubeconfig 執行 kubectl auth whoami。如果要我在瀏覽器登入，就等我登入，再顯示指令輸出。`,
+  "settings.terminalSteps": "手動設定終端機連線",
   "shell.catalog": "Zeabur Catalog",
   "settings.components": "元件",
   "settings.filter": "篩選",
