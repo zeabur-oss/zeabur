@@ -5,10 +5,9 @@ import { lazy, Suspense, useState, type ReactNode } from "react"
 import CaretDownIcon from "~icons/ph/caret-down"
 
 import type { Schemas } from "@/api/client"
-import { namespaceQuery, projectQuery } from "@/api/queries"
+import { backupsQuery, namespaceQuery, projectQuery } from "@/api/queries"
 import { rules } from "@/api/rules"
 import { AccessDialog, AdoptButton } from "@/components/adopt"
-import { useBackups } from "@/components/backups"
 import { CopyButton } from "@/components/bits"
 import { FormField } from "@/components/form-field"
 import { Notifications } from "@/components/notifications"
@@ -23,7 +22,14 @@ import { useI18n, useT } from "@/i18n"
 import { formatAgo } from "@/lib/format"
 import { BuildLimits } from "@/routes/project/build-limits"
 import { NetworkSettings } from "@/routes/project/network-settings"
-import { mayChange, projectIcons, type ProjectIconName } from "@/model/project"
+import {
+  mayChange,
+  projectIcons,
+  projectPartsOf,
+  type ProjectIconName,
+  type ProjectPart,
+} from "@/model/project"
+import { Part, PartNav } from "@/components/part-nav"
 import type { Service } from "@/model/service"
 import { Button, buttonVariants } from "@zeabur-oss/design-system/components/button"
 import { Card, CardFooter, CardRow, SectionLabel } from "@zeabur-oss/design-system/components/card"
@@ -41,6 +47,8 @@ import { PageColumn } from "@zeabur-oss/design-system/components/page-column"
 const SharedVariables = lazy(() =>
   import("@/routes/project/shared-variables").then((m) => ({ default: m.SharedVariablesSection })),
 )
+
+type ClusterCoverage = Schemas.ClusterCoverage
 
 const route = getRouteApi("/projects/$project/settings")
 
@@ -66,54 +74,76 @@ export function ProjectSettingsPage() {
 
 export function ProjectSettings({ namespace }: { namespace: Schemas.ProjectNamespace }) {
   const t = useT()
+  const project = namespace.name
+  const reach = useQuery({ ...projectQuery(project), enabled: namespace.adopted }).data?.extensions
+    ?.networkPolicy
+  const backups = useQuery({ ...backupsQuery(project), enabled: namespace.adopted }).data?.cluster
+  const parts = projectPartsOf(namespace, { network: !!reach, backups: !!backups })
+  const shown = (part: ProjectPart) => parts.includes(part)
+  return (
+    <>
+      <PartNav
+        label={t("projectSettings.sections")}
+        parts={parts}
+        name={(part) => t(`projectPart.${part}`)}
+      />
+      <NamespacePart namespace={namespace} />
+      {shown("services") ? <ServicesPart namespace={namespace} /> : null}
+      {shown("network") ? (
+        <Part id="network" label={t("projectPart.network")}>
+          <NetworkSettings project={project} />
+        </Part>
+      ) : null}
+      {backups ? (
+        <Part id="backups" label={t("projectPart.backups")}>
+          <ClusterBackups coverage={backups} />
+        </Part>
+      ) : null}
+      {shown("notifications") ? (
+        <Part id="notifications" label={t("projectPart.notifications")}>
+          <Group label={t("notify.title")}>
+            <Notifications project={project} />
+          </Group>
+        </Part>
+      ) : null}
+      {shown("danger") ? (
+        <Part id="danger" label={t("projectPart.danger")}>
+          <DangerZone project={project} />
+        </Part>
+      ) : null}
+    </>
+  )
+}
+
+/** The project's details, its Kubernetes namespace and who may use it. */
+function NamespacePart({ namespace }: { namespace: Schemas.ProjectNamespace }) {
+  const t = useT()
   const [help, setHelp] = useState(false)
   const readOnly = !mayChange(namespace)
   return (
-    <>
-      {namespace.adopted ? (
-        <Group id="details" label={t("projectSettings.basic")}>
-          {readOnly ? (
-            <p className="mb-3 flex flex-wrap items-center gap-2 text-sm text-secondary">
-              {t("projectSettings.readOnly")}
-              <Button size="sm" variant="link" onClick={() => setHelp(true)}>
-                {t("projectSettings.getAccess")}
-              </Button>
-            </p>
-          ) : null}
-          <DetailsForm
-            // A new form when the saved details change, so it starts from them.
-            key={JSON.stringify([namespace.displayName, namespace.description, namespace.icon])}
-            namespace={namespace}
-            readOnly={readOnly}
-          />
-        </Group>
-      ) : null}
-      <ProjectMembers namespace={namespace} />
-      <Group label={t("projectSettings.namespaceGroup")}>
-        <Card variant="list">
-          <CardRow
-            label={t("projectSettings.namespace")}
-            description={t("projectSettings.namespaceHint")}
-          >
-            <span className="flex items-center gap-1 font-mono text-sm" translate="no">
-              {namespace.name}
-              <CopyButton value={namespace.name} />
-            </span>
-          </CardRow>
-          {namespace.adopted && !namespace.system ? null : (
-            <CardRow
-              label={t("projectSettings.shown")}
-              description={
-                namespace.system ? t("projectSettings.system") : t("projectSettings.shownNo")
-              }
-            >
-              {namespace.system ? null : <AdoptButton namespace={namespace.name} adopted={false} />}
-            </CardRow>
-          )}
-        </Card>
-      </Group>
-      {namespace.adopted ? <AdoptedSettings namespace={namespace} /> : null}
-      <DangerZone namespace={namespace} />
+    <Part id="namespace" label={t("projectPart.namespace")}>
+      <div className="flex flex-col gap-8">
+        {namespace.adopted ? (
+          <Group label={t("projectSettings.basic")}>
+            {readOnly ? (
+              <p className="mb-3 flex flex-wrap items-center gap-2 text-sm text-secondary">
+                {t("projectSettings.readOnly")}
+                <Button size="sm" variant="link" onClick={() => setHelp(true)}>
+                  {t("projectSettings.getAccess")}
+                </Button>
+              </p>
+            ) : null}
+            <DetailsForm
+              // A new form when the saved details change, so it starts from them.
+              key={JSON.stringify([namespace.displayName, namespace.description, namespace.icon])}
+              namespace={namespace}
+              readOnly={readOnly}
+            />
+          </Group>
+        ) : null}
+        <NamespaceGroup namespace={namespace} />
+        <ProjectMembers namespace={namespace} />
+      </div>
       {help ? (
         <AccessDialog
           namespace={namespace.name}
@@ -123,48 +153,75 @@ export function ProjectSettings({ namespace }: { namespace: Schemas.ProjectNames
           onClose={() => setHelp(false)}
         />
       ) : null}
-    </>
+    </Part>
   )
 }
 
-function AdoptedSettings({ namespace }: { namespace: Schemas.ProjectNamespace }) {
+/** What applies to every service of the project: shared variables, build limits, batch actions. */
+function ServicesPart({ namespace }: { namespace: Schemas.ProjectNamespace }) {
   const t = useT()
   return (
-    <>
-      <Suspense fallback={<LoadingRows label={t("common.loading")} rows={2} />}>
-        <SharedVariables project={namespace.name} />
-      </Suspense>
-      <BuildLimits
-        // A new form when the saved limits change, so it starts from them.
-        key={JSON.stringify([namespace.buildMemory, namespace.buildCpu])}
-        namespace={namespace}
-      />
-      <NetworkSettings project={namespace.name} />
-      <ClusterBackups project={namespace.name} />
-      <Group label={t("notify.title")}>
-        <Notifications project={namespace.name} />
-      </Group>
-      <BatchActions project={namespace.name} />
-    </>
+    <Part id="services" label={t("projectPart.services")}>
+      <div className="flex flex-col gap-8">
+        <Suspense fallback={<LoadingRows label={t("common.loading")} rows={2} />}>
+          <SharedVariables project={namespace.name} />
+        </Suspense>
+        <BuildLimits
+          // A new form when the saved limits change, so it starts from them.
+          key={JSON.stringify([namespace.buildMemory, namespace.buildCpu])}
+          namespace={namespace}
+        />
+        <BatchActions project={namespace.name} />
+      </div>
+    </Part>
   )
 }
 
-function DangerZone({ namespace }: { namespace: Schemas.ProjectNamespace }) {
+/** The Kubernetes namespace behind the project, and whether Zeabur shows it. */
+function NamespaceGroup({ namespace }: { namespace: Schemas.ProjectNamespace }) {
   const t = useT()
-  if (!namespace.adopted || namespace.system || namespace.deleting) return null
+  return (
+    <Group label={t("projectSettings.namespaceGroup")}>
+      <Card variant="list">
+        <CardRow
+          label={t("projectSettings.namespace")}
+          description={t("projectSettings.namespaceHint")}
+        >
+          <span className="flex items-center gap-1 font-mono text-sm" translate="no">
+            {namespace.name}
+            <CopyButton value={namespace.name} />
+          </span>
+        </CardRow>
+        {namespace.adopted && !namespace.system ? null : (
+          <CardRow
+            label={t("projectSettings.shown")}
+            description={
+              namespace.system ? t("projectSettings.system") : t("projectSettings.shownNo")
+            }
+          >
+            {namespace.system ? null : <AdoptButton namespace={namespace.name} adopted={false} />}
+          </CardRow>
+        )}
+      </Card>
+    </Group>
+  )
+}
+
+function DangerZone({ project }: { project: string }) {
+  const t = useT()
   return (
     <Group label={t("projectSettings.danger")}>
       <Card variant="list">
         <CardRow label={t("projectSettings.remove")} description={t("projectSettings.removeHint")}>
           <AdoptButton
-            namespace={namespace.name}
+            namespace={project}
             adopted
             variant="destructive"
             label={t("projectSettings.removeAction")}
           />
         </CardRow>
         <CardRow label={t("projectSettings.delete")} description={t("projectSettings.deleteHint")}>
-          <DeleteProjectButton project={namespace.name} />
+          <DeleteProjectButton project={project} />
         </CardRow>
       </Card>
     </Group>
@@ -193,9 +250,9 @@ function DeleteProjectButton({ project }: { project: string }) {
   )
 }
 
-function Group({ id, label, children }: { id?: string; label: string; children: ReactNode }) {
+function Group({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <section id={id}>
+    <section>
       <SectionLabel>{label}</SectionLabel>
       {children}
     </section>
@@ -466,13 +523,10 @@ function BatchActions({ project }: { project: string }) {
   )
 }
 
-/** Whether the cluster's Velero backups cover the project; nothing when Velero can't be read. */
-function ClusterBackups({ project }: { project: string }) {
+/** Whether the cluster's Velero backups cover the project. */
+function ClusterBackups({ coverage }: { coverage: ClusterCoverage }) {
   const t = useT()
   const { locale } = useI18n()
-  const data = useBackups(project).data
-  const coverage = data?.cluster
-  if (!coverage) return null
   const line = (() => {
     switch (coverage.as) {
       case "noVelero":
