@@ -1524,6 +1524,10 @@ export const zhTW: Messages = {
   "objects.filter": "篩選物件",
   "objects.generated": "自動產生",
   "objects.count": (n: number) => `${n} 個物件`,
+  "objects.other.title": "其他資源",
+  "objects.other.description":
+    "不屬於任何服務、資料庫或磁碟的物件，欄位與 kubectl get 顯示的相同。",
+  "objects.other.state": "狀態",
   "objects.none": "此專案沒有物件。",
   "objects.noMatch": (query) => `沒有符合「${query}」的物件。`,
   "objects.owner": (kind: string) => `由 ${kind} 建立`,

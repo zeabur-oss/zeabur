@@ -255,6 +255,7 @@ impl<'a> Placer<'a> {
                     object: local(key),
                     api_version: facts.api_version.clone(),
                     state: facts.state,
+                    cells: Vec::new(),
                 });
             }
         }
@@ -297,6 +298,7 @@ impl<'a> Placer<'a> {
                 })
                 .collect(),
             other,
+            columns: Vec::new(),
         }
     }
 

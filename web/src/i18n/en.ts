@@ -1650,6 +1650,10 @@ export const en = {
   "objects.filter": "Filter objects",
   "objects.generated": "Generated",
   "objects.count": (n: number) => plural(n, "object", "objects"),
+  "objects.other.title": "Other resources",
+  "objects.other.description":
+    "Objects that belong to no service, database or disk, with the columns kubectl get shows.",
+  "objects.other.state": "State",
   "objects.none": "This project has no objects.",
   "objects.noMatch": (query: string) => `No objects match “${query}”.`,
   "objects.owner": (kind: string) => `by ${kind}`,

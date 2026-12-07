@@ -13320,6 +13320,25 @@ components:
       - unavailable
       - internal
       - cluster-error
+    KindColumns:
+      type: object
+      description: The columns of one kind of Other resources.
+      required:
+      - apiVersion
+      - kind
+      - columns
+      properties:
+        apiVersion:
+          type: string
+          description: The kind's `apiVersion`.
+        columns:
+          type: array
+          items:
+            $ref: "#/components/schemas/TableColumnDefinition"
+          description: Its CRD's printer columns after `Name`, or `Age` when it declares none.
+        kind:
+          type: string
+          description: The kind.
     KubernetesStatus:
       type: object
       description: The answer kube-apiserver gave, unchanged.
@@ -15791,10 +15810,20 @@ components:
       required:
       - object
       - apiVersion
+      - cells
       properties:
         apiVersion:
           type: string
           description: Its `apiVersion`.
+        cells:
+          type: array
+          items:
+            type:
+            - string
+            - "null"
+          description: |-
+            Its value in each of its kind's [`KindColumns`], as `kubectl get` prints it; `None` for
+            `<none>`. Empty when its kind has no columns.
         object:
           $ref: "#/components/schemas/LocalObjectRef"
           description: The object.
@@ -18482,7 +18511,15 @@ components:
       required:
       - roots
       - other
+      - columns
       properties:
+        columns:
+          type: array
+          items:
+            $ref: "#/components/schemas/KindColumns"
+          description: |-
+            The columns `kubectl get` prints for each kind in [`ProjectPlacement::other`]; a kind that
+            was not read as a Table has none.
         other:
           type: array
           items:
@@ -21437,6 +21474,29 @@ components:
           - $ref: "#/components/schemas/ReadinessStatus"
             description: The worst state of the items that count; `None` when none has a known state.
           - type: "null"
+    TableColumnDefinition:
+      type: object
+      description: A column of a Table, as `meta.k8s.io/v1` `TableColumnDefinition` names it.
+      required:
+      - name
+      - type
+      properties:
+        description:
+          type: string
+          description: What the column holds.
+        format:
+          type: string
+          description: The OpenAPI format, such as `name` for the object's name.
+        name:
+          type: string
+          description: The heading.
+        priority:
+          type: integer
+          format: int32
+          description: "`0` for the columns `kubectl get` prints; higher only with `-o wide`."
+        type:
+          type: string
+          description: "The OpenAPI type of its cells: `integer`, `number`, `string`, `boolean` or `date`."
     Taint:
       type: object
       description: A node taint.

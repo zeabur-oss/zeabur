@@ -488,6 +488,14 @@ export const objectsQuery = (project: string, read: ObjectsRead = {}) =>
     staleTime: 45_000,
   })
 
+/** Where each object of the project belongs; Other resources carry their printer columns. */
+export const placementQuery = (project: string) =>
+  queryOptions({
+    queryKey: ["project", project, "objects", "placement"],
+    queryFn: async ({ signal }) => await zeabur.getProjectPlacement(project, { signal }),
+    staleTime: 45_000,
+  })
+
 /** The kinds the person may create in the project, and the cluster-scoped ones Create refuses. */
 export const creatableQuery = (project: string) =>
   queryOptions({

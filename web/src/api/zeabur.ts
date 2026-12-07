@@ -7982,6 +7982,34 @@ export type KeptCopy = {
 }
 
 /**
+ * A column of a Table, as `meta.k8s.io/v1` `TableColumnDefinition` names it.
+ */
+export type TableColumnDefinition = {
+  /** What the column holds. */
+  description?: string
+  /** The OpenAPI format, such as `name` for the object's name. */
+  format?: string
+  /** The heading. */
+  name: string
+  /** `0` for the columns `kubectl get` prints; higher only with `-o wide`. */
+  priority?: number
+  /** The OpenAPI type of its cells: `integer`, `number`, `string`, `boolean` or `date`. */
+  type: string
+}
+
+/**
+ * The columns of one kind of Other resources.
+ */
+export type KindColumns = {
+  /** The kind's `apiVersion`. */
+  apiVersion: string
+  /** Its CRD's printer columns after `Name`, or `Age` when it declares none. */
+  columns: TableColumnDefinition[]
+  /** The kind. */
+  kind: string
+}
+
+/**
  * An account at an upstream provider, such as GitHub or Google, linked for everyday sign-in.
  */
 export type LinkedAccountView = {
@@ -9532,6 +9560,11 @@ export type ObjectList = {
 export type OtherResource = {
   /** Its `apiVersion`. */
   apiVersion: string
+  /**
+   * Its value in each of its kind's [`KindColumns`], as `kubectl get` prints it; `None` for
+   * `<none>`. Empty when its kind has no columns.
+   */
+  cells: (string | null)[]
   /** The object. */
   object: LocalObjectRef
   state?: ReadinessStatus | null
@@ -9705,6 +9738,11 @@ export type PlacedRoot = {
  * The objects of a project, placed.
  */
 export type ProjectPlacement = {
+  /**
+   * The columns `kubectl get` prints for each kind in [`ProjectPlacement::other`]; a kind that
+   * was not read as a Table has none.
+   */
+  columns: KindColumns[]
   /** The objects that belong to no root, in object order. */
   other: OtherResource[]
   /** The services, databases and volumes, in object order. */

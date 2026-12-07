@@ -1,5 +1,6 @@
 //! A project's placement: a K8up `Schedule` is on the Backups tab of the volume it selects, and
-//! besides the project's own lists only the kinds the catalog declares are read.
+//! besides the project's own lists only the kinds the catalog declares are read. An object in
+//! Other resources has the columns `kubectl get` prints for its kind.
 
 #[cfg(test)]
 mod tests {
@@ -9,7 +10,7 @@ mod tests {
     use serde_json::{Value, json};
     use zeabur_api::access::SingleCluster;
     use zeabur_api::cluster::catalog::Fixture;
-    use zeabur_kube::memory::{MemoryCluster, State};
+    use zeabur_kube::memory::{MemoryCluster, PrinterColumn, State};
     use zeabur_kube::recording::Recording;
     use zeabur_kube::{DynamicObject, NamespaceObjects, ServedResource};
 
@@ -98,5 +99,100 @@ mod tests {
             !calls.iter().any(|call| call.contains("widgets")),
             "{calls:?}"
         );
+    }
+
+    #[tokio::test]
+    async fn other_resources_have_the_columns_kubectl_get_prints() {
+        let schedule = |name: &str| {
+            object(json!({"apiVersion": "k8up.io/v1", "kind": "Schedule",
+                          "metadata": {"name": name, "namespace": "shop", "uid": format!("u-{name}"),
+                                       "creationTimestamp": "2026-12-07T00:00:00Z"},
+                          "spec": {"backup": {"schedule": "@daily"}},
+                          "status": {"phase": "Ready"}}))
+        };
+        let column = |name: &str, path: &str, priority: i32| PrinterColumn {
+            name: name.to_owned(),
+            type_: "string".to_owned(),
+            json_path: path.to_owned(),
+            priority,
+        };
+        let cluster = MemoryCluster::new(State {
+            served: vec![ServedResource::readable(
+                "k8up.io",
+                "v1",
+                "schedules",
+                "Schedule",
+                true,
+            )],
+            dynamic: vec![schedule("daily"), schedule("weekly")],
+            printer_columns: [(
+                "schedules.k8up.io".to_owned(),
+                vec![
+                    column("Phase", ".status.phase", 0),
+                    column("Backup", ".spec.backup.schedule", 1),
+                ],
+            )]
+            .into(),
+            now: 1_796_619_600,
+            ..State::default()
+        });
+        let app = zeabur_api::router_with(
+            Arc::new(SingleCluster(Arc::new(cluster))),
+            zeabur_api::Options {
+                catalog: Some(Arc::new(Fixture(with_placement))),
+                ..zeabur_api::Options::default()
+            },
+        );
+
+        let (status, placement) = send(&app, "GET", "/api/v1/projects/shop/placement", None).await;
+
+        assert_eq!(status, StatusCode::OK, "{placement}");
+        assert_eq!(
+            placement["columns"],
+            json!([{"apiVersion": "k8up.io/v1", "kind": "Schedule", "columns": [
+                {"name": "Name", "type": "string", "format": "name", "description": "", "priority": 0},
+                {"name": "Phase", "type": "string", "format": "", "description": "", "priority": 0},
+            ]}])
+        );
+        assert_eq!(
+            placement["other"][0],
+            json!({"object": {"group": "k8up.io", "kind": "Schedule", "name": "daily"},
+                   "apiVersion": "k8up.io/v1", "state": "current",
+                   "cells": ["daily", "Ready"]})
+        );
+    }
+
+    #[tokio::test]
+    async fn a_kind_with_no_printer_columns_shows_its_age() {
+        let cluster = MemoryCluster::new(State {
+            served: vec![ServedResource::readable(
+                "k8up.io",
+                "v1",
+                "schedules",
+                "Schedule",
+                true,
+            )],
+            dynamic: vec![object(
+                json!({"apiVersion": "k8up.io/v1", "kind": "Schedule",
+                       "metadata": {"name": "daily", "namespace": "shop", "uid": "u-daily",
+                                    "creationTimestamp": "2026-12-07T00:00:00Z"},
+                       "spec": {"backup": {}}}),
+            )],
+            now: 1_796_619_600,
+            ..State::default()
+        });
+        let app = zeabur_api::router_with(
+            Arc::new(SingleCluster(Arc::new(cluster))),
+            zeabur_api::Options {
+                catalog: Some(Arc::new(Fixture(with_placement))),
+                ..zeabur_api::Options::default()
+            },
+        );
+
+        let (status, placement) = send(&app, "GET", "/api/v1/projects/shop/placement", None).await;
+
+        assert_eq!(status, StatusCode::OK, "{placement}");
+        assert_eq!(placement["columns"][0]["columns"][1]["name"], "Age");
+        assert_eq!(placement["other"][0]["cells"], json!(["daily", "5h"]));
     }
 }

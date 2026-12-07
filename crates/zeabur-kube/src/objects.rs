@@ -48,6 +48,7 @@ use kube::api::{Api, DynamicObject, GetParams, ListParams};
 use kube::core::discovery::v2::APIGroupDiscovery;
 use kube::core::{ApiResource, GroupVersionKind, Request, Resource as _, Version};
 use kube::discovery::{Discovery, Scope};
+use zeabur_model::table::{Table, TableColumnDefinition, TableRow};
 
 use crate::port::{ClusterError, ObjectTarget, RawList};
 use crate::secrets;
@@ -374,6 +375,102 @@ async fn request_list(
     Ok(RawList::new(resource, body))
 }
 
+/// The objects of `resource` in `namespace` as kube-apiserver's Table rendering
+/// ([`zeabur_model::table`]), each row with only its object's metadata.
+pub(crate) async fn list_table(
+    client: &kube::Client,
+    resource: &ResourceRef,
+    namespace: &str,
+) -> Result<Option<Table>, ClusterError> {
+    let path = DynamicObject::url_path(&resource.api_resource(), Some(namespace));
+    let mut request = Request::new(path)
+        .list(&ListParams::default())
+        .map_err(|e| ClusterError::Transport(e.to_string()))?;
+    let with_metadata = format!("{}&includeObject=Metadata", request.uri());
+    *request.uri_mut() = with_metadata
+        .parse()
+        .map_err(|e: http::uri::InvalidUri| ClusterError::Transport(e.to_string()))?;
+    request.headers_mut().insert(
+        http::header::ACCEPT,
+        http::HeaderValue::from_static("application/json;as=Table;v=v1;g=meta.k8s.io"),
+    );
+    match client.request_text(request).await {
+        Ok(body) => parse_table(body.as_bytes()).map(Some),
+        Err(error) => absent_or_not_installed(client, resource, error).await,
+    }
+}
+
+/// A `meta.k8s.io/v1` Table as kube-apiserver sends it.
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct WireTable {
+    #[serde(default)]
+    column_definitions: Vec<TableColumnDefinition>,
+    #[serde(default)]
+    rows: Vec<WireRow>,
+}
+
+#[derive(serde::Deserialize)]
+struct WireRow {
+    #[serde(default)]
+    cells: Vec<Option<WireCell>>,
+    #[serde(default)]
+    object: Option<WireObject>,
+}
+
+#[derive(serde::Deserialize)]
+struct WireObject {
+    #[serde(default)]
+    metadata: ObjectMeta,
+}
+
+/// A cell: a printer column holds a scalar of its column's type.
+#[derive(serde::Deserialize)]
+#[serde(untagged)]
+enum WireCell {
+    Bool(bool),
+    Integer(i64),
+    Number(f64),
+    Text(String),
+}
+
+impl WireCell {
+    /// As `kubectl get` prints it.
+    fn printed(self) -> String {
+        match self {
+            Self::Bool(b) => b.to_string(),
+            Self::Integer(n) => n.to_string(),
+            Self::Number(n) => n.to_string(),
+            Self::Text(text) => text,
+        }
+    }
+}
+
+/// Reads a `meta.k8s.io/v1` Table.
+fn parse_table(body: &[u8]) -> Result<Table, ClusterError> {
+    let table: WireTable =
+        serde_json::from_slice(body).map_err(|e| ClusterError::Decode(e.to_string()))?;
+    Ok(Table {
+        column_definitions: table.column_definitions,
+        rows: table
+            .rows
+            .into_iter()
+            .map(|row| {
+                let metadata = row.object.map_or_else(ObjectMeta::default, |o| o.metadata);
+                TableRow {
+                    name: metadata.name.unwrap_or_default(),
+                    uid: metadata.uid.unwrap_or_default(),
+                    cells: row
+                        .cells
+                        .into_iter()
+                        .map(|cell| cell.map(WireCell::printed))
+                        .collect(),
+                }
+            })
+            .collect(),
+    })
+}
+
 pub(crate) async fn list_objects(
     client: &kube::Client,
     resource: &ResourceRef,
@@ -653,6 +750,53 @@ async fn request_object(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_table_keeps_each_row_s_name_uid_and_cells_as_kubectl_prints_them() {
+        let body = serde_json::json!({
+            "kind": "Table", "apiVersion": "meta.k8s.io/v1",
+            "columnDefinitions": [
+                {"name": "Name", "type": "string", "format": "name", "description": "", "priority": 0},
+                {"name": "Ready", "type": "boolean", "format": "", "description": "", "priority": 0},
+                {"name": "Replicas", "type": "integer", "format": "", "description": "", "priority": 1},
+                {"name": "Age", "type": "date", "format": "", "description": "", "priority": 0}
+            ],
+            "rows": [{
+                "cells": ["db", true, 3, "5m"],
+                "object": {"kind": "PartialObjectMetadata", "apiVersion": "meta.k8s.io/v1",
+                           "metadata": {"name": "db", "uid": "u-db"}}
+            }, {
+                "cells": ["cache", null, 1.5, "2d"],
+                "object": {"metadata": {"name": "cache", "uid": "u-cache"}}
+            }]
+        });
+
+        let table = parse_table(body.to_string().as_bytes()).unwrap();
+
+        assert_eq!(
+            table.rows,
+            [
+                TableRow {
+                    name: "db".to_owned(),
+                    uid: "u-db".to_owned(),
+                    cells: ["db", "true", "3", "5m"]
+                        .map(|c| Some(c.to_owned()))
+                        .to_vec(),
+                },
+                TableRow {
+                    name: "cache".to_owned(),
+                    uid: "u-cache".to_owned(),
+                    cells: vec![
+                        Some("cache".to_owned()),
+                        None,
+                        Some("1.5".to_owned()),
+                        Some("2d".to_owned()),
+                    ],
+                },
+            ]
+        );
+        assert_eq!(table.column_definitions[2].priority, 1);
+    }
 
     #[test]
     fn a_target_takes_its_resource_from_the_type() {

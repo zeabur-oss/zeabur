@@ -6,6 +6,10 @@
 //! Only the declared kinds are read besides the project's own lists, at the declared version.
 //! A kind the cluster does not serve is left out; a kind the person may not list is named in
 //! `unreadable`.
+//!
+//! Each kind with objects in Other resources is then listed once more as kube-apiserver's Table
+//! rendering, for the columns `kubectl get` prints; a kind that cannot be read so has none, and a
+//! refused read is named in `unreadable`.
 
 use std::collections::BTreeSet;
 
@@ -62,18 +66,90 @@ pub(crate) async fn get(
         .await
         .map_err(|e| read_problem(e, &format!("project {project}"), project_read(&project)))?;
     let (mut snapshot, mut unreadable) = super::snapshot(objects, (state.clock)());
-    snapshot.declared = read(cluster.as_ref(), &project, &declarations, &mut unreadable).await;
+    let mut served = if declarations.is_empty() {
+        Vec::new()
+    } else {
+        cluster.served_resources().await.unwrap_or_default()
+    };
+    snapshot.declared = read(
+        cluster.as_ref(),
+        &project,
+        &served,
+        &declarations,
+        &mut unreadable,
+    )
+    .await;
     super::owners::read(cluster.as_ref(), &mut snapshot).await;
+    let mut placement = zeabur_graph::placement::place(&snapshot, &declarations);
+    if served.is_empty() && !placement.other.is_empty() {
+        served = cluster.served_resources().await.unwrap_or_default();
+    }
+    add_columns(
+        cluster.as_ref(),
+        &project,
+        &served,
+        &mut placement,
+        &mut unreadable,
+    )
+    .await;
     Ok(Json(PlacementDocument {
-        placement: zeabur_graph::placement::place(&snapshot, &declarations),
+        placement,
         unreadable,
     }))
+}
+
+/// The served resource of the namespaced kind `api_version` `kind`, at that version.
+fn resource_of(served: &[ServedResource], api_version: &str, kind: &str) -> Option<ResourceRef> {
+    let group = api_group(api_version);
+    let found = served
+        .iter()
+        .find(|s| s.namespaced && s.group == group && s.kind == kind)?;
+    let version = api_version.rsplit('/').next().unwrap_or(api_version);
+    Some(ResourceRef::new(group, version, &found.resource, kind))
+}
+
+/// The printer columns of each kind in Other resources, and its objects' cells.
+async fn add_columns(
+    cluster: &dyn Cluster,
+    namespace: &str,
+    served: &[ServedResource],
+    placement: &mut ProjectPlacement,
+    unreadable: &mut Vec<UnreadableView>,
+) {
+    let kinds: BTreeSet<(String, String)> = placement
+        .other
+        .iter()
+        .map(|o| (o.api_version.clone(), o.object.kind.clone()))
+        .collect();
+    let tables: Vec<_> =
+        futures_util::stream::iter(kinds.into_iter().filter_map(|(api_version, kind)| {
+            let resource = resource_of(served, &api_version, &kind)?;
+            Some((api_version, kind, resource))
+        }))
+        .map(|(api_version, kind, resource)| async move {
+            let table = cluster.list_table(&resource, namespace).await;
+            (api_version, kind, resource, table)
+        })
+        .buffered(CONCURRENCY)
+        .collect()
+        .await;
+    for (api_version, kind, resource, table) in tables {
+        match table {
+            Ok(Some(table)) => placement.add_table(&api_version, &kind, table),
+            Err(zeabur_kube::ClusterError::Status(status)) => unreadable.push(UnreadableView {
+                resource: resource.key(),
+                kubernetes: status,
+            }),
+            Ok(None) | Err(_) => {}
+        }
+    }
 }
 
 /// The objects of each declared kind in `namespace`.
 async fn read(
     cluster: &dyn Cluster,
     namespace: &str,
+    served: &[ServedResource],
     declarations: &[Declaration],
     unreadable: &mut Vec<UnreadableView>,
 ) -> Vec<DeclaredObject> {
@@ -81,23 +157,12 @@ async fn read(
         .iter()
         .map(|d| (d.api_version.as_str(), d.kind.as_str()))
         .collect();
-    if kinds.is_empty() {
-        return Vec::new();
-    }
-    let Ok(served) = cluster.served_resources().await else {
-        return Vec::new();
-    };
     let resources: Vec<(String, ResourceRef)> = kinds
         .into_iter()
         .filter_map(|(api_version, kind)| {
-            let group = api_group(api_version);
-            let found: &ServedResource = served
-                .iter()
-                .find(|s| s.namespaced && s.group == group && s.kind == kind)?;
-            let version = api_version.rsplit('/').next().unwrap_or(api_version);
             Some((
                 api_version.to_owned(),
-                ResourceRef::new(group, version, &found.resource, kind),
+                resource_of(served, api_version, kind)?,
             ))
         })
         .collect();
