@@ -306,7 +306,7 @@ fn identity_target(kind: IdentityKind, namespace: &str, name: &str) -> WriteTarg
     WriteTarget::of(&kind.resource(), namespace, name)
 }
 
-/// A typed object as the plan holds it: a raw `Value`, as [`Op`] carries it.
+/// A typed object as a raw `Value`, as a write carries it.
 fn plain(object: impl Serialize) -> Value {
     serde_json::to_value(object).unwrap_or_default()
 }
