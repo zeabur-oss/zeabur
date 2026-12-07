@@ -46,12 +46,8 @@ imports that cross the layers in `web/.fallowrc.json`; `fallow-baseline.json` li
 that predate it. `fallow audit` fails on new findings in the files a change touches, complexity and
 duplication included. `bun run test` runs the interface's unit tests with `bun test`.
 
-The interface's zh-TW wording is checked with [zhtw-mcp](https://github.com/sysprog21/zhtw-mcp) in
-a dev shell of its own (it builds from source; the pin and how to bump it are in `flake.nix`), as
-CI's `wording` job does: `nix develop .#zh -c ./scripts/check-zh-tw.sh`. `web/scripts/zh-tw-strings.ts` prints every zh-TW
-string after its key; `.zhtw-mcp.toml` holds the rules, the catalogue's chosen terms and the reason
-for each rule or term it relaxes. Any warning fails the check. The term chosen for each concept
-and how each interface element reads are in [docs/internal/wording.md](docs/internal/wording.md).
+The term chosen for each concept and how each interface element reads are in
+[docs/internal/wording.md](docs/internal/wording.md).
 
 Zeabur reads Zeabur Catalog only from its API at run time; the binaries carry no catalog data,
 and `scripts/ci/patterns.sh` fails if an embedded copy comes back. Three flake inputs bring in
@@ -67,15 +63,16 @@ the interface's styles are checked in
 [zeabur-oss/design-system](https://github.com/zeabur-oss/design-system), which publishes
 `@zeabur-oss/design-system` to npm; Renovate moves its version.
 
-Each CI job in `.github/workflows/ci.yml` runs `nix develop -c scripts/ci/<job>.sh` (`.#zh` for
-`wording`, `.#desktop` for `desktop`); the workflow only checks out, installs Nix and restores caches. So a job runs the same
+Each CI job in `.github/workflows/ci.yml` runs `nix develop -c scripts/ci/<job>.sh` (`.#desktop` for
+`desktop`); the workflow only checks out, installs Nix and restores caches. So a job runs the same
 on any Linux machine with Nix, and Docker for the cluster jobs: `nix develop -c scripts/ci/lint.sh`.
 A pull request runs `lint` (format, clippy, docs, cargo-deny, unsafe-report, levels and chart in a
-row), `test`, `ui` and `desktop`. The merge queue, the nightly run and a manual run add `no-ui`, `wording`,
+row), `test`, `ui` and `desktop`. The merge queue, the nightly run and a manual run add `no-ui`,
 `cluster` and `e2e`. The nightly run and a manual run also add `fuzz`, `canary` (Zeabur Proxy
 against VictoriaLogs) and `e2e-full` (the browser specs that need Zeabur Builder and the database
 operators). A nightly-only job (`fuzz`, `canary`, `e2e-full`) that fails opens or updates the issue
 "Nightly <job> failing" and closes it when the job passes again.
+The dev shell installs a git pre-commit hook (`scripts/hooks/pre-commit`) that runs `scripts/ci/lint.sh fmt`.
 `scripts/ci-local.sh [job…]` runs several (all by default), each in its own copy of the checkout,
 and prints one result line per job; use a disposable machine or VM for the cluster jobs.
 

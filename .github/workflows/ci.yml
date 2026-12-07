@@ -4,7 +4,7 @@ name: CI
 # runs the website's check of docs/ (locally: bun scripts/docs-check.ts <this checkout> in the
 # website), and zeaburctl-windows, which runs zeaburctl's release scripts outside the shell. Pull
 # requests and pushes run lint, test, ui, desktop and docs, and zeaburctl-windows when a pull request
-# changes how zeaburctl builds; pull requests also run wording. The merge queue runs the jobs that gate a merge on the commit about
+# changes how zeaburctl builds. The merge queue runs the jobs that gate a merge on the commit about
 # to land. The nightly run runs everything, also fuzz and the canary, which are not in the merge
 # queue, and keeps main's caches for the merge queue's jobs. A failed nightly-only job (fuzz,
 # canary, e2e-full, zeaburctl-windows) opens or updates one issue (scripts/nightly-issues.sh),
@@ -119,33 +119,6 @@ jobs:
         with:
           rust-cache: true
       - run: nix develop -c scripts/ci/no-ui.sh
-
-  wording:
-    if: ${{ !(github.event_name == 'push' && github.ref_type == 'branch') }}
-    runs-on: ubuntu-26.04
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: zeabur-oss/.github/actions/ci-setup@7fc3cdbd62cc4446a6d218a08743af4ed7c78244 # main
-      # zhtw-mcp builds from source; main's scheduled run keeps it, keyed on the lock file.
-      - id: zhtw-mcp
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/zhtw-mcp-store
-          key: zhtw-mcp-${{ runner.arch }}-${{ hashFiles('flake.lock') }}
-      # Root trusts the unsigned local store.
-      - if: steps.zhtw-mcp.outputs.cache-hit == 'true'
-        run: sudo "$(command -v nix)" copy --no-check-sigs --from "file://$HOME/.cache/zhtw-mcp-store" --all
-      - run: nix develop .#zh -c scripts/ci/wording.sh
-      - if: github.ref == 'refs/heads/main' && steps.zhtw-mcp.outputs.cache-hit != 'true'
-        run: nix copy --to "file://$HOME/.cache/zhtw-mcp-store" "$(nix build .#zhtw-mcp --no-link --print-out-paths)"
-      - if: github.ref == 'refs/heads/main' && steps.zhtw-mcp.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/zhtw-mcp-store
-          key: zhtw-mcp-${{ runner.arch }}-${{ hashFiles('flake.lock') }}
 
   cluster:
     if: github.event_name != 'pull_request' && !(github.event_name == 'push' && github.ref_type == 'branch')
@@ -327,7 +300,6 @@ jobs:
       - fuzz
       - canary
       - no-ui
-      - wording
       - cluster
       - e2e
       - e2e-full

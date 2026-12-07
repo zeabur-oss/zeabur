@@ -50,27 +50,6 @@
         "url": "https://github.com/zeabur-oss/catalog/releases/download/v0.7.0/bundle.tar.gz"
       }
     },
-    "fenix": {
-      "inputs": {
-        "nixpkgs": [
-          "zhtw-mcp",
-          "nixpkgs"
-        ],
-        "rust-analyzer-src": "rust-analyzer-src"
-      },
-      "locked": {
-        "lastModified": 1782900513,
-        "narHash": "sha256-GHrsl1+ysDFgmDQtQSqWS7TiYD2Q58VlwLvnf1+crJM=",
-        "rev": "16810aa8f4ad89ca480b1513774e8b6f485fe368",
-        "revCount": 2708,
-        "type": "tarball",
-        "url": "https://api.flakehub.com/f/pinned/nix-community/fenix/0.1.2708%2Brev-16810aa8f4ad89ca480b1513774e8b6f485fe368/019f1d68-8b55-7783-bed1-d5926f21ae52/source.tar.gz"
-      },
-      "original": {
-        "type": "tarball",
-        "url": "https://flakehub.com/f/nix-community/fenix/0.1"
-      }
-    },
     "flake-utils": {
       "inputs": {
         "systems": "systems"
@@ -155,25 +134,7 @@
         "catalog-bundle": "catalog-bundle",
         "nixpkgs": "nixpkgs",
         "oss": "oss",
-        "rust-overlay": "rust-overlay_2",
-        "zhtw-mcp": "zhtw-mcp"
-      }
-    },
-    "rust-analyzer-src": {
-      "flake": false,
-      "locked": {
-        "lastModified": 1782864348,
-        "narHash": "sha256-NVYhLbaefeIUftPlo3kS6qr0xd8eFJRodEiaHrvFKR4=",
-        "owner": "rust-lang",
-        "repo": "rust-analyzer",
-        "rev": "0d381ca097a8e0375a19387874d952c0a230ac4f",
-        "type": "github"
-      },
-      "original": {
-        "owner": "rust-lang",
-        "ref": "nightly",
-        "repo": "rust-analyzer",
-        "type": "github"
+        "rust-overlay": "rust-overlay_2"
       }
     },
     "rust-overlay": {
@@ -229,28 +190,6 @@
       "original": {
         "owner": "nix-systems",
         "repo": "default",
-        "type": "github"
-      }
-    },
-    "zhtw-mcp": {
-      "inputs": {
-        "fenix": "fenix",
-        "nixpkgs": [
-          "nixpkgs"
-        ]
-      },
-      "locked": {
-        "lastModified": 1795474589,
-        "narHash": "sha256-Sj4K18Qtb+ibshlYWuI2XqnkNAQvFrsQAVwbKe5GWzU=",
-        "owner": "sysprog21",
-        "repo": "zhtw-mcp",
-        "rev": "37995816d042b58b3670a63fdd673cd556a2ce20",
-        "type": "github"
-      },
-      "original": {
-        "owner": "sysprog21",
-        "repo": "zhtw-mcp",
-        "rev": "37995816d042b58b3670a63fdd673cd556a2ce20",
         "type": "github"
       }
     }

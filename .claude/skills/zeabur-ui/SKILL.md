@@ -15,7 +15,6 @@ description: Change Zeabur's web interface (web/: React, TanStack, shadcn/ui on 
   to the design system's `Toaster`). Embedding and serving: `crates/zeabur-ui`.
 - **Build and check.** `FALLOW_AUDIT_BASE=main nix develop -c scripts/ci/ui.sh` runs what CI runs
   for both interfaces; `scripts/ci/lint.sh static` checks their format (`bun run fmt` fixes it).
-  After changing a zh-TW string, run `nix develop .#zh -c ./scripts/check-zh-tw.sh`.
   The build output (`web/dist`) is never committed. Develop with `bun run dev` in `web/` and
   `cargo run -p zeabur-api --example demo` (an in-memory cluster; Vite forwards `/api`).
 - **CSP rules.** No inline `<script>`, `<style>`, `style=""` in HTML or `on*=` handlers

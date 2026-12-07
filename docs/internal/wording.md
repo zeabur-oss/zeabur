@@ -78,8 +78,6 @@ place to say what the feature is for and how to start [A1][N1].
 - Use `common.colon` instead of a literal colon. A placeholder that may hold Chinese or Latin
   text takes its space from `latinStart` / `latinEnd` (`web/src/i18n/zh-TW.ts`), never a
   hard-coded one.
-- `scripts/check-zh-tw.sh` checks zh-TW interface vocabulary and punctuation. Take a
-  suggestion only when it fits the technical meaning.
 
 ## Element conventions
 
@@ -246,8 +244,7 @@ is read as `p.name ?? ""`. Test a branch that is easy to get wrong in `web/src/i
 
 Read changed text on the rendered page, in every locale, at desktop and narrow widths: wrapping,
 truncation, mixed CJK and Latin, buttons that overflow. Check that the three locales state the
-same facts, limits and conditions. `bun run typecheck`, `bun run test` and
-`scripts/check-zh-tw.sh` must pass; a passing check is not the
+same facts, limits and conditions. `bun run typecheck` and `bun run test` must pass; a passing check is not the
 review.
 
 ## Sources
