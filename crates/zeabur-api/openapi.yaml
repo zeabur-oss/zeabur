@@ -16355,6 +16355,7 @@ components:
       required:
       - path
       - managers
+      - reappliers
       properties:
         managers:
           type: array
@@ -16364,6 +16365,11 @@ components:
         path:
           type: string
           description: The field.
+        reappliers:
+          type: array
+          items:
+            $ref: "#/components/schemas/Reapplier"
+          description: The tools among them that write the field again, sorted.
     PlanReport:
       type: object
       description: |-
@@ -19290,6 +19296,16 @@ components:
       - en
       - zh-TW
       - zh-CN
+    Reapplier:
+      type: string
+      description: >-
+        A tool that writes a field again from its own source, so a change by hand comes
+        back.
+      enum:
+      - Helm
+      - Argo CD
+      - Flux
+      - kubectl
     RedirectChange:
       type: object
       description: A [`Change::Redirect`].

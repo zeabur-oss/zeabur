@@ -40,6 +40,7 @@ mod tests {
     use zeabur_graph::Snapshot;
     use zeabur_model::{PodSecurityLevel, Tool, WorkloadKind, WorkloadRef};
     use zeabur_plan::checks::{ProbeHandler, ProbeRequest, ResourceRef};
+    use zeabur_plan::fields::Reapplier;
     use zeabur_plan::json::apply_patch;
     use zeabur_plan::rules::EnvEdit;
     use zeabur_plan::{
@@ -768,6 +769,13 @@ mod tests {
                     .flat_map(|o| &o.owners)
                     .any(|o| o.managers.iter().any(|m| m == manager));
                 prop_assert_eq!(named, owns, "owners: {:?}", plan.objects.iter().map(|o| &o.owners).collect::<Vec<_>>());
+                let kubectl = plan
+                    .objects
+                    .iter()
+                    .flat_map(|o| &o.owners)
+                    .any(|o| o.reappliers.contains(&Reapplier::Kubectl));
+                let applies = matches!(manager, "kubectl" | "kubectl-client-side-apply");
+                prop_assert_eq!(kubectl, owns && applies, "owners: {:?}", plan.objects.iter().map(|o| &o.owners).collect::<Vec<_>>());
             }
         }
 

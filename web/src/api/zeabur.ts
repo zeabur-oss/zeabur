@@ -9658,6 +9658,18 @@ export type PlacementDocument = ProjectPlacement & {
 }
 
 /**
+ * A tool that writes a field again from its own source, so a change by hand comes back.
+ */
+export type Reapplier = (typeof Reapplier)[keyof typeof Reapplier]
+
+export const Reapplier = {
+  Helm: "Helm",
+  Argo_CD: "Argo CD",
+  Flux: "Flux",
+  kubectl: "kubectl",
+} as const
+
+/**
  * The managers that own a field a write touches.
  */
 export type PlanFieldOwners = {
@@ -9665,6 +9677,8 @@ export type PlanFieldOwners = {
   managers: string[]
   /** The field. */
   path: string
+  /** The tools among them that write the field again, sorted. */
+  reappliers: Reapplier[]
 }
 
 /**
