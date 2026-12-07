@@ -9046,7 +9046,7 @@ export type NodeView = {
   /** The kubelet's version. */
   kubeletVersion: string
   /**
-   * How many of those are being deleted; absent when pods cannot be listed.
+   * How many of those are being deleted; absent when `movablePods` is.
    * @minimum 0
    * @nullable
    */
@@ -9055,7 +9055,8 @@ export type NodeView = {
   memory?: MemorySplit | null
   /**
    * The pods placed here that maintenance would move (all but a DaemonSet's, static pods'
-   * mirrors, finished pods and those in `pinnedPods`); absent when pods cannot be listed.
+   * mirrors, finished pods and those in `pinnedPods`); absent when pods, or the
+   * PersistentVolumes their claims use, cannot be listed.
    * @minimum 0
    * @nullable
    */
@@ -9068,7 +9069,7 @@ export type NodeView = {
   osImage: string
   /**
    * Pods maintenance leaves here because a volume they use is only on this node, not counted
-   * in `movablePods`; 0 as well when PersistentVolumes cannot be listed.
+   * in `movablePods`; absent when `movablePods` is.
    * @minimum 0
    * @nullable
    */
