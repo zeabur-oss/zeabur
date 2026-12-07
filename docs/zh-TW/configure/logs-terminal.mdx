@@ -183,6 +183,7 @@ kubectl auth can-i create pods/exec -n demo --as=alice@example.com
 | **沒有執行中的副本** | 服務的副本數是 0，或副本還沒啟動。到**概覽**看原因。 |
 | **沒有前一次執行：容器還沒有重新啟動過。** | 容器沒崩潰過，改看這次執行的日誌。 |
 | **還沒有開啟日誌歷史紀錄** | 請管理員在 Helm chart 開啟 `proxy.enabled`。 |
+| 伺服器節點換過之後，**歷史紀錄**讀不出來 | Zeabur Proxy 只連得到安裝或上次升級時的 kube-apiserver 位址。請管理員再執行一次 `helm upgrade`，做法見[常見失敗](../cluster/nodes.mdx#常見失敗)。 |
 | **即時用量需要 metrics-server。** | 按**安裝**，或請管理員安裝 metrics-server。 |
 | **15 分鐘沒有輸入或輸出，已關閉。** | 按**重新連線**。 |
 | 終端機沒有回應，寫著要權限 | 把畫面上的 Role 和 RoleBinding 交給管理員套用。 |
