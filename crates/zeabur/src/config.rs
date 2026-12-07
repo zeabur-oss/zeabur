@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 use secrecy::SecretString;
 use secrecy::zeroize::Zeroizing;
-use zeabur_api::plan_token::PlanKey;
+use zeabur_api::sealing::PlanKey;
 use zeabur_auth::client::ExtraRoots;
 use zeabur_auth::session::Limits;
 use zeabur_auth::url::BaseUrl;
@@ -46,8 +46,8 @@ pub(crate) struct Args {
     /// A file holding the client secret (a mounted Secret).
     #[arg(long, env = "ZEABUR_CLIENT_SECRET_FILE")]
     pub(crate) client_secret_file: PathBuf,
-    /// A file holding the 32-byte key plan tokens are sealed with (a mounted Secret): 32 raw
-    /// bytes, or 64 hexadecimal digits.
+    /// A file holding the 32-byte key values a plan carries are sealed with (a mounted Secret): 32
+    /// raw bytes, or 64 hexadecimal digits.
     #[arg(long, env = "ZEABUR_PLAN_KEY_FILE")]
     pub(crate) plan_key_file: PathBuf,
     /// The chart installed the member roles (`zeabur-member`, `zeabur-project-developer`,

@@ -23,7 +23,7 @@ use zeabur_plan::{Fill, Write};
 use crate::cluster::s3_destinations;
 use crate::error::{ApiError, read_problem};
 use crate::handlers::AppState;
-use crate::plan_token::{self as token, PlanKey, TokenError};
+use crate::sealing::{self as token, PlanKey, TokenError};
 
 /// The object a cluster write addresses.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]

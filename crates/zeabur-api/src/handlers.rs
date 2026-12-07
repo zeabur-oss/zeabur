@@ -22,8 +22,8 @@ pub struct AppState {
     /// Zeabur Catalog from its API, with its components and templates (see
     /// [`crate::cluster::catalog`]).
     pub catalog: Arc<crate::cluster::catalog::Catalog>,
-    /// The key plan tokens are sealed with; `None` when none could be made.
-    pub plan_key: Option<Arc<crate::plan_token::PlanKey>>,
+    /// The key values a plan carries are sealed with; `None` when none could be made.
+    pub plan_key: Option<Arc<crate::sealing::PlanKey>>,
     /// The time now: `Timestamp::now`, or a fixed time in tests, so answers that depend on the
     /// date (end of life, plan expiry) can be checked on one day.
     pub clock: fn() -> zeabur_kube::k8s_openapi::jiff::Timestamp,

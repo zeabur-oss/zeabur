@@ -9,7 +9,7 @@ import { Frame } from "@/components/members/frame"
 import { LoadingRows } from "@/components/page"
 import { COUNTDOWN_FROM_SECONDS, clock, useSecondsLeft } from "@/components/plan/expiry"
 import { Problem } from "@/components/problem"
-import { YamlBlock, YamlDiff } from "@/components/yaml"
+import { YamlDiff } from "@/components/yaml"
 import { useT } from "@/i18n"
 import { kindName } from "@/i18n/kind-name"
 import { Button } from "@zeabur-oss/design-system/components/button"
@@ -133,35 +133,6 @@ function Expiry({ left }: { left: number | undefined }) {
     <span className="type-meta text-muted-foreground tabular-nums">
       {left <= 0 ? t("plan.expired") : t("plan.expiresIn", clock(left))}
     </span>
-  )
-}
-
-export function PlanWrites({ writes }: { writes: Schemas.ShellWrite[] }) {
-  const t = useT()
-  return (
-    <DescribeYaml
-      describe={
-        <WrittenList
-          items={writes.map((write) => ({
-            kind: write.kind,
-            name: write.name,
-            state: t(`nodeShell.write.${write.action}`),
-          }))}
-        />
-      }
-      yaml={
-        <div className="flex flex-col gap-4">
-          {writes.map((write) => {
-            const label = `${write.kind}/${write.name}`
-            return (
-              <WriteSection key={label} label={label} meta={t(`nodeShell.write.${write.action}`)}>
-                {write.yaml ? <YamlBlock yaml={write.yaml} label={label} /> : null}
-              </WriteSection>
-            )
-          })}
-        </div>
-      }
-    />
   )
 }
 

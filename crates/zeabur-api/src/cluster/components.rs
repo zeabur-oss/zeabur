@@ -86,17 +86,36 @@ use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_kube::k8s_openapi::{ByteString, Resource as _};
 use zeabur_kube::{
     Cluster, ClusterExt, DynamicObject, ObjectTarget, Preconditions, ResourceRef, ServedResource,
-    WriteBody,
+    WriteBody, WriteRequest, Written,
 };
 use zeabur_model::PodSecurityLevel;
 
 use super::catalog::Catalog;
-use super::node_shells::{require_admin, send, yaml};
+use super::node_shells::require_admin;
 use crate::error::{ApiError, Problems};
 use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Person};
 
 const WHAT: &str = "installing components";
+
+async fn send(
+    cluster: &dyn Cluster,
+    target: ObjectTarget,
+    body: WriteBody,
+    dry_run: bool,
+    refused: Denied,
+) -> Result<Written, ApiError> {
+    let what = format!("{} {}", target.kind, target.name);
+    let write = WriteRequest {
+        target,
+        body,
+        dry_run,
+    };
+    cluster
+        .write(&write)
+        .await
+        .map_err(|error| crate::error::read_problem(error, &what, refused))
+}
 const WHY: &str = "installing a chart runs Helm as a cluster administrator.";
 
 /// Install or remove.
@@ -1878,7 +1897,7 @@ fn edited_values(
         component: component.to_owned(),
         chart: chart.to_owned(),
         managers,
-        config: yaml(&config).unwrap_or_default(),
+        config: crate::writes::yaml(&config).unwrap_or_default(),
     })
 }
 
@@ -2204,7 +2223,10 @@ fn view(
             .or(namespace)
             .filter(|n| !n.is_empty())
             .map(str::to_owned),
-        yaml: serde_json::to_value(object).ok().as_ref().and_then(yaml),
+        yaml: serde_json::to_value(object)
+            .ok()
+            .as_ref()
+            .and_then(crate::writes::yaml),
         warnings: Vec::new(),
     }
 }

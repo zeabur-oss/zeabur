@@ -4050,14 +4050,6 @@ export type ClusterToolsApplied = {
 }
 
 /**
- * The token of a plan to apply.
- */
-export type ClusterToolsApply = {
-  /** The token `plan` returned. */
-  token: string
-}
-
-/**
  * Why a new hostname gets no HTTPS.
  */
 export type HttpOnlyReason = (typeof HttpOnlyReason)[keyof typeof HttpOnlyReason]
@@ -4522,44 +4514,9 @@ export type PlanWarning =
     }
 
 /**
- * What a write does.
- */
-export type ShellWriteAction = (typeof ShellWriteAction)[keyof typeof ShellWriteAction]
-
-export const ShellWriteAction = {
-  create: "create",
-  patch: "patch",
-  delete: "delete",
-} as const
-
-/**
- * One object a plan writes.
- */
-export type ShellWrite = {
-  /** What it does. */
-  action: ShellWriteAction
-  /** The object's kind. */
-  kind: string
-  /** Its name. */
-  name: string
-  /**
-   * Its namespace, for a namespaced object.
-   * @nullable
-   */
-  namespace?: string | null
-  /**
-   * The object as it will be (as it is, for a deletion), YAML.
-   * @nullable
-   */
-  yaml?: string | null
-}
-
-/**
  * A plan that starts the person's cluster tools pod, or uses the one that still runs.
  */
 export type ClusterToolsPlan = {
-  /** When the token stops working. */
-  expiresAt: string
   /** The namespace of the pod. */
   namespace: string
   /**
@@ -4567,12 +4524,13 @@ export type ClusterToolsPlan = {
    * rest.
    */
   pod: string
-  /** Send this to `apply` to carry out exactly this plan. */
-  token: string
   /** Who `kubectl` acts as and until when, or that a running pod is used. */
   warnings: PlanWarning[]
-  /** The writes, in order; none when it uses a running pod. */
-  writes: ShellWrite[]
+  /**
+   * The writes, in order; none when it uses a running pod. Shown only: Zeabur's own service
+   * account creates the pod, so `apply` makes it again from the request.
+   */
+  writes: ClusterWrite[]
 }
 
 /**
@@ -9051,11 +9009,11 @@ export type NodeShellApplied = {
 }
 
 /**
- * The token of a plan to apply.
+ * The writes of a plan to apply.
  */
 export type NodeShellApply = {
-  /** The token `plan` returned. */
-  token: string
+  /** The writes `plan` returned. */
+  writes: ClusterWrite[]
 }
 
 /**
@@ -9064,8 +9022,6 @@ export type NodeShellApply = {
 export type NodeShellPlan = {
   /** How long it runs at most, in seconds. */
   deadlineSeconds: number
-  /** When the token stops working. */
-  expiresAt: string
   /**
    * How long it waits for its first session, in seconds.
    * @minimum 0
@@ -9086,10 +9042,8 @@ export type NodeShellPlan = {
   person?: string | null
   /** The pod. */
   pod: string
-  /** Send this to `apply` to carry out exactly this plan. */
-  token: string
-  /** The writes, in order. */
-  writes: ShellWrite[]
+  /** The writes, in order; `apply` takes them back unchanged. */
+  writes: ClusterWrite[]
 }
 
 /**
@@ -13435,8 +13389,9 @@ export const getApplyNodeShellUrl = () => {
 }
 
 /**
- * @summary Carries out a plan by its token: checks it and the cluster again, dry-runs every write, then
-writes.
+ * @summary Carries out the writes of a plan, sent back unchanged: checks each is one a node shell plan
+makes, dry-runs every write, then writes. The namespace goes first, on its own: until it lets
+privileged pods in, kube-apiserver refuses the pod even in a dry run.
  */
 export const applyNodeShell = async (
   nodeShellApply: NodeShellApply,
@@ -13455,9 +13410,8 @@ export const getPlanNodeShellUrl = () => {
 }
 
 /**
- * @summary Works out what opening a shell on a node, or removing a shell pod, writes, and a token to
-apply it; writes nothing. Refused (`403`, `denied` naming `*` on `*`) unless the person may do
-everything everywhere.
+ * @summary Works out what opening a shell on a node, or removing a shell pod, writes; writes nothing.
+Refused (`403`, `denied` naming `*` on `*`) unless the person may do everything everywhere.
  */
 export const planNodeShell = async (
   nodeShellPlanRequest: NodeShellPlanRequest,
@@ -13826,18 +13780,16 @@ export const getApplyClusterToolsUrl = () => {
 }
 
 /**
- * @summary Carries out a plan by its token: checks it and the cluster again, dry-runs each write, then
-writes it.
+ * @summary Starts the person's cluster tools pod, or uses the one that still runs: the plan is worked
+out again from the request, after the same check, and Zeabur's own service account dry-runs
+the pod, then creates it.
  */
 export const applyClusterTools = async (
-  clusterToolsApply: ClusterToolsApply,
   options?: Parameters<typeof zeaburFetch>[1],
 ): Promise<ClusterToolsApplied> => {
   return zeaburFetch<ClusterToolsApplied>(getApplyClusterToolsUrl(), {
     ...options,
     method: "POST",
-    headers: getHeaders({ "Content-Type": "application/json" }, options?.headers),
-    body: JSON.stringify(clusterToolsApply),
   })
 }
 
@@ -13846,9 +13798,9 @@ export const getPlanClusterToolsUrl = () => {
 }
 
 /**
- * @summary Works out what starting the person's cluster tools pod writes, and a token to apply it; writes
-nothing. Refused (`403`, `denied` naming `*` on `*`) unless the person may do everything
-everywhere; `400` on the person's own computer, where Zeabur holds no token to hand over.
+ * @summary Works out what starting the person's cluster tools pod writes; writes nothing. Refused (`403`,
+`denied` naming `*` on `*`) unless the person may do everything everywhere; `400` on the
+person's own computer, where Zeabur holds no token to hand over.
  */
 export const planClusterTools = async (
   options?: Parameters<typeof zeaburFetch>[1],

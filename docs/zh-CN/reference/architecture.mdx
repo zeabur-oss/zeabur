@@ -35,9 +35,9 @@ Zeabur 开源版没有自己的数据库。数据库是 operator 的 CR，从 Gi
 ## 变更如何进入 Kubernetes
 
 1. **检查变更**读取当前状态，计算需要创建、修改或删除哪些对象，以及会产生什么影响。
-2. API 返回一份变更令牌，使用 AES-256-GCM 加密和验证，其中包含用户、组、项目、请求、对象版本、模板生成的对象摘要和有效期。令牌在 10 分钟内有效。
-3. 确认应用时，浏览器只发回这份令牌。API 核对身份和有效期，重新读取对象并计算。如果对象版本或模板发生变化，就会要求你重新检查。
-4. 每次写入都先提交给 kube-apiserver 执行 dry run，全部通过后才依次实际写入。每次写入都带有版本，删除则带有前置条件。如果其他人修改了对象，就不会写入。
+2. API 原样返回之后要发送的每次写入，并附上每个对象修改前后的 YAML。你看不到的值，例如 GitHub App 的私钥，会用 AES-256-GCM 加密后一起带上，10 分钟内有效。
+3. 确认应用时，浏览器把同一批写入发回。API 逐条确认是这种变更会做的写入，其他一律拒绝。从其他对象复制的值，例如 S3 密钥，会在这一步以你的身份重新读取后填入。集群的 kubectl 终端是例外：它的副本由 Zeabur 开源版自己的 ServiceAccount 创建，所以 API 先确认你是集群管理员，再根据请求重新算出这个副本。
+4. 每次写入都先提交给 kube-apiserver 执行 dry run，全部通过后才依次实际写入。每次修改都带有版本，删除则带有前置条件。如果你检查之后其他人修改了对象，就不会写入。
 
 一份变更可能修改多个对象，而 Kubernetes 不支持跨对象事务。如果后续写入失败，之前写入成功的对象会保留在集群中，错误信息会列出已应用的项目。重新加载当前状态，再检查下一份变更。
 
@@ -67,7 +67,7 @@ Zeabur 开源版没有自己的数据库。数据库是 operator 的 CR，从 Gi
 
 ## Zeabur 开源版自己存储什么
 
-- Chart 创建或指定的 Secret：OAuth client secret、变更令牌密钥，以及启用 Proxy 时的 TLS 证书。
+- Chart 创建或指定的 Secret：OAuth client secret、plan key，以及启用 Proxy 时的 TLS 证书。
 - 集群名称和 metrics store 配置：Zeabur 开源版所在 Namespace 中的 `zeabur-settings` ConfigMap。
 - 成员权限：Kubernetes 的 RoleBinding 和 ClusterRoleBinding。
 - 已添加的 S3 目的地：`zeabur-s3-destinations` Namespace 中的 ConfigMap 和 Secret。

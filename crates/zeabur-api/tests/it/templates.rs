@@ -325,7 +325,7 @@ mod tests {
             let replica = |catalog: FixtureCatalog| {
                 TestApi::new(&cluster)
                     .with_settings(settings())
-                    .with_plan_key(zeabur_api::plan_token::PlanKey::from_bytes([7; 32]))
+                    .with_plan_key(zeabur_api::sealing::PlanKey::from_bytes([7; 32]))
                     .with_catalog(Arc::new(catalog))
                     .router()
             };

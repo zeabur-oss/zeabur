@@ -52,7 +52,6 @@ pub mod measure;
 pub mod members;
 pub mod notifications;
 pub mod page;
-pub mod plan_token;
 pub mod pods;
 pub mod projects;
 mod query;
@@ -61,6 +60,7 @@ pub mod resolve;
 pub mod resources;
 mod role_yaml;
 pub mod rules;
+pub mod sealing;
 pub mod services;
 pub mod settings;
 pub mod timeline;
@@ -82,7 +82,7 @@ use utoipa_axum::routes;
 pub use zeabur_catalog::api::DEFAULT_URL as CATALOG_URL;
 
 use crate::access::ClusterAccess;
-use crate::plan_token::PlanKey;
+use crate::sealing::PlanKey;
 
 /// The description of the API that is not attached to a route.
 #[derive(OpenApi)]
@@ -427,7 +427,7 @@ pub struct Options {
     pub settings: Settings,
     /// The time now.
     pub clock: fn() -> zeabur_kube::k8s_openapi::jiff::Timestamp,
-    /// The key plan tokens are sealed with; a key read from a file outlives a restart.
+    /// The key values a plan carries are sealed with; a key read from a file outlives a restart.
     pub plan_key: Option<Arc<PlanKey>>,
     /// How long a terminal may idle before the server closes it.
     pub terminal_idle: std::time::Duration,

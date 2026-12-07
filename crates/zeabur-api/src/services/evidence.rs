@@ -413,7 +413,7 @@ pub(crate) async fn evidence(
         .find(|s| s.workload.kind == workload_kind && s.workload.name == name)
         .ok_or_else(|| not_found(&project, workload_kind.as_str(), &name))?;
     let trace = of_service(&state, cluster, &read, service).await?;
-    let generated_at = crate::plan_token::whole_second((state.clock)())?;
+    let generated_at = crate::sealing::whole_second((state.clock)())?;
     let markdown = bundle(cluster, &read, service, &trace, generated_at).await;
     crate::used::tell(&state, zeabur_telemetry::Feature::TraceViewed);
     Ok(Json(EvidenceBundle {

@@ -35,9 +35,9 @@ Zeabur OSS has no database of its own. Databases are operator CRs, deployments f
 ## How changes reach Kubernetes
 
 1. **Review changes** reads the current state, calculates which objects to create, update, or delete, and determines the impact.
-2. The API returns a change token, encrypted and authenticated with AES-256-GCM. It contains the user, groups, project, request, object versions, a digest of the objects its templates render, and expiration time. The token is valid for 10 minutes.
-3. When you confirm the changes, the browser sends back only this token. The API checks the identity and expiration time, rereads the objects, and recalculates the changes. If an object's version or a template has changed, you must review the changes again.
-4. Each write first goes through a kube-apiserver dry run. Only after all dry runs pass does the API apply the writes in order. Each write includes the object's version, and each deletion includes preconditions, so neither goes through if someone else has changed the object.
+2. The API returns the writes exactly as it will send them, with each object before and after as YAML. A value you never see, such as a GitHub App's private key, travels encrypted with AES-256-GCM and is valid for 10 minutes.
+3. When you confirm the changes, the browser sends the same writes back. The API checks that each one is a write this kind of change makes and refuses any other. A value copied from another object, such as S3 keys, is read again as you and filled in at this step. The cluster's kubectl terminal is the exception: Zeabur OSS's own ServiceAccount creates its replica, so the API first checks that you're a cluster administrator, then works the replica out again from the request.
+4. Each write first goes through a kube-apiserver dry run. Only after all dry runs pass does the API apply the writes in order. Each change includes the object's version, and each deletion includes preconditions, so neither goes through if someone else has changed the object since you reviewed it.
 
 A set of changes can affect multiple objects, and Kubernetes has no cross-object transactions. If a later write fails, objects written successfully remain in the cluster. The error message lists the changes already applied. Reload the current state, then review the next set of changes.
 
@@ -67,7 +67,7 @@ Container logs come from kubelet by default and cover only the replica's current
 
 ## What Zeabur OSS stores
 
-- Secrets created or specified by the chart: the OAuth client secret, change token key, and TLS certificates when the Proxy is enabled.
+- Secrets created or specified by the chart: the OAuth client secret, the plan key, and TLS certificates when the Proxy is enabled.
 - Cluster name and metrics store settings: the `zeabur-settings` config file in Zeabur OSS's namespace.
 - Member permissions: Kubernetes RoleBindings and ClusterRoleBindings.
 - Registered S3 destinations: config files and secrets in the `zeabur-s3-destinations` namespace.

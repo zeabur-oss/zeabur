@@ -13,7 +13,7 @@ use http_body_util::BodyExt as _;
 use secrecy::{ExposeSecret as _, SecretString};
 use serde_json::{Value, json};
 use tower::ServiceExt as _;
-use zeabur_api::plan_token::PlanKey;
+use zeabur_api::sealing::PlanKey;
 use zeabur_auth::client::{ClientConfig, ExtraRoots, OAuthClient};
 use zeabur_auth::flow::FlowKey;
 use zeabur_auth::session::{Limits, Sessions};

@@ -35,7 +35,7 @@ use tower_http::compression::predicate::{Predicate, SizeAbove};
 use zeabur_api::ApiError;
 use zeabur_api::access::{ClusterAccess, Handoff};
 use zeabur_api::account::SignInPage;
-use zeabur_api::plan_token::PlanKey;
+use zeabur_api::sealing::PlanKey;
 use zeabur_api::services::proxy::ZeaburProxy;
 use zeabur_auth::client::{AuthError, OAuthClient};
 use zeabur_auth::cookie;

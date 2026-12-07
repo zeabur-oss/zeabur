@@ -30,6 +30,6 @@ export const nodeShellPlanQuery = (request: NodeShellRequest) =>
     ...reviewOnce,
   })
 
-export async function applyNodeShell(token: string) {
-  return await zeabur.applyNodeShell({ token })
+export async function applyNodeShell(writes: Schemas.ClusterWrite[]) {
+  return await zeabur.applyNodeShell({ writes })
 }

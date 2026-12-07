@@ -1030,9 +1030,6 @@ export const zhTW: Messages = {
   "nodeShell.lasts": (minutes) => `關閉終端機時會移除終端機副本，最多保留 ${minutes} 分鐘。`,
   "nodeShell.firstSession": (minutes) => `${minutes} 分鐘內沒有終端機連線，副本會自行結束。`,
   "nodeShell.recorded": "節點會記錄一筆事件，寫明誰在何時開啟。",
-  "nodeShell.write.create": "新增",
-  "nodeShell.write.patch": "修改",
-  "nodeShell.write.delete": "刪除",
   "nodeShell.starting": (node) => `正在 ${node} 上啟動終端機副本…`,
   "nodeShell.ended": "工作階段已結束。",
   "nodeShell.left": "工作階段已結束，但終端機副本仍留在節點上。",
@@ -3666,10 +3663,6 @@ export const zhTW: Messages = {
     `向叢集管理員要求 ${p.rule} 的權限，例如建立授予這項權限的 ClusterRole，以及綁定到你的 ClusterRoleBinding。`,
   "sentence.problem.forbidden.fix.sendGrant": () =>
     "把下面的設定交給管理員。這份設定只授予這項權限，而且只在這個專案有效。",
-  "sentence.problem.planExpired.fix.again": (p) =>
-    `檢查過的變更 ${p.minutes} 分鐘後就會過期，請重新檢查。`,
-  "sentence.problem.badRequest.fix.planToken": () =>
-    "重新檢查變更。變更只能在執行檢查的伺服器上套用，且權杖不可修改。",
   "sentence.problem.conflict.fix.inUse": () => "請先刪除這些物件，再試一次移除。",
   "sentence.problem.conflict.fix.removeFirst": () => "請先移除這些物件，再試一次移除。",
   "sentence.problem.conflict.fix.alreadyExists": () => "請先刪除這些物件，或部署到別的專案。",

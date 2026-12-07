@@ -1,17 +1,12 @@
-//! The plan token of the cluster families, members and tools pods.
+//! What the server seals with its plan key: values a person never saw that a plan carries to its
+//! apply (`writes::Sealer`), and the state of the GitHub App manifest flow.
 //!
-//! It makes an apply carry out exactly the plan a person confirmed. Project plans have none:
-//! their apply takes the reviewed writes back (`projects::writes`).
-//!
-//! A token is `<prefix><sealed>`: the claims as JSON, encrypted and authenticated with AES-256-GCM
+//! A sealed value is `<prefix><sealed>`: JSON, encrypted and authenticated with AES-256-GCM
 //! [sp800-38d] under a key only the server holds, as an AEAD [rfc5116], then base64url without
-//! padding. Each family's claims bind the person, the request as made, the versions of the objects
-//! it writes and when it expires. Nothing is stored on the server.
-//!
-//! The claims are encrypted, not only signed, because the request may hold a Secret value the
-//! person typed: the token travels through the browser, its history and logs, and must not carry
-//! that value in a readable form. The prefix is the associated data, so a token of one family
-//! never opens as another's.
+//! padding. It is encrypted, not only signed, because it may hold a Secret value: it travels
+//! through the browser, its history and logs, and must not carry that value in a readable form.
+//! The prefix is the associated data, so a value sealed for one use never opens as another's.
+//! Nothing is stored on the server.
 //!
 //! [rfc5116]: https://www.rfc-editor.org/rfc/rfc5116
 //! [sp800-38d]: https://doi.org/10.6028/NIST.SP.800-38D
@@ -26,7 +21,7 @@ use zeabur_kube::k8s_openapi::jiff::{RoundMode, SignedDuration, Timestamp, Times
 
 use crate::error::ApiError;
 
-/// How long a plan may be applied after it was made, in seconds.
+/// How long a sealed value opens after it was sealed, in seconds.
 pub const LIFETIME_SECONDS: i64 = 600;
 
 /// `now` to the whole second, as a plan records when it was made and an evidence bundle when it
@@ -44,7 +39,7 @@ pub(crate) fn whole_second(now: Timestamp) -> Result<Timestamp, ApiError> {
     .map_err(|_overflow| clock_problem())
 }
 
-/// When a plan made at `now` expires: [`LIFETIME_SECONDS`] later.
+/// When a value sealed at `now` expires: [`LIFETIME_SECONDS`] later.
 ///
 /// # Errors
 ///
@@ -61,7 +56,7 @@ fn clock_problem() -> ApiError {
     ))
 }
 
-/// The key plan tokens are sealed with (AES-256-GCM, 32 bytes).
+/// The key values are sealed with (AES-256-GCM, 32 bytes).
 #[derive(Clone)]
 pub struct PlanKey([u8; 32]);
 
@@ -72,7 +67,7 @@ impl fmt::Debug for PlanKey {
 }
 
 impl PlanKey {
-    /// A fresh random key. Local mode makes one per start, so tokens die with the process.
+    /// A fresh random key. Local mode makes one per start, so sealed values die with the process.
     ///
     /// # Errors
     ///
@@ -87,28 +82,28 @@ impl PlanKey {
         Self(bytes)
     }
 
-    /// A separate key for `purpose`, so the plan key itself is used only for plans.
+    /// A separate key for `purpose`, so the plan key itself is used only for sealing.
     #[must_use]
     pub fn derive(&self, purpose: &str) -> [u8; 32] {
         hmac_sha256(&self.0, purpose.as_bytes())
     }
 }
 
-/// Why a token is refused.
+/// Why a sealed value does not open.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum TokenError {
-    /// It is not a token Zeabur made.
-    #[error("the plan token is malformed")]
+    /// It is not a value Zeabur sealed.
+    #[error("the sealed value is malformed")]
     Malformed,
     /// It does not open: it was altered, or made under another key.
-    #[error("the plan token was altered or is not from this server")]
+    #[error("the sealed value was altered or is not from this server")]
     Altered,
     /// It is past its expiry.
-    #[error("the plan expired")]
+    #[error("the sealed value expired")]
     Expired,
 }
 
-/// Seals any claims under `prefix`, which is also the associated data: a token sealed under one
+/// Seals any claims under `prefix`, which is also the associated data: a value sealed under one
 /// prefix never opens under another.
 pub(crate) fn sign_as<T: serde::Serialize>(
     key: &PlanKey,
@@ -134,34 +129,6 @@ pub(crate) fn open_as<T: serde::de::DeserializeOwned>(
     serde_json::from_slice(&json).map_err(|_e| TokenError::Malformed)
 }
 
-/// The problem for a plan token that does not open.
-pub(crate) fn token_problem(error: TokenError) -> ApiError {
-    let kind = match error {
-        TokenError::Expired => Kind::PlanExpired,
-        TokenError::Altered | TokenError::Malformed => Kind::BadRequest,
-    };
-    let detail = match error {
-        TokenError::Expired => "The plan expired.",
-        TokenError::Altered => "The plan token was altered, or it is not from this server.",
-        TokenError::Malformed => "The plan token is malformed.",
-    };
-    let mut problem = Problem::new(kind, detail);
-    let (fix, key) = match error {
-        TokenError::Expired => (
-            "Plans last ten minutes. Make the plan again.",
-            zeabur_core::message::Message::new("problem.planExpired.fix.again")
-                .with("minutes", (LIFETIME_SECONDS / 60).to_string()),
-        ),
-        TokenError::Altered | TokenError::Malformed => (
-            "Make the plan again; a plan applies only with the token it came with, \
-             unchanged, on the server that made it.",
-            zeabur_core::message::Message::new("problem.badRequest.fix.planToken"),
-        ),
-    };
-    problem.fix_for_occasion(fix, key);
-    ApiError::from(problem)
-}
-
 #[cfg(test)]
 mod tests {
     use serde::{Deserialize, Serialize};
@@ -184,7 +151,7 @@ mod tests {
     }
 
     #[test]
-    fn a_token_opens_under_its_own_key_and_prefix_only() {
+    fn a_sealed_value_opens_under_its_own_key_and_prefix_only() {
         let key = PlanKey::random().unwrap();
         let token = sign_as(&key, PREFIX, &claims()).unwrap();
         assert_eq!(open_as::<Claims>(&key, PREFIX, &token).unwrap(), claims());
@@ -220,7 +187,7 @@ mod tests {
     }
 
     #[test]
-    fn a_secret_value_never_appears_in_the_token() {
+    fn a_secret_value_never_appears_in_the_sealed_value() {
         let key = PlanKey::random().unwrap();
         let token = sign_as(&key, PREFIX, &claims()).unwrap();
         let bytes = URL_SAFE_NO_PAD
