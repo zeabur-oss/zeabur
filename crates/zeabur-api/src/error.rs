@@ -118,13 +118,13 @@ pub(crate) fn list_read_of_key(key: &str) -> Denied {
 
 #[cfg(test)]
 mod tests {
-    use zeabur_core::problem::{Denied, Kind, KubernetesStatus};
+    use zeabur_core::problem::{Denied, Kind, Status};
     use zeabur_kube::ClusterError;
 
     use super::{get_read, list_read, list_read_of_key, read_problem};
 
     fn forbidden() -> ClusterError {
-        ClusterError::Status(KubernetesStatus::new(403, "Forbidden", "no"))
+        ClusterError::Status(Status::new(403, "Forbidden", "no"))
     }
 
     fn denied(read: Denied) -> Option<Denied> {
@@ -191,7 +191,7 @@ mod tests {
     #[test]
     fn other_failures_name_no_read() {
         for error in [
-            ClusterError::Status(KubernetesStatus::new(404, "NotFound", "gone")),
+            ClusterError::Status(Status::new(404, "NotFound", "gone")),
             ClusterError::Transport("reset".to_owned()),
         ] {
             let problem = read_problem(error, "it", list_read("", "pods", None)).0;

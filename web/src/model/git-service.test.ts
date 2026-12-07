@@ -389,7 +389,7 @@ describe("what the cluster lacks", () => {
   const zot = "zot.zot.svc:5000"
   const cases: [
     string,
-    Schemas.ProviderState | undefined,
+    "installed" | "not-installed" | undefined,
     Schemas.Capability[] | undefined,
     string | undefined,
     GitNeeds | undefined,
@@ -437,7 +437,10 @@ describe("what the cluster lacks", () => {
     ["nothing while unknown", undefined, undefined, undefined, undefined],
   ]
   test.each(cases)("%s", (_, builds, capabilities, registry, needs) => {
-    const read = builds && { state: builds, component: builder }
+    const read = builds && {
+      error: builds === "installed" ? undefined : { code: 404, reason: "NotFound", message: "" },
+      component: builder,
+    }
     expect(gitNeeds({ builds: read, capabilities, registry })).toEqual(needs)
   })
 })

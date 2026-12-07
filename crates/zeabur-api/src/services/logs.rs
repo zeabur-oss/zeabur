@@ -18,7 +18,7 @@
 use axum::extract::{RawQuery, State};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
-use zeabur_core::problem::{Kind, Problem};
+use zeabur_core::problem::{Kind, Problem, Status};
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_modules::prometheus_api::{PrometheusRange, pod_pattern};
 
@@ -28,7 +28,6 @@ use crate::handlers::{AppState, Credential, Person};
 use crate::services::history::{HistorySource, HistoryVia};
 use crate::services::store::{LOGS, Source, fetch, read};
 use crate::settings::StoreState;
-use crate::views::UnreadableView;
 
 /// The most lines one history holds.
 const MAX_LINES: u32 = 1000;
@@ -85,7 +84,7 @@ pub struct LogHistory {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub message: Option<String>,
     /// The right the person lacks, when they may not read the history.
-    pub unreadable: Vec<UnreadableView>,
+    pub errors: Vec<Status>,
 }
 
 /// The parameters of a log history (for the description; parsed by hand).
@@ -258,7 +257,7 @@ pub(crate) async fn history(
         limit: params.limit,
         truncated: false,
         message: None,
-        unreadable: Vec::new(),
+        errors: Vec::new(),
     };
     let start = (state.clock)()
         .as_second()
@@ -300,7 +299,7 @@ pub(crate) async fn history(
                 StoreState::Unavailable => LogHistoryState::Unavailable,
             };
             history.message = Some(message);
-            history.unreadable.extend(refusal);
+            history.errors.extend(refusal);
         }
     }
     Ok(Json(history))

@@ -39,13 +39,13 @@ export function DestinationPicker({
   const t = useT()
   const found = useQuery(s3DestinationsQuery).data
   const items = found?.items ?? []
-  const usable = found !== undefined && found.canUseKeys !== "denied"
+  const usable = found !== undefined && !found.canUseKeys.denied
   const started = useFirstPick(
     usable && blank && value === undefined ? items[0] : undefined,
     onPick,
   )
   if (items.length === 0 && value === undefined)
-    return found?.canChange === "allowed" ? <NoDestinations /> : null
+    return found?.canChange.allowed ? <NoDestinations /> : null
   if (!usable)
     return (
       <FormField label={t("s3d.pick")} hint={found && t("s3d.denied", found.namespace)}>

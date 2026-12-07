@@ -50,6 +50,6 @@ pub(crate) async fn service(
         endpoints: projection.endpoints_of(&service).cloned().collect(),
         routes: projection.routes_of(&service).cloned().collect(),
         service,
-        unreadable: document.unreadable,
+        errors: document.errors,
     }))
 }

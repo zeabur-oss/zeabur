@@ -10,7 +10,7 @@ mod tests {
     use axum::http::StatusCode;
     use serde_json::{Value, json};
     use zeabur_api::settings::{DomainSettings, Settings};
-    use zeabur_core::problem::KubernetesStatus;
+    use zeabur_core::problem::Status;
     use zeabur_kube::k8s_openapi::api::apps::v1::Deployment;
     use zeabur_kube::k8s_openapi::api::core::v1::{Namespace, Service};
     use zeabur_kube::k8s_openapi::api::networking::v1::Ingress;
@@ -101,8 +101,8 @@ stringData:
         .await
     }
 
-    fn refuse(code: u16, reason: &str, message: &str) -> KubernetesStatus {
-        KubernetesStatus::new(code, reason, message)
+    fn refuse(code: u16, reason: &str, message: &str) -> Status {
+        Status::new(code, reason, message)
     }
 
     /// Given a Deployment, a Service and a Secret written in that order, the plan dry-runs each
@@ -346,16 +346,18 @@ stringData:
         cluster.update(|s| {
             s.admission_refusals.insert(
                 "ConfigMap/shared.".to_owned(),
-                KubernetesStatus {
-                    names_invalid_field: true,
-                    ..refuse(
-                        422,
-                        "Invalid",
-                        "ConfigMap \"shared.\" is invalid: metadata.name: Invalid value: \
-                         \"shared.\": a lowercase RFC 1123 subdomain must consist of lower case \
-                         alphanumeric characters, '-' or '.'",
-                    )
-                },
+                refuse(
+                    422,
+                    "Invalid",
+                    "ConfigMap \"shared.\" is invalid: metadata.name: Invalid value: \
+                     \"shared.\": a lowercase RFC 1123 subdomain must consist of lower case \
+                     alphanumeric characters, '-' or '.'",
+                )
+                .with_details(zeabur_core::problem::StatusDetails {
+                    name: "shared.".to_owned(),
+                    kind: "ConfigMap".to_owned(),
+                    ..zeabur_core::problem::StatusDetails::default()
+                }),
             );
         });
         let app = app(&cluster);
@@ -591,7 +593,7 @@ stringData:
             .find(|k| k["kind"] == "Certificate")
             .unwrap();
         assert_eq!(certificate["custom"], true);
-        assert_eq!(certificate["access"], "unknown");
+        assert_eq!(certificate["access"], json!({"allowed": false}));
         assert!(
             list["clusterScoped"]
                 .as_array()

@@ -24,6 +24,7 @@ import {
   type ImageService,
   type ServiceVariable,
 } from "@/model/image-service"
+import type { ProviderState } from "@/lib/status"
 
 type Change = Schemas.Change
 export type Conversion = Schemas.Conversion
@@ -60,7 +61,7 @@ export type KeptReason = "notInstalled" | "unknown" | "role"
 /** For each service with a counterpart: what Zeabur can create, or why not. */
 export function managedOffer(
   service: ComposeService,
-  operators: Partial<Record<Managed, Schemas.ProviderState>>,
+  operators: Partial<Record<Managed, ProviderState>>,
   mayCreate: (engine: Managed) => boolean,
 ): { engine: Managed } | { kept: KeptReason } | undefined {
   if (!service.counterpart || !service.image) return undefined

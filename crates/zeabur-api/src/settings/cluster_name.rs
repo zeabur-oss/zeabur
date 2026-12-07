@@ -12,9 +12,9 @@ use axum::extract::State;
 use axum::http::{HeaderMap, header};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
-use zeabur_core::problem::{Kind, Problem};
+use zeabur_core::problem::{Kind, Problem, Status};
 use zeabur_kube::Cluster;
-use zeabur_model::Origin;
+use zeabur_model::{AccessReview, Origin};
 
 use super::{
     CLUSTER_NAME_KEY, CONFIG_MAP, Settings, can_change, parse_cluster_name, read_stored, write_key,
@@ -22,8 +22,6 @@ use super::{
 use crate::error::{ApiError, Problems};
 use crate::extract::Json;
 use crate::handlers::{AppState, Person};
-use crate::projects::namespace::Permission;
-use crate::views::UnreadableView;
 
 /// Where the cluster's name comes from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
@@ -131,9 +129,9 @@ pub struct ClusterNameSetting {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub stored_in: Option<Origin>,
     /// Whether the person may change it, as far as their RBAC rules in that namespace tell.
-    pub can_change: Permission,
+    pub can_change: AccessReview,
     /// The settings ConfigMap, when it could not be read.
-    pub unreadable: Vec<UnreadableView>,
+    pub errors: Vec<Status>,
 }
 
 /// A change of the cluster's name.
@@ -159,7 +157,7 @@ async fn view(cluster: &dyn Cluster, settings: &Settings) -> ClusterNameSetting 
             .as_deref()
             .map(|namespace| Origin::complete("v1", "ConfigMap", Some(namespace), CONFIG_MAP)),
         can_change,
-        unreadable: stored.unreadable.into_iter().collect(),
+        errors: stored.errors.into_iter().collect(),
     }
 }
 

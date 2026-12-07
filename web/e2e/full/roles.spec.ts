@@ -106,8 +106,12 @@ test("an admin invites a Developer and a Viewer, who each get what their role al
     ).toBeVisible({ timeout: 30_000 })
     const namespace = (await (
       await developer.request.get(`/api/v1/projects/${encodeURIComponent(first)}/namespace`)
-    ).json()) as { displayName?: string; canChange: string; canAdopt: string }
-    expect(namespace).toMatchObject({ displayName: name, canChange: "allowed", canAdopt: "denied" })
+    ).json()) as { displayName?: string; canChange: unknown; canAdopt: unknown }
+    expect(namespace).toMatchObject({
+      displayName: name,
+      canChange: { allowed: true },
+      canAdopt: { allowed: false, denied: true },
+    })
 
     await developer.getByRole("button", { name: "Remove", exact: true }).click()
     const help = developer.getByRole("dialog", { name: `You can't change ${first}` })
@@ -136,14 +140,18 @@ test("an admin invites a Developer and a Viewer, who each get what their role al
         await developer.request.get(
           `/api/v1/projects/${encodeURIComponent(project)}/services/deployment/${service}/history`,
         )
-      ).json()) as { state: string; source: { via: string }; unreadable: { resource: string }[] }
+      ).json()) as {
+        state: string
+        source: { via: string }
+        errors: { code: number; details?: { kind: string; name: string } }[]
+      }
     const own = await usage(first)
     expect(own.source.via).toBe("zeabur-proxy")
     expect(["available", "unavailable"]).toContain(own.state)
     const other = await usage(second)
     expect(other.state).toBe("unreadable")
-    expect(other.unreadable.map((u) => u.resource)).toEqual([
-      `metrics.proxy.zeabur.com (${second})`,
+    expect(other.errors.map((e) => [e.code, e.details?.kind, e.details?.name])).toEqual([
+      [403, "metrics.proxy.zeabur.com", second],
     ])
     await developer.context().close()
   })
@@ -162,16 +170,16 @@ test("an admin invites a Developer and a Viewer, who each get what their role al
     ).json()) as {
       role?: string
       readOnly?: boolean | null
-      canChange: string
-      canReadLogs: string
-      canReadSecrets: string
+      canChange: unknown
+      canReadLogs: unknown
+      canReadSecrets: unknown
     }
     expect(namespace.role).toBe("viewer")
     expect(namespace.readOnly).toBe(true)
     expect(namespace).toMatchObject({
-      canChange: "denied",
-      canReadLogs: "denied",
-      canReadSecrets: "denied",
+      canChange: { allowed: false, denied: true },
+      canReadLogs: { allowed: false, denied: true },
+      canReadSecrets: { allowed: false, denied: true },
     })
 
     // Closed rather than missing, each naming the missing action and whom to ask.

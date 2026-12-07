@@ -20,11 +20,11 @@ use k8s_openapi::api::core::v1::{
 use k8s_openapi::api::networking::v1::{Ingress, IngressClass};
 use k8s_openapi::api::policy::v1::PodDisruptionBudget;
 use k8s_openapi::apiextensions_apiserver::pkg::apis::apiextensions::v1::CustomResourceDefinition;
-use k8s_openapi::apimachinery::pkg::apis::meta::v1::{ObjectMeta, Status};
+use k8s_openapi::apimachinery::pkg::apis::meta::v1::{ObjectMeta, Status as MetaStatus};
 use k8s_openapi::kube_aggregator::pkg::apis::apiregistration::v1::APIService;
 use kube::api::{Api, AttachParams, DynamicObject, ListParams, LogParams, PostParams};
 use serde::de::DeserializeOwned;
-use zeabur_core::problem::{Denied, FieldCause, KubernetesStatus, StatusDetails};
+use zeabur_core::problem::{Denied, Status, StatusCause, StatusDetails};
 use zeabur_model::http_route::HttpRoute;
 use zeabur_model::table::Table;
 
@@ -50,37 +50,32 @@ impl From<kube::Error> for ClusterError {
     )]
     fn from(error: kube::Error) -> Self {
         match error {
-            kube::Error::Api(status) => Self::Status(KubernetesStatus {
-                retry_after_seconds: status
-                    .details
-                    .as_ref()
-                    .map(|d| d.retry_after_seconds)
-                    .filter(|&s| s > 0),
-                names_invalid_field: status
-                    .details
-                    .as_ref()
-                    .is_some_and(|d| !d.name.is_empty() || !d.causes.is_empty()),
-                details: status
+            kube::Error::Api(status) => {
+                let details = status
                     .details
                     .as_ref()
                     .map(|d| StatusDetails {
-                        object: (!d.kind.is_empty() && !d.name.is_empty())
-                            .then(|| (d.kind.clone(), d.name.clone())),
+                        name: d.name.clone(),
+                        group: d.group.clone(),
+                        kind: d.kind.clone(),
                         causes: d
                             .causes
                             .iter()
-                            .filter(|cause| !cause.field.is_empty())
-                            .map(|cause| FieldCause {
-                                field: cause.field.clone(),
+                            .map(|cause| StatusCause {
                                 reason: cause.reason.clone(),
                                 message: cause.message.clone(),
+                                field: cause.field.clone(),
                             })
                             .collect(),
+                        retry_after_seconds: Some(d.retry_after_seconds).filter(|&s| s > 0),
                     })
                     .filter(|d| *d != StatusDetails::default())
-                    .map(Box::new),
-                ..KubernetesStatus::new(status.code, status.reason.clone(), status.message.clone())
-            }),
+                    .map(Box::new);
+                Self::Status(Status {
+                    details,
+                    ..Status::new(status.code, status.reason.clone(), status.message.clone())
+                })
+            }
             kube::Error::SerdeError(e) => Self::Decode(e.to_string()),
             other => Self::Transport(other.to_string()),
         }
@@ -107,7 +102,7 @@ where
 /// Lists the `HTTPRoutes`, each read through the fields Zeabur uses.
 ///
 /// A route with a field outside the standard channel reads. A route whose spec or status does not
-/// read stays in the list with that part named in [`HttpRoute::unread`], and the rest of the list
+/// read stays in the list with that part named in [`HttpRoute::errors`], and the rest of the list
 /// goes on.
 async fn list_routes(
     client: &kube::Client,
@@ -176,7 +171,7 @@ fn take<T>(listed: Listed<T>, into: &mut Vec<T>, unreadable: &mut Vec<Unreadable
 /// code. No status at all means the stream broke.
 ///
 /// [kubelet-remotecommand]: https://github.com/kubernetes/kubernetes/blob/master/staging/src/k8s.io/kubelet/pkg/cri/streaming/remotecommand/httpstream.go
-pub(crate) fn exit_status(status: Option<Status>) -> ExitStatus {
+pub(crate) fn exit_status(status: Option<MetaStatus>) -> ExitStatus {
     let Some(status) = status else {
         return ExitStatus::Failed("the stream to the container ended".to_owned());
     };
@@ -1176,9 +1171,9 @@ mod tests {
         let routes = read_routes(&list).unwrap();
         let names: Vec<_> = routes.iter().map(|r| r.metadata.name.as_deref()).collect();
         assert_eq!(names, [Some("fine"), Some("odd"), Some("broken")]);
-        let unread: Vec<_> = routes.iter().map(|r| r.unread.len()).collect();
-        assert_eq!(unread, [0, 0, 1]);
-        assert_eq!(routes[2].unread[0].path, "spec");
+        let failed: Vec<_> = routes.iter().map(|r| r.errors.len()).collect();
+        assert_eq!(failed, [0, 0, 1]);
+        assert_eq!(routes[2].errors[0].causes()[0].field, "spec");
     }
 
     #[test]
@@ -1300,7 +1295,7 @@ mod tests {
         else {
             panic!("not a status");
         };
-        assert_eq!(kept.retry_after_seconds, Some(1));
+        assert_eq!(kept.retry_after_seconds(), Some(1));
         assert_eq!((kept.code, kept.reason.as_str()), (429, "TooManyRequests"));
     }
 
@@ -1322,7 +1317,7 @@ mod tests {
             "reason": "Invalid", "details": {},
             "message": "the server rejected our request due to an error in our request"
         }));
-        assert!(!not_applied.names_invalid_field);
+        assert!(!not_applied.names_invalid_field());
         assert_eq!(not_applied.details, None);
         let invalid = kept(serde_json::json!({
             "kind": "Status", "apiVersion": "v1", "status": "Failure", "code": 422,
@@ -1332,17 +1327,20 @@ mod tests {
                 {"reason": "FieldValueInvalid", "message": "Invalid value: -1",
                  "field": "spec.replicas"}]}
         }));
-        assert!(invalid.names_invalid_field);
+        assert!(invalid.names_invalid_field());
         // The object and the field travel on, for the problem's summary and `fields`.
         assert_eq!(
             invalid.details.as_deref(),
             Some(&StatusDetails {
-                object: Some(("Deployment".to_owned(), "d".to_owned())),
-                causes: vec![FieldCause {
+                name: "d".to_owned(),
+                group: "apps".to_owned(),
+                kind: "Deployment".to_owned(),
+                causes: vec![StatusCause {
                     field: "spec.replicas".to_owned(),
                     reason: "FieldValueInvalid".to_owned(),
                     message: "Invalid value: -1".to_owned(),
                 }],
+                retry_after_seconds: None,
             })
         );
     }

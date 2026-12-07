@@ -110,7 +110,7 @@ mod tests {
                 &json!("prod")
             )
         );
-        assert_eq!(found["canUseKeys"], "allowed");
+        assert_eq!(found["canUseKeys"], json!({"allowed": true}));
 
         let request = json!({"op": "save", "name": "r2", "endpoint": "https://r2.example.com",
             "bucket": "backups-2"});

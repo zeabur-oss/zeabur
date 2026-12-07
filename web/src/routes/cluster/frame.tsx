@@ -19,6 +19,7 @@ import { useUpgradeBadge } from "@/routes/cluster/upgrade"
 import { ZeaburVersionBadges } from "@/routes/cluster/zeabur-version"
 import { PageHeader } from "@zeabur-oss/design-system/components/page-header"
 import { PageColumn } from "@zeabur-oss/design-system/components/page-column"
+import { resourceOf } from "@/lib/status"
 
 const paths = {
   overview: "/cluster",
@@ -72,7 +73,7 @@ function Heading() {
   const badge = useUpgradeBadge(upgrades.data)
   const data = upgrades.data
   // Without readable Plans newer versions are unknown.
-  const plansRefused = data?.unreadable?.some((u) => u.resource === "plans.upgrade.cattle.io")
+  const plansRefused = data?.errors?.some((e) => resourceOf(e) === "plans.upgrade.cattle.io")
   const name = useReachability().name
   const version = cluster.data?.kubernetesVersion
   return (
@@ -129,5 +130,5 @@ function useMayChangeSettings(): boolean {
   const name = useQuery(clusterNameQuery).data
   const signIn = useQuery(signInSettingQuery).data
   const store = useQuery(metricsStoreQuery).data
-  return [name, signIn, store].some((setting) => setting?.canChange === "allowed")
+  return [name, signIn, store].some((setting) => setting?.canChange.allowed === true)
 }

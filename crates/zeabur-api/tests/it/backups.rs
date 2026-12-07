@@ -117,7 +117,7 @@ mod tests {
         let app = app(&cluster);
         let (status, found) = send(&app, "GET", "/api/v1/cluster/backups", None).await;
         assert_eq!(status, StatusCode::OK, "{found}");
-        assert_eq!(found["state"], "not-installed");
+        assert_eq!(crate::read_error(&found), "NotFound");
         assert_eq!(
             found["verdict"],
             json!({"state": "notInstalled", "health": "idle"})
@@ -130,18 +130,13 @@ mod tests {
     async fn each_backup_tool_says_whether_it_is_installed_and_which_component_installs_it() {
         let k8up = || ServedResource::readable("k8up.io", "v1", "schedules", "Schedule", true);
         for (served, forbidden, k8up_state, velero_state) in [
-            (vec![], None, "not-installed", "not-installed"),
-            (
-                [served(), vec![k8up()]].concat(),
-                None,
-                "installed",
-                "installed",
-            ),
+            (vec![], None, "NotFound", "NotFound"),
+            ([served(), vec![k8up()]].concat(), None, "", ""),
             (
                 vec![k8up()],
                 Some("schedules.k8up.io"),
-                "refused",
-                "not-installed",
+                "Forbidden",
+                "NotFound",
             ),
         ] {
             let cluster = MemoryCluster::new(State {
@@ -153,16 +148,30 @@ mod tests {
             let (status, found) =
                 send(&app(&cluster), "GET", "/api/v1/cluster/backups", None).await;
             assert_eq!(status, StatusCode::OK, "{found}");
-            assert_eq!(found["state"], velero_state);
+            assert_eq!(crate::read_error(&found), velero_state);
+            let providers: Vec<(&str, &str, &Value)> = found["providers"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|p| {
+                    (
+                        p["module"].as_str().unwrap(),
+                        crate::read_error(p),
+                        &p["component"],
+                    )
+                })
+                .collect();
             assert_eq!(
-                found["providers"],
-                json!([
-                    {"module": "k8up", "state": k8up_state,
-                     "component": {"id": "k8up", "name": "K8up"}},
-                    {"module": "velero", "state": velero_state,
-                     "component": {"id": "velero", "name": "Velero"}},
-                ]),
-                "{k8up_state}"
+                providers,
+                [
+                    ("k8up", k8up_state, &json!({"id": "k8up", "name": "K8up"})),
+                    (
+                        "velero",
+                        velero_state,
+                        &json!({"id": "velero", "name": "Velero"})
+                    ),
+                ],
+                "{found}"
             );
         }
     }
@@ -304,7 +313,7 @@ mod tests {
 
         let (status, found) = send(&app, "GET", "/api/v1/cluster/backups", None).await;
         assert_eq!(status, StatusCode::OK);
-        assert_eq!(found["state"], "installed");
+        assert_eq!(crate::read_error(&found), "");
         assert_eq!(found["namespace"], "velero");
         assert_eq!(found["locations"][0]["bucket"], "cluster-backups");
         assert_eq!(found["locations"][0]["phase"], "unknown");
@@ -503,8 +512,8 @@ mod tests {
         );
         assert_eq!(found["backups"][1]["bytes"], 2048);
         assert_eq!(found["totalBackups"], 2);
-        assert_eq!(found["canChange"], "allowed");
-        assert_eq!(found["canRestore"], "allowed");
+        assert_eq!(found["canChange"], json!({"allowed": true}));
+        assert_eq!(found["canRestore"], json!({"allowed": true}));
     }
 
     #[tokio::test]
@@ -518,8 +527,11 @@ mod tests {
         cluster.update(|s| run_velero(s, "velero"));
         let (status, found) = send(&app(&cluster), "GET", "/api/v1/cluster/backups", None).await;
         assert_eq!(status, StatusCode::OK, "{found}");
-        assert_eq!(found["canChange"], "allowed");
-        assert_eq!(found["canRestore"], "denied");
+        assert_eq!(found["canChange"], json!({"allowed": true}));
+        assert_eq!(
+            found["canRestore"],
+            json!({"allowed": false, "denied": true})
+        );
     }
 
     #[tokio::test]
@@ -542,16 +554,16 @@ mod tests {
         assert_eq!(status, StatusCode::OK, "{found}");
         let rows = found["backups"].as_array().unwrap();
         let row = |name: &str| rows.iter().find(|b| b["name"] == name).unwrap();
-        assert!(
-            row("bad")["unreadable"]
-                .as_str()
-                .unwrap()
-                .contains("invalid type")
+        assert_eq!(row("bad")["error"]["reason"], "Invalid");
+        assert_eq!(
+            row("bad")["error"]["details"]["causes"][0]["reason"],
+            "FieldValueInvalid"
         );
         assert_eq!(row("bad")["outcome"], "unknown");
-        assert!(row("good").get("unreadable").is_none());
+        assert!(row("good").get("error").is_none());
         assert_eq!(found["totalBackups"], 1);
-        assert_eq!(found["verdict"]["state"], "unreadable");
+        assert_eq!(found["verdict"]["state"], "unknown");
+        assert_eq!(found["verdict"]["error"]["reason"], "Invalid");
         assert!(found["verdict"].get("backup").is_none());
     }
 
@@ -582,7 +594,8 @@ mod tests {
         let row = &found["backups"][0];
         assert_eq!(row["name"], "good");
         assert!(row.get("bytes").is_none(), "{row}");
-        assert!(row["bytesUnreadable"].as_str().unwrap().contains("pvb-2"));
+        assert_eq!(row["bytesErrors"][0]["reason"], "Invalid");
+        assert_eq!(row["bytesErrors"][0]["details"]["name"], "pvb-2");
     }
 
     #[tokio::test]
@@ -602,7 +615,10 @@ mod tests {
         .await;
         assert_eq!(status, StatusCode::OK, "{found}");
         assert_eq!(found["namespace"], "backup-tools");
-        assert!(found["schedules"][0]["unreadable"].is_string(), "{found}");
+        assert_eq!(
+            found["schedules"][0]["error"]["reason"], "Invalid",
+            "{found}"
+        );
         assert_eq!(found["schedules"][0]["zeabur"], true);
     }
 
@@ -1211,11 +1227,9 @@ mod tests {
         let app = app(&cluster);
         let (status, found) = send(&app, "GET", "/api/v1/cluster/backups", None).await;
         assert_eq!(status, StatusCode::OK, "{found}");
-        assert_eq!(found["state"], "refused");
-        assert_eq!(
-            found["verdict"],
-            json!({"state": "refused", "health": "idle"})
-        );
+        assert_eq!(crate::read_error(&found), "Forbidden");
+        assert_eq!(found["verdict"]["state"], "unknown");
+        assert_eq!(found["verdict"]["error"]["reason"], "Forbidden");
     }
 
     #[tokio::test]
@@ -1462,7 +1476,8 @@ mod tests {
         let (status, found) = send(&app(&cluster), "GET", "/api/v1/cluster/backups", None).await;
         assert_eq!(status, StatusCode::OK, "{found}");
         assert_eq!(found["locations"][0]["state"], "unknown", "{found}");
-        assert_eq!(found["verdict"]["state"], "unreadable", "{found}");
+        assert_eq!(found["verdict"]["state"], "unknown", "{found}");
+        assert_eq!(found["verdict"]["error"]["reason"], "Forbidden", "{found}");
     }
 
     #[tokio::test]
@@ -1479,10 +1494,20 @@ mod tests {
         let app = app(&cluster);
         let (status, project) = send(&app, "GET", "/api/v1/projects/shop/backups", None).await;
         assert_eq!(status, StatusCode::OK, "{project}");
-        assert_ne!(project["unreadable"], json!([]), "{project}");
+        assert_eq!(project["errors"][0]["reason"], "Forbidden", "{project}");
+        let shop = project["coverage"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|c| c["target"]["kind"] == "namespace")
+            .unwrap();
+        assert_eq!(shop["state"], "unknown", "{project}");
+        assert_eq!(shop["errors"][0]["reason"], "Forbidden", "{project}");
         let (status, targets) = send(&app, "GET", "/api/v1/cluster/backups/targets", None).await;
         assert_eq!(status, StatusCode::OK, "{targets}");
-        assert_eq!(targets["unread"], json!(["shop"]), "{targets}");
+        let shop = &targets["projects"][0];
+        assert_eq!(shop["project"], "shop", "{targets}");
+        assert_eq!(shop["errors"][0]["reason"], "Forbidden", "{targets}");
     }
 
     #[tokio::test]
@@ -1504,7 +1529,7 @@ mod tests {
             .iter()
             .find(|p| p["module"] == "velero")
             .unwrap();
-        assert_eq!(velero["state"], "not-installed", "{project}");
+        assert_eq!(crate::read_error(velero), "NotFound", "{project}");
     }
 
     #[tokio::test]

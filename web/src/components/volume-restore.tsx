@@ -14,7 +14,7 @@ import { GateTip, useGate } from "@/components/gate"
 import { PlanDrawer, ReviewFooter, ReviewForm } from "@/components/plan/plan-drawer"
 import { type PlanAsk, usePlanner, usePlanStep } from "@/components/plan/planner"
 import { StatusPill } from "@/components/status"
-import { Undecoded } from "@/components/undecoded"
+import { Unusable } from "@/components/refused"
 import { type Translate, useI18n, useT } from "@/i18n"
 import { plainAmount } from "@/lib/quantity"
 import type { Messages } from "@/i18n/en"
@@ -28,6 +28,7 @@ import { Button } from "@zeabur-oss/design-system/components/button"
 import { Checkbox } from "@zeabur-oss/design-system/components/checkbox"
 import { Label } from "@zeabur-oss/design-system/components/label"
 import { Select } from "@zeabur-oss/design-system/components/select"
+import { unusable } from "@/lib/status"
 
 type Service = Schemas.Service
 type Mount = Schemas.Mount
@@ -52,16 +53,16 @@ export function VolumeRestore({
   mount?: Mount
 }) {
   const data = useQuery(volumeRestoresQuery(project, claim)).data
-  if (!data || data.state !== "installed") return null
+  if (!data || data.error) return null
   if (data.template) {
     return (
       <Restorable project={project} service={service} claim={claim} mount={mount} data={data} />
     )
   }
-  if (data.undecoded.length === 0) return null
+  if (unusable(data.errors).length === 0) return null
   return (
     <div className="border-t border-rule py-2.5">
-      <Undecoded undecoded={data.undecoded} />
+      <Unusable errors={data.errors} />
     </div>
   )
 }
@@ -112,7 +113,7 @@ function Restorable({
           <p>{t("volumeRestore.warnRepo")}</p>
         </div>
       ) : null}
-      <Undecoded undecoded={data.undecoded} />
+      <Unusable errors={data.errors} />
       {data.restores.length > 0 ? (
         <ul className="flex flex-col">
           {data.restores.slice(0, SHOWN).map((r) => (

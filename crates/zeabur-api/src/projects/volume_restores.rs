@@ -6,23 +6,24 @@
 use serde::Serialize;
 use serde_json::Value;
 use utoipa::ToSchema;
-use zeabur_core::problem::{Kind, Problem};
+use zeabur_core::problem::{Kind, Problem, Status};
 use zeabur_kube::{Cluster, DynamicObject};
-use zeabur_model::Origin;
+use zeabur_modules::NotReadable;
 use zeabur_modules::k8up::{self, RestoreView, SnapshotView};
 
-use super::backups::{ProviderState, read_all};
+use super::backups::read_all;
 use crate::error::{ApiError, Problems};
 use crate::extract::{Json, Path};
 use crate::handlers::Person;
-use crate::views::{UndecodedView, UnreadableView};
 
 /// What a claim can be restored from.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct VolumeRestores {
-    /// Whether K8up's objects could be read.
-    pub state: ProviderState,
+    /// Why K8up's objects could not be read: `404 NotFound` when K8up is not installed, the
+    /// refusal when the person may not read them. Absent when they were read.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<Status>,
     /// The schedule of the claim's backups.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub schedule: Option<String>,
@@ -33,17 +34,15 @@ pub struct VolumeRestores {
     /// A `Restore` with the backup's backend and Pod security, for a snapshot and a method.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub template: Option<Value>,
-    /// What could not be read.
-    pub unreadable: Vec<UnreadableView>,
-    /// The K8up objects that do not read; each leaves out only itself.
-    pub undecoded: Vec<UndecodedView>,
+    /// What could not be read. A K8up object that does not read leaves out only itself.
+    pub errors: Vec<Status>,
 }
 
 async fn k8up_objects(
     cluster: &dyn Cluster,
     project: &str,
-    unreadable: &mut Vec<UnreadableView>,
-) -> Result<Result<[Vec<DynamicObject>; 3], ProviderState>, ApiError> {
+    unreadable: &mut Vec<Status>,
+) -> Result<Result<[Vec<DynamicObject>; 3], Status>, ApiError> {
     read_all(
         cluster,
         [&k8up::SCHEDULES, &k8up::SNAPSHOTS, &k8up::RESTORES],
@@ -68,13 +67,12 @@ pub(crate) async fn get(
     let mut unreadable = Vec::new();
     let found = k8up_objects(cluster.as_ref(), &project, &mut unreadable).await?;
     let mut out = VolumeRestores {
-        state: ProviderState::Installed,
+        error: None,
         schedule: None,
         snapshots: Vec::new(),
         restores: Vec::new(),
         template: None,
-        unreadable,
-        undecoded: Vec::new(),
+        errors: unreadable,
     };
     match found {
         Ok([schedules, snapshots, restores]) => {
@@ -90,15 +88,9 @@ pub(crate) async fn get(
                     ))
                 })?);
             }
-            out.undecoded = unread
-                .into_iter()
-                .map(|n| UndecodedView {
-                    origin: Origin::complete("k8up.io/v1", &n.kind, Some(&project), &n.name),
-                    error: n.error,
-                })
-                .collect();
+            out.errors.extend(unread.iter().map(NotReadable::status));
         }
-        Err(state) => out.state = state,
+        Err(error) => out.error = Some(error),
     }
     Ok(Json(out))
 }

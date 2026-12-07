@@ -3,12 +3,11 @@
 //! read what each way is in [`crate::services::history`].
 
 use futures_util::future::BoxFuture;
-use zeabur_core::problem::KubernetesStatus;
+use zeabur_core::problem::Status;
 use zeabur_kube::{Cluster, ServicePort, UserToken};
 
 use crate::services::proxy::{ZeaburProxy, detail};
 use crate::settings::{ProxyFailure, StoreState, proxy_refusal, proxy_text};
-use crate::views::UnreadableView;
 
 /// What Zeabur Proxy serves of a store.
 #[derive(Clone, Copy)]
@@ -47,12 +46,12 @@ pub(crate) enum Missed {
     /// Zeabur Proxy could not reach the store, which may not be installed yet; its words.
     ProxyBackendDown(String),
     /// The state it means, the right that is missing, and the words.
-    Failed(StoreState, Option<UnreadableView>, String),
+    Failed(StoreState, Option<Status>, String),
 }
 
 impl Missed {
     /// The state it means, the right that is missing, and the words to show.
-    pub(crate) fn into_failure(self) -> (StoreState, Option<UnreadableView>, String) {
+    pub(crate) fn into_failure(self) -> (StoreState, Option<Status>, String) {
         match self {
             Self::Failed(state, refusal, message) => (state, refusal, message),
             Self::NoProxyBackend | Self::ProxyBackendDown(_) => (
@@ -65,11 +64,12 @@ impl Missed {
 }
 
 /// The right Zeabur Proxy checks, named for the interface.
-fn proxy_refused(backend: Backend, project: &str, message: String) -> UnreadableView {
-    UnreadableView {
-        resource: format!("{} ({project})", backend.resource),
-        kubernetes: KubernetesStatus::new(403, "Forbidden", message),
+fn proxy_refused(backend: Backend, project: &str, message: String) -> Status {
+    let mut status = Status::forbidden("", backend.resource, message);
+    if let Some(details) = status.details.as_mut() {
+        project.clone_into(&mut details.name);
     }
+    status
 }
 
 /// `GET path` of the store with the query `encoded`, as the person: the store's body, which the

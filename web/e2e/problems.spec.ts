@@ -158,7 +158,7 @@ test("project settings say who to ask where the hint says no", async ({ page }) 
   await change(page, "getProjectNamespace", [namespace], (body) => ({
     ...body,
     adopted: true,
-    canChange: "denied" as const,
+    canChange: { allowed: false, denied: true },
   }))
   await page.goto(`${project}/settings`)
   await expect(page.getByText("You can see these but not change them.")).toBeVisible()
@@ -207,8 +207,7 @@ test("a folder whose files cannot be counted can still be left undeleted", async
   })
   await answer(page, "getProjectObjectStorage", [namespace], {
     module: "seaweedfs-operator",
-    state: "installed",
-    unreadable: [],
+    errors: [],
     items: [
       {
         name: "files",
@@ -269,20 +268,17 @@ test("a folder whose files cannot be counted can still be left undeleted", async
 })
 
 test("a store page names the list right it is missing", async ({ page }) => {
+  const refusal = {
+    code: 403,
+    reason: "Forbidden",
+    message: "buckets.seaweed.seaweedfs.com is forbidden",
+    details: { kind: "buckets", group: "seaweed.seaweedfs.com" },
+  }
   await answer(page, "getProjectObjectStorage", [namespace], {
     module: "seaweedfs-operator",
-    state: "refused",
     items: [],
-    unreadable: [
-      {
-        resource: "buckets.seaweed.seaweedfs.com",
-        kubernetes: {
-          code: 403,
-          reason: "Forbidden",
-          message: "buckets.seaweed.seaweedfs.com is forbidden",
-        },
-      },
-    ],
+    error: refusal,
+    errors: [refusal],
   })
   await page.goto(`${project}/object-storage/files?tab=files&bucket=uploads`)
   await expect(

@@ -147,7 +147,7 @@ mod tests {
         cluster.update(|s| {
             s.admission_refusals.insert(
                 "Pod/web-dry-run-".to_owned(),
-                zeabur_core::problem::KubernetesStatus::new(
+                zeabur_core::problem::Status::new(
                     403,
                     "Forbidden",
                     "pods \"web-dry-run\" is forbidden: violates PodSecurity \"restricted:latest\": \

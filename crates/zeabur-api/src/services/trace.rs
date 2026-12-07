@@ -10,6 +10,7 @@
 use axum::extract::State;
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
+use zeabur_core::problem::Status;
 use zeabur_gaps::{Certificates, TraceInput};
 use zeabur_kube::ResourceRef;
 use zeabur_kube::k8s_openapi::apimachinery::pkg::util::intstr::IntOrString;
@@ -20,7 +21,6 @@ use crate::error::{ApiError, Problems};
 use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Person};
 use crate::projects::{ProjectRead, not_found};
-use crate::views::UnreadableView;
 
 /// One address's way, and the plan that fixes where it stops when Zeabur can write one.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
@@ -46,7 +46,7 @@ pub struct ServiceTrace {
     /// The first failed hop of each address, as a diagnosis, once per cause.
     pub diagnoses: Vec<Diagnosis>,
     /// Reads the person was refused; hops that needed them are unknown.
-    pub unreadable: Vec<UnreadableView>,
+    pub errors: Vec<Status>,
     /// The addresses the project's Ingresses are served on: where a new domain's DNS should
     /// point. Empty when no Ingress has an address in its status.
     pub ingress_addresses: Vec<String>,
@@ -129,7 +129,7 @@ pub(crate) async fn of_service(
     service: &Service,
 ) -> Result<ServiceTrace, ApiError> {
     let project = &read.document.project.namespace;
-    let mut unreadable = read.document.unreadable.clone();
+    let mut unreadable = read.document.errors.clone();
     let refused = unreadable.len();
     let classes = crate::gaps::ingress_class_facts(cluster, &mut unreadable).await?;
     let classes_readable = unreadable.len() == refused;
@@ -152,7 +152,7 @@ pub(crate) async fn of_service(
             Some(Vec::new())
         }
     };
-    let certificate_refused = unreadable.iter().any(|u| u.resource == resource.key());
+    let certificate_refused = unreadable.iter().any(|u| u.resource() == resource.key());
     let certificates = match &listed {
         _ if certificate_refused => Certificates::Unreadable,
         Some(listed) => Certificates::Listed(listed),
@@ -183,9 +183,9 @@ pub(crate) async fn of_service(
     let readable = |resource: &str| {
         !read
             .document
-            .unreadable
+            .errors
             .iter()
-            .any(|u| u.resource == resource)
+            .any(|u| u.resource() == resource)
     };
     let mut input = TraceInput {
         snapshot: &read.snapshot,
@@ -217,7 +217,7 @@ pub(crate) async fn of_service(
         ),
         routes,
         diagnoses,
-        unreadable,
+        errors: unreadable,
         ingress_addresses: zeabur_gaps::ingress_addresses(&read.snapshot),
     })
 }

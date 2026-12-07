@@ -84,6 +84,7 @@ import { Input } from "@zeabur-oss/design-system/components/input"
 import { Label } from "@zeabur-oss/design-system/components/label"
 import { RadioGroup, RadioOption } from "@zeabur-oss/design-system/components/radio"
 import { Select } from "@zeabur-oss/design-system/components/select"
+import { isNotInstalled, isRefused, reasonOf } from "@/lib/status"
 
 type Data = Schemas.ClusterBackups
 type Request = Schemas.BackupsPlanRequest
@@ -98,13 +99,13 @@ export function BackupsPage() {
   return (
     <ClusterFrame tab="backups">
       <BackupsBody backups={backups} />
-      {backups.data?.state === "installed" ? null : <S3DestinationsSection />}
+      {backups.data && !backups.data.error ? null : <S3DestinationsSection />}
     </ClusterFrame>
   )
 }
 
 const refusedRead = (backups: UseQueryResult<Data>) =>
-  backups.data?.state === "refused" || (backups.isError && isStatus(backups.error, 403))
+  isRefused(backups.data?.error) || (backups.isError && isStatus(backups.error, 403))
 
 function BackupsBody({ backups }: { backups: UseQueryResult<Data> }) {
   const t = useT()
@@ -119,7 +120,7 @@ function BackupsBody({ backups }: { backups: UseQueryResult<Data> }) {
     )
   if (backups.isPending) return <LoadingRows label={t("cluster.backups")} rows={4} />
   if (backups.isError) return <Problem error={backups.error} />
-  if (data?.state === "not-installed") return <NotInstalled data={data} />
+  if (data && isNotInstalled(data.error)) return <NotInstalled data={data} />
   return data ? <Installed data={data} /> : null
 }
 
@@ -258,11 +259,11 @@ function LocationSection({ data, gate, onPlan }: { data: Data; gate: Gate; onPla
       }
     >
       {data.locations
-        .filter((l) => l.unreadable)
+        .filter((l) => l.error)
         .map((l) => (
           <p key={l.name} className="type-meta" translate="no">
             <span className="type-mono text-foreground">{l.name}</span>{" "}
-            <span className="text-fail-strong">{l.unreadable}</span>
+            <span className="text-fail-strong">{l.error && reasonOf(l.error)}</span>
           </p>
         ))}
       {location && !editing ? <LocationView location={location} keysFrom={data.keysFrom} /> : null}
@@ -506,7 +507,7 @@ function ScheduleSection({ data, gate, onPlan }: { data: Data; gate: Gate; onPla
   const t = useT()
   const scope = useScope()
   const schedule = mainSchedule(data)
-  const others = data.schedules.filter((s) => !s.zeabur || s.unreadable)
+  const others = data.schedules.filter((s) => !s.zeabur || s.error)
   const [editing, setEditing] = useState(false)
   const hasLocation = mainLocation(data) !== undefined
   return (
@@ -600,9 +601,9 @@ function ScheduleSection({ data, gate, onPlan }: { data: Data; gate: Gate; onPla
                   {s.zeabur ? s.name : t("clusterBackups.other", s.name)}
                 </ObjectName>
               </span>
-              {s.unreadable ? (
+              {s.error ? (
                 <span className="text-fail-strong" translate="no">
-                  {s.unreadable}
+                  {reasonOf(s.error)}
                 </span>
               ) : (
                 <>
@@ -814,9 +815,9 @@ function BackupRow({
           className="shrink-0 text-right type-meta text-muted-foreground sm:w-24"
         />
       </div>
-      {backup.unreadable ? (
+      {backup.error ? (
         <p className="type-meta text-fail-strong" translate="no">
-          {backup.unreadable}
+          {reasonOf(backup.error)}
         </p>
       ) : (
         <span className="type-meta text-muted-foreground">{facts.join(t("common.sep"))}</span>
@@ -884,7 +885,7 @@ function useBackupFacts(backup: Schemas.VeleroBackup) {
   return [
     scope(backup.namespaces),
     backup.items != null ? t("clusterBackups.items", backup.items, backup.totalItems) : "",
-    backup.bytesUnreadable
+    (backup.bytesErrors?.length ?? 0) > 0
       ? t("clusterBackups.sizeUnknown")
       : backup.bytes
         ? memory(backup.bytes)

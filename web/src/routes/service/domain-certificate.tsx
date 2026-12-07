@@ -25,7 +25,7 @@ const startIssuer = (now: CertificateNow, fallback?: string | null) =>
 function useChoice(route: Schemas.Route, host: string) {
   const now = certificateNow(route, host)
   const issuers = useQuery(clusterIssuersQuery).data
-  const listed = issuers?.state === "installed" ? issuers.issuers : []
+  const listed = issuers && !issuers.error ? issuers.issuers : []
   const [source, setSource] = useState<Source>(now.as === "secret" ? "own" : "issuer")
   const [picked, setIssuer] = useState<string>()
   const [certificate, setCertificate] = useState("")

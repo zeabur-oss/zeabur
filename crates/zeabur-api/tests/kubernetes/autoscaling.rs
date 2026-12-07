@@ -103,7 +103,10 @@ async fn a_kind_the_person_cannot_list_is_unreadable_and_the_rest_is_read() {
         .await
         .unwrap();
     let (snapshot, unreadable) = snapshot(objects, Timestamp::now());
-    let refused: Vec<&str> = unreadable.iter().map(|u| u.resource.as_str()).collect();
+    let refused: Vec<String> = unreadable
+        .iter()
+        .map(zeabur_core::problem::Status::resource)
+        .collect();
     assert_eq!(refused, ["poddisruptionbudgets.policy"]);
     assert_eq!(snapshot.horizontal_pod_autoscalers.len(), 1);
     assert_eq!(snapshot.pod_disruption_budgets.len(), 0);

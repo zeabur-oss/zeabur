@@ -21,6 +21,7 @@ use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use zeabur_core::isolation::{PLATFORM_LABEL, PROJECT_POLICY};
 use zeabur_core::names::LABEL_PROJECT;
+use zeabur_core::problem::Status;
 use zeabur_gaps::{
     BUILTIN, ClusterTraits, GatewayRef, IngressClassFact, Input, NamespaceFact, cluster_gaps,
     evaluate, retired_classes,
@@ -32,7 +33,6 @@ use zeabur_model::http_route::HttpRoute;
 use crate::error::{ApiError, Problems, project_read, read_problem};
 use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Person};
-use crate::views::UnreadableView;
 
 /// What a project or the cluster is missing.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
@@ -41,7 +41,7 @@ pub struct GapList {
     /// The findings: warnings first, then by rule and subject.
     pub items: Vec<Gap>,
     /// Reads the person was refused; rules that need them did not run on their facts.
-    pub unreadable: Vec<UnreadableView>,
+    pub errors: Vec<Status>,
 }
 
 /// The cluster-wide facts the rules need, and the refused reads.
@@ -49,7 +49,7 @@ struct Facts {
     classes: Vec<IngressClassFact>,
     /// `None` when the person may not list them.
     gateways: Option<Vec<GatewayRef>>,
-    unreadable: Vec<UnreadableView>,
+    unreadable: Vec<Status>,
 }
 
 fn ingress_classes() -> ResourceRef {
@@ -75,7 +75,7 @@ async fn facts(cluster: &dyn Cluster) -> Result<Facts, ApiError> {
 /// The cluster's `IngressClasses`; a refusal is added to `unreadable` and gives none.
 pub(crate) async fn ingress_class_facts(
     cluster: &dyn Cluster,
-    unreadable: &mut Vec<UnreadableView>,
+    unreadable: &mut Vec<Status>,
 ) -> Result<Vec<IngressClassFact>, ApiError> {
     let resource = ingress_classes();
     Ok(match cluster.list_objects(&resource, None).await {
@@ -123,7 +123,7 @@ pub(crate) async fn project(
     let http_routes = objects.http_routes.clone();
     let (snapshot, mut unreadable) = crate::projects::snapshot(objects, (state.clock)());
     // A refused list leaves `snapshot.services` empty; it says nothing about which exist.
-    let services_readable = !unreadable.iter().any(|u| u.resource == "services");
+    let services_readable = !unreadable.iter().any(|u| u.resource() == "services");
     let projection = zeabur_graph::project(&snapshot);
     let found = module_findings(
         cluster,
@@ -153,7 +153,7 @@ pub(crate) async fn project(
     unreadable.extend(facts.unreadable);
     Ok(Json(GapList {
         items: gaps,
-        unreadable,
+        errors: unreadable,
     }))
 }
 
@@ -168,7 +168,7 @@ async fn module_findings(
     snapshot: &zeabur_graph::Snapshot,
     projection: &zeabur_model::Project,
     http_routes: &[HttpRoute],
-    unreadable: &mut Vec<UnreadableView>,
+    unreadable: &mut Vec<Status>,
 ) -> Result<Vec<Gap>, ApiError> {
     let mut found = Vec::new();
     if let Some(facts) = crate::projects::network_policy::read(
@@ -198,9 +198,10 @@ async fn module_findings(
     {
         let backups = crate::projects::backups::read(cluster, catalogue, project).await?;
         let installed = |module: &str| {
-            backups.providers.iter().any(|p| {
-                p.module == module && p.state == crate::projects::backups::ProviderState::Installed
-            })
+            backups
+                .providers
+                .iter()
+                .any(|p| p.module == module && p.error.is_none())
         };
         found.extend(zeabur_modules::backups::gaps(
             &backups.coverage,
@@ -210,7 +211,7 @@ async fn module_findings(
             },
             |claim| claim_owner(projection, claim),
         ));
-        unreadable.extend(backups.unreadable);
+        unreadable.extend(backups.errors);
     }
     Ok(found)
 }
@@ -228,7 +229,7 @@ fn claim_owner(project: &zeabur_model::Project, name: &str) -> Option<zeabur_mod
 /// `unreadable` and gives none.
 async fn namespace_facts(
     cluster: &dyn Cluster,
-    unreadable: &mut Vec<UnreadableView>,
+    unreadable: &mut Vec<Status>,
 ) -> Result<Vec<NamespaceFact>, ApiError> {
     let namespaces = ResourceRef::new("", "v1", "namespaces", "Namespace");
     let policies = ResourceRef::new(
@@ -289,6 +290,6 @@ pub(crate) async fn cluster(Person(cluster): Person) -> Result<Json<GapList>, Ap
     let namespaces = namespace_facts(cluster, &mut facts.unreadable).await?;
     Ok(Json(GapList {
         items: cluster_gaps(&facts.classes, &namespaces),
-        unreadable: facts.unreadable,
+        errors: facts.unreadable,
     }))
 }

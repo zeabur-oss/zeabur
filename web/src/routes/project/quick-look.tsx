@@ -15,13 +15,12 @@ import type { usePresence } from "@zeabur-oss/design-system/components/presence"
 import { useT } from "@/i18n"
 import { podLogsLink, podObjectLink, serviceLink } from "@/lib/place"
 import { cn } from "@/lib/utils"
-import { neighboursOf, type Edge } from "@/model/connections"
+import { neighboursOf, otherEnd, type Edge } from "@/model/connections"
 import { edgeText } from "@/model/evidence"
 import {
   eventsFor,
   podHealth,
   podReason,
-  serviceId,
   statusOf,
   type Event,
   type Service,
@@ -63,8 +62,7 @@ export function QuickLook({
   useEffect(() => presence.ref.current?.focus({ preventScroll: true }), [presence.ref])
 
   const row = (edge: Edge, direction: "in" | "out") => {
-    const otherId = direction === "out" ? edge.to : edge.from
-    const other = services.find((s) => serviceId(s) === otherId)
+    const { id: otherId, service: other } = otherEnd(edge, direction, services)
     const DirectionIcon = direction === "out" ? ArrowRightIcon : ArrowLeftIcon
     return (
       <li key={edge.id} className="flex items-center gap-2 py-1.5 text-sm">

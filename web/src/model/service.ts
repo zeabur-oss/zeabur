@@ -140,7 +140,7 @@ export interface PodFacts {
   lastExit?: { code: number; finished?: string }
 }
 
-export type ReasonWord = Schemas.StatusCause
+export type ReasonWord = Schemas.PodCause
 
 export const isTask = (kind: string) => kind === "Job" || kind === "CronJob"
 

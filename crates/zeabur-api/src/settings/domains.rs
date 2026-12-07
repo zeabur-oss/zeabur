@@ -18,10 +18,10 @@ use std::net::{Ipv4Addr, Ipv6Addr};
 use axum::extract::State;
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
-use zeabur_core::problem::{Kind, Problem};
+use zeabur_core::problem::{Kind, Problem, Status};
 use zeabur_kube::k8s_openapi::api::networking::v1::Ingress;
 use zeabur_kube::{Cluster, ClusterExt as _};
-use zeabur_model::{DnsState, Origin};
+use zeabur_model::{AccessReview, DnsState, Origin};
 
 use super::{
     CONFIG_MAP, DOMAIN_SUFFIXES_KEY, SettingSource, Settings, can_change, read_stored, write_key,
@@ -29,9 +29,7 @@ use super::{
 use crate::error::{ApiError, Problems};
 use crate::extract::Json;
 use crate::handlers::{AppState, Person};
-use crate::projects::namespace::Permission;
 use crate::resolve::Resolved;
-use crate::views::UnreadableView;
 
 /// The most suffixes a cluster may have.
 pub const SUFFIXES_MAX: usize = 20;
@@ -191,9 +189,9 @@ pub struct DomainsSetting {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub stored_in: Option<Origin>,
     /// Whether the person may change them.
-    pub can_change: Permission,
+    pub can_change: AccessReview,
     /// What could not be read.
-    pub unreadable: Vec<UnreadableView>,
+    pub errors: Vec<Status>,
 }
 
 /// A change of the suffixes.
@@ -222,7 +220,7 @@ fn load_balancers(ingresses: &[Ingress]) -> Vec<String> {
 async fn target(
     cluster: &dyn Cluster,
     settings: &Settings,
-    unreadable: &mut Vec<UnreadableView>,
+    unreadable: &mut Vec<Status>,
 ) -> Vec<String> {
     let plural = "ingresses";
     let objects = match cluster.list::<Ingress>(None).await {
@@ -277,7 +275,7 @@ fn check(name: &str, probe: String, answer: Option<&Resolved>, target: &[String]
 async fn view(state: &AppState, cluster: &dyn Cluster) -> DomainsSetting {
     let settings = &state.settings;
     let (suffixes, source, stored) = effective(cluster, settings).await;
-    let mut unreadable: Vec<UnreadableView> = stored.unreadable.clone().into_iter().collect();
+    let mut unreadable: Vec<Status> = stored.errors.clone().into_iter().collect();
     let can_change = can_change(cluster, settings, stored.object.is_some()).await;
     let target = target(cluster, settings, &mut unreadable).await;
     let label = zeabur_core::crypto::random::<4>().map_or_else(
@@ -308,7 +306,7 @@ async fn view(state: &AppState, cluster: &dyn Cluster) -> DomainsSetting {
             .as_deref()
             .map(|namespace| Origin::complete("v1", "ConfigMap", Some(namespace), CONFIG_MAP)),
         can_change,
-        unreadable,
+        errors: unreadable,
     }
 }
 

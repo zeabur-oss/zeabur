@@ -137,7 +137,7 @@ fn run(object: &DynamicObject, name: &str, target: &Target) -> Option<Run> {
         return None;
     }
     let mut run = Run {
-        unreadable: None,
+        error: None,
         name: object.metadata.name.clone().unwrap_or_default(),
         provider: MODULE.id.to_owned(),
         targets: vec![target.clone()],
@@ -149,7 +149,7 @@ fn run(object: &DynamicObject, name: &str, target: &Target) -> Option<Run> {
         object: None,
     };
     match parsed {
-        Err(error) => run.unreadable = Some(error.error),
+        Err(error) => run.error = Some(error.status()),
         Ok(backup) => {
             let status = backup.status.unwrap_or_default();
             run.outcome = outcome(status.state);
@@ -216,7 +216,7 @@ fn backups_of(
         .filter_map(|b| run(b, name, &target))
         .collect();
     let stored = runs.iter().any(Run::stored);
-    let unreadable = runs.iter().any(|r| r.unreadable.is_some());
+    let unreadable = runs.iter().any(|r| r.error.is_some());
     newest(&mut runs, 20);
     let status = parsed.status.as_ref();
     // The operator has seen this spec, restarted the members with the backup agents and given
@@ -248,7 +248,7 @@ fn backups_of(
         ready,
         recovery_window: None,
         archive_failure: None,
-        unread: Vec::new(),
+        errors: Vec::new(),
     }
 }
 
@@ -363,8 +363,7 @@ pub fn database(
         pods: Vec::new(),
         restored: databases::restored(cluster),
         unmanaged: false,
-        unread: Vec::new(),
-        unreadable: None,
+        errors: Vec::new(),
         name,
     })
 }
@@ -540,7 +539,6 @@ mod tests {
         let db = database("shop", &cluster(spec.clone(), None), &[]);
         assert_eq!(db.state, State::Progressing);
         assert_eq!(db.phase, None);
-        assert_eq!(db.unreadable, None);
         for status in [
             json!("ready"),
             json!({"state": 3}),
@@ -610,12 +608,11 @@ mod tests {
             ],
         );
         assert_eq!(db.state, State::Ready);
-        assert_eq!(db.unreadable, None);
         let runs: Vec<_> = db
             .backups
             .runs
             .iter()
-            .map(|r| (r.name.as_str(), r.outcome, r.unreadable.is_some()))
+            .map(|r| (r.name.as_str(), r.outcome, r.error.is_some()))
             .collect();
         assert!(
             runs.contains(&("fresh", Outcome::Running, false)),
@@ -659,7 +656,7 @@ mod tests {
         assert_eq!(db.state, State::Unknown);
         assert_eq!(db.phase.as_deref(), Some("hibernating"));
         assert_eq!(db.backups.runs[0].outcome, Outcome::Unknown);
-        assert_eq!(db.backups.runs[0].unreadable, None);
+        assert_eq!(db.backups.runs[0].error, None);
     }
 
     #[test]
@@ -676,6 +673,6 @@ mod tests {
         assert_eq!(db.members, 3);
         assert_eq!(db.version.as_deref(), Some("8.0.32-14"));
         assert_eq!(db.backups.runs[0].name, "backup1");
-        assert_eq!(db.backups.runs[0].unreadable, None);
+        assert_eq!(db.backups.runs[0].error, None);
     }
 }

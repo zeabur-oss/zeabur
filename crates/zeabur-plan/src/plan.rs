@@ -1766,9 +1766,10 @@ impl<'a> Planner<'a> {
                             "HTTPRoute {} does not read ({}), so Zeabur cannot change it. Fix the route with kubectl first.",
                             route.name,
                             unread
-                                .unread
+                                .errors
                                 .iter()
-                                .map(|u| u.path.as_str())
+                                .flat_map(zeabur_model::Status::causes)
+                                .map(|c| c.field.as_str())
                                 .collect::<Vec<_>>()
                                 .join(", ")
                         ),

@@ -37,7 +37,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use utoipa::ToSchema;
 use zeabur_core::dns::is_dns_label;
-use zeabur_core::problem::{Denied, Kind, Problem};
+use zeabur_core::problem::{Denied, Kind, Problem, Status};
 use zeabur_kube::k8s_openapi::api::core::v1::{ConfigMap, Namespace, Secret};
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
@@ -45,8 +45,8 @@ use zeabur_kube::{
     Cluster, ClusterExt as _, DynamicObject, ObjectTarget, Preconditions, ResourceRef, WriteBody,
     WriteRequest,
 };
-use zeabur_model::Origin;
 use zeabur_model::kernel::s3::{is_bucket_name, is_ca_bundle};
+use zeabur_model::{AccessReview, Origin};
 use zeabur_modules::velero::cluster as v;
 use zeabur_plan::{Change, PlanRequest};
 
@@ -54,8 +54,6 @@ use crate::error::{ApiError, Problems, get_read, list_read, read_problem, to_jso
 use crate::extract::Json;
 use crate::handlers::{AppState, Person};
 use crate::plan_token::{self as token, TokenError, token_problem};
-use crate::projects::namespace::Permission;
-use crate::views::UnreadableView;
 
 /// The namespace the destinations are kept in.
 pub const NAMESPACE: &str = "zeabur-s3-destinations";
@@ -75,11 +73,11 @@ pub struct S3Destinations {
     /// The destinations, by name.
     pub items: Vec<S3Destination>,
     /// Whether the person may add, change and remove destinations.
-    pub can_change: Permission,
+    pub can_change: AccessReview,
     /// Whether the person may read the keys, which copying them into a project needs.
-    pub can_use_keys: Permission,
+    pub can_use_keys: AccessReview,
     /// What could not be read.
-    pub unreadable: Vec<UnreadableView>,
+    pub errors: Vec<Status>,
 }
 
 /// One S3 destination, without its keys.
@@ -259,15 +257,12 @@ fn invalid(detail: &str) -> ApiError {
     ApiError::from(Problem::new(Kind::Invalid, detail))
 }
 
-async fn permission(cluster: &dyn Cluster, verb: &str, plural: &str) -> Permission {
-    match cluster
-        .review_access(&Denied::new(verb, "", plural, Some(NAMESPACE), None))
-        .await
-    {
-        Ok(true) => Permission::Allowed,
-        Ok(false) => Permission::Denied,
-        Err(_) => Permission::Unknown,
-    }
+async fn permission(cluster: &dyn Cluster, verb: &str, plural: &str) -> AccessReview {
+    AccessReview::from(
+        cluster
+            .review_access(&Denied::new(verb, "", plural, Some(NAMESPACE), None))
+            .await,
+    )
 }
 
 /// The `data` of a ConfigMap or a Secret, as the object holds it.
@@ -333,7 +328,7 @@ pub(crate) async fn get(Person(cluster): Person) -> Result<Json<S3Destinations>,
         items,
         can_change,
         can_use_keys: permission(cluster, "get", "secrets").await,
-        unreadable,
+        errors: unreadable,
     }))
 }
 

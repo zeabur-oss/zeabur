@@ -188,8 +188,11 @@ mod tests {
         assert_eq!(status, StatusCode::OK, "{body}");
         assert_eq!(body["snapshots"][0]["id"], "aaaaaaaa1111");
         assert_eq!(body["snapshots"].as_array().unwrap().len(), 1);
-        assert_eq!(body["undecoded"][0]["origin"]["kind"], "Snapshot");
-        assert_eq!(body["undecoded"][0]["origin"]["name"], "bbbbbbbb");
+        let odd = &body["errors"][0];
+        assert_eq!(odd["reason"], "Invalid");
+        assert_eq!(odd["details"]["kind"], "Snapshot");
+        assert_eq!(odd["details"]["name"], "bbbbbbbb");
+        assert_eq!(odd["details"]["causes"][0]["reason"], "FieldValueInvalid");
         assert!(body["template"].is_object());
     }
 }

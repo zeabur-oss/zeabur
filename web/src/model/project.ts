@@ -54,22 +54,22 @@ export function otherNamespaces(
   showSystem: boolean,
 ): { name: string; icon?: ProjectIconName | null; adoptable: boolean }[] {
   return items
-    .filter((p) => !p.adopted && p.canAdopt !== "denied" && (showSystem || !p.system))
+    .filter((p) => !p.adopted && !p.canAdopt?.denied && (showSystem || !p.system))
     .map((p) => ({ name: p.name, icon: p.icon, adoptable: !p.system }))
 }
 
 /** Every namespace that is not a project, if there is one, is refused to adopt. */
 export function mayAdoptNone(items: readonly Schemas.ProjectSummary[]) {
   const others = items.filter((p) => !p.adopted && !p.system)
-  return others.length > 0 && others.every((p) => p.canAdopt === "denied")
+  return others.length > 0 && others.every((p) => p.canAdopt?.denied === true)
 }
 
 /** `unknown` offers it: the plan's dry run decides. */
 export const mayChange = (namespace: Pick<Schemas.ProjectNamespace, "canChange">) =>
-  namespace.canChange !== "denied"
+  !namespace.canChange.denied
 
 export const mayAdopt = (namespace: Pick<Schemas.ProjectNamespace, "canAdopt">) =>
-  namespace.canAdopt !== "denied"
+  !namespace.canAdopt.denied
 
 export const namespaceOps = new Set<Schemas.Change["op"]>([
   "adopt",

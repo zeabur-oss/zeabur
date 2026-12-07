@@ -11,6 +11,7 @@
 
 use serde::Serialize;
 use utoipa::ToSchema;
+use zeabur_core::problem::Status;
 use zeabur_kube::Cluster;
 use zeabur_modules::Reading;
 use zeabur_modules::falco::{self, Alert};
@@ -18,23 +19,21 @@ use zeabur_modules::falco::{self, Alert};
 use crate::error::{ApiError, Problems};
 use crate::extract::{Json, Path};
 use crate::handlers::Person;
-use crate::projects::backups::ProviderState;
-use crate::views::UnreadableView;
 
 /// Falco's recent alerts in one place.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct RuntimeAlerts {
-    /// Whether the reports could be read.
-    pub state: ProviderState,
+    /// Why the reports could not be read: `404 NotFound` when Falco's reports are not served, the
+    /// refusal when the person may not read them. Absent when they were read.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<Status>,
     /// Newest first. A report keeps its newest alerts only (100 when Zeabur Catalog installs
     /// Falco), so older ones may be gone.
     pub items: Vec<Alert>,
-    /// Fields that could not be read, so what an alert shows is not known.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub unread: Vec<zeabur_model::ViewGap>,
-    /// What could not be read.
-    pub unreadable: Vec<UnreadableView>,
+    /// What could not be read: a refusal, or a report that does not read as its kind, so its
+    /// alerts are not known.
+    pub errors: Vec<Status>,
 }
 
 async fn read(
@@ -50,23 +49,20 @@ async fn read(
         Reading::Objects(objects) => {
             let found = alerts(&objects);
             RuntimeAlerts {
-                state: ProviderState::Installed,
+                error: None,
                 items: found.items,
-                unread: found.unread,
-                unreadable: Vec::new(),
+                errors: found.errors,
             }
         }
-        Reading::NotInstalled => RuntimeAlerts {
-            state: ProviderState::NotInstalled,
+        Reading::NotInstalled(absent) => RuntimeAlerts {
+            error: Some(absent),
             items: Vec::new(),
-            unread: Vec::new(),
-            unreadable: Vec::new(),
+            errors: Vec::new(),
         },
         Reading::Refused(refusal) => RuntimeAlerts {
-            state: ProviderState::Refused,
+            error: Some(refusal.clone()),
             items: Vec::new(),
-            unread: Vec::new(),
-            unreadable: vec![refusal],
+            errors: vec![refusal],
         },
     })
 }

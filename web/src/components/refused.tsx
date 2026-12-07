@@ -1,6 +1,7 @@
 import type { ReactNode } from "react"
 import CaretRightIcon from "~icons/ph/caret-right"
 import LockSimpleIcon from "~icons/ph/lock-simple"
+import WarningCircleIcon from "~icons/ph/warning-circle"
 
 import type { Problem, Schemas } from "@/api/client"
 import {
@@ -10,13 +11,12 @@ import {
 } from "@zeabur-oss/design-system/components/collapsible"
 import { useT } from "@/i18n"
 import { en } from "@/i18n/en"
+import { invalidText, isRefused, resourceOf, unusable } from "@/lib/status"
 import { cn } from "@/lib/utils"
 import { isRefusal } from "@/model/problem"
 
 /** `hint`: a permission hint said no before anything reached the cluster. */
 export type Refusal = Problem | "unreadable" | "hint"
-
-type Unreadable = Schemas.UnreadableView
 
 export { isRefusal }
 
@@ -133,56 +133,101 @@ const resourceNames: Record<string, string> = {
   "events.events.k8s.io": "Events",
 }
 
-export function refusedAmong(unreadable: Unreadable[], resources: readonly string[]): Unreadable[] {
-  return unreadable.filter((u) => resources.includes(u.resource))
+const refusals = (errors: readonly Schemas.Status[]) => errors.filter(isRefused)
+
+export function refusedAmong(
+  errors: readonly Schemas.Status[],
+  resources: readonly string[],
+): Schemas.Status[] {
+  return refusals(errors).filter((e) => resources.includes(resourceOf(e)))
 }
 
 export function refusedElsewhere(
-  unreadable: Unreadable[],
+  errors: readonly Schemas.Status[],
   placed: readonly string[],
-): Unreadable[] {
-  return unreadable.filter((u) => !placed.includes(u.resource))
+): Schemas.Status[] {
+  return refusals(errors).filter((e) => !placed.includes(resourceOf(e)))
 }
 
-export function RefusedKinds({ unreadable, line }: { unreadable: Unreadable[]; line?: boolean }) {
+export function RefusedKinds({
+  errors,
+  line,
+}: {
+  errors: readonly Schemas.Status[]
+  line?: boolean
+}) {
   const t = useT()
-  if (unreadable.length === 0) return null
-  const names = unreadable.map((u) => resourceNames[u.resource] ?? u.resource)
+  const refused = refusals(errors)
+  if (refused.length === 0) return null
+  const names = refused.map((e) => resourceNames[resourceOf(e)] ?? resourceOf(e))
   return (
     <Refused
       refusal="unreadable"
       what={t("refused.see", t("common.list", names))}
-      missing={unreadable.map((u) => permission("list", u.resource))}
+      missing={refused.map((e) => permission("list", resourceOf(e)))}
       line={line}
     >
-      <KubernetesAnswers unreadable={unreadable} />
+      <KubernetesAnswers errors={refused} />
     </Refused>
   )
 }
 
-export function RefusedSome({ unreadable }: { unreadable: Unreadable[] }) {
+export function RefusedSome({ errors }: { errors: readonly Schemas.Status[] }) {
   const t = useT()
-  if (unreadable.length === 0) return null
+  const refused = refusals(errors)
+  if (refused.length === 0) return null
   return (
     <Refused
       refusal="unreadable"
       what={t("refused.some")}
-      missing={unreadable.map((u) => permission("list", u.resource))}
+      missing={refused.map((e) => permission("list", resourceOf(e)))}
       line
     >
-      <KubernetesAnswers unreadable={unreadable} />
+      <KubernetesAnswers errors={refused} />
     </Refused>
   )
 }
 
-function KubernetesAnswers({ unreadable }: { unreadable: Unreadable[] }) {
+function KubernetesAnswers({ errors }: { errors: readonly Schemas.Status[] }) {
   return (
     <ul className="flex flex-col gap-1 font-mono text-xs text-muted-foreground">
-      {unreadable.map((u) => (
-        <li key={u.resource} className="break-words">
-          {u.kubernetes.code} {u.kubernetes.reason}: {u.kubernetes.message}
+      {errors.map((e) => (
+        <li key={resourceOf(e)} className="break-words">
+          {e.code} {e.reason}: {e.message}
         </li>
       ))}
     </ul>
+  )
+}
+
+/** Objects or fields that do not match their definition, or did not read for another reason. */
+export function Unusable({ errors }: { errors: readonly Schemas.Status[] | undefined }) {
+  const t = useT()
+  const failed = unusable(errors)
+  if (failed.length === 0) return null
+  return (
+    <div data-unusable="" className="text-sm">
+      <Collapsible>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+          <p className="flex min-w-0 items-start gap-2 text-muted-foreground">
+            <WarningCircleIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+            <span>{t("unusable.line")}</span>
+          </p>
+          <CollapsibleTrigger variant="disclosure">
+            <CaretRightIcon aria-hidden="true" />
+            {t("refused.details")}
+          </CollapsibleTrigger>
+        </div>
+        <CollapsibleContent>
+          <ul className="flex flex-col gap-1 pt-3 font-mono text-xs text-muted-foreground">
+            {failed.map((e) => (
+              <li key={invalidText(e)} className="break-words" lang="en">
+                {invalidText(e)}
+              </li>
+            ))}
+          </ul>
+        </CollapsibleContent>
+      </Collapsible>
+    </div>
   )
 }

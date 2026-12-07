@@ -44,6 +44,7 @@ import { Button } from "@zeabur-oss/design-system/components/button"
 import { Card, CardRow, SectionLabel } from "@zeabur-oss/design-system/components/card"
 import { Label } from "@zeabur-oss/design-system/components/label"
 import { Switch } from "@zeabur-oss/design-system/components/switch"
+import { providerState, type ProviderState } from "@/lib/status"
 
 type Finding = ComposeService["findings"][number]
 type Offer = ReturnType<typeof managedOffer>
@@ -54,16 +55,16 @@ function useComposeContext(project: string) {
   const domains = useQuery(clusterQuery).data?.domains ?? {}
   const options = imageOptions(rightsOf(useQuery(creatableQuery(project)).data))
   const operators = useQuery(databasesQuery(project)).data?.operators ?? []
-  const store = useQuery(objectStorageQuery(project)).data?.state
+  const store = useQuery(objectStorageQuery(project)).data
   const nodes = useQuery(nodesQuery).data?.items.length || 1
   const gates = useGates(project)
   const databases = gates("changeDatabases").open
   const objectStorage = gates("changeObjectStorage").open
   const mayCreate = (engine: Managed) => (engine === "objectStorage" ? objectStorage : databases)
   const taken = useTakenNames(project)
-  const states: Partial<Record<Managed, (typeof operators)[number]["state"]>> = {}
-  for (const o of creatable(operators)) states[o.engine] = o.state
-  if (store) states.objectStorage = store
+  const states: Partial<Record<Managed, ProviderState>> = {}
+  for (const o of creatable(operators)) states[o.engine] = providerState(o.error)
+  if (store) states.objectStorage = providerState(store.error)
   return { domains, options, nodes, states, mayCreate, taken }
 }
 
