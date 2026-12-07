@@ -11,12 +11,16 @@ import type { Event } from "@/model/service"
 import { origin, service } from "@/test/fixtures"
 import { DeploymentsTab } from "@/routes/service/deployments"
 
-function emptyTab(kind: Schemas.WorkloadKind, name: string): string {
+function emptyTab(
+  kind: Schemas.WorkloadKind,
+  name: string,
+  timeline: Schemas.TimelineEntry[] = [],
+): string {
   const client = new QueryClient()
   client.setQueryData(releasesQuery("shop", kind, name).queryKey, { items: [] })
   client.setQueryData(serviceTimelineQuery("shop", kind, name).queryKey, {
     id: name,
-    items: [],
+    items: timeline,
     truncated: false,
     unreadable: [],
   })
@@ -44,6 +48,12 @@ describe("An empty Deployments tab", () => {
 
   test("says Jobs and CronJobs keep no releases", () => {
     expect(emptyTab("CronJob", "nightly")).toMatch(/Jobs and CronJobs keep no releases\./)
+  })
+
+  test("still shows the service's recent activity", () => {
+    const html = emptyTab("CronJob", "nightly", [entry("warning", "2026-10-04T00:00:00Z")])
+    expect(html).toMatch(/Recent activity/)
+    expect(html).toMatch(/1 warning/)
   })
 })
 

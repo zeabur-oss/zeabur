@@ -70,26 +70,35 @@ export function DeploymentsTab({
     return <LoadingRows label={t("common.loading")} rows={4} />
   if (releases.isError) return <Problem error={releases.error} />
   const items = releases.data.items
+  const health = statusOf(service).health
+  const activity = (
+    <Activity
+      activity={activityOf(events, timeline.data?.items)}
+      health={health}
+      onEvents={onEvents}
+    />
+  )
   if (items.length === 0)
     return (
-      <Empty size="sm">
-        <EmptyHeader>
-          <EmptyMedia>
-            <Illustration kind="empty" seed="releases" />
-          </EmptyMedia>
-          <EmptyTitle>{t("releases.noneTitle")}</EmptyTitle>
-          <EmptyDescription>
-            {t(isTask(service.kind) ? "releases.noneTask" : "releases.none")}
-          </EmptyDescription>
-        </EmptyHeader>
-      </Empty>
+      <div className="flex flex-col gap-8">
+        <Empty size="sm">
+          <EmptyHeader>
+            <EmptyMedia>
+              <Illustration kind="empty" seed="releases" />
+            </EmptyMedia>
+            <EmptyTitle>{t("releases.noneTitle")}</EmptyTitle>
+            <EmptyDescription>
+              {t(isTask(service.kind) ? "releases.noneTask" : "releases.none")}
+            </EmptyDescription>
+          </EmptyHeader>
+        </Empty>
+        {activity}
+      </div>
     )
 
   const rows = releasesOf(items, timeline.data?.items)
-  const activity = activityOf(events, timeline.data?.items)
   const current = items.find((r) => r.current) ?? items[0]
   const managed = service.provenance.tool
-  const health = statusOf(service).health
   const rollback = (release: Release) =>
     planner.plan({
       title: t("title.rollback", service.name, release.revision),
@@ -133,7 +142,7 @@ export function DeploymentsTab({
           ))}
         </Timeline>
       </section>
-      <Activity activity={activity} health={health} onEvents={onEvents} />
+      {activity}
       {planner.dialog}
     </div>
   )
