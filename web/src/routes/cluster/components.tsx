@@ -92,18 +92,14 @@ const icons: Record<string, Icon> = {
   "image-updates": ArrowsClockwiseIcon,
 }
 
-type Filter = "all" | "installed" | "recommended"
+type Filter = "all" | "installed"
 
-const NO_CAPABILITIES: Pick<Schemas.CapabilityList, "items" | "installed" | "recommended"> = {
+const NO_CAPABILITIES: Pick<Schemas.CapabilityList, "items" | "installed"> = {
   items: [],
   installed: 0,
-  recommended: 0,
 }
 
-const inFilter = (c: Schemas.Capability, filter: Filter) =>
-  filter === "all" ||
-  (filter === "installed" && c.existing) ||
-  (filter === "recommended" && c.suggestion === "recommended")
+const inFilter = (c: Schemas.Capability, filter: Filter) => filter === "all" || c.existing
 
 export function ComponentsPage() {
   const { t, locale } = useI18n()
@@ -123,7 +119,7 @@ export function ComponentsPage() {
       </ClusterFrame>
     )
 
-  const { items: list, installed, recommended } = capabilities.data ?? NO_CAPABILITIES
+  const { items: list, installed } = capabilities.data ?? NO_CAPABILITIES
   const keep = (c: Schemas.Capability) =>
     inFilter(c, filter) &&
     (!query ||
@@ -159,7 +155,6 @@ export function ComponentsPage() {
               [
                 ["all", t("common.all"), list.length],
                 ["installed", t("settings.installed"), installed],
-                ["recommended", t("settings.recommended"), recommended],
               ] as const
             ).map(([value, label, count]) => ({
               value,
@@ -229,16 +224,16 @@ const summaryOf = (component: Schemas.Component, locale: Locale) =>
 const installationOf = (capability: Schemas.Capability, component: Schemas.Component) =>
   capability.installations.find((i) => i.component === component.id)
 
-/** Installed only once Zeabur has started every step; otherwise the catalogue's suggestion. */
-const stateOf = (
-  installation: Schemas.Installation | undefined,
-  suggestion: Schemas.Capability["suggestion"],
-) =>
+/** Installed only once Zeabur has started every step; unsupported when no component of a missing
+ * capability runs here. */
+const stateOf = (installation: Schemas.Installation | undefined, capability: Schemas.Capability) =>
   installation?.unstarted?.length
     ? "incomplete"
     : installation
       ? "installed"
-      : (suggestion ?? "optional")
+      : !capability.existing && !capability.install
+        ? "unsupported"
+        : undefined
 
 /** The installed components an incident says are down, by capability or component id: the
  * catalogue's names, as the incident gives them. */
@@ -308,7 +303,7 @@ function ComponentCard({
   const isDown = useDown()
   const installation = installationOf(capability, component)
   const down = installation !== undefined && isDown(capability.name, component.id)
-  const state = down ? "down" : stateOf(installation, capability.suggestion)
+  const state = down ? "down" : stateOf(installation, capability)
   return (
     <article className="flex w-full flex-col gap-3 rounded-xl border border-v2-border bg-card p-4 transition-colors hover:border-foreground/20">
       <div className="flex items-start gap-3">
@@ -463,7 +458,7 @@ function CardAction({
   )
 }
 
-function StateChip({ state, evidence }: { state: string; evidence: string[] }) {
+function StateChip({ state, evidence }: { state: string | undefined; evidence: string[] }) {
   const t = useT()
   if (state === "down")
     return (
@@ -497,13 +492,11 @@ function StateChip({ state, evidence }: { state: string; evidence: string[] }) {
         </span>
       </Tooltip>
     )
-  if (state === "recommended")
-    return <span className="shrink-0 type-meta font-medium">{t("settings.recommended")}</span>
   if (state === "unsupported")
     return (
       <span className="shrink-0 type-meta text-muted-foreground">{t("settings.unsupported")}</span>
     )
-  return <span className="shrink-0 type-meta text-muted-foreground">{t("settings.optional")}</span>
+  return null
 }
 
 function UpgradeTag({ installation }: { installation: Schemas.Installation }) {

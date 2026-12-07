@@ -274,15 +274,10 @@ pub(crate) async fn capabilities(
         }
     }
     let installed = capabilities.iter().filter(|c| c.existing).count();
-    let recommended = capabilities
-        .iter()
-        .filter(|c| c.suggestion == Some(zeabur_catalog::Suggestion::Recommended))
-        .count();
     Ok(Json(CapabilityList {
         catalogue_commit,
         items: capabilities,
         installed,
-        recommended,
     }))
 }
 

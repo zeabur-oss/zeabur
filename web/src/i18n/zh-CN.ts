@@ -1206,8 +1206,6 @@ export const zhCN: Messages = {
   "settings.filter": "筛选",
   "settings.searchComponents": "搜索组件",
   "settings.installed": "已安装",
-  "settings.recommended": "推荐",
-  "settings.optional": "可选",
   "settings.unsupported": "不支持",
   "settings.installCommand": "安装",
   "settings.removeCommand": "移除",

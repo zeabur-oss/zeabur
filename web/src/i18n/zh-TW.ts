@@ -1212,8 +1212,6 @@ export const zhTW: Messages = {
   "settings.filter": "篩選",
   "settings.searchComponents": "搜尋元件",
   "settings.installed": "已安裝",
-  "settings.recommended": "推薦",
-  "settings.optional": "選用",
   "settings.unsupported": "不支援",
   "settings.installCommand": "安裝",
   "settings.removeCommand": "移除",
