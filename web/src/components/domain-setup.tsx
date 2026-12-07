@@ -46,7 +46,7 @@ export function DomainState({
   const state = check.setup
   const certificate = check.certificate
   const cert =
-    certificate?.state === "ready"
+    certificate?.health === "ok"
       ? certificate.notAfter
         ? t("domain.cert.until", formatDate(certificate.notAfter, locale))
         : t("domain.cert.ready")
@@ -83,7 +83,7 @@ export function DomainSetup({
   const dns = dnsSetup(host, check, suffixes)
   const certificate = check.certificate
   const certTrouble =
-    certificate && (certificate.state === "failed" || certificate.state === "issuing")
+    certificate && (certificate.health === "fail" || certificate.health === "progress")
       ? certificate
       : undefined
   if (dns.as === "valid" && !certTrouble) return null
@@ -96,13 +96,13 @@ export function DomainSetup({
           <p className="flex items-center gap-1.5 font-medium">
             <StatusDot
               health={
-                certTrouble.state === "failed"
+                certTrouble.health === "fail"
                   ? severity.certificateFailed
                   : severity.issuingCertificate
               }
             />
-            {certTrouble.state === "failed" ? t("domain.cert.failed") : t("domain.cert.issuing")}
-            {certTrouble.state === "failed" ? (
+            {certTrouble.health === "fail" ? t("domain.cert.failed") : t("domain.cert.issuing")}
+            {certTrouble.health === "fail" ? (
               <span className="font-normal text-secondary">{t("domain.cert.retries")}</span>
             ) : null}
           </p>
@@ -112,7 +112,7 @@ export function DomainSetup({
             </p>
           ) : null}
           {certTrouble.message ? (
-            <Collapsible defaultOpen={certTrouble.state === "failed"}>
+            <Collapsible defaultOpen={certTrouble.health === "fail"}>
               <CollapsibleTrigger variant="disclosure">
                 <CaretRightIcon aria-hidden="true" />
                 {t("domain.cert.says")}

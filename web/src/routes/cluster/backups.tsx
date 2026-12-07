@@ -351,7 +351,7 @@ function CaFrom({ name }: { name?: string | null }) {
 function LocationNotes({ location }: { location: Schemas.VeleroLocation }) {
   return (
     <>
-      {location.phase === "unavailable" && location.message ? (
+      {location.phase === "Unavailable" && location.message ? (
         <p className="type-meta break-words text-muted-foreground">{location.message}</p>
       ) : null}
       {location.endpoint && insideCluster(location.endpoint) ? <InsideWarning /> : null}

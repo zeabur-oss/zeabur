@@ -11,6 +11,7 @@ mod tests {
     use zeabur_kube::k8s_openapi::api::core::v1::{ConfigMap, Namespace};
     use zeabur_kube::memory::{MemoryCluster, State};
     use zeabur_kube::{DynamicObject, NamespaceObjects, WriteBody};
+    use zeabur_model::readiness::Condition;
 
     use crate::common::{app, planned_and_applied, send};
 
@@ -78,17 +79,60 @@ mod tests {
     #[tokio::test]
     async fn the_cluster_says_whether_reloader_runs_and_never_refuses() {
         let cluster = cluster();
-        assert_eq!(state(&cluster).await["reloader"], "notInstalled");
+        let absent = state(&cluster).await;
+        assert_eq!(
+            (&absent["health"], &absent["deployments"]),
+            (&json!("idle"), &json!([]))
+        );
         cluster.update(|s| s.dynamic.push(reloader(0)));
-        assert_eq!(state(&cluster).await["reloader"], "stopped");
+        assert_eq!(state(&cluster).await["health"], "fail");
         cluster.update(|s| s.dynamic = vec![reloader(1)]);
         let running = state(&cluster).await;
-        assert_eq!(running["reloader"], "running");
-        assert_eq!(running["deployments"][0]["namespace"], "reloader");
+        assert_eq!(running["health"], "ok");
+        let deployment = &running["deployments"][0];
+        assert_eq!(deployment["object"]["namespace"], "reloader");
+        assert!(
+            deployment["readiness"]["status"].is_string(),
+            "{deployment}"
+        );
         cluster.update(|s| {
             s.forbidden_resources.insert("deployments.apps".to_owned());
         });
-        assert_eq!(state(&cluster).await["reloader"], "unknown");
+        assert_eq!(state(&cluster).await["health"], Value::Null);
+    }
+
+    #[tokio::test]
+    async fn reloaders_readiness_follows_its_deployment_and_its_conditions_are_sent_as_written() {
+        let cases = [
+            (
+                json!([{"type": "Available", "status": "True", "reason": "MinimumReplicasAvailable"}]),
+                json!({"status": "current", "reason": "available"}),
+            ),
+            (
+                json!([{"type": "Progressing", "status": "False", "reason": "ProgressDeadlineExceeded"}]),
+                json!({"status": "failed", "reason": "progressDeadlineExceeded"}),
+            ),
+            (
+                json!(null),
+                json!({"status": "inProgress", "reason": "deploymentNotAvailable"}),
+            ),
+        ];
+        let cluster = cluster();
+        for (conditions, readiness) in cases {
+            let mut object = reloader(1);
+            object.data["spec"] = json!({"replicas": 1});
+            object.data["status"] = json!({"replicas": 1, "updatedReplicas": 1, "readyReplicas": 1, "availableReplicas": 1});
+            if !conditions.is_null() {
+                object.data["status"]["conditions"] = conditions.clone();
+            }
+            cluster.update(|s| s.dynamic = vec![object]);
+            let deployment = state(&cluster).await["deployments"][0].clone();
+            assert_eq!(deployment["readiness"], readiness, "{deployment}");
+            let written: Vec<Condition> = serde_json::from_value(conditions).unwrap_or_default();
+            let sent: Vec<Condition> =
+                serde_json::from_value(deployment["conditions"].clone()).unwrap();
+            assert_eq!(sent, written);
+        }
     }
 
     fn change_settings() -> Value {

@@ -6,9 +6,10 @@
 use serde::Serialize;
 use utoipa::ToSchema;
 use zeabur_kube::DynamicObject;
-use zeabur_model::Status;
+use zeabur_model::readiness::{Condition, Readiness};
+use zeabur_model::{Health, Status, placement};
 
-use self::crd::{Acme, ClusterIssuer, ClusterIssuerSpec, ClusterIssuerStatus, ConditionStatus};
+use self::crd::{Acme, ClusterIssuer, ClusterIssuerSpec};
 use crate::{Read, try_parsed};
 
 pub mod crd;
@@ -25,18 +26,6 @@ pub const CLUSTER_ISSUERS: Read = Read {
     kind: "ClusterIssuer",
 };
 
-/// Whether an issuer is ready, from its `Ready` condition.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
-pub enum Readiness {
-    /// `Ready` is `True`.
-    Ready,
-    /// `Ready` is `False`.
-    NotReady,
-    /// No `Ready` condition yet, or one that does not say.
-    Unknown,
-}
-
 /// One `ClusterIssuer`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
@@ -49,11 +38,13 @@ pub struct IssuerView {
     pub solvers: Vec<String>,
     /// It can issue wildcard certificates. `false` when its solvers cannot be read.
     pub wildcards: bool,
-    /// Its `Ready` condition.
-    pub ready: Readiness,
-    /// The condition's message.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub message: Option<String>,
+    /// What its status dot shows, from `readiness`; cert-manager always writes `Ready`.
+    pub health: Health,
+    /// Its kstatus readiness; none when its `status` does not read.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub readiness: Option<Readiness>,
+    /// Its `status.conditions`, as cert-manager writes them.
+    pub conditions: Vec<Condition>,
     /// Fields that could not be read, so a conclusion above is not known.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub errors: Vec<Status>,
@@ -138,39 +129,53 @@ pub fn issuer(object: &DynamicObject) -> IssuerView {
             (solvers, wildcards, acme.server.contains("staging"))
         }
     };
-    // No `status` is an issuer cert-manager has not reported on yet.
-    let (ready, message) = issuer
-        .as_ref()
-        .and_then(|i| i.status.as_ref())
-        .map_or((Readiness::Unknown, None), ready);
+    // A gap with a parsed issuer is in its `status`, so its conditions are not known.
+    let status_reads = issuer.is_none() || gap.is_none();
+    let readiness = if status_reads {
+        crate::readiness(object)
+    } else {
+        None
+    };
+    let conditions = if status_reads {
+        crate::conditions(object)
+    } else {
+        Vec::new()
+    };
     IssuerView {
         name: object.metadata.name.clone().unwrap_or_default(),
         staging,
         solvers,
         wildcards,
-        ready,
-        message,
+        health: placement::health_once_ready(readiness),
+        readiness,
+        conditions,
         errors: gap.into_iter().collect(),
     }
-}
-
-fn ready(status: &ClusterIssuerStatus) -> (Readiness, Option<String>) {
-    let Some(condition) = status.conditions.iter().find(|c| c.kind == "Ready") else {
-        return (Readiness::Unknown, None);
-    };
-    let ready = match condition.status {
-        ConditionStatus::True => Readiness::Ready,
-        ConditionStatus::False => Readiness::NotReady,
-        ConditionStatus::Unknown => Readiness::Unknown,
-    };
-    (ready, condition.message.clone())
 }
 
 #[cfg(test)]
 mod tests {
     use serde_json::{Value, json};
+    use zeabur_model::readiness::Reason;
 
     use super::*;
+
+    #[test]
+    fn readiness_follows_the_conditions_and_the_conditions_are_sent_as_written() {
+        for (conditions, readiness) in crate::cases::conditions() {
+            let status = crate::cases::with(json!({}), conditions.as_ref());
+            let view = issuer(&object(json!({
+                "apiVersion": "cert-manager.io/v1", "kind": "ClusterIssuer",
+                "metadata": {"name": "ca"}, "spec": {"ca": {"secretName": "root"}},
+                "status": status
+            })));
+            assert_eq!(
+                view.readiness.map(|r| (r.status, r.reason)),
+                Some(readiness)
+            );
+            assert_eq!(view.conditions, crate::cases::sent(conditions.as_ref()));
+        }
+    }
 
     fn object(value: Value) -> DynamicObject {
         serde_json::from_value(value).unwrap()
@@ -189,7 +194,7 @@ mod tests {
         assert_eq!(view.solvers, ["dns01:cloudflare"]);
         assert!(view.wildcards);
         assert!(!view.staging);
-        assert_eq!(view.ready, Readiness::Ready);
+        assert_eq!(view.health, Health::Ok);
         assert_eq!(view.errors, []);
     }
 
@@ -205,7 +210,10 @@ mod tests {
         assert_eq!(view.solvers, ["http01"]);
         assert!(view.staging);
         assert!(!view.wildcards);
-        assert_eq!(view.ready, Readiness::Unknown);
+        assert_eq!(
+            view.readiness.map(|r| r.reason),
+            Some(Reason::NoReadyCondition)
+        );
     }
 
     #[test]
@@ -216,7 +224,7 @@ mod tests {
             "status": {"conditions": [{"type": "Ready", "status": "False"}]}
         })));
         assert!(view.wildcards);
-        assert_eq!(view.ready, Readiness::NotReady);
+        assert_eq!(view.health, Health::Progress);
     }
 
     #[test]
@@ -229,7 +237,7 @@ mod tests {
         })));
         assert!(!view.wildcards);
         assert_eq!(view.solvers, Vec::<String>::new());
-        assert_eq!(view.ready, Readiness::Unknown);
+        assert_eq!(view.readiness.map(|r| r.reason), Some(Reason::Ready));
         assert_eq!(view.errors.len(), 1);
         assert_eq!(view.errors[0].reason, "Invalid");
         let cause = &view.errors[0].causes()[0];
@@ -247,7 +255,7 @@ mod tests {
             "status": {"conditions": [{"type": "Ready", "status": "Maybe"}]}
         })));
         assert!(view.wildcards);
-        assert_eq!(view.ready, Readiness::Unknown);
+        assert_eq!((view.readiness, view.health), (None, Health::Idle));
         let paths: Vec<&str> = view
             .errors
             .iter()
@@ -264,7 +272,10 @@ mod tests {
             "metadata": {"name": "bare"}
         })));
         assert!(!view.wildcards);
-        assert_eq!(view.ready, Readiness::Unknown);
+        assert_eq!(
+            view.readiness.map(|r| r.reason),
+            Some(Reason::NoReadyCondition)
+        );
         let paths: Vec<&str> = view
             .errors
             .iter()
@@ -299,7 +310,7 @@ mod tests {
         })));
         assert_eq!(view.solvers, ["dns01:futureDNS"]);
         assert!(view.wildcards);
-        assert_eq!(view.ready, Readiness::Ready);
+        assert_eq!(view.health, Health::Ok);
         assert_eq!(view.errors, []);
     }
 }

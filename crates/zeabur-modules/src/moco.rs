@@ -398,7 +398,7 @@ pub fn database(
         resource: CLUSTERS.resource.to_owned(),
         state,
         readiness: Some(readiness_of(&cluster)),
-        conditions: databases::conditions(object),
+        conditions: crate::conditions(object),
         phase: healthy.and_then(|c| c.reason.clone()),
         message: setup_problem.or_else(|| {
             healthy
@@ -853,14 +853,14 @@ mod tests {
 
     #[test]
     fn readiness_follows_the_conditions_and_the_conditions_are_sent_as_written() {
-        for (conditions, readiness) in databases::cases::conditions() {
-            let status = databases::cases::with(
+        for (conditions, readiness) in crate::cases::conditions() {
+            let status = crate::cases::with(
                 serde_json::json!({"syncedReplicas": 3}),
                 conditions.as_ref(),
             );
             let db = database("shop", &cluster(&status), &[], &[]);
             assert_eq!(db.readiness.map(|r| (r.status, r.reason)), Some(readiness));
-            assert_eq!(db.conditions, databases::cases::sent(conditions.as_ref()));
+            assert_eq!(db.conditions, crate::cases::sent(conditions.as_ref()));
         }
     }
 }

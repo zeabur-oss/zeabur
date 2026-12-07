@@ -27,7 +27,7 @@ const withDomain = (r: Route, domain: DomainCheck): Route => ({ ...r, domain })
 const issuing: DomainCheck = {
   dns: "pointsHere",
   target: ["203.0.113.10"],
-  certificate: { state: "issuing", name: "shop-tls" },
+  certificate: { health: "progress", name: "shop-tls", conditions: [] },
   setup: "pending",
 }
 

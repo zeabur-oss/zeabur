@@ -536,7 +536,7 @@ pub fn database(
         readiness: Some(
             readiness::generic(&object.metadata, &generic_status(conditions)).readiness,
         ),
-        conditions: databases::conditions(object),
+        conditions: crate::conditions(object),
         message: filled(status.phase_reason.as_ref()),
         phase,
         members,
@@ -1519,8 +1519,8 @@ mod tests {
 
     #[test]
     fn readiness_follows_the_conditions_and_the_conditions_are_sent_as_written() {
-        for (conditions, readiness) in databases::cases::conditions() {
-            let status = databases::cases::with(
+        for (conditions, readiness) in crate::cases::conditions() {
+            let status = crate::cases::with(
                 serde_json::json!({"phase": "Cluster in healthy state"}),
                 conditions.as_ref(),
             );
@@ -1532,7 +1532,7 @@ mod tests {
             }));
             let db = database("shop", &cluster, &[], &[], &[]);
             assert_eq!(db.readiness.map(|r| (r.status, r.reason)), Some(readiness));
-            assert_eq!(db.conditions, databases::cases::sent(conditions.as_ref()));
+            assert_eq!(db.conditions, crate::cases::sent(conditions.as_ref()));
         }
     }
 }

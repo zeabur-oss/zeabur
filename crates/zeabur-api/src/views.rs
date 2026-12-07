@@ -26,6 +26,7 @@ use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use zeabur_core::problem::Status;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
+use zeabur_model::readiness::{Condition, Readiness};
 use zeabur_model::{
     AccessReview, Endpoint, Health, ObjectReference, Project, ProjectDetails, ProjectHealth,
     ResourceList, Route, Service, WorkloadKind,
@@ -506,23 +507,6 @@ pub struct CapabilityList {
     pub installed: usize,
 }
 
-/// A node condition that is not as it should be: `Ready` not `True`, or a pressure that is
-/// `True`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct NodeCondition {
-    /// `Ready`, `MemoryPressure`, `DiskPressure`, `PIDPressure` or `NetworkUnavailable`.
-    pub r#type: String,
-    /// `True`, `False` or `Unknown`.
-    pub status: String,
-    /// The kubelet's reason.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub reason: Option<String>,
-    /// The kubelet's message.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub message: Option<String>,
-}
-
 /// A node taint.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
@@ -549,10 +533,10 @@ pub struct NodeView {
     /// Its roles (`control-plane`, `etcd`, …), from `node-role.kubernetes.io/<role>` labels;
     /// empty for a plain worker.
     pub roles: Vec<String>,
-    /// The `Ready` condition: `True`, `False` or `Unknown`.
-    pub ready: String,
-    /// Conditions that are not as they should be.
-    pub problems: Vec<NodeCondition>,
+    /// Its kstatus readiness.
+    pub readiness: Readiness,
+    /// Its `status.conditions`, as the kubelet writes them.
+    pub conditions: Vec<Condition>,
     /// Cordoned: new pods are not scheduled here (`spec.unschedulable`).
     pub cordoned: bool,
     /// Its taints.

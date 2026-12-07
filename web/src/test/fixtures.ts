@@ -126,6 +126,8 @@ export const build = (over: Partial<Schemas.ProjectBuild> = {}): Schemas.Project
   keelWebhooks: [],
   name: "build",
   outOfMemory: false,
+  readiness: { status: "current", reason: "ready" },
+  conditions: [],
   suspended: false,
   ...over,
 })

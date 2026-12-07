@@ -22,7 +22,7 @@ use k8s_openapi::jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use zeabur_kube::DynamicObject;
-use zeabur_model::readiness::{Condition, GenericStatus, Readiness};
+use zeabur_model::readiness::{Condition, Readiness};
 use zeabur_model::{ServiceStatus, Status, StatusWord};
 
 use crate::backups::{Findings, Outcome, Run, Schedule, Target, TargetKind, Unread};
@@ -772,16 +772,6 @@ pub(crate) fn serialize_status<S: serde::Serializer>(
     state.status().serialize(serializer)
 }
 
-/// The `status.conditions` of `object`, as its operator writes them.
-#[must_use]
-pub(crate) fn conditions(object: &DynamicObject) -> Vec<Condition> {
-    object
-        .data
-        .get("status")
-        .and_then(|status| GenericStatus::deserialize(status).ok())
-        .map_or_else(Vec::new, |status| status.conditions)
-}
-
 /// The state of a database from what members are ready, once the operator says it is serving.
 pub(crate) const fn by_members(members: i64, ready: i64) -> State {
     if ready <= 0 {
@@ -790,46 +780,6 @@ pub(crate) const fn by_members(members: i64, ready: i64) -> State {
         State::Degraded
     } else {
         State::Ready
-    }
-}
-
-/// A known reason, an unknown reason and no conditions, for each operator's tests.
-#[cfg(test)]
-pub(crate) mod cases {
-    use serde_json::{Value, json};
-    use zeabur_model::readiness::{Condition, Reason, Status};
-
-    /// `status.conditions` to write, none in the last case, and the readiness the kstatus
-    /// generic rule gives each.
-    pub(crate) fn conditions() -> [(Option<Value>, (Status, Reason)); 3] {
-        let ready = |status: &str, reason: &str| {
-            json!([{"type": "Ready", "status": status, "reason": reason, "message": "m",
-                "lastTransitionTime": "2026-10-22T16:02:02Z"}])
-        };
-        [
-            (
-                Some(ready("True", "Available")),
-                (Status::Current, Reason::Ready),
-            ),
-            (
-                Some(ready("False", "SomethingNew")),
-                (Status::InProgress, Reason::NotReady),
-            ),
-            (None, (Status::Current, Reason::NoReadyCondition)),
-        ]
-    }
-
-    /// `status` with the case's conditions.
-    pub(crate) fn with(mut status: Value, conditions: Option<&Value>) -> Value {
-        if let Some(conditions) = conditions {
-            status["conditions"] = conditions.clone();
-        }
-        status
-    }
-
-    /// The conditions the API sends: as written, or none.
-    pub(crate) fn sent(conditions: Option<&Value>) -> Vec<Condition> {
-        conditions.map_or_else(Vec::new, |c| serde_json::from_value(c.clone()).unwrap())
     }
 }
 

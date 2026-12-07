@@ -7,6 +7,7 @@
 
 use serde::Serialize;
 use utoipa::ToSchema;
+use zeabur_model::readiness::Reason;
 use zeabur_model::{Health, ResourceList};
 
 use crate::views::{DiskUsage, NodeView};
@@ -198,13 +199,16 @@ fn by_issue(a: &NodeIssue, b: &NodeIssue) -> std::cmp::Ordering {
 /// Every issue of a node, worst first. A node that is down has only that one.
 #[must_use]
 pub fn issues(node: &NodeView) -> Vec<NodeIssue> {
-    if node.ready != "True" {
+    if node.readiness.reason != Reason::Ready {
         return vec![issue(NodeIssueKind::NotReady, Health::Fail, None)];
     }
+    // The pressures and NetworkUnavailable must not be `True`
+    // (https://kubernetes.io/docs/reference/node/node-status/).
     let mut out: Vec<NodeIssue> = node
-        .problems
+        .conditions
         .iter()
-        .filter_map(|c| match c.r#type.as_str() {
+        .filter(|c| c.status == "True")
+        .filter_map(|c| match c.type_.as_str() {
             "MemoryPressure" => Some(issue(NodeIssueKind::MemoryPressure, Health::Fail, None)),
             "DiskPressure" => Some(issue(NodeIssueKind::DiskPressure, Health::Fail, None)),
             "PIDPressure" => Some(issue(NodeIssueKind::PidPressure, Health::Warn, None)),
@@ -363,9 +367,9 @@ pub fn worst(nodes: &[NodeView], worst_first: &[String]) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use zeabur_model::ObjectReference;
+    use zeabur_model::readiness::{Condition, Readiness, Status};
 
     use super::*;
-    use crate::views::NodeCondition;
 
     const GIB: u64 = 1 << 30;
 
@@ -375,8 +379,11 @@ mod tests {
             origin: ObjectReference::complete("v1", "Node", None, name),
             name: name.to_owned(),
             roles: Vec::new(),
-            ready: "True".to_owned(),
-            problems: Vec::new(),
+            readiness: Readiness {
+                status: Status::Current,
+                reason: Reason::Ready,
+            },
+            conditions: Vec::new(),
             cordoned: false,
             taints: Vec::new(),
             kubelet_version: String::new(),
@@ -467,7 +474,10 @@ mod tests {
     #[test]
     fn a_node_that_is_down_has_only_that_issue() {
         let mut down = memory_used(node("a"), 8 * GIB);
-        down.ready = "Unknown".to_owned();
+        down.readiness = Readiness {
+            status: Status::InProgress,
+            reason: Reason::NotReady,
+        };
         down.cordoned = true;
         assert_eq!(kinds(&down), [(NodeIssueKind::NotReady, Health::Fail)]);
     }
@@ -475,12 +485,11 @@ mod tests {
     #[test]
     fn a_pressure_replaces_the_fill_it_explains_and_issues_come_worst_first() {
         let mut pressed = memory_used(node("a"), 8 * GIB);
-        pressed.problems = ["PIDPressure", "MemoryPressure"]
-            .map(|t| NodeCondition {
-                r#type: t.to_owned(),
+        pressed.conditions = ["PIDPressure", "MemoryPressure"]
+            .map(|t| Condition {
+                type_: t.to_owned(),
                 status: "True".to_owned(),
-                reason: None,
-                message: None,
+                ..Condition::default()
             })
             .into();
         pressed.cordoned = true;

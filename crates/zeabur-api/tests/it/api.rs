@@ -1698,8 +1698,18 @@ mod tests {
         let node = &list["items"][0];
         assert_eq!(node["id"], "cluster/nodes/vps-1");
         assert_eq!(node["roles"], json!(["control-plane"]));
-        assert_eq!(node["ready"], "True");
-        assert_eq!(node["problems"][0]["type"], "MemoryPressure");
+        assert_eq!(
+            node["readiness"],
+            json!({"status": "current", "reason": "ready"})
+        );
+        assert!(
+            node["conditions"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|c| c["type"] == "MemoryPressure" && c["status"] == "True"),
+            "{node}"
+        );
         assert_eq!(
             node["allocatable"],
             json!({"cpu": "1900m", "memory": "1800Mi", "pods": "110"})
@@ -2480,6 +2490,40 @@ mod tests {
 
     fn described_schemas() -> Value {
         serde_json::to_value(zeabur_api::openapi()).unwrap()["components"]["schemas"].clone()
+    }
+
+    /// An object's readiness is kstatus in every schema: a `readiness` field is
+    /// `ObjectReadiness`, no other schema is a readiness of its own, and conditions as written
+    /// come with the readiness or the phase they are read with.
+    #[test]
+    fn every_readiness_is_kstatus() {
+        let schemas = described_schemas();
+        let condition = json!({"$ref": "#/components/schemas/Condition"});
+        for (name, schema) in schemas.as_object().unwrap() {
+            assert!(
+                !name.ends_with("Readiness") || name == "ObjectReadiness",
+                "{name} is a readiness of its own"
+            );
+            let fields = &schema["properties"];
+            // A container's readiness probe is a probe, not an object's readiness.
+            if let Some(readiness) = fields.get("readiness").filter(|_| name != "Probes") {
+                assert!(
+                    readiness
+                        .to_string()
+                        .contains("#/components/schemas/ObjectReadiness"),
+                    "{name}.readiness is {readiness}"
+                );
+            }
+            if fields
+                .get("conditions")
+                .is_some_and(|c| c["items"] == condition)
+            {
+                assert!(
+                    fields.get("readiness").is_some() || fields.get("phase").is_some(),
+                    "{name} sends conditions without a readiness or a phase"
+                );
+            }
+        }
     }
 
     /// The fields of the Git variant of `BuildSource`.

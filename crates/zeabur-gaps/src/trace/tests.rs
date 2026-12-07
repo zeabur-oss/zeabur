@@ -315,7 +315,7 @@ fn a_certificate_being_issued_is_not_a_failure_and_says_what_its_challenge_waits
         .unwrap();
     assert_eq!(hop.status, HopStatus::Unknown);
     let certificate = domain_of(&traces).certificate.clone().unwrap();
-    assert_eq!(certificate.state, CertificateState::Issuing);
+    assert_eq!(certificate.health, Health::Progress);
     assert_eq!(certificate.name.as_deref(), Some("web-tls"));
     assert_eq!(certificate.reason.as_deref(), Some("pending"));
     assert!(
@@ -352,7 +352,7 @@ fn a_failed_issuance_reports_cert_managers_reason_and_words() {
     );
     let traces = trace(&input, &project.services[0]);
     let certificate = domain_of(&traces).certificate.clone().unwrap();
-    assert_eq!(certificate.state, CertificateState::Failed);
+    assert_eq!(certificate.health, Health::Fail);
     assert_eq!(certificate.reason.as_deref(), Some("Failed"));
     assert!(
         certificate
@@ -360,4 +360,44 @@ fn a_failed_issuance_reports_cert_managers_reason_and_words() {
             .unwrap()
             .starts_with("The certificate request")
     );
+}
+
+#[test]
+fn a_certificates_readiness_follows_its_ready_condition_and_its_conditions_are_sent_as_written() {
+    use zeabur_model::readiness::{Reason, Status};
+    let cases = [
+        (
+            json!([{"type": "Ready", "status": "True", "reason": "Ready"}]),
+            (Status::Current, Reason::Ready),
+        ),
+        (
+            json!([{"type": "Ready", "status": "False", "reason": "SomethingNew"}]),
+            (Status::InProgress, Reason::NotReady),
+        ),
+        (json!(null), (Status::Current, Reason::NoReadyCondition)),
+    ];
+    let snapshot = snapshot();
+    let project = zeabur_graph::project(&snapshot);
+    let resolved = BTreeMap::new();
+    for (conditions, readiness) in cases {
+        let certificates = [json!({
+            "metadata": {"name": "web-tls"},
+            "spec": {"secretName": "web-tls"},
+            "status": if conditions.is_null() { json!({}) } else { json!({"conditions": conditions}) }
+        })];
+        let input = input(
+            &snapshot,
+            &[],
+            Certificates::Listed(&certificates),
+            &resolved,
+        );
+        let traces = trace(&input, &project.services[0]);
+        let certificate = domain_of(&traces).certificate.clone().unwrap();
+        assert_eq!(
+            certificate.readiness.map(|r| (r.status, r.reason)),
+            Some(readiness)
+        );
+        let written: Vec<Condition> = serde_json::from_value(conditions).unwrap_or_default();
+        assert_eq!(certificate.conditions, written);
+    }
 }

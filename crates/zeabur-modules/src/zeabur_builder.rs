@@ -9,6 +9,7 @@
 //!
 //! [builder]: https://github.com/zeabur-oss/builder
 
+use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use k8s_openapi::jiff::{SignedDuration, Timestamp};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
@@ -17,6 +18,8 @@ use zeabur_builder_api::build_run::{self, BuildRun};
 use zeabur_builder_api::cluster_builder::{ClusterBuilder, Credential, Planner};
 use zeabur_builder_api::common::{Condition, ConditionStatus, ConditionType};
 use zeabur_builder_api::{GROUP, annotations, labels};
+use zeabur_model::readiness::{self, Condition as SentCondition, GenericStatus, Readiness};
+use zeabur_model::{Health, placement};
 
 use crate::{Module, Read, filled};
 
@@ -112,12 +115,10 @@ pub struct ZeaburBuilderBuild {
     pub latest_revision: Option<String>,
     /// The commit the ref points at.
     pub remote_revision: Option<String>,
-    /// The `Ready` condition: `True`, `False` or `Unknown`.
-    pub ready: Option<String>,
-    /// Its reason and message, as the controller wrote them.
-    pub reason: Option<String>,
-    /// The message.
-    pub message: Option<String>,
+    /// Its kstatus readiness.
+    pub readiness: Readiness,
+    /// Its `status.conditions`, as the controller writes them.
+    pub conditions: Vec<SentCondition>,
     /// Why it cannot build: `SourceReady` or `BuilderReady` when `False`.
     pub problem: Option<ZeaburBuilderProblem>,
     /// The Keel webhooks it tells of new images.
@@ -283,8 +284,12 @@ pub struct PlanReport {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct AgentBuilder {
-    /// Its `Ready` condition is `True`.
-    pub ready: bool,
+    /// What its status dot shows; the controller always writes `Ready`.
+    pub health: Health,
+    /// Its kstatus readiness.
+    pub readiness: Readiness,
+    /// Its `status.conditions`, as the controller writes them.
+    pub conditions: Vec<SentCondition>,
     /// The model provider, such as `anthropic`.
     pub provider: Option<String>,
     /// The model, such as `claude-opus-5-5`.
@@ -333,13 +338,15 @@ pub fn agent_builder(objects: &[ClusterBuilder]) -> Option<AgentBuilder> {
             name: name.to_owned(),
         },
     };
+    let (readiness, conditions) = kstatus(
+        &builder.metadata,
+        None,
+        builder.status.as_ref().map_or(&[][..], |s| &s.conditions),
+    );
     Some(AgentBuilder {
-        ready: builder.status.as_ref().is_some_and(|status| {
-            status
-                .conditions
-                .iter()
-                .any(|c| c.kind == ConditionType::Ready && c.status == ConditionStatus::True)
-        }),
+        health: placement::health_once_ready(Some(readiness)),
+        readiness,
+        conditions,
         provider: filled(Some(&model.provider)),
         model: filled(Some(&model.model)),
         credential: Some(credential),
@@ -417,6 +424,36 @@ pub fn credentials_name(build: &str) -> String {
 }
 
 /// How a value of Zeabur Builder's types is written in its objects, such as `Succeeded`.
+/// The kstatus readiness of a builder object by the generic rule, and its conditions as the API
+/// sends them. A condition of a type this version does not know is left out: the typed read lost
+/// its name.
+fn kstatus(
+    metadata: &ObjectMeta,
+    observed_generation: Option<i64>,
+    conditions: &[Condition],
+) -> (Readiness, Vec<SentCondition>) {
+    let status = GenericStatus {
+        observed_generation,
+        conditions: conditions
+            .iter()
+            .filter(|c| c.kind != ConditionType::Unknown)
+            .filter_map(|c| {
+                Some(SentCondition {
+                    type_: written(c.kind)?,
+                    status: written(c.status)?,
+                    reason: filled(Some(&c.reason)),
+                    message: filled(Some(&c.message)),
+                    last_transition_time: Some(c.last_transition_time),
+                })
+            })
+            .collect(),
+    };
+    (
+        readiness::generic(metadata, &status).readiness,
+        status.conditions,
+    )
+}
+
 fn written<T: Serialize>(value: T) -> Option<String> {
     match serde_json::to_value(value) {
         Ok(serde_json::Value::String(text)) => Some(text),
@@ -442,7 +479,11 @@ fn read_build(build: &Build, now: Option<Timestamp>) -> ZeaburBuilderBuild {
         SourceKind::Git { .. } => None,
     };
     let latest_image = filled(status.latest_image.as_ref());
-    let ready = condition(build, ConditionType::Ready);
+    let (readiness, conditions) = kstatus(
+        &build.metadata,
+        status.observed_generation,
+        &status.conditions,
+    );
     let name = build.metadata.name.clone().unwrap_or_default();
     let credentials = source
         .credentials_ref()
@@ -480,9 +521,8 @@ fn read_build(build: &Build, now: Option<Timestamp>) -> ZeaburBuilderBuild {
         exposed_ports: (!status.exposed_ports.is_empty()).then(|| status.exposed_ports.clone()),
         latest_revision: filled(status.latest_revision.as_ref()),
         remote_revision: filled(status.remote_revision.as_ref()),
-        ready: ready.and_then(|c| written(c.status)),
-        reason: ready.and_then(|c| filled(Some(&c.reason))),
-        message: ready.and_then(|c| filled(Some(&c.message))),
+        readiness,
+        conditions,
         problem: problem(build, now),
         keel_webhooks: spec
             .notify
@@ -581,16 +621,19 @@ pub fn built_image(
     let failed = newest.is_some_and(|run| run.phase.as_deref() == Some("Failed"))
         || (!running
             && !build.awaiting_upload
-            && (build.ready.as_deref() == Some("False")
+            && (build
+                .conditions
+                .iter()
+                .any(|c| c.type_ == "Ready" && c.status == "False")
                 || build.problem.as_ref().is_some_and(|p| p.lasting)));
     let build_failed = |word| zeabur_model::ServiceStatus {
-        health: zeabur_model::Health::Fail,
+        health: Health::Fail,
         word,
         reason: Some(BUILD_FAILED.to_owned()),
         cause: Some(zeabur_model::PodCause::BuildFailed),
     };
     if build.latest_image.is_some() {
-        if failed && service.status.health != zeabur_model::Health::Fail {
+        if failed && service.status.health != Health::Fail {
             service.status = build_failed(zeabur_model::StatusWord::RolloutStuck);
         }
         return;
@@ -599,14 +642,14 @@ pub fn built_image(
         build_failed(zeabur_model::StatusWord::Failed)
     } else if build.awaiting_upload && !running {
         zeabur_model::ServiceStatus {
-            health: zeabur_model::Health::Idle,
+            health: Health::Idle,
             word: zeabur_model::StatusWord::WaitingUpload,
             reason: None,
             cause: None,
         }
     } else {
         zeabur_model::ServiceStatus {
-            health: zeabur_model::Health::Progress,
+            health: Health::Progress,
             word: zeabur_model::StatusWord::Building,
             reason: None,
             cause: None,
@@ -618,8 +661,51 @@ pub fn built_image(
 #[cfg(test)]
 mod tests {
     use zeabur_kube::DynamicObject;
+    use zeabur_model::readiness::Reason;
 
     use super::*;
+
+    #[test]
+    fn a_build_and_a_cluster_builder_send_their_readiness_and_conditions_as_written() {
+        for (conditions, readiness) in crate::cases::conditions() {
+            let status = crate::cases::with(serde_json::json!({}), conditions.as_ref());
+            let build: Build = object(serde_json::json!({
+                "apiVersion": "builder.zeabur.com/v1alpha1", "kind": "Build",
+                "metadata": {"name": "web", "namespace": "demo"},
+                "spec": {"builderRef": "railpack",
+                    "source": {"type": "git", "git": {"url": "https://example.com/acme/web"}}},
+                "status": status
+            }));
+            let found = &builds(&[build], None)[0];
+            assert_eq!((found.readiness.status, found.readiness.reason), readiness);
+            assert_eq!(found.conditions, crate::cases::sent(conditions.as_ref()));
+            let agent: ClusterBuilder = object(serde_json::json!({
+                "apiVersion": "builder.zeabur.com/v1alpha1", "kind": "ClusterBuilder",
+                "metadata": {"name": "agent"},
+                "spec": {"type": "agent", "agent": {"image": "planner:1", "model": {
+                    "provider": "anthropic", "model": "claude-opus-5-5",
+                    "auth": {"type": "apiKey", "apiKey": {"name": "model", "key": "anthropic"}}}},
+                    "frontend": {"type": "dockerfile.v0"}},
+                "status": status
+            }));
+            let found = agent_builder(&[agent]).unwrap();
+            assert_eq!((found.readiness.status, found.readiness.reason), readiness);
+            assert_eq!(found.conditions, crate::cases::sent(conditions.as_ref()));
+        }
+    }
+
+    #[test]
+    fn a_condition_type_this_version_does_not_know_is_left_out() {
+        let build: Build = object(serde_json::json!({
+            "apiVersion": "builder.zeabur.com/v1alpha1", "kind": "Build",
+            "metadata": {"name": "web", "namespace": "demo"},
+            "spec": {"builderRef": "railpack",
+                "source": {"type": "git", "git": {"url": "https://example.com/acme/web"}}},
+            "status": {"conditions": [{"type": "Mirrored", "status": "True", "reason": "Done",
+                "lastTransitionTime": "2026-10-23T08:00:00Z"}]}
+        }));
+        assert_eq!(builds(&[build], None)[0].conditions, []);
+    }
 
     fn object<K: serde::de::DeserializeOwned>(value: serde_json::Value) -> K {
         serde_json::from_value(value).unwrap()
@@ -768,7 +854,7 @@ mod tests {
         }));
         let found = builds(&[build], None);
         assert_eq!(found[0].repository.as_deref(), Some("zot:5000/demo/web"));
-        assert_eq!(found[0].ready.as_deref(), Some("True"));
+        assert_eq!(found[0].readiness.reason, Reason::Ready);
         assert_eq!(
             found[0].exposed_ports.as_deref(),
             Some(&["3000/tcp".to_owned(), "53/udp".to_owned()][..])
@@ -880,17 +966,17 @@ mod tests {
             .unwrap(),
         )
         .unwrap();
+        assert_eq!(found.health, Health::Ok);
         assert_eq!(
-            found,
-            AgentBuilder {
-                ready: true,
-                provider: Some("anthropic".to_owned()),
-                model: Some("claude-opus-5-5".to_owned()),
-                credential: Some(AgentCredential::Secret {
-                    name: "model".to_owned(),
-                    key: "anthropic".to_owned(),
-                }),
-            }
+            (found.provider.as_deref(), found.model.as_deref()),
+            (Some("anthropic"), Some("claude-opus-5-5"))
+        );
+        assert_eq!(
+            found.credential,
+            Some(AgentCredential::Secret {
+                name: "model".to_owned(),
+                key: "anthropic".to_owned(),
+            })
         );
         let federation = serde_json::json!({"type": "anthropicFederation",
             "anthropicFederation": {"serviceAccountName": "builder-agent", "federationRuleId": "r",
@@ -899,7 +985,7 @@ mod tests {
             &crate::try_parsed_all(&[cluster_builder("agent", &federation, "False")]).unwrap(),
         )
         .unwrap();
-        assert!(!found.ready);
+        assert_eq!(found.health, Health::Progress);
         assert_eq!(
             found.credential,
             Some(AgentCredential::ServiceAccount {

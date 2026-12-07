@@ -332,7 +332,7 @@ pub fn database(
         resource: CLUSTERS.resource.to_owned(),
         state: state(word, members, ready),
         readiness: None,
-        conditions: databases::conditions(cluster),
+        conditions: crate::conditions(cluster),
         phase: word.and_then(wire_name),
         message: status.and_then(|s| filled(s.message.as_ref())),
         members,
@@ -680,12 +680,12 @@ mod tests {
 
     #[test]
     fn a_state_gives_no_readiness_and_the_conditions_are_sent_as_written() {
-        for (conditions, readiness) in databases::cases::conditions() {
-            let status = databases::cases::with(json!({"state": "ready"}), conditions.as_ref());
+        for (conditions, readiness) in crate::cases::conditions() {
+            let status = crate::cases::with(json!({"state": "ready"}), conditions.as_ref());
             let spec = json!({"replsets": [{"name": "rs0", "size": 1}]});
             let db = database("shop", &cluster(spec, Some(status)), &[]);
             assert_eq!(db.readiness, None, "{readiness:?}");
-            assert_eq!(db.conditions, databases::cases::sent(conditions.as_ref()));
+            assert_eq!(db.conditions, crate::cases::sent(conditions.as_ref()));
         }
     }
 }

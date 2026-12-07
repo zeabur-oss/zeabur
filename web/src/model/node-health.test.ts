@@ -137,7 +137,7 @@ describe("memory split", () => {
       servicesBytes: 3 * GiB,
       freeBytes: 2 * GiB,
     },
-    problems: [{ type: "MemoryPressure", status: "True" }],
+    conditions: [{ type: "MemoryPressure", status: "True" }],
   } as Schemas.NodeView
 
   test("is system, components, services and free, in that order", () => {
@@ -148,8 +148,8 @@ describe("memory split", () => {
   test("pressure is the kubelet's condition when it is True", () => {
     expect(memoryPressure(node)).toBe(true)
     expect(
-      memoryPressure({ ...node, problems: [{ type: "MemoryPressure", status: "False" }] }),
+      memoryPressure({ ...node, conditions: [{ type: "MemoryPressure", status: "False" }] }),
     ).toBe(false)
-    expect(memoryPressure({ ...node, problems: [] })).toBe(false)
+    expect(memoryPressure({ ...node, conditions: [] })).toBe(false)
   })
 })

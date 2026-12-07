@@ -216,7 +216,7 @@ export function ServiceNameField({
  * ready. */
 export function useOfferedMethods(project: string, current?: BuildMethod) {
   const builds = useQuery({ ...buildsQuery(project), enabled: !!project, refetchInterval: false })
-  return offeredMethods(!!builds.data?.agent?.ready, current)
+  return offeredMethods(builds.data?.agent?.health === "ok", current)
 }
 
 export function MethodField({

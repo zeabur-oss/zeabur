@@ -23,7 +23,7 @@ const location = (patch: Partial<Schemas.VeleroLocation> = {}): Schemas.VeleroLo
   default: true,
   provider: "aws",
   bucket: "shop-backups",
-  phase: "available",
+  phase: "Available",
   state: "ok",
   ...patch,
 })
@@ -206,7 +206,7 @@ describe("locationBadge", () => {
   })
 
   test("an unreachable location says so, and a good one is reachable", () => {
-    expect(locationBadge(echoT, location({ state: "failing", phase: "unavailable" })).label).toBe(
+    expect(locationBadge(echoT, location({ state: "failing", phase: "Unavailable" })).label).toBe(
       "clusterBackups.phase.unavailable",
     )
     expect(locationBadge(echoT, location()).health).toBe("ok")
@@ -217,7 +217,7 @@ describe("locationBadge", () => {
       health: "idle",
       label: "clusterBackups.phase.backupUnknown",
     })
-    expect(locationBadge(echoT, location({ state: "unknown", phase: "unknown" })).label).toBe(
+    expect(locationBadge(echoT, location({ state: "unknown", phase: undefined })).label).toBe(
       "clusterBackups.phase.unknown",
     )
   })

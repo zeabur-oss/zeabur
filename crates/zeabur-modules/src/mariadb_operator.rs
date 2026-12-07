@@ -328,7 +328,7 @@ pub fn database(
         resource: SERVERS.resource.to_owned(),
         state,
         readiness: Some(readiness_of(&server)),
-        conditions: databases::conditions(object),
+        conditions: crate::conditions(object),
         phase: condition.and_then(|c| c.reason.clone()),
         message: condition
             .filter(|c| c.status != ConditionStatus::True)
@@ -648,8 +648,8 @@ mod tests {
 
     #[test]
     fn readiness_follows_the_conditions_and_the_conditions_are_sent_as_written() {
-        for (conditions, readiness) in databases::cases::conditions() {
-            let status = databases::cases::with(
+        for (conditions, readiness) in crate::cases::conditions() {
+            let status = crate::cases::with(
                 serde_json::json!({"currentPrimary": "maria-0"}),
                 conditions.as_ref(),
             );
@@ -661,7 +661,7 @@ mod tests {
             }));
             let db = database("shop", &server, &[], &[]);
             assert_eq!(db.readiness.map(|r| (r.status, r.reason)), Some(readiness));
-            assert_eq!(db.conditions, databases::cases::sent(conditions.as_ref()));
+            assert_eq!(db.conditions, crate::cases::sent(conditions.as_ref()));
         }
     }
 }

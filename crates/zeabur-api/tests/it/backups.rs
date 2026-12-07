@@ -332,7 +332,7 @@ mod tests {
         assert_eq!(crate::read_error(&found), "");
         assert_eq!(found["namespace"], "velero");
         assert_eq!(found["locations"][0]["bucket"], "cluster-backups");
-        assert_eq!(found["locations"][0]["phase"], "unknown");
+        assert!(found["locations"][0].get("phase").is_none());
     }
 
     #[tokio::test]
@@ -1357,7 +1357,7 @@ mod tests {
         let app = app(&cluster);
         let (status, found) = send(&app, "GET", "/api/v1/cluster/backups", None).await;
         assert_eq!(status, StatusCode::OK, "{found}");
-        assert_eq!(found["locations"][0]["phase"], "available");
+        assert_eq!(found["locations"][0]["phase"], "Available");
         assert_eq!(found["locations"][0]["state"], "failing");
         assert_eq!(found["backups"][0]["location"], "default");
         let (status, project) = send(&app, "GET", "/api/v1/projects/shop/backups", None).await;

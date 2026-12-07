@@ -354,6 +354,7 @@ mod tests {
         let mut value = json!({
             "name": "web", "archive": false, "awaitingUpload": false, "env": [],
             "suspended": false, "keelWebhooks": [],
+            "readiness": {"status": "current", "reason": "ready"}, "conditions": [],
         });
         if let (Some(fields), Some(extra)) = (value.as_object_mut(), extra.as_object()) {
             fields.extend(extra.clone());

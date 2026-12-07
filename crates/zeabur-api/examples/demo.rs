@@ -3915,7 +3915,7 @@ mod tests {
         let builders =
             zeabur_modules::try_parsed_all(&[agent_builder()]).expect("a ClusterBuilder");
         let agent = zeabur_modules::zeabur_builder::agent_builder(&builders).expect("the agent");
-        assert!(agent.ready);
+        assert_eq!(agent.health, zeabur_model::Health::Ok);
     }
 
     #[test]

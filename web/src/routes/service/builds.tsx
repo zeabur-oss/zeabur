@@ -312,8 +312,8 @@ function Summary({
   const problem = buildProblem(build, latest)
   const branch = branchOf(build)
   const failedRun = !problem && latest?.phase === "Failed" ? latest : undefined
-  const failure =
-    problem?.message ?? (build.ready === "False" && !failedRun ? build.message : undefined)
+  const notReady = build.conditions.find((c) => c.type === "Ready" && c.status === "False")
+  const failure = problem?.message ?? (!failedRun ? (notReady?.message ?? undefined) : undefined)
   const refused = build.rejectedCredentials
   const waiting = build.awaitingUpload && !build.latestImage
   return (

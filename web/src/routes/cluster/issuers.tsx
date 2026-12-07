@@ -15,7 +15,16 @@ import { isNotInstalled } from "@/lib/status"
 
 type Data = Schemas.ClusterIssuers
 
-const readyHealth = { ready: "ok", notReady: "fail", unknown: "idle" } as const
+const readyWord = {
+  ok: "ready",
+  fail: "notReady",
+  warn: "notReady",
+  progress: "unknown",
+  idle: "unknown",
+} as const
+
+const readyMessage = (issuer: Schemas.IssuerView) =>
+  issuer.health === "ok" ? undefined : issuer.conditions.find((c) => c.type === "Ready")?.message
 
 export function IssuersSection() {
   const t = useT()
@@ -56,7 +65,7 @@ function Installed({ data }: { data: Data }) {
 
 function Verdict({ data }: { data: Data }) {
   const t = useT()
-  const wildcard = data.issuers.find((i) => i.wildcards && i.ready === "ready")
+  const wildcard = data.issuers.find((i) => i.wildcards && i.health === "ok")
   return (
     <p className="type-body text-secondary">
       {wildcard ? t("issuers.wildcardsBy", wildcard.name) : t("issuers.noWildcards")}
@@ -74,8 +83,8 @@ function List({ data }: { data: Data }) {
             <span className="min-w-0 truncate type-mono font-medium" translate="no">
               {issuer.name}
             </span>
-            <StatusPill health={readyHealth[issuer.ready]} size="sm">
-              {t(`issuers.ready.${issuer.ready}`)}
+            <StatusPill health={issuer.health} size="sm">
+              {t(`issuers.ready.${readyWord[issuer.health]}`)}
             </StatusPill>
             {issuer.name === data.default ? (
               <Badge variant="outline">{t("issuers.default")}</Badge>
@@ -91,8 +100,8 @@ function List({ data }: { data: Data }) {
             ) : null}
             {issuer.wildcards ? t("issuers.wildcards") : t("issuers.noWildcard")}
           </p>
-          {issuer.ready === "notReady" && issuer.message ? (
-            <p className="type-meta break-words text-muted-foreground">{issuer.message}</p>
+          {readyMessage(issuer) ? (
+            <p className="type-meta break-words text-muted-foreground">{readyMessage(issuer)}</p>
           ) : null}
         </li>
       ))}

@@ -220,6 +220,31 @@ export type AffectedService = {
 }
 
 /**
+ * A status condition as the object writes it, with the fields [`generic`] reads.
+ */
+export type Condition = {
+  /**
+   * When `status` last changed.
+   * @nullable
+   */
+  lastTransitionTime?: string | null
+  /**
+   * Why, in words.
+   * @nullable
+   */
+  message?: string | null
+  /**
+   * Why, as one CamelCase word.
+   * @nullable
+   */
+  reason?: string | null
+  /** `True`, `False` or `Unknown`. */
+  status: string
+  /** Its type, such as `Ready`. */
+  type: string
+}
+
+/**
  * What a project needs for the `agent` builder's runs to sign in to the model.
  */
 export type AgentCredential =
@@ -237,10 +262,99 @@ export type AgentCredential =
     }
 
 /**
+ * A service's health, from worst to best: what a status dot shows.
+ */
+export type Health = (typeof Health)[keyof typeof Health]
+
+export const Health = {
+  fail: "fail",
+  warn: "warn",
+  progress: "progress",
+  ok: "ok",
+  idle: "idle",
+} as const
+
+/**
+ * Why an object has its [`Status`]. The names are the kstatus reasons; the reasons of a
+ * `Current` result are Zeabur's names for the kstatus messages.
+ */
+export type ReadinessReason = (typeof ReadinessReason)[keyof typeof ReadinessReason]
+
+export const ReadinessReason = {
+  latestGenerationNotObserved: "latestGenerationNotObserved",
+  noGeneration: "noGeneration",
+  noObservedGeneration: "noObservedGeneration",
+  lessReplicas: "lessReplicas",
+  lessReady: "lessReady",
+  lessUpdated: "lessUpdated",
+  lessAvailable: "lessAvailable",
+  lessCurrent: "lessCurrent",
+  extraPods: "extraPods",
+  partitionRollout: "partitionRollout",
+  revisionMismatch: "revisionMismatch",
+  replicaSetNotAvailable: "replicaSetNotAvailable",
+  deploymentNotAvailable: "deploymentNotAvailable",
+  noDesiredNumber: "noDesiredNumber",
+  progressDeadlineExceeded: "progressDeadlineExceeded",
+  podNotScheduled: "podNotScheduled",
+  podUnschedulable: "podUnschedulable",
+  podPending: "podPending",
+  podRunningNotReady: "podRunningNotReady",
+  podNotObserved: "podNotObserved",
+  podPhaseUnknown: "podPhaseUnknown",
+  containerCrashLooping: "containerCrashLooping",
+  jobNotStarted: "jobNotStarted",
+  jobFailed: "jobFailed",
+  available: "available",
+  onDelete: "onDelete",
+  partitionRolledOut: "partitionRolledOut",
+  podReady: "podReady",
+  podCompleted: "podCompleted",
+  jobComplete: "jobComplete",
+  jobRunning: "jobRunning",
+  terminating: "terminating",
+  reconciling: "reconciling",
+  stalled: "stalled",
+  conditionFailed: "conditionFailed",
+  notReady: "notReady",
+  ready: "ready",
+  noReadyCondition: "noReadyCondition",
+  namesNotAccepted: "namesNotAccepted",
+  notEstablished: "notEstablished",
+  installing: "installing",
+  established: "established",
+} as const
+
+/**
+ * The kstatus status of an object.
+ */
+export type ReadinessStatus = (typeof ReadinessStatus)[keyof typeof ReadinessStatus]
+
+export const ReadinessStatus = {
+  current: "current",
+  inProgress: "inProgress",
+  failed: "failed",
+} as const
+
+/**
+ * The [`Status`] of an object and why.
+ */
+export type ObjectReadiness = {
+  /** Why. */
+  reason: ReadinessReason
+  /** The status. */
+  status: ReadinessStatus
+}
+
+/**
  * The `agent` `ClusterBuilder`: whether it builds, and how its runs sign in to the model.
  */
 export type AgentBuilder = {
+  /** Its `status.conditions`, as the controller writes them. */
+  conditions: Condition[]
   credential?: AgentCredential | null
+  /** What its status dot shows; the controller always writes `Ready`. */
+  health: Health
   /**
    * The model, such as `claude-opus-5-5`.
    * @nullable
@@ -251,8 +365,8 @@ export type AgentBuilder = {
    * @nullable
    */
   provider?: string | null
-  /** Its `Ready` condition is `True`. */
-  ready: boolean
+  /** Its kstatus readiness. */
+  readiness: ObjectReadiness
 }
 
 /**
@@ -2415,19 +2529,6 @@ export type BackupSchedule = {
 }
 
 /**
- * A service's health, from worst to best: what a status dot shows.
- */
-export type Health = (typeof Health)[keyof typeof Health]
-
-export const Health = {
-  fail: "fail",
-  warn: "warn",
-  progress: "progress",
-  ok: "ok",
-  idle: "idle",
-} as const
-
-/**
  * The cluster's backups in one state. An open set.
  */
 export type VerdictState = (typeof VerdictState)[keyof typeof VerdictState]
@@ -3137,21 +3238,17 @@ export type CatalogView = {
 }
 
 /**
- * How a domain's certificate stands.
- */
-export type CertificateState = (typeof CertificateState)[keyof typeof CertificateState]
-
-export const CertificateState = {
-  ready: "ready",
-  issuing: "issuing",
-  failed: "failed",
-  notChecked: "notChecked",
-} as const
-
-/**
  * A domain's certificate, as cert-manager reports it.
  */
 export type CertificateCheck = {
+  /** The `Certificate`'s `status.conditions`, as cert-manager writes them. */
+  conditions?: Condition[]
+  /**
+   * How it stands, with its ACME challenge: `Ok` issued, `Progress` issuing, `Fail` failed
+   * (cert-manager retries on its own), `Idle` when no `Certificate` manages it or it could not
+   * be read.
+   */
+  health: Health
   /**
    * cert-manager's own words, in English.
    * @nullable
@@ -3169,13 +3266,12 @@ export type CertificateCheck = {
   notAfter?: string | null
   /** It failed because Let's Encrypt refused for its rate limit, in cert-manager's words. */
   rateLimited?: boolean
+  readiness?: ObjectReadiness | null
   /**
    * cert-manager's reason (`Failed`, `DoesNotExist`) or the ACME challenge's state.
    * @nullable
    */
   reason?: string | null
-  /** How it stands. */
-  state: CertificateState
 }
 
 /**
@@ -3492,17 +3588,6 @@ export type VeleroBackup = {
 }
 
 /**
- * Whether Velero can reach a location.
- */
-export type VeleroLocationPhase = (typeof VeleroLocationPhase)[keyof typeof VeleroLocationPhase]
-
-export const VeleroLocationPhase = {
-  available: "available",
-  unavailable: "unavailable",
-  unknown: "unknown",
-} as const
-
-/**
  * Where backups go.
  */
 export type VeleroLocation = {
@@ -3541,8 +3626,12 @@ export type VeleroLocation = {
   name: string
   /** Velero's namespace. */
   namespace: string
-  /** Whether Velero can reach it. */
-  phase: VeleroLocationPhase
+  /**
+   * Velero's `status.phase`, as written (`Available`, `Unavailable`); absent before Velero
+   * checks it.
+   * @nullable
+   */
+  phase?: string | null
   /**
    * The folder in the bucket.
    * @nullable
@@ -3840,31 +3929,18 @@ export type ClusterHealth = {
 }
 
 /**
- * Whether an issuer is ready, from its `Ready` condition.
- */
-export type Readiness = (typeof Readiness)[keyof typeof Readiness]
-
-export const Readiness = {
-  ready: "ready",
-  notReady: "notReady",
-  unknown: "unknown",
-} as const
-
-/**
  * One `ClusterIssuer`.
  */
 export type IssuerView = {
+  /** Its `status.conditions`, as cert-manager writes them. */
+  conditions: Condition[]
   /** Fields that could not be read, so a conclusion above is not known. */
   errors?: Status[]
-  /**
-   * The condition's message.
-   * @nullable
-   */
-  message?: string | null
+  /** What its status dot shows, from `readiness`; cert-manager always writes `Ready`. */
+  health: Health
   /** Its name. */
   name: string
-  /** Its `Ready` condition. */
-  ready: Readiness
+  readiness?: ObjectReadiness | null
   /** Its challenge solvers: `http01`, or `dns01` with the provider, as `dns01:cloudflare`. */
   solvers: string[]
   /** It uses Let's Encrypt's staging server. */
@@ -5169,31 +5245,6 @@ export type ComposeService = {
 }
 
 /**
- * A status condition as the object writes it, with the fields [`generic`] reads.
- */
-export type Condition = {
-  /**
-   * When `status` last changed.
-   * @nullable
-   */
-  lastTransitionTime?: string | null
-  /**
-   * Why, in words.
-   * @nullable
-   */
-  message?: string | null
-  /**
-   * Why, as one CamelCase word.
-   * @nullable
-   */
-  reason?: string | null
-  /** `True`, `False` or `Unknown`. */
-  status: string
-  /** Its type, such as `Ready`. */
-  type: string
-}
-
-/**
  * Its text values.
  */
 export type ConfigMapViewData = { [key: string]: string }
@@ -5247,27 +5298,25 @@ export type ConfigReload = {
 }
 
 /**
- * Whether Reloader runs.
+ * One Deployment of Reloader.
  */
-export type ReloaderState = (typeof ReloaderState)[keyof typeof ReloaderState]
-
-export const ReloaderState = {
-  running: "running",
-  stopped: "stopped",
-  notInstalled: "notInstalled",
-  unknown: "unknown",
-} as const
+export type ReloaderDeployment = {
+  /** Its `status.conditions`, as the controller writes them. */
+  conditions: Condition[]
+  /** The Deployment. */
+  object: ObjectReference
+  readiness?: ObjectReadiness | null
+}
 
 /**
  * Whether the cluster restarts workloads when their configuration changes.
  */
 export type ConfigReloadView = {
   /** Its Deployments, when found. */
-  deployments: ObjectReference[]
+  deployments: ReloaderDeployment[]
+  health?: Health | null
   /** `cluster/config-reload`. */
   id: string
-  /** Whether Reloader runs. */
-  reloader: ReloaderState
 }
 
 /**
@@ -6029,78 +6078,6 @@ export type PodSummary = {
   restarts: number
   /** It is being deleted (`metadata.deletionTimestamp` is set): a replica a release replaces. */
   terminating?: boolean
-}
-
-/**
- * Why an object has its [`Status`]. The names are the kstatus reasons; the reasons of a
- * `Current` result are Zeabur's names for the kstatus messages.
- */
-export type ReadinessReason = (typeof ReadinessReason)[keyof typeof ReadinessReason]
-
-export const ReadinessReason = {
-  latestGenerationNotObserved: "latestGenerationNotObserved",
-  noGeneration: "noGeneration",
-  noObservedGeneration: "noObservedGeneration",
-  lessReplicas: "lessReplicas",
-  lessReady: "lessReady",
-  lessUpdated: "lessUpdated",
-  lessAvailable: "lessAvailable",
-  lessCurrent: "lessCurrent",
-  extraPods: "extraPods",
-  partitionRollout: "partitionRollout",
-  revisionMismatch: "revisionMismatch",
-  replicaSetNotAvailable: "replicaSetNotAvailable",
-  deploymentNotAvailable: "deploymentNotAvailable",
-  noDesiredNumber: "noDesiredNumber",
-  progressDeadlineExceeded: "progressDeadlineExceeded",
-  podNotScheduled: "podNotScheduled",
-  podUnschedulable: "podUnschedulable",
-  podPending: "podPending",
-  podRunningNotReady: "podRunningNotReady",
-  podNotObserved: "podNotObserved",
-  podPhaseUnknown: "podPhaseUnknown",
-  containerCrashLooping: "containerCrashLooping",
-  jobNotStarted: "jobNotStarted",
-  jobFailed: "jobFailed",
-  available: "available",
-  onDelete: "onDelete",
-  partitionRolledOut: "partitionRolledOut",
-  podReady: "podReady",
-  podCompleted: "podCompleted",
-  jobComplete: "jobComplete",
-  jobRunning: "jobRunning",
-  terminating: "terminating",
-  reconciling: "reconciling",
-  stalled: "stalled",
-  conditionFailed: "conditionFailed",
-  notReady: "notReady",
-  ready: "ready",
-  noReadyCondition: "noReadyCondition",
-  namesNotAccepted: "namesNotAccepted",
-  notEstablished: "notEstablished",
-  installing: "installing",
-  established: "established",
-} as const
-
-/**
- * The kstatus status of an object.
- */
-export type ReadinessStatus = (typeof ReadinessStatus)[keyof typeof ReadinessStatus]
-
-export const ReadinessStatus = {
-  current: "current",
-  inProgress: "inProgress",
-  failed: "failed",
-} as const
-
-/**
- * The [`Status`] of an object and why.
- */
-export type ObjectReadiness = {
-  /** Why. */
-  reason: ReadinessReason
-  /** The status. */
-  status: ReadinessStatus
 }
 
 /**
@@ -8868,27 +8845,6 @@ export type NetworkPolicyReachability = {
 }
 
 /**
- * A node condition that is not as it should be: `Ready` not `True`, or a pressure that is
- * `True`.
- */
-export type NodeCondition = {
-  /**
-   * The kubelet's message.
-   * @nullable
-   */
-  message?: string | null
-  /**
-   * The kubelet's reason.
-   * @nullable
-   */
-  reason?: string | null
-  /** `True`, `False` or `Unknown`. */
-  status: string
-  /** `Ready`, `MemoryPressure`, `DiskPressure`, `PIDPressure` or `NetworkUnavailable`. */
-  type: string
-}
-
-/**
  * What is wrong with a node, in the order it hurts.
  */
 export type NodeIssueKind = (typeof NodeIssueKind)[keyof typeof NodeIssueKind]
@@ -8978,6 +8934,8 @@ export type NodeView = {
   architecture: string
   /** The machine's capacity. */
   capacity: ResourceList
+  /** Its `status.conditions`, as the kubelet writes them. */
+  conditions: Condition[]
   /** The container runtime (`containerd://2.1.4-k3s1`). */
   containerRuntime: string
   /** Cordoned: new pods are not scheduled here (`spec.unschedulable`). */
@@ -9025,10 +8983,8 @@ export type NodeView = {
    * @nullable
    */
   pinnedPods?: number | null
-  /** Conditions that are not as they should be. */
-  problems: NodeCondition[]
-  /** The `Ready` condition: `True`, `False` or `Unknown`. */
-  ready: string
+  /** Its kstatus readiness. */
+  readiness: ObjectReadiness
   requests?: ResourceList | null
   /**
    * Its roles (`control-plane`, `etcd`, …), from `node-role.kubernetes.io/<role>` labels;
@@ -10504,6 +10460,8 @@ export type ZeaburBuilderBuild = {
    * @nullable
    */
   builder?: string | null
+  /** Its `status.conditions`, as the controller writes them. */
+  conditions: Condition[]
   /**
    * The build context inside the repository or folder; none for its root.
    * @nullable
@@ -10547,24 +10505,11 @@ export type ZeaburBuilderBuild = {
    * @nullable
    */
   latestRevision?: string | null
-  /**
-   * The message.
-   * @nullable
-   */
-  message?: string | null
   /** Its name. */
   name: string
   problem?: ZeaburBuilderProblem | null
-  /**
-   * The `Ready` condition: `True`, `False` or `Unknown`.
-   * @nullable
-   */
-  ready?: string | null
-  /**
-   * Its reason and message, as the controller wrote them.
-   * @nullable
-   */
-  reason?: string | null
+  /** Its kstatus readiness. */
+  readiness: ObjectReadiness
   /**
    * The value of the rebuild annotation, when set.
    * @nullable

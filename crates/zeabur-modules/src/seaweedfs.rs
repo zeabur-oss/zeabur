@@ -657,7 +657,7 @@ pub fn object_storage(
         ),
         state,
         readiness: Some(readiness),
-        conditions: databases::conditions(seaweed),
+        conditions: crate::conditions(seaweed),
         message,
         members,
         ready,
@@ -1149,17 +1149,14 @@ mod tests {
 
     #[test]
     fn readiness_follows_the_conditions_and_the_conditions_are_sent_as_written() {
-        for (conditions, readiness) in databases::cases::conditions() {
-            let status = databases::cases::with(serde_json::json!({}), conditions.as_ref());
+        for (conditions, readiness) in crate::cases::conditions() {
+            let status = crate::cases::with(serde_json::json!({}), conditions.as_ref());
             let store = store(&seaweed(&status));
             assert_eq!(
                 store.readiness.map(|r| (r.status, r.reason)),
                 Some(readiness)
             );
-            assert_eq!(
-                store.conditions,
-                databases::cases::sent(conditions.as_ref())
-            );
+            assert_eq!(store.conditions, crate::cases::sent(conditions.as_ref()));
         }
     }
 }

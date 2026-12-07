@@ -4,6 +4,8 @@ use k8s_openapi::jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
 use crate::diagnosis::Message;
+use crate::health::Health;
+use crate::readiness::{Condition, Readiness};
 use crate::source::{Evidence, ObjectReference};
 
 /// What kind of address a trace follows.
@@ -113,31 +115,24 @@ pub enum DnsState {
     Unknown,
 }
 
-/// How a domain's certificate stands.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-#[serde(rename_all = "camelCase")]
-pub enum CertificateState {
-    /// cert-manager's `Certificate` is `Ready`.
-    Ready,
-    /// cert-manager is issuing it, or has not said yet.
-    Issuing,
-    /// cert-manager tried and failed; it retries on its own.
-    Failed,
-    /// No `Certificate` manages it, or it could not be read.
-    NotChecked,
-}
-
 /// A domain's certificate, as cert-manager reports it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct CertificateCheck {
-    /// How it stands.
-    pub state: CertificateState,
+    /// How it stands, with its ACME challenge: `Ok` issued, `Progress` issuing, `Fail` failed
+    /// (cert-manager retries on its own), `Idle` when no `Certificate` manages it or it could not
+    /// be read.
+    pub health: Health,
     /// The `Certificate`, when one manages it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
+    /// The `Certificate`'s kstatus readiness, when one manages it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub readiness: Option<Readiness>,
+    /// The `Certificate`'s `status.conditions`, as cert-manager writes them.
+    #[serde(default)]
+    pub conditions: Vec<Condition>,
     /// cert-manager's reason (`Failed`, `DoesNotExist`) or the ACME challenge's state.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
@@ -184,10 +179,10 @@ pub enum DomainSetup {
 impl DomainSetup {
     /// The setup of a domain whose DNS is `dns` and whose certificate is `certificate`.
     #[must_use]
-    pub const fn of(dns: DnsState, certificate: Option<CertificateState>) -> Self {
+    pub const fn of(dns: DnsState, certificate: Option<Health>) -> Self {
         match (dns, certificate) {
-            (DnsState::Missing, _) | (_, Some(CertificateState::Failed)) => Self::Invalid,
-            (_, Some(CertificateState::Issuing)) => Self::Pending,
+            (DnsState::Missing, _) | (_, Some(Health::Fail)) => Self::Invalid,
+            (_, Some(Health::Progress)) => Self::Pending,
             (DnsState::PointsHere, _) => Self::Valid,
             (DnsState::Elsewhere, _) => Self::Elsewhere,
             (DnsState::Unknown, _) => Self::Unknown,
@@ -278,19 +273,19 @@ mod tests {
     #[test]
     fn a_domain_setup_names_a_missing_record_or_failed_certificate_first() {
         assert_eq!(
-            DomainSetup::of(DnsState::Missing, Some(CertificateState::Issuing)),
+            DomainSetup::of(DnsState::Missing, Some(Health::Progress)),
             DomainSetup::Invalid
         );
         assert_eq!(
-            DomainSetup::of(DnsState::PointsHere, Some(CertificateState::Failed)),
+            DomainSetup::of(DnsState::PointsHere, Some(Health::Fail)),
             DomainSetup::Invalid
         );
         assert_eq!(
-            DomainSetup::of(DnsState::Elsewhere, Some(CertificateState::Issuing)),
+            DomainSetup::of(DnsState::Elsewhere, Some(Health::Progress)),
             DomainSetup::Pending
         );
         assert_eq!(
-            DomainSetup::of(DnsState::PointsHere, Some(CertificateState::NotChecked)),
+            DomainSetup::of(DnsState::PointsHere, Some(Health::Idle)),
             DomainSetup::Valid
         );
         assert_eq!(

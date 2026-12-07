@@ -1,6 +1,8 @@
 #![doc = include_str!("../README.md")]
 
+use serde::Deserialize;
 use zeabur_kube::{DynamicObject, ResourceRef};
+use zeabur_model::readiness::{self, Condition, GenericStatus, Readiness};
 
 #[macro_use]
 mod plain_resource;
@@ -234,6 +236,68 @@ pub(crate) fn wire_name(value: &impl serde::Serialize) -> Option<String> {
 /// `value` unless it is empty.
 pub(crate) fn filled(value: Option<&String>) -> Option<String> {
     value.filter(|s| !s.is_empty()).cloned()
+}
+
+/// The `status.conditions` of a custom resource, as its controller writes them; none when its
+/// `status` does not read as conditions.
+#[must_use]
+pub fn conditions(object: &DynamicObject) -> Vec<Condition> {
+    generic_status(object).map_or_else(Vec::new, |status| status.conditions)
+}
+
+/// The kstatus readiness of a custom resource by the generic rule ([`readiness::generic`]); none
+/// when its `status` does not read as conditions.
+#[must_use]
+pub fn readiness(object: &DynamicObject) -> Option<Readiness> {
+    let status = generic_status(object)?;
+    Some(readiness::generic(&object.metadata, &status).readiness)
+}
+
+fn generic_status(object: &DynamicObject) -> Option<GenericStatus> {
+    object.data.get("status").map_or_else(
+        || Some(GenericStatus::default()),
+        |status| GenericStatus::deserialize(status).ok(),
+    )
+}
+
+/// A known reason, an unknown reason and no conditions, for each operator's tests.
+#[cfg(test)]
+pub(crate) mod cases {
+    use serde_json::{Value, json};
+    use zeabur_model::readiness::{Condition, Reason, Status};
+
+    /// `status.conditions` to write, none in the last case, and the readiness the kstatus
+    /// generic rule gives each.
+    pub(crate) fn conditions() -> [(Option<Value>, (Status, Reason)); 3] {
+        let ready = |status: &str, reason: &str| {
+            json!([{"type": "Ready", "status": status, "reason": reason, "message": "m",
+                "lastTransitionTime": "2026-10-22T16:02:02Z"}])
+        };
+        [
+            (
+                Some(ready("True", "Available")),
+                (Status::Current, Reason::Ready),
+            ),
+            (
+                Some(ready("False", "SomethingNew")),
+                (Status::InProgress, Reason::NotReady),
+            ),
+            (None, (Status::Current, Reason::NoReadyCondition)),
+        ]
+    }
+
+    /// `status` with the case's conditions.
+    pub(crate) fn with(mut status: Value, conditions: Option<&Value>) -> Value {
+        if let Some(conditions) = conditions {
+            status["conditions"] = conditions.clone();
+        }
+        status
+    }
+
+    /// The conditions the API sends: as written, or none.
+    pub(crate) fn sent(conditions: Option<&Value>) -> Vec<Condition> {
+        conditions.map_or_else(Vec::new, |c| serde_json::from_value(c.clone()).unwrap())
+    }
 }
 
 #[cfg(test)]
