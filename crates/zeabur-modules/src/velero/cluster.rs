@@ -1526,6 +1526,20 @@ mod tests {
     }
 
     #[test]
+    fn a_location_sends_the_phase_velero_writes_and_none_before_velero_checks_it() {
+        for phase in [json!("Available"), json!("Unavailable"), Value::Null] {
+            let read: BackupStorageLocation = typed(json!({
+                "apiVersion": API_VERSION, "kind": "BackupStorageLocation",
+                "metadata": {"name": "default", "namespace": "velero"},
+                "spec": {"provider": "aws", "objectStorage": {"bucket": "b"}},
+                "status": {"phase": phase}
+            }));
+            let sent = serde_json::to_value(location(&read)).unwrap();
+            assert_eq!(sent.get("phase").unwrap_or(&Value::Null), &phase);
+        }
+    }
+
+    #[test]
     fn editing_a_location_keeps_what_it_does_not_set_and_its_keys_when_none_are_given() {
         let current: BackupStorageLocation = typed(json!({
             "apiVersion": API_VERSION, "kind": "BackupStorageLocation",
