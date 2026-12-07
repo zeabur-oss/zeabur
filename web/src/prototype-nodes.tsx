@@ -20,7 +20,7 @@ type Node = {
   pods: [number, number]
 }
 
-const nodes: Node[] = [
+const plainNodes: Node[] = [
   {
     name: "chris-txg-1",
     roles: "worker",
@@ -77,11 +77,44 @@ const nodes: Node[] = [
     pods: [7, 110],
   },
 ]
-const totals = [
+const plainTotals: { title: string; value: number; mark?: number; caption: string }[] = [
   { title: "CPU", value: 0.12, mark: 0.28, caption: "已使用 2.4 核心/20 核心，已保留 28%" },
   { title: "記憶體", value: 0.39, mark: 0.27, caption: "已使用 17 GiB/43.3 GiB，已保留 27%" },
   { title: "副本", value: 0.22, caption: "121/550 個副本" },
 ]
+const rk = (
+  name: string,
+  cpu: [number, number],
+  mem: [number, number],
+  parts: [number, number, number, number],
+  disk: number,
+  pods: number,
+): Node => ({
+  name,
+  roles: "control-plane, etcd",
+  version: "v1.37.2+rke2r1",
+  arch: "amd64",
+  state: "ok",
+  stateText: "就緒",
+  cpu: { used: cpu[0], reserved: cpu[1], cores: 6 },
+  mem: { used: mem[0], reserved: mem[1], total: 6.7, parts },
+  disk: { used: disk * 137, total: 137 },
+  pods: [pods, 110],
+})
+const diskNodes: Node[] = [
+  rk("racknerd-lax-1", [0.29, 0.45], [0.62, 0.43], [0.94, 2.9, 0.33, 3.6], 0.32, 34),
+  rk("racknerd-lax-2", [0.23, 0.44], [0.56, 0.46], [0.73, 2.8, 0.27, 4], 0.33, 37),
+  rk("racknerd-lax-3", [0.13, 0.59], [0.55, 0.79], [0.66, 2.3, 0.69, 4.1], 0.4, 28),
+]
+const diskTotals = [
+  { title: "CPU", value: 0.22, mark: 0.49, caption: "已使用 3.9 核心/18 核心，已保留 49%" },
+  { title: "記憶體", value: 0.58, mark: 0.56, caption: "已使用 11.6 GiB/20.2 GiB，已保留 56%" },
+  { title: "磁碟", value: 0.35, caption: "已使用 143.5 GiB/411.2 GiB" },
+  { title: "副本", value: 0.3, caption: "99/330 個副本" },
+]
+const withDisk = new URLSearchParams(location.search).get("data") === "disk"
+const nodes = withDisk ? diskNodes : plainNodes
+const totals = withDisk ? diskTotals : plainTotals
 const PARTS = ["系統", "Zeabur 元件", "服務", "可用"]
 const pct = (n: number) => `${Math.round(n * 100)}%`
 const gib = (n: number) => `${n.toFixed(1)} GiB`
@@ -169,16 +202,25 @@ function VariantA() {
                 <Actions />
               </div>
             </div>
-            <Cell value={n.cpu.used} mark={n.cpu.reserved} />
+            <Cell label="CPU" value={n.cpu.used} mark={n.cpu.reserved} />
             <div className="flex flex-col gap-1" title={memTitle(n)}>
               <div className="flex justify-between type-meta">
-                <span>{pct(n.mem.used)}</span>
+                <span>
+                  <span className="text-muted-foreground md:hidden">記憶體 </span>
+                  {pct(n.mem.used)}
+                </span>
                 <span className="text-muted-foreground">已保留 {pct(n.mem.reserved)}</span>
               </div>
-              <MeterStack parts={n.mem.parts} size="sm" />
+              <div className="relative">
+                <MeterStack parts={n.mem.parts} size="sm" />
+                <div
+                  className="absolute -inset-y-px w-0.5 bg-foreground"
+                  style={{ left: pct(n.mem.reserved) }}
+                />
+              </div>
             </div>
             {n.disk ? (
-              <Cell value={n.disk.used / n.disk.total} />
+              <Cell label="磁碟" value={n.disk.used / n.disk.total} />
             ) : (
               <span className="hidden type-meta text-muted-foreground md:block">—</span>
             )}
@@ -193,7 +235,9 @@ function VariantA() {
           </div>
         ))}
       </div>
-      <p className="type-meta text-muted-foreground">磁碟：沒有指標儲存服務，所以不顯示。</p>
+      {withDisk ? null : (
+        <p className="type-meta text-muted-foreground">磁碟：沒有指標儲存服務，所以不顯示。</p>
+      )}
     </div>
   )
 }
@@ -211,11 +255,14 @@ function Legend() {
   )
 }
 
-function Cell({ value, mark }: { value: number; mark?: number }) {
+function Cell({ label, value, mark }: { label: string; value: number; mark?: number }) {
   return (
     <div className="flex flex-col gap-1">
       <div className="flex justify-between type-meta">
-        <span>{pct(value)}</span>
+        <span>
+          <span className="text-muted-foreground md:hidden">{label} </span>
+          {pct(value)}
+        </span>
         {mark !== undefined ? (
           <span className="text-muted-foreground">已保留 {pct(mark)}</span>
         ) : null}
@@ -270,7 +317,7 @@ function VariantC() {
   const blocks = [
     {
       title: "CPU",
-      total: totals[0]!,
+      total: totals.find((x) => x.title === "CPU")!,
       row: (n: Node) => ({
         v: n.cpu.used,
         m: n.cpu.reserved,
@@ -279,7 +326,7 @@ function VariantC() {
     },
     {
       title: "記憶體",
-      total: totals[1]!,
+      total: totals.find((x) => x.title === "記憶體")!,
       row: (n: Node) => ({
         v: n.mem.used,
         m: n.mem.reserved,
@@ -288,7 +335,7 @@ function VariantC() {
     },
     {
       title: "副本",
-      total: totals[2]!,
+      total: totals.find((x) => x.title === "副本")!,
       row: (n: Node) => ({
         v: n.pods[0] / n.pods[1],
         m: undefined,
