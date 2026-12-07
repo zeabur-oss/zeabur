@@ -450,7 +450,7 @@ stringData:
                 let api_version = a["apiVersion"].as_str().unwrap();
                 let (group, version) = api_version.rsplit_once('/').unwrap_or(("", api_version));
                 json!({"op": "delete", "name": a["name"], "resourceVersion": a["resourceVersion"],
-                       "resource": {"group": group, "version": version, "resource": a["plural"]}})
+                       "resource": {"group": group, "version": version, "resource": a["kind"]}})
             })
             .collect();
         let (status, cleanup) = plan(&app, &json!({"changes": changes})).await;

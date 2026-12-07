@@ -5737,46 +5737,6 @@ components:
           items:
             $ref: "#/components/schemas/ProjectGrant"
           description: Its roles in projects.
-    Applied:
-      type: object
-      description: One object an apply wrote.
-      required:
-      - target
-      properties:
-        resourceVersion:
-          type:
-          - string
-          - "null"
-          description: Its `resourceVersion` after the write.
-        target:
-          $ref: "#/components/schemas/PlanTarget"
-          description: The object.
-    AppliedObject:
-      type: object
-      description: An object an apply wrote.
-      required:
-      - apiVersion
-      - kind
-      - plural
-      - name
-      properties:
-        apiVersion:
-          type: string
-          description: Its `apiVersion`.
-        kind:
-          type: string
-          description: Its kind.
-        name:
-          type: string
-          description: Its name.
-        plural:
-          type: string
-          description: The plural resource name in its path.
-        resourceVersion:
-          type:
-          - string
-          - "null"
-          description: Its `resourceVersion` after the write.
     ApplyRequest:
       type: object
       description: The token of a plan to apply.
@@ -5800,7 +5760,7 @@ components:
         applied:
           type: array
           items:
-            $ref: "#/components/schemas/Applied"
+            $ref: "#/components/schemas/ObjectReference"
           description: The objects, in the order written.
     Attribution:
       type: object
@@ -15661,6 +15621,20 @@ components:
           description: >-
             The object's namespace, when the response stands alone and the object is
             namespaced.
+        resourceVersion:
+          type:
+          - string
+          - "null"
+          description: |-
+            The object's `metadata.resourceVersion`, where the response names one version of it, such
+            as the version an apply wrote.
+        uid:
+          type:
+          - string
+          - "null"
+          description: |-
+            The object's `metadata.uid`, where the response names one object instance, such as an
+            object an apply wrote.
         value:
           type:
           - string
@@ -17673,7 +17647,7 @@ components:
         applied:
           type: array
           items:
-            $ref: "#/components/schemas/AppliedObject"
+            $ref: "#/components/schemas/ObjectReference"
           description: |-
             The objects an apply wrote before this refusal, in order. A plan of several writes is
             not one transaction, so these stay; a client can offer to delete exactly these.

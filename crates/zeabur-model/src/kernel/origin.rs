@@ -31,6 +31,14 @@ pub struct ObjectReference {
     pub namespace: Option<String>,
     /// The object's name.
     pub name: String,
+    /// The object's `metadata.uid`, where the response names one object instance, such as an
+    /// object an apply wrote.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub uid: Option<String>,
+    /// The object's `metadata.resourceVersion`, where the response names one version of it, such
+    /// as the version an apply wrote.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resource_version: Option<String>,
     /// The field inside the object, absent when the value is the object as a whole.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub field_path: Option<String>,
@@ -49,6 +57,8 @@ impl ObjectReference {
             kind: kind.to_owned(),
             namespace: None,
             name: name.to_owned(),
+            uid: None,
+            resource_version: None,
             field_path: None,
             value: None,
         }

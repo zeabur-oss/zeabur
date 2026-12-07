@@ -45,7 +45,7 @@ use axum::extract::State;
 use creations::{refuse_existing, served_kinds};
 use deletions::{
     deleted, network_policies_opened, public_ports_blocked, reclaim_policies, refuse_unread_users,
-    replica_sets_of_deleted,
+    replica_sets_of_deleted, with_plurals,
 };
 use edits::edited_objects;
 use namespace::compute_namespace;
@@ -58,10 +58,11 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use utoipa::ToSchema;
 use volumes::storage_class;
-use zeabur_core::problem::{AppliedObject, Kind, Problem, ProblemAt};
+use zeabur_core::problem::{Kind, Problem, ProblemAt};
 use zeabur_kube::k8s_openapi::api::storage::v1::StorageClass;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_kube::{Cluster, ClusterExt as _, ObjectTarget, Preconditions, WriteBody, WriteRequest};
+use zeabur_model::ObjectReference;
 use zeabur_plan::{
     Change, ClusterFacts, ErrorKind, Fill, Input, Plan, PlanError, PlanRequest, PlanSettings,
     Reads, Write,
@@ -116,22 +117,30 @@ pub enum Via {
     Suggestion,
 }
 
-/// One object an apply wrote.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct Applied {
-    /// The object.
-    pub target: zeabur_plan::Target,
-    /// Its `resourceVersion` after the write.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub resource_version: Option<String>,
+/// The object an apply wrote at `target`, with the `uid` and `resourceVersion` the write
+/// returned.
+pub(super) fn written_object(
+    namespace: &str,
+    target: &zeabur_plan::Target,
+    written: zeabur_kube::Written,
+) -> ObjectReference {
+    ObjectReference {
+        uid: written.uid,
+        resource_version: written.resource_version,
+        ..ObjectReference::complete(
+            &target.api_version,
+            &target.kind,
+            target.namespaced().then_some(namespace),
+            &target.name,
+        )
+    }
 }
 
 /// What an apply wrote.
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 pub struct ApplyResponse {
     /// The objects, in the order written.
-    pub applied: Vec<Applied>,
+    pub applied: Vec<ObjectReference>,
 }
 
 pub(crate) fn plan_problem(error: PlanError) -> ApiError {
@@ -364,6 +373,7 @@ async fn compute_any(
         .await
         .map(none)
     } else {
+        let request = &*with_plurals(cluster, request).await?;
         compute(cluster, project, request, now, read_at, settings).await
     }
 }
@@ -552,7 +562,7 @@ async fn apply_claims(
     project: &str,
     claims: &Claims,
     via: Option<Via>,
-) -> Result<Vec<Applied>, ApiError> {
+) -> Result<Vec<ObjectReference>, ApiError> {
     if claims.project != project {
         return Err(ApiError::from(Problem::new(
             Kind::BadRequest,
@@ -655,7 +665,7 @@ async fn write_plan(
     cluster: &dyn Cluster,
     namespace: &str,
     plan: &Plan,
-) -> Result<Vec<Applied>, ApiError> {
+) -> Result<Vec<ObjectReference>, ApiError> {
     let writes: Vec<(zeabur_plan::Target, WriteRequest)> = plan
         .objects
         .iter()
@@ -671,10 +681,7 @@ async fn write_plan(
     for (target, write) in writes {
         match write_once(cluster, &target, &write).await {
             Ok(written) => {
-                applied.push(Applied {
-                    target,
-                    resource_version: written.resource_version,
-                });
+                applied.push(written_object(namespace, &target, written));
             }
             Err(error) => {
                 let problem = refused(cluster, namespace, &target, &write, error).await;
@@ -761,28 +768,19 @@ fn refusal(
     mut problem: Problem,
     plan: &Plan,
     target: &zeabur_plan::Target,
-    applied: &[Applied],
+    applied: &[ObjectReference],
 ) -> Problem {
     problem.at = change_of(plan, target).map(|change| ProblemAt {
         change,
         line: None,
         field: problem.fields.first().map(|f| f.field.clone()),
     });
-    problem.applied = applied
-        .iter()
-        .map(|a| AppliedObject {
-            api_version: a.target.api_version.clone(),
-            kind: a.target.kind.clone(),
-            plural: a.target.plural.clone(),
-            name: a.target.name.clone(),
-            resource_version: a.resource_version.clone(),
-        })
-        .collect();
+    problem.applied = applied.to_vec();
     let mut problem = creations::without_secret_values(problem, plan);
     if !applied.is_empty() {
         let done: Vec<String> = applied
             .iter()
-            .map(|a| format!("{} {}", a.target.kind, a.target.name))
+            .map(|a| format!("{} {}", a.kind, a.name))
             .collect();
         problem.detail = format!("{} Already written: {}.", problem.detail, done.join(", "));
     }

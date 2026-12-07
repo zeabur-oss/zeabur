@@ -437,52 +437,6 @@ export type ApiTokenView = {
 }
 
 /**
- * The object a planned write addresses.
- */
-export type PlanTarget = {
-  /** `apiVersion`. */
-  apiVersion: string
-  /** The kind. */
-  kind: string
-  /** The name. */
-  name: string
-  /** The resource (plural). */
-  plural: string
-}
-
-/**
- * One object an apply wrote.
- */
-export type Applied = {
-  /**
-   * Its `resourceVersion` after the write.
-   * @nullable
-   */
-  resourceVersion?: string | null
-  /** The object. */
-  target: PlanTarget
-}
-
-/**
- * An object an apply wrote.
- */
-export type AppliedObject = {
-  /** Its `apiVersion`. */
-  apiVersion: string
-  /** Its kind. */
-  kind: string
-  /** Its name. */
-  name: string
-  /** The plural resource name in its path. */
-  plural: string
-  /**
-   * Its `resourceVersion` after the write.
-   * @nullable
-   */
-  resourceVersion?: string | null
-}
-
-/**
  * The form that made a plan.
  */
 export type Via = (typeof Via)[keyof typeof Via]
@@ -499,38 +453,6 @@ export type ApplyRequest = {
   /** The token `plan` returned. */
   token: string
   via?: Via | null
-}
-
-/**
- * What an apply wrote.
- */
-export type ApplyResponse = {
-  /** The objects, in the order written. */
-  applied: Applied[]
-}
-
-/**
- * How many workloads reference a resource, which decides where a client shows it.
- */
-export type Ownership = (typeof Ownership)[keyof typeof Ownership]
-
-export const Ownership = {
-  owned: "owned",
-  shared: "shared",
-  orphan: "orphan",
-} as const
-
-/**
- * The resolved ownership of one resource.
- */
-export type Attribution = {
-  /**
-   * The referencing workloads, sorted by kind then name, without duplicates; always present,
-   * empty for an orphan.
-   */
-  owners: WorkloadRef[]
-  /** Owned, shared or orphan. */
-  ownership: Ownership
 }
 
 /**
@@ -571,11 +493,55 @@ export type ObjectReference = {
    */
   namespace?: string | null
   /**
+   * The object's `metadata.resourceVersion`, where the response names one version of it, such
+   * as the version an apply wrote.
+   * @nullable
+   */
+  resourceVersion?: string | null
+  /**
+   * The object's `metadata.uid`, where the response names one object instance, such as an
+   * object an apply wrote.
+   * @nullable
+   */
+  uid?: string | null
+  /**
    * The value read at that field, as evidence names it (`4` at a quota's
    * `status.hard.requests.cpu`); absent where the origin only says where a value comes from.
    * @nullable
    */
   value?: string | null
+}
+
+/**
+ * What an apply wrote.
+ */
+export type ApplyResponse = {
+  /** The objects, in the order written. */
+  applied: ObjectReference[]
+}
+
+/**
+ * How many workloads reference a resource, which decides where a client shows it.
+ */
+export type Ownership = (typeof Ownership)[keyof typeof Ownership]
+
+export const Ownership = {
+  owned: "owned",
+  shared: "shared",
+  orphan: "orphan",
+} as const
+
+/**
+ * The resolved ownership of one resource.
+ */
+export type Attribution = {
+  /**
+   * The referencing workloads, sorted by kind then name, without duplicates; always present,
+   * empty for an orphan.
+   */
+  owners: WorkloadRef[]
+  /** Owned, shared or orphan. */
+  ownership: Ownership
 }
 
 /**
@@ -6328,7 +6294,7 @@ export type Problem = {
    * The objects an apply wrote before this refusal, in order. A plan of several writes is
    * not one transaction, so these stay; a client can offer to delete exactly these.
    */
-  applied?: AppliedObject[]
+  applied?: ObjectReference[]
   at?: ProblemAt | null
   denied?: Denied | null
   /** What happened, in plain language, for this occurrence. */
@@ -9748,6 +9714,20 @@ export type PlanFieldOwners = {
   managers: string[]
   /** The field. */
   path: string
+}
+
+/**
+ * The object a planned write addresses.
+ */
+export type PlanTarget = {
+  /** `apiVersion`. */
+  apiVersion: string
+  /** The kind. */
+  kind: string
+  /** The name. */
+  name: string
+  /** The resource (plural). */
+  plural: string
 }
 
 /**

@@ -462,7 +462,7 @@ async fn a_quota_refuses_at_the_plan_or_part_way_with_a_cleanup() {
 
     let cleanup = json!({"changes": [{"op": "delete", "name": "hello-config",
         "resourceVersion": applied[0]["resourceVersion"],
-        "resource": {"group": "", "version": "v1", "resource": "configmaps"}}]});
+        "resource": {"group": "", "version": "v1", "resource": applied[0]["kind"]}}]});
     let (status, planned) = plan(&app, &ns, &cleanup).await;
     assert_eq!(status, StatusCode::OK, "{planned}");
     let (status, deleted) = apply(&app, &ns, &planned).await;

@@ -80,7 +80,12 @@ mod tests {
 
         let (status, applied) = plan_and_apply(&app, "shop", json!([{"op": "adopt"}])).await;
         assert_eq!(status, StatusCode::OK, "{applied}");
-        assert_eq!(applied["applied"][0]["target"]["kind"], "Namespace");
+        assert_eq!(applied["applied"][0]["kind"], "Namespace");
+        assert_eq!(
+            applied["applied"][0].get("namespace"),
+            None,
+            "cluster-scoped"
+        );
         let shop = summary(&app, "shop").await;
         assert_eq!(shop["adopted"], true);
         let writes = cluster.inspect(|s| s.writes.clone()).unwrap();

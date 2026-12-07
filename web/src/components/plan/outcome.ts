@@ -38,7 +38,9 @@ export interface Confirmed {
   view?: string
   /** The changes that take it back, from what the apply wrote, and their description for the
    * toast; planned and applied only when the person asks. */
-  undo?: (applied: Schemas.Applied[]) => { changes: Schemas.Change[]; title: string } | undefined
+  undo?: (
+    applied: Schemas.ObjectReference[],
+  ) => { changes: Schemas.Change[]; title: string } | undefined
   navigate: (href: string) => void
   /** Opens the plan dialog for the same change again; with `reviewed`, after the apply was
    * refused because the project moved on. */

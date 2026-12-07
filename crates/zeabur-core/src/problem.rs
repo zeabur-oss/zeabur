@@ -501,7 +501,7 @@ pub struct Problem {
     /// The objects an apply wrote before this refusal, in order. A plan of several writes is
     /// not one transaction, so these stay; a client can offer to delete exactly these.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub applied: Vec<AppliedObject>,
+    pub applied: Vec<ObjectReference>,
 }
 
 /// Where in a request a problem lies.
@@ -516,23 +516,6 @@ pub struct ProblemAt {
     /// The field, as kube-apiserver writes it (`metadata.namespace`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub field: Option<String>,
-}
-
-/// An object an apply wrote.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct AppliedObject {
-    /// Its `apiVersion`.
-    pub api_version: String,
-    /// Its kind.
-    pub kind: String,
-    /// The plural resource name in its path.
-    pub plural: String,
-    /// Its name.
-    pub name: String,
-    /// Its `resourceVersion` after the write.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub resource_version: Option<String>,
 }
 
 /// Why a container's log cannot be read, from the kubelet's answer.

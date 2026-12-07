@@ -19,7 +19,7 @@ describe("an apply refused because the project moved on", () => {
   })
 
   test("does not plan again after some objects were written", () => {
-    const applied = [{ apiVersion: "v1", kind: "Service", plural: "services", name: "web" }]
+    const applied = [{ apiVersion: "v1", kind: "Service", namespace: "shop", name: "web" }]
     expect(replansOn(problem({ applied } as Partial<Problem>))).toBe(false)
   })
 

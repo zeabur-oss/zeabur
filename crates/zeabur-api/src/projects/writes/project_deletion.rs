@@ -27,6 +27,7 @@ use zeabur_kube::k8s_openapi::api::core::v1::{PersistentVolumeSpec, Pod};
 use zeabur_kube::k8s_openapi::api::storage::v1::StorageClass;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_kube::{Cluster, ClusterError, ClusterExt as _, ResourceRef, WriteRequest};
+use zeabur_model::ObjectReference;
 use zeabur_modules::databases::PROVIDERS;
 use zeabur_modules::{Reading, k8up, velero};
 use zeabur_plan::json::{meta_of, read_at};
@@ -37,7 +38,7 @@ use zeabur_plan::{
 };
 
 use super::terminal::{self, Planner};
-use super::{Applied, plan_problem, refusal, refused, write_request};
+use super::{plan_problem, refusal, refused, write_request, written_object};
 use crate::error::{ApiError, get_read, project_read, read_problem};
 use crate::projects::namespace::held_objects;
 use crate::projects::snapshot;
@@ -513,7 +514,7 @@ pub(super) async fn apply(
     cluster: &dyn Cluster,
     project: &str,
     plan: &Plan,
-) -> Result<Vec<Applied>, ApiError> {
+) -> Result<Vec<ObjectReference>, ApiError> {
     let writes: Vec<(zeabur_plan::Target, WriteRequest)> = plan
         .objects
         .iter()
@@ -556,14 +557,11 @@ async fn write_one(
     plan: &Plan,
     target: &zeabur_plan::Target,
     write: &WriteRequest,
-    applied: &mut Vec<Applied>,
+    applied: &mut Vec<ObjectReference>,
 ) -> Result<(), ApiError> {
     match cluster.write(write).await {
         Ok(written) => {
-            applied.push(Applied {
-                target: target.clone(),
-                resource_version: written.resource_version,
-            });
+            applied.push(written_object(project, target, written));
             Ok(())
         }
         Err(error)
