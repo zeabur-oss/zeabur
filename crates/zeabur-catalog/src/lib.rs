@@ -220,8 +220,9 @@ fn install(components: &[Component], facts: &ClusterFacts) -> Option<ComponentRe
 /// Each capability of the catalogue: existing (with the evidence) or not.
 ///
 /// Zeabur reports that an installation is there, without judging it against the catalogue's
-/// settings. A missing capability lists what could be installed, and the one to install. A probe the person may not run
-/// finds nothing, so [`ClusterFacts::unreadable`] tells the interface to say so.
+/// settings. A missing capability lists what could be installed, and the one to install. A probe
+/// the person may not run finds nothing, so [`ClusterFacts::unreadable`] tells the interface to say
+/// so.
 #[must_use]
 pub fn detect(components: &[Component], facts: &ClusterFacts) -> Vec<Capability> {
     let mut capabilities: BTreeMap<String, Capability> = BTreeMap::new();
@@ -451,7 +452,10 @@ mod tests {
             .unwrap();
         assert!(!certificates.existing);
         assert_eq!(certificates.components[0].id, "cert-manager");
-        assert_eq!(install_of(&k3s_defaults(), "certificates").as_deref(), Some("cert-manager"));
+        assert_eq!(
+            install_of(&k3s_defaults(), "certificates").as_deref(),
+            Some("cert-manager")
+        );
         assert_eq!(ingress.install, None);
     }
 
@@ -472,7 +476,10 @@ mod tests {
         };
         assert_eq!(distribution(&facts), Some("kubesolo"));
         assert_eq!(install_of(&facts, "node-updates"), None);
-        assert_eq!(install_of(&facts, "certificates").as_deref(), Some("cert-manager"));
+        assert_eq!(
+            install_of(&facts, "certificates").as_deref(),
+            Some("cert-manager")
+        );
         facts.version = "v1.36.5+k3s1".to_owned();
         assert!(install_of(&facts, "node-updates").is_some());
     }
@@ -519,10 +526,7 @@ mod tests {
         let a_too_new = component("a-too-new", &["k3s"], ">=1.37.0-0");
         let a_rke2 = component("a-rke2", &["rke2"], ">=1.34.0-0");
         let c = component("c", &["k3s"], ">=1.34.0-0");
-        assert_eq!(
-            offered(&[c.clone(), b.clone()]).as_deref(),
-            Some("b")
-        );
+        assert_eq!(offered(&[c.clone(), b.clone()]).as_deref(), Some("b"));
         assert_eq!(
             offered(&[a_too_new.clone(), a_rke2.clone(), c]).as_deref(),
             Some("c")
