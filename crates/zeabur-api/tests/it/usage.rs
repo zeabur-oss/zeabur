@@ -266,14 +266,8 @@ mod tests {
         assert_eq!(shop["displayName"], "Shop");
         // The finished pod reserves nothing; the pod without limits adds none.
         assert_eq!(shop["pods"], 2);
-        assert_eq!(
-            shop["requests"],
-            json!({"cpu": "350m", "memory": "384Mi"})
-        );
-        assert_eq!(
-            shop["limits"],
-            json!({"cpu": "1", "memory": "512Mi"})
-        );
+        assert_eq!(shop["requests"], json!({"cpu": "350m", "memory": "384Mi"}));
+        assert_eq!(shop["limits"], json!({"cpu": "1", "memory": "512Mi"}));
         assert_eq!(shop["unlimited"], json!({"cpu": 1, "memory": 1}));
         assert!(shop.get("usage").is_none(), "unknown, not zero: {shop}");
         let lab = item(&usage, "lab");
