@@ -15,7 +15,6 @@ import { useQuantityFormat } from "@/lib/quantity"
 import {
   deployProblems,
   filterTemplates,
-  generateAll,
   generatedSecrets,
   listed,
   missing,
@@ -188,7 +187,6 @@ function DeployForm({
   const domains = useQuery(clusterQuery).data?.domains ?? {}
   const readme = useQuery(templateReadmeQuery(template.id, locale))
   const [values, setValues] = useState(() => startValues(template))
-  const [generated] = useState(() => generateAll(template))
   const [typedHost, setTypedHost] = useState<string>()
   const [tried, setTried] = useState(false)
   const host = typedHost ?? suggestedHost(template.id, project, domains.suffixes?.[0])
@@ -200,7 +198,7 @@ function DeployForm({
     if (problems.blocked) return
     planner.plan({
       title: t("add.templateDeploy", template.name),
-      changes: templateChanges(template, values, generated, host.trim()),
+      changes: templateChanges(template, values, host.trim()),
       notes: generatedNote(t, template),
     })
   }

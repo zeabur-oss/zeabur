@@ -12084,6 +12084,21 @@ components:
             - s3CredentialsFile
       - type: object
         description: |-
+          New random values for the generated inputs of the template `template` that the Secret
+          holds, made as the catalogue says when the apply runs.
+        required:
+        - template
+        - type
+        properties:
+          template:
+            type: string
+            description: The template's id.
+          type:
+            type: string
+            enum:
+            - generated
+      - type: object
+        description: |-
           Values the server made or got that cannot be read again, such as a GitHub App's private key,
           under `keys`. They travel sealed together, bound to the object, the keys, the person and
           an expiry.

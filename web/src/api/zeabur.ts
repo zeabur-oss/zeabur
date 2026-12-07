@@ -2064,6 +2064,11 @@ export type Fill =
       type: "s3CredentialsFile"
     }
   | {
+      /** The template's id. */
+      template: string
+      type: "generated"
+    }
+  | {
       /** The `stringData` keys. */
       keys: string[]
       /** The sealed values. */

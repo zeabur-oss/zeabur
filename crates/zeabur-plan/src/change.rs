@@ -1499,6 +1499,13 @@ pub enum Fill {
         /// The `stringData` key.
         key: String,
     },
+    /// New random values for the generated inputs of the template `template` that the Secret
+    /// holds, made as the catalogue says when the apply runs.
+    #[serde(rename_all = "camelCase")]
+    Generated {
+        /// The template's id.
+        template: String,
+    },
     /// Values the server made or got that cannot be read again, such as a GitHub App's private key,
     /// under `keys`. They travel sealed together, bound to the object, the keys, the person and
     /// an expiry.

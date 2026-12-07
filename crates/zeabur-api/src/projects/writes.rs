@@ -433,6 +433,7 @@ pub(crate) async fn plan(
     let templates::Opened {
         request: opened,
         placements,
+        generated,
     } = templates::open(
         &catalog,
         &project,
@@ -455,6 +456,13 @@ pub(crate) async fn plan(
         &state.settings,
     )
     .await?;
+    for object in &mut plan.objects {
+        if let Some(template) = object.change.and_then(|c| generated.get(&c)) {
+            object.fill = Some(Fill::Generated {
+                template: template.clone(),
+            });
+        }
+    }
     if creations::creates(&opened) {
         creations::dry_run(cluster.as_ref(), &project, &mut plan).await?;
     }
@@ -568,7 +576,7 @@ async fn apply_writes(
     if class == PlanClass::DeleteProject {
         return project_deletion::apply(&planner, cluster.as_ref(), project, &writes).await;
     }
-    fill(cluster.as_ref(), project, &mut writes).await?;
+    fill(state, cluster.as_ref(), project, &mut writes).await?;
     let applied = write_plan(cluster.as_ref(), project, &writes).await?;
     report_used(state, cluster.as_ref(), &changes.changes, request.via).await;
     Ok(applied)
@@ -669,13 +677,15 @@ fn out_of_scope(
 }
 
 /// Writes into the Secrets of `writes` the values the plan left to the apply: a new deploy key,
-/// and the keys of an S3 destination read as the person.
+/// the keys of an S3 destination read as the person, and new values for a template's generated
+/// inputs.
 ///
 /// # Errors
 ///
-/// What [`deploy_keys::private_key`] and [`s3_destinations::keys`] refuse; `400` for a fill on a
-/// write without `stringData`.
+/// What [`deploy_keys::private_key`], [`s3_destinations::keys`] and
+/// [`templates::generated_values`] refuse; `400` for a fill on a write without `stringData`.
 async fn fill(
+    state: &AppState,
     cluster: &dyn Cluster,
     project: &str,
     writes: &mut [ReviewedWrite],
@@ -693,6 +703,14 @@ async fn fill(
                     (copy.access_key_id.clone(), access),
                     (copy.secret_access_key.clone(), secret),
                 ]
+            }
+            Some(Fill::Generated { template }) => {
+                let keys = reviewed
+                    .write
+                    .string_data_mut()
+                    .map_or_default(|data| data.keys().cloned().collect());
+                let catalog = crate::cluster::catalog::current(state).await.templates;
+                templates::generated_values(&catalog, template, &reviewed.target.name, &keys)?
             }
             Some(Fill::Sealed { .. } | Fill::S3CredentialsFile { .. }) => {
                 return Err(ApiError::from(Problem::new(

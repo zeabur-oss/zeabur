@@ -2712,7 +2712,7 @@ export const zhCN: Messages = {
     `Zeabur 无法确认 ${names} 是否已安装。若未安装，检查变更时会提醒你。`,
   "add.templateNoIssuer":
     "此应用需要 HTTPS，但 Zeabur 尚未指定证书签发者。管理员可以在启动 Zeabur 时用 --cluster-issuer 指定。",
-  "add.templateGenerated": (secrets) => `密码和密钥会在你的浏览器生成，存进机密变量 ${secrets}。`,
+  "add.templateGenerated": (secrets) => `应用时 Zeabur 会生成密码和密钥，存进机密变量 ${secrets}。`,
   "add.templateInputEmpty": "此栏必填。",
   "add.templateInputInvalid": (pattern) => `格式不符（${pattern}）。`,
   "add.templateInputDefault": (value) => `留空时使用 ${value}。`,
