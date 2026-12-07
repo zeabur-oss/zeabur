@@ -47,11 +47,22 @@ mod tests {
             app,
             "POST",
             &format!("{base}/apply"),
-            Some(&json!({"token": planned["token"]})),
+            Some(&json!({"request": request, "writes": planned["writes"]})),
         )
         .await;
         assert_eq!(status, StatusCode::OK, "{done}");
         (planned, done)
+    }
+
+    /// The YAML a plan shows, which never holds a secret.
+    fn shown(planned: &Value) -> String {
+        planned["writes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .flat_map(|w| [&w["beforeYaml"], &w["afterYaml"]])
+            .filter_map(Value::as_str)
+            .collect()
     }
 
     fn add() -> Value {
@@ -88,7 +99,7 @@ mod tests {
         let cluster = alerting();
         let app = app(&cluster);
         let (planned, done) = applied(&app, BASE, &add()).await;
-        assert!(!planned.to_string().contains("very-secret"), "{planned}");
+        assert!(!shown(&planned).contains("very-secret"), "{planned}");
         assert!(!done.to_string().contains("very-secret"), "{done}");
         assert_eq!(
             done["written"],
@@ -123,7 +134,7 @@ mod tests {
             &json!({"op": "events", "name": "ops", "events": ["build-failed"]}),
         )
         .await;
-        assert_eq!(planned["writes"][0]["action"], "patch");
+        assert_eq!(planned["writes"][0]["write"]["type"], "patch");
         let (_, found) = send(&app, "GET", BASE, None).await;
         assert_eq!(found["channels"][0]["events"], json!(["build-failed"]));
 
@@ -135,7 +146,10 @@ mod tests {
         )
         .await;
         assert_eq!(planned["writes"].as_array().unwrap().len(), 1, "{planned}");
-        assert_eq!(planned["writes"][0]["kind"], "VMAlertmanagerConfig");
+        assert_eq!(
+            planned["writes"][0]["target"]["kind"],
+            "VMAlertmanagerConfig"
+        );
         let (planned, _) = applied(
             &app,
             BASE,
@@ -143,9 +157,12 @@ mod tests {
                     "settings": {"kind": "slack", "webhookUrl": "https://hooks.slack.com/services/new-secret"}}),
         )
         .await;
-        assert_eq!(planned["writes"][0]["kind"], "Secret", "{planned}");
-        assert_eq!(planned["writes"][0]["action"], "patch");
-        assert!(!planned.to_string().contains("new-secret"), "{planned}");
+        assert_eq!(
+            planned["writes"][0]["target"]["kind"], "Secret",
+            "{planned}"
+        );
+        assert_eq!(planned["writes"][0]["write"]["type"], "patch");
+        assert!(!shown(&planned).contains("new-secret"), "{planned}");
         let (status, _) = send(
             &app,
             "POST",
@@ -159,7 +176,7 @@ mod tests {
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "the kind stays");
 
         let (planned, _) = applied(&app, BASE, &json!({"op": "test", "name": "ops"})).await;
-        let job = planned["writes"][0]["name"].as_str().unwrap();
+        let job = planned["writes"][0]["target"]["name"].as_str().unwrap();
         assert!(job.starts_with("zeabur-notify-test-ops-"), "{job}");
         assert!(
             planned["writes"][0]["afterYaml"]
@@ -186,13 +203,8 @@ mod tests {
         let cluster = alerting();
         let app = app(&cluster);
         applied(&app, BASE, &add()).await;
-        let (_, planned) = send(
-            &app,
-            "POST",
-            &format!("{BASE}/plan"),
-            Some(&json!({"op": "remove", "name": "ops"})),
-        )
-        .await;
+        let remove = json!({"op": "remove", "name": "ops"});
+        let (_, planned) = send(&app, "POST", &format!("{BASE}/plan"), Some(&remove)).await;
         applied(
             &app,
             BASE,
@@ -203,10 +215,40 @@ mod tests {
             &app,
             "POST",
             &format!("{BASE}/apply"),
-            Some(&json!({"token": planned["token"]})),
+            Some(&json!({"request": remove, "writes": planned["writes"]})),
         )
         .await;
         assert_eq!(status, StatusCode::CONFLICT, "{problem}");
+    }
+
+    #[tokio::test]
+    async fn an_apply_refuses_a_write_a_channel_is_not_made_of() {
+        let cluster = alerting();
+        let app = app(&cluster);
+        let (_, planned) = send(&app, "POST", &format!("{BASE}/plan"), Some(&add())).await;
+        let mut writes = planned["writes"].clone();
+        writes[0]["target"]["namespace"] = json!("other");
+        writes[0]["write"]["body"]["metadata"]["namespace"] = json!("other");
+        let (status, problem) = send(
+            &app,
+            "POST",
+            &format!("{BASE}/apply"),
+            Some(&json!({"request": add(), "writes": writes})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{problem}");
+        let mut writes = planned["writes"].clone();
+        writes[1]["target"] = json!({"apiVersion": "rbac.authorization.k8s.io/v1",
+            "kind": "Role", "plural": "roles", "namespace": "shop", "name": "zeabur-notify-ops"});
+        let (status, problem) = send(
+            &app,
+            "POST",
+            &format!("{BASE}/apply"),
+            Some(&json!({"request": add(), "writes": writes})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{problem}");
+        assert_eq!(cluster.inspect(|s| s.secret_values.len()).unwrap(), 0);
     }
 
     #[tokio::test]
@@ -246,8 +288,9 @@ mod tests {
         };
         assert_eq!(rules(&app).await, "missing");
         let (planned, _) = applied(&app, CLUSTER, &json!({"op": "rules"})).await;
-        assert_eq!(planned["writes"][0]["kind"], "VMRule");
-        assert_eq!(planned["writes"][0]["action"], "create");
+        assert_eq!(planned["writes"][0]["target"]["kind"], "VMRule");
+        assert_eq!(planned["writes"][0]["write"]["type"], "apply");
+        assert_eq!(planned["writes"][0]["beforeYaml"], Value::Null);
         assert_eq!(rules(&app).await, "current");
 
         cluster.update(|s| {
@@ -262,7 +305,7 @@ mod tests {
         });
         assert_eq!(rules(&app).await, "outdated");
         let (planned, _) = applied(&app, CLUSTER, &json!({"op": "rules"})).await;
-        assert_eq!(planned["writes"][0]["action"], "patch");
+        assert!(planned["writes"][0]["beforeYaml"].is_string(), "{planned}");
         assert_eq!(rules(&app).await, "current");
 
         let (status, _) = send(
@@ -357,20 +400,15 @@ mod tests {
             &json!({"op": "events", "name": "ops", "events": ["build-failed"]}),
         )
         .await;
-        let (_, stale) = send(
-            &app,
-            "POST",
-            &format!("{BASE}/plan"),
-            Some(&json!({"op": "events", "name": "ops", "events": ["crash-loop"]})),
-        )
-        .await;
+        let stale_request = json!({"op": "events", "name": "ops", "events": ["crash-loop"]});
+        let (_, stale) = send(&app, "POST", &format!("{BASE}/plan"), Some(&stale_request)).await;
         applied(&app, BASE, &json!({"op": "test", "name": "ops"})).await;
         applied(&app, BASE, &json!({"op": "remove", "name": "ops"})).await;
         let (status, _) = send(
             &app,
             "POST",
             &format!("{BASE}/apply"),
-            Some(&json!({"token": stale["token"]})),
+            Some(&json!({"request": stale_request, "writes": stale["writes"]})),
         )
         .await;
         assert_ne!(status, StatusCode::OK);

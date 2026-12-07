@@ -4,8 +4,8 @@
 //! | Route | What it does |
 //! |---|---|
 //! | `GET /api/v1/projects/{p}/notifications` | the project's channels and the events they receive, or that alerting is not installed |
-//! | `POST /api/v1/projects/{p}/notifications/plan` | what adding, changing, testing or removing a channel writes, and a token; writes nothing |
-//! | `POST /api/v1/projects/{p}/notifications/apply` | carries out that plan by its token |
+//! | `POST /api/v1/projects/{p}/notifications/plan` | what adding, changing, testing or removing a channel writes; writes nothing |
+//! | `POST /api/v1/projects/{p}/notifications/apply` | writes those writes, as the plan returned them |
 //! | `GET /api/v1/cluster/notifications` | the same for the cluster's channels, in `observability` |
 //! | `POST /api/v1/cluster/notifications/plan` | the same |
 //! | `POST /api/v1/cluster/notifications/apply` | the same |
@@ -14,10 +14,10 @@
 //! Jobs in the namespace decides. A channel is a `VMAlertmanagerConfig` and a Secret. A test is a
 //! Job the alert rules see, so Zeabur never calls Alertmanager and needs no rights of its own.
 //!
-//! The token is sealed, so the webhook URLs and tokens a person types travel in it unreadable; it
-//! binds the person, the namespace, the request and the `resourceVersion` of every object the
-//! plan reads. Apply reads them again, refuses when one moved, dry-runs every write, then
-//! writes. A plan's YAML never holds a secret.
+//! The plan returns its writes and the apply sends them back (see [`crate::writes`]): each patch
+//! tests the `resourceVersion` the plan read, so kube-apiserver refuses a write to an object that
+//! changed since. The apply refuses a write outside the namespace or the kinds a channel is made
+//! of. A plan's YAML never holds a secret.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -32,30 +32,25 @@ use zeabur_core::problem::{Denied, Kind, Problem};
 use zeabur_kube::k8s_openapi::api::batch::v1::Job;
 use zeabur_kube::k8s_openapi::api::core::v1::Secret;
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
-use zeabur_kube::k8s_openapi::jiff::Timestamp;
-use zeabur_kube::{
-    Cluster, ClusterError, ClusterExt as _, DynamicObject, ObjectTarget, Preconditions,
-    ResourceRef, WriteBody, WriteRequest,
-};
+use zeabur_kube::{Cluster, ClusterExt as _, DynamicObject, ResourceRef};
 use zeabur_model::ViewGap;
 use zeabur_modules::alertmanager::{
     self as am, AlertmanagerChannel, AlertmanagerChannelSettings, AlertmanagerEvent,
     ChannelsVerdict, VmAlertmanagerConfig,
 };
+use zeabur_plan::Write;
 
 use crate::error::{ApiError, Problems, get_read, list_read, read_problem};
 use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Person};
-use crate::plan_token::{self as token, TokenError, token_problem};
 use crate::projects::backups::ProviderState;
 use crate::projects::namespace::Permission;
 use crate::views::UnreadableView;
+use crate::writes::{ClusterWrite, WriteTarget};
 
 /// The component Zeabur writes its alert rules with.
 const RULES_COMPONENT: &str = "victoria-metrics";
 
-/// Sealed plans of this module start with this, so no other plan's token opens as one.
-const PREFIX: &str = "n1.";
 /// What a plan's YAML shows for a secret.
 const HIDDEN: &str = "(hidden)";
 
@@ -160,55 +155,20 @@ impl NotificationsPlanRequest {
     }
 }
 
-/// What a write does.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
-pub enum NotificationWriteAction {
-    /// Creates the object.
-    Create,
-    /// Changes it.
-    Patch,
-    /// Deletes it.
-    Delete,
-}
-
-/// One object a plan writes.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct NotificationWrite {
-    /// What it does.
-    pub action: NotificationWriteAction,
-    /// The object's kind.
-    pub kind: String,
-    /// Its name.
-    pub name: String,
-    /// Its namespace.
-    pub namespace: String,
-    /// The object as it is, YAML; absent for a creation and for a Secret.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub before_yaml: Option<String>,
-    /// The object as it will be, YAML, a Secret's values hidden; absent for a deletion.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub after_yaml: Option<String>,
-}
-
-/// A plan, and the token that applies it.
+/// A plan.
 #[derive(Debug, Clone, Serialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
 pub struct NotificationsPlan {
-    /// Send this to `apply` to carry out exactly this plan.
-    pub token: String,
-    /// When the token stops working.
-    pub expires_at: Timestamp,
-    /// The writes, in order; empty when nothing changes.
-    pub writes: Vec<NotificationWrite>,
+    /// The writes, in order; empty when nothing changes. Send them to `apply` unchanged.
+    pub writes: Vec<ClusterWrite>,
 }
 
-/// The token of a plan to apply.
+/// A plan to carry out.
 #[derive(Debug, Clone, Deserialize, ToSchema)]
 pub struct NotificationsApply {
-    /// The token `plan` returned.
-    pub token: String,
+    /// The request the plan was made from.
+    pub request: NotificationsPlanRequest,
+    /// The writes the plan returned.
+    pub writes: Vec<ClusterWrite>,
 }
 
 /// What an apply wrote.
@@ -216,18 +176,6 @@ pub struct NotificationsApply {
 pub struct NotificationsApplied {
     /// The objects written, `Kind/name`.
     pub written: Vec<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct Claims {
-    person: String,
-    groups: Vec<String>,
-    namespace: String,
-    request: NotificationsPlanRequest,
-    versions: BTreeMap<String, String>,
-    job: Option<String>,
-    expires_at: i64,
 }
 
 /// Whose channels: a project's or the cluster's, which receive different events.
@@ -438,21 +386,6 @@ pub(crate) async fn cluster_get(
     .map(Json)
 }
 
-/// One write of a plan. `before` and `shown` are the JSON the plan shows as YAML, and `body` is
-/// what the write sends: these stay `Value`, as the wire format.
-struct Planned {
-    target: ObjectTarget,
-    body: WriteBody,
-    action: NotificationWriteAction,
-    before: Option<Value>,
-    shown: Option<Value>,
-}
-
-struct Computed {
-    versions: BTreeMap<String, String>,
-    writes: Vec<Planned>,
-}
-
 /// Whether `found`, the rule set on the cluster, holds what this Zeabur writes, as the
 /// VictoriaMetrics component's plan judges it with [`engine::holds`].
 fn rules_state(found: Option<&DynamicObject>) -> Result<RulesState, ApiError> {
@@ -488,7 +421,7 @@ async fn rules_writes(
     cluster: &dyn Cluster,
     namespace: &str,
     scope: Scope,
-) -> Result<Computed, ApiError> {
+) -> Result<Vec<ClusterWrite>, ApiError> {
     if scope != Scope::Cluster {
         return Err(invalid(
             "Zeabur's alert rules are the cluster's, not a project's.".to_owned(),
@@ -510,25 +443,14 @@ async fn rules_writes(
             )
         })?;
     let after = value(&rules_object()?)?;
-    let versions = BTreeMap::from([(
-        format!("{}/{}", am::RULES.kind, am::RULES_NAME),
-        version(before.as_ref().map(|o| &o.metadata)),
-    )]);
-    let write = Planned {
-        target: am::RULES.resource().target(namespace, am::RULES_NAME),
-        body: WriteBody::Apply(after.clone()),
-        action: if before.is_some() {
-            NotificationWriteAction::Patch
-        } else {
-            NotificationWriteAction::Create
+    Ok(vec![ClusterWrite::new(
+        WriteTarget::of(&am::RULES.resource(), namespace, am::RULES_NAME),
+        Write::Apply {
+            body: after.clone(),
         },
-        before: before.as_ref().map(value).transpose()?,
-        shown: Some(after),
-    };
-    Ok(Computed {
-        versions,
-        writes: vec![write],
-    })
+        before.as_ref().map(value).transpose()?.as_ref(),
+        Some(&after),
+    )])
 }
 
 fn version(object: Option<&ObjectMeta>) -> String {
@@ -575,20 +497,19 @@ fn delete(
     resource: &ResourceRef,
     namespace: &str,
     meta: &ObjectMeta,
-    before: Option<Value>,
-) -> Planned {
-    Planned {
-        target: resource.target(namespace, meta.name.as_deref().unwrap_or_default()),
-        body: WriteBody::Delete(Preconditions {
-            uid: meta.uid.clone(),
-            resource_version: meta.resource_version.clone(),
-            grace_period_seconds: None,
-            foreground: false,
-        }),
-        action: NotificationWriteAction::Delete,
-        before,
-        shown: None,
-    }
+    before: Option<&Value>,
+) -> ClusterWrite {
+    let mut write = ClusterWrite::delete(
+        WriteTarget::of(
+            resource,
+            namespace,
+            meta.name.as_deref().unwrap_or_default(),
+        ),
+        meta.uid.clone(),
+        meta.resource_version.clone(),
+    );
+    write.before_yaml = before.and_then(crate::writes::yaml);
+    write
 }
 
 fn create(
@@ -596,15 +517,9 @@ fn create(
     namespace: &str,
     name: &str,
     body: Value,
-    shown: Value,
-) -> Planned {
-    Planned {
-        target: resource.target(namespace, name),
-        body: WriteBody::Create(body),
-        action: NotificationWriteAction::Create,
-        before: None,
-        shown: Some(shown),
-    }
+    shown: &Value,
+) -> ClusterWrite {
+    ClusterWrite::create(WriteTarget::of(resource, namespace, name), body, shown)
 }
 
 /// The channel Zeabur made under `name`, or why it cannot be changed.
@@ -644,8 +559,7 @@ impl Add<'_> {
         &self,
         configs: &[VmAlertmanagerConfig],
         secret_exists: bool,
-        versions: &mut BTreeMap<String, String>,
-    ) -> Result<Vec<Planned>, ApiError> {
+    ) -> Result<Vec<ClusterWrite>, ApiError> {
         let (namespace, name, settings) = (self.namespace, self.name, self.settings);
         if let Some(problem) = am::problem(name, self.events, self.scope.events(), Some(settings)) {
             return Err(invalid(problem));
@@ -662,7 +576,6 @@ impl Add<'_> {
                 "Secret {object_name} exists; remove it or choose another name."
             )));
         }
-        versions.insert(format!("VMAlertmanagerConfig/{object_name}"), String::new());
         let config = value(&am::config(namespace, name, settings, self.events))?;
         Ok(vec![
             create(
@@ -670,14 +583,14 @@ impl Add<'_> {
                 namespace,
                 &object_name,
                 value(&am::secret(namespace, name, settings, None))?,
-                value(&am::secret(namespace, name, settings, Some(HIDDEN)))?,
+                &value(&am::secret(namespace, name, settings, Some(HIDDEN)))?,
             ),
             create(
                 &am::CONFIGS.resource(),
                 namespace,
                 &object_name,
                 config.clone(),
-                config,
+                &config,
             ),
         ])
     }
@@ -697,8 +610,7 @@ impl Edit<'_> {
         &self,
         configs: &[VmAlertmanagerConfig],
         secret: Option<&Stored>,
-        versions: &mut BTreeMap<String, String>,
-    ) -> Result<Vec<Planned>, ApiError> {
+    ) -> Result<Vec<ClusterWrite>, ApiError> {
         let (namespace, name) = (self.namespace, self.name);
         let object_name = am::object_name(name);
         let object = managed(configs, name)?;
@@ -708,10 +620,6 @@ impl Edit<'_> {
             )));
         }
         let before = value(object)?;
-        versions.insert(
-            format!("VMAlertmanagerConfig/{object_name}"),
-            version(Some(&object.metadata)),
-        );
         if let Some(problem) = am::problem(name, self.events, self.scope.events(), None) {
             return Err(invalid(problem));
         }
@@ -742,20 +650,19 @@ impl Edit<'_> {
                         json!({"op": "add", "path": format!("/data/{key}"),
                                "value": STANDARD.encode(value)})
                     }));
-                    Planned {
-                        target: ResourceRef::of::<Secret>().target(namespace, &object_name),
-                        body: WriteBody::JsonPatch(Value::Array(patch)),
-                        action: NotificationWriteAction::Patch,
-                        before: None,
-                        shown: Some(shown),
-                    }
+                    ClusterWrite::new(
+                        WriteTarget::of(&ResourceRef::of::<Secret>(), namespace, &object_name),
+                        Write::Patch { operations: patch },
+                        None,
+                        Some(&shown),
+                    )
                 }
                 None => create(
                     &ResourceRef::of::<Secret>(),
                     namespace,
                     &object_name,
                     value(&am::secret(namespace, name, &edited.settings, None))?,
-                    shown,
+                    &shown,
                 ),
             });
         }
@@ -769,7 +676,7 @@ impl Edit<'_> {
         object: &VmAlertmanagerConfig,
         before: Value,
         edited: &am::Edited,
-    ) -> Result<Option<Planned>, ApiError> {
+    ) -> Result<Option<ClusterWrite>, ApiError> {
         let object_name = am::object_name(self.name);
         let made = am::config(self.namespace, self.name, &edited.settings, self.events).spec;
         let target_path = format!(
@@ -802,13 +709,12 @@ impl Edit<'_> {
                 .insert(am::TARGET_ANNOTATION.to_owned(), aim.clone());
             patch.push(json!({"op": "add", "path": target_path, "value": aim}));
         }
-        Ok(Some(Planned {
-            target: am::CONFIGS.resource().target(self.namespace, &object_name),
-            body: WriteBody::JsonPatch(Value::Array(patch)),
-            action: NotificationWriteAction::Patch,
-            before: Some(before),
-            shown: Some(value(&changed)?),
-        }))
+        Ok(Some(ClusterWrite::new(
+            WriteTarget::of(&am::CONFIGS.resource(), self.namespace, &object_name),
+            Write::Patch { operations: patch },
+            Some(&before),
+            Some(&value(&changed)?),
+        )))
     }
 }
 
@@ -819,34 +725,30 @@ fn events_writes(
     configs: &[VmAlertmanagerConfig],
     name: &str,
     events: &[AlertmanagerEvent],
-    versions: &mut BTreeMap<String, String>,
-) -> Result<Vec<Planned>, ApiError> {
+) -> Result<Vec<ClusterWrite>, ApiError> {
     if let Some(problem) = am::problem(name, events, scope.events(), None) {
         return Err(invalid(problem));
     }
     let object_name = am::object_name(name);
     let current = managed(configs, name)?;
-    versions.insert(
-        format!("VMAlertmanagerConfig/{object_name}"),
-        version(Some(&current.metadata)),
-    );
     let after = am::with_events(current.clone(), name, events);
     if current.spec == after.spec {
         return Ok(Vec::new());
     }
     let before = value(current)?;
-    Ok(vec![Planned {
-        target: am::CONFIGS.resource().target(namespace, &object_name),
-        body: WriteBody::JsonPatch(json!([
-            {"op": "test", "path": "/metadata/resourceVersion",
-             "value": version(Some(&current.metadata))},
-            {"op": "add", "path": "/spec/route/matchers",
-             "value": after.spec.route.matchers},
-        ])),
-        action: NotificationWriteAction::Patch,
-        before: Some(before),
-        shown: Some(value(&after)?),
-    }])
+    Ok(vec![ClusterWrite::new(
+        WriteTarget::of(&am::CONFIGS.resource(), namespace, &object_name),
+        Write::Patch {
+            operations: vec![
+                json!({"op": "test", "path": "/metadata/resourceVersion",
+                       "value": version(Some(&current.metadata))}),
+                json!({"op": "add", "path": "/spec/route/matchers",
+                       "value": after.spec.route.matchers}),
+            ],
+        },
+        Some(&before),
+        Some(&value(&after)?),
+    )])
 }
 
 async fn compute(
@@ -854,8 +756,8 @@ async fn compute(
     namespace: &str,
     scope: Scope,
     request: &NotificationsPlanRequest,
-    job: Option<&str>,
-) -> Result<Computed, ApiError> {
+    job: &str,
+) -> Result<Vec<ClusterWrite>, ApiError> {
     let configs = configs(cluster, namespace)
         .await?
         .ok_or_else(not_installed)?;
@@ -875,10 +777,6 @@ async fn compute(
             )
         })?
         .map(stored);
-    let mut versions = BTreeMap::from([(
-        format!("Secret/{object_name}"),
-        version(secret.as_ref().map(|s| &s.metadata)),
-    )]);
     let writes = match request {
         NotificationsPlanRequest::Add {
             name,
@@ -892,7 +790,7 @@ async fn compute(
                 events,
                 settings,
             };
-            add.writes(&configs, secret.is_some(), &mut versions)?
+            add.writes(&configs, secret.is_some())?
         }
         NotificationsPlanRequest::Edit {
             name,
@@ -906,22 +804,18 @@ async fn compute(
                 events,
                 settings,
             };
-            edit.writes(&configs, secret.as_ref(), &mut versions)?
+            edit.writes(&configs, secret.as_ref())?
         }
         NotificationsPlanRequest::Events { name, events } => {
-            events_writes(namespace, scope, &configs, name, events, &mut versions)?
+            events_writes(namespace, scope, &configs, name, events)?
         }
         NotificationsPlanRequest::Remove { name } => {
             let config = managed(&configs, name)?;
-            versions.insert(
-                format!("VMAlertmanagerConfig/{object_name}"),
-                version(Some(&config.metadata)),
-            );
             let mut writes = vec![delete(
                 &am::CONFIGS.resource(),
                 namespace,
                 &config.metadata,
-                Some(value(config)?),
+                Some(&value(config)?),
             )];
             writes.extend(
                 secret
@@ -932,36 +826,18 @@ async fn compute(
         }
         NotificationsPlanRequest::Rules => Vec::new(),
         NotificationsPlanRequest::Test { name } => {
-            versions.insert(
-                format!("VMAlertmanagerConfig/{object_name}"),
-                version(Some(&managed(&configs, name)?.metadata)),
-            );
-            let job = job.unwrap_or_default();
+            managed(&configs, name)?;
             let made = value(&am::test_job(namespace, name, job))?;
             vec![create(
                 &ResourceRef::of::<Job>(),
                 namespace,
                 job,
                 made.clone(),
-                made,
+                &made,
             )]
         }
     };
-    Ok(Computed { versions, writes })
-}
-
-/// The YAML view of a raw object the plan shows.
-fn yaml(object: &Value) -> Option<String> {
-    zeabur_graph::manifest::to_yaml(&zeabur_graph::manifest::clean(object)).ok()
-}
-
-fn plan_key(state: &AppState) -> Result<std::sync::Arc<token::PlanKey>, ApiError> {
-    state.plan_key.clone().ok_or_else(|| {
-        ApiError::from(Problem::new(
-            Kind::Internal,
-            "Zeabur could not make a token key when it started, so it cannot plan changes.",
-        ))
-    })
+    Ok(writes)
 }
 
 async fn plan_in(
@@ -969,153 +845,69 @@ async fn plan_in(
     cluster: &dyn Cluster,
     namespace: &str,
     scope: Scope,
-    request: NotificationsPlanRequest,
+    request: &NotificationsPlanRequest,
 ) -> Result<NotificationsPlan, ApiError> {
-    let sealing = plan_key(state)?;
-    let identity = cluster
-        .whoami()
-        .await
-        .map_err(|e| ApiError::from(e.into_problem("your identity")))?;
-    let clock = (state.clock)();
-    let now = clock.as_second();
-    let job = matches!(request, NotificationsPlanRequest::Test { .. })
-        .then(|| am::test_job_name(request.name(), now));
-    let computed = compute(cluster, namespace, scope, &request, job.as_deref()).await?;
-    let expires_at = token::expiry(clock)?;
-    let claims = Claims {
-        person: identity.username,
-        groups: identity.groups,
-        namespace: namespace.to_owned(),
-        request,
-        versions: computed.versions,
-        job,
-        expires_at: expires_at.as_second(),
-    };
-    let token = token::sign_as(&sealing, PREFIX, &claims).map_err(|_random| {
-        ApiError::from(Problem::new(
-            Kind::Internal,
-            "The system random number generator failed, so Zeabur could not seal the plan.",
-        ))
-    })?;
+    let job = am::test_job_name(request.name(), (state.clock)().as_second());
     Ok(NotificationsPlan {
-        token,
-        expires_at,
-        writes: computed
-            .writes
-            .iter()
-            .map(|w| NotificationWrite {
-                action: w.action,
-                kind: w.target.kind.clone(),
-                name: w.target.name.clone(),
-                namespace: w.target.namespace.clone(),
-                before_yaml: w.before.as_ref().and_then(yaml),
-                after_yaml: w.shown.as_ref().and_then(yaml),
-            })
-            .collect(),
+        writes: compute(cluster, namespace, scope, request, &job).await?,
     })
 }
 
-async fn send(cluster: &dyn Cluster, write: &Planned, dry_run: bool) -> Result<(), ApiError> {
-    let request = WriteRequest {
-        target: write.target.clone(),
-        body: write.body.clone(),
-        dry_run,
-    };
-    let verb = match write.action {
-        NotificationWriteAction::Create => "create",
-        NotificationWriteAction::Patch => "patch",
-        NotificationWriteAction::Delete => "delete",
-    };
+/// Why `write` is not one a notifications plan in `namespace` makes for `request`, if it is not.
+fn out_of_scope(
+    namespace: &str,
+    request: &NotificationsPlanRequest,
+    write: &ClusterWrite,
+) -> Option<&'static str> {
     let target = &write.target;
-    cluster
-        .write(&request)
-        .await
-        .map(|_| ())
-        .map_err(|error: ClusterError| {
-            read_problem(
-                error,
-                &format!("{} {} in {}", target.kind, target.name, target.namespace),
-                Denied::new(
-                    verb,
-                    &target.resource().group,
-                    &target.plural,
-                    Some(&target.namespace),
-                    (write.action != NotificationWriteAction::Create)
-                        .then_some(target.name.as_str()),
-                ),
-            )
-        })
+    if target.namespace != namespace {
+        return Some("it is not in this namespace");
+    }
+    let rules = am::RULES.resource();
+    let fits = match &write.write {
+        Write::Apply { .. } => {
+            *request == NotificationsPlanRequest::Rules && target.is(&rules.group, &rules.resource)
+        }
+        Write::Create { .. } if target.is("batch", "jobs") => {
+            matches!(request, NotificationsPlanRequest::Test { .. })
+        }
+        Write::Create { .. } | Write::Patch { .. } | Write::Delete { .. } => {
+            let configs = am::CONFIGS.resource();
+            target.is("", "secrets") || target.is(&configs.group, &configs.resource)
+        }
+        Write::MergePatch { .. } | Write::EphemeralContainers { .. } => false,
+    };
+    (!fits).then_some("a channel is not made of that write")
 }
 
 async fn apply_in(
     state: &AppState,
     cluster: &dyn Cluster,
     namespace: &str,
-    scope: Scope,
-    token: &str,
+    apply: NotificationsApply,
 ) -> Result<NotificationsApplied, ApiError> {
-    let sealing = plan_key(state)?;
-    let claims: Claims = token::open_as(&sealing, PREFIX, token).map_err(token_problem)?;
-    if (state.clock)().as_second() >= claims.expires_at {
-        return Err(token_problem(TokenError::Expired));
+    crate::writes::in_scope(&apply.writes, |w| {
+        out_of_scope(namespace, &apply.request, w)
+    })?;
+    if apply.writes.iter().any(|w| w.fill.is_some()) {
+        return Err(invalid(
+            "A notifications plan fills in no values.".to_owned(),
+        ));
     }
-    if claims.namespace != namespace {
-        return Err(ApiError::from(Problem::new(
-            Kind::BadRequest,
-            "This plan was made for another project.",
-        )));
-    }
-    let identity = cluster
-        .whoami()
-        .await
-        .map_err(|e| ApiError::from(e.into_problem("your identity")))?;
-    if (identity.username.as_str(), identity.groups.as_slice())
-        != (claims.person.as_str(), claims.groups.as_slice())
-    {
-        return Err(ApiError::from(Problem::new(
-            Kind::Forbidden,
-            "Someone else made this plan, or you made it with other group memberships.",
-        )));
-    }
-    let computed = compute(
-        cluster,
-        namespace,
-        scope,
-        &claims.request,
-        claims.job.as_deref(),
-    )
-    .await?;
-    if computed.versions != claims.versions {
-        return Err(ApiError::from(Problem::new(
-            Kind::Changed,
-            "The channel or its Secret changed after the plan was made.",
-        )));
-    }
-    for write in &computed.writes {
-        send(cluster, write, true).await?;
-    }
-    for write in &computed.writes {
-        send(cluster, write, false).await?;
-    }
+    let written = crate::writes::apply(cluster, &apply.writes).await?;
     if matches!(
-        claims.request,
+        apply.request,
         NotificationsPlanRequest::Add { .. }
             | NotificationsPlanRequest::Edit { .. }
             | NotificationsPlanRequest::Events { .. }
     ) {
         crate::used::tell(state, zeabur_telemetry::Feature::NotificationsConfigured);
     }
-    Ok(NotificationsApplied {
-        written: computed
-            .writes
-            .iter()
-            .map(|w| format!("{}/{}", w.target.kind, w.target.name))
-            .collect(),
-    })
+    Ok(NotificationsApplied { written })
 }
 
-/// Works out what adding, changing, testing or removing one of a project's channels writes, and
-/// a token to apply it; writes nothing. Secrets never appear in the answer.
+/// Works out what adding, changing, testing or removing one of a project's channels writes;
+/// writes nothing. Secrets never appear in the answer.
 #[utoipa::path(post, path = "/api/v1/projects/{project}/notifications/plan", tag = "projects",
     operation_id = "planProjectNotifications", request_body = NotificationsPlanRequest,
     params(("project" = crate::rules::ProjectName, Path, description = "The project's namespace")),
@@ -1130,13 +922,13 @@ pub(crate) async fn project_plan(
     Path(project): Path<String>,
     Json(request): Json<NotificationsPlanRequest>,
 ) -> Result<Json<NotificationsPlan>, ApiError> {
-    plan_in(&state, cluster.as_ref(), &project, Scope::Project, request)
+    plan_in(&state, cluster.as_ref(), &project, Scope::Project, &request)
         .await
         .map(Json)
 }
 
-/// Carries out a project's notifications plan by its token: checks it, dry-runs every write,
-/// then writes.
+/// Carries out a project's notifications plan: checks each write is one a channel is made of,
+/// dry-runs every write, then writes.
 #[utoipa::path(post, path = "/api/v1/projects/{project}/notifications/apply", tag = "projects",
     operation_id = "applyProjectNotifications", request_body = NotificationsApply,
     params(("project" = crate::rules::ProjectName, Path, description = "The project's namespace")),
@@ -1151,15 +943,9 @@ pub(crate) async fn project_apply(
     Path(project): Path<String>,
     Json(request): Json<NotificationsApply>,
 ) -> Result<Json<NotificationsApplied>, ApiError> {
-    apply_in(
-        &state,
-        cluster.as_ref(),
-        &project,
-        Scope::Project,
-        &request.token,
-    )
-    .await
-    .map(Json)
+    apply_in(&state, cluster.as_ref(), &project, request)
+        .await
+        .map(Json)
 }
 
 /// Works out what adding, changing, testing or removing one of the cluster's channels writes,
@@ -1181,13 +967,13 @@ pub(crate) async fn cluster_plan(
         cluster.as_ref(),
         am::CLUSTER_NAMESPACE,
         Scope::Cluster,
-        request,
+        &request,
     )
     .await
     .map(Json)
 }
 
-/// Carries out the cluster's notifications plan by its token.
+/// Carries out the cluster's notifications plan.
 #[utoipa::path(post, path = "/api/v1/cluster/notifications/apply", tag = "cluster",
     operation_id = "applyClusterNotifications", request_body = NotificationsApply,
     responses((status = 200, body = NotificationsApplied),
@@ -1200,13 +986,7 @@ pub(crate) async fn cluster_apply(
     Person(cluster): Person,
     Json(request): Json<NotificationsApply>,
 ) -> Result<Json<NotificationsApplied>, ApiError> {
-    apply_in(
-        &state,
-        cluster.as_ref(),
-        am::CLUSTER_NAMESPACE,
-        Scope::Cluster,
-        &request.token,
-    )
-    .await
-    .map(Json)
+    apply_in(&state, cluster.as_ref(), am::CLUSTER_NAMESPACE, request)
+        .await
+        .map(Json)
 }
