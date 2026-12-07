@@ -153,7 +153,17 @@ pub struct Applied {
 }
 
 impl Applied {
-    pub(crate) fn of(target: Target, written: zeabur_kube::Written) -> Self {
+    /// `target` as `written` answers it: a create's object is named by kube-apiserver when its
+    /// body has only a `metadata.generateName`.
+    pub(crate) fn of(mut target: Target, written: zeabur_kube::Written) -> Self {
+        if let Some(name) = written
+            .object
+            .as_ref()
+            .and_then(|o| o.pointer("/metadata/name"))
+            .and_then(Value::as_str)
+        {
+            name.clone_into(&mut target.name);
+        }
         Self {
             target,
             resource_version: written.resource_version,
@@ -560,11 +570,7 @@ async fn apply_writes(
         let plan =
             terminal::compute(&planner, cluster.as_ref(), project, &changes, &made_at).await?;
         let (namespace, zeabur) = planner.writer(&changes, project, cluster.as_ref())?;
-        let writes = reviewed(&plan)
-            .into_iter()
-            .map(|w| with_reviewed_name(w, &request.writes))
-            .collect::<Vec<_>>();
-        return write_plan(zeabur, namespace, &writes).await;
+        return write_plan(zeabur, namespace, &reviewed(&plan)).await;
     }
     let mut writes = request.writes;
     in_scope(cluster.as_ref(), project, &writes).await?;
@@ -575,38 +581,6 @@ async fn apply_writes(
     let applied = write_plan(cluster.as_ref(), project, &writes).await?;
     report_used(state, cluster.as_ref(), &changes.changes, request.via).await;
     Ok(applied)
-}
-
-/// `write`, a tools pod made at apply, under the name of the one in `reviewed` that differs from
-/// it only in the suffix its time of planning gave, so the pod is the one the plan named.
-fn with_reviewed_name(mut write: ReviewedWrite, reviewed: &[ReviewedWrite]) -> ReviewedWrite {
-    let stem = |name: &str| {
-        name.rsplit_once('-')
-            .filter(|(_, suffix)| {
-                suffix.len() == 6 && suffix.bytes().all(|b| b.is_ascii_hexdigit())
-            })
-            .map(|(stem, _)| stem.to_owned())
-    };
-    let Write::Create { body } = &mut write.write else {
-        return write;
-    };
-    let Some(name) = reviewed
-        .iter()
-        .map(|r| &r.target)
-        .find(|t| {
-            t.kind == write.target.kind
-                && stem(&t.name).is_some()
-                && stem(&t.name) == stem(&write.target.name)
-        })
-        .map(|t| t.name.clone())
-    else {
-        return write;
-    };
-    if let Some(field) = body.pointer_mut("/metadata/name") {
-        *field = Value::String(name.clone());
-    }
-    write.target.name = name;
-    write
 }
 
 /// The writes of `plan`, as `apply` takes them back.

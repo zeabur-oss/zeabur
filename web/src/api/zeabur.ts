@@ -4439,12 +4439,10 @@ export type PlanWarning =
       graceSeconds: number
       /** Its image. */
       image: string
-      /** Its namespace. */
+      /** Its namespace. kube-apiserver names the pod when it is created. */
       namespace: string
       /** Who `kubectl` and `helm` act as: the person's user name. */
       person: string
-      /** Its name. */
-      pod: string
     }
   | {
       code: "toolsPodReused"
@@ -4564,7 +4562,10 @@ export type ClusterToolsPlan = {
   expiresAt: string
   /** The namespace of the pod. */
   namespace: string
-  /** The pod it starts, or the one it uses. */
+  /**
+   * The pod it uses, or the start of the name of the pod it starts; kube-apiserver adds the
+   * rest.
+   */
   pod: string
   /** Send this to `apply` to carry out exactly this plan. */
   token: string

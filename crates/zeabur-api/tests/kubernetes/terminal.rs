@@ -111,7 +111,7 @@ async fn sandbox() -> Sandbox {
     .await
 }
 
-async fn plan_and_apply(app: &Router, project: &str, change: Value) -> Value {
+async fn plan_and_apply(app: &Router, project: &str, change: Value) -> (Value, Value) {
     let (status, planned) = send(
         app,
         "POST",
@@ -128,7 +128,7 @@ async fn plan_and_apply(app: &Router, project: &str, change: Value) -> Value {
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{applied}");
-    planned
+    (planned, applied)
 }
 
 /// Asks `uri` until `done` holds of the answer.
@@ -231,7 +231,8 @@ async fn a_debug_container_opens_a_shell_beside_a_container_without_one() {
     let app = app(&sandbox);
     let status_uri = format!("/api/v1/projects/{ns}/pods/paused/debug");
 
-    let planned = plan_and_apply(&app, &ns, json!({"op": "debugContainer", "pod": "paused"})).await;
+    let (planned, _) =
+        plan_and_apply(&app, &ns, json!({"op": "debugContainer", "pod": "paused"})).await;
     let stays = &planned["warnings"][0];
     assert_eq!(stays["code"], "debugContainerStays", "{planned}");
     let name = stays["container"].as_str().unwrap().to_owned();
@@ -261,7 +262,8 @@ async fn a_debug_container_opens_a_shell_beside_a_container_without_one() {
         "the target's processes are in sight: {shown}"
     );
 
-    let again = plan_and_apply(&app, &ns, json!({"op": "debugContainer", "pod": "paused"})).await;
+    let (again, _) =
+        plan_and_apply(&app, &ns, json!({"op": "debugContainer", "pod": "paused"})).await;
     assert_eq!(again["objects"], json!([]));
     assert_eq!(again["warnings"][0]["code"], "debugContainerReused");
 }
@@ -273,9 +275,12 @@ async fn kubectl_in_a_tools_pod_acts_as_the_person_and_the_pod_goes_after() {
     let terminals = terminals().await;
     let ns = sandbox.namespace().to_owned();
     let app = with_terminals(&sandbox, &terminals);
-    let planned = plan_and_apply(&app, &ns, json!({"op": "clusterTools"})).await;
+    let (planned, applied) = plan_and_apply(&app, &ns, json!({"op": "clusterTools"})).await;
     assert!(!planned.to_string().contains(sandbox.token()));
-    let name = planned["warnings"][0]["pod"].as_str().unwrap().to_owned();
+    let name = applied["applied"][0]["target"]["name"]
+        .as_str()
+        .unwrap()
+        .to_owned();
 
     let pods = terminals.admin_api::<Pod>();
     let theirs = Api::<Pod>::namespaced(sandbox.user().kube().clone(), terminals.namespace());

@@ -8855,7 +8855,9 @@ components:
           description: The namespace of the pod.
         pod:
           type: string
-          description: The pod it starts, or the one it uses.
+          description: |-
+            The pod it uses, or the start of the name of the pod it starts; kube-apiserver adds the
+            rest.
         token:
           type: string
           description: Send this to `apply` to carry out exactly this plan.
@@ -16877,7 +16879,6 @@ components:
         description: "The plan creates a tools pod: what runs where, as whom, until when."
         required:
         - namespace
-        - pod
         - image
         - person
         - deadlineSeconds
@@ -16911,13 +16912,10 @@ components:
             description: Its image.
           namespace:
             type: string
-            description: Its namespace.
+            description: Its namespace. kube-apiserver names the pod when it is created.
           person:
             type: string
             description: "Who `kubectl` and `helm` act as: the person's user name."
-          pod:
-            type: string
-            description: Its name.
       - type: object
         description: The person's tools pod still runs; the terminal uses it, and nothing is written.
         required:

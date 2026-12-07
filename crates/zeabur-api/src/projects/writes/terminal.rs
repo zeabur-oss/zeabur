@@ -78,7 +78,7 @@ pub(crate) async fn compute(
             )
             .await
         }
-        Change::ClusterTools => tools(planner, cluster, project, made_at).await,
+        Change::ClusterTools => tools(planner, cluster, project).await,
         _ => Err(ApiError::from(Problem::new(
             Kind::BadRequest,
             "This change is not a terminal's.",
@@ -217,7 +217,6 @@ async fn tools(
     planner: &Planner<'_>,
     cluster: &dyn Cluster,
     project: &str,
-    made_at: &str,
 ) -> Result<Plan, ApiError> {
     let (Some(handoff), Some(zeabur)) = (planner.handoff, planner.zeabur) else {
         return Err(local_mode());
@@ -233,7 +232,6 @@ async fn tools(
         namespace,
         ToolsScope::Project(project),
         &pods,
-        made_at,
     ))
 }
 
@@ -245,7 +243,6 @@ pub(crate) fn tools_plan(
     namespace: &str,
     scope: ToolsScope<'_>,
     pods: &[Pod],
-    made_at: &str,
 ) -> Plan {
     if let Some(pod) = running_tools_pod(pods, planner.person, scope) {
         return plans::tools_pod_reused(namespace, &pod);
@@ -260,6 +257,5 @@ pub(crate) fn tools_plan(
         deadline_seconds: settings.tools_deadline_seconds,
         grace_seconds: i64::try_from(settings.tools_grace.as_secs()).unwrap_or(i64::MAX),
         resources: &settings.tools_resources,
-        made_at,
     })
 }

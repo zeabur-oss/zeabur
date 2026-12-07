@@ -9,3 +9,4 @@ default: patch
 - When the answer to a write is lost, the problem names that write as unknown instead of guessing whether it was written.
 - Each write that was applied now reports its uid and generation along with its resourceVersion.
 - `POST /api/v1/projects/{project}/apply` takes `changes` and `writes` instead of `token`. The plan answer has no `token` or `expiresAt`.
+- kube-apiserver now names a new tools pod. The plan shows the start of its name, and the apply answer gives the full name. The `toolsPod` warning has no `pod` field.

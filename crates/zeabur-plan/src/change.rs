@@ -1541,10 +1541,8 @@ pub enum Warning {
     /// The plan creates a tools pod: what runs where, as whom, until when.
     #[serde(rename_all = "camelCase")]
     ToolsPod {
-        /// Its namespace.
+        /// Its namespace. kube-apiserver names the pod when it is created.
         namespace: String,
-        /// Its name.
-        pod: String,
         /// Its image.
         image: String,
         /// Who `kubectl` and `helm` act as: the person's user name.

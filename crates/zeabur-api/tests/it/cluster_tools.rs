@@ -110,11 +110,20 @@ mod tests {
         assert_eq!(kinds, ["Pod"]);
         assert_eq!(planned["warnings"][0]["code"], "toolsPod");
         assert_eq!(planned["warnings"][0]["namespace"], NAMESPACE);
-        let name = planned["pod"].as_str().unwrap().to_owned();
+        let prefix = planned["pod"].as_str().unwrap().to_owned();
+        assert!(
+            prefix.ends_with('-'),
+            "kube-apiserver names the pod: {prefix}"
+        );
 
         let (status, applied) = apply(&app, &planned).await;
         assert_eq!(status, StatusCode::OK, "{applied}");
-        assert_eq!(applied, json!({"pod": name, "namespace": NAMESPACE}));
+        assert_eq!(applied["namespace"], NAMESPACE);
+        let name = applied["pod"].as_str().unwrap().to_owned();
+        assert!(
+            name.len() > prefix.len() && name.starts_with(&prefix),
+            "{name}"
+        );
         assert_eq!(
             cluster.inspect(|s| s.writes.len()),
             Some(0),

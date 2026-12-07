@@ -341,37 +341,6 @@ mod tests {
         assert_eq!(tools["available"], false);
     }
 
-    /// Given time passes between the plan and its apply, when the tools pod is applied, then the
-    /// pod made is the one the plan named.
-    #[tokio::test]
-    async fn the_tools_pod_applied_later_is_the_one_the_plan_named() {
-        static SECONDS: std::sync::atomic::AtomicI64 =
-            std::sync::atomic::AtomicI64::new(1_792_540_800);
-        fn ticking() -> zeabur_kube::k8s_openapi::jiff::Timestamp {
-            let now = SECONDS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-            zeabur_kube::k8s_openapi::jiff::Timestamp::from_second(now).unwrap()
-        }
-        let cluster = cluster();
-        let zeabur = zeabur();
-        let app = TestApi::new(&cluster)
-            .signed_in(TOKEN)
-            .with_settings(settings())
-            .with_terminals(&zeabur)
-            .with_clock(ticking)
-            .router();
-        let (status, planned) = plan(&app, json!({"op": "clusterTools"})).await;
-        assert_eq!(status, StatusCode::OK, "{planned}");
-        let name = planned["warnings"][0]["pod"].as_str().unwrap().to_owned();
-        let (status, applied) = apply(&app, json!({"op": "clusterTools"}), &planned).await;
-        assert_eq!(status, StatusCode::OK, "{applied}");
-        assert_eq!(
-            applied["applied"][0]["target"]["name"],
-            name.as_str(),
-            "{applied}"
-        );
-        assert!(stored_pod(&zeabur, TERMINALS, &name).is_some());
-    }
-
     #[tokio::test]
     async fn the_token_reaches_the_tools_pod_only_through_standard_input() {
         let cluster = cluster();
@@ -386,10 +355,23 @@ mod tests {
         assert_eq!(tools["person"], "alice@example.com");
         assert_eq!(tools["deadlineSeconds"], 1800);
         assert!(tools["credentialExpiresAt"].is_string());
-        let name = tools["pod"].as_str().unwrap().to_owned();
+        let metadata = &planned["objects"][0]["write"]["body"]["metadata"];
+        assert!(
+            metadata["name"].is_null(),
+            "kube-apiserver names the pod: {metadata}"
+        );
+        let prefix = metadata["generateName"].as_str().unwrap().to_owned();
 
         let (status, applied) = apply(&app, json!({"op": "clusterTools"}), &planned).await;
         assert_eq!(status, StatusCode::OK, "{applied}");
+        let name = applied["applied"][0]["target"]["name"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        assert!(
+            name.len() > prefix.len() && name.starts_with(&prefix),
+            "{name}"
+        );
         let created = stored_pod(&zeabur, TERMINALS, &name).unwrap();
         assert_eq!(
             created["metadata"]["annotations"]["zeabur.com/tools-project"],
