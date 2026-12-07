@@ -589,7 +589,8 @@ mod tests {
         };
         assert_eq!(
             body,
-            &zeabur_model::kernel::isolation::project_policy("my-app")
+            &serde_json::to_value(zeabur_model::kernel::isolation::project_policy("my-app"))
+                .unwrap()
         );
         // Without the label nothing tells which namespaces to let in: no policy.
         let unlabelled = create("my-app", None, None).unwrap();

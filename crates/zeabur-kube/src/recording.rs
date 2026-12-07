@@ -227,6 +227,7 @@ impl<C: Cluster> Cluster for Recording<C> {
         self.inner.served_resources()
     }
 
+    /// Edge: passes the port's answer on, of any kind.
     fn list_objects<'a>(
         &'a self,
         resource: &'a ResourceRef,
@@ -293,6 +294,7 @@ impl<C: Cluster> Cluster for Recording<C> {
         self.inner.list_labelled(resource, namespace, key, value)
     }
 
+    /// Edge: passes the port's answer on, of any kind.
     fn get_object<'a>(
         &'a self,
         resource: &'a ResourceRef,

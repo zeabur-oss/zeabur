@@ -45,8 +45,9 @@ impl<'de> Deserialize<'de> for Keys {
 }
 
 impl Keys {
-    /// The `data` of a Secret read without values: its keys with empty values, as wire JSON (an
-    /// edge).
+    /// The `data` of a Secret read without values: its keys with empty values.
+    ///
+    /// Edge: the body of the [`DynamicObject`] the generic read path answers.
     fn emptied(self) -> serde_json::Value {
         serde_json::Value::Object(
             self.0
@@ -72,6 +73,8 @@ struct SlimSecret {
     immutable: Option<bool>,
 }
 
+/// Edge: the generic read path answers a [`DynamicObject`] for every kind; a Secret's has only
+/// the fields read here.
 impl From<SlimSecret> for DynamicObject {
     fn from(secret: SlimSecret) -> Self {
         let mut metadata = secret.metadata;
@@ -101,6 +104,8 @@ impl From<SlimSecret> for DynamicObject {
 }
 
 /// The Secrets of a LIST answer, without their values.
+///
+/// Edge: the generic read path answers [`DynamicObject`]s.
 pub(crate) fn list(body: &[u8]) -> Result<Vec<DynamicObject>, ClusterError> {
     #[derive(Deserialize)]
     struct Items {
@@ -119,6 +124,8 @@ pub(crate) fn list(body: &[u8]) -> Result<Vec<DynamicObject>, ClusterError> {
 }
 
 /// The Secret of a GET answer, without its values.
+///
+/// Edge: the generic read path answers a [`DynamicObject`].
 pub(crate) fn one(body: &[u8]) -> Result<DynamicObject, ClusterError> {
     serde_json::from_slice::<SlimSecret>(body)
         .map(DynamicObject::from)

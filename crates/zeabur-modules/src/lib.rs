@@ -109,6 +109,9 @@ pub struct HttpApi {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Reading<R> {
     /// The objects read.
+    ///
+    /// Edge: a module reads any kind through the generic list path; each object is read as its kind
+    /// alone, so one that does not read is named.
     Objects(Vec<DynamicObject>),
     /// The component's API is not served; `R` is the caller's record of it.
     NotInstalled(R),
@@ -187,6 +190,8 @@ impl NotReadable {
 
 /// `object` as the typed kind `K`, or why it is not one.
 ///
+/// Edge: the one step from an object of any kind to its typed kind.
+///
 /// # Errors
 ///
 /// When `object` does not match the definition of `K`, such as a missing required field.
@@ -210,6 +215,8 @@ impl From<NotReadable> for zeabur_kube::ClusterError {
 }
 
 /// Each of `objects` as the typed kind `K`.
+///
+/// Edge: the one step from objects of any kind to their typed kind.
 ///
 /// # Errors
 ///
@@ -240,6 +247,8 @@ pub(crate) fn filled(value: Option<&String>) -> Option<String> {
 
 /// The `status.conditions` of a custom resource, as its controller writes them; none when its
 /// `status` does not read as conditions.
+///
+/// Edge: the kstatus generic rule reads the `status.conditions` of any custom resource.
 #[must_use]
 pub fn conditions(object: &DynamicObject) -> Vec<Condition> {
     generic_status(object).map_or_else(Vec::new, |status| status.conditions)
@@ -247,12 +256,15 @@ pub fn conditions(object: &DynamicObject) -> Vec<Condition> {
 
 /// The kstatus readiness of a custom resource by the generic rule ([`readiness::generic`]); none
 /// when its `status` does not read as conditions.
+///
+/// Edge: the kstatus generic rule reads the `status.conditions` of any custom resource.
 #[must_use]
 pub fn readiness(object: &DynamicObject) -> Option<Readiness> {
     let status = generic_status(object)?;
     Some(readiness::generic(&object.metadata, &status).readiness)
 }
 
+/// Edge: the kstatus generic rule reads the `status` of any custom resource.
 fn generic_status(object: &DynamicObject) -> Option<GenericStatus> {
     object.data.get("status").map_or_else(
         || Some(GenericStatus::default()),

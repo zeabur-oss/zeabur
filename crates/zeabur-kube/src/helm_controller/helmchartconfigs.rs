@@ -40,6 +40,7 @@ pub struct HelmChartConfigSpec {
         rename = "serverSide"
     )]
     pub server_side: Option<HelmChartConfigServerSide>,
+    /// Edge: the free-form values of a Helm chart.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub values: Option<serde_json::Value>,
     #[serde(

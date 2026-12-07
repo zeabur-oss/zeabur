@@ -157,6 +157,7 @@ pub struct Schedule {
     /// backup spec and backend.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(value_type = Option<Object>)]
+    // Edge: the object is the provider's own kind, sent for the run as it is.
     pub run_now: Option<Value>,
     /// The provider's object, when this schedule is one: a K8up, Velero or CloudNativePG
     /// schedule.

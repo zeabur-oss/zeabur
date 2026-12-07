@@ -57,6 +57,9 @@ const fn state(phase: Option<&Phase>, members: i64) -> State {
 ///
 /// A store with no status yet is starting.
 ///
+/// Edge: takes an object of the generic list ([`crate::Reading::Objects`]) and reads it as its
+/// kind, so one that does not read is named.
+///
 /// # Errors
 ///
 /// When the object does not read as its kind: a missing `spec`, a field of
@@ -140,7 +143,7 @@ pub fn database(namespace: &str, store: &DynamicObject) -> Result<Database, NotR
         created_at: store.metadata.creation_timestamp.as_ref().map(|t| t.0),
         object: databases::written(store),
         pods: Vec::new(),
-        restored: databases::restored(store),
+        restored: databases::restored(&store.metadata),
         unmanaged: false,
         errors: Vec::new(),
         name,

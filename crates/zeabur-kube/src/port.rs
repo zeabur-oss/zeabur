@@ -42,6 +42,8 @@ pub type LogLines = Pin<Box<dyn Stream<Item = Result<String, ClusterError>> + Se
 
 /// The states of one object, as [`Cluster::watch_object`] follows it: `None` while it does not
 /// exist.
+///
+/// Edge: the object is of any kind.
 pub type ObjectStates<'a> =
     Pin<Box<dyn Stream<Item = Result<Option<DynamicObject>, ClusterError>> + Send + 'a>>;
 
@@ -246,6 +248,8 @@ pub trait Cluster: Send + Sync {
 
     /// The objects of `resource` in `namespace` (every namespace when `None`); `None` when its
     /// API is not installed. A Secret's values are hidden ([`crate::objects`]).
+    ///
+    /// Edge: `resource` is any kind the cluster serves.
     fn list_objects<'a>(
         &'a self,
         resource: &'a ResourceRef,
@@ -314,6 +318,8 @@ pub trait Cluster: Send + Sync {
     /// One object of `resource`; `None` when its API is not installed, a `404` error when the
     /// object does not exist ([`ClusterExt::find_object`] makes that `None` too). A Secret's
     /// values are hidden ([`crate::objects`]). `resource.kind` may be empty.
+    ///
+    /// Edge: `resource` is any kind the cluster serves.
     fn get_object<'a>(
         &'a self,
         resource: &'a ResourceRef,
@@ -394,6 +400,8 @@ pub trait ClusterExt: Cluster {
     }
 
     /// The objects of a built-in kind as [`DynamicObject`]s, as [`Cluster::list_raw`] reads them.
+    ///
+    /// Edge: for a caller that reads each object alone, so one that does not read is named.
     fn list_kind(
         &self,
         resource: &ResourceRef,
@@ -403,6 +411,8 @@ pub trait ClusterExt: Cluster {
     }
 
     /// [`Cluster::get_object`], with an object that does not exist as `None`.
+    ///
+    /// Edge: `resource` is any kind the cluster serves.
     fn find_object(
         &self,
         resource: &ResourceRef,
@@ -495,6 +505,8 @@ impl RawList {
 
     /// The objects as [`DynamicObject`]s. A Secret's values are hidden.
     ///
+    /// Edge: the list is of any kind.
+    ///
     /// # Errors
     /// [`ClusterError::Decode`] when the body is not a list of objects.
     pub fn objects(&self) -> Result<Vec<DynamicObject>, ClusterError> {
@@ -505,6 +517,8 @@ impl RawList {
     }
 
     /// The body of a LIST of `objects`, as the in-memory cluster answers.
+    ///
+    /// Edge: the objects are of any kind.
     ///
     /// # Errors
     /// [`ClusterError::Decode`] when an object cannot be written out.
@@ -667,8 +681,9 @@ impl ObjectTarget {
     }
 }
 
-/// How a write changes its object. Each body is the JSON that goes on the wire (an object, a
-/// patch), an edge.
+/// How a write changes its object.
+///
+/// Edge: each body is the JSON that goes on the wire, an object of any kind or a patch.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum WriteBody {
     /// A new object, `apiVersion`, `kind` and `metadata` included, created with `POST` to its
@@ -777,8 +792,10 @@ pub struct Written {
     pub generation: Option<i64>,
     /// The object's `metadata.uid` after the write.
     pub uid: Option<String>,
-    /// The object as kube-apiserver answered (wire JSON, an edge), with its defaults and
-    /// admission's changes; `None` for a delete.
+    /// The object as kube-apiserver answered, with its defaults and admission's changes; `None`
+    /// for a delete.
+    ///
+    /// Edge: the object is of any kind.
     pub object: Option<serde_json::Value>,
     /// The text of each `Warning` header of the answer, a dry run's too: what Pod Security
     /// admission, a deprecated API or a `ValidatingAdmissionPolicy` says about a write it allows.

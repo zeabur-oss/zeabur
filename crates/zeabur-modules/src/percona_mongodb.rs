@@ -122,6 +122,9 @@ fn s3_store(name: &str, storage: &Storage, enabled: bool, retention: Option<Stri
 ///
 /// An object that does not read can still say whose it is, and stays as a row that does not read.
 /// One that does not say belongs to no cluster.
+///
+/// Edge: takes an object of the generic list ([`crate::Reading::Objects`]) and reads it as its
+/// kind, so one that does not read is named. One that does not read can still say whose it is.
 fn run(object: &DynamicObject, name: &str, target: &Target) -> Option<Run> {
     let parsed = try_parsed::<PerconaServerMongoDBBackup>(object);
     let cluster = parsed.as_ref().map_or_else(
@@ -166,6 +169,9 @@ fn run(object: &DynamicObject, name: &str, target: &Target) -> Option<Run> {
 }
 
 /// The cluster's backups: where they go, the scheduled tasks, and the newest twenty runs.
+///
+/// Edge: takes the generic list ([`crate::Reading::Objects`]); each object reads alone, so one that
+/// does not read is named.
 fn backups_of(
     namespace: &str,
     cluster: &DynamicObject,
@@ -280,6 +286,9 @@ const OPERATOR_USERS_SECRET: &str = "percona-server-mongodb-users";
 ///
 /// A cluster with no status yet is starting. A backup that does not read is a run that says so.
 ///
+/// Edge: takes an object of the generic list ([`crate::Reading::Objects`]) and reads it as its
+/// kind, so one that does not read is named.
+///
 /// # Errors
 ///
 /// When the cluster does not read as its kind: a missing `spec`, a replica set without `size`, a
@@ -363,7 +372,7 @@ pub fn database(
         created_at: cluster.metadata.creation_timestamp.as_ref().map(|t| t.0),
         object: databases::written(cluster),
         pods: Vec::new(),
-        restored: databases::restored(cluster),
+        restored: databases::restored(&cluster.metadata),
         unmanaged: false,
         errors: Vec::new(),
         name,

@@ -271,7 +271,9 @@ struct TableColumn {
     name: String,
 }
 
-/// A row of a `meta.k8s.io` Table; its cells are whatever the printer columns hold, an edge.
+/// A row of a `meta.k8s.io` Table.
+///
+/// Edge: its cells are whatever the printer columns hold.
 #[derive(serde::Deserialize)]
 struct TableRow {
     cells: Option<Vec<serde_json::Value>>,
@@ -287,6 +289,8 @@ struct RowObject {
 /// Reads a `meta.k8s.io/v1` Table of Secrets: the `Type` and `Data` columns and each row's
 /// metadata, with the last-applied annotation hidden ([`crate::objects`]), since it may hold
 /// the values. Anything else in the answer is ignored.
+///
+/// Edge: a Table's cells are free-form; the two read here are a string and a number.
 fn parse_secret_table(body: &[u8]) -> Result<Vec<SecretSummary>, ClusterError> {
     let table: SecretTable =
         serde_json::from_slice(body).map_err(|e| ClusterError::Decode(e.to_string()))?;
@@ -840,6 +844,7 @@ impl Cluster for UserClient {
         })
     }
 
+    /// Edge: any kind the cluster serves.
     fn list_objects<'a>(
         &'a self,
         resource: &'a ResourceRef,
@@ -922,6 +927,7 @@ impl Cluster for UserClient {
         })
     }
 
+    /// Edge: any kind the cluster serves.
     fn get_object<'a>(
         &'a self,
         resource: &'a ResourceRef,

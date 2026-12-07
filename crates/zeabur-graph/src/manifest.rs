@@ -63,6 +63,9 @@ const METADATA_ORDER: [&str; 4] = ["name", "namespace", "labels", "annotations"]
 /// Top-level fields first, in this order.
 const TOP_ORDER: [&str; 3] = ["apiVersion", "kind", "metadata"];
 
+/// Whether `object` is a core `v1` Secret.
+///
+/// Edge: `object` is an object of any kind, as JSON.
 fn is_secret(object: &Value) -> bool {
     object.get("kind").and_then(Value::as_str) == Some("Secret")
         && object.get("apiVersion").and_then(Value::as_str) == Some("v1")
@@ -70,6 +73,8 @@ fn is_secret(object: &Value) -> bool {
 
 /// The object without server bookkeeping and with a Secret's values hidden (see the module
 /// documentation).
+///
+/// Edge: `object` is an object of any kind, kept whole except for the fields left out.
 #[must_use]
 pub fn clean(object: &Value) -> Value {
     let mut out = trim(object);
@@ -89,6 +94,8 @@ pub fn clean(object: &Value) -> Value {
 
 /// The object without server bookkeeping; a Secret keeps its values (see the module
 /// documentation).
+///
+/// Edge: `object` is an object of any kind, kept whole except for the fields left out.
 #[must_use]
 pub fn trim(object: &Value) -> Value {
     let mut out = object.clone();
@@ -125,12 +132,15 @@ pub fn trim(object: &Value) -> Value {
 }
 
 /// A map whose first keys come in a given order, the rest alphabetically.
+///
+/// Edge: the map is an object of any kind, written as it is.
 struct Ordered<'a> {
     map: &'a Map<String, Value>,
     first: &'a [&'a str],
     metadata: bool,
 }
 
+/// Edge: writes the object of any kind that [`Ordered`] holds.
 impl Serialize for Ordered<'_> {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         let mut out = serializer.serialize_map(Some(self.map.len()))?;
@@ -167,6 +177,8 @@ impl Serialize for Ordered<'_> {
 }
 
 /// The object as YAML, [`trim`]med and in a fixed order (see the module documentation).
+///
+/// Edge: `object` is an object of any kind, written as it is.
 ///
 /// # Errors
 ///

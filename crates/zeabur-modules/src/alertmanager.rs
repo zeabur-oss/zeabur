@@ -1013,6 +1013,8 @@ pub fn with_events(
 
 /// The `VMAlertmanagerConfig` that `object` holds, the cluster port's answer for a custom resource.
 ///
+/// Edge: the cluster port answers a custom resource as a [`DynamicObject`].
+///
 /// # Errors
 ///
 /// When `object` does not read as one, such as a config without its route.

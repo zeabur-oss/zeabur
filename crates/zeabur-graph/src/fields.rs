@@ -7,6 +7,8 @@
 //!
 //! [k8s-ssa-fields]: https://kubernetes.io/docs/reference/using-api/server-side-apply/#field-management
 
+use k8s_openapi::apimachinery::pkg::apis::meta::v1::ManagedFieldsEntry;
+use serde::Deserialize;
 use serde_json::Value;
 
 /// One step of a field path, in `managedFields` terms.
@@ -14,8 +16,9 @@ use serde_json::Value;
 pub enum Step {
     /// A field (`f:<name>`).
     Field(String),
-    /// The entry of a keyed list whose fields equal these (`k:{…}`), as the JSON object the
-    /// `fieldsV1` key holds: an edge.
+    /// The entry of a keyed list whose fields equal these (`k:{…}`).
+    ///
+    /// Edge: the JSON object the free-form `fieldsV1` key holds.
     Key(Value),
 }
 
@@ -32,6 +35,7 @@ impl Step {
         Self::Key(serde_json::json!({ "name": name }))
     }
 
+    /// Edge: a `k:` token holds free-form JSON.
     fn matches(&self, token: &str) -> bool {
         match self {
             Self::Field(name) => token.strip_prefix("f:") == Some(name.as_str()),
@@ -43,30 +47,42 @@ impl Step {
     }
 }
 
-/// The managers that own `path` or anything under it, sorted and without duplicates. `object`
-/// is the plan's working object, an edge that stays JSON.
+/// The managers that own `path` or anything under it, sorted and without duplicates.
+///
+/// Edge: `object` is the plan's working object, which stays JSON; its `managedFields` read as
+/// k8s-openapi's entries.
 #[must_use]
 pub fn owners(object: &Value, path: &[Step]) -> Vec<String> {
-    let mut managers: Vec<String> = object
-        .pointer("/metadata/managedFields")
-        .and_then(Value::as_array)
+    #[derive(Deserialize)]
+    struct Object {
+        #[serde(default)]
+        metadata: Metadata,
+    }
+    #[derive(Default, Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Metadata {
+        #[serde(default)]
+        managed_fields: Vec<ManagedFieldsEntry>,
+    }
+    let entries = Object::deserialize(object).map_or_default(|o| o.metadata.managed_fields);
+    let mut managers: Vec<String> = entries
         .into_iter()
-        .flatten()
         .filter(|entry| {
             entry
-                .get("fieldsV1")
-                .is_some_and(|fields| reaches(fields, path))
+                .fields_v1
+                .as_ref()
+                .is_some_and(|fields| reaches(&fields.0, path))
         })
-        .filter_map(|entry| entry.get("manager").and_then(Value::as_str))
-        .map(str::to_owned)
+        .filter_map(|entry| entry.manager)
         .collect();
     managers.sort();
     managers.dedup();
     managers
 }
 
-/// Whether the trie `fields` contains `path`. `fields` is a `fieldsV1` value, which Kubernetes
-/// defines as free-form JSON: an edge.
+/// Whether the trie `fields` contains `path`.
+///
+/// Edge: `fields` is a `fieldsV1` value, which Kubernetes defines as free-form JSON.
 #[must_use]
 pub fn reaches(fields: &Value, path: &[Step]) -> bool {
     let Some((step, rest)) = path.split_first() else {

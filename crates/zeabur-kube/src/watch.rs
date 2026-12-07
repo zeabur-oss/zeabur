@@ -68,6 +68,8 @@ fn failed(error: watcher::Error) -> ClusterError {
 }
 
 /// `object` without a Secret's values ([`crate::objects`]).
+///
+/// Edge: `object` is of any kind; only a Secret changes.
 fn hidden(secret: bool, object: DynamicObject) -> Result<DynamicObject, ClusterError> {
     if !secret {
         return Ok(object);

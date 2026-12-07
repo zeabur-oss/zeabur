@@ -47,12 +47,18 @@ pub struct HttpRoute {
     /// does stops.
     pub errors: Vec<Status>,
     /// The object as listed, with every field it has. A plan writes on it.
+    ///
+    /// Edge: the route as the cluster serves it, which may hold fields of a newer or experimental
+    /// channel; a write keeps them unchanged.
     pub raw: Value,
 }
 
 impl HttpRoute {
     /// The route `object` is. A spec or a status that does not read (a `hostnames` that is a
     /// string) is left out and named in [`HttpRoute::errors`]; the other part still reads.
+    ///
+    /// Edge: `object` is the route as listed, kept as [`HttpRoute::raw`]; its name is read before
+    /// its `metadata` reads, so an error can name it.
     ///
     /// # Errors
     ///
@@ -89,6 +95,8 @@ impl HttpRoute {
 
     /// A copy with `metadata` in place of its own and no status: the spec as listed, with the
     /// fields Zeabur does not read.
+    ///
+    /// Edge: copies the listed `spec` of [`HttpRoute::raw`] unchanged.
     #[must_use]
     pub fn with_metadata(&self, metadata: ObjectMeta) -> Self {
         let raw = serde_json::json!({
@@ -128,6 +136,8 @@ impl HttpRoute {
 }
 
 /// `value` as a `T`; `None` when it is absent or null.
+///
+/// Edge: one top-level field of the listed route, read alone so that the others still read.
 fn part<T: serde::de::DeserializeOwned>(value: Option<&Value>) -> Result<Option<T>, String> {
     match value {
         None | Some(Value::Null) => Ok(None),
@@ -136,6 +146,8 @@ fn part<T: serde::de::DeserializeOwned>(value: Option<&Value>) -> Result<Option<
 }
 
 /// The field `field` of `fields` as a `T`, and an error in `errors` when it does not read.
+///
+/// Edge: `fields` are the top-level fields of the listed route, each read alone.
 fn read<T: serde::de::DeserializeOwned>(
     fields: &serde_json::Map<String, Value>,
     name: &str,
@@ -155,6 +167,7 @@ fn read<T: serde::de::DeserializeOwned>(
 }
 
 impl<'de> Deserialize<'de> for HttpRoute {
+    /// Edge: reads the route as listed, kept whole as [`HttpRoute::raw`].
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         Self::from_value(Value::deserialize(deserializer)?).map_err(serde::de::Error::custom)
     }

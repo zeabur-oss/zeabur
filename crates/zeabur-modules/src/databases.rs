@@ -17,6 +17,7 @@
 //! holds the password is named, so the interface can reveal it as the person when asked.
 
 use k8s_openapi::api::batch::v1::{Job, JobCondition};
+use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use k8s_openapi::apimachinery::pkg::util::intstr::IntOrString;
 use k8s_openapi::jiff::Timestamp;
 use serde::{Deserialize, Serialize};
@@ -62,9 +63,12 @@ pub enum Engine {
 }
 
 /// The objects of a project a provider's databases are read with, by the resource read.
+///
+/// Edge: holds the generic lists ([`crate::Reading::Objects`]) a provider reads its databases with.
 #[derive(Debug, Default)]
 pub struct Objects(Vec<(Read, Vec<DynamicObject>)>);
 
+/// Edge: holds the generic lists ([`crate::Reading::Objects`]) a provider reads its databases with.
 impl Objects {
     /// Adds the objects `read` gave.
     pub fn insert(&mut self, read: Read, objects: Vec<DynamicObject>) {
@@ -95,6 +99,9 @@ pub struct DatabaseProvider {
     pub with: &'static [Read],
     /// One of its databases, in a namespace, from its object and the objects of `with`; an error
     /// when one of them does not read as its kind.
+    ///
+    /// Edge: takes an object of the generic list ([`crate::Reading::Objects`]) and reads it as its
+    /// kind, so one that does not read is named.
     pub database: fn(&str, &DynamicObject, &Objects) -> Result<Database, crate::NotReadable>,
     /// Zeabur shows its databases and edits their YAML, but does not create, delete, back up,
     /// restore or export them.
@@ -517,6 +524,7 @@ pub struct Database {
     /// CPU and memory each member asks for and may use, as written.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(value_type = Option<Object>)]
+    // Edge: shown as the operator stores them, so a quantity keeps its number or string form.
     pub resources: Option<serde_json::Value>,
     /// Where and as whom to connect.
     pub connection: Connection,
@@ -532,6 +540,7 @@ pub struct Database {
     /// The object as written, without `status` and `managedFields`: what an edit (turning
     /// backups on) starts from, so the edit changes only what it adds.
     #[schema(value_type = Object)]
+    // Edge: the object of the provider's kind, as written, for the YAML view and edits.
     pub object: serde_json::Value,
     /// The pods it owns, by name, along owner references; empty when they
     /// cannot be read.
@@ -554,6 +563,9 @@ pub struct Database {
 
 impl Database {
     /// A row for `object`, which `provider` could not read because of `error`.
+    ///
+    /// Edge: takes an object of the generic list ([`crate::Reading::Objects`]) and reads it as its
+    /// kind, so one that does not read is named.
     #[must_use]
     pub fn unreadable(
         provider: &DatabaseProvider,
@@ -661,9 +673,9 @@ impl Database {
     }
 }
 
-/// The backup `object` was restored from, from Zeabur's annotations.
-pub(crate) fn restored(object: &DynamicObject) -> Option<Restored> {
-    let annotations = object.metadata.annotations.as_ref()?;
+/// The backup an object was restored from, from Zeabur's annotations in its `metadata`.
+pub(crate) fn restored(metadata: &ObjectMeta) -> Option<Restored> {
+    let annotations = metadata.annotations.as_ref()?;
     Some(Restored {
         from: annotations.get(RESTORED_FROM)?.clone(),
         backup: annotations.get(RESTORED_BACKUP).cloned(),
@@ -737,6 +749,8 @@ pub(crate) fn quantity(value: &IntOrString) -> Option<String> {
 }
 
 /// `object` without `status` and `managedFields`.
+///
+/// Edge: the object of the provider's kind, as written, for the YAML view and edits.
 pub(crate) fn written(object: &DynamicObject) -> serde_json::Value {
     let mut value = serde_json::to_value(object).unwrap_or_default();
     if let Some(map) = value.as_object_mut() {

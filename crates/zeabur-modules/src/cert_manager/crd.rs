@@ -45,6 +45,8 @@ pub struct Acme {
 #[serde(rename_all = "camelCase")]
 pub struct Solver {
     /// The HTTP-01 solver, kept as written.
+    ///
+    /// Edge: the solver config is shown as written; only its presence is read.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub http01: Option<Value>,
     /// The DNS-01 solver: one entry per provider, plus `cnameStrategy`. A newer cert-manager

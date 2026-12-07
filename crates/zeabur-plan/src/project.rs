@@ -217,7 +217,7 @@ impl Planner<'_> {
             self.objects.push(Working {
                 target: Target::of::<NetworkPolicy>(PROJECT_POLICY),
                 original: None,
-                current: project_policy(&name),
+                current: serde_json::to_value(project_policy(&name)).unwrap_or_default(),
                 operations: Vec::new(),
                 owners: Vec::new(),
                 deleted: false,

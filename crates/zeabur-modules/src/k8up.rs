@@ -51,6 +51,7 @@ pub mod crd;
 
 use std::collections::BTreeMap;
 
+use k8s_openapi::api::core::v1::{LocalObjectReference, PodSecurityContext};
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::{LabelSelector, ObjectMeta};
 use k8s_openapi::jiff::Timestamp;
 use serde_json::Value;
@@ -194,8 +195,8 @@ fn retention(schedule: &K8upSchedule) -> BTreeMap<String, i64> {
 /// and Pod config of the schedule's backups, else the schedule's own.
 struct Inherited {
     backend: Option<Backend>,
-    pod_security_context: Option<Value>,
-    pod_config_ref: Option<Value>,
+    pod_security_context: Option<PodSecurityContext>,
+    pod_config_ref: Option<LocalObjectReference>,
 }
 
 impl Inherited {
@@ -218,6 +219,8 @@ impl Inherited {
 
 /// A `Backup` that runs a `Schedule`'s backup once: its backup spec without the timing, with the
 /// schedule-wide backend, Pod security context and Pod config when the backup has none.
+///
+/// Edge: the `Backup` as JSON, which [`Schedule::run_now`] carries for any provider.
 fn run_now(schedule: &K8upSchedule) -> Result<Value, serde_json::Error> {
     let inherited = Inherited::of(schedule);
     let spec = BackupSpec {
@@ -246,6 +249,8 @@ fn holds(status: Option<&RunStatus>, kind: ConditionType) -> Option<&Condition> 
 }
 
 /// The rows of a `Schedule` that does not read: it may cover any annotated claim.
+///
+/// Edge: the object does not read as a `Schedule`, so only its generic fields are known.
 fn unreadable_schedule(
     namespace: &str,
     object: &DynamicObject,
@@ -265,6 +270,9 @@ fn unreadable_schedule(
 
 /// What K8up's objects of one namespace say about its claims, with every run. An object that does
 /// not read is a row of its own that may cover any annotated claim.
+///
+/// Edge: takes the generic list ([`crate::Reading::Objects`]); each object reads alone, so one that
+/// does not read is named.
 #[must_use]
 pub fn findings(
     namespace: &str,
@@ -334,6 +342,9 @@ pub fn findings(
 }
 
 /// One `Backup` as a run.
+///
+/// Edge: takes an object of the generic list ([`crate::Reading::Objects`]) and reads it as its
+/// kind, so one that does not read is named.
 fn run(namespace: &str, object: &DynamicObject, volumes: &[Volume]) -> Run {
     let name = object.metadata.name.clone().unwrap_or_default();
     let mut row = Run {
@@ -423,6 +434,9 @@ pub struct RestoreView {
 pub const REPLICAS: &str = "zeabur.com/replicas";
 
 /// Each of `objects` that reads as `K`; the others go to `unread`.
+///
+/// Edge: takes the generic list ([`crate::Reading::Objects`]); each object reads alone, so one that
+/// does not read is named.
 fn each<K>(objects: &[DynamicObject], unread: &mut Vec<NotReadable>) -> Vec<K>
 where
     K: kube::Resource + serde::de::DeserializeOwned,
@@ -439,6 +453,9 @@ where
 
 /// The `Schedule` made for `claim` alone, else one whose backups select the claim's label. A
 /// schedule that does not read goes to `unread`: it may be the claim's.
+///
+/// Edge: takes the generic list ([`crate::Reading::Objects`]); each object reads alone, so one that
+/// does not read is named.
 #[must_use]
 pub fn schedule_of(
     schedules: &[DynamicObject],
@@ -468,6 +485,9 @@ pub fn schedule_of(
 
 /// The snapshots of `claim` in the repository of `schedule`, newest first. A snapshot that does
 /// not read goes to `unread`.
+///
+/// Edge: takes the generic list ([`crate::Reading::Objects`]); each object reads alone, so one that
+/// does not read is named.
 #[must_use]
 pub fn snapshots(
     objects: &[DynamicObject],
@@ -504,6 +524,9 @@ pub struct StoredBackup {
 
 /// The claims' backups that `Snapshot` objects list, once per claim and repository. A snapshot
 /// that does not read goes to `unread`: what it holds is not known.
+///
+/// Edge: takes the generic list ([`crate::Reading::Objects`]); each object reads alone, so one that
+/// does not read is named.
 #[must_use]
 pub fn stored(snapshots: &[DynamicObject], unread: &mut Vec<NotReadable>) -> Vec<StoredBackup> {
     let mut out: Vec<StoredBackup> = Vec::new();
@@ -537,6 +560,9 @@ pub fn stored(snapshots: &[DynamicObject], unread: &mut Vec<NotReadable>) -> Vec
 
 /// The `Restore`s of `claim`'s backups, by [`VOLUME_LABEL`], newest first. One of them that does
 /// not read goes to `unread`.
+///
+/// Edge: takes the generic list ([`crate::Reading::Objects`]); each object reads alone, so one that
+/// does not read is named.
 #[must_use]
 pub fn restores(
     objects: &[DynamicObject],
@@ -597,6 +623,8 @@ pub fn restores(
 
 /// A `Restore` with `schedule`'s backend and Pod security, labelled for `claim`, for the
 /// snapshot and the method to be added.
+///
+/// Edge: the `Restore` as JSON, which the API view carries as the template to fill in.
 ///
 /// # Errors
 ///

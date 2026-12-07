@@ -177,6 +177,9 @@ struct PolicyRead {
 }
 
 /// `object` as a policy, and the gap when it does not read as a `BackupPolicy`.
+///
+/// Edge: takes an object of the generic list ([`crate::Reading::Objects`]) and reads it as its
+/// kind, so one that does not read is named.
 fn read_policy(object: &DynamicObject) -> (PolicyRead, Option<ApiStatus>) {
     let name = object.metadata.name.clone();
     let labels_database = object
@@ -319,6 +322,9 @@ fn backups_of(
 /// field the cluster has. A `BackupPolicy` of it that does not read is a gap of the backups,
 /// named in `Backups::errors`: what backups can do is not known, and the cluster still shows.
 ///
+/// Edge: takes an object of the generic list ([`crate::Reading::Objects`]) and reads it as its
+/// kind, so one that does not read is named.
+///
 /// # Errors
 ///
 /// When the `MySQLCluster` or one of its backup Jobs does not read as its kind.
@@ -444,7 +450,7 @@ pub fn database(
         created_at: object.metadata.creation_timestamp.as_ref().map(|t| t.0),
         object: databases::written(object),
         pods: Vec::new(),
-        restored: databases::restored(object),
+        restored: databases::restored(&object.metadata),
         unmanaged: false,
         errors: Vec::new(),
         name,

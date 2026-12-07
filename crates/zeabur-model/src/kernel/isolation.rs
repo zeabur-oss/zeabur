@@ -11,7 +11,12 @@
 //! [k8s-netpol]: https://kubernetes.io/docs/concepts/services-networking/network-policies/
 //! [k8s-ns-label]: https://kubernetes.io/docs/reference/labels-annotations-taints/#kubernetes-io-metadata-name
 
-use serde_json::{Value, json};
+use std::collections::BTreeMap;
+
+use k8s_openapi::api::networking::v1::{
+    NetworkPolicy, NetworkPolicyIngressRule, NetworkPolicyPeer, NetworkPolicySpec,
+};
+use k8s_openapi::apimachinery::pkg::apis::meta::v1::{LabelSelector, ObjectMeta};
 
 /// The name of the project's own policy.
 pub const PROJECT_POLICY: &str = "zeabur-project";
@@ -23,28 +28,21 @@ pub const PLATFORM_LABEL: &str = "zeabur.com/platform";
 /// The namespace label the API server sets to the namespace's name.
 pub const NAMESPACE_NAME_LABEL: &str = "kubernetes.io/metadata.name";
 
-/// The project's own policy in `namespace`, as the JSON body a plan creates and a fix carries: an
-/// edge.
+/// The project's own policy in `namespace`, which a plan creates and a fix carries.
 #[must_use]
-pub fn project_policy(namespace: &str) -> Value {
-    json!({
-        "apiVersion": "networking.k8s.io/v1",
-        "kind": "NetworkPolicy",
-        "metadata": {
-            "name": PROJECT_POLICY,
-            "namespace": namespace,
-            "labels": {"app.kubernetes.io/managed-by": "zeabur"},
-        },
-        "spec": {
-            "podSelector": {},
-            "policyTypes": ["Ingress"],
-            "ingress": [{"from": [
-                {"podSelector": {}},
-                {"namespaceSelector": {"matchLabels": {PLATFORM_LABEL: "true"}}},
-                {"namespaceSelector": {"matchLabels": {NAMESPACE_NAME_LABEL: "kube-system"}}},
-            ]}],
-        },
-    })
+pub fn project_policy(namespace: &str) -> NetworkPolicy {
+    policy(
+        PROJECT_POLICY,
+        namespace,
+        vec![
+            NetworkPolicyPeer {
+                pod_selector: Some(LabelSelector::default()),
+                ..NetworkPolicyPeer::default()
+            },
+            namespace_with(PLATFORM_LABEL, "true"),
+            namespace_with(NAMESPACE_NAME_LABEL, "kube-system"),
+        ],
+    )
 }
 
 /// The name of the policy that lets `from` reach the project: a name is at most 63 characters and
@@ -59,25 +57,49 @@ pub fn allow_name(from: &str) -> String {
 }
 
 /// The policy in `namespace` that lets every pod of the namespace `from` reach every pod of
-/// `namespace`, on every port, as the JSON body a plan creates: an edge.
+/// `namespace`, on every port, which a plan creates.
 #[must_use]
-pub fn allow_from(namespace: &str, from: &str) -> Value {
-    json!({
-        "apiVersion": "networking.k8s.io/v1",
-        "kind": "NetworkPolicy",
-        "metadata": {
-            "name": allow_name(from),
-            "namespace": namespace,
-            "labels": {"app.kubernetes.io/managed-by": "zeabur"},
+pub fn allow_from(namespace: &str, from: &str) -> NetworkPolicy {
+    policy(
+        &allow_name(from),
+        namespace,
+        vec![namespace_with(NAMESPACE_NAME_LABEL, from)],
+    )
+}
+
+/// A policy that isolates every pod of `namespace` for ingress, except from `from`.
+fn policy(name: &str, namespace: &str, from: Vec<NetworkPolicyPeer>) -> NetworkPolicy {
+    NetworkPolicy {
+        metadata: ObjectMeta {
+            name: Some(name.to_owned()),
+            namespace: Some(namespace.to_owned()),
+            labels: Some(BTreeMap::from([(
+                "app.kubernetes.io/managed-by".to_owned(),
+                "zeabur".to_owned(),
+            )])),
+            ..ObjectMeta::default()
         },
-        "spec": {
-            "podSelector": {},
-            "policyTypes": ["Ingress"],
-            "ingress": [{"from": [
-                {"namespaceSelector": {"matchLabels": {NAMESPACE_NAME_LABEL: from}}},
-            ]}],
-        },
-    })
+        spec: Some(NetworkPolicySpec {
+            pod_selector: Some(LabelSelector::default()),
+            policy_types: Some(vec!["Ingress".to_owned()]),
+            ingress: Some(vec![NetworkPolicyIngressRule {
+                from: Some(from),
+                ..NetworkPolicyIngressRule::default()
+            }]),
+            ..NetworkPolicySpec::default()
+        }),
+    }
+}
+
+/// The namespaces whose label `key` is `value`.
+fn namespace_with(key: &str, value: &str) -> NetworkPolicyPeer {
+    NetworkPolicyPeer {
+        namespace_selector: Some(LabelSelector {
+            match_labels: Some(BTreeMap::from([(key.to_owned(), value.to_owned())])),
+            ..LabelSelector::default()
+        }),
+        ..NetworkPolicyPeer::default()
+    }
 }
 
 #[cfg(test)]
@@ -96,7 +118,7 @@ mod tests {
 
     #[test]
     fn the_policy_that_lets_a_namespace_in_selects_it_by_name() {
-        let policy = allow_from("shop", "blog");
+        let policy = serde_json::to_value(allow_from("shop", "blog")).unwrap();
         assert_eq!(policy["metadata"]["namespace"], "shop");
         assert_eq!(
             policy["spec"]["ingress"][0]["from"][0]["namespaceSelector"]["matchLabels"]

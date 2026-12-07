@@ -964,7 +964,7 @@ fn state() -> State {
                 ]}
             })),
             // billing is isolated, and lets payments in.
-            from(zeabur_core::isolation::project_policy("billing")),
+            from_typed(zeabur_core::isolation::project_policy("billing")),
             from(json!({
                 "apiVersion": "networking.k8s.io/v1", "kind": "NetworkPolicy",
                 "metadata": {"name": "zeabur-allow-from-payments", "namespace": "billing"},
