@@ -20,9 +20,10 @@ mod tests {
     use zeabur_kube::k8s_openapi::api::core::v1::{Namespace, Pod};
     use zeabur_kube::memory::{MemoryCluster, State};
     use zeabur_kube::{Identity, NamespaceObjects, WriteBody};
+    use zeabur_telemetry::Feature;
 
     use crate::common::{apply_body, send};
-    use crate::support::TestApi;
+    use crate::support::{TestApi, recorder, taken};
 
     const TOKEN: &str = "eyJhbGciOi.secret-token-of-alice.sig";
     const WAIT: Duration = Duration::from_secs(5);
@@ -578,6 +579,60 @@ mod tests {
         for other in ["zeabur-tools-blog", "zeabur-tools-bobs"] {
             assert!(stored_pod(&zeabur, TERMINALS, other).is_some(), "{other}");
         }
+    }
+
+    #[tokio::test]
+    async fn a_tools_terminal_is_reported_when_it_is_ready_and_a_refused_one_is_not() {
+        let cluster = cluster();
+        let zeabur = zeabur();
+        zeabur.update(|state| {
+            let pods = &mut state.objects.get_mut(TERMINALS).unwrap().pods;
+            pods.push(tools_pod(
+                "zeabur-tools-bobs",
+                "bob@example.com",
+                "shop",
+                "Running",
+            ));
+            pods.push(tools_pod(
+                "zeabur-tools-mine",
+                "alice@example.com",
+                "shop",
+                "Running",
+            ));
+        });
+        for name in ["zeabur-tools-bobs", "zeabur-tools-mine"] {
+            set_pod_status(
+                &zeabur,
+                TERMINALS,
+                name,
+                json!({"phase": "Running", "containerStatuses": [{"name": "tools",
+                    "image": "k8s", "imageID": "", "ready": true, "restartCount": 0,
+                    "state": {"running": {}}}]}),
+            );
+        }
+        let (used, seen) = recorder();
+        let app = TestApi::new(&cluster)
+            .signed_in(TOKEN)
+            .with_settings(settings())
+            .with_terminals(&zeabur)
+            .with_used(used)
+            .router();
+        let address = serve(app).await;
+        let mut socket = connect(
+            address,
+            "/api/v1/projects/shop/tools/zeabur-tools-bobs/terminal",
+        )
+        .await;
+        assert_eq!(frame(&mut socket).await["type"], "error");
+        assert_eq!(taken(&seen), []);
+
+        let mut socket = connect(
+            address,
+            "/api/v1/projects/shop/tools/zeabur-tools-mine/terminal",
+        )
+        .await;
+        assert_eq!(frame(&mut socket).await["type"], "ready");
+        assert_eq!(taken(&seen), [Feature::TerminalOpened]);
     }
 
     type Socket = tokio_tungstenite::WebSocketStream<

@@ -3,31 +3,16 @@
 //!
 //! # How each change is written
 //!
-//! One method for every change to an existing object, and one for every new object:
-//!
-//! - **An existing object** gets one RFC 6902 JSON Patch [rfc6902]. Its first operation tests
-//!   `metadata.resourceVersion`; every value it replaces or removes is tested first, and every edit
-//!   of a list entry tests that the entry is the one meant. JSON Patch is atomic, so the patch
-//!   applies whole or not at all, and a patch made against an older object fails its tests: of many
-//!   applies of one plan, one wins. A restart sets the `kubectl.kubernetes.io/restartedAt` template
-//!   annotation as `kubectl rollout restart` does [kubectl-restart] (testing the old value when
-//!   there is one), joining the workload's other edits so one object gets one write.
-//! - **A new object** (an Ingress or HTTPRoute for a new domain, a claim for a new volume) is
-//!   created whole with `POST`, which fails if an object of that name exists by then.
-//! - Both are sent with `fieldManager=zeabur` [k8s-field-manager], so `managedFields` names
-//!   `zeabur` as the one that changed those fields, after a dry run with `fieldValidation=Strict`.
-//!   Server-side apply is not used: it can only remove a field the applier owns, and Ingress
-//!   `rules` and `HTTPRoute` `hostnames` are atomic lists, so applying one entry would take the
-//!   whole list from its owner.
-//! - **A deletion** is a `DELETE` with background propagation and preconditions on the object's
-//!   `uid` and `resourceVersion` (the `delete` module).
-//! - **Objects Helm, Argo CD or Flux manage** may be restarted but not edited or deleted: the tool
-//!   would restore the edit on its next sync, so the edit belongs in its values or Git repository.
-//!   A field one of them owns is never changed ([`crate::fields::reapplying_tool`]).
-//!
-//! [rfc6902]: https://www.rfc-editor.org/rfc/rfc6902
-//! [k8s-field-manager]: https://kubernetes.io/docs/reference/using-api/server-side-apply/#field-management
-//! [kubectl-restart]: https://github.com/kubernetes/kubectl/blob/master/pkg/polymorphichelpers/objectrestarter.go
+//! - **An existing object** gets one JSON Patch. Its first operation tests
+//!   `metadata.resourceVersion`, and every value it replaces or removes is tested first, so the
+//!   patch applies whole or not at all. A restart sets the `kubectl.kubernetes.io/restartedAt`
+//!   template annotation, as `kubectl rollout restart` does.
+//! - **A new object** is created whole with `POST`.
+//! - Both are sent with `fieldManager=zeabur` after a dry run with `fieldValidation=Strict`.
+//! - **A deletion** is a `DELETE` with background propagation and preconditions on `uid` and
+//!   `resourceVersion` (the `delete` module).
+//! - **Objects Helm, Argo CD or Flux manage** may be restarted but not edited or deleted. A field
+//!   one of them owns is never changed ([`crate::fields::reapplying_tool`]).
 
 use std::collections::{BTreeMap, BTreeSet};
 

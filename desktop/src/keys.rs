@@ -131,8 +131,8 @@ pub(crate) fn attach(window: &tauri::WebviewWindow) {
             else {
                 return false;
             };
-            // A held key repeats; act on the first press only. Closing or opening a window inside
-            // a WebView2 event handler deadlocks, so it happens on another thread.
+            // Act on the first press only. Closing or opening a window inside this handler
+            // deadlocks, so it happens on another thread.
             if !repeat {
                 let window = target.clone();
                 std::thread::spawn(move || run_windows(&window, found));

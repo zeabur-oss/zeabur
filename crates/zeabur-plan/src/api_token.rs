@@ -1,13 +1,8 @@
 //! API tokens: a ServiceAccount in [`NAMESPACE`], labelled [`LABEL`] with its own name. Its
-//! rights are bindings like a member's (`zeabur_api::members::access`). Only cluster admins have
-//! rights in [`NAMESPACE`].
+//! rights are bindings like a member's (`zeabur_api::members::access`).
 //!
-//! A token is never stored: each comes from a `TokenRequest` [k8s-token-request] and expires.
-//! kube-apiserver may shorten the expiry, so the one it answered for the latest token is kept in
-//! [`EXPIRES_AT_ANNOTATION`]. Deleting the ServiceAccount revokes its tokens [k8s-sa-tokens].
-//!
-//! [k8s-token-request]: https://kubernetes.io/docs/reference/kubernetes-api/authentication-resources/token-request-v1/
-//! [k8s-sa-tokens]: https://kubernetes.io/docs/reference/access-authn-authz/service-accounts-admin/#bound-service-account-tokens
+//! A token is never stored. Each one comes from a `TokenRequest` and expires. The expiry that
+//! kube-apiserver answered for the latest token is kept in [`EXPIRES_AT_ANNOTATION`].
 
 use std::collections::BTreeMap;
 

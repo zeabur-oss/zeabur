@@ -2,10 +2,7 @@
 //! ([`zeabur_plan::api_token`]) with the bindings of [`super::access`]. Admins change them
 //! through member plans ([`super::plan`]).
 //!
-//! The token is only in the answer to apply, once, with kube-apiserver's CA from the namespace's
-//! `kube-root-ca.crt` [k8s-root-ca].
-//!
-//! [k8s-root-ca]: https://kubernetes.io/docs/reference/access-authn-authz/service-accounts-admin/#bound-service-account-token-volume
+//! The token is only in the answer to apply, with kube-apiserver's CA from `kube-root-ca.crt`.
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;

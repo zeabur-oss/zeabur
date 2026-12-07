@@ -11,14 +11,10 @@
 //!
 //! # No backups
 //!
-//! Dragonfly writes snapshots to `spec.snapshot.dir` on the `spec.snapshot.cron` schedule, and on
-//! shutdown. At start it loads the newest snapshot there [df-backups]. The folder is where the
-//! store persists, not a separate copy, so Zeabur shows no backups for it.
-//!
-//! The Dragonfly server is under the Business Source License 1.1; the operator is Apache-2.0.
+//! Dragonfly writes snapshots to `spec.snapshot.dir` and loads the newest one at start. That
+//! folder is where the store persists, not a separate copy, so Zeabur shows no backups for it.
 //!
 //! [df-api]: https://github.com/dragonflydb/dragonfly-operator/blob/v1.7.1/api/v1alpha1/dragonfly_types.go
-//! [df-backups]: https://www.dragonflydb.io/docs/managing-dragonfly/backups
 
 pub mod crd;
 

@@ -19,7 +19,7 @@ const RELEASES: &str = "https://github.com/zeabur-oss/zeabur/releases/latest";
 /// The newest releases, prereleases included; `/releases/latest` skips prereleases.
 const RELEASES_API: &str = "https://api.github.com/repos/zeabur-oss/zeabur/releases?per_page=30";
 
-/// The newest release without prereleases, which many newer prereleases can push off
+/// The newest release without prereleases, which newer prereleases can push off
 /// [`RELEASES_API`]'s page.
 const LATEST_API: &str = "https://api.github.com/repos/zeabur-oss/zeabur/releases/latest";
 

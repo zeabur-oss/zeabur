@@ -416,4 +416,45 @@ mod tests {
         let refused = plan(Input::new(&snapshot, "2026-12-01T00:00:00Z"), &typed).unwrap_err();
         assert_eq!(refused.code, "field_managed_by_tool", "{refused:?}");
     }
+
+    /// Typing into a copied key drops the marks; the values of the Secret's other keys stay out
+    /// of the plan.
+    #[test]
+    fn a_detach_plan_does_not_show_the_values_of_the_other_keys() {
+        let mut secret = existing();
+        secret["metadata"]["labels"] = json!({"zeabur.com/s3-destination": "r2"});
+        secret["metadata"]["annotations"] =
+            json!({"zeabur.com/s3-destination-keys": "ACCESS_KEY_ID,ACCESS_SECRET_KEY"});
+        secret["data"] = json!({
+            "ACCESS_KEY_ID": "QUtJQQ==",
+            "ACCESS_SECRET_KEY": "c2VjcmV0",
+            "RESTIC_PASSWORD": "cmVzdGljLXBhc3N3b3JkLTQyMQ=="
+        });
+        let snapshot = Snapshot {
+            namespace: "shop".to_owned(),
+            secrets: vec![serde_json::from_value(secret).unwrap()],
+            ..Snapshot::default()
+        };
+        let typed = PlanRequest {
+            changes: vec![Change::Data {
+                kind: crate::DataKind::Secret,
+                name: "backups".to_owned(),
+                changes: vec![crate::DataEdit {
+                    op: "set".to_owned(),
+                    key: "ACCESS_KEY_ID".to_owned(),
+                    value: Some("mine".to_owned()),
+                }],
+            }],
+        };
+        let planned = plan(Input::new(&snapshot, "2026-12-01T00:00:00Z"), &typed).unwrap();
+        let shown = serde_json::to_string(&planned).unwrap();
+        assert!(shown.contains("s3-destination"), "the marks go: {shown}");
+        for hidden in [
+            "restic-password-421",
+            "cmVzdGljLXBhc3N3b3JkLTQyMQ",
+            "c2VjcmV0",
+        ] {
+            assert!(!shown.contains(hidden), "{hidden} is in {shown}");
+        }
+    }
 }

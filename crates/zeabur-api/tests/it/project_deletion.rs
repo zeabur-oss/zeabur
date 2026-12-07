@@ -465,6 +465,38 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_force_deletion_without_the_right_to_patch_a_held_object_names_that_right() {
+        let cluster = held();
+        cluster.update(|s| {
+            s.refused_rights.insert("patch clusters".to_owned());
+        });
+        let app = app(&cluster);
+        let (status, plan) = send(
+            &app,
+            "POST",
+            "/api/v1/projects/shop/plan",
+            Some(&json!({"changes": [{"op": "forceDeleteProject"}]})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{plan}");
+        let rights = plan["warnings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|w| w["code"] == "rightsMissing")
+            .unwrap_or_else(|| panic!("{plan}"));
+        assert!(
+            rights["rights"].as_array().unwrap().iter().any(|r| {
+                r["verb"] == "patch"
+                    && r["resource"] == "clusters"
+                    && r["name"] == "db"
+                    && r["namespace"] == "shop"
+            }),
+            "{rights}"
+        );
+    }
+
+    #[tokio::test]
     async fn a_force_deletion_is_refused_when_a_finalizer_went_after_the_plan() {
         let cluster = held();
         cluster.update(|s| {

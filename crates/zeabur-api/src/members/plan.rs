@@ -1,16 +1,11 @@
 //! Members' changes as plans: inviting someone, changing what a member may do and removing one are
 //! planned first and applied by a token, as a project's changes are (see `projects::writes`).
 //!
-//! The plan lists every object the change writes, in the order it writes them: the `User`, the
-//! `ClusterRoleBinding` and `RoleBinding`s of [`super::access`], and the member's invitations,
-//! credentials and grants when they go. The token binds the person, the change, and the
-//! `resourceVersion` or `uid` of every object read (or that it was absent); apply computes the
-//! writes again from the cluster as it is, refuses when any of those moved, dry-runs every write,
-//! then writes. An invitation's link is made only then, so its token is never in a plan: the plan
-//! says that a link will be made and how long it will work.
+//! The plan lists every object the change writes, in order. The token binds the change and the
+//! `resourceVersion` or `uid` of every object read. Apply refuses when any of them moved. An
+//! invitation's link is made only on apply, so its token is never in a plan.
 //!
-//! API tokens ([`super::tokens`]) are planned the same way: their ServiceAccount, the bindings a
-//! member would get, and a `TokenRequest` sent last, whose token is only in the answer to apply.
+//! API tokens ([`super::tokens`]) are planned the same way.
 
 use std::collections::BTreeMap;
 

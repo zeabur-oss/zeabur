@@ -1,14 +1,12 @@
 // Zeabur Desktop's release files and its update manifest, latest.json, which the app's updater
-// reads from the newest release (.github/workflows/release.yml, docs/internal/releasing.md).
+// reads from the newest release.
 //
 //   bun scripts/desktop-release.ts assets <version>
 //   bun scripts/desktop-release.ts updater <version> <dir> <notes.md> <latest.json>
 //
-// `assets` prints each release file of the app and the workflow artifact it comes from, one
-// `<file> <artifact>` line each (scripts/release-assets.sh). For `updater`, <dir> holds the
-// packages of every build; the command signs each file the updater installs with `cargo tauri
-// signer sign` (the key in TAURI_SIGNING_PRIVATE_KEY and its password) and writes the manifest from
-// the `.sig` files next to them.
+// `assets` prints one `<file> <artifact>` line for each release file of the app. `updater` signs
+// each file the updater installs with `cargo tauri signer sign` (key in TAURI_SIGNING_PRIVATE_KEY
+// and its password) and writes the manifest from the `.sig` files next to them.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseVersion, type Version } from "./versions";

@@ -1,6 +1,5 @@
 //! The environment for exec credential plugins: the app's own variables merged with the login
-//! shell's, which a launch from Finder or a desktop launcher lacks. The app never calls
-//! `std::env::set_var`.
+//! shell's. The app never calls `std::env::set_var`.
 
 use std::ffi::{OsStr, OsString};
 #[cfg(any(unix, test))]

@@ -9,40 +9,35 @@ use tauri::{AppHandle, Manager, RunEvent, WebviewUrl, WebviewWindowBuilder, Wry}
 /// The label of the cluster chooser window.
 pub(crate) const CHOOSER: &str = "main";
 
-/// Below this width the web interface hides its sidebar, and the traffic lights would sit on the
-/// page.
+/// The smallest window size. Narrower, the page hides its sidebar and the traffic lights sit on it.
 #[cfg(target_os = "macos")]
 const CLUSTER_MIN: (f64, f64) = (800.0, 560.0);
 
-/// Snap layouts need a minimum width of at most 500 effective pixels, so two cluster windows fit
-/// side by side.
+/// The smallest window size: at most 500 px wide, so snap layouts fit two side by side.
 #[cfg(not(target_os = "macos"))]
 const CLUSTER_MIN: (f64, f64) = (500.0, 560.0);
 
-/// Room for the system title bar above a window's content: 32 px on Windows. The macOS title bar
-/// is drawn over the page.
+/// Room for the system title bar above a window's content.
 #[cfg(target_os = "macos")]
 const FRAME_TOP: f64 = 0.0;
 #[cfg(not(target_os = "macos"))]
 const FRAME_TOP: f64 = 32.0;
 
-/// The height of the macOS title bar in points. The page leaves this much room at the top, in CSS
-/// pixels divided by the page's zoom (`--zeabur-title-bar`).
+/// The height of the macOS title bar in points; the page leaves this room (`--zeabur-title-bar`).
 #[cfg(target_os = "macos")]
 const TITLE_BAR: f64 = 28.0;
 
-/// The zoom steps of View > Zoom In and Zoom Out on macOS and of Ctrl++ and Ctrl+- on Linux, as in
-/// Safari and Chrome.
+/// The zoom steps of Zoom In and Zoom Out.
 #[cfg(any(target_os = "macos", target_os = "linux", test))]
 const ZOOM_STEPS: [f64; 11] = [0.5, 0.67, 0.75, 0.8, 0.9, 1.0, 1.1, 1.25, 1.5, 1.75, 2.0];
 
-/// The zoom of each open window by label; WebKit has no call to read it back.
+/// The zoom of each open window by label; WebKit cannot read it back.
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 static ZOOM: std::sync::Mutex<std::collections::BTreeMap<String, f64>> =
     std::sync::Mutex::new(std::collections::BTreeMap::new());
 
 /// Puts `data-titlebar` on the page and, once the page has a body, a strip that moves the
-/// window. The strip is above the page and below dialogs and menus (`z-index` 50 and more).
+/// window. The strip is below dialogs and menus (`z-index` 50 and more).
 #[cfg(target_os = "macos")]
 fn title_bar_script() -> String {
     let css = "[data-titlebar] [data-slot=frame-sidebar] > div,\
@@ -65,7 +60,7 @@ fn title_bar_script() -> String {
     )
 }
 
-/// On macOS the page fills the window and the title bar is drawn over it, as in Finder and Notes.
+/// On macOS the page fills the window and the title bar is drawn over it.
 #[cfg(target_os = "macos")]
 fn title_bar<M: Manager<Wry>>(
     builder: WebviewWindowBuilder<'_, Wry, M>,
@@ -156,8 +151,8 @@ fn next_zoom(current: f64, up: bool) -> f64 {
     next
 }
 
-/// Lets the strip move the window and zoom it on a double click. The page from the local service
-/// gets these two permissions and nothing else.
+/// Lets the strip move the window and zoom it on a double click. The page gets only these two
+/// permissions.
 #[cfg(target_os = "macos")]
 pub(crate) fn allow_title_bar(app: &AppHandle) -> tauri::Result<()> {
     let capability = tauri::ipc::CapabilityBuilder::new("title-bar")
@@ -168,8 +163,8 @@ pub(crate) fn allow_title_bar(app: &AppHandle) -> tauri::Result<()> {
     app.add_capability(capability)
 }
 
-/// On Windows the AppUserModelID groups the app's windows under one taskbar button. It must be set
-/// before any window is shown.
+/// On Windows, groups the app's windows under one taskbar button. Call it before any window is
+/// shown.
 #[cfg(windows)]
 pub(crate) fn set_app_id(identifier: &str) {
     if let Err(err) = crate::win32::set_app_user_model_id(identifier) {
@@ -206,8 +201,7 @@ struct Area {
     height: f64,
 }
 
-/// A new window's size: `want`, or 90 % of the work area where that is smaller. A 1080p screen at
-/// 150 % is 1280 × 720 points, smaller than a cluster window.
+/// A new window's size: `want`, or 90 % of the work area where that is smaller.
 fn fit(want: (f64, f64), area: Area) -> (f64, f64) {
     (want.0.min(area.width * 0.9), want.1.min(area.height * 0.9))
 }
@@ -239,8 +233,7 @@ pub(crate) fn window_built(window: &tauri::WebviewWindow) {
 #[cfg(target_os = "macos")]
 pub(crate) const fn window_built(_window: &tauri::WebviewWindow) {}
 
-/// Windows also gets WebView2's own Ctrl++, Ctrl+- and Ctrl+0 zoom (reload with Ctrl+R and F5 is on
-/// by default).
+/// Windows also gets WebView2's own Ctrl++, Ctrl+- and Ctrl+0 zoom.
 #[cfg(windows)]
 fn zoom_keys<M: Manager<Wry>>(
     builder: WebviewWindowBuilder<'_, Wry, M>,
@@ -299,8 +292,8 @@ pub(crate) fn cluster_window<'a>(
     zoom_keys(title_bar(builder))
 }
 
-/// On macOS the app stays open with no windows, like other Mac apps, and a click on the Dock icon
-/// brings the chooser back. Windows and Linux quit when the last window closes.
+/// On macOS the app stays open with no windows, and a click on the Dock icon brings the chooser
+/// back. Windows and Linux quit when the last window closes.
 #[cfg_attr(
     windows,
     expect(clippy::needless_pass_by_value, reason = "the signature Tauri calls")
