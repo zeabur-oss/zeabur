@@ -24,7 +24,7 @@ export async function signInAdmin(page: Page, link: string) {
 }
 
 /** Invites `username` with Zeabur's API from the page, as the interface does: plans the
- * invitation, then applies it. */
+ * invitation, applies its writes, then takes the link from the plan. */
 export async function invite(page: Page, username: string, projects: Grant[]): Promise<string> {
   const answer = await page.evaluate(
     async (change) => {
@@ -39,7 +39,8 @@ export async function invite(page: Page, username: string, projects: Grant[]): P
       }
       const plan = await post("plan", change)
       if (plan.status !== 200) return plan
-      return post("apply", { token: plan.body.token })
+      const applied = await post("apply", { change, writes: plan.body.writes })
+      return applied.status === 200 ? { ...applied, body: plan.body } : applied
     },
     { op: "invite", username, projects },
   )
