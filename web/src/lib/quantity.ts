@@ -1,8 +1,6 @@
 // Resource quantities written for people in their locale: CPU in cores or millicores, memory and
-// storage in MiB or GiB, shares as whole percents. The API sends most quantities as a number
-// (millicores, bytes) next to the string as written. Where it sends only the string, such as a
-// planned field's old value or a volume's size, `plainAmount` and `exact` parse it with
-// `parseAmount`.
+// storage in MiB or GiB, shares as whole percents. The API sends Kubernetes quantity strings
+// ("100m", "5Gi"); `plainAmount` and `exact` read them with `parseAmount`.
 import { useI18n, useT, type Translate } from "@/i18n"
 import { exactBytes, parseAmount, type Dimension } from "@/lib/amount"
 

@@ -2,6 +2,7 @@
 // remove, and the changes that carry them into one plan.
 import type { Schemas } from "@/api/client"
 import { rules } from "@/api/rules"
+import { parseQuantity } from "@/lib/amount"
 import { fits } from "@/model/rules"
 import { defaultClaimName, volumeRequest } from "@/routes/service/volume"
 
@@ -74,29 +75,6 @@ export const nameOf = (row: VolumeRow) => row.name ?? nameFromPath(row.mountPath
 export const claimNameOf = (workload: string, row: VolumeRow) =>
   row.claimName ?? defaultClaimName(workload, nameOf(row))
 
-const units: Record<string, number> = {
-  "": 1,
-  k: 1e3,
-  M: 1e6,
-  G: 1e9,
-  T: 1e12,
-  P: 1e15,
-  E: 1e18,
-  Ki: 2 ** 10,
-  Mi: 2 ** 20,
-  Gi: 2 ** 30,
-  Ti: 2 ** 40,
-  Pi: 2 ** 50,
-  Ei: 2 ** 60,
-}
-
-/** A size in bytes, for comparing two sizes; the plan checks it again. */
-export function bytesOf(size: string): number | undefined {
-  const match = /^\+?(\d+(?:\.\d*)?|\.\d+)(k|Ki|M|Mi|G|Gi|T|Ti|P|Pi|E|Ei)?$/.exec(size.trim())
-  if (!match) return undefined
-  return Number(match[1]) * (units[match[2] ?? ""] ?? 1)
-}
-
 /** What is wrong with each row; `taken` holds the paths other mounts of the service use. */
 export function problemsOf(
   rows: readonly VolumeRow[],
@@ -112,11 +90,11 @@ export function problemsOf(
   const problems = new Map<string, VolumeProblem>()
   for (const row of rows.filter(live)) {
     const path = row.mountPath.trim()
-    const bytes = bytesOf(row.size)
+    const bytes = parseQuantity(row.size)
     if (!path.startsWith("/")) problems.set(row.id, "badPath")
     else if ((paths.get(path) ?? 0) > 1 || taken.has(path)) problems.set(row.id, "pathTaken")
     else if (bytes === undefined || bytes <= 0) problems.set(row.id, "badSize")
-    else if (row.was && bytes < (bytesOf(row.was.size) ?? 0)) problems.set(row.id, "shrinks")
+    else if (row.was && bytes < (parseQuantity(row.was.size) ?? 0)) problems.set(row.id, "shrinks")
     else if (!row.was && !fits(nameOf(row), VOLUME_NAME)) problems.set(row.id, "badName")
     else if (!row.was && (names.get(nameOf(row)) ?? 0) > 1) problems.set(row.id, "nameTaken")
     else if (!row.was && row.claimName !== null && !fits(row.claimName.trim(), CLAIM_NAME))

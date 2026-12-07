@@ -8,7 +8,8 @@ import { rules } from "@/api/rules"
 import * as zeabur from "@/api/zeabur"
 import { useTakenNames } from "@/components/add/taken"
 import { AmountInput } from "@/components/amount-input"
-import { FormField, quantity } from "@/components/form-field"
+import { FormField } from "@/components/form-field"
+import { parseQuantity } from "@/lib/amount"
 import { PlanDrawer } from "@/components/plan/plan-drawer"
 import { PortNoteHint, useImageInspection } from "@/components/add/image-port"
 import { Note, PortField, PublicUrlFields, Toggle } from "@/components/add/built-service"
@@ -135,7 +136,7 @@ export function ImageDrawer({ project, onClose }: { project: string; onClose: ()
     host: publicUrl ? hostProblem(host) : undefined,
     env: env.bad.length > 0,
     mountPath: volume && !MOUNT_PATH.test(extras.mountPath.trim()),
-    volumeSize: volume && !quantity.test(extras.volumeSize.trim()),
+    volumeSize: volume && parseQuantity(extras.volumeSize) === undefined,
     registry:
       registry && [extras.server, extras.username, extras.password].some((v) => v.trim() === ""),
   }

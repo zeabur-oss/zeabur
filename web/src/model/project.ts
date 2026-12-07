@@ -2,7 +2,7 @@ import type { Schemas } from "@/api/client"
 import { rules } from "@/api/rules"
 import { kubeAmount } from "@/lib/amount"
 import { textProblem } from "@/model/rules"
-import { bytesOf } from "@/model/volume-edit"
+import { parseQuantity } from "@/lib/amount"
 import { healthRank } from "@/model/service"
 
 export type ProjectIconName = Schemas.ProjectIcon
@@ -81,13 +81,10 @@ export const namespaceOps = new Set<Schemas.Change["op"]>([
   "createProject",
 ])
 
-const QUANTITY = /^\+?(\d+\.?\d*|\.\d+)(n|u|m|k|M|G|T|P|E|Ki|Mi|Gi|Ti|Pi|Ei|[eE][+-]?\d+)?$/
-
 /** Whether Builder takes it as a build limit: a Kubernetes quantity above zero (zeabur-model
  * `is_build_quantity`). */
 export function isBuildQuantity(value: string): boolean {
-  const text = value.trim()
-  return QUANTITY.test(text) && /[1-9]/.test(text.replace(/[eE][+-]?\d+$/, ""))
+  return (parseQuantity(value) ?? 0) > 0
 }
 
 export type BuildLimit = "buildMemory" | "buildCpu"
@@ -115,7 +112,7 @@ export function buildLimitProblem(
   if (text === "") return undefined
   if (!isBuildQuantity(text)) return "invalid"
   if (kind === "buildMemory") {
-    const bytes = bytesOf(text)
+    const bytes = parseQuantity(text)
     const max = namespace.maxBuildMemoryBytes
     return bytes !== undefined && max != null && bytes > max ? "tooLarge" : undefined
   }

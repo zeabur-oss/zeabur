@@ -6,7 +6,7 @@ import { rules } from "@/api/rules"
 import type { Connectable } from "@/model/connect"
 import { fits } from "@/model/rules"
 import type { Event } from "@/model/service"
-import { bytesOf } from "@/model/volume-edit"
+import { parseQuantity } from "@/lib/amount"
 
 export type ObjectStorage = Schemas.SeaweedObjectStorage
 export type Bucket = Schemas.SeaweedBucket
@@ -69,7 +69,7 @@ const MAX_VOLUME_MB = 30_000
 
 /** The size of each volume and the number of volumes, so that they fill the disk. */
 function volumeLimits(storage: string) {
-  const bytes = bytesOf(storage)
+  const bytes = parseQuantity(storage)
   if (!bytes) return { master: {}, volume: {} }
   const mib = Math.floor(bytes / 2 ** 20)
   const volumeSizeLimitMB = Math.max(1, Math.min(MAX_VOLUME_MB, Math.floor(mib / VOLUMES)))

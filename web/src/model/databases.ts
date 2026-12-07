@@ -24,6 +24,7 @@
 import type { Schemas } from "@/api/client"
 import type { ObjectAddress } from "@/api/queries"
 import { rules } from "@/api/rules"
+import { parseQuantity } from "@/lib/amount"
 import { getExportDatabaseUrl } from "@/api/zeabur"
 import type { Translate } from "@/i18n"
 import {
@@ -132,15 +133,10 @@ export const presetResources: Record<Engine, Record<SizePreset, Resources>> = {
 }
 
 const MIB = 1024 * 1024
-const UNITS: Record<string, number> = { Ki: 1024, Mi: MIB, Gi: 1024 * MIB, K: 1e3, M: 1e6, G: 1e9 }
 
-const bytes = (quantity: string): number => {
-  const m = /^(\d+(?:\.\d+)?)(Ki|Mi|Gi|K|M|G)?$/.exec(quantity)
-  return m ? Number(m[1]) * (UNITS[m[2] ?? ""] ?? 1) : 0
-}
+const bytes = (quantity: string): number => parseQuantity(quantity) ?? 0
 
-const cores = (quantity: string): number =>
-  quantity.endsWith("m") ? Number(quantity.slice(0, -1)) / 1000 : Number(quantity)
+const cores = (quantity: string): number => (parseQuantity(quantity, -3) ?? 0) / 1000
 
 /** Dragonfly runs a thread per CPU of its limit, else per CPU of the node, and each thread needs
  * 256 MiB of `maxmemory`. The threads and `maxmemory` follow the limits, not the node. The CPU
@@ -1672,19 +1668,11 @@ export interface DatabaseShape {
   storage: string
 }
 
-const BYTES: Record<string, number> = { Mi: 2 ** 20, Gi: 2 ** 30, Ti: 2 ** 40 }
-
-/** Bytes in a size written as `512Mi`, `5Gi` or `1Ti`; `undefined` for anything else. */
-function storageBytes(size: string): number | undefined {
-  const match = /^(\d+(?:\.\d+)?)(Mi|Gi|Ti)$/.exec(size.trim())
-  return match ? Number(match[1]) * (BYTES[match[2] ?? ""] ?? 0) : undefined
-}
-
 /** A volume can grow, not shrink. */
 export function storageProblem(current: string | null | undefined, next: string) {
-  const bytes = storageBytes(next)
+  const bytes = parseQuantity(next)
   if (bytes === undefined || bytes <= 0) return "invalid" as const
-  const now = current ? storageBytes(current) : undefined
+  const now = current ? parseQuantity(current) : undefined
   return now !== undefined && bytes < now ? ("shrink" as const) : undefined
 }
 

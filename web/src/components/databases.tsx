@@ -5,7 +5,8 @@ import WarningIcon from "~icons/ph/warning"
 import type { Schemas } from "@/api/client"
 import { databasesQuery, nodesQuery } from "@/api/queries"
 import { SizeDetail } from "@/components/amount-input"
-import { FormField, NameField, quantity } from "@/components/form-field"
+import { FormField, NameField } from "@/components/form-field"
+import { parseQuantity } from "@/lib/amount"
 import { ConnectFields, useNewConnections } from "@/components/connect"
 import { PlanDrawer, ReviewFooter, ReviewForm } from "@/components/plan/plan-drawer"
 import { usePlanStep } from "@/components/plan/planner"
@@ -132,7 +133,7 @@ export function NewDatabaseDrawer({
   const connections = useNewConnections(project, pendingDatabase(form, project))
   const set = (patch: Partial<NewDatabase>) => setForm((f) => ({ ...f, ...patch }))
   const nameIssue = nameProblem(form.name, taken)
-  const storageBad = !quantity.test(form.storage.trim())
+  const storageBad = parseQuantity(form.storage) === undefined
   const resources = presetResources[form.engine][form.size]
   const review = () => {
     setTried(true)

@@ -7,7 +7,7 @@ import { connected } from "@/model/connect"
 import { engineName, stateHealth, type Database } from "@/model/databases"
 import { ownerChain, ownerName, type Owner } from "@/model/owners"
 import { serviceId, type Claim, type Health, type Project, type Service } from "@/model/service"
-import { bytesOf } from "@/model/volume-edit"
+import { parseQuantity } from "@/lib/amount"
 import { databaseKind } from "@/lib/place"
 
 /** The database owner at the top of the service's controller chain. */
@@ -151,7 +151,8 @@ export function storageRows(
     const database = databases.find((d) => d.claims.includes(claim.name))
     const services = claim.services.filter((s) => !databaseOwner(s, owners))
     const own = { ...claim, services, orphan: claim.orphan && !database }
-    const bytes = claim.sizeBytes ?? (database?.storage ? bytesOf(database.storage) : undefined)
+    const bytes =
+      claim.sizeBytes ?? (database?.storage ? parseQuantity(database.storage) : undefined)
     if (!database || services.length > 0) {
       rows.push({
         key: claim.name,

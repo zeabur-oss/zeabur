@@ -121,6 +121,3 @@ export function NameField({
     </FormField>
   )
 }
-
-/** An instant hint only; the plan checks it again. */
-export const quantity = /^\+?(\d+(\.\d*)?|\.\d+)(m|k|Ki|M|Mi|G|Gi|T|Ti|P|Pi|E|Ei|[eE][-+]?\d+)?$/

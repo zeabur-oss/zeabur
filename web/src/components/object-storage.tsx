@@ -6,7 +6,8 @@ import WarningIcon from "~icons/ph/warning"
 import type { Schemas } from "@/api/client"
 import { objectStorageQuery } from "@/api/queries"
 import { ConnectFields, useNewConnections } from "@/components/connect"
-import { NameField, quantity } from "@/components/form-field"
+import { NameField } from "@/components/form-field"
+import { parseQuantity } from "@/lib/amount"
 import { useGate } from "@/components/gate"
 import { OpenButton } from "@/components/store-detail"
 import { PlanDrawer, ReviewFooter, ReviewForm } from "@/components/plan/plan-drawer"
@@ -143,7 +144,7 @@ export function NewObjectStorageDrawer({
   const connections = useNewConnections(project, pendingObjectStorage(full, project))
   const nameIssue = nameProblem(form.name, taken)
   const bucketIssue = bucket ? bucketProblem(bucket, []) : undefined
-  const storageBad = !quantity.test(full.storage)
+  const storageBad = parseQuantity(full.storage) === undefined
   const review = () => {
     setTried(true)
     if (nameIssue || bucketIssue || storageBad || connections.problem) return

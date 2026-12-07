@@ -2,7 +2,6 @@ import { describe, expect, test } from "bun:test"
 
 import type { Schemas } from "@/api/client"
 import {
-  bytesOf,
   changesOf,
   editedCount,
   nameFromPath,
@@ -42,13 +41,6 @@ describe("volume rows", () => {
     expect(nameFromPath("/var/lib/data")).toBe("data")
     expect(nameFromPath("/srv/My_Files/")).toBe("my-files")
     expect(nameFromPath("/")).toBe("data")
-  })
-
-  test("sizes compare across units", () => {
-    expect(bytesOf("1Gi")).toBe(2 ** 30)
-    expect(bytesOf("1500M")).toBe(1.5e9)
-    expect(bytesOf("1 Gi")).toBeUndefined()
-    expect(bytesOf("big")).toBeUndefined()
   })
 
   test("a row is the same until a field moves from what the cluster has", () => {
