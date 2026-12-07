@@ -16,7 +16,7 @@ import { StatusPill } from "@/components/status"
 import { StorageClassField, StorageSizeField, useStorage } from "@/components/storage-class"
 import { useT } from "@/i18n"
 import { objectStorageLink } from "@/lib/place"
-import { nameProblem, stateHealth } from "@/model/databases"
+import { nameProblem, dbWord } from "@/model/databases"
 import {
   bucketProblem,
   createObjectStorage,
@@ -42,10 +42,10 @@ export function ObjectStorageState({
 }) {
   const t = useT()
   return (
-    <StatusPill health={stateHealth[store.state]} size={size}>
-      {store.state === "ready"
-        ? t(`db.state.${store.state}`)
-        : `${t(`db.state.${store.state}`)}${t("common.sep")}${t("db.membersReady", store.ready, store.members)}`}
+    <StatusPill health={store.status.health} size={size}>
+      {store.status.word === "ready"
+        ? t(dbWord(store.status))
+        : `${t(dbWord(store.status))}${t("common.sep")}${t("db.membersReady", store.ready, store.members)}`}
     </StatusPill>
   )
 }

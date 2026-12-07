@@ -104,6 +104,8 @@ pub fn database(namespace: &str, store: &DynamicObject) -> Result<Database, NotR
         kind: STORES.kind.to_owned(),
         resource: STORES.resource.to_owned(),
         state,
+        readiness: None,
+        conditions: databases::conditions(store),
         phase: phase.and_then(wire_name),
         message: None,
         members,
@@ -270,5 +272,15 @@ mod tests {
         let db = database("shop", &store);
         assert_eq!((db.state, db.members), (State::Progressing, 2));
         assert!(db.resources.is_some());
+    }
+
+    #[test]
+    fn a_phase_gives_no_readiness_and_the_conditions_are_sent_as_written() {
+        for (conditions, readiness) in databases::cases::conditions() {
+            let status = databases::cases::with(json!({"phase": "Ready"}), conditions.as_ref());
+            let db = database("shop", &store(json!({"replicas": 1}), Some(status)));
+            assert_eq!(db.readiness, None, "{readiness:?}");
+            assert_eq!(db.conditions, databases::cases::sent(conditions.as_ref()));
+        }
     }
 }

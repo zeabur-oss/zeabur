@@ -1,7 +1,7 @@
 // The overview's services: the project's workloads and the databases operators run, counted
 // together as the projects list and the sidebar count them.
 import type { Schemas } from "@/api/client"
-import { stateHealth, type Database } from "@/model/databases"
+import type { Database } from "@/model/databases"
 import {
   healthRank,
   replicaCounts,
@@ -27,7 +27,7 @@ export const rowName = ({ service, database }: Row) => (database ? database.name
 export const rowKind = ({ service, database }: Row) => (database ? database.kind : service.kind)
 
 export const rowHealth = ({ service, database }: Row): Health =>
-  database ? stateHealth[database.state] : statusOf(service).health
+  database ? database.status.health : statusOf(service).health
 
 export const rowNeedsAttention = (row: Row) =>
   rowHealth(row) === "fail" || rowHealth(row) === "warn"
@@ -73,7 +73,7 @@ export function projectHealth(
 ): Schemas.ProjectHealth {
   const healths = [
     ...services.filter((service) => !ownedJob(service)).map((service) => service.status.health),
-    ...databases.map((database) => stateHealth[database.state]),
+    ...databases.map((database) => database.status.health),
   ]
   const count = (wanted: Health[]) => healths.filter((health) => wanted.includes(health)).length
   const out = {

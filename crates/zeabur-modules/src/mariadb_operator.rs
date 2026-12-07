@@ -28,7 +28,7 @@ pub mod crd;
 use k8s_openapi::api::batch::v1::Job;
 use zeabur_kube::DynamicObject;
 use zeabur_model::Status as ApiStatus;
-use zeabur_model::readiness::{self, Condition, GenericStatus, Reason, Status};
+use zeabur_model::readiness::{self, Condition, GenericStatus, Readiness, Reason, Status};
 
 use self::crd::{Backup, ConditionStatus, MariaDB, MariaDbSpec, S3};
 use crate::backups::{Run, Schedule, Target, TargetKind, newest};
@@ -74,10 +74,8 @@ pub const RESTORES: Read = Read {
 /// The state of a `MariaDB`: paused while `spec.suspend` holds, else by the kstatus generic rule
 /// over its conditions [kstatus-generic]. mariadb-operator sets `Ready`, so a `MariaDB` without
 /// it, or with no status at all, is not reconciled yet: it is progressing.
-fn state(server: &MariaDB) -> State {
-    if server.spec.suspend == Some(true) {
-        return State::Paused;
-    }
+/// The kstatus readiness of a `MariaDB`, by the generic rule.
+fn readiness_of(server: &MariaDB) -> Readiness {
     let status = GenericStatus {
         observed_generation: None,
         conditions: server
@@ -93,7 +91,14 @@ fn state(server: &MariaDB) -> State {
             })
             .collect(),
     };
-    let readiness = readiness::generic(&server.metadata, &status).readiness;
+    readiness::generic(&server.metadata, &status).readiness
+}
+
+fn state(server: &MariaDB) -> State {
+    if server.spec.suspend == Some(true) {
+        return State::Paused;
+    }
+    let readiness = readiness_of(server);
     match readiness.status {
         Status::Failed => State::Failed,
         Status::Current if readiness.reason == Reason::Ready => State::Ready,
@@ -322,6 +327,8 @@ pub fn database(
         kind: SERVERS.kind.to_owned(),
         resource: SERVERS.resource.to_owned(),
         state,
+        readiness: Some(readiness_of(&server)),
+        conditions: databases::conditions(object),
         phase: condition.and_then(|c| c.reason.clone()),
         message: condition
             .filter(|c| c.status != ConditionStatus::True)
@@ -637,5 +644,24 @@ mod tests {
         }));
         let db = database("shop", &server, &[other], &[]);
         assert_eq!(db.backups.errors, []);
+    }
+
+    #[test]
+    fn readiness_follows_the_conditions_and_the_conditions_are_sent_as_written() {
+        for (conditions, readiness) in databases::cases::conditions() {
+            let status = databases::cases::with(
+                serde_json::json!({"currentPrimary": "maria-0"}),
+                conditions.as_ref(),
+            );
+            let server = object(serde_json::json!({
+                "apiVersion": "k8s.mariadb.com/v1alpha1", "kind": "MariaDB",
+                "metadata": {"name": "maria", "namespace": "shop"},
+                "spec": {"storage": {"size": "5Gi"}},
+                "status": status
+            }));
+            let db = database("shop", &server, &[], &[]);
+            assert_eq!(db.readiness.map(|r| (r.status, r.reason)), Some(readiness));
+            assert_eq!(db.conditions, databases::cases::sent(conditions.as_ref()));
+        }
     }
 }

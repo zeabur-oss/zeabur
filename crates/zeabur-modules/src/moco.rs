@@ -40,7 +40,7 @@ use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_kube::DynamicObject;
 use zeabur_model::Status as ApiStatus;
 use zeabur_model::kernel::names::LABEL_DATABASE as DATABASE_LABEL;
-use zeabur_model::readiness::{self, Condition, GenericStatus, Status};
+use zeabur_model::readiness::{self, Condition, GenericStatus, Readiness, Status};
 
 use self::crd::{BackupPolicy, ConditionStatus, MySQLCluster};
 use crate::backups::{Outcome, Run, Schedule, Target, TargetKind, newest};
@@ -83,10 +83,8 @@ pub const WRITABLE_KEY: &str = "WRITABLE_PASSWORD";
 /// The state of a `MySQLCluster`: paused while `spec.offline` holds, else the kstatus generic
 /// rule with `status.reconcileInfo.generation` as the observed generation, then its conditions.
 /// A `MySQLCluster` with no status yet is not initialized: it is progressing.
-fn state(cluster: &MySQLCluster, members: i64) -> State {
-    if cluster.spec.offline == Some(true) {
-        return State::Paused;
-    }
+/// The kstatus readiness of a `MySQLCluster`, by the generic rule.
+fn readiness_of(cluster: &MySQLCluster) -> Readiness {
     let status = cluster.status.as_ref();
     let conditions = status.map_or(&[][..], |s| s.conditions.as_slice());
     let generic = GenericStatus {
@@ -104,16 +102,22 @@ fn state(cluster: &MySQLCluster, members: i64) -> State {
             })
             .collect(),
     };
+    readiness::generic(&cluster.metadata, &generic).readiness
+}
+
+fn state(cluster: &MySQLCluster, members: i64) -> State {
+    if cluster.spec.offline == Some(true) {
+        return State::Paused;
+    }
+    let status = cluster.status.as_ref();
+    let conditions = status.map_or(&[][..], |s| s.conditions.as_slice());
     let holds = |kind: &str| {
         conditions
             .iter()
             .any(|c| c.kind == kind && c.status == ConditionStatus::True)
     };
     let synced = status.and_then(|s| s.synced_replicas).unwrap_or(0);
-    match readiness::generic(&cluster.metadata, &generic)
-        .readiness
-        .status
-    {
+    match readiness_of(cluster).status {
         Status::InProgress => State::Progressing,
         Status::Current if holds("Healthy") => databases::by_members(members, synced),
         Status::Current if holds("Available") => State::Degraded,
@@ -393,6 +397,8 @@ pub fn database(
         kind: CLUSTERS.kind.to_owned(),
         resource: CLUSTERS.resource.to_owned(),
         state,
+        readiness: Some(readiness_of(&cluster)),
+        conditions: databases::conditions(object),
         phase: healthy.and_then(|c| c.reason.clone()),
         message: setup_problem.or_else(|| {
             healthy
@@ -843,5 +849,18 @@ mod tests {
         }));
         let db = super::database("shop", &cluster(&serde_json::json!({})), &[other], &[]);
         assert!(db.is_ok());
+    }
+
+    #[test]
+    fn readiness_follows_the_conditions_and_the_conditions_are_sent_as_written() {
+        for (conditions, readiness) in databases::cases::conditions() {
+            let status = databases::cases::with(
+                serde_json::json!({"syncedReplicas": 3}),
+                conditions.as_ref(),
+            );
+            let db = database("shop", &cluster(&status), &[], &[]);
+            assert_eq!(db.readiness.map(|r| (r.status, r.reason)), Some(readiness));
+            assert_eq!(db.conditions, databases::cases::sent(conditions.as_ref()));
+        }
     }
 }

@@ -207,7 +207,8 @@ export const database = (over: Partial<Schemas.Database> = {}): Schemas.Database
   provider: "cloudnative-pg",
   ready: 1,
   resource: "clusters",
-  state: "ready",
+  status: { health: "ok", word: "ready" },
+  conditions: [],
   ...over,
 })
 

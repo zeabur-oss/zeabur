@@ -27,8 +27,8 @@ use serde::Serialize;
 use serde_json::{Value, json};
 use utoipa::ToSchema;
 use zeabur_kube::DynamicObject;
-use zeabur_model::Status as ApiStatus;
-use zeabur_model::readiness::{self, Condition, GenericStatus, Reason, Status};
+use zeabur_model::readiness::{self, Condition, GenericStatus, Readiness, Reason, Status};
+use zeabur_model::{ServiceStatus, Status as ApiStatus};
 
 use self::crd::{ConditionStatus, ReclaimPolicy, SeaweedRef};
 use crate::databases::{self, Connection, State};
@@ -155,8 +155,15 @@ pub struct ObjectStorage {
     pub origin: zeabur_model::ObjectReference,
     /// Its name.
     pub name: String,
-    /// How it is.
+    /// How it is, for its status dot and word.
+    #[serde(rename = "status", serialize_with = "databases::serialize_status")]
+    #[schema(value_type = ServiceStatus)]
     pub state: State,
+    /// Its kstatus readiness; `None` when it does not read.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub readiness: Option<Readiness>,
+    /// Its `status.conditions`, as the operator writes them.
+    pub conditions: Vec<Condition>,
     /// The operator's message, when it is not ready.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub message: Option<String>,
@@ -438,24 +445,25 @@ fn storage_request(requests: &BTreeMap<String, crd::Quantity>) -> Option<String>
         .filter(|s| !s.is_empty())
 }
 
-/// The state of a `Seaweed` and its conditions. One with no `status` yet is progressing.
+/// The state of a `Seaweed`, its kstatus readiness and its conditions. One with no `status` yet
+/// is progressing.
 fn status_of(
     metadata: &ObjectMeta,
     status: Option<&crd::SeaweedStatus>,
     members: i64,
     ready: i64,
-) -> (State, Vec<Condition>) {
-    status.map_or_else(
-        || (State::Progressing, Vec::new()),
-        |status| {
-            let listed = conditions(status);
-            let generic = GenericStatus {
-                observed_generation: status.observed_generation,
-                conditions: listed.clone(),
-            };
-            (state(metadata, &generic, members, ready), listed)
-        },
-    )
+) -> (State, Readiness, Vec<Condition>) {
+    let generic = GenericStatus {
+        observed_generation: status.and_then(|status| status.observed_generation),
+        conditions: status.map_or_else(Vec::new, conditions),
+    };
+    let readiness = readiness::generic(metadata, &generic).readiness;
+    let state = if status.is_some() {
+        state(metadata, &generic, members, ready)
+    } else {
+        State::Progressing
+    };
+    (state, readiness, generic.conditions)
 }
 
 /// The Secret of a store's access key, and the user it belongs to.
@@ -589,7 +597,8 @@ pub fn object_storage(
     );
 
     let (members, ready) = counts(spec, parsed.status.as_ref());
-    let (state, listed) = status_of(&seaweed.metadata, parsed.status.as_ref(), members, ready);
+    let (state, readiness, listed) =
+        status_of(&seaweed.metadata, parsed.status.as_ref(), members, ready);
     let image = filled(spec.image.as_ref());
     let volume = spec.volume.as_ref();
     let storage = volume
@@ -647,6 +656,8 @@ pub fn object_storage(
             &name,
         ),
         state,
+        readiness: Some(readiness),
+        conditions: databases::conditions(seaweed),
         message,
         members,
         ready,
@@ -680,6 +691,8 @@ impl ObjectStorage {
                 &name,
             ),
             state: State::Unknown,
+            readiness: None,
+            conditions: Vec::new(),
             message: Some(error.to_string()),
             members: 0,
             ready: 0,
@@ -1132,5 +1145,21 @@ mod tests {
         assert_eq!(store.buckets[0].phase.as_deref(), Some("ANewPhase"));
         assert_eq!(store.buckets[0].deletes_contents, None);
         assert_eq!(store.buckets[0].message.as_deref(), Some("m"));
+    }
+
+    #[test]
+    fn readiness_follows_the_conditions_and_the_conditions_are_sent_as_written() {
+        for (conditions, readiness) in databases::cases::conditions() {
+            let status = databases::cases::with(serde_json::json!({}), conditions.as_ref());
+            let store = store(&seaweed(&status));
+            assert_eq!(
+                store.readiness.map(|r| (r.status, r.reason)),
+                Some(readiness)
+            );
+            assert_eq!(
+                store.conditions,
+                databases::cases::sent(conditions.as_ref())
+            );
+        }
     }
 }

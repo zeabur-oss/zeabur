@@ -10144,7 +10144,8 @@ components:
       - kind
       - resource
       - name
-      - state
+      - status
+      - conditions
       - members
       - ready
       - claims
@@ -10179,6 +10180,11 @@ components:
           description: |-
             The PersistentVolumeClaims it owns, by name, along owner references;
             empty when they cannot be read.
+        conditions:
+          type: array
+          items:
+            $ref: "#/components/schemas/Condition"
+          description: Its `status.conditions`, as the operator writes them.
         connection:
           $ref: "#/components/schemas/DatabaseConnection"
           description: Where and as whom to connect.
@@ -10256,6 +10262,11 @@ components:
         provider:
           type: string
           description: The provider (module id).
+        readiness:
+          oneOf:
+          - $ref: "#/components/schemas/ObjectReadiness"
+            description: Its kstatus readiness; `None` for an operator that writes only a phase.
+          - type: "null"
         ready:
           type: integer
           format: int64
@@ -10273,9 +10284,9 @@ components:
           - $ref: "#/components/schemas/DatabaseRestored"
             description: The backup it was restored from, when Zeabur made it from one.
           - type: "null"
-        state:
-          $ref: "#/components/schemas/DatabaseState"
-          description: How it is.
+        status:
+          $ref: "#/components/schemas/ServiceStatus"
+          description: How it is, for its status dot and word.
         storage:
           type:
           - string
@@ -10600,16 +10611,6 @@ components:
         name:
           type: string
           description: The object's name.
-    DatabaseState:
-      type: string
-      description: How a database is, from its operator's status.
-      enum:
-      - ready
-      - progressing
-      - degraded
-      - failed
-      - paused
-      - unknown
     DebugContainerStatus:
       type: object
       description: A debug container of Zeabur's.
@@ -20386,7 +20387,8 @@ components:
       required:
       - origin
       - name
-      - state
+      - status
+      - conditions
       - members
       - ready
       - iam
@@ -20404,6 +20406,11 @@ components:
           items:
             $ref: "#/components/schemas/SeaweedBucket"
           description: Its buckets, by name.
+        conditions:
+          type: array
+          items:
+            $ref: "#/components/schemas/Condition"
+          description: Its `status.conditions`, as the operator writes them.
         connection:
           oneOf:
           - $ref: "#/components/schemas/DatabaseConnection"
@@ -20459,13 +20466,18 @@ components:
           description: |-
             The pods it owns, by name, along owner references; empty when they
             cannot be read.
+        readiness:
+          oneOf:
+          - $ref: "#/components/schemas/ObjectReadiness"
+            description: Its kstatus readiness; `None` when it does not read.
+          - type: "null"
         ready:
           type: integer
           format: int64
           description: Pods ready.
-        state:
-          $ref: "#/components/schemas/DatabaseState"
-          description: How it is.
+        status:
+          $ref: "#/components/schemas/ServiceStatus"
+          description: How it is, for its status dot and word.
         storage:
           type:
           - string

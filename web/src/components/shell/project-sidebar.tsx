@@ -1,3 +1,4 @@
+import type { Schemas } from "@/api/client"
 import { useQuery } from "@tanstack/react-query"
 import { Link, type LinkProps } from "@tanstack/react-router"
 import { useMemo } from "react"
@@ -37,7 +38,7 @@ import {
 import { useProjectSummary } from "@/lib/project-name"
 import { remembered } from "@/lib/stores"
 import { withoutDatabases } from "@/model/database-parts"
-import { stateHealth, type Database } from "@/model/databases"
+import { dbWord, type Database } from "@/model/databases"
 import { projectTitle } from "@/model/project"
 import {
   apiGroup,
@@ -251,7 +252,7 @@ function ServicesActions({ project, data }: { project: string; data?: Project })
 const attention = (health: Health) => health === "fail" || health === "warn"
 
 const health = ({ root, database }: Listed) =>
-  database ? stateHealth[database.state] : rootHealth(root)
+  database ? database.status.health : rootHealth(root)
 
 // The databases are read on their own: a person may list them when the project document is
 // refused.
@@ -298,7 +299,7 @@ function ServiceGroups({
         link={databaseLink(project, database)}
         icon={DatabaseIcon}
         current={isDatabase(database)}
-        state={database.state}
+        status={database.status}
         name={database.name}
         child={child}
       />
@@ -566,7 +567,7 @@ function ObjectStores({ project }: { project: string }) {
       link={objectStorageLink(project, store)}
       icon={HardDrivesIcon}
       current={place.objectStorage === store.name}
-      state={store.state}
+      status={store.status}
       name={store.name}
     />
   ))
@@ -576,19 +577,19 @@ function StoreItem({
   link,
   icon: ItemIcon,
   current,
-  state,
+  status,
   name,
   child = false,
 }: {
   link: LinkProps
   icon: Icon
   current: boolean
-  state: keyof typeof stateHealth
+  status: Schemas.ServiceStatus
   name: string
   child?: boolean
 }) {
   const t = useT()
-  const word = t(`db.state.${state}`)
+  const word = t(dbWord(status))
   return (
     <SidebarItem
       tone={child ? "child" : "default"}
@@ -598,7 +599,7 @@ function StoreItem({
       trailing={
         <Tooltip content={word}>
           <span className="relative flex size-4 items-center justify-center">
-            <StatusDot health={stateHealth[state]} />
+            <StatusDot health={status.health} />
             <span className="sr-only">{word}</span>
           </span>
         </Tooltip>

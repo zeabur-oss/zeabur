@@ -30,7 +30,7 @@ import { databaseLink } from "@/lib/place"
 import { cn } from "@/lib/utils"
 import { edgesOf } from "@/model/connections"
 import { databaseEdges, databaseNodes, type DatabaseNode } from "@/model/database-parts"
-import type { Database } from "@/model/databases"
+import { dbWord, type Database } from "@/model/databases"
 import { edgeText } from "@/model/evidence"
 import { originOf } from "@/model/origin"
 import { troubleTone } from "@/model/severity"
@@ -684,7 +684,7 @@ function DatabaseCard({
         <span className="mt-auto flex items-center gap-2 text-xs">
           <StatusDot health={health} />
           <span className={cn("truncate font-medium", health === "fail" && "text-fail")}>
-            {t(`db.state.${database.state}`)}
+            {t(dbWord(database.status))}
           </span>
           <span className="ml-auto text-muted-foreground tabular-nums">
             {database.ready}/{database.members}
