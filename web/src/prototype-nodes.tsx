@@ -1,5 +1,5 @@
 // PROTOTYPE, wipe me: three layouts for the cluster page's node list, fixture data only.
-// Open /prototype-nodes.html?variant=A|B|C; ← → switch, T switches light and dark.
+// Open /prototype-nodes.html?variant=A|B|C|D&n=1; ← → switch, T switches light and dark.
 import { useEffect, useState } from "react"
 import { createRoot } from "react-dom/client"
 import { Meter, MeterStack, meterPartTone } from "@zeabur-oss/design-system/components/meter"
@@ -113,7 +113,8 @@ const diskTotals = [
   { title: "副本", value: 0.3, caption: "99/330 個副本" },
 ]
 const withDisk = new URLSearchParams(location.search).get("data") === "disk"
-const nodes = withDisk ? diskNodes : plainNodes
+const count = Number(new URLSearchParams(location.search).get("n")) || undefined
+const nodes = (withDisk ? diskNodes : plainNodes).slice(0, count)
 const totals = withDisk ? diskTotals : plainTotals
 const PARTS = ["系統", "Zeabur 元件", "服務", "可用"]
 const pct = (n: number) => `${Math.round(n * 100)}%`
@@ -138,9 +139,9 @@ function Actions() {
   )
 }
 
-function Totals() {
+function Totals({ bare }: { bare?: boolean }) {
   return (
-    <div className="flex flex-wrap gap-x-8 gap-y-5 rounded-lg bg-plane p-4">
+    <div className={cn("flex flex-wrap gap-x-8 gap-y-5", !bare && "rounded-lg bg-plane p-4")}>
       {totals.map((x) => (
         <div key={x.title} className="flex min-w-0 flex-1 basis-44 flex-col gap-2">
           <div className="flex items-baseline justify-between">
@@ -393,7 +394,60 @@ function VariantC() {
   )
 }
 
-const variants = { A: ["表格", VariantA], B: ["卡片", VariantB], C: ["依資源", VariantC] } as const
+
+/** D: cards that fill the row. One node takes the full width and lays its bars side by side;
+ * several nodes wrap into narrow cards. No legend line: the memory bar explains itself on hover. */
+function VariantD() {
+  const rows = (n: Node) => [
+    { label: "CPU", v: n.cpu.used, m: n.cpu.reserved, bar: undefined },
+    { label: "記憶體", v: n.mem.used, m: n.mem.reserved, bar: n.mem.parts },
+    ...(n.disk ? [{ label: "磁碟", v: n.disk.used / n.disk.total, m: undefined, bar: undefined }] : []),
+    { label: "副本", v: n.pods[0] / n.pods[1], m: undefined, bar: undefined, text: `${n.pods[0]}/${n.pods[1]}` },
+  ]
+  return (
+    <div className="flex flex-col gap-5">
+      <div className="flex flex-col gap-3 rounded-lg bg-plane p-4">
+        <Totals bare />
+        <p className="flex items-center gap-2 type-meta">
+          <span className="size-2 rounded-full bg-warn" />1 個副本在等可用的節點
+        </p>
+      </div>
+      <ul className="grid grid-cols-[repeat(auto-fit,minmax(20rem,1fr))] gap-3">
+        {nodes.map((n) => (
+          <li key={n.name} className="@container flex flex-col gap-3 rounded-lg border border-rule p-4">
+            <div className="flex items-start justify-between gap-2">
+              <Name n={n} />
+              <Actions />
+            </div>
+            <div className="grid gap-x-8 gap-y-2.5 @2xl:grid-cols-4">
+              {rows(n).map((r) => (
+                <div key={r.label} className="flex flex-col gap-1">
+                  <div className="flex justify-between type-meta">
+                    <span className="text-muted-foreground">{r.label}</span>
+                    <span className="tabular-nums">{"text" in r ? r.text : pct(r.v)}</span>
+                  </div>
+                  {r.bar ? (
+                    <div className="relative" title={memTitle(n)}>
+                      <MeterStack parts={r.bar} size="sm" />
+                      <span
+                        className="absolute -inset-y-px w-0.5 bg-foreground"
+                        style={{ left: pct(r.m!) }}
+                      />
+                    </div>
+                  ) : (
+                    <Meter size="sm" value={r.v} mark={r.m} tone={tone(r.v)} />
+                  )}
+                </div>
+              ))}
+            </div>
+          </li>
+        ))}
+      </ul>
+    </div>
+  )
+}
+
+const variants = { A: ["表格", VariantA], B: ["卡片", VariantB], C: ["依資源", VariantC], D: ["卡片，填滿", VariantD] } as const
 type Key = keyof typeof variants
 const keys = Object.keys(variants) as Key[]
 
