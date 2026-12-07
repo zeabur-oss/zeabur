@@ -33,8 +33,9 @@ import { Tooltip } from "@zeabur-oss/design-system/components/tooltip"
 import { useSentence, useT } from "@/i18n"
 import { cn } from "@/lib/utils"
 import {
-  historyOf,
+  activityOf,
   isTrouble,
+  releasesOf,
   type Happening,
   type ReleaseRow,
   type TimelineEntry,
@@ -84,7 +85,8 @@ export function DeploymentsTab({
       </Empty>
     )
 
-  const rows = historyOf(items, events, timeline.data?.items)
+  const rows = releasesOf(items, timeline.data?.items)
+  const activity = activityOf(events, timeline.data?.items)
   const current = items.find((r) => r.current) ?? items[0]
   const managed = service.provenance.tool
   const health = statusOf(service).health
@@ -118,12 +120,10 @@ export function DeploymentsTab({
             <ReleaseItem
               key={row.release.name}
               row={row}
-              health={health}
               selected={picked === row.release.revision}
               managed={managed}
               onCompare={compare}
               onRollback={rollback}
-              onEvents={onEvents}
               diff={
                 current && picked === row.release.revision && row.release !== current ? (
                   <Comparison from={row.release} to={current} />
@@ -133,6 +133,7 @@ export function DeploymentsTab({
           ))}
         </Timeline>
       </section>
+      <Activity activity={activity} health={health} onEvents={onEvents} />
       {planner.dialog}
     </div>
   )
@@ -161,22 +162,17 @@ function Lead({ release }: { release: Release }) {
 
 function ReleaseItem({
   row,
-  health,
   selected,
   managed,
   onCompare,
   onRollback,
-  onEvents,
   diff,
 }: {
   row: ReleaseRow
-  /** The service's health now, which says whether waiting for a node is past its allowance. */
-  health?: Health
   selected: boolean
   managed?: string | null
   onCompare: (release: Release) => void
   onRollback: (release: Release) => void
-  onEvents: () => void
   diff: ReactNode
 }) {
   const t = useT()
@@ -206,64 +202,59 @@ function ReleaseItem({
       }
     >
       <Images release={release} />
-      <Happened happened={row.happened} health={health} onEvents={onEvents} />
-      <Unsure row={row} onEvents={onEvents} />
       {diff}
     </TimelineItem>
   )
 }
 
-/** A release a rollback brought back, at a time nothing records. */
-function Unsure({ row, onEvents }: { row: ReleaseRow; onEvents: () => void }) {
-  const t = useT()
-  if (!row.unsure) return null
-  return (
-    <p className="mt-1 type-meta text-muted-foreground">
-      {t("changes.unsure")} <More onClick={onEvents}>{t("changes.seeEvents")}</More>
-    </p>
-  )
-}
-
-/** What happened since the running release started, as a count that opens. */
-function Happened({
-  happened,
+/** What the cluster still holds about the service, newest first, as a count that opens. */
+function Activity({
+  activity,
   health,
   onEvents,
 }: {
-  happened: Happening[]
+  activity: Happening[]
+  /** The service's health now, which says whether waiting for a node is past its allowance. */
   health?: Health
   onEvents: () => void
 }) {
   const t = useT()
-  if (happened.length === 0) return null
-  const troubles = happened.filter(isTrouble).length
-  const others = happened.length - troubles
+  if (activity.length === 0) return null
+  const troubles = activity.filter(isTrouble).length
+  const others = activity.length - troubles
   return (
-    <Collapsible className="mt-1">
-      <CollapsibleTrigger variant="disclosure">
-        <CaretRightIcon aria-hidden="true" />
-        {[
-          troubles > 0 ? t("changes.warnings", troubles) : undefined,
-          others > 0 ? t("changes.others", others) : undefined,
-        ]
-          .filter(Boolean)
-          .join(t("common.sep"))}
-      </CollapsibleTrigger>
-      <CollapsibleContent>
-        <div className="flex flex-col gap-2 pt-3">
-          <Timeline aria-label={t("changes.happened")}>
-            {happened.map((happening) => (
-              <HappeningItem key={happeningKey(happening)} happening={happening} health={health} />
-            ))}
-          </Timeline>
-          {troubles > 0 ? (
-            <span>
-              <More onClick={onEvents}>{t("changes.seeEvents")}</More>
-            </span>
-          ) : null}
-        </div>
-      </CollapsibleContent>
-    </Collapsible>
+    <section aria-labelledby="activity-title" className="flex flex-col gap-4">
+      <SectionHeader id="activity-title" title={t("changes.activity")} />
+      <Collapsible>
+        <CollapsibleTrigger variant="disclosure">
+          <CaretRightIcon aria-hidden="true" />
+          {[
+            troubles > 0 ? t("changes.warnings", troubles) : undefined,
+            others > 0 ? t("changes.others", others) : undefined,
+          ]
+            .filter(Boolean)
+            .join(t("common.sep"))}
+        </CollapsibleTrigger>
+        <CollapsibleContent>
+          <div className="flex flex-col gap-2 pt-3">
+            <Timeline aria-labelledby="activity-title">
+              {activity.map((happening) => (
+                <HappeningItem
+                  key={happeningKey(happening)}
+                  happening={happening}
+                  health={health}
+                />
+              ))}
+            </Timeline>
+            {troubles > 0 ? (
+              <span>
+                <More onClick={onEvents}>{t("changes.seeEvents")}</More>
+              </span>
+            ) : null}
+          </div>
+        </CollapsibleContent>
+      </Collapsible>
+    </section>
   )
 }
 

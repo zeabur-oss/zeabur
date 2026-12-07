@@ -4203,10 +4203,8 @@ export const en = {
   "changes.lead.current": (revision: number) => `Running #${revision}`,
   "changes.warnings": (n: number) => plural(n, "warning", "warnings"),
   "changes.others": (n: number) => plural(n, "other change", "other changes"),
-  "changes.happened": "Since this release started",
+  "changes.activity": "Recent activity",
   "changes.seeEvents": "See events",
-  "changes.unsure":
-    "This release came back in a rollback, and when is not recorded, so what happened since is listed only in events.",
   "changes.lead.deployed": "deployed",
   "settings.sections": "Settings of this service",
   "part.variables": "Variables",

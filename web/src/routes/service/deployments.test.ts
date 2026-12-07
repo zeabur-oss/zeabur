@@ -6,7 +6,7 @@ import { renderToStaticMarkup } from "react-dom/server"
 
 import type { Schemas } from "@/api/client"
 import { releasesQuery, serviceTimelineQuery } from "@/api/queries"
-import { historyOf } from "@/model/changes"
+import { activityOf, releasesOf } from "@/model/changes"
 import type { Event } from "@/model/service"
 import { origin, service } from "@/test/fixtures"
 import { DeploymentsTab } from "@/routes/service/deployments"
@@ -76,74 +76,43 @@ const entry = (kind: Schemas.EntryKind, at: string, revision?: number): Schemas.
   release: revision ? { revision, name: `api-${revision}`, images: [], current: false } : null,
 })
 
-const revisions = (rows: ReturnType<typeof historyOf>) => rows.map((r) => r.release.revision)
-const happened = (rows: ReturnType<typeof historyOf>) =>
-  rows.map((r) => r.happened.map((h) => (h.kind === "warning" ? h.event.id : h.entry.kind)))
-
-describe("A service's history", () => {
-  const two = [release(1, "2026-10-01T00:00:00Z"), release(2, "2026-10-03T00:00:00Z")]
-
-  test("is one row per release, the running one first, and no event is a release", () => {
-    const rows = historyOf(
+describe("A service's releases", () => {
+  test("are one row per release, the running one first, joined to the timeline by revision", () => {
+    const rows = releasesOf(
       [
         release(3, "2026-10-05T00:00:00Z"),
         { ...release(2, "2026-10-03T00:00:00Z"), current: true },
         release(1, "2026-10-01T00:00:00Z"),
       ],
-      [event("Warning", "2026-10-04T00:00:00Z", "w")],
+      [entry("release", "2026-10-03T00:00:00Z", 2), entry("warning", "2026-10-04T00:00:00Z")],
     )
-    expect(revisions(rows)).toStrictEqual([2, 3, 1])
+    expect(rows.map((r) => r.release.revision)).toStrictEqual([2, 3, 1])
+    expect(rows.map((r) => r.entry?.kind)).toStrictEqual(["release", undefined, undefined])
   })
+})
 
-  test("lists under the running release only what happened since it started, warnings only", () => {
-    const rows = historyOf(two, [
+const kinds = (activity: ReturnType<typeof activityOf>) =>
+  activity.map((h) => (h.kind === "warning" ? h.event.id : h.entry.kind))
+
+describe("A service's recent activity", () => {
+  test("is the warning events the cluster still holds, newest first, without a timeline", () => {
+    const activity = activityOf([
       event("Warning", "2026-10-02T00:00:00Z", "early"),
-      event("Warning", "2026-10-04T00:00:00Z", "late"),
       event("Normal", "2026-10-04T00:00:00Z", "n"),
-      event("Warning", "2026-09-01T00:00:00Z", "before"),
+      event("Warning", "2026-10-04T00:00:00Z", "late"),
     ])
-    expect(happened(rows)).toStrictEqual([["late"], []])
+    expect(kinds(activity)).toStrictEqual(["late", "early"])
   })
 
-  test("takes the timeline over events, joining releases by revision for who started them", () => {
-    const rows = historyOf(
-      two,
+  test("takes the timeline over events and leaves its releases to the release rows", () => {
+    const activity = activityOf(
       [event("Warning", "2026-10-04T00:00:00Z", "w")],
       [
-        entry("warning", "2026-10-04T00:00:00Z"),
-        entry("release", "2026-10-03T00:00:00Z", 2),
         entry("write", "2026-10-02T00:00:00Z"),
+        entry("release", "2026-10-03T00:00:00Z", 2),
+        entry("warning", "2026-10-04T00:00:00Z"),
       ],
     )
-    expect(rows[0]?.entry?.kind).toBe("release")
-    expect(happened(rows)).toStrictEqual([["warning"], []])
-  })
-
-  test("lists nothing under a rollback's release, whose start is not known", () => {
-    // #3 reuses #1's ReplicaSet, so it keeps #1's creation time; when it started is not known.
-    const rows = historyOf(
-      [
-        { ...release(3, "2026-10-01T00:00:00Z"), current: true },
-        release(2, "2026-10-03T00:00:00Z"),
-        release(1, "2026-09-01T00:00:00Z"),
-      ],
-      [
-        event("Warning", "2026-10-05T00:00:00Z", "unsure"),
-        event("Warning", "2026-09-15T00:00:00Z", "early"),
-      ],
-    )
-    expect(revisions(rows)).toStrictEqual([3, 2, 1])
-    expect(happened(rows)).toStrictEqual([[], [], []])
-    expect(rows.map((r) => r.unsure ?? false)).toStrictEqual([true, false, false])
-  })
-
-  test("keeps what happened when two releases started at the same time", () => {
-    const at = "2026-10-03T00:00:00Z"
-    const rows = historyOf(
-      [release(1, at), { ...release(2, at), current: true }],
-      [event("Warning", "2026-10-04T00:00:00Z", "w")],
-    )
-    expect(happened(rows)).toStrictEqual([["w"], []])
-    expect(rows.map((r) => r.unsure ?? false)).toStrictEqual([false, false])
+    expect(kinds(activity)).toStrictEqual(["warning", "write"])
   })
 })
