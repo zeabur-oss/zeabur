@@ -60,6 +60,11 @@ type = "PrepareRelease"
 type = "Command"
 command = "bun run --cwd web fmt package.json"
 
+# The docs screenshots go into the release commit (docs/internal/screenshots.md).
+[[workflows.steps]]
+type = "Command"
+command = "scripts/docs-shots.sh docs"
+
 [[workflows]]
 name = "document-change"
 

@@ -26,5 +26,8 @@ jobs:
     with:
       version: ${{ inputs.version }}
       prerelease: ${{ inputs.prerelease }}
+      # knope.toml takes the docs screenshots: about 16 minutes, on the runner shots.yml used.
+      timeout: 45
+      runner: ubuntu-26.04-arm
     secrets:
       private-key: ${{ secrets.ZEABUR_OSS_BOT_PRIVATE_KEY }}
