@@ -126,7 +126,7 @@ containers:
 
 ![服務設定的安全性，列出嚴格和相容，各自說明允許什麼，並有改用的按鈕](../images/shots/service-security.avif)
 
-按**改用「嚴格」**或**改用「相容」**會直接開啟檢查畫面，確認後套用，副本會換成新的。從映像檔建立服務時，Zeabur 開源版依映像檔設定的使用者預先選好：以數字指定非 root 使用者時選嚴格，其他情況選相容。
+按鈕**改用「嚴格」**、**改用「相容」**，按下任一個都會直接開啟檢查畫面，確認後套用，副本會換成新的。從映像檔建立服務時，Zeabur 開源版依映像檔設定的使用者預先選好：以數字指定非 root 使用者時選嚴格，其他情況選相容。
 
 專案會依 Pod Security 的 `restricted` 等級發出警告。服務不符合時（例如以 root 執行或加了 capability），檢查畫面會顯示 Kubernetes 的警告，並寫出是哪些設定。嚴格不會改 `runAsUser: 0`、存取主機這類設定，要用 YAML 修改。管理員把專案的安全等級（Pod Security）改成 `restricted` 時，只有嚴格的服務能啟動，見[調整 Pod Security 等級](./projects.mdx#調整-pod-security-等級)。
 
