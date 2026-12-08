@@ -94,7 +94,11 @@ mod tests {
                 {"op": "add", "path": "/metadata/labels/zeabur.com~1project", "value": "true"}
             ]))
         );
-        assert_eq!(cluster.inspect(|s| s.dry_runs), Some(1));
+        assert_eq!(
+            cluster.inspect(|s| s.dry_runs),
+            Some(2),
+            "the plan and the apply each dry-run the patch"
+        );
 
         let (status, applied) = plan_and_apply(
             &app,

@@ -11,12 +11,15 @@
 //! [k8s-statefulset-updates] [k8s-daemonset-updates]:
 //!
 //! - a Deployment's `Recreate` stops every pod before starting new ones: a moment with none;
-//! - a Deployment's `RollingUpdate` keeps `replicas - maxUnavailable` pods (25% each by default,
-//!   `maxSurge` rounded up and `maxUnavailable` down) and adds up to `maxSurge` new ones first;
-//!   with no surge and every pod allowed to be unavailable, there is a moment with none;
+//! - a Deployment's `RollingUpdate` keeps `replicas - maxUnavailable` pods (`maxSurge` rounded up
+//!   and `maxUnavailable` down) and adds up to `maxSurge` new ones first; with no surge and every
+//!   pod allowed to be unavailable, there is a moment with none;
 //! - a StatefulSet replaces one pod at a time, stopping it first: with one replica, a moment with
 //!   none. With `OnDelete` the pods change only when they are deleted;
 //! - a DaemonSet replaces the pod of each node, stopping it first unless `maxSurge` is set.
+//!
+//! The workload after the write is the answer to the plan's dry run, so its strategy, replicas and
+//! their numbers are those kube-apiserver fills in when the object leaves them out.
 //!
 //! A ConfigMap or Secret change reaches containers that read it into variables only when they
 //! restart (the plan's `restartNeeded` warning); those workloads are listed as `pendingRestart`.
@@ -214,16 +217,14 @@ fn replicas(object: Option<&Value>) -> Option<i32> {
     read_at(object?, "/spec/replicas")
 }
 
-/// A percentage or count of `replicas`, rounded up or down, as Kubernetes resolves
-/// `maxSurge` and `maxUnavailable`.
-fn resolve(value: Option<&IntOrString>, default: &str, replicas: i32, up: bool) -> i32 {
-    let text = value.map_or_else(
-        || default.to_owned(),
-        |v| match v {
-            IntOrString::Int(count) => count.to_string(),
-            IntOrString::String(text) => text.clone(),
-        },
-    );
+/// A count or a percentage of `replicas`, rounded up or down, as Kubernetes resolves `maxSurge`
+/// and `maxUnavailable`; 0 when the workload has none.
+fn resolve(value: Option<&IntOrString>, replicas: i32, up: bool) -> i32 {
+    let text = match value {
+        None => return 0,
+        Some(IntOrString::Int(count)) => return *count,
+        Some(IntOrString::String(text)) => text,
+    };
     text.strip_suffix('%').map_or_else(
         || text.parse().unwrap_or(0),
         |percent| {
@@ -239,50 +240,49 @@ fn resolve(value: Option<&IntOrString>, default: &str, replicas: i32, up: bool) 
     )
 }
 
-/// The strategy of `object`, whether it leaves a moment with no pod, and how many pods it adds
-/// while rolling.
+/// The strategy of `object`, and whether it leaves a moment with no pod.
 #[expect(
     clippy::disallowed_types,
     reason = "a plan write carries the raw object of any kind"
 )]
-fn strategy(kind: WorkloadKind, object: &Value) -> (String, bool, i32) {
-    let replicas = replicas(Some(object)).unwrap_or(1);
+fn strategy(kind: WorkloadKind, object: &Value) -> (Option<String>, bool) {
+    let replicas = replicas(Some(object)).unwrap_or_default();
     match kind {
         WorkloadKind::Deployment => {
             let strategy: DeploymentStrategy =
                 read_at(object, "/spec/strategy").unwrap_or_default();
-            let kind = strategy.type_.unwrap_or_else(|| "RollingUpdate".to_owned());
-            if kind == "Recreate" {
-                return (kind, replicas > 0, 0);
+            if strategy.type_.as_deref() == Some("Recreate") {
+                return (strategy.type_, replicas > 0);
             }
             let rolling = strategy.rolling_update.unwrap_or_default();
-            let surge = resolve(rolling.max_surge.as_ref(), "25%", replicas, true);
-            let unavailable = resolve(rolling.max_unavailable.as_ref(), "25%", replicas, false);
+            let surge = resolve(rolling.max_surge.as_ref(), replicas, true);
+            let unavailable = resolve(rolling.max_unavailable.as_ref(), replicas, false);
             (
-                kind,
+                strategy.type_,
                 replicas > 0 && surge == 0 && unavailable >= replicas,
-                surge.max(0),
             )
         }
         WorkloadKind::StatefulSet => {
             let strategy: StatefulSetUpdateStrategy =
                 read_at(object, "/spec/updateStrategy").unwrap_or_default();
-            let kind = strategy.type_.unwrap_or_else(|| "RollingUpdate".to_owned());
-            let down = kind != "OnDelete" && replicas == 1;
-            (kind, down, 0)
+            let down = strategy.type_.as_deref() != Some("OnDelete") && replicas == 1;
+            (strategy.type_, down)
         }
         WorkloadKind::DaemonSet => {
             let strategy: DaemonSetUpdateStrategy =
                 read_at(object, "/spec/updateStrategy").unwrap_or_default();
-            let kind = strategy.type_.unwrap_or_else(|| "RollingUpdate".to_owned());
-            let surge = strategy
-                .rolling_update
-                .and_then(|r| r.max_surge)
-                .map_or(0, |v| resolve(Some(&v), "0", 1, true));
-            let down = kind != "OnDelete" && surge == 0;
-            (kind, down, 0)
+            let surge = resolve(
+                strategy
+                    .rolling_update
+                    .as_ref()
+                    .and_then(|r| r.max_surge.as_ref()),
+                1,
+                true,
+            );
+            let down = strategy.type_.as_deref() != Some("OnDelete") && surge == 0;
+            (strategy.type_, down)
         }
-        WorkloadKind::Job | WorkloadKind::CronJob => (String::new(), false, 0),
+        WorkloadKind::Job | WorkloadKind::CronJob => (None, false),
     }
 }
 
@@ -326,19 +326,18 @@ fn rollouts(plan: &Plan) -> Vec<Rollout> {
             }
             (None, Some(_), _) => rollout.actions.push(RolloutAction::Start),
             (Some(before), Some(after), _) => {
-                let from = replicas(Some(before)).unwrap_or(1);
-                let to = replicas(Some(after)).unwrap_or(1);
+                let from = replicas(Some(before));
                 // The template as written, compared whole: any change to it rolls the pods.
                 if before.pointer("/spec/template") != after.pointer("/spec/template") {
-                    let (kind, downtime, _) = strategy(workload.kind, after);
+                    let (kind, downtime) = strategy(workload.kind, after);
                     rollout.actions.push(RolloutAction::Roll);
                     rollout.downtime = downtime;
                     rollout.fields = template_fields(object);
-                    rollout.strategy = Some(kind);
+                    rollout.strategy = kind;
                 }
-                if from != to {
+                if from != rollout.replicas {
                     rollout.actions.push(RolloutAction::Scale);
-                    rollout.from_replicas = Some(from);
+                    rollout.from_replicas = from;
                 }
             }
             _ => {}
@@ -703,18 +702,21 @@ mod tests {
 
     #[test]
     fn surge_and_unavailable_resolve_as_kubernetes_rounds_them() {
-        assert_eq!(resolve(None, "25%", 1, true), 1);
-        assert_eq!(resolve(None, "25%", 1, false), 0);
-        assert_eq!(
-            resolve(Some(&IntOrString::String("50%".to_owned())), "25%", 3, true),
-            2
-        );
-        assert_eq!(resolve(Some(&IntOrString::Int(0)), "25%", 3, true), 0);
+        let percent = |text: &str| IntOrString::String(text.to_owned());
+        assert_eq!(resolve(Some(&percent("25%")), 1, true), 1);
+        assert_eq!(resolve(Some(&percent("25%")), 1, false), 0);
+        assert_eq!(resolve(Some(&percent("50%")), 3, true), 2);
+        assert_eq!(resolve(Some(&IntOrString::Int(0)), 3, true), 0);
     }
 
+    /// The workloads are as kube-apiserver answers them, with their defaults.
     #[test]
     fn a_strategy_says_when_no_pod_serves() {
         let deployment = |strategy: Value, replicas: i32| json!({"spec": {"replicas": replicas, "strategy": strategy}});
+        let rolling = |surge: Value, unavailable: Value| {
+            json!({"type": "RollingUpdate",
+                   "rollingUpdate": {"maxSurge": surge, "maxUnavailable": unavailable}})
+        };
         assert!(
             strategy(
                 WorkloadKind::Deployment,
@@ -722,20 +724,32 @@ mod tests {
             )
             .1
         );
-        assert!(!strategy(WorkloadKind::Deployment, &deployment(json!({}), 1)).1);
         assert!(
-            strategy(
+            !strategy(
                 WorkloadKind::Deployment,
-                &deployment(
-                    json!({"rollingUpdate": {"maxSurge": 0, "maxUnavailable": "100%"}}),
-                    2
-                )
+                &deployment(rolling(json!("25%"), json!("25%")), 1)
             )
             .1
         );
-        assert!(strategy(WorkloadKind::StatefulSet, &json!({"spec": {"replicas": 1}})).1);
-        assert!(!strategy(WorkloadKind::StatefulSet, &json!({"spec": {"replicas": 3}})).1);
-        assert!(strategy(WorkloadKind::DaemonSet, &json!({"spec": {}})).1);
+        assert!(
+            strategy(
+                WorkloadKind::Deployment,
+                &deployment(rolling(json!(0), json!("100%")), 2)
+            )
+            .1
+        );
+        let stateful_set = |replicas: i32| {
+            json!({"spec": {"replicas": replicas, "updateStrategy": {"type": "RollingUpdate",
+                "rollingUpdate": {"partition": 0}}}})
+        };
+        assert!(strategy(WorkloadKind::StatefulSet, &stateful_set(1)).1);
+        assert!(!strategy(WorkloadKind::StatefulSet, &stateful_set(3)).1);
+        let daemon_set = |surge: i32| {
+            json!({"spec": {"updateStrategy": {"type": "RollingUpdate",
+                "rollingUpdate": {"maxSurge": surge, "maxUnavailable": 1}}}})
+        };
+        assert!(strategy(WorkloadKind::DaemonSet, &daemon_set(0)).1);
+        assert!(!strategy(WorkloadKind::DaemonSet, &daemon_set(1)).1);
     }
 
     #[test]

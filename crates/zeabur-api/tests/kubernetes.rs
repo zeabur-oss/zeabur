@@ -231,7 +231,7 @@ mod tests {
 
     /// Writes as the person: a field Helm owns is not taken over; a change goes through plan and
     /// apply and lands as the field manager `zeabur`; of 64 concurrent applies of one plan exactly
-    /// one succeeds; a write the person's role does not allow is refused by the dry run and
+    /// one succeeds; a write the person's role does not allow is refused by the plan's dry run and
     /// writes nothing; an edit by someone else between plan and apply is refused; a write whose
     /// answer is lost is reported as unknown.
     #[tokio::test]
@@ -376,14 +376,11 @@ mod tests {
             "{statuses:?}"
         );
 
-        // The role has no `patch` on ConfigMaps: the plan is made, the dry run is refused, and
-        // nothing is written.
+        // The role has no `patch` on ConfigMaps: the plan's dry run is refused, and nothing is
+        // written.
         let change = json!({"changes": [{"op": "data", "kind": "ConfigMap", "name": "settings",
             "changes": [{"op": "set", "key": "MODE", "value": "b"}]}]});
-        let (status, plan) = post(&app, &plan_uri, &change).await;
-        assert_eq!(status, StatusCode::OK, "{plan}");
-        let (status, problem) =
-            post(&app, &apply_uri, &apply_body(&change["changes"], &plan)).await;
+        let (status, problem) = post(&app, &plan_uri, &change).await;
         assert_eq!(status, StatusCode::FORBIDDEN, "{problem}");
         assert_eq!(
             problem["denied"],
@@ -566,28 +563,15 @@ mod tests {
             Some(&json!("busybox:1.37"))
         );
 
-        // local-path cannot grow its claims: the dry run refuses, nothing is written.
-        let (status, plan) = post(
+        // local-path cannot grow its claims: the plan's dry run refuses, nothing is written.
+        let (status, problem) = post(
             &app,
             &format!("/api/v1/projects/{ns}/plan"),
             &json!({"changes": [{"op": "expandVolume", "claim": "uploads", "size": "2Gi"}]}),
         )
         .await;
-        assert_eq!(status, StatusCode::OK, "{plan}");
-        assert!(
-            plan["warnings"].to_string().contains("storageClassUnknown"),
-            "{plan}"
-        );
-        let (status, problem) = post(
-            &app,
-            &format!("/api/v1/projects/{ns}/apply"),
-            &apply_body(
-                &json!([{"op": "expandVolume", "claim": "uploads", "size": "2Gi"}]),
-                &plan,
-            ),
-        )
-        .await;
-        assert!(status.is_client_error(), "{status} {problem}");
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
+        assert_eq!(problem["fields"][0]["field"], "spec", "{problem}");
         let claim = api("", "v1", "PersistentVolumeClaim")
             .get("uploads")
             .await
@@ -881,11 +865,7 @@ mod tests {
     }
 
     /// The diff the person approves is the write that happens: for each change kind, the plan's
-    /// `after` is the object kube-apiserver stores, apart from what the server sets itself. That
-    /// is the server's metadata and status, and the defaults kube-apiserver fills in for fields a
-    /// new probe leaves out [k8s-probe].
-    ///
-    /// [k8s-probe]: https://kubernetes.io/docs/reference/kubernetes-api/workload-resources/pod-v1/#Probe
+    /// `after` is the object kube-apiserver stores, apart from the server's metadata and status.
     #[tokio::test]
     #[ignore = "needs a disposable cluster"]
     async fn the_object_stored_is_the_plans_after() {
@@ -920,22 +900,8 @@ mod tests {
         ];
         for change in changes {
             let plan = planned_and_applied(&app, &ns, json!([change])).await;
-            let mut after = plan["objects"][0]["after"].clone();
-            if change["op"] == "probe" {
-                let probe = after
-                    .pointer_mut(&format!("{container}/readinessProbe"))
-                    .and_then(Value::as_object_mut)
-                    .unwrap();
-                for (field, default) in [
-                    ("timeoutSeconds", 1),
-                    ("periodSeconds", 10),
-                    ("successThreshold", 1),
-                    ("failureThreshold", 3),
-                ] {
-                    probe.entry(field).or_insert(json!(default));
-                }
-            }
-            assert_eq!(as_shown(&stored().await), as_shown(&after), "{change}");
+            let after = &plan["objects"][0]["after"];
+            assert_eq!(as_shown(&stored().await), as_shown(after), "{change}");
         }
 
         // A YAML edit that inserts a variable before the one the list had (a keyed list), made
@@ -947,21 +913,7 @@ mod tests {
         // (`status.observedGeneration`, set after the annotation in the same sync [k8s-sync]).
         //
         // [k8s-sync]: https://github.com/kubernetes/kubernetes/blob/master/pkg/controller/deployment/sync.go
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
-        let settled = loop {
-            let object = stored().await;
-            if object.pointer("/status/observedGeneration")
-                == object.pointer("/metadata/generation")
-            {
-                break object;
-            }
-            assert!(
-                std::time::Instant::now() < deadline,
-                "the Deployment controller did not catch up; last seen {object}"
-            );
-            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
-        };
-        let mut edited = zeabur_graph::manifest::clean(&settled);
+        let mut edited = zeabur_graph::manifest::clean(&settled(&deployments, "web").await);
         edited
             .pointer_mut(&format!("{container}/env"))
             .and_then(Value::as_array_mut)
@@ -978,10 +930,125 @@ mod tests {
         );
     }
 
+    /// The Deployment `name` once its controller has seen its last change
+    /// (`status.observedGeneration`). The controller notes the revision in the annotations after a
+    /// template change, through the status subresource, in the same sync [k8s-sync]. An edit made
+    /// before that plans to set the annotation back, and its `test` of the annotations fails.
+    ///
+    /// [k8s-sync]: https://github.com/kubernetes/kubernetes/blob/master/pkg/controller/deployment/sync.go
+    async fn settled(deployments: &Api<kube::api::DynamicObject>, name: &str) -> Value {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        loop {
+            let object = serde_json::to_value(deployments.get(name).await.unwrap()).unwrap();
+            if object.pointer("/status/observedGeneration")
+                == object.pointer("/metadata/generation")
+            {
+                return object;
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "the Deployment controller did not catch up; last seen {object}"
+            );
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        }
+    }
+
+    /// A plan is the server's dry run of each write, so it shows what kube-apiserver stores,
+    /// defaults included. A ConfigMap key edit plans the data the apply stores. A YAML edit that
+    /// adds a port without a protocol plans `TCP` [k8s-port], and its preview reads the rolling
+    /// update the server fills in [k8s-strategy]: one replica rolls with a surge, so with no
+    /// downtime. A label that someone else changes between plan and apply refuses the edit,
+    /// although the Deployment's generation stays the same.
+    ///
+    /// [k8s-port]: https://kubernetes.io/docs/reference/kubernetes-api/workload-resources/pod-v1/#ports
+    /// [k8s-strategy]: https://kubernetes.io/docs/concepts/workloads/controllers/deployment/#rolling-update-deployment
+    #[tokio::test]
+    #[ignore = "needs a disposable cluster"]
+    async fn a_plan_shows_what_the_server_stores_for_a_config_map_and_a_yaml_edit() {
+        let (sandbox, app) = project_as(
+            "zeabur-dry-run",
+            json!([{"apiGroups": ["", "apps"], "resources": ["*"],
+                    "verbs": ["get", "list", "patch"]}]),
+        )
+        .await;
+        let (ns, admin) = (sandbox.namespace().to_owned(), sandbox.admin().clone());
+        let config_maps = objects(&admin, &ns, "", "ConfigMap");
+        create(
+            &config_maps,
+            json!({"apiVersion": "v1", "kind": "ConfigMap", "metadata": {"name": "settings", "namespace": ns},
+                   "data": {"MODE": "a", "LEVEL": "3"}}),
+        )
+        .await;
+        let plan = planned_and_applied(
+            &app,
+            &ns,
+            json!([{"op": "data", "kind": "ConfigMap", "name": "settings",
+                "changes": [{"op": "set", "key": "MODE", "value": "b"}]}]),
+        )
+        .await;
+        let after = &plan["objects"][0]["after"];
+        assert_eq!(after["data"], json!({"MODE": "b", "LEVEL": "3"}), "{plan}");
+        let stored = serde_json::to_value(config_maps.get("settings").await.unwrap()).unwrap();
+        assert_eq!(as_shown(&stored), as_shown(after));
+
+        let deployments = objects(&admin, &ns, "apps", "Deployment");
+        create(
+            &deployments,
+            json!({"apiVersion": "apps/v1", "kind": "Deployment",
+                "metadata": {"name": "web", "namespace": ns, "labels": {"tier": "front"}},
+                "spec": {"replicas": 1, "selector": {"matchLabels": {"app": "web"}},
+                    "template": {"metadata": {"labels": {"app": "web"}},
+                        "spec": {"containers": [{"name": "web", "image": "busybox:1.37",
+                            "command": ["sleep", "3600"]}]}}}}),
+        )
+        .await;
+        let mut edited = zeabur_graph::manifest::clean(&settled(&deployments, "web").await);
+        edited["metadata"]["labels"]["tier"] = json!("middle");
+        edited["spec"]["template"]["spec"]["containers"][0]["ports"] =
+            json!([{"containerPort": 8080}]);
+        let edit = json!([{"op": "edit", "name": "web", "yaml": edited.to_string(),
+            "resource": {"group": "apps", "version": "v1", "resource": "deployments"}}]);
+        let plan_uri = format!("/api/v1/projects/{ns}/plan");
+        let (status, plan) = post(&app, &plan_uri, &json!({"changes": edit})).await;
+        assert_eq!(status, StatusCode::OK, "{plan}");
+        assert_eq!(
+            plan["objects"][0]["after"]
+                .pointer("/spec/template/spec/containers/0/ports/0/protocol"),
+            Some(&json!("TCP")),
+            "{plan}"
+        );
+        let rollout = &plan["preview"]["rollouts"][0];
+        assert_eq!(rollout["strategy"], json!("RollingUpdate"), "{plan}");
+        assert_eq!(rollout["downtime"], json!(false), "{plan}");
+
+        deployments
+            .patch(
+                "web",
+                &kube::api::PatchParams::default(),
+                &kube::api::Patch::Merge(json!({"metadata": {"labels": {"tier": "back"}}})),
+            )
+            .await
+            .unwrap();
+        let (status, problem) = post(
+            &app,
+            &format!("/api/v1/projects/{ns}/apply"),
+            &apply_body(&edit, &plan),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CONFLICT, "{problem}");
+        let web = serde_json::to_value(deployments.get("web").await.unwrap()).unwrap();
+        assert_eq!(web.pointer("/metadata/labels/tier"), Some(&json!("back")));
+        assert!(
+            web.pointer("/spec/template/spec/containers/0/ports")
+                .is_none(),
+            "{web}"
+        );
+    }
+
     /// Deletions as the person: a ready-made NetworkPolicy created and then undone at the
     /// `resourceVersion` its creation returned is gone; a deletion planned before someone else
     /// changed the object is refused with `409` by its precondition; a deletion the person's role
-    /// does not allow is refused by the dry run, naming the `delete`, and deletes nothing.
+    /// does not allow is refused by the plan's dry run, naming the `delete`, and deletes nothing.
     #[tokio::test]
     #[ignore = "needs a disposable cluster"]
     async fn deletions_keep_to_their_preconditions_and_the_persons_rights() {
@@ -1051,7 +1118,7 @@ mod tests {
                 .is_some()
         );
 
-        // The role has no `delete` on ConfigMaps: planned, refused by the dry run, kept.
+        // The role has no `delete` on ConfigMaps: refused by the plan's dry run, kept.
         let config_maps = objects(&admin, &ns, "", "ConfigMap");
         create(
             &config_maps,
@@ -1062,9 +1129,7 @@ mod tests {
         let delete = json!([{"op": "delete",
             "resource": {"group": "", "version": "v1", "resource": "configmaps"},
             "name": "settings"}]);
-        let (status, plan) = post(&app, &plan_uri, &json!({"changes": delete})).await;
-        assert_eq!(status, StatusCode::OK, "{plan}");
-        let (status, problem) = post(&app, &apply_uri, &apply_body(&delete, &plan)).await;
+        let (status, problem) = post(&app, &plan_uri, &json!({"changes": delete})).await;
         assert_eq!(status, StatusCode::FORBIDDEN, "{problem}");
         assert_eq!(
             problem["denied"],
@@ -1139,17 +1204,10 @@ mod tests {
         let namespace = can_change(false).await;
         assert_eq!(namespace["adopted"], false);
 
-        let (status, plan) = post(
+        let (status, problem) = post(
             &app,
             &format!("/api/v1/projects/{ns}/plan"),
             &json!({"changes": [{"op": "adopt"}]}),
-        )
-        .await;
-        assert_eq!(status, StatusCode::OK, "{plan}");
-        let (status, problem) = post(
-            &app,
-            &format!("/api/v1/projects/{ns}/apply"),
-            &apply_body(&json!([{"op": "adopt"}]), &plan),
         )
         .await;
         assert_eq!(status, StatusCode::FORBIDDEN, "{problem}");

@@ -103,10 +103,10 @@ mod tests {
     async fn a_refused_write_is_reported_with_its_status() {
         let cluster = cluster();
         let (app, reports) = api(&cluster);
+        let planned = plan(&app, &scale(2)).await;
         cluster.update(|s| {
             s.forbidden_writes.insert("Deployment/web".to_owned());
         });
-        let planned = plan(&app, &scale(2)).await;
         assert_eq!(
             apply(&app, &scale(2), &planned).await,
             StatusCode::FORBIDDEN

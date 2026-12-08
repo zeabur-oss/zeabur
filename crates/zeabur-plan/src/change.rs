@@ -7,7 +7,7 @@
     )
 )]
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use k8s_openapi::jiff::Timestamp;
 use serde::{Deserialize, Serialize};
@@ -1484,8 +1484,8 @@ pub struct PlannedObject {
     /// The Secret values the apply fills in; the write holds a stand-in for each.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fill: Option<Fill>,
-    /// The plan does not compute the object after the write: `before`, `after` and `changes`
-    /// come from a read and a dry run of the write ([`PlannedObject::answered`]).
+    /// The plan did not read the object, so the dry run that gives `before`, `after` and
+    /// `changes` ([`PlannedObject::answered`]) reads it first.
     #[serde(skip)]
     #[cfg_attr(feature = "openapi", schema(ignore))]
     pub after_from_dry_run: bool,
@@ -1493,31 +1493,32 @@ pub struct PlannedObject {
 
 impl PlannedObject {
     /// Takes the object before and after the write from kube-apiserver: `read` is the object as
-    /// read, `answer` the answer to a dry run of the write. Both hold a Secret's keys with empty
-    /// values, so a key the write puts in `stringData` is compared as changed.
+    /// read (`None` for a create), `answer` the answer to a dry run of the write, with the
+    /// server's defaults and the changes of admission. Both hold a Secret's keys without values,
+    /// so a key the write sets ([`Write::set_keys`]) is compared as changed.
     #[expect(
         clippy::disallowed_methods,
         clippy::disallowed_types,
         reason = "a plan's working object is a Value edited by JSON Patch"
     )]
-    pub fn answered(&mut self, read: &RawObject, answer: RawObject) {
-        let before = crate::plan::shown(read);
+    pub fn answered(&mut self, read: Option<&RawObject>, answer: RawObject) {
+        let before = read.map(crate::plan::shown);
         let after = crate::plan::shown(&answer);
         let mut compared = after.clone();
-        if let (Some(written), Some(data)) = (
-            self.write.string_data(),
-            compared.get_mut("data").and_then(Value::as_object_mut),
-        ) {
+        if self.target.kind == "Secret"
+            && let Some(data) = compared.get_mut("data").and_then(Value::as_object_mut)
+        {
+            let written = self.write.set_keys();
             for (key, value) in data.iter_mut() {
-                if written.contains_key(key) {
+                if written.contains(key) {
                     *value = Value::String("(set)".to_owned());
                 }
             }
         }
-        self.changes = crate::rules::diff(Some(&before), &compared);
-        self.before_yaml = crate::plan::yaml(Some(&before));
+        self.changes = crate::rules::diff(before.as_ref(), &compared);
+        self.before_yaml = crate::plan::yaml(before.as_ref());
         self.after_yaml = crate::plan::yaml(Some(&after));
-        self.before = Some(before);
+        self.before = before;
         self.after = Some(after);
         self.raw_after = answer;
     }
@@ -1623,6 +1624,53 @@ impl Write {
                 .as_object(),
             Self::Delete { .. } | Self::EphemeralContainers { .. } => None,
         }
+    }
+
+    /// The keys of a Secret that the write sets, in `stringData` or in `data`.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "a plan's working object is a Value edited by JSON Patch"
+    )]
+    #[must_use]
+    pub fn set_keys(&self) -> BTreeSet<String> {
+        const MAPS: [&str; 2] = ["stringData", "data"];
+        let mut keys = BTreeSet::new();
+        match self {
+            Self::Create { body } | Self::MergePatch { body } | Self::Apply { body } => {
+                for map in MAPS.iter().filter_map(|m| body.get(*m)?.as_object()) {
+                    keys.extend(map.keys().cloned());
+                }
+            }
+            Self::Patch { operations } => {
+                let sets = operations
+                    .iter()
+                    .filter(|op| op["op"] == "add" || op["op"] == "replace");
+                for op in sets {
+                    let Some(path) = op["path"].as_str() else {
+                        continue;
+                    };
+                    for map in MAPS {
+                        let Some(rest) = path.strip_prefix('/').and_then(|p| p.strip_prefix(map))
+                        else {
+                            continue;
+                        };
+                        match rest.strip_prefix('/') {
+                            Some(key) => {
+                                keys.insert(key.replace("~1", "/").replace("~0", "~"));
+                            }
+                            None if rest.is_empty() => {
+                                if let Some(values) = op["value"].as_object() {
+                                    keys.extend(values.keys().cloned());
+                                }
+                            }
+                            None => {}
+                        }
+                    }
+                }
+            }
+            Self::Delete { .. } | Self::EphemeralContainers { .. } => {}
+        }
+        keys
     }
 
     /// The `stringData` of a create, a merge patch, an apply or the `add` of `/stringData` in a

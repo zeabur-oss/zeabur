@@ -164,7 +164,7 @@ mod tests {
     }
 
     /// The plan of a Secret's YAML edit carries the values typed and none read from the cluster:
-    /// its write tests no value under `data`.
+    /// its write sends the changed value as `stringData` and tests no value under `data`.
     #[tokio::test]
     async fn a_secret_yaml_edit_shows_no_value_in_the_plan() {
         let cluster = cluster();
@@ -180,7 +180,12 @@ mod tests {
             panic!("one patch: {writes:?}");
         };
         let text = operations.to_string();
-        assert!(text.contains("aHVudGVyMw=="), "{text}");
+        assert!(
+            operations.as_array().unwrap().contains(
+                &json!({"op": "add", "path": "/stringData", "value": {"password": "hunter3"}})
+            ),
+            "{text}"
+        );
         let shown = planned.to_string();
         for value in ["aHVudGVyMg==", "hunter2"] {
             assert!(
@@ -196,6 +201,38 @@ mod tests {
                 .all(|op| op["op"] != "test" || !op["path"].as_str().unwrap().starts_with("/data")),
             "{text}"
         );
+    }
+
+    /// A value that is not text stays in `data`, and the plan still lists its key as changed,
+    /// without the value read.
+    #[tokio::test]
+    async fn a_secret_yaml_edit_lists_a_changed_binary_value() {
+        let cluster = cluster();
+        let yaml = "apiVersion: v1\nkind: Secret\nmetadata: {name: web-secret}\ntype: Opaque\n\
+                    data:\n  password: /w==\n  user: YWRtaW4=\n";
+        let (planned, writes) = plan_and_apply(
+            &cluster,
+            json!([{"op": "edit", "resource": {"group": "", "version": "v1", "resource": "secrets"},
+                    "name": "web-secret", "yaml": yaml}]),
+        )
+        .await;
+        let [WriteBody::JsonPatch(operations)] = writes.as_slice() else {
+            panic!("one patch: {writes:?}");
+        };
+        assert!(
+            operations.to_string().contains("/data/password"),
+            "{operations}"
+        );
+        let changes = &planned["objects"][0]["changes"];
+        assert!(
+            changes
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|c| c["path"] == "data.password"),
+            "{changes}"
+        );
+        assert!(!planned.to_string().contains("aHVudGVyMg=="), "{planned}");
     }
 
     /// A Secret's key changes are one JSON patch that sets `stringData` and removes keys of

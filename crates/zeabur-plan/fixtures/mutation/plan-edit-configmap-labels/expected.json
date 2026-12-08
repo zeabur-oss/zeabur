@@ -29,21 +29,16 @@
             "value": "12"
           },
           {
-            "op": "test",
-            "path": "/metadata/labels/app",
-            "value": "web"
-          },
-          {
-            "op": "replace",
-            "path": "/metadata/labels/app",
-            "value": "other"
-          },
-          {
             "op": "add",
             "path": "/metadata/annotations",
             "value": {
               "owner": "team-a"
             }
+          },
+          {
+            "op": "replace",
+            "path": "/metadata/labels/app",
+            "value": "other"
           }
         ],
         "type": "patch"

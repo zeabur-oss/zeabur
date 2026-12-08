@@ -30,16 +30,6 @@
             "value": "41"
           },
           {
-            "op": "test",
-            "path": "/spec/template/spec/containers/0/name",
-            "value": "app"
-          },
-          {
-            "op": "test",
-            "path": "/spec/template/spec/containers/0/image",
-            "value": "example/web:3.0"
-          },
-          {
             "op": "replace",
             "path": "/spec/template/spec/containers/0/image",
             "value": "example/web:3.1"

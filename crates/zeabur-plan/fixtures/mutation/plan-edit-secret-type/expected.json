@@ -25,11 +25,6 @@
             "value": "13"
           },
           {
-            "op": "test",
-            "path": "/type",
-            "value": "Opaque"
-          },
-          {
             "op": "replace",
             "path": "/type",
             "value": "kubernetes.io/tls"

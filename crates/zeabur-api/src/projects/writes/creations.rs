@@ -152,32 +152,28 @@ pub(super) fn already_exist(objects: &str, project: &str) -> Problem {
     problem
 }
 
-/// Sends writes of a plan as a dry run, as the person: every write when `all` (a plan that
-/// creates objects), else the writes whose object after the plan does not compute
-/// ([`zeabur_plan::PlannedObject::after_from_dry_run`]). What their rights, validation (an
+/// Sends every write of a plan as a dry run, as the person. What their rights, validation (an
 /// object's name too), quotas and admission policies would refuse is refused now, at the object
 /// it is about. What kube-apiserver warns about goes on the object.
 ///
-/// For a write whose object after the plan does not compute, the object is read first, and the
-/// plan shows it and the dry run's answer ([`zeabur_plan::PlannedObject::answered`]). A Secret
-/// is read and answered without its values.
+/// The plan shows each object as kube-apiserver answers the dry run, with its defaults
+/// ([`zeabur_plan::PlannedObject::answered`]), next to the object as the plan read it. An object
+/// the plan did not read ([`zeabur_plan::PlannedObject::after_from_dry_run`]) is read first. A
+/// Secret is read and answered without its values.
 pub(super) async fn dry_run(
     cluster: &dyn Cluster,
     project: &str,
     plan: &mut Plan,
-    all: bool,
 ) -> Result<(), ApiError> {
+    let values = secret_values(plan);
     for i in 0..plan.objects.len() {
         let Some(object) = plan.objects.get(i) else {
             break;
         };
-        if !all && !object.after_from_dry_run {
-            continue;
-        }
         let read = if object.after_from_dry_run {
             Some(read(cluster, project, &object.target).await?)
         } else {
-            None
+            object.before.clone()
         };
         let write = WriteRequest {
             dry_run: true,
@@ -187,8 +183,13 @@ pub(super) async fn dry_run(
             Ok(written) => {
                 if let Some(object) = plan.objects.get_mut(i) {
                     object.warnings = written.warnings;
-                    if let (Some(read), Some(answer)) = (read, written.object) {
-                        object.answered(&read, answer);
+                    for warning in &mut object.warnings {
+                        scrub_text(warning, &values);
+                    }
+                    if let Some(answer) = written.object
+                        && !matches!(object.write, Write::Delete { .. })
+                    {
+                        object.answered(read.as_ref(), answer);
                     }
                 }
             }
@@ -201,7 +202,7 @@ pub(super) async fn dry_run(
                         field: problem.fields.first().map(|f| f.field.clone()),
                     });
                 }
-                return Err(ApiError::from(without_secret_values(problem, plan)));
+                return Err(ApiError::from(scrubbed(problem, values)));
             }
         }
     }

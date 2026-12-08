@@ -118,9 +118,10 @@ test("an admin invites a Developer and a Viewer, who each get what their role al
     await expect(help).toContainText("zeabur-manage")
     await help.getByRole("button", { name: "Close" }).click()
 
-    // Past the interface, the cluster's admission policy refuses the label change itself.
+    // Past the interface, the cluster's admission policy refuses the label change in the plan's
+    // dry run.
     const refused = await planAndApply(developer, first, [{ op: "unadopt" }])
-    expect(refused.stage, JSON.stringify(refused.body)).toBe("apply")
+    expect(refused.stage, JSON.stringify(refused.body)).toBe("plan")
     expect(refused.status).toBe(403)
     expect(refused.body.kind).toBe("policy-denied")
     expect(refused.body.why?.params?.policy).toBe("zeabur-project-namespace")

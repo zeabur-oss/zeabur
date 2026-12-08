@@ -201,6 +201,8 @@ impl Rig {
         cookie_pair(&back, "__Host-zeabur")
     }
 
+    /// Plans and applies a change as `session`: the answer of the apply, or of the plan when the
+    /// plan is refused.
     async fn plan_and_apply(&self, session: &str) -> (StatusCode, Value) {
         let change = json!({"changes": [{"op": "env",
             "workload": {"kind": "Deployment", "name": "web"},
@@ -208,7 +210,9 @@ impl Rig {
         let (status, plan) = self
             .post_json("/api/v1/projects/shop/plan", session, &change)
             .await;
-        assert_eq!(status, StatusCode::OK, "{plan}");
+        if status != StatusCode::OK {
+            return (status, plan);
+        }
         self.post_json(
             "/api/v1/projects/shop/apply",
             session,
@@ -665,7 +669,7 @@ async fn changes_from_other_sites_and_hosts_are_refused() {
 }
 
 /// No admin step: an admin account changes the project and reads the nodes directly, and a
-/// regular account gets a plain refusal.
+/// regular account gets a plain refusal, from the plan's dry run of the write.
 #[tokio::test]
 async fn an_admin_account_acts_directly_and_a_regular_one_is_refused() {
     let rig = Rig::new().await;

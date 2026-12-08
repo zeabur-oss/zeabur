@@ -36,38 +36,9 @@
             }
           },
           {
-            "op": "test",
-            "path": "/spec/ingress",
-            "value": [
-              {
-                "from": [
-                  {
-                    "podSelector": {
-                      "matchLabels": {
-                        "app": "proxy"
-                      }
-                    }
-                  }
-                ]
-              }
-            ]
-          },
-          {
             "op": "replace",
-            "path": "/spec/ingress",
-            "value": [
-              {
-                "from": [
-                  {
-                    "podSelector": {
-                      "matchLabels": {
-                        "app": "gateway"
-                      }
-                    }
-                  }
-                ]
-              }
-            ]
+            "path": "/spec/ingress/0/from/0/podSelector/matchLabels/app",
+            "value": "gateway"
           }
         ],
         "type": "patch"

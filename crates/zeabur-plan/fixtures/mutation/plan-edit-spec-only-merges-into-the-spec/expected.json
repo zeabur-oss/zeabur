@@ -20,19 +20,9 @@
             "value": "12"
           },
           {
-            "op": "test",
-            "path": "/spec/schedule",
-            "value": "0 0 3 * * *"
-          },
-          {
             "op": "replace",
             "path": "/spec/schedule",
             "value": "0 0 3 * * 0"
-          },
-          {
-            "op": "test",
-            "path": "/spec/suspend",
-            "value": true
           },
           {
             "op": "remove",
