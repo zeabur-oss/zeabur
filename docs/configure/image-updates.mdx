@@ -89,7 +89,7 @@ Keel does not wait for the service to become healthy after an update, and does n
 
 - **Keep the old version serving.** Open **Settings** → **Health checks** and set a **Traffic check**, such as **TCP** on port `6379` for Redis. A Deployment without a volume replaces replicas one at a time: when the new replica fails the check, the old replica keeps serving and the service shows **Rollout stuck**. A Deployment with a volume and a StatefulSet with one replica stop the old replica first, so the service is down until the new image passes the check.
 - **Go back.** First set automatic updates to **Off**, then click **Roll back** in **Deployments**. If you leave updates on, Keel moves to the same new version again at its next check. For a StatefulSet, also delete the pod that is stuck on the new image, such as `kubectl -n demo delete pod db-0`, so Kubernetes starts it again from the old image.
-- **Get a message.** Open the project's **Settings** → **Notifications**, click **Add channel**, choose a destination such as **Webhook** or Slack, and select **Crash loop**. A rollout that does not finish within 10 minutes shows **Rollout stuck** on the service, for Deployments, StatefulSets, and DaemonSets.
+- **Get a message.** Open the project's **Settings** → **Notifications**, click **Add channel**, choose a destination such as **Webhook** or Slack, and select **Crash loop**. If a rollout does not finish within 10 minutes, the service shows **Rollout stuck** while an old replica still serves, and fails when none does. This works for Deployments, StatefulSets, and DaemonSets.
 
 ## Do the same with kubectl
 
