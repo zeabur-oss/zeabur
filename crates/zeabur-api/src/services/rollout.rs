@@ -576,9 +576,17 @@ mod tests {
             "status": {"replicas": 1, "observedGeneration": 2, "updatedReplicas": 1,
                 "currentReplicas": 0, "readyReplicas": 0, "currentRevision": "db-old",
                 "updateRevision": "db-new"}}));
+        // A partition keeps the old current revision once the pods above it are new.
+        let partitioned: StatefulSet = typed(json!({"metadata": {"name": "db", "generation": 2},
+            "spec": {"replicas": 3, "serviceName": "db", "selector": {}, "template": {},
+                "updateStrategy": {"type": "RollingUpdate", "rollingUpdate": {"partition": 1}}},
+            "status": {"replicas": 3, "observedGeneration": 2, "updatedReplicas": 2,
+                "currentReplicas": 1, "readyReplicas": 2, "currentRevision": "db-old",
+                "updateRevision": "db-new"}}));
         let cases = [
             (Workload::StatefulSet(&stateful_set), "StatefulSet"),
             (Workload::StatefulSet(&on_delete), "StatefulSet"),
+            (Workload::StatefulSet(&partitioned), "StatefulSet"),
             (Workload::DaemonSet(&daemon_set), "DaemonSet"),
         ];
         for (workload, owner) in cases {
