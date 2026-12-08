@@ -4353,8 +4353,7 @@ export const zhTW: Messages = {
   "sentence.rollout.stuck.runFailed": (p) => `${p.name} 的部署卡住了：新副本執行失敗。`,
   "sentence.rollout.stuck.podSecurity": (p) =>
     `${p.name} 的部署卡住了：安全性設定讓新副本無法啟動。`,
-  "sentence.rollout.stuck.deadlineExceeded": (p) =>
-    `${p.name} 的部署卡住了：期限（progressDeadlineSeconds）內沒有進展。`,
+  "sentence.rollout.stuck.deadlineExceeded": (p) => `${p.name} 的部署卡住了：期限內沒有進展。`,
   "sentence.rollout.stuck.replicaFailure": (p) => `${p.name} 的部署卡住了：叢集無法建立新副本。`,
   // ia:start
   "preview.starts": "會啟動的服務",

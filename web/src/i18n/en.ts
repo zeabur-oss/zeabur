@@ -4776,7 +4776,7 @@ export const en = {
   "sentence.rollout.stuck.podSecurity": (p: P) =>
     `The rollout of ${p.name} is stuck: security settings keep a new replica from starting.`,
   "sentence.rollout.stuck.deadlineExceeded": (p: P) =>
-    `The rollout of ${p.name} is stuck: it made no progress before its deadline (progressDeadlineSeconds).`,
+    `The rollout of ${p.name} is stuck: it made no progress before its deadline.`,
   "sentence.rollout.stuck.replicaFailure": (p: P) =>
     `The rollout of ${p.name} is stuck: the cluster can't create a new replica.`,
   // ia:start

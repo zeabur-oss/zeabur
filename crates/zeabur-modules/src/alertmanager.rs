@@ -113,7 +113,7 @@ pub enum AlertmanagerEvent {
     BuildFailed,
     /// A build succeeded.
     BuildSucceeded,
-    /// A rollout passed its progress deadline.
+    /// A rollout made no progress before its deadline.
     DeployFailed,
     /// A rollout finished.
     DeploySucceeded,

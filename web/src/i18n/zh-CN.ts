@@ -4330,8 +4330,7 @@ export const zhCN: Messages = {
   "sentence.rollout.stuck.runFailed": (p) => `${p.name} 的部署卡住了：新副本运行失败。`,
   "sentence.rollout.stuck.podSecurity": (p) =>
     `${p.name} 的部署卡住了：安全性设置让新副本无法启动。`,
-  "sentence.rollout.stuck.deadlineExceeded": (p) =>
-    `${p.name} 的部署卡住了：期限（progressDeadlineSeconds）内没有进展。`,
+  "sentence.rollout.stuck.deadlineExceeded": (p) => `${p.name} 的部署卡住了：期限内没有进展。`,
   "sentence.rollout.stuck.replicaFailure": (p) => `${p.name} 的部署卡住了：集群无法创建新副本。`,
   // ia:start
   "preview.starts": "会启动的服务",
