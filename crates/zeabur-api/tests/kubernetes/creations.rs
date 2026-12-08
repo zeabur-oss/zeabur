@@ -481,7 +481,7 @@ async fn a_webhooks_refusal_blocks_the_plan_and_names_the_webhook() {
         assert!(Instant::now() < deadline, "the webhook never applied");
         tokio::time::sleep(Duration::from_secs(1)).await;
     };
-    assert_eq!(status, StatusCode::BAD_REQUEST, "{problem}");
+    assert_eq!(status, StatusCode::FORBIDDEN, "{problem}");
     assert_eq!(problem["kind"], "policy-denied", "{problem}");
     assert_eq!(problem["why"]["params"]["policy"], WEBHOOK, "{problem}");
     assert_eq!(
