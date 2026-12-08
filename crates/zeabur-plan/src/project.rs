@@ -6,10 +6,11 @@
 //!   ([`zeabur_model::kernel::isolation::PLATFORM_LABEL`]), it also writes the project's
 //!   `NetworkPolicy` ([`zeabur_model::kernel::isolation`]); without the label, Zeabur cannot tell
 //!   which namespaces the ingress controller and the operators run in. The Pod Security labels
-//!   enforce, audit and warn at `baseline` [k8s-psa-labels], whatever the cluster's default, so a
-//!   new project's pods are held to the same level on every cluster: an image that runs as root
-//!   starts, and a pod that reaches the host does not. Each service can still meet `restricted`
-//!   (the `pod_security` module). kube-apiserver refuses the Namespace (`409 AlreadyExists`) if the
+//!   enforce and audit `baseline` [k8s-psa-labels], whatever the cluster's default, so a new
+//!   project's pods are held to the same level on every cluster: an image that runs as root
+//!   starts, and a pod that reaches the host does not. They warn at `restricted`, so the plan's dry
+//!   run returns kube-apiserver's warning for a workload that breaks it, and a service can be
+//!   made to meet it (the `pod_security` module). kube-apiserver refuses the Namespace (`409 AlreadyExists`) if the
 //!   name was taken since the plan, which refuses a name that exists when it plans. It also writes
 //!   the `default` `ServiceAccount` with `automountServiceAccountToken: false`, so a pod that names
 //!   no ServiceAccount gets no token. A workload that calls the Kubernetes API names a
@@ -73,8 +74,8 @@ pub const DEFAULT_ACCOUNT: &str = "default";
 /// The value of the project label.
 const ADOPTED: &str = "true";
 
-/// A new project's Namespace: the project label, the Pod Security labels at `level`, and the
-/// display name when given.
+/// A new project's Namespace: the project label, the Pod Security labels (enforce and audit at
+/// `level`, warn at `restricted`), and the display name when given.
 #[must_use]
 #[expect(
     clippy::disallowed_types,
@@ -100,7 +101,10 @@ fn new_namespace(
         (conventions.project_label.to_string(), ADOPTED.to_owned()),
         (PodSecurityLevel::ENFORCE.to_owned(), level.to_owned()),
         (PodSecurityLevel::AUDIT.to_owned(), level.to_owned()),
-        (PodSecurityLevel::WARN.to_owned(), level.to_owned()),
+        (
+            PodSecurityLevel::WARN.to_owned(),
+            PodSecurityLevel::Restricted.as_str().to_owned(),
+        ),
     ]);
     Namespace {
         metadata: ObjectMeta {

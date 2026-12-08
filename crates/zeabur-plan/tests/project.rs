@@ -513,7 +513,7 @@ mod tests {
     }
 
     #[test]
-    fn a_new_project_is_a_baseline_namespace_with_the_project_label_and_a_default_account_without_token()
+    fn a_new_project_enforces_baseline_warns_restricted_and_has_a_default_account_without_token()
      {
         let plan = create("my-app", None, Some("  My app ")).unwrap();
         let account = plan
@@ -540,7 +540,7 @@ mod tests {
                     LABEL: "true",
                     "pod-security.kubernetes.io/enforce": "baseline",
                     "pod-security.kubernetes.io/audit": "baseline",
-                    "pod-security.kubernetes.io/warn": "baseline",
+                    "pod-security.kubernetes.io/warn": "restricted",
                 },
                 "annotations": {"zeabur.com/display-name": "My app"}
             }})
