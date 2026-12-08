@@ -203,6 +203,38 @@ mod tests {
         );
     }
 
+    /// A value that is not text stays in `data`, and the plan still lists its key as changed,
+    /// without the value read.
+    #[tokio::test]
+    async fn a_secret_yaml_edit_lists_a_changed_binary_value() {
+        let cluster = cluster();
+        let yaml = "apiVersion: v1\nkind: Secret\nmetadata: {name: web-secret}\ntype: Opaque\n\
+                    data:\n  password: /w==\n  user: YWRtaW4=\n";
+        let (planned, writes) = plan_and_apply(
+            &cluster,
+            json!([{"op": "edit", "resource": {"group": "", "version": "v1", "resource": "secrets"},
+                    "name": "web-secret", "yaml": yaml}]),
+        )
+        .await;
+        let [WriteBody::JsonPatch(operations)] = writes.as_slice() else {
+            panic!("one patch: {writes:?}");
+        };
+        assert!(
+            operations.to_string().contains("/data/password"),
+            "{operations}"
+        );
+        let changes = &planned["objects"][0]["changes"];
+        assert!(
+            changes
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|c| c["path"] == "data.password"),
+            "{changes}"
+        );
+        assert!(!planned.to_string().contains("aHVudGVyMg=="), "{planned}");
+    }
+
     /// A Secret's key changes are one JSON patch that sets `stringData` and removes keys of
     /// `data`, after a test of the version read. The plan's result and changes come from the
     /// server's dry run, and the plan shows no value: neither those stored nor those the dry run

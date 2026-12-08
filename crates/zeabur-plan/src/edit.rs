@@ -7,9 +7,9 @@
 //! them: the YAML a person edits leaves them out. Lists are compared by position.
 //!
 //! The plan's precondition pins the object: its `metadata.generation`, or its `resourceVersion`
-//! when it has no generation. The generation does not change with the labels and annotations
-//! [k8s-conventions-metadata], so a patch of an object with a generation first tests the labels
-//! or annotations it changes, as read.
+//! when it has no generation. The generation changes with the spec only
+//! [k8s-conventions-metadata], so a patch of an object with a generation first tests each
+//! metadata field it changes (labels, annotations, finalizers), as read.
 //!
 //! [rfc6902]: https://www.rfc-editor.org/rfc/rfc6902
 //! [k8s-conventions-metadata]: https://github.com/kubernetes/community/blob/master/contributors/devel/sig-architecture/api-conventions.md#metadata
@@ -41,9 +41,6 @@ const EDIT_IGNORES: [&str; 3] = [
     "deletionGracePeriodSeconds",
     "ownerReferences",
 ];
-
-/// The maps a precondition on `metadata.generation` does not cover.
-const METADATA_MAPS: [&str; 2] = ["/metadata/labels", "/metadata/annotations"];
 
 /// `object` without what an edit never changes.
 #[must_use]
@@ -133,7 +130,7 @@ fn kept(current: &Value, edited: &Value) -> Value {
 /// One change of the patch, and the field it touches in `managedFields` terms.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EditOperation {
-    /// The change, after a `test` of the labels or annotations it is the first to change.
+    /// The change, after a `test` of the metadata field it is the first to change.
     pub operations: Vec<PatchOperation>,
     /// The field, for ownership.
     pub field: Vec<Step>,
@@ -167,15 +164,12 @@ pub fn edit_operations(current: &Value, edited: &Value) -> Vec<EditOperation> {
             .unwrap_or_default()
             .to_owned();
         let mut operations = Vec::new();
-        for map in METADATA_MAPS {
-            let inside = path == map || path.starts_with(&format!("{map}/"));
-            if generation
-                && inside
-                && tested.insert(map)
-                && let Some(value) = current.pointer(map)
-            {
-                operations.push(test(map, value.clone()));
-            }
+        if generation
+            && let Some(field) = metadata_field(&path)
+            && tested.insert(field.clone())
+            && let Some(value) = current.pointer(&field)
+        {
+            operations.push(test(&field, value.clone()));
         }
         let at = located(&state, &path, operation.get("value"));
         if let Ok(next) = apply_patch(&state, std::slice::from_ref(&operation)) {
@@ -185,6 +179,13 @@ pub fn edit_operations(current: &Value, edited: &Value) -> Vec<EditOperation> {
         out.push(at.change(operations));
     }
     out
+}
+
+/// The metadata field `path` is in, as a pointer: `/metadata/labels` for
+/// `/metadata/labels/app`.
+fn metadata_field(path: &str) -> Option<String> {
+    let field = path.strip_prefix("/metadata/")?.split('/').next()?;
+    Some(format!("/metadata/{field}"))
 }
 
 #[derive(Debug, Clone, Default)]
