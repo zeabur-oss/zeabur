@@ -1418,6 +1418,8 @@ export const en = {
   "components.changeValues": "Change values",
   "components.releaseHint":
     "Helm values over the catalog's, in YAML. Zeabur writes them to spec.values of the HelmChartConfig with the same name, where kubectl can change them too.",
+  "components.inputsHint": (names: string) =>
+    `Values of the inputs ${names}, in YAML, such as storageClass: fast. Zeabur patches the release's objects with them and keeps them in an annotation on those objects.`,
   "components.value.set": "Set",
   "components.value.kept": "Kept from the last install",
   "components.value.generated": "Random, made by Zeabur",

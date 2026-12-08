@@ -4840,7 +4840,8 @@ export type ComponentReleaseCatalog = { [key: string]: unknown }
 export type ComponentReleaseLayer = { [key: string]: unknown }
 
 /**
- * The JSON Schema of the values a person may set, from the catalog's `settings`.
+ * The JSON Schema of the values a person may set: the catalog's `settings`, or for an
+ * inline release one property per input.
  */
 export type ComponentReleaseSchema = { [key: string]: unknown }
 
@@ -4854,6 +4855,8 @@ export type ComponentRelease = {
   component: string
   /** The dotted paths of the values this plan generates. */
   generated: string[]
+  /** An inline release: its values are its inputs', which patch its objects, not Helm values. */
+  inline: boolean
   /**
    * The person's layer: the given one, else the one on the cluster, with the values Zeabur
    * generates.
@@ -4866,7 +4869,10 @@ export type ComponentRelease = {
   problems: string[]
   /** The release, the key in `values.<component>.releases`. */
   release: string
-  /** The JSON Schema of the values a person may set, from the catalog's `settings`. */
+  /**
+   * The JSON Schema of the values a person may set: the catalog's `settings`, or for an
+   * inline release one property per input.
+   */
   schema: ComponentReleaseSchema
   /** The plan writes the layer. */
   write: boolean

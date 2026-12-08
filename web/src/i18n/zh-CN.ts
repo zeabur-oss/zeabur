@@ -1303,6 +1303,8 @@ export const zhCN: Messages = {
   "components.changeValues": "修改设置值",
   "components.releaseHint":
     "叠加在 Catalog 设置值之上的 Helm 设置值，用 YAML 编写。Zeabur 会写入同名 HelmChartConfig 的 spec.values，也可以用 kubectl 修改。",
+  "components.inputsHint": (names) =>
+    `输入项 ${names} 的值，用 YAML 编写，例如 storageClass: fast。Zeabur 会用这些值修改这个 release 的对象，并记在对象的注解里。`,
   "components.value.set": "已设置",
   "components.value.kept": "沿用上次安装的值",
   "components.value.generated": "由 Zeabur 随机生成",

@@ -25,6 +25,7 @@ mod tests {
     use serde_json::{Value, json};
     use sha2::{Digest as _, Sha256};
     use zeabur_api::cluster::catalog::{Fetch, Fetched};
+    use zeabur_catalog::engine::{COMPONENT, INPUTS, MANAGED_BY, MANAGED_BY_ZEABUR};
     use zeabur_core::problem::Status;
     use zeabur_kube::k8s_openapi::api::core::v1::Node;
     use zeabur_kube::memory::{MemoryCluster, State};
@@ -2208,6 +2209,49 @@ mod tests {
             .unwrap()["state"]
             .clone();
         (installation, step)
+    }
+
+    #[tokio::test]
+    async fn an_inline_release_keeps_its_inputs_in_an_annotation() {
+        let cluster = cluster();
+        let app = app(&cluster, false);
+        cluster.update(|s| {
+            s.facts
+                .crds
+                .insert("vlsingles.operator.victoriametrics.com".to_owned());
+            s.served.push(served(
+                "operator.victoriametrics.com",
+                "vlsingles",
+                "VLSingle",
+                true,
+            ));
+        });
+        // What an earlier install wrote with `storageClass: fast`.
+        put(
+            &cluster,
+            json!({
+                "apiVersion": "operator.victoriametrics.com/v1",
+                "kind": "VLSingle",
+                "metadata": {
+                    "name": "victoria-logs",
+                    "namespace": "observability",
+                    "labels": {(MANAGED_BY): MANAGED_BY_ZEABUR, (COMPONENT): "victoria-logs"},
+                    "annotations": {(INPUTS): r#"{"storageClass":"fast"}"#},
+                },
+                "spec": {"storage": {"storageClassName": "fast"}},
+            }),
+        );
+
+        let (status, plan) = call_for(&app, "victoria-logs", "plan", "install", "0.7.4").await;
+        assert_eq!(status, StatusCode::OK, "{plan}");
+        let release = release_of(&plan, "logs");
+        assert_eq!(release["inline"], true);
+        assert_eq!(
+            release["layer"],
+            json!({"storageClass": "fast"}),
+            "{release}"
+        );
+        assert_eq!(release["write"], false);
     }
 
     #[tokio::test]

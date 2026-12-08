@@ -549,12 +549,7 @@ impl Catalog {
     )]
     pub fn export(&self, id: &str, options: &RenderOptions<'_>) -> Result<Vec<Value>, RenderError> {
         let objects = self.render(id, options)?;
-        let mut secrets = generated_secrets(&self.template(id)?)?;
-        for secret in &mut secrets {
-            if let Some(metadata) = secret.get_mut("metadata").and_then(Value::as_object_mut) {
-                metadata.insert("namespace".to_owned(), json!(options.namespace));
-            }
-        }
+        let mut secrets = generated_secrets(&self.template(id)?, options.namespace)?;
         secrets.extend(objects);
         Ok(secrets)
     }
@@ -789,7 +784,7 @@ fn objects(manifests: &str) -> Result<Vec<Value>, String> {
     clippy::disallowed_types,
     reason = "templates render objects of any kind"
 )]
-fn generated_secrets(template: &Template) -> Result<Vec<Value>, RenderError> {
+fn generated_secrets(template: &Template, namespace: &str) -> Result<Vec<Value>, RenderError> {
     template
         .generated_inputs()
         .into_iter()
@@ -805,6 +800,7 @@ fn generated_secrets(template: &Template) -> Result<Vec<Value>, RenderError> {
             serde_json::to_value(Secret {
                 metadata: ObjectMeta {
                     name: Some(name.to_owned()),
+                    namespace: Some(namespace.to_owned()),
                     labels: Some(template.labels.clone()),
                     ..ObjectMeta::default()
                 },

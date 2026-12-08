@@ -396,9 +396,12 @@ pub struct ComponentRelease {
     pub component: String,
     /// The release, the key in `values.<component>.releases`.
     pub release: String,
-    /// The JSON Schema of the values a person may set, from the catalog's `settings`.
+    /// The JSON Schema of the values a person may set: the catalog's `settings`, or for an
+    /// inline release one property per input.
     #[schema(value_type = Object)]
     pub schema: Map<String, ChartValue>,
+    /// An inline release: its values are its inputs', which patch its objects, not Helm values.
+    pub inline: bool,
     /// The catalog's values, which the layer goes over.
     #[schema(value_type = Object)]
     pub catalog: Map<String, ChartValue>,
@@ -884,10 +887,10 @@ impl World {
     }
 
     /// What earlier installs of `components` wrote: the `spec.values` of the `HelmChartConfig`
-    /// of each chart release, and the keys of each Secret, where Zeabur wrote them for the
-    /// component. The values of a `HelmChart` that still has the annotation of
-    /// [`migrate::INPUTS`] go into the layer, and its release goes into the second set, as
-    /// `component/release`.
+    /// of each chart release, the values of each inline release's inputs, and the keys of each
+    /// Secret, where Zeabur wrote them for the component. The values of a `HelmChart` that still
+    /// has the annotation of [`migrate::INPUTS`] go into the layer, and its release goes into the
+    /// second set, as `component/release`.
     async fn kept(
         &self,
         cluster: &dyn Cluster,
@@ -921,6 +924,20 @@ impl World {
                 };
                 if !layer.is_empty() {
                     settings.releases.insert(release.name.clone(), layer);
+                }
+            }
+            for (release, holder) in engine::input_holders(file) {
+                let Some(target) = self.place(&holder) else {
+                    continue;
+                };
+                let layer = read(cluster, &target)
+                    .await?
+                    .filter(|o| ours(&o.metadata, id))
+                    .and_then(|o| o.metadata.annotations?.remove(engine::INPUTS))
+                    .and_then(|a| serde_json::from_str::<Map<String, engine::ChartValue>>(&a).ok())
+                    .unwrap_or_default();
+                if !layer.is_empty() {
+                    settings.releases.insert(release, layer);
                 }
             }
             let mut secrets = BTreeMap::new();
@@ -2038,6 +2055,7 @@ fn release_view(r: &engine::ReleaseSettings) -> ComponentRelease {
         component: r.component.clone(),
         release: r.release.clone(),
         schema: r.schema.clone(),
+        inline: r.inline,
         catalog: r.catalog.clone(),
         layer: r.layer.clone(),
         generated: r.generated.clone(),

@@ -42,8 +42,9 @@ use serde_json::{Map, Value};
 use sha2::{Digest as _, Sha256};
 use zeabur_catalog_format::common::{Architecture, Encoding, Generate, PodSecurity, Reference};
 use zeabur_catalog_format::component::{
-    Component, Health, HealthResource, HelmRelease, Release, Secret as CatalogSecret,
+    Component, Health, HealthResource, HelmRelease, InlineRelease, Release, Secret as CatalogSecret,
 };
+use zeabur_catalog_format::input::{self, Scalar};
 use zeabur_catalog_format::values::{merge as merge_values, set_path};
 use zeabur_kube::helm_controller::helmchartconfigs::{HelmChartConfig, HelmChartConfigSpec};
 use zeabur_kube::helm_controller::helmcharts::{HelmChart, HelmChartFailurePolicy, HelmChartSpec};
@@ -66,7 +67,8 @@ use crate::installed::semver;
     clippy::disallowed_types,
     reason = "a chart value, whose schema the chart owns"
 )]
-type ChartValue = Value;
+/// A value of a release's settings, whose schema the catalog owns.
+pub type ChartValue = Value;
 
 /// The label that marks what Zeabur installed, with [`MANAGED_BY_ZEABUR`].
 pub const MANAGED_BY: &str = "app.kubernetes.io/managed-by";
@@ -91,6 +93,9 @@ pub const FIELD_MANAGER: &str = "zeabur";
 ///
 /// [ssa]: https://kubernetes.io/docs/reference/using-api/server-side-apply/#field-management
 pub const SETTINGS_FIELD_MANAGER: &str = "zeabur-settings";
+/// The annotation on each object of an inline release with inputs: a JSON object of input name to
+/// the value the person gave, which a later install reads back.
+pub const INPUTS: &str = "catalog.zeabur.com/inputs";
 /// What a person sets for one component: the person's layer of each chart release, and the value
 /// of each Secret key.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
@@ -213,8 +218,11 @@ pub struct ReleaseSettings {
     pub component: String,
     /// The release.
     pub release: String,
-    /// The release's `settings`: the JSON Schema of the values a person may set.
+    /// The release's `settings`, or for an inline release the inputs as properties: the JSON
+    /// Schema of the values a person may set.
     pub schema: Map<String, ChartValue>,
+    /// An inline release, whose values are its inputs' and patch its objects.
+    pub inline: bool,
     /// The catalog's layer: the release's values.
     pub catalog: Map<String, ChartValue>,
     /// The person's layer the plan writes.
@@ -780,6 +788,7 @@ fn resolve(
             component: file.id.clone(),
             release: release.name.clone(),
             schema: release.settings.clone(),
+            inline: false,
             catalog: release.values.clone(),
             problems: crate::settings::problems(&release.settings, &values),
             write: given_layer.is_some()
@@ -789,6 +798,30 @@ fn resolve(
                     .contains(&format!("{}/{}", file.id, release.name)),
             layer,
             generated: made,
+        });
+    }
+    for release in file
+        .declaration
+        .releases
+        .iter()
+        .filter_map(inline_with_inputs)
+    {
+        let given_layer = given.and_then(|s| s.releases.get(&release.name));
+        let layer = given_layer
+            .or_else(|| kept.and_then(|s| s.releases.get(&release.name)))
+            .cloned()
+            .unwrap_or_default();
+        let schema = inputs_schema(&release.inputs);
+        resolved.releases.push(ReleaseSettings {
+            component: file.id.clone(),
+            release: release.name.clone(),
+            problems: input_problems(&release.inputs, &layer),
+            schema,
+            inline: true,
+            catalog: Map::new(),
+            write: given_layer.is_some(),
+            layer,
+            generated: Vec::new(),
         });
     }
     for secret in &file.declaration.secrets {
@@ -821,6 +854,145 @@ fn resolve(
         });
     }
     Ok(resolved)
+}
+
+/// An inline release that has inputs.
+const fn inline_with_inputs(release: &Release) -> Option<&InlineRelease> {
+    match release {
+        Release::Inline(inline) if !inline.inputs.is_empty() => Some(inline),
+        Release::Helm(_) | Release::Inline(_) | Release::Manifest(_) | Release::Unknown => None,
+    }
+}
+
+/// The JSON Schema of an inline release's values: an object with one property per input.
+#[expect(
+    clippy::disallowed_types,
+    reason = "a JSON Schema the settings form reads"
+)]
+fn inputs_schema(inputs: &[input::Input]) -> Map<String, Value> {
+    let properties: Map<String, Value> = inputs
+        .iter()
+        .map(|i| {
+            let mut property = match serde_json::to_value(&i.schema) {
+                Ok(Value::Object(schema)) => schema,
+                _ => Map::new(),
+            };
+            property.extend(
+                i.label
+                    .clone()
+                    .map(|l| ("title".to_owned(), Value::String(l))),
+            );
+            property.insert(
+                "description".to_owned(),
+                Value::String(i.description.clone()),
+            );
+            (i.name.clone(), Value::Object(property))
+        })
+        .collect();
+    let required: Vec<Value> = inputs
+        .iter()
+        .filter(|i| i.required)
+        .map(|i| Value::String(i.name.clone()))
+        .collect();
+    Map::from_iter([
+        ("type".to_owned(), Value::from("object")),
+        ("properties".to_owned(), Value::Object(properties)),
+        ("required".to_owned(), Value::Array(required)),
+        ("additionalProperties".to_owned(), Value::Bool(false)),
+    ])
+}
+
+/// The first object of each inline release of `file` that has inputs, by release name: the
+/// object whose [`INPUTS`] annotation a later install reads back.
+#[must_use]
+pub fn input_holders(file: &ComponentFile) -> Vec<(String, Desired)> {
+    file.declaration
+        .releases
+        .iter()
+        .filter_map(inline_with_inputs)
+        .filter_map(|release| {
+            let object = objects_of(&release.manifests).ok()?.into_iter().next()?;
+            Some((
+                release.name.clone(),
+                Desired {
+                    object,
+                    namespace: release.namespace.clone(),
+                    field_manager: FIELD_MANAGER,
+                },
+            ))
+        })
+        .collect()
+}
+
+/// Where `layer` does not fit `inputs`: a name no input has, a required input without a value,
+/// or a value its schema refuses. An empty string is no value.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the values a person gives an inline release"
+)]
+fn input_problems(inputs: &[input::Input], layer: &Map<String, Value>) -> Vec<String> {
+    let unknown = layer
+        .keys()
+        .filter(|name| !inputs.iter().any(|i| &i.name == *name))
+        .map(|name| format!("{name}: is not an input"));
+    let wrong = inputs.iter().filter_map(|i| {
+        let name = &i.name;
+        let given = layer
+            .get(name)
+            .map(|value| serde_json::from_value::<Scalar>(value.clone()))
+            .filter(|scalar| !scalar.as_ref().is_ok_and(Scalar::is_empty));
+        let Some(scalar) = given else {
+            return i.required.then(|| format!("{name}: needs a value"));
+        };
+        scalar.map_or_else(
+            |_| Some(format!("{name}: must be a string, an integer or a boolean")),
+            |scalar| i.schema.problem(&scalar).map(|p| format!("{name}: {p}")),
+        )
+    });
+    unknown.chain(wrong).collect()
+}
+
+/// The objects of an inline release, patched by the values `resolved` holds for it and annotated
+/// with them. Without its values in `resolved`, as for a removal, or with values that have
+/// problems, which [`Install::missing`] refuses, the objects as the file writes them.
+#[expect(clippy::disallowed_types, reason = "component objects of any kind")]
+fn inline_objects(
+    file: &ComponentFile,
+    release: &InlineRelease,
+    resolved: &Resolved,
+) -> Result<Vec<DynamicObject>, String> {
+    let objects = objects_of(&release.manifests)?;
+    let Some(settings) = resolved
+        .releases
+        .iter()
+        .find(|r| r.component == file.id && r.release == release.name)
+        .filter(|r| r.problems.is_empty())
+    else {
+        return Ok(objects);
+    };
+    let layer = settings.layer.clone();
+    let values: BTreeMap<String, Scalar> =
+        serde_json::from_value(Value::Object(layer.clone())).map_err(|e| e.to_string())?;
+    let mut documents = objects
+        .iter()
+        .map(serde_json::to_value)
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|e| e.to_string())?;
+    input::apply(&mut documents, &release.inputs, &values).map_err(|e| e.to_string())?;
+    let annotation = Value::Object(layer).to_string();
+    documents
+        .into_iter()
+        .map(|document| {
+            let mut object: DynamicObject =
+                serde_json::from_value(document).map_err(|e| e.to_string())?;
+            object
+                .metadata
+                .annotations
+                .get_or_insert_default()
+                .insert(INPUTS.to_owned(), annotation.clone());
+            Ok(object)
+        })
+        .collect()
 }
 
 /// The value Zeabur makes, if it makes one: random bytes, or a free Service address that goes
@@ -979,12 +1151,20 @@ fn some_nodes(
     (!others.is_empty()).then(|| Warning::SomeNodes {
         component: component.to_owned(),
         others,
-        selected: !own.releases.is_empty()
-            && own.releases.iter().all(|r| {
+        selected: own.releases.iter().any(|r| helm(file, r))
+            && own.releases.iter().filter(|r| helm(file, r)).all(|r| {
                 selects_architecture(&Value::Object(r.catalog.clone()))
                     || selects_architecture(&Value::Object(r.layer.clone()))
             }),
     })
+}
+
+/// Whether `settings` are those of a chart release of `file`.
+fn helm(file: &ComponentFile, settings: &ReleaseSettings) -> bool {
+    file.declaration
+        .release(&settings.release)
+        .and_then(Release::helm)
+        .is_some()
 }
 
 /// Whether every pod spec in `value` selects nodes by `kubernetes.io/arch`.
@@ -1524,7 +1704,7 @@ fn release_steps<'a>(
         match release {
             Release::Helm(chart) => made.extend(chart_objects(chart).map_err(broken)?),
             Release::Inline(inline) => made.extend(
-                objects_of(&inline.manifests)
+                inline_objects(file, inline, inputs)
                     .map_err(broken)?
                     .into_iter()
                     .map(|o| (o, FIELD_MANAGER)),
@@ -3294,6 +3474,80 @@ mod tests {
             .collect();
         assert_eq!(kinds[0], "Namespace");
         assert!(kinds[1..].iter().all(|k| *k != HelmChart::KIND));
+    }
+
+    #[test]
+    fn an_inline_release_input_patches_its_object_and_is_kept_in_an_annotation() {
+        let (capabilities, components) =
+            (set(&["certificates"]), set(&["victoria-metrics-operator"]));
+        let (written, packaged) = (BTreeSet::new(), BTreeMap::new());
+        let target = Target {
+            distribution: Some("k3s"),
+            platform: "linux/amd64",
+            architectures: &NO_RELEASES,
+            kube_version: "v1.36.5+k3s1",
+            capabilities: &capabilities,
+            components: &components,
+            written: &written,
+            packaged: &packaged,
+            zeabur_namespace: "zeabur",
+        };
+        let values = |logs: Value| -> Values {
+            let Value::Object(layer) = logs else {
+                unreachable!()
+            };
+            BTreeMap::from([(
+                "victoria-logs".to_owned(),
+                Settings {
+                    releases: BTreeMap::from([("logs".to_owned(), layer)]),
+                    ..Settings::default()
+                },
+            )])
+        };
+        let plan = |given: &Values, kept: &Values| {
+            let inputs = Inputs {
+                given,
+                kept,
+                ..none()
+            };
+            install(&snapshot(), "victoria-logs", &target, &manifests(), inputs).unwrap()
+        };
+        let single = |install: &Install| {
+            install.steps[0]
+                .objects
+                .iter()
+                .find(|d| kind(&d.object) == "VLSingle")
+                .map(|d| d.object.clone())
+                .unwrap()
+        };
+
+        let given = values(json!({"storageClass": "fast"}));
+        let install = plan(&given, &NO_VALUES);
+        assert_eq!(install.missing(), None);
+        let object = single(&install);
+        assert_eq!(object.data["spec"]["storage"]["storageClassName"], "fast");
+        let annotation = &object.metadata.annotations.as_ref().unwrap()[INPUTS];
+        assert_eq!(annotation, r#"{"storageClass":"fast"}"#);
+
+        // A later install without the input keeps the one given before.
+        let install = plan(&NO_VALUES, &given);
+        assert_eq!(
+            single(&install).data["spec"]["storage"]["storageClassName"],
+            "fast"
+        );
+
+        let install = plan(&NO_VALUES, &NO_VALUES);
+        assert!(
+            single(&install).data["spec"]["storage"]
+                .get("storageClassName")
+                .is_none()
+        );
+
+        let install = plan(&values(json!({"storageClass": "Fast!"})), &NO_VALUES);
+        assert!(matches!(
+            install.missing(),
+            Some(Refusal::Invalid { release, .. }) if release == "logs"
+        ));
     }
 
     #[test]

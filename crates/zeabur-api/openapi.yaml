@@ -9574,6 +9574,7 @@ components:
       - component
       - release
       - schema
+      - inline
       - catalog
       - layer
       - generated
@@ -9591,6 +9592,9 @@ components:
           items:
             type: string
           description: The dotted paths of the values this plan generates.
+        inline:
+          type: boolean
+          description: "An inline release: its values are its inputs', which patch its objects, not Helm values."
         layer:
           type: object
           description: |-
@@ -9608,7 +9612,9 @@ components:
           description: The release, the key in `values.<component>.releases`.
         schema:
           type: object
-          description: The JSON Schema of the values a person may set, from the catalog's `settings`.
+          description: |-
+            The JSON Schema of the values a person may set: the catalog's `settings`, or for an
+            inline release one property per input.
         write:
           type: boolean
           description: The plan writes the layer.
