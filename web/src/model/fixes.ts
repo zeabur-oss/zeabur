@@ -110,6 +110,7 @@ const settingsTab: Partial<Record<string, "compute" | "health-checks" | "storage
     "compute.resources": "compute",
     "probes.readiness": "health-checks",
     "storage.addVolume": "storage",
+    "storage.volumeHealth": "storage",
     "domains.httpRoute": "networking",
   }
 

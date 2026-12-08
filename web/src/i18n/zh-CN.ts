@@ -1161,6 +1161,8 @@ export const zhCN: Messages = {
   "storage.on.moves": "可在节点间移动",
   "storage.canGrow": "可以扩容",
   "storage.cannotGrow": "不能扩容",
+  "storage.copies": (ready: number, wanted: number) =>
+    ready >= wanted ? `数据存 ${wanted} 份` : `${wanted} 份数据中 ${ready} 份可用`,
   "storage.fixed": (name: string, elsewhere: boolean) =>
     elsewhere
       ? `${name} 不能扩容卷。需要更多空间时，先在可扩容的存储类上新建一个卷，把数据复制过去，再删除此卷。`

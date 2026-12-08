@@ -254,6 +254,10 @@ export const serverZhCn = {
   "sentence.gap.noNetworkPolicy": (p: P) =>
     `没有 NetworkPolicy 保护 ${words(items(p.services))}：集群中任何副本都能连接。NetworkPolicy 要集群的网络插件（CNI）支持才会生效。${!p.cuts || p.cuts === "none" ? `` : `隔离后也会拦截${items(p.cuts)[0] === "published" ? ` ` : ``}${words(items(p.cuts).flatMap((item) => (item === "otherNamespaces" ? [`来自其他 Namespace 的连接`] : item === "outside" ? [`连到集群外的连接`] : item === "published" ? [`NodePort 与 LoadBalancer 的流量`] : item === "connections" ? [`服务之间的一条连接`] : [])))}。`}`,
   "sentence.gap.volumeWithoutBackup": (p: P) => `卷 ${p.claim ?? ""} 没有定时备份。`,
+  "sentence.gap.degradedVolume.degraded": (p: P) =>
+    `卷 ${p.claim ?? ""} 的 ${p.replicas ?? ""} 份数据只剩 ${p.ready ?? ""} 份可用。`,
+  "sentence.gap.degradedVolume.faulted": (p: P) =>
+    `卷 ${p.claim ?? ""} 没有一份数据可用，服务无法挂载。`,
   "sentence.gap.databaseWithoutBackup": (p: P) => `数据库 ${p.database ?? ""} 没有定时备份。`,
   "sentence.incident.componentDown.cause.ingressController": (p: P) =>
     `Ingress 控制器 ${p.workload ?? ""} 已停摆：没有任何就绪的副本。`,

@@ -471,11 +471,16 @@ function StorageLine({
 }) {
   const t = useT()
   const storageClass = classNamed(storage, mount.storageClass)
-  const placement = placementOf(claimStorage(storage, claimOf(mount)), storageClass, podNode)
+  const claim = claimStorage(storage, claimOf(mount))
+  const placement = placementOf(claim, storageClass, podNode)
+  const longhorn = claim?.longhorn
   const parts = [
     storageClass
       ? t("storage.option", kindWord(t, storageClass), storageClass.name, false)
       : (mount.storageClass ?? undefined),
+    longhorn?.replicas != null && longhorn.robustness !== "unknown"
+      ? t("storage.copies", longhorn.readyReplicas, longhorn.replicas)
+      : undefined,
     placement ? placementWords(t, placement) : undefined,
     storageClass
       ? t(storageClass.allowExpansion ? "storage.canGrow" : "storage.cannotGrow")
