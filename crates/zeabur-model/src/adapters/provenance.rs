@@ -76,13 +76,16 @@ pub struct ChartLabel {
 /// an optional `v`: a chart name may hold dashes, and a version may hold a pre-release.
 #[must_use]
 pub fn parse_chart_label(value: &str) -> Option<ChartLabel> {
-    let at = value
+    let (name, version) = value
         .match_indices('-')
-        .map(|(at, _)| at)
-        .find(|&at| at > 0 && starts_version(&value[at + 1..]))?;
-    let version = &value[at + 1..];
+        .filter(|&(at, _)| at > 0)
+        .filter_map(|(at, _)| value.split_at_checked(at))
+        .find_map(|(name, rest)| {
+            let version = rest.strip_prefix('-')?;
+            starts_version(version).then_some((name, version))
+        })?;
     Some(ChartLabel {
-        name: value[..at].to_owned(),
+        name: name.to_owned(),
         version: version.strip_prefix('v').unwrap_or(version).to_owned(),
     })
 }

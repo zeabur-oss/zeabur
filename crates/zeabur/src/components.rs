@@ -321,7 +321,7 @@ mod tests {
 
     fn capabilities(source: &str, running: bool) -> CapabilityList {
         serde_json::from_value(json!({
-            "catalogueCommit": "abc", "installed": 1,
+            "catalogueCommit": "abc", "installed": 1, "otherHelmReleases": [],
             "items": [{
                 "name": "certificates", "existing": true, "evidence": [], "components": [],
                 "installations": [{
