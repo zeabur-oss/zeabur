@@ -396,8 +396,9 @@ pub fn rolled_out(workload: Workload<'_>) -> bool {
 /// `ProgressDeadlineExceeded`, which fails [`readiness::deployment`]. A StatefulSet or DaemonSet
 /// has no deadline, so it stalls when a rollout is in progress and one of its pods has not been
 /// ready for [`readiness::PROGRESS_DEADLINE`] ([`readiness::unready_past_deadline`]). A rollout
-/// of a StatefulSet is in progress while its update revision is not its current revision, and of
-/// a DaemonSet while not every node runs the updated pod.
+/// of a StatefulSet is in progress while its update revision is not its current revision (with
+/// `OnDelete`, while not every replica is updated, as [`rolled_out`] says), and of a DaemonSet
+/// while not every node runs the updated pod.
 #[must_use]
 pub fn stalled(snapshot: &Snapshot, workload: Workload<'_>) -> bool {
     let rolling = match workload {
@@ -405,7 +406,13 @@ pub fn stalled(snapshot: &Snapshot, workload: Workload<'_>) -> bool {
             return readiness::deployment(object).status == Status::Failed;
         }
         Workload::StatefulSet(object) => object.status.as_ref().is_some_and(|status| {
-            status.update_revision.is_some() && status.update_revision != status.current_revision
+            if on_delete(workload) {
+                let wanted = desired_replicas(object.spec.as_ref().and_then(|spec| spec.replicas));
+                status.updated_replicas.unwrap_or_default() < wanted
+            } else {
+                status.update_revision.is_some()
+                    && status.update_revision != status.current_revision
+            }
         }),
         Workload::DaemonSet(object) => object.status.as_ref().is_some_and(|status| {
             status.updated_number_scheduled.unwrap_or_default() < status.desired_number_scheduled

@@ -569,8 +569,16 @@ mod tests {
             "status": {"observedGeneration": 2, "desiredNumberScheduled": 1,
                 "currentNumberScheduled": 1, "updatedNumberScheduled": 1,
                 "numberAvailable": 0, "numberReady": 0, "numberMisscheduled": 0}}));
+        // With OnDelete the controller keeps the old current revision after every pod is replaced.
+        let on_delete: StatefulSet = typed(json!({"metadata": {"name": "db", "generation": 2},
+            "spec": {"replicas": 1, "serviceName": "db", "selector": {}, "template": {},
+                "updateStrategy": {"type": "OnDelete"}},
+            "status": {"replicas": 1, "observedGeneration": 2, "updatedReplicas": 1,
+                "currentReplicas": 0, "readyReplicas": 0, "currentRevision": "db-old",
+                "updateRevision": "db-new"}}));
         let cases = [
             (Workload::StatefulSet(&stateful_set), "StatefulSet"),
+            (Workload::StatefulSet(&on_delete), "StatefulSet"),
             (Workload::DaemonSet(&daemon_set), "DaemonSet"),
         ];
         for (workload, owner) in cases {
