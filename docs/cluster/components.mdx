@@ -3,9 +3,9 @@ title: View and install cluster components
 description: Check which components are installed, their status, and what's missing, then install them from the page or with zeaburctl.
 ---
 
-Open **Cluster** → **Components**. **Installed** lists detected components, and **Catalog** lists components in Zeabur Catalog. On K3s and RKE2, a cluster administrator installs and removes components here. On other clusters, or to keep components in a GitOps repository, print their manifests with `zeaburctl components export` and apply them yourself.
+Open **Cluster** → **Components**. **Catalog** lists every component in Zeabur Catalog, with the version installed on this cluster. On K3s and RKE2, a cluster administrator installs and removes components here. On other clusters, or to keep components in a GitOps repository, print their manifests with `zeaburctl components export` and apply them yourself.
 
-![Installed components and the catalog on the cluster components page](../images/shots/cluster-components.avif)
+![The component catalog on the cluster components page](../images/shots/cluster-components.avif)
 
 A card shows how much memory the component uses, from Zeabur Catalog's measurement of its pods on a fresh cluster. For a component that does work, such as builds, the figure includes one unit of that work: Zeabur Builder's figure is for one build. Zeabur OSS doesn't check whether the cluster has that much free. Compare the figure with the free memory on **Cluster** → **Nodes**.
 
@@ -15,9 +15,11 @@ To detect installed components, the components page needs permission to read CRD
 
 ## Check what's in the cluster
 
-**Installed** lists detected components, their versions, and their installation source (K3s, HelmChart, or Helm). It also marks each version as the Zeabur Catalog **Tested version** or **Newer than tested**. Components that aren't running are marked **Failing**.
+The card of an installed component shows its version and installation source (K3s, HelmChart, or Helm). When Zeabur OSS installed it and Zeabur Catalog tests a newer version, the card shows both versions and an **Update to** button; **Major version** marks an update to a new major version. A version newer than Zeabur Catalog's is marked **Newer than tested**. Components that aren't running are marked **Failing**, and a component with steps that Zeabur OSS still has to write shows **Apply changes**.
 
-In **Catalog**, filter by **Installed**, or use **Search components** to find components by name or purpose.
+When components need something, a line above the cards counts them. Click **Show**, or filter by **Needs attention**, to see only those cards.
+
+Filter by **Installed** to see only installed components, or use **Search components** to find components by name or purpose.
 
 If a feature such as backups or notifications already works, but its component card still shows **Install**, the components page hasn't detected it. It was likely installed under a different name or with another method. Find the existing deployment before installing another copy.
 
@@ -94,7 +96,7 @@ By default, the command prints a K3s/RKE2 `HelmChart`, which the cluster's built
 
 ### Check the installation
 
-Return to **Cluster** → **Components**. The component and its version should appear under **Installed**. Then check the feature that uses it. For example, check **Cluster** → **Backups** for Velero or **Cluster** → **Notifications** for VictoriaMetrics.
+Return to **Cluster** → **Components**. Filter by **Installed**: the component and its version should appear. Then check the feature that uses it. For example, check **Cluster** → **Backups** for Velero or **Cluster** → **Notifications** for VictoriaMetrics.
 
 </Step>
 </Steps>
@@ -131,7 +133,7 @@ The agent asks you for the context, the format and each placeholder, and shows y
 
 ## Change settings of built-in components
 
-K3s and RKE2 install some components themselves, such as Traefik. **Installed** shows K3s or RKE2 as their source, and their cards have no **Install** or **Manage** button, because Zeabur OSS changes only components it installed. Don't edit their manifest files in the server's manifests directory: K3s rewrites them every time it starts.
+K3s and RKE2 install some components themselves, such as Traefik. Their cards show K3s or RKE2 as their source, and their cards have no **Install** or **Manage** button, because Zeabur OSS changes only components it installed. Don't edit their manifest files in the server's manifests directory: K3s rewrites them every time it starts.
 
 When the distribution installs a component as a Helm chart, its card names its `HelmChart`, for example `traefik` on K3s and `rke2-traefik` on RKE2. To change the chart's values, write a `HelmChartConfig` with the same name in `kube-system`. helm-controller passes its `valuesContent` to Helm as an extra values file and upgrades the chart. On K3s, metrics-server is plain manifests, not a chart, so its card names no chart and a `HelmChartConfig` doesn't change it.
 

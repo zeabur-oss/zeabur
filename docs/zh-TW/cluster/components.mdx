@@ -3,9 +3,9 @@ title: 檢視與安裝叢集元件
 description: 檢視叢集裝了哪些元件、狀態如何、還缺什麼，再從頁面或用 zeaburctl 安裝。
 ---
 
-打開**叢集** → **元件**，**已安裝**列出偵測到的元件，**目錄**列出 Zeabur Catalog 裡的元件。在 K3s 和 RKE2 上，叢集管理員可以直接在這裡安裝和移除元件。其他叢集，或想把元件放在 GitOps 儲存庫管理時，用 `zeaburctl components export` 印出 manifest，自己套用。
+打開**叢集** → **元件**，**目錄**列出 Zeabur Catalog 裡的所有元件，以及這個叢集裝了哪個版本。在 K3s 和 RKE2 上，叢集管理員可以直接在這裡安裝和移除元件。其他叢集，或想把元件放在 GitOps 儲存庫管理時，用 `zeaburctl components export` 印出 manifest，自己套用。
 
-![叢集元件頁的已安裝清單和目錄](../images/shots/cluster-components.avif)
+![叢集元件頁的元件目錄](../images/shots/cluster-components.avif)
 
 卡片顯示元件用多少記憶體，數字來自 Zeabur Catalog 在新叢集上量到的 Pod 用量。會做工作的元件，例如建置，數字包含一次這種工作：Zeabur Builder 的數字是跑一次建置的用量。Zeabur 開源版不檢查叢集有沒有這麼多空閒記憶體，請和**叢集** → **節點**上的剩餘記憶體比較。
 
@@ -15,9 +15,11 @@ description: 檢視叢集裝了哪些元件、狀態如何、還缺什麼，再�
 
 ## 確認叢集裡有什麼
 
-**已安裝**列出偵測到的元件、版本和安裝來源（K3s、HelmChart 或 Helm），並標出版本是 Zeabur Catalog 的**已測試版本**，還是**比已測試版本新**。元件停擺時會標**異常**。
+已安裝元件的卡片會顯示版本和安裝來源（K3s、HelmChart 或 Helm）。元件是 Zeabur 開源版裝的，而 Zeabur Catalog 測過更新的版本時，卡片會同時列出兩個版本，並顯示**更新到**按鈕；跨大版本的更新會標**大版本**。版本比 Zeabur Catalog 測過的還新時，會標**比已測試版本新**。元件停擺時會標**異常**；還有步驟要 Zeabur 開源版寫入時，按鈕會顯示**套用變更**。
 
-**目錄**可以只看**已安裝**的元件，也可以用**搜尋元件**找名稱或用途。
+有元件要處理時，卡片上方會有一行數量。按**查看**，或選**需要處理**，就只會看到這些卡片。
+
+選**已安裝**可以只看裝好的元件，也可以用**搜尋元件**找名稱或用途。
 
 如果備份、通知這類功能頁已經能用，元件卡片卻還顯示**安裝**，代表元件頁沒偵測到這個元件，多半是用其他名稱或方式安裝的。先找到現有的部署，不要再裝一份。
 
@@ -94,7 +96,7 @@ zeaburctl components export velero --format helm
 
 ### 確認安裝結果
 
-回到**叢集** → **元件**，**已安裝**會出現這個元件和版本。再到需要它的功能頁確認，例如 Velero 對應**叢集** → **備份**，VictoriaMetrics 對應**叢集** → **通知**。
+回到**叢集** → **元件**，選**已安裝**，會看到這個元件和版本。再到需要它的功能頁確認，例如 Velero 對應**叢集** → **備份**，VictoriaMetrics 對應**叢集** → **通知**。
 
 </Step>
 </Steps>
@@ -131,7 +133,7 @@ Agent 會問你 context、格式和每個佔位符的值，每個改動都先給
 
 ## 修改內建元件的設定
 
-K3s 和 RKE2 會自己安裝一些元件，例如 Traefik。**已安裝**裡這些元件的來源是 K3s 或 RKE2，卡片上沒有**安裝**或**管理**按鈕，因為 Zeabur 開源版只管理自己安裝的元件。不要改 server 上 manifests 目錄裡內建元件的 manifest 檔案，K3s 每次啟動都會重新寫一次。
+K3s 和 RKE2 會自己安裝一些元件，例如 Traefik。這些元件的卡片上，來源是 K3s 或 RKE2，卡片上沒有**安裝**或**管理**按鈕，因為 Zeabur 開源版只管理自己安裝的元件。不要改 server 上 manifests 目錄裡內建元件的 manifest 檔案，K3s 每次啟動都會重新寫一次。
 
 發行版用 Helm chart 安裝的元件，卡片上會寫出 `HelmChart` 名稱，例如 K3s 上是 `traefik`，RKE2 上是 `rke2-traefik`。要改 chart 的值，就在 `kube-system` 寫一個同名的 `HelmChartConfig`。helm-controller 會把 `HelmChartConfig` 的 `valuesContent` 當成額外的 values 檔交給 Helm，再升級 chart。K3s 的 metrics-server 是一般的 manifest，不是 chart，所以卡片上沒有 chart 名稱，`HelmChartConfig` 也改不到它。
 
