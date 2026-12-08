@@ -28,6 +28,16 @@ Claude Code 或 Codex 这类 Coding Agent 可以替你按安装步骤操作。Ag
 - 想用自己的域名而不是 sslip.io 地址时，把域名的 DNS 记录指向服务器。
 - 打开链接，创建通行密钥，再用通行密钥登录 Zeabur 开源版。通行密钥只能由你在自己的设备上创建。
 
+## 安装 skills
+
+Zeabur 开源版自己的 skills 会教 agent 上面这些步骤，也教它之后怎么部署和修改：导出模板、先给你看 `kubectl diff`，等你同意才应用。装进 Claude Code、Codex 或其他能读 skills 的 agent：
+
+```sh
+npx skills add zeabur-oss/zeabur
+```
+
+`zeabur-install` 负责安装 Zeabur 开源版，`zeabur` 负责之后的操作。装好 skills 后，只要说一句“帮我在服务器上装 Zeabur 开源版”就够了。
+
 ## 从 Zeabur 迁移过来
 
 要把 Zeabur 上的服务一起迁移过来，改用[从 Zeabur 过来](../get-started/from-zeabur-com.mdx#交给-coding-agent-迁移)的提示词。Agent 会准备服务器、装好 Zeabur 开源版，再迁移服务和数据。

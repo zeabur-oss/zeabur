@@ -1,6 +1,8 @@
 ---
 name: zeabur-workflow
 description: How work moves through the Zeabur repository — branches, commits, pull requests, merging, releases and issues (types, labels, which Zeabur repository an issue belongs in) — and the rules for text that lands in the repository or on GitHub. Use when opening a branch, committing, opening or merging a pull request, or filing an issue.
+metadata:
+  internal: true
 ---
 
 # Workflow

@@ -1,6 +1,8 @@
 ---
 name: zeabur-spec-work
 description: Implement or change a security- or protocol-relevant behaviour in Zeabur (Kubernetes API semantics, server-side apply, RBAC, OAuth/OIDC with Zeabur Identity, HTTP caching) the way the codebase expects — from the specification text, with citations and adversarial tests. Use for any such feature or fix.
+metadata:
+  internal: true
 ---
 
 # Specification-driven work

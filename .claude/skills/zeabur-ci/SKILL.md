@@ -1,6 +1,8 @@
 ---
 name: zeabur-ci
 description: Investigate a failed or flaky CI or release run of Zeabur (GitHub Actions or scripts/ci-local.sh) — read the job's log, find the cause, reproduce it on a machine sized like the runner, and fix the test or the code rather than retrying. Use when a check on a pull request or on main fails, or a test passes and fails without a change.
+metadata:
+  internal: true
 ---
 
 # When CI fails

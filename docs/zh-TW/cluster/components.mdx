@@ -89,7 +89,7 @@ zeaburctl components export velero --format helm
 
 一次要裝好幾個時，把 ID 都寫上，例如 `zeaburctl components export zeabur-builder keel`，內容會依序接在一起。
 
-預設印出 K3s/RKE2 的 `HelmChart`，由叢集內建的 helm-controller 安裝。其他叢集用 `--format` 改成 `helm`、`flux` 或 `argocd`。元件要填的值會留成 `<名稱>`，先換成實際的值，再用 `kubectl apply -f` 套用，或提交到 GitOps 儲存庫。指令說明見 [zeaburctl](../reference/zeaburctl.mdx#components-export)。
+預設印出 K3s/RKE2 的 `HelmChart`，由叢集內建的 helm-controller 安裝。其他叢集用 `--format` 改成 `helm`、`flux` 或 `argocd`。元件要填的值會留成 `<名稱>`，先換成實際的值，再用 `kubectl apply --server-side --field-manager zeabur -f` 套用，或提交到 GitOps 儲存庫。指令說明見 [zeaburctl](../reference/zeaburctl.mdx#components-export)。
 
 </Step>
 <Step>
@@ -124,7 +124,7 @@ Claude Code 或 Codex 這類 Coding Agent 可以用 `zeaburctl components export
 問我叢集適合哪種格式：由 Flux 或 Argo CD 管理的用 flux 或 argocd，不是的話 K3s 和 RKE2 用 helmchart，其他用 helm。
 只安裝 `zeaburctl components export <ids> --format <格式>` 印出的內容。不要自己挑 chart 版本、改設定值，也不要執行輸出以外的 helm 指令。
 輸出裡每個 <名稱> 佔位符的值都要問我，再把我的回答填進去。
-每次寫入叢集前，先給我看會改什麼，等我同意：manifest 給我看 `kubectl diff --server-side -f <檔案>` 的結果，helm 格式給我看輸出裡要執行的指令。
+每次寫入叢集前，先給我看會改什麼，等我同意：manifest 給我看 `kubectl diff --server-side --field-manager zeabur -f <檔案>` 的結果，helm 格式給我看輸出裡要執行的指令。
 每個元件的輸出最後是「Zeabur's objects for <id>」那段，要等那個元件裝好、Pod 都就緒後再套用。
 做完後執行 `zeaburctl doctor --output json`，告訴我這個指令找到的問題。
 ```

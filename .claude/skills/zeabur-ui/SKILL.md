@@ -1,6 +1,8 @@
 ---
 name: zeabur-ui
 description: Change Zeabur's web interface (web/: React, TanStack, shadcn/ui on Base UI, Phosphor) and its embedding (crates/zeabur-ui) while keeping the strict CSP, size budgets and the design system's tokens (@zeabur-oss/design-system). Use for any change under web/ or crates/zeabur-ui.
+metadata:
+  internal: true
 ---
 
 # Web interface

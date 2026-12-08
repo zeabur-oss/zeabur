@@ -1,6 +1,8 @@
 ---
 name: zeabur-wording
 description: Zeabur's own terms and steps for any text people read in Zeabur — interface strings in web/src/i18n (en, zh-TW, zh-CN), API problem messages, sign-in pages, zeaburctl output, README and docs pages. Use whenever a change adds, renames or rewrites a user-visible string or a docs page, or when reviewing copy.
+metadata:
+  internal: true
 ---
 
 # Wording
