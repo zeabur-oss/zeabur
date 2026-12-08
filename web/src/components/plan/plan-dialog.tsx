@@ -218,7 +218,7 @@ function usePlan(
       ) : null}
     </>
   )
-  const action = (
+  const action = plan.isError ? null : (
     <Button
       size="sm"
       variant={level === "high" ? "destructive" : "default"}
