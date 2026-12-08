@@ -563,28 +563,15 @@ mod tests {
             Some(&json!("busybox:1.37"))
         );
 
-        // local-path cannot grow its claims: the dry run refuses, nothing is written.
-        let (status, plan) = post(
+        // local-path cannot grow its claims: the plan's dry run refuses, nothing is written.
+        let (status, problem) = post(
             &app,
             &format!("/api/v1/projects/{ns}/plan"),
             &json!({"changes": [{"op": "expandVolume", "claim": "uploads", "size": "2Gi"}]}),
         )
         .await;
-        assert_eq!(status, StatusCode::OK, "{plan}");
-        assert!(
-            plan["warnings"].to_string().contains("storageClassUnknown"),
-            "{plan}"
-        );
-        let (status, problem) = post(
-            &app,
-            &format!("/api/v1/projects/{ns}/apply"),
-            &apply_body(
-                &json!([{"op": "expandVolume", "claim": "uploads", "size": "2Gi"}]),
-                &plan,
-            ),
-        )
-        .await;
-        assert!(status.is_client_error(), "{status} {problem}");
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
+        assert_eq!(problem["fields"][0]["field"], "spec", "{problem}");
         let claim = api("", "v1", "PersistentVolumeClaim")
             .get("uploads")
             .await
