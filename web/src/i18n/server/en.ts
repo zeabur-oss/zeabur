@@ -285,9 +285,9 @@ export const serverEn = {
     }`,
   "sentence.gap.volumeWithoutBackup": (p: P) => `Volume ${p.claim ?? ""} has no backup schedule.`,
   "sentence.gap.degradedVolume.degraded": (p: P) =>
-    `Volume ${p.claim ?? ""} keeps only ${p.ready ?? ""} of its ${p.replicas ?? ""} copies of data.`,
+    `The volume (${p.claim ?? ""}) keeps only ${p.ready ?? ""} of its ${p.replicas ?? ""} copies of data.`,
   "sentence.gap.degradedVolume.faulted": (p: P) =>
-    `Volume ${p.claim ?? ""} has no usable copy of its data, so no service can mount it.`,
+    `The volume (${p.claim ?? ""}) has no usable copy of its data, so no service can mount it.`,
   "sentence.gap.databaseWithoutBackup": (p: P) =>
     `Database ${p.database ?? ""} has no backup schedule.`,
   "sentence.incident.componentDown.cause.ingressController": (p: P) =>

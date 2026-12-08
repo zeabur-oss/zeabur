@@ -256,9 +256,9 @@ export const serverZhTw = {
     `沒有 NetworkPolicy 保護 ${words(items(p.services))}：叢集中任何副本都能連線。NetworkPolicy 要叢集的網路外掛（CNI）支援才會生效。${!p.cuts || p.cuts === "none" ? `` : `隔離後也會封鎖${items(p.cuts)[0] === "published" ? ` ` : ``}${words(items(p.cuts).flatMap((item) => (item === "otherNamespaces" ? [`來自其他 Namespace 的連線`] : item === "outside" ? [`連到叢集外的連線`] : item === "published" ? [`NodePort 與 LoadBalancer 的流量`] : item === "connections" ? [`服務之間的一條連線`] : [])))}。`}`,
   "sentence.gap.volumeWithoutBackup": (p: P) => `磁碟區 ${p.claim ?? ""} 沒有備份排程。`,
   "sentence.gap.degradedVolume.degraded": (p: P) =>
-    `磁碟區 ${p.claim ?? ""} 的 ${p.replicas ?? ""} 份資料只剩 ${p.ready ?? ""} 份可用。`,
+    `磁碟區（${p.claim ?? ""}）的 ${p.replicas ?? ""} 份資料只剩 ${p.ready ?? ""} 份可用。`,
   "sentence.gap.degradedVolume.faulted": (p: P) =>
-    `磁碟區 ${p.claim ?? ""} 沒有一份資料可用，服務無法掛載。`,
+    `磁碟區（${p.claim ?? ""}）沒有一份資料可用，服務無法掛載。`,
   "sentence.gap.databaseWithoutBackup": (p: P) => `資料庫 ${p.database ?? ""} 沒有備份排程。`,
   "sentence.incident.componentDown.cause.ingressController": (p: P) =>
     `Ingress 控制器 ${p.workload ?? ""} 已停擺：沒有任何就緒的副本。`,
