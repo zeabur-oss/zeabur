@@ -1274,41 +1274,19 @@ impl<'a> Planner<'a> {
     }
 
     /// The name "Add domain" gives the route of `hostname`, after the first workload behind
-    /// `services` (else `fallback`), so deleting the service takes the route along. Refused when a
-    /// route has it.
+    /// `services` (else `fallback`), so deleting the service takes the route along. A name that
+    /// is taken is the dry run's `409`.
     pub(crate) fn own_route_name(
         &self,
         services: &BTreeSet<String>,
         fallback: &str,
         hostname: &str,
-    ) -> Result<String, PlanError> {
+    ) -> String {
         let workload = self.behind(services).into_iter().next();
-        let name = route_name(
+        route_name(
             workload.as_ref().map_or(fallback, |w| w.name.as_str()),
             hostname,
-        );
-        let taken =
-            self.input
-                .snapshot
-                .ingresses
-                .iter()
-                .any(|i| i.metadata.name.as_deref() == Some(name.as_str()))
-                || self
-                    .input
-                    .http_routes
-                    .iter()
-                    .any(|r| r.route_name() == name)
-                || self.objects.iter().any(|w| {
-                    w.target == ingress_target(&name) || w.target == http_route_target(&name)
-                });
-        if taken {
-            return Err(error(
-                ErrorKind::Conflict,
-                "route_name_taken",
-                format!("A route named {name} already exists."),
-            ));
-        }
-        Ok(name)
+        )
     }
 
     /// The workloads behind Services `services`.
@@ -1560,31 +1538,13 @@ impl<'a> Planner<'a> {
         })
     }
 
-    /// Makes route `new` for `host` with `backend`, unless its name is taken.
+    /// Makes route `new` for `host` with `backend`.
     fn new_route(
         &mut self,
         backend: &dyn RouteBackend,
         new: &NewRoute<'_>,
         host: &NewHost<'_>,
     ) -> Result<(), PlanError> {
-        let taken = self
-            .input
-            .snapshot
-            .ingresses
-            .iter()
-            .any(|i| i.metadata.name.as_deref() == Some(new.name))
-            || self
-                .input
-                .http_routes
-                .iter()
-                .any(|r| r.route_name() == new.name);
-        if taken {
-            return Err(error(
-                ErrorKind::Conflict,
-                "route_name_taken",
-                format!("A route named {} already exists.", new.name),
-            ));
-        }
         backend.create(self, new, host)
     }
 
@@ -1852,8 +1812,17 @@ impl<'a> Planner<'a> {
         for reference in std::mem::take(&mut self.restarts) {
             self.restart(&reference)?;
         }
-        let mut objects = Vec::new();
+        let mut objects: Vec<PlannedObject> = Vec::new();
         for (index, working) in self.objects.into_iter().enumerate() {
+            // Each write is dry-run alone, so two of one object both pass it.
+            if objects.iter().any(|o| o.target == working.target) {
+                let target = &working.target;
+                return Err(error(
+                    ErrorKind::BadRequest,
+                    "duplicate_object",
+                    format!("{} {} is in the plan twice.", target.kind, target.name),
+                ));
+            }
             let merge = self.merges.remove(&index);
             let keys = self.keys.remove(&index);
             if (merge.is_some() || keys.is_some())

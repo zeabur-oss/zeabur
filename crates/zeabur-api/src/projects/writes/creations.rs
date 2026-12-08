@@ -1,7 +1,7 @@
-//! What a plan reads before it creates objects: the kinds the cluster serves, whether a name is
-//! taken, and, once planned, whether kube-apiserver would accept each object (a dry run). The
-//! same dry run gives the object after a write the plan does not compute, such as a Secret's key
-//! changes.
+//! What a plan reads before it creates objects, the kinds the cluster serves, and, once planned,
+//! whether kube-apiserver would accept each write (a dry run). A name that is taken is the dry
+//! run's `409`. The same dry run gives the object after a write the plan does not compute, such
+//! as a Secret's key changes.
 
 #[expect(
     clippy::disallowed_types,
@@ -12,10 +12,7 @@ use zeabur_core::message::Message;
 use zeabur_core::problem::{Kind, Problem, ProblemAt};
 use zeabur_kube::{Cluster, ClusterError, ServedResource, WriteRequest};
 use zeabur_model::Gap;
-use zeabur_plan::json::{meta_of, read_at};
-use zeabur_plan::{
-    Change, Plan, PlanRequest, PlannedObject, RouteKind, ServedKind, Write, created_object, resolve,
-};
+use zeabur_plan::{Change, Plan, PlanRequest, PlannedObject, RouteKind, ServedKind, Write};
 
 use super::refusals::refused;
 use crate::error::{ApiError, get_read, read_problem};
@@ -75,64 +72,6 @@ fn served_kind(served: &ServedResource) -> ServedKind {
         plural: served.resource.clone(),
         namespaced: served.namespaced,
     }
-}
-
-/// Refuses `create`s whose objects already exist, naming each one: a create never updates. A name
-/// the person may not read is left to the write, which kube-apiserver refuses with `409` when it
-/// is taken.
-pub(super) async fn refuse_existing(
-    cluster: &dyn Cluster,
-    project: &str,
-    request: &PlanRequest,
-    kinds: &[ServedKind],
-) -> Result<(), ApiError> {
-    let mut existing: Vec<(usize, String)> = Vec::new();
-    for (index, change) in request.changes.iter().enumerate() {
-        let Some(Ok(object)) = created_object(change) else {
-            continue;
-        };
-        let (Some(api_version), Some(kind), Some(name)) = (
-            read_at::<String>(&object, "/apiVersion"),
-            read_at::<String>(&object, "/kind"),
-            meta_of(&object).name,
-        ) else {
-            continue;
-        };
-        let (api_version, kind, name) = (api_version.as_str(), kind.as_str(), name.as_str());
-        // The planner refuses kinds it does not create; nothing to look up for them.
-        let Some((plural, true)) = resolve(kinds, api_version, kind) else {
-            continue;
-        };
-        let (group, version) = api_version.rsplit_once('/').unwrap_or(("", api_version));
-        let resource = zeabur_kube::ResourceRef::new(group, version, &plural, kind);
-        let found = match cluster.get_object(&resource, Some(project), name).await {
-            Ok(found) => found.is_some(),
-            Err(error) if error.is_not_found() || error.is_refused() => false,
-            Err(other) => {
-                return Err(read_problem(
-                    other,
-                    &format!("{kind} {name}"),
-                    get_read(group, &plural, Some(project), name),
-                ));
-            }
-        };
-        if found {
-            existing.push((index, format!("{kind} {name}")));
-        }
-    }
-    let Some((index, _)) = existing.first() else {
-        return Ok(());
-    };
-    let objects: Vec<&str> = existing.iter().map(|(_, o)| o.as_str()).collect();
-    let problem = Problem {
-        at: Some(ProblemAt {
-            change: *index,
-            line: None,
-            field: Some("metadata.name".to_owned()),
-        }),
-        ..already_exist(&objects.join(", "), project)
-    };
-    Err(ApiError::from(problem))
 }
 
 /// The `409` for `objects` that already exist in project `project`: a create never updates.
@@ -217,7 +156,7 @@ pub(super) async fn dry_run(
                     problem.at = Some(ProblemAt {
                         change,
                         line: None,
-                        field: problem.fields.first().map(|f| f.field.clone()),
+                        field: refused_field(&problem),
                     });
                 }
                 return Err(ApiError::from(scrubbed(problem, values)));
@@ -225,6 +164,16 @@ pub(super) async fn dry_run(
         }
     }
     Ok(())
+}
+
+/// The field of a created object a refusal is about: the first field kube-apiserver names, or
+/// `metadata.name` for a name that is taken.
+pub(super) fn refused_field(problem: &Problem) -> Option<String> {
+    problem
+        .fields
+        .first()
+        .map(|f| f.field.clone())
+        .or_else(|| (problem.kind == Kind::AlreadyExists).then(|| "metadata.name".to_owned()))
 }
 
 /// The versions of `versions` at which `served` does not hold the resource `plural`.

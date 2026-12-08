@@ -1,9 +1,9 @@
 //! Objects written as YAML on a real cluster, as a person with a namespace-scoped role: the plan
 //! dry-runs each object with the person's token, so what RBAC, a `ValidatingAdmissionPolicy` or a
-//! quota refuses is refused before anything is written, at its document; a name that exists, a
-//! cluster-scoped kind and another namespace are refused by Zeabur; a custom resource is created
-//! at the plural discovery serves; an apply a quota stops half-way names what it created, and
-//! deleting exactly that is a plan like any other. A Secret's value never shows in a plan, a
+//! quota refuses is refused before anything is written, at its document, and so is a name that
+//! exists; a cluster-scoped kind and another namespace are refused by Zeabur; a custom resource is
+//! created at the plural discovery serves; an apply a quota stops half-way names what it created,
+//! and deleting exactly that is a plan like any other. A Secret's value never shows in a plan, a
 //! problem or the log.
 
 use std::sync::{Arc, Mutex};
@@ -330,7 +330,7 @@ async fn objects_written_as_yaml_are_created_as_the_person() {
         "{document}"
     );
 
-    // A name that exists is refused, never updated.
+    // A name that exists is refused by the dry run, never updated.
     let (status, problem) = plan(&app, &ns, &creates(&[SERVICE])).await;
     assert_eq!(status, StatusCode::CONFLICT, "{problem}");
     assert_eq!(

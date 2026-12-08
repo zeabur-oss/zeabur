@@ -34,13 +34,3 @@ spec:
       volumes:
         - name: cache
           emptyDir: {}
----
-apiVersion: v1
-kind: PersistentVolumeClaim
-metadata:
-  name: shared-uploads
-  namespace: demo
-spec:
-  accessModes: [ReadWriteOnce]
-  resources:
-    requests: {storage: 1Gi}

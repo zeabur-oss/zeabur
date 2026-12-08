@@ -1,0 +1,3 @@
+description: "Two volumes of one plan with the same claim name are refused: each write is dry-run alone, so both would pass."
+operation: mutation.plan
+params: {"request": {"changes": [{"op": "addVolume", "workload": {"kind": "Deployment", "name": "web"}, "volume": {"name": "uploads", "claimName": "shared-uploads", "size": "5Gi", "mountPath": "/srv/uploads"}}, {"op": "addVolume", "workload": {"kind": "Deployment", "name": "web"}, "volume": {"name": "media", "claimName": "shared-uploads", "size": "5Gi", "mountPath": "/srv/media"}}]}}

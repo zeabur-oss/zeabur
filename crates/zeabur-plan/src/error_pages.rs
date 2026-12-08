@@ -366,19 +366,6 @@ impl Planner<'_> {
         let mut name = route_name(workload.as_ref().map_or(ingress, |w| &w.name), hostname);
         name.truncate(NAME_MAX - SUFFIX.len());
         name.push_str(SUFFIX);
-        if self
-            .input
-            .snapshot
-            .ingresses
-            .iter()
-            .any(|i| i.metadata.name.as_deref() == Some(name.as_str()))
-        {
-            return Err(error(
-                ErrorKind::Conflict,
-                "route_name_taken",
-                format!("A route named {name} already exists."),
-            ));
-        }
         let mut annotations: BTreeMap<String, String> = meta
             .annotations
             .iter()

@@ -46,7 +46,7 @@ mod volumes;
 use std::sync::Arc;
 
 use axum::extract::State;
-use creations::{refuse_existing, served_kinds};
+use creations::served_kinds;
 use deletions::{
     deleted, network_policies_opened, public_ports_blocked, reclaim_policies, refuse_unread_users,
     replica_sets_of_deleted, with_plurals,
@@ -256,7 +256,6 @@ async fn compute(
     } else {
         Some(Vec::new())
     };
-    refuse_existing(cluster, project, request, &kinds).await?;
     let secret_values = secret_values(cluster, project, request, &unreadable).await?;
     let releases = releases_to_roll_back(cluster, project, request, &snapshot).await?;
     let storage_classes = storage_classes(cluster, wanted.storage_classes).await?;
@@ -863,7 +862,7 @@ pub(crate) fn refusal(
         .map(|change| ProblemAt {
             change,
             line: None,
-            field: problem.fields.first().map(|f| f.field.clone()),
+            field: creations::refused_field(&problem),
         });
     problem.applied = applied
         .iter()

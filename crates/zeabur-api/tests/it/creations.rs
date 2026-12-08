@@ -530,7 +530,8 @@ stringData:
         assert_eq!(status, StatusCode::OK, "the Secret is gone: {again}");
     }
 
-    /// A name that exists is refused, not updated, at the document's `metadata.name`.
+    /// A name that exists is refused by the dry run, not updated, at the document's
+    /// `metadata.name`.
     #[tokio::test]
     async fn a_name_that_exists_is_refused() {
         let cluster = cluster();
@@ -542,7 +543,7 @@ stringData:
             problem["at"],
             json!({"change": 1, "field": "metadata.name"})
         );
-        assert_eq!(cluster.inspect(|s| s.dry_runs), Some(0));
+        assert_eq!(problem["summary"]["key"], "problem.summary.already-exists");
     }
 
     /// What the planner refuses names its document, and its field or line.
