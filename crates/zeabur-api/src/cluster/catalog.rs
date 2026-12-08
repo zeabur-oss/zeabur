@@ -85,7 +85,7 @@ pub trait Fetch: Send + Sync {
 }
 
 /// Zeabur Catalog's API as [`api::fixture`] holds it, for tests and the demo: each file by its
-/// path after `/v2/` (`templates/ollama.json`), passed through `.0`.
+/// path after `/v3/` (`templates/ollama.json`), passed through `.0`.
 #[cfg(any(test, feature = "fixture"))]
 #[derive(Debug, Clone, Copy)]
 pub struct Fixture(pub fn(&str, Vec<u8>) -> Vec<u8>);
@@ -102,7 +102,7 @@ impl Fetch for Fixture {
     fn get(&self, url: String, _etag: Option<String>) -> BoxFuture<'_, Result<Fetched, String>> {
         Box::pin(async move {
             let name = url
-                .split_once("/v2/")
+                .split_once("/v3/")
                 .map_or(url.as_str(), |(_, name)| name);
             let bytes = (self.0)(name, api::fixture_file(name)?);
             Ok(Fetched::Body { bytes, etag: None })
@@ -168,7 +168,7 @@ pub enum ReadmeError {
     /// The catalog API did not give the file.
     #[error("Zeabur cannot read {path} of Zeabur Catalog: {why}")]
     Fetch {
-        /// The file's path after `/v2/`.
+        /// The file's path after `/v3/`.
         path: String,
         /// Why.
         why: String,
@@ -176,7 +176,7 @@ pub enum ReadmeError {
     /// The file is not UTF-8 text.
     #[error("{path} of Zeabur Catalog is not UTF-8 text: {why}")]
     NotText {
-        /// The file's path after `/v2/`.
+        /// The file's path after `/v3/`.
         path: String,
         /// Why.
         why: String,
@@ -685,7 +685,7 @@ mod tests {
     fn catalog(fake: &Arc<Fake>, cache: Option<Arc<dyn Cluster>>) -> Catalog {
         let fetch: Arc<dyn Fetch> = Arc::<Fake>::clone(fake);
         Catalog::new(
-            "https://catalog.test/v2/".to_owned(),
+            "https://catalog.test/v3/".to_owned(),
             Ok(fetch),
             cache.map(|c| (c, "zeabur".to_owned())),
             false,
@@ -694,7 +694,7 @@ mod tests {
 
     fn fixture(templates: bool) -> Catalog {
         Catalog::new(
-            "https://catalog.test/v2/".to_owned(),
+            "https://catalog.test/v3/".to_owned(),
             Ok(Arc::new(Fixture::default())),
             None,
             templates,
@@ -812,7 +812,7 @@ mod tests {
         ));
         let cached = |fetch: Result<Arc<dyn Fetch>, String>, templates| {
             Catalog::new(
-                "https://catalog.test/v2/".to_owned(),
+                "https://catalog.test/v3/".to_owned(),
                 fetch,
                 Some((Arc::clone(&cluster), "zeabur".to_owned())),
                 templates,
@@ -841,7 +841,7 @@ mod tests {
         write_cache(cluster.as_ref(), "zeabur", &old).await.unwrap();
 
         let now = Catalog::new(
-            "https://catalog.test/v2/".to_owned(),
+            "https://catalog.test/v3/".to_owned(),
             Ok(Arc::new(Fixture::default())),
             Some((cluster, "zeabur".to_owned())),
             true,

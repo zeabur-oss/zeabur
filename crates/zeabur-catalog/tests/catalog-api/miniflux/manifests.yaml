@@ -2,7 +2,6 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: miniflux
-  namespace: '{{ .Namespace }}'
   annotations:
     org.opencontainers.image.documentation: https://oss.zeabur.com/catalog/templates/miniflux/
 spec:
@@ -43,6 +42,8 @@ spec:
             cpu: '1'
             memory: 512Mi
         env:
+        - name: DOMAIN
+          value: 'example.com'
         - name: DATABASE_PASSWORD
           valueFrom:
             secretKeyRef:
@@ -64,7 +65,7 @@ spec:
         - name: LISTEN_ADDR
           value: 0.0.0.0:8080
         - name: BASE_URL
-          value: https://{{ .Domain }}/
+          value: https://$(DOMAIN)/
         volumeMounts:
         - name: db-ca
           mountPath: /db-ca
@@ -103,7 +104,6 @@ apiVersion: v1
 kind: Service
 metadata:
   name: miniflux
-  namespace: '{{ .Namespace }}'
 spec:
   selector:
     app.kubernetes.io/name: miniflux
@@ -116,16 +116,15 @@ apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
   name: miniflux
-  namespace: '{{ .Namespace }}'
   annotations:
-    cert-manager.io/cluster-issuer: '{{ .ClusterIssuer }}'
+    cert-manager.io/cluster-issuer: 'letsencrypt'
 spec:
   ingressClassName: traefik
   tls:
-  - hosts: ['{{ .Domain }}']
+  - hosts: ['example.com']
     secretName: miniflux-tls
   rules:
-  - host: '{{ .Domain }}'
+  - host: 'example.com'
     http:
       paths:
       - path: /
@@ -140,7 +139,6 @@ apiVersion: postgresql.cnpg.io/v1
 kind: Cluster
 metadata:
   name: miniflux-db
-  namespace: '{{ .Namespace }}'
 spec:
   inheritedMetadata:
     labels:

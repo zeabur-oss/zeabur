@@ -39,12 +39,13 @@ file.
    Helm commands yourself, and don't choose versions or values:
 
    ```sh
-   zeaburctl templates export miniflux --project shop --context prod > miniflux.yaml
+   zeaburctl templates export miniflux --project shop --context prod \
+     --set domain=miniflux.example.com --set clusterIssuer=letsencrypt > miniflux.yaml
    ```
 
-   Each `<name>` placeholder in the output is a value to ask the person for. Export again with
-   `--domain`, `--cluster-issuer` and `--set name=value`, and keep that one file: each export
-   generates new passwords.
+   Ask the person for each value: `domain`, `clusterIssuer` and each field zeaburctl names as
+   required. Give each one as `--set name=value`, and keep that one file: each export generates new
+   passwords.
 2. If zeaburctl says the cluster lacks a component, ask which format fits the cluster (`helmchart`
    for K3s and RKE2, `flux`, `argocd`, or `helm` for any other cluster) and handle its file the
    same way, first:

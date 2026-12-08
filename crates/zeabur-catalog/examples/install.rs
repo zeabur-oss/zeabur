@@ -6,7 +6,7 @@
 //! runs them:
 //!
 //! ```sh
-//! curl -fsSo zeabur-builder.json https://oss-catalog.zeabur.com/v2/components/zeabur-builder.json
+//! curl -fsSo zeabur-builder.json https://oss-catalog.zeabur.com/v3/components/zeabur-builder.json
 //! cargo run -q -p zeabur-catalog --example install -- zeabur-builder.json \
 //!   zot:service.clusterIP=10.43.0.50 | bash
 //! ```

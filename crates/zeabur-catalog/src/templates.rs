@@ -1,28 +1,33 @@
 //! The templates of Zeabur Catalog: what each one asks for, and its objects for one namespace.
 //!
 //! Rendering follows [the catalogue's rules for clients][template-clients], and the tests run the
-//! catalogue's cases in `conformance/template/`. `manifests.yaml` allows field substitution only.
-//! This module reads `{{ <field> }}` and refuses every other action.
+//! catalogue's cases in `conformance/template/`. `manifests.yaml` is plain Kubernetes YAML. Each
+//! given input patches the objects ([`input::apply`]), and every object goes in the namespace with
+//! the template's labels.
 //!
 //! [template-clients]: https://github.com/zeabur-oss/catalog/blob/main/docs/reference/template-clients.mdx
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::net::IpAddr;
 
-use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use utoipa::ToSchema;
 use zeabur_catalog_format::api::{Environment, TemplateFile};
 use zeabur_catalog_format::common::{self as format, Generate};
+use zeabur_catalog_format::input::{self, ApplyError, Input, Scalar, ValueProblem, ValueType};
 use zeabur_catalog_format::template;
 use zeabur_kube::k8s_openapi::api::core::v1::Secret;
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_model::adapters::documentation as documentation_of;
-use zeabur_model::kernel::dns::{is_dns_label, is_hostname};
+use zeabur_model::kernel::dns::is_dns_label;
 
 use crate::api::Snapshot;
 use crate::measured::{self, IdleUse};
+
+/// The input that holds the domain a template routes. A deploy gives it as `domain`.
+pub const DOMAIN_INPUT: &str = "domain";
+/// The input that holds the cert-manager `ClusterIssuer`. Zeabur gives its own.
+pub const CLUSTER_ISSUER_INPUT: &str = "clusterIssuer";
 
 /// The labels the catalogue's renderer adds to every object of an install.
 const INSTANCE_LABEL: &str = "app.kubernetes.io/instance";
@@ -63,7 +68,8 @@ pub struct Template {
     pub requires: Vec<Reference>,
     /// Its services, with what each one requests.
     pub services: Vec<TemplateService>,
-    /// What a person gives or Zeabur generates at apply.
+    /// What a person gives or Zeabur generates at apply, without the domain and the
+    /// `ClusterIssuer` ([`Template::needs_domain`], [`Template::needs_cluster_issuer`]).
     pub inputs: Vec<TemplateInput>,
     /// What to know before deploying it, in one paragraph, in English. Empty when the template
     /// has none.
@@ -74,9 +80,9 @@ pub struct Template {
     /// What to know before deploying it, and how to contain each risk. In English, with the
     /// other languages in `locales`.
     pub risks: Vec<TemplateRisk>,
-    /// It routes a domain: a deploy gives `domain`.
+    /// It has the input `domain`: a deploy gives the domain it routes.
     pub needs_domain: bool,
-    /// It asks cert-manager for certificates: a deploy needs the cluster's issuer.
+    /// It has the input `clusterIssuer`: a deploy needs the cluster's issuer.
     pub needs_cluster_issuer: bool,
     /// The CPU architectures of the nodes it runs on, as the node label `kubernetes.io/arch`
     /// names them. Empty means every architecture.
@@ -132,11 +138,8 @@ pub struct TemplateInput {
     pub locales: BTreeMap<String, InputLocale>,
     /// A deploy must give it.
     pub required: bool,
-    /// The value when a deploy does not give the input.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub default: Option<String>,
-    /// The regular expression the whole value matches (RE2 syntax).
-    pub pattern: String,
+    /// What a value is.
+    pub schema: InputSchema,
     /// For a generated input: how to make the value. The value goes into `secret`, and a deploy
     /// never gives it.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -144,6 +147,87 @@ pub struct TemplateInput {
     /// The Secret key that holds a generated value.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub secret: Option<SecretKey>,
+}
+
+/// The JSON Schema of an input's value, with the keywords the catalogue uses.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct InputSchema {
+    /// The JSON type.
+    #[serde(rename = "type")]
+    pub kind: InputType,
+    /// The values it may take, in the order a form lists them.
+    #[serde(rename = "enum", skip_serializing_if = "Option::is_none")]
+    pub choices: Option<Vec<InputValue>>,
+    /// A regular expression a string matches (RE2 syntax, not anchored).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pattern: Option<String>,
+    /// The most characters a string has.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub max_length: Option<u32>,
+    /// The smallest integer.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub minimum: Option<i64>,
+    /// The largest integer.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub maximum: Option<i64>,
+    /// The value the objects hold when a deploy gives none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub default: Option<InputValue>,
+}
+
+/// The JSON type of an input's value.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum InputType {
+    /// A string.
+    String,
+    /// An integer.
+    Integer,
+    /// `true` or `false`.
+    Boolean,
+}
+
+/// The value of an input.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+#[serde(untagged)]
+pub enum InputValue {
+    /// `true` or `false`.
+    Boolean(bool),
+    /// An integer.
+    Integer(i64),
+    /// A string.
+    String(String),
+}
+
+impl From<Scalar> for InputValue {
+    fn from(value: Scalar) -> Self {
+        match value {
+            Scalar::Boolean(b) => Self::Boolean(b),
+            Scalar::Integer(i) => Self::Integer(i),
+            Scalar::String(s) => Self::String(s),
+        }
+    }
+}
+
+impl From<input::ValueSchema> for InputSchema {
+    fn from(schema: input::ValueSchema) -> Self {
+        Self {
+            kind: match schema.kind {
+                ValueType::String => InputType::String,
+                ValueType::Integer => InputType::Integer,
+                ValueType::Boolean => InputType::Boolean,
+            },
+            choices: schema
+                .choices
+                .map(|c| c.into_iter().map(InputValue::from).collect()),
+            pattern: schema.pattern,
+            max_length: schema.max_length,
+            minimum: schema.minimum,
+            maximum: schema.maximum,
+            default: schema.default.map(InputValue::from),
+        }
+    }
 }
 
 /// An input's words in one language.
@@ -221,11 +305,8 @@ pub struct SecretKey {
 pub struct RenderOptions<'a> {
     /// The namespace the objects go in.
     pub namespace: &'a str,
-    /// The domain, for a template that routes one.
-    pub domain: Option<&'a str>,
-    /// The cert-manager `ClusterIssuer`, for a template that asks for certificates.
-    pub cluster_issuer: Option<&'a str>,
-    /// The values of the inputs that are not generated.
+    /// The values of the inputs that are not generated, as a form or a command line writes
+    /// them, `domain` and `clusterIssuer` included. An empty value is no value.
     pub inputs: &'a BTreeMap<String, String>,
 }
 
@@ -241,30 +322,29 @@ pub enum RenderError {
     /// The template routes a domain and none was given.
     #[error("This template needs a domain.")]
     NoDomain,
-    /// The domain is not a DNS name, or it is an IP address.
-    #[error("{0} is not a domain name.")]
-    Domain(String),
     /// The template asks for certificates and the cluster has no issuer.
     #[error(
         "This template asks cert-manager for certificates, and Zeabur has no ClusterIssuer set."
     )]
     NoClusterIssuer,
-    /// The issuer name is not a DNS subdomain.
-    #[error("{0} is not a ClusterIssuer name.")]
-    ClusterIssuer(String),
     /// A generated input was given.
     #[error("The input {0} is generated into a Secret; do not give it.")]
     Generated(String),
     /// A required input is missing.
     #[error("The input {0} is required.")]
     Missing(String),
-    /// A value does not match its pattern.
-    #[error("The value of {0} does not match its pattern.")]
-    Pattern(String),
+    /// A value does not fit the input's schema.
+    #[error("The value of {input} is wrong: {problem}.")]
+    Invalid {
+        /// The input.
+        input: String,
+        /// What is wrong.
+        problem: ValueProblem,
+    },
     /// The template has no such input.
     #[error("The template has no input {0}.")]
     UnknownInput(String),
-    /// The template has an action that is not field substitution, or does not read.
+    /// The template does not read, or its inputs do not patch its objects.
     #[error("The template {template} does not read: {detail}")]
     Broken {
         /// The template.
@@ -282,12 +362,10 @@ impl RenderError {
             Self::UnknownTemplate(_) => "unknown_template",
             Self::Namespace(_) => "invalid_namespace",
             Self::NoDomain => "domain_required",
-            Self::Domain(_) => "invalid_domain",
             Self::NoClusterIssuer => "cluster_issuer_required",
-            Self::ClusterIssuer(_) => "invalid_cluster_issuer",
             Self::Generated(_) => "input_generated",
             Self::Missing(_) => "input_required",
-            Self::Pattern(_) => "input_invalid",
+            Self::Invalid { .. } => "input_invalid",
             Self::UnknownInput(_) => "input_unknown",
             Self::Broken { .. } => "template_broken",
         }
@@ -297,6 +375,35 @@ impl RenderError {
     #[must_use]
     pub const fn is_internal(&self) -> bool {
         matches!(self, Self::Broken { .. })
+    }
+
+    /// The input it names.
+    #[must_use]
+    pub fn input(&self) -> Option<&str> {
+        match self {
+            Self::NoDomain => Some(DOMAIN_INPUT),
+            Self::NoClusterIssuer => Some(CLUSTER_ISSUER_INPUT),
+            Self::Generated(input)
+            | Self::Missing(input)
+            | Self::Invalid { input, .. }
+            | Self::UnknownInput(input) => Some(input),
+            Self::UnknownTemplate(_) | Self::Namespace(_) | Self::Broken { .. } => None,
+        }
+    }
+
+    fn of_apply(template: &str, error: ApplyError) -> Self {
+        match error {
+            ApplyError::Missing(input) if input == DOMAIN_INPUT => Self::NoDomain,
+            ApplyError::Missing(input) if input == CLUSTER_ISSUER_INPUT => Self::NoClusterIssuer,
+            ApplyError::Missing(input) => Self::Missing(input),
+            ApplyError::Generated(input) => Self::Generated(input),
+            ApplyError::Unknown(input) => Self::UnknownInput(input),
+            ApplyError::Value { input, problem } => Self::Invalid { input, problem },
+            error @ (ApplyError::Target { .. } | ApplyError::Patch { .. }) => Self::Broken {
+                template: template.to_owned(),
+                detail: error.to_string(),
+            },
+        }
     }
 }
 
@@ -431,62 +538,25 @@ impl Catalog {
 
     /// What deploying `id` writes, as the web interface sends it: a Secret with fresh random
     /// values for each name the generated inputs share, then the objects [`Catalog::render`]
-    /// makes, each with `metadata.namespace`.
-    ///
-    /// A required input that is not given is the placeholder `<name>`; so are
-    /// a missing domain (`<domain>`) and issuer (`<clusterIssuer>`) the template needs. Each call
-    /// generates new values.
+    /// makes. Each call generates new values.
     ///
     /// # Errors
     ///
-    /// As [`Catalog::render`], except for what a placeholder stands in for, and when the system
-    /// random number generator fails.
+    /// As [`Catalog::render`], and when the system random number generator fails.
     #[expect(
-        clippy::disallowed_methods,
         clippy::disallowed_types,
         reason = "templates render objects of any kind"
     )]
     pub fn export(&self, id: &str, options: &RenderOptions<'_>) -> Result<Vec<Value>, RenderError> {
-        let source = self.find(id)?;
-        let template = source.read(id)?;
-        check(&template, options, Missing::Placeholder)?;
-        let placeholder = |name: &str| format!("<{name}>");
-        let mut inputs = options.inputs.clone();
-        for input in &template.inputs {
-            if input.generate.is_none() && input.required {
-                inputs
-                    .entry(input.name.clone())
-                    .or_insert_with(|| placeholder(&input.name));
-            }
-        }
-        let domain = options
-            .domain
-            .filter(|d| !d.is_empty())
-            .map(str::to_owned)
-            .or_else(|| template.needs_domain.then(|| placeholder("domain")));
-        let cluster_issuer = options
-            .cluster_issuer
-            .filter(|i| !i.is_empty())
-            .map(str::to_owned)
-            .or_else(|| {
-                template
-                    .needs_cluster_issuer
-                    .then(|| placeholder("clusterIssuer"))
-            });
-        let filled = RenderOptions {
-            namespace: options.namespace,
-            domain: domain.as_deref(),
-            cluster_issuer: cluster_issuer.as_deref(),
-            inputs: &inputs,
-        };
-        let mut objects = generated_secrets(&template)?;
-        objects.extend(render_file(&template, source, &filled)?);
-        for object in &mut objects {
-            if let Some(metadata) = object.get_mut("metadata").and_then(Value::as_object_mut) {
+        let objects = self.render(id, options)?;
+        let mut secrets = generated_secrets(&self.template(id)?)?;
+        for secret in &mut secrets {
+            if let Some(metadata) = secret.get_mut("metadata").and_then(Value::as_object_mut) {
                 metadata.insert("namespace".to_owned(), json!(options.namespace));
             }
         }
-        Ok(objects)
+        secrets.extend(objects);
+        Ok(secrets)
     }
 
     fn find(&self, id: &str) -> Result<&Source, RenderError> {
@@ -539,10 +609,28 @@ fn read(
         template: file,
         services,
     } = file.as_ref().map_err(|e| broken(e.clone()))?.clone();
-    let documentation = documentation(&parse(manifests).map_err(broken)?);
+    let documentation = documentation(&objects(manifests).map_err(broken)?);
+    let needs = |name: &str| file.inputs.iter().any(|i| i.name == name);
+    let (needs_domain, needs_cluster_issuer) = (needs(DOMAIN_INPUT), needs(CLUSTER_ISSUER_INPUT));
+    let mut names = BTreeSet::new();
+    let mut secrets = BTreeSet::new();
+    for input in &file.inputs {
+        if !names.insert(input.name.as_str()) {
+            return Err(broken(format!("duplicate input {}", input.name)));
+        }
+        if let Some(secret) = &input.secret_ref
+            && !secrets.insert((secret.name.as_str(), secret.key.as_str()))
+        {
+            return Err(broken(format!(
+                "duplicate Secret key {}/{}",
+                secret.name, secret.key
+            )));
+        }
+    }
     let inputs = file
         .inputs
         .into_iter()
+        .filter(|i| i.name != DOMAIN_INPUT && i.name != CLUSTER_ISSUER_INPUT)
         .map(|input| {
             let generate = match input.generate {
                 None => None,
@@ -573,8 +661,7 @@ fn read(
                     })
                     .collect(),
                 required: input.required,
-                default: input.default,
-                pattern: input.validation.pattern,
+                schema: input.schema.into(),
                 generate,
                 secret: input.secret_ref.map(|s| SecretKey {
                     name: s.name,
@@ -583,22 +670,6 @@ fn read(
             })
         })
         .collect::<Result<Vec<_>, _>>()?;
-    let mut names = BTreeSet::new();
-    let mut secrets = BTreeSet::new();
-    for input in &inputs {
-        if !names.insert(input.name.as_str()) {
-            return Err(broken(format!("duplicate input {}", input.name)));
-        }
-        if let Some(secret) = &input.secret
-            && !secrets.insert((secret.name.as_str(), secret.key.as_str()))
-        {
-            return Err(broken(format!(
-                "duplicate Secret key {}/{}",
-                secret.name, secret.key
-            )));
-        }
-    }
-    let routes_domain = services.iter().any(|s| !s.domains.is_empty());
     let labels = [
         (INSTANCE_LABEL, id),
         (TEMPLATE_LABEL, id),
@@ -669,8 +740,8 @@ fn read(
                     .collect(),
             })
             .collect(),
-        needs_domain: routes_domain,
-        needs_cluster_issuer: routes_domain,
+        needs_domain,
+        needs_cluster_issuer,
         architectures: file
             .architectures
             .iter()
@@ -679,9 +750,12 @@ fn read(
     })
 }
 
-/// The first documentation URL among the objects of `nodes`, read with each field as a
-/// placeholder, since a URL does not depend on what a deploy gives.
-fn documentation(nodes: &[Node]) -> Option<String> {
+/// The first documentation URL among `objects`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "templates render objects of any kind"
+)]
+fn documentation(objects: &[Value]) -> Option<String> {
     #[derive(Deserialize)]
     struct Object {
         #[serde(default)]
@@ -691,19 +765,21 @@ fn documentation(nodes: &[Node]) -> Option<String> {
     struct Metadata {
         annotations: Option<BTreeMap<String, String>>,
     }
-    let text: String = nodes
-        .iter()
-        .map(|node| match node {
-            Node::Text(text) => text.as_str(),
-            Node::Field(_) => "field",
-        })
-        .collect();
-    let objects: Vec<Option<Object>> = serde_saphyr::from_multiple(&text).ok()?;
     objects
         .iter()
-        .flatten()
-        .find_map(|o| documentation_of(o.metadata.annotations.as_ref()))
-        .map(str::to_owned)
+        .filter_map(|o| Object::deserialize(o).ok())
+        .find_map(|o| documentation_of(o.metadata.annotations.as_ref()).map(str::to_owned))
+}
+
+/// The objects of `manifests`, as the file writes them.
+#[expect(
+    clippy::disallowed_types,
+    reason = "templates render objects of any kind"
+)]
+fn objects(manifests: &str) -> Result<Vec<Value>, String> {
+    let documents: Vec<Value> =
+        serde_saphyr::from_multiple(manifests).map_err(|e| e.to_string())?;
+    Ok(documents.into_iter().filter(|o| !o.is_null()).collect())
 }
 
 /// One Secret for each name the generated inputs share, with a new value for each, as the web
@@ -755,59 +831,87 @@ fn render_source(
     options: &RenderOptions<'_>,
 ) -> Result<Vec<Value>, RenderError> {
     let template = source.read(id)?;
-    check(&template, options, Missing::Refuse)?;
-    render_file(&template, source, options)
+    let inputs = &source
+        .file
+        .as_ref()
+        .map_err(|detail| RenderError::Broken {
+            template: id.to_owned(),
+            detail: detail.clone(),
+        })?
+        .template
+        .inputs;
+    let values = values(inputs, options.inputs)?;
+    render_values(
+        &template,
+        inputs,
+        &source.manifests,
+        options.namespace,
+        &values,
+    )
 }
 
-/// `template`'s objects for `options`, which [`check`] has passed.
+/// The given values that are not empty, each read by its input's schema.
+fn values(
+    inputs: &[Input],
+    given: &BTreeMap<String, String>,
+) -> Result<BTreeMap<String, Scalar>, RenderError> {
+    given
+        .iter()
+        .filter(|(_, text)| !text.is_empty())
+        .map(|(name, text)| {
+            let Some(input) = inputs.iter().find(|i| &i.name == name) else {
+                return Err(RenderError::UnknownInput(name.clone()));
+            };
+            let value = input
+                .schema
+                .parse(text)
+                .map_err(|problem| RenderError::Invalid {
+                    input: name.clone(),
+                    problem,
+                })?;
+            Ok((name.clone(), value))
+        })
+        .collect()
+}
+
+/// `template`'s objects in `namespace`, patched by `values`, with its labels.
 #[expect(
     clippy::disallowed_methods,
     clippy::disallowed_types,
     reason = "templates render objects of any kind"
 )]
-fn render_file(
+fn render_values(
     template: &Template,
-    source: &Source,
-    options: &RenderOptions<'_>,
+    inputs: &[Input],
+    manifests: &str,
+    namespace: &str,
+    values: &BTreeMap<String, Scalar>,
 ) -> Result<Vec<Value>, RenderError> {
     let id = template.id.as_str();
     let broken = |detail: String| RenderError::Broken {
         template: id.to_owned(),
         detail,
     };
-    let mut inputs: BTreeMap<&str, &str> = options
-        .inputs
-        .iter()
-        .map(|(k, v)| (k.as_str(), v.as_str()))
-        .collect();
-    // An input that is not generated and not given takes its default, or is empty, as the
-    // catalogue renders it.
-    for input in template.inputs.iter().filter(|i| i.generate.is_none()) {
-        inputs
-            .entry(input.name.as_str())
-            .or_insert_with(|| input.default.as_deref().unwrap_or_default());
+    if !is_dns_label(namespace) {
+        return Err(RenderError::Namespace(namespace.to_owned()));
     }
-    let values = Values {
-        namespace: options.namespace,
-        domain: options.domain.unwrap_or_default(),
-        cluster_issuer: options.cluster_issuer.unwrap_or_default(),
-        inputs,
-    };
-    let nodes = parse(&source.manifests).map_err(broken)?;
-    let mut text = String::with_capacity(source.manifests.len());
-    execute(&nodes, &values, &mut text).map_err(broken)?;
-    let documents: Vec<Value> =
-        serde_saphyr::from_multiple(&text).map_err(|e| broken(e.to_string()))?;
-    let mut objects: Vec<Value> = documents.into_iter().filter(|o| !o.is_null()).collect();
+    let mut objects = objects(manifests).map_err(broken)?;
+    input::apply(&mut objects, inputs, values).map_err(|e| RenderError::of_apply(id, e))?;
     for object in &mut objects {
         let metadata = object
             .as_object_mut()
-            .map(|o| o.entry("metadata").or_insert_with(|| json!({})));
-        let labels = metadata
+            .map(|o| o.entry("metadata").or_insert_with(|| json!({})))
             .and_then(Value::as_object_mut)
-            .map(|m| m.entry("labels").or_insert_with(|| json!({})));
-        let Some(labels) = labels.and_then(Value::as_object_mut) else {
-            return Err(broken("an object without metadata labels".to_owned()));
+            .ok_or_else(|| broken("an object that is not a mapping".to_owned()))?;
+        metadata.insert("namespace".to_owned(), json!(namespace));
+        let Some(labels) = metadata
+            .entry("labels")
+            .or_insert_with(|| json!({}))
+            .as_object_mut()
+        else {
+            return Err(broken(
+                "an object whose labels are not a mapping".to_owned(),
+            ));
         };
         for (k, v) in &template.labels {
             labels.insert(k.clone(), Value::from(v.as_str()));
@@ -816,170 +920,10 @@ fn render_file(
     Ok(objects)
 }
 
-/// What [`check`] does with a missing domain, issuer or required input.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Missing {
-    /// Refuse it.
-    Refuse,
-    /// Let it through: [`Catalog::export`] writes a placeholder for it.
-    Placeholder,
-}
-
-fn check(
-    template: &Template,
-    options: &RenderOptions<'_>,
-    missing: Missing,
-) -> Result<(), RenderError> {
-    let refuse = missing == Missing::Refuse;
-    if !is_dns_label(options.namespace) {
-        return Err(RenderError::Namespace(options.namespace.to_owned()));
-    }
-    match options.domain.filter(|d| !d.is_empty()) {
-        Some(domain) if !is_hostname(domain) || domain.parse::<IpAddr>().is_ok() => {
-            return Err(RenderError::Domain(domain.to_owned()));
-        }
-        None if refuse && template.needs_domain => return Err(RenderError::NoDomain),
-        Some(_) | None => {}
-    }
-    match options.cluster_issuer.filter(|i| !i.is_empty()) {
-        Some(issuer) if !is_hostname(issuer) => {
-            return Err(RenderError::ClusterIssuer(issuer.to_owned()));
-        }
-        None if refuse && template.needs_cluster_issuer => {
-            return Err(RenderError::NoClusterIssuer);
-        }
-        Some(_) | None => {}
-    }
-    for input in &template.inputs {
-        let value = options.inputs.get(&input.name);
-        if input.generate.is_some() {
-            if value.is_some() {
-                return Err(RenderError::Generated(input.name.clone()));
-            }
-            continue;
-        }
-        match value {
-            None if refuse && input.required => {
-                return Err(RenderError::Missing(input.name.clone()));
-            }
-            None => {}
-            Some(value) => {
-                let pattern = Regex::new(&format!(r"\A(?:{})\z", input.pattern)).map_err(|e| {
-                    RenderError::Broken {
-                        template: template.id.clone(),
-                        detail: format!("the pattern of {}: {e}", input.name),
-                    }
-                })?;
-                if !pattern.is_match(value) {
-                    return Err(RenderError::Pattern(input.name.clone()));
-                }
-            }
-        }
-    }
-    if let Some(unknown) = options
-        .inputs
-        .keys()
-        .find(|k| !template.inputs.iter().any(|i| &i.name == *k))
-    {
-        return Err(RenderError::UnknownInput(unknown.clone()));
-    }
-    Ok(())
-}
-
-/// A field of the data a template reads.
-#[derive(Debug, Clone, PartialEq, Eq)]
-enum Field {
-    Namespace,
-    Domain,
-    ClusterIssuer,
-    Input(String),
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-enum Node {
-    Text(String),
-    Field(Field),
-}
-
-fn parse(text: &str) -> Result<Vec<Node>, String> {
-    let mut nodes = Vec::new();
-    let mut rest = text;
-    while let Some((before, after)) = rest.split_once("{{") {
-        let (inner, next) = after
-            .split_once("}}")
-            .ok_or_else(|| "an action has no closing }}".to_owned())?;
-        if !before.is_empty() {
-            nodes.push(Node::Text(before.to_owned()));
-        }
-        nodes.push(Node::Field(field(inner.trim_matches(is_go_space))?));
-        rest = next;
-    }
-    if !rest.is_empty() {
-        nodes.push(Node::Text(rest.to_owned()));
-    }
-    Ok(nodes)
-}
-
-/// The white space that Go's `text/template` skips around an action.
-const fn is_go_space(c: char) -> bool {
-    matches!(c, ' ' | '\t' | '\r' | '\n')
-}
-
-fn field(name: &str) -> Result<Field, String> {
-    match name {
-        ".Namespace" => Ok(Field::Namespace),
-        ".Domain" => Ok(Field::Domain),
-        ".ClusterIssuer" => Ok(Field::ClusterIssuer),
-        _ => name
-            .strip_prefix(".Inputs.")
-            .filter(|n| is_input_name(n))
-            .map(|n| Field::Input(n.to_owned()))
-            .ok_or_else(|| format!("Zeabur does not run the action {{{{ {name} }}}}")),
-    }
-}
-
-/// An input name: `^[A-Za-z][A-Za-z0-9_]*$`, as the catalogue's schema defines it.
-fn is_input_name(name: &str) -> bool {
-    let mut bytes = name.bytes();
-    bytes.next().is_some_and(|b| b.is_ascii_alphabetic())
-        && bytes.all(|b| b.is_ascii_alphanumeric() || b == b'_')
-}
-
-struct Values<'a> {
-    namespace: &'a str,
-    domain: &'a str,
-    cluster_issuer: &'a str,
-    inputs: BTreeMap<&'a str, &'a str>,
-}
-
-impl Values<'_> {
-    fn get(&self, field: &Field) -> Result<&str, String> {
-        match field {
-            Field::Namespace => Ok(self.namespace),
-            Field::Domain => Ok(self.domain),
-            Field::ClusterIssuer => Ok(self.cluster_issuer),
-            // Go's `missingkey=error`: an input the template does not declare, or a generated one.
-            Field::Input(name) => self
-                .inputs
-                .get(name.as_str())
-                .copied()
-                .ok_or_else(|| format!("it reads the input {name}, which has no value")),
-        }
-    }
-}
-
-fn execute(nodes: &[Node], values: &Values<'_>, out: &mut String) -> Result<(), String> {
-    for node in nodes {
-        match node {
-            Node::Text(text) => out.push_str(text),
-            Node::Field(field) => out.push_str(values.get(field)?),
-        }
-    }
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
+    use regex::Regex;
+
     use super::*;
 
     fn catalog() -> Catalog {
@@ -998,18 +942,6 @@ mod tests {
         catalog().render(id, options)
     }
 
-    fn run(text: &str, inputs: &[(&str, &str)]) -> Result<String, String> {
-        let values = Values {
-            namespace: "shop",
-            domain: "app.example.com",
-            cluster_issuer: "letsencrypt",
-            inputs: inputs.iter().copied().collect(),
-        };
-        let mut out = String::new();
-        execute(&parse(text)?, &values, &mut out)?;
-        Ok(out)
-    }
-
     #[test]
     fn a_generated_value_matches_its_inputs_pattern_in_every_template() {
         let mut generated = 0;
@@ -1019,7 +951,7 @@ mod tests {
                     continue;
                 };
                 generated += 1;
-                let pattern = Regex::new(&format!("^(?:{})$", input.pattern)).unwrap();
+                let pattern = Regex::new(input.schema.pattern.as_deref().unwrap()).unwrap();
                 let value = how.make().unwrap();
                 assert!(
                     pattern.is_match(&value),
@@ -1052,63 +984,13 @@ mod tests {
         );
     }
 
-    /// A name, a template, its inputs and what it renders to.
-    type Case<'a> = (&'a str, &'a str, &'a [(&'a str, &'a str)], &'a str);
-
-    #[test]
-    fn substitutes_fields() {
-        let cases: &[Case<'_>] = &[
-            (
-                "fields",
-                "ns: {{ .Namespace }} host: {{ .Domain }} by: {{ .ClusterIssuer }}",
-                &[],
-                "ns: shop host: app.example.com by: letsencrypt",
-            ),
-            (
-                "input",
-                "port: '{{ .Inputs.port }}'",
-                &[("port", "465")],
-                "port: '465'",
-            ),
-            (
-                "input with an underscore",
-                "{{.Inputs.smtp_port}}",
-                &[("smtp_port", "587")],
-                "587",
-            ),
-            ("text", "a -}} b {x}", &[], "a -}} b {x}"),
-        ];
-        for (name, text, inputs, expected) in cases {
-            assert_eq!(run(text, inputs).as_deref(), Ok(*expected), "{name}");
-        }
-    }
-
-    #[test]
-    fn refuses_what_it_does_not_run() {
-        for text in [
-            "{{ .Values.x }}",
-            "{{ printf \"%s\" .Namespace }}",
-            "{{ range .Inputs }}x{{ end }}",
-            "{{ if .Inputs.a }}x{{ end }}",
-            "{{ eq .Inputs.a \"a\" }}",
-            "{{ dnsEgress }}",
-            "{{- .Namespace }}",
-            "{{ .Namespace -}}",
-            "{{ .Namespace | printf }}",
-            "{{ .Namespace",
-            "{{ .Inputs.unset }}",
-        ] {
-            assert!(run(text, &[]).is_err(), "{text}");
-        }
-    }
-
     /// `file`, a template with only the fields a test reads, with the others a template file
     /// must have.
     fn complete(mut file: Value) -> template::Published {
         fill(
             &mut file,
             &json!({
-                "apiVersion": "catalog.zeabur.com/v2",
+                "apiVersion": "catalog.zeabur.com/v3",
                 "kind": "Template",
                 "metadata": {
                     "name": "A",
@@ -1168,7 +1050,7 @@ mod tests {
                         "name": name,
                         "generate": {"type": "random", "bytes": 32, "encoding": "base64url"},
                         "secretRef": {"name": secret, "key": key},
-                        "validation": {"pattern": "x"},
+                        "schema": {"type": "string"},
                     })
                 })
                 .collect();
@@ -1189,7 +1071,7 @@ mod tests {
             template
                 .inputs
                 .iter()
-                .any(|i| i.name == "providerEndpoint" && i.default.is_some())
+                .any(|i| i.name == "providerEndpoint" && i.schema.default.is_some())
         );
     }
 
@@ -1202,7 +1084,7 @@ mod tests {
             .find(|i| i.name == "providerEndpoint")
             .unwrap();
         let shown = serde_json::to_value(input).unwrap();
-        assert_eq!(shown["default"], json!(input.default));
+        assert_eq!(shown["schema"]["default"], json!(input.schema.default));
     }
 
     /// What `catalog crosscheck` records for a template: the options of its end-to-end render
@@ -1211,10 +1093,18 @@ mod tests {
     #[serde(rename_all = "camelCase")]
     struct Recorded {
         namespace: String,
-        domain: String,
-        cluster_issuer: String,
-        inputs: BTreeMap<String, String>,
+        inputs: BTreeMap<String, Scalar>,
         objects: Vec<Value>,
+    }
+
+    impl Recorded {
+        /// The inputs as a form writes them.
+        fn texts(&self) -> BTreeMap<String, String> {
+            self.inputs
+                .iter()
+                .map(|(k, v)| (k.clone(), v.to_string()))
+                .collect()
+        }
     }
 
     fn recorded() -> BTreeMap<String, Recorded> {
@@ -1234,9 +1124,7 @@ mod tests {
                 id,
                 &RenderOptions {
                     namespace: &want.namespace,
-                    domain: Some(&want.domain),
-                    cluster_issuer: Some(&want.cluster_issuer),
-                    inputs: &want.inputs,
+                    inputs: &want.texts(),
                 },
             )
             .unwrap_or_else(|e| panic!("{id}: {e}"));
@@ -1248,14 +1136,11 @@ mod tests {
     fn every_template_renders_into_its_namespace_with_its_labels_and_keeps_its_traffic_to_itself() {
         let recorded = recorded();
         for template in &templates().unwrap() {
-            let inputs = recorded[&template.id].inputs.clone();
             let objects = render(
                 &template.id,
                 &RenderOptions {
                     namespace: "shop",
-                    domain: Some("app.example.com"),
-                    cluster_issuer: Some("letsencrypt"),
-                    inputs: &inputs,
+                    inputs: &recorded[&template.id].texts(),
                 },
             )
             .unwrap_or_else(|e| panic!("{}: {e}", template.id));
@@ -1293,41 +1178,45 @@ mod tests {
     }
 
     #[test]
-    fn refuses_an_unknown_template_and_a_domain_that_ends_the_yaml_string() {
+    fn refuses_an_unknown_template_a_wrong_domain_and_a_missing_issuer() {
         let miniflux = template("miniflux").unwrap();
         assert!(miniflux.needs_domain && miniflux.needs_cluster_issuer);
-        let ok = BTreeMap::new();
+        assert!(!miniflux.inputs.iter().any(|i| i.name == DOMAIN_INPUT));
+        let inputs = |domain: &str, issuer: &str| {
+            BTreeMap::from([
+                (DOMAIN_INPUT.to_owned(), domain.to_owned()),
+                (CLUSTER_ISSUER_INPUT.to_owned(), issuer.to_owned()),
+            ])
+        };
+        let ok = inputs("rss.example.com", "letsencrypt");
         let options = RenderOptions {
             namespace: "shop",
-            domain: Some("rss.example.com"),
-            cluster_issuer: Some("letsencrypt"),
             inputs: &ok,
         };
         assert!(render("miniflux", &options).is_ok());
-        let cases: &[(&str, RenderOptions<'_>, &str)] = &[
-            ("no such template", options, "unknown_template"),
-            (
-                "a domain that ends the YAML string",
-                RenderOptions {
-                    domain: Some("a.example.com'\nkind: Secret"),
-                    ..options
-                },
-                "invalid_domain",
-            ),
+        let ip = inputs("10.0.0.1", "letsencrypt");
+        let yaml = inputs("a.example.com'\nkind: Secret", "letsencrypt");
+        let no_domain = inputs("", "letsencrypt");
+        let no_issuer = inputs("rss.example.com", "");
+        let cases: &[(&str, &BTreeMap<String, String>, &str)] = &[
+            ("no such template", &ok, "unknown_template"),
+            ("an IP address", &ip, "input_invalid"),
+            ("a domain that is YAML", &yaml, "input_invalid"),
+            ("no domain", &no_domain, "domain_required"),
+            ("no issuer", &no_issuer, "cluster_issuer_required"),
         ];
-        assert_codes("miniflux", cases);
-    }
-
-    /// Each case renders `template`, or a template that does not exist, and fails with its code.
-    fn assert_codes(template: &str, cases: &[(&str, RenderOptions<'_>, &str)]) {
-        for (name, options, code) in cases {
+        for (name, inputs, code) in cases {
             let id = if *name == "no such template" {
                 "ghost-blog"
             } else {
-                template
+                "miniflux"
+            };
+            let options = RenderOptions {
+                namespace: "shop",
+                inputs,
             };
             assert_eq!(
-                render(id, options).map(|_| ()).map_err(|e| e.code()),
+                render(id, &options).map(|_| ()).map_err(|e| e.code()),
                 Err(*code),
                 "{name}"
             );
@@ -1336,20 +1225,19 @@ mod tests {
 
     /// The case code of a refused render, with the input it names.
     fn case_error(error: &RenderError) -> Value {
-        let (code, input) = match error {
-            RenderError::Namespace(_) => ("invalid-namespace", None),
-            RenderError::Domain(_) => ("invalid-domain", None),
-            RenderError::ClusterIssuer(_) => ("invalid-cluster-issuer", None),
-            RenderError::NoDomain => ("needs-domain", None),
-            RenderError::NoClusterIssuer => ("needs-cluster-issuer", None),
-            RenderError::Generated(input) => ("generated-input", Some(input)),
-            RenderError::Missing(input) => ("missing-input", Some(input)),
-            RenderError::Pattern(input) => ("pattern", Some(input)),
-            RenderError::UnknownInput(input) => ("unknown-input", Some(input)),
+        let code = match error {
+            RenderError::Namespace(_) => "invalid-namespace",
+            RenderError::Generated(_) => "generated-input",
+            RenderError::NoDomain | RenderError::NoClusterIssuer | RenderError::Missing(_) => {
+                "missing-input"
+            }
+            RenderError::Invalid { .. } => "invalid-value",
+            RenderError::UnknownInput(_) => "unknown-input",
             RenderError::UnknownTemplate(_) | RenderError::Broken { .. } => {
                 return json!({"unexpected": error.to_string()});
             }
         };
+        let input = error.input();
         input.map_or_else(
             || json!({"code": code}),
             |input| json!({"code": code, "input": input}),
@@ -1372,24 +1260,24 @@ mod tests {
             let id = case["id"].as_str().unwrap();
             let file = complete(case["template"].clone());
             let options = &case["options"];
-            let inputs: BTreeMap<String, String> =
+            let values: BTreeMap<String, Scalar> =
                 serde_json::from_value(options["inputs"].clone()).unwrap_or_default();
+            let inputs = file.template.inputs.clone();
             let source = Source {
                 file: Ok(file),
                 manifests: manifests.to_owned(),
                 revision: String::new(),
                 measurements: Vec::new(),
             };
-            let got = render_source(
-                id,
-                &source,
-                &RenderOptions {
-                    namespace: options["namespace"].as_str().unwrap(),
-                    domain: options["domain"].as_str(),
-                    cluster_issuer: options["clusterIssuer"].as_str(),
-                    inputs: &inputs,
-                },
-            );
+            let got = source.read(id).and_then(|template| {
+                render_values(
+                    &template,
+                    &inputs,
+                    manifests,
+                    options["namespace"].as_str().unwrap(),
+                    &values,
+                )
+            });
             let got = match got {
                 Ok(objects) => json!({"objects": objects}),
                 Err(error) => json!({"error": case_error(&error)}),
@@ -1451,14 +1339,12 @@ mod tests {
 kind: Service
 metadata:
   name: plain
-  namespace: {{ .Namespace }}
   annotations: {org.opencontainers.image.documentation: 'http://example.test/'}
 ---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: miniflux
-  namespace: {{ .Namespace }}
   annotations:
     org.opencontainers.image.documentation: https://oss.zeabur.com/catalog/templates/miniflux/
 ";
@@ -1481,8 +1367,6 @@ metadata:
             "error-pages",
             &RenderOptions {
                 namespace: "shop",
-                domain: None,
-                cluster_issuer: None,
                 inputs: &none,
             },
         )
@@ -1521,11 +1405,12 @@ metadata:
         };
         assert_eq!(fetched.read("miniflux"), written.read("miniflux"));
 
-        let inputs = BTreeMap::new();
+        let inputs = BTreeMap::from([
+            (DOMAIN_INPUT.to_owned(), "rss.example.com".to_owned()),
+            (CLUSTER_ISSUER_INPUT.to_owned(), "letsencrypt".to_owned()),
+        ]);
         let options = RenderOptions {
             namespace: "shop",
-            domain: Some("rss.example.com"),
-            cluster_issuer: Some("letsencrypt"),
             inputs: &inputs,
         };
         assert_eq!(
@@ -1595,43 +1480,53 @@ metadata:
     }
 
     fn export(id: &str, inputs: &[(&str, &str)]) -> Result<Vec<Value>, RenderError> {
-        let inputs = inputs
-            .iter()
-            .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
-            .collect();
+        let mut given = BTreeMap::from([
+            (DOMAIN_INPUT.to_owned(), "app.example.com".to_owned()),
+            (CLUSTER_ISSUER_INPUT.to_owned(), "letsencrypt".to_owned()),
+        ]);
+        given.extend(
+            inputs
+                .iter()
+                .map(|(k, v)| ((*k).to_owned(), (*v).to_owned())),
+        );
         catalog().export(
             id,
             &RenderOptions {
                 namespace: "shop",
-                domain: None,
-                cluster_issuer: None,
-                inputs: &inputs,
+                inputs: &given,
             },
         )
     }
 
     #[test]
-    fn an_export_writes_placeholders_for_what_is_missing() {
-        let objects = export("wordpress", &[]).unwrap();
-        let text = serde_saphyr::to_string(&objects).unwrap();
-        for placeholder in ["<adminEmail>", "<domain>", "<clusterIssuer>"] {
-            assert!(text.contains(placeholder), "{placeholder} in {text}");
-        }
-        assert!(
-            objects
-                .iter()
-                .all(|o| o.pointer("/metadata/namespace") == Some(&json!("shop")))
+    fn an_export_writes_what_is_given_and_refuses_a_missing_input() {
+        assert_eq!(
+            export("wordpress", &[]),
+            Err(RenderError::Missing("adminEmail".to_owned()))
         );
         let given = export("wordpress", &[("adminEmail", "me@example.com")]).unwrap();
         let text = serde_saphyr::to_string(&given).unwrap();
-        assert!(!text.contains("<adminEmail>"), "{text}");
         assert!(text.contains("me@example.com"), "{text}");
+        assert!(
+            given
+                .iter()
+                .all(|o| o.pointer("/metadata/namespace") == Some(&json!("shop")))
+        );
     }
 
     #[test]
-    fn every_template_exports_with_nothing_given() {
+    fn every_template_exports_with_its_e2e_inputs() {
+        let recorded = recorded();
         for template in templates().unwrap() {
-            let objects = export(&template.id, &[]).unwrap();
+            let objects = catalog()
+                .export(
+                    &template.id,
+                    &RenderOptions {
+                        namespace: "shop",
+                        inputs: &recorded[&template.id].texts(),
+                    },
+                )
+                .unwrap_or_else(|e| panic!("{}: {e}", template.id));
             assert!(!objects.is_empty(), "{}", template.id);
         }
     }
@@ -1648,6 +1543,7 @@ metadata:
         let first = export("miniflux", &[]).unwrap();
         let [secret] = secrets(&first).try_into().unwrap();
         assert_eq!(secret["metadata"]["name"], "miniflux-secrets");
+        assert_eq!(secret["metadata"]["namespace"], "shop");
         assert_eq!(
             secret["metadata"]["labels"]["templates.zeabur.com/template"],
             "miniflux"
@@ -1670,7 +1566,10 @@ metadata:
         );
         assert_eq!(
             export("wordpress", &[("adminEmail", "nope")]),
-            Err(RenderError::Pattern("adminEmail".to_owned()))
+            Err(RenderError::Invalid {
+                input: "adminEmail".to_owned(),
+                problem: ValueProblem::Pattern,
+            })
         );
         assert_eq!(
             export("miniflux", &[("adminPassword", "x")]),

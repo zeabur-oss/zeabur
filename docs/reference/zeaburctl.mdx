@@ -29,7 +29,7 @@ zeaburctl ui --context production --no-browser
 zeaburctl doctor --context production --output json
 zeaburctl up ./site --project shop --service site
 zeaburctl components export cert-manager
-zeaburctl templates export miniflux --project shop --domain rss.example.com
+zeaburctl templates export miniflux --project shop --set domain=rss.example.com --set clusterIssuer=letsencrypt
 ```
 
 `ui`, `doctor`, `up`, and `templates export` each accept `--context`. If omitted, they use the current context in kubeconfig. The commands don't modify kubeconfig.
@@ -175,7 +175,7 @@ A component that Zeabur OSS installed from the components page keeps your values
 ## `templates export`
 
 ```sh
-zeaburctl templates export <id> --project <project> [--domain <domain>] [--cluster-issuer <issuer>] [--set <name>=<value>]... [--context <name>]
+zeaburctl templates export <id> --project <project> [--set <name>=<value>]... [--context <name>]
 ```
 
 Prints, as YAML for `kubectl diff --server-side` and `kubectl apply --server-side`, the objects that deploying a template into the project writes. They are the same objects the web interface writes, with the same labels and `metadata.namespace` set to the project. The templates come from zeaburctl's built-in Catalog.
@@ -183,13 +183,11 @@ Prints, as YAML for `kubectl diff --server-side` and `kubectl apply --server-sid
 | Option | Purpose |
 |---|---|
 | `--project` | The project to deploy into. Required |
-| `--domain` | The domain, for a template that routes one |
-| `--cluster-issuer` | The `ClusterIssuer` set for Zeabur OSS (`domains.clusterIssuer`), for a template that asks for certificates |
-| `--set <name>=<value>` | The value of one field. Repeat it for each field |
+| `--set <name>=<value>` | The value of one field. Repeat it for each field. A template that routes a domain takes it as `domain`, and the `ClusterIssuer` set for Zeabur OSS (`domains.clusterIssuer`) as `clusterIssuer` |
 | `--context` | The kubeconfig context for the component check. Defaults to the current one |
 
 - The output starts with a secret for the template's passwords and keys. Each run generates new values, so save one export and apply that file.
-- A required field you don't give, a missing domain, and a missing issuer appear as `<name>` placeholders. Give their values with the options above and export again before you apply.
+- If a required field is missing, the command prints nothing and names the field.
 - An unknown template ID, a value that doesn't match its field's format, and a value for a generated field stop the command.
 - If the cluster lacks a component the template needs, the command says so on stderr and names the `zeaburctl components export` command that installs it. If the cluster can't be reached, it says the components weren't checked and prints the objects anyway.
 

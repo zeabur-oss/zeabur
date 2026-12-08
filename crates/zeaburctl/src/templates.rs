@@ -26,9 +26,9 @@ enum TemplatesCommand {
     /// Print the objects that deploying a template into a project writes, the same ones the web
     /// interface writes, as YAML for `kubectl apply --server-side`.
     ///
-    /// Required inputs that are not given show as `<name>` placeholders; replace them first. Each
-    /// run generates new values for the template's generated Secrets, so save one export and
-    /// apply that file.
+    /// Give each required input with `--set`, `domain` and `clusterIssuer` included. Each run
+    /// generates new values for the template's generated Secrets, so save one export and apply
+    /// that file.
     Export(ExportArgs),
 }
 
@@ -39,14 +39,8 @@ struct ExportArgs {
     /// The project to deploy into: its namespace.
     #[arg(long)]
     project: String,
-    /// The domain, for a template that routes one.
-    #[arg(long)]
-    domain: Option<String>,
-    /// The cert-manager `ClusterIssuer` Zeabur uses (the chart's `domains.clusterIssuer`), for a
-    /// template that asks for certificates.
-    #[arg(long)]
-    cluster_issuer: Option<String>,
-    /// An input's value, as `<name>=<value>`; repeat it for each input.
+    /// An input's value, as `<name>=<value>`; repeat it for each input. A template that routes a
+    /// domain takes it as `domain`, and the cert-manager `ClusterIssuer` as `clusterIssuer`.
     #[arg(long = "set", value_parser = input)]
     inputs: Vec<(String, String)>,
     /// The kubeconfig context to use (default: the current one).
@@ -89,8 +83,6 @@ fn text(args: &ExportArgs, catalog: &Catalog) -> Result<String, RenderError> {
         &args.template,
         &RenderOptions {
             namespace: &args.project,
-            domain: args.domain.as_deref(),
-            cluster_issuer: args.cluster_issuer.as_deref(),
             inputs: &inputs,
         },
     )?;
@@ -186,24 +178,26 @@ mod tests {
     }
 
     #[test]
-    fn export_prints_placeholders_for_inputs_not_given() {
-        let missing = text_of(&export(&["wordpress", "--project", "blog"])).unwrap();
-        assert!(missing.contains("<adminEmail>"), "{missing}");
-        assert!(missing.contains("namespace: blog"), "{missing}");
+    fn export_refuses_a_missing_input_and_prints_the_given_ones() {
+        assert_eq!(
+            text_of(&export(&["wordpress", "--project", "blog"])),
+            Err(RenderError::NoDomain)
+        );
         let given = text_of(&export(&[
             "wordpress",
             "--project",
             "blog",
-            "--domain",
-            "blog.example.com",
-            "--cluster-issuer",
-            "letsencrypt",
+            "--set",
+            "domain=blog.example.com",
+            "--set",
+            "clusterIssuer=letsencrypt",
             "--set",
             "adminEmail=me@example.com",
         ]))
         .unwrap();
-        assert!(!given.contains("<adminEmail>"), "{given}");
+        assert!(given.contains("namespace: blog"), "{given}");
         assert!(given.contains("blog.example.com"), "{given}");
+        assert!(given.contains("me@example.com"), "{given}");
     }
 
     #[test]

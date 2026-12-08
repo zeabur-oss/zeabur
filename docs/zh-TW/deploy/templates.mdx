@@ -75,7 +75,7 @@ Claude Code 或 Codex 這類 Coding Agent 可以用 `zeaburctl templates export`
 把 Zeabur Catalog 的範本 <範本> 部署到我叢集的專案 <專案>，照著 https://oss.zeabur.com/zh-TW/docs/zeabur/deploy/templates.md 做。
 先問我要用哪個 kubeconfig context，kubectl、`zeaburctl templates export` 和 `zeaburctl doctor` 都用 --context 指定。zeaburctl 的版本要和我的 Zeabur 開源版相同。
 只部署 `zeaburctl templates export <範本> --project <專案>` 印出的內容。不要自己挑版本或值，也不要自己寫 manifest、Compose 檔或 Helm 指令。
-輸出裡每個 <名稱> 佔位符的值都要問我。拿到值後再匯出一次：<domain> 用 --domain，<clusterIssuer> 用 --cluster-issuer，其他佔位符用 --set <名稱>=<值>。把這次的輸出存成一個檔案，範本只用這個檔案部署。
+範本需要的每個欄位都要問我，再各用 --set <名稱>=<值> 傳入：domain、clusterIssuer，以及 zeaburctl 說必填的每個欄位。把這次的輸出存成一個檔案，範本只用這個檔案部署。
 如果 zeaburctl 說叢集缺少元件，先問我叢集適合 helmchart、flux 還是 argocd 哪種 --format，把 `zeaburctl components export <元件> --format <格式>` 印出的內容另存一個檔案，先裝好元件。
 每次寫入叢集前，先給我看 `kubectl diff --server-side --field-manager zeabur -f <檔案>` 的結果，等我同意後，再對同一個檔案執行 `kubectl apply --server-side --field-manager zeabur -f <檔案>`。
 做完後執行 `zeaburctl doctor --output json`，告訴我結果。
@@ -92,14 +92,14 @@ Agent 需要 zeaburctl、kubectl，以及能連到叢集的 kubeconfig。Agent �
 ```sh
 umask 077
 zeaburctl templates export miniflux --project shop \
-  --domain miniflux.example.com --cluster-issuer letsencrypt > miniflux.yaml
+  --set domain=miniflux.example.com --set clusterIssuer=letsencrypt > miniflux.yaml
 kubectl diff --server-side --field-manager zeabur -f miniflux.yaml
 kubectl apply --server-side --field-manager zeabur -f miniflux.yaml
 ```
 
 - `--field-manager zeabur` 讓寫入的欄位跟 Zeabur 開源版自己寫的一樣，之後在 Zeabur 開源版修改或移除這個範本，不會遇到欄位衝突。
 - 輸出最前面是存放範本密碼和金鑰的機密變數。每次執行都會產生新的值，所以只匯出一次，套用那一份檔案。之後再匯出一次並套用，會換掉運作中應用程式的密碼。這份檔案不要放進版本控制。
-- 範本要你填的欄位用 `--set <名稱>=<值>` 傳入，例如 `--set adminEmail=me@example.com`。欄位名稱在範本 `template.yaml` 的 `inputs`。沒給的必填欄位，以及沒給的 `--domain` 和 `--cluster-issuer`，會以 `<名稱>` 佔位符出現。套用前用這些選項給值，再匯出一次。`--cluster-issuer` 是叢集管理員替 Zeabur 開源版設定的簽發者（`domains.clusterIssuer`）。
+- 範本要你填的欄位用 `--set <名稱>=<值>` 傳入，例如 `--set adminEmail=me@example.com`。欄位名稱在範本 `template.yaml` 的 `inputs`。範本需要公開網域時，網域用 `domain` 傳入；叢集管理員替 Zeabur 開源版設定的簽發者（`domains.clusterIssuer`）用 `clusterIssuer` 傳入。少了必填欄位時，指令不會印出任何物件，並說出是哪個欄位。
 - 叢集缺少範本需要的元件時，指令會說出來，並寫出安裝這些元件的 `zeaburctl components export` 指令。詳見 [zeaburctl](../reference/zeaburctl.mdx#templates-export)。
 
 刪掉整個範本：

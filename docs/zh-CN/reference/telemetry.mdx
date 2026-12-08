@@ -128,9 +128,9 @@ kubectl -n zeabur logs deployment/zeabur | grep telemetry
 
 不用升级 Zeabur 开源版，也能用上更新的模板。Zeabur 开源版会和组件一起，从 Zeabur Catalog 的 API 读取模板。已经用模板部署的服务不会变化。模板更新和体验计划、检查更新各自独立，默认开启。
 
-**获取什么**。从 `https://oss-catalog.zeabur.com/v2/` 获取 `catalog.json`，其中列出每个组件、每个模板及其文件的哈希值。哈希值与上次读到的不同时，才再获取该模板的 `templates/<id>.json`。
+**获取什么**。从 `https://oss-catalog.zeabur.com/v3/` 获取 `catalog.json`，其中列出每个组件、每个模板及其文件的哈希值。哈希值与上次读到的不同时，才再获取该模板的 `templates/<id>.json`。
 
-**信任什么**。Zeabur 开源版信任获取文件的地址：会检查 HTTPS 证书的 `https://oss-catalog.zeabur.com/v2/`，或你设置的镜像站。这些文件没有签名，所以控制这个地址的人决定 Zeabur 开源版提供哪些模板。然后 Zeabur 开源版逐个检查模板：要能读取，要是 `catalog.json` 列出的那个版本，需要的组件也要在 Catalog 里。没通过的模板不会出现，下次读取时 Zeabur 开源版会再请求一次。读取失败时，Zeabur 开源版会保留上次读到的内容。
+**信任什么**。Zeabur 开源版信任获取文件的地址：会检查 HTTPS 证书的 `https://oss-catalog.zeabur.com/v3/`，或你设置的镜像站。这些文件没有签名，所以控制这个地址的人决定 Zeabur 开源版提供哪些模板。然后 Zeabur 开源版逐个检查模板：要能读取，要是 `catalog.json` 列出的那个版本，需要的组件也要在 Catalog 里。没通过的模板不会出现，下次读取时 Zeabur 开源版会再请求一次。读取失败时，Zeabur 开源版会保留上次读到的内容。
 
 **什么时候运行**。有人打开需要 Catalog 的页面时才会读取，每 10 分钟最多一次，失败时 1 分钟后再试。读取的是 Zeabur 开源版服务器，浏览器不会访问。服务器会把读到的内容保存在所在命名空间的 ConfigMap `zeabur-catalog` 中，所以重启后，在下次读取前仍提供同样的模板。`zeaburctl ui` 和 `zeaburctl templates export` 会自己读取 API，内容只保存在内存中。打开模板表单或规划好之后，如果模板有了新版本，Zeabur 开源版会拒绝这次变更，请重新打开表单。
 

@@ -176,7 +176,7 @@ helm-controller 接著會用發行版原本的值再升級一次 chart。
 
 ## 目錄從哪裡下載
 
-Zeabur 開源版從 `https://oss-catalog.zeabur.com/v2/` 下載 Zeabur Catalog，手上的版本超過 10 分鐘就重新下載。最後下載到的版本會存在 Zeabur 開源版所在 Namespace 的 ConfigMap `zeabur-catalog`，重新啟動或目錄暫時連不上時都還在。元件頁會顯示目前用的版本和下載時間。
+Zeabur 開源版從 `https://oss-catalog.zeabur.com/v3/` 下載 Zeabur Catalog，手上的版本超過 10 分鐘就重新下載。最後下載到的版本會存在 Zeabur 開源版所在 Namespace 的 ConfigMap `zeabur-catalog`，重新啟動或目錄暫時連不上時都還在。元件頁會顯示目前用的版本和下載時間。
 
 Zeabur 開源版下載不到目錄、手上也沒有存好的版本時，頁面會說明原因，並提供**重試**。已安裝的元件和所有服務照常運作，只有安裝元件時才需要目錄。
 

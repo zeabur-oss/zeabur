@@ -128,9 +128,9 @@ kubectl -n zeabur logs deployment/zeabur | grep telemetry
 
 不用升級 Zeabur 開源版，也能用到較新的範本。Zeabur 開源版會和元件一起，從 Zeabur Catalog 的 API 讀取範本。已經用範本部署的服務不會變動。範本更新和體驗計畫、檢查更新各自獨立，預設開啟。
 
-**取得什麼**。從 `https://oss-catalog.zeabur.com/v2/` 取得 `catalog.json`，裡面列出每個元件、每個範本和各自的檔案雜湊值。雜湊值和上次讀到的不同時，才再取得那個範本的 `templates/<id>.json`。
+**取得什麼**。從 `https://oss-catalog.zeabur.com/v3/` 取得 `catalog.json`，裡面列出每個元件、每個範本和各自的檔案雜湊值。雜湊值和上次讀到的不同時，才再取得那個範本的 `templates/<id>.json`。
 
-**信任什麼**。Zeabur 開源版信任取得檔案的網址：會檢查 HTTPS 憑證的 `https://oss-catalog.zeabur.com/v2/`，或你設定的鏡像站。這些檔案沒有簽章，所以掌控這個網址的人決定 Zeabur 開源版提供哪些範本。接著 Zeabur 開源版逐一檢查每個範本：要能讀取，要是 `catalog.json` 列出的那個版本，需要的元件也要在 Catalog 裡。沒通過的範本不會出現，下次讀取時 Zeabur 開源版會再要一次。讀取失敗時，Zeabur 開源版會留著上次讀到的內容。
+**信任什麼**。Zeabur 開源版信任取得檔案的網址：會檢查 HTTPS 憑證的 `https://oss-catalog.zeabur.com/v3/`，或你設定的鏡像站。這些檔案沒有簽章，所以掌控這個網址的人決定 Zeabur 開源版提供哪些範本。接著 Zeabur 開源版逐一檢查每個範本：要能讀取，要是 `catalog.json` 列出的那個版本，需要的元件也要在 Catalog 裡。沒通過的範本不會出現，下次讀取時 Zeabur 開源版會再要一次。讀取失敗時，Zeabur 開源版會留著上次讀到的內容。
 
 **什麼時候執行**。有人打開需要 Catalog 的頁面時才會讀取，每 10 分鐘最多一次，失敗時 1 分鐘後再試。讀取的是 Zeabur 開源版伺服器，瀏覽器不會連過去。伺服器會把讀到的內容存在所在命名空間的 ConfigMap `zeabur-catalog`，所以重新啟動後，下次讀取前仍提供同樣的範本。`zeaburctl ui` 和 `zeaburctl templates export` 會自己讀取 API，內容只放在記憶體裡。打開範本表單或規劃好之後，範本如果有了新版，Zeabur 開源版會拒絕這次變更，請重新打開表單。
 

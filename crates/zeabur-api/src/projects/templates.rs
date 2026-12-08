@@ -13,6 +13,7 @@ use serde::Deserialize;
     reason = "templates render objects of any kind"
 )]
 use serde_json::Value;
+use zeabur_catalog::templates::{CLUSTER_ISSUER_INPUT, DOMAIN_INPUT};
 use zeabur_catalog::{Catalog, Encoding, RenderError, RenderOptions, Template};
 use zeabur_core::problem::{Kind, Problem, ProblemAt};
 use zeabur_kube::k8s_openapi::api::core::v1::{ConfigMap, Secret};
@@ -254,7 +255,9 @@ fn at(change: usize, problem: Problem) -> ApiError {
     })
 }
 
-/// The catalog renders any kind, so its objects stay raw `Value`s.
+/// The objects of the template `id`, with `domain` and Zeabur's `cluster_issuer` as its inputs
+/// of those names when it has them. The catalog renders any kind, so its objects stay raw
+/// `Value`s.
 #[expect(
     clippy::disallowed_types,
     reason = "templates render objects of any kind"
@@ -267,13 +270,25 @@ fn render(
     domain: Option<&str>,
     inputs: &BTreeMap<String, String>,
 ) -> Result<Vec<Value>, RenderError> {
+    let template = catalog.template(id)?;
+    let mut inputs = inputs.clone();
+    for (needs, name, value) in [
+        (template.needs_domain, DOMAIN_INPUT, domain),
+        (
+            template.needs_cluster_issuer,
+            CLUSTER_ISSUER_INPUT,
+            cluster_issuer,
+        ),
+    ] {
+        if let (true, Some(value)) = (needs, value) {
+            inputs.insert(name.to_owned(), value.to_owned());
+        }
+    }
     catalog.render(
         id,
         &RenderOptions {
             namespace,
-            domain,
-            cluster_issuer,
-            inputs,
+            inputs: &inputs,
         },
     )
 }
@@ -284,25 +299,17 @@ fn problem(error: &RenderError, change: usize, template: &str) -> ApiError {
         RenderError::Broken { .. } => Kind::Internal,
         RenderError::Namespace(_)
         | RenderError::NoDomain
-        | RenderError::Domain(_)
         | RenderError::NoClusterIssuer
-        | RenderError::ClusterIssuer(_)
         | RenderError::Generated(_)
         | RenderError::Missing(_)
-        | RenderError::Pattern(_)
+        | RenderError::Invalid { .. }
         | RenderError::UnknownInput(_) => Kind::Invalid,
     };
-    let field = match error {
-        RenderError::NoDomain | RenderError::Domain(_) => Some("domain".to_owned()),
-        RenderError::Generated(name)
-        | RenderError::Missing(name)
-        | RenderError::Pattern(name)
-        | RenderError::UnknownInput(name) => Some(format!("inputs.{name}")),
-        RenderError::UnknownTemplate(_)
-        | RenderError::Namespace(_)
-        | RenderError::NoClusterIssuer
-        | RenderError::ClusterIssuer(_)
-        | RenderError::Broken { .. } => None,
+    // The form has its own field for the domain, and the issuer is a setting.
+    let field = match error.input() {
+        Some(DOMAIN_INPUT) => Some("domain".to_owned()),
+        Some(CLUSTER_ISSUER_INPUT) | None => None,
+        Some(name) => Some(format!("inputs.{name}")),
     };
     let detail = if matches!(error, RenderError::Broken { .. }) {
         format!("{error} ({template})")
@@ -470,14 +477,17 @@ mod tests {
         let catalog = fixture();
         let inputs: BTreeMap<String, String> =
             [("adminEmail".to_owned(), "me@example.com".to_owned())].into();
+        let mut exported_inputs = inputs.clone();
+        exported_inputs.extend([
+            (DOMAIN_INPUT.to_owned(), "blog.example.com".to_owned()),
+            (CLUSTER_ISSUER_INPUT.to_owned(), "letsencrypt".to_owned()),
+        ]);
         let exported = catalog
             .export(
                 "wordpress",
                 &RenderOptions {
                     namespace: "shop",
-                    domain: Some("blog.example.com"),
-                    cluster_issuer: Some("letsencrypt"),
-                    inputs: &inputs,
+                    inputs: &exported_inputs,
                 },
             )
             .unwrap();

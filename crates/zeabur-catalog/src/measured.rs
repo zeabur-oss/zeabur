@@ -251,8 +251,8 @@ mod tests {
         }
     }
 
-    /// The rows are the template's pods only while each workload runs one pod, which an input
-    /// that sets the count does by default.
+    /// The rows are the template's pods only while each workload runs one pod, as the manifests
+    /// write it.
     #[test]
     fn every_template_of_the_fixture_runs_one_pod_per_workload() {
         for template in crate::api::fixture().unwrap().templates.values() {
@@ -262,21 +262,7 @@ mod tests {
                     .strip_prefix("replicas:")
                     .or_else(|| line.strip_prefix("instances:"))
                 {
-                    let count = count.trim();
-                    let count = count
-                        .strip_prefix("{{ .Inputs.")
-                        .and_then(|rest| rest.strip_suffix(" }}"))
-                        .and_then(|name| {
-                            template
-                                .template
-                                .template
-                                .inputs
-                                .iter()
-                                .find(|i| i.name == name)
-                        })
-                        .and_then(|input| input.default.as_deref())
-                        .unwrap_or(count);
-                    assert_eq!(count, "1", "{}: {line}", template.id);
+                    assert_eq!(count.trim(), "1", "{}: {line}", template.id);
                 }
             }
         }

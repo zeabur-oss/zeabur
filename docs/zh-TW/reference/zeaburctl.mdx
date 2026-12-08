@@ -29,7 +29,7 @@ zeaburctl ui --context production --no-browser
 zeaburctl doctor --context production --output json
 zeaburctl up ./site --project shop --service site
 zeaburctl components export cert-manager
-zeaburctl templates export miniflux --project shop --domain rss.example.com
+zeaburctl templates export miniflux --project shop --set domain=rss.example.com --set clusterIssuer=letsencrypt
 ```
 
 `ui`、`doctor`、`up`、`templates export` 各自接受 `--context`。省略時使用 kubeconfig 的目前 context，指令不會改動 kubeconfig。
@@ -175,7 +175,7 @@ Zeabur OSS 從元件頁安裝的元件，你的設定值放在和 chart 同名�
 ## `templates export`
 
 ```sh
-zeaburctl templates export <id> --project <專案> [--domain <網域>] [--cluster-issuer <簽發者>] [--set <名稱>=<值>]... [--context <名稱>]
+zeaburctl templates export <id> --project <專案> [--set <名稱>=<值>]... [--context <名稱>]
 ```
 
 範本部署到專案時會寫入一組物件，這個指令以 YAML 印出它們，可以直接交給 `kubectl diff --server-side` 和 `kubectl apply --server-side`。這些物件和網頁介面寫入的一樣，標籤相同，`metadata.namespace` 是該專案。範本來自 zeaburctl 內建的 Catalog。
@@ -183,13 +183,11 @@ zeaburctl templates export <id> --project <專案> [--domain <網域>] [--cluste
 | 選項 | 用途 |
 |---|---|
 | `--project` | 要部署到的專案，必填 |
-| `--domain` | 範本需要公開網域時，填入的網域 |
-| `--cluster-issuer` | 替 Zeabur 開源版設定的 `ClusterIssuer`（`domains.clusterIssuer`），範本要申請憑證時用 |
-| `--set <名稱>=<值>` | 一個欄位的值，每個欄位各寫一次 |
+| `--set <名稱>=<值>` | 一個欄位的值，每個欄位各寫一次。範本需要公開網域時，網域用 `domain` 傳入；替 Zeabur 開源版設定的 `ClusterIssuer`（`domains.clusterIssuer`）用 `clusterIssuer` 傳入 |
 | `--context` | 檢查元件用的 kubeconfig context，預設是目前的 |
 
 - 輸出最前面是存放範本密碼和金鑰的機密變數。每次執行都會產生新的值，所以存下一份輸出，套用那個檔案。
-- 沒給的必填欄位、網域和簽發者會以 `<名稱>` 佔位符出現。套用前用上面的選項給值，再匯出一次。
+- 少了必填欄位時，指令不會印出任何物件，並說出是哪個欄位。
 - 範本 ID 不存在、值不符合欄位格式，或用 `--set` 指定了會自動產生的欄位，指令都會停下。
 - 叢集缺少範本需要的元件時，指令會在 stderr 說明，並寫出安裝這個元件的 `zeaburctl components export` 指令。連不到叢集時，會說沒檢查元件，物件照樣印出。
 
