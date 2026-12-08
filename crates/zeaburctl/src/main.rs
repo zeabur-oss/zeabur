@@ -90,3 +90,42 @@ async fn main() -> ExitCode {
     }
     code
 }
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use clap::Parser as _;
+    use clap::error::ErrorKind;
+
+    use super::Args;
+
+    /// Every `zeaburctl` line in a fenced block of the skills people install parses, so the skills
+    /// keep up with the commands.
+    #[test]
+    fn the_skills_name_only_commands_that_exist() {
+        let skills = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../skills");
+        let mut lines = Vec::new();
+        for entry in std::fs::read_dir(&skills).expect("skills/ is readable") {
+            let file = entry.expect("an entry of skills/").path().join("SKILL.md");
+            let text = std::fs::read_to_string(&file).expect("each skill has a SKILL.md");
+            let mut fenced = false;
+            for line in text.lines().map(str::trim) {
+                if line.starts_with("```") {
+                    fenced = !fenced;
+                } else if fenced && line.starts_with("zeaburctl ") {
+                    // The command, without a redirect of its output.
+                    let command = line.split(" > ").next().unwrap_or(line);
+                    lines.push(command.to_owned());
+                }
+            }
+        }
+        assert!(!lines.is_empty(), "the skills show zeaburctl commands");
+        for line in lines {
+            let parsed = Args::try_parse_from(line.split_whitespace());
+            if let Err(error) = parsed {
+                assert_eq!(error.kind(), ErrorKind::DisplayVersion, "{line}: {error}");
+            }
+        }
+    }
+}

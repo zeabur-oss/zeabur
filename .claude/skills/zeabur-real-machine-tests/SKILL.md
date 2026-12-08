@@ -1,6 +1,8 @@
 ---
 name: zeabur-real-machine-tests
 description: Run Zeabur OSS's user-story tests on real, disposable servers, starting only from the published docs, and turn what goes wrong into ranked issues and a report. Use before a release, or after a change to the install, upgrade or deploy flows.
+metadata:
+  internal: true
 ---
 
 # Real-machine tests

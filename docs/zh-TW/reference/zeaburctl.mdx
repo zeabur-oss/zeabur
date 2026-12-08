@@ -165,7 +165,7 @@ zeaburctl components export <id>... [--format helmchart|helm|flux|argocd]
 
 ```sh
 zeaburctl components export velero > velero.yaml
-kubectl apply -f velero.yaml
+kubectl apply --server-side --field-manager zeabur -f velero.yaml
 ```
 
 也可以把檔案提交到 GitOps 儲存庫，讓 Flux 或 Argo CD 套用。之後的調整和移除都在這個檔案上做。

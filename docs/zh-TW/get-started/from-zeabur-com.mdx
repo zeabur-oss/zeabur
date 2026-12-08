@@ -184,8 +184,8 @@ sudo zeatend apply --plan plan.json
 
 ```sh
 zeaburctl components export cloudnative-pg zeabur-builder keel > components.yaml
-sudo k3s kubectl diff --server-side -f components.yaml
-sudo k3s kubectl apply --server-side -f components.yaml
+sudo k3s kubectl diff --server-side --field-manager zeabur -f components.yaml
+sudo k3s kubectl apply --server-side --field-manager zeabur -f components.yaml
 ```
 
 等元件的 Pod 都在執行，再往下做。
@@ -212,8 +212,8 @@ sudo k3s kubectl apply --server-side -f components.yaml
 先建立專案的 Namespace，再處理其他物件。每次寫入前先給使用者看差異，對方同意後才套用：
 
 ```sh
-sudo k3s kubectl diff --server-side -f shop/
-sudo k3s kubectl apply --server-side -f shop/
+sudo k3s kubectl diff --server-side --field-manager zeabur -f shop/
+sudo k3s kubectl apply --server-side --field-manager zeabur -f shop/
 ```
 
 機密變數放進 Secret，不要寫進 ConfigMap 或 Deployment 的 `env`。

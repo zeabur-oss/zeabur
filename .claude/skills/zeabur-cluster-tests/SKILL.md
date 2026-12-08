@@ -1,6 +1,8 @@
 ---
 name: zeabur-cluster-tests
 description: Run Zeabur's Kubernetes integration and end-to-end tests on a disposable k3s cluster. Use when changing zeabur-kube, anything that reads or writes cluster objects, the server, its manifests or the container image.
+metadata:
+  internal: true
 ---
 
 # Cluster tests

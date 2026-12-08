@@ -89,7 +89,7 @@ zeaburctl components export velero --format helm
 
 To install several at once, list all their IDs, for example `zeaburctl components export zeabur-builder keel`. The output puts them one after another.
 
-By default, the command prints a K3s/RKE2 `HelmChart`, which the cluster's built-in helm-controller installs. For other clusters, use `--format` to choose `helm`, `flux`, or `argocd`. Required component values appear as `<name>` placeholders. Replace them with actual values, then apply the manifest with `kubectl apply -f` or commit it to a GitOps repository. For command details, see [zeaburctl](../reference/zeaburctl.mdx#components-export).
+By default, the command prints a K3s/RKE2 `HelmChart`, which the cluster's built-in helm-controller installs. For other clusters, use `--format` to choose `helm`, `flux`, or `argocd`. Required component values appear as `<name>` placeholders. Replace them with actual values, then apply the manifest with `kubectl apply --server-side --field-manager zeabur -f` or commit it to a GitOps repository. For command details, see [zeaburctl](../reference/zeaburctl.mdx#components-export).
 
 </Step>
 <Step>
@@ -124,7 +124,7 @@ Ask me which kubeconfig context to use, and use it in every kubectl, helm and ze
 Ask me which format fits my cluster: flux or argocd when Flux or Argo CD manages it, else helmchart on K3s and RKE2, else helm.
 Install only what `zeaburctl components export <ids> --format <format>` prints. Don't choose chart versions, change values or run helm commands of your own.
 Ask me for the value of every <name> placeholder in the output, and put my answer in its place.
-Before each write to the cluster, show me what changes and wait for my go-ahead: the output of `kubectl diff --server-side -f <file>` for a manifest, the exact printed commands for the helm format.
+Before each write to the cluster, show me what changes and wait for my go-ahead: the output of `kubectl diff --server-side --field-manager zeabur -f <file>` for a manifest, the exact printed commands for the helm format.
 Each component's output ends with "Zeabur's objects for <id>". Apply those only after that component is installed and its pods are ready.
 When you finish, run `zeaburctl doctor --output json` and report what it says.
 ```

@@ -1,6 +1,8 @@
 ---
 name: zeabur-overview-cost
 description: Measure what one project overview read costs in bytes, allocations and time, before and after a change to how Zeabur lists or decodes cluster objects. Use when a change claims to save work in zeabur-kube or the overview, or when the overview feels slow or heavy.
+metadata:
+  internal: true
 ---
 
 # Measure the project overview read

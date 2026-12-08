@@ -165,7 +165,7 @@ Values you need to supply appear as `<name>` placeholders. Replace them with act
 
 ```sh
 zeaburctl components export velero > velero.yaml
-kubectl apply -f velero.yaml
+kubectl apply --server-side --field-manager zeabur -f velero.yaml
 ```
 
 You can also commit the file to a GitOps repository for Flux or Argo CD to apply. Make later changes and removals in this file.

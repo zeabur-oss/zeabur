@@ -1,6 +1,8 @@
 ---
 name: zeabur-dev
 description: What is special about the Zeabur repository — crates and binaries, the checks CI runs, API, tests, fixtures and scale rules. Use before changing any Rust, TypeScript, Nix or CI file in this repo.
+metadata:
+  internal: true
 ---
 
 # Zeabur development loop

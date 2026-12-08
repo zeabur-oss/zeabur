@@ -184,8 +184,8 @@ The user can install them on Zeabur OSS's **Cluster** → **Components** page, w
 
 ```sh
 zeaburctl components export cloudnative-pg zeabur-builder keel > components.yaml
-sudo k3s kubectl diff --server-side -f components.yaml
-sudo k3s kubectl apply --server-side -f components.yaml
+sudo k3s kubectl diff --server-side --field-manager zeabur -f components.yaml
+sudo k3s kubectl apply --server-side --field-manager zeabur -f components.yaml
 ```
 
 Wait until the components' pods are running before you go on.
@@ -212,8 +212,8 @@ Write each service as YAML, using the table below. The section "Do the same with
 Create the project's namespace before the other objects. Before each write, show the user the diff, and apply only after they agree:
 
 ```sh
-sudo k3s kubectl diff --server-side -f shop/
-sudo k3s kubectl apply --server-side -f shop/
+sudo k3s kubectl diff --server-side --field-manager zeabur -f shop/
+sudo k3s kubectl apply --server-side --field-manager zeabur -f shop/
 ```
 
 Put secret values in Secrets, not in ConfigMaps or a Deployment's `env`.

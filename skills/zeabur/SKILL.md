@@ -1,0 +1,92 @@
+---
+name: zeabur
+description: Run Zeabur OSS on the person's Kubernetes cluster — deploy a template or YAML into a project, change objects, check health — with kubectl and zeaburctl. Use when the person asks to deploy, change or check something in Zeabur OSS.
+---
+
+# Zeabur OSS
+
+Zeabur OSS runs on the person's cluster. A project is a namespace. You act with the person's own
+kubeconfig and rights, so every write is theirs.
+
+## Before anything
+
+1. Ask which kubeconfig context to use. Pass it with `--context` to every `kubectl` command and to
+   `zeaburctl templates export` and `zeaburctl doctor`.
+2. Check that zeaburctl matches the cluster's Zeabur OSS version:
+
+   ```sh
+   zeaburctl --version
+   zeaburctl doctor --context prod --output json
+   ```
+
+   If the versions differ, tell the person and stop. To install zeaburctl:
+   https://oss.zeabur.com/docs/zeabur/reference/zeaburctl.md.
+
+## Reading
+
+Read freely with `kubectl get`, `kubectl describe` and `kubectl logs`. `zeaburctl doctor` gives the
+cluster's health and what to fix.
+
+## Writing
+
+Every write goes through one file, a diff the person approves, and a server-side apply of that same
+file.
+
+1. Get the YAML. For a Zeabur Catalog template, export it; don't write manifests, Compose files or
+   Helm commands yourself, and don't choose versions or values:
+
+   ```sh
+   zeaburctl templates export miniflux --project shop --context prod > miniflux.yaml
+   ```
+
+   Each `<name>` placeholder in the output is a value to ask the person for. Export again with
+   `--domain`, `--cluster-issuer` and `--set name=value`, and keep that one file: each export
+   generates new passwords.
+2. If zeaburctl says the cluster lacks a component, ask which format fits the cluster (`helmchart`,
+   `flux` or `argocd`) and handle its file the same way, first:
+
+   ```sh
+   zeaburctl components export cert-manager --format helmchart > cert-manager.yaml
+   ```
+
+3. Show the person the diff, all of it, and wait for a clear yes:
+
+   ```sh
+   kubectl diff --server-side --field-manager zeabur --context prod -f miniflux.yaml
+   ```
+
+4. Apply the same file:
+
+   ```sh
+   kubectl apply --server-side --field-manager zeabur --context prod -f miniflux.yaml
+   ```
+
+   `--field-manager zeabur` writes the fields as Zeabur OSS does, so the person can later change
+   and remove the objects in Zeabur OSS; the labels in the export let Zeabur OSS know them as its
+   own template or component. Keep both.
+
+   If apply reports a field conflict, another manager owns that field. Stop and ask; never add
+   `--force-conflicts` on your own.
+5. Run `zeaburctl doctor --context prod --output json` and report what it says.
+
+To change what you deployed, edit the file you applied and go through steps 3 to 5 again. For an
+object you did not deploy, write a file with its `apiVersion`, `kind`, `metadata.name` and only the
+fields you change, and apply it without `--field-manager zeabur`: server-side apply removes the
+fields a manager owned and left out of its new file.
+
+## Stop and ask
+
+- Any choice the person has not made: versions, values, domains, sizes, which project.
+- A diff that deletes an object, scales to zero or removes a domain. Say what is lost.
+- An object whose `metadata.managedFields` names Helm, Argo CD or Flux: they put their own values
+  back. Ask whether to change the source they apply from instead.
+- An error you cannot explain from its message. Quote it.
+
+## Docs
+
+Each page has a Markdown copy at the same address with `.md`:
+
+- Templates: https://oss.zeabur.com/docs/zeabur/deploy/templates.md
+- zeaburctl: https://oss.zeabur.com/docs/zeabur/reference/zeaburctl.md
+- Objects and YAML: https://oss.zeabur.com/docs/zeabur/configure/objects-yaml.md
+- Diagnosis: https://oss.zeabur.com/docs/zeabur/cluster/diagnosis.md
