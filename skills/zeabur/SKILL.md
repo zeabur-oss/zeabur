@@ -49,6 +49,12 @@ file.
    zeaburctl components export cert-manager --format helmchart > cert-manager.yaml
    ```
 
+   Keep the export's Namespace objects. Their `zeabur.com/platform: "true"` label tells Zeabur
+   OSS that the platform runs there, so project network policies let the component reach the
+   projects; their `pod-security.kubernetes.io/*` labels give it its Pod Security level. Never make
+   a component's namespace with `kubectl create namespace` or with YAML of your own. If the
+   namespace exists already, applying the export adds the labels to it.
+
 3. Show the person the diff, all of it, and wait for a clear yes:
 
    ```sh
