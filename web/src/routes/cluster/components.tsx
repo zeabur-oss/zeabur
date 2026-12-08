@@ -44,6 +44,7 @@ import { buttonOf } from "@/model/component-button"
 import { type Need, needOf, rankOf, updateOf } from "@/model/component-state"
 import { Forbidden } from "@/routes/cluster/forbidden"
 import { ClusterFrame } from "@/routes/cluster/frame"
+import { OtherReleases } from "@/routes/cluster/other-releases"
 
 const categories: {
   key: "traffic" | "observability" | "scaling" | "security" | "data" | "operations"
@@ -221,6 +222,8 @@ export function ComponentsPage() {
           filter={filter}
         />
       </section>
+
+      <OtherReleases releases={capabilities.data?.otherHelmReleases ?? []} />
     </ClusterFrame>
   )
 }
