@@ -18,9 +18,9 @@ mod tests {
     use zeabur_builder_api::build_run::BuildRun;
     use zeabur_builder_api::cluster_builder::ClusterBuilder;
     use zeabur_modules::{
-        alertmanager, cert_manager, cloudnative_pg, dragonfly, falco, k8up, mariadb_operator, moco,
-        mongodb_kubernetes, percona_mongodb, seaweedfs, system_upgrade_controller, velero,
-        vertical_pod_autoscaler,
+        alertmanager, cert_manager, cloudnative_pg, dragonfly, falco, k8up, longhorn,
+        mariadb_operator, moco, mongodb_kubernetes, percona_mongodb, seaweedfs,
+        system_upgrade_controller, velero, vertical_pod_autoscaler,
     };
 
     #[test]
@@ -30,6 +30,12 @@ mod tests {
         aligned::<k8up::crd::PodConfig>("k8up");
         aligned::<k8up::crd::Restore>("k8up");
         aligned::<k8up::crd::Snapshot>("k8up");
+    }
+
+    #[test]
+    fn the_longhorn_kinds_are_in_its_crds() {
+        aligned::<longhorn::crd::Volume>("longhorn");
+        aligned::<longhorn::crd::Replica>("longhorn");
     }
 
     #[test]

@@ -61,6 +61,7 @@ OSS (`zeabur-api` and the binaries) may depend on it, never the core crates;
 | `seaweedfs-operator` | object-storage | `seaweed.seaweedfs.com/v1` seaweeds, buckets, s3credentials |
 | `zeabur-builder` | builds | `builder.zeabur.com/v1alpha1` builds, buildruns |
 | `alertmanager` | notifications | `operator.victoriametrics.com/v1beta1` vmalertmanagerconfigs (the channels), vmrules (whether Zeabur OSS's rules are installed) |
+| `longhorn` | replicated-storage | `longhorn.io/v1beta2` volumes, replicas in `longhorn-system` (healthy copies of each volume) |
 
 The databases capability (`databases`) has six providers: CloudNativePG, the Percona Operator
 for MongoDB, MongoDB Controllers for Kubernetes, MOCO, mariadb-operator and the Dragonfly

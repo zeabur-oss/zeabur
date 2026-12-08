@@ -1,0 +1,176 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: web, namespace: shop, uid: deploy-web}
+spec:
+  selector: {matchLabels: {app: web}}
+  template:
+    metadata: {labels: {app: web}}
+    spec:
+      containers:
+        - name: web
+          image: "nginx:1.29"
+          volumeMounts:
+            - {name: uploads, mountPath: /uploads}
+            - {name: cache, mountPath: /cache}
+            - {name: scratch, mountPath: /scratch}
+      volumes:
+        - {name: uploads, persistentVolumeClaim: {claimName: uploads}}
+        - {name: cache, persistentVolumeClaim: {claimName: cache}}
+        - {name: scratch, persistentVolumeClaim: {claimName: scratch}}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata: {name: db, namespace: shop, uid: sts-db}
+spec:
+  serviceName: db
+  selector: {matchLabels: {app: db}}
+  template:
+    metadata: {labels: {app: db}}
+    spec:
+      containers:
+        - name: postgres
+          image: "postgres:17"
+          volumeMounts: [{name: data, mountPath: /var/lib/postgresql/data}]
+  volumeClaimTemplates:
+    - metadata: {name: data}
+      spec:
+        accessModes: [ReadWriteOnce]
+        resources: {requests: {storage: 1Gi}}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: {name: cache, namespace: shop, uid: pvc-cache}
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: longhorn
+  volumeName: pvc-cache
+  resources: {requests: {storage: 1Gi}}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: {name: data-db-0, namespace: shop, uid: pvc-data-db-0}
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: longhorn
+  volumeName: pvc-data-db-0
+  resources: {requests: {storage: 1Gi}}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: {name: scratch, namespace: shop, uid: pvc-scratch}
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: local-path
+  volumeName: pvc-scratch
+  resources: {requests: {storage: 1Gi}}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: {name: uploads, namespace: shop, uid: pvc-uploads}
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: longhorn
+  volumeName: pvc-uploads
+  resources: {requests: {storage: 1Gi}}
+---
+apiVersion: v1
+kind: PersistentVolume
+metadata: {name: pvc-cache}
+spec:
+  storageClassName: longhorn
+  csi: {driver: driver.longhorn.io, volumeHandle: pvc-cache}
+---
+apiVersion: v1
+kind: PersistentVolume
+metadata: {name: pvc-data-db-0}
+spec:
+  storageClassName: longhorn
+  csi: {driver: driver.longhorn.io, volumeHandle: pvc-data-db-0}
+---
+apiVersion: v1
+kind: PersistentVolume
+metadata: {name: pvc-scratch}
+spec:
+  storageClassName: local-path
+  hostPath: {path: /var/lib/rancher/k3s/storage/pvc-scratch}
+---
+apiVersion: v1
+kind: PersistentVolume
+metadata: {name: pvc-uploads}
+spec:
+  storageClassName: longhorn
+  csi: {driver: driver.longhorn.io, volumeHandle: pvc-uploads}
+---
+apiVersion: longhorn.io/v1beta2
+kind: Volume
+metadata: {name: pvc-cache, namespace: longhorn-system}
+spec: {numberOfReplicas: 2}
+status: {state: attached, robustness: healthy}
+---
+apiVersion: longhorn.io/v1beta2
+kind: Volume
+metadata: {name: pvc-data-db-0, namespace: longhorn-system}
+spec: {numberOfReplicas: 2}
+status: {state: detached, robustness: faulted}
+---
+apiVersion: longhorn.io/v1beta2
+kind: Volume
+metadata: {name: pvc-uploads, namespace: longhorn-system}
+spec: {numberOfReplicas: 3}
+status: {state: attached, robustness: degraded}
+---
+apiVersion: longhorn.io/v1beta2
+kind: Replica
+metadata:
+  name: pvc-cache-r-1
+  namespace: longhorn-system
+  labels: {longhornvolume: pvc-cache}
+spec: {healthyAt: "2026-12-01T00:00:00Z", active: true}
+---
+apiVersion: longhorn.io/v1beta2
+kind: Replica
+metadata:
+  name: pvc-cache-r-2
+  namespace: longhorn-system
+  labels: {longhornvolume: pvc-cache}
+spec: {healthyAt: "2026-12-01T00:00:00Z", active: true}
+---
+apiVersion: longhorn.io/v1beta2
+kind: Replica
+metadata:
+  name: pvc-data-db-0-r-1
+  namespace: longhorn-system
+  labels: {longhornvolume: pvc-data-db-0}
+spec: {healthyAt: "2026-12-01T00:00:00Z", failedAt: "2026-12-07T03:00:00Z", active: true}
+---
+apiVersion: longhorn.io/v1beta2
+kind: Replica
+metadata:
+  name: pvc-data-db-0-r-2
+  namespace: longhorn-system
+  labels: {longhornvolume: pvc-data-db-0}
+spec: {healthyAt: "2026-12-01T00:00:00Z", failedAt: "2026-12-07T03:00:00Z", active: true}
+---
+apiVersion: longhorn.io/v1beta2
+kind: Replica
+metadata:
+  name: pvc-uploads-r-1
+  namespace: longhorn-system
+  labels: {longhornvolume: pvc-uploads}
+spec: {healthyAt: "2026-12-01T00:00:00Z", active: true}
+---
+apiVersion: longhorn.io/v1beta2
+kind: Replica
+metadata:
+  name: pvc-uploads-r-2
+  namespace: longhorn-system
+  labels: {longhornvolume: pvc-uploads}
+spec: {healthyAt: "2026-12-01T00:00:00Z", active: true}
+---
+apiVersion: longhorn.io/v1beta2
+kind: Replica
+metadata:
+  name: pvc-uploads-r-3
+  namespace: longhorn-system
+  labels: {longhornvolume: pvc-uploads}
+spec: {healthyAt: "", failedAt: "2026-12-07T03:00:00Z", active: true}
