@@ -45,6 +45,10 @@ pub(crate) struct PlanArgs {
     /// The template's domain, for a template that routes one.
     #[arg(long, requires = "template")]
     domain: Option<String>,
+    /// The cert-manager `ClusterIssuer` Zeabur uses (the chart's `domains.clusterIssuer`), for a
+    /// template that asks for certificates.
+    #[arg(long, requires = "template")]
+    cluster_issuer: Option<String>,
     /// A template input, as `<name>=<value>`; repeat it for each input.
     #[arg(long = "set", value_parser = input, requires = "template")]
     inputs: Vec<(String, String)>,
@@ -136,14 +140,18 @@ fn finish(result: Result<(), String>) -> ExitCode {
 }
 
 async fn run_plan(args: &PlanArgs) -> Result<(), String> {
-    let api = InProcess::from_kubeconfig(args.context.as_deref(), zeabur_api::Settings::default())
-        .await?;
+    let mut settings = zeabur_api::Settings::default();
+    settings
+        .domains
+        .cluster_issuer
+        .clone_from(&args.cluster_issuer);
+    let api = InProcess::from_kubeconfig(args.context.as_deref(), settings).await?;
     let changes = changes(args, &api).await?;
     let file = make_plan(&api, &args.project, changes)
         .await
         .map_err(|problem| said(&problem))?;
     let json = serde_json::to_vec_pretty(&file).map_err(|e| e.to_string())?;
-    std::fs::write(&args.out, json)
+    save(&args.out, &json)
         .map_err(|e| format!("cannot save the plan to {}: {e}", args.out.display()))?;
     match args.output {
         Output::Json => output::report(&json_line(&file.plan)?),
@@ -189,6 +197,20 @@ async fn run_apply(args: &ApplyArgs) -> Result<(), String> {
         )),
     }
     Ok(())
+}
+
+/// Writes `bytes` to `path` readable by its owner only: a plan holds the values it was given.
+fn save(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
+    use std::io::Write as _;
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    let mut file = options.open(path)?;
+    // `mode` applies only when the file is new; an older plan keeps its mode otherwise.
+    #[cfg(unix)]
+    file.set_permissions(std::os::unix::fs::PermissionsExt::from_mode(0o600))?;
+    file.write_all(bytes)
 }
 
 /// The changes `args` asks for.
@@ -471,5 +493,22 @@ spec:
         assert_eq!(yaml_of(&changes[0]), "apiVersion: v1\nkind: ConfigMap");
         assert_eq!(yaml_of(&changes[1]), "kind: Secret");
         assert_eq!(creates("key: ---value\n").len(), 1);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_saved_plan_is_readable_by_its_owner_only_even_over_an_older_file() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let dir = tempfile::tempdir().expect("a temporary directory");
+        let path = dir.path().join("plan.json");
+        std::fs::write(&path, "old").expect("an older plan");
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).expect("mode");
+        save(&path, b"new").expect("the plan is saved");
+        let mode = std::fs::metadata(&path)
+            .expect("metadata")
+            .permissions()
+            .mode();
+        assert_eq!(mode & 0o777, 0o600);
+        assert_eq!(std::fs::read_to_string(&path).expect("the plan"), "new");
     }
 }

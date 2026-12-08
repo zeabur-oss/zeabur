@@ -202,7 +202,7 @@ zeaburctl templates export <id> --project <專案> [--domain <網域>] [--cluste
 ## `plan` 和 `apply`
 
 ```sh
-zeaburctl plan --project <專案> (--template <id> | -f <檔案> | --request <檔案>) [--domain <網域>] [--set <名稱>=<值>]... [-o <檔案>] [--output text|json] [--context <名稱>]
+zeaburctl plan --project <專案> (--template <id> | -f <檔案> | --request <檔案>) [--domain <網域>] [--cluster-issuer <issuer>] [--set <名稱>=<值>]... [-o <檔案>] [--output text|json] [--context <名稱>]
 zeaburctl apply <檔案> [--yes] [--output text|json] [--context <名稱>]
 ```
 
@@ -215,12 +215,13 @@ zeaburctl apply <檔案> [--yes] [--output text|json] [--context <名稱>]
 | `-f <檔案>` | 建立 YAML 檔裡的物件，每份文件一個；`-` 讀標準輸入 |
 | `--request <檔案>` | 用 API 的 JSON `PlanRequest` 規劃任何變更 |
 | `--domain`、`--set <名稱>=<值>` | 範本的網域和欄位 |
+| `--cluster-issuer` | 替 Zeabur 開源版設定的 `ClusterIssuer`，範本要申請憑證時用 |
 | `-o` | plan 存到哪裡，預設 `plan.json` |
 | `--output json` | 以 JSON 印出 API 的回應，給腳本和 Agent 讀 |
 | `--yes` | 不詢問直接套用。沒有終端機時，`apply` 一定要加 |
 
 - plan 會列出每筆寫入、會被其他工具（Helm、Argo CD、Flux、kubectl）寫回去的欄位、這次變更的風險和提醒。
-- plan 檔裡有你給的值。自動產生的密碼在套用時才產生，不在檔案裡。檔案別給別人。
+- plan 檔裡有你給的值。自動產生的密碼在套用時才產生，不在檔案裡。zeaburctl 存檔時只有你讀得到，也別把檔案給別人。
 - plan 之後叢集有變動，`apply` 會被拒絕，什麼都不會寫入。重新 plan 一次就好。
 - `plan` 和 `apply` 用你的 kubeconfig 執行，只能做你權限內的事。
 

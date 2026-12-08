@@ -202,7 +202,7 @@ To have a coding agent deploy a template this way, use the prompt in [Deploy wit
 ## `plan` and `apply`
 
 ```sh
-zeaburctl plan --project <project> (--template <id> | -f <file> | --request <file>) [--domain <domain>] [--set <name>=<value>]... [-o <file>] [--output text|json] [--context <name>]
+zeaburctl plan --project <project> (--template <id> | -f <file> | --request <file>) [--domain <domain>] [--cluster-issuer <issuer>] [--set <name>=<value>]... [-o <file>] [--output text|json] [--context <name>]
 zeaburctl apply <file> [--yes] [--output text|json] [--context <name>]
 ```
 
@@ -215,12 +215,13 @@ zeaburctl apply <file> [--yes] [--output text|json] [--context <name>]
 | `-f <file>` | Create the objects of a YAML file, one per document; `-` reads standard input |
 | `--request <file>` | Plan any change, as a JSON `PlanRequest` of the API |
 | `--domain`, `--set <name>=<value>` | The template's domain and fields |
+| `--cluster-issuer` | The `ClusterIssuer` set for Zeabur OSS, for a template that asks for certificates |
 | `-o` | Where to save the plan. Defaults to `plan.json` |
 | `--output json` | Print the API's answer as JSON, for scripts and agents |
 | `--yes` | Apply without asking. Without a terminal, `apply` needs it |
 
 - The plan lists each write, the fields another tool (Helm, Argo CD, Flux, kubectl) writes back, how much the change can hurt, and its warnings.
-- The plan file holds the values you gave. Generated passwords are made at apply and are not in it. Keep it private.
+- The plan file holds the values you gave. Generated passwords are made at apply and are not in it. zeaburctl saves it readable by you only.
 - If the cluster changed since the plan, `apply` is refused and writes nothing. Plan again.
 - `plan` and `apply` act with your kubeconfig, so they can do only what your permissions allow.
 
