@@ -12,16 +12,16 @@
         "rust-overlay": "rust-overlay"
       },
       "locked": {
-        "lastModified": 1796628790,
-        "narHash": "sha256-oOPHX0dIQbs9p3104A3zXhnhtkOpNxe4YkPpSfjn+L8=",
+        "lastModified": 1796629054,
+        "narHash": "sha256-kXGWN+TEzkisDoIs46TkDeXzpIi7yuvc45Y9c8fikF4=",
         "owner": "zeabur-oss",
         "repo": "catalog",
-        "rev": "50b3887af96f1bd73a84328f8f88ce2adc42602d",
+        "rev": "26f8416cdec9f339ab929439e694665b8d71e399",
         "type": "github"
       },
       "original": {
         "owner": "zeabur-oss",
-        "ref": "v0.7.3",
+        "ref": "v0.7.4",
         "repo": "catalog",
         "type": "github"
       }
@@ -29,13 +29,13 @@
     "catalog-api": {
       "flake": false,
       "locked": {
-        "narHash": "sha256-RRTE1wAbdbEglMAO+j8qAqHdTNtvsRqvh3zkcckVj/c=",
+        "narHash": "sha256-z6wS0j2G+WVh3TXgPl5Zi8mzpyhuCnPo+Ne88p808P4=",
         "type": "tarball",
-        "url": "https://github.com/zeabur-oss/catalog/releases/download/v0.7.3/api-v2.tar.gz"
+        "url": "https://github.com/zeabur-oss/catalog/releases/download/v0.7.4/api-v2.tar.gz"
       },
       "original": {
         "type": "tarball",
-        "url": "https://github.com/zeabur-oss/catalog/releases/download/v0.7.3/api-v2.tar.gz"
+        "url": "https://github.com/zeabur-oss/catalog/releases/download/v0.7.4/api-v2.tar.gz"
       }
     },
     "catalog-bundle": {
@@ -43,11 +43,11 @@
       "locked": {
         "narHash": "sha256-fLnW4sHfL6BRnIpVRVg4SSpS/WIW7JrblqAFdIRnxms=",
         "type": "tarball",
-        "url": "https://github.com/zeabur-oss/catalog/releases/download/v0.7.3/bundle.tar.gz"
+        "url": "https://github.com/zeabur-oss/catalog/releases/download/v0.7.4/bundle.tar.gz"
       },
       "original": {
         "type": "tarball",
-        "url": "https://github.com/zeabur-oss/catalog/releases/download/v0.7.3/bundle.tar.gz"
+        "url": "https://github.com/zeabur-oss/catalog/releases/download/v0.7.4/bundle.tar.gz"
       }
     },
     "flake-utils": {
