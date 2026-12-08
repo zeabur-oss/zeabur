@@ -141,13 +141,20 @@ fn shown(at: &str, token: &str) -> String {
     format!("{at}[{step}]")
 }
 
-/// The fields of `entries`, by manager.
-fn by_manager(entries: &[ManagedFieldsEntry]) -> BTreeMap<&str, Fields> {
-    let mut managers: BTreeMap<&str, Fields> = BTreeMap::new();
+/// The manager kube-apiserver merges the oldest update entries into, one entry per `apiVersion`,
+/// once an object has more than ten [k8s-cap-managers].
+///
+/// [k8s-cap-managers]: https://github.com/kubernetes/kubernetes/blob/master/staging/src/k8s.io/apimachinery/pkg/util/managedfields/internal/capmanagers.go
+const ANCIENT_CHANGES: &str = "ancient-changes";
+
+/// The fields of `entries`, by manager and `apiVersion`.
+fn by_manager(entries: &[ManagedFieldsEntry]) -> BTreeMap<(&str, &str), Fields> {
+    let mut managers: BTreeMap<(&str, &str), Fields> = BTreeMap::new();
     for entry in entries {
         if let Some(manager) = entry.manager.as_deref() {
+            let version = entry.api_version.as_deref().unwrap_or_default();
             managers
-                .entry(manager)
+                .entry((manager, version))
                 .or_default()
                 .merge(Fields::of(entry));
         }
@@ -159,15 +166,31 @@ fn by_manager(entries: &[ManagedFieldsEntry]) -> BTreeMap<&str, Fields> {
 ///
 /// A field is taken when a manager owns it in `read`, the `managedFields` of the object as read,
 /// and no longer owns it in `answer`, those of the write's answer. Managers are sorted.
+///
+/// Each entry holds its fields in its own `apiVersion`. An update compares the objects in the
+/// version of each other manager's entry and keeps that version [smd-update], so the two tries of
+/// one manager are always in the same version. Only the writer's own entry can change version.
+///
+/// A manager whose entry is gone may have been merged into [`ANCIENT_CHANGES`] of its version:
+/// what that entry holds was not taken, because a write takes a field from every manager before
+/// the merge.
+///
+/// [smd-update]: https://github.com/kubernetes-sigs/structured-merge-diff/blob/master/merge/update.go
 #[must_use]
 pub fn taken(read: &[ManagedFieldsEntry], answer: &[ManagedFieldsEntry]) -> Vec<FieldOwners> {
     let kept = by_manager(answer);
     let mut fields: BTreeMap<String, Vec<String>> = BTreeMap::new();
-    for (manager, owned) in by_manager(read) {
+    for ((manager, version), owned) in by_manager(read) {
+        let now = kept
+            .get(&(manager, version))
+            .or_else(|| kept.get(&(ANCIENT_CHANGES, version)));
         let mut lost = Vec::new();
-        owned.lost(kept.get(manager), "", &mut lost);
+        owned.lost(now, "", &mut lost);
         for path in lost {
-            fields.entry(path).or_default().push(manager.to_owned());
+            let managers = fields.entry(path).or_default();
+            if !managers.iter().any(|m| m == manager) {
+                managers.push(manager.to_owned());
+            }
         }
     }
     fields
@@ -266,6 +289,27 @@ mod tests {
         );
         assert_eq!(taken[2].reappliers, [Reapplier::Kubectl]);
         assert_eq!(taken[0].reappliers, Vec::<Reapplier>::new());
+    }
+
+    /// Given Helm's oldest update entry, when the write makes an eleventh update manager and the
+    /// server merges Helm's entry into `ancient-changes`, then Helm loses only the field the write
+    /// took.
+    #[test]
+    fn a_manager_merged_into_ancient_changes_keeps_its_fields() {
+        let versioned = |manager: &str, fields| ManagedFieldsEntry {
+            api_version: Some("apps/v1".to_owned()),
+            ..entry(manager, fields)
+        };
+        let read = [versioned(
+            "helm",
+            json!({"f:spec": {"f:replicas": {}, "f:paused": {}}}),
+        )];
+        let answer = [
+            versioned(ANCIENT_CHANGES, json!({"f:spec": {"f:paused": {}}})),
+            versioned("zeabur", json!({"f:spec": {"f:replicas": {}}})),
+        ];
+        let paths: Vec<_> = taken(&read, &answer).into_iter().map(|t| t.path).collect();
+        assert_eq!(paths, ["spec.replicas"]);
     }
 
     #[test]
