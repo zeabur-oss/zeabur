@@ -8067,6 +8067,57 @@ export type InputLocale = {
 }
 
 /**
+ * The value of an input.
+ */
+export type InputValue = boolean | number | string
+
+/**
+ * The JSON type of an input's value.
+ */
+export type InputType = (typeof InputType)[keyof typeof InputType]
+
+export const InputType = {
+  string: "string",
+  integer: "integer",
+  boolean: "boolean",
+} as const
+
+/**
+ * The JSON Schema of an input's value, with the keywords the catalogue uses.
+ */
+export type InputSchema = {
+  default?: InputValue | null
+  /**
+   * The values it may take, in the order a form lists them.
+   * @nullable
+   */
+  enum?: InputValue[] | null
+  /**
+   * The most characters a string has.
+   * @minimum 0
+   * @nullable
+   */
+  maxLength?: number | null
+  /**
+   * The largest integer.
+   * @nullable
+   */
+  maximum?: number | null
+  /**
+   * The smallest integer.
+   * @nullable
+   */
+  minimum?: number | null
+  /**
+   * A regular expression a string matches (RE2 syntax, not anchored).
+   * @nullable
+   */
+  pattern?: string | null
+  /** The JSON type. */
+  type: InputType
+}
+
+/**
  * The image to read.
  */
 export type InspectRequest = {
@@ -12183,11 +12234,6 @@ export type TemplateInputLocales = { [key: string]: InputLocale }
  * An input of a template.
  */
 export type TemplateInput = {
-  /**
-   * The value when a deploy does not give the input.
-   * @nullable
-   */
-  default?: string | null
   /** The catalogue's description, in English. */
   description: string
   generate?: Generated | null
@@ -12200,10 +12246,10 @@ export type TemplateInput = {
   locales?: TemplateInputLocales
   /** Its name (`adminEmail`). */
   name: string
-  /** The regular expression the whole value matches (RE2 syntax). */
-  pattern: string
   /** A deploy must give it. */
   required: boolean
+  /** What a value is. */
+  schema: InputSchema
   secret?: SecretKey | null
 }
 

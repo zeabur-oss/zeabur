@@ -39,8 +39,7 @@ file.
    Helm commands yourself, and don't choose versions or values:
 
    ```sh
-   zeaburctl templates export miniflux --project shop --context prod \
-     --set domain=miniflux.example.com --set clusterIssuer=letsencrypt > miniflux.yaml
+   zeaburctl templates export miniflux --project shop --context prod --set domain=miniflux.example.com --set clusterIssuer=letsencrypt > miniflux.yaml
    ```
 
    Ask the person for each value: `domain`, `clusterIssuer` and each field zeaburctl names as

@@ -2742,6 +2742,17 @@ export const zhTW: Messages = {
   "add.templateGenerated": (secrets) => `套用時 Zeabur 會產生密碼和金鑰，存進機密變數 ${secrets}。`,
   "add.templateInputEmpty": "此欄必填。",
   "add.templateInputInvalid": (pattern) => `格式不符（${pattern}）。`,
+  "add.templateInputChoice": "請從選項中選一個。",
+  "add.templateInputNumber": (min, max) =>
+    min !== undefined && max !== undefined
+      ? `請填 ${min} 到 ${max} 的整數。`
+      : min !== undefined
+        ? `請填 ${min} 以上的整數。`
+        : max !== undefined
+          ? `請填 ${max} 以下的整數。`
+          : "請填整數。",
+  "add.templateInputLength": (n) => `最多 ${n} 個字元。`,
+  "add.templateInputUnset": "不指定",
   "add.templateInputDefault": (value) => `留空時使用 ${value}。`,
   "add.templateOptional": "選填",
   "add.templateRisks": (n) => `注意事項（${n}）`,

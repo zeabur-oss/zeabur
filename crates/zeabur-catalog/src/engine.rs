@@ -2382,7 +2382,7 @@ mod tests {
         };
         [
             (
-                "https://github.com/kubernetes-sigs/gateway-api/releases/download/v1.6.3/standard-install.yaml".to_owned(),
+                "https://github.com/kubernetes-sigs/gateway-api/releases/download/v1.7.0/standard-install.yaml".to_owned(),
                 crd("httproutes.gateway.networking.k8s.io"),
             ),
             (format!("{SUC}/crd.yaml"), crd("plans.upgrade.cattle.io")),
@@ -3946,7 +3946,7 @@ mod tests {
         let mut cluster = Cluster::new(&["traefik", "cert-manager"], &["cert-manager"]);
         cluster.packaged.insert(
             "traefik".to_owned(),
-            PackagedChart::new("traefik".to_owned(), Some("42.4.1")),
+            PackagedChart::new("traefik".to_owned(), Some("43.0.0")),
         );
         let install = install(
             &snapshot,

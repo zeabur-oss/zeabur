@@ -2994,6 +2994,17 @@ export const en = {
   "add.templateInputEmpty": "Fill this in.",
   "add.templateInputInvalid": (pattern: string) =>
     `Doesn't match the expected format (${pattern}).`,
+  "add.templateInputChoice": "Pick one of the choices.",
+  "add.templateInputNumber": (min?: number, max?: number) =>
+    min !== undefined && max !== undefined
+      ? `Enter a whole number from ${min} to ${max}.`
+      : min !== undefined
+        ? `Enter a whole number of at least ${min}.`
+        : max !== undefined
+          ? `Enter a whole number of at most ${max}.`
+          : "Enter a whole number.",
+  "add.templateInputLength": (n: number) => `Use at most ${n} characters.`,
+  "add.templateInputUnset": "Not set",
   "add.templateInputDefault": (value: string) => `Left empty, it becomes ${value}.`,
   "add.templateOptional": "Optional",
   "add.templateRisks": (n: number) => `Before you deploy: ${plural(n, "thing", "things")} to know`,

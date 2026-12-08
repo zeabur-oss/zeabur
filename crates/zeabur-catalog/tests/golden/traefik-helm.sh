@@ -13,7 +13,7 @@ kubectl label namespace traefik --overwrite \
 
 # gateway-api-crds
 if ! kubectl get crd httproutes.gateway.networking.k8s.io >/dev/null 2>&1; then
-  kubectl apply --server-side -f https://github.com/kubernetes-sigs/gateway-api/releases/download/v1.6.3/standard-install.yaml
+  kubectl apply --server-side -f https://github.com/kubernetes-sigs/gateway-api/releases/download/v1.7.0/standard-install.yaml
 fi
 
 # traefik
@@ -50,7 +50,7 @@ gatewayClass:
   name: traefik
 image:
   repository: traefik
-  tag: v3.7.19@sha256:a6c0194dda77bcb804824580f36fa7edc56e315b1acfe933366c8b52844a78a4
+  tag: v3.8.0@sha256:00c9734983e74ae35a1fc18eaee9e9da13f3dde95c4e45b3b8c3b60e0dbd2d17
 providers:
   kubernetesCRD:
     allowCrossNamespace: false
@@ -71,6 +71,6 @@ service:
     externalTrafficPolicy: Local
 ZEABUR_VALUES
 helm upgrade --install traefik oci://ghcr.io/traefik/helm/traefik \
-  --version 42.1.3 \
+  --version 43.0.0 \
   --namespace traefik --create-namespace \
   --values traefik-values.yaml

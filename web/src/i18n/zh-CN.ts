@@ -2730,6 +2730,17 @@ export const zhCN: Messages = {
   "add.templateGenerated": (secrets) => `应用时 Zeabur 会生成密码和密钥，存进机密变量 ${secrets}。`,
   "add.templateInputEmpty": "此栏必填。",
   "add.templateInputInvalid": (pattern) => `格式不符（${pattern}）。`,
+  "add.templateInputChoice": "请从选项中选一个。",
+  "add.templateInputNumber": (min, max) =>
+    min !== undefined && max !== undefined
+      ? `请填 ${min} 到 ${max} 的整数。`
+      : min !== undefined
+        ? `请填 ${min} 以上的整数。`
+        : max !== undefined
+          ? `请填 ${max} 以下的整数。`
+          : "请填整数。",
+  "add.templateInputLength": (n) => `最多 ${n} 个字符。`,
+  "add.templateInputUnset": "不指定",
   "add.templateInputDefault": (value) => `留空时使用 ${value}。`,
   "add.templateOptional": "选填",
   "add.templateRisks": (n) => `注意事项（${n}）`,

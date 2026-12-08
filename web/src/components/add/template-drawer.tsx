@@ -33,6 +33,7 @@ import { suggestedHost } from "@/model/image-service"
 import type { TemplateReadme } from "@/api/zeabur"
 import { Alert, AlertDescription } from "@zeabur-oss/design-system/components/alert"
 import { Button } from "@zeabur-oss/design-system/components/button"
+import { Select } from "@zeabur-oss/design-system/components/select"
 import { Card } from "@zeabur-oss/design-system/components/card"
 import {
   Collapsible,
@@ -454,31 +455,59 @@ function InputField({
       )}
     </span>
   )
+  const schema = input.schema
+  const fallback = schema.default == null ? undefined : String(schema.default)
+  const choices = schema.enum ?? (schema.type === "boolean" ? [true, false] : undefined)
   return (
     <FormField
       label={label}
       hint={
-        input.default
-          ? `${words.description} ${t("add.templateInputDefault", input.default)}`
-          : words.description
+        fallback === undefined
+          ? words.description
+          : `${words.description} ${t("add.templateInputDefault", fallback)}`
       }
       errors={
         problem === "empty"
           ? [t("add.templateInputEmpty")]
           : problem === "invalid"
-            ? [t("add.templateInputInvalid", input.pattern)]
+            ? [expected(input, value, t)]
             : []
       }
     >
-      <TrimmedInput
-        size="sm"
-        mono
-        value={value}
-        placeholder={input.default ?? undefined}
-        autoComplete="off"
-        spellCheck={false}
-        onValue={onChange}
-      />
+      {choices ? (
+        <Select
+          size="sm"
+          value={value || (fallback ?? "")}
+          onValueChange={onChange}
+          items={[
+            ...(input.required || fallback !== undefined
+              ? []
+              : [{ value: "", label: t("add.templateInputUnset") }]),
+            ...choices.map((choice) => ({ value: String(choice), label: String(choice) })),
+          ]}
+        />
+      ) : (
+        <TrimmedInput
+          size="sm"
+          mono
+          value={value}
+          placeholder={fallback}
+          autoComplete="off"
+          spellCheck={false}
+          onValue={onChange}
+        />
+      )}
     </FormField>
   )
+}
+
+/** What a value must look like, for a value its schema refuses. */
+function expected(input: TemplateInput, value: string, t: Translate) {
+  const schema = input.schema
+  if (schema.enum || schema.type === "boolean") return t("add.templateInputChoice")
+  if (schema.type === "integer")
+    return t("add.templateInputNumber", schema.minimum ?? undefined, schema.maximum ?? undefined)
+  if (schema.maxLength != null && [...value].length > schema.maxLength)
+    return t("add.templateInputLength", schema.maxLength)
+  return t("add.templateInputInvalid", schema.pattern ?? "")
 }

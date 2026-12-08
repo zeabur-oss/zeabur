@@ -13629,6 +13629,51 @@ components:
         label:
           type: string
           description: A short name for the field.
+    InputSchema:
+      type: object
+      description: The JSON Schema of an input's value, with the keywords the catalogue uses.
+      required:
+      - type
+      properties:
+        default:
+          oneOf:
+          - $ref: "#/components/schemas/InputValue"
+            description: The value the objects hold when a deploy gives none.
+          - type: "null"
+        enum:
+          type:
+          - array
+          - "null"
+          items:
+            $ref: "#/components/schemas/InputValue"
+          description: The values it may take, in the order a form lists them.
+        maxLength:
+          type:
+          - integer
+          - "null"
+          format: int32
+          description: The most characters a string has.
+          minimum: 0
+        maximum:
+          type:
+          - integer
+          - "null"
+          format: int64
+          description: The largest integer.
+        minimum:
+          type:
+          - integer
+          - "null"
+          format: int64
+          description: The smallest integer.
+        pattern:
+          type:
+          - string
+          - "null"
+          description: A regular expression a string matches (RE2 syntax, not anchored).
+        type:
+          $ref: "#/components/schemas/InputType"
+          description: The JSON type.
     InputState:
       type: string
       description: Where the value of a Secret key comes from.
@@ -13638,6 +13683,23 @@ components:
       - generated
       - empty
       - missing
+    InputType:
+      type: string
+      description: The JSON type of an input's value.
+      enum:
+      - string
+      - integer
+      - boolean
+    InputValue:
+      oneOf:
+      - type: boolean
+        description: "`true` or `false`."
+      - type: integer
+        format: int64
+        description: An integer.
+      - type: string
+        description: A string.
+      description: The value of an input.
     InspectRequest:
       type: object
       description: The image to read.
@@ -22333,13 +22395,8 @@ components:
       - name
       - description
       - required
-      - pattern
+      - schema
       properties:
-        default:
-          type:
-          - string
-          - "null"
-          description: The value when a deploy does not give the input.
         description:
           type: string
           description: The catalogue's description, in English.
@@ -22365,12 +22422,12 @@ components:
         name:
           type: string
           description: Its name (`adminEmail`).
-        pattern:
-          type: string
-          description: The regular expression the whole value matches (RE2 syntax).
         required:
           type: boolean
           description: A deploy must give it.
+        schema:
+          $ref: "#/components/schemas/InputSchema"
+          description: What a value is.
         secret:
           oneOf:
           - $ref: "#/components/schemas/SecretKey"

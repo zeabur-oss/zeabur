@@ -87,7 +87,7 @@ mod tests {
                 crd("clusterpolicyreports.wgpolicyk8s.io"),
             ),
             (
-                "https://github.com/kubernetes-sigs/gateway-api/releases/download/v1.6.3/\
+                "https://github.com/kubernetes-sigs/gateway-api/releases/download/v1.7.0/\
                  standard-install.yaml"
                     .to_owned(),
                 crd(HTTP_ROUTE_CRD),
@@ -117,8 +117,8 @@ mod tests {
     }
 
     const BOUNCER: &str = "ports:\n  web:\n    middlewares:\n    - bouncer\n";
-    const PACKAGED_TRAEFIK: &str = "42.4.101+up42.4.1";
-    const OLDER_PACKAGED_TRAEFIK: &str = "41.6.101+up41.6.1";
+    const PACKAGED_TRAEFIK: &str = "43.0.101+up43.0.0";
+    const OLDER_PACKAGED_TRAEFIK: &str = "42.4.101+up42.4.1";
 
     fn bouncer() -> Value {
         json!({"ports": {"web": {"middlewares": ["bouncer"]}}})
