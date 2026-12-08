@@ -1,6 +1,6 @@
 // PROTOTYPE (zeabur-oss/zeabur#1567): mock catalog items for the deploy-flow prototype.
 
-export type Area = "storage" | "resources" | "replicas" | "placement" | "access"
+export type Area = "storage" | "resources" | "replicas" | "placement" | "access" | "other"
 
 export interface Obj {
   apiVersion: string
@@ -40,6 +40,7 @@ export const areaLabel: Record<Area, string> = {
   replicas: "副本",
   placement: "放在哪台機器",
   access: "對外連線",
+  other: "其他",
 }
 
 const storageClasses = [
@@ -49,7 +50,7 @@ const storageClasses = [
 ]
 
 const nodes = [
-  { value: "", label: "任何機器", note: "由 Kubernetes 挑資源夠的機器" },
+  { value: "", label: "任何機器", note: "" },
   { value: "node-1", label: "node-1", note: "4 核，8 GiB 記憶體，還有 2.1 GiB 可用" },
   { value: "node-2", label: "node-2", note: "8 核，16 GiB 記憶體，還有 9.4 GiB 可用" },
 ]
@@ -67,7 +68,7 @@ export const wordpress: Item = {
   name: "WordPress",
   tagline: "WordPress 網站，搭配 MariaDB，並先建好擁有者帳號。",
   inputs: [
-    { name: "domain", label: "網域", value: "blog.shop.example.app", hint: "訪客打開網站用的網址" },
+    { name: "domain", label: "網域", value: "blog.shop.example.app", hint: "" },
     { name: "adminEmail", label: "管理員 Email", value: "", hint: "登入 WordPress 後台用" },
   ],
   services: [
@@ -133,6 +134,9 @@ export const wordpress: Item = {
     { id: "wp-cpu", service: "WordPress", area: "resources", label: "PHP 保留的 CPU", object: 0, path: ["spec", "template", "spec", "containers", 0, "resources", "requests", "cpu"] },
     { id: "wp-mem", service: "WordPress", area: "resources", label: "PHP 最多用的記憶體", object: 0, path: ["spec", "template", "spec", "containers", 0, "resources", "limits", "memory"] },
     { id: "wp-node", service: "WordPress", area: "placement", label: "放在哪台機器", object: 0, path: ["spec", "template", "spec", "nodeSelector", "kubernetes.io/hostname"], options: nodes },
+    { id: "wp-nginx-mem", service: "WordPress", area: "resources", label: "nginx 最多用的記憶體", object: 0, path: ["spec", "template", "spec", "containers", 1, "resources", "limits", "memory"] },
+    { id: "wp-image", service: "WordPress", area: "other", label: "PHP 映像", object: 0, path: ["spec", "template", "spec", "containers", 0, "image"] },
+    { id: "wp-probe", service: "WordPress", area: "other", label: "多久檢查一次 PHP 是否正常", object: 0, path: ["spec", "template", "spec", "containers", 0, "readinessProbe", "periodSeconds"], unit: "秒" },
     { id: "db-disk", service: "MariaDB", area: "storage", label: "資料庫的磁碟", object: 2, path: ["spec", "storage", "storageClassName"], options: storageClasses, hint: "MariaDB 自己會複製資料，多數人選 longhorn-local" },
     { id: "db-size", service: "MariaDB", area: "storage", label: "資料庫的空間", object: 2, path: ["spec", "storage", "size"] },
     { id: "db-replicas", service: "MariaDB", area: "replicas", label: "資料庫幾台", object: 2, path: ["spec", "replicas"], hint: "3 台時，一台壞了另外兩台會接手" },

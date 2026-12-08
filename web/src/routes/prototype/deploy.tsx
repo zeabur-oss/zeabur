@@ -4,7 +4,7 @@
 import { useNavigate, useSearch } from "@tanstack/react-router"
 import { cn } from "cn"
 import { useMemo, useState } from "react"
-import { stringify } from "yaml"
+import { parseAllDocuments, stringify } from "yaml"
 import CaretDownIcon from "~icons/ph/caret-down"
 import CaretRightIcon from "~icons/ph/caret-right"
 import MagnifyingGlassIcon from "~icons/ph/magnifying-glass"
@@ -103,26 +103,17 @@ function Backdrop({ children }: { children: React.ReactNode }) {
 function Header({ item, subtitle }: { item: Item; subtitle?: string }) {
   return (
     <header className="flex flex-col gap-1 border-b border-v2-border px-6 py-5">
-      <div className="flex items-center gap-2">
-        <h1 className="text-lg font-semibold text-main" translate="no">
-          部署 {item.name}
-        </h1>
-        <Badge variant="secondary">{item.kind === "template" ? "範本" : "元件"}</Badge>
-      </div>
+      <h1 className="text-lg font-semibold text-main" translate="no">
+        部署 {item.name}
+      </h1>
       <p className="type-body text-secondary">{subtitle ?? item.tagline}</p>
     </header>
   )
 }
 
-function Footer({ state, note }: { state: State; note?: string }) {
+function Footer() {
   return (
-    <footer className="flex items-center gap-3 border-t border-v2-border px-6 py-4">
-      <p className="type-meta flex-1 text-muted-foreground">
-        {note ??
-          (state.changed.length === 0
-            ? "全部用範本的預設值"
-            : `調整了 ${state.changed.length} 項，其餘用預設值`)}
-      </p>
+    <footer className="flex justify-end border-t border-v2-border px-6 py-4">
       <Button>檢視計畫並部署</Button>
     </footer>
   )
@@ -135,7 +126,7 @@ function Inputs({ item }: { item: Item }) {
         <label key={input.name} className="flex flex-col gap-1.5">
           <span className="text-sm font-medium text-main">{input.label}</span>
           <Input defaultValue={input.value} />
-          <span className="type-meta text-muted-foreground">{input.hint}</span>
+          {input.hint ? <span className="type-meta text-muted-foreground">{input.hint}</span> : null}
         </label>
       ))}
     </div>
@@ -198,17 +189,20 @@ function Control({
       <div className="flex items-center rounded-md border border-v2-border">
         <button
           type="button"
-          aria-label="少一份"
+          aria-label="減少"
           className="px-3 py-1 text-secondary disabled:opacity-40"
           disabled={value <= 0}
           onClick={() => onChange(String(value - 1))}
         >
           −
         </button>
-        <span className="flex-1 text-center text-sm text-main tabular-nums">{value}</span>
+        <span className="flex-1 text-center text-sm text-main tabular-nums">
+          {value}
+          {setting.unit ? ` ${setting.unit}` : ""}
+        </span>
         <button
           type="button"
-          aria-label="多一份"
+          aria-label="增加"
           className="px-3 py-1 text-secondary"
           onClick={() => onChange(String(value + 1))}
         >
@@ -262,11 +256,10 @@ function Control({
   return <Input size="sm" value={text} onChange={(e) => onChange(e.target.value)} />
 }
 
-// A: the first screen asks only what has no default. "調整" opens a service's settings in place,
-// one row each. YAML is the last resort.
+// A: the first screen asks only what has no default. "調整" opens one service: its settings one
+// row each, a search over every field of its objects, and its YAML.
 function VariantA({ item, state }: { item: Item; state: State }) {
   const [open, setOpen] = useState<string>()
-  const [yaml, setYaml] = useState(false)
   return (
     <>
       <Header item={item} />
@@ -276,7 +269,6 @@ function VariantA({ item, state }: { item: Item; state: State }) {
           <h2 className="text-sm font-semibold text-main">會建立什麼</h2>
           <div className="divide-y divide-v2-border rounded-lg border border-v2-border">
             {item.services.map((svc) => {
-              const settings = item.settings.filter((s) => s.service === svc.name)
               const changed = state.changed.filter((s) => s.service === svc.name).length
               const isOpen = open === svc.name
               return (
@@ -298,46 +290,190 @@ function VariantA({ item, state }: { item: Item; state: State }) {
                       {isOpen ? <CaretDownIcon /> : <CaretRightIcon />}
                     </span>
                   </button>
-                  {isOpen ? (
-                    <div className="flex flex-col bg-v2-surface-hover/40 px-4 pb-3">
-                      <div className="divide-y divide-v2-border">
-                        {(Object.keys(areaLabel) as Area[]).flatMap((area) =>
-                          settings
-                            .filter((s) => s.area === area)
-                            .map((s) => <SettingControl key={s.id} setting={s} state={state} />),
-                        )}
-                      </div>
-                      <p className="type-meta pt-2 text-muted-foreground">
-                        找不到要改的？
-                        <button
-                          type="button"
-                          className="text-brand hover:underline"
-                          onClick={() => setYaml(true)}
-                        >
-                          用 YAML 改這個服務的物件
-                        </button>
-                      </p>
-                    </div>
-                  ) : null}
+                  {isOpen ? <ServicePanel item={item} service={svc} state={state} /> : null}
                 </div>
               )
             })}
           </div>
         </section>
-        <section className="flex flex-col gap-2">
-          <button
-            type="button"
-            className="flex items-center gap-1 text-sm font-medium text-secondary"
-            onClick={() => setYaml(!yaml)}
-          >
-            {yaml ? <CaretDownIcon /> : <CaretRightIcon />}
-            YAML（{item.objects.length} 個物件）
-          </button>
-          {yaml ? <YamlBox state={state} /> : null}
-        </section>
       </div>
-      <Footer state={state} />
+      <Footer />
     </>
+  )
+}
+
+const SHORT_LIST = 5
+
+function ServicePanel({
+  item,
+  service,
+  state,
+}: {
+  item: Item
+  service: Item["services"][number]
+  state: State
+}) {
+  const [tab, setTab] = useState<"settings" | "yaml">("settings")
+  const [query, setQuery] = useState("")
+  const [all, setAll] = useState(false)
+  const q = query.trim().toLowerCase()
+  const ordered = (Object.keys(areaLabel) as Area[]).flatMap((area) =>
+    item.settings.filter((s) => s.service === service.name && s.area === area),
+  )
+  const matched = ordered.filter((s) => q === "" || `${s.label} ${s.hint ?? ""} ${pathText(s.path)}`.toLowerCase().includes(q))
+  const long = q === "" && !all && matched.length > SHORT_LIST + 1
+  const shown = long ? matched.slice(0, SHORT_LIST) : matched
+  const covered = new Set(item.settings.map((s) => `${s.object}:${pathText(s.path)}`))
+  const rawHits =
+    q === ""
+      ? []
+      : leaves(state.objects).filter(
+          (l) =>
+            service.objects.includes(l.object) &&
+            !covered.has(`${l.object}:${pathText(l.path)}`) &&
+            `${pathText(l.path)} ${String(l.value)}`.toLowerCase().includes(q),
+        )
+  return (
+    <div className="flex flex-col gap-3 bg-v2-surface-hover/40 px-4 pt-1 pb-4">
+      <div className="flex items-center gap-2">
+        <div className="flex rounded-md border border-v2-border p-0.5 text-xs">
+          {(["settings", "yaml"] as const).map((t) => (
+            <button
+              key={t}
+              type="button"
+              onClick={() => setTab(t)}
+              className={cn(
+                "rounded px-2.5 py-1",
+                tab === t ? "bg-v2-surface-hover text-main" : "text-secondary",
+              )}
+            >
+              {t === "settings" ? "設定" : "YAML"}
+            </button>
+          ))}
+        </div>
+        {tab === "settings" ? (
+          <div className="relative flex-1">
+            <MagnifyingGlassIcon className="absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
+            <Input
+              size="sm"
+              className="pl-8"
+              value={query}
+              placeholder={`在 ${service.name} 裡找，例如 image、probe`}
+              onChange={(e) => setQuery(e.target.value)}
+            />
+          </div>
+        ) : null}
+      </div>
+      {tab === "yaml" ? (
+        <ServiceYaml item={item} service={service} state={state} />
+      ) : (
+        <>
+          <div className="divide-y divide-v2-border">
+            {shown.map((s) => (
+              <SettingControl key={s.id} setting={s} state={state} />
+            ))}
+          </div>
+          {long ? (
+            <button
+              type="button"
+              className="type-meta self-start text-brand hover:underline"
+              onClick={() => setAll(true)}
+            >
+              再顯示 {matched.length - SHORT_LIST} 項
+            </button>
+          ) : null}
+          {rawHits.length > 0 ? (
+            <div className="flex flex-col gap-1.5">
+              <h3 className="type-meta font-medium text-secondary">YAML 裡符合的欄位</h3>
+              {rawHits.slice(0, 20).map((l) => {
+                const o = state.objects[l.object]!
+                return (
+                  <div
+                    key={`${l.object}${pathText(l.path)}`}
+                    className="grid grid-cols-1 gap-x-4 gap-y-1 sm:grid-cols-[minmax(0,1fr)_13rem] sm:items-center"
+                  >
+                    <span
+                      className="type-meta truncate font-mono text-muted-foreground"
+                      title={`${o.kind}/${o.metadata.name} ${pathText(l.path)}`}
+                      translate="no"
+                    >
+                      {pathText(l.path).replace(/^spec\.template\.spec\./, "")}
+                    </span>
+                    <Input
+                      size="sm"
+                      className="font-mono"
+                      value={String(l.value ?? "")}
+                      onChange={(e) =>
+                        state.setObjects(
+                          write(
+                            state.objects,
+                            l.object,
+                            l.path,
+                            typeof l.value === "number" ? Number(e.target.value) : e.target.value,
+                          ),
+                        )
+                      }
+                    />
+                  </div>
+                )
+              })}
+            </div>
+          ) : null}
+          {q !== "" && matched.length === 0 && rawHits.length === 0 ? (
+            <p className="type-meta text-muted-foreground">
+              {service.name} 裡沒有符合「{query}」的設定。可以到 YAML 直接改。
+            </p>
+          ) : null}
+        </>
+      )}
+    </div>
+  )
+}
+
+/** The service's objects as YAML. Edits apply when the text parses; lines unlike the template are marked. */
+function ServiceYaml({
+  item,
+  service,
+  state,
+}: {
+  item: Item
+  service: Item["services"][number]
+  state: State
+}) {
+  const render = () => service.objects.map((i) => stringify(state.objects[i])).join("---\n")
+  const [text, setText] = useState(render)
+  const [error, setError] = useState<string>()
+  const before = new Set(service.objects.flatMap((i) => stringify(item.objects[i]).split("\n")))
+  const changedLines = text.split("\n").filter((l) => l.trim() !== "" && l !== "---" && !before.has(l))
+  const apply = (next: string) => {
+    setText(next)
+    try {
+      const docs = parseAllDocuments(next).map((d) => d.toJS() as Obj)
+      if (docs.length !== service.objects.length) throw new Error("物件數量要和原本一樣")
+      const objects = [...state.objects]
+      service.objects.forEach((i, n) => (objects[i] = docs[n]!))
+      state.setObjects(objects)
+      setError(undefined)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e))
+    }
+  }
+  return (
+    <div className="flex flex-col gap-1.5">
+      <textarea
+        className="h-80 w-full rounded-md border border-v2-border bg-v2-surface p-3 font-mono text-xs leading-5 text-main"
+        spellCheck={false}
+        value={text}
+        onChange={(e) => apply(e.target.value)}
+      />
+      {error ? (
+        <p className="type-meta text-destructive">還沒套用：{error}</p>
+      ) : changedLines.length > 0 ? (
+        <p className="type-meta text-muted-foreground">
+          和範本不同的有 {changedLines.length} 行，部署時照這份建立
+        </p>
+      ) : null}
+    </div>
   )
 }
 
@@ -382,7 +518,6 @@ function VariantB({ item, state }: { item: Item; state: State }) {
         <section className="flex flex-col gap-3">
           <div className="flex items-baseline gap-2">
             <h2 className="flex-1 text-sm font-semibold text-main">設定</h2>
-            <span className="type-meta text-muted-foreground">不改也能部署</span>
           </div>
           <div className="relative">
             <MagnifyingGlassIcon className="absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
@@ -460,7 +595,7 @@ function VariantB({ item, state }: { item: Item; state: State }) {
           ) : null}
         </section>
       </div>
-      <Footer state={state} />
+      <Footer />
     </>
   )
 }
@@ -481,9 +616,6 @@ function VariantC({ item, state }: { item: Item; state: State }) {
             <span className="text-base font-semibold text-main">部署 {item.name}</span>
             <span className="type-meta text-muted-foreground">{item.tagline}</span>
           </div>
-          <span className="type-meta text-muted-foreground">
-            {state.changed.length === 0 ? "全部用預設值" : `調整了 ${state.changed.length} 項`}
-          </span>
           <Button>檢視計畫並部署</Button>
         </div>
       </div>
