@@ -73,8 +73,9 @@ spec:
             description: "The rollout of {{ $labels.kind }} {{ $labels.name }} in {{ $labels.namespace }} made no progress before its deadline. To roll back, open ZEABUR_PUBLIC_URL/projects/{{ $labels.namespace }}/services/{{ $labels.kind }}/{{ $labels.name }}"
         # A rollout succeeded when it started in the last 30 minutes and now every replica runs
         # the current template and is available. A Deployment's rollout starts with a new
-        # ReplicaSet, a StatefulSet's with a new update revision, and a DaemonSet's with a change
-        # of its spec. A rollback to an earlier ReplicaSet or revision does not count.
+        # ReplicaSet, a StatefulSet's with a change of its update revision, and a DaemonSet's with
+        # a change of its spec. A rollback to an earlier ReplicaSet does not count. A rollback of
+        # a StatefulSet or DaemonSet counts, as kube-state-metrics gives no age of a revision.
         - alert: ZeaburDeploySucceeded
           expr: |
             max by (namespace, kind, name) (
@@ -108,6 +109,7 @@ spec:
                   and on (namespace, statefulset) (kube_statefulset_status_observed_generation == kube_statefulset_metadata_generation)
                   and on (namespace, statefulset) (kube_statefulset_status_replicas_updated == kube_statefulset_replicas)
                   and on (namespace, statefulset) (kube_statefulset_status_replicas_ready == kube_statefulset_replicas)
+                  and on (namespace, statefulset) (kube_statefulset_status_replicas_available == kube_statefulset_replicas)
                   and on (namespace, statefulset) (kube_statefulset_status_replicas == kube_statefulset_replicas)
                   and on (namespace, statefulset) (kube_statefulset_replicas > 0),
                   "kind", "StatefulSet", "", ""

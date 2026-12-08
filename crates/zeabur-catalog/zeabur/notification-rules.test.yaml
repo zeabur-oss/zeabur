@@ -137,6 +137,25 @@ tests:
         values: "1x20"
       - series: 'kube_statefulset_status_replicas_ready{namespace="app", statefulset="cache"}'
         values: "1x20"
+      - series: 'kube_statefulset_status_replicas_available{namespace="app", statefulset="cache"}'
+        values: "1x20"
+      # StatefulSet warming is new. Its replica is ready but not yet available (minReadySeconds).
+      - series: 'kube_statefulset_created{namespace="app", statefulset="warming"}'
+        values: "946684800x20"
+      - series: 'kube_statefulset_metadata_generation{namespace="app", statefulset="warming"}'
+        values: "1x20"
+      - series: 'kube_statefulset_status_observed_generation{namespace="app", statefulset="warming"}'
+        values: "1x20"
+      - series: 'kube_statefulset_replicas{namespace="app", statefulset="warming"}'
+        values: "1x20"
+      - series: 'kube_statefulset_status_replicas{namespace="app", statefulset="warming"}'
+        values: "1x20"
+      - series: 'kube_statefulset_status_replicas_updated{namespace="app", statefulset="warming"}'
+        values: "1x20"
+      - series: 'kube_statefulset_status_replicas_ready{namespace="app", statefulset="warming"}'
+        values: "1x20"
+      - series: 'kube_statefulset_status_replicas_available{namespace="app", statefulset="warming"}'
+        values: "0x20"
     alert_rule_test:
       - eval_time: 12m
         alertname: ZeaburDeployFailed
@@ -218,6 +237,8 @@ tests:
         values: "1x45"
       - series: 'kube_statefulset_status_replicas_ready{namespace="app", statefulset="db"}'
         values: "1x45"
+      - series: 'kube_statefulset_status_replicas_available{namespace="app", statefulset="db"}'
+        values: "1x45"
       - series: 'kube_statefulset_created{namespace="app", statefulset="web"}'
         values: "946000000x45"
       - series: 'kube_statefulset_status_update_revision{namespace="app", statefulset="web", revision="web-1"}'
@@ -233,6 +254,8 @@ tests:
       - series: 'kube_statefulset_status_replicas_updated{namespace="app", statefulset="web"}'
         values: "1x20 2x25"
       - series: 'kube_statefulset_status_replicas_ready{namespace="app", statefulset="web"}'
+        values: "1x20 2x25"
+      - series: 'kube_statefulset_status_replicas_available{namespace="app", statefulset="web"}'
         values: "1x20 2x25"
     alert_rule_test:
       - eval_time: 40m
