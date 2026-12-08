@@ -3400,6 +3400,44 @@ export type Citation = {
 }
 
 /**
+ * `status.robustness` of a volume.
+ */
+export type LonghornRobustness = (typeof LonghornRobustness)[keyof typeof LonghornRobustness]
+
+export const LonghornRobustness = {
+  healthy: "healthy",
+  degraded: "degraded",
+  faulted: "faulted",
+  unknown: "unknown",
+} as const
+
+/**
+ * A Longhorn volume and its copies.
+ */
+export type LonghornVolume = {
+  /** The volume or a replica of it that does not read, so the fields above are not known. */
+  errors?: Status[]
+  /** Its name. */
+  name: string
+  /** The `Volume`. */
+  origin: ObjectReference
+  /** The healthy copies, as Longhorn counts them. */
+  readyReplicas: number
+  /**
+   * `spec.numberOfReplicas`: the copies it asks for.
+   * @nullable
+   */
+  replicas?: number | null
+  /** `status.robustness`. */
+  robustness: LonghornRobustness
+  /**
+   * `status.state`: `attached`, `detached` and others.
+   * @nullable
+   */
+  state?: string | null
+}
+
+/**
  * Where one claim's data is.
  */
 export type ClaimStorage = {
@@ -3410,6 +3448,7 @@ export type ClaimStorage = {
   capacity?: string | null
   /** Its name. */
   claim: string
+  longhorn?: LonghornVolume | null
   /**
    * The one node the PersistentVolume's node affinity names, by `kubernetes.io/hostname`.
    * @nullable

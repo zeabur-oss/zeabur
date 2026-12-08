@@ -1,0 +1,34 @@
+[
+  {
+    "rule": "degraded-volume",
+    "severity": "warning",
+    "subject": { "kind": "PersistentVolumeClaim", "name": "data-db-0" },
+    "service": "projects/shop/services/statefulset/db",
+    "message": {
+      "key": "gap.degradedVolume.faulted",
+      "params": { "claim": "data-db-0", "ready": "0", "replicas": "2" }
+    },
+    "fix": {
+      "kind": "plan",
+      "id": "storage.volumeHealth",
+      "params": { "claim": "data-db-0" },
+      "workload": { "kind": "StatefulSet", "name": "db" }
+    }
+  },
+  {
+    "rule": "degraded-volume",
+    "severity": "advice",
+    "subject": { "kind": "PersistentVolumeClaim", "name": "uploads" },
+    "service": "projects/shop/services/deployment/web",
+    "message": {
+      "key": "gap.degradedVolume.degraded",
+      "params": { "claim": "uploads", "ready": "2", "replicas": "3" }
+    },
+    "fix": {
+      "kind": "plan",
+      "id": "storage.volumeHealth",
+      "params": { "claim": "uploads" },
+      "workload": { "kind": "Deployment", "name": "web" }
+    }
+  }
+]

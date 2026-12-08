@@ -4,6 +4,7 @@ import {
   canGrow,
   chosenClass,
   classNamed,
+  copiesOf,
   offeredClasses,
   placementOf,
   type ProjectStorage,
@@ -94,5 +95,24 @@ describe("placement", () => {
     expect(placementOf({ ...claim, volume: "pvc-1" }, localPath)).toEqual({ kind: "pinned" })
     expect(placementOf(claim, localPath)).toEqual({ kind: "firstUse" })
     expect(placementOf(claim, undefined)).toBeUndefined()
+  })
+})
+
+describe("copies", () => {
+  const volume = {
+    origin: { apiVersion: "longhorn.io/v1beta2", kind: "Volume", name: "pvc-1" },
+    name: "pvc-1",
+    robustness: "degraded" as const,
+    replicas: 3,
+    readyReplicas: 2,
+  }
+
+  test("a Longhorn volume gives its usable copies and the copies it asks for", () => {
+    expect(copiesOf({ ...claim, longhorn: volume })).toEqual({ ready: 2, wanted: 3 })
+  })
+
+  test("a claim off Longhorn, or one Longhorn does not know, gives none", () => {
+    expect(copiesOf(claim)).toBeUndefined()
+    expect(copiesOf({ ...claim, longhorn: { ...volume, robustness: "unknown" } })).toBeUndefined()
   })
 })

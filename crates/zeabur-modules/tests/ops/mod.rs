@@ -2,10 +2,12 @@
 
 use std::collections::BTreeMap;
 
+use k8s_openapi::api::core::v1::PersistentVolume;
 use serde::Deserialize;
 use serde_json::{Value, from_value, to_value};
 use zeabur_graph::{ObjectKey, OwnerGraph, Snapshot};
-use zeabur_modules::{backups, cloudnative_pg, k8up, network_policy, velero};
+use zeabur_kube::DynamicObject;
+use zeabur_modules::{backups, cloudnative_pg, k8up, longhorn, network_policy, velero};
 use zeabur_test_support::fixtures::{Fixture, FixtureOp, run_op};
 
 /// Runs a case through the operation it names.
@@ -19,6 +21,7 @@ pub(crate) fn run(fixture: &Fixture) -> Result<Value, String> {
         NetworkGaps::NAME => run_op::<NetworkGaps>(fixture),
         Backups::NAME => run_op::<Backups>(fixture),
         BackupGaps::NAME => run_op::<BackupGaps>(fixture),
+        LonghornGaps::NAME => run_op::<LonghornGaps>(fixture),
         other => Err(format!("{}: no runner for operation {other}", fixture.name)),
     }
 }
@@ -219,5 +222,54 @@ impl FixtureOp for BackupGaps {
             installed,
             |_| None,
         ))
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct LonghornGapsParams {
+    namespace: String,
+}
+
+struct LonghornGaps;
+
+impl FixtureOp for LonghornGaps {
+    const NAME: &'static str = "modules.longhornGaps";
+    type Params = LonghornGapsParams;
+
+    fn run(input: &[Value], params: Self::Params) -> Result<Value, String> {
+        let volumes = longhorn::volumes(
+            &objects::<DynamicObject>(input, "Volume", "longhorn.io")?,
+            &objects::<DynamicObject>(input, "Replica", "longhorn.io")?,
+        );
+        let persistent_volumes = objects::<PersistentVolume>(input, "PersistentVolume", "v1")?;
+        let mut snapshot = Snapshot {
+            namespace: params.namespace.clone(),
+            ..Snapshot::default()
+        };
+        for kind in ["Deployment", "StatefulSet", "PersistentVolumeClaim"] {
+            for object in of_kind(input, kind) {
+                snapshot.insert(object.clone()).map_err(|e| e.to_string())?;
+            }
+        }
+        let project = zeabur_graph::project(&snapshot);
+        let mut claims = Vec::new();
+        for claim in &snapshot.persistent_volume_claims {
+            let name = claim.metadata.name.clone().unwrap_or_default();
+            let bound = claim.spec.as_ref().and_then(|s| s.volume_name.as_deref());
+            let Some(volume) = persistent_volumes
+                .iter()
+                .find(|pv| bound.is_some() && pv.metadata.name.as_deref() == bound)
+                .and_then(|pv| longhorn::of_persistent_volume(pv, &volumes))
+            else {
+                continue;
+            };
+            claims.push(longhorn::ClaimVolume {
+                owners: longhorn::claim_owners(&project, &name),
+                claim: name,
+                volume: volume.clone(),
+            });
+        }
+        wire(longhorn::gaps(&params.namespace, &claims))
     }
 }

@@ -1266,6 +1266,8 @@ export const en = {
   "storage.on.moves": "Moves between nodes",
   "storage.canGrow": "Can grow",
   "storage.cannotGrow": "Can't grow",
+  "storage.copies": (ready: number, wanted: number) =>
+    ready >= wanted ? `${wanted} copies of the data` : `${ready} of ${wanted} copies usable`,
   "storage.fixed": (name: string, elsewhere: boolean) =>
     elsewhere
       ? `${name} can't grow a volume. For more room, copy the data to a new volume on a storage class that can grow, then remove this one.`

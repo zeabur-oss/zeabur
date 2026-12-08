@@ -1,5 +1,6 @@
 //! A project's storage against an in-memory cluster with k3s's local-path class and Longhorn:
-//! the classes a new volume can use, and where each claim's data is.
+//! the classes a new volume can use, where each claim's data is, and how many copies of a Longhorn
+//! volume are healthy.
 
 #[cfg(test)]
 mod tests {
@@ -75,7 +76,66 @@ mod tests {
                     "volumeHandle": "pvc-replicated"}}}))
             .unwrap(),
         ]);
+        for (plural, kind) in [("volumes", "Volume"), ("replicas", "Replica")] {
+            state.served.push(ServedResource::readable(
+                "longhorn.io",
+                "v1beta2",
+                plural,
+                kind,
+                true,
+            ));
+        }
+        state.dynamic.push(
+            from_value(
+                json!({"apiVersion": "longhorn.io/v1beta2", "kind": "Volume",
+                "metadata": {"name": "pvc-replicated", "namespace": "longhorn-system"},
+                "spec": {"numberOfReplicas": 3},
+                "status": {"state": "attached", "robustness": "degraded"}}),
+            )
+            .unwrap(),
+        );
+        for (name, failed) in [("r-1", ""), ("r-2", ""), ("r-3", "2026-12-08T01:00:00Z")] {
+            state.dynamic.push(
+                from_value(
+                    json!({"apiVersion": "longhorn.io/v1beta2", "kind": "Replica",
+                    "metadata": {"name": name, "namespace": "longhorn-system",
+                        "labels": {"longhornvolume": "pvc-replicated"}},
+                    "spec": {"active": true, "healthyAt": "2026-12-08T00:00:00Z",
+                        "failedAt": failed}}),
+                )
+                .unwrap(),
+            );
+        }
         MemoryCluster::new(state)
+    }
+
+    fn uses_files(cluster: &MemoryCluster) {
+        cluster.update(|s| {
+            s.objects.get_mut("shop").unwrap().deployments.push(
+                from_value(json!({
+                    "metadata": {"name": "web", "namespace": "shop"},
+                    "spec": {"selector": {"matchLabels": {"app": "web"}},
+                        "template": {"metadata": {"labels": {"app": "web"}},
+                            "spec": {"containers": [{"name": "web", "image": "nginx"}],
+                            "volumes": [{"name": "files",
+                                "persistentVolumeClaim": {"claimName": "files"}}]}}}
+                }))
+                .unwrap(),
+            );
+        });
+    }
+
+    async fn degraded_volume_gaps(cluster: &MemoryCluster) -> (Vec<Value>, Value) {
+        let (status, body) = send(&app(cluster), "GET", "/api/v1/projects/shop/gaps", None).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let gaps = body["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|g| g["rule"] == "degraded-volume")
+            .cloned()
+            .collect();
+        (gaps, body["errors"].clone())
     }
 
     async fn storage(cluster: &MemoryCluster) -> Value {
@@ -130,6 +190,71 @@ mod tests {
         let replicated = claims["files"];
         assert_eq!(replicated["pinned"], false);
         assert!(replicated.get("node").is_none());
+    }
+
+    #[tokio::test]
+    async fn a_longhorn_claim_shows_its_healthy_copies() {
+        let body = storage(&cluster()).await;
+        let files = body["claims"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|c| c["claim"] == "files")
+            .unwrap();
+        let longhorn = &files["longhorn"];
+        assert_eq!(longhorn["robustness"], "degraded");
+        assert_eq!(
+            (&longhorn["readyReplicas"], &longhorn["replicas"]),
+            (&json!(2), &json!(3))
+        );
+        assert_eq!(body["errors"], json!([]));
+    }
+
+    #[tokio::test]
+    async fn a_person_who_may_not_read_longhorn_sees_the_volume_without_its_details() {
+        let cluster = cluster();
+        cluster.update(|s| {
+            s.forbidden_namespaces.insert("longhorn-system".to_owned());
+        });
+        let body = storage(&cluster).await;
+        let files = body["claims"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|c| c["claim"] == "files")
+            .unwrap();
+        assert_eq!(files["volume"], "pvc-replicated");
+        assert!(files.get("longhorn").is_none());
+        assert_eq!(body["errors"], json!([]));
+    }
+
+    #[tokio::test]
+    async fn a_degraded_volume_is_a_gap_on_the_service_that_mounts_it() {
+        let cluster = cluster();
+        uses_files(&cluster);
+        let (gaps, _) = degraded_volume_gaps(&cluster).await;
+        let [gap] = gaps.as_slice() else {
+            panic!("one gap for the one service that mounts the degraded volume: {gaps:?}");
+        };
+        assert_eq!(gap["severity"], "advice");
+        assert_eq!(gap["subject"]["name"], "files");
+        assert_eq!(gap["fix"]["id"], "storage.volumeHealth");
+        assert_eq!(gap["fix"]["workload"]["name"], "web");
+    }
+
+    #[tokio::test]
+    async fn a_person_who_may_not_read_longhorn_gets_no_volume_gap_and_no_error() {
+        let cluster = cluster();
+        uses_files(&cluster);
+        cluster.update(|s| {
+            s.forbidden_namespaces.insert("longhorn-system".to_owned());
+        });
+        let (gaps, errors) = degraded_volume_gaps(&cluster).await;
+        assert_eq!(gaps, Vec::<Value>::new());
+        assert!(
+            !errors.to_string().contains("longhorn"),
+            "a refused Longhorn read is no error: {errors}"
+        );
     }
 
     #[tokio::test]

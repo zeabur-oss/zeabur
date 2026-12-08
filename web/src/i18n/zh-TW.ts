@@ -1167,6 +1167,8 @@ export const zhTW: Messages = {
   "storage.on.moves": "可在節點間移動",
   "storage.canGrow": "可以擴充",
   "storage.cannotGrow": "不能擴充",
+  "storage.copies": (ready: number, wanted: number) =>
+    ready >= wanted ? `資料存 ${wanted} 份` : `${wanted} 份資料中 ${ready} 份可用`,
   "storage.fixed": (name: string, elsewhere: boolean) =>
     elsewhere
       ? `${name} 不能擴充磁碟區。需要更多空間時，先在可擴充的儲存類別上建立新磁碟區，把資料複製過去，再移除此磁碟區。`

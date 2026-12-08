@@ -1,0 +1,4 @@
+description: A StatefulSet's claim on a faulted Longhorn volume is a warning on the StatefulSet; a Deployment's claim on a degraded volume is advice on the Deployment, with its healthy copies; a claim on a healthy volume and one on another driver have no gap.
+operation: modules.longhornGaps
+params:
+  namespace: "shop"
