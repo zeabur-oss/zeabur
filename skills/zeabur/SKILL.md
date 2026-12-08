@@ -69,10 +69,18 @@ file.
    `--force-conflicts` on your own.
 5. Run `zeaburctl doctor --context prod --output json` and report what it says.
 
-To change what you deployed, edit the file you applied and go through steps 3 to 5 again. For an
-object you did not deploy, write a file with its `apiVersion`, `kind`, `metadata.name`,
-`metadata.namespace` (the project) and only the fields you change, and apply it without `--field-manager zeabur`: server-side apply removes the
-fields a manager owned and left out of its new file.
+To change what you deployed, edit the file you applied and go through steps 3 to 5 again.
+
+To change an object you did not deploy, patch only the fields you change; a patch never removes
+the fields it leaves out. Show the person the patch and the server's dry run of it, and after their
+yes run the same command without `--dry-run`:
+
+```sh
+kubectl patch deployment api --namespace shop --context prod --type merge --patch-file replicas.yaml --dry-run=server -o yaml
+```
+
+Don't apply a partial file with `kubectl apply --server-side`: server-side apply removes the fields
+its manager owned and left out.
 
 ## Stop and ask
 
