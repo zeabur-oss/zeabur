@@ -171,7 +171,7 @@ fn by_manager(entries: &[ManagedFieldsEntry]) -> BTreeMap<(&str, &str), Fields> 
 /// version of each other manager's entry and keeps that version [smd-update], so the two tries of
 /// one manager are always in the same version. Only the writer's own entry can change version.
 ///
-/// A manager whose entry is gone may have been merged into [`ANCIENT_CHANGES`] of its version:
+/// A manager whose entry is gone may have been merged into `ancient-changes` of its version:
 /// what that entry holds was not taken, because a write takes a field from every manager before
 /// the merge.
 ///
