@@ -394,22 +394,33 @@ pub fn rolled_out(workload: Workload<'_>) -> bool {
 ///
 /// A Deployment's controller measures `spec.progressDeadlineSeconds` and then reports
 /// `ProgressDeadlineExceeded`, which fails [`readiness::deployment`]. A StatefulSet or DaemonSet
-/// has no deadline, so it stalls once one of its pods has not been ready for
-/// [`readiness::PROGRESS_DEADLINE`] ([`readiness::unready_past_deadline`]). `ZeaburDeployFailed`
-/// in Zeabur's notification rules is the same rule in PromQL.
+/// has no deadline, so it stalls when a rollout is in progress and one of its pods has not been
+/// ready for [`readiness::PROGRESS_DEADLINE`] ([`readiness::unready_past_deadline`]). A rollout
+/// of a StatefulSet is in progress while its update revision is not its current revision, and of
+/// a DaemonSet while not every node runs the updated pod. `ZeaburDeployFailed` in Zeabur's
+/// notification rules is the same rule in PromQL.
 #[must_use]
 pub fn stalled(snapshot: &Snapshot, workload: Workload<'_>) -> bool {
-    match workload {
-        Workload::Deployment(object) => readiness::deployment(object).status == Status::Failed,
-        Workload::StatefulSet(_) | Workload::DaemonSet(_) => snapshot.now.is_some_and(|now| {
+    let rolling = match workload {
+        Workload::Deployment(object) => {
+            return readiness::deployment(object).status == Status::Failed;
+        }
+        Workload::StatefulSet(object) => object.status.as_ref().is_some_and(|status| {
+            status.update_revision.is_some() && status.update_revision != status.current_revision
+        }),
+        Workload::DaemonSet(object) => object.status.as_ref().is_some_and(|status| {
+            status.updated_number_scheduled.unwrap_or_default() < status.desired_number_scheduled
+        }),
+        Workload::Job(_) | Workload::CronJob(_) => false,
+    };
+    rolling
+        && snapshot.now.is_some_and(|now| {
             snapshot
                 .pods
                 .iter()
                 .filter(|pod| crate::pods::belongs(snapshot, workload, pod))
                 .any(|pod| readiness::unready_past_deadline(pod, now))
-        }),
-        Workload::Job(_) | Workload::CronJob(_) => false,
-    }
+        })
 }
 
 /// The stage of `workload` in `snapshot`.

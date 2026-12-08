@@ -546,6 +546,48 @@ mod tests {
         }
     }
 
+    #[test]
+    fn a_rolled_out_stateful_set_or_daemon_set_whose_pod_goes_unready_is_not_stuck() {
+        let now: zeabur_kube::k8s_openapi::jiff::Timestamp =
+            "2026-12-08T12:00:00Z".parse().unwrap();
+        let pod = |owner: &str| -> Pod {
+            typed(
+                json!({"metadata": {"name": "db-0", "creationTimestamp": "2026-12-01T00:00:00Z",
+                    "ownerReferences": [{"apiVersion": "apps/v1", "kind": owner, "name": "db",
+                        "uid": "u", "controller": true}]},
+                "status": {"phase": "Running", "conditions": [{"type": "Ready",
+                    "status": "False", "lastTransitionTime": "2026-12-08T11:30:00Z"}]}}),
+            )
+        };
+        let stateful_set: StatefulSet = typed(json!({"metadata": {"name": "db", "generation": 2},
+            "spec": {"replicas": 1, "serviceName": "db", "selector": {}, "template": {}},
+            "status": {"replicas": 1, "observedGeneration": 2, "updatedReplicas": 1,
+                "currentReplicas": 1, "readyReplicas": 0, "currentRevision": "db-new",
+                "updateRevision": "db-new"}}));
+        let daemon_set: DaemonSet = typed(json!({"metadata": {"name": "db", "generation": 2},
+            "spec": {"selector": {}, "template": {}},
+            "status": {"observedGeneration": 2, "desiredNumberScheduled": 1,
+                "currentNumberScheduled": 1, "updatedNumberScheduled": 1,
+                "numberAvailable": 0, "numberReady": 0, "numberMisscheduled": 0}}));
+        let cases = [
+            (Workload::StatefulSet(&stateful_set), "StatefulSet"),
+            (Workload::DaemonSet(&daemon_set), "DaemonSet"),
+        ];
+        for (workload, owner) in cases {
+            let snapshot = Snapshot {
+                pods: vec![pod(owner)],
+                now: Some(now),
+                ..Snapshot::default()
+            };
+            assert!(!zeabur_graph::stalled(&snapshot, workload), "{owner}");
+            assert_ne!(
+                both_in(&snapshot, workload).1,
+                RolloutStatus::Stuck,
+                "{owner}"
+            );
+        }
+    }
+
     fn deployment(status: &Value) -> Deployment {
         typed(json!({"metadata": {"name": "web", "generation": 3},
             "spec": {"replicas": 2, "progressDeadlineSeconds": 600, "selector": {},

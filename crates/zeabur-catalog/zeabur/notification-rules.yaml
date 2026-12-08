@@ -37,11 +37,13 @@ spec:
             description: "BuildRun {{ $labels.buildrun }} in {{ $labels.namespace }} succeeded."
         # A stalled rollout, as zeabur_graph::stalled states it. A Deployment's controller
         # reports ProgressDeadlineExceeded after its progressDeadlineSeconds (600 by default).
-        # A StatefulSet or DaemonSet has no deadline: it stalls once one of its pods, not being
-        # deleted, has not been ready for 600 s. The pod must have a sample from 10 minutes ago,
-        # so a pod seen only since a gap in the metrics does not count. The uid tells a new pod
-        # from an earlier one of the same name. Zeabur puts its own URL
-        # in place of ZEABUR_PUBLIC_URL.
+        # A StatefulSet or DaemonSet has no deadline: it stalls when a rollout is in progress and
+        # one of its pods, not being deleted, has not been ready for 600 s. A StatefulSet's
+        # rollout is in progress while its update revision is not its current revision, and a
+        # DaemonSet's while not every node runs the updated pod. The pod must have a sample from
+        # 10 minutes ago, so a pod seen only since a gap in the metrics does not count. The uid
+        # tells a new pod from an earlier one of the same name. Zeabur puts its own URL in place
+        # of ZEABUR_PUBLIC_URL.
         - alert: ZeaburDeployFailed
           expr: |
             max by (namespace, kind, name) (
@@ -65,6 +67,24 @@ spec:
                   "kind", "$1", "owner_kind", "(.+)"
                 ),
                 "name", "$1", "owner_name", "(.+)"
+              )
+              and on (namespace, kind, name) (
+                label_replace(
+                  label_replace(
+                    kube_statefulset_status_update_revision
+                    unless on (namespace, statefulset, revision) kube_statefulset_status_current_revision,
+                    "kind", "StatefulSet", "", ""
+                  ),
+                  "name", "$1", "statefulset", "(.+)"
+                )
+                or
+                label_replace(
+                  label_replace(
+                    kube_daemonset_status_updated_number_scheduled < kube_daemonset_status_desired_number_scheduled,
+                    "kind", "DaemonSet", "", ""
+                  ),
+                  "name", "$1", "daemonset", "(.+)"
+                )
               )
             )
             and on (namespace) kube_namespace_labels{label_zeabur_com_project!=""}

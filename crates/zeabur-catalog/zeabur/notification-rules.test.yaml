@@ -91,6 +91,48 @@ tests:
         values: "_x7 0x13"
       - series: 'kube_pod_owner{namespace="app", pod="redo-0", uid="u2", owner_kind="StatefulSet", owner_name="redo", owner_is_controller="true"}'
         values: "_x7 1x13"
+      # StatefulSets db, slow, gone, late and redo and DaemonSet agent are rolling out.
+      # StatefulSet crashed and DaemonSet crashed are not, and their pods never become ready.
+      - series: 'kube_statefulset_status_update_revision{namespace="app", statefulset="db", revision="db-2"}'
+        values: "1x20"
+      - series: 'kube_statefulset_status_current_revision{namespace="app", statefulset="db", revision="db-1"}'
+        values: "1x20"
+      - series: 'kube_statefulset_status_update_revision{namespace="app", statefulset="slow", revision="slow-2"}'
+        values: "1x20"
+      - series: 'kube_statefulset_status_current_revision{namespace="app", statefulset="slow", revision="slow-1"}'
+        values: "1x20"
+      - series: 'kube_statefulset_status_update_revision{namespace="app", statefulset="gone", revision="gone-2"}'
+        values: "1x20"
+      - series: 'kube_statefulset_status_current_revision{namespace="app", statefulset="gone", revision="gone-1"}'
+        values: "1x20"
+      - series: 'kube_statefulset_status_update_revision{namespace="app", statefulset="late", revision="late-2"}'
+        values: "1x20"
+      - series: 'kube_statefulset_status_current_revision{namespace="app", statefulset="late", revision="late-1"}'
+        values: "1x20"
+      - series: 'kube_statefulset_status_update_revision{namespace="app", statefulset="redo", revision="redo-2"}'
+        values: "1x20"
+      - series: 'kube_statefulset_status_current_revision{namespace="app", statefulset="redo", revision="redo-1"}'
+        values: "1x20"
+      - series: 'kube_daemonset_status_updated_number_scheduled{namespace="app", daemonset="agent"}'
+        values: "0x20"
+      - series: 'kube_daemonset_status_desired_number_scheduled{namespace="app", daemonset="agent"}'
+        values: "1x20"
+      - series: 'kube_statefulset_status_update_revision{namespace="app", statefulset="crashed", revision="crashed-1"}'
+        values: "1x20"
+      - series: 'kube_statefulset_status_current_revision{namespace="app", statefulset="crashed", revision="crashed-1"}'
+        values: "1x20"
+      - series: 'kube_pod_status_ready{namespace="app", pod="crashed-0", condition="true"}'
+        values: "0x20"
+      - series: 'kube_pod_owner{namespace="app", pod="crashed-0", owner_kind="StatefulSet", owner_name="crashed", owner_is_controller="true"}'
+        values: "1x20"
+      - series: 'kube_daemonset_status_updated_number_scheduled{namespace="app", daemonset="crashed"}'
+        values: "1x20"
+      - series: 'kube_daemonset_status_desired_number_scheduled{namespace="app", daemonset="crashed"}'
+        values: "1x20"
+      - series: 'kube_pod_status_ready{namespace="app", pod="crashed-x1", condition="true"}'
+        values: "0x20"
+      - series: 'kube_pod_owner{namespace="app", pod="crashed-x1", owner_kind="DaemonSet", owner_name="crashed", owner_is_controller="true"}'
+        values: "1x20"
       # Deployment web passed its progress deadline.
       - series: 'kube_deployment_status_condition{namespace="app", deployment="web", condition="Progressing", status="false"}'
         values: "1x20"
