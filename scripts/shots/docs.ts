@@ -76,7 +76,7 @@ test.describe(() => {
 })
 test("cluster-components", async ({ page, shot }) => {
   await page.goto("/cluster/components", { waitUntil: "networkidle" })
-  await expect(page.locator("#cluster-installed")).toBeVisible()
+  await expect(page.locator('[aria-labelledby="components-catalogue"] li').first()).toBeVisible()
   await shot({
     clip: "main",
     until: '[aria-labelledby="components-catalogue"] section:nth-of-type(2)',
