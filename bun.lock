@@ -60,7 +60,7 @@
     },
     "web": {
       "name": "zeabur-web",
-      "version": "0.3.7",
+      "version": "0.3.8",
       "dependencies": {
         "@base-ui/react": "catalog:",
         "@codemirror/commands": "6.11.2",
