@@ -288,9 +288,9 @@ pub fn detected_helm_releases(components: &[Component], facts: &ClusterFacts) ->
             key.rsplit_once('/')
                 .is_some_and(|(_, name)| charts.contains(name))
                 || release
-                    .chart
-                    .as_ref()
-                    .is_some_and(|chart| charts.contains(chart.name.as_str()))
+                    .charts
+                    .iter()
+                    .any(|chart| charts.contains(chart.name.as_str()))
         })
         .map(|(key, _)| key.clone())
         .collect()

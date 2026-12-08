@@ -300,8 +300,8 @@ fn other_helm_releases(
             Some(HelmReleaseView {
                 namespace: namespace.to_owned(),
                 name: name.to_owned(),
-                chart: release.chart.as_ref().map(|c| c.name.clone()),
-                version: release.chart.as_ref().map(|c| c.version.clone()),
+                chart: release.chart(name).map(|c| c.name.clone()),
+                version: release.chart(name).map(|c| c.version.clone()),
                 status: release.status.clone(),
                 revision: release.revision,
                 managed_by: release.tool,

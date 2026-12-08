@@ -1150,7 +1150,7 @@ async fn releases_and_workloads(
 /// What the workloads of a Helm release say about it.
 #[derive(Default)]
 struct ReleaseMarks {
-    chart: Option<ChartLabel>,
+    charts: Vec<ChartLabel>,
     tool: Tool,
 }
 
@@ -1164,8 +1164,10 @@ fn note_release(marks: &mut BTreeMap<String, ReleaseMarks>, meta: &ObjectMeta) {
         return;
     };
     let entry = marks.entry(format!("{namespace}/{name}")).or_default();
-    if entry.chart.is_none() {
-        entry.chart = label(meta.labels.as_ref(), HELM_CHART_LABEL).and_then(parse_chart_label);
+    if let Some(chart) = label(meta.labels.as_ref(), HELM_CHART_LABEL).and_then(parse_chart_label)
+        && !entry.charts.contains(&chart)
+    {
+        entry.charts.push(chart);
     }
     if let Some(tool @ (Tool::ArgoCd | Tool::Flux)) = detect_tool(meta) {
         entry.tool = tool;
@@ -1202,7 +1204,7 @@ fn helm_releases(
             HelmRelease {
                 status: labels.get("status").cloned().unwrap_or_default(),
                 revision,
-                chart: found.and_then(|m| m.chart.clone()),
+                charts: found.map_or_else(Vec::new, |m| m.charts.clone()),
                 tool: found.map_or_else(Tool::default, |m| m.tool),
             },
         );
@@ -1279,9 +1281,27 @@ mod tests {
         );
         let web = &releases["shop/web"];
         assert_eq!((web.status.as_str(), web.revision), ("deployed", 2));
-        assert_eq!(web.chart.as_ref().map(|c| c.name.as_str()), Some("nginx"));
+        assert_eq!(web.chart("web").map(|c| c.name.as_str()), Some("nginx"));
         assert_eq!(web.tool, Tool::Helm);
         assert!(!releases.contains_key("shop/gone"));
+    }
+
+    #[test]
+    fn a_release_with_dependencies_keeps_every_chart_and_names_none_it_cannot_tell() {
+        let mut marks = BTreeMap::new();
+        note_release(
+            &mut marks,
+            &workload("sec", "runtime", "falcosidekick-0.14.1"),
+        );
+        note_release(&mut marks, &workload("sec", "runtime", "falco-9.2.1"));
+        let releases = helm_releases(vec![record("sec", "runtime", "1", "deployed")], &marks);
+        let runtime = &releases["sec/runtime"];
+        assert_eq!(runtime.charts.len(), 2);
+        assert_eq!(runtime.chart("runtime"), None);
+        assert_eq!(
+            runtime.chart("falco").map(|c| c.version.as_str()),
+            Some("9.2.1")
+        );
     }
 
     #[test]

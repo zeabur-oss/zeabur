@@ -1104,10 +1104,10 @@ mod tests {
             s.facts.helm_releases.insert(
                 "security/certs".to_owned(),
                 zeabur_kube::HelmRelease {
-                    chart: Some(zeabur_model::adapters::provenance::ChartLabel {
+                    charts: vec![zeabur_model::adapters::provenance::ChartLabel {
                         name: "cert-manager".to_owned(),
                         version: "1.19.1".to_owned(),
-                    }),
+                    }],
                     ..zeabur_kube::HelmRelease::default()
                 },
             );
@@ -1139,10 +1139,10 @@ mod tests {
                 zeabur_kube::HelmRelease {
                     status: "deployed".to_owned(),
                     revision: 2,
-                    chart: Some(zeabur_model::adapters::provenance::ChartLabel {
+                    charts: vec![zeabur_model::adapters::provenance::ChartLabel {
                         name: "nginx".to_owned(),
                         version: "18.2.0".to_owned(),
-                    }),
+                    }],
                     tool: zeabur_model::Tool::Helm,
                 },
             );

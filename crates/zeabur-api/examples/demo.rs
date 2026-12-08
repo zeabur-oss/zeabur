@@ -647,10 +647,10 @@ fn state() -> State {
             zeabur_kube::HelmRelease {
                 status: "deployed".to_owned(),
                 revision: 2,
-                chart: Some(zeabur_model::adapters::provenance::ChartLabel {
+                charts: vec![zeabur_model::adapters::provenance::ChartLabel {
                     name: chart.to_owned(),
                     version: version.to_owned(),
-                }),
+                }],
                 tool,
             },
         );

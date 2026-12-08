@@ -944,10 +944,23 @@ pub struct HelmRelease {
     pub status: String,
     /// The `version` label: the revision.
     pub revision: u32,
-    /// The chart, when a workload of the release names it.
-    pub chart: Option<ChartLabel>,
+    /// Every chart the release's workloads name: a chart and its dependencies.
+    pub charts: Vec<ChartLabel>,
     /// The tool that manages the release.
     pub tool: Tool,
+}
+
+impl HelmRelease {
+    /// The chart that was installed: the one named like the release, else the only one the
+    /// workloads name. With several and none named like the release, the installed one is not
+    /// known, as a dependency's workload names its own chart.
+    #[must_use]
+    pub fn chart(&self, release: &str) -> Option<&ChartLabel> {
+        match self.charts.as_slice() {
+            [only] => Some(only),
+            charts => charts.iter().find(|chart| chart.name == release),
+        }
+    }
 }
 
 /// Facts about the whole cluster, for capability detection.
