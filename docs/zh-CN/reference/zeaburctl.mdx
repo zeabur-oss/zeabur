@@ -30,9 +30,11 @@ zeaburctl doctor --context production --output json
 zeaburctl up ./site --project shop --service site
 zeaburctl components export cert-manager
 zeaburctl templates export miniflux --project shop --domain rss.example.com
+zeaburctl plan --project shop --template miniflux --domain rss.example.com
+zeaburctl apply plan.json
 ```
 
-`ui`、`doctor`、`up`、`templates export` 都接受 `--context`。省略时使用 kubeconfig 的当前 context，命令不会修改 kubeconfig。
+`ui`、`doctor`、`up`、`templates export`、`plan`、`apply` 都接受 `--context`。省略时使用 kubeconfig 的当前 context，命令不会修改 kubeconfig。
 
 | 命令 | 结果 | 会修改什么 |
 |---|---|---|
@@ -41,6 +43,8 @@ zeaburctl templates export miniflux --project shop --domain rss.example.com
 | `up` | 将文件夹上传到通过文件夹创建的服务，并开始构建 | 修改该服务的 Build，将文件夹推送到 registry |
 | `components export` | 输出安装 Zeabur Catalog 组件的 manifest 或 Helm 命令 | 不连接集群，不做任何修改 |
 | `templates export` | 输出部署 Zeabur Catalog 模板时写入项目的对象 | 只读取集群来检查模板需要的组件，不做任何修改 |
+| `plan` | 保存项目变更会进行的写入，和网页界面给你看的一样 | 只读取集群，在这台电脑写入 plan 文件 |
+| `apply` | 应用保存的 plan | 把 plan 里的对象写入集群 |
 | `telemetry status` | 显示 `zeaburctl ui` 是否发送事件，以及由哪个设置决定 | 不连接集群，不做任何修改 |
 | `telemetry disable`、`telemetry enable` | 退出或加入体验计划 | 在这台电脑的 `config.yaml` 中写入 `telemetry: false` 或 `true` |
 | `telemetry reset` | 删除 `zeaburctl ui` 为体验计划保存的随机代码 | 不连接集群，不做任何修改 |
@@ -194,6 +198,31 @@ zeaburctl templates export <id> --project <项目> [--domain <域名>] [--cluste
 - 集群缺少模板需要的组件时，命令会在 stderr 中说明，并给出安装这个组件的 `zeaburctl components export` 命令。无法连接集群时，会说明没有检查组件，仍然输出对象。
 
 要让 Coding Agent 这样部署模板，使用[交给 Agent 部署](../deploy/templates.mdx#交给-agent-部署)中的提示。
+
+## `plan` 和 `apply`
+
+```sh
+zeaburctl plan --project <项目> (--template <id> | -f <文件> | --request <文件>) [--domain <域名>] [--set <名称>=<值>]... [-o <文件>] [--output text|json] [--context <名称>]
+zeaburctl apply <文件> [--yes] [--output text|json] [--context <名称>]
+```
+
+`plan` 向 Zeabur 开源版获取一次项目变更会进行的写入，也就是网页界面应用前给你看的那份 plan，并保存为文件，不会写入集群。`apply` 把文件里的写入原样发回去。
+
+| 选项 | 用途 |
+|---|---|
+| `--project` | 项目。必填 |
+| `--template <id>` | 部署 Zeabur Catalog 模板 |
+| `-f <文件>` | 创建 YAML 文件里的对象，每个文档一个；`-` 读取标准输入 |
+| `--request <文件>` | 用 API 的 JSON `PlanRequest` 规划任何变更 |
+| `--domain`、`--set <名称>=<值>` | 模板的域名和字段 |
+| `-o` | plan 保存到哪里，默认 `plan.json` |
+| `--output json` | 以 JSON 输出 API 的响应，供脚本和 Agent 读取 |
+| `--yes` | 不询问直接应用。没有终端时，`apply` 必须加上 |
+
+- plan 会列出每项写入、会被其他工具（Helm、Argo CD、Flux、kubectl）写回去的字段、这次变更的风险和提醒。
+- plan 文件里有你提供的值。自动生成的密码在应用时才生成，不在文件里。不要把文件给别人。
+- plan 之后集群有变动，`apply` 会被拒绝，不会写入任何内容。重新 plan 一次即可。
+- `plan` 和 `apply` 用你的 kubeconfig 运行，只能做你权限范围内的事。
 
 ## `telemetry status`
 

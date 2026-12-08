@@ -18,6 +18,7 @@ mod forward;
 mod in_process;
 mod output;
 mod pack;
+mod plan;
 mod telemetry;
 mod templates;
 mod ui;
@@ -65,6 +66,12 @@ enum Command {
     Components(components::ComponentsArgs),
     /// Print what deploying a Zeabur Catalog template into a project writes.
     Templates(templates::TemplatesArgs),
+    /// Plan a change to a project and save it: the writes it makes, as the web interface shows
+    /// them before it applies. Nothing is written.
+    Plan(plan::PlanArgs),
+    /// Apply a plan `zeaburctl plan` saved: send its writes back unchanged. The server refuses a
+    /// plan that no longer matches the cluster; plan again then.
+    Apply(plan::ApplyArgs),
     /// Manage the ID that zeaburctl ui keeps for the experience program.
     Telemetry(telemetry::TelemetryArgs),
 }
@@ -83,6 +90,8 @@ async fn main() -> ExitCode {
         Command::Up(up_args) => up::run(&up_args).await,
         Command::Components(components_args) => components::run(&components_args).await,
         Command::Templates(templates_args) => templates::run(&templates_args).await,
+        Command::Plan(plan_args) => plan::plan(&plan_args).await,
+        Command::Apply(apply_args) => plan::apply(&apply_args).await,
         Command::Telemetry(telemetry_args) => telemetry::run(&telemetry_args),
     };
     if let Some(check) = check {

@@ -69,19 +69,19 @@ description: 从 Zeabur Catalog 的模板中选择应用，填写域名和必要
 
 ## 交给 Agent 部署
 
-Claude Code 或 Codex 这类 Coding Agent 可以用 `zeaburctl templates export` 替你部署模板。把模板 ID 和项目填进这段提示再粘贴：
+Claude Code 或 Codex 这类 Coding Agent 可以用 `zeaburctl plan` 和 `zeaburctl apply` 替你部署模板，先给你看、再应用，和网页界面是同一套流程。把模板 ID 和项目填进这段提示再粘贴：
 
 ```text
 把 Zeabur Catalog 的模板 <模板> 部署到我集群的项目 <项目>，按照 https://oss.zeabur.com/zh-CN/docs/zeabur/deploy/templates.md 操作。
-先问我要用哪个 kubeconfig context，kubectl、`zeaburctl templates export` 和 `zeaburctl doctor` 都用 --context 指定。zeaburctl 的版本要与我的 Zeabur 开源版相同。
-只部署 `zeaburctl templates export <模板> --project <项目>` 输出的内容。不要自己选择版本或值，也不要自己写 manifest、Compose 文件或 Helm 命令。
-输出中每个 <名称> 占位符的值都要问我。拿到值后再导出一次：<domain> 用 --domain，<clusterIssuer> 用 --cluster-issuer，其他占位符用 --set <名称>=<值>。把这次的输出保存为一个文件，模板只用这个文件部署。
-如果 zeaburctl 提示集群缺少组件，先问我集群适合 helmchart、flux 还是 argocd 哪种 --format，把 `zeaburctl components export <组件> --format <格式>` 输出的内容另存为一个文件，先装好组件。
-每次写入集群前，先给我看 `kubectl diff --server-side -f <文件>` 的结果，等我同意后，再对同一个文件运行 `kubectl apply --server-side -f <文件>`。
+先问我要用哪个 kubeconfig context，每个 zeaburctl 和 kubectl 命令都用 --context 指定。zeaburctl 的版本要与我的 Zeabur 开源版相同。
+只用 `zeaburctl plan --project <项目> --template <模板>` 部署。不要自己选择版本或值，也不要自己写 manifest、Compose 文件或 Helm 命令。
+域名和 plan 要求的每个字段都要问我，拿到值后用 --domain <域名> 和 --set <名称>=<值> 再 plan 一次。
+如果 plan 提示集群缺少组件，先问我集群适合 helmchart、flux 还是 argocd 哪种 --format，把 `zeaburctl components export <组件> --format <格式>` 输出的内容另存为一个文件，给我看 `kubectl diff --server-side -f <文件>` 的结果，等我同意后再运行 `kubectl apply --server-side -f <文件>`。
+把 zeaburctl 输出的 plan 给我看，等我同意后，再运行 `zeaburctl apply plan.json --yes`。
 完成后运行 `zeaburctl doctor --output json`，告诉我结果。
 ```
 
-Agent 需要 zeaburctl、kubectl，以及能连接集群的 kubeconfig。Agent 用你的权限写入，在你同意 diff 之前，集群不会有任何改动。
+Agent 需要 zeaburctl 和能连接集群的 kubeconfig；只有要补装组件时才用到 kubectl。Agent 用你的权限写入，在你同意 plan 之前，集群不会有任何改动。
 
 ## 用 kubectl 完成相同操作
 

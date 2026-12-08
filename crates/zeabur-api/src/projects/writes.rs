@@ -38,7 +38,7 @@ pub(crate) mod preview;
 mod project_deletion;
 mod refusals;
 pub(crate) mod releases;
-pub(crate) mod risk;
+pub mod risk;
 mod secrets;
 pub(crate) mod terminal;
 mod volumes;

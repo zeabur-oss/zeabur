@@ -30,9 +30,11 @@ zeaburctl doctor --context production --output json
 zeaburctl up ./site --project shop --service site
 zeaburctl components export cert-manager
 zeaburctl templates export miniflux --project shop --domain rss.example.com
+zeaburctl plan --project shop --template miniflux --domain rss.example.com
+zeaburctl apply plan.json
 ```
 
-`ui`、`doctor`、`up`、`templates export` 各自接受 `--context`。省略時使用 kubeconfig 的目前 context，指令不會改動 kubeconfig。
+`ui`、`doctor`、`up`、`templates export`、`plan`、`apply` 各自接受 `--context`。省略時使用 kubeconfig 的目前 context，指令不會改動 kubeconfig。
 
 | 指令 | 成果 | 會變更什麼 |
 |---|---|---|
@@ -41,6 +43,8 @@ zeaburctl templates export miniflux --project shop --domain rss.example.com
 | `up` | 把資料夾上傳到從資料夾建立的服務，並開始建置 | 修改該服務的 Build，把資料夾推到 registry |
 | `components export` | 印出安裝 Zeabur Catalog 元件的 manifest 或 Helm 指令 | 不連叢集，什麼都不改 |
 | `templates export` | 印出部署 Zeabur Catalog 範本時寫入專案的物件 | 只讀叢集來檢查範本需要的元件，什麼都不改 |
+| `plan` | 存下專案變更會做的寫入，和網頁介面給你看的一樣 | 只讀取叢集，在這台電腦寫入 plan 檔 |
+| `apply` | 套用存下的 plan | 把 plan 裡的物件寫入叢集 |
 | `telemetry status` | 顯示 `zeaburctl ui` 會不會傳送事件，以及是哪個設定決定的 | 不連叢集，什麼都不改 |
 | `telemetry disable`、`telemetry enable` | 退出或加入體驗計畫 | 在這台電腦的 `config.yaml` 寫入 `telemetry: false` 或 `true` |
 | `telemetry reset` | 刪除 `zeaburctl ui` 為體驗計畫保存的隨機代碼 | 不連叢集，什麼都不改 |
@@ -194,6 +198,31 @@ zeaburctl templates export <id> --project <專案> [--domain <網域>] [--cluste
 - 叢集缺少範本需要的元件時，指令會在 stderr 說明，並寫出安裝這個元件的 `zeaburctl components export` 指令。連不到叢集時，會說沒檢查元件，物件照樣印出。
 
 要讓 Coding Agent 這樣部署範本，用[交給 Agent 部署](../deploy/templates.mdx#交給-agent-部署)裡的提示。
+
+## `plan` 和 `apply`
+
+```sh
+zeaburctl plan --project <專案> (--template <id> | -f <檔案> | --request <檔案>) [--domain <網域>] [--set <名稱>=<值>]... [-o <檔案>] [--output text|json] [--context <名稱>]
+zeaburctl apply <檔案> [--yes] [--output text|json] [--context <名稱>]
+```
+
+`plan` 向 Zeabur 開源版取得一次專案變更會做的寫入，也就是網頁介面套用前給你看的那份 plan，並存成檔案，不會寫入叢集。`apply` 把檔案裡的寫入原樣送回去。
+
+| 選項 | 用途 |
+|---|---|
+| `--project` | 專案。必填 |
+| `--template <id>` | 部署 Zeabur Catalog 範本 |
+| `-f <檔案>` | 建立 YAML 檔裡的物件，每份文件一個；`-` 讀標準輸入 |
+| `--request <檔案>` | 用 API 的 JSON `PlanRequest` 規劃任何變更 |
+| `--domain`、`--set <名稱>=<值>` | 範本的網域和欄位 |
+| `-o` | plan 存到哪裡，預設 `plan.json` |
+| `--output json` | 以 JSON 印出 API 的回應，給腳本和 Agent 讀 |
+| `--yes` | 不詢問直接套用。沒有終端機時，`apply` 一定要加 |
+
+- plan 會列出每筆寫入、會被其他工具（Helm、Argo CD、Flux、kubectl）寫回去的欄位、這次變更的風險和提醒。
+- plan 檔裡有你給的值。自動產生的密碼在套用時才產生，不在檔案裡。檔案別給別人。
+- plan 之後叢集有變動，`apply` 會被拒絕，什麼都不會寫入。重新 plan 一次就好。
+- `plan` 和 `apply` 用你的 kubeconfig 執行，只能做你權限內的事。
 
 ## `telemetry status`
 

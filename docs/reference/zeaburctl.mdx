@@ -30,9 +30,11 @@ zeaburctl doctor --context production --output json
 zeaburctl up ./site --project shop --service site
 zeaburctl components export cert-manager
 zeaburctl templates export miniflux --project shop --domain rss.example.com
+zeaburctl plan --project shop --template miniflux --domain rss.example.com
+zeaburctl apply plan.json
 ```
 
-`ui`, `doctor`, `up`, and `templates export` each accept `--context`. If omitted, they use the current context in kubeconfig. The commands don't modify kubeconfig.
+`ui`, `doctor`, `up`, `templates export`, `plan`, and `apply` each accept `--context`. If omitted, they use the current context in kubeconfig. The commands don't modify kubeconfig.
 
 | Command | Result | What it changes |
 |---|---|---|
@@ -41,6 +43,8 @@ zeaburctl templates export miniflux --project shop --domain rss.example.com
 | `up` | Uploads a folder to a service created from a folder and starts a build | Updates the service's Build and pushes the folder to the registry |
 | `components export` | Prints manifests or Helm commands to install Zeabur Catalog components | Doesn't connect to the cluster or change anything |
 | `templates export` | Prints the objects that deploying a Zeabur Catalog template into a project writes | Reads the cluster only to check the components the template needs; changes nothing |
+| `plan` | Saves the writes of a change to a project, as the web interface shows them | Reads only; writes the plan file on this computer |
+| `apply` | Applies a saved plan | Writes the plan's objects to the cluster |
 | `telemetry status` | Shows whether `zeaburctl ui` sends events, and which setting decides it | Doesn't connect to the cluster or change anything |
 | `telemetry disable`, `telemetry enable` | Leaves or joins the experience program | Writes `telemetry: false` or `true` to `config.yaml` on this computer |
 | `telemetry reset` | Deletes the random ID that `zeaburctl ui` keeps for the experience program | Doesn't connect to the cluster or change anything |
@@ -194,6 +198,31 @@ Prints, as YAML for `kubectl diff --server-side` and `kubectl apply --server-sid
 - If the cluster lacks a component the template needs, the command says so on stderr and names the `zeaburctl components export` command that installs it. If the cluster can't be reached, it says the components weren't checked and prints the objects anyway.
 
 To have a coding agent deploy a template this way, use the prompt in [Deploy with an agent](../deploy/templates.mdx#deploy-with-an-agent).
+
+## `plan` and `apply`
+
+```sh
+zeaburctl plan --project <project> (--template <id> | -f <file> | --request <file>) [--domain <domain>] [--set <name>=<value>]... [-o <file>] [--output text|json] [--context <name>]
+zeaburctl apply <file> [--yes] [--output text|json] [--context <name>]
+```
+
+`plan` asks Zeabur OSS for the writes of a change to a project, the same plan the web interface shows before it applies, and saves it to a file. Nothing is written. `apply` sends that file's writes back unchanged.
+
+| Option | Purpose |
+|---|---|
+| `--project` | The project. Required |
+| `--template <id>` | Deploy a Zeabur Catalog template |
+| `-f <file>` | Create the objects of a YAML file, one per document; `-` reads standard input |
+| `--request <file>` | Plan any change, as a JSON `PlanRequest` of the API |
+| `--domain`, `--set <name>=<value>` | The template's domain and fields |
+| `-o` | Where to save the plan. Defaults to `plan.json` |
+| `--output json` | Print the API's answer as JSON, for scripts and agents |
+| `--yes` | Apply without asking. Without a terminal, `apply` needs it |
+
+- The plan lists each write, the fields another tool (Helm, Argo CD, Flux, kubectl) writes back, how much the change can hurt, and its warnings.
+- The plan file holds the values you gave. Generated passwords are made at apply and are not in it. Keep it private.
+- If the cluster changed since the plan, `apply` is refused and writes nothing. Plan again.
+- `plan` and `apply` act with your kubeconfig, so they can do only what your permissions allow.
 
 ## `telemetry status`
 

@@ -69,19 +69,19 @@ After you apply the changes, the template's services and databases appear in the
 
 ## Deploy with an agent
 
-A coding agent such as Claude Code or Codex can deploy a template for you with `zeaburctl templates export`. Paste this prompt, with the template ID and the project:
+A coding agent such as Claude Code or Codex can deploy a template for you with `zeaburctl plan` and `zeaburctl apply`, the same review and apply the web interface uses. Paste this prompt, with the template ID and the project:
 
 ```text
 Deploy the Zeabur Catalog template <template> into the project <project> on my cluster. Follow https://oss.zeabur.com/docs/zeabur/deploy/templates.md.
-Ask me which kubeconfig context to use, and pass it with --context to kubectl, `zeaburctl templates export` and `zeaburctl doctor`. Use a zeaburctl of the same version as my Zeabur OSS.
-Deploy only what `zeaburctl templates export <template> --project <project>` prints. Don't choose versions or values, and don't write your own manifests, Compose files or Helm commands.
-Ask me for the value of every <name> placeholder in the output. Export again with <domain> as --domain, <clusterIssuer> as --cluster-issuer and each other placeholder as --set <name>=<value>. Save that output to one file and use only that file for the template.
-If zeaburctl says the cluster lacks a component, ask me which --format fits my cluster: helmchart, flux or argocd. Save what `zeaburctl components export <component> --format <format>` prints to its own file and install it first.
-Before each write to the cluster, show me the output of `kubectl diff --server-side -f <file>` and wait for my go-ahead. Then run `kubectl apply --server-side -f <file>` on the same file.
+Ask me which kubeconfig context to use, and pass it with --context to every zeaburctl and kubectl command. Use a zeaburctl of the same version as my Zeabur OSS.
+Deploy only with `zeaburctl plan --project <project> --template <template>`. Don't choose versions or values, and don't write your own manifests, Compose files or Helm commands.
+Ask me for the domain and for each field the plan asks for, and plan again with --domain <domain> and --set <name>=<value>.
+If the plan says the cluster lacks a component, ask me which --format fits my cluster: helmchart, flux or argocd. Save what `zeaburctl components export <component> --format <format>` prints to its own file, show me `kubectl diff --server-side -f <file>`, and after my go-ahead run `kubectl apply --server-side -f <file>`.
+Show me the plan zeaburctl prints and wait for my go-ahead. Then run `zeaburctl apply plan.json --yes`.
 When you finish, run `zeaburctl doctor --output json` and report what it says.
 ```
 
-The agent needs zeaburctl and kubectl with a kubeconfig for the cluster. It writes with your permissions, and nothing reaches the cluster until you approve the diff.
+The agent needs zeaburctl, and kubectl only to install a missing component, with a kubeconfig for the cluster. It writes with your permissions, and nothing reaches the cluster until you approve the plan.
 
 ## Do the same with kubectl
 
