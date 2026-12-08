@@ -513,8 +513,7 @@ mod tests {
     }
 
     #[test]
-    fn a_new_project_enforces_baseline_warns_restricted_and_has_a_default_account_without_token()
-     {
+    fn a_new_project_enforces_baseline_warns_restricted_and_has_a_default_account_without_token() {
         let plan = create("my-app", None, Some("  My app ")).unwrap();
         let account = plan
             .objects

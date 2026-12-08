@@ -210,10 +210,6 @@ pub struct Service {
     /// Job or CronJob. Whether Keel runs is the cluster's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub image_updates: Option<crate::ImageUpdates>,
-    /// The strictest Pod Security Standards level its pod template meets; absent when it has
-    /// none. Whether the namespace enforces a level is the namespace's.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub pod_security: Option<crate::PodSecurityLevel>,
     /// The user and groups its pods run as; absent when its template sets none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub run_as: Option<crate::RunAs>,

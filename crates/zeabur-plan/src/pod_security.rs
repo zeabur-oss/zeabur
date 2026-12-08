@@ -1,26 +1,26 @@
-//! The planner for Pod Security [k8s-pss]: the level a workload's pods meet.
+//! The planner for Pod Security [k8s-pss]: the settings that make a workload's pods meet a level.
 //!
 //! `restricted` sets, on the pod template, `runAsNonRoot: true` and a
 //! `RuntimeDefault` seccomp profile unless it names a confined one, and on every container
 //! `allowPrivilegeEscalation: false` and `capabilities.drop: [ALL]`; it removes a container's
-//! `runAsNonRoot: false` and `Unconfined` seccomp profile, which would override the pod's. It is
-//! refused when the template still breaks the level afterwards (`runAsUser: 0`, a `hostPath`
-//! volume, an added capability), which only an edit of those fields can change. `baseline`
-//! removes `runAsNonRoot: true` and the dropped `ALL`, which stop an image that runs as root from
+//! `runAsNonRoot: false` and `Unconfined` seccomp profile, which would override the pod's. A
+//! template can still break the level through fields only an edit changes (`runAsUser: 0`, a
+//! `hostPath` volume, an added capability). Zeabur does not check that itself: a project's
+//! Namespace warns at `restricted` (`crate::project`), so the plan's dry run carries
+//! kube-apiserver's warning, which names what still breaks the level. `baseline` removes
+//! `runAsNonRoot: true` and the dropped `ALL`, which stop an image that runs as root from
 //! starting or from using the capabilities a root process expects; it keeps the seccomp profile
 //! and `allowPrivilegeEscalation: false`, which do not.
 //!
-//! A project's Namespace enforces `baseline` (`crate::project`), so either profile is admitted;
-//! an administrator may label it `restricted` to refuse every pod that breaks that level.
+//! A project's Namespace enforces `baseline`, so either profile is admitted; an administrator may
+//! label it `restricted` to refuse every pod that breaks that level.
 //!
 //! [k8s-pss]: https://kubernetes.io/docs/concepts/security/pod-security-standards/
 
-use k8s_openapi::api::core::v1::PodSpec;
 use serde_json::{Map, Value, json};
-use zeabur_graph::pod_security;
 use zeabur_model::{PodSecurityLevel, WorkloadKind, WorkloadRef};
 
-use crate::json::{add, pointer, read_at, remove, replace, test};
+use crate::json::{add, pointer, remove, replace, test};
 use crate::plan::{ErrorKind, PlanError, Planner, error, workload_json, workload_target};
 
 /// A `securityContext` to write: where, and its value before and after.
@@ -234,30 +234,7 @@ impl Planner<'_> {
             });
         }
         self.impact.insert(reference.clone());
-        self.patch(index, operations)?;
-        if profile == PodSecurityLevel::Restricted {
-            let spec: Option<PodSpec> = read_at(&self.current(index), &spec_pointer);
-            let left: Vec<&str> = spec
-                .as_ref()
-                .map_or_else(Vec::new, pod_security::breaches)
-                .iter()
-                .map(|b| b.field)
-                .collect();
-            if !left.is_empty() {
-                return Err(error(
-                    ErrorKind::Conflict,
-                    "not_restricted",
-                    format!(
-                        "{} {} still breaks the restricted level through {}; change those in its \
-                         YAML.",
-                        reference.kind.as_str(),
-                        reference.name,
-                        left.join(", ")
-                    ),
-                ));
-            }
-        }
-        Ok(())
+        self.patch(index, operations)
     }
 }
 

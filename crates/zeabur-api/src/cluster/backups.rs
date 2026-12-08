@@ -1334,8 +1334,9 @@ async fn routes_of(
     Ok(out)
 }
 
-/// The namespace of a copy: a project like a new one, at the Pod Security level of the
-/// original, so its pods run there as they ran in the original.
+/// The namespace of a copy: a project like a new one, enforcing the Pod Security level of the
+/// original, so its pods run there as they ran in the original. It warns at `restricted`, as a new
+/// project does.
 ///
 /// The body of the create is a `Value`: an edge.
 #[expect(
@@ -1358,11 +1359,7 @@ fn copy_namespace(into: &str, source: &Namespace) -> Result<Value, ApiError> {
         .map(String::as_str)
         .and_then(PodSecurityLevel::parse);
     let labels = namespace.metadata.labels.get_or_insert_default();
-    for key in [
-        PodSecurityLevel::ENFORCE,
-        PodSecurityLevel::AUDIT,
-        PodSecurityLevel::WARN,
-    ] {
+    for key in [PodSecurityLevel::ENFORCE, PodSecurityLevel::AUDIT] {
         match enforce {
             Some(level) => {
                 labels.insert(key.to_owned(), level.as_str().to_owned());

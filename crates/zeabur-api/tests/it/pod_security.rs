@@ -1,5 +1,5 @@
-//! Pod Security through the API: a new project enforces `baseline`, a service shows the level
-//! its pods meet, and switching it writes only the service, whatever the project enforces.
+//! Pod Security through the API: a new project enforces `baseline`, and switching a service's
+//! profile writes only the service, whatever the project enforces.
 
 #[cfg(test)]
 mod tests {
@@ -72,7 +72,8 @@ mod tests {
         let (status, project) = send(&app, "GET", "/api/v1/projects/shop", None).await;
         assert_eq!(status, StatusCode::OK, "{project}");
         assert_eq!(
-            project["services"][0]["podSecurity"], "restricted",
+            project["services"][0]["runAs"],
+            json!({"nonRoot": true}),
             "{project}"
         );
 
@@ -91,7 +92,8 @@ mod tests {
         assert_eq!(namespace["podSecurity"], "restricted", "{namespace}");
         let (_, project) = send(&app, "GET", "/api/v1/projects/shop", None).await;
         assert_eq!(
-            project["services"][0]["podSecurity"], "baseline",
+            project["services"][0]["runAs"],
+            serde_json::Value::Null,
             "{project}"
         );
     }

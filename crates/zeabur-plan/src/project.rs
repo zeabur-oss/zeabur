@@ -7,14 +7,14 @@
 //!   `NetworkPolicy` ([`zeabur_model::kernel::isolation`]); without the label, Zeabur cannot tell
 //!   which namespaces the ingress controller and the operators run in. The Pod Security labels
 //!   enforce and audit `baseline` [k8s-psa-labels], whatever the cluster's default, so a new
-//!   project's pods are held to the same level on every cluster: an image that runs as root
-//!   starts, and a pod that reaches the host does not. They warn at `restricted`, so the plan's dry
-//!   run returns kube-apiserver's warning for a workload that breaks it, and a service can be
-//!   made to meet it (the `pod_security` module). kube-apiserver refuses the Namespace (`409 AlreadyExists`) if the
-//!   name was taken since the plan, which refuses a name that exists when it plans. It also writes
-//!   the `default` `ServiceAccount` with `automountServiceAccountToken: false`, so a pod that names
-//!   no ServiceAccount gets no token. A workload that calls the Kubernetes API names a
-//!   ServiceAccount of its own.
+//!   project's pods are held to the same level on every cluster: an image that runs as root starts,
+//!   and a pod that reaches the host does not. They warn at `restricted`, so the plan's dry run
+//!   returns kube-apiserver's warning for a workload that breaks it, and a service can be made to
+//!   meet it (the `pod_security` module). kube-apiserver refuses the Namespace (`409
+//!   AlreadyExists`) if the name was taken since the plan, which refuses a name that exists when it
+//!   plans. It also writes the `default` `ServiceAccount` with `automountServiceAccountToken:
+//!   false`, so a pod that names no ServiceAccount gets no token. A workload that calls the
+//!   Kubernetes API names a ServiceAccount of its own.
 //! - **Adopting** adds one label, `zeabur.com/project: "true"`; **letting go** removes it. Nothing
 //!   else on the Namespace changes, and nothing in it: a namespace that is no longer adopted keeps
 //!   every object, and is only no longer shown as a project.

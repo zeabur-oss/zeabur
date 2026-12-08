@@ -19,7 +19,6 @@ mod network;
 mod owners;
 mod ownership;
 pub mod placement;
-pub mod pod_security;
 mod pods;
 mod project;
 mod restart;

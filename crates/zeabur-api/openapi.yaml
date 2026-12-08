@@ -20532,8 +20532,9 @@ components:
     RunAs:
       type: object
       description: |-
-        The user and groups a workload's pods run as: its first container's security context, else
-        the pod's. An absent user or group is the image's.
+        The user and groups a workload's pods run as, and whether the kubelet checks that the user is
+        not root: its first container's security context, else the pod's. An absent user or group is
+        the image's.
       properties:
         fsGroup:
           type:
@@ -20547,6 +20548,11 @@ components:
           - "null"
           format: int64
           description: "`runAsGroup`."
+        nonRoot:
+          type:
+          - boolean
+          - "null"
+          description: "`runAsNonRoot`: the kubelet refuses to start a container whose user is root."
         user:
           type:
           - integer
@@ -21121,13 +21127,6 @@ components:
               description: |-
                 Whether Keel moves it to new images, and which policies its images allow; absent for a
                 Job or CronJob. Whether Keel runs is the cluster's.
-            - type: "null"
-          podSecurity:
-            oneOf:
-            - $ref: "#/components/schemas/PodSecurityLevel"
-              description: |-
-                The strictest Pod Security Standards level its pod template meets; absent when it has
-                none. Whether the namespace enforces a level is the namespace's.
             - type: "null"
           pods:
             type: array

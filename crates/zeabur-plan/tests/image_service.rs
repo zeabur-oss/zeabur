@@ -11,7 +11,6 @@
 mod tests {
     use serde_json::{Value, json};
     use zeabur_graph::Snapshot;
-    use zeabur_graph::pod_security::level;
     use zeabur_model::PodSecurityLevel;
     use zeabur_plan::{
         Change, ClusterFacts, EnvValueFrom, HostPort, ImageServiceChange, Input, Plan, PlanError,
@@ -282,16 +281,29 @@ mod tests {
         );
     }
 
-    /// Strict and Compatible pods meet their level; neither mounts the service account's token.
+    /// Strict pods run as non-root and drop every capability, Compatible ones do not; both keep
+    /// the runtime's seccomp profile and no privilege escalation, and neither mounts the service
+    /// account's token.
     #[test]
-    fn each_profile_meets_its_level() {
-        for security in [PodSecurityLevel::Restricted, PodSecurityLevel::Baseline] {
+    fn each_profile_writes_its_settings() {
+        for (security, non_root, capabilities) in [
+            (
+                PodSecurityLevel::Restricted,
+                json!(true),
+                json!({"drop": ["ALL"]}),
+            ),
+            (PodSecurityLevel::Baseline, Value::Null, Value::Null),
+        ] {
             let plan = planned(with(|c| c.security = security), None).unwrap();
             let pod = &created(&plan, "Deployment").unwrap()["spec"]["template"]["spec"];
+            assert_eq!(pod["securityContext"]["runAsNonRoot"], non_root);
             assert_eq!(
-                level(&serde_json::from_value(pod.clone()).unwrap()),
-                security
+                pod["securityContext"]["seccompProfile"]["type"],
+                "RuntimeDefault"
             );
+            let container = &pod["containers"][0]["securityContext"];
+            assert_eq!(container["allowPrivilegeEscalation"], false);
+            assert_eq!(container["capabilities"], capabilities);
             assert_eq!(pod["automountServiceAccountToken"], false);
         }
     }
@@ -317,8 +329,9 @@ mod tests {
             "until nc -z -w 2 db 5432; do sleep 2; done"
         );
         assert_eq!(
-            level(&serde_json::from_value(pod.clone()).unwrap()),
-            PodSecurityLevel::Restricted
+            pod["initContainers"][0]["securityContext"],
+            json!({"allowPrivilegeEscalation": false, "capabilities": {"drop": ["ALL"]},
+                   "runAsNonRoot": true, "runAsUser": 65534})
         );
     }
 

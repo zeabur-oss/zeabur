@@ -1,10 +1,10 @@
-// A service's security profile, Strict or Compatible: the Pod Security Standards level its pods
-// meet (`restricted`, `baseline`). The server writes the pod settings of each.
+// A service's security profile, Strict or Compatible: the settings of the Pod Security Standards
+// level (`restricted`, `baseline`). The server writes them; Kubernetes says, in the plan's review,
+// what the result still breaks.
 import type { Schemas } from "@/api/client"
 
 type Change = Schemas.Change
-export type Level = Schemas.PodSecurityLevel
-export type Profile = Exclude<Level, "privileged">
+export type Profile = Exclude<Schemas.PodSecurityLevel, "privileged">
 
 export const profiles: readonly Profile[] = ["restricted", "baseline"]
 

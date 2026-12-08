@@ -871,6 +871,7 @@ mod tests {
             .expect("the new project");
         assert_eq!(labels["zeabur.com/project"], "true");
         assert_eq!(labels["pod-security.kubernetes.io/enforce"], "baseline");
+        assert_eq!(labels["pod-security.kubernetes.io/warn"], "restricted");
         let (_, found) = send(&app, "GET", "/api/v1/cluster/backups", None).await;
         assert_eq!(found["restores"][0]["into"], "shop-copy");
 

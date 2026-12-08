@@ -9,16 +9,16 @@ import { providerState, type ProviderState } from "@/lib/status"
 type Change = Schemas.Change
 type ProjectBackups = Schemas.ProjectBackups
 type Schedule = Schemas.BackupSchedule
-type Service = Pick<Schemas.Service, "runAs" | "podSecurity">
+type Service = Pick<Schemas.Service, "runAs">
 
 /** Who K8up's backup and prune pods run as: the service's own user. */
 export type BackupUser = Schemas.BackupUser
 
 /** Root only when the service may run as root itself: it sets user 0, or it sets no user and
- * does not meet the restricted level. */
+ * does not ask the kubelet to refuse root (`runAsNonRoot`). */
 export function backupUser(service: Service): BackupUser {
-  const { user, group, fsGroup } = service.runAs ?? {}
-  if (user === 0 || (user == null && service.podSecurity !== "restricted")) return { type: "root" }
+  const { user, group, fsGroup, nonRoot } = service.runAs ?? {}
+  if (user === 0 || (user == null && !nonRoot)) return { type: "root" }
   return {
     type: "user",
     ...(user == null ? {} : { user }),
