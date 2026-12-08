@@ -638,6 +638,23 @@ fn state() -> State {
         "kube-system/traefik".to_owned(),
         "https://%{KUBERNETES_API}%/static/charts/traefik-41.6.101+up41.6.1.tgz".to_owned(),
     );
+    for (key, chart, version, tool) in [
+        ("shop/web", "nginx", "18.2.0", zeabur_model::Tool::Helm),
+        ("ops/grafana", "grafana", "8.5.1", zeabur_model::Tool::Flux),
+    ] {
+        facts.helm_releases.insert(
+            key.to_owned(),
+            zeabur_kube::HelmRelease {
+                status: "deployed".to_owned(),
+                revision: 2,
+                chart: Some(zeabur_model::adapters::provenance::ChartLabel {
+                    name: chart.to_owned(),
+                    version: version.to_owned(),
+                }),
+                tool,
+            },
+        );
+    }
     facts
         .api_services
         .insert("v1beta1.metrics.k8s.io".to_owned());
