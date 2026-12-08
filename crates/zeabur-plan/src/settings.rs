@@ -1139,6 +1139,20 @@ impl<'a> Planner<'a> {
             },
             object.clone(),
         );
+        // The working copy keeps an earlier edit's `stringData`, which the server folds into
+        // `data`.
+        if keys == Some(DataKind::Secret)
+            && self
+                .objects
+                .get(index)
+                .is_some_and(|w| !w.operations.is_empty())
+        {
+            return Err(error(
+                ErrorKind::BadRequest,
+                "secret_changed_twice",
+                format!("Secret {name} has two YAML edits; plan them apart."),
+            ));
+        }
         let mut wanted = edited;
         // The namespace is the project's, said or not.
         if let Some(metadata) = wanted.get_mut("metadata").and_then(Value::as_object_mut) {
