@@ -38,8 +38,9 @@ spec:
         # A stalled rollout, as zeabur_graph::stalled states it. A Deployment's controller
         # reports ProgressDeadlineExceeded after its progressDeadlineSeconds (600 by default).
         # A StatefulSet or DaemonSet has no deadline: it stalls once one of its pods, not being
-        # deleted, has not been ready for 600 s. Zeabur puts its own URL in place of
-        # ZEABUR_PUBLIC_URL.
+        # deleted, has not been ready for 600 s. The pod must have a sample from 10 minutes ago,
+        # so a pod seen only since a gap in the metrics does not count. Zeabur puts its own URL
+        # in place of ZEABUR_PUBLIC_URL.
         - alert: ZeaburDeployFailed
           expr: |
             max by (namespace, kind, name) (
@@ -54,8 +55,8 @@ spec:
               label_replace(
                 label_replace(
                   (
-                    (time() - kube_pod_created >= 600)
-                    unless on (namespace, pod) (max_over_time(kube_pod_status_ready{condition="true"}[10m]) == 1)
+                    (kube_pod_status_ready{condition="true"} offset 10m)
+                    unless on (namespace, pod) (max_over_time(kube_pod_status_ready{condition="true"}[11m]) == 1)
                     unless on (namespace, pod) kube_pod_deletion_timestamp
                   )
                   * on (namespace, pod) group_left (owner_kind, owner_name)
@@ -70,17 +71,20 @@ spec:
           annotations:
             summary: "Rollout of {{ $labels.name }} is stuck."
             description: "The rollout of {{ $labels.kind }} {{ $labels.name }} in {{ $labels.namespace }} made no progress before its deadline. To roll back, open ZEABUR_PUBLIC_URL/projects/{{ $labels.namespace }}/services/{{ $labels.kind }}/{{ $labels.name }}"
-        # A rollout succeeded when the workload was made, or its spec changed other than its
-        # replicas, in the last 30 minutes, and now every replica runs the current template
-        # and is available.
+        # A rollout succeeded when it started in the last 30 minutes and now every replica runs
+        # the current template and is available. A Deployment's rollout starts with a new
+        # ReplicaSet, a StatefulSet's with a new update revision, and a DaemonSet's with a change
+        # of its spec. A rollback to an earlier ReplicaSet or revision does not count.
         - alert: ZeaburDeploySucceeded
           expr: |
             max by (namespace, kind, name) (
               label_replace(
                 label_replace(
-                  (
-                    (time() - kube_deployment_created < 1800)
-                    or (changes(kube_deployment_metadata_generation[30m]) > changes(kube_deployment_spec_replicas[30m]))
+                  label_replace(
+                    (time() - kube_replicaset_created < 1800)
+                    * on (namespace, replicaset) group_left (owner_name)
+                    kube_replicaset_owner{owner_kind="Deployment"},
+                    "deployment", "$1", "owner_name", "(.+)"
                   )
                   and on (namespace, deployment) (kube_deployment_status_observed_generation == kube_deployment_metadata_generation)
                   and on (namespace, deployment) (kube_deployment_status_replicas_updated == kube_deployment_spec_replicas)
@@ -96,7 +100,10 @@ spec:
                 label_replace(
                   (
                     (time() - kube_statefulset_created < 1800)
-                    or (changes(kube_statefulset_metadata_generation[30m]) > changes(kube_statefulset_replicas[30m]))
+                    or on (namespace, statefulset) (
+                      (kube_statefulset_status_update_revision unless (kube_statefulset_status_update_revision offset 30m))
+                      and on (namespace, statefulset) (kube_statefulset_status_update_revision offset 30m)
+                    )
                   )
                   and on (namespace, statefulset) (kube_statefulset_status_observed_generation == kube_statefulset_metadata_generation)
                   and on (namespace, statefulset) (kube_statefulset_status_replicas_updated == kube_statefulset_replicas)
