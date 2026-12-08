@@ -336,6 +336,10 @@ async fn objects_written_as_yaml_are_created_as_the_person() {
         problem["at"],
         json!({"change": 0, "field": "metadata.name"})
     );
+    assert_eq!(
+        problem["kubernetes"]["reason"], "AlreadyExists",
+        "{problem}"
+    );
 
     // A kind outside the person's rights is refused by kube-apiserver at the dry run.
     let cron = "apiVersion: batch/v1\nkind: CronJob\nmetadata:\n  name: nightly\nspec:\n  \
