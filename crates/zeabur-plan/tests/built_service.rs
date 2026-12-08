@@ -966,6 +966,13 @@ mod tests {
             .map(|o| &o.write)
     }
 
+    /// The `stringData` a key edit of the Secret `name` writes.
+    fn string_data<'a>(plan: &'a Plan, name: &str) -> &'a serde_json::Map<String, Value> {
+        write(plan, "Secret", name)
+            .and_then(Write::string_data)
+            .expect("the Secret's keys are set")
+    }
+
     /// An image service gets a `Build` of the repository, and its container moves to what the
     /// `Build` pushes, which Keel updates, as for a new Git service.
     #[test]
@@ -1139,11 +1146,7 @@ mod tests {
                    "credentialsRef": {"name": "site-git"}})
         );
         fits_the_crd(build);
-        let Some(Write::MergePatch { body }) = write(&plan, "Secret", "site-git") else {
-            panic!("the Secret is merged");
-        };
-        // "glpat_2", base64.
-        assert_eq!(body["data"]["password"], "Z2xwYXRfMg==");
+        assert_eq!(string_data(&plan, "site-git")["password"], "glpat_2");
 
         let key = repository(
             "https://github.com/acme/site",
@@ -1232,11 +1235,7 @@ mod tests {
             &[secret("site-build-env", "Opaque")],
         )
         .unwrap();
-        let Some(Write::MergePatch { body }) = write(&plan, "Secret", "site-build-env") else {
-            panic!("the variables Secret is merged");
-        };
-        // "npm_2", base64.
-        assert_eq!(body["data"]["NPM_TOKEN"], "bnBtXzI=");
+        assert_eq!(string_data(&plan, "site-build-env")["NPM_TOKEN"], "npm_2");
     }
 
     /// The same settings change nothing for the container that runs the `Build`'s image, but move

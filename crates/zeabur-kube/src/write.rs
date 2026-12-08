@@ -21,6 +21,9 @@
 //!   the object's schema does not know fails the request instead of being dropped silently
 //!   [k8s-validation]. A dry run adds `dryRun=All`, which runs validation and admission without
 //!   persisting [k8s-dry-run].
+//! - The answer is the object as kube-apiserver stored it, or would store it in a dry run. A
+//!   Secret's answer is decoded without its values ([`crate::secrets`]): its `data` keeps the keys,
+//!   each with an empty string.
 //!
 //! [rfc6902]: https://www.rfc-editor.org/rfc/rfc6902
 //! [k8s-ephemeral]: https://kubernetes.io/docs/reference/kubernetes-api/workload-resources/pod-v1/#update-ephemeralcontainers-of-the-specified-pod
@@ -35,7 +38,7 @@ use kube::api::{DynamicObject, Patch, PatchParams};
 use kube::core::Request;
 
 use crate::port::{ClusterError, ObjectTarget, WriteBody, WriteRequest, Written};
-use crate::{names, request};
+use crate::{names, request, secrets};
 
 /// The URL path of `target`'s collection: `/api/v1/…` for the core group,
 /// `/apis/{group}/{version}/…` otherwise; without `namespaces/{namespace}/` for a cluster-scoped
@@ -160,7 +163,12 @@ pub(crate) async fn write(
             .map_err(|e| built_wrong(&e)),
     }?;
     let (body, warnings) = request::send(client, built).await?;
-    let answer: DynamicObject = match serde_json::from_slice(&body) {
+    let decoded = if is_secret(&request.target) {
+        secrets::one(&body)
+    } else {
+        serde_json::from_slice(&body).map_err(|e| ClusterError::Decode(e.to_string()))
+    };
+    let answer: DynamicObject = match decoded {
         Ok(answer) => answer,
         // A deletion that kube-apiserver finished at once answers with a `Status`.
         Err(_status) if matches!(request.body, WriteBody::Delete(_)) => {
@@ -169,7 +177,7 @@ pub(crate) async fn write(
                 ..Written::default()
             });
         }
-        Err(error) => return Err(ClusterError::Decode(error.to_string())),
+        Err(error) => return Err(error),
     };
     if matches!(request.body, WriteBody::Delete(_)) {
         return Ok(Written {
@@ -186,6 +194,10 @@ pub(crate) async fn write(
         object,
         warnings,
     })
+}
+
+fn is_secret(target: &ObjectTarget) -> bool {
+    target.api_version == "v1" && target.plural == "secrets"
 }
 
 fn built_wrong(error: &kube::core::request::Error) -> ClusterError {

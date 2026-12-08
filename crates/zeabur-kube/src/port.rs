@@ -816,7 +816,7 @@ pub struct Written {
     /// The object's `metadata.uid` after the write.
     pub uid: Option<String>,
     /// The object as kube-apiserver answered, with its defaults and admission's changes; `None`
-    /// for a delete.
+    /// for a delete. A Secret has its keys and no values, as [`crate::objects`] reads one.
     ///
     /// Edge: the object is of any kind.
     pub object: Option<WireJson>,

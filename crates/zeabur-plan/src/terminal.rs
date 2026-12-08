@@ -440,6 +440,7 @@ pub fn debug_container_with(
             warnings: Vec::new(),
             raw_after: after,
             fill: None,
+            after_from_dry_run: false,
         }],
         impact: Vec::new(),
         warnings: vec![Warning::DebugContainerStays {
@@ -770,6 +771,7 @@ pub fn tools_pod_with(request: &ToolsPod<'_>, conventions: &Conventions) -> Plan
             warnings: Vec::new(),
             raw_after: body,
             fill: None,
+            after_from_dry_run: false,
         }],
         impact: Vec::new(),
         warnings: vec![Warning::ToolsPod {

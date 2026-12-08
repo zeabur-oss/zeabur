@@ -198,10 +198,12 @@ mod tests {
         );
     }
 
-    /// A Secret's key changes are one merge patch of those keys: the Secret's values are not
-    /// read, and the plan shows none of them.
+    /// A Secret's key changes are one JSON patch that sets `stringData` and removes keys of
+    /// `data`, after a test of the version read. The plan's result and changes come from the
+    /// server's dry run, and the plan shows no value: neither those stored nor those the dry run
+    /// answers.
     #[tokio::test]
-    async fn a_secret_key_edit_is_a_merge_patch_that_reads_no_value() {
+    async fn a_secret_key_edit_shows_the_dry_run_without_values() {
         let cluster = cluster();
         let (planned, writes) = plan_and_apply(
             &cluster,
@@ -212,17 +214,39 @@ mod tests {
         .await;
         assert_eq!(
             writes,
-            [WriteBody::MergePatch(
-                json!({"data": {"password": "aHVudGVyMw==", "user": null}})
-            )]
+            [WriteBody::JsonPatch(json!([
+                {"op": "test", "path": "/metadata/resourceVersion", "value": "13"},
+                {"op": "add", "path": "/stringData", "value": {"password": "hunter3"}},
+                {"op": "remove", "path": "/data/user"}]))]
         );
         assert_eq!(cluster.inspect(|s| s.secret_reads).unwrap(), 0);
-        let shown = planned.to_string();
-        for value in ["aHVudGVyMg==", "hunter2"] {
-            assert!(
-                !shown.contains(value),
-                "the plan shows a value read: {shown}"
-            );
+        let object = &planned["objects"][0];
+        assert_eq!(
+            object["after"]["data"],
+            json!({"password": "(hidden)"}),
+            "{planned}"
+        );
+        assert!(object["after"].get("stringData").is_none(), "{planned}");
+        let changed: Vec<&str> = object["changes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|c| c["path"].as_str())
+            .collect();
+        assert_eq!(changed, ["data.password", "data.user"], "{planned}");
+        // The write carries the value typed, which the apply sends; nothing else shows a value.
+        let mut shown = object.clone();
+        shown.as_object_mut().unwrap().remove("write");
+        let shown = shown.to_string();
+        for value in [
+            "aHVudGVyMg==",
+            "hunter2",
+            "aHVudGVyMw==",
+            "hunter3",
+            "YWRtaW4=",
+            "admin",
+        ] {
+            assert!(!shown.contains(value), "the plan shows a value: {shown}");
         }
     }
 

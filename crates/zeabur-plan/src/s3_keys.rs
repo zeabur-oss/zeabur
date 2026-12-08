@@ -87,7 +87,10 @@ impl Planner<'_> {
             name: name.to_owned(),
         };
         let at = self.working(target, to_json(existing)?);
-        if self.merges.contains_key(&at) || self.fills.contains_key(&at) {
+        if self.merges.contains_key(&at)
+            || self.keys.contains_key(&at)
+            || self.fills.contains_key(&at)
+        {
             return Err(not_alone(name));
         }
         let [values, labels, annotations] =
@@ -138,7 +141,6 @@ impl Planner<'_> {
                 string_data: values,
                 labels,
                 annotations,
-                ..crate::plan::Merge::default()
             },
         );
         Ok(at)
@@ -154,11 +156,6 @@ impl Planner<'_> {
 
     /// Drops the marks of a copy at `index` when `edited` sets or removes a copied key: those
     /// keys are the person's own from now on, so a later rotation leaves them.
-    #[expect(
-        clippy::disallowed_methods,
-        clippy::disallowed_types,
-        reason = "a plan's working object is a Value edited by JSON Patch"
-    )]
     pub(crate) fn detach_s3_keys<'k>(
         &mut self,
         index: usize,
@@ -181,21 +178,9 @@ impl Planner<'_> {
             return Ok(());
         }
         self.claim_marks(index)?;
-        let Some(working) = self.objects.get_mut(index) else {
-            return Ok(());
-        };
-        for field in ["labels", "annotations"] {
-            if let Some(map) = working
-                .current
-                .pointer_mut(&format!("/metadata/{field}"))
-                .and_then(Value::as_object_mut)
-            {
-                map.remove(if field == "labels" { LABEL } else { KEYS });
-            }
-        }
-        let merge = self.merges.entry(index).or_default();
-        merge.labels.insert(LABEL.to_owned(), Value::Null);
-        merge.annotations.insert(KEYS.to_owned(), Value::Null);
+        let keys = self.keys.entry(index).or_default();
+        keys.unmark(&["metadata", "labels", LABEL]);
+        keys.unmark(&["metadata", "annotations", KEYS]);
         Ok(())
     }
 

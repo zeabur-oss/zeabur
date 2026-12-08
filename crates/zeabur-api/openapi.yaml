@@ -17550,8 +17550,8 @@ components:
             - patch
       - type: object
         description: |-
-          An RFC 7386 JSON Merge Patch that sets or removes keys of a Secret without reading the
-          Secret: it tests nothing, so the last write to a key wins.
+          An RFC 7386 JSON Merge Patch that copies keys into a Secret without reading the Secret:
+          it tests nothing, so the last write to a key wins.
         required:
         - body
         - type
@@ -17559,8 +17559,8 @@ components:
           body:
             type: object
             description: |-
-              The patch: `data` (`{key: base64 or null}`), `stringData` for keys the apply fills
-              in, and the labels and annotations it sets or removes.
+              The patch: `stringData` for the keys the apply fills in, and the labels and
+              annotations it sets.
           type:
             type: string
             enum:

@@ -457,13 +457,19 @@ mod tests {
                 {"op": "set", "key": "ACCESS_KEY_ID", "value": "mine"},
                 {"op": "set", "key": "ACCESS_SECRET_KEY", "value": "my-secret"}]}]});
         applied(&app, "/api/v1/projects/shop", &typed).await;
-        let encoded = |text: &str| json!(base64::engine::general_purpose::STANDARD.encode(text));
+        let operations = last_patch(&cluster);
         assert_eq!(
-            last_merge_patch(&cluster),
-            json!({"data": {"ACCESS_KEY_ID": encoded("mine"),
-                            "ACCESS_SECRET_KEY": encoded("my-secret")},
-                   "metadata": {"labels": {"zeabur.com/s3-destination": null},
-                                "annotations": {"zeabur.com/s3-destination-keys": null}}})
+            operations.get(1..),
+            Some(
+                &[
+                    json!({"op": "add", "path": "/stringData",
+                           "value": {"ACCESS_KEY_ID": "mine", "ACCESS_SECRET_KEY": "my-secret"}}),
+                    json!({"op": "remove",
+                           "path": "/metadata/annotations/zeabur.com~1s3-destination-keys"}),
+                    json!({"op": "remove", "path": "/metadata/labels/zeabur.com~1s3-destination"}),
+                ][..]
+            ),
+            "{operations:?}"
         );
     }
 
@@ -488,9 +494,19 @@ mod tests {
         assert_eq!(after["metadata"]["labels"], json!({}), "{planned}");
         assert_eq!(
             after["data"],
-            json!({"ACCESS_KEY_ID": "(hidden)"}),
+            json!({"ACCESS_KEY_ID": "(hidden)", "ACCESS_SECRET_KEY": "(hidden)",
+                   "RESTIC_PASSWORD": "(hidden)"}),
             "{planned}"
         );
+        assert!(after.get("stringData").is_none(), "{planned}");
+        let data_changes: Vec<&str> = planned["objects"][0]["changes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|c| c["path"].as_str())
+            .filter(|p| p.starts_with("data."))
+            .collect();
+        assert_eq!(data_changes, ["data.ACCESS_KEY_ID"], "{planned}");
     }
 
     #[tokio::test]
@@ -518,6 +534,15 @@ mod tests {
             panic!("no merge patch of the Secret: {writes:?}");
         };
         patch.clone()
+    }
+
+    fn last_patch(cluster: &MemoryCluster) -> Vec<Value> {
+        let writes = cluster.inspect(|s| s.writes.clone()).unwrap();
+        let Some(WriteBody::JsonPatch(Value::Array(operations))) = writes.last().map(|w| &w.body)
+        else {
+            panic!("no patch of the Secret: {writes:?}");
+        };
+        operations.clone()
     }
 
     /// A copy is the only change of its Secret in a plan, in either order: a key typed beside

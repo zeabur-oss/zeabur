@@ -455,8 +455,9 @@ pub(crate) async fn plan(
         &state.settings,
     )
     .await?;
-    if creations::creates(&opened) {
-        creations::dry_run(cluster.as_ref(), &project, &mut plan).await?;
+    let creates = creations::creates(&opened);
+    if creates || plan.objects.iter().any(|o| o.after_from_dry_run) {
+        creations::dry_run(cluster.as_ref(), &project, &mut plan, creates).await?;
     }
     for (index, warnings) in pods::dry_run(cluster.as_ref(), &project, &opened, &plan).await? {
         if let Some(object) = plan.objects.get_mut(index) {

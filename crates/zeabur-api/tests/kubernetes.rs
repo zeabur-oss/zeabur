@@ -782,22 +782,16 @@ mod tests {
         Api::namespaced_with(admin.clone(), ns, &resource)
     }
 
-    /// A person who may `list` and `patch` a Secret but not `get` it can set and remove one key,
-    /// and the other keys stay: a key change is a merge patch of that key, which reads nothing. The
-    /// plan shows no value read from the cluster, and a YAML edit of that Secret is refused with
-    /// the denied `get`. A ConfigMap's keys edit the same way.
-    ///
-    /// `list` and `watch` return a Secret's values as `get` does [k8s-rbac-secrets], so a Role with
-    /// `list` and `patch` but not `get` is the person who cannot read them.
-    ///
-    /// [k8s-rbac-secrets]: https://kubernetes.io/docs/concepts/security/rbac-good-practices/#listing-secrets
+    /// A person sets and removes one key of a Secret, and the other keys stay. The plan's result
+    /// is the server's dry run of the write, which shows every key and no value. A ConfigMap's keys
+    /// edit the same way.
     #[tokio::test]
     #[ignore = "needs a disposable cluster"]
-    async fn a_secret_the_person_cannot_read_keeps_its_keys() {
+    async fn a_secret_key_change_keeps_the_other_keys_and_shows_no_value() {
         let (sandbox, app) = project_as(
             "zeabur-keys",
             json!([{"apiGroups": [""], "resources": ["secrets", "configmaps"],
-                    "verbs": ["list", "patch"]}]),
+                    "verbs": ["get", "list", "patch"]}]),
         )
         .await;
         let (ns, admin) = (sandbox.namespace().to_owned(), sandbox.admin().clone());
@@ -823,14 +817,25 @@ mod tests {
                 "changes": [{"op": "set", "key": "password", "value": "hunter3"}]}]),
         )
         .await;
-        // The value typed comes back in the write; the one read from the cluster never shows.
-        for value in ["hunter2", "aHVudGVyMg=="] {
-            assert!(!plan.to_string().contains(value), "{value} in {plan}");
+        // The value typed comes back in the write; no other value shows.
+        let mut shown = plan["objects"][0].clone();
+        shown.as_object_mut().unwrap().remove("write");
+        for value in [
+            "hunter2",
+            "aHVudGVyMg==",
+            "hunter3",
+            "aHVudGVyMw==",
+            "admin",
+            "YWRtaW4=",
+        ] {
+            assert!(!shown.to_string().contains(value), "{value} in {plan}");
         }
         assert_eq!(
-            plan["objects"][0]["after"]["data"]["password"], "(hidden)",
+            shown["after"]["data"],
+            json!({"password": "(hidden)", "token": "(hidden)", "user": "(hidden)"}),
             "{plan}"
         );
+        assert!(shown["after"].get("stringData").is_none(), "{plan}");
         planned_and_applied(
             &app,
             &ns,
@@ -843,22 +848,6 @@ mod tests {
             secret.data["data"],
             json!({"password": "aHVudGVyMw==", "user": "YWRtaW4="})
         );
-
-        let yaml_edit = json!({"changes": [{"op": "edit",
-            "resource": {"group": "", "version": "v1", "resource": "secrets"}, "name": "db",
-            "yaml": "apiVersion: v1\nkind: Secret\nmetadata: {name: db, labels: {tier: data}}\n\
-                     type: Opaque\ndata:\n  password: bmV3\n"}]});
-        let (status, body) = post(&app, &format!("/api/v1/projects/{ns}/plan"), &yaml_edit).await;
-        assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
-        assert_eq!(body["denied"]["verb"], json!("get"), "{body}");
-        let (status, body) = call(
-            &app,
-            "GET",
-            &format!("/api/v1/projects/{ns}/objects/core/v1/secrets/db"),
-        )
-        .await;
-        assert_eq!(status, StatusCode::FORBIDDEN);
-        assert!(!body.contains("YWRtaW4="), "a refusal carries no value");
 
         let (status, body) = plan_and_apply(
             &app,

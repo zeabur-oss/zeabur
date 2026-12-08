@@ -1,0 +1,22 @@
+{
+  "objects": [
+    {
+      "changes": [],
+      "write": {
+        "operations": [
+          {
+            "op": "test",
+            "path": "/metadata/resourceVersion",
+            "value": "5"
+          },
+          {
+            "op": "remove",
+            "path": "/data/password"
+          }
+        ],
+        "type": "patch"
+      }
+    }
+  ],
+  "warnings": []
+}

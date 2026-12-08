@@ -2121,8 +2121,8 @@ export type PlannedWrite =
     }
   | {
       /**
-       * The patch: `data` (`{key: base64 or null}`), `stringData` for keys the apply fills
-       * in, and the labels and annotations it sets or removes.
+       * The patch: `stringData` for the keys the apply fills in, and the labels and
+       * annotations it sets.
        */
       body: { [key: string]: unknown }
       type: "mergePatch"

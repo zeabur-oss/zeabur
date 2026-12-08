@@ -493,6 +493,90 @@ mod tests {
         );
     }
 
+    /// kube-apiserver folds a Secret's `stringData` into `data` and keeps no `stringData`. A plan
+    /// reads the Secret after a key change from the answer to a dry run, so that answer is already
+    /// folded, and holds no value.
+    #[tokio::test]
+    #[ignore = "needs a disposable cluster"]
+    async fn a_dry_run_answers_string_data_folded_into_data_without_values() {
+        use base64::Engine as _;
+        use k8s_openapi::api::core::v1::Secret;
+
+        let sandbox = Sandbox::new(
+            "zeabur-string-data",
+            json!([{"apiGroups": [""], "resources": ["secrets"],
+                    "verbs": ["get", "create", "patch"]}]),
+        )
+        .await;
+        let target = ObjectTarget {
+            api_version: "v1".to_owned(),
+            kind: "Secret".to_owned(),
+            plural: "secrets".to_owned(),
+            namespace: sandbox.namespace().to_owned(),
+            name: "db".to_owned(),
+        };
+        let encoded = |value: &str| base64::engine::general_purpose::STANDARD.encode(value);
+        let created = sandbox
+            .user()
+            .write(&WriteRequest {
+                target: target.clone(),
+                body: WriteBody::Create(json!({"apiVersion": "v1", "kind": "Secret",
+                    "metadata": {"name": "db"}, "data": {"user": encoded("admin-value")}})),
+                dry_run: false,
+            })
+            .await
+            .expect("create the Secret");
+        let patch = |dry_run| WriteRequest {
+            target: target.clone(),
+            body: WriteBody::JsonPatch(json!([
+                {"op": "test", "path": "/metadata/resourceVersion",
+                 "value": created.resource_version.clone().unwrap()},
+                {"op": "add", "path": "/stringData", "value": {"password": "hunter2-value"}}
+            ])),
+            dry_run,
+        };
+
+        let answer = sandbox
+            .user()
+            .write(&patch(true))
+            .await
+            .expect("dry run")
+            .object
+            .expect("the Secret as it would be");
+        assert_eq!(answer["data"], json!({"password": "", "user": ""}));
+        assert_eq!(answer.get("stringData"), None, "{answer}");
+        let text = answer.to_string();
+        for value in ["hunter2-value", "admin-value"] {
+            assert!(
+                !text.contains(value) && !text.contains(&encoded(value)),
+                "{text}"
+            );
+        }
+        let secrets = sandbox.user_api::<Secret>();
+        let stored = secrets.get("db").await.expect("read after the dry run");
+        assert_eq!(
+            stored
+                .data
+                .unwrap_or_default()
+                .into_keys()
+                .collect::<Vec<_>>(),
+            ["user"]
+        );
+
+        sandbox.user().write(&patch(false)).await.expect("write");
+        let stored = secrets.get("db").await.expect("read after the write");
+        assert_eq!(stored.string_data, None);
+        let data = stored.data.unwrap_or_default();
+        assert_eq!(
+            data.get("password").map(|v| v.0.as_slice()),
+            Some(&b"hunter2-value"[..])
+        );
+        assert_eq!(
+            data.get("user").map(|v| v.0.as_slice()),
+            Some(&b"admin-value"[..])
+        );
+    }
+
     fn refused<T: std::fmt::Debug>(result: Result<T, ClusterError>) -> bool {
         matches!(result, Err(e) if e.code() == Some(403))
     }
