@@ -35,41 +35,99 @@ spec:
           annotations:
             summary: "Build {{ $labels.build }} succeeded."
             description: "BuildRun {{ $labels.buildrun }} in {{ $labels.namespace }} succeeded."
-        # The Deployment controller gives up on a rollout after
-        # progressDeadlineSeconds (600 by default).
+        # A stalled rollout, as zeabur_graph::stalled states it. A Deployment's controller
+        # reports ProgressDeadlineExceeded after its progressDeadlineSeconds (600 by default).
+        # A StatefulSet or DaemonSet has no deadline: it stalls once one of its pods, not being
+        # deleted, has not been ready for 600 s. Zeabur puts its own URL in place of
+        # ZEABUR_PUBLIC_URL.
         - alert: ZeaburDeployFailed
           expr: |
-            max by (namespace, deployment) (
-              kube_deployment_status_condition{condition="Progressing", status="false"}
-            ) == 1
+            max by (namespace, kind, name) (
+              label_replace(
+                label_replace(
+                  kube_deployment_status_condition{condition="Progressing", status="false"} == 1,
+                  "kind", "Deployment", "", ""
+                ),
+                "name", "$1", "deployment", "(.+)"
+              )
+              or
+              label_replace(
+                label_replace(
+                  (
+                    (time() - kube_pod_created >= 600)
+                    unless on (namespace, pod) (max_over_time(kube_pod_status_ready{condition="true"}[10m]) == 1)
+                    unless on (namespace, pod) kube_pod_deletion_timestamp
+                  )
+                  * on (namespace, pod) group_left (owner_kind, owner_name)
+                  kube_pod_owner{owner_kind=~"StatefulSet|DaemonSet"},
+                  "kind", "$1", "owner_kind", "(.+)"
+                ),
+                "name", "$1", "owner_name", "(.+)"
+              )
+            )
             and on (namespace) kube_namespace_labels{label_zeabur_com_project!=""}
           labels: {zeabur_event: deploy-failed, zeabur_kind: state, severity: warning}
           annotations:
-            summary: "Deployment of {{ $labels.deployment }} failed."
-            description: "The rollout of {{ $labels.deployment }} in {{ $labels.namespace }} passed its progress deadline."
-        # A rollout makes a new ReplicaSet. It succeeded when the
-        # Deployment then runs only up-to-date, available replicas. A
-        # rollback to an earlier ReplicaSet does not count.
+            summary: "Rollout of {{ $labels.name }} is stuck."
+            description: "The rollout of {{ $labels.kind }} {{ $labels.name }} in {{ $labels.namespace }} made no progress before its deadline. To roll back, open ZEABUR_PUBLIC_URL/projects/{{ $labels.namespace }}/services/{{ $labels.kind }}/{{ $labels.name }}"
+        # A rollout succeeded when the workload was made, or its spec changed other than its
+        # replicas, in the last 30 minutes, and now every replica runs the current template
+        # and is available.
         - alert: ZeaburDeploySucceeded
           expr: |
-            max by (namespace, deployment) (
+            max by (namespace, kind, name) (
               label_replace(
-                (time() - kube_replicaset_created < 1800)
-                * on (namespace, replicaset) group_left (owner_name)
-                kube_replicaset_owner{owner_kind="Deployment"},
-                "deployment", "$1", "owner_name", "(.+)"
+                label_replace(
+                  (
+                    (time() - kube_deployment_created < 1800)
+                    or (changes(kube_deployment_metadata_generation[30m]) > changes(kube_deployment_spec_replicas[30m]))
+                  )
+                  and on (namespace, deployment) (kube_deployment_status_observed_generation == kube_deployment_metadata_generation)
+                  and on (namespace, deployment) (kube_deployment_status_replicas_updated == kube_deployment_spec_replicas)
+                  and on (namespace, deployment) (kube_deployment_status_replicas_available == kube_deployment_spec_replicas)
+                  and on (namespace, deployment) (kube_deployment_status_replicas == kube_deployment_spec_replicas)
+                  and on (namespace, deployment) (kube_deployment_spec_replicas > 0),
+                  "kind", "Deployment", "", ""
+                ),
+                "name", "$1", "deployment", "(.+)"
+              )
+              or
+              label_replace(
+                label_replace(
+                  (
+                    (time() - kube_statefulset_created < 1800)
+                    or (changes(kube_statefulset_metadata_generation[30m]) > changes(kube_statefulset_replicas[30m]))
+                  )
+                  and on (namespace, statefulset) (kube_statefulset_status_observed_generation == kube_statefulset_metadata_generation)
+                  and on (namespace, statefulset) (kube_statefulset_status_replicas_updated == kube_statefulset_replicas)
+                  and on (namespace, statefulset) (kube_statefulset_status_replicas_ready == kube_statefulset_replicas)
+                  and on (namespace, statefulset) (kube_statefulset_status_replicas == kube_statefulset_replicas)
+                  and on (namespace, statefulset) (kube_statefulset_replicas > 0),
+                  "kind", "StatefulSet", "", ""
+                ),
+                "name", "$1", "statefulset", "(.+)"
+              )
+              or
+              label_replace(
+                label_replace(
+                  (
+                    (time() - kube_daemonset_created < 1800)
+                    or (changes(kube_daemonset_metadata_generation[30m]) > 0)
+                  )
+                  and on (namespace, daemonset) (kube_daemonset_status_observed_generation == kube_daemonset_metadata_generation)
+                  and on (namespace, daemonset) (kube_daemonset_status_updated_number_scheduled == kube_daemonset_status_desired_number_scheduled)
+                  and on (namespace, daemonset) (kube_daemonset_status_number_available == kube_daemonset_status_desired_number_scheduled)
+                  and on (namespace, daemonset) (kube_daemonset_status_desired_number_scheduled > 0),
+                  "kind", "DaemonSet", "", ""
+                ),
+                "name", "$1", "daemonset", "(.+)"
               )
             )
-            and on (namespace, deployment) (kube_deployment_status_observed_generation == kube_deployment_metadata_generation)
-            and on (namespace, deployment) (kube_deployment_status_replicas_updated == kube_deployment_spec_replicas)
-            and on (namespace, deployment) (kube_deployment_status_replicas_available == kube_deployment_spec_replicas)
-            and on (namespace, deployment) (kube_deployment_status_replicas == kube_deployment_spec_replicas)
-            and on (namespace, deployment) (kube_deployment_spec_replicas > 0)
             and on (namespace) kube_namespace_labels{label_zeabur_com_project!=""}
           labels: {zeabur_event: deploy-succeeded, zeabur_kind: event, severity: info}
           annotations:
-            summary: "{{ $labels.deployment }} is deployed."
-            description: "All replicas of {{ $labels.deployment }} in {{ $labels.namespace }} run the new version."
+            summary: "{{ $labels.name }} is deployed."
+            description: "All replicas of {{ $labels.kind }} {{ $labels.name }} in {{ $labels.namespace }} run the new version: ZEABUR_PUBLIC_URL/projects/{{ $labels.namespace }}/services/{{ $labels.kind }}/{{ $labels.name }}"
         # The kubelet's back-off waiting reason shows only for a moment between two runs
         # on K3s 1.36, so the alert counts restarts, as Zeabur's status light does.
         - alert: ZeaburCrashLooping

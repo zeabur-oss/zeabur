@@ -2,6 +2,7 @@
 # rules.yaml next to this file. ZeaburCrashLooping gets the restart counters of three containers in
 # a project namespace and one in a namespace that is not a project. ZeaburPostgresBackupFailed reads
 # a metric of kube-state-metrics' custom resource state, under the catalog's name for it.
+# ZeaburDeployFailed and ZeaburDeploySucceeded get rollouts of the three workload kinds.
 evaluation_interval: 30s
 rule_files: [rules.yaml]
 tests:
@@ -48,3 +49,142 @@ tests:
             exp_annotations:
               summary: Backup nightly of PostgreSQL db failed.
               description: Backup nightly in app failed.
+  # Rollouts in a project namespace. All objects were made at the start of the clock, except
+  # the Deployments web and api, made long before.
+  - interval: 1m
+    input_series:
+      - series: 'kube_namespace_labels{namespace="app", label_zeabur_com_project="p1"}'
+        values: "1x20"
+      # The pods of StatefulSet db and DaemonSet agent never become ready. The pod of
+      # StatefulSet slow becomes ready after 8 minutes. The pod of StatefulSet gone is not
+      # ready, but is being deleted.
+      - series: 'kube_pod_created{namespace="app", pod="db-0"}'
+        values: "946684800x20"
+      - series: 'kube_pod_status_ready{namespace="app", pod="db-0", condition="true"}'
+        values: "0x20"
+      - series: 'kube_pod_owner{namespace="app", pod="db-0", owner_kind="StatefulSet", owner_name="db", owner_is_controller="true"}'
+        values: "1x20"
+      - series: 'kube_pod_created{namespace="app", pod="agent-x1"}'
+        values: "946684800x20"
+      - series: 'kube_pod_status_ready{namespace="app", pod="agent-x1", condition="true"}'
+        values: "0x20"
+      - series: 'kube_pod_owner{namespace="app", pod="agent-x1", owner_kind="DaemonSet", owner_name="agent", owner_is_controller="true"}'
+        values: "1x20"
+      - series: 'kube_pod_created{namespace="app", pod="slow-0"}'
+        values: "946684800x20"
+      - series: 'kube_pod_status_ready{namespace="app", pod="slow-0", condition="true"}'
+        values: "0x7 1x12"
+      - series: 'kube_pod_owner{namespace="app", pod="slow-0", owner_kind="StatefulSet", owner_name="slow", owner_is_controller="true"}'
+        values: "1x20"
+      - series: 'kube_pod_created{namespace="app", pod="gone-0"}'
+        values: "946684800x20"
+      - series: 'kube_pod_status_ready{namespace="app", pod="gone-0", condition="true"}'
+        values: "0x20"
+      - series: 'kube_pod_deletion_timestamp{namespace="app", pod="gone-0"}'
+        values: "946685400x20"
+      - series: 'kube_pod_owner{namespace="app", pod="gone-0", owner_kind="StatefulSet", owner_name="gone", owner_is_controller="true"}'
+        values: "1x20"
+      # Deployment web passed its progress deadline.
+      - series: 'kube_deployment_status_condition{namespace="app", deployment="web", condition="Progressing", status="false"}'
+        values: "1x20"
+      # Deployment api got a new image after 5 minutes. Deployment scaled only got more replicas.
+      - series: 'kube_deployment_created{namespace="app", deployment="api"}'
+        values: "946000000x20"
+      - series: 'kube_deployment_metadata_generation{namespace="app", deployment="api"}'
+        values: "1x5 2x15"
+      - series: 'kube_deployment_status_observed_generation{namespace="app", deployment="api"}'
+        values: "1x5 2x15"
+      - series: 'kube_deployment_spec_replicas{namespace="app", deployment="api"}'
+        values: "2x20"
+      - series: 'kube_deployment_status_replicas{namespace="app", deployment="api"}'
+        values: "2x20"
+      - series: 'kube_deployment_status_replicas_updated{namespace="app", deployment="api"}'
+        values: "2x20"
+      - series: 'kube_deployment_status_replicas_available{namespace="app", deployment="api"}'
+        values: "2x20"
+      - series: 'kube_deployment_created{namespace="app", deployment="scaled"}'
+        values: "946000000x20"
+      - series: 'kube_deployment_metadata_generation{namespace="app", deployment="scaled"}'
+        values: "1x5 2x15"
+      - series: 'kube_deployment_status_observed_generation{namespace="app", deployment="scaled"}'
+        values: "1x5 2x15"
+      - series: 'kube_deployment_spec_replicas{namespace="app", deployment="scaled"}'
+        values: "1x5 2x15"
+      - series: 'kube_deployment_status_replicas{namespace="app", deployment="scaled"}'
+        values: "1x5 2x15"
+      - series: 'kube_deployment_status_replicas_updated{namespace="app", deployment="scaled"}'
+        values: "1x5 2x15"
+      - series: 'kube_deployment_status_replicas_available{namespace="app", deployment="scaled"}'
+        values: "1x5 2x15"
+      # StatefulSet cache is new and all its replicas are ready.
+      - series: 'kube_statefulset_created{namespace="app", statefulset="cache"}'
+        values: "946684800x20"
+      - series: 'kube_statefulset_metadata_generation{namespace="app", statefulset="cache"}'
+        values: "1x20"
+      - series: 'kube_statefulset_status_observed_generation{namespace="app", statefulset="cache"}'
+        values: "1x20"
+      - series: 'kube_statefulset_replicas{namespace="app", statefulset="cache"}'
+        values: "1x20"
+      - series: 'kube_statefulset_status_replicas{namespace="app", statefulset="cache"}'
+        values: "1x20"
+      - series: 'kube_statefulset_status_replicas_updated{namespace="app", statefulset="cache"}'
+        values: "1x20"
+      - series: 'kube_statefulset_status_replicas_ready{namespace="app", statefulset="cache"}'
+        values: "1x20"
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: ZeaburDeployFailed
+        exp_alerts:
+          - exp_labels:
+              namespace: app
+              kind: Deployment
+              name: web
+              severity: warning
+              zeabur_event: deploy-failed
+              zeabur_kind: state
+            exp_annotations:
+              summary: Rollout of web is stuck.
+              description: The rollout of Deployment web in app made no progress before its deadline. To roll back, open https://zeabur.example.com/projects/app/services/Deployment/web
+          - exp_labels:
+              namespace: app
+              kind: StatefulSet
+              name: db
+              severity: warning
+              zeabur_event: deploy-failed
+              zeabur_kind: state
+            exp_annotations:
+              summary: Rollout of db is stuck.
+              description: The rollout of StatefulSet db in app made no progress before its deadline. To roll back, open https://zeabur.example.com/projects/app/services/StatefulSet/db
+          - exp_labels:
+              namespace: app
+              kind: DaemonSet
+              name: agent
+              severity: warning
+              zeabur_event: deploy-failed
+              zeabur_kind: state
+            exp_annotations:
+              summary: Rollout of agent is stuck.
+              description: The rollout of DaemonSet agent in app made no progress before its deadline. To roll back, open https://zeabur.example.com/projects/app/services/DaemonSet/agent
+      - eval_time: 12m
+        alertname: ZeaburDeploySucceeded
+        exp_alerts:
+          - exp_labels:
+              namespace: app
+              kind: Deployment
+              name: api
+              severity: info
+              zeabur_event: deploy-succeeded
+              zeabur_kind: event
+            exp_annotations:
+              summary: api is deployed.
+              description: "All replicas of Deployment api in app run the new version: https://zeabur.example.com/projects/app/services/Deployment/api"
+          - exp_labels:
+              namespace: app
+              kind: StatefulSet
+              name: cache
+              severity: info
+              zeabur_event: deploy-succeeded
+              zeabur_kind: event
+            exp_annotations:
+              summary: cache is deployed.
+              description: "All replicas of StatefulSet cache in app run the new version: https://zeabur.example.com/projects/app/services/StatefulSet/cache"

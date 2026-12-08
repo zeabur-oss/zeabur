@@ -294,12 +294,12 @@ fn unknown(file: &Component) -> Option<String> {
 /// How to install the component of `file`.
 ///
 /// Each text ends with the objects Zeabur adds to the component ([`zeabur::objects`]) for a
-/// Zeabur that runs in `zeabur_namespace`. Apply them once the component is installed.
+/// Zeabur at `zeabur`. Apply them once the component is installed.
 ///
 /// # Errors
 ///
 /// A component Zeabur cannot install.
-pub fn guide(file: &ComponentFile, zeabur_namespace: &str) -> Result<InstallGuide, InstallError> {
+pub fn guide(file: &ComponentFile, zeabur: zeabur::Site<'_>) -> Result<InstallGuide, InstallError> {
     let component = file.id.as_str();
     let file = &file.declaration;
     let catalogue = |message: String| InstallError::Catalogue(component.to_owned(), message);
@@ -307,7 +307,7 @@ pub fn guide(file: &ComponentFile, zeabur_namespace: &str) -> Result<InstallGuid
         return Err(InstallError::Unknown(component.to_owned(), unknown));
     }
     let rendered = Rendered::new(component, file).map_err(catalogue)?;
-    let zeaburs = zeabur::yaml(component, zeabur_namespace).map_err(catalogue)?;
+    let zeaburs = zeabur::yaml(component, zeabur).map_err(catalogue)?;
     Ok(InstallGuide {
         component: component.to_owned(),
         requires: file
@@ -1087,7 +1087,13 @@ mod tests {
     }
 
     fn guide(component: &str, zeabur_namespace: &str) -> Result<InstallGuide, InstallError> {
-        super::guide(&snapshot().components[component], zeabur_namespace)
+        super::guide(
+            &snapshot().components[component],
+            zeabur::Site {
+                namespace: zeabur_namespace,
+                public_url: "",
+            },
+        )
     }
 
     /// The values written for a chart read back the same, whatever the strings look like.
@@ -1213,7 +1219,10 @@ mod tests {
                 &manifests,
                 &engine::Resolved::default(),
                 &engine::Contributions::default(),
-                "zeabur",
+                zeabur::Site {
+                    namespace: "zeabur",
+                    public_url: "",
+                },
             )
             .unwrap()
             .into_iter()

@@ -35,11 +35,17 @@ fn main() -> Result<(), Box<dyn Error>> {
     let bytes = std::fs::read(file).map_err(|e| format!("{file}: {e}"))?;
     let file: ComponentFile = serde_json::from_slice(&bytes).map_err(|e| format!("{file}: {e}"))?;
     let component = &file.id;
-    let mut text = guide(&file, "zeabur")?
-        .formats
-        .into_iter()
-        .find(|f| f.format == InstallFormat::Helm)
-        .map_or_default(|f| f.text);
+    let mut text = guide(
+        &file,
+        zeabur_catalog::zeabur::Site {
+            namespace: "zeabur",
+            public_url: "",
+        },
+    )?
+    .formats
+    .into_iter()
+    .find(|f| f.format == InstallFormat::Helm)
+    .map_or_default(|f| f.text);
     for arg in given {
         let Some((name, value)) = arg.split_once('=') else {
             return Err(format!("{arg}: not <release>:<path>=<value> or <key>=<value>").into());
