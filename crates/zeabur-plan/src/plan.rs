@@ -47,7 +47,7 @@ use crate::edit::edit_operations;
 use crate::error_pages::shows_maintenance;
 use crate::json::{add, apply_patch, meta_of, pointer, read_at, remove, replace, test};
 use crate::releases::Release;
-use crate::route_backend::{Feature, NewHost, NewRoute, RouteBackend, backend, unsupported};
+use crate::route_backend::{Feature, NewHost, NewRoute, backend, unsupported};
 use crate::rules::{
     EnvEdit, diff, env_entry, managed_code, route_name, tool_name, validate_env, validate_hostname,
 };
@@ -1386,7 +1386,7 @@ impl<'a> Planner<'a> {
             if let Some(route) = self.joinable_http_route(&names, &hostname, Some(parent)) {
                 return gateway.join(self, route.route_name(), route_json(route), &host);
             }
-            return self.new_route(gateway, &new, &host);
+            return gateway.create(self, &new, &host);
         }
         let joins = |i: &Ingress| match certificate {
             None => true,
@@ -1430,7 +1430,7 @@ impl<'a> Planner<'a> {
         {
             return gateway.join(self, route.route_name(), route_json(route), &host);
         }
-        self.new_route(backend(RouteKind::Ingress), &new, &host)
+        backend(RouteKind::Ingress).create(self, &new, &host)
     }
 
     /// The Gateway of a new domain's `HTTPRoute`; without one the domain joins or gets an Ingress.
@@ -1536,16 +1536,6 @@ impl<'a> Planner<'a> {
                 .find(|g| g.namespace == ns && g.name == name)
                 .is_none_or(|g| g.serves(section, hostname))
         })
-    }
-
-    /// Makes route `new` for `host` with `backend`.
-    fn new_route(
-        &mut self,
-        backend: &dyn RouteBackend,
-        new: &NewRoute<'_>,
-        host: &NewHost<'_>,
-    ) -> Result<(), PlanError> {
-        backend.create(self, new, host)
     }
 
     /// Lists `hostname` for HTTPS on Ingress `index`, with the certificate the person chose.
