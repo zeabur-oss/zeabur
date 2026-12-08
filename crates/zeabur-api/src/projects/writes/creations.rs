@@ -14,7 +14,7 @@ use zeabur_kube::{Cluster, ClusterError, ServedResource, WriteRequest};
 use zeabur_model::Gap;
 use zeabur_plan::json::{meta_of, read_at};
 use zeabur_plan::{
-    Change, Plan, PlanRequest, RouteKind, ServedKind, Write, created_object, resolve,
+    Change, Plan, PlanRequest, PlannedObject, RouteKind, ServedKind, Write, created_object, resolve,
 };
 
 use super::refusals::refused;
@@ -160,13 +160,16 @@ pub(super) fn already_exist(objects: &str, project: &str) -> Problem {
 /// ([`zeabur_plan::PlannedObject::answered`]), next to the object as the plan read it. An object
 /// the plan did not read ([`zeabur_plan::PlannedObject::after_from_dry_run`]) is read first. A
 /// Secret is read and answered without its values. A write that takes a field from Helm, Argo CD
-/// or Flux, as the `managedFields` of the answer show, is refused.
+/// or Flux, as the `managedFields` of the answer show, is refused. Discovery is read once, when an
+/// entry of `managedFields` is gone from an answer: an entry of a version no longer served is
+/// dropped, not taken.
 pub(super) async fn dry_run(
     cluster: &dyn Cluster,
     project: &str,
     plan: &mut Plan,
 ) -> Result<(), ApiError> {
     let values = secret_values(plan);
+    let mut served: Option<Vec<ServedResource>> = None;
     for i in 0..plan.objects.len() {
         let Some(object) = plan.objects.get(i) else {
             break;
@@ -190,8 +193,20 @@ pub(super) async fn dry_run(
                     if let Some(answer) = written.object
                         && !matches!(object.write, Write::Delete { .. })
                     {
+                        let gone = PlannedObject::gone_versions(read.as_ref(), &answer);
+                        let unserved = if gone.is_empty() {
+                            Vec::new()
+                        } else {
+                            if served.is_none() {
+                                served = Some(cluster.served_resources().await.map_err(|e| {
+                                    ApiError::from(e.into_problem("the cluster's APIs"))
+                                })?);
+                            }
+                            let served = served.as_deref().unwrap_or_default();
+                            not_served(served, &object.target.plural, gone)
+                        };
                         object
-                            .answered(read.as_ref(), answer)
+                            .answered(read.as_ref(), answer, &unserved)
                             .map_err(super::plan_problem)?;
                     }
                 }
@@ -210,6 +225,18 @@ pub(super) async fn dry_run(
         }
     }
     Ok(())
+}
+
+/// The versions of `versions` at which `served` does not hold the resource `plural`.
+fn not_served(served: &[ServedResource], plural: &str, versions: Vec<String>) -> Vec<String> {
+    versions
+        .into_iter()
+        .filter(|version| {
+            !served
+                .iter()
+                .any(|r| r.resource == plural && r.served_at(version))
+        })
+        .collect()
 }
 
 /// `target` in `project` as the person reads it: a `get`, which reads a Secret without its

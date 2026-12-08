@@ -206,6 +206,7 @@ mod tests {
             kind: kind.to_owned(),
             namespaced,
             verbs: vec!["get".to_owned(), "list".to_owned(), "patch".to_owned()],
+            other_versions: Vec::new(),
         }
     }
 

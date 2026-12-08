@@ -177,11 +177,25 @@ fn by_entry(entries: &[ManagedFieldsEntry]) -> BTreeMap<Entry<'_>, Fields> {
     out
 }
 
+/// The `apiVersion`s of the entries of `read` that are gone from `answer`: the versions to ask
+/// discovery about before [`taken`].
+#[must_use]
+pub fn gone_versions(read: &[ManagedFieldsEntry], answer: &[ManagedFieldsEntry]) -> Vec<String> {
+    let kept = by_entry(answer);
+    let mut versions: Vec<String> = by_entry(read)
+        .into_keys()
+        .filter(|id| !kept.contains_key(id))
+        .map(|id| id.version.to_owned())
+        .collect();
+    versions.sort();
+    versions.dedup();
+    versions
+}
+
 /// The fields a write takes from their managers, one entry per field.
 ///
 /// A field is taken when an entry owns it in `read`, the `managedFields` of the object as read,
-/// and no longer owns it in `answer`, those of the answer to a write in `version`. Managers are
-/// sorted.
+/// and no longer owns it in `answer`, those of the write's answer. Managers are sorted.
 ///
 /// An update compares the objects in the `apiVersion` of each other entry and keeps that version
 /// [smd-update], so the two tries of one entry are always in the same version. An entry that is
@@ -190,8 +204,8 @@ fn by_entry(entries: &[ManagedFieldsEntry]) -> BTreeMap<Entry<'_>, Fields> {
 /// - Lost each field the write took, and then the server dropped it as empty.
 /// - Or the server merged it into `ancient-changes` of its version [k8s-cap-managers]. What that
 ///   entry holds was not taken: a write takes a field from every entry before the merge.
-/// - Or its version is no longer served, and the server dropped it. No entry of that version is
-///   left then, and the write's version is another; such an entry counts as dropped, not taken.
+/// - Or its version is in `unserved`, the versions discovery no longer serves the object at, and
+///   the server dropped it [smd-update]. It counts as dropped, not taken.
 ///
 /// [smd-update]: https://github.com/kubernetes-sigs/structured-merge-diff/blob/master/merge/update.go
 /// [k8s-cap-managers]: https://github.com/kubernetes/kubernetes/blob/master/staging/src/k8s.io/apimachinery/pkg/util/managedfields/internal/capmanagers.go
@@ -199,16 +213,14 @@ fn by_entry(entries: &[ManagedFieldsEntry]) -> BTreeMap<Entry<'_>, Fields> {
 pub fn taken(
     read: &[ManagedFieldsEntry],
     answer: &[ManagedFieldsEntry],
-    version: &str,
+    unserved: &[String],
 ) -> Vec<FieldOwners> {
     let kept = by_entry(answer);
     let mut fields: BTreeMap<String, Vec<String>> = BTreeMap::new();
     for (id, owned) in by_entry(read) {
         let now = match kept.get(&id) {
             Some(now) => Some(now),
-            None if id.version != version && !kept.keys().any(|k| k.version == id.version) => {
-                continue;
-            }
+            None if unserved.iter().any(|v| v == id.version) => continue,
             None => kept
                 .iter()
                 .find(|(k, _)| k.manager == ANCIENT_CHANGES && k.version == id.version)
@@ -288,7 +300,7 @@ mod tests {
                 json!({"f:spec": {"f:ports": {(port): {"f:name": {}}}}}),
             ),
         ];
-        let taken = taken(&read, &answer, V1);
+        let taken = taken(&read, &answer, &[]);
         assert_eq!(
             taken,
             [FieldOwners {
@@ -314,7 +326,7 @@ mod tests {
                 "f:env": {r#"k:{"name":"A"}"#: {".": {}, "f:name": {}, "f:value": {}}}}}),
             ),
         ];
-        let taken = taken(&read, &[], V1);
+        let taken = taken(&read, &[], &[]);
         let paths: Vec<_> = taken.iter().map(|t| t.path.as_str()).collect();
         assert_eq!(
             paths,
@@ -337,7 +349,7 @@ mod tests {
             entry(ANCIENT_CHANGES, json!({"f:spec": {"f:paused": {}}})),
             entry("zeabur", json!({"f:spec": {"f:replicas": {}}})),
         ];
-        let paths: Vec<_> = taken(&read, &answer, V1)
+        let paths: Vec<_> = taken(&read, &answer, &[])
             .into_iter()
             .map(|t| t.path)
             .collect();
@@ -367,19 +379,36 @@ mod tests {
                 json!({"f:metadata": {"f:labels": {"f:tier": {}}}}),
             ),
         ];
-        assert_eq!(taken(&read, &answer, V1), []);
+        assert_eq!(taken(&read, &answer, &[]), []);
     }
 
-    /// Given Argo CD's entry in a version the server no longer serves, when the server drops it
-    /// on a write in another version, then Argo CD loses nothing.
+    /// Given Argo CD's entry in a version discovery no longer serves, when the server drops it on
+    /// a write in another version, then Argo CD loses nothing.
     #[test]
     fn an_entry_of_a_version_no_longer_served_is_dropped_not_taken() {
-        let old = ManagedFieldsEntry {
+        let old = [ManagedFieldsEntry {
             api_version: Some("apps/v1beta1".to_owned()),
             ..entry("argocd-controller", json!({"f:spec": {"f:replicas": {}}}))
-        };
+        }];
         let answer = [entry("zeabur", json!({"f:spec": {"f:paused": {}}}))];
-        assert_eq!(taken(&[old], &answer, V1), []);
+        assert_eq!(gone_versions(&old, &answer), ["apps/v1beta1"]);
+        assert_eq!(taken(&old, &answer, &["apps/v1beta1".to_owned()]), []);
+    }
+
+    /// Given Argo CD's only entry in `v1beta1`, still served, owning only `spec.replicas`, when a
+    /// write in `v1` takes `spec.replicas` and the server drops the empty entry, then Argo CD
+    /// loses it.
+    #[test]
+    fn an_entry_of_a_served_version_the_write_empties_is_taken() {
+        let old = [ManagedFieldsEntry {
+            api_version: Some("apps/v1beta1".to_owned()),
+            ..entry("argocd-controller", json!({"f:spec": {"f:replicas": {}}}))
+        }];
+        let answer = [entry("zeabur", json!({"f:spec": {"f:replicas": {}}}))];
+        let taken = taken(&old, &answer, &[]);
+        assert_eq!(taken.len(), 1);
+        assert_eq!(taken[0].path, "spec.replicas");
+        assert_eq!(taken[0].reappliers, [Reapplier::ArgoCd]);
     }
 
     /// Given a field Helm owns by its parts, when its schema becomes atomic and the answer owns
@@ -391,7 +420,7 @@ mod tests {
             json!({"f:spec": {"f:selector": {"f:app": {}}}}),
         )];
         let answer = [entry("helm", json!({"f:spec": {"f:selector": {}}}))];
-        assert_eq!(taken(&read, &answer, V1), []);
+        assert_eq!(taken(&read, &answer, &[]), []);
     }
 
     #[test]
@@ -401,6 +430,6 @@ mod tests {
             entry("helm", json!({"f:data": {"f:A": {}}})),
             entry("zeabur", json!({"f:data": {"f:B": {}}})),
         ];
-        assert_eq!(taken(&read, &answer, V1), []);
+        assert_eq!(taken(&read, &answer, &[]), []);
     }
 }

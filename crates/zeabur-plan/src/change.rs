@@ -1498,13 +1498,21 @@ pub struct PlannedObject {
 }
 
 impl PlannedObject {
+    /// The `apiVersion`s of the `managedFields` entries of `read` that are gone from `answer`
+    /// ([`crate::fields::gone_versions`]): ask discovery which of them it still serves.
+    #[must_use]
+    pub fn gone_versions(read: Option<&RawObject>, answer: &RawObject) -> Vec<String> {
+        crate::fields::gone_versions(&managed_fields(read), &managed_fields(Some(answer)))
+    }
+
     /// Takes the object before and after the write from kube-apiserver: `read` is the object as
     /// read (`None` for a create), `answer` the answer to a dry run of the write, with the
     /// server's defaults and the changes of admission. Both hold a Secret's keys without values,
     /// so a key the write sets ([`Write::set_keys`]) is compared as changed.
     ///
     /// The fields the write takes from other managers come from the `managedFields` of both
-    /// ([`crate::fields::taken`]). The write is refused when it takes a field from Helm, Argo CD
+    /// ([`crate::fields::taken`]); `unserved` holds the versions of [`Self::gone_versions`] that
+    /// discovery no longer serves. The write is refused when it takes a field from Helm, Argo CD
     /// or Flux, which would restore it.
     ///
     /// # Errors
@@ -1519,17 +1527,12 @@ impl PlannedObject {
         &mut self,
         read: Option<&RawObject>,
         answer: RawObject,
+        unserved: &[String],
     ) -> Result<(), crate::PlanError> {
-        let managed = |object: Option<&RawObject>| {
-            object
-                .map(crate::json::meta_of)
-                .and_then(|m| m.managed_fields)
-                .unwrap_or_default()
-        };
         let owners = crate::fields::taken(
-            &managed(read),
-            &managed(Some(&answer)),
-            &self.target.api_version,
+            &managed_fields(read),
+            &managed_fields(Some(&answer)),
+            unserved,
         );
         for owner in &owners {
             if let Some((manager, tool)) = owner
@@ -2190,4 +2193,14 @@ pub enum HttpOnlyReason {
     /// The hostname is a wildcard, and the issuer is not known to answer DNS-01 challenges,
     /// the only ACME challenge for a wildcard.
     WildcardNeedsDns01,
+}
+
+/// The `managedFields` of `object`; none for `None`.
+fn managed_fields(
+    object: Option<&RawObject>,
+) -> Vec<k8s_openapi::apimachinery::pkg::apis::meta::v1::ManagedFieldsEntry> {
+    object
+        .map(crate::json::meta_of)
+        .and_then(|m| m.managed_fields)
+        .unwrap_or_default()
 }

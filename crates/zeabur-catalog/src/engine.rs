@@ -3527,6 +3527,7 @@ mod tests {
             kind: kind.to_owned(),
             namespaced: true,
             verbs: Vec::new(),
+            other_versions: Vec::new(),
         }
     }
 

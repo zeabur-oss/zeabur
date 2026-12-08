@@ -76,6 +76,8 @@ pub struct ServedResource {
     pub namespaced: bool,
     /// The verbs it supports (`get`, `list`, …).
     pub verbs: Vec<String>,
+    /// The other versions its group serves it at, highest priority first.
+    pub other_versions: Vec<String>,
 }
 
 impl ServedResource {
@@ -95,7 +97,16 @@ impl ServedResource {
             kind: kind.to_owned(),
             namespaced,
             verbs: ["get", "list", "watch"].map(str::to_owned).to_vec(),
+            other_versions: Vec::new(),
         }
+    }
+
+    /// Whether it is served at `api_version` (`apps/v1`, `v1` for the core group).
+    #[must_use]
+    pub fn served_at(&self, api_version: &str) -> bool {
+        let (group, version) = api_version.rsplit_once('/').unwrap_or(("", api_version));
+        group == self.group
+            && (version == self.version || self.other_versions.iter().any(|v| v == version))
     }
 
     /// The resource to read.
@@ -233,7 +244,7 @@ pub(crate) async fn served_resources(
     };
     let mut served: Vec<ServedResource> = groups
         .into_iter()
-        .flat_map(|(preferred, every)| one_version(&preferred, every))
+        .flat_map(|(preferred, every)| one_version(&preferred, &every))
         .collect();
     served.sort();
     Ok(served)
@@ -268,6 +279,7 @@ fn aggregated_group(group: APIGroupDiscovery) -> Option<Group> {
                         .unwrap_or_default(),
                     namespaced: resource.scope.as_deref() == Some("Namespaced"),
                     verbs: resource.verbs,
+                    other_versions: Vec::new(),
                 })
         })
         .collect();
@@ -290,6 +302,7 @@ async fn per_group(client: &kube::Client) -> Result<Vec<Group>, ClusterError> {
                     kind: resource.kind,
                     namespaced: capabilities.scope == Scope::Namespaced,
                     verbs: capabilities.operations,
+                    other_versions: Vec::new(),
                 })
                 .collect();
             (group.preferred_version_or_latest().to_owned(), every)
@@ -300,19 +313,34 @@ async fn per_group(client: &kube::Client) -> Result<Vec<Group>, ClusterError> {
 /// One entry per resource of a group, as kubectl picks it [server-preferred]: the group's
 /// `preferred` version when it serves the resource, else the first version in `every` that does.
 /// `every` holds the group's resources at each of its versions, in kube-rs's order of Kubernetes
-/// version priority (`v1` before `v1beta1`) [version-priority].
+/// version priority (`v1` before `v1beta1`) [version-priority]. Each entry keeps the other
+/// versions that serve it ([`ServedResource::other_versions`]).
 ///
 /// [server-preferred]: https://github.com/kubernetes/client-go/blob/master/discovery/discovery_client.go
 /// [version-priority]: https://kubernetes.io/docs/tasks/extend-kubernetes/custom-resources/custom-resource-definition-versioning/#version-priority
-fn one_version(preferred: &str, every: Vec<ServedResource>) -> Vec<ServedResource> {
-    let (mut chosen, others): (Vec<_>, Vec<_>) =
-        every.into_iter().partition(|r| r.version == preferred);
+fn one_version(preferred: &str, every: &[ServedResource]) -> Vec<ServedResource> {
+    let versions = |resource: &str, chosen: &str| -> Vec<String> {
+        every
+            .iter()
+            .filter(|r| r.resource == resource && r.version != chosen)
+            .map(|r| r.version.clone())
+            .collect()
+    };
+    let (preferred_ones, others): (Vec<_>, Vec<_>) =
+        every.iter().partition(|r| r.version == preferred);
+    let mut chosen: Vec<&ServedResource> = preferred_ones;
     for other in others {
         if !chosen.iter().any(|r| r.resource == other.resource) {
             chosen.push(other);
         }
     }
     chosen
+        .into_iter()
+        .map(|r| ServedResource {
+            other_versions: versions(&r.resource, &r.version),
+            ..r.clone()
+        })
+        .collect()
 }
 
 /// The client for `resource` in `namespace`.
@@ -863,6 +891,14 @@ mod tests {
             kind: kind.to_owned(),
             namespaced: true,
             verbs: vec!["get".to_owned(), "list".to_owned()],
+            other_versions: Vec::new(),
+        }
+    }
+
+    fn also_at(resource: ServedResource, versions: &[&str]) -> ServedResource {
+        ServedResource {
+            other_versions: versions.iter().map(|v| (*v).to_owned()).collect(),
+            ..resource
         }
     }
 
@@ -875,12 +911,21 @@ mod tests {
             served("v1alpha1", "vmrules", "VMRule"),
         ];
         assert_eq!(
-            one_version("v1", every),
+            one_version("v1", &every),
             [
-                served("v1", "vlogs", "VLogs"),
-                served("v1beta1", "vmrules", "VMRule"),
+                also_at(served("v1", "vlogs", "VLogs"), &["v1beta1"]),
+                also_at(served("v1beta1", "vmrules", "VMRule"), &["v1alpha1"]),
             ]
         );
+    }
+
+    #[test]
+    fn a_resource_is_served_at_each_of_its_versions_only() {
+        let vlogs = also_at(served("v1", "vlogs", "VLogs"), &["v1beta1"]);
+        assert!(vlogs.served_at("operator.victoriametrics.com/v1"));
+        assert!(vlogs.served_at("operator.victoriametrics.com/v1beta1"));
+        assert!(!vlogs.served_at("operator.victoriametrics.com/v1alpha1"));
+        assert!(!vlogs.served_at("other.example.com/v1"));
     }
 
     #[test]
@@ -890,8 +935,8 @@ mod tests {
             served("v1beta1", "widgets", "Widget"),
         ];
         assert_eq!(
-            one_version("v1beta1", every),
-            [served("v1beta1", "widgets", "Widget")]
+            one_version("v1beta1", &every),
+            [also_at(served("v1beta1", "widgets", "Widget"), &["v1"])]
         );
     }
 
