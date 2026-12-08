@@ -114,7 +114,7 @@ function Header({ item, subtitle }: { item: Item; subtitle?: string }) {
 function Footer() {
   return (
     <footer className="flex justify-end border-t border-v2-border px-6 py-4">
-      <Button>檢視計畫並部署</Button>
+      <Button>部署</Button>
     </footer>
   )
 }
@@ -140,7 +140,7 @@ function SettingControl({ setting, state }: { setting: Setting; state: State }) 
   const v = state.value(setting)
   const changed = state.changed.includes(setting)
   const option = setting.options?.find((o) => o.value === (v ?? ""))
-  const hint = [setting.hint, option?.note].filter(Boolean).join("。")
+  const hint = setting.hint ?? option?.note
   return (
     <div className="grid grid-cols-1 gap-x-4 gap-y-1.5 py-3 sm:grid-cols-[minmax(0,1fr)_13rem] sm:items-start">
       <div className="flex min-w-0 flex-col gap-0.5">
@@ -358,7 +358,7 @@ function ServicePanel({
               size="sm"
               className="pl-8"
               value={query}
-              placeholder={`在 ${service.name} 裡找，例如 image、probe`}
+              placeholder="搜尋"
               onChange={(e) => setQuery(e.target.value)}
             />
           </div>
@@ -384,7 +384,7 @@ function ServicePanel({
           ) : null}
           {rawHits.length > 0 ? (
             <div className="flex flex-col gap-1.5">
-              <h3 className="type-meta font-medium text-secondary">YAML 裡符合的欄位</h3>
+              <h3 className="type-meta font-medium text-secondary">YAML 中的其他欄位</h3>
               {rawHits.slice(0, 20).map((l) => {
                 const o = state.objects[l.object]!
                 return (
@@ -421,7 +421,7 @@ function ServicePanel({
           ) : null}
           {q !== "" && matched.length === 0 && rawHits.length === 0 ? (
             <p className="type-meta text-muted-foreground">
-              {service.name} 裡沒有符合「{query}」的設定。可以到 YAML 直接改。
+              沒有符合「{query}」的設定
             </p>
           ) : null}
         </>
@@ -467,10 +467,10 @@ function ServiceYaml({
         onChange={(e) => apply(e.target.value)}
       />
       {error ? (
-        <p className="type-meta text-destructive">還沒套用：{error}</p>
+        <p className="type-meta text-destructive">YAML 有錯，還沒套用：{error}</p>
       ) : changedLines.length > 0 ? (
         <p className="type-meta text-muted-foreground">
-          和範本不同的有 {changedLines.length} 行，部署時照這份建立
+          和範本不同的有 {changedLines.length} 行
         </p>
       ) : null}
     </div>
@@ -616,7 +616,7 @@ function VariantC({ item, state }: { item: Item; state: State }) {
             <span className="text-base font-semibold text-main">部署 {item.name}</span>
             <span className="type-meta text-muted-foreground">{item.tagline}</span>
           </div>
-          <Button>檢視計畫並部署</Button>
+          <Button>部署</Button>
         </div>
       </div>
       <div className="grid flex-1 grid-cols-[14rem_minmax(0,1fr)_minmax(0,1fr)] divide-x divide-v2-border">

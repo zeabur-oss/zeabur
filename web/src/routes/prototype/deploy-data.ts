@@ -38,19 +38,19 @@ export const areaLabel: Record<Area, string> = {
   storage: "磁碟",
   resources: "資源",
   replicas: "副本",
-  placement: "放在哪台機器",
+  placement: "節點",
   access: "對外連線",
   other: "其他",
 }
 
 const storageClasses = [
-  { value: "", label: "叢集預設（longhorn）", note: "存 3 份，任一台機器壞了也不會掉資料" },
-  { value: "longhorn-local", label: "longhorn-local", note: "存 1 份，跟著程式放在同一台機器" },
-  { value: "local-path", label: "local-path", note: "直接用機器上的硬碟，最快，但機器壞了資料就沒了" },
+  { value: "", label: "複寫磁碟（longhorn，預設）", note: "資料複寫到多個節點，副本換節點時會跟著移動" },
+  { value: "longhorn-local", label: "本機磁碟（longhorn-local）", note: "較快，但固定在一個節點上，副本只能在該節點執行" },
+  { value: "local-path", label: "本機磁碟（local-path）", note: "最快，但固定在一個節點上，節點壞了資料就沒了" },
 ]
 
 const nodes = [
-  { value: "", label: "任何機器", note: "" },
+  { value: "", label: "任何節點", note: "" },
   { value: "node-1", label: "node-1", note: "4 核，8 GiB 記憶體，還有 2.1 GiB 可用" },
   { value: "node-2", label: "node-2", note: "8 核，16 GiB 記憶體，還有 9.4 GiB 可用" },
 ]
@@ -129,19 +129,19 @@ export const wordpress: Item = {
   ],
   settings: [
     { id: "wp-disk", service: "WordPress", area: "storage", label: "上傳檔案的磁碟", object: 1, path: ["spec", "storageClassName"], options: storageClasses },
-    { id: "wp-size", service: "WordPress", area: "storage", label: "上傳檔案的空間", object: 1, path: ["spec", "resources", "requests", "storage"], hint: "之後可以加大，不能縮小" },
-    { id: "wp-replicas", service: "WordPress", area: "replicas", label: "同時跑幾份", object: 0, path: ["spec", "replicas"], hint: "磁碟只能掛在一台機器，所以多份要換成共用磁碟" },
-    { id: "wp-cpu", service: "WordPress", area: "resources", label: "PHP 保留的 CPU", object: 0, path: ["spec", "template", "spec", "containers", 0, "resources", "requests", "cpu"] },
-    { id: "wp-mem", service: "WordPress", area: "resources", label: "PHP 最多用的記憶體", object: 0, path: ["spec", "template", "spec", "containers", 0, "resources", "limits", "memory"] },
-    { id: "wp-node", service: "WordPress", area: "placement", label: "放在哪台機器", object: 0, path: ["spec", "template", "spec", "nodeSelector", "kubernetes.io/hostname"], options: nodes },
-    { id: "wp-nginx-mem", service: "WordPress", area: "resources", label: "nginx 最多用的記憶體", object: 0, path: ["spec", "template", "spec", "containers", 1, "resources", "limits", "memory"] },
-    { id: "wp-image", service: "WordPress", area: "other", label: "PHP 映像", object: 0, path: ["spec", "template", "spec", "containers", 0, "image"] },
-    { id: "wp-probe", service: "WordPress", area: "other", label: "多久檢查一次 PHP 是否正常", object: 0, path: ["spec", "template", "spec", "containers", 0, "readinessProbe", "periodSeconds"], unit: "秒" },
-    { id: "db-disk", service: "MariaDB", area: "storage", label: "資料庫的磁碟", object: 2, path: ["spec", "storage", "storageClassName"], options: storageClasses, hint: "MariaDB 自己會複製資料，多數人選 longhorn-local" },
-    { id: "db-size", service: "MariaDB", area: "storage", label: "資料庫的空間", object: 2, path: ["spec", "storage", "size"] },
-    { id: "db-replicas", service: "MariaDB", area: "replicas", label: "資料庫幾台", object: 2, path: ["spec", "replicas"], hint: "3 台時，一台壞了另外兩台會接手" },
-    { id: "db-mem", service: "MariaDB", area: "resources", label: "最多用的記憶體", object: 2, path: ["spec", "resources", "limits", "memory"] },
-    { id: "db-node", service: "MariaDB", area: "placement", label: "放在哪台機器", object: 2, path: ["spec", "nodeSelector", "kubernetes.io/hostname"], options: nodes },
+    { id: "wp-size", service: "WordPress", area: "storage", label: "上傳檔案的磁碟大小", object: 1, path: ["spec", "resources", "requests", "storage"], hint: "之後可以擴充，不能縮小" },
+    { id: "wp-replicas", service: "WordPress", area: "replicas", label: "副本數", object: 0, path: ["spec", "replicas"], hint: "這個磁碟只能掛到一個節點，要多個副本得先換成可共用的磁碟" },
+    { id: "wp-cpu", service: "WordPress", area: "resources", label: "PHP 的 CPU 保留量", object: 0, path: ["spec", "template", "spec", "containers", 0, "resources", "requests", "cpu"] },
+    { id: "wp-mem", service: "WordPress", area: "resources", label: "PHP 的記憶體上限", object: 0, path: ["spec", "template", "spec", "containers", 0, "resources", "limits", "memory"] },
+    { id: "wp-node", service: "WordPress", area: "placement", label: "指定節點", object: 0, path: ["spec", "template", "spec", "nodeSelector", "kubernetes.io/hostname"], options: nodes },
+    { id: "wp-nginx-mem", service: "WordPress", area: "resources", label: "nginx 的記憶體上限", object: 0, path: ["spec", "template", "spec", "containers", 1, "resources", "limits", "memory"] },
+    { id: "wp-image", service: "WordPress", area: "other", label: "PHP 映像檔", object: 0, path: ["spec", "template", "spec", "containers", 0, "image"] },
+    { id: "wp-probe", service: "WordPress", area: "other", label: "PHP 健康檢查間隔", object: 0, path: ["spec", "template", "spec", "containers", 0, "readinessProbe", "periodSeconds"], unit: "秒" },
+    { id: "db-disk", service: "MariaDB", area: "storage", label: "資料庫的磁碟", object: 2, path: ["spec", "storage", "storageClassName"], options: storageClasses, hint: "MariaDB 會自行將資料複寫到其他副本，多數人選本機磁碟" },
+    { id: "db-size", service: "MariaDB", area: "storage", label: "資料庫的磁碟大小", object: 2, path: ["spec", "storage", "size"] },
+    { id: "db-replicas", service: "MariaDB", area: "replicas", label: "副本數", object: 2, path: ["spec", "replicas"], hint: "3 個副本時，一個停了另外兩個會接手" },
+    { id: "db-mem", service: "MariaDB", area: "resources", label: "記憶體上限", object: 2, path: ["spec", "resources", "limits", "memory"] },
+    { id: "db-node", service: "MariaDB", area: "placement", label: "指定節點", object: 2, path: ["spec", "nodeSelector", "kubernetes.io/hostname"], options: nodes },
   ],
 }
 
@@ -176,9 +176,9 @@ export const certManager: Item = {
     },
   ],
   settings: [
-    { id: "cm-replicas", service: "cert-manager", area: "replicas", label: "同時跑幾份", object: 0, path: ["valuesContent", "replicaCount"], hint: "多台機器時建議 2" },
-    { id: "cm-mem", service: "cert-manager", area: "resources", label: "最多用的記憶體", object: 0, path: ["valuesContent", "resources", "limits", "memory"] },
-    { id: "cm-node", service: "cert-manager", area: "placement", label: "放在哪台機器", object: 0, path: ["valuesContent", "nodeSelector", "kubernetes.io/hostname"], options: nodes },
+    { id: "cm-replicas", service: "cert-manager", area: "replicas", label: "副本數", object: 0, path: ["valuesContent", "replicaCount"], hint: "有多個節點時建議 2" },
+    { id: "cm-mem", service: "cert-manager", area: "resources", label: "記憶體上限", object: 0, path: ["valuesContent", "resources", "limits", "memory"] },
+    { id: "cm-node", service: "cert-manager", area: "placement", label: "指定節點", object: 0, path: ["valuesContent", "nodeSelector", "kubernetes.io/hostname"], options: nodes },
     { id: "cm-server", service: "憑證簽發者", area: "access", label: "ACME 伺服器", object: 1, path: ["spec", "acme", "server"], options: [
       { value: "https://acme-v02.api.letsencrypt.org/directory", label: "Let's Encrypt", note: "正式憑證" },
       { value: "https://acme-staging-v02.api.letsencrypt.org/directory", label: "Let's Encrypt 測試", note: "瀏覽器不信任，測試時不怕被限流" },
