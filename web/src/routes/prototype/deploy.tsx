@@ -262,20 +262,8 @@ function Control({
   return <Input size="sm" value={text} onChange={(e) => onChange(e.target.value)} />
 }
 
-/** One sentence per service: what it gets, in words, with the person's changes marked. */
-function serviceSummary(item: Item, service: string, state: State) {
-  const of = (area: Area) => item.settings.filter((s) => s.service === service && s.area === area)
-  const parts: string[] = []
-  for (const s of of("storage").filter((s) => s.options)) parts.push(`磁碟 ${optionLabel(s, state.value(s))}`)
-  for (const s of of("replicas")) parts.push(`${state.value(s)} 份`)
-  for (const s of of("resources").filter((s) => /記憶體/.test(s.label)))
-    parts.push(`記憶體上限 ${String(state.value(s)).replace(/(Mi|Gi)$/, " $1B")}`)
-  for (const s of of("placement")) parts.push(optionLabel(s, state.value(s)))
-  return parts.join("，")
-}
-
-// A: the first screen asks only what has no default. Each service says, in one line, what it
-// will get; "調整" opens its settings in place, grouped by area. YAML is the last resort.
+// A: the first screen asks only what has no default. "調整" opens a service's settings in place,
+// one row each. YAML is the last resort.
 function VariantA({ item, state }: { item: Item; state: State }) {
   const [open, setOpen] = useState<string>()
   const [yaml, setYaml] = useState(false)
@@ -304,9 +292,6 @@ function VariantA({ item, state }: { item: Item; state: State }) {
                         {changed > 0 ? <Badge variant="progress">已調整 {changed}</Badge> : null}
                       </span>
                       <span className="type-meta text-secondary">{svc.what}</span>
-                      <span className="type-meta text-muted-foreground">
-                        {serviceSummary(item, svc.name, state)}
-                      </span>
                     </span>
                     <span className="type-meta flex items-center gap-1 text-brand">
                       調整
