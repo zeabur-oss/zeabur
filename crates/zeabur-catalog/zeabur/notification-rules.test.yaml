@@ -81,6 +81,16 @@ tests:
         values: "_x5 0x15"
       - series: 'kube_pod_owner{namespace="app", pod="late-0", owner_kind="StatefulSet", owner_name="late", owner_is_controller="true"}'
         values: "_x5 1x15"
+      # StatefulSet redo replaced its unready pod after 6 minutes with a new pod of the same name,
+      # which is not ready yet either.
+      - series: 'kube_pod_status_ready{namespace="app", pod="redo-0", uid="u1", condition="true"}'
+        values: "0x6"
+      - series: 'kube_pod_owner{namespace="app", pod="redo-0", uid="u1", owner_kind="StatefulSet", owner_name="redo", owner_is_controller="true"}'
+        values: "1x6"
+      - series: 'kube_pod_status_ready{namespace="app", pod="redo-0", uid="u2", condition="true"}'
+        values: "_x7 0x13"
+      - series: 'kube_pod_owner{namespace="app", pod="redo-0", uid="u2", owner_kind="StatefulSet", owner_name="redo", owner_is_controller="true"}'
+        values: "_x7 1x13"
       # Deployment web passed its progress deadline.
       - series: 'kube_deployment_status_condition{namespace="app", deployment="web", condition="Progressing", status="false"}'
         values: "1x20"

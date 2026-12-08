@@ -39,7 +39,8 @@ spec:
         # reports ProgressDeadlineExceeded after its progressDeadlineSeconds (600 by default).
         # A StatefulSet or DaemonSet has no deadline: it stalls once one of its pods, not being
         # deleted, has not been ready for 600 s. The pod must have a sample from 10 minutes ago,
-        # so a pod seen only since a gap in the metrics does not count. Zeabur puts its own URL
+        # so a pod seen only since a gap in the metrics does not count. The uid tells a new pod
+        # from an earlier one of the same name. Zeabur puts its own URL
         # in place of ZEABUR_PUBLIC_URL.
         - alert: ZeaburDeployFailed
           expr: |
@@ -56,10 +57,10 @@ spec:
                 label_replace(
                   (
                     (kube_pod_status_ready{condition="true"} offset 10m)
-                    unless on (namespace, pod) (max_over_time(kube_pod_status_ready{condition="true"}[11m]) == 1)
-                    unless on (namespace, pod) kube_pod_deletion_timestamp
+                    unless on (namespace, pod, uid) (max_over_time(kube_pod_status_ready{condition="true"}[11m]) == 1)
+                    unless on (namespace, pod, uid) kube_pod_deletion_timestamp
                   )
-                  * on (namespace, pod) group_left (owner_kind, owner_name)
+                  * on (namespace, pod, uid) group_left (owner_kind, owner_name)
                   kube_pod_owner{owner_kind=~"StatefulSet|DaemonSet"},
                   "kind", "$1", "owner_kind", "(.+)"
                 ),
