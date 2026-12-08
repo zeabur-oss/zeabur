@@ -42,12 +42,16 @@ file.
    Each `<name>` placeholder in the output is a value to ask the person for. Export again with
    `--domain`, `--cluster-issuer` and `--set name=value`, and keep that one file: each export
    generates new passwords.
-2. If zeaburctl says the cluster lacks a component, ask which format fits the cluster (`helmchart`,
-   `flux` or `argocd`) and handle its file the same way, first:
+2. If zeaburctl says the cluster lacks a component, ask which format fits the cluster (`helmchart`
+   for K3s and RKE2, `flux`, `argocd`, or `helm` for any other cluster) and handle its file the
+   same way, first:
 
    ```sh
    zeaburctl components export cert-manager --format helmchart > cert-manager.yaml
    ```
+
+   The `helm` format prints shell commands, not objects. Show the person the whole script, and run
+   it after a clear yes instead of steps 3 and 4.
 
    Keep the export's Namespace objects. Their `zeabur.com/platform: "true"` label tells Zeabur
    OSS that the platform runs there, so project network policies let the component reach the
@@ -84,13 +88,18 @@ file.
 
 To change what you deployed, edit the file you applied and go through steps 3 to 5 again.
 
-To change an object you did not deploy, patch only the fields you change; a patch never removes
-the fields it leaves out. Show the person the patch and the server's dry run of it, and after their
-yes run the same command without `--dry-run`:
+To change an object you did not deploy, patch only the fields you change. Show the person the
+patch and the server's dry run of it, and after their yes run the same command without
+`--dry-run`:
 
 ```sh
-kubectl patch deployment api --namespace shop --context prod --type merge --patch-file replicas.yaml --dry-run=server -o yaml
+kubectl patch deployment api --namespace shop --context prod --patch-file api-patch.yaml --dry-run=server -o yaml
 ```
+
+A patch keeps the fields it leaves out, but not always the items of a list. For built-in kinds
+such as Deployments, the default strategic patch merges `containers`, `env` and `ports` by name. A
+custom resource takes only `--type merge` or `--type json`: a merge patch replaces each list it
+names, so write the whole list, or change one item with a `--type json` operation.
 
 Don't apply a partial file with `kubectl apply --server-side`: server-side apply removes the fields
 its manager owned and left out.
