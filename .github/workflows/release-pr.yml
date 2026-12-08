@@ -22,9 +22,12 @@ concurrency:
 
 jobs:
   release-pr:
-    uses: zeabur-oss/.github/.github/workflows/release-pr.yml@2bf12cf06696a0319677f99d8fd74a02b805f5de # main
+    uses: zeabur-oss/.github/.github/workflows/release-pr.yml@11f16156522fcd2d7a50215025aa9f331aafc962 # main
     with:
       version: ${{ inputs.version }}
       prerelease: ${{ inputs.prerelease }}
+      # knope.toml takes the docs screenshots: about 16 minutes, on the runner shots.yml used.
+      timeout: 45
+      runner: ubuntu-26.04-arm
     secrets:
       private-key: ${{ secrets.ZEABUR_OSS_BOT_PRIVATE_KEY }}

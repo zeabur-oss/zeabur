@@ -169,10 +169,9 @@ not `sort -V`.
    runs the three builds with their smoke tests and publishes nothing; the pins are
    not checked.
 3. Before the first release only, see [Settings the workflow needs](#settings-the-workflow-needs).
-4. **Screenshots** starts on its own with the release pull request and commits the docs screenshots
-   that changed onto `release/next`, which runs **CI** again. Look at the images in the diff. The
-   release doesn't wait for it: if it fails or you merge first, the release goes out with the
-   screenshots on main.
+4. The release pull request carries the docs screenshots that changed: `prepare-release` takes
+   them again before zeabur-oss-bot commits. Look at the images in the diff. If a shot fails, no
+   release pull request opens; the run's log names the shot.
 5. Once **CI** has passed on the release pull request, merge it. zeabur-oss-bot tags the merge
    commit `v<version>`, which starts the **Release** run.
 6. Watch the **Release** run. When it succeeds, the images and the chart are in the registry (their

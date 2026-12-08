@@ -12,9 +12,8 @@ from nixpkgs by `scripts/docs-shots.sh`. Each spec is one image set, with its se
 | `cover`  | `scripts/shots/cover.ts`  | The plate of the README cover          | design-system's `covers/zeabur`          |
 
 All of them are kept in git. Run the script after changing a page a shot covers, and commit the
-images. For each release, `.github/workflows/shots.yml` takes the `docs` set again when
-zeabur-oss-bot pushes `release/next`, next to the release pull request's CI, and commits the images
-that changed onto `release/next`. Look at them in the release pull request's diff.
+images. For each release, knope's `prepare-release` takes the `docs` set again, so the release pull
+request's commit carries the images that changed. Look at them in its diff.
 
 Each locale's screenshots sit in its docs folder: `docs/images/shots` for English,
 `docs/zh-TW/images/shots` for Traditional Chinese. A page shows them by a relative path, which
