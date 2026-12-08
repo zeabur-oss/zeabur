@@ -8688,6 +8688,13 @@ components:
         claim:
           type: string
           description: Its name.
+        longhorn:
+          oneOf:
+          - $ref: "#/components/schemas/LonghornVolume"
+            description: |-
+              Its Longhorn volume and the healthy copies of it; absent when another driver provides the
+              PersistentVolume or the person may not read `longhorn-system`.
+          - type: "null"
         node:
           type:
           - string
@@ -14069,6 +14076,54 @@ components:
         origin:
           $ref: "#/components/schemas/ObjectReference"
           description: The pod (and container, as `fieldPath`).
+    LonghornRobustness:
+      type: string
+      description: "`status.robustness` of a volume."
+      enum:
+      - healthy
+      - degraded
+      - faulted
+      - unknown
+    LonghornVolume:
+      type: object
+      description: A Longhorn volume and its copies.
+      required:
+      - origin
+      - name
+      - robustness
+      - readyReplicas
+      properties:
+        errors:
+          type: array
+          items:
+            $ref: "#/components/schemas/Status"
+          description: >-
+            The volume or a replica of it that does not read, so the fields above are not
+            known.
+        name:
+          type: string
+          description: Its name.
+        origin:
+          $ref: "#/components/schemas/ObjectReference"
+          description: The `Volume`.
+        readyReplicas:
+          type: integer
+          format: int64
+          description: The healthy copies, as Longhorn counts them.
+        replicas:
+          type:
+          - integer
+          - "null"
+          format: int64
+          description: "`spec.numberOfReplicas`: the copies it asks for."
+        robustness:
+          $ref: "#/components/schemas/LonghornRobustness"
+          description: "`status.robustness`."
+        state:
+          type:
+          - string
+          - "null"
+          description: "`status.state`: `attached`, `detached` and others."
     MaintenanceApplied:
       type: object
       description: The node after an apply.

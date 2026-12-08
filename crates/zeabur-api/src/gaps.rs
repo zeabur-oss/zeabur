@@ -217,7 +217,51 @@ async fn module_findings(
         ));
         unreadable.extend(backups.errors);
     }
+    found.extend(longhorn_findings(cluster, project, snapshot, projection).await?);
     Ok(found)
+}
+
+/// The rule `degraded-volume` on the project's claims. A refused read of PersistentVolumes or of
+/// `longhorn-system` gives no finding and no error: the rule is only for people who may read them.
+async fn longhorn_findings(
+    cluster: &dyn Cluster,
+    project: &str,
+    snapshot: &zeabur_graph::Snapshot,
+    projection: &zeabur_model::Project,
+) -> Result<Vec<Gap>, ApiError> {
+    use zeabur_modules::longhorn;
+    let mut bound = Vec::new();
+    for claim in &snapshot.persistent_volume_claims {
+        let (Some(name), Some(volume)) = (
+            claim.metadata.name.as_deref(),
+            claim.spec.as_ref().and_then(|s| s.volume_name.as_deref()),
+        ) else {
+            continue;
+        };
+        match crate::projects::storage::persistent_volume(cluster, volume).await {
+            Ok(Some(found)) => bound.push((name, found)),
+            Ok(None) => {}
+            Err(error) => {
+                error
+                    .into_unreadable("persistentvolumes")
+                    .map_err(|e| ApiError::from(e.into_problem("persistentvolumes")))?;
+                break;
+            }
+        }
+    }
+    let volumes: Vec<_> = bound.iter().map(|(_, pv)| pv.clone()).collect();
+    let longhorn = crate::projects::storage::longhorn_volumes(cluster, &volumes).await?;
+    let claims: Vec<longhorn::ClaimVolume> = bound
+        .iter()
+        .filter_map(|(claim, pv)| {
+            Some(longhorn::ClaimVolume {
+                claim: (*claim).to_owned(),
+                volume: longhorn.get(pv.metadata.name.as_deref()?)?.clone(),
+                owners: longhorn::claim_owners(projection, claim),
+            })
+        })
+        .collect();
+    Ok(longhorn::gaps(project, &claims))
 }
 
 /// The first workload that mounts the claim `name`, as the project's attribution says.

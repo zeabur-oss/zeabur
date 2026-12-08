@@ -68,6 +68,10 @@ pub const REPLICAS: Read = Read {
 /// The label Longhorn puts the volume's name in on each of its replicas.
 const VOLUME_LABEL: &str = "longhornvolume";
 
+/// Where Longhorn sets `status.robustness`.
+const VOLUME_CONTROLLER: &str =
+    "https://github.com/longhorn/longhorn-manager/blob/v1.13.0/controller/volume_controller.go";
+
 /// The id of the rule for volumes with fewer healthy copies than they ask for.
 pub const DEGRADED_VOLUME: &str = "degraded-volume";
 
@@ -173,6 +177,19 @@ fn healthy(replica: &crd::Replica) -> bool {
         && replica.metadata.deletion_timestamp.is_none()
 }
 
+/// The Longhorn volume handle of `volume`, a PersistentVolume; `None` when another driver
+/// provides it.
+fn handle(volume: &PersistentVolume) -> Option<&str> {
+    let csi = volume.spec.as_ref()?.csi.as_ref()?;
+    (csi.driver == DRIVER).then_some(csi.volume_handle.as_str())
+}
+
+/// Whether Longhorn provides `volume`, a PersistentVolume.
+#[must_use]
+pub fn is_longhorn(volume: &PersistentVolume) -> bool {
+    handle(volume).is_some()
+}
+
 /// The Longhorn volume of `volume`, a PersistentVolume, among `volumes`; `None` when another
 /// driver provides it.
 #[must_use]
@@ -180,11 +197,8 @@ pub fn of_persistent_volume<'a>(
     volume: &PersistentVolume,
     volumes: &'a [Volume],
 ) -> Option<&'a Volume> {
-    let csi = volume.spec.as_ref()?.csi.as_ref()?;
-    if csi.driver != DRIVER {
-        return None;
-    }
-    volumes.iter().find(|v| v.name == csi.volume_handle)
+    let handle = handle(volume)?;
+    volumes.iter().find(|v| v.name == handle)
 }
 
 /// A claim of the project, its Longhorn volume and the workloads that mount it.
@@ -222,8 +236,7 @@ pub fn gaps(namespace: &str, claims: &[ClaimVolume]) -> Vec<Gap> {
             Robustness::Faulted => (Severity::Warning, "gap.degradedVolume.faulted"),
             Robustness::Healthy | Robustness::Unknown => continue,
         };
-        let gap = |owner: Option<&WorkloadRef>| {
-            Gap {
+        let gap = |owner: Option<&WorkloadRef>| Gap {
             rule: DEGRADED_VOLUME.to_owned(),
             severity,
             subject: ObjectReference::object("PersistentVolumeClaim", &claim.claim),
@@ -241,9 +254,8 @@ pub fn gaps(namespace: &str, claims: &[ClaimVolume]) -> Vec<Gap> {
             },
             citations: vec![Citation {
                 title: "Longhorn: volume controller".to_owned(),
-                url: "https://github.com/longhorn/longhorn-manager/blob/v1.13.0/controller/volume_controller.go".to_owned(),
+                url: VOLUME_CONTROLLER.to_owned(),
             }],
-        }
         };
         if claim.owners.is_empty() {
             gaps.push(gap(None));

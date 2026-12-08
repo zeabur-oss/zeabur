@@ -13,6 +13,8 @@
 //! [local-path]: https://github.com/rancher/local-path-provisioner/blob/master/README.md
 //! [longhorn]: https://longhorn.io/docs/1.9.0/concepts/
 
+use std::collections::BTreeMap;
+
 use serde::Serialize;
 use utoipa::ToSchema;
 use zeabur_core::problem::{Kind, Problem, Status};
@@ -20,6 +22,7 @@ use zeabur_kube::k8s_openapi::api::core::v1::{PersistentVolume, PersistentVolume
 use zeabur_kube::k8s_openapi::api::storage::v1::StorageClass;
 use zeabur_kube::{Cluster, ClusterExt, ResourceRef};
 use zeabur_model::ObjectReference;
+use zeabur_modules::{Reading, longhorn};
 
 use crate::error::{ApiError, Problems};
 use crate::extract::{Json, Path};
@@ -105,6 +108,10 @@ pub struct ClaimStorage {
     /// The one node the PersistentVolume's node affinity names, by `kubernetes.io/hostname`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub node: Option<String>,
+    /// Its Longhorn volume and the healthy copies of it; absent when another driver provides the
+    /// PersistentVolume or the person may not read `longhorn-system`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub longhorn: Option<longhorn::Volume>,
 }
 
 /// A project's storage.
@@ -164,17 +171,17 @@ async fn read(cluster: &dyn Cluster, project: &str) -> Result<ProjectStorage, Ap
         }
     };
     claims.sort_by(|a: &ClaimStorage, b| a.claim.cmp(&b.claim));
-    let volumes = ResourceRef::of::<PersistentVolume>();
+    let mut volumes = Vec::new();
     for claim in &mut claims {
-        let Some(name) = claim.volume.clone() else {
+        let Some(name) = claim.volume.as_deref() else {
             continue;
         };
-        match cluster.find_object(&volumes, None, &name).await {
+        match persistent_volume(cluster, name).await {
             Ok(Some(volume)) => {
-                let (pinned, node) =
-                    placement(&volume.try_parse::<PersistentVolume>().unwrap_or_default());
+                let (pinned, node) = placement(&volume);
                 claim.pinned = Some(pinned);
                 claim.node = node;
+                volumes.push(volume);
             }
             Ok(None) => {}
             Err(error) => {
@@ -183,12 +190,60 @@ async fn read(cluster: &dyn Cluster, project: &str) -> Result<ProjectStorage, Ap
             }
         }
     }
+    let longhorn = longhorn_volumes(cluster, &volumes).await?;
+    for claim in &mut claims {
+        claim.longhorn = claim
+            .volume
+            .as_ref()
+            .and_then(|name| longhorn.get(name))
+            .cloned();
+    }
     Ok(ProjectStorage {
         id: format!("projects/{project}/storage"),
         classes,
         claims,
         errors: unreadable,
     })
+}
+
+/// The PersistentVolume `name`, read as the person.
+pub(crate) async fn persistent_volume(
+    cluster: &dyn Cluster,
+    name: &str,
+) -> Result<Option<PersistentVolume>, zeabur_kube::ClusterError> {
+    let found = cluster
+        .find_object(&ResourceRef::of::<PersistentVolume>(), None, name)
+        .await?;
+    Ok(found.map(|volume| volume.try_parse::<PersistentVolume>().unwrap_or_default()))
+}
+
+/// The Longhorn volume of each of `persistent_volumes`, by PersistentVolume name. Longhorn is
+/// read only when one of them is Longhorn's. It is empty when Longhorn is not installed or the
+/// person may not read `longhorn-system`: the volumes then show without these details, and this
+/// is no error.
+pub(crate) async fn longhorn_volumes(
+    cluster: &dyn Cluster,
+    persistent_volumes: &[PersistentVolume],
+) -> Result<BTreeMap<String, longhorn::Volume>, ApiError> {
+    if !persistent_volumes.iter().any(longhorn::is_longhorn) {
+        return Ok(BTreeMap::new());
+    }
+    let read = |what| crate::cluster::modules::read_in(cluster, what, Some(longhorn::NAMESPACE));
+    let (volumes, replicas) =
+        futures_util::future::try_join(read(&longhorn::VOLUMES), read(&longhorn::REPLICAS))
+            .await
+            .map_err(|e| ApiError::from(e.into_problem("volumes.longhorn.io")))?;
+    let (Reading::Objects(volumes), Reading::Objects(replicas)) = (volumes, replicas) else {
+        return Ok(BTreeMap::new());
+    };
+    let volumes = longhorn::volumes(&volumes, &replicas);
+    Ok(persistent_volumes
+        .iter()
+        .filter_map(|pv| {
+            let name = pv.metadata.name.clone()?;
+            longhorn::of_persistent_volume(pv, &volumes).map(|v| (name, v.clone()))
+        })
+        .collect())
 }
 
 fn refused(error: zeabur_kube::ClusterError, resource: &str) -> Result<Status, ApiError> {
@@ -244,6 +299,7 @@ fn claim(project: &str, claim: &PersistentVolumeClaim) -> ClaimStorage {
         volume: spec.and_then(|s| s.volume_name.clone()),
         pinned: None,
         node: None,
+        longhorn: None,
     }
 }
 
