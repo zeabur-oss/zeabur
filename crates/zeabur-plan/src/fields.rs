@@ -75,7 +75,7 @@ pub fn reapplying_tool(manager: &str) -> Option<Tool> {
 
 /// A `fieldsV1` trie: each token leads to the fields under it, and a leaf is `{}`.
 #[derive(Debug, Default, Deserialize)]
-struct Fields(BTreeMap<String, Fields>);
+struct Fields(BTreeMap<String, Self>);
 
 impl Fields {
     fn of(entry: &ManagedFieldsEntry) -> Self {
@@ -155,9 +155,10 @@ fn by_manager(entries: &[ManagedFieldsEntry]) -> BTreeMap<&str, Fields> {
     managers
 }
 
-/// The fields a write takes from their managers: those each manager owns in `read`, the
-/// `managedFields` of the object as read, and no longer owns in `answer`, those of the write's
-/// answer. One entry per field, its managers sorted.
+/// The fields a write takes from their managers, one entry per field.
+///
+/// A field is taken when a manager owns it in `read`, the `managedFields` of the object as read,
+/// and no longer owns it in `answer`, those of the write's answer. Managers are sorted.
 #[must_use]
 pub fn taken(read: &[ManagedFieldsEntry], answer: &[ManagedFieldsEntry]) -> Vec<FieldOwners> {
     let kept = by_manager(answer);
@@ -264,7 +265,7 @@ mod tests {
             ["metadata.labels.tier", "spec.env[name=A]", "spec.replicas"]
         );
         assert_eq!(taken[2].reappliers, [Reapplier::Kubectl]);
-        assert!(taken[0].reappliers.is_empty());
+        assert_eq!(taken[0].reappliers, Vec::<Reapplier>::new());
     }
 
     #[test]

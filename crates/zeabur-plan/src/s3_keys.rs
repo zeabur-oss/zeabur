@@ -100,8 +100,6 @@ impl Planner<'_> {
                     .cloned()
                     .unwrap_or_default()
             });
-        for key in values.keys() {}
-        for key in labels.keys().filter(|key| *key != LABEL) {}
         if let Some(working) = self.objects.get_mut(at) {
             for (key, value) in &values {
                 let encoded = BASE64.encode(value.as_str().unwrap_or_default());
