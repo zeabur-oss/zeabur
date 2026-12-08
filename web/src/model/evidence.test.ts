@@ -6,7 +6,7 @@ import { edgeText } from "@/model/evidence"
 
 const t = ((key: string, ...args: unknown[]) =>
   key === "edge.reasons"
-    ? (args[0] as string[]).join(" · ")
+    ? (args[0] as string[]).join(" | ")
     : `${key} ${args.join(" ")}`) as Translate
 
 const env = (container: string, variable: string) =>
@@ -27,7 +27,7 @@ describe("edgeText", () => {
       ],
     }
     expect(edgeText(edge, t)).toBe(
-      "edge.sharedSecret wordpress-secrets · edge.env WORDPRESS_DB_HOST",
+      "edge.sharedSecret wordpress-secrets | edge.env WORDPRESS_DB_HOST",
     )
   })
 })
