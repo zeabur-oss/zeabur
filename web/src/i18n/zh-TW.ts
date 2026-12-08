@@ -2606,8 +2606,6 @@ export const zhTW: Messages = {
   "notify.hint.chatId": "一串數字。群組的 ID 以 -100 開頭。",
   "notify.event.build-failed": "建置失敗",
   "notify.event.build-succeeded": "建置成功",
-  "notify.event.deploy-failed": "部署失敗",
-  "notify.event.deploy-succeeded": "部署成功",
   "notify.event.crash-loop": "反覆當機",
   "notify.event.out-of-memory": "記憶體不足",
   "notify.event.database-unhealthy": "資料庫異常",

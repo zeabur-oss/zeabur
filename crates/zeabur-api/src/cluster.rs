@@ -268,10 +268,7 @@ pub(crate) async fn capabilities(
             installation.outdated = components::zeaburs_outdated(
                 cluster.as_ref(),
                 installation,
-                zeabur_catalog::zeabur::Site {
-                    namespace: &components::zeabur_namespace(&state),
-                    public_url: components::public_url(&state),
-                },
+                &components::zeabur_namespace(&state),
             )
             .await?;
         }

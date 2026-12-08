@@ -302,8 +302,8 @@ pub struct Target<'a> {
     pub written: &'a BTreeSet<String>,
     /// The components the distribution packages, with their `HelmChart` in `kube-system`.
     pub packaged: &'a BTreeMap<String, PackagedChart>,
-    /// Where Zeabur runs, which [`crate::zeabur::objects`] name.
-    pub zeabur: crate::zeabur::Site<'a>,
+    /// The namespace Zeabur runs in, which [`crate::zeabur::objects`] admit.
+    pub zeabur_namespace: &'a str,
 }
 
 /// One release to apply.
@@ -650,7 +650,7 @@ pub fn install(
             manifests,
             &own,
             &Contributions::of(snapshot, &earlier),
-            target.zeabur,
+            target.zeabur_namespace,
         )?);
         earlier.insert(component.clone());
         for c in &file.declaration.contributes {
@@ -1387,7 +1387,7 @@ pub fn verify(download: &Download, bytes: Vec<u8>) -> Result<String, String> {
 /// [`removal_steps_of`] in reverse; the Secrets stay.
 ///
 /// The last step holds the objects Zeabur adds to the component ([`crate::zeabur`]) for a Zeabur
-/// at `zeabur`.
+/// in `zeabur_namespace`.
 ///
 /// Each Secret goes in the step of the first release in its namespace, or the first step, after
 /// the namespace and before the release, so a chart finds it.
@@ -1401,7 +1401,7 @@ pub fn steps_of(
     manifests: &Manifests,
     inputs: &Resolved,
     contributions: &Contributions,
-    zeabur: crate::zeabur::Site<'_>,
+    zeabur_namespace: &str,
 ) -> Result<Vec<Step>, Refusal> {
     let mut steps = release_steps(
         file,
@@ -1422,7 +1422,7 @@ pub fn steps_of(
             Ok(objects)
         },
     )?;
-    steps.extend(zeabur_step(file, zeabur).map_err(broken(&file.id))?);
+    steps.extend(zeabur_step(file, zeabur_namespace).map_err(broken(&file.id))?);
     Ok(steps)
 }
 
@@ -1439,7 +1439,7 @@ pub fn removal_steps_of(
     file: &ComponentFile,
     catalog_version: &str,
     manifests: &Manifests,
-    zeabur: crate::zeabur::Site<'_>,
+    zeabur_namespace: &str,
 ) -> Result<Vec<Step>, Refusal> {
     let mut steps = release_steps(
         file,
@@ -1457,7 +1457,7 @@ pub fn removal_steps_of(
             ])
         },
     )?;
-    steps.extend(zeabur_step(file, zeabur).map_err(broken(&file.id))?);
+    steps.extend(zeabur_step(file, zeabur_namespace).map_err(broken(&file.id))?);
     Ok(steps)
 }
 
@@ -1556,11 +1556,8 @@ fn release_steps<'a>(
 }
 
 /// The step with the objects Zeabur adds to `file`'s component, if it adds any.
-fn zeabur_step(
-    file: &ComponentFile,
-    zeabur: crate::zeabur::Site<'_>,
-) -> Result<Option<Step>, String> {
-    let objects = crate::zeabur::objects(&file.id, zeabur)?;
+fn zeabur_step(file: &ComponentFile, zeabur_namespace: &str) -> Result<Option<Step>, String> {
+    let objects = crate::zeabur::objects(&file.id, zeabur_namespace)?;
     Ok((!objects.is_empty()).then(|| Step {
         component: file.id.clone(),
         release: crate::zeabur::RELEASE.to_owned(),
@@ -2491,10 +2488,7 @@ mod tests {
             components: empty,
             written: empty,
             packaged,
-            zeabur: crate::zeabur::Site {
-                namespace: "zeabur",
-                public_url: "",
-            },
+            zeabur_namespace: "zeabur",
         }
     }
 
@@ -2888,10 +2882,7 @@ mod tests {
             &Manifests::new(),
             &Resolved::default(),
             &Contributions::default(),
-            crate::zeabur::Site {
-                namespace: "zeabur",
-                public_url: "",
-            },
+            "zeabur",
         )
         .unwrap();
         assert!(
@@ -3018,10 +3009,7 @@ mod tests {
             components: &components,
             written: &written,
             packaged: &BTreeMap::new(),
-            zeabur: crate::zeabur::Site {
-                namespace: "zeabur",
-                public_url: "",
-            },
+            zeabur_namespace: "zeabur",
         };
         install(&snapshot(), id, &target, &manifests(), none())
     }
@@ -3140,10 +3128,7 @@ mod tests {
             components: &components,
             written: &BTreeSet::new(),
             packaged: &BTreeMap::new(),
-            zeabur: crate::zeabur::Site {
-                namespace: "zeabur",
-                public_url: "",
-            },
+            zeabur_namespace: "zeabur",
         };
         let refusal =
             install(&snapshot(), "cert-manager", &target, &manifests(), none()).unwrap_err();
@@ -3163,10 +3148,7 @@ mod tests {
             components: &components,
             written: &BTreeSet::new(),
             packaged: &BTreeMap::new(),
-            zeabur: crate::zeabur::Site {
-                namespace: "zeabur",
-                public_url: "",
-            },
+            zeabur_namespace: "zeabur",
         };
         let refusal =
             install(&snapshot(), "victoria-logs", &target, &manifests(), none()).unwrap_err();
@@ -3185,10 +3167,7 @@ mod tests {
             &manifests(),
             &Resolved::default(),
             &Contributions::default(),
-            crate::zeabur::Site {
-                namespace: "zeabur",
-                public_url: "",
-            },
+            "zeabur",
         )
         .unwrap()
         .into_iter()
@@ -3249,10 +3228,7 @@ mod tests {
             &Manifests::new(),
             &Resolved::default(),
             &Contributions::default(),
-            crate::zeabur::Site {
-                namespace: "zeabur",
-                public_url: "",
-            },
+            "zeabur",
         )
         .unwrap_err();
         assert!(refusal.to_string().contains(&format!("{SUC}/crd.yaml")));
@@ -3701,10 +3677,7 @@ mod tests {
                 components: &self.components,
                 written: &self.written,
                 packaged: &self.packaged,
-                zeabur: crate::zeabur::Site {
-                    namespace: "zeabur",
-                    public_url: "",
-                },
+                zeabur_namespace: "zeabur",
             }
         }
     }
@@ -3755,10 +3728,7 @@ mod tests {
                 &manifests(),
                 &Resolved::default(),
                 &Contributions::default(),
-                crate::zeabur::Site {
-                    namespace: "zeabur",
-                    public_url: "",
-                },
+                "zeabur",
             )
             .unwrap()[0],
         );

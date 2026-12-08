@@ -383,8 +383,6 @@ export type AlertmanagerEvent = (typeof AlertmanagerEvent)[keyof typeof Alertman
 export const AlertmanagerEvent = {
   "build-failed": "build-failed",
   "build-succeeded": "build-succeeded",
-  "deploy-failed": "deploy-failed",
-  "deploy-succeeded": "deploy-succeeded",
   "crash-loop": "crash-loop",
   "out-of-memory": "out-of-memory",
   "database-unhealthy": "database-unhealthy",

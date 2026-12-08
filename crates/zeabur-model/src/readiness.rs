@@ -490,8 +490,7 @@ pub fn pod(pod: &Pod, now: Timestamp) -> Readiness {
 /// counts as stalled.
 ///
 /// These kinds have no progress deadline, so Zeabur uses the default of a
-/// Deployment's `spec.progressDeadlineSeconds` [k8s-progress-deadline]. `ZeaburDeployFailed` in
-/// Zeabur's notification rules uses the same limit.
+/// Deployment's `spec.progressDeadlineSeconds` [k8s-progress-deadline].
 ///
 /// [k8s-progress-deadline]: https://kubernetes.io/docs/concepts/workloads/controllers/deployment/#progress-deadline-seconds
 pub const PROGRESS_DEADLINE: SignedDuration = SignedDuration::from_secs(600);

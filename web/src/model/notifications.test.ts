@@ -12,7 +12,7 @@ const form = (patch: Partial<ChannelForm>): ChannelForm => ({
   name: "ops",
   kind: "slack",
   values: {},
-  events: ["deploy-failed"],
+  events: ["crash-loop"],
   ...patch,
 })
 

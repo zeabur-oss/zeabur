@@ -8,7 +8,6 @@ use std::process::ExitCode;
 use clap::{Subcommand, ValueEnum};
 use zeabur_catalog::api::Snapshot;
 use zeabur_catalog::install::{InstallError, InstallFormat, guide};
-use zeabur_catalog::zeabur::Site;
 
 use crate::output;
 
@@ -43,10 +42,6 @@ struct ExportArgs {
     /// The namespace Zeabur runs in, which Zeabur's objects admit.
     #[arg(long, default_value = "zeabur")]
     zeabur_namespace: String,
-    /// The URL people open Zeabur at, such as `https://zeabur.example.com`, which the
-    /// notifications in Zeabur's alert rules link to.
-    #[arg(long, default_value = "")]
-    public_url: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
@@ -98,11 +93,7 @@ fn text(args: &ExportArgs, snapshot: &Snapshot) -> Result<String, InstallError> 
             .components
             .get(component)
             .ok_or_else(|| InstallError::UnknownComponent(component.clone()))?;
-        let site = Site {
-            namespace: &args.zeabur_namespace,
-            public_url: &args.public_url,
-        };
-        let text = guide(file, site)?
+        let text = guide(file, &args.zeabur_namespace)?
             .formats
             .into_iter()
             .find(|f| f.format == format)

@@ -76,7 +76,6 @@ use zeabur_catalog::engine::{
 };
 use zeabur_catalog::format::common::Generate;
 use zeabur_catalog::format::component::{Health, LabelSelector, Release, SelectorOperator};
-use zeabur_catalog::zeabur::Site;
 use zeabur_catalog::{InstallSource, Installation, migrate};
 use zeabur_core::message::Message;
 use zeabur_core::problem::{Denied, Kind, Problem};
@@ -637,11 +636,6 @@ pub(crate) fn zeabur_namespace(state: &AppState) -> String {
         .unwrap_or_else(|| "zeabur".to_owned())
 }
 
-/// The URL people open Zeabur at; empty when the server was started without one.
-pub(crate) fn public_url(state: &AppState) -> &str {
-    state.settings.public_url.as_deref().unwrap_or_default()
-}
-
 /// Whether Zeabur plans a component installed as `source`: one it installed, or one that no tool
 /// it knows manages. It refuses the others.
 pub(crate) const fn plans(source: InstallSource) -> bool {
@@ -655,13 +649,13 @@ pub(crate) const fn plans(source: InstallSource) -> bool {
 pub(crate) async fn zeaburs_outdated(
     cluster: &dyn Cluster,
     installation: &Installation,
-    site: Site<'_>,
+    zeabur_namespace: &str,
 ) -> Result<bool, ApiError> {
     if !plans(installation.source) {
         return Ok(false);
     }
     let component = installation.component.as_str();
-    let objects = zeabur_catalog::zeabur::objects(component, site)
+    let objects = zeabur_catalog::zeabur::objects(component, zeabur_namespace)
         .map_err(|e| ApiError::from(Problem::new(Kind::Internal, e)))?;
     let mut written = false;
     let mut stale = false;
@@ -776,8 +770,6 @@ struct World {
     helm_releases: BTreeSet<String>,
     /// The namespace Zeabur runs in.
     zeabur_namespace: String,
-    /// The URL people open Zeabur at.
-    public_url: String,
     now: Timestamp,
 }
 
@@ -877,7 +869,6 @@ impl World {
             packaged,
             helm_releases: facts.helm_releases.clone(),
             zeabur_namespace: zeabur_namespace(state),
-            public_url: public_url(state).to_owned(),
             now: (state.clock)(),
         })
     }
@@ -972,15 +963,7 @@ impl World {
             components: &self.running,
             written: &self.written,
             packaged: &self.packaged,
-            zeabur: self.site(),
-        }
-    }
-
-    /// Where Zeabur runs.
-    fn site(&self) -> Site<'_> {
-        Site {
-            namespace: &self.zeabur_namespace,
-            public_url: &self.public_url,
+            zeabur_namespace: &self.zeabur_namespace,
         }
     }
 
@@ -1287,7 +1270,7 @@ impl World {
             file,
             &self.snapshot.index.catalog.version,
             &manifests,
-            self.site(),
+            &self.zeabur_namespace,
         )
         .map_err(|r| refusal(&r))
     }

@@ -32,23 +32,19 @@ const FILES: [(&str, &str); 2] = [
     ("victoria-logs", include_str!("../zeabur/proxy-logs.yaml")),
 ];
 
-/// The text the files hold in place of the URL people open Zeabur at, such as in the links of
-/// the notifications.
-const PUBLIC_URL: &str = "ZEABUR_PUBLIC_URL";
-
-/// The objects of `component` as text, with `public_url` in place of [`PUBLIC_URL`].
-fn text(component: &str, public_url: &str) -> Option<String> {
+/// The file of `component`'s objects.
+fn file(component: &str) -> Option<&'static str> {
     FILES
         .iter()
         .find(|(id, _)| *id == component)
-        .map(|(_, text)| text.replace(PUBLIC_URL, public_url.trim_end_matches('/')))
+        .map(|(_, text)| *text)
 }
 
-/// The SHA-256 of `text`, hex. A written object carries it in [`SOURCE_DIGEST`], so a
-/// different value means another Zeabur version or URL wrote it, and
-/// [`crate::engine::holds`] writes it again.
-fn digest(text: &str) -> String {
-    hex::encode(Sha256::digest(text))
+/// The SHA-256 of the file of `component`'s objects, hex; `None` when Zeabur adds none. A
+/// written object carries it in [`SOURCE_DIGEST`], so a different value means another Zeabur
+/// version wrote it, and [`crate::engine::holds`] writes it again.
+fn digest(component: &str) -> Option<String> {
+    file(component).map(|text| hex::encode(Sha256::digest(text)))
 }
 
 /// The resource of one of the [`objects`], to read it with.
@@ -70,21 +66,11 @@ pub fn resource(object: &DynamicObject) -> Option<ResourceRef> {
     }
 }
 
-/// Where Zeabur runs, as the objects it adds name it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Site<'a> {
-    /// The namespace Zeabur runs in, which its objects admit.
-    pub namespace: &'a str,
-    /// The URL people open Zeabur at, which its notifications link to; empty when not known.
-    pub public_url: &'a str,
-}
-
 /// The objects Zeabur adds to `component`, labelled as the component's [`RELEASE`] step, for a
-/// Zeabur at `site`; empty when it adds none.
+/// Zeabur that runs in `zeabur_namespace`; empty when it adds none.
 ///
 /// A [`DynamicObject`] is the plan's working object. The `NetworkPolicy` is read as its typed kind
-/// to put the namespace in its selectors; the `VMRule` is passed on as the file has it, with the
-/// public URL in its links.
+/// to put the namespace in its selectors; the `VMRule` is passed on as the file has it.
 ///
 /// # Errors
 ///
@@ -93,12 +79,12 @@ pub struct Site<'a> {
     clippy::disallowed_types,
     reason = "the objects Zeabur adds to a component are of any kind"
 )]
-pub fn objects(component: &str, site: Site<'_>) -> Result<Vec<DynamicObject>, String> {
-    let Some(text) = text(component, site.public_url) else {
+pub fn objects(component: &str, zeabur_namespace: &str) -> Result<Vec<DynamicObject>, String> {
+    let Some(text) = file(component) else {
         return Ok(Vec::new());
     };
-    let digest = digest(&text);
-    serde_saphyr::from_multiple::<DynamicObject>(&text)
+    let digest = digest(component).unwrap_or_default();
+    serde_saphyr::from_multiple::<DynamicObject>(text)
         .map_err(|e| e.to_string())?
         .into_iter()
         .map(|mut object| {
@@ -107,7 +93,7 @@ pub fn objects(component: &str, site: Site<'_>) -> Result<Vec<DynamicObject>, St
                 .as_ref()
                 .is_some_and(|t| t.kind == NetworkPolicy::KIND)
             {
-                object = in_namespace(&object, site.namespace)?;
+                object = in_namespace(&object, zeabur_namespace)?;
             }
             label_release(&mut object.metadata, component, RELEASE);
             object
@@ -125,9 +111,9 @@ pub fn objects(component: &str, site: Site<'_>) -> Result<Vec<DynamicObject>, St
 /// # Errors
 ///
 /// A file does not read, which a test rules out.
-pub fn yaml(component: &str, site: Site<'_>) -> Result<String, String> {
+pub fn yaml(component: &str, zeabur_namespace: &str) -> Result<String, String> {
     let mut out = String::new();
-    for object in objects(component, site)? {
+    for object in objects(component, zeabur_namespace)? {
         if !out.is_empty() {
             out.push_str("---\n");
         }
@@ -165,15 +151,10 @@ fn in_namespace(policy: &DynamicObject, namespace: &str) -> Result<DynamicObject
 mod tests {
     use super::*;
 
-    const SITE: Site<'static> = Site {
-        namespace: "zeabur",
-        public_url: "https://zeabur.example.com",
-    };
-
     #[test]
     fn every_file_reads() {
         for (component, _) in FILES {
-            let objects = objects(component, SITE).unwrap();
+            let objects = objects(component, "zeabur").unwrap();
             assert!(!objects.is_empty(), "{component}");
             for object in &objects {
                 let resource = resource(object).unwrap();
@@ -188,7 +169,7 @@ mod tests {
     #[test]
     fn an_object_from_another_zeabur_version_is_written_again() {
         for (component, _) in FILES {
-            for desired in objects(component, SITE).unwrap() {
+            for desired in objects(component, "zeabur").unwrap() {
                 assert!(crate::engine::holds(&desired, &desired), "{component}");
                 let mut older = desired.clone();
                 older
@@ -203,14 +184,7 @@ mod tests {
 
     #[test]
     fn the_proxy_policy_admits_zeaburs_namespace() {
-        let objects = objects(
-            "victoria-logs",
-            Site {
-                namespace: "platform",
-                ..SITE
-            },
-        )
-        .unwrap();
+        let objects = objects("victoria-logs", "platform").unwrap();
         let policy = serde_json::to_value(&objects[0]).unwrap();
         let from = &policy["spec"]["ingress"][0]["from"][0];
         assert_eq!(
@@ -225,21 +199,21 @@ mod tests {
 
     #[test]
     fn objects_are_labelled_as_the_components_step() {
-        let objects = objects("victoria-metrics", SITE).unwrap();
+        let objects = objects("victoria-metrics", "zeabur").unwrap();
         let metadata = &objects[0].metadata;
         let labels = metadata.labels.as_ref().unwrap();
         assert_eq!(labels[crate::engine::COMPONENT], "victoria-metrics");
         assert_eq!(labels[crate::engine::RELEASE], RELEASE);
         assert_eq!(
             metadata.annotations.as_ref().unwrap()[SOURCE_DIGEST],
-            digest(&text("victoria-metrics", SITE.public_url).unwrap())
+            digest("victoria-metrics").unwrap()
         );
     }
 
     /// vmalert-tool, from the dev shell, evaluates the rules as vmalert does.
     #[test]
     fn the_notification_rules_fire_on_the_events() {
-        let rules = objects("victoria-metrics", SITE).unwrap();
+        let rules = objects("victoria-metrics", "zeabur").unwrap();
         let spec = serde_json::to_value(&rules[0]).unwrap()["spec"].clone();
         let dir = std::env::temp_dir().join(format!("zeabur-rules-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
@@ -274,7 +248,7 @@ mod tests {
 
     #[test]
     fn other_components_get_nothing() {
-        assert_eq!(objects("cert-manager", SITE).unwrap(), Vec::new());
-        assert!(text("cert-manager", SITE.public_url).is_none());
+        assert_eq!(objects("cert-manager", "zeabur").unwrap(), Vec::new());
+        assert!(digest("cert-manager").is_none());
     }
 }

@@ -2848,8 +2848,6 @@ export const en = {
   "notify.hint.chatId": "A number. Group chats start with -100.",
   "notify.event.build-failed": "Build failed",
   "notify.event.build-succeeded": "Build succeeded",
-  "notify.event.deploy-failed": "Deploy failed",
-  "notify.event.deploy-succeeded": "Deploy succeeded",
   "notify.event.crash-loop": "Crash loop",
   "notify.event.out-of-memory": "Out of memory",
   "notify.event.database-unhealthy": "Database unhealthy",

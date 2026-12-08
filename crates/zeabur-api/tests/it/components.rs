@@ -2150,14 +2150,7 @@ mod tests {
 
     /// Zeabur's NetworkPolicy for VictoriaLogs as this Zeabur writes it, or with another digest.
     fn proxy_logs(digest: Option<&str>) -> Value {
-        let objects = zeabur_catalog::zeabur::objects(
-            "victoria-logs",
-            zeabur_catalog::zeabur::Site {
-                namespace: "zeabur",
-                public_url: "",
-            },
-        )
-        .unwrap();
+        let objects = zeabur_catalog::zeabur::objects("victoria-logs", "zeabur").unwrap();
         let mut policy = serde_json::to_value(&objects[0]).unwrap();
         if let Some(digest) = digest {
             policy["metadata"]["annotations"]["catalog.zeabur.com/source-digest"] = json!(digest);

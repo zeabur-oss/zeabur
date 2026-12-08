@@ -258,7 +258,6 @@ async fn answer(
     catalogue: &[zeabur_catalog::Component],
     namespace: &str,
     scope: Scope,
-    public_url: &str,
 ) -> Result<Notifications, ApiError> {
     let mut unreadable = Vec::new();
     let mut out = Notifications {
@@ -313,7 +312,7 @@ async fn answer(
             .find_object(&am::RULES.resource(), Some(namespace), am::RULES_NAME)
             .await
             .ok()
-            .map(|rules| rules_state(rules.as_ref(), public_url))
+            .map(|rules| rules_state(rules.as_ref()))
             .transpose()?;
     }
     let configs = permission(cluster, am::CONFIGS.group, am::CONFIGS.resource, namespace).await;
@@ -341,7 +340,6 @@ pub(crate) async fn project_get(
         &crate::cluster::catalog::current(&state).await.components,
         &project,
         Scope::Project,
-        crate::cluster::components::public_url(&state),
     )
     .await
     .map(Json)
@@ -382,7 +380,6 @@ pub(crate) async fn cluster_get(
         &crate::cluster::catalog::current(&state).await.components,
         am::CLUSTER_NAMESPACE,
         Scope::Cluster,
-        crate::cluster::components::public_url(&state),
     )
     .await
     .map(Json)
@@ -394,28 +391,24 @@ pub(crate) async fn cluster_get(
     clippy::disallowed_types,
     reason = "a plan write carries the raw object of any kind"
 )]
-fn rules_state(found: Option<&DynamicObject>, public_url: &str) -> Result<RulesState, ApiError> {
+fn rules_state(found: Option<&DynamicObject>) -> Result<RulesState, ApiError> {
     let Some(found) = found else {
         return Ok(RulesState::Missing);
     };
-    Ok(if engine::holds(&rules_object(public_url)?, found) {
+    Ok(if engine::holds(&rules_object()?, found) {
         RulesState::Current
     } else {
         RulesState::Outdated
     })
 }
 
-/// The rule set as this Zeabur, opened at `public_url`, writes it.
+/// The rule set as this Zeabur writes it.
 #[expect(
     clippy::disallowed_types,
     reason = "a plan write carries the raw object of any kind"
 )]
-fn rules_object(public_url: &str) -> Result<DynamicObject, ApiError> {
-    let site = zeabur::Site {
-        namespace: "",
-        public_url,
-    };
-    let objects = zeabur::objects(RULES_COMPONENT, site)
+fn rules_object() -> Result<DynamicObject, ApiError> {
+    let objects = zeabur::objects(RULES_COMPONENT, "")
         .map_err(|e| ApiError::from(Problem::new(Kind::Internal, e)))?;
     let rules = objects
         .iter()
@@ -435,7 +428,6 @@ async fn rules_writes(
     cluster: &dyn Cluster,
     namespace: &str,
     scope: Scope,
-    public_url: &str,
 ) -> Result<Vec<ClusterWrite>, ApiError> {
     if scope != Scope::Cluster {
         return Err(invalid(
@@ -457,7 +449,7 @@ async fn rules_writes(
                 ),
             )
         })?;
-    let after = value(&rules_object(public_url)?)?;
+    let after = value(&rules_object()?)?;
     Ok(vec![ClusterWrite::new(
         WriteTarget::of(&am::RULES.resource(), namespace, am::RULES_NAME),
         Write::Apply {
@@ -792,13 +784,12 @@ async fn compute(
     scope: Scope,
     request: &NotificationsPlanRequest,
     job: &str,
-    public_url: &str,
 ) -> Result<Vec<ClusterWrite>, ApiError> {
     let configs = configs(cluster, namespace)
         .await?
         .ok_or_else(not_installed)?;
     if *request == NotificationsPlanRequest::Rules {
-        return rules_writes(cluster, namespace, scope, public_url).await;
+        return rules_writes(cluster, namespace, scope).await;
     }
     let name = request.name();
     let object_name = am::object_name(name);
@@ -885,15 +876,7 @@ async fn plan_in(
 ) -> Result<NotificationsPlan, ApiError> {
     let job = am::test_job_name(request.name(), (state.clock)().as_second());
     Ok(NotificationsPlan {
-        writes: compute(
-            cluster,
-            namespace,
-            scope,
-            request,
-            &job,
-            crate::cluster::components::public_url(state),
-        )
-        .await?,
+        writes: compute(cluster, namespace, scope, request, &job).await?,
     })
 }
 

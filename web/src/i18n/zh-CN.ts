@@ -2594,8 +2594,6 @@ export const zhCN: Messages = {
   "notify.hint.chatId": "一串数字。群组的 ID 以 -100 开头。",
   "notify.event.build-failed": "构建失败",
   "notify.event.build-succeeded": "构建成功",
-  "notify.event.deploy-failed": "部署失败",
-  "notify.event.deploy-succeeded": "部署成功",
   "notify.event.crash-loop": "反复崩溃",
   "notify.event.out-of-memory": "内存不足",
   "notify.event.database-unhealthy": "数据库异常",

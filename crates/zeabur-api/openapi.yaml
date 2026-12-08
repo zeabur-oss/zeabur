@@ -5958,8 +5958,6 @@ components:
       enum:
       - build-failed
       - build-succeeded
-      - deploy-failed
-      - deploy-succeeded
       - crash-loop
       - out-of-memory
       - database-unhealthy

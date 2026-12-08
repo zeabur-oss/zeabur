@@ -397,8 +397,7 @@ pub fn rolled_out(workload: Workload<'_>) -> bool {
 /// has no deadline, so it stalls when a rollout is in progress and one of its pods has not been
 /// ready for [`readiness::PROGRESS_DEADLINE`] ([`readiness::unready_past_deadline`]). A rollout
 /// of a StatefulSet is in progress while its update revision is not its current revision, and of
-/// a DaemonSet while not every node runs the updated pod. `ZeaburDeployFailed` in Zeabur's
-/// notification rules is the same rule in PromQL.
+/// a DaemonSet while not every node runs the updated pod.
 #[must_use]
 pub fn stalled(snapshot: &Snapshot, workload: Workload<'_>) -> bool {
     let rolling = match workload {
