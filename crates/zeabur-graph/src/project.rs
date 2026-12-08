@@ -554,7 +554,7 @@ fn service(
         id: zeabur_model::id::service(&snapshot.namespace, me.kind, &me.name),
         status: crate::health::status(
             &summary,
-            crate::workload::stage(workload),
+            crate::workload::stage(snapshot, workload),
             &pods,
             snapshot.now,
         ),

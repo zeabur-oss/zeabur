@@ -270,7 +270,7 @@ pub enum Stage {
     Suspended,
     /// A Job that finished successfully.
     Completed,
-    /// A rollout past its progress deadline, or a failed Job.
+    /// A [`stalled`] rollout, or a failed Job.
     Failed,
     /// The status says too little to tell.
     Unknown,
@@ -390,13 +390,35 @@ pub fn rolled_out(workload: Workload<'_>) -> bool {
     }
 }
 
-/// The workload's stage.
+/// Whether the workload's rollout stalled: it made no progress for its deadline.
 ///
-/// A StatefulSet or DaemonSet runs once [`rolled_out`]; with `OnDelete`, once every pod is ready,
-/// whichever template it runs. One that does not run is degraded with no pod ready, and
-/// progresses otherwise. A StatefulSet scaled to zero is paused.
+/// A Deployment's controller measures `spec.progressDeadlineSeconds` and then reports
+/// `ProgressDeadlineExceeded`, which fails [`readiness::deployment`]. A StatefulSet or DaemonSet
+/// has no deadline, so it stalls once one of its pods has not been ready for
+/// [`readiness::PROGRESS_DEADLINE`] ([`readiness::unready_past_deadline`]). `ZeaburDeployFailed`
+/// in Zeabur's notification rules is the same rule in PromQL.
 #[must_use]
-pub fn stage(workload: Workload<'_>) -> Stage {
+pub fn stalled(snapshot: &Snapshot, workload: Workload<'_>) -> bool {
+    match workload {
+        Workload::Deployment(object) => readiness::deployment(object).status == Status::Failed,
+        Workload::StatefulSet(_) | Workload::DaemonSet(_) => snapshot.now.is_some_and(|now| {
+            snapshot
+                .pods
+                .iter()
+                .filter(|pod| crate::pods::belongs(snapshot, workload, pod))
+                .any(|pod| readiness::unready_past_deadline(pod, now))
+        }),
+        Workload::Job(_) | Workload::CronJob(_) => false,
+    }
+}
+
+/// The stage of `workload` in `snapshot`.
+///
+/// A StatefulSet or DaemonSet fails once [`stalled`], and runs once [`rolled_out`]; with
+/// `OnDelete`, once every pod is ready, whichever template it runs. One that does not run is
+/// degraded with no pod ready, and progresses otherwise. A StatefulSet scaled to zero is paused.
+#[must_use]
+pub fn stage(snapshot: &Snapshot, workload: Workload<'_>) -> Stage {
     match workload {
         Workload::Deployment(deployment) => deployment_stage(deployment),
         Workload::StatefulSet(_) | Workload::DaemonSet(_) => {
@@ -409,6 +431,9 @@ pub fn stage(workload: Workload<'_>) -> Stage {
                 } else {
                     Stage::Unknown
                 };
+            }
+            if stalled(snapshot, workload) {
+                return Stage::Failed;
             }
             let running = if on_delete(workload) {
                 ready >= desired

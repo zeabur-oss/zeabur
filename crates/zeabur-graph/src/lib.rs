@@ -39,5 +39,5 @@ pub use project::{endpoint, project, project_with, provenance, with_http_routes}
 pub use snapshot::{DeclaredObject, OtherObject, OwnerObject, Snapshot};
 pub use workload::{
     Stage, Workload, classify, classify_with, conditions, deployment_stage, on_delete, readiness,
-    replicas, rolled_out, stage, summarise, summarise_with, workloads,
+    replicas, rolled_out, stage, stalled, summarise, summarise_with, workloads,
 };

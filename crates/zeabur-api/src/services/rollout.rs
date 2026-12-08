@@ -9,9 +9,11 @@
 //!
 //! # Stuck
 //!
-//! A Deployment whose `Progressing` condition says `ProgressDeadlineExceeded`, or that reports
-//! `ReplicaFailure` (a pod the quota refused) [k8s-deployment-failed], is stuck. Any workload is
-//! stuck once a new pod is in a state it does not leave alone: a crash loop, out of memory, an
+//! A [stalled](zeabur_graph::stalled) rollout is stuck: a Deployment past its
+//! `progressDeadlineSeconds`, or a StatefulSet or DaemonSet with a pod not ready for ten minutes.
+//! So is a Deployment that reports `ReplicaFailure` (a pod the quota refused)
+//! [k8s-deployment-failed]. Any workload is stuck once a new pod is in a state it does not leave
+//! alone: a crash loop, out of memory, an
 //! image that cannot be pulled, no node with room, a quota, a missing ConfigMap or Secret, a run
 //! that failed. The reason is the service's diagnosis of those pods. A failing readiness probe is
 //! reported but does not make it stuck: a pod that starts slowly passes in the end.
@@ -24,7 +26,7 @@ use axum::extract::State;
 use serde::Serialize;
 use utoipa::ToSchema;
 use zeabur_core::problem::{Kind, Problem, Status};
-use zeabur_graph::Workload;
+use zeabur_graph::{Snapshot, Workload};
 use zeabur_kube::k8s_openapi::api::apps::v1::DeploymentCondition;
 use zeabur_kube::k8s_openapi::api::core::v1::Pod;
 use zeabur_model::{
@@ -74,7 +76,8 @@ pub enum StuckReason {
     RunFailed,
     /// Pod Security keeps a new pod from running.
     PodSecurity,
-    /// The Deployment's `progressDeadlineSeconds` passed.
+    /// It made no progress for its deadline: a Deployment's `progressDeadlineSeconds`, or ten
+    /// minutes for a pod of a StatefulSet or DaemonSet that is not ready.
     DeadlineExceeded,
     /// The Deployment's controller could not create a pod (`ReplicaFailure`).
     ReplicaFailure,
@@ -196,6 +199,7 @@ fn pods_of_release(kind: WorkloadKind, release: &Release, pods: &[Pod]) -> Vec<S
 /// The progress of the rollout of `workload`, with its `releases` (newest first), the names of
 /// the current release's pods and the service's diagnoses.
 pub(crate) fn progress(
+    snapshot: &Snapshot,
     workload: Workload<'_>,
     releases: &[Release],
     new_pods: &[String],
@@ -222,17 +226,16 @@ pub(crate) fn progress(
     if zeabur_graph::rolled_out(workload) {
         return (RolloutStatus::Done, None, Vec::new(), evidence);
     }
-    let deadline = deployment_condition(workload, "Progressing")
-        .filter(|c| c.reason.as_deref() == Some("ProgressDeadlineExceeded"));
+    let deadline = zeabur_graph::stalled(snapshot, workload);
     let failure = deployment_condition(workload, "ReplicaFailure").filter(|c| c.status == "True");
     let from_pods = mine.iter().find_map(|d| stuck_by(d.kind));
     let reason = from_pods
         .or_else(|| failure.map(|_| StuckReason::ReplicaFailure))
-        .or_else(|| deadline.map(|_| StuckReason::DeadlineExceeded));
+        .or_else(|| deadline.then_some(StuckReason::DeadlineExceeded));
     if failure.is_some() {
         evidence.push(on("status.conditions[type=ReplicaFailure]"));
     }
-    if deadline.is_some() {
+    if deadline && matches!(workload, Workload::Deployment(_)) {
         evidence.push(on("status.conditions[type=Progressing]"));
     }
     let status = match reason {
@@ -293,8 +296,13 @@ pub(crate) async fn rollout(
     let new_pods = current.map_or_else(Vec::new, |r| {
         pods_of_release(workload_kind, r, &read.snapshot.pods)
     });
-    let (status, reason, diagnoses, evidence) =
-        progress(workload, &releases, &new_pods, &service.diagnoses);
+    let (status, reason, diagnoses, evidence) = progress(
+        &read.snapshot,
+        workload,
+        &releases,
+        &new_pods,
+        &service.diagnoses,
+    );
     let older = releases.iter().filter(|r| !r.current);
     let desired = zeabur_graph::replicas(workload).map_or(0, |replicas| replicas.desired);
     let rollback = releases
@@ -343,7 +351,6 @@ pub(crate) async fn rollout(
 #[cfg(test)]
 mod tests {
     use serde_json::{Value, json};
-    use zeabur_graph::Snapshot;
     use zeabur_kube::k8s_openapi::api::apps::v1::{DaemonSet, Deployment, StatefulSet};
     use zeabur_model::StatusWord;
     use zeabur_plan::ReleasePods;
@@ -356,9 +363,16 @@ mod tests {
 
     /// The status light's word and the rollout panel's status, with no pod and no release.
     fn both(workload: Workload<'_>) -> (StatusWord, RolloutStatus) {
-        let summary = zeabur_graph::summarise(&Snapshot::default(), workload);
-        let light = zeabur_graph::status(&summary, zeabur_graph::stage(workload), &[], None).word;
-        (light, progress(workload, &[], &[], &[]).0)
+        both_in(&Snapshot::default(), workload)
+    }
+
+    /// The status light's word and the rollout panel's status in `snapshot`, with no release.
+    fn both_in(snapshot: &Snapshot, workload: Workload<'_>) -> (StatusWord, RolloutStatus) {
+        let summary = zeabur_graph::summarise(snapshot, workload);
+        let pods = zeabur_graph::pods_of(snapshot, workload);
+        let stage = zeabur_graph::stage(snapshot, workload);
+        let light = zeabur_graph::status(&summary, stage, &pods, snapshot.now).word;
+        (light, progress(snapshot, workload, &[], &[], &[]).0)
     }
 
     const UPDATING: (StatusWord, RolloutStatus) =
@@ -433,7 +447,14 @@ mod tests {
             template_yaml: String::new(),
         };
         let panel = |object: &StatefulSet, pods: i32| {
-            progress(Workload::StatefulSet(object), &[release(pods)], &[], &[]).0
+            progress(
+                &Snapshot::default(),
+                Workload::StatefulSet(object),
+                &[release(pods)],
+                &[],
+                &[],
+            )
+            .0
         };
         let waiting = object(0, 3);
         assert_eq!(panel(&waiting, 0), RolloutStatus::WaitsForDeletion);
@@ -476,6 +497,55 @@ mod tests {
         assert_eq!(both(Workload::DaemonSet(&object(3))), DONE);
     }
 
+    #[test]
+    fn a_stateful_set_or_daemon_set_with_a_pod_not_ready_for_ten_minutes_is_stuck_in_both() {
+        let now: zeabur_kube::k8s_openapi::jiff::Timestamp =
+            "2026-12-08T12:00:00Z".parse().unwrap();
+        let pod = |owner: &str, name: &str, ready_since: &str| -> Pod {
+            typed(
+                json!({"metadata": {"name": name, "creationTimestamp": ready_since,
+                    "ownerReferences": [{"apiVersion": "apps/v1", "kind": owner, "name": "db",
+                        "uid": "u", "controller": true}]},
+                "status": {"phase": "Running", "conditions": [{"type": "Ready",
+                    "status": "False", "lastTransitionTime": ready_since}]}}),
+            )
+        };
+        let stateful_set: StatefulSet = typed(json!({"metadata": {"name": "db", "generation": 2},
+            "spec": {"replicas": 3, "serviceName": "db", "selector": {}, "template": {}},
+            "status": {"replicas": 3, "observedGeneration": 2, "updatedReplicas": 1,
+                "currentReplicas": 2, "readyReplicas": 2, "currentRevision": "db-old",
+                "updateRevision": "db-new"}}));
+        let daemon_set: DaemonSet = typed(json!({"metadata": {"name": "db", "generation": 2},
+            "spec": {"selector": {}, "template": {}},
+            "status": {"observedGeneration": 2, "desiredNumberScheduled": 3,
+                "currentNumberScheduled": 3, "updatedNumberScheduled": 1,
+                "numberAvailable": 2, "numberReady": 2, "numberMisscheduled": 0}}));
+        let cases = [
+            (Workload::StatefulSet(&stateful_set), "StatefulSet"),
+            (Workload::DaemonSet(&daemon_set), "DaemonSet"),
+        ];
+        for (workload, owner) in cases {
+            let at = |since: &str| Snapshot {
+                pods: vec![pod(owner, "db-2", since)],
+                now: Some(now),
+                ..Snapshot::default()
+            };
+            assert_eq!(
+                both_in(&at("2026-12-08T11:55:00Z"), workload),
+                UPDATING,
+                "{owner} for five minutes"
+            );
+            let stuck = at("2026-12-08T11:49:00Z");
+            assert_eq!(
+                both_in(&stuck, workload),
+                (StatusWord::RolloutStuck, RolloutStatus::Stuck),
+                "{owner} for eleven minutes"
+            );
+            let (_, reason, ..) = progress(&stuck, workload, &[], &[], &[]);
+            assert_eq!(reason, Some(StuckReason::DeadlineExceeded), "{owner}");
+        }
+    }
+
     fn deployment(status: &Value) -> Deployment {
         typed(json!({"metadata": {"name": "web", "generation": 3},
             "spec": {"replicas": 2, "progressDeadlineSeconds": 600, "selector": {},
@@ -514,6 +584,7 @@ mod tests {
             "evidence": [], "group": {"key": "crashLoop"}}))
         .unwrap();
         let (status, reason, mine, _) = progress(
+            &Snapshot::default(),
             web,
             &[],
             &["web-2-abcde".to_owned()],
@@ -522,10 +593,16 @@ mod tests {
         assert_eq!(status, RolloutStatus::Stuck);
         assert_eq!(reason, Some(StuckReason::CrashLoop));
         assert_eq!(mine, vec![diagnosis.clone()]);
-        let (_, reason, mine, _) = progress(web, &[], &[], &[]);
+        let (_, reason, mine, _) = progress(&Snapshot::default(), web, &[], &[], &[]);
         assert_eq!(reason, Some(StuckReason::DeadlineExceeded));
         assert_eq!(mine, Vec::<Diagnosis>::new());
-        let (_, reason, mine, _) = progress(web, &[], &["web-3-zzzzz".to_owned()], &[diagnosis]);
+        let (_, reason, mine, _) = progress(
+            &Snapshot::default(),
+            web,
+            &[],
+            &["web-3-zzzzz".to_owned()],
+            &[diagnosis],
+        );
         assert_eq!(reason, Some(StuckReason::DeadlineExceeded));
         assert_eq!(mine, Vec::<Diagnosis>::new());
     }
