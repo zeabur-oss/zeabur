@@ -231,7 +231,7 @@ mod tests {
 
     /// Writes as the person: a field Helm owns is not taken over; a change goes through plan and
     /// apply and lands as the field manager `zeabur`; of 64 concurrent applies of one plan exactly
-    /// one succeeds; a write the person's role does not allow is refused by the dry run and
+    /// one succeeds; a write the person's role does not allow is refused by the plan's dry run and
     /// writes nothing; an edit by someone else between plan and apply is refused; a write whose
     /// answer is lost is reported as unknown.
     #[tokio::test]
@@ -376,14 +376,11 @@ mod tests {
             "{statuses:?}"
         );
 
-        // The role has no `patch` on ConfigMaps: the plan is made, the dry run is refused, and
-        // nothing is written.
+        // The role has no `patch` on ConfigMaps: the plan's dry run is refused, and nothing is
+        // written.
         let change = json!({"changes": [{"op": "data", "kind": "ConfigMap", "name": "settings",
             "changes": [{"op": "set", "key": "MODE", "value": "b"}]}]});
-        let (status, plan) = post(&app, &plan_uri, &change).await;
-        assert_eq!(status, StatusCode::OK, "{plan}");
-        let (status, problem) =
-            post(&app, &apply_uri, &apply_body(&change["changes"], &plan)).await;
+        let (status, problem) = post(&app, &plan_uri, &change).await;
         assert_eq!(status, StatusCode::FORBIDDEN, "{problem}");
         assert_eq!(
             problem["denied"],
@@ -1064,7 +1061,7 @@ mod tests {
     /// Deletions as the person: a ready-made NetworkPolicy created and then undone at the
     /// `resourceVersion` its creation returned is gone; a deletion planned before someone else
     /// changed the object is refused with `409` by its precondition; a deletion the person's role
-    /// does not allow is refused by the dry run, naming the `delete`, and deletes nothing.
+    /// does not allow is refused by the plan's dry run, naming the `delete`, and deletes nothing.
     #[tokio::test]
     #[ignore = "needs a disposable cluster"]
     async fn deletions_keep_to_their_preconditions_and_the_persons_rights() {
@@ -1134,7 +1131,7 @@ mod tests {
                 .is_some()
         );
 
-        // The role has no `delete` on ConfigMaps: planned, refused by the dry run, kept.
+        // The role has no `delete` on ConfigMaps: refused by the plan's dry run, kept.
         let config_maps = objects(&admin, &ns, "", "ConfigMap");
         create(
             &config_maps,
@@ -1145,9 +1142,7 @@ mod tests {
         let delete = json!([{"op": "delete",
             "resource": {"group": "", "version": "v1", "resource": "configmaps"},
             "name": "settings"}]);
-        let (status, plan) = post(&app, &plan_uri, &json!({"changes": delete})).await;
-        assert_eq!(status, StatusCode::OK, "{plan}");
-        let (status, problem) = post(&app, &apply_uri, &apply_body(&delete, &plan)).await;
+        let (status, problem) = post(&app, &plan_uri, &json!({"changes": delete})).await;
         assert_eq!(status, StatusCode::FORBIDDEN, "{problem}");
         assert_eq!(
             problem["denied"],
@@ -1222,17 +1217,10 @@ mod tests {
         let namespace = can_change(false).await;
         assert_eq!(namespace["adopted"], false);
 
-        let (status, plan) = post(
+        let (status, problem) = post(
             &app,
             &format!("/api/v1/projects/{ns}/plan"),
             &json!({"changes": [{"op": "adopt"}]}),
-        )
-        .await;
-        assert_eq!(status, StatusCode::OK, "{plan}");
-        let (status, problem) = post(
-            &app,
-            &format!("/api/v1/projects/{ns}/apply"),
-            &apply_body(&json!([{"op": "adopt"}]), &plan),
         )
         .await;
         assert_eq!(status, StatusCode::FORBIDDEN, "{problem}");
