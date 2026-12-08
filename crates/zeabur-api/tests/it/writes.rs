@@ -80,7 +80,8 @@ mod tests {
         let planned = plan(&app, &set_env("web")).await;
         assert_eq!(
             cluster.inspect(|s| (s.writes.len(), s.dry_runs)),
-            Some((0, 0))
+            Some((0, 1)),
+            "a plan only dry-runs its write"
         );
         let object = &planned["objects"][0];
         assert_eq!(object["target"]["name"], "web");
@@ -100,7 +101,7 @@ mod tests {
         assert_eq!(status, StatusCode::OK, "{applied}");
         assert_eq!(applied["applied"][0]["resourceVersion"], "42");
         let (writes, dry_runs) = cluster.inspect(|s| (s.writes.clone(), s.dry_runs)).unwrap();
-        assert_eq!(dry_runs, 1, "every write is dry-run first");
+        assert_eq!(dry_runs, 2, "the plan and the apply each dry-run the write");
         assert_eq!(writes.len(), 1);
         let WriteBody::JsonPatch(operations) = &writes[0].body else {
             panic!("an env change is a JSON Patch");
@@ -590,8 +591,8 @@ mod tests {
         assert_eq!(cluster.inspect(|s| s.writes.len()), Some(0));
     }
 
-    /// Zeabur plans a Job's env edit; kube-apiserver's dry run refuses the immutable pod template,
-    /// and the answer names the field.
+    /// Zeabur plans a Job's env edit; kube-apiserver's dry run refuses the immutable pod template
+    /// at plan time, and the answer names the field.
     #[tokio::test]
     async fn a_jobs_pod_template_change_is_refused_by_the_dry_run_naming_the_field() {
         let cluster = cluster();
@@ -633,13 +634,7 @@ mod tests {
         let request = json!({"changes": [{"op": "env",
             "workload": {"kind": "Job", "name": "migrate"},
             "changes": [{"op": "set", "name": "MODE", "value": "maintenance"}]}]});
-        let planned = plan(&app, &request).await;
-        let (status, problem) = post(
-            app,
-            "/api/v1/projects/shop/apply",
-            &apply_body(&request["changes"], &planned),
-        )
-        .await;
+        let (status, problem) = post(app, "/api/v1/projects/shop/plan", &request).await;
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
         assert_eq!(problem["kind"], "invalid");
         assert_eq!(problem["fields"][0]["field"], "spec.template");
@@ -654,8 +649,8 @@ mod tests {
             .router()
     }
 
-    /// When the cluster refuses a write, the answer is `forbidden` with kube-apiserver's answer
-    /// and the refused request; nothing is written.
+    /// When the cluster refuses a write, the plan's answer is `forbidden` with kube-apiserver's
+    /// answer and the refused request; nothing is written.
     #[tokio::test]
     async fn a_refused_write_names_the_refused_request() {
         let cluster = cluster();
@@ -663,13 +658,7 @@ mod tests {
             s.forbidden_writes.insert("Deployment/web".to_owned());
         });
         let app = keyed(&cluster);
-        let planned = plan(&app, &set_env("web")).await;
-        let (status, problem) = post(
-            app.clone(),
-            "/api/v1/projects/shop/apply",
-            &apply_body(&set_env("web")["changes"], &planned),
-        )
-        .await;
+        let (status, problem) = post(app, "/api/v1/projects/shop/plan", &set_env("web")).await;
         assert_eq!(status, StatusCode::FORBIDDEN);
         assert_eq!(problem["type"], "/problems/forbidden");
         assert_eq!(problem["kubernetes"]["code"], 403);
@@ -707,13 +696,7 @@ mod tests {
             );
         });
         let app = keyed(&cluster);
-        let planned = plan(&app, &set_env("web")).await;
-        let (status, problem) = post(
-            app,
-            "/api/v1/projects/shop/apply",
-            &apply_body(&set_env("web")["changes"], &planned),
-        )
-        .await;
+        let (status, problem) = post(app, "/api/v1/projects/shop/plan", &set_env("web")).await;
         assert_eq!(status, StatusCode::FORBIDDEN, "{problem}");
         assert_eq!(problem["kind"], "quota-exceeded");
         assert_eq!(problem["type"], "/problems/quota-exceeded");
@@ -770,13 +753,7 @@ mod tests {
                 );
             });
             let app = keyed(&cluster);
-            let planned = plan(&app, &set_env("web")).await;
-            let (status, problem) = post(
-                app,
-                "/api/v1/projects/shop/apply",
-                &apply_body(&set_env("web")["changes"], &planned),
-            )
-            .await;
+            let (status, problem) = post(app, "/api/v1/projects/shop/plan", &set_env("web")).await;
             assert_eq!(status, StatusCode::FORBIDDEN, "{problem}");
             assert_eq!(problem["kind"], "policy-denied");
             assert_eq!(
@@ -964,8 +941,8 @@ mod tests {
         assert_eq!(status, StatusCode::OK, "{applied}");
         let (writes, dry_runs) = cluster.inspect(|s| (s.writes.clone(), s.dry_runs)).unwrap();
         assert_eq!(
-            dry_runs, 3,
-            "the creation at its plan and its apply, and the deletion, are each dry-run first"
+            dry_runs, 4,
+            "the creation and the deletion are each dry-run at their plan and their apply"
         );
         let WriteBody::Delete(preconditions) = &writes[1].body else {
             panic!("an undo of a creation is a deletion: {writes:?}");

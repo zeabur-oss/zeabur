@@ -127,10 +127,8 @@ stringData:
             })
             .collect();
         assert_eq!(order, [("Secret", 2), ("Service", 1), ("Deployment", 0)]);
-        assert_eq!(
-            planned["objects"][0]["after"]["stringData"]["TOKEN"],
-            "(hidden)"
-        );
+        // The server's answer, which keeps `stringData` in `data`.
+        assert_eq!(planned["objects"][0]["after"]["data"]["TOKEN"], "(hidden)");
         let rules: Vec<&str> = planned["gaps"]
             .as_array()
             .unwrap()

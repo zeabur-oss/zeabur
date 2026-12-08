@@ -23,6 +23,8 @@ mod tests {
             "spec": {
                 "replicas": 1,
                 "selector": {"matchLabels": {"app": "web"}},
+                "strategy": {"type": "RollingUpdate",
+                    "rollingUpdate": {"maxSurge": "25%", "maxUnavailable": "25%"}},
                 "template": {
                     "metadata": {"labels": {"app": "web"}},
                     "spec": {

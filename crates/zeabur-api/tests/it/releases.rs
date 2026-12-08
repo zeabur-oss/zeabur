@@ -164,7 +164,7 @@ mod tests {
     }
 
     /// The plan of a Secret's YAML edit carries the values typed and none read from the cluster:
-    /// its write tests no value under `data`.
+    /// its write sends the changed value as `stringData` and tests no value under `data`.
     #[tokio::test]
     async fn a_secret_yaml_edit_shows_no_value_in_the_plan() {
         let cluster = cluster();
@@ -180,7 +180,12 @@ mod tests {
             panic!("one patch: {writes:?}");
         };
         let text = operations.to_string();
-        assert!(text.contains("aHVudGVyMw=="), "{text}");
+        assert!(
+            operations.as_array().unwrap().contains(
+                &json!({"op": "add", "path": "/stringData", "value": {"password": "hunter3"}})
+            ),
+            "{text}"
+        );
         let shown = planned.to_string();
         for value in ["aHVudGVyMg==", "hunter2"] {
             assert!(
