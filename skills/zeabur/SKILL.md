@@ -70,8 +70,8 @@ file.
 5. Run `zeaburctl doctor --context prod --output json` and report what it says.
 
 To change what you deployed, edit the file you applied and go through steps 3 to 5 again. For an
-object you did not deploy, write a file with its `apiVersion`, `kind`, `metadata.name` and only the
-fields you change, and apply it without `--field-manager zeabur`: server-side apply removes the
+object you did not deploy, write a file with its `apiVersion`, `kind`, `metadata.name`,
+`metadata.namespace` (the project) and only the fields you change, and apply it without `--field-manager zeabur`: server-side apply removes the
 fields a manager owned and left out of its new file.
 
 ## Stop and ask
