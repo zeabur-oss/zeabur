@@ -219,14 +219,14 @@ pub fn claim_owners(project: &zeabur_model::Project, name: &str) -> Vec<Workload
         .resources
         .iter()
         .find(|r| r.kind == zeabur_model::ResourceKind::PersistentVolumeClaim && r.name == name)
-        .map(|r| r.attribution.owners.clone())
-        .unwrap_or_default()
+        .map_or_default(|r| r.attribution.owners.clone())
 }
 
-/// The rule `degraded-volume`: a claim whose Longhorn volume is `degraded` (advice: the data is
-/// still there, on fewer nodes than asked for) or `faulted` (a warning: the volume cannot be
-/// attached), once for each workload that mounts it. The fix opens the workload's storage, which
-/// shows the healthy copies.
+/// The rule `degraded-volume`, once for each workload that mounts the claim.
+///
+/// A `degraded` volume is advice: the data is still there, on fewer nodes than asked for. A
+/// `faulted` volume is a warning: it cannot be attached. The fix opens the workload's storage,
+/// which shows the healthy copies.
 #[must_use]
 pub fn gaps(namespace: &str, claims: &[ClaimVolume]) -> Vec<Gap> {
     let mut gaps = Vec::new();
@@ -243,10 +243,10 @@ pub fn gaps(namespace: &str, claims: &[ClaimVolume]) -> Vec<Gap> {
             service: owner.map(|o| zeabur_model::id::service(namespace, o.kind, &o.name)),
             message: Message::new(key)
                 .with("claim", &claim.claim)
-                .with("ready", &claim.volume.ready_replicas.to_string())
+                .with("ready", claim.volume.ready_replicas.to_string())
                 .with(
                     "replicas",
-                    &claim.volume.replicas.unwrap_or_default().to_string(),
+                    claim.volume.replicas.unwrap_or_default().to_string(),
                 ),
             fix: Fix {
                 workload: owner.cloned(),
@@ -275,7 +275,7 @@ mod tests {
         serde_json::from_value(value).unwrap()
     }
 
-    fn replica(name: &str, volume: &str, spec: serde_json::Value) -> DynamicObject {
+    fn replica(name: &str, volume: &str, spec: &serde_json::Value) -> DynamicObject {
         object(json!({
             "apiVersion": "longhorn.io/v1beta2", "kind": "Replica",
             "metadata": {"name": name, "namespace": NAMESPACE,
@@ -302,10 +302,10 @@ mod tests {
         let volumes = volumes(
             &[degraded()],
             &[
-                replica("r-1", "pvc-1", healthy.clone()),
-                replica("r-2", "pvc-1", failed),
-                replica("r-3", "pvc-1", rebuilding),
-                replica("r-4", "pvc-other", healthy),
+                replica("r-1", "pvc-1", &healthy),
+                replica("r-2", "pvc-1", &failed),
+                replica("r-3", "pvc-1", &rebuilding),
+                replica("r-4", "pvc-other", &healthy),
             ],
         );
         assert_eq!(volumes[0].ready_replicas, 1);
@@ -319,21 +319,16 @@ mod tests {
     fn a_replica_that_does_not_read_makes_its_volume_unknown() {
         let volumes = volumes(
             &[degraded()],
-            &[replica("r-1", "pvc-1", json!({"active": "yes"}))],
+            &[replica("r-1", "pvc-1", &json!({"active": "yes"}))],
         );
         assert_eq!(volumes[0].robustness, Robustness::Unknown);
-        assert!(!volumes[0].errors.is_empty());
-        assert!(
-            gaps(
-                "shop",
-                &[ClaimVolume {
-                    claim: "data".to_owned(),
-                    volume: volumes[0].clone(),
-                    owners: Vec::new(),
-                }]
-            )
-            .is_empty()
-        );
+        assert_ne!(volumes[0].errors, []);
+        let claim = ClaimVolume {
+            claim: "data".to_owned(),
+            volume: volumes[0].clone(),
+            owners: Vec::new(),
+        };
+        assert_eq!(gaps("shop", &[claim]), []);
     }
 
     #[test]

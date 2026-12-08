@@ -24,6 +24,16 @@ export const claimStorage = (
   claim: string,
 ): ClaimStorage | undefined => storage?.claims.find((c) => c.claim === claim)
 
+/** The usable copies of a Longhorn volume and the copies it asks for; `undefined` when the claim
+ * is not on Longhorn, Longhorn may not be read, or it does not know. */
+export function copiesOf(
+  claim: ClaimStorage | undefined,
+): { ready: number; wanted: number } | undefined {
+  const longhorn = claim?.longhorn
+  if (longhorn?.replicas == null || longhorn.robustness === "unknown") return undefined
+  return { ready: longhorn.readyReplicas, wanted: longhorn.replicas }
+}
+
 /** Whether a volume on `name` can grow; `undefined` when its class cannot be read, and the
  * cluster decides. */
 export const canGrow = (
