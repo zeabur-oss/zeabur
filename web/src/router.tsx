@@ -26,6 +26,7 @@ import { route as objects } from "@/routes/project/objects.route"
 import { route as project } from "@/routes/project/page.route"
 import { route as projectSettings } from "@/routes/project/settings.route"
 import { route as projects } from "@/routes/projects.route"
+import { route as deployPrototype } from "@/routes/prototype/deploy.route"
 import { rootRoute } from "@/routes/root"
 import { route as service } from "@/routes/service/page.route"
 import { route as settings } from "@/routes/settings.route"
@@ -95,6 +96,7 @@ export const router = createRouter({
     account,
     members,
     problem,
+    deployPrototype,
   ]),
   defaultPreload: "intent",
   defaultPreloadStaleTime: 0,
