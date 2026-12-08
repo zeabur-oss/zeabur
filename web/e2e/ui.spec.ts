@@ -189,9 +189,11 @@ test("the cluster page shows the cluster itself, and its components on their own
 
   await page.getByRole("tab", { name: "Components" }).click()
   await expect(page).toHaveURL(/\/cluster\/components$/)
-  const installed = page.getByRole("region", { name: "Installed" })
-  await expect(installed.getByRole("listitem").first()).toBeVisible()
-  await expect(page.getByRole("region", { name: "Catalog" })).toBeVisible()
+  const catalog = page.getByRole("region", { name: "Catalog" })
+  await catalog.getByRole("button", { name: /^Installed/ }).click()
+  await expect(catalog.getByRole("listitem").first()).toContainText(
+    /Installed|Failing|Incomplete|Update available|Changes to apply/,
+  )
   await page.goBack()
   await expect(page).toHaveURL(/\/cluster$/)
 })
