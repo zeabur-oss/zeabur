@@ -152,6 +152,9 @@ pub(super) async fn dry_run(
             }
             Err(error) => {
                 let mut problem = refused(cluster, project, &object.target, &write, error).await;
+                if problem.kind == Kind::AlreadyExists {
+                    problem = every_taken(cluster, project, plan, i, problem).await;
+                }
                 if let Some(change) = object.change {
                     problem.at = Some(ProblemAt {
                         change,
@@ -164,6 +167,40 @@ pub(super) async fn dry_run(
         }
     }
     Ok(())
+}
+
+/// `problem`, the `409` to the create at `first`, naming every later create of `plan` whose name
+/// is taken too, as their dry runs answer: a template deployed again is refused once, not once per
+/// object.
+async fn every_taken(
+    cluster: &dyn Cluster,
+    project: &str,
+    plan: &Plan,
+    first: usize,
+    problem: Problem,
+) -> Problem {
+    let name = |o: &PlannedObject| format!("{} {}", o.target.kind, o.target.name);
+    let mut later = plan.objects.iter().skip(first);
+    let mut taken: Vec<String> = later.next().map(name).into_iter().collect();
+    for object in later {
+        if !matches!(object.write, Write::Create { .. }) {
+            continue;
+        }
+        let write = WriteRequest {
+            dry_run: true,
+            ..super::write_request(project, &object.target, &object.write)
+        };
+        if let Err(ClusterError::Status(status)) = cluster.write(&write).await
+            && status.code == 409
+            && status.reason == "AlreadyExists"
+        {
+            taken.push(name(object));
+        }
+    }
+    Problem {
+        kubernetes: problem.kubernetes,
+        ..already_exist(&taken.join(", "), project)
+    }
 }
 
 /// The field of a created object a refusal is about: the first field kube-apiserver names, or
