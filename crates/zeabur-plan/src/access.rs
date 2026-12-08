@@ -480,7 +480,7 @@ impl Planner<'_> {
             return Ok((name.to_owned(), object));
         }
         let services = RouteKind::HttpRoute.services(&object)?;
-        let own = self.own_route_name(&services, name, hostname)?;
+        let own = self.own_route_name(&services, name, hostname);
         let meta = meta_of(&object);
         let mut annotations = meta.annotations.unwrap_or_default();
         annotations.remove(LAST_APPLIED);

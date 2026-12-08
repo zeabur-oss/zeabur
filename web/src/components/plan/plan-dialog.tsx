@@ -219,16 +219,42 @@ function usePlan(
     </>
   )
   const action = (
-    <Button
-      size="sm"
-      variant={level === "high" ? "destructive" : "default"}
-      disabled={!plan.data || plan.isFetching || unconfirmed}
+    <ApplyButton
+      plan={plan}
+      high={level === "high"}
+      unconfirmed={unconfirmed}
+      label={description?.action ?? actionOf(t, ask)}
       onClick={confirm}
-    >
-      {description?.action ?? actionOf(t, ask)}
-    </Button>
+    />
   )
   return { light, cancel, conclusion, content, action }
+}
+
+/** The plan's apply button; none for a plan the cluster refused. */
+function ApplyButton({
+  plan,
+  high,
+  unconfirmed,
+  label,
+  onClick,
+}: {
+  plan: { data?: unknown; isError: boolean; isFetching: boolean }
+  high: boolean
+  unconfirmed: boolean
+  label: string
+  onClick: () => void
+}) {
+  if (plan.isError) return null
+  return (
+    <Button
+      size="sm"
+      variant={high ? "destructive" : "default"}
+      disabled={!plan.data || plan.isFetching || unconfirmed}
+      onClick={onClick}
+    >
+      {label}
+    </Button>
+  )
 }
 
 export function PlanDialog(props: PlanProps) {

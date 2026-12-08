@@ -117,10 +117,13 @@ pub(super) fn write_problem(
         && status.code == 409
         && status.reason == "AlreadyExists"
     {
-        return super::creations::already_exist(
-            &format!("{} {}", target.kind, target.name),
-            &write.target.namespace,
-        );
+        return Problem {
+            kubernetes: Some(status.clone()),
+            ..super::creations::already_exist(
+                &format!("{} {}", target.kind, target.name),
+                &write.target.namespace,
+            )
+        };
     }
     let changed = match &error {
         ClusterError::Status(status) => {
@@ -249,6 +252,10 @@ mod tests {
         assert_eq!(problem.summary.params["objects"], "Deployment web");
         assert_eq!(problem.summary.params["namespace"], "shop");
         assert!(!problem.detail.contains("changed"), "{problem:?}");
+        assert_eq!(
+            problem.kubernetes.map(|k| k.message),
+            Some("deployments \"web\" already exists".to_owned())
+        );
     }
 
     #[test]

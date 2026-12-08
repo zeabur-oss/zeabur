@@ -500,19 +500,6 @@ impl<'a> Planner<'a> {
             .clone()
             .unwrap_or_else(|| format!("{}-{}", reference.name, volume.name));
         let claim_target = Target::of::<PersistentVolumeClaim>(&claim_name);
-        if self
-            .input
-            .snapshot
-            .persistent_volume_claim(&claim_name)
-            .is_some()
-            || self.objects.iter().any(|w| w.target == claim_target)
-        {
-            return Err(error(
-                ErrorKind::Conflict,
-                "claim_name_taken",
-                format!("A PersistentVolumeClaim named {claim_name} already exists."),
-            ));
-        }
         if let (Some(class), Some(classes)) =
             (&volume.storage_class, self.input.cluster.storage_classes)
             && !classes.iter().any(|c| &c.name == class)

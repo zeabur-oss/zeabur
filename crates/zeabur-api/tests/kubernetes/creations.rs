@@ -1,11 +1,10 @@
 //! Objects written as YAML on a real cluster, as a person with a namespace-scoped role: the plan
-//! dry-runs each object with the person's token, so what RBAC, a `ValidatingAdmissionPolicy` or a
-//! quota refuses is refused before anything is written, at its document; a name that exists, a
-//! cluster-scoped kind and another namespace are refused by Zeabur; a custom resource is created
-//! at the plural discovery serves; an apply a quota stops half-way names what it created, and
-//! deleting exactly that is a plan like any other. A Secret's value never shows in a plan, a
-//! problem or the log.
-
+//! dry-runs each object with the person's token, so what RBAC, a `ValidatingAdmissionPolicy`, an
+//! admission webhook or a quota refuses is refused before anything is written, at its document,
+//! and so is a name that exists; a cluster-scoped kind and another namespace are refused by
+//! Zeabur; a custom resource is created at the plural discovery serves; an apply a quota stops
+//! half-way names what it created, and deleting exactly that is a plan like any other. A Secret's
+//! value never shows in a plan, a problem or the log.
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -330,12 +329,16 @@ async fn objects_written_as_yaml_are_created_as_the_person() {
         "{document}"
     );
 
-    // A name that exists is refused, never updated.
+    // A name that exists is refused by the dry run, never updated.
     let (status, problem) = plan(&app, &ns, &creates(&[SERVICE])).await;
     assert_eq!(status, StatusCode::CONFLICT, "{problem}");
     assert_eq!(
         problem["at"],
         json!({"change": 0, "field": "metadata.name"})
+    );
+    assert_eq!(
+        problem["kubernetes"]["reason"], "AlreadyExists",
+        "{problem}"
     );
 
     // A kind outside the person's rights is refused by kube-apiserver at the dry run.
@@ -415,6 +418,80 @@ async fn objects_written_as_yaml_are_created_as_the_person() {
     let _ignored = policies.delete(&ns, &DeleteParams::default()).await;
 
     no_secret("log", &log.text());
+}
+
+/// The admission webhook the webhook case runs in the test.
+const WEBHOOK: &str = "owner.create.zeabur.test";
+
+/// An admission webhook that refuses every ConfigMap in `ns`, served by this test at
+/// `host.k3d.internal`, the name a k3d node has for the machine that runs it.
+async fn webhook(admin: &Client, ns: &str) -> Api<DynamicObject> {
+    use base64::Engine as _;
+    let address = zeabur_test_support::tls::serve_requests("0.0.0.0:0", |_target, body| {
+        let review: Value = serde_json::from_slice(body).unwrap_or_default();
+        let answer = json!({"apiVersion": "admission.k8s.io/v1", "kind": "AdmissionReview",
+            "response": {"uid": review["request"]["uid"], "allowed": false,
+                         "status": {"message": "every ConfigMap here needs an owner"}}})
+        .to_string();
+        format!(
+            "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\n\
+             connection: close\r\n\r\n{answer}",
+            answer.len()
+        )
+    })
+    .await;
+    let ca = base64::engine::general_purpose::STANDARD.encode(zeabur_test_support::tls::ca_a());
+    let webhooks = dynamic(
+        admin,
+        "admissionregistration.k8s.io",
+        "v1",
+        "ValidatingWebhookConfiguration",
+    );
+    create(
+        &webhooks,
+        json!({"apiVersion": "admissionregistration.k8s.io/v1",
+               "kind": "ValidatingWebhookConfiguration", "metadata": {"name": ns},
+               "webhooks": [{"name": WEBHOOK, "admissionReviewVersions": ["v1"],
+                   "sideEffects": "None", "failurePolicy": "Fail", "timeoutSeconds": 5,
+                   "clientConfig": {"url": format!("https://host.k3d.internal:{}/", address.port()),
+                                    "caBundle": ca},
+                   "rules": [{"apiGroups": [""], "apiVersions": ["v1"], "operations": ["CREATE"],
+                              "resources": ["configmaps"]}],
+                   "namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": ns}}}]}),
+    )
+    .await;
+    webhooks
+}
+
+/// An admission webhook that refuses the dry run blocks the plan, which names the webhook and
+/// quotes it. Nothing is written.
+#[tokio::test]
+#[ignore = "needs a disposable cluster"]
+async fn a_webhooks_refusal_blocks_the_plan_and_names_the_webhook() {
+    let sandbox = Sandbox::new("zeabur-webhook", rules()).await;
+    let (ns, admin) = (sandbox.namespace().to_owned(), sandbox.admin().clone());
+    let app = app(sandbox.user());
+    let webhooks = webhook(&admin, &ns).await;
+    let deadline = Instant::now() + Duration::from_secs(60);
+    let (status, problem) = loop {
+        let (status, problem) = plan(&app, &ns, &creates(&[CONFIG])).await;
+        if status != StatusCode::OK {
+            break (status, problem);
+        }
+        assert!(Instant::now() < deadline, "the webhook never applied");
+        tokio::time::sleep(Duration::from_secs(1)).await;
+    };
+    assert_eq!(status, StatusCode::FORBIDDEN, "{problem}");
+    assert_eq!(problem["kind"], "policy-denied", "{problem}");
+    assert_eq!(problem["why"]["params"]["policy"], WEBHOOK, "{problem}");
+    assert_eq!(
+        problem["why"]["params"]["message"], "every ConfigMap here needs an owner",
+        "{problem}"
+    );
+    assert_eq!(problem["at"]["change"], 0, "{problem}");
+    let config_maps = namespaced(&admin, &ns, "", "ConfigMap");
+    assert!(config_maps.get_opt("hello-config").await.unwrap().is_none());
+    let _ignored = webhooks.delete(&ns, &DeleteParams::default()).await;
 }
 
 /// A quota refuses a claim at the dry run; ConfigMaps it allows one at a time pass their dry

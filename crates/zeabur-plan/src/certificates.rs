@@ -428,7 +428,7 @@ impl Planner<'_> {
             .flat_map(|r| r.http.into_iter().flat_map(|h| h.paths))
             .filter_map(|p| p.backend.service.map(|s| s.name))
             .collect();
-        let name = self.own_route_name(&services, ingress, hostname)?;
+        let name = self.own_route_name(&services, ingress, hostname);
         let pages = traefik::middlewares(&meta)
             .contains(&traefik::error_pages_name(ingress))
             .then(|| traefik::error_pages_name(&name));

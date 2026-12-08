@@ -106,13 +106,15 @@ test("a project's limit shows in the review, with its evidence and the raw answe
   ).toHaveAttribute("href", "/problems/quota-exceeded")
 })
 
-test("a policy's refusal quotes the policy's own words", async ({ page }) => {
+test("a policy's refusal quotes the policy's own words and offers no apply", async ({ page }) => {
   await refuse(page, "planProject", [namespace, { changes: [] }], policy)
   const dialog = await planRestart(page)
   const problem = dialog.getByRole("alert")
   await expect(problem).toContainText(`A policy in the cluster refused the change to ${service}.`)
   await expect(problem).toContainText("The policy require-labels.example.com answered:")
   await expect(problem.getByRole("blockquote")).toHaveText("label team is required")
+  await expect(dialog.getByRole("button", { name: /^Restart/ })).toHaveCount(0)
+  await expect(dialog.getByRole("button", { name: "Cancel" })).toBeEnabled()
 })
 
 test("a pod that runs again after a recent crash keeps the service failing, in plain words", async ({

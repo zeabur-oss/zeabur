@@ -889,6 +889,45 @@ mod tests {
         assert_eq!(settings.data["data"], json!({"MODE": "new", "LEVEL": "3"}));
     }
 
+    /// A person who may patch a Secret but not get it is told that `get` is missing: the plan
+    /// shows the Secret as read next to the dry run's answer. Nothing is written.
+    #[tokio::test]
+    #[ignore = "needs a disposable cluster"]
+    async fn a_patch_without_get_is_told_that_get_is_missing() {
+        let (sandbox, app) = project_as(
+            "zeabur-no-get",
+            json!([{"apiGroups": [""], "resources": ["secrets"], "verbs": ["list", "patch"]},
+                   {"apiGroups": [""], "verbs": ["get", "list"],
+                    "resources": ["pods", "services", "configmaps", "persistentvolumeclaims"]},
+                   {"apiGroups": ["apps", "batch"], "resources": ["*"], "verbs": ["get", "list"]}]),
+        )
+        .await;
+        let (ns, admin) = (sandbox.namespace().to_owned(), sandbox.admin().clone());
+        let secrets = objects(&admin, &ns, "", "Secret");
+        create(
+            &secrets,
+            json!({"apiVersion": "v1", "kind": "Secret", "metadata": {"name": "db", "namespace": ns},
+                   "stringData": {"password": "hunter2"}}),
+        )
+        .await;
+        let (status, problem) = post(
+            &app,
+            &format!("/api/v1/projects/{ns}/plan"),
+            &json!({"changes": [{"op": "data", "kind": "Secret", "name": "db",
+                "changes": [{"op": "set", "key": "password", "value": "hunter3"}]}]}),
+        )
+        .await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{problem}");
+        assert_eq!(
+            problem["denied"],
+            json!({"verb": "get", "group": "", "resource": "secrets",
+                   "name": "db", "namespace": ns}),
+            "{problem}"
+        );
+        let secret = secrets.get("db").await.unwrap();
+        assert_eq!(secret.data["data"], json!({"password": "aHVudGVyMg=="}));
+    }
+
     /// The object as the person sees it in a plan or on its page
     /// ([`zeabur_graph::manifest::clean`]), without the revision the Deployment controller
     /// notes after a template change.
