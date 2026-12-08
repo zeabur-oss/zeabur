@@ -34,6 +34,7 @@
 
 use std::collections::BTreeMap;
 
+use base64::Engine as _;
 use k8s_openapi::api::core::v1::{
     Container, PersistentVolumeClaim, PersistentVolumeClaimSpec, Volume, VolumeMount,
     VolumeResourceRequirements,
@@ -53,7 +54,7 @@ use crate::checks::{
     reconcile_identity, resource_allowed, validate_mount_path, validate_resources,
     validate_storage,
 };
-use crate::edit::{edit_operations, editable};
+use crate::edit::{EditOperation, edit_operations};
 use crate::fields::Step;
 use crate::json::{add, list_at, pointer, read_at, remove, replace, test};
 use crate::plan::{
@@ -1138,13 +1139,15 @@ impl<'a> Planner<'a> {
             },
             object.clone(),
         );
-        let current = editable(&self.current(index));
-        let mut wanted = editable(&edited);
+        let mut wanted = edited;
         // The namespace is the project's, said or not.
         if let Some(metadata) = wanted.get_mut("metadata").and_then(Value::as_object_mut) {
             metadata.insert("namespace".to_owned(), json!(namespace));
         }
-        let operations = edit_operations(&current, &wanted);
+        let mut operations = edit_operations(&self.current(index), &wanted);
+        if keys == Some(DataKind::Secret) {
+            as_string_data(&mut operations);
+        }
         if operations.is_empty() {
             return Err(error(
                 ErrorKind::BadRequest,
@@ -1157,13 +1160,8 @@ impl<'a> Planner<'a> {
                 .iter()
                 .any(|field| operation.field.first() == Some(&Step::field(field)))
         });
-        for mut operation in operations {
+        for operation in operations {
             self.claim(index, &operation.field, &operation.shown)?;
-            if keys == Some(DataKind::Secret) {
-                // The write goes back through the browser at apply, so it carries no value read
-                // from the cluster; the `resourceVersion` test that leads the patch guards them.
-                operation.operations.retain(|op| !tests_secret_value(op));
-            }
             self.patch(index, operation.operations)?;
         }
         if let Some(data_kind) = keys
@@ -1181,19 +1179,71 @@ impl<'a> Planner<'a> {
     }
 }
 
-/// Whether `operation` tests a Secret's `data` or one of its values.
+/// A Secret edit's `data` values as one `add` of `/stringData`, in the first operation that sets
+/// one: the write carries the values the person typed as text, and kube-apiserver folds them into
+/// `data` [k8s-secret]. A value that is not UTF-8 text stays in `data`.
+///
+/// [k8s-secret]: https://kubernetes.io/docs/reference/kubernetes-api/config-and-storage-resources/secret-v1/
+fn as_string_data(operations: &mut [EditOperation]) {
+    let mut string_data = Map::new();
+    let mut first = None;
+    for (at, operation) in operations.iter_mut().enumerate() {
+        let moved = string_data.len();
+        operation.operations = std::mem::take(&mut operation.operations)
+            .into_iter()
+            .filter_map(|patch| without_text_values(patch, &mut string_data))
+            .collect();
+        if string_data.len() > moved {
+            first.get_or_insert(at);
+        }
+    }
+    if let Some(operation) = first.and_then(|at| operations.get_mut(at)) {
+        operation
+            .operations
+            .push(add("/stringData", Value::Object(string_data)));
+    }
+}
+
+/// `patch` without the `data` values it sets that are UTF-8 text, which go to `string_data`;
+/// `None` when it sets no other value.
 #[expect(
-    clippy::disallowed_methods,
     clippy::disallowed_types,
     reason = "a plan's working object is a Value edited by JSON Patch"
 )]
-fn tests_secret_value(operation: &Value) -> bool {
-    operation.get("op").and_then(Value::as_str) == Some("test")
-        && operation
-            .get("path")
-            .and_then(Value::as_str)
-            .and_then(|path| path.strip_prefix("/data"))
-            .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+fn without_text_values(patch: Value, string_data: &mut Map<String, Value>) -> Option<Value> {
+    use json_patch::{AddOperation, PatchOperation, ReplaceOperation};
+    let (pointer, value) = match serde_json::from_value(patch.clone()) {
+        Ok(
+            PatchOperation::Add(AddOperation { path, value })
+            | PatchOperation::Replace(ReplaceOperation { path, value }),
+        ) => (path.to_string(), value),
+        _ => return Some(patch),
+    };
+    let key = pointer
+        .strip_prefix("/data/")
+        .filter(|key| !key.contains('/'))
+        .map(|key| key.replace("~1", "/").replace("~0", "~"));
+    let mut values = match (&key, value) {
+        (Some(key), value) => Map::from_iter([(key.clone(), value)]),
+        (None, Value::Object(values)) if pointer == "/data" => values,
+        _ => return Some(patch),
+    };
+    values.retain(|key, value| {
+        let text = value
+            .as_str()
+            .and_then(|v| base64::engine::general_purpose::STANDARD.decode(v).ok())
+            .and_then(|bytes| String::from_utf8(bytes).ok());
+        let Some(text) = text else {
+            return true;
+        };
+        string_data.insert(key.clone(), Value::String(text));
+        false
+    });
+    match (key, values.is_empty()) {
+        (_, true) => None,
+        (Some(_), false) => Some(patch),
+        (None, false) => Some(add("/data", Value::Object(values))),
+    }
 }
 
 /// The first path where the merge patch `patch` gives a list, a map or a text where `stored` holds

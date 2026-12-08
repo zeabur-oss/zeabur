@@ -5,8 +5,7 @@
       "changes": [
         {
           "after": "(hidden)",
-          "before": "(hidden)",
-          "path": "data.password"
+          "path": "stringData.password"
         }
       ],
       "owners": [],
@@ -25,9 +24,11 @@
             "value": "13"
           },
           {
-            "op": "replace",
-            "path": "/data/password",
-            "value": "aHVudGVyMw=="
+            "op": "add",
+            "path": "/stringData",
+            "value": {
+              "password": "hunter3"
+            }
           }
         ],
         "type": "patch"

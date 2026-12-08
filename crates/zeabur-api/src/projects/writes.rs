@@ -455,9 +455,14 @@ pub(crate) async fn plan(
         &state.settings,
     )
     .await?;
-    let creates = creations::creates(&opened);
-    if creates || plan.objects.iter().any(|o| o.after_from_dry_run) {
-        creations::dry_run(cluster.as_ref(), &project, &mut plan, creates).await?;
+    // The plans of a project's objects and of its namespace. The writes of a new project go in a
+    // namespace that does not exist yet, and Zeabur's service account writes a tools pod; apply
+    // dry-runs those a step at a time.
+    if matches!(
+        class_of(&opened.changes).map_err(plan_problem)?,
+        PlanClass::Objects | PlanClass::Namespace
+    ) {
+        creations::dry_run(cluster.as_ref(), &project, &mut plan).await?;
     }
     for (index, warnings) in pods::dry_run(cluster.as_ref(), &project, &opened, &plan).await? {
         if let Some(object) = plan.objects.get_mut(index) {

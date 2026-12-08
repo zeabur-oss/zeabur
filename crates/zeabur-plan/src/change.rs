@@ -1484,8 +1484,8 @@ pub struct PlannedObject {
     /// The Secret values the apply fills in; the write holds a stand-in for each.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fill: Option<Fill>,
-    /// The plan does not compute the object after the write: `before`, `after` and `changes`
-    /// come from a read and a dry run of the write ([`PlannedObject::answered`]).
+    /// The plan did not read the object, so the dry run that gives `before`, `after` and
+    /// `changes` ([`PlannedObject::answered`]) reads it first.
     #[serde(skip)]
     #[cfg_attr(feature = "openapi", schema(ignore))]
     pub after_from_dry_run: bool,
@@ -1493,15 +1493,16 @@ pub struct PlannedObject {
 
 impl PlannedObject {
     /// Takes the object before and after the write from kube-apiserver: `read` is the object as
-    /// read, `answer` the answer to a dry run of the write. Both hold a Secret's keys with empty
-    /// values, so a key the write puts in `stringData` is compared as changed.
+    /// read (`None` for a create), `answer` the answer to a dry run of the write, with the
+    /// server's defaults and the changes of admission. Both hold a Secret's keys without values,
+    /// so a key the write puts in `stringData` is compared as changed.
     #[expect(
         clippy::disallowed_methods,
         clippy::disallowed_types,
         reason = "a plan's working object is a Value edited by JSON Patch"
     )]
-    pub fn answered(&mut self, read: &RawObject, answer: RawObject) {
-        let before = crate::plan::shown(read);
+    pub fn answered(&mut self, read: Option<&RawObject>, answer: RawObject) {
+        let before = read.map(crate::plan::shown);
         let after = crate::plan::shown(&answer);
         let mut compared = after.clone();
         if let (Some(written), Some(data)) = (
@@ -1514,10 +1515,10 @@ impl PlannedObject {
                 }
             }
         }
-        self.changes = crate::rules::diff(Some(&before), &compared);
-        self.before_yaml = crate::plan::yaml(Some(&before));
+        self.changes = crate::rules::diff(before.as_ref(), &compared);
+        self.before_yaml = crate::plan::yaml(before.as_ref());
         self.after_yaml = crate::plan::yaml(Some(&after));
-        self.before = Some(before);
+        self.before = before;
         self.after = Some(after);
         self.raw_after = answer;
     }
