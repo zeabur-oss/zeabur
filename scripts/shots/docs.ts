@@ -368,8 +368,9 @@ test("project-new-review", async ({ page, shot }) => {
 // A project's settings and shared variables (docs/zh-TW/configure/projects.mdx, variables.mdx).
 test("project-details", async ({ page, shot }) => {
   await page.goto("/projects/shop/settings", { waitUntil: "networkidle" })
-  await expect(page.locator("#details")).toBeVisible()
-  await shot({ clip: "#details" })
+  const details = "#namespace section:has(> form)"
+  await expect(page.locator(details)).toBeVisible()
+  await shot({ clip: details })
 })
 test("project-network", async ({ page, shot }) => {
   await page.goto("/projects/shop/settings", { waitUntil: "networkidle" })
@@ -908,7 +909,6 @@ test("service-problem", async ({ page, shot }) => {
 test("service-connectivity", async ({ page, shot }) => {
   await page.goto("/projects/lab/services/Deployment/talker", { waitUntil: "networkidle" })
   await expect(page.locator("main h1")).toBeVisible()
-  await page.locator('main [data-slot="collapsible-trigger"]').click()
   await shot({ clip: "main" })
 })
 test("cluster-attention", async ({ page, shot }) => {
