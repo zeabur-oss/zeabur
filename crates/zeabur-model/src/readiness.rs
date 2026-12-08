@@ -487,7 +487,9 @@ pub fn pod(pod: &Pod, now: Timestamp) -> Readiness {
 }
 
 /// How long a pod of a StatefulSet or DaemonSet can stay not ready before the workload's rollout
-/// counts as stalled. These kinds have no progress deadline, so Zeabur uses the default of a
+/// counts as stalled.
+///
+/// These kinds have no progress deadline, so Zeabur uses the default of a
 /// Deployment's `spec.progressDeadlineSeconds` [k8s-progress-deadline]. `ZeaburDeployFailed` in
 /// Zeabur's notification rules uses the same limit.
 ///
