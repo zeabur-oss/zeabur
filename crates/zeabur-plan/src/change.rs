@@ -1526,7 +1526,11 @@ impl PlannedObject {
                 .and_then(|m| m.managed_fields)
                 .unwrap_or_default()
         };
-        let owners = crate::fields::taken(&managed(read), &managed(Some(&answer)));
+        let owners = crate::fields::taken(
+            &managed(read),
+            &managed(Some(&answer)),
+            &self.target.api_version,
+        );
         for owner in &owners {
             if let Some((manager, tool)) = owner
                 .managers

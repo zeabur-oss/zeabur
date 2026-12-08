@@ -106,7 +106,8 @@ impl Fields {
             let here = shown(at, token);
             match next {
                 None if child.0.is_empty() || child.0.contains_key(".") => out.push(here),
-                Some(_) if child.0.is_empty() => {}
+                // A field the answer owns whole, as when its schema became atomic.
+                Some(now) if child.0.is_empty() || now.0.is_empty() => {}
                 _ => child.lost(next, &here, out),
             }
         }
@@ -147,49 +148,78 @@ fn shown(at: &str, token: &str) -> String {
 /// [k8s-cap-managers]: https://github.com/kubernetes/kubernetes/blob/master/staging/src/k8s.io/apimachinery/pkg/util/managedfields/internal/capmanagers.go
 const ANCIENT_CHANGES: &str = "ancient-changes";
 
-/// The fields of `entries`, by manager and `apiVersion`.
-fn by_manager(entries: &[ManagedFieldsEntry]) -> BTreeMap<(&str, &str), Fields> {
-    let mut managers: BTreeMap<(&str, &str), Fields> = BTreeMap::new();
+/// One `managedFields` entry as kube-apiserver tells entries apart [k8s-manager-id]: manager,
+/// operation, subresource and `apiVersion`.
+///
+/// [k8s-manager-id]: https://github.com/kubernetes/kubernetes/blob/master/staging/src/k8s.io/apimachinery/pkg/util/managedfields/internal/managedfields.go
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+struct Entry<'a> {
+    manager: &'a str,
+    operation: &'a str,
+    subresource: &'a str,
+    version: &'a str,
+}
+
+/// The fields of `entries`, by entry.
+fn by_entry(entries: &[ManagedFieldsEntry]) -> BTreeMap<Entry<'_>, Fields> {
+    let mut out: BTreeMap<Entry<'_>, Fields> = BTreeMap::new();
     for entry in entries {
         if let Some(manager) = entry.manager.as_deref() {
-            let version = entry.api_version.as_deref().unwrap_or_default();
-            managers
-                .entry((manager, version))
-                .or_default()
-                .merge(Fields::of(entry));
+            let id = Entry {
+                manager,
+                operation: entry.operation.as_deref().unwrap_or_default(),
+                subresource: entry.subresource.as_deref().unwrap_or_default(),
+                version: entry.api_version.as_deref().unwrap_or_default(),
+            };
+            out.entry(id).or_default().merge(Fields::of(entry));
         }
     }
-    managers
+    out
 }
 
 /// The fields a write takes from their managers, one entry per field.
 ///
-/// A field is taken when a manager owns it in `read`, the `managedFields` of the object as read,
-/// and no longer owns it in `answer`, those of the write's answer. Managers are sorted.
+/// A field is taken when an entry owns it in `read`, the `managedFields` of the object as read,
+/// and no longer owns it in `answer`, those of the answer to a write in `version`. Managers are
+/// sorted.
 ///
-/// Each entry holds its fields in its own `apiVersion`. An update compares the objects in the
-/// version of each other manager's entry and keeps that version [smd-update], so the two tries of
-/// one manager are always in the same version. Only the writer's own entry can change version.
+/// An update compares the objects in the `apiVersion` of each other entry and keeps that version
+/// [smd-update], so the two tries of one entry are always in the same version. An entry that is
+/// gone from the answer:
 ///
-/// A manager whose entry is gone may have been merged into `ancient-changes` of its version:
-/// what that entry holds was not taken, because a write takes a field from every manager before
-/// the merge.
+/// - Lost each field the write took, and then the server dropped it as empty.
+/// - Or the server merged it into `ancient-changes` of its version [k8s-cap-managers]. What that
+///   entry holds was not taken: a write takes a field from every entry before the merge.
+/// - Or its version is no longer served, and the server dropped it. No entry of that version is
+///   left then, and the write's version is another; such an entry counts as dropped, not taken.
 ///
 /// [smd-update]: https://github.com/kubernetes-sigs/structured-merge-diff/blob/master/merge/update.go
+/// [k8s-cap-managers]: https://github.com/kubernetes/kubernetes/blob/master/staging/src/k8s.io/apimachinery/pkg/util/managedfields/internal/capmanagers.go
 #[must_use]
-pub fn taken(read: &[ManagedFieldsEntry], answer: &[ManagedFieldsEntry]) -> Vec<FieldOwners> {
-    let kept = by_manager(answer);
+pub fn taken(
+    read: &[ManagedFieldsEntry],
+    answer: &[ManagedFieldsEntry],
+    version: &str,
+) -> Vec<FieldOwners> {
+    let kept = by_entry(answer);
     let mut fields: BTreeMap<String, Vec<String>> = BTreeMap::new();
-    for ((manager, version), owned) in by_manager(read) {
-        let now = kept
-            .get(&(manager, version))
-            .or_else(|| kept.get(&(ANCIENT_CHANGES, version)));
+    for (id, owned) in by_entry(read) {
+        let now = match kept.get(&id) {
+            Some(now) => Some(now),
+            None if id.version != version && !kept.keys().any(|k| k.version == id.version) => {
+                continue;
+            }
+            None => kept
+                .iter()
+                .find(|(k, _)| k.manager == ANCIENT_CHANGES && k.version == id.version)
+                .map(|(_, fields)| fields),
+        };
         let mut lost = Vec::new();
         owned.lost(now, "", &mut lost);
         for path in lost {
             let managers = fields.entry(path).or_default();
-            if !managers.iter().any(|m| m == manager) {
-                managers.push(manager.to_owned());
+            if !managers.iter().any(|m| m == id.manager) {
+                managers.push(id.manager.to_owned());
             }
         }
     }
@@ -215,12 +245,15 @@ mod tests {
 
     use super::*;
 
+    const V1: &str = "apps/v1";
+
     fn entry(manager: &str, fields: serde_json::Value) -> ManagedFieldsEntry {
         ManagedFieldsEntry {
             manager: Some(manager.to_owned()),
             operation: Some("Update".to_owned()),
             fields_type: Some("FieldsV1".to_owned()),
             fields_v1: Some(FieldsV1(fields)),
+            api_version: Some(V1.to_owned()),
             ..ManagedFieldsEntry::default()
         }
     }
@@ -255,7 +288,7 @@ mod tests {
                 json!({"f:spec": {"f:ports": {(port): {"f:name": {}}}}}),
             ),
         ];
-        let taken = taken(&read, &answer);
+        let taken = taken(&read, &answer, V1);
         assert_eq!(
             taken,
             [FieldOwners {
@@ -281,7 +314,7 @@ mod tests {
                 "f:env": {r#"k:{"name":"A"}"#: {".": {}, "f:name": {}, "f:value": {}}}}}),
             ),
         ];
-        let taken = taken(&read, &[]);
+        let taken = taken(&read, &[], V1);
         let paths: Vec<_> = taken.iter().map(|t| t.path.as_str()).collect();
         assert_eq!(
             paths,
@@ -296,20 +329,69 @@ mod tests {
     /// took.
     #[test]
     fn a_manager_merged_into_ancient_changes_keeps_its_fields() {
-        let versioned = |manager: &str, fields| ManagedFieldsEntry {
-            api_version: Some("apps/v1".to_owned()),
-            ..entry(manager, fields)
-        };
-        let read = [versioned(
+        let read = [entry(
             "helm",
             json!({"f:spec": {"f:replicas": {}, "f:paused": {}}}),
         )];
         let answer = [
-            versioned(ANCIENT_CHANGES, json!({"f:spec": {"f:paused": {}}})),
-            versioned("zeabur", json!({"f:spec": {"f:replicas": {}}})),
+            entry(ANCIENT_CHANGES, json!({"f:spec": {"f:paused": {}}})),
+            entry("zeabur", json!({"f:spec": {"f:replicas": {}}})),
         ];
-        let paths: Vec<_> = taken(&read, &answer).into_iter().map(|t| t.path).collect();
+        let paths: Vec<_> = taken(&read, &answer, V1)
+            .into_iter()
+            .map(|t| t.path)
+            .collect();
         assert_eq!(paths, ["spec.replicas"]);
+    }
+
+    /// Given Flux's Apply entry and its older Update entry, when the server merges the Update
+    /// entry into `ancient-changes`, then Flux loses nothing.
+    #[test]
+    fn an_update_entry_merged_beside_an_apply_entry_keeps_its_fields() {
+        let apply = ManagedFieldsEntry {
+            operation: Some("Apply".to_owned()),
+            ..entry(
+                "kustomize-controller",
+                json!({"f:spec": {"f:replicas": {}}}),
+            )
+        };
+        let read = [
+            apply.clone(),
+            entry("kustomize-controller", json!({"f:spec": {"f:paused": {}}})),
+        ];
+        let answer = [
+            apply,
+            entry(ANCIENT_CHANGES, json!({"f:spec": {"f:paused": {}}})),
+            entry(
+                "zeabur",
+                json!({"f:metadata": {"f:labels": {"f:tier": {}}}}),
+            ),
+        ];
+        assert_eq!(taken(&read, &answer, V1), []);
+    }
+
+    /// Given Argo CD's entry in a version the server no longer serves, when the server drops it
+    /// on a write in another version, then Argo CD loses nothing.
+    #[test]
+    fn an_entry_of_a_version_no_longer_served_is_dropped_not_taken() {
+        let old = ManagedFieldsEntry {
+            api_version: Some("apps/v1beta1".to_owned()),
+            ..entry("argocd-controller", json!({"f:spec": {"f:replicas": {}}}))
+        };
+        let answer = [entry("zeabur", json!({"f:spec": {"f:paused": {}}}))];
+        assert_eq!(taken(&[old], &answer, V1), []);
+    }
+
+    /// Given a field Helm owns by its parts, when its schema becomes atomic and the answer owns
+    /// it whole, then Helm loses nothing.
+    #[test]
+    fn a_field_owned_whole_keeps_its_parts() {
+        let read = [entry(
+            "helm",
+            json!({"f:spec": {"f:selector": {"f:app": {}}}}),
+        )];
+        let answer = [entry("helm", json!({"f:spec": {"f:selector": {}}}))];
+        assert_eq!(taken(&read, &answer, V1), []);
     }
 
     #[test]
@@ -319,6 +401,6 @@ mod tests {
             entry("helm", json!({"f:data": {"f:A": {}}})),
             entry("zeabur", json!({"f:data": {"f:B": {}}})),
         ];
-        assert_eq!(taken(&read, &answer), []);
+        assert_eq!(taken(&read, &answer, V1), []);
     }
 }
