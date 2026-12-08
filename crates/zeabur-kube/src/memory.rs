@@ -679,7 +679,7 @@ impl State {
             return put(&mut self.nodes, &target.name, object);
         }
         if target.kind == "Secret" {
-            keep_string_data(self, target, &object);
+            keep_values(self, target, &object);
         }
         let namespace = target.namespace.clone();
         let objects = self
@@ -1741,6 +1741,9 @@ impl Cluster for MemoryCluster {
                 }
             };
             release(&mut object, &taken);
+            if target.kind == "Secret" {
+                object = folded(object)?;
+            }
             if let WriteBody::Apply(body) = &request.body {
                 own(&mut object, crate::port::FIELD_MANAGER, body);
             }
@@ -1757,7 +1760,7 @@ impl Cluster for MemoryCluster {
                 drop(state);
                 return Ok(Written {
                     resource_version: version,
-                    object: Some(object),
+                    object: Some(answered(target, object)?),
                     warnings,
                     ..Written::default()
                 });
@@ -1791,7 +1794,7 @@ impl Cluster for MemoryCluster {
                 resource_version: Some(next),
                 generation,
                 uid,
-                object: Some(object),
+                object: Some(answered(target, object)?),
                 warnings,
             })
         })
@@ -2069,8 +2072,43 @@ fn created(target: &ObjectTarget, body: &Value) -> Result<Value, ClusterError> {
     Ok(object)
 }
 
-/// A written Secret's `data` and `stringData`, kept as its values for
-/// [`Cluster::reveal_secret`]; `stringData` wins, as in kube-apiserver.
+/// `object` as a write answers it: a Secret without its values, as [`crate::write`] decodes one.
+///
+/// Edge: the object is of any kind.
+#[expect(clippy::disallowed_types, reason = "the object is of any kind")]
+fn answered(target: &ObjectTarget, object: Value) -> Result<Value, ClusterError> {
+    if target.kind != "Secret" {
+        return Ok(object);
+    }
+    let decode = |e: serde_json::Error| ClusterError::Decode(e.to_string());
+    let bytes = serde_json::to_vec(&object).map_err(decode)?;
+    serde_json::to_value(crate::secrets::one(&bytes)?).map_err(decode)
+}
+
+/// `secret` with its `stringData` merged into `data`, as kube-apiserver stores and answers a
+/// Secret [k8s-secret]: a key in both takes the `stringData` value.
+///
+/// [k8s-secret]: https://kubernetes.io/docs/reference/kubernetes-api/config-and-storage-resources/secret-v1/
+///
+/// Edge: the Secret arrives as written, of any shape.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the Secret arrives as written, of any shape"
+)]
+fn folded(secret: Value) -> Result<Value, ClusterError> {
+    let decode = |e: serde_json::Error| ClusterError::Decode(e.to_string());
+    let mut typed: Secret = serde_json::from_value(secret).map_err(decode)?;
+    if let Some(string_data) = typed.string_data.take() {
+        typed.data.get_or_insert_default().extend(
+            string_data
+                .into_iter()
+                .map(|(k, v)| (k, k8s_openapi::ByteString(v.into_bytes()))),
+        );
+    }
+    serde_json::to_value(typed).map_err(decode)
+}
+
+/// A written Secret's `data`, kept as its values for [`Cluster::reveal_secret`].
 ///
 /// Edge: the object is of any kind; only a Secret is read.
 #[expect(
@@ -2078,21 +2116,15 @@ fn created(target: &ObjectTarget, body: &Value) -> Result<Value, ClusterError> {
     clippy::disallowed_types,
     reason = "the object is of any kind; only a Secret is read"
 )]
-fn keep_string_data(state: &mut State, target: &ObjectTarget, object: &Value) {
-    let data = object
+fn keep_values(state: &mut State, target: &ObjectTarget, object: &Value) {
+    let values: BTreeMap<String, Vec<u8>> = object
         .get("data")
         .cloned()
         .and_then(|d| serde_json::from_value::<BTreeMap<String, k8s_openapi::ByteString>>(d).ok())
         .into_iter()
         .flatten()
-        .map(|(k, v)| (k, v.0));
-    let string_data = object
-        .get("stringData")
-        .and_then(Value::as_object)
-        .into_iter()
-        .flatten()
-        .filter_map(|(k, v)| Some((k.clone(), v.as_str()?.as_bytes().to_vec())));
-    let values: BTreeMap<String, Vec<u8>> = data.chain(string_data).collect();
+        .map(|(k, v)| (k, v.0))
+        .collect();
     let key = format!("{}/{}", target.namespace, target.name);
     if values.is_empty() {
         state.secret_values.remove(&key);

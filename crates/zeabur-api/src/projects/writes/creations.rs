@@ -1,5 +1,7 @@
 //! What a plan reads before it creates objects: the kinds the cluster serves, whether a name is
-//! taken, and, once planned, whether kube-apiserver would accept each object (a dry run).
+//! taken, and, once planned, whether kube-apiserver would accept each object (a dry run). The
+//! same dry run gives the object after a write the plan does not compute, such as a Secret's key
+//! changes.
 
 #[expect(
     clippy::disallowed_types,
@@ -8,7 +10,7 @@
 use serde_json::Value;
 use zeabur_core::message::Message;
 use zeabur_core::problem::{Kind, Problem, ProblemAt};
-use zeabur_kube::{Cluster, ServedResource, WriteRequest};
+use zeabur_kube::{Cluster, ClusterError, ServedResource, WriteRequest};
 use zeabur_model::Gap;
 use zeabur_plan::json::{meta_of, read_at};
 use zeabur_plan::{
@@ -150,17 +152,32 @@ pub(super) fn already_exist(objects: &str, project: &str) -> Problem {
     problem
 }
 
-/// Sends every write of a plan that creates objects as a dry run, as the person: what their
-/// rights, validation (an object's name too), quotas and admission policies would refuse is
-/// refused now, at the object it is about. What kube-apiserver warns about goes on the object.
+/// Sends writes of a plan as a dry run, as the person: every write when `all` (a plan that
+/// creates objects), else the writes whose object after the plan does not compute
+/// ([`zeabur_plan::PlannedObject::after_from_dry_run`]). What their rights, validation (an
+/// object's name too), quotas and admission policies would refuse is refused now, at the object
+/// it is about. What kube-apiserver warns about goes on the object.
+///
+/// For a write whose object after the plan does not compute, the object is read first, and the
+/// plan shows it and the dry run's answer ([`zeabur_plan::PlannedObject::answered`]). A Secret
+/// is read and answered without its values.
 pub(super) async fn dry_run(
     cluster: &dyn Cluster,
     project: &str,
     plan: &mut Plan,
+    all: bool,
 ) -> Result<(), ApiError> {
     for i in 0..plan.objects.len() {
         let Some(object) = plan.objects.get(i) else {
             break;
+        };
+        if !all && !object.after_from_dry_run {
+            continue;
+        }
+        let read = if object.after_from_dry_run {
+            Some(read(cluster, project, &object.target).await?)
+        } else {
+            None
         };
         let write = WriteRequest {
             dry_run: true,
@@ -170,6 +187,9 @@ pub(super) async fn dry_run(
             Ok(written) => {
                 if let Some(object) = plan.objects.get_mut(i) {
                     object.warnings = written.warnings;
+                    if let (Some(read), Some(answer)) = (read, written.object) {
+                        object.answered(&read, answer);
+                    }
                 }
             }
             Err(error) => {
@@ -186,6 +206,38 @@ pub(super) async fn dry_run(
         }
     }
     Ok(())
+}
+
+/// `target` in `project` as the person reads it: a `get`, which reads a Secret without its
+/// values.
+#[expect(
+    clippy::disallowed_types,
+    reason = "a plan write carries the raw object of any kind"
+)]
+async fn read(
+    cluster: &dyn Cluster,
+    project: &str,
+    target: &zeabur_plan::Target,
+) -> Result<Value, ApiError> {
+    let (group, version) = target
+        .api_version
+        .rsplit_once('/')
+        .unwrap_or(("", target.api_version.as_str()));
+    let resource = zeabur_kube::ResourceRef::new(group, version, &target.plural, &target.kind);
+    let what = format!("{} {}", target.kind, target.name);
+    let read = || get_read(group, &target.plural, Some(project), &target.name);
+    let found = cluster
+        .get_object(&resource, Some(project), &target.name)
+        .await
+        .map_err(|e| read_problem(e, &what, read()))?
+        .ok_or_else(|| {
+            ApiError::from(Problem::new(
+                Kind::NotFound,
+                format!("{what} does not exist in project {project}."),
+            ))
+        })?;
+    serde_json::to_value(found)
+        .map_err(|e| read_problem(ClusterError::Decode(e.to_string()), &what, read()))
 }
 
 /// `problem` without any value a Secret in `plan` has once written, as written or base64: a

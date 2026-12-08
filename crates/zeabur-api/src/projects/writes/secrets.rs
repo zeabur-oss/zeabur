@@ -9,8 +9,8 @@ use zeabur_plan::{Change, DataKind, PlanRequest};
 
 use crate::error::{ApiError, get_read, list_read, read_problem};
 
-/// The values of the Secrets `request` edits as YAML. A key edit reads none: it is sent as a
-/// merge patch.
+/// The values of the Secrets `request` edits as YAML. A key edit reads none: it adds the keys
+/// set as `stringData`, and the plan shows the dry run's answer.
 ///
 /// # Errors
 ///

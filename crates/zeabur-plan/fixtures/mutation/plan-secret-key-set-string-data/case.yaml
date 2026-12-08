@@ -1,0 +1,10 @@
+description: "A Secret key change is written as an add of stringData with that key alone, after a test of the resourceVersion; its result and changes come from the server's dry run, not from the plan."
+operation: mutation.plan
+params:
+  request:
+    changes:
+      - op: data
+        kind: Secret
+        name: db
+        changes:
+          - {op: set, key: password, value: hunter2}

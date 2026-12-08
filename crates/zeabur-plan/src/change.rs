@@ -1376,12 +1376,12 @@ pub enum Write {
         #[cfg_attr(feature = "openapi", schema(value_type = Vec<Object>))]
         operations: Vec<RawObject>,
     },
-    /// An RFC 7386 JSON Merge Patch that sets or removes keys of a Secret without reading the
-    /// Secret: it tests nothing, so the last write to a key wins.
+    /// An RFC 7386 JSON Merge Patch that copies keys into a Secret without reading the Secret:
+    /// it tests nothing, so the last write to a key wins.
     #[serde(rename_all = "camelCase")]
     MergePatch {
-        /// The patch: `data` (`{key: base64 or null}`), `stringData` for keys the apply fills
-        /// in, and the labels and annotations it sets or removes.
+        /// The patch: `stringData` for the keys the apply fills in, and the labels and
+        /// annotations it sets.
         #[cfg_attr(feature = "openapi", schema(value_type = Object))]
         body: RawObject,
     },
@@ -1484,6 +1484,43 @@ pub struct PlannedObject {
     /// The Secret values the apply fills in; the write holds a stand-in for each.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fill: Option<Fill>,
+    /// The plan does not compute the object after the write: `before`, `after` and `changes`
+    /// come from a read and a dry run of the write ([`PlannedObject::answered`]).
+    #[serde(skip)]
+    #[cfg_attr(feature = "openapi", schema(ignore))]
+    pub after_from_dry_run: bool,
+}
+
+impl PlannedObject {
+    /// Takes the object before and after the write from kube-apiserver: `read` is the object as
+    /// read, `answer` the answer to a dry run of the write. Both hold a Secret's keys with empty
+    /// values, so a key the write puts in `stringData` is compared as changed.
+    #[expect(
+        clippy::disallowed_methods,
+        clippy::disallowed_types,
+        reason = "a plan's working object is a Value edited by JSON Patch"
+    )]
+    pub fn answered(&mut self, read: &RawObject, answer: RawObject) {
+        let before = crate::plan::shown(read);
+        let after = crate::plan::shown(&answer);
+        let mut compared = after.clone();
+        if let (Some(written), Some(data)) = (
+            self.write.string_data(),
+            compared.get_mut("data").and_then(Value::as_object_mut),
+        ) {
+            for (key, value) in data.iter_mut() {
+                if written.contains_key(key) {
+                    *value = Value::String("(set)".to_owned());
+                }
+            }
+        }
+        self.changes = crate::rules::diff(Some(&before), &compared);
+        self.before_yaml = crate::plan::yaml(Some(&before));
+        self.after_yaml = crate::plan::yaml(Some(&after));
+        self.before = Some(before);
+        self.after = Some(after);
+        self.raw_after = answer;
+    }
 }
 
 /// A random value: `bytes` random bytes, then encoded.
@@ -1566,6 +1603,28 @@ pub struct S3Keys {
 pub const FILLED_AT_APPLY: &str = "(filled in at apply)";
 
 impl Write {
+    /// The `stringData` of a create, a merge patch, an apply or the `add` of `/stringData` in a
+    /// JSON Patch.
+    #[expect(
+        clippy::disallowed_methods,
+        clippy::disallowed_types,
+        reason = "a plan's working object is a Value edited by JSON Patch"
+    )]
+    #[must_use]
+    pub fn string_data(&self) -> Option<&serde_json::Map<String, Value>> {
+        match self {
+            Self::Create { body } | Self::MergePatch { body } | Self::Apply { body } => {
+                body.get("stringData")?.as_object()
+            }
+            Self::Patch { operations } => operations
+                .iter()
+                .find(|op| op["op"] == "add" && op["path"] == "/stringData")?
+                .get("value")?
+                .as_object(),
+            Self::Delete { .. } | Self::EphemeralContainers { .. } => None,
+        }
+    }
+
     /// The `stringData` of a create, a merge patch, an apply or the `add` of `/stringData` in a
     /// JSON Patch, where the apply fills in values.
     #[expect(

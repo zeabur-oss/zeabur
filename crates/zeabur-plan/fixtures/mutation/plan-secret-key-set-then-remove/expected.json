@@ -1,24 +1,27 @@
 {
   "objects": [
     {
-      "changes": [
-        {
-          "after": "(hidden)",
-          "path": "data.password"
-        },
-        {
-          "before": "(hidden)",
-          "path": "data.token"
-        }
-      ],
+      "changes": [],
       "write": {
-        "body": {
-          "data": {
-            "password": "aHVudGVyMg==",
-            "token": null
+        "operations": [
+          {
+            "op": "test",
+            "path": "/metadata/resourceVersion",
+            "value": "5"
+          },
+          {
+            "op": "add",
+            "path": "/stringData",
+            "value": {
+              "password": "hunter2"
+            }
+          },
+          {
+            "op": "remove",
+            "path": "/data/token"
           }
-        },
-        "type": "mergePatch"
+        ],
+        "type": "patch"
       }
     }
   ],

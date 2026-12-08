@@ -339,29 +339,79 @@ pub(crate) struct Planner<'a> {
     pub(crate) created: Vec<(Target, usize)>,
     /// The objects the request's `create` changes give, read before any change is planned.
     pub(crate) requested: Vec<Value>,
-    /// The merge patch of a Secret, by object index: the `data` keys key edits set (base64) or
-    /// remove (`null`), the `stringData` keys the apply fills in, and the labels and annotations
-    /// set or removed.
+    /// The merge patch of a Secret a copy writes, by object index: the `stringData` keys the apply
+    /// fills in, and the labels and annotations it sets.
     pub(crate) merges: BTreeMap<usize, Merge>,
+    /// The key changes of a Secret, by object index.
+    pub(crate) keys: BTreeMap<usize, KeyChanges>,
     /// The Secret values the apply fills in, by object index.
     pub(crate) fills: BTreeMap<usize, Fill>,
 }
 
-/// The merge patch of a Secret.
-#[derive(Debug, Default)]
+/// The merge patch of a Secret a copy writes.
+#[derive(Debug)]
 #[expect(
     clippy::disallowed_types,
     reason = "a plan's working object is a Value edited by JSON Patch"
 )]
 pub(crate) struct Merge {
-    /// `data` keys set (base64) or removed (`null`).
-    pub(crate) data: serde_json::Map<String, Value>,
     /// `stringData` keys the apply fills in.
     pub(crate) string_data: serde_json::Map<String, Value>,
-    /// Labels set or removed (`null`).
+    /// Labels set.
     pub(crate) labels: serde_json::Map<String, Value>,
-    /// Annotations set or removed (`null`).
+    /// Annotations set.
     pub(crate) annotations: serde_json::Map<String, Value>,
+}
+
+/// The key changes of a Secret, sent as JSON Patch operations after the plan's precondition.
+///
+/// kube-apiserver merges `stringData` into `data` and never returns `stringData`
+/// [k8s-secret]. The plan does not compute that result: it takes the Secret after the change
+/// from the answer to a dry run of the write.
+///
+/// [k8s-secret]: https://kubernetes.io/docs/reference/kubernetes-api/config-and-storage-resources/secret-v1/
+#[derive(Debug, Default)]
+pub(crate) struct KeyChanges {
+    /// The keys set, with their values as the person entered them.
+    set: BTreeMap<String, String>,
+    /// The keys removed.
+    removed: BTreeSet<String>,
+    /// The labels and annotations removed, as JSON pointers.
+    unmarked: BTreeSet<String>,
+}
+
+impl KeyChanges {
+    pub(crate) fn set(&mut self, key: &str, value: &str) {
+        self.removed.remove(key);
+        self.set.insert(key.to_owned(), value.to_owned());
+    }
+
+    pub(crate) fn remove(&mut self, key: &str) {
+        self.set.remove(key);
+        self.removed.insert(key.to_owned());
+    }
+
+    pub(crate) fn unmark(&mut self, path: &[&str]) {
+        self.unmarked.insert(pointer(path));
+    }
+
+    /// The operations. An `add` needs its parent to exist [rfc6902-add], and a stored Secret has
+    /// no `stringData`, so the keys set go as one `add` of the whole `/stringData`.
+    ///
+    /// [rfc6902-add]: https://www.rfc-editor.org/rfc/rfc6902#section-4.1
+    #[expect(
+        clippy::disallowed_types,
+        reason = "a plan's working object is a Value edited by JSON Patch"
+    )]
+    fn operations(self) -> Vec<Value> {
+        let mut operations = Vec::new();
+        if !self.set.is_empty() {
+            operations.push(add("/stringData", json!(self.set)));
+        }
+        operations.extend(self.removed.iter().map(|k| remove(&pointer(&["data", k]))));
+        operations.extend(self.unmarked.iter().map(|p| remove(p)));
+        operations
+    }
 }
 
 impl Merge {
@@ -385,7 +435,6 @@ impl Merge {
         }
         let mut body = serde_json::Map::new();
         let mut metadata = serde_json::Map::new();
-        put(&mut body, "data", self.data);
         put(&mut body, "stringData", self.string_data);
         put(&mut metadata, "labels", self.labels);
         put(&mut metadata, "annotations", self.annotations);
@@ -496,6 +545,7 @@ pub fn plan_with(
             .filter_map(Result::ok)
             .collect(),
         merges: BTreeMap::new(),
+        keys: BTreeMap::new(),
         fills: BTreeMap::new(),
     };
     for index in crate::create::order(&request.changes) {
@@ -1013,11 +1063,7 @@ impl<'a> Planner<'a> {
         Ok(())
     }
 
-    /// Plans `edits` to the keys of ConfigMap or Secret `name`. A ConfigMap is the object as read
-    /// with the keys changed, compared as a YAML edit is. A Secret's keys go as a merge patch,
-    /// which needs no read of its values: the last write to a key wins. A Secret's set value is
-    /// plain text.
-    #[expect(clippy::too_many_lines, reason = "one change kind, read top to bottom")]
+    /// Plans `edits` to the keys of ConfigMap or Secret `name`. A set value is plain text.
     #[expect(
         clippy::disallowed_methods,
         reason = "a plan's working object is a Value edited by JSON Patch"
@@ -1067,23 +1113,7 @@ impl<'a> Planner<'a> {
             name: name.to_owned(),
         };
         let index = self.working(target, json_object);
-        if kind == DataKind::Secret
-            && let Some(working) = self.objects.get_mut(index)
-        {
-            // The keys of a Secret are not read; a key to remove is shown as there before, also
-            // when an earlier change of this plan already made the working copy.
-            for edit in edits {
-                if edit.op == "remove" {
-                    if let Some(original) = working.original.as_mut() {
-                        show_key(original, &edit.key);
-                    }
-                    show_key(&mut working.current, &edit.key);
-                }
-            }
-        }
         let current = self.current(index);
-        let mut edited = current.clone();
-        let mut merge = serde_json::Map::new();
         for edit in edits {
             if edit.key.is_empty()
                 || !edit
@@ -1097,6 +1127,13 @@ impl<'a> Planner<'a> {
                     format!("{:?} is not a valid key.", edit.key),
                 ));
             }
+            if !matches!(edit.op.as_str(), "set" | "remove") {
+                return Err(error(
+                    ErrorKind::BadRequest,
+                    "invalid_data_op",
+                    "A key change is set or remove.",
+                ));
+            }
             if current
                 .pointer(&pointer(&["binaryData", &edit.key]))
                 .is_some()
@@ -1107,67 +1144,83 @@ impl<'a> Planner<'a> {
                     format!("{} holds binary data; edit it as YAML.", edit.key),
                 ));
             }
-            let Some(object) = edited.as_object_mut() else {
-                continue;
-            };
-            let data = object
-                .entry("data")
-                .or_insert_with(|| Value::Object(serde_json::Map::new()));
-            let Some(data) = data.as_object_mut() else {
-                continue;
-            };
-            match edit.op.as_str() {
-                "set" => {
-                    let value = edit.value.as_deref().unwrap_or_default();
-                    let stored = match kind {
-                        DataKind::ConfigMap => value.to_owned(),
-                        DataKind::Secret => base64::engine::general_purpose::STANDARD.encode(value),
-                    };
-                    data.insert(edit.key.clone(), json!(stored));
-                    merge.insert(edit.key.clone(), json!(stored));
-                }
-                "remove" => {
-                    merge.insert(edit.key.clone(), Value::Null);
-                    if data.remove(&edit.key).is_none() {
-                        return Err(error(
-                            ErrorKind::NotFound,
-                            "unknown_key",
-                            format!("{name} has no key {}.", edit.key),
-                        ));
-                    }
-                }
-                _ => {
-                    return Err(error(
-                        ErrorKind::BadRequest,
-                        "invalid_data_op",
-                        "A key change is set or remove.",
-                    ));
-                }
-            }
         }
-        if kind == DataKind::ConfigMap {
-            for operation in edit_operations(&current, &edited) {
-                self.claim(index, &operation.field, &operation.shown)?;
-                self.patch(index, operation.operations)?;
-            }
-        } else {
-            self.refuse_beside_copy(index, name)?;
-            // The merge patch writes every key in it, so each one is checked, also when the
-            // shown before and after are the same.
-            for key in merge.keys() {
-                self.claim(
-                    index,
-                    &[Step::field("data"), Step::field(key)],
-                    &format!("data.{key}"),
-                )?;
-            }
-            if let Some(working) = self.objects.get_mut(index) {
-                working.current = edited;
-            }
-            self.detach_s3_keys(index, merge.keys())?;
-            self.merges.entry(index).or_default().data.extend(merge);
+        match kind {
+            DataKind::ConfigMap => self.config_map_keys(index, name, &current, edits)?,
+            DataKind::Secret => self.secret_keys(index, name, edits)?,
         }
         self.readers(kind, name);
+        Ok(())
+    }
+
+    /// A ConfigMap's key changes: the object as read with the keys changed, compared as a YAML
+    /// edit is.
+    #[expect(
+        clippy::disallowed_methods,
+        clippy::disallowed_types,
+        reason = "a plan's working object is a Value edited by JSON Patch"
+    )]
+    fn config_map_keys(
+        &mut self,
+        index: usize,
+        name: &str,
+        current: &Value,
+        edits: &[DataEdit],
+    ) -> Result<(), PlanError> {
+        let mut edited = current.clone();
+        let mut data = edited
+            .get("data")
+            .and_then(Value::as_object)
+            .cloned()
+            .unwrap_or_default();
+        for edit in edits {
+            if edit.op == "set" {
+                let value = edit.value.as_deref().unwrap_or_default();
+                data.insert(edit.key.clone(), json!(value));
+            } else if data.remove(&edit.key).is_none() {
+                return Err(error(
+                    ErrorKind::NotFound,
+                    "unknown_key",
+                    format!("{name} has no key {}.", edit.key),
+                ));
+            }
+        }
+        if let Some(object) = edited.as_object_mut() {
+            object.insert("data".to_owned(), Value::Object(data));
+        }
+        for operation in edit_operations(current, &edited) {
+            self.claim(index, &operation.field, &operation.shown)?;
+            self.patch(index, operation.operations)?;
+        }
+        Ok(())
+    }
+
+    /// A Secret's key changes, as [`KeyChanges`]: the plan reads none of its values.
+    fn secret_keys(
+        &mut self,
+        index: usize,
+        name: &str,
+        edits: &[DataEdit],
+    ) -> Result<(), PlanError> {
+        self.refuse_beside_copy(index, name)?;
+        let keys: BTreeSet<&String> = edits.iter().map(|e| &e.key).collect();
+        // The patch writes every key in it, so each one is checked.
+        for key in &keys {
+            self.claim(
+                index,
+                &[Step::field("data"), Step::field(key)],
+                &format!("data.{key}"),
+            )?;
+        }
+        self.detach_s3_keys(index, keys.into_iter())?;
+        let changes = self.keys.entry(index).or_default();
+        for edit in edits {
+            if edit.op == "set" {
+                changes.set(&edit.key, edit.value.as_deref().unwrap_or_default());
+            } else {
+                changes.remove(&edit.key);
+            }
+        }
         Ok(())
     }
 
@@ -1876,7 +1929,10 @@ impl<'a> Planner<'a> {
         let mut objects = Vec::new();
         for (index, working) in self.objects.into_iter().enumerate() {
             let merge = self.merges.remove(&index);
-            if merge.is_some() && (working.deleted || !working.operations.is_empty()) {
+            let keys = self.keys.remove(&index);
+            if (merge.is_some() || keys.is_some())
+                && (working.deleted || !working.operations.is_empty() || working.original.is_none())
+            {
                 return Err(error(
                     ErrorKind::BadRequest,
                     "secret_changed_twice",
@@ -1894,8 +1950,13 @@ impl<'a> Planner<'a> {
                 objects.push(crate::delete::deletion(working)?);
                 continue;
             }
+            let after_from_dry_run = keys.is_some();
             let write = if let Some(merge) = merge {
                 Write::MergePatch { body: merge.body() }
+            } else if let Some(keys) = keys {
+                let mut operations = keys.operations();
+                operations.splice(0..0, precondition(working.original.as_ref()));
+                Write::Patch { operations }
             } else if working.original.is_none() {
                 Write::Create {
                     body: working.current.clone(),
@@ -1928,6 +1989,7 @@ impl<'a> Planner<'a> {
                 change,
                 warnings: Vec::new(),
                 raw_after: working.current,
+                after_from_dry_run,
             });
         }
         Ok(Plan {
@@ -1935,24 +1997,6 @@ impl<'a> Planner<'a> {
             impact: self.impact.into_iter().collect(),
             warnings: self.warnings,
         })
-    }
-}
-
-/// Puts an empty `data.<key>` in `object` when it has none, for a Secret key that was not read.
-#[expect(
-    clippy::disallowed_methods,
-    clippy::disallowed_types,
-    reason = "a plan's working object is a Value edited by JSON Patch"
-)]
-fn show_key(object: &mut Value, key: &str) {
-    let Some(object) = object.as_object_mut() else {
-        return;
-    };
-    let data = object
-        .entry("data")
-        .or_insert_with(|| Value::Object(serde_json::Map::new()));
-    if let Some(data) = data.as_object_mut() {
-        data.entry(key.to_owned()).or_insert_with(|| json!(""));
     }
 }
 
