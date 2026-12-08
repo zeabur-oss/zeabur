@@ -123,7 +123,7 @@ To send alerts to Slack or email, see [Send cluster alerts to a notification cha
 
 ## Connection checks
 
-The **Networking** card on the service **Overview** has one row for each domain and private address, marked **Reachable**, **Not reachable**, or **Not verified from inside the cluster**. Expand a row to see each hop the request takes. Each hop lists **Expected** and **Found**. The hop with a problem includes **Fix**:
+The **Networking** card on the service **Overview** has one row for each domain and private address, marked **Reachable**, **Not reachable**, or **Not verified from inside the cluster**. A row that isn't reachable or can't be verified has **Show connection checks**, which lists each hop the request takes. Each hop lists **Expected** and **Found**. The hop with a problem includes **Fix**:
 
 | Hop | What Zeabur OSS checks | Check with kubectl or another command |
 | --- | --- | --- |
@@ -140,7 +140,7 @@ A private address `<service>.<project>.svc.cluster.local` checks only the last t
 
 Each row shows one conclusion. When a domain's DNS record or certificate isn't set up, the row shows the record to add. When the cluster can't verify a domain, the row shows whether your browser reaches it, and the cluster's result moves under **Show connection checks**.
 
-![The Networking card on the service Overview, with the private address reachable. The connection check is expanded, every hop passes, and each hop lists expected and actual](../images/shots/service-connectivity.avif)
+![The Networking card on the service Overview, with the private address reachable](../images/shots/service-connectivity.avif)
 
 ## Connection rules
 
