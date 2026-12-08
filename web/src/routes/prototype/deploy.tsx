@@ -26,6 +26,7 @@ import { PrototypeSwitcher } from "@/components/prototype-switcher"
 import { Badge } from "@zeabur-oss/design-system/components/badge"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import { Input } from "@zeabur-oss/design-system/components/input"
+import { Select } from "@zeabur-oss/design-system/components/select"
 
 const variants = [
   { key: "A", name: "預設就能部署，設定收在每個服務下" },
@@ -89,7 +90,7 @@ function useDeploy(item: Item) {
 function Backdrop({ children }: { children: React.ReactNode }) {
   return (
     <div className="flex min-h-dvh">
-      <div className="flex-1 bg-black/30 p-8 text-white/60">
+      <div className="hidden flex-1 bg-black/30 p-8 text-white/60 sm:block">
         <p className="type-meta">專案 shop</p>
       </div>
       <aside className="flex h-dvh w-[min(36rem,100%)] flex-col border-l border-v2-border bg-v2-surface">
@@ -133,7 +134,7 @@ function Inputs({ item }: { item: Item }) {
       {item.inputs.map((input) => (
         <label key={input.name} className="flex flex-col gap-1.5">
           <span className="text-sm font-medium text-main">{input.label}</span>
-          <Input defaultValue={input.value} placeholder={input.hint} />
+          <Input defaultValue={input.value} />
           <span className="type-meta text-muted-foreground">{input.hint}</span>
         </label>
       ))}
@@ -141,58 +142,124 @@ function Inputs({ item }: { item: Item }) {
   )
 }
 
+const NONE = "__none"
+
+/** One setting per row: what it is on the left, a control that fits its value on the right. */
 function SettingControl({ setting, state }: { setting: Setting; state: State }) {
   const v = state.value(setting)
   const changed = state.changed.includes(setting)
+  const option = setting.options?.find((o) => o.value === (v ?? ""))
+  const hint = [setting.hint, option?.note].filter(Boolean).join("。")
   return (
-    <div className="flex flex-col gap-1">
-      <div className="flex items-center gap-2">
-        <span className="flex-1 text-sm text-main">{setting.label}</span>
+    <div className="grid grid-cols-1 gap-x-4 gap-y-1.5 py-3 sm:grid-cols-[minmax(0,1fr)_13rem] sm:items-start">
+      <div className="flex min-w-0 flex-col gap-0.5">
+        <span className="text-sm text-main">
+          {setting.label}
+        </span>
+        {hint ? <span className="type-meta text-muted-foreground">{hint}</span> : null}
+      </div>
+      <div className="flex flex-col items-stretch gap-1">
+        <Control setting={setting} value={v} onChange={(next) => state.set(setting, next)} />
         {changed ? (
           <button
             type="button"
-            className="type-meta text-brand hover:underline"
+            className="type-meta self-end text-brand hover:underline"
             onClick={() => state.reset(setting)}
           >
-            改回預設
+            改回 {optionLabel(setting, state.base(setting))}
           </button>
         ) : null}
       </div>
-      {setting.options ? (
-        <div className="flex flex-col gap-1">
-          {setting.options.map((o) => (
-            <label
-              key={o.value}
-              className={cn(
-                "flex cursor-pointer items-start gap-2 rounded-md border px-3 py-2",
-                (v ?? "") === o.value ? "border-brand bg-brand/5" : "border-v2-border",
-              )}
-            >
-              <input
-                type="radio"
-                className="mt-1"
-                checked={(v ?? "") === o.value}
-                onChange={() => state.set(setting, o.value)}
-              />
-              <span className="flex flex-col">
-                <span className="text-sm text-main" translate="no">
-                  {o.label}
-                </span>
-                <span className="type-meta text-muted-foreground">{o.note}</span>
-              </span>
-            </label>
-          ))}
-        </div>
-      ) : (
-        <Input
-          size="sm"
-          value={String(v ?? "")}
-          onChange={(e) => state.set(setting, e.target.value)}
-        />
-      )}
-      {setting.hint ? <span className="type-meta text-muted-foreground">{setting.hint}</span> : null}
     </div>
   )
+}
+
+function Control({
+  setting,
+  value,
+  onChange,
+}: {
+  setting: Setting
+  value: unknown
+  onChange: (v: string) => void
+}) {
+  if (setting.options)
+    return (
+      <Select
+        size="sm"
+        className="w-full"
+        value={String(value ?? "") || NONE}
+        onValueChange={(next: string) => onChange(next === NONE ? "" : next)}
+        items={setting.options.map((o) => ({ value: o.value || NONE, label: o.label }))}
+      />
+    )
+  if (typeof value === "number")
+    return (
+      <div className="flex items-center rounded-md border border-v2-border">
+        <button
+          type="button"
+          aria-label="少一份"
+          className="px-3 py-1 text-secondary disabled:opacity-40"
+          disabled={value <= 0}
+          onClick={() => onChange(String(value - 1))}
+        >
+          −
+        </button>
+        <span className="flex-1 text-center text-sm text-main tabular-nums">{value}</span>
+        <button
+          type="button"
+          aria-label="多一份"
+          className="px-3 py-1 text-secondary"
+          onClick={() => onChange(String(value + 1))}
+        >
+          +
+        </button>
+      </div>
+    )
+  const text = String(value ?? "")
+  const quantity = /^(\d+(?:\.\d+)?)(Mi|Gi)$/.exec(text)
+  if (quantity)
+    return (
+      <div className="flex gap-1.5">
+        <Input
+          size="sm"
+          inputMode="decimal"
+          className="flex-1 tabular-nums"
+          value={quantity[1]}
+          onChange={(e) => onChange(`${e.target.value}${quantity[2]}`)}
+        />
+        <Select
+          size="sm"
+          className="w-20"
+          value={quantity[2]}
+          onValueChange={(unit: string) => onChange(`${quantity[1]}${unit}`)}
+          items={[
+            { value: "Mi", label: "MiB" },
+            { value: "Gi", label: "GiB" },
+          ]}
+        />
+      </div>
+    )
+  const cpu = /^(\d+)m$/.exec(text)
+  if (cpu || /^\d+(\.\d+)?$/.test(text)) {
+    const cores = cpu ? Number(cpu[1]) / 1000 : Number(text)
+    return (
+      <div className="flex items-center gap-1.5">
+        <Input
+          size="sm"
+          inputMode="decimal"
+          className="flex-1 tabular-nums"
+          value={String(cores)}
+          onChange={(e) => {
+            const n = Number(e.target.value)
+            onChange(Number.isInteger(n) ? String(n) : `${Math.round(n * 1000)}m`)
+          }}
+        />
+        <span className="w-20 px-2.5 text-sm text-secondary">核</span>
+      </div>
+    )
+  }
+  return <Input size="sm" value={text} onChange={(e) => onChange(e.target.value)} />
 }
 
 /** One sentence per service: what it gets, in words, with the person's changes marked. */
@@ -202,9 +269,9 @@ function serviceSummary(item: Item, service: string, state: State) {
   for (const s of of("storage").filter((s) => s.options)) parts.push(`磁碟 ${optionLabel(s, state.value(s))}`)
   for (const s of of("replicas")) parts.push(`${state.value(s)} 份`)
   for (const s of of("resources").filter((s) => /記憶體/.test(s.label)))
-    parts.push(`記憶體上限 ${String(state.value(s))}`)
+    parts.push(`記憶體上限 ${String(state.value(s)).replace(/(Mi|Gi)$/, " $1B")}`)
   for (const s of of("placement")) parts.push(optionLabel(s, state.value(s)))
-  return parts.join(" · ")
+  return parts.join("，")
 }
 
 // A: the first screen asks only what has no default. Each service says, in one line, what it
@@ -247,19 +314,15 @@ function VariantA({ item, state }: { item: Item; state: State }) {
                     </span>
                   </button>
                   {isOpen ? (
-                    <div className="flex flex-col gap-5 bg-v2-surface-hover/40 px-4 py-4">
-                      {(Object.keys(areaLabel) as Area[]).map((area) => {
-                        const here = settings.filter((s) => s.area === area)
-                        return here.length === 0 ? null : (
-                          <div key={area} className="flex flex-col gap-3">
-                            <h3 className="type-meta font-medium text-secondary">{areaLabel[area]}</h3>
-                            {here.map((s) => (
-                              <SettingControl key={s.id} setting={s} state={state} />
-                            ))}
-                          </div>
-                        )
-                      })}
-                      <p className="type-meta text-muted-foreground">
+                    <div className="flex flex-col bg-v2-surface-hover/40 px-4 pb-3">
+                      <div className="divide-y divide-v2-border">
+                        {(Object.keys(areaLabel) as Area[]).flatMap((area) =>
+                          settings
+                            .filter((s) => s.area === area)
+                            .map((s) => <SettingControl key={s.id} setting={s} state={state} />),
+                        )}
+                      </div>
+                      <p className="type-meta pt-2 text-muted-foreground">
                         找不到要改的？
                         <button
                           type="button"
@@ -360,11 +423,19 @@ function VariantB({ item, state }: { item: Item; state: State }) {
               </button>
             ))}
           </div>
-          <div className="divide-y divide-v2-border rounded-lg border border-v2-border empty:hidden">
-            {common.map((s) => (
-              <Row key={s.id} setting={s} state={state} />
-            ))}
-          </div>
+          {item.services.map((svc) => {
+            const here = common.filter((s) => s.service === svc.name)
+            return here.length === 0 ? null : (
+              <div key={svc.name} className="flex flex-col gap-1">
+                <h3 className="type-meta font-medium text-secondary">{svc.name}</h3>
+                <div className="divide-y divide-v2-border rounded-lg border border-v2-border px-4">
+                  {here.map((s) => (
+                    <SettingControl key={s.id} setting={s} state={state} />
+                  ))}
+                </div>
+              </div>
+            )
+          })}
           {common.length === 0 && rawHits.length === 0 ? (
             <p className="type-meta text-muted-foreground">沒有符合「{query}」的設定</p>
           ) : null}
@@ -379,7 +450,7 @@ function VariantB({ item, state }: { item: Item; state: State }) {
                   return (
                     <div key={`${l.object}${pathText(l.path)}`} className="flex flex-col gap-1 px-4 py-2">
                       <span className="type-meta font-mono text-muted-foreground" translate="no">
-                        {o.kind}/{o.metadata.name} · {pathText(l.path)}
+                        {o.kind}/{o.metadata.name} {pathText(l.path)}
                       </span>
                       <Input
                         size="sm"
@@ -406,36 +477,6 @@ function VariantB({ item, state }: { item: Item; state: State }) {
       </div>
       <Footer state={state} />
     </>
-  )
-}
-
-function Row({ setting, state }: { setting: Setting; state: State }) {
-  const [open, setOpen] = useState(false)
-  const changed = state.changed.includes(setting)
-  return (
-    <div>
-      <button
-        type="button"
-        className="flex w-full items-center gap-3 px-4 py-2.5 text-left hover:bg-v2-surface-hover"
-        onClick={() => setOpen(!open)}
-      >
-        <span className="flex min-w-0 flex-1 flex-col">
-          <span className="text-sm text-main">{setting.label}</span>
-          <span className="type-meta text-muted-foreground">
-            {setting.service} · {areaLabel[setting.area]}
-          </span>
-        </span>
-        <span className={cn("type-meta", changed ? "text-brand" : "text-secondary")} translate="no">
-          {optionLabel(setting, state.value(setting))}
-        </span>
-        {open ? <CaretDownIcon className="size-3.5" /> : <CaretRightIcon className="size-3.5" />}
-      </button>
-      {open ? (
-        <div className="px-4 pb-3">
-          <SettingControl setting={setting} state={state} />
-        </div>
-      ) : null}
-    </div>
   )
 }
 
@@ -484,7 +525,7 @@ function VariantC({ item, state }: { item: Item; state: State }) {
                     )}
                   >
                     <span className="flex-1 truncate" translate="no">
-                      {o.kind} · {o.metadata.name}
+                      {o.kind}/{o.metadata.name}
                     </span>
                     {n > 0 ? <Badge variant="progress">{n}</Badge> : null}
                   </button>
@@ -493,18 +534,22 @@ function VariantC({ item, state }: { item: Item; state: State }) {
             </div>
           ))}
         </nav>
-        <section className="flex flex-col gap-5 p-6">
+        <section className="flex flex-col p-6">
           <h2 className="text-sm font-semibold text-main" translate="no">
-            {object.kind} · {object.metadata.name}
+            {object.kind}/{object.metadata.name}
           </h2>
           {settings.length === 0 ? (
             <p className="type-meta text-muted-foreground">這個物件沒有常用設定，直接在右邊改 YAML。</p>
           ) : (
-            settings.map((s) => <SettingControl key={s.id} setting={s} state={state} />)
+            <div className="divide-y divide-v2-border">
+              {settings.map((s) => (
+                <SettingControl key={s.id} setting={s} state={state} />
+              ))}
+            </div>
           )}
         </section>
         <section className="flex flex-col gap-2 p-6">
-          <h2 className="type-meta font-medium text-secondary">YAML · 和範本不同的行標成藍色</h2>
+          <h2 className="type-meta font-medium text-secondary">YAML，和範本不同的行標成藍色</h2>
           <pre className="overflow-x-auto rounded-md border border-v2-border p-3 font-mono text-xs leading-5">
             {after.map((line, i) => (
               <div

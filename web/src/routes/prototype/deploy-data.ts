@@ -50,8 +50,8 @@ const storageClasses = [
 
 const nodes = [
   { value: "", label: "任何機器", note: "由 Kubernetes 挑資源夠的機器" },
-  { value: "node-1", label: "node-1", note: "4 核 · 8 GiB · 剩 2.1 GiB" },
-  { value: "node-2", label: "node-2", note: "8 核 · 16 GiB · 剩 9.4 GiB" },
+  { value: "node-1", label: "node-1", note: "4 核，8 GiB 記憶體，還有 2.1 GiB 可用" },
+  { value: "node-2", label: "node-2", note: "8 核，16 GiB 記憶體，還有 9.4 GiB 可用" },
 ]
 
 const container = (name: string, image: string, cpu: string, memory: string) => ({
@@ -133,7 +133,6 @@ export const wordpress: Item = {
     { id: "wp-cpu", service: "WordPress", area: "resources", label: "PHP 保留的 CPU", object: 0, path: ["spec", "template", "spec", "containers", 0, "resources", "requests", "cpu"] },
     { id: "wp-mem", service: "WordPress", area: "resources", label: "PHP 最多用的記憶體", object: 0, path: ["spec", "template", "spec", "containers", 0, "resources", "limits", "memory"] },
     { id: "wp-node", service: "WordPress", area: "placement", label: "放在哪台機器", object: 0, path: ["spec", "template", "spec", "nodeSelector", "kubernetes.io/hostname"], options: nodes },
-    { id: "wp-host", service: "WordPress", area: "access", label: "網域", object: 3, path: ["spec", "rules", 0, "host"] },
     { id: "db-disk", service: "MariaDB", area: "storage", label: "資料庫的磁碟", object: 2, path: ["spec", "storage", "storageClassName"], options: storageClasses, hint: "MariaDB 自己會複製資料，多數人選 longhorn-local" },
     { id: "db-size", service: "MariaDB", area: "storage", label: "資料庫的空間", object: 2, path: ["spec", "storage", "size"] },
     { id: "db-replicas", service: "MariaDB", area: "replicas", label: "資料庫幾台", object: 2, path: ["spec", "replicas"], hint: "3 台時，一台壞了另外兩台會接手" },
