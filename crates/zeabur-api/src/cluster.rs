@@ -248,6 +248,7 @@ pub(crate) async fn capabilities(
         return Err(ApiError::from(problem));
     }
     let current = catalog::current(&state).await;
+    let detected = zeabur_catalog::detected_helm_releases(&current.components, &facts);
     let mut capabilities = zeabur_catalog::detect(&current.components, &facts);
     capabilities.sort_by(|a, b| a.name.cmp(&b.name));
     let catalogue_commit = current
@@ -278,16 +279,22 @@ pub(crate) async fn capabilities(
         catalogue_commit,
         items: capabilities,
         installed,
-        other_helm_releases: other_helm_releases(&facts),
+        other_helm_releases: other_helm_releases(&facts, &detected),
     }))
 }
 
-/// The Helm releases that helm-controller did not make, by namespace and name.
-fn other_helm_releases(facts: &zeabur_kube::ClusterFacts) -> Vec<HelmReleaseView> {
+/// The Helm releases that helm-controller did not make and that no component card shows as
+/// installed (`detected`), by namespace and name.
+fn other_helm_releases(
+    facts: &zeabur_kube::ClusterFacts,
+    detected: &std::collections::BTreeSet<String>,
+) -> Vec<HelmReleaseView> {
     facts
         .helm_releases
         .iter()
-        .filter(|(key, _)| !facts.helm_controller_releases.contains(*key))
+        .filter(|(key, _)| {
+            !facts.helm_controller_releases.contains(*key) && !detected.contains(*key)
+        })
         .filter_map(|(key, release)| {
             let (namespace, name) = key.split_once('/')?;
             Some(HelmReleaseView {

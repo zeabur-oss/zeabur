@@ -1094,6 +1094,43 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_release_a_component_card_already_shows_is_not_listed_again() {
+        let cluster = cluster();
+        cluster.update(|s| {
+            s.facts.helm_releases.insert(
+                "cert-manager/cert-manager".to_owned(),
+                zeabur_kube::HelmRelease::default(),
+            );
+            s.facts.helm_releases.insert(
+                "security/certs".to_owned(),
+                zeabur_kube::HelmRelease {
+                    chart: Some(zeabur_model::adapters::provenance::ChartLabel {
+                        name: "cert-manager".to_owned(),
+                        version: "1.19.1".to_owned(),
+                    }),
+                    ..zeabur_kube::HelmRelease::default()
+                },
+            );
+        });
+        let (status, list) = send(
+            &app(&cluster, false),
+            "GET",
+            "/api/v1/cluster/capabilities",
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{list}");
+        let shown = list["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .flat_map(|c| c["installations"].as_array().unwrap())
+            .any(|i| i["component"] == "cert-manager");
+        assert!(shown, "{list}");
+        assert_eq!(list["otherHelmReleases"], json!([]));
+    }
+
+    #[tokio::test]
     async fn a_helm_install_shows_as_an_other_release_and_a_helm_controller_one_does_not() {
         let cluster = cluster();
         cluster.update(|s| {

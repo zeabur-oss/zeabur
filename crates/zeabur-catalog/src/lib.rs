@@ -8,7 +8,7 @@
     )
 )]
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
@@ -269,6 +269,31 @@ pub fn detect(components: &[Component], facts: &ClusterFacts) -> Vec<Capability>
         }
     }
     capabilities
+}
+
+/// The Helm releases, as `namespace/release`, that a component's detection matches: a release
+/// named like one of its charts, or one whose workloads name the chart. Their component shows
+/// them as installed.
+#[must_use]
+pub fn detected_helm_releases(components: &[Component], facts: &ClusterFacts) -> BTreeSet<String> {
+    let charts: BTreeSet<&str> = components
+        .iter()
+        .flat_map(|c| &c.detection.helm_charts)
+        .map(String::as_str)
+        .collect();
+    facts
+        .helm_releases
+        .iter()
+        .filter(|(key, release)| {
+            key.rsplit_once('/')
+                .is_some_and(|(_, name)| charts.contains(name))
+                || release
+                    .chart
+                    .as_ref()
+                    .is_some_and(|chart| charts.contains(chart.name.as_str()))
+        })
+        .map(|(key, _)| key.clone())
+        .collect()
 }
 
 /// The CRDs in `facts` that `detection` names.
