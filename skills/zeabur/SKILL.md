@@ -55,6 +55,13 @@ file.
    a component's namespace with `kubectl create namespace` or with YAML of your own. If the
    namespace exists already, applying the export adds the labels to it.
 
+   An export can also hold objects of kinds that its own chart adds, such as cert-manager's
+   `ClusterIssuer`. Until the chart is installed, `kubectl diff` and `kubectl apply` fail on them
+   with "no matches for kind". Split such a file in two. Go through steps 3 to 5 with the objects
+   of kinds the cluster knows (the Namespaces, the `HelmChart` or release, its Secrets) first. Wait
+   for the new kinds with `kubectl wait --for condition=established crd/<name> --context prod`,
+   then go through steps 3 to 5 with the rest.
+
 3. Show the person the diff, all of it, and wait for a clear yes:
 
    ```sh
