@@ -12,11 +12,9 @@ use k8s_openapi::api::core::v1::EnvFromSource;
 use serde_json::json;
 
 use crate::change::{DataKind, EnvImportChange};
-use crate::fields::Step;
 use crate::json::{add, pointer, read_at, remove, test};
 use crate::plan::{
-    ErrorKind, PlanError, Planner, container_at, error, pod_spec_steps, workload_json,
-    workload_target,
+    ErrorKind, PlanError, Planner, container_at, error, workload_json, workload_target,
 };
 
 #[expect(
@@ -46,13 +44,6 @@ impl Planner<'_> {
         let position_text = position.to_string();
         base.extend(["spec", "containers", &position_text, "envFrom"]);
         let list = pointer(&base);
-        let mut steps = pod_spec_steps(reference.kind);
-        steps.extend([
-            Step::field("containers"),
-            Step::named(&container),
-            Step::field("envFrom"),
-        ]);
-        let shown = format!("envFrom of container {container}");
         let entries = read_at::<Vec<EnvFromSource>>(&self.current(index), &list);
         let at = entries.as_ref().and_then(|e| {
             e.iter().position(|entry| {
@@ -96,9 +87,6 @@ impl Planner<'_> {
                 ));
             }
         };
-        if entries.is_some() {
-            self.claim(index, &steps, &shown)?;
-        }
         self.patch(index, operations)
     }
 

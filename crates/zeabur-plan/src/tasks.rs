@@ -30,7 +30,6 @@ use zeabur_model::{WorkloadKind, WorkloadRef};
 use crate::TaskConcurrency;
 use crate::change::{Target, Warning};
 use crate::checks::ResourceRef;
-use crate::fields::Step;
 use crate::json::{add, remove, replace};
 use crate::plan::{ErrorKind, PlanError, Planner, error, to_json};
 use crate::rules::SERVICE_LABEL;
@@ -250,10 +249,9 @@ impl<'a> Planner<'a> {
         let name = edit.cron_job;
         let cron_job = self.cron_job(name)?;
         Self::refuse_managed(&cron_job.metadata, "CronJob", name)?;
-        let container = match edit.command {
-            Some(_) => Some(shell_container(cron_job, name)?),
-            None => None,
-        };
+        if edit.command.is_some() {
+            shell_container(cron_job, name)?;
+        }
         let index = self.working(Target::of::<CronJob>(name), to_json(cron_job)?);
         let fields = [
             ("schedule", edit.schedule.map(|s| json!(s.trim()))),
@@ -284,18 +282,7 @@ impl<'a> Planner<'a> {
                 self.set_spec(index, field, value)?;
             }
         }
-        if let (Some(command), Some(container)) = (edit.command, container) {
-            let path = [
-                Step::field("spec"),
-                Step::field("jobTemplate"),
-                Step::field("spec"),
-                Step::field("template"),
-                Step::field("spec"),
-                Step::field("containers"),
-                Step::named(&container),
-                Step::field("command"),
-            ];
-            self.claim(index, &path, "command")?;
+        if let Some(command) = edit.command {
             self.patch(
                 index,
                 vec![replace(
@@ -318,8 +305,6 @@ impl<'a> Planner<'a> {
         reason = "a plan's working object is a Value edited by JSON Patch"
     )]
     fn set_spec(&mut self, index: usize, field: &str, value: Value) -> Result<(), PlanError> {
-        let path = [Step::field("spec"), Step::field(field)];
-        self.claim(index, &path, &format!("spec.{field}"))?;
         let pointer = format!("/spec/{field}");
         let present = self.current(index).pointer(&pointer).is_some();
         let operation = match (present, value.is_null()) {

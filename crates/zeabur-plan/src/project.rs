@@ -26,7 +26,7 @@
 //! `resourceVersion` (a Namespace has no `metadata.generation`), with every value it replaces or
 //! removes tested first; JSON Patch `add` of one map key leaves the other keys as they are
 //! [rfc6902-add]. A label or annotation another tool owns (Argo CD, Flux, Helm) is refused, as
-//! for any field ([`crate::fields::reapplying_tool`]): the tool would restore it.
+//! for any field ([`crate::PlannedObject::answered`]): the tool would restore it.
 //!
 //! The namespaces Kubernetes keeps for itself (`kube-` prefix,
 //! [`zeabur_model::kernel::names::is_system_namespace`]) are never adopted, nor the ones only
@@ -53,7 +53,6 @@ use zeabur_model::{
 };
 
 use crate::change::{Target, Warning};
-use crate::fields::Step;
 use crate::json::{add, meta_of, pointer, remove, replace, test, value_of};
 use crate::plan::{ErrorKind, PlanError, Planner, Working, error, to_json};
 
@@ -196,7 +195,6 @@ impl Planner<'_> {
             original: None,
             current: namespace,
             operations: Vec::new(),
-            owners: Vec::new(),
             deleted: false,
             foreground: false,
         });
@@ -213,7 +211,6 @@ impl Planner<'_> {
                 ..ServiceAccount::default()
             })?,
             operations: Vec::new(),
-            owners: Vec::new(),
             deleted: false,
             foreground: false,
         });
@@ -223,7 +220,6 @@ impl Planner<'_> {
                 original: None,
                 current: serde_json::to_value(project_policy(&name)).unwrap_or_default(),
                 operations: Vec::new(),
-                owners: Vec::new(),
                 deleted: false,
                 foreground: false,
             });
@@ -254,11 +250,6 @@ impl Planner<'_> {
                 format!("{name} is already a project."),
             ));
         }
-        self.claim(
-            index,
-            &steps("labels", &conventions.project_label),
-            &shown("labels", &conventions.project_label),
-        )?;
         let operations = set_key(
             &self.current(index),
             "labels",
@@ -283,11 +274,6 @@ impl Planner<'_> {
                 format!("{name} is not a project."),
             ));
         };
-        self.claim(
-            index,
-            &steps("labels", &conventions.project_label),
-            &shown("labels", &conventions.project_label),
-        )?;
         self.patch(index, vec![test(&path, value), remove(&path)])
     }
 
@@ -430,11 +416,6 @@ impl Planner<'_> {
             if before.as_ref().and_then(Value::as_str) == value {
                 continue;
             }
-            self.claim(
-                index,
-                &steps("annotations", key),
-                &shown("annotations", key),
-            )?;
             let operations = match (before, value) {
                 (None, None) => continue,
                 (Some(before), None) => vec![test(&path, before), remove(&path)],
@@ -502,16 +483,6 @@ fn validate(
         ));
     }
     Ok(())
-}
-
-/// The `managedFields` steps of one label or annotation.
-pub(crate) fn steps(map: &str, key: &str) -> Vec<Step> {
-    vec![Step::field("metadata"), Step::field(map), Step::field(key)]
-}
-
-/// The field as a plan names it.
-pub(crate) fn shown(map: &str, key: &str) -> String {
-    format!("metadata.{map}.{key}")
 }
 
 /// The operations adding `key: value` to the metadata map `map` (`labels`, `annotations`), which

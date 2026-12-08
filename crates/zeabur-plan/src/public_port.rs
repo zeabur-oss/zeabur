@@ -195,7 +195,6 @@ impl<'a> Planner<'a> {
             original: None,
             current: to_json(&body)?,
             operations: Vec::new(),
-            owners: Vec::new(),
             deleted: false,
             foreground: false,
         });
@@ -269,7 +268,6 @@ impl<'a> Planner<'a> {
             original: Some(object.clone()),
             current: object,
             operations: Vec::new(),
-            owners: Vec::new(),
             deleted: true,
             foreground: false,
         });

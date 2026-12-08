@@ -11,7 +11,6 @@
 mod attribution;
 mod connections;
 mod env;
-pub mod fields;
 mod health;
 pub mod manifest;
 mod mounts;

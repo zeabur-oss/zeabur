@@ -313,7 +313,6 @@ impl Planner<'_> {
             original: Some(object.clone()),
             current: object,
             operations: Vec::new(),
-            owners: Vec::new(),
             deleted: true,
             foreground: false,
         });
@@ -570,7 +569,6 @@ impl Planner<'_> {
             original: Some(object.clone()),
             current: object,
             operations: Vec::new(),
-            owners: Vec::new(),
             deleted: true,
             foreground: false,
         });
@@ -845,6 +843,7 @@ pub(crate) fn deletion(working: Working) -> Result<PlannedObject, PlanError> {
         },
         change: None,
         warnings: Vec::new(),
+        raw_before: None,
         raw_after: Value::Null,
         fill: None,
         after_from_dry_run: false,

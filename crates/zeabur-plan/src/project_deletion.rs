@@ -446,7 +446,6 @@ impl<'a> Planner<'a> {
             current: object.clone(),
             original: Some(object),
             operations: Vec::new(),
-            owners: Vec::new(),
             deleted: true,
             foreground,
         });

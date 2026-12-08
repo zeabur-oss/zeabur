@@ -44,14 +44,6 @@ impl RouteKind {
         }
     }
 
-    /// The `spec` field that lists the hostnames.
-    pub(crate) const fn hosts_field(self) -> &'static str {
-        match self {
-            Self::Ingress => "rules",
-            Self::HttpRoute => "hostnames",
-        }
-    }
-
     /// The hostnames of `object`, in order.
     ///
     /// # Errors

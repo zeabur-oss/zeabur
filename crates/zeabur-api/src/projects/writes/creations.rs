@@ -159,7 +159,8 @@ pub(super) fn already_exist(objects: &str, project: &str) -> Problem {
 /// The plan shows each object as kube-apiserver answers the dry run, with its defaults
 /// ([`zeabur_plan::PlannedObject::answered`]), next to the object as the plan read it. An object
 /// the plan did not read ([`zeabur_plan::PlannedObject::after_from_dry_run`]) is read first. A
-/// Secret is read and answered without its values.
+/// Secret is read and answered without its values. A write that takes a field from Helm, Argo CD
+/// or Flux, as the `managedFields` of the answer show, is refused.
 pub(super) async fn dry_run(
     cluster: &dyn Cluster,
     project: &str,
@@ -173,7 +174,7 @@ pub(super) async fn dry_run(
         let read = if object.after_from_dry_run {
             Some(read(cluster, project, &object.target).await?)
         } else {
-            object.before.clone()
+            object.raw_before.clone()
         };
         let write = WriteRequest {
             dry_run: true,
@@ -189,7 +190,9 @@ pub(super) async fn dry_run(
                     if let Some(answer) = written.object
                         && !matches!(object.write, Write::Delete { .. })
                     {
-                        object.answered(read.as_ref(), answer);
+                        object
+                            .answered(read.as_ref(), answer)
+                            .map_err(super::plan_problem)?;
                     }
                 }
             }

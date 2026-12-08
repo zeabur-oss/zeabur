@@ -166,30 +166,6 @@ pub fn apply_patch(document: &Value, operations: &[Value]) -> Result<Value, Patc
     Ok(out)
 }
 
-/// The key field of a list Kubernetes keys by a field (its merge key), by the list's name.
-///
-/// For the lists of a pod template: containers, env, volumes and the like by `name`, mounts by
-/// `mountPath`, ports by `containerPort`, devices by `devicePath` [k8s-ssa-merge]. `None` for
-/// lists a manager owns whole.
-///
-/// [k8s-ssa-merge]: https://kubernetes.io/docs/reference/using-api/server-side-apply/#merge-strategy
-#[must_use]
-pub fn list_key(field: &str) -> Option<&'static str> {
-    match field {
-        "containers"
-        | "initContainers"
-        | "ephemeralContainers"
-        | "env"
-        | "volumes"
-        | "imagePullSecrets"
-        | "resourceClaims" => Some("name"),
-        "volumeMounts" => Some("mountPath"),
-        "volumeDevices" => Some("devicePath"),
-        "ports" => Some("containerPort"),
-        _ => None,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

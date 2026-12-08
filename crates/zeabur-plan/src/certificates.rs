@@ -38,7 +38,6 @@ use crate::change::{CertificateSource, ObjectName, RouteRef, Target, Warning};
 use crate::checks::ResourceRef;
 use crate::edit::LAST_APPLIED;
 use crate::error_pages::errors_spec;
-use crate::fields::Step;
 use crate::json::{add, meta_of, pointer, remove, replace, test};
 use crate::plan::{ErrorKind, PlanError, Planner, Working, error, ingress_target, to_json};
 use crate::route::read_ingress;
@@ -570,15 +569,6 @@ impl Planner<'_> {
             if before.as_deref() == wanted {
                 continue;
             }
-            self.claim(
-                index,
-                &[
-                    Step::field("metadata"),
-                    Step::field("annotations"),
-                    Step::field(key),
-                ],
-                "annotations",
-            )?;
             let path = pointer(&["metadata", "annotations", key]);
             match (before, wanted) {
                 (Some(before), Some(wanted)) => {
@@ -610,7 +600,6 @@ impl Planner<'_> {
         current: &Value,
         entries: &[IngressTLS],
     ) -> Result<Vec<Value>, PlanError> {
-        self.claim(index, &[Step::field("spec"), Step::field("tls")], "tls")?;
         let entries = to_json(&entries)?;
         Ok(current.pointer("/spec/tls").map_or_else(
             || vec![add("/spec/tls", entries.clone())],
@@ -693,7 +682,6 @@ impl Planner<'_> {
             original: Some(issued.object.clone()),
             current: issued.object.clone(),
             operations: Vec::new(),
-            owners: Vec::new(),
             deleted: true,
             foreground: false,
         });

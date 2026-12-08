@@ -19,8 +19,7 @@ use std::collections::BTreeSet;
 use serde_json::{Map, Value};
 pub use zeabur_graph::manifest::LAST_APPLIED;
 
-use crate::fields::Step;
-use crate::json::{apply_patch, list_key, test};
+use crate::json::test;
 
 #[expect(clippy::disallowed_types, reason = "a JSON Patch operation is JSON")]
 type PatchOperation = Value;
@@ -127,26 +126,16 @@ fn kept(current: &Value, edited: &Value) -> Value {
     wanted
 }
 
-/// One change of the patch, and the field it touches in `managedFields` terms.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct EditOperation {
-    /// The change, after a `test` of the metadata field it is the first to change.
-    pub operations: Vec<PatchOperation>,
-    /// The field, for ownership.
-    pub field: Vec<Step>,
-    /// The field, dotted, for a person.
-    pub shown: String,
-}
-
 /// The operations that turn `current`, the object as read, into `edited`, the object as the
-/// person wrote it.
+/// person wrote it: one group per change, after a `test` of the metadata field it is the first
+/// to change.
 #[must_use]
 #[expect(
     clippy::disallowed_methods,
     clippy::disallowed_types,
     reason = "a plan's working object is a Value edited by JSON Patch"
 )]
-pub fn edit_operations(current: &Value, edited: &Value) -> Vec<EditOperation> {
+pub fn edit_operations(current: &Value, edited: &Value) -> Vec<Vec<PatchOperation>> {
     let wanted = kept(current, edited);
     let Ok(Value::Array(diff)) = serde_json::to_value(json_patch::diff(current, &wanted)) else {
         return Vec::new();
@@ -155,7 +144,6 @@ pub fn edit_operations(current: &Value, edited: &Value) -> Vec<EditOperation> {
         .pointer("/metadata/generation")
         .is_some_and(Value::is_number);
     let mut tested = BTreeSet::new();
-    let mut state = current.clone();
     let mut out = Vec::new();
     for operation in diff {
         let path = operation
@@ -171,12 +159,8 @@ pub fn edit_operations(current: &Value, edited: &Value) -> Vec<EditOperation> {
         {
             operations.push(test(&field, value.clone()));
         }
-        let at = located(&state, &path, operation.get("value"));
-        if let Ok(next) = apply_patch(&state, std::slice::from_ref(&operation)) {
-            state = next;
-        }
         operations.push(operation);
-        out.push(at.change(operations));
+        out.push(operations);
     }
     out
 }
@@ -188,125 +172,18 @@ fn metadata_field(path: &str) -> Option<String> {
     Some(format!("/metadata/{field}"))
 }
 
-#[derive(Debug, Clone, Default)]
-struct Location {
-    steps: Vec<Step>,
-    shown: String,
-}
-
-impl Location {
-    fn field(&self, name: &str) -> Self {
-        Self {
-            steps: [self.steps.clone(), vec![Step::field(name)]].concat(),
-            shown: if self.shown.is_empty() {
-                name.to_owned()
-            } else {
-                format!("{}.{name}", self.shown)
-            },
-        }
-    }
-
-    /// The entry of this keyed list whose `key` field is `id`.
-    ///
-    /// `managedFields` names an entry by every key field of its list, a container port by its
-    /// number and its protocol, which defaults to `TCP` [k8s-core-types]; the number alone would
-    /// match no owner.
-    ///
-    /// [k8s-core-types]: https://github.com/kubernetes/api/blob/master/core/v1/types.go
-    #[expect(
-        clippy::disallowed_methods,
-        clippy::disallowed_types,
-        reason = "a plan's working object is a Value edited by JSON Patch"
-    )]
-    fn entry(&self, key: &str, id: &Value, item: &Value) -> Self {
-        let mut map = Map::new();
-        map.insert(key.to_owned(), id.clone());
-        if key == "containerPort" {
-            let protocol = item
-                .get("protocol")
-                .cloned()
-                .unwrap_or_else(|| Value::from("TCP"));
-            map.insert("protocol".to_owned(), protocol);
-        }
-        let shown_id = id.as_str().map_or_else(|| id.to_string(), str::to_owned);
-        Self {
-            steps: [self.steps.clone(), vec![Step::Key(Value::Object(map))]].concat(),
-            shown: format!("{}[{key}={shown_id}]", self.shown),
-        }
-    }
-
-    #[expect(
-        clippy::disallowed_types,
-        reason = "a plan's working object is a Value edited by JSON Patch"
-    )]
-    fn change(&self, operations: Vec<Value>) -> EditOperation {
-        EditOperation {
-            operations,
-            field: self.steps.clone(),
-            shown: self.shown.clone(),
-        }
-    }
-}
-
-/// The field `pointer` names in `document`: an entry of a keyed list ([`list_key`]) by its key,
-/// another list whole. `added` is the value an `add` puts at `pointer`.
-#[expect(
-    clippy::disallowed_methods,
-    clippy::disallowed_types,
-    reason = "a plan's working object is a Value edited by JSON Patch"
-)]
-fn located(document: &Value, pointer: &str, added: Option<&Value>) -> Location {
-    let tokens: Vec<String> = pointer
-        .split('/')
-        .skip(1)
-        .map(|t| t.replace("~1", "/").replace("~0", "~"))
-        .collect();
-    let mut at = Location::default();
-    let mut node = Some(document);
-    let mut field: Option<&str> = None;
-    for (i, token) in tokens.iter().enumerate() {
-        if let Some(Value::Array(items)) = node {
-            let Some(key) = field.and_then(list_key) else {
-                return at;
-            };
-            let last = i + 1 == tokens.len();
-            let item = token
-                .parse::<usize>()
-                .ok()
-                .and_then(|index| items.get(index))
-                .or(if last { added } else { None });
-            let Some((item, id)) = item.and_then(|item| Some((item, item.get(key)?))) else {
-                return at;
-            };
-            at = at.entry(key, id, item);
-            // A change of the key replaces the entry, with every field another manager owns.
-            if let Some([next]) = tokens.get(i + 1..)
-                && (next == key || (key == "containerPort" && next == "protocol"))
-            {
-                return at;
-            }
-            node = Some(item);
-            field = None;
-        } else {
-            at = at.field(token);
-            node = node.and_then(|n| n.get(token));
-            field = Some(token);
-        }
-    }
-    at
-}
-
 #[cfg(test)]
 mod tests {
     use proptest::prelude::*;
     use serde_json::json;
 
     use super::*;
+    use crate::json::apply_patch;
 
     fn patched(current: &Value, edited: &Value) -> Value {
         let operations: Vec<Value> = edit_operations(current, edited)
             .into_iter()
-            .flat_map(|o| o.operations)
+            .flatten()
             .collect();
         apply_patch(current, &operations).unwrap()
     }
@@ -374,61 +251,26 @@ mod tests {
             let mut edited = current.clone();
             let mut untouched = Vec::new();
             if let Some(containers) = edited.pointer_mut("/spec/template/spec/containers").and_then(Value::as_array_mut) {
-                for (container, action) in containers.iter_mut().zip(&touch) {
+                for (at, (container, action)) in containers.iter_mut().zip(&touch).enumerate() {
                     match action {
                         1 => container["image"] = json!("edited:1"),
                         2 => container["env"] = json!([{"name": "E", "value": "edited"}]),
-                        _ => untouched.push(container["name"].as_str().unwrap_or_default().to_owned()),
+                        _ => untouched.push(at),
                     }
                 }
             }
-            let fields: Vec<String> = edit_operations(&current, &edited)
+            let paths: Vec<String> = edit_operations(&current, &edited)
                 .into_iter()
-                .map(|o| o.shown)
+                .flatten()
+                .filter_map(|o| o["path"].as_str().map(str::to_owned))
                 .collect();
-            prop_assert!(!fields.iter().any(|f| f == "spec.template.spec.containers"), "replaced whole: {:?}", fields);
-            for name in untouched {
-                let shown = format!("spec.template.spec.containers[name={name}]");
-                prop_assert!(!fields.iter().any(|f| f.starts_with(&shown)), "{} in {:?}", shown, fields);
+            let containers = "/spec/template/spec/containers";
+            prop_assert!(!paths.iter().any(|p| p == containers), "replaced whole: {:?}", paths);
+            for at in untouched {
+                let entry = format!("{containers}/{at}");
+                prop_assert!(!paths.iter().any(|p| p == &entry || p.starts_with(&format!("{entry}/"))), "{} in {:?}", entry, paths);
             }
         }
-    }
-
-    #[test]
-    fn a_port_is_named_by_its_number_and_protocol_as_managed_fields_name_it() {
-        let current = json!({"ports": [{"containerPort": 80, "name": "web"},
-                                       {"containerPort": 53, "protocol": "UDP"}]});
-        let edited = json!({"ports": [{"containerPort": 80, "name": "http"},
-                                      {"containerPort": 53, "protocol": "UDP", "name": "dns"}]});
-        let fields: Vec<Vec<Step>> = edit_operations(&current, &edited)
-            .into_iter()
-            .map(|o| o.field)
-            .collect();
-        let port = |key: Value| vec![Step::field("ports"), Step::Key(key), Step::field("name")];
-        assert_eq!(
-            fields,
-            [
-                port(json!({"containerPort": 80, "protocol": "TCP"})),
-                port(json!({"containerPort": 53, "protocol": "UDP"})),
-            ]
-        );
-    }
-
-    #[test]
-    fn a_renamed_container_is_a_change_of_the_whole_entry() {
-        let current = json!({"containers": [{"name": "app", "image": "web:1"}]});
-        let edited = json!({"containers": [{"name": "api", "image": "web:1"}]});
-        let fields: Vec<Vec<Step>> = edit_operations(&current, &edited)
-            .into_iter()
-            .map(|o| o.field)
-            .collect();
-        assert_eq!(
-            fields,
-            [vec![
-                Step::field("containers"),
-                Step::Key(json!({"name": "app"}))
-            ]]
-        );
     }
 
     #[test]
@@ -465,7 +307,7 @@ mod tests {
         let operations = |current: &Value| -> Vec<Value> {
             edit_operations(current, &edited)
                 .into_iter()
-                .flat_map(|o| o.operations)
+                .flatten()
                 .collect()
         };
         let labels = json!({"tier": "web", "team": "a"});

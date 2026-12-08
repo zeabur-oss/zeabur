@@ -35,7 +35,6 @@ use zeabur_model::http_route::{FilterType, HttpRoute};
 use crate::change::{BasicAuthUser, Change, ObjectName, RouteKind, RouteRef, Target, Warning};
 use crate::checks::ResourceRef;
 use crate::edit::LAST_APPLIED;
-use crate::fields::Step;
 use crate::json::{add, list_at, meta_of, pointer, read_at, remove, replace, test};
 use crate::objects::{Middleware, MiddlewareSpec};
 use crate::plan::{
@@ -386,7 +385,6 @@ impl Planner<'_> {
         let rules = list_at::<Value>(object, "/spec/rules");
         let found = redirect_rule(&route);
         let index = self.working(http_route_target(name), object.clone());
-        self.claim(index, &[Step::field("spec"), Step::field("rules")], "rules")?;
         let Some(to) = to else {
             let Some(at) = found else {
                 return Err(error(
@@ -567,7 +565,6 @@ impl Planner<'_> {
             original: None,
             current: to_json(body)?,
             operations: Vec::new(),
-            owners: Vec::new(),
             deleted: false,
             foreground: false,
         });
@@ -623,15 +620,6 @@ impl Planner<'_> {
         key: &str,
         after: &str,
     ) -> Result<(), PlanError> {
-        self.claim(
-            index,
-            &[
-                Step::field("metadata"),
-                Step::field("annotations"),
-                Step::field(key),
-            ],
-            "annotations",
-        )?;
         let current = self.current(index);
         let path = pointer(&["metadata", "annotations", key]);
         let before = current.pointer(&path).and_then(Value::as_str);

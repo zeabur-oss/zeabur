@@ -1,26 +1,18 @@
-//! What a plan writes to an object that exists, as properties over every change kind that does
-//! so [quickcheck]:
-//!
-//! - **A write never takes over a field Helm, Argo CD or Flux owns.** Whoever owns the field a
-//!   change touches (in `managedFields` [k8s-ssa-fields]), the plan is refused when the owner is a
-//!   tool that reapplies what it owns, and names any other owner.
-//! - **The write is the change the person approves.** The JSON Patch [rfc6902], applied to the
-//!   object as it is stored, gives exactly the object the plan shows as the result. No other RFC
-//!   6902 implementation is in the dependency tree, so the patch is applied with Zeabur's; what the
-//!   property adds is that the whole write (its precondition, and the operations of several changes
-//!   to one object in order) holds on the stored object, not on the planner's working copy.
-//!   kube-apiserver's own answer is checked by the cluster tests. A key edit of a Secret writes
-//!   `stringData`, which kube-apiserver folds into `data`; its result comes from the server's dry
-//!   run, so here the patch only has to hold on the stored object. The Secret's values are readable
-//!   here for its YAML edit: a plan without them cannot show the keys it does not touch.
+//! What a plan writes to an object that exists, as a property over every change kind that does so
+//! [quickcheck]: the write is the change the person approves. The JSON Patch [rfc6902], applied to the
+//! object as it is stored, gives exactly the object the plan shows as the result. No other RFC
+//! 6902 implementation is in the dependency tree, so the patch is applied with Zeabur's; what the
+//! property adds is that the whole write (its precondition, and the operations of several changes
+//! to one object in order) holds on the stored object, not on the planner's working copy.
+//! kube-apiserver's own answer is checked by the cluster tests. A key edit of a Secret writes
+//! `stringData`, which kube-apiserver folds into `data`; its result comes from the server's dry
+//! run, so here the patch only has to hold on the stored object. The Secret's values are readable
+//! here for its YAML edit: a plan without them cannot show the keys it does not touch.
 //!
 //! The cases are generated: the workload's kind, its container, variables, port and mount, the
-//! routes' hostnames and the keys of a ConfigMap and a Secret. A restart is left out of the
-//! first property: it may be planned on an object a tool manages. Adding a volume or a domain
-//! that gets a route of its own writes new list entries and new objects, which nobody owns yet.
+//! routes' hostnames and the keys of a ConfigMap and a Secret.
 //!
 //! [quickcheck]: https://www.cs.tufts.edu/comp/150FP/archive/john-hughes/quick.pdf
-//! [k8s-ssa-fields]: https://kubernetes.io/docs/reference/using-api/server-side-apply/#field-management
 //! [rfc6902]: https://www.rfc-editor.org/rfc/rfc6902
 
 #![allow(
@@ -37,39 +29,14 @@ mod tests {
     use proptest::prelude::*;
     use serde_json::{Value, from_value, json};
     use zeabur_graph::Snapshot;
-    use zeabur_model::{PodSecurityLevel, Tool, WorkloadKind, WorkloadRef};
+    use zeabur_model::{PodSecurityLevel, WorkloadKind, WorkloadRef};
     use zeabur_plan::checks::{ProbeHandler, ProbeRequest, ResourceRef};
-    use zeabur_plan::fields::Reapplier;
     use zeabur_plan::json::apply_patch;
     use zeabur_plan::rules::EnvEdit;
     use zeabur_plan::{
-        Change, ClusterFacts, DataEdit, DataKind, ErrorKind, Fetched, Input, Plan, PlanError,
-        PlanRequest, ProbeKind, Reads, Release, ReleasePods, RouteKind, RouteRef, Write, plan,
+        Change, ClusterFacts, DataEdit, DataKind, Fetched, Input, Plan, PlanError, PlanRequest,
+        ProbeKind, Reads, Release, ReleasePods, RouteKind, RouteRef, Write, plan,
     };
-
-    /// The managers that reapply what they own: Helm [helm], Flux's controllers [flux] and Argo
-    /// CD's, with and without server-side apply [argocd].
-    ///
-    /// [helm]: https://github.com/helm/helm/blob/main/pkg/kube/client.go
-    /// [flux]: https://fluxcd.io/flux/components/kustomize/kustomizations/#server-side-apply
-    /// [argocd]: https://argo-cd.readthedocs.io/en/stable/user-guide/sync-options/#server-side-apply
-    const REAPPLYING: [(&str, Tool); 5] = [
-        ("helm", Tool::Helm),
-        ("argocd-controller", Tool::ArgoCd),
-        ("argocd-application-controller", Tool::ArgoCd),
-        ("kustomize-controller", Tool::Flux),
-        ("helm-controller", Tool::Flux),
-    ];
-
-    /// Managers whose fields a person may change: `zeabur`, kubectl's verbs and controllers.
-    const OTHERS: [&str; 6] = [
-        "zeabur",
-        "kubectl",
-        "kubectl-client-side-apply",
-        "kubectl-edit",
-        "kube-controller-manager",
-        "k9s",
-    ];
 
     const NOW: &str = "2026-10-15T00:00:00Z";
 
@@ -268,42 +235,14 @@ mod tests {
                 name: "app-routes".to_owned(),
             }
         }
-
-        /// The `managedFields` path of the pod template's spec.
-        fn pod_spec(&self) -> Vec<String> {
-            let names: &[&str] = if self.kind == WorkloadKind::CronJob {
-                &["spec", "jobTemplate", "spec", "template", "spec"]
-            } else {
-                &["spec", "template", "spec"]
-            };
-            names.iter().map(|n| field(n)).collect()
-        }
-
-        /// The `managedFields` path of the container.
-        fn container_path(&self) -> Vec<String> {
-            let mut path = self.pod_spec();
-            path.extend([field("containers"), key(&json!({"name": self.container}))]);
-            path
-        }
-    }
-
-    /// `f:<name>`.
-    fn field(name: &str) -> String {
-        format!("f:{name}")
-    }
-
-    /// `k:<json>`: a list entry by its key fields, as kube-apiserver writes it.
-    fn key(fields: &Value) -> String {
-        format!("k:{fields}")
     }
 
     /// The change kinds that write an object that exists.
     const CASES: usize = 19;
 
-    /// Case `which` on `world`: the world (with the workload kind the change needs), the change,
-    /// the object it writes and the path of the field it changes, in `managedFields` terms.
+    /// Case `which` on `world`: the world (with the workload kind the change needs) and the change.
     #[expect(clippy::too_many_lines, reason = "one arm per change kind")]
-    fn case(world: &World, which: usize) -> (World, Change, &'static str, Vec<String>) {
+    fn case(world: &World, which: usize) -> (World, Change) {
         let mut w = world.clone();
         // Only Deployments and StatefulSets scale, a CronJob keeps no releases, and a Service
         // selects the pods of a workload that runs them.
@@ -315,12 +254,7 @@ mod tests {
             _ => {}
         }
         let variable = w.first_variable();
-        let mut env = w.container_path();
-        env.extend([field("env"), key(&json!({"name": variable}))]);
-        let container = w.container_path();
-        let at = |extra: &[String]| [container.clone(), extra.to_vec()].concat();
         let host = w.first_host();
-        let route_field = field(if w.ingress { "rules" } else { "hostnames" });
         let env_edit = |op: &str, value: Option<&str>| Change::Env {
             workload: w.reference(),
             container: Some(w.container.clone()),
@@ -347,8 +281,8 @@ mod tests {
             "/spec/template/spec/containers/0"
         };
         match which {
-            0 => (w.clone(), env_edit("set", Some("changed")), "workload", env),
-            1 => (w.clone(), env_edit("remove", None), "workload", env),
+            0 => (w.clone(), env_edit("set", Some("changed"))),
+            1 => (w.clone(), env_edit("remove", None)),
             2 => (
                 w.clone(),
                 Change::Probe {
@@ -367,8 +301,6 @@ mod tests {
                         failure_threshold: None,
                     }),
                 },
-                "workload",
-                at(&[field("livenessProbe")]),
             ),
             3 => (
                 w.clone(),
@@ -378,8 +310,6 @@ mod tests {
                     requests: BTreeMap::from([("cpu".to_owned(), "250m".to_owned())]),
                     limits: BTreeMap::new(),
                 },
-                "workload",
-                at(&[field("resources")]),
             ),
             4 => (
                 w.clone(),
@@ -390,8 +320,6 @@ mod tests {
                     new_mount_path: None,
                     read_only: Some(true),
                 },
-                "workload",
-                at(&[field("volumeMounts"), key(&json!({"mountPath": w.mount}))]),
             ),
             5 => (
                 w.clone(),
@@ -399,8 +327,6 @@ mod tests {
                     workload: w.reference(),
                     replicas: 3,
                 },
-                "workload",
-                vec![field("spec"), field("replicas")],
             ),
             6 => (
                 w.clone(),
@@ -408,8 +334,6 @@ mod tests {
                     workload: w.reference(),
                     revision: 1,
                 },
-                "workload",
-                vec![field("spec"), field("template")],
             ),
             7 => (
                 w.clone(),
@@ -422,8 +346,6 @@ mod tests {
                         value: Some("2".to_owned()),
                     }],
                 },
-                "configmap",
-                vec![field("data"), field(&w.key)],
             ),
             8 => (
                 w.clone(),
@@ -436,8 +358,6 @@ mod tests {
                         value: None,
                     }],
                 },
-                "secret",
-                vec![field("data"), field(&w.key)],
             ),
             9 => (
                 w.clone(),
@@ -445,13 +365,6 @@ mod tests {
                     claim: "data".to_owned(),
                     size: "2Gi".to_owned(),
                 },
-                "claim",
-                vec![
-                    field("spec"),
-                    field("resources"),
-                    field("requests"),
-                    field("storage"),
-                ],
             ),
             10 => (
                 w.clone(),
@@ -461,8 +374,6 @@ mod tests {
                     certificate: None,
                     parent: None,
                 }),
-                "route",
-                vec![field("spec"), route_field],
             ),
             11 => (
                 w.clone(),
@@ -471,8 +382,6 @@ mod tests {
                     from: host,
                     to: "renamed-domain.example.test".to_owned(),
                 },
-                "route",
-                vec![field("spec"), route_field],
             ),
             12 => (
                 w.clone(),
@@ -480,8 +389,6 @@ mod tests {
                     route: w.route(),
                     hostname: host,
                 },
-                "route",
-                vec![field("spec"), route_field],
             ),
             13 => (
                 w.clone(),
@@ -490,12 +397,7 @@ mod tests {
                         *image = json!("example/app:3");
                     }
                 }),
-                "workload",
-                at(&[field("image")]),
             ),
-            // A container port is keyed by its number and protocol [k8s-core-types].
-            //
-            // [k8s-core-types]: https://github.com/kubernetes/api/blob/master/core/v1/types.go
             14 => (
                 w.clone(),
                 yaml(&|o| {
@@ -503,18 +405,10 @@ mod tests {
                         port["name"] = json!("http");
                     }
                 }),
-                "workload",
-                at(&[
-                    field("ports"),
-                    key(&json!({"containerPort": w.port, "protocol": "TCP"})),
-                    field("name"),
-                ]),
             ),
             15 => (
                 w.clone(),
                 yaml(&|o| o["metadata"]["labels"]["team"] = json!("platform")),
-                "workload",
-                vec![field("metadata"), field("labels"), field("team")],
             ),
             // A Secret's YAML as the YAML view shows it, with its values.
             16 => {
@@ -532,8 +426,6 @@ mod tests {
                         yaml: edited.to_string(),
                         spec_only: false,
                     },
-                    "secret",
-                    vec![field("type")],
                 )
             }
             17 => (
@@ -542,8 +434,6 @@ mod tests {
                     workload: w.reference(),
                     profile: PodSecurityLevel::Restricted,
                 },
-                "workload",
-                at(&[field("securityContext")]),
             ),
             _ => {
                 let mut edited = zeabur_plan::edit::editable(&w.objects()["configmap"]);
@@ -560,48 +450,9 @@ mod tests {
                         yaml: edited.to_string(),
                         spec_only: false,
                     },
-                    "configmap",
-                    vec![field("data"), field(&w.key)],
                 )
             }
         }
-    }
-
-    /// How much of the field the manager owns.
-    #[derive(Debug, Clone, Copy)]
-    enum Extent {
-        /// The field itself.
-        Whole,
-        /// Only a part of it.
-        Part,
-        /// A field beside it, not the field.
-        Sibling,
-    }
-
-    fn extent() -> impl Strategy<Value = Extent> {
-        prop::sample::select(vec![Extent::Whole, Extent::Part, Extent::Sibling])
-    }
-
-    /// Records `manager` as the owner of `path` in `object` (to `extent`).
-    fn own(object: &mut Value, manager: &str, path: &[String], extent: Extent) {
-        let mut path = path.to_vec();
-        let leaf = match extent {
-            Extent::Whole => json!({}),
-            Extent::Part => json!({".": {}, "f:part": {}}),
-            Extent::Sibling => {
-                path.pop();
-                path.push(field("other field"));
-                json!({})
-            }
-        };
-        let fields = path
-            .iter()
-            .rev()
-            .fold(leaf, |inner, token| json!({ (token.clone()): inner }));
-        object["metadata"]["managedFields"] = json!([{
-            "manager": manager, "operation": "Update", "apiVersion": object["apiVersion"],
-            "time": "2026-10-01T00:00:00Z", "fieldsType": "FieldsV1", "fieldsV1": fields
-        }]);
     }
 
     /// What the API reads of `objects`: the snapshot, which has the Secret without its keys, the
@@ -712,57 +563,8 @@ mod tests {
         )
     }
 
-    fn manager() -> impl Strategy<Value = &'static str> {
-        let reapplying = REAPPLYING.iter().map(|(manager, _)| *manager);
-        prop::sample::select(reapplying.chain(OTHERS).collect::<Vec<_>>())
-    }
-
     proptest! {
         #![proptest_config(ProptestConfig::with_cases(512))]
-
-        /// Given a field owned by `manager`, when a change touches it, then the plan is refused
-        /// if `manager` reapplies what it owns, naming its tool, and otherwise names `manager`
-        /// as an owner; a field beside it is neither refused nor named.
-        #[test]
-        fn a_field_a_reapplying_tool_owns_is_never_taken_over(
-            world in world(),
-            which in 0..CASES,
-            manager in manager(),
-            extent in extent(),
-        ) {
-            let (world, change, target, path) = case(&world, which);
-            let mut objects = world.objects();
-            if let Some(object) = objects.get_mut(target) {
-                own(object, manager, &path, extent);
-            }
-            let result = planned(&world, &objects, vec![change]);
-            let owns = !matches!(extent, Extent::Sibling);
-            let tool = REAPPLYING.iter().find(|(m, _)| *m == manager).map(|(_, tool)| *tool);
-            if let (true, Some(tool)) = (owns, tool) {
-                let Err(error) = result else {
-                    return Err(TestCaseError::fail(format!("{manager} owns {path:?}, yet it was planned")));
-                };
-                prop_assert_eq!(error.code.as_str(), "field_managed_by_tool", "{}", error.detail);
-                prop_assert_eq!(error.kind, ErrorKind::Conflict);
-                prop_assert!(error.detail.contains(manager), "{}", error.detail);
-                prop_assert_eq!(error.managed_by, Some(tool));
-            } else {
-                let plan = result.map_err(|e| TestCaseError::fail(format!("{}: {}", e.code, e.detail)))?;
-                let named = plan
-                    .objects
-                    .iter()
-                    .flat_map(|o| &o.owners)
-                    .any(|o| o.managers.iter().any(|m| m == manager));
-                prop_assert_eq!(named, owns, "owners: {:?}", plan.objects.iter().map(|o| &o.owners).collect::<Vec<_>>());
-                let kubectl = plan
-                    .objects
-                    .iter()
-                    .flat_map(|o| &o.owners)
-                    .any(|o| o.reappliers.contains(&Reapplier::Kubectl));
-                let applies = matches!(manager, "kubectl" | "kubectl-client-side-apply");
-                prop_assert_eq!(kubectl, owns && applies, "owners: {:?}", plan.objects.iter().map(|o| &o.owners).collect::<Vec<_>>());
-            }
-        }
 
         /// Given changes to several objects (several to some), when the plan's patches are
         /// applied to the objects as stored, then each gives exactly the object the plan shows
@@ -787,7 +589,7 @@ mod tests {
             }
             // Changes that need another workload kind are planned on that kind alone.
             for which in picks {
-                let (adjusted, change, _, _) = case(&world, which);
+                let (adjusted, change) = case(&world, which);
                 if adjusted.kind != world.kind {
                     if !changes.is_empty() {
                         continue;

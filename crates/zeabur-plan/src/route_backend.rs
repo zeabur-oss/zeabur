@@ -18,7 +18,6 @@ use zeabur_model::GATEWAY_GROUP;
 use crate::access::redirect_rule;
 use crate::change::{CertificateSource, GatewayParent, RouteKind};
 use crate::error_pages::shows_maintenance;
-use crate::fields::Step;
 use crate::json::{add, meta_of, remove, replace, test};
 use crate::plan::{
     ErrorKind, PlanError, Planner, error, http_route_target, ingress_target, to_json,
@@ -242,7 +241,6 @@ impl RouteBackend for TraefikIngress {
                 )
             })?;
         let index = planner.working(ingress_target(name), object);
-        planner.claim(index, &[Step::field("spec"), Step::field("rules")], "rules")?;
         let has_rules = planner
             .objects
             .get(index)
@@ -476,11 +474,6 @@ impl RouteBackend for GatewayApi {
             ));
         }
         let index = planner.working(http_route_target(name), object);
-        planner.claim(
-            index,
-            &[Step::field("spec"), Step::field("hostnames")],
-            "hostnames",
-        )?;
         planner.patch(index, vec![add("/spec/hostnames/-", json!(host.hostname))])
     }
 
