@@ -2,6 +2,111 @@
 
 All notable changes to Zeabur. Versions follow [Semantic Versioning](https://semver.org/); before 1.0.0, a minor or patch release may break the API. Each section comes from the change files in `.changeset/` (CONTRIBUTING.md, "Releases").
 
+## 0.3.8 (2026-12-08)
+
+### Features
+
+#### The Deployments tab lists your releases
+
+The Deployments tab shows one row per release, the running one first, with its image, when it started, who started it and its pods. Roll back from any older release. Below the releases, **Recent activity** counts the warnings, crashed containers and object writes that the cluster still keeps for the service; open it to see them, newest first. The Events view still has the raw events. A service with no saved release says so, instead of "No deployments yet".
+
+#### A service's Overview tells you when a domain is the problem
+
+A running service no longer shows a green "Ready" when one of its domains isn't set up, points to another server or can't be reached: the status names that domain. Each domain and the private address get one line with their state inside the status card; the DNS record to add is on the Networking tab. The Connections card lists only the services this one connects to. Recent warnings that no cause explains are now one line that leads to Deployments, in place of a card.
+
+#### Passwords and allowed IPs are set per Ingress
+
+On the Networking tab, **Password and allowed IPs** under the domains lists each Ingress that Traefik serves. Ask visitors for a password or let in only some IP addresses there, and it covers every domain of that Ingress; the row shows which is on. A domain's own panel now only sets its redirect, and the old IP limits section is gone. To limit where a service can connect, use **Add rule** under **Connection rules**; the **Outgoing** row shows the limit with **Edit**. When an allow list can't be read, the panel shows the error and leaves the list as it is.
+
+#### Each node is a card
+
+The cluster page shows each node as a card with CPU, memory, disk and replicas. A one-node cluster gets one wide card under the four totals, with the four bars in a row. Memory is one bar split into system, Zeabur components, services and free; point at it, or tap it on a phone, to see each part's size. The percentage, the bar and the reserve mark all count against the node's allocatable memory, so the bar fills as far as the percentage says.
+
+#### Fewer labels in the component catalog
+
+**Cluster** → **Components** filters by **All** or **Installed**. The **Recommended** and **Optional** labels are gone, because the catalog no longer sets them. When a capability has no component yet, Zeabur offers the first one, by id, that runs on your cluster's distribution and Kubernetes version. `zeaburctl doctor` no longer warns about missing components; it still reports installed ones that are older than their tested version.
+
+#### A component plan shows fields that another tool changed
+
+When kubectl or another tool has changed a field that Zeabur OSS writes, the install plan lists the field, the tool that set it, its value now and the value Zeabur OSS will write, before anything is written. The install waits at that step until you choose **Take over fields**, and the write then replaces those values. When Flux or Argo CD owns the field, the plan warns that Flux or Argo CD will write its own value back. This replaces the two kubectl commands the plan used to show for an edited HelmChart.
+
+#### Most reviews no longer expire
+
+The review of a change no longer runs out after ten minutes, and its dialog no longer counts down. This covers project changes; notifications, backups and restores, S3 destinations, the GitHub App and node maintenance; invitations, access changes, member removal and API tokens; and opening or removing a node shell. Apply now writes exactly what the plan showed, after Zeabur OSS checks that each write is one that change makes. For a project change it also checks that each write stays in the project and dry-runs it; writes inside a new namespace are dry-run once the namespace exists. Node shell writes are made as you. Only a plan with sealed values still expires after ten minutes: a new backup key, or a new GitHub App's private key and webhook secret. Keys copied from an S3 destination are read when you apply, so they are always the destination's current keys.
+
+- If the response to a write is lost, the error marks that write as unknown instead of guessing whether it was written.
+- Deleting a project is refused when the project has a database that the plan did not show.
+- An invitation's link is made when you plan the invitation, and the page shows it after apply.
+- The cluster kubectl terminal opens without a plan token: apply checks that you're a cluster administrator, works out the tools pod again, and starts it or uses the one that still runs.
+
+#### Template passwords and keys are made on the server
+
+Deploying a template no longer makes its passwords and keys in your browser. The plan shows the Secret that holds them, with a stand-in for each value, and Zeabur OSS makes new values when you apply.
+
+#### Your account and preferences on one Settings page
+
+**Settings** now holds only your own things: your username and groups, the projects you can open, your language and theme, and a link to Zeabur Identity to manage your sign-in methods. `/account` redirects to `/settings`. Use **Time zone** to choose whether times show in this device's time zone or in UTC, as `kubectl` and most logs print them. With Zeabur Identity, **Connect from a terminal** gives a prompt to paste into a coding agent, which writes a kubeconfig for your own account, for `kubectl`, `zeaburctl ui` and `zeaburctl up`.
+
+The cluster's name, sign-in and metrics store move to **Cluster** → **Settings**, a tab that only people allowed to change them see. The account menu shows the Zeabur version and the Zeabur Catalog commit.
+
+#### Project Settings is grouped by object
+
+Like a service's Settings, Project Settings has a section nav at the top, with one link per part. **Namespace** holds the details, the namespace and members; **Services** holds shared variables, build limits and batch actions; then come **Network**, **Backups** and **Notifications**. The danger zone stays last.
+
+#### Other resources show the columns `kubectl get` prints
+
+On the Objects page, Other resources lists the objects that belong to no service, database or disk, one table per kind. Each table has the columns its CRD declares, with the values kube-apiserver computes for `kubectl get`; a CRD with no printer columns shows the name and age. A dot shows each object's state.
+
+#### A file mounted with `subPath` opens in the Files tab
+
+A ConfigMap key mounted as a single file with `subPath`, such as `/etc/nginx/nginx.conf`, now opens on the Files tab with its text and the button that edits the ConfigMap. Before, it showed a "not a folder" error.
+
+### Fixes
+
+- **Folder uploads work again** on clusters with Zeabur Builder. zot's NetworkPolicy now lets Zeabur push the folder and read built images (Zeabur Catalog v0.7.3).
+- **Velero installs without S3 settings.** It needs no bucket, S3 URL or credentials file; pick a destination on **Cluster** → **Backups** after the install. Velero moves to 1.19 (Zeabur Catalog v0.7.2).
+- **CrowdSec never bans 100.64.0.0/10**, the shared address space that Tailscale and source NAT use (Zeabur Catalog v0.7.2).
+- **The first page after an upgrade loads sooner.** The in-cluster server reads the Zeabur Catalog as soon as it starts, so the page no longer waits for the whole catalog to download.
+- **Nodes no longer counts every pod as movable** when you may not list PersistentVolumes. Before, every pod counted as movable and none as pinned. Now it leaves out the movable, leaving and pinned counts, and names `persistentvolumes` among the resources it could not read.
+- **The component dialog shows each release's values once.** **Values** lists only Secret keys, and is left out when the component has none; the HelmChartConfig step shows each release's values.
+- **Every Kubernetes quantity reads the same everywhere**: the interface uses one parser for them. Storage and volume sizes accept every quantity form that Kubernetes accepts, such as `5G` and `1e9`.
+- **A result whose input could not be read shows as unknown**, with the failed read as the reason, never as "none" or "ok". This covers results such as a backup target's state and the Backups verdict.
+- The zh-TW and zh-CN warning about skipped cleanup uses everyday words.
+- Zeabur Catalog v0.7.4.
+- serde_json 1.0.157, which fixes RUSTSEC-2026-0649.
+
+### API changes
+
+These change the HTTP API. The web interface in this release already uses them.
+
+- **Apply takes the reviewed writes, not a token.**
+  - `POST /api/v1/projects/{project}/apply` takes `changes` and `writes`. The plan answer has no `token` or `expiresAt`. Each applied write reports its `uid` and `generation` with its `resourceVersion`. A project deletion gets `409` when the project has a database the plan did not show.
+  - The apply endpoints of notifications, backups and restores, S3 destinations and node maintenance take `request` and `writes`. The GitHub App apply takes only `writes`. Their plan answers have `writes` in the shape of a project plan, and `expiresAt` only when they carry sealed values.
+  - `POST /api/v1/members/apply` takes `change` and `writes`. The plan answer has `writes` in the shape of a project plan, and `link` for an invitation, and its `Invitation` write holds only the link's hash. A new or renewed API token's `TokenRequest` is the last write, and apply issues a token only for that write. The apply answer has no `link`.
+  - `POST /api/v1/cluster/node-shells/apply` takes `writes`. `POST /api/v1/cluster/tools/apply` takes no body. Neither plan answer has `token` or `expiresAt`, and their `writes` have the shape of the other cluster plans.
+  - In the cluster and member applies, a write that the change does not make gets `400` before anything is written. In the member apply, a write to an object that changed after the plan gets `409`.
+  - kube-apiserver names a new tools pod: the plan shows its name prefix, and the apply answer gives the full name. The `toolsPod` warning has no `pod` field.
+- **Taking over fields.** `POST /api/v1/cluster/components/{id}/plan` and `apply` take `takeOver`. Each write in the plan has `conflicts` and `takeOver`, and the `edited` warning is gone. A plan's field owners have `reappliers`: the tools that write the field again (Helm, Argo CD, Flux or kubectl).
+- **Readiness from kstatus.**
+  - A workload sends kstatus `readiness` and its `status.conditions` as the controller writes them, instead of `phase`. A placed object and an other resource send `readiness` instead of `state`. A placed root, a tab and an other resource send `health` for the status dot.
+  - A database and an object storage send `status` (health and word, as a service does) instead of `state`, `conditions` as the operator writes them, and `readiness` by the kstatus generic rule when the operator writes conditions: CloudNativePG, MariaDB Operator, MOCO and SeaweedFS do; Dragonfly and the MongoDB operators write only a phase, so they send none.
+  - A cert-manager issuer, a domain's certificate, a Zeabur Builder build and builder, a node and the Reloader Deployment send kstatus `readiness` and `conditions` as their controller writes them, instead of their own readiness fields. An issuer, a certificate, the builder and Reloader also send `health` for the status dot.
+  - An object storage bucket sends `health` for its status dot, so the page no longer works it out from the phase. A phase the operator does not write today shows as idle, with the phase as written next to it.
+  - A Velero location sends `phase` as Velero writes it, `Available` or `Unavailable`, and no `phase` before Velero checks it.
+- **One refusal code for what an HTTPRoute cannot carry.** A chosen certificate, basic auth, error pages or an address limit on a domain served by a Gateway API `HTTPRoute` is refused with `feature_unsupported`. It replaces `parent_with_certificate`, `certificate_needs_ingress`, `basic_auth_needs_ingress`, `error_pages_need_ingress` and `ip_allow_needs_ingress`.
+- **Kubernetes shapes.**
+  - Every reference to a Kubernetes object is a core/v1 `ObjectReference`. The Objects route, a `delete` change and an `edit` change take the kind as well as the plural. Evidence carries the value read beside its reference, and a diagnosis's fault names its `layer`.
+  - Amounts of CPU, memory and pods are a core/v1 `ResourceList`, a map of quantity strings, everywhere: node capacity, requests, limits and usage, namespace usage, template requests and container resources. A node's capacity and allocatable list every resource the kubelet reports.
+  - A list you may not read, an API the cluster does not serve, and an object that does not match its definition are a Kubernetes `Status` in `errors`, with its `reason` (`Forbidden`, `NotFound`, `Invalid`) and, for a field, the `field` that does not read. Rights such as "may change" have the shape of a `SubjectAccessReview` status: `allowed`, `denied`, `reason`.
+  - A container lists which of its mount points are files.
+- **Generated secrets.** A `create` change of a Secret takes `generate`: the `stringData` keys that apply fills with random bytes (`bytes` 12 to 64, `encoding` `base64url` or `hex`). The plan object has `fill` of type `random`. The `template` change creates the Secrets of the template's generated inputs, so a request no longer sends them as `create` changes.
+- **New endpoints.**
+  - `GET /api/v1/git/repository?url=…` reads a repository address as Zeabur Builder does: its host and path, the SSH host of a deploy key, whether Zeabur pins that host's keys, the `ssh-keyscan` command, the page where GitHub or GitLab takes a deploy key, and the user name for an access token. It answers `422` for an address Zeabur Builder does not take.
+  - `GET /api/v1/service-sizes` gives what each instance of a small, medium or large service reserves and may use, from the same values the plan writes.
+  - `POST /api/v1/projects/{project}/shared-variables/plan` (`planSharedVariables`) takes `{name, kind, values}`, where `kind` is `ConfigMap` or `Secret`, and returns a `Draft` that creates the object with the `zeabur.com/shared-variables` label. A Secret keeps the values in `stringData`. The web interface no longer sets this label itself.
+  - `POST /api/v1/projects/{project}/volumes/{claim}/restores/plan` takes a snapshot and where it goes, a new claim or the claim itself, and returns the changes to plan. A new claim copies the access modes, storage class, volume mode and size of the restored claim. A claim with a `schedule` can now be restored.
+- **Removed.** `getVolumeRestores` no longer returns `template`. The OpenAPI document no longer has the `GitRepositoryHost`, `GitRepositoryPathSegment`, `GitUrlScheme` and `PinnedGitHost` schemas.
+
 ## 0.3.7 (2026-12-06)
 
 ### Features
