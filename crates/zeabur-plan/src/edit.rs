@@ -279,6 +279,12 @@ fn located(document: &Value, pointer: &str, added: Option<&Value>) -> Location {
                 return at;
             };
             at = at.entry(key, id, item);
+            // A change of the key replaces the entry, with every field another manager owns.
+            if let Some([next]) = tokens.get(i + 1..)
+                && (next == key || (key == "containerPort" && next == "protocol"))
+            {
+                return at;
+            }
             node = Some(item);
             field = None;
         } else {
@@ -405,6 +411,23 @@ mod tests {
                 port(json!({"containerPort": 80, "protocol": "TCP"})),
                 port(json!({"containerPort": 53, "protocol": "UDP"})),
             ]
+        );
+    }
+
+    #[test]
+    fn a_renamed_container_is_a_change_of_the_whole_entry() {
+        let current = json!({"containers": [{"name": "app", "image": "web:1"}]});
+        let edited = json!({"containers": [{"name": "api", "image": "web:1"}]});
+        let fields: Vec<Vec<Step>> = edit_operations(&current, &edited)
+            .into_iter()
+            .map(|o| o.field)
+            .collect();
+        assert_eq!(
+            fields,
+            [vec![
+                Step::field("containers"),
+                Step::Key(json!({"name": "app"}))
+            ]]
         );
     }
 
