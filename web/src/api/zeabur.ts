@@ -3264,6 +3264,46 @@ export type Capability = {
 }
 
 /**
+ * A deployment tool that would revert a direct edit on its next sync or upgrade.
+ */
+export type Tool = (typeof Tool)[keyof typeof Tool]
+
+export const Tool = {
+  Helm: "Helm",
+  Argo_CD: "Argo CD",
+  Flux: "Flux",
+} as const
+
+/**
+ * A Helm release that Zeabur did not install, read from its release Secret's labels.
+ */
+export type HelmReleaseView = {
+  /**
+   * The chart's name, when a workload of the release names it.
+   * @nullable
+   */
+  chart?: string | null
+  /** The tool that manages the release. */
+  managedBy: Tool
+  /** The release's name. */
+  name: string
+  /** The release's namespace. */
+  namespace: string
+  /**
+   * The release's revision.
+   * @minimum 0
+   */
+  revision: number
+  /** Helm's status: `deployed`, `failed`, `pending-install`, … */
+  status: string
+  /**
+   * The chart's version, with the chart.
+   * @nullable
+   */
+  version?: string | null
+}
+
+/**
  * Which capabilities the cluster has.
  */
 export type CapabilityList = {
@@ -3276,6 +3316,11 @@ export type CapabilityList = {
   installed: number
   /** Each capability, sorted by name: existing (with evidence) or not (with what to install). */
   items: Capability[]
+  /**
+   * The cluster's other Helm releases, which Zeabur only lists: the ones helm-controller makes
+   * for the components Zeabur installs are the cards above. Sorted by namespace and name.
+   */
+  otherHelmReleases: HelmReleaseView[]
 }
 
 /**
@@ -4195,17 +4240,6 @@ export const KeptReason = {
   notSelected: "notSelected",
   usedByDatabase: "usedByDatabase",
   usedByRoute: "usedByRoute",
-} as const
-
-/**
- * A deployment tool that would revert a direct edit on its next sync or upgrade.
- */
-export type Tool = (typeof Tool)[keyof typeof Tool]
-
-export const Tool = {
-  Helm: "Helm",
-  Argo_CD: "Argo CD",
-  Flux: "Flux",
 } as const
 
 /**

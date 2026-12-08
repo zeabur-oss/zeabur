@@ -30,6 +30,7 @@ use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use kube::api::DynamicObject;
 use serde::de::DeserializeOwned;
 use zeabur_core::problem::{Denied, Problem, Status};
+use zeabur_model::adapters::provenance::{ChartLabel, Tool};
 use zeabur_model::http_route::HttpRoute;
 use zeabur_model::table::Table;
 
@@ -936,6 +937,19 @@ impl From<Unreadable> for Status {
     }
 }
 
+/// A Helm release, from the labels of its newest release Secret and of its workloads.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct HelmRelease {
+    /// The `status` label: `deployed`, `failed`, `pending-install`, …
+    pub status: String,
+    /// The `version` label: the revision.
+    pub revision: u32,
+    /// The chart, when a workload of the release names it.
+    pub chart: Option<ChartLabel>,
+    /// The tool that manages the release.
+    pub tool: Tool,
+}
+
 /// Facts about the whole cluster, for capability detection.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct ClusterFacts {
@@ -951,12 +965,15 @@ pub struct ClusterFacts {
     pub ingress_controllers: BTreeSet<String>,
     /// GatewayClass controller names.
     pub gateway_controllers: BTreeSet<String>,
-    /// Helm releases as `namespace/release`, from the `name` label of release Secrets
-    /// (`owner=helm`). That label is the *release* name; the chart's name is only inside the
-    /// encoded release record, which Zeabur never decodes, so it is not known here [helm-secrets].
+    /// Helm releases as `namespace/release`, from the labels of release Secrets (`owner=helm`).
+    /// The `name` label is the *release* name; the chart is only inside the encoded release
+    /// record, which Zeabur never decodes, so it is read from the labels of the release's
+    /// workloads [helm-secrets].
     ///
     /// [helm-secrets]: https://github.com/helm/helm/blob/main/pkg/storage/driver/secrets.go
-    pub helm_releases: BTreeSet<String>,
+    pub helm_releases: BTreeMap<String, HelmRelease>,
+    /// The releases helm-controller makes for `HelmChart` objects, as `namespace/release`.
+    pub helm_controller_releases: BTreeSet<String>,
     /// k3s `HelmChart` objects (`kube-system/traefik`, …), as `namespace/name` → chart.
     pub k3s_helm_charts: BTreeMap<String, String>,
     /// The `spec.version` of those `HelmChart` objects that name one, as `namespace/name` →

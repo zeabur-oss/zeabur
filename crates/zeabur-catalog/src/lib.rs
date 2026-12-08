@@ -309,7 +309,7 @@ fn running(detection: &Detection, facts: &ClusterFacts) -> Vec<String> {
         // names it), or by the `helm.sh/chart` label (`<chart>-<version>`, the version
         // optionally prefixed with `v`) its workloads carry, which also finds releases named
         // otherwise.
-        if let Some(release) = facts.helm_releases.iter().find(|r| {
+        if let Some(release) = facts.helm_releases.keys().find(|r| {
             r.rsplit_once('/')
                 .is_some_and(|(_, name)| name == chart.as_str())
         }) {
@@ -369,6 +369,8 @@ fn running(detection: &Detection, facts: &ClusterFacts) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
+    use zeabur_kube::HelmRelease;
+
     use super::*;
 
     fn fixture() -> Vec<Component> {
@@ -549,16 +551,19 @@ mod tests {
             ..Detection::default()
         };
         let mut facts = ClusterFacts::default();
-        facts
-            .helm_releases
-            .insert("cert-manager/cert-manager".to_owned());
+        facts.helm_releases.insert(
+            "cert-manager/cert-manager".to_owned(),
+            HelmRelease::default(),
+        );
         assert_eq!(
             running(&detection, &facts),
             ["Helm release cert-manager/cert-manager"]
         );
         // A release named otherwise says nothing about its chart, which is never decoded.
         let mut renamed = ClusterFacts::default();
-        renamed.helm_releases.insert("security/certs".to_owned());
+        renamed
+            .helm_releases
+            .insert("security/certs".to_owned(), HelmRelease::default());
         assert_eq!(running(&detection, &renamed), Vec::<String>::new());
     }
 

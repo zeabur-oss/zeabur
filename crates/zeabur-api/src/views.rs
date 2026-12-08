@@ -505,6 +505,31 @@ pub struct CapabilityList {
     pub items: Vec<zeabur_catalog::Capability>,
     /// How many capabilities exist.
     pub installed: usize,
+    /// The cluster's other Helm releases, which Zeabur only lists: the ones helm-controller makes
+    /// for the components Zeabur installs are the cards above. Sorted by namespace and name.
+    pub other_helm_releases: Vec<HelmReleaseView>,
+}
+
+/// A Helm release that Zeabur did not install, read from its release Secret's labels.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct HelmReleaseView {
+    /// The release's namespace.
+    pub namespace: String,
+    /// The release's name.
+    pub name: String,
+    /// The chart's name, when a workload of the release names it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub chart: Option<String>,
+    /// The chart's version, with the chart.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
+    /// Helm's status: `deployed`, `failed`, `pending-install`, …
+    pub status: String,
+    /// The release's revision.
+    pub revision: u32,
+    /// The tool that manages the release.
+    pub managed_by: zeabur_model::Tool,
 }
 
 /// A node taint.

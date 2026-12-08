@@ -867,7 +867,7 @@ impl World {
             sources,
             written,
             packaged,
-            helm_releases: facts.helm_releases.clone(),
+            helm_releases: facts.helm_releases.keys().cloned().collect(),
             zeabur_namespace: zeabur_namespace(state),
             now: (state.clock)(),
         })

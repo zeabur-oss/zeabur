@@ -1094,12 +1094,59 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_helm_install_shows_as_an_other_release_and_a_helm_controller_one_does_not() {
+        let cluster = cluster();
+        cluster.update(|s| {
+            s.facts.helm_releases.insert(
+                "shop/web".to_owned(),
+                zeabur_kube::HelmRelease {
+                    status: "deployed".to_owned(),
+                    revision: 2,
+                    chart: Some(zeabur_model::adapters::provenance::ChartLabel {
+                        name: "nginx".to_owned(),
+                        version: "18.2.0".to_owned(),
+                    }),
+                    tool: zeabur_model::Tool::Helm,
+                },
+            );
+            s.facts.helm_releases.insert(
+                "kube-system/traefik".to_owned(),
+                zeabur_kube::HelmRelease::default(),
+            );
+            s.facts
+                .helm_controller_releases
+                .insert("kube-system/traefik".to_owned());
+        });
+        let (status, list) = send(
+            &app(&cluster, false),
+            "GET",
+            "/api/v1/cluster/capabilities",
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{list}");
+        assert_eq!(
+            list["otherHelmReleases"],
+            json!([{
+                "namespace": "shop",
+                "name": "web",
+                "chart": "nginx",
+                "version": "18.2.0",
+                "status": "deployed",
+                "revision": 2,
+                "managedBy": "Helm",
+            }])
+        );
+    }
+
+    #[tokio::test]
     async fn a_release_someone_else_installed_is_not_taken_over() {
         let cluster = cluster();
         cluster.update(|s| {
-            s.facts
-                .helm_releases
-                .insert("cert-manager/cert-manager".to_owned());
+            s.facts.helm_releases.insert(
+                "cert-manager/cert-manager".to_owned(),
+                zeabur_kube::HelmRelease::default(),
+            );
         });
         let (status, problem) = call(&app(&cluster, false), "plan", "install", "").await;
         assert_eq!(status, StatusCode::CONFLICT, "{problem}");

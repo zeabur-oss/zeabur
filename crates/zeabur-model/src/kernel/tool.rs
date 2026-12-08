@@ -6,10 +6,11 @@
 use serde::{Deserialize, Serialize};
 
 /// A deployment tool that would revert a direct edit on its next sync or upgrade.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub enum Tool {
     /// Helm.
+    #[default]
     Helm,
     /// Argo CD.
     #[serde(rename = "Argo CD")]

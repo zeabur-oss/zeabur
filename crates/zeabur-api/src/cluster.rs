@@ -100,8 +100,8 @@ use crate::projects::events::{EventKey, event_key, event_view, last_seen, newest
 use crate::query::{EventQuery, LimitParams};
 use crate::settings::cluster_name;
 use crate::views::{
-    CapabilityList, Cluster, ClusterEventList, ClusterHealth, DiskUsage, MetricsState, NodeList,
-    NodeTotals, NodeView, PodScan, Taint, UpgradeExtensions, Upgrades,
+    CapabilityList, Cluster, ClusterEventList, ClusterHealth, DiskUsage, HelmReleaseView,
+    MetricsState, NodeList, NodeTotals, NodeView, PodScan, Taint, UpgradeExtensions, Upgrades,
 };
 
 /// The most pods or events a cluster-wide read takes.
@@ -278,7 +278,29 @@ pub(crate) async fn capabilities(
         catalogue_commit,
         items: capabilities,
         installed,
+        other_helm_releases: other_helm_releases(&facts),
     }))
+}
+
+/// The Helm releases that helm-controller did not make, by namespace and name.
+fn other_helm_releases(facts: &zeabur_kube::ClusterFacts) -> Vec<HelmReleaseView> {
+    facts
+        .helm_releases
+        .iter()
+        .filter(|(key, _)| !facts.helm_controller_releases.contains(*key))
+        .filter_map(|(key, release)| {
+            let (namespace, name) = key.split_once('/')?;
+            Some(HelmReleaseView {
+                namespace: namespace.to_owned(),
+                name: name.to_owned(),
+                chart: release.chart.as_ref().map(|c| c.name.clone()),
+                version: release.chart.as_ref().map(|c| c.version.clone()),
+                status: release.status.clone(),
+                revision: release.revision,
+                managed_by: release.tool,
+            })
+        })
+        .collect()
 }
 
 fn resources(map: Option<&BTreeMap<String, Quantity>>) -> ResourceList {

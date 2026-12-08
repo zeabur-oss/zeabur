@@ -25,6 +25,11 @@ use k8s_openapi::kube_aggregator::pkg::apis::apiregistration::v1::APIService;
 use kube::api::{Api, AttachParams, DynamicObject, ListParams, LogParams, PostParams};
 use serde::de::DeserializeOwned;
 use zeabur_core::problem::{Denied, Status, StatusCause, StatusDetails};
+use zeabur_model::adapters::label;
+use zeabur_model::adapters::provenance::{
+    ChartLabel, HELM_CHART_LABEL, HELM_RELEASE_NAME_ANNOTATION, HELM_RELEASE_NAMESPACE_ANNOTATION,
+    Tool, detect_tool, parse_chart_label,
+};
 use zeabur_model::http_route::HttpRoute;
 use zeabur_model::table::Table;
 
@@ -33,7 +38,7 @@ use crate::helm_controller::helmcharts::HelmChart;
 use crate::objects::{self, AccessRules, ResourceRef, ServedResource};
 use crate::port::{
     Answer, Cluster, ClusterError, ClusterEvents, ClusterFacts, ClusterPods, ExecRequest,
-    ExecSession, ExecStream, ExitStatus, Identity, IssuedToken, LogLines, LogOptions,
+    ExecSession, ExecStream, ExitStatus, HelmRelease, Identity, IssuedToken, LogLines, LogOptions,
     NamespaceObjects, ObjectStates, RawList, SecretSummary, ServicePort, TerminalSize, Unreadable,
     WriteRequest, Written,
 };
@@ -815,6 +820,7 @@ impl Cluster for UserClient {
             facts.k3s_helm_chart_versions = chart_versions(&charts);
             facts.k3s_helm_chart_labels = chart_labels(&charts);
             facts.rke2_packaged_charts = rke2_packaged(&charts);
+            facts.helm_controller_releases = helm_controller_releases(&charts);
             facts.k3s_helm_charts = charts
                 .into_iter()
                 .filter_map(|c| {
@@ -1118,16 +1124,9 @@ async fn releases_and_workloads(
         list_metadata(Api::<StatefulSet>::all(c()), "statefulsets.apps"),
         list_metadata(Api::<DaemonSet>::all(c()), "daemonsets.apps"),
     );
-    let mut metas = Vec::new();
-    take(helm_secrets?, &mut metas, &mut facts.unreadable);
-    // The `name` label is the release's name; the chart is only in the encoded record.
-    facts.helm_releases = metas
-        .into_iter()
-        .filter_map(|m| {
-            let name = m.labels?.remove("name")?;
-            Some(format!("{}/{name}", m.namespace.unwrap_or_default()))
-        })
-        .collect();
+    let mut secrets = Vec::new();
+    take(helm_secrets?, &mut secrets, &mut facts.unreadable);
+    let mut marks = BTreeMap::new();
     for (kind, listed) in [
         ("Deployment", deployments?),
         ("StatefulSet", stateful_sets?),
@@ -1135,18 +1134,187 @@ async fn releases_and_workloads(
     ] {
         let mut metas = Vec::new();
         take(listed, &mut metas, &mut facts.unreadable);
+        for meta in &metas {
+            note_release(&mut marks, meta);
+        }
         facts.workload_labels.extend(
             metas
                 .into_iter()
                 .map(|m| (kind.to_owned(), m.labels.unwrap_or_default())),
         );
     }
+    facts.helm_releases = helm_releases(secrets, &marks);
     Ok(())
+}
+
+/// What the workloads of a Helm release say about it.
+#[derive(Default)]
+struct ReleaseMarks {
+    chart: Option<ChartLabel>,
+    tool: Tool,
+}
+
+/// Records, by `namespace/release`, the chart and the tool the workload's labels name.
+fn note_release(marks: &mut BTreeMap<String, ReleaseMarks>, meta: &ObjectMeta) {
+    let annotations = meta.annotations.as_ref();
+    let (Some(name), Some(namespace)) = (
+        label(annotations, HELM_RELEASE_NAME_ANNOTATION),
+        label(annotations, HELM_RELEASE_NAMESPACE_ANNOTATION),
+    ) else {
+        return;
+    };
+    let entry = marks.entry(format!("{namespace}/{name}")).or_default();
+    if entry.chart.is_none() {
+        entry.chart = label(meta.labels.as_ref(), HELM_CHART_LABEL).and_then(parse_chart_label);
+    }
+    if let Some(tool @ (Tool::ArgoCd | Tool::Flux)) = detect_tool(meta) {
+        entry.tool = tool;
+    }
+}
+
+/// The Helm releases, by `namespace/release`, from the labels of the release Secrets: each
+/// release's newest revision, without the ones that were uninstalled and kept. A Secret's value
+/// is never read.
+fn helm_releases(
+    secrets: Vec<ObjectMeta>,
+    marks: &BTreeMap<String, ReleaseMarks>,
+) -> BTreeMap<String, HelmRelease> {
+    let mut releases = BTreeMap::new();
+    for meta in secrets {
+        let Some(labels) = meta.labels else { continue };
+        let Some(name) = labels.get("name") else {
+            continue;
+        };
+        let key = format!("{}/{name}", meta.namespace.unwrap_or_default());
+        let revision = labels
+            .get("version")
+            .and_then(|v| v.parse().ok())
+            .unwrap_or_default();
+        if releases
+            .get(&key)
+            .is_some_and(|known: &HelmRelease| known.revision >= revision)
+        {
+            continue;
+        }
+        let found = marks.get(&key);
+        releases.insert(
+            key,
+            HelmRelease {
+                status: labels.get("status").cloned().unwrap_or_default(),
+                revision,
+                chart: found.and_then(|m| m.chart.clone()),
+                tool: found.map_or_else(Tool::default, |m| m.tool),
+            },
+        );
+    }
+    releases.retain(|_, release| release.status != "uninstalled");
+    releases
+}
+
+/// The releases helm-controller makes for the `HelmChart`s: one named like the object, in its
+/// `targetNamespace`, or in the object's namespace without one.
+fn helm_controller_releases(charts: &[HelmChart]) -> BTreeSet<String> {
+    charts
+        .iter()
+        .map(|c| {
+            let namespace = c
+                .spec
+                .target_namespace
+                .as_deref()
+                .or(c.metadata.namespace.as_deref())
+                .unwrap_or_default();
+            format!(
+                "{namespace}/{}",
+                c.metadata.name.as_deref().unwrap_or_default()
+            )
+        })
+        .collect()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn record(namespace: &str, name: &str, version: &str, status: &str) -> ObjectMeta {
+        ObjectMeta {
+            namespace: Some(namespace.to_owned()),
+            labels: Some(BTreeMap::from([
+                ("owner".to_owned(), "helm".to_owned()),
+                ("name".to_owned(), name.to_owned()),
+                ("version".to_owned(), version.to_owned()),
+                ("status".to_owned(), status.to_owned()),
+            ])),
+            ..ObjectMeta::default()
+        }
+    }
+
+    fn workload(namespace: &str, release: &str, chart: &str) -> ObjectMeta {
+        ObjectMeta {
+            annotations: Some(BTreeMap::from([
+                (HELM_RELEASE_NAME_ANNOTATION.to_owned(), release.to_owned()),
+                (
+                    HELM_RELEASE_NAMESPACE_ANNOTATION.to_owned(),
+                    namespace.to_owned(),
+                ),
+            ])),
+            labels: Some(BTreeMap::from([(
+                HELM_CHART_LABEL.to_owned(),
+                chart.to_owned(),
+            )])),
+            ..ObjectMeta::default()
+        }
+    }
+
+    #[test]
+    fn a_release_is_its_newest_revision_with_the_chart_its_workloads_name() {
+        let mut marks = BTreeMap::new();
+        note_release(&mut marks, &workload("shop", "web", "nginx-18.2.0"));
+        let releases = helm_releases(
+            vec![
+                record("shop", "web", "1", "superseded"),
+                record("shop", "web", "2", "deployed"),
+                record("shop", "gone", "1", "uninstalled"),
+            ],
+            &marks,
+        );
+        let web = &releases["shop/web"];
+        assert_eq!((web.status.as_str(), web.revision), ("deployed", 2));
+        assert_eq!(web.chart.as_ref().map(|c| c.name.as_str()), Some("nginx"));
+        assert_eq!(web.tool, Tool::Helm);
+        assert!(!releases.contains_key("shop/gone"));
+    }
+
+    #[test]
+    fn a_release_a_gitops_tool_applies_names_that_tool() {
+        let mut meta = workload("apps", "api", "api-1.0.0");
+        meta.labels
+            .get_or_insert_default()
+            .insert("helm.toolkit.fluxcd.io/name".to_owned(), "api".to_owned());
+        let mut marks = BTreeMap::new();
+        note_release(&mut marks, &meta);
+        let releases = helm_releases(vec![record("apps", "api", "3", "deployed")], &marks);
+        assert_eq!(releases["apps/api"].tool, Tool::Flux);
+    }
+
+    #[test]
+    fn helm_controller_releases_live_in_the_target_namespace() {
+        let charts: Vec<HelmChart> = serde_json::from_value(serde_json::json!([
+            {"apiVersion": "helm.cattle.io/v1", "kind": "HelmChart",
+             "metadata": {"name": "traefik", "namespace": "kube-system"},
+             "spec": {"chart": "traefik", "targetNamespace": "traefik"}},
+            {"apiVersion": "helm.cattle.io/v1", "kind": "HelmChart",
+             "metadata": {"name": "coredns", "namespace": "kube-system"},
+             "spec": {"chart": "coredns"}},
+        ]))
+        .unwrap();
+        assert_eq!(
+            helm_controller_releases(&charts),
+            BTreeSet::from([
+                "traefik/traefik".to_owned(),
+                "kube-system/coredns".to_owned()
+            ])
+        );
+    }
 
     #[tokio::test]
     async fn dropped_stdin_reaches_the_reader_as_end_of_file() {
