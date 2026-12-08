@@ -17550,7 +17550,9 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/PlanFieldOwners"
-          description: Who owns the fields the write touches now.
+          description: |-
+            The fields the write takes from other managers, as the dry run answers
+            ([`PlannedObject::answered`]).
         resourceVersion:
           type:
           - string

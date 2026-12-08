@@ -41,10 +41,9 @@ pub use zeabur_model::{KEEL_FORCE, KEEL_POLICY};
 
 use crate::change::{BuildOptionsChange, Target, Update};
 use crate::checks::ResourceRef;
-use crate::fields::Step;
 use crate::json::{add, pointer, remove, replace, test};
 use crate::plan::{ErrorKind, PlanError, Planner, error, to_json, workload_json, workload_target};
-use crate::project::{set_key, shown, steps};
+use crate::project::set_key;
 use crate::rules::{EnvEdit, validate_env};
 
 /// The API group of Zeabur Builder's resources.
@@ -149,7 +148,7 @@ impl Planner<'_> {
         }
         let found = self.editable_workload(reference)?;
         let target = Self::container(found, reference, container)?;
-        let (index, container_pointer, mut steps) = self.container_slot(found, &target)?;
+        let (index, container_pointer) = self.container_slot(found, &target)?;
         let path = format!("{container_pointer}/image");
         let before = self.current(index).pointer(&path).cloned();
         if before.as_ref().and_then(Value::as_str) == Some(image) {
@@ -159,12 +158,6 @@ impl Planner<'_> {
                 format!("Container {} already runs {image}.", target.name),
             ));
         }
-        steps.push(Step::field("image"));
-        self.claim(
-            index,
-            &steps,
-            &format!("image of container {}", target.name),
-        )?;
         let operations = before.map_or_else(
             || vec![add(&path, json!(image))],
             |before| vec![test(&path, before), replace(&path, json!(image))],
@@ -206,11 +199,6 @@ impl Planner<'_> {
     )]
     pub(crate) fn rebuild(&mut self, name: &str) -> Result<(), PlanError> {
         let index = self.build(name)?;
-        self.claim(
-            index,
-            &steps("annotations", REBUILD),
-            &shown("annotations", REBUILD),
-        )?;
         let current = self.current(index);
         let path = pointer(&["metadata", "annotations", REBUILD]);
         let now = self.input.now;
@@ -272,11 +260,6 @@ impl Planner<'_> {
                 format!("Build {name} was already asked for this upload."),
             ));
         }
-        self.claim(
-            index,
-            &steps("annotations", UPLOAD_TOKEN_REQUEST),
-            &shown("annotations", UPLOAD_TOKEN_REQUEST),
-        )?;
         let operations = before.map_or_else(
             || set_key(&current, "annotations", UPLOAD_TOKEN_REQUEST, request),
             |before| vec![test(&path, before), replace(&path, json!(request))],
@@ -307,16 +290,6 @@ impl Planner<'_> {
                 format!("Build {name} already builds this upload."),
             ));
         }
-        self.claim(
-            index,
-            &[
-                Step::field("spec"),
-                Step::field("source"),
-                Step::field("archive"),
-                Step::field("digest"),
-            ],
-            "spec.source.archive.digest",
-        )?;
         // `archive` is optional in the CRD: `{type: archive}` alone waits for an upload.
         let operations = match before {
             Some(before) => vec![test(&path, before), replace(&path, json!(digest))],
@@ -412,11 +385,6 @@ impl Planner<'_> {
                 (Some(before), None) => vec![test(&path, before), remove(&path)],
                 (None, None) => continue,
             };
-            self.claim(
-                index,
-                &steps("annotations", key),
-                &shown("annotations", key),
-            )?;
             self.patch(index, operations)?;
             changed = true;
         }
@@ -463,11 +431,6 @@ impl Planner<'_> {
             url: url.to_owned(),
             secret_ref: None,
         })?;
-        self.claim(
-            index,
-            &[Step::field("spec"), Step::field("notify")],
-            "spec.notify",
-        )?;
         let operation = if targets.is_empty() {
             add("/spec/notify", Value::Array(vec![entry]))
         } else {
@@ -567,11 +530,6 @@ impl Planner<'_> {
             (Some(before), false) => vec![test(&path, before), remove(&path)],
             (None, false) => return Ok(()),
         };
-        self.claim(
-            index,
-            &steps("annotations", PLAN),
-            &shown("annotations", PLAN),
-        )?;
         self.patch(index, operations)
     }
 
@@ -595,15 +553,6 @@ impl Planner<'_> {
             None if value.is_empty() => return Ok(()),
             None => vec![add(&path, json!(value))],
         };
-        self.claim(
-            index,
-            &[
-                Step::field("spec"),
-                Step::field("source"),
-                Step::field(field),
-            ],
-            &format!("spec.source.{field}"),
-        )?;
         self.patch(index, operations)
     }
 
@@ -615,12 +564,6 @@ impl Planner<'_> {
     ) -> Result<(), PlanError> {
         let env = self.typed_build(index)?.spec.env;
         let existing = env.iter().position(|e| e.name == edit.name);
-        let path = [
-            Step::field("spec"),
-            Step::field("env"),
-            Step::named(&edit.name),
-        ];
-        let shown = format!("build variable {}", edit.name);
         let entry = to_json(&build_variable(edit))?;
         let operations = match (edit.op.as_str(), existing) {
             ("set", Some(at)) => {
@@ -647,9 +590,6 @@ impl Planner<'_> {
                 ));
             }
         };
-        if existing.is_some() {
-            self.claim(index, &path, &shown)?;
-        }
         self.patch(index, operations)
     }
 }

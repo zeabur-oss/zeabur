@@ -1,4 +1,4 @@
-//! Field ownership from `managedFields` [k8s-ssa-fields].
+//! Field paths in `managedFields` [k8s-ssa-fields].
 //!
 //! Each entry names a manager and, in `fieldsV1`, a trie of the fields it owns: `f:<name>` is a
 //! field, `k:<json>` the entry of a keyed list whose key fields equal that JSON object,
@@ -7,8 +7,6 @@
 //!
 //! [k8s-ssa-fields]: https://kubernetes.io/docs/reference/using-api/server-side-apply/#field-management
 
-use k8s_openapi::apimachinery::pkg::apis::meta::v1::ManagedFieldsEntry;
-use serde::Deserialize;
 #[expect(
     clippy::disallowed_types,
     reason = "the graph reads objects of any kind as on the wire"
@@ -58,43 +56,6 @@ impl Step {
     }
 }
 
-/// The managers that own `path` or anything under it, sorted and without duplicates.
-///
-/// Edge: `object` is the plan's working object, which stays JSON; its `managedFields` read as
-/// k8s-openapi's entries.
-#[must_use]
-#[expect(
-    clippy::disallowed_types,
-    reason = "`object` is the plan's working object, which stays JSON"
-)]
-pub fn owners(object: &Value, path: &[Step]) -> Vec<String> {
-    #[derive(Deserialize)]
-    struct Object {
-        #[serde(default)]
-        metadata: Metadata,
-    }
-    #[derive(Default, Deserialize)]
-    #[serde(rename_all = "camelCase")]
-    struct Metadata {
-        #[serde(default)]
-        managed_fields: Vec<ManagedFieldsEntry>,
-    }
-    let entries = Object::deserialize(object).map_or_default(|o| o.metadata.managed_fields);
-    let mut managers: Vec<String> = entries
-        .into_iter()
-        .filter(|entry| {
-            entry
-                .fields_v1
-                .as_ref()
-                .is_some_and(|fields| reaches(&fields.0, path))
-        })
-        .filter_map(|entry| entry.manager)
-        .collect();
-    managers.sort();
-    managers.dedup();
-    managers
-}
-
 /// Whether the trie `fields` contains `path`.
 ///
 /// Edge: `fields` is a `fieldsV1` value, which Kubernetes defines as free-form JSON.
@@ -118,33 +79,6 @@ mod tests {
     use serde_json::json;
 
     use super::*;
-
-    #[test]
-    fn owners_are_found_by_field_and_key() {
-        let object = json!({"metadata": {"managedFields": [
-            {"manager": "helm", "fieldsV1": {"f:spec": {"f:template": {"f:spec": {"f:containers": {
-                "k:{\"name\":\"app\"}": {".": {}, "f:image": {}, "f:env": {"k:{\"name\":\"A\"}": {".": {}}}}}}}}}},
-            {"manager": "kubectl", "fieldsV1": {"f:spec": {"f:replicas": {}}}}
-        ]}});
-        let env_a = [
-            Step::field("spec"),
-            Step::field("template"),
-            Step::field("spec"),
-            Step::field("containers"),
-            Step::named("app"),
-            Step::field("env"),
-            Step::named("A"),
-        ];
-        assert_eq!(owners(&object, &env_a), ["helm"]);
-        let mut env_b = env_a.to_vec();
-        env_b.pop();
-        env_b.push(Step::named("B"));
-        assert_eq!(owners(&object, &env_b), Vec::<String>::new());
-        assert_eq!(
-            owners(&object, &[Step::field("spec"), Step::field("replicas")]),
-            ["kubectl"]
-        );
-    }
 
     #[test]
     fn a_key_of_several_fields_matches_whatever_their_order() {

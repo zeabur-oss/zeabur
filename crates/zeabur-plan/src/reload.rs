@@ -15,7 +15,7 @@ use zeabur_model::{ConfigReload, WorkloadKind, WorkloadRef};
 
 use crate::json::{pointer, remove, replace, test};
 use crate::plan::{ErrorKind, PlanError, Planner, error, workload_json, workload_target};
-use crate::project::{set_key, shown, steps};
+use crate::project::set_key;
 
 #[expect(
     clippy::multiple_inherent_impl,
@@ -72,11 +72,6 @@ impl Planner<'_> {
                 ),
             ));
         }
-        self.claim(
-            index,
-            &steps("annotations", ConfigReload::AUTO),
-            &shown("annotations", ConfigReload::AUTO),
-        )?;
         self.impact.insert(reference.clone());
         let operations = match (before, enabled) {
             (Some(before), true) => {

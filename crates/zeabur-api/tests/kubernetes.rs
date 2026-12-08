@@ -229,11 +229,12 @@ mod tests {
             "changes": [{"op": "set", "name": name, "value": value}]}]})
     }
 
-    /// Writes as the person: a field Helm owns is not taken over; a change goes through plan and
-    /// apply and lands as the field manager `zeabur`; of 64 concurrent applies of one plan exactly
-    /// one succeeds; a write the person's role does not allow is refused by the plan's dry run and
-    /// writes nothing; an edit by someone else between plan and apply is refused; a write whose
-    /// answer is lost is reported as unknown.
+    /// Writes as the person: a field Helm owns is not taken over, also a port whose key the
+    /// server's default filled; a change goes through plan and apply and lands as the field
+    /// manager `zeabur`; of 64 concurrent applies of one plan exactly one succeeds; a write the
+    /// person's role does not allow is refused by the plan's dry run and writes nothing; an edit
+    /// by someone else between plan and apply is refused; a write whose answer is lost is
+    /// reported as unknown.
     #[tokio::test]
     #[ignore = "needs a disposable cluster"]
     #[expect(clippy::too_many_lines, reason = "one scenario, read top to bottom")]
@@ -298,6 +299,49 @@ mod tests {
         // A field Helm owns is not taken over.
         let (status, problem) = post(&app, &plan_uri, &set_env("HELM_VAR", "mine")).await;
         assert_eq!(status, StatusCode::CONFLICT, "{problem}");
+        assert_eq!(problem["managedBy"], "Helm", "{problem}");
+
+        // Helm creates with an Update, not an Apply. The port's key holds `protocol: TCP`, which
+        // the server's default fills; the dry run of an edit of the port says Helm loses it.
+        deployments
+            .create(
+                &kube::api::PostParams {
+                    field_manager: Some("helm".to_owned()),
+                    ..kube::api::PostParams::default()
+                },
+                &serde_json::from_value(json!({"apiVersion": "apps/v1", "kind": "Deployment",
+                    "metadata": {"name": "api", "namespace": ns},
+                    "spec": {"replicas": 0, "selector": {"matchLabels": {"app": "api"}},
+                             "template": {"metadata": {"labels": {"app": "api"}},
+                                          "spec": {"containers": [{"name": "api", "image": "busybox:1.37",
+                                              "ports": [{"name": "metrics", "containerPort": 9090}]}]}}}}))
+                .unwrap(),
+            )
+            .await
+            .unwrap();
+        let (status, body) = call(
+            &app,
+            "GET",
+            &format!("/api/v1/projects/{ns}/objects/apps/v1/deployments/api"),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let shown: Value = serde_json::from_str(&body).unwrap();
+        let yaml = shown["yaml"]
+            .as_str()
+            .unwrap()
+            .replace("name: metrics", "name: scrape");
+        let (status, problem) = post(
+            &app,
+            &plan_uri,
+            &json!({"changes": [{"op": "edit",
+                "resource": {"group": "apps", "version": "v1", "resource": "deployments"},
+                "name": "api", "yaml": yaml}]}),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CONFLICT, "{problem}");
+        assert_eq!(problem["managedBy"], "Helm", "{problem}");
+        assert_eq!(problem["type"], "/problems/managed", "{problem}");
 
         // A new variable: plan, apply, and it lands as `zeabur`, Helm's field untouched.
         let (status, plan) = post(&app, &plan_uri, &set_env("FROM_ZEABUR", "yes")).await;

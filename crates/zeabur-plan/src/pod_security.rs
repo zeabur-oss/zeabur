@@ -17,16 +17,13 @@
 
 use k8s_openapi::api::core::v1::PodSpec;
 use serde_json::{Map, Value, json};
-use zeabur_graph::fields::Step;
 use zeabur_graph::pod_security;
 use zeabur_model::{PodSecurityLevel, WorkloadKind, WorkloadRef};
 
 use crate::json::{add, pointer, read_at, remove, replace, test};
-use crate::plan::{
-    ErrorKind, PlanError, Planner, error, pod_spec_steps, workload_json, workload_target,
-};
+use crate::plan::{ErrorKind, PlanError, Planner, error, workload_json, workload_target};
 
-/// A `securityContext` to write: where, who may own it, and its value before and after.
+/// A `securityContext` to write: where, and its value before and after.
 #[expect(
     clippy::disallowed_types,
     reason = "a plan's working object is a Value edited by JSON Patch"
@@ -34,8 +31,6 @@ use crate::plan::{
 struct Edit {
     pointer: String,
     name_test: Option<(String, String)>,
-    steps: Vec<Step>,
-    shown: String,
     before: Option<Value>,
     after: Option<Value>,
 }
@@ -133,26 +128,17 @@ fn container_context(before: Option<&Value>, profile: PodSecurityLevel) -> Optio
 }
 
 /// The `securityContext` edits of the pod and each of its containers, `spec` being the pod
-/// spec at `spec_pointer` of a workload of `kind`.
+/// spec at `spec_pointer`.
 #[expect(
     clippy::disallowed_methods,
     clippy::disallowed_types,
     reason = "a plan's working object is a Value edited by JSON Patch"
 )]
-fn edits(
-    spec: &Value,
-    kind: WorkloadKind,
-    spec_pointer: &str,
-    profile: PodSecurityLevel,
-) -> Vec<Edit> {
+fn edits(spec: &Value, spec_pointer: &str, profile: PodSecurityLevel) -> Vec<Edit> {
     let before = spec.get("securityContext").cloned();
-    let mut pod_steps = pod_spec_steps(kind);
-    pod_steps.push(Step::field("securityContext"));
     let mut edits = vec![Edit {
         pointer: format!("{spec_pointer}/securityContext"),
         name_test: None,
-        steps: pod_steps,
-        shown: "the pod's securityContext".to_owned(),
         after: pod_context(before.as_ref(), profile),
         before,
     }];
@@ -169,17 +155,9 @@ fn edits(
                 .unwrap_or_default();
             let at = format!("{spec_pointer}/{list}/{position}");
             let before = container.get("securityContext").cloned();
-            let mut steps = pod_spec_steps(kind);
-            steps.extend([
-                Step::field(list),
-                Step::named(name),
-                Step::field("securityContext"),
-            ]);
             edits.push(Edit {
                 pointer: format!("{at}/securityContext"),
                 name_test: Some((format!("{at}/name"), name.to_owned())),
-                steps,
-                shown: format!("securityContext of container {name}"),
                 after: container_context(before.as_ref(), profile),
                 before,
             });
@@ -224,7 +202,7 @@ impl Planner<'_> {
             .pointer(&spec_pointer)
             .cloned()
             .unwrap_or_else(|| json!({}));
-        let mut edits = edits(&spec, kind, &spec_pointer, profile);
+        let mut edits = edits(&spec, &spec_pointer, profile);
         edits.retain(|e| e.before != e.after);
         if edits.is_empty() {
             return Err(error(
@@ -240,7 +218,6 @@ impl Planner<'_> {
         }
         let mut operations = Vec::new();
         for edit in &edits {
-            self.claim(index, &edit.steps, &edit.shown)?;
             if let Some((path, name)) = &edit.name_test {
                 operations.push(test(path, json!(name)));
             }

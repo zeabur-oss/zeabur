@@ -46,7 +46,6 @@ use zeabur_model::http_route::{HttpRoute, HttpRouteRulesBackendRefs};
 use crate::access::{middleware_resource, owner_of};
 use crate::change::{Change, ErrorPageHtml, RouteKind, RouteRef, Target};
 use crate::checks::ResourceRef;
-use crate::fields::Step;
 use crate::json::{add, list_at, meta_of, pointer, remove, replace, test};
 use crate::objects::{ErrorsService, MiddlewareSpec};
 use crate::plan::{
@@ -526,7 +525,6 @@ impl Planner<'_> {
             ));
         }
         let index = self.working(http_route_target(name), object.clone());
-        self.claim(index, &[Step::field("spec"), Step::field("rules")], "rules")?;
         self.patch(index, operations)
     }
 
@@ -573,7 +571,6 @@ impl Planner<'_> {
             operations.extend([test(&path, backend), remove(&path)]);
         }
         let index = self.working(http_route_target(name), object.clone());
-        self.claim(index, &[Step::field("spec"), Step::field("rules")], "rules")?;
         self.patch(index, operations)
     }
 }

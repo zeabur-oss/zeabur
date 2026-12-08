@@ -44,14 +44,13 @@ use crate::change::{
     BuildMethod, DataEdit, DataKind, FILLED_AT_APPLY, Fill, NameValue, ServiceSize, Update,
 };
 use crate::checks::ResourceRef;
-use crate::fields::Step;
 use crate::image_service::{
     ImageServiceChange, check_host, check_name, check_variable_names, image_objects, labels_of,
     opaque_secret, plain_variables, refused,
 };
 use crate::json::{add, pointer, replace, test};
 use crate::plan::{ErrorKind, PlanError, Planner, error, to_json};
-use crate::project::{set_key, shown, steps};
+use crate::project::set_key;
 use crate::rules::{EnvEdit, EnvValueFrom};
 
 /// The tag the Deployment names until the first build.
@@ -743,11 +742,6 @@ impl<'a> Planner<'a> {
         if before.as_ref().and_then(Value::as_str) == Some(url) {
             return Ok(());
         }
-        self.claim(
-            at,
-            &steps("annotations", annotations::DETAILS_URL),
-            &shown("annotations", annotations::DETAILS_URL),
-        )?;
         let operations = before.map_or_else(
             || set_key(&current, "annotations", annotations::DETAILS_URL, url),
             |before| vec![test(&path, before), replace(&path, json!(url))],
@@ -933,11 +927,6 @@ impl<'a> Planner<'a> {
             if was.as_ref() == Some(&value) {
                 continue;
             }
-            self.claim(
-                at,
-                &[Step::field("spec"), Step::field(field)],
-                &format!("spec.{field}"),
-            )?;
             match was {
                 Some(was) => operations.extend([test(&path, was), replace(&path, value)]),
                 None => operations.push(add(&path, value)),

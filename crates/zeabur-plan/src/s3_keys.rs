@@ -19,7 +19,6 @@ use serde_json::{Value, json};
 use zeabur_model::kernel::s3::{KEYS, LABEL};
 
 use crate::change::{CopyS3KeysChange, DataKind, FILLED_AT_APPLY, Fill, S3Keys, Target};
-use crate::fields::Step;
 use crate::json::meta_of;
 use crate::plan::{ErrorKind, PlanError, Planner, error, to_json};
 
@@ -101,25 +100,6 @@ impl Planner<'_> {
                     .cloned()
                     .unwrap_or_default()
             });
-        for key in values.keys() {
-            self.claim(
-                at,
-                &[Step::field("data"), Step::field(key)],
-                &format!("data.{key}"),
-            )?;
-        }
-        for key in labels.keys().filter(|key| *key != LABEL) {
-            self.claim(
-                at,
-                &[
-                    Step::field("metadata"),
-                    Step::field("labels"),
-                    Step::field(key),
-                ],
-                &format!("metadata.labels.{key}"),
-            )?;
-        }
-        self.claim_marks(at)?;
         if let Some(working) = self.objects.get_mut(at) {
             for (key, value) in &values {
                 let encoded = BASE64.encode(value.as_str().unwrap_or_default());
@@ -160,9 +140,9 @@ impl Planner<'_> {
         &mut self,
         index: usize,
         mut edited: impl Iterator<Item = &'k String>,
-    ) -> Result<(), PlanError> {
+    ) {
         let Some(working) = self.objects.get(index) else {
-            return Ok(());
+            return;
         };
         let meta = meta_of(&working.current);
         let copied = meta
@@ -175,29 +155,11 @@ impl Planner<'_> {
             .collect::<Vec<_>>();
         let marked = meta.labels.as_ref().is_some_and(|l| l.contains_key(LABEL));
         if !marked || !edited.any(|key| copied.contains(key)) {
-            return Ok(());
+            return;
         }
-        self.claim_marks(index)?;
         let keys = self.keys.entry(index).or_default();
         keys.unmark(&["metadata", "labels", LABEL]);
         keys.unmark(&["metadata", "annotations", KEYS]);
-        Ok(())
-    }
-
-    /// Claims the marks of the Secret at `index`, which a copy sets and a detach removes.
-    fn claim_marks(&mut self, index: usize) -> Result<(), PlanError> {
-        for (field, key) in [("labels", LABEL), ("annotations", KEYS)] {
-            self.claim(
-                index,
-                &[
-                    Step::field("metadata"),
-                    Step::field(field),
-                    Step::field(key),
-                ],
-                &format!("metadata.{field}.{key}"),
-            )?;
-        }
-        Ok(())
     }
 }
 
@@ -369,61 +331,6 @@ mod tests {
             Some(zeabur_model::adapters::provenance::Tool::Helm),
             "{refused:?}"
         );
-    }
-
-    /// The marks of a copy that Helm owns on the Secret are claimed, so the copy is refused:
-    /// Helm would put them back.
-    #[test]
-    fn a_mark_a_tool_owns_is_refused() {
-        let mut secret = existing();
-        secret["metadata"]["managedFields"] = json!([{"manager": "helm", "operation": "Update",
-            "apiVersion": "v1", "fieldsType": "FieldsV1",
-            "fieldsV1": {"f:metadata": {"f:labels": {"f:zeabur.com/s3-destination": {}}}}}]);
-        let refused = copy_into(&secret, backups()).unwrap_err();
-        assert_eq!(refused.code, "field_managed_by_tool", "{refused:?}");
-    }
-
-    /// A label the copy gives that Helm owns on the Secret is refused: Helm would put it back.
-    #[test]
-    fn a_given_label_a_tool_owns_is_refused() {
-        let mut secret = existing();
-        secret["metadata"]["managedFields"] = json!([{"manager": "helm", "operation": "Update",
-            "apiVersion": "v1", "fieldsType": "FieldsV1",
-            "fieldsV1": {"f:metadata": {"f:labels": {"f:zeabur.com/database": {}}}}}]);
-        let mut object = backups();
-        object["metadata"]["labels"] = json!({"zeabur.com/database": "pg"});
-        let refused = copy_into(&secret, object).unwrap_err();
-        assert_eq!(refused.code, "field_managed_by_tool", "{refused:?}");
-    }
-
-    /// Typing into a copied key drops the marks; when Helm owns one, the edit is refused.
-    #[test]
-    fn a_detach_of_a_mark_a_tool_owns_is_refused() {
-        let mut secret = existing();
-        secret["metadata"]["labels"] = json!({"zeabur.com/s3-destination": "r2"});
-        secret["metadata"]["annotations"] =
-            json!({"zeabur.com/s3-destination-keys": "ACCESS_KEY_ID,ACCESS_SECRET_KEY"});
-        secret["metadata"]["managedFields"] = json!([{"manager": "helm", "operation": "Update",
-            "apiVersion": "v1", "fieldsType": "FieldsV1",
-            "fieldsV1": {"f:metadata": {"f:labels": {"f:zeabur.com/s3-destination": {}}}}}]);
-        let snapshot = Snapshot {
-            namespace: "shop".to_owned(),
-            secrets: vec![serde_json::from_value(secret).unwrap_or_default()],
-            ..Snapshot::default()
-        };
-        let typed = PlanRequest {
-            changes: vec![Change::Data {
-                kind: crate::DataKind::Secret,
-                name: "backups".to_owned(),
-                changes: vec![crate::DataEdit {
-                    op: "set".to_owned(),
-                    key: "ACCESS_KEY_ID".to_owned(),
-                    value: Some("mine".to_owned()),
-                }],
-            }],
-        };
-        let refused = plan(Input::new(&snapshot, "2026-12-01T00:00:00Z"), &typed).unwrap_err();
-        assert_eq!(refused.code, "field_managed_by_tool", "{refused:?}");
     }
 
     /// Typing into a copied key drops the marks; the values of the Secret's other keys stay out

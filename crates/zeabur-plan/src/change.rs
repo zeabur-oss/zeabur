@@ -1461,7 +1461,8 @@ pub struct PlannedObject {
     pub after_yaml: Option<String>,
     /// The fields that change.
     pub changes: Vec<FieldChange>,
-    /// Who owns the fields the write touches now.
+    /// The fields the write takes from other managers, as the dry run answers
+    /// ([`PlannedObject::answered`]).
     pub owners: Vec<FieldOwners>,
     /// The `resourceVersion` the plan was computed against; absent for a creation.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1476,6 +1477,11 @@ pub struct PlannedObject {
     /// `ValidatingAdmissionPolicy` that warns. Empty for a write the plan does not dry-run.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub warnings: Vec<String>,
+    /// The object as read, unredacted and with `managedFields`: for the dry run only, never sent;
+    /// `None` for a creation.
+    #[serde(skip)]
+    #[cfg_attr(feature = "openapi", schema(ignore))]
+    pub raw_before: Option<RawObject>,
     /// The object as it will be, unredacted: for re-projection only, never sent; `Null` when the
     /// write deletes it.
     #[serde(skip)]
@@ -1492,16 +1498,64 @@ pub struct PlannedObject {
 }
 
 impl PlannedObject {
+    /// The `apiVersion`s of the `managedFields` entries of `read` that are gone from `answer`
+    /// ([`crate::fields::gone_versions`]): ask discovery which of them it still serves.
+    #[must_use]
+    pub fn gone_versions(read: Option<&RawObject>, answer: &RawObject) -> Vec<String> {
+        crate::fields::gone_versions(&managed_fields(read), &managed_fields(Some(answer)))
+    }
+
     /// Takes the object before and after the write from kube-apiserver: `read` is the object as
     /// read (`None` for a create), `answer` the answer to a dry run of the write, with the
     /// server's defaults and the changes of admission. Both hold a Secret's keys without values,
     /// so a key the write sets ([`Write::set_keys`]) is compared as changed.
+    ///
+    /// The fields the write takes from other managers come from the `managedFields` of both
+    /// ([`crate::fields::taken`]); `unserved` holds the versions of [`Self::gone_versions`] that
+    /// discovery no longer serves. The write is refused when it takes a field from Helm, Argo CD
+    /// or Flux, which would restore it.
+    ///
+    /// # Errors
+    ///
+    /// `field_managed_by_tool` when the write takes a field from a tool that reapplies it.
     #[expect(
         clippy::disallowed_methods,
         clippy::disallowed_types,
         reason = "a plan's working object is a Value edited by JSON Patch"
     )]
-    pub fn answered(&mut self, read: Option<&RawObject>, answer: RawObject) {
+    pub fn answered(
+        &mut self,
+        read: Option<&RawObject>,
+        answer: RawObject,
+        unserved: &[String],
+    ) -> Result<(), crate::PlanError> {
+        let owners = crate::fields::taken(
+            &managed_fields(read),
+            &managed_fields(Some(&answer)),
+            unserved,
+        );
+        for owner in &owners {
+            if let Some((manager, tool)) = owner
+                .managers
+                .iter()
+                .find_map(|m| crate::fields::reapplying_tool(m).map(|tool| (m, tool)))
+            {
+                return Err(crate::PlanError {
+                    managed_by: Some(tool),
+                    change: self.change,
+                    ..crate::plan::error(
+                        crate::ErrorKind::Conflict,
+                        "field_managed_by_tool",
+                        format!(
+                            "{} of {} {} is managed by {manager}, which would restore it; change \
+                             it there instead.",
+                            owner.path, self.target.kind, self.target.name
+                        ),
+                    )
+                });
+            }
+        }
+        self.owners = owners;
         let before = read.map(crate::plan::shown);
         let after = crate::plan::shown(&answer);
         let mut compared = after.clone();
@@ -1521,6 +1575,7 @@ impl PlannedObject {
         self.before = before;
         self.after = Some(after);
         self.raw_after = answer;
+        Ok(())
     }
 }
 
@@ -2138,4 +2193,14 @@ pub enum HttpOnlyReason {
     /// The hostname is a wildcard, and the issuer is not known to answer DNS-01 challenges,
     /// the only ACME challenge for a wildcard.
     WildcardNeedsDns01,
+}
+
+/// The `managedFields` of `object`; none for `None`.
+fn managed_fields(
+    object: Option<&RawObject>,
+) -> Vec<k8s_openapi::apimachinery::pkg::apis::meta::v1::ManagedFieldsEntry> {
+    object
+        .map(crate::json::meta_of)
+        .and_then(|m| m.managed_fields)
+        .unwrap_or_default()
 }

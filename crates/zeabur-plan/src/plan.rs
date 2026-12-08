@@ -11,8 +11,8 @@
 //! - Both are sent with `fieldManager=zeabur` after a dry run with `fieldValidation=Strict`.
 //! - **A deletion** is a `DELETE` with background propagation and preconditions on `uid` and
 //!   `resourceVersion` (the `delete` module).
-//! - **Objects Helm, Argo CD or Flux manage** may be restarted but not edited or deleted. A field
-//!   one of them owns is never changed ([`crate::fields::reapplying_tool`]).
+//! - **Objects Helm, Argo CD or Flux manage** may be restarted but not edited or deleted. A write
+//!   that takes a field one of them owns is refused by its dry run ([`PlannedObject::answered`]).
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -37,15 +37,14 @@ use crate::certificates::{
     CLUSTER_ISSUER, CheckedCertificate, ISSUER, IssuerRead, issued_secret_name, tls_of,
 };
 use crate::change::{
-    AddDomainChange, CertificateSource, Change, DataEdit, DataKind, FieldOwners, Fill,
-    GatewayParent, HttpOnlyReason, ObjectName, Plan, PlanClass, PlanRequest, PlannedObject,
-    RouteKind, RouteRef, Target, Warning, Write,
+    AddDomainChange, CertificateSource, Change, DataEdit, DataKind, Fill, GatewayParent,
+    HttpOnlyReason, ObjectName, Plan, PlanClass, PlanRequest, PlannedObject, RouteKind, RouteRef,
+    Target, Warning, Write,
 };
 use crate::checks::ResourceRef;
 use crate::create::ServedKind;
 use crate::edit::edit_operations;
 use crate::error_pages::shows_maintenance;
-use crate::fields::{Step, owners, reapplier, reapplying_tool};
 use crate::json::{add, apply_patch, meta_of, pointer, read_at, remove, replace, test};
 use crate::releases::Release;
 use crate::route_backend::{Feature, NewHost, NewRoute, RouteBackend, backend, unsupported};
@@ -316,7 +315,6 @@ pub(crate) struct Working {
     /// The object after the edits so far.
     pub(crate) current: Value,
     pub(crate) operations: Vec<Value>,
-    pub(crate) owners: Vec<FieldOwners>,
     /// The write deletes the object.
     pub(crate) deleted: bool,
     /// The deletion propagates in the foreground ([`Write::Delete`]).
@@ -841,54 +839,10 @@ impl<'a> Planner<'a> {
             current: object.clone(),
             original: Some(object),
             operations: Vec::new(),
-            owners: Vec::new(),
             deleted: false,
             foreground: false,
         });
         self.objects.len() - 1
-    }
-
-    /// Records who owns `path` in object `index`, refusing when Helm, Argo CD or Flux does.
-    pub(crate) fn claim(
-        &mut self,
-        index: usize,
-        path: &[Step],
-        shown: &str,
-    ) -> Result<(), PlanError> {
-        let Some(working) = self.objects.get_mut(index) else {
-            return Ok(());
-        };
-        let managers = working
-            .original
-            .as_ref()
-            .map_or_else(Vec::new, |o| owners(o, path));
-        if let Some((manager, tool)) = managers
-            .iter()
-            .find_map(|m| reapplying_tool(m).map(|tool| (m, tool)))
-        {
-            return Err(PlanError {
-                managed_by: Some(tool),
-                ..error(
-                    ErrorKind::Conflict,
-                    "field_managed_by_tool",
-                    format!(
-                        "{shown} of {} {} is managed by {manager}, which would restore it; change it there instead.",
-                        working.target.kind, working.target.name
-                    ),
-                )
-            });
-        }
-        if !managers.is_empty() {
-            let mut reappliers: Vec<_> = managers.iter().filter_map(|m| reapplier(m)).collect();
-            reappliers.sort();
-            reappliers.dedup();
-            working.owners.push(FieldOwners {
-                path: shown.to_owned(),
-                managers,
-                reappliers,
-            });
-        }
-        Ok(())
     }
 
     /// Object `index` after the edits so far.
@@ -964,12 +918,7 @@ impl<'a> Planner<'a> {
         let mut container_path = base.clone();
         container_path.push(&position_text);
         let container_pointer = pointer(&container_path);
-        let mut steps = pod_spec_steps(reference.kind);
-        steps.extend([Step::field("containers"), Step::named(&name)]);
         for edit in edits {
-            let mut path = steps.clone();
-            path.extend([Step::field("env"), Step::named(&edit.name)]);
-            let shown = format!("env {} of container {name}", edit.name);
             let current_env = self.objects.get(index).and_then(|w| {
                 read_at::<Vec<EnvVar>>(&w.current, &format!("{container_pointer}/env"))
             });
@@ -978,7 +927,6 @@ impl<'a> Planner<'a> {
                 .and_then(|env| env.iter().position(|e| e.name == edit.name));
             match (edit.op.as_str(), existing) {
                 ("set", Some(at)) => {
-                    self.claim(index, &path, &shown)?;
                     let entry = format!("{container_pointer}/env/{at}");
                     self.patch(
                         index,
@@ -1000,7 +948,6 @@ impl<'a> Planner<'a> {
                     self.patch(index, vec![operation])?;
                 }
                 (_, Some(at)) => {
-                    self.claim(index, &path, &shown)?;
                     let entry = format!("{container_pointer}/env/{at}");
                     self.patch(
                         index,
@@ -1189,8 +1136,7 @@ impl<'a> Planner<'a> {
             object.insert("data".to_owned(), Value::Object(data));
         }
         for operation in edit_operations(current, &edited) {
-            self.claim(index, &operation.field, &operation.shown)?;
-            self.patch(index, operation.operations)?;
+            self.patch(index, operation)?;
         }
         Ok(())
     }
@@ -1204,15 +1150,7 @@ impl<'a> Planner<'a> {
     ) -> Result<(), PlanError> {
         self.refuse_beside_copy(index, name)?;
         let keys: BTreeSet<&String> = edits.iter().map(|e| &e.key).collect();
-        // The patch writes every key in it, so each one is checked.
-        for key in &keys {
-            self.claim(
-                index,
-                &[Step::field("data"), Step::field(key)],
-                &format!("data.{key}"),
-            )?;
-        }
-        self.detach_s3_keys(index, keys.into_iter())?;
+        self.detach_s3_keys(index, keys.into_iter());
         let changes = self.keys.entry(index).or_default();
         for edit in edits {
             if edit.op == "set" {
@@ -1717,15 +1655,6 @@ impl<'a> Planner<'a> {
                 return Ok(operations);
             }
             (None, Some(issuer)) => {
-                self.claim(
-                    index,
-                    &[
-                        Step::field("metadata"),
-                        Step::field("annotations"),
-                        Step::field(CLUSTER_ISSUER),
-                    ],
-                    "annotations",
-                )?;
                 operations.push(if annotations.is_some() {
                     add(
                         &pointer(&["metadata", "annotations", CLUSTER_ISSUER]),
@@ -1746,7 +1675,6 @@ impl<'a> Planner<'a> {
             }
         };
         let secret = issued_secret_name(ingress, hostname, &tls);
-        self.claim(index, &[Step::field("spec"), Step::field("tls")], "tls")?;
         let entry = to_json(&IngressTLS {
             hosts: Some(vec![hostname.to_owned()]),
             secret_name: Some(secret),
@@ -1822,8 +1750,6 @@ impl<'a> Planner<'a> {
         let behind = self.behind(&services);
         self.impact.extend(behind);
         let index = self.working(route.kind.target(&route.name), object);
-        let field = route.kind.hosts_field();
-        self.claim(index, &[Step::field("spec"), Step::field(field)], field)?;
         Ok(index)
     }
 
@@ -1982,12 +1908,13 @@ impl<'a> Planner<'a> {
                 before,
                 after,
                 changes,
-                owners: working.owners,
+                owners: Vec::new(),
                 resource_version,
                 write,
                 fill: self.fills.remove(&index),
                 change,
                 warnings: Vec::new(),
+                raw_before: working.original,
                 raw_after: working.current,
                 after_from_dry_run,
             });
@@ -2146,15 +2073,6 @@ pub(crate) fn http_route_target(name: &str) -> Target {
         plural: "httproutes".to_owned(),
         name: name.to_owned(),
     }
-}
-
-/// The `managedFields` steps of a workload's pod spec.
-pub(crate) fn pod_spec_steps(kind: WorkloadKind) -> Vec<Step> {
-    kind.pod_template_path()
-        .iter()
-        .chain(&["spec"])
-        .map(|n| Step::field(n))
-        .collect()
 }
 
 /// The operations that set [`RESTARTED_AT`] to `now` in the metadata at `metadata`, testing the

@@ -12,7 +12,7 @@
 mod tests {
     use serde_json::{Value, json};
     use zeabur_graph::Snapshot;
-    use zeabur_model::{ProjectIcon, Tool, WorkloadKind, WorkloadRef};
+    use zeabur_model::{ProjectIcon, WorkloadKind, WorkloadRef};
     use zeabur_plan::json::apply_patch;
     use zeabur_plan::{
         Change, ClusterFacts, Conventions, ErrorKind, Input, NodeCapacity, Plan, PlanError,
@@ -195,19 +195,6 @@ mod tests {
         );
         let error = planned(None, vec![Change::Adopt]).unwrap_err();
         assert_eq!(error.kind, ErrorKind::NotFound);
-    }
-
-    /// A label Argo CD set (the namespace is adopted in Git) would come back on its next sync.
-    #[test]
-    fn a_project_label_a_tool_owns_is_not_removed() {
-        let mut stored = shop(true);
-        stored["metadata"]["managedFields"] = json!([{
-            "manager": "argocd-controller", "operation": "Apply", "apiVersion": "v1",
-            "fieldsType": "FieldsV1",
-            "fieldsV1": {"f:metadata": {"f:labels": {"f:zeabur.com/project": {}}}}
-        }]);
-        let error = planned(Some(&stored), vec![Change::Unadopt]).unwrap_err();
-        assert_eq!(error.managed_by, Some(Tool::ArgoCd));
     }
 
     fn details(name: Option<&str>, description: Option<&str>, icon: Option<ProjectIcon>) -> Change {

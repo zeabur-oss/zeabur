@@ -9789,7 +9789,10 @@ export type PlannedObject = {
   /** The fields that change. */
   changes: FieldChange[]
   fill?: Fill | null
-  /** Who owns the fields the write touches now. */
+  /**
+   * The fields the write takes from other managers, as the dry run answers
+   * ([`PlannedObject::answered`]).
+   */
   owners: PlanFieldOwners[]
   /**
    * The `resourceVersion` the plan was computed against; absent for a creation.

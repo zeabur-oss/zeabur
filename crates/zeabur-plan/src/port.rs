@@ -21,7 +21,6 @@ use serde_json::json;
 use zeabur_graph::{Workload, workloads};
 use zeabur_model::WorkloadRef;
 
-use crate::fields::Step;
 use crate::json::{add, replace, test};
 use crate::plan::{ErrorKind, PlanError, Planner, error, to_json};
 use crate::public_port::service_target;
@@ -88,17 +87,14 @@ impl Planner<'_> {
         let found = self.editable_workload(reference)?;
         let target = Self::container(found, reference, container)?;
         let name = target.name.clone();
-        let (index, at, steps) = self.container_slot(found, &target)?;
-        let names = self.move_declared(index, &at, &steps, &name, from, to)?;
+        let (index, at) = self.container_slot(found, &target)?;
+        let names = self.move_declared(index, &at, from, to)?;
         let current = self.container_now(index, &at)?;
         for (probe, handler, port) in probe_ports(&current) {
             if !is_moved(&port, from, &names) {
                 continue;
             }
             let field = format!("{at}/{probe}/{handler}/port");
-            let mut path = steps.clone();
-            path.push(Step::field(probe));
-            self.claim(index, &path, &format!("{probe} of container {name}"))?;
             self.patch(
                 index,
                 vec![test(&field, json!(port)), replace(&field, json!(to))],
@@ -137,8 +133,6 @@ impl Planner<'_> {
         &mut self,
         index: usize,
         at: &str,
-        steps: &[Step],
-        name: &str,
         from: i32,
         to: i32,
     ) -> Result<Vec<String>, PlanError> {
@@ -162,9 +156,6 @@ impl Planner<'_> {
         if entries.clone().any(|entry| entry.container_port == to) {
             return Ok(names);
         }
-        let mut path = steps.to_vec();
-        path.push(Step::field("ports"));
-        self.claim(index, &path, &format!("ports of container {name}"))?;
         let mut operations: Vec<_> = moved
             .iter()
             .flat_map(|position| {
@@ -277,11 +268,6 @@ impl Planner<'_> {
             }
             Self::refuse_managed(&service.metadata, "Service", &name)?;
             let index = self.working(service_target(&name), to_json(&service)?);
-            self.claim(
-                index,
-                &[Step::field("spec"), Step::field("ports")],
-                &format!("ports of Service {name}"),
-            )?;
             self.patch(index, operations)?;
         }
         Ok(())

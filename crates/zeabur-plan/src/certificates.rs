@@ -38,7 +38,6 @@ use crate::change::{CertificateSource, ObjectName, RouteRef, Target, Warning};
 use crate::checks::ResourceRef;
 use crate::edit::LAST_APPLIED;
 use crate::error_pages::errors_spec;
-use crate::fields::Step;
 use crate::json::{add, meta_of, pointer, remove, replace, test};
 use crate::plan::{ErrorKind, PlanError, Planner, Working, error, ingress_target, to_json};
 use crate::route::read_ingress;
@@ -466,13 +465,13 @@ impl Planner<'_> {
         let annotations = meta_of(&current).annotations;
         let tls = tls_of(&current);
         let own = own_secret_name(ingress, hostname);
-        let mut operations = self.annotate(index, annotations.as_ref(), Some(issuer))?;
+        let mut operations = Self::annotate(annotations.as_ref(), Some(issuer));
         let entry = listed(&tls, hostname);
         let replaced = entry.and_then(|t| t.secret_name.as_deref()) == Some(own.as_str());
         if entry.is_none() || replaced {
             let entries =
                 with_own_entry(&tls, hostname, &issued_secret_name(ingress, hostname, &tls));
-            operations.extend(self.set_tls(index, &current, &entries)?);
+            operations.extend(Self::set_tls(&current, &entries)?);
         }
         let changed = !operations.is_empty();
         self.patch(index, operations)?;
@@ -530,10 +529,9 @@ impl Planner<'_> {
         let tls = tls_of(&current);
         let secret = own_secret_name(ingress, hostname);
         let previous = listed(&tls, hostname).and_then(|t| t.secret_name.clone());
-        let mut operations = self.annotate(index, annotations.as_ref(), None)?;
+        let mut operations = Self::annotate(annotations.as_ref(), None);
         if previous.as_deref() != Some(secret.as_str()) {
-            operations.extend(self.set_tls(
-                index,
+            operations.extend(Self::set_tls(
                 &current,
                 &with_own_entry(&tls, hostname, &secret),
             )?);
@@ -557,11 +555,9 @@ impl Planner<'_> {
         reason = "a plan's working object is a Value edited by JSON Patch"
     )]
     fn annotate(
-        &mut self,
-        index: usize,
         annotations: Option<&BTreeMap<String, String>>,
         issuer: Option<&str>,
-    ) -> Result<Vec<Value>, PlanError> {
+    ) -> Vec<Value> {
         let mut operations = Vec::new();
         let now = |key: &str| annotations.and_then(|a| a.get(key)).cloned();
         for key in [CLUSTER_ISSUER, ISSUER] {
@@ -570,15 +566,6 @@ impl Planner<'_> {
             if before.as_deref() == wanted {
                 continue;
             }
-            self.claim(
-                index,
-                &[
-                    Step::field("metadata"),
-                    Step::field("annotations"),
-                    Step::field(key),
-                ],
-                "annotations",
-            )?;
             let path = pointer(&["metadata", "annotations", key]);
             match (before, wanted) {
                 (Some(before), Some(wanted)) => {
@@ -596,7 +583,7 @@ impl Planner<'_> {
                 (None, None) => {}
             }
         }
-        Ok(operations)
+        operations
     }
 
     #[expect(
@@ -604,13 +591,7 @@ impl Planner<'_> {
         clippy::disallowed_types,
         reason = "a plan's working object is a Value edited by JSON Patch"
     )]
-    fn set_tls(
-        &mut self,
-        index: usize,
-        current: &Value,
-        entries: &[IngressTLS],
-    ) -> Result<Vec<Value>, PlanError> {
-        self.claim(index, &[Step::field("spec"), Step::field("tls")], "tls")?;
+    fn set_tls(current: &Value, entries: &[IngressTLS]) -> Result<Vec<Value>, PlanError> {
         let entries = to_json(&entries)?;
         Ok(current.pointer("/spec/tls").map_or_else(
             || vec![add("/spec/tls", entries.clone())],
@@ -693,7 +674,6 @@ impl Planner<'_> {
             original: Some(issued.object.clone()),
             current: issued.object.clone(),
             operations: Vec::new(),
-            owners: Vec::new(),
             deleted: true,
             foreground: false,
         });

@@ -522,50 +522,6 @@ mod tests {
         assert_eq!(two["risk"], json!({"level": "low", "reasons": []}));
     }
 
-    /// Given a plan, when Argo CD takes over the field it changes before the apply, then the
-    /// apply is refused with `409` and nothing is written; the plan made again is refused with
-    /// `managedBy: "Argo CD"`, which the interface reads instead of the wording of `detail`.
-    #[tokio::test]
-    async fn an_apply_refused_for_a_managing_tool_names_the_tool() {
-        let cluster = cluster();
-        let app = app(&cluster);
-        let planned = plan(&app, &set_env("web")).await;
-        cluster.update(|s| {
-            let web = s
-                .objects
-                .get_mut("shop")
-                .and_then(|o| {
-                    o.deployments
-                        .iter_mut()
-                        .find(|d| d.metadata.name.as_deref() == Some("web"))
-                })
-                .unwrap();
-            web.metadata.managed_fields = serde_json::from_value(json!([{
-                "manager": "argocd-controller", "operation": "Apply", "apiVersion": "apps/v1",
-                "fieldsType": "FieldsV1", "fieldsV1": {"f:spec": {"f:template": {"f:spec": {
-                    "f:containers": {"k:{\"name\":\"app\"}": {"f:env": {
-                        "k:{\"name\":\"MODE\"}": {".": {}, "f:value": {}}}}}}}}}
-            }]))
-            .unwrap();
-            web.metadata.resource_version = Some("50".to_owned());
-        });
-        let (status, problem) = post(
-            app.clone(),
-            "/api/v1/projects/shop/apply",
-            &apply_body(&set_env("web")["changes"], &planned),
-        )
-        .await;
-        assert_eq!(status, StatusCode::CONFLICT, "{problem}");
-        assert_eq!(cluster.inspect(|s| s.writes.len()), Some(0));
-        let (status, problem) =
-            post(app.clone(), "/api/v1/projects/shop/plan", &set_env("web")).await;
-        assert_eq!(status, StatusCode::CONFLICT, "{problem}");
-        assert_eq!(problem["managedBy"], "Argo CD", "{problem}");
-        assert_eq!(problem["type"], "/problems/managed");
-        assert_eq!(problem["title"], "Another tool manages it");
-        assert_eq!(cluster.inspect(|s| s.writes.len()), Some(0));
-    }
-
     #[tokio::test]
     async fn a_refused_write_writes_nothing_and_keeps_kubernetes_answer() {
         let cluster = cluster();
