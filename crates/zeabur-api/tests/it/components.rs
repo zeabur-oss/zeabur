@@ -252,6 +252,7 @@ mod tests {
             identity: Identity {
                 username: "alice".to_owned(),
                 groups: vec!["system:masters".to_owned()],
+                ..Identity::default()
             },
             facts: ClusterFacts {
                 version: "v1.37.2+k3s1".to_owned(),

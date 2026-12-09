@@ -23,7 +23,6 @@ import { clusterPages } from "@/model/pages"
 import { localeName, locales, useI18n, useT } from "@/i18n"
 import { lastKnown } from "@/lib/last-known"
 import { nameSourceOf } from "@/lib/cluster-name"
-import { personOf } from "@/lib/identity"
 import { setTheme, useTheme, type ThemeChoice } from "@/theme"
 import { Avatar } from "@zeabur-oss/design-system/components/avatar"
 import {
@@ -46,17 +45,17 @@ const themes: { value: ThemeChoice; icon: typeof SunIcon }[] = [
 export function ContextMenu() {
   const t = useT()
   const { locale, setLocale } = useI18n()
-  const whoami = useQuery(whoamiQuery)
+  const whoami = useQuery(whoamiQuery).data
   const session = useQuery(sessionQuery).data
   const cluster = useQuery(clusterQuery).data
   const theme = useTheme()
-  const username = whoami.data?.username ?? ""
-  const name = personOf(username)
-  const groups = whoami.data?.groups.join(", ")
+  const username = whoami?.username || undefined
+  const name = whoami?.displayName || undefined
+  const groups = whoami?.groups.join(", ")
   // While the cluster does not answer, its name as this browser last saw it.
   const place = cluster?.name ?? lastKnown().cluster ?? ""
   const source = cluster ? nameSourceOf(cluster, t) : undefined
-  const who = name || t("shell.whoamiUnknown")
+  const who = name ?? t("shell.whoamiUnknown")
 
   return (
     <Menu>
@@ -69,11 +68,11 @@ export function ContextMenu() {
               </span>
             }
             identity={
-              <span translate="no" title={username || undefined}>
+              <span translate="no" title={username}>
                 {who}
               </span>
             }
-            avatar={<Avatar size="xs" shape="circle" className="size-6" name={name || undefined} />}
+            avatar={<Avatar size="xs" shape="circle" className="size-6" name={name} />}
           />
         }
         aria-label={t("shell.context", place, who)}
@@ -83,7 +82,7 @@ export function ContextMenu() {
           <span
             className="truncate text-sm font-semibold text-main"
             translate="no"
-            title={username || undefined}
+            title={username}
           >
             {who}
           </span>

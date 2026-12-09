@@ -759,6 +759,7 @@ mod tests {
         Identity {
             username: name.to_owned(),
             groups: vec!["admins".to_owned()],
+            ..Identity::default()
         }
     }
 

@@ -819,6 +819,7 @@ mod tests {
             identity: Identity {
                 username: "zeabur:alice".to_owned(),
                 groups: vec!["zeabur:admins".to_owned()],
+                ..Identity::default()
             },
             namespaces: vec![namespace("zeabur-identity"), namespace("zeabur")],
             objects: [(

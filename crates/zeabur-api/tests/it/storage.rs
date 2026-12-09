@@ -36,6 +36,7 @@ mod tests {
             identity: Identity {
                 username: "alice".to_owned(),
                 groups: vec!["developers".to_owned()],
+                ..Identity::default()
             },
             namespaces: vec![from_value(json!({"metadata": {"name": "shop"}})).unwrap()],
             objects: BTreeMap::from([(

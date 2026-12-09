@@ -41,6 +41,7 @@ mod tests {
             identity: Identity {
                 username: "alice".to_owned(),
                 groups: vec!["developers".to_owned()],
+                ..Identity::default()
             },
             namespaces: vec![namespace],
             objects: BTreeMap::from([(

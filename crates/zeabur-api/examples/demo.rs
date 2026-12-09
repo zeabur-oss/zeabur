@@ -687,6 +687,7 @@ fn state() -> State {
         identity: Identity {
             username: "zeabur:alice".to_owned(),
             groups: vec!["zeabur:admins".to_owned()],
+            ..Identity::default()
         },
         namespaces: [
             namespace("shop", true),

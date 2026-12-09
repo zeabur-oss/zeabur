@@ -23965,6 +23965,7 @@ components:
       description: Who the cluster says the person is.
       required:
       - username
+      - displayName
       - groups
       - member
       - admin
@@ -23972,6 +23973,9 @@ components:
         admin:
           type: boolean
           description: In Zeabur Identity's admins group.
+        displayName:
+          type: string
+          description: "The name to show: the display name, else `username` without the Zeabur Identity prefix."
         groups:
           type: array
           items:

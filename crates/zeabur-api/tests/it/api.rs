@@ -127,6 +127,7 @@ mod tests {
             identity: Identity {
                 username: "alice".to_owned(),
                 groups: vec!["developers".to_owned()],
+                ..Identity::default()
             },
             namespaces,
             objects: BTreeMap::from([("shop".to_owned(), objects())]),
@@ -221,12 +222,48 @@ mod tests {
             s.identity = Identity {
                 username: "zeabur:ada".to_owned(),
                 groups: vec!["zeabur:admins".to_owned()],
+                ..Identity::default()
             };
         });
         let you = get(&admin, "/api/v1/whoami").await;
         assert_eq!(
             (&you["member"], &you["admin"]),
             (&json!(true), &json!(true))
+        );
+    }
+
+    /// whoami shows the display name from the review's `extra`, else the user name without the
+    /// Zeabur Identity prefix, else the user name as it is.
+    #[tokio::test]
+    async fn whoami_shows_the_display_name_then_the_user_name() {
+        let you = cluster();
+        let shown = async |username: &str, name: Option<&str>| {
+            you.update(|s| {
+                s.identity = Identity {
+                    username: username.to_owned(),
+                    extra: name.map_or_default(|name| {
+                        [("identity.zeabur.com/name".to_owned(), vec![name.to_owned()])].into()
+                    }),
+                    ..Identity::default()
+                };
+            });
+            get(&you, "/api/v1/whoami").await["displayName"].clone()
+        };
+        assert_eq!(
+            shown("zeabur:ada@example.com", Some("Ada Lovelace")).await,
+            json!("Ada Lovelace")
+        );
+        assert_eq!(
+            shown("zeabur:ada@example.com", None).await,
+            json!("ada@example.com")
+        );
+        assert_eq!(
+            shown("https://issuer.example#ada", None).await,
+            json!("https://issuer.example#ada")
+        );
+        assert_eq!(
+            shown("system:serviceaccount:zeabur:zeabur", None).await,
+            json!("system:serviceaccount:zeabur:zeabur")
         );
     }
 

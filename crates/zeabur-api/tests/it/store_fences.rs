@@ -24,6 +24,7 @@ mod tests {
             identity: Identity {
                 username: "alice".to_owned(),
                 groups: vec![],
+                ..Identity::default()
             },
             dynamic: vec![
                 object(json!({"apiVersion": "v1", "kind": "Service",

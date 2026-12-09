@@ -237,6 +237,7 @@ test("the account card's lines share one left edge", async ({ page }) => {
   await answer(page, "getSession", [], { signsIn: true })
   await answer(page, "getWhoAmI", [], {
     username: "zeabur:ada.lovelace.with.a.rather.long.address@example.com",
+    displayName: "ada.lovelace.with.a.rather.long.address@example.com",
     groups: ["system:authenticated"],
     member: true,
     admin: false,
