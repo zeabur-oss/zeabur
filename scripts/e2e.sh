@@ -29,6 +29,15 @@ finish() {
   if ((status != 0)) && [[ -s "$KUBECONFIG" ]]; then
     echo "--- failure context" >&2
     kubectl get pods,events -A -o wide >&2 || true
+    # A refused connection inside the cluster: kube-proxy rejects one to a Service with no ready
+    # endpoint, and k3s' network policy controller one to a pod no NetworkPolicy lets it reach.
+    kubectl get endpointslices,networkpolicies -A -o wide >&2 || true
+    kubectl get pods -A -o jsonpath='{range .items[*]}{.metadata.namespace}/{.metadata.name} Ready={range .status.conditions[?(@.type=="Ready")]}{.status} since {.lastTransitionTime}{end}{"\n"}{end}' >&2 || true
+    for node in $(kubectl get nodes -o jsonpath='{.items[*].metadata.name}'); do
+      echo "--- REJECT rules on $node, with packet and byte counts" >&2
+      docker exec "$node" iptables-save -c 2>&1 | rg REJECT >&2 || true
+      docker logs "$node" 2>&1 | rg -i 'netpol|network ?polic|proxier' | tail -n 50 >&2 || true
+    done
     kubectl -n "$namespace" logs deploy/zeabur --tail=200 >&2 || true
     kubectl -n zeabur-identity logs deploy/zeabur-identity --tail=200 >&2 || true
     for context in "$state"/results/*/error-context.md; do
