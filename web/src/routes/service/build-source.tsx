@@ -12,6 +12,7 @@ import {
   RepositoryFields,
   useDeployKeyReveal,
   useGitSource,
+  useReviewAfterRead,
 } from "@/components/add/git-source-fields"
 import { gitEntry, useGitChoice } from "@/components/add/menu"
 import { useGitHubSource } from "@/components/add/repository-field"
@@ -274,7 +275,7 @@ function Connect({
     },
     true,
   )
-  const review = () => {
+  const review = useReviewAfterRead(git, () => {
     setTried(true)
     if (Object.values(problems).some(Boolean)) return
     planner.plan({
@@ -287,7 +288,7 @@ function Connect({
         ),
       ],
     })
-  }
+  })
 
   if (applied) return <KeyAdded reveal={reveal} git={git} onClose={onClose} />
 

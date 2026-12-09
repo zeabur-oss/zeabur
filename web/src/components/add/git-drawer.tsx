@@ -17,6 +17,7 @@ import {
   RepositoryFields,
   useDeployKeyReveal,
   useGitSource,
+  useReviewAfterRead,
   type DeployKeyReveal,
 } from "@/components/add/git-source-fields"
 import { repositoryUrl, useGitHubSource } from "@/components/add/repository-field"
@@ -68,7 +69,7 @@ export function GitDrawer({ project, onClose }: { project: string; onClose: () =
     openService,
   })
   const planner = usePlanStep(project, key.onDone, key.onApplied, key.onFailed)
-  const review = () => {
+  const review = useReviewAfterRead(git, () => {
     built.try()
     if (blocked) return
     setPlanned(name)
@@ -76,7 +77,7 @@ export function GitDrawer({ project, onClose }: { project: string; onClose: () =
       title: t("add.planGit", name),
       changes: createGitService(resolved),
     })
-  }
+  })
 
   if (key.stage)
     return (
