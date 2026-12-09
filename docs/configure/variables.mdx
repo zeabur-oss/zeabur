@@ -66,13 +66,13 @@ Return to **Overview** and wait for the replicas to be ready. Then check the app
 
 Before applying, click **Discard** to drop the changes. To undo changes you've already applied, restore the previous values, then review and apply again.
 
-## Add secret variables
+## Keep a variable secret
 
-On the **Variables** tab, click **Add secret variable** under **Secret variables**. Enter one `NAME=value` per line, then click **Review changes** and apply.
+In the editor, click the lock icon at the end of a row. The variable then goes in the service's secret `<service>-env`, such as `web-env`, instead of the service settings. Click the lock again to move it back. Save as usual: the review lists the variable's move, and creates the secret if the service doesn't have one yet.
 
-Zeabur puts the values in the service's secret `<service>-env`, such as `web-env`, and creates it if the service doesn't have one yet. After you apply, the values stay hidden. Only people with permission to read secrets can show them. To change a value later, click the secret's name to open its editor.
+After you apply, the value stays hidden. Only people with permission to read secrets can show it. Without that permission, you can still type a new value over the dots or remove the variable, but you can't see the old value. To move a hidden variable back, show its value or type a new one first. The `.env` view holds only the other variables, so secret values never appear there as plain text.
 
-![Add secret variable panel: NAME=value lines that go in the secret web-env](../images/shots/variables-add-secret.avif)
+![Editor with the lock on for STRIPE_SECRET_KEY, which goes in the secret web-env](../images/shots/variables-secret.avif)
 
 ## Edit values from config files or secrets
 

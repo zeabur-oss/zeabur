@@ -2283,15 +2283,13 @@ export const en = {
   "vars.edit": "Edit",
   "vars.addRow": "Add a variable",
   "vars.pasteHint": "Paste NAME=value lines into a name to add them all.",
-  "vars.addSecret": "Add secret variable",
-  "vars.secretGoesTo": (secret: string) => `Values go in the secret ${secret} and stay hidden.`,
-  "vars.addSecretLead": (secret: string) =>
-    `Values go in this service's secret ${secret}. After you save, they stay hidden until someone allowed to read secrets shows them.`,
-  "vars.addSecretLeadNew": (secret: string) =>
-    `Zeabur creates the secret ${secret} for this service and puts the values in it. After you save, they stay hidden until someone allowed to read secrets shows them.`,
+  "vars.lock": (name: string) => `Keep ${name} secret`,
+  "vars.lockOn": (secret: string) => `Kept in the secret ${secret}. Its value stays hidden.`,
+  "vars.lockOff": "Kept on the service. Anyone who can see the service can read it.",
+  "vars.lockHidden": "Show the value or type a new one first.",
+  "vars.dotenvSecrets": "Secret variables are not in this text. Edit them in the list.",
   "vars.secretPrefixed": (container: string, secret: string, prefix: string) =>
     `${container} reads ${secret} with the prefix ${prefix}, so it would see other names. Remove the prefix in YAML first.`,
-  "vars.addSecretPlan": (service: string) => `Add secret variables to ${service}`,
   "vars.dotenv": "Variables as .env",
   "vars.dotenvHint":
     "One NAME=value per line. Quotes, export and # comments work; a line left out is removed.",

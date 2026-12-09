@@ -28,6 +28,23 @@ describe("held edits", () => {
     expect(covers(scope, probe("readiness"))).toBe(false)
   })
 
+  test("the variables form covers the data changes of the service's own Secret only", () => {
+    const scope = {
+      ops: ["env" as const, "data" as const],
+      workload: api,
+      data: { kind: "Secret" as const, name: "api-env" },
+    }
+    const data = (kind: Schemas.DataKind, name: string): Schemas.Change => ({
+      op: "data",
+      kind,
+      name,
+      changes: [],
+    })
+    expect(covers(scope, data("Secret", "api-env"))).toBe(true)
+    expect(covers(scope, data("Secret", "shared"))).toBe(false)
+    expect(covers(scope, data("ConfigMap", "api-env"))).toBe(false)
+  })
+
   test("a claim's growth has no workload and is covered by its op", () => {
     const scope = { ops: ["expandVolume" as const], workload: api }
     expect(covers(scope, { op: "expandVolume", claim: "web-data", size: "2Gi" })).toBe(true)

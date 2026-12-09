@@ -1,5 +1,5 @@
-// The Variables tab's editor: the variables set directly on a service's containers as rows to
-// edit, add and remove, and the one env change per container that carries them.
+// The Variables tab's editor: the variables set directly on a service's containers, and those
+// in the service's own Secret, as rows to edit, add, remove and move between the two.
 import type { Schemas } from "@/api/client"
 
 export interface EnvRow {
@@ -8,8 +8,13 @@ export interface EnvRow {
   name: string
   value: string
   /** As in the cluster; absent for an added row. */
-  was?: { name: string; value: string }
+  was?: { name: string; value: string; secret?: boolean }
   removed: boolean
+  /** Kept in the service's own Secret rather than in the container's `env`. */
+  secret?: boolean
+  /** A secret row whose value is not known here: it keeps the stored one until a new one is
+   * typed, and cannot be renamed or moved before that. */
+  hidden?: boolean
 }
 
 export type RowState = "same" | "changed" | "added" | "removed"
@@ -19,12 +24,14 @@ export type RowProblem = "empty" | "invalid" | "duplicate" | "taken"
 /** Kubernetes also accepts dots and dashes, which a shell cannot read. */
 const nameRule = /^[-._a-zA-Z][-._a-zA-Z0-9]*$/
 
-export const isVariableName = (name: string) => nameRule.test(name)
-
 export function rowState(row: EnvRow): RowState {
   if (!row.was) return "added"
   if (row.removed) return "removed"
-  return row.name === row.was.name && row.value === row.was.value ? "same" : "changed"
+  return row.name === row.was.name &&
+    (row.hidden || row.value === row.was.value) &&
+    Boolean(row.secret) === Boolean(row.was.secret)
+    ? "same"
+    : "changed"
 }
 
 /** An added row nothing has been typed in. */
@@ -57,25 +64,50 @@ export function problemsOf(
   return problems
 }
 
-/** The edits of each container that has any: removals first, then what is set. */
+/** The names `rows` set and the stored names they drop, in `env` or in the Secret. */
+function edits(rows: readonly EnvRow[], secret: boolean) {
+  const sets = rows
+    .filter((row) => live(row) && Boolean(row.secret) === secret && rowState(row) !== "same")
+    .map((row) => ({ name: row.name.trim(), value: row.value }))
+  const setNames = new Set(sets.map((edit) => edit.name))
+  const removes = rows.flatMap((row) =>
+    row.was &&
+    Boolean(row.was.secret) === secret &&
+    (row.removed || row.name.trim() !== row.was.name || Boolean(row.secret) !== secret) &&
+    !setNames.has(row.was.name)
+      ? [row.was.name]
+      : [],
+  )
+  return { sets, removes }
+}
+
+/** The `env` edits of each container that has any: removals first, then what is set. A row moved
+ * into the Secret is removed here. */
 export function changesOf(
   rows: readonly EnvRow[],
 ): { container: string; changes: Schemas.EnvEdit[] }[] {
   const containers = [...new Set(rows.map((row) => row.container))]
   return containers.flatMap((container) => {
-    const own = rows.filter((row) => row.container === container)
-    const sets: Schemas.EnvEdit[] = own
-      .filter((row) => live(row) && rowState(row) !== "same")
-      .map((row) => ({ name: row.name.trim(), op: "set", value: row.value }))
-    const setNames = new Set(sets.map((edit) => edit.name))
-    const removes = own.flatMap((row): Schemas.EnvEdit[] =>
-      row.was && (row.removed || row.name.trim() !== row.was.name) && !setNames.has(row.was.name)
-        ? [{ name: row.was.name, op: "remove" }]
-        : [],
+    const { sets, removes } = edits(
+      rows.filter((row) => row.container === container),
+      false,
     )
-    const changes = [...removes, ...sets]
+    const changes: Schemas.EnvEdit[] = [
+      ...removes.map((name): Schemas.EnvEdit => ({ name, op: "remove" })),
+      ...sets.map(({ name, value }): Schemas.EnvEdit => ({ name, op: "set", value })),
+    ]
     return changes.length > 0 ? [{ container, changes }] : []
   })
+}
+
+/** The edits of the service's own Secret: removals first, then what is set. A row moved out of
+ * it is removed here, and a hidden row keeps its value. */
+export function secretEditsOf(rows: readonly EnvRow[]): Schemas.DataEdit[] {
+  const { sets, removes } = edits(rows, true)
+  return [
+    ...removes.map((key): Schemas.DataEdit => ({ key, op: "remove" })),
+    ...sets.map(({ name, value }): Schemas.DataEdit => ({ key: name, op: "set", value })),
+  ]
 }
 
 export interface Parsed {
@@ -161,20 +193,22 @@ export function quote(value: string): string {
   return /[\s#"'\\]/.test(value) || value === "" ? JSON.stringify(value) : value
 }
 
+/** The `env` rows as text; secret rows stay out of it. */
 export const toDotenv = (rows: readonly EnvRow[]) =>
   rows
-    .filter(live)
+    .filter((row) => live(row) && !row.secret)
     .map((row) => `${row.name.trim()}=${quote(row.value)}`)
     .join("\n")
 
-/** The rows `text` makes of one container's: a name the cluster has keeps its row, one it lacks
- * is added, and a row the text leaves out is removed. */
+/** The rows `text` makes of one container's `env` rows: a name the cluster has keeps its row,
+ * one it lacks is added, and a row the text leaves out is removed. Secret rows are kept. */
 export function fromDotenv(
   rows: readonly EnvRow[],
   container: string,
   entries: Parsed["entries"],
 ): EnvRow[] {
-  const own = rows.filter((row) => row.container === container && row.was)
+  const text = (row: EnvRow) => row.container === container && !row.secret
+  const own = rows.filter((row) => text(row) && row.was)
   const used = new Set<string>()
   const kept = new Map<string, EnvRow>()
   const added: EnvRow[] = []
@@ -182,7 +216,13 @@ export function fromDotenv(
     const row = own.find((r) => r.was?.name === entry.name && !used.has(r.id))
     if (row) {
       used.add(row.id)
-      kept.set(row.id, { ...row, name: entry.name, value: entry.value, removed: false })
+      kept.set(row.id, {
+        ...row,
+        name: entry.name,
+        value: entry.value,
+        removed: false,
+        hidden: false,
+      })
     } else
       added.push({
         id: `text-${entry.line}`,
@@ -193,7 +233,7 @@ export function fromDotenv(
       })
   }
   return [
-    ...rows.filter((row) => row.container !== container),
+    ...rows.filter((row) => !text(row)),
     ...own.map((row) => kept.get(row.id) ?? { ...row, removed: true }),
     ...added,
   ]
@@ -213,13 +253,20 @@ export function pasteInto(
   const [first, ...more] = entries
   if (!first) return result
   const index = result.findIndex((row) => row.id === at)
-  result[index] = { ...target, name: first.name, value: first.value, removed: false }
+  result[index] = {
+    ...target,
+    name: first.name,
+    value: first.value,
+    removed: false,
+    hidden: false,
+  }
   const extra: EnvRow[] = []
   for (const entry of more) {
     const same = result.findIndex(
       (row) => row.container === target.container && !row.removed && row.name.trim() === entry.name,
     )
-    if (same !== -1) result[same] = { ...(result[same] as EnvRow), value: entry.value }
+    if (same !== -1)
+      result[same] = { ...(result[same] as EnvRow), value: entry.value, hidden: false }
     else
       extra.push({
         id: newId(),
@@ -227,6 +274,7 @@ export function pasteInto(
         name: entry.name,
         value: entry.value,
         removed: false,
+        secret: target.secret,
       })
   }
   result.splice(index + 1, 0, ...extra)

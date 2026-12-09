@@ -6,11 +6,13 @@ import { useT, type Translate } from "@/i18n"
 import { draftable, dropChanges, editCount, mergeChanges, partOf, partOrder } from "@/model/draft"
 import type { DraftPart } from "@/routes/search"
 
-/** Which staged changes a form's edits stand in for: these ops, of this workload (and probe). */
+/** Which staged changes a form's edits stand in for: these ops, of this workload (and probe);
+ * `data` changes only of the object named. */
 interface Scope {
   ops: Schemas.Change["op"][]
   workload: Schemas.WorkloadRef
   probe?: Schemas.ProbeKind
+  data?: { kind: Schemas.DataKind; name: string }
 }
 
 /** A form's edits as typed, which stand in for the staged changes in its scope. */
@@ -29,6 +31,8 @@ export function covers(scope: Scope, change: Schemas.Change): boolean {
   if (!scope.ops.includes(change.op)) return false
   const workload = "workload" in change ? change.workload : undefined
   if (workload && (workload.kind !== scope.workload.kind || workload.name !== scope.workload.name))
+    return false
+  if (change.op === "data" && (change.kind !== scope.data?.kind || change.name !== scope.data.name))
     return false
   return scope.probe === undefined || (change.op === "probe" && change.probe === scope.probe)
 }

@@ -520,17 +520,21 @@ test("variables-edit", async ({ page, shot }) => {
   await expect(page.locator('main [data-slot="tabs-content"] input').first()).toBeVisible()
   await shot({ clip: 'main [data-slot="tabs-content"]' })
 })
-test("variables-add-secret", async ({ page, shot }) => {
+test("variables-secret", async ({ page, shot }) => {
   await page.goto("/projects/shop/services/Deployment/web?tab=variables", {
     waitUntil: "networkidle",
   })
-  await expect(page.locator('[data-testid="add-secret"]')).toBeVisible()
-  await page.locator('[data-testid="add-secret"]').click()
+  await expect(page.locator('main [data-slot="section-header"]')).toBeVisible()
   await page
-    .locator('[data-slot="dialog-content"] textarea')
-    .first()
-    .fill("STRIPE_SECRET_KEY=sk_test_example\nSESSION_SECRET=change-me")
-  await shot({ clip: '[data-slot="dialog-content"]' })
+    .locator('main [data-slot="section-header"] [role="group"] ~ button:last-of-type')
+    .click()
+  await page.locator('main [data-slot="tabs-content"] li button[aria-pressed]').first().waitFor()
+  await page.getByRole("button", { name: /^Add a variable$|^新增變數$|^添加变量$/ }).click()
+  const row = page.locator('main [data-slot="tabs-content"] li:has(button[aria-pressed])').last()
+  await row.locator("input").first().fill("STRIPE_SECRET_KEY")
+  await row.locator("input").nth(1).fill("sk_test_example")
+  await row.locator("button[aria-pressed]").click()
+  await shot({ clip: 'main [data-slot="tabs-content"]' })
 })
 test("variables-review", async ({ page, shot }) => {
   await page.goto("/projects/shop/services/Deployment/web?tab=variables", {

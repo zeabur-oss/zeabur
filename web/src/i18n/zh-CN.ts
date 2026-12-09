@@ -2086,15 +2086,13 @@ export const zhCN: Messages = {
   "vars.edit": "编辑",
   "vars.addRow": "添加变量",
   "vars.pasteHint": "在名称栏粘贴多行 NAME=value，可以一次全部添加。",
-  "vars.addSecret": "添加机密变量",
-  "vars.secretGoesTo": (secret) => `值会存入机密变量 ${secret}，不会显示出来。`,
-  "vars.addSecretLead": (secret) =>
-    `值会存入这个服务的机密变量 ${secret}。保存后会隐藏，有权读取机密变量的人才能显示。`,
-  "vars.addSecretLeadNew": (secret) =>
-    `Zeabur 会为这个服务创建机密变量 ${secret}，并把值存进去。保存后会隐藏，有权读取机密变量的人才能显示。`,
+  "vars.lock": (name) => `把 ${name} 设为机密变量`,
+  "vars.lockOn": (secret) => `存在机密变量 ${secret}，值会隐藏。`,
+  "vars.lockOff": "存在服务设置里，能看到这个服务的人都能读取。",
+  "vars.lockHidden": "请先显示值，或输入新的值。",
+  "vars.dotenvSecrets": "机密变量不在这段文字里，请在列表中修改。",
   "vars.secretPrefixed": (container, secret, prefix) =>
     `${container} 读取 ${secret} 时会加上前缀 ${prefix}，读到的名称会不一样。请先在 YAML 中移除前缀。`,
-  "vars.addSecretPlan": (service) => `在 ${service} 添加机密变量`,
   "vars.dotenv": ".env 格式的环境变量",
   "vars.dotenvHint":
     "一行一个 NAME=value。可以使用引号、export 和 # 注释。删除某一行，就会移除对应的变量。",

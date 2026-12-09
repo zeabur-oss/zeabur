@@ -1,76 +1,162 @@
 import { describe, expect, test } from "bun:test"
 
-import { parseDotenv } from "@/model/env-edit"
-import { secretVariableChanges, secretVariablesProblem } from "@/model/secret-variables"
+import type { Schemas } from "@/api/client"
 
-const base = {
-  workload: { kind: "Deployment" as const, name: "bot" },
-  container: "bot",
-  values: { API_KEY: "s3cret" },
-}
+import { changesOf, fromDotenv, secretEditsOf, toDotenv, type EnvRow } from "@/model/env-edit"
+import { ownSecretChanges, secretRows, startRows, withRevealed } from "@/model/secret-variables"
 
-describe("secretVariableChanges", () => {
-  test("a service without its Secret gets one, read by the container", () => {
-    expect(secretVariableChanges({ ...base, exists: false, imported: false })).toEqual([
+const workload = { kind: "Deployment", name: "web" } as const
+const env = (name: string, value: string): EnvRow => ({
+  id: name,
+  container: "app",
+  name,
+  value,
+  was: { name, value },
+  removed: false,
+})
+
+describe("moving a variable with the lock", () => {
+  test("into the Secret removes it from env and sets the key", () => {
+    const rows = [{ ...env("TOKEN", "t"), secret: true }]
+    expect(changesOf(rows)).toEqual([
+      { container: "app", changes: [{ name: "TOKEN", op: "remove" }] },
+    ])
+    expect(secretEditsOf(rows)).toEqual([{ key: "TOKEN", op: "set", value: "t" }])
+  })
+
+  test("out of the Secret removes the key and sets it in env", () => {
+    const [row] = secretRows("app", ["TOKEN"], { TOKEN: { value: "t" } }) as [EnvRow]
+    const rows = [{ ...row, secret: false }]
+    expect(changesOf(rows)).toEqual([
+      { container: "app", changes: [{ name: "TOKEN", op: "set", value: "t" }] },
+    ])
+    expect(secretEditsOf(rows)).toEqual([{ key: "TOKEN", op: "remove" }])
+  })
+})
+
+describe("a secret row without the right to read it", () => {
+  const [hidden] = secretRows("app", ["TOKEN"]) as [EnvRow]
+
+  test("is masked and changes nothing as it stands", () => {
+    expect(hidden).toMatchObject({ hidden: true, value: "" })
+    expect(secretEditsOf([hidden])).toEqual([])
+    expect(changesOf([hidden])).toEqual([])
+  })
+
+  test("takes a new value without the old one", () => {
+    expect(secretEditsOf([{ ...hidden, value: "new", hidden: false }])).toEqual([
+      { key: "TOKEN", op: "set", value: "new" },
+    ])
+  })
+
+  test("is removed by its key", () => {
+    expect(secretEditsOf([{ ...hidden, removed: true }])).toEqual([{ key: "TOKEN", op: "remove" }])
+  })
+
+  test("shows the stored value once revealed", () => {
+    expect(withRevealed([hidden], { TOKEN: { value: "t" } })[0]).toMatchObject({
+      value: "t",
+      hidden: false,
+    })
+  })
+})
+
+test("the .env text holds only env rows and keeps secret rows", () => {
+  const [secret] = secretRows("app", ["TOKEN"]) as [EnvRow]
+  const rows = [env("A", "1"), secret]
+  expect(toDotenv(rows)).toBe("A=1")
+  expect(fromDotenv(rows, "app", [{ name: "B", value: "2", line: 1 }])).toEqual([
+    secret,
+    { ...env("A", "1"), removed: true },
+    { id: "text-1", container: "app", name: "B", value: "2", removed: false },
+  ])
+})
+
+describe("the plan's changes for the Secret", () => {
+  const set = [{ key: "TOKEN", op: "set", value: "t" }]
+
+  test("create it when missing, and read it", () => {
+    expect(
+      ownSecretChanges({ workload, container: "app", exists: false, imported: false }, set),
+    ).toEqual([
       {
         op: "create",
         object: {
           apiVersion: "v1",
           kind: "Secret",
-          metadata: { name: "bot-env", labels: { "app.kubernetes.io/name": "bot" } },
+          metadata: { name: "web-env", labels: { "app.kubernetes.io/name": "web" } },
           type: "Opaque",
-          stringData: { API_KEY: "s3cret" },
+          stringData: { TOKEN: "t" },
         },
       },
-      {
-        op: "envImport",
-        workload: base.workload,
-        container: "bot",
-        kind: "Secret",
-        name: "bot-env",
-      },
+      { op: "envImport", workload, container: "app", kind: "Secret", name: "web-env" },
     ])
   })
 
-  test("a Secret the container reads gets the keys and nothing else", () => {
-    expect(secretVariableChanges({ ...base, exists: true, imported: true })).toEqual([
-      {
-        op: "data",
-        kind: "Secret",
-        name: "bot-env",
-        changes: [{ op: "set", key: "API_KEY", value: "s3cret" }],
-      },
-    ])
+  test("set its keys when the container reads it already", () => {
+    expect(
+      ownSecretChanges({ workload, container: "app", exists: true, imported: true }, set),
+    ).toEqual([{ op: "data", kind: "Secret", name: "web-env", changes: set }])
   })
 
-  test("a Secret the container does not read yet is imported", () => {
-    const changes = secretVariableChanges({ ...base, exists: true, imported: false })
-    expect(changes.map((c) => c.op)).toEqual(["data", "envImport"])
+  test("nothing when no secret row changes", () => {
+    expect(
+      ownSecretChanges({ workload, container: "app", exists: false, imported: false }, []),
+    ).toEqual([])
   })
 })
 
-describe("secretVariablesProblem", () => {
-  const problem = (text: string, taken: string[] = []) =>
-    secretVariablesProblem(parseDotenv(text), new Set(taken))
-
-  test("lines that read as variables pass", () => {
-    expect(problem("API_KEY=a\nexport TOKEN='b c'")).toBeUndefined()
+describe("the editor's first rows", () => {
+  const own = { name: "web-env", container: "app" }
+  let next = 0
+  const newRow = (container: string): EnvRow => ({
+    id: `new-${next++}`,
+    container,
+    name: "",
+    value: "",
+    removed: false,
   })
+  const literal = [
+    {
+      container: "app",
+      env: {
+        name: "A",
+        value: "1",
+        source: { kind: "Literal" },
+        origin: { kind: "Deployment", name: "web" },
+      } satisfies Schemas.EnvVar,
+    },
+  ]
 
-  test("nothing to add, a line that is not NAME=value, and a bad name are refused", () => {
-    expect(problem("")).toEqual({ kind: "empty" })
-    expect(problem("API_KEY=a\nnot a line")).toEqual({ kind: "unread", line: 2 })
-    expect(problem("1ST=a")).toEqual({ kind: "invalid", name: "1ST" })
-  })
-
-  test("a name the container sets in env is refused, as env would win over the secret", () => {
-    expect(problem("NOTE=a", ["NOTE"])).toEqual({ kind: "taken", name: "NOTE" })
-  })
-
-  test("a container that reads the Secret with a prefix is refused, as it would see other names", () => {
-    expect(secretVariablesProblem(parseDotenv("API_KEY=a"), new Set(), "APP_")).toEqual({
-      kind: "prefixed",
-      prefix: "APP_",
+  test("hold the env and the Secret's keys, with the staged changes to the Secret applied", () => {
+    const rows = startRows({
+      literal,
+      secret: secretRows("app", ["TOKEN"]),
+      staged: [
+        {
+          op: "data",
+          kind: "Secret",
+          name: "web-env",
+          changes: [
+            { key: "TOKEN", op: "set", value: "new" },
+            { key: "OTHER", op: "set", value: "o" },
+          ],
+        },
+        { op: "env", workload, container: "app", changes: [{ name: "A", op: "remove" }] },
+      ],
+      workload,
+      own,
+      fallback: "app",
+      newRow,
     })
+    expect(rows.map((r) => [r.name, r.value, Boolean(r.secret), r.removed])).toEqual([
+      ["A", "1", false, true],
+      ["TOKEN", "new", true, false],
+      ["OTHER", "o", true, false],
+    ])
+    expect(secretEditsOf(rows)).toEqual([
+      { key: "TOKEN", op: "set", value: "new" },
+      { key: "OTHER", op: "set", value: "o" },
+    ])
   })
 })
