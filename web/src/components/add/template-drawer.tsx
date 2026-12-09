@@ -447,44 +447,31 @@ function InputField({
   const t = useT()
   const { locale } = useI18n()
   const words = inputWords(input, locale)
-  const label = (
-    <span className="flex items-center gap-2">
-      <span>{words.label}</span>
-      {input.required ? null : (
-        <span className="font-normal text-muted-foreground">{t("add.templateOptional")}</span>
-      )}
-    </span>
-  )
-  const schema = input.schema
-  const fallback = schema.default == null ? undefined : String(schema.default)
-  const choices = schema.enum ?? (schema.type === "boolean" ? [true, false] : undefined)
+  const fallback = input.schema.default == null ? undefined : String(input.schema.default)
+  const choices = inputChoices(input, fallback, t)
   return (
     <FormField
-      label={label}
+      label={
+        <span className="flex items-center gap-2">
+          <span>{words.label}</span>
+          {input.required ? null : (
+            <span className="font-normal text-muted-foreground">{t("add.templateOptional")}</span>
+          )}
+        </span>
+      }
       hint={
         fallback === undefined
           ? words.description
           : `${words.description} ${t("add.templateInputDefault", fallback)}`
       }
-      errors={
-        problem === "empty"
-          ? [t("add.templateInputEmpty")]
-          : problem === "invalid"
-            ? [expected(input, value, t)]
-            : []
-      }
+      errors={inputErrors(input, value, problem, t)}
     >
       {choices ? (
         <Select
           size="sm"
           value={value || (fallback ?? "")}
           onValueChange={onChange}
-          items={[
-            ...(input.required || fallback !== undefined
-              ? []
-              : [{ value: "", label: t("add.templateInputUnset") }]),
-            ...choices.map((choice) => ({ value: String(choice), label: String(choice) })),
-          ]}
+          items={choices}
         />
       ) : (
         <TrimmedInput
@@ -499,6 +486,26 @@ function InputField({
       )}
     </FormField>
   )
+}
+
+/** The select's items for an input with choices; an optional one without a default can be unset. */
+function inputChoices(input: TemplateInput, fallback: string | undefined, t: Translate) {
+  const choices = input.schema.enum ?? (input.schema.type === "boolean" ? [true, false] : undefined)
+  if (!choices) return undefined
+  const items = choices.map((choice) => ({ value: String(choice), label: String(choice) }))
+  if (input.required || fallback !== undefined) return items
+  return [{ value: "", label: t("add.templateInputUnset") }, ...items]
+}
+
+function inputErrors(
+  input: TemplateInput,
+  value: string,
+  problem: "empty" | "invalid" | undefined,
+  t: Translate,
+) {
+  if (problem === "empty") return [t("add.templateInputEmpty")]
+  if (problem === "invalid") return [expected(input, value, t)]
+  return []
 }
 
 /** What a value must look like, for a value its schema refuses. */

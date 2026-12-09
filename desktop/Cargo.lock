@@ -6749,7 +6749,6 @@ dependencies = [
  "flate2",
  "hex",
  "pulldown-cmark",
- "regex",
  "serde",
  "serde-saphyr",
  "serde_json",
@@ -6764,8 +6763,10 @@ dependencies = [
 [[package]]
 name = "zeabur-catalog-format"
 version = "0.5.6"
-source = "git+https://github.com/zeabur-oss/catalog?tag=v0.7.4#26f8416cdec9f339ab929439e694665b8d71e399"
+source = "git+https://github.com/zeabur-oss/catalog?rev=1cb22a82989f1441be2a99c30e0506c3ce8ecd2d#1cb22a82989f1441be2a99c30e0506c3ce8ecd2d"
 dependencies = [
+ "json-patch 4.2.0",
+ "regex",
  "serde",
  "serde-saphyr",
  "serde_ignored",
