@@ -2,6 +2,154 @@
 
 All notable changes to Zeabur. Versions follow [Semantic Versioning](https://semver.org/); before 1.0.0, a minor or patch release may break the API. Each section comes from the change files in `.changeset/` (CONTRIBUTING.md, "Releases").
 
+## 0.3.9 (2026-12-09)
+
+### Fixes
+
+#### Templates from Zeabur Catalog's format v3
+
+Zeabur reads Zeabur Catalog's templates in format v3, from `https://oss-catalog.zeabur.com/v3/`: plain Kubernetes YAML that each input changes. Earlier Zeabur releases keep reading `/v2/`.
+
+On the deploy form, an input with a fixed set of values is a select, and each refused value says what it must look like: a choice, a number in a range, a length or a pattern. An inline release with inputs, such as Victoria Logs' storage class, shows those inputs in the component settings.
+
+`zeaburctl templates export` takes every input with `--set`, the domain and the cluster issuer too: `--set domain=rss.example.com --set clusterIssuer=letsencrypt`. The `--domain` and `--cluster-issuer` options are removed. If a required input is missing, the command prints nothing and names the input.
+
+#### Component removal survives a status write
+
+Removing a component no longer fails with a conflict when a controller, such as cert-manager on its ClusterIssuer, updates an object's status while the removal runs.
+
+#### One component catalog
+
+The components page shows one catalog. Each card shows the installed version, the update Zeabur Catalog tests and the action it needs: **Install**, **Update to**, **Apply changes** or **Manage**. A line above the cards counts the components that need something, and the **Needs attention** filter shows only those, failing ones first.
+
+#### Export databases with any name and password
+
+Exporting a MySQL or MariaDB database whose name contains a space or a wildcard, or starts with a dash, now works. A password with a double quote or a backslash no longer breaks the export of MySQL, MariaDB and MongoDB databases.
+
+#### New databases with two or more replicas go on a local disk
+
+A Longhorn storage class with one replica and `dataLocality: strict-local`, such as Longhorn's `longhorn-local`, now shows as **Local disk**, and a volume on it shows the node it is kept on.
+
+When you create a database with two or more replicas, the form picks a local disk: `longhorn-local` when the cluster has Longhorn, else `local-path` on K3s. The database already copies its data to its other replicas, so Longhorn no longer copies each write to other nodes again. A database with one replica keeps the cluster's default storage class. You can still pick another class. Databases that already exist keep their storage class.
+
+#### Every change in a plan shows what the server would store
+
+A plan now sends every write to Kubernetes as a dry run before it shows the change, and shows the object as the server answers it: its defaults, such as the rolling update settings of a Deployment, come from the cluster and not from Zeabur. A YAML edit of a Secret sends the values typed as `stringData`, and changes only what the edit changed, after a check that each metadata field it changes, such as the labels, annotations or finalizers, is still as read.
+
+#### Each connection reason shows once
+
+On the architecture page, a connection whose variable is set in several containers named that variable once for each container. Each reason now shows once.
+
+#### Generated passwords are made when the plan is applied
+
+The restic password of a volume backup and the passwords of a new or restored database are no longer in the plan: Zeabur makes them when the plan is applied. In the API, a planned write's `fill` is now `fills`, a list.
+
+#### Image inspection checks deploy rights and keeps redirects on HTTPS
+
+Reading an image's ports in the deploy form now needs the right to create Deployments in the project; without it the answer is `403` and Zeabur does not contact the registry. A registry served over HTTPS can no longer redirect the read to plain HTTP. The install guide now names the link-local ranges that Zeabur never connects to.
+
+#### Attribute an Ingress TLS Secret to its workloads
+
+The project sidebar no longer lists the TLS Secret of an Ingress (`spec.tls[].secretName`) as unused. The Secret now belongs to the workloads the Ingress routes to, as the Ingress does.
+
+#### Fence the log store from project replicas
+
+Zeabur in the cluster now reads the log store at its Service address, after checking that the person may `get` its `services/proxy`, as it does for the metrics store. Zeabur no longer adds its own NetworkPolicy for Zeabur Proxy to VictoriaLogs.
+
+The cluster page now suggests a NetworkPolicy for the VictoriaLogs store from Zeabur Catalog. It lets in only the collector, vmagent, Zeabur and Zeabur Proxy. Zeabur on your computer still reads through the service proxy, so it shows log history only when the store runs on the node that runs kube-apiserver.
+
+#### Longhorn volume health
+
+A volume on Longhorn shows how many copies of its data are usable, next to its storage class. When Longhorn reports a volume as degraded or faulted, the service that mounts it shows a gap that opens its **Storage** tab. You see these details only if you may read `longhorn-system`; without that right the volume shows as before, with no error.
+
+#### Field ownership comes from the server's dry run
+
+A plan now learns which fields a change takes from Helm, Argo CD, Flux or another manager from the server's dry run, not from Zeabur's guess. The server names the fields each manager loses, so list entries whose key the server filled, such as a container port's `protocol`, are found too. A change that takes a field Helm, Argo CD or Flux owns is still refused, and the plan still names any other manager whose field it takes.
+
+#### Fence the metrics store from project replicas
+
+Zeabur in the cluster now reads the default metrics store at its Service address, after checking that the person may `get` its `services/proxy`. The same people can read usage history, disk use and the store's state in Settings as before.
+
+The cluster page now suggests a NetworkPolicy for the VictoriaMetrics store from Zeabur Catalog. It lets in only vmagent, vmalert, Zeabur and Zeabur Proxy, so replicas in projects can no longer query every project's metrics. Zeabur on your computer still reads through the service proxy, so it shows usage history only when the store runs on the node that runs kube-apiserver.
+
+#### Objects that own or are owned by a service's objects go with the service
+
+An object that owns an object a service uses, such as an External Secrets `ExternalSecret` that writes a Secret the service reads, now goes with that service instead of Other resources. So does an object owned by an object of the service, such as a K8up `Restore` owned by the service's claim.
+
+A restore Zeabur creates is now owned by the claim it restores, so it goes with the claim and Kubernetes deletes it with the claim.
+
+#### Pod Security warnings come from Kubernetes
+
+Project namespaces now warn at the Pod Security `restricted` level, and the plan shows the warning Kubernetes returns for a service that does not meet it. Zeabur no longer works out a Pod Security level for each service itself, and the service list no longer shows one. A project without the warn label shows a suggestion on its page that adds it.
+
+#### New PostgreSQL databases come from Zeabur Catalog
+
+New → Database and Docker Compose create a PostgreSQL database from Zeabur Catalog's `postgresql` template. Its image follows the image catalog of the CloudNativePG component, so a component update moves it to the new image. The form offers the versions and member counts the template allows.
+
+When a component update changes the image catalog, the plan lists the databases that restart and marks those with one member, which stop for a short time. Existing databases keep their image and do not restart. The size presets of PostgreSQL now set a CPU limit, so the settings page shows the size of an existing database as custom until a preset is picked.
+
+A component installed before the catalog added an inline step, such as CloudNativePG's image catalog, now shows that step as not started. Until its changes are applied, New → Database and Docker Compose do not offer PostgreSQL to people who can read the cluster's components, and say why.
+
+#### A change the cluster refuses stops at the plan
+
+When Kubernetes refuses the dry run of a change, the plan shows why and offers no apply. A refusal for a missing right names that right, such as a `get` when you may change an object but not read it. A refusal from an admission webhook names the webhook. A name that is already taken, for a new object, route or volume claim, is now answered by Kubernetes itself, in the same way for objects written as YAML.
+
+#### Review changes opens after the repository address is read
+
+In "Deploy from Git" and a service's Settings → Build, clicking Review changes while Zeabur is still checking the address now opens the plan once the check answers. Before, the click did nothing.
+
+#### Secret key changes show what the server would store
+
+A change to one key of a Secret now shows the Secret as Kubernetes would store it, taken from a dry run of the write, and never shows a value. The write fails if the Secret changed after the plan, so it no longer overwrites another change. To edit keys, a person now needs `get` on the Secret.
+
+#### Build with serde 1.0.228
+
+serde 1.0.229 was yanked. Zeabur OSS and Zeabur Desktop now build with serde 1.0.228.
+
+#### Stricter plan scope, API headers and GitHub App redirect
+
+A project's apply takes a cluster-scoped write only when it is the project's own Namespace. Every `/api` answer carries `X-Content-Type-Options: nosniff`. Creating a GitHub App sends you back only to Zeabur's own origin, the same scheme, host and port as the public URL. The agent skill tells the agent never to print a Secret's values.
+
+#### A StatefulSet or DaemonSet with a pod not ready for 10 minutes fails; deploy notifications removed
+
+A StatefulSet or DaemonSet whose pod has not been ready for 10 minutes now fails on the status light as **Not ready for over 10 minutes**, whether an update is under way or not. The rollout panel says the same, and offers **Roll back** when there is an earlier release. Zeabur does not roll back on its own. A Deployment still shows **Rollout stuck** once it passes `progressDeadlineSeconds`.
+
+The **Deploy failed** and **Deploy succeeded** notification events are removed. The status light and the **Crash loop** notification cover a stalled rollout. A channel saved with these events keeps its other events, and drops the removed ones the next time you save it. You do not need to do anything.
+
+#### Zeabur keeps its domain when an HTTPRoute serves it
+
+With `httpRoute.enabled` and no Ingress, the `zeabur-system-hosts` policy found no domain of Zeabur OSS to keep, so a project's route could use it. The policy now also reads the HTTPRoutes of Zeabur's namespace. A project's Ingress can no longer set `spec.defaultBackend`, which takes every domain that no rule names.
+
+#### The template form shows inputs in the groups the template gives
+
+The "App template" form shows the domain first, then the inputs without a group, then each group the template lists, such as Ghost's email settings, under its title and description. Required inputs come first in each block.
+
+#### Terminals close when the session ends
+
+An open terminal now closes when the session ends because of the idle or absolute limit or a refused renewal, not only at sign-out.
+
+#### Skills for agents that run Zeabur OSS
+
+`npx skills add zeabur-oss/zeabur` installs two skills into Claude Code, Codex or another agent: `zeabur-install` installs Zeabur OSS by following its docs, and `zeabur` deploys and changes things with `zeaburctl templates export` and server-side `kubectl apply`, showing you `kubectl diff` first.
+
+#### The web interface has a favicon and a title for each page
+
+The browser tab of the web interface now shows the Zeabur mark. Each page sets the tab's title to where you are, most specific first, in your language: the project, a service in a project, Settings, or a page of the Cluster, each followed by Zeabur.
+
+#### The account menu shows your display name
+
+The account menu shows the display name from Zeabur Identity. Without one, it shows your user name without `zeabur:`. Other user names show in full: the browser no longer cuts them at the last `:`.
+
+Zeabur now installs Zeabur Identity v0.3.9, whose access tokens carry the display name. A new install maps it into the cluster's user `extra`. On an existing cluster, run `zeabur-identityctl kube-config` again and install its output, as in the install guide; until then, the menu shows the user name.
+
+#### Diff colours follow a sideways scroll
+
+In a YAML diff, the red and green background of a changed line stopped at the edge of the box when the diff was scrolled sideways, which on a phone cut most lines. The background now spans the whole line. Highlighted lines in a YAML block are fixed the same way.
+
+#### Apply one link rule when packing a folder
+
+`zeaburctl up` now skips a symbolic link that goes up (`..`) after a folder name, or that has an empty target, as Builder does.
+
 ## 0.3.8 (2026-12-08)
 
 ### Features
