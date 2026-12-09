@@ -95,7 +95,7 @@ pub(crate) async fn stand_ins(sandbox: &Sandbox, kinds: &[&str]) {
 /// kube-controller-manager's garbage collector sees a resource through its own informer, which it
 /// starts when its discovery sync (`Sync` in `pkg/controller/garbagecollector`, 30 s after the
 /// last one ended) lists the resource. Until that informer has a stand-in made a moment ago, a
-/// foreground deletion of it stays held: on a 4-CPU VM, for up to 39 s. A probe object with a
+/// foreground deletion of it stays held: on a 4-CPU VM, for up to about 50 s. A probe object with a
 /// dependent that blocks its deletion is deleted in the foreground; it is gone once the collector
 /// has deleted that dependent.
 pub(crate) async fn collected(sandbox: &Sandbox, kind: &str) {
