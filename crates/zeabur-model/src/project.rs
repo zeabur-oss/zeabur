@@ -338,7 +338,8 @@ pub enum RelationKind {
     ImagePullSecret,
     /// A Service's or `PodDisruptionBudget`'s selector matches the workload's pod labels.
     Selector,
-    /// An Ingress routes to a Service that selects the workload.
+    /// An Ingress routes to a Service that selects the workload, or names a TLS Secret
+    /// (`spec.tls[].secretName`) for the hostnames it serves.
     Route,
     /// A `HorizontalPodAutoscaler`'s `scaleTargetRef` names the workload.
     ScaleTarget,

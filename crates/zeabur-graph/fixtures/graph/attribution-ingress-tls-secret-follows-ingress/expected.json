@@ -1,0 +1,20 @@
+{
+  "objects": {
+    "Secret/web-tls": {
+      "ownership": "owned",
+      "owners": [{ "kind": "Deployment", "name": "web" }]
+    },
+    "Secret/gone-tls": { "ownership": "orphan", "owners": [] },
+    "Secret/unused-tls": { "ownership": "orphan", "owners": [] },
+    "Service/web": {
+      "ownership": "owned",
+      "owners": [{ "kind": "Deployment", "name": "web" }]
+    },
+    "Ingress.networking.k8s.io/web": {
+      "ownership": "owned",
+      "owners": [{ "kind": "Deployment", "name": "web" }]
+    },
+    "Ingress.networking.k8s.io/nowhere": { "ownership": "orphan", "owners": [] }
+  },
+  "workloads": [{ "kind": "Deployment", "name": "web" }]
+}
