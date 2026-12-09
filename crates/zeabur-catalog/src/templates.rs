@@ -71,6 +71,9 @@ pub struct Template {
     /// What a person gives or Zeabur generates at apply, without the domain and the
     /// `ClusterIssuer` ([`Template::needs_domain`], [`Template::needs_cluster_issuer`]).
     pub inputs: Vec<TemplateInput>,
+    /// The blocks of the deploy form, in order, after the inputs without a group.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub groups: Vec<TemplateGroup>,
     /// What to know before deploying it, in one paragraph, in English. Empty when the template
     /// has none.
     pub summary: String,
@@ -136,6 +139,9 @@ pub struct TemplateInput {
     /// The label and description in other languages (`zh-TW`, `zh-CN`).
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub locales: BTreeMap<String, InputLocale>,
+    /// The `name` of the group the form shows it in; absent for the first block.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub group: Option<String>,
     /// A deploy must give it.
     pub required: bool,
     /// What a value is.
@@ -228,6 +234,20 @@ impl From<input::ValueSchema> for InputSchema {
             default: schema.default.map(InputValue::from),
         }
     }
+}
+
+/// A block of a template's deploy form: the inputs whose `group` names it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+pub struct TemplateGroup {
+    /// Its name (`email`).
+    pub name: String,
+    /// The block's title, in English.
+    pub label: String,
+    /// What its inputs set, in English.
+    pub description: String,
+    /// The label and description in other languages (`zh-TW`, `zh-CN`).
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub locales: BTreeMap<String, InputLocale>,
 }
 
 /// An input's words in one language.
@@ -655,6 +675,7 @@ fn read(
                         (lang, locale)
                     })
                     .collect(),
+                group: input.group,
                 required: input.required,
                 schema: input.schema.into(),
                 generate,
@@ -708,6 +729,26 @@ fn read(
             })
             .collect(),
         inputs,
+        groups: file
+            .groups
+            .into_iter()
+            .map(|g| TemplateGroup {
+                name: g.name,
+                label: g.label,
+                description: g.description.trim().to_owned(),
+                locales: g
+                    .locales
+                    .into_iter()
+                    .map(|(lang, l)| {
+                        let locale = InputLocale {
+                            label: l.label,
+                            description: l.description.trim().to_owned(),
+                        };
+                        (lang, locale)
+                    })
+                    .collect(),
+            })
+            .collect(),
         summary: file.security.summary.trim().to_owned(),
         summary_locales: file
             .security
@@ -1058,6 +1099,28 @@ mod tests {
         assert!(read("t", &same_name, "", "").is_err());
         let same_key = file([("a", "s", "k"), ("b", "s", "k")]);
         assert!(read("t", &same_key, "", "").is_err());
+    }
+
+    #[test]
+    fn a_template_carries_its_groups_and_the_group_of_each_input() {
+        let file = complete(json!({
+            "groups": [{
+                "name": "email",
+                "label": "Email",
+                "description": "The SMTP server. ",
+                "locales": {"zh-TW": {"label": "寄信", "description": "SMTP 伺服器。"}},
+            }],
+            "inputs": [
+                {"name": "a", "label": "A", "required": false, "schema": {"type": "string"}},
+                {"name": "b", "label": "B", "group": "email", "required": false, "schema": {"type": "string"}},
+            ],
+        }));
+        let template = read("t", &Ok(file), "", "").unwrap();
+        assert_eq!(template.groups.len(), 1);
+        assert_eq!(template.groups[0].description, "The SMTP server.");
+        assert_eq!(template.groups[0].locales["zh-TW"].label, "寄信");
+        let groups: Vec<_> = template.inputs.iter().map(|i| i.group.as_deref()).collect();
+        assert_eq!(groups, [None, Some("email")]);
     }
 
     #[test]

@@ -14,7 +14,7 @@ use axum::extract::{RawQuery, State};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use zeabur_catalog::readme::{Block, Language};
-use zeabur_catalog::templates::{Reference, TemplateInput, TemplateService};
+use zeabur_catalog::templates::{Reference, TemplateGroup, TemplateInput, TemplateService};
 use zeabur_catalog::{Component, RenderError};
 use zeabur_core::problem::{Kind, Problem};
 use zeabur_kube::ServedResource;
@@ -61,6 +61,9 @@ pub struct TemplateView {
     pub requests: ResourceList,
     /// What a person gives or the browser generates.
     pub inputs: Vec<TemplateInput>,
+    /// The blocks of the deploy form, in order, after the inputs without a group.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub groups: Vec<TemplateGroup>,
     /// What to know before deploying it, in one paragraph, in English; empty when it has none.
     pub summary: String,
     /// The summary in other languages (`zh-TW`, `zh-CN`).
@@ -261,6 +264,7 @@ fn view(
         labels: template.labels,
         services: template.services,
         inputs: template.inputs,
+        groups: template.groups,
         summary: template.summary,
         summary_locales: template.summary_locales,
         risks: template.risks,
