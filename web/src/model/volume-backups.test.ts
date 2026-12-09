@@ -35,12 +35,14 @@ describe("volume backups", () => {
   })
 
   test("backups run as the service's user, and as root only when the service may", () => {
-    expect(backupUser({ runAs: { user: 1000, fsGroup: 1000 }, podSecurity: "restricted" })).toEqual(
-      { type: "user", user: 1000, fsGroup: 1000 },
-    )
-    expect(backupUser({ podSecurity: "restricted" })).toEqual({ type: "user" })
-    expect(backupUser({ podSecurity: "baseline" })).toEqual({ type: "root" })
-    expect(backupUser({ runAs: { user: 0 }, podSecurity: "baseline" })).toEqual({ type: "root" })
+    expect(backupUser({ runAs: { user: 1000, fsGroup: 1000, nonRoot: true } })).toEqual({
+      type: "user",
+      user: 1000,
+      fsGroup: 1000,
+    })
+    expect(backupUser({ runAs: { nonRoot: true } })).toEqual({ type: "user" })
+    expect(backupUser({})).toEqual({ type: "root" })
+    expect(backupUser({ runAs: { user: 0 } })).toEqual({ type: "root" })
   })
 
   test("retention counts are whole and bounded", () => {

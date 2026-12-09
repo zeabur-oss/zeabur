@@ -252,6 +252,8 @@ export const serverEn = {
     `Ingress ${p.ingress ?? ""} uses ${p.class ?? ""}, whose controller is no longer maintained.`,
   "sentence.gap.projectWithoutNetworkPolicy": (p: P) =>
     `Project ${p.namespace ?? ""} has no NetworkPolicy ${p.policy ?? ""}, so any replica in the cluster can reach its services.`,
+  "sentence.gap.podSecurityWarn": (p: P) =>
+    `Project ${p.namespace ?? ""} has no Pod Security warn label, so Zeabur can't show which services fall short of Strict.`,
   "sentence.gap.retiredIngressController": (p: P) =>
     `IngressClass ${p.class ?? ""} is served by ${p.controller ?? ""}, which is no longer maintained.`,
   "sentence.gap.danglingRoute.noService": (p: P) =>

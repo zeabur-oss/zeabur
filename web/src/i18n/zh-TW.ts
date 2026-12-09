@@ -1356,6 +1356,7 @@ export const zhTW: Messages = {
   "action.openDebugTerminal": "開啟除錯終端機",
   "action.openToolsTerminal": "開啟 kubectl 終端機",
   "action.saveDetails": "儲存詳細資料",
+  "action.addLabel": "加上標籤",
   "action.saveGroup": "儲存分組",
   "action.saveBuildLimits": "儲存建置上限",
   "title.adopt": (ns) => `使用既有的 Namespace ${ns}`,
@@ -1391,6 +1392,8 @@ export const zhTW: Messages = {
   "confirm.labelVolume": (claim) =>
     `在 ${claim} 加上標籤和註解，之後只依此磁碟區自己的排程備份，不會重新啟動任何服務。`,
   "confirm.details": "把名稱、描述和圖示儲存到 Namespace 上。",
+  "confirm.warnRestricted":
+    "為此 Namespace 加上 pod-security.kubernetes.io/warn: restricted 標籤。服務照常運作，之後檢查變更時會列出達不到「嚴格」的地方。",
   "confirm.buildLimits": "把建置記憶體和 CPU 儲存到 Namespace 上。之後開始的建置會套用。",
   "access.title": (ns) => `無法變更 ${ns}`,
   "access.you": "<你的使用者名稱>",
@@ -1785,14 +1788,12 @@ export const zhTW: Messages = {
     "服務的容器能做哪些事。「相容」能執行任何映像檔；映像檔以數字指定非 root 使用者時，適合「嚴格」。",
   "security.profile.restricted": "嚴格",
   "security.profile.baseline": "相容",
-  "security.profile.privileged": "不受限",
   "security.about.restricted":
     "以非 root 使用者執行，且無法提升權限。以 root 執行的映像檔（例如 nginx:latest）無法啟動，請改用不需要 root 的版本，例如 nginxinc/nginx-unprivileged。",
   "security.aboutBuilt":
     "以非 root 使用者執行，且無法提升權限。Railpack 建置的映像檔以使用者 1000 執行。Dockerfile 需要用數字指定非 root 的使用者，例如 USER 1000。",
   "security.about.baseline": "允許以 root 執行，但仍無法存取主機或提升權限。",
-  "security.about.privileged":
-    "此服務有超出「相容」範圍的設定（例如存取主機），是在 Zeabur 以外設定的。要變更請編輯 YAML。",
+  "security.use": (profile) => `改用「${profile}」`,
   "security.picked.restricted": (user) =>
     `映像檔以使用者 ${user} 執行，所以 Zeabur 選擇了「嚴格」。`,
   "security.picked.baseline":
@@ -2193,6 +2194,7 @@ export const zhTW: Messages = {
   "fix.readiness": (container: string) => `為 ${container} 加上就緒檢查`,
   "fix.addVolume": (container, path) => `把 ${container} 的 ${path} 存到磁碟區`,
   "fix.isolateProject": (project: string) => `隔離 ${project} 的服務`,
+  "fix.warnRestricted": (project: string) => `為 ${project} 加上 warn 標籤`,
   "gap.unreadable": "部分檢查需要你沒有的權限。",
   "reach.title": "連線規則",
   "reach.addPolicy": "新增規則",

@@ -2346,6 +2346,40 @@ mod tests {
         assert_eq!(cluster_gaps["items"], json!([]));
     }
 
+    /// A project without the Pod Security warn label is advised to add it; one with any warn
+    /// level is not.
+    #[tokio::test]
+    async fn a_project_without_a_warn_label_is_advised_to_warn_at_restricted() {
+        let cluster = cluster();
+        let advice = |gaps: &Value| {
+            gaps["items"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|g| g["rule"] == "pod-security-warn")
+                .cloned()
+        };
+        let gap = advice(&get(&cluster, "/api/v1/projects/shop/gaps").await)
+            .expect("shop has no warn label");
+        assert_eq!(gap["severity"], "advice");
+        assert_eq!(gap["subject"]["kind"], "Namespace");
+        assert_eq!(gap["fix"]["id"], "podSecurity.warnRestricted");
+
+        cluster.update(|s| {
+            let shop = s
+                .namespaces
+                .iter_mut()
+                .find(|n| n.metadata.name.as_deref() == Some("shop"))
+                .unwrap();
+            shop.metadata.labels.get_or_insert_default().insert(
+                "pod-security.kubernetes.io/warn".to_owned(),
+                "baseline".to_owned(),
+            );
+        });
+        let labelled = get(&cluster, "/api/v1/projects/shop/gaps").await;
+        assert_eq!(advice(&labelled), None, "{labelled}");
+    }
+
     /// A route to a Service the namespace lacks is a gap, unless the Services could not be
     /// listed: then their absence from the read proves nothing.
     #[tokio::test]

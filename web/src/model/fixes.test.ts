@@ -83,6 +83,11 @@ describe("fixTemplates", () => {
     expect(template("storage.addVolume")(gap({ values: volume }), project, t)).toBe(undefined)
   })
 
+  test("a project without a warn label gets it from its own change", () => {
+    const ask = template("podSecurity.warnRestricted")(gap({}), project, t)
+    expect<unknown>(ask?.changes).toStrictEqual([{ op: "warnRestricted" }])
+  })
+
   test("isolating a project creates every policy the server proposed, in one plan", () => {
     const fix = template("networkPolicy.isolateProject")
     const objects = [

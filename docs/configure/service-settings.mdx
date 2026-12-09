@@ -119,16 +119,16 @@ containers:
 
 ## Security
 
-Open the service's **Settings** → **Security** and choose what containers can do:
+Open the service's **Settings** → **Security** and choose the settings for what containers can do:
 
 - **Strict**: Runs as a non-root user with no privilege escalation. Images that run as root, such as `nginx:latest`, won't start. Use a version that doesn't need root, such as `nginxinc/nginx-unprivileged`. Images built with Railpack run as user 1000 and can use Strict. In a Dockerfile, specify a non-root user with a numeric ID, such as `USER 1000`.
 - **Compatible**: Allows containers to run as root, but they still can't access the host or escalate privileges.
 
-![Security in service settings, with Compatible selected and a description stating that containers can run as root but can't access the host](../images/shots/service-security.avif)
+![Security in service settings, listing Strict and Compatible, each with what it allows and a button to use it](../images/shots/service-security.avif)
 
-Selecting an option opens the review screen directly. Review and apply the change to replace the replicas. When you create a service from an image, Zeabur OSS selects an option based on the image's configured user: Strict for a numeric non-root user, or Compatible otherwise.
+**Use Strict** or **Use Compatible** opens the review screen directly. Review and apply the change to replace the replicas. When you create a service from an image, Zeabur OSS selects an option based on the image's configured user: Strict for a numeric non-root user, or Compatible otherwise.
 
-If a service has settings beyond what Compatible permits, such as host access, this section shows **Unrestricted**. Use YAML to change those settings. If an administrator sets the project's security level (Pod Security) to `restricted`, only Strict services can start. See [Adjust the Pod Security level](./projects.mdx#change-the-pod-security-level).
+Projects warn at the Pod Security `restricted` level. A project without the label `pod-security.kubernetes.io/warn` shows a suggestion on its page; an administrator applies it, or runs `kubectl label namespace <project> pod-security.kubernetes.io/warn=restricted`. When a service doesn't meet it, for example because it runs as root or adds a capability, the review screen shows the Kubernetes warning, which names the settings. Strict doesn't change settings such as `runAsUser: 0` or host access; use YAML to change them. If an administrator sets the project's security level (Pod Security) to `restricted`, only Strict services can start. See [Adjust the Pod Security level](./projects.mdx#change-the-pod-security-level).
 
 ## Group services in the sidebar
 
@@ -164,7 +164,7 @@ kubectl -n demo label deployment/web zeabur.com/group=
 
 ## Verify the result
 
-- **Compute** and **Health checks** show the current values. **Security** shows whether Strict or Compatible is selected.
+- **Compute** and **Health checks** show the current values.
 - **Overview** shows whether replicas are ready.
 - **Usage** charts reserved and maximum resources alongside actual usage.
 

@@ -12,7 +12,7 @@ use zeabur_model::kernel::isolation::{PROJECT_POLICY, project_policy};
 use zeabur_model::kernel::names::GatewayRef;
 use zeabur_model::{
     Citation, Container, Fix, FixKind, FixValues, Gap, HttpRouteExt, Message, ObjectReference,
-    ParentKey, Project, Service, Severity, WorkloadKind, WorkloadRef, accepted,
+    ParentKey, PodSecurityLevel, Project, Service, Severity, WorkloadKind, WorkloadRef, accepted,
 };
 
 /// What a rule may look at.
@@ -622,6 +622,42 @@ impl DanglingRoute {
     }
 }
 
+// ── Pod Security warnings ───────────────────────────────────────────────────────────────────────
+
+/// The rule `pod-security-warn`: a project namespace without the Pod Security `warn` label.
+///
+/// With `warn: restricted`, kube-apiserver answers a write of a workload that breaks the
+/// `restricted` level with a warning that names the fields [k8s-psa-labels], and a plan's dry run
+/// shows it. A new project has the label; a namespace made before Zeabur wrote it, or adopted,
+/// may not. Any value means someone chose a level, so only a missing label is a finding. Its fix
+/// plans the label.
+///
+/// [k8s-psa-labels]: https://kubernetes.io/docs/concepts/security/pod-security-admission/#pod-security-admission-labels-for-namespaces
+#[must_use]
+pub fn pod_security_warn(namespace: &str, labels: &BTreeMap<String, String>) -> Option<Gap> {
+    if labels.contains_key(PodSecurityLevel::WARN) {
+        return None;
+    }
+    Some(Gap {
+        rule: "pod-security-warn".to_owned(),
+        severity: Severity::Advice,
+        subject: ObjectReference::object("Namespace", namespace),
+        service: None,
+        message: Message::new("gap.podSecurityWarn").with("namespace", namespace),
+        fix: Fix::new(FixKind::Plan, "podSecurity.warnRestricted"),
+        citations: vec![
+            cite(
+                "Pod Security Admission: labels for namespaces",
+                "https://kubernetes.io/docs/concepts/security/pod-security-admission/#pod-security-admission-labels-for-namespaces",
+            ),
+            cite(
+                "Pod Security Standards",
+                "https://kubernetes.io/docs/concepts/security/pod-security-standards/",
+            ),
+        ],
+    })
+}
+
 // ── Cluster ─────────────────────────────────────────────────────────────────────────────────────
 
 /// IngressClass controllers whose project is retired: ingress-nginx, retired in March 2026
@@ -791,6 +827,29 @@ mod tests {
         let objects: Vec<NetworkPolicy> =
             serde_json::from_str(&gaps[0].fix.params["objects"]).unwrap();
         assert_eq!(objects, [project_policy("shop")]);
+    }
+
+    #[test]
+    fn only_a_project_without_a_warn_label_is_advised_to_add_one() {
+        let labels = |warn: Option<&str>| {
+            warn.map(|level| {
+                (
+                    "pod-security.kubernetes.io/warn".to_owned(),
+                    level.to_owned(),
+                )
+            })
+            .into_iter()
+            .collect::<BTreeMap<_, _>>()
+        };
+        let gap = pod_security_warn("shop", &labels(None)).unwrap();
+        assert_eq!(gap.subject, ObjectReference::object("Namespace", "shop"));
+        assert_eq!(gap.severity, Severity::Advice);
+        assert_eq!(
+            (gap.fix.kind, gap.fix.id.as_str()),
+            (FixKind::Plan, "podSecurity.warnRestricted")
+        );
+        assert_eq!(pod_security_warn("shop", &labels(Some("baseline"))), None);
+        assert_eq!(pod_security_warn("shop", &labels(Some("restricted"))), None);
     }
 
     #[test]

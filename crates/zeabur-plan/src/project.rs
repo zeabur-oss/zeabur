@@ -6,19 +6,22 @@
 //!   ([`zeabur_model::kernel::isolation::PLATFORM_LABEL`]), it also writes the project's
 //!   `NetworkPolicy` ([`zeabur_model::kernel::isolation`]); without the label, Zeabur cannot tell
 //!   which namespaces the ingress controller and the operators run in. The Pod Security labels
-//!   enforce, audit and warn at `baseline` [k8s-psa-labels], whatever the cluster's default, so a
-//!   new project's pods are held to the same level on every cluster: an image that runs as root
-//!   starts, and a pod that reaches the host does not. Each service can still meet `restricted`
-//!   (the `pod_security` module). kube-apiserver refuses the Namespace (`409 AlreadyExists`) if the
-//!   name was taken since the plan, which refuses a name that exists when it plans. It also writes
-//!   the `default` `ServiceAccount` with `automountServiceAccountToken: false`, so a pod that names
-//!   no ServiceAccount gets no token. A workload that calls the Kubernetes API names a
-//!   ServiceAccount of its own.
+//!   enforce and audit `baseline` [k8s-psa-labels], whatever the cluster's default, so a new
+//!   project's pods are held to the same level on every cluster: an image that runs as root starts,
+//!   and a pod that reaches the host does not. They warn at `restricted`, so the plan's dry run
+//!   returns kube-apiserver's warning for a workload that breaks it, and a service can be made to
+//!   meet it (the `pod_security` module). kube-apiserver refuses the Namespace (`409
+//!   AlreadyExists`) if the name was taken since the plan, which refuses a name that exists when it
+//!   plans. It also writes the `default` `ServiceAccount` with `automountServiceAccountToken:
+//!   false`, so a pod that names no ServiceAccount gets no token. A workload that calls the
+//!   Kubernetes API names a ServiceAccount of its own.
 //! - **Adopting** adds one label, `zeabur.com/project: "true"`; **letting go** removes it. Nothing
 //!   else on the Namespace changes, and nothing in it: a namespace that is no longer adopted keeps
 //!   every object, and is only no longer shown as a project.
 //! - **Details** are three annotations (display name, description, icon), set, replaced or removed
 //!   one by one.
+//! - **Warning at `restricted`** adds the warn label a new project has to a project without one,
+//!   such as a namespace made before Zeabur wrote it or adopted from elsewhere.
 //! - **Build limits** are two annotations (build memory, build CPU) that Zeabur Builder reads,
 //!   handled the same way; a value is a Kubernetes quantity above zero.
 //!
@@ -73,8 +76,8 @@ pub const DEFAULT_ACCOUNT: &str = "default";
 /// The value of the project label.
 const ADOPTED: &str = "true";
 
-/// A new project's Namespace: the project label, the Pod Security labels at `level`, and the
-/// display name when given.
+/// A new project's Namespace: the project label, the Pod Security labels (enforce and audit at
+/// `level`, warn at `restricted`), and the display name when given.
 #[must_use]
 #[expect(
     clippy::disallowed_types,
@@ -100,7 +103,10 @@ fn new_namespace(
         (conventions.project_label.to_string(), ADOPTED.to_owned()),
         (PodSecurityLevel::ENFORCE.to_owned(), level.to_owned()),
         (PodSecurityLevel::AUDIT.to_owned(), level.to_owned()),
-        (PodSecurityLevel::WARN.to_owned(), level.to_owned()),
+        (
+            PodSecurityLevel::WARN.to_owned(),
+            PodSecurityLevel::Restricted.as_str().to_owned(),
+        ),
     ]);
     Namespace {
         metadata: ObjectMeta {
@@ -321,6 +327,39 @@ impl Planner<'_> {
             ],
             "already has these details.",
         )
+    }
+
+    /// Adds the label that warns at `restricted` (see [`project_namespace`]) to a project that
+    /// has no warn label.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "a plan's working object is a Value edited by JSON Patch"
+    )]
+    pub(crate) fn warn_restricted(&mut self) -> Result<(), PlanError> {
+        let (index, name) = self.namespace_object()?;
+        if !self.adopted(index) {
+            return Err(error(
+                ErrorKind::Conflict,
+                "not_adopted",
+                format!("{name} is not a project; adopt it first."),
+            ));
+        }
+        let current = self.current(index);
+        let path = pointer(&["metadata", "labels", PodSecurityLevel::WARN]);
+        if current.pointer(&path).is_some() {
+            return Err(error(
+                ErrorKind::Conflict,
+                "already_warns",
+                format!("{name} already has a Pod Security warn label."),
+            ));
+        }
+        let operations = set_key(
+            &current,
+            "labels",
+            PodSecurityLevel::WARN,
+            PodSecurityLevel::Restricted.as_str(),
+        );
+        self.patch(index, operations)
     }
 
     pub(crate) fn build_limits(

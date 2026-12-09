@@ -5,8 +5,8 @@
 //! writes through plan and apply (Helm's fields kept, one winner of 64 concurrent applies, a write
 //! outside the role refused before anything is written, one key of a Secret the person cannot
 //! read changed with its other keys kept, and the object stored being the one the plan showed),
-//! usage and history read as a person with `view` (and, for history, `services/proxy`), and a
-//! database's members found by owner references.
+//! usage and history read as a person with `view` (and, for history, `services/proxy`), a
+//! database's members found by owner references, and Pod Security warnings in a plan.
 //!
 //! Needs a disposable cluster where the current kubeconfig context is cluster admin
 //! (CONTRIBUTING.md, "Tests"); the admin connection only prepares the namespace and the person.
@@ -40,6 +40,9 @@ mod files;
 #[cfg(test)]
 #[path = "kubernetes/owners.rs"]
 mod owners;
+#[cfg(test)]
+#[path = "kubernetes/pod_security.rs"]
+mod pod_security;
 #[cfg(test)]
 #[path = "kubernetes/project_deletion.rs"]
 mod project_deletion;

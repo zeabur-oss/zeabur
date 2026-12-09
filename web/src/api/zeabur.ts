@@ -1954,6 +1954,9 @@ export type Change =
       op: "buildLimits"
     }
   | {
+      op: "warnRestricted"
+    }
+  | {
       /** The command, run by `/bin/sh -c`. */
       command: string
       /** What happens when a run is due while the last one still runs. */
@@ -10358,8 +10361,9 @@ export const ServiceRole = {
 } as const
 
 /**
- * The user and groups a workload's pods run as: its first container's security context, else
- * the pod's. An absent user or group is the image's.
+ * The user and groups a workload's pods run as, and whether the kubelet checks that the user is
+ * not root: its first container's security context, else the pod's. An absent user or group is
+ * the image's.
  */
 export type RunAs = {
   /**
@@ -10372,6 +10376,11 @@ export type RunAs = {
    * @nullable
    */
   group?: number | null
+  /**
+   * `runAsNonRoot`: the kubelet refuses to start a container whose user is root.
+   * @nullable
+   */
+  nonRoot?: boolean | null
   /**
    * `runAsUser`.
    * @nullable
@@ -10426,7 +10435,6 @@ export type Service = WorkloadSummary & {
   /** Its resource name, `projects/<project>/services/<kind>/<name>`; see [`crate::id`]. */
   id: string
   imageUpdates?: ImageUpdates | null
-  podSecurity?: PodSecurityLevel | null
   /** Its pods, sorted by name. */
   pods: PodSummary[]
   /** What it does for the project; see [`Service::role_now`]. */

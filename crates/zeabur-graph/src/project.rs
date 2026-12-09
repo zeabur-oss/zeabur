@@ -3,7 +3,8 @@
 use std::collections::BTreeMap;
 
 use k8s_openapi::api::core::v1::{
-    ConfigMap, PersistentVolumeClaim, Probe, ResourceRequirements, Secret, Service as KubeService,
+    ConfigMap, PersistentVolumeClaim, PodSpec, Probe, ResourceRequirements, Secret,
+    Service as KubeService,
 };
 use k8s_openapi::api::networking::v1::Ingress;
 use k8s_openapi::apimachinery::pkg::api::resource::Quantity;
@@ -18,8 +19,8 @@ use zeabur_model::kernel::names::public_port_of;
 use zeabur_model::{
     Attribution, Container, ContainerResources, Endpoint, NamespaceAttribution, ObjectReference,
     OpenedPort, PageServer, ProbeHandler, ProbeSummary, Probes, Project, Provenance, Resource,
-    ResourceKind, ResourceList, Route, RouteMiddleware, RouteRule, RouteTls, Service, ServiceRole,
-    WorkloadRef, WorkloadSelector,
+    ResourceKind, ResourceList, Route, RouteMiddleware, RouteRule, RouteTls, RunAs, Service,
+    ServiceRole, WorkloadRef, WorkloadSelector,
 };
 
 use crate::attribution::{attribution_of, ingress_backends, relations_of};
@@ -187,6 +188,29 @@ impl<'a> Index<'a> {
         out.dedup();
         out
     }
+}
+
+/// The user and groups `spec`'s pods run as, and whether the kubelet checks that it is not root:
+/// its first container's security context, else the pod's; `None` when it sets none.
+fn run_as(spec: &PodSpec) -> Option<RunAs> {
+    let pod = spec.security_context.as_ref();
+    let container = spec
+        .containers
+        .first()
+        .and_then(|c| c.security_context.as_ref());
+    let run_as = RunAs {
+        user: container
+            .and_then(|c| c.run_as_user)
+            .or_else(|| pod.and_then(|p| p.run_as_user)),
+        group: container
+            .and_then(|c| c.run_as_group)
+            .or_else(|| pod.and_then(|p| p.run_as_group)),
+        fs_group: pod.and_then(|p| p.fs_group),
+        non_root: container
+            .and_then(|c| c.run_as_non_root)
+            .or_else(|| pod.and_then(|p| p.run_as_non_root)),
+    };
+    (run_as != RunAs::default()).then_some(run_as)
 }
 
 /// A Kubernetes Service as an endpoint, as [`project`] lists it. It reads the Service alone, so
@@ -570,8 +594,7 @@ fn service(
             .as_ref()
             .and_then(zeabur_model::ConfigReload::from_annotations),
         image_updates: None,
-        pod_security: workload.pod_spec().map(crate::pod_security::level),
-        run_as: workload.pod_spec().and_then(crate::pod_security::run_as),
+        run_as: workload.pod_spec().and_then(run_as),
         selector: workload.selector().map(|selector| WorkloadSelector {
             match_labels: selector.match_labels.clone().unwrap_or_default(),
             expressions: selector
@@ -755,4 +778,36 @@ fn resources(snapshot: &Snapshot, attribution: &NamespaceAttribution) -> Vec<Res
     }
     out.sort_by(|a, b| (a.kind, &a.name).cmp(&(b.kind, &b.name)));
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use k8s_openapi::api::core::v1::PodSpec;
+    use serde_json::json;
+    use zeabur_model::RunAs;
+
+    use super::run_as;
+
+    #[test]
+    fn a_container_user_wins_over_the_pod_and_the_groups_come_along() {
+        let spec: PodSpec = serde_json::from_value(json!({
+            "securityContext": {"runAsUser": 1000, "fsGroup": 1000, "runAsNonRoot": true},
+            "containers": [{"name": "app", "image": "app", "securityContext": {
+                "runAsUser": 1001, "runAsGroup": 1002}}]
+        }))
+        .unwrap();
+        assert_eq!(
+            run_as(&spec),
+            Some(RunAs {
+                user: Some(1001),
+                group: Some(1002),
+                fs_group: Some(1000),
+                non_root: Some(true),
+            })
+        );
+        let plain: PodSpec =
+            serde_json::from_value(json!({"containers": [{"name": "app", "image": "app"}]}))
+                .unwrap();
+        assert_eq!(run_as(&plain), None);
+    }
 }

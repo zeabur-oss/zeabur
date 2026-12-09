@@ -66,6 +66,12 @@ export const fixTemplates: Record<string, FixTemplate> = {
     if (changes.length === 0) return undefined
     return { title: t("fix.isolateProject", project.namespace), changes }
   },
+  // The label that has kube-apiserver warn about what falls short of Strict, on the project's
+  // Namespace.
+  "podSecurity.warnRestricted": (_gap, project, t) => ({
+    title: t("fix.warnRestricted", project.namespace),
+    changes: [{ op: "warnRestricted" }],
+  }),
   "probes.readiness": (gap, _project, t) => {
     const found = valuesOf(gap, "tcpReadiness")
     if (!found) return undefined

@@ -505,6 +505,11 @@ pub enum Change {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         build_cpu: Option<String>,
     },
+    /// Have kube-apiserver warn when a workload of the project breaks the Pod Security
+    /// `restricted` level: add the Namespace's `pod-security.kubernetes.io/warn: restricted`
+    /// label. A plan's dry run then returns that warning. Refused when the Namespace has a warn
+    /// label.
+    WarnRestricted,
     /// Make a scheduled task from a service: a CronJob that runs a command in a copy of one of
     /// its containers (see the `tasks` module).
     #[serde(rename_all = "camelCase")]
@@ -734,9 +739,11 @@ impl Change {
             | Self::ScheduleTask { .. }
             | Self::RunTask { .. }
             | Self::EditTask { .. } => PlanClass::Objects,
-            Self::Adopt | Self::Unadopt | Self::Details { .. } | Self::BuildLimits { .. } => {
-                PlanClass::Namespace
-            }
+            Self::Adopt
+            | Self::Unadopt
+            | Self::Details { .. }
+            | Self::BuildLimits { .. }
+            | Self::WarnRestricted => PlanClass::Namespace,
             Self::CreateProject { .. } => PlanClass::CreateProject,
             Self::DeleteProject => PlanClass::DeleteProject,
             Self::ForceDeleteProject => PlanClass::ForceDeleteProject,
@@ -834,6 +841,7 @@ impl Change {
             | Self::ForceDeleteProject
             | Self::CreateProject { .. }
             | Self::Details { .. }
+            | Self::WarnRestricted
             | Self::ScheduleTask { .. }
             | Self::RunTask { .. }
             | Self::EditTask { .. }

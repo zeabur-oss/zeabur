@@ -20,7 +20,6 @@ mod tests {
 
     use serde_json::{Value, json};
     use zeabur_graph::Snapshot;
-    use zeabur_graph::pod_security::level;
     use zeabur_model::{PodSecurityLevel, WorkloadKind, WorkloadRef};
     use zeabur_plan::builds::builds;
     use zeabur_plan::{
@@ -485,20 +484,20 @@ mod tests {
     /// as root, so baseline; a choice wins. The folder and Dockerfile go in the source.
     #[test]
     fn the_security_profile_follows_the_method_unless_chosen() {
-        let level_of = |change: BuiltServiceChange| {
+        let strict = |change: BuiltServiceChange| {
             let plan = planned(change, Some("zot:5000"), None).unwrap();
             let deployment = created(&plan, "Deployment").unwrap();
-            level(&serde_json::from_value(deployment["spec"]["template"]["spec"].clone()).unwrap())
+            deployment["spec"]["template"]["spec"]["securityContext"]["runAsNonRoot"] == true
         };
-        assert_eq!(level_of(service()), PodSecurityLevel::Restricted);
+        assert!(strict(service()));
         let mut docker = service();
         docker.build.method = BuildMethod::Dockerfile;
         docker.build.directory = Some("./apps/web/".to_owned());
         docker.build.dockerfile = Some("docker/Dockerfile.prod".to_owned());
-        assert_eq!(level_of(docker.clone()), PodSecurityLevel::Baseline);
+        assert!(!strict(docker.clone()));
         docker.security = Some(PodSecurityLevel::Restricted);
         docker.size = Some(ServiceSize::Large);
-        assert_eq!(level_of(docker.clone()), PodSecurityLevel::Restricted);
+        assert!(strict(docker.clone()));
         let build = created(&planned(docker, Some("zot:5000"), None).unwrap(), "Build").unwrap();
         assert_eq!(
             build["spec"]["source"],
@@ -550,9 +549,9 @@ mod tests {
         let plan = planned(change, Some("zot:5000"), None).unwrap();
         let deployment = created(&plan, "Deployment").unwrap();
         let pod = &deployment["spec"]["template"]["spec"];
-        assert_eq!(
-            level(&serde_json::from_value(pod.clone()).unwrap()),
-            PodSecurityLevel::Baseline
+        assert!(
+            pod["securityContext"].get("runAsNonRoot").is_none(),
+            "{pod}"
         );
         assert_eq!(
             pod["containers"][0]["securityContext"]["allowPrivilegeEscalation"],

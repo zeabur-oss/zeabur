@@ -1465,6 +1465,7 @@ export const en = {
   "action.openDebugTerminal": "Open debug terminal",
   "action.openToolsTerminal": "Open kubectl terminal",
   "action.saveDetails": "Save details",
+  "action.addLabel": "Add label",
   "action.saveGroup": "Save groups",
   "action.saveBuildLimits": "Save build limits",
   "title.adopt": (ns: string) => `Use the existing namespace ${ns}`,
@@ -1501,6 +1502,8 @@ export const en = {
   "confirm.labelVolume": (claim: string) =>
     `Adds a label and an annotation to ${claim} so that only its own schedule backs it up. Nothing restarts.`,
   "confirm.details": "Saves the name, description, and icon on the namespace.",
+  "confirm.warnRestricted":
+    "Adds the label pod-security.kubernetes.io/warn: restricted to the namespace. Services keep running. Reviews of later changes list what falls short of Strict.",
   "confirm.buildLimits":
     "Saves the build memory and CPU on the namespace. Builds that start after this use them.",
   "access.title": (ns: string) => `You can't change ${ns}`,
@@ -1944,14 +1947,12 @@ export const en = {
     "What the service's containers may do. Compatible runs any image; Strict suits an image that runs as a numeric non-root user.",
   "security.profile.restricted": "Strict",
   "security.profile.baseline": "Compatible",
-  "security.profile.privileged": "Unrestricted",
   "security.about.restricted":
     "Runs as a non-root user and can't gain privileges. An image that runs as root, such as nginx:latest, won't start; use an unprivileged one, such as nginxinc/nginx-unprivileged.",
   "security.aboutBuilt":
     "Runs as a non-root user and can't gain privileges. Railpack builds run as user 1000; a Dockerfile needs a numeric user other than root, such as USER 1000.",
   "security.about.baseline": "May run as root, but still can't reach the host or gain privileges.",
-  "security.about.privileged":
-    "Its settings ask for more than Compatible allows, such as reaching the host; they were set outside Zeabur. Edit its YAML to change them.",
+  "security.use": (profile: string) => `Use ${profile}`,
   "security.picked.restricted": (user: string) =>
     `The image runs as user ${user}, so Zeabur chose Strict.`,
   "security.picked.baseline":
@@ -2383,6 +2384,7 @@ export const en = {
   "fix.readiness": (container: string) => `Add a traffic check to ${container}`,
   "fix.addVolume": (container: string, path: string) => `Keep ${path} of ${container} on a volume`,
   "fix.isolateProject": (project: string) => `Isolate the services of ${project}`,
+  "fix.warnRestricted": (project: string) => `Add the warn label to ${project}`,
   "gap.unreadable": "Some checks need rights you don't have.",
   "reach.title": "Connection rules",
   "reach.addPolicy": "Add rule",

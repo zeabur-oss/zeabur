@@ -239,6 +239,8 @@ export const serverZhCn = {
     `Ingress ${p.ingress ?? ""} 使用 ${p.class ?? ""}，此类别的控制器已停止维护。`,
   "sentence.gap.projectWithoutNetworkPolicy": (p: P) =>
     `项目 ${p.namespace ?? ""} 没有 NetworkPolicy ${p.policy ?? ""}，集群中任何副本都能连接到此项目的服务。`,
+  "sentence.gap.podSecurityWarn": (p: P) =>
+    `项目 ${p.namespace ?? ""} 没有 Pod Security 的 warn 标签，Zeabur 无法指出哪些服务达不到“严格”。`,
   "sentence.gap.retiredIngressController": (p: P) =>
     `IngressClass ${p.class ?? ""} 的控制器 ${p.controller ?? ""} 已停止维护。`,
   "sentence.gap.danglingRoute.noService": (p: P) =>

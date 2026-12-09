@@ -1349,6 +1349,7 @@ export const zhCN: Messages = {
   "action.openDebugTerminal": "打开调试终端",
   "action.openToolsTerminal": "打开 kubectl 终端",
   "action.saveDetails": "保存详细信息",
+  "action.addLabel": "加上标签",
   "action.saveGroup": "保存分组",
   "action.saveBuildLimits": "保存构建上限",
   "title.adopt": (ns) => `使用已有的 Namespace ${ns}`,
@@ -1384,6 +1385,8 @@ export const zhCN: Messages = {
   "confirm.labelVolume": (claim) =>
     `给 ${claim} 加上标签和注解，之后只按此卷自己的定时备份，不会重启任何服务。`,
   "confirm.details": "把名称、描述和图标保存到 Namespace 上。",
+  "confirm.warnRestricted":
+    "为此 Namespace 加上 pod-security.kubernetes.io/warn: restricted 标签。服务照常运行，之后检查变更时会列出达不到“严格”的地方。",
   "confirm.buildLimits": "把构建内存和 CPU 保存到 Namespace 上。之后开始的构建会应用。",
   "access.title": (ns) => `无法更改 ${ns}`,
   "access.you": "<你的用户名>",
@@ -1777,14 +1780,12 @@ export const zhCN: Messages = {
     "服务的容器能做哪些事。“兼容”能运行任何镜像；镜像以数字指定非 root 用户时，适合“严格”。",
   "security.profile.restricted": "严格",
   "security.profile.baseline": "兼容",
-  "security.profile.privileged": "不受限",
   "security.about.restricted":
     "以非 root 用户运行，且无法提升权限。以 root 运行的镜像（例如 nginx:latest）无法启动，请改用不需要 root 的版本，例如 nginxinc/nginx-unprivileged。",
   "security.aboutBuilt":
     "以非 root 用户运行，且无法提升权限。Railpack 构建的镜像以用户 1000 运行。Dockerfile 需要用数字指定非 root 用户，例如 USER 1000。",
   "security.about.baseline": "允许以 root 运行，但仍无法访问主机或提升权限。",
-  "security.about.privileged":
-    "此服务有超出“兼容”范围的设置（例如访问主机），是在 Zeabur 以外设置的。要更改请编辑 YAML。",
+  "security.use": (profile) => `改用“${profile}”`,
   "security.picked.restricted": (user) => `镜像以用户 ${user} 运行，所以 Zeabur 选择了“严格”。`,
   "security.picked.baseline": "镜像以 root 运行，或用名称指定用户，所以 Zeabur 选择了“兼容”。",
   "security.projectRestricted":
@@ -2182,6 +2183,7 @@ export const zhCN: Messages = {
   "fix.readiness": (container: string) => `为 ${container} 添加就绪检查`,
   "fix.addVolume": (container, path) => `把 ${container} 的 ${path} 存到卷上`,
   "fix.isolateProject": (project: string) => `隔离 ${project} 的服务`,
+  "fix.warnRestricted": (project: string) => `为 ${project} 加上 warn 标签`,
   "gap.unreadable": "部分检查需要你没有的权限。",
   "reach.title": "连接规则",
   "reach.addPolicy": "添加规则",

@@ -698,6 +698,7 @@ impl<'a> Planner<'a> {
                 build_memory,
                 build_cpu,
             } => self.build_limits(build_memory.as_deref(), build_cpu.as_deref()),
+            Change::WarnRestricted => self.warn_restricted(),
             Change::ScheduleTask {
                 from,
                 container,

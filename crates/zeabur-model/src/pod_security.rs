@@ -5,8 +5,9 @@
 
 use serde::{Deserialize, Serialize};
 
-/// The user and groups a workload's pods run as: its first container's security context, else
-/// the pod's. An absent user or group is the image's.
+/// The user and groups a workload's pods run as, and whether the kubelet checks that the user is
+/// not root: its first container's security context, else the pod's. An absent user or group is
+/// the image's.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(rename_all = "camelCase")]
@@ -20,6 +21,9 @@ pub struct RunAs {
     /// The pod's `fsGroup`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fs_group: Option<i64>,
+    /// `runAsNonRoot`: the kubelet refuses to start a container whose user is root.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub non_root: Option<bool>,
 }
 
 /// A Pod Security Standards level, from the least to the most restrictive.

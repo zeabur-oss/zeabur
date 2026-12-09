@@ -1,5 +1,6 @@
 //! Pod Security: a service's profile writes or removes the restricted settings on its pod
-//! template.
+//! template. Whether the template then meets the level is kube-apiserver's answer to the dry run
+//! (`tests/kubernetes`), not checked here.
 
 #![allow(
     clippy::disallowed_types,
@@ -11,7 +12,6 @@
 mod tests {
     use serde_json::{Value, from_value, json};
     use zeabur_graph::Snapshot;
-    use zeabur_graph::pod_security::level;
     use zeabur_model::PodSecurityLevel::{Baseline, Privileged, Restricted};
     use zeabur_model::{PodSecurityLevel, WorkloadKind, WorkloadRef};
     use zeabur_plan::json::apply_patch;
@@ -72,16 +72,15 @@ mod tests {
         after
     }
 
-    fn spec_level(deployment: &Value) -> PodSecurityLevel {
-        level(&from_value(deployment["spec"]["template"]["spec"].clone()).unwrap())
-    }
-
     #[test]
-    fn restricted_makes_the_template_meet_the_level_and_baseline_lets_root_run_again() {
+    fn restricted_writes_the_levels_settings_and_baseline_lets_root_run_again() {
         let stored = nginx();
         let plan = planned(std::slice::from_ref(&stored), vec![profile(Restricted)]).unwrap();
         let strict = written(&plan, &stored, "Deployment");
-        assert_eq!(spec_level(&strict), Restricted);
+        assert_eq!(
+            strict["spec"]["template"]["spec"]["securityContext"],
+            json!({"runAsNonRoot": true, "seccompProfile": {"type": "RuntimeDefault"}})
+        );
         assert_eq!(plan.impact, vec![web()]);
         let container = &strict["spec"]["template"]["spec"]["containers"][0];
         assert_eq!(
@@ -93,11 +92,10 @@ mod tests {
 
         let plan = planned(std::slice::from_ref(&strict), vec![profile(Baseline)]).unwrap();
         let compatible = written(&plan, &strict, "Deployment");
-        assert_eq!(spec_level(&compatible), Baseline);
         let pod = &compatible["spec"]["template"]["spec"];
-        assert!(
-            pod["securityContext"].get("runAsNonRoot").is_none(),
-            "{pod}"
+        assert_eq!(
+            pod["securityContext"],
+            json!({"seccompProfile": {"type": "RuntimeDefault"}})
         );
         assert_eq!(
             pod["containers"][0]["securityContext"],
@@ -106,14 +104,17 @@ mod tests {
     }
 
     #[test]
-    fn restricted_is_refused_where_the_template_itself_asks_for_root() {
+    fn restricted_keeps_what_only_an_edit_changes() {
         let root = deployment(
             "web",
             &json!({"containers": [{"name": "web", "image": "nginx", "securityContext": {"runAsUser": 0}}]}),
         );
-        let refused = planned(&[root], vec![profile(Restricted)]).unwrap_err();
-        assert_eq!(refused.code, "not_restricted");
-        assert!(refused.detail.contains("runAsUser"), "{}", refused.detail);
+        let plan = planned(std::slice::from_ref(&root), vec![profile(Restricted)]).unwrap();
+        let strict = written(&plan, &root, "Deployment");
+        assert_eq!(
+            strict["spec"]["template"]["spec"]["containers"][0]["securityContext"]["runAsUser"],
+            0
+        );
         let privileged = planned(&[nginx()], vec![profile(Privileged)]).unwrap_err();
         assert_eq!(privileged.code, "unknown_profile");
     }
