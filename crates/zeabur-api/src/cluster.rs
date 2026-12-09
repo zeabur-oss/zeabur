@@ -712,7 +712,7 @@ pub(crate) async fn upgrades(
         kubernetes_version: version,
         minor: assessment.minor,
         release: assessment.release,
-        data_copied_at: versions::DATA_AS_OF,
+        data_copied_on: versions::DATA_AS_OF,
         badge,
         attention,
         states: assessment.states,

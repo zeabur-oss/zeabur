@@ -23,7 +23,7 @@ pub struct IdleUse {
     /// Where it was measured: `<distribution>-<profile>-<architecture>-<Kubernetes version>`.
     pub environment: String,
     /// The day it was measured.
-    pub measured_at: Date,
+    pub measured_on: Date,
     /// Each workload's pod.
     pub pods: Vec<MeasuredPod>,
 }
@@ -142,7 +142,7 @@ pub fn idle(measurements: &[Environment]) -> Option<IdleUse> {
         memory_bytes: pods.iter().map(|p| p.memory_bytes).sum(),
         cpu_millicores: pods.iter().map(|p| p.cpu_millicores).sum(),
         environment: environment(measured),
-        measured_at: measured.measured_on.parse().ok()?,
+        measured_on: measured.measured_on.parse().ok()?,
         pods,
     })
 }
@@ -188,7 +188,7 @@ mod tests {
                 memory_bytes: 310 * 1024 * 1024,
                 cpu_millicores: 4,
                 environment: "kind-single-node-amd64-v1.36.4".to_owned(),
-                measured_at: date(2026, 10, 25),
+                measured_on: date(2026, 10, 25),
                 pods: vec![
                     MeasuredPod {
                         workload: "app".to_owned(),
@@ -212,9 +212,9 @@ mod tests {
             run("kind", "amd64", "900Mi", "passed", "2026-11-09"),
         ]);
         let idle = idle(&text).unwrap();
-        assert_eq!(idle.measured_at, date(2026, 11, 10));
+        assert_eq!(idle.measured_on, date(2026, 11, 10));
         assert_eq!(
-            serde_json::to_value(idle.measured_at).unwrap(),
+            serde_json::to_value(idle.measured_on).unwrap(),
             json!("2026-11-10")
         );
     }

@@ -49,10 +49,10 @@ const base = (patch: Partial<Database>): Database =>
     connection: {
       host: "shop-rw.demo.svc",
       port: 5432,
-      secret: "shop-app",
+      secretName: "shop-app",
       passwordKey: "password",
     },
-    app: { username: "app", database: "app", secret: "shop-app", passwordKey: "password" },
+    app: { username: "app", database: "app", secretName: "shop-app", passwordKey: "password" },
     backups: { schedules: [], runs: [], ready: true },
     ...patch,
   }) as Database
@@ -297,7 +297,7 @@ describe("restoring into a new database", () => {
           name: "shop-backups",
           destination: "s3://b/moco/demo/shop",
           endpoint: "https://s3.test",
-          secret: "shop-backups-s3",
+          secretName: "shop-backups-s3",
           inUse: true,
         },
       },
@@ -452,10 +452,10 @@ describe("moving services between the original and the restored database", () =>
       connection: {
         host: `${name}-rs0.demo.svc`,
         port: 27017,
-        secret: `${name}-secrets`,
+        secretName: `${name}-secrets`,
         passwordKey: "p",
       },
-      app: { username: "app", database: "app", secret, passwordKey: "app" },
+      app: { username: "app", database: "app", secretName: secret, passwordKey: "app" },
     })
 
   test("a Secret variable reads the copy's Secret, and a URL its host; others are left alone", () => {

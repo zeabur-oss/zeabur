@@ -150,7 +150,11 @@ export function VariablesTab({
     databaseOfEnv(env, envIn(container), databases)
   const disconnector = usePlanner(project, undefined, true)
   const disconnectNote = (database: Database) =>
-    t("connect.disconnectNote", database.name, database.app?.secret ?? database.connection.secret)
+    t(
+      "connect.disconnectNote",
+      database.name,
+      database.app?.secretName ?? database.connection.secretName,
+    )
   const disconnect = (container: string, name: string) => {
     const found = disconnection(name, envIn(container), databases)
     if (!found) return

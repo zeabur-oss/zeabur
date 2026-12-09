@@ -349,7 +349,7 @@ pub struct Connection {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub username: Option<String>,
     /// The Secret holding the credentials, in the project.
-    pub secret: String,
+    pub secret_name: String,
     /// The Secret's key holding the user name.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub username_key: Option<String>,
@@ -372,7 +372,7 @@ pub struct AppUser {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub database: Option<String>,
     /// The Secret holding its password, in the project.
-    pub secret: String,
+    pub secret_name: String,
     /// The Secret's key holding the password.
     pub password_key: String,
 }
@@ -392,7 +392,7 @@ pub struct Store {
     pub endpoint: Option<String>,
     /// The Secret holding the access keys.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub secret: Option<String>,
+    pub secret_name: Option<String>,
     /// The bucket's region, when the store names one.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub region: Option<String>,
@@ -641,7 +641,7 @@ impl Database {
                 port: 0,
                 database: None,
                 username: None,
-                secret: String::new(),
+                secret_name: String::new(),
                 username_key: None,
                 password_key: String::new(),
                 options: None,

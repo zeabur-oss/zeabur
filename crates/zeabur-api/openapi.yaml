@@ -7425,7 +7425,7 @@ components:
       type: object
       description: The dates of the certificate in a `kubernetes.io/tls` Secret. Never its key.
       required:
-      - secret
+      - secretName
       - notBefore
       - notAfter
       properties:
@@ -7437,7 +7437,7 @@ components:
           type: string
           format: date-time
           description: From when the certificate is valid.
-        secret:
+        secretName:
           type: string
           description: The Secret.
     CertificateSource:
@@ -10721,7 +10721,7 @@ components:
       description: A database user for applications, and the Secret key holding its password.
       required:
       - username
-      - secret
+      - secretName
       - passwordKey
       properties:
         database:
@@ -10734,7 +10734,7 @@ components:
         passwordKey:
           type: string
           description: The Secret's key holding the password.
-        secret:
+        secretName:
           type: string
           description: The Secret holding its password, in the project.
         username:
@@ -10795,7 +10795,7 @@ components:
           - string
           - "null"
           description: How long backups are kept, as the provider writes it (`30d`, or a count).
-        secret:
+        secretName:
           type:
           - string
           - "null"
@@ -10855,7 +10855,7 @@ components:
       required:
       - host
       - port
-      - secret
+      - secretName
       - passwordKey
       properties:
         database:
@@ -10879,7 +10879,7 @@ components:
           format: int32
           description: The port.
           minimum: 0
-        secret:
+        secretName:
           type: string
           description: The Secret holding the credentials, in the project.
         username:
@@ -13306,7 +13306,7 @@ components:
       - memoryBytes
       - cpuMillicores
       - environment
-      - measuredAt
+      - measuredOn
       - pods
       properties:
         cpuMillicores:
@@ -13317,7 +13317,7 @@ components:
         environment:
           type: string
           description: "Where it was measured: `<distribution>-<profile>-<architecture>-<Kubernetes version>`."
-        measuredAt:
+        measuredOn:
           type: string
           format: date
           description: The day it was measured.
@@ -19772,22 +19772,22 @@ components:
       description: One Kubernetes minor release and its support window. Dates are `YYYY-MM-DD`.
       required:
       - minor
-      - releasedAt
-      - maintenanceStartsAt
-      - endOfLifeAt
+      - releasedOn
+      - maintenanceStartsOn
+      - endOfLifeOn
       properties:
-        endOfLifeAt:
+        endOfLifeOn:
           type: string
           format: date
           description: The last day it gets patches.
-        maintenanceStartsAt:
+        maintenanceStartsOn:
           type: string
           format: date
           description: From this day only critical fixes are made ("maintenance mode").
         minor:
           type: string
           description: "`1.34`."
-        releasedAt:
+        releasedOn:
           type: string
           format: date
           description: Its first release.
@@ -20631,7 +20631,7 @@ components:
         host:
           type: string
           description: The host.
-        secret:
+        secretName:
           type:
           - string
           - "null"
@@ -23093,7 +23093,7 @@ components:
       required:
       - id
       - kubernetesVersion
-      - dataCopiedAt
+      - dataCopiedOn
       - states
       - attention
       - skew
@@ -23111,7 +23111,7 @@ components:
           - $ref: "#/components/schemas/UpgradeFinding"
             description: "The one state the cluster's header and Home show: the most severe that shows."
           - type: "null"
-        dataCopiedAt:
+        dataCopiedOn:
           type: string
           format: date
           description: When the bundled table was copied from the Kubernetes schedule.
@@ -24415,7 +24415,7 @@ components:
         name:
           type: string
           description: The name.
-        secret:
+        secretName:
           type:
           - string
           - "null"

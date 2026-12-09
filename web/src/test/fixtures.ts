@@ -198,7 +198,7 @@ export const database = (over: Partial<Schemas.Database> = {}): Schemas.Database
   apiVersion: "postgresql.cnpg.io/v1",
   backups: { ready: false, runs: [], schedules: [] },
   claims: [],
-  connection: { host: "pg-rw.shop.svc", passwordKey: "password", port: 5432, secret: "pg-app" },
+  connection: { host: "pg-rw.shop.svc", passwordKey: "password", port: 5432, secretName: "pg-app" },
   engine: "postgresql",
   kind: "Cluster",
   members: 1,

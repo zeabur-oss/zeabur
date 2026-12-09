@@ -114,7 +114,7 @@ fn s3_store(name: &str, storage: &Storage, enabled: bool, retention: Option<Stri
         name: name.to_owned(),
         destination,
         endpoint: filled(s3.endpoint_url.as_ref()),
-        secret: filled(s3.credentials_secret.as_ref()),
+        secret_name: filled(s3.credentials_secret.as_ref()),
         region: filled(s3.region.as_ref()),
         retention,
         in_use: enabled,
@@ -287,7 +287,7 @@ fn app_user(users: &[User], name: &str) -> Option<AppUser> {
     Some(AppUser {
         username,
         database,
-        secret,
+        secret_name: secret,
         password_key,
     })
 }
@@ -379,7 +379,7 @@ pub fn database(
             port: 27017,
             database: Some("admin".to_owned()),
             username: None,
-            secret,
+            secret_name: secret,
             username_key: Some("MONGODB_DATABASE_ADMIN_USER".to_owned()),
             password_key: "MONGODB_DATABASE_ADMIN_PASSWORD".to_owned(),
             options: Some(format!("replicaSet={rs}")),
@@ -471,7 +471,7 @@ mod tests {
         assert_eq!((db.members, db.ready), (1, 1));
         assert_eq!(db.storage_class.as_deref(), Some("local-path"));
         assert_eq!(db.connection.host, "mongo-rs0.shop.svc");
-        assert_eq!(db.connection.secret, "percona-server-mongodb-users");
+        assert_eq!(db.connection.secret_name, "percona-server-mongodb-users");
         let store = db.backups.store.unwrap();
         assert_eq!(store.destination.as_deref(), Some("s3://b/shop"));
         assert_eq!(store.retention.as_deref(), Some("7"));
@@ -507,7 +507,7 @@ mod tests {
             None,
         );
         assert_eq!(
-            database("shop", &cluster, &[]).connection.secret,
+            database("shop", &cluster, &[]).connection.secret_name,
             "mongo-secrets"
         );
     }
@@ -549,14 +549,14 @@ mod tests {
             ("app", Some("app"))
         );
         assert_eq!(
-            (app.secret.as_str(), app.password_key.as_str()),
+            (app.secret_name.as_str(), app.password_key.as_str()),
             ("mongo-custom-user-secret", "app")
         );
         let own = with(json!([{"name": "shop", "db": "shop", "roles": [],
             "passwordSecretRef": {"name": "shop-login", "key": "pw"}}]))
         .unwrap();
         assert_eq!(
-            (own.secret.as_str(), own.password_key.as_str()),
+            (own.secret_name.as_str(), own.password_key.as_str()),
             ("shop-login", "pw")
         );
     }

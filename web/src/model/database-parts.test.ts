@@ -23,7 +23,7 @@ const mongo = {
   app: {
     username: "app",
     database: "app",
-    secret: "mongo-custom-user-secret",
+    secretName: "mongo-custom-user-secret",
     passwordKey: "app",
   },
 } as Database
@@ -39,7 +39,7 @@ const pg = {
   app: {
     username: "app",
     database: "app",
-    secret: "pg-app",
+    secretName: "pg-app",
     passwordKey: "password",
   },
 } as Database

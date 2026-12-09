@@ -95,7 +95,7 @@ export function databaseEdges(project: Project, databases: Database[]): Edge[] {
     })
   }
   for (const database of databases) {
-    const secret = database.app?.secret
+    const secret = database.app?.secretName
     if (!secret) continue
     for (const service of project.services) {
       if (databaseOwner(service, owners) || !connected(service, database)) continue

@@ -184,11 +184,11 @@ export function eolItem(
   t: Translate,
   date: (date: string) => string,
   upgrades?: Pick<Schemas.Upgrades, "minor" | "attention"> & {
-    release?: Pick<Schemas.Release, "endOfLifeAt"> | null
+    release?: Pick<Schemas.Release, "endOfLifeOn"> | null
   },
 ): ClusterItem | undefined {
   const minor = upgrades?.minor ?? ""
-  const eol = upgrades?.release?.endOfLifeAt
+  const eol = upgrades?.release?.endOfLifeOn
   const finding = upgrades?.attention.find(
     (f) => f.state === "end-of-life" || (f.state === "maintenance" && eol),
   )

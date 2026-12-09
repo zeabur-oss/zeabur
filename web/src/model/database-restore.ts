@@ -198,7 +198,7 @@ function restoreMysql({ source, point, name, project, spec, store, object, copie
     jobConfig: {
       serviceAccountName: account,
       bucketConfig: { bucketName: bucket, ...endpoint, usePathStyle: true },
-      envFrom: [{ secretRef: { name: store?.secret ?? `${source.name}-backups-s3` } }],
+      envFrom: [{ secretRef: { name: store?.secretName ?? `${source.name}-backups-s3` } }],
       ...MOCO_JOB_RESOURCES,
       workVolume: {
         ephemeral: {
@@ -314,8 +314,8 @@ type Env = Target["containers"][number]["env"][number]
 
 /** The Secret of `to` that matches the one of `from` that `secret` names. */
 function matchingSecret(secret: string, from: Repoint, to: Repoint) {
-  if (secret === from.app?.secret) return to.app?.secret
-  if (secret === from.connection.secret) return to.connection.secret
+  if (secret === from.app?.secretName) return to.app?.secretName
+  if (secret === from.connection.secretName) return to.connection.secretName
   return undefined
 }
 

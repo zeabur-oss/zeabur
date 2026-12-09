@@ -136,7 +136,7 @@ pub fn database(namespace: &str, store: &DynamicObject) -> Result<Database, NotR
             port: 6379,
             database: None,
             username: None,
-            secret: password.0.clone().unwrap_or_default(),
+            secret_name: password.0.clone().unwrap_or_default(),
             username_key: None,
             password_key: password.1.clone(),
             options: None,
@@ -144,7 +144,7 @@ pub fn database(namespace: &str, store: &DynamicObject) -> Result<Database, NotR
         app: password.0.map(|secret| AppUser {
             username: "default".to_owned(),
             database: None,
-            secret,
+            secret_name: secret,
             password_key: password.1,
         }),
         backups: Backups::default(),
@@ -203,7 +203,7 @@ mod tests {
         );
         assert_eq!((db.state, db.ready), (State::Ready, 2));
         assert_eq!(db.version.as_deref(), Some("1.34.1"));
-        assert_eq!(db.connection.secret, "cache-auth");
+        assert_eq!(db.connection.secret_name, "cache-auth");
         assert!(db.backups.store.is_none());
     }
 

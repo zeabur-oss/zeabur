@@ -226,7 +226,7 @@ pub struct RouteTls {
     /// The `kubernetes.io/tls` Secret; absent when the entry names none and the controller's
     /// default certificate serves the host.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub secret: Option<String>,
+    pub secret_name: Option<String>,
 }
 
 /// A Traefik `Middleware` an Ingress lists.

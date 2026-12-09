@@ -301,7 +301,7 @@ function Credentials({
   accessKey?: string | null
 }) {
   const t = useT()
-  const revealed = useReveal(project, c.secret)
+  const revealed = useReveal(project, c.secretName)
   const values = revealed.secret?.values
   const endpoint = `http://${c.host}:${c.port}`
   const id = accessKey ?? (c.usernameKey ? values?.[c.usernameKey]?.value : undefined)
@@ -331,7 +331,7 @@ function Credentials({
         />
       </CardRows>
       {revealed.secret?.problem ? (
-        <Problem problem={revealed.secret.problem} what={c.secret} />
+        <Problem problem={revealed.secret.problem} what={c.secretName} />
       ) : null}
     </>
   )

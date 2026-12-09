@@ -141,7 +141,7 @@ fn app_user(meta: &ObjectMeta) -> Option<AppUser> {
     Some(AppUser {
         username: database.clone(),
         database: Some(database.clone()),
-        secret: annotations.get(APP_SECRET)?.clone(),
+        secret_name: annotations.get(APP_SECRET)?.clone(),
         password_key: "password".to_owned(),
     })
 }
@@ -272,7 +272,7 @@ fn backups_of(
             .and_then(|p| p.bucket.as_ref())
             .map(|bucket| format!("s3://{bucket}/moco/{namespace}/{name}")),
         endpoint: policy.and_then(|p| p.endpoint.clone()),
-        secret: policy.and_then(|p| p.secret.clone()),
+        secret_name: policy.and_then(|p| p.secret.clone()),
         region: None,
         retention: None,
         in_use: named.is_some() && policy.is_some(),
@@ -396,7 +396,7 @@ pub fn database(
     let app = app_user(&object.metadata).unwrap_or_else(|| AppUser {
         username: WRITABLE.to_owned(),
         database: None,
-        secret: format!("moco-{name}"),
+        secret_name: format!("moco-{name}"),
         password_key: WRITABLE_KEY.to_owned(),
     });
     Ok(Database {
@@ -443,7 +443,7 @@ pub fn database(
             port: 3306,
             database: app.database.clone(),
             username: Some(app.username.clone()),
-            secret: app.secret.clone(),
+            secret_name: app.secret_name.clone(),
             username_key: None,
             password_key: app.password_key.clone(),
             options: None,
@@ -591,7 +591,7 @@ mod tests {
         assert_eq!(db.app.as_ref().and_then(|a| a.database.as_deref()), None);
         let store = db.backups.store.unwrap();
         assert_eq!(store.destination.as_deref(), Some("s3://b/moco/shop/mysql"));
-        assert_eq!(store.secret.as_deref(), Some("mysql-backups-s3"));
+        assert_eq!(store.secret_name.as_deref(), Some("mysql-backups-s3"));
         assert_eq!(db.backups.schedules[0].cron, "0 3 * * *");
         let runs: Vec<_> = db
             .backups
@@ -689,7 +689,7 @@ mod tests {
         assert_eq!(done.state, State::Ready);
         assert_eq!(done.connection.username.as_deref(), Some("app"));
         assert_eq!(done.connection.database.as_deref(), Some("app"));
-        assert_eq!(done.connection.secret, "mysql-app");
+        assert_eq!(done.connection.secret_name, "mysql-app");
         assert_eq!(done.connection.password_key, "password");
     }
 
@@ -711,7 +711,7 @@ mod tests {
         let backups = database("shop", &off, &[policy], &[]).backups;
         let store = backups.store.unwrap();
         assert_eq!(store.name, "mysql-backups");
-        assert_eq!(store.secret.as_deref(), Some("mysql-backups-s3"));
+        assert_eq!(store.secret_name.as_deref(), Some("mysql-backups-s3"));
         assert!(!store.in_use);
         assert!(backups.schedules[0].paused);
     }

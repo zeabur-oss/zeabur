@@ -3096,7 +3096,7 @@ export type IdleUse = {
   /** Where it was measured: `<distribution>-<profile>-<architecture>-<Kubernetes version>`. */
   environment: string
   /** The day it was measured. */
-  measuredAt: string
+  measuredOn: string
   /**
    * The pods' working set in bytes.
    * @minimum 0
@@ -3371,7 +3371,7 @@ export type CertificateDates = {
   /** From when the certificate is valid. */
   notBefore: string
   /** The Secret. */
-  secret: string
+  secretName: string
 }
 
 /**
@@ -6010,7 +6010,7 @@ export type DatabaseAppUser = {
   /** The Secret's key holding the password. */
   passwordKey: string
   /** The Secret holding its password, in the project. */
-  secret: string
+  secretName: string
   /** The user name. */
   username: string
 }
@@ -6083,7 +6083,7 @@ export type DatabaseBackupStore = {
    * The Secret holding the access keys.
    * @nullable
    */
-  secret?: string | null
+  secretName?: string | null
 }
 
 /**
@@ -6133,7 +6133,7 @@ export type DatabaseConnection = {
    */
   port: number
   /** The Secret holding the credentials, in the project. */
-  secret: string
+  secretName: string
   /**
    * The user name, when the spec says it.
    * @nullable
@@ -10260,7 +10260,7 @@ export type RouteTls = {
    * default certificate serves the host.
    * @nullable
    */
-  secret?: string | null
+  secretName?: string | null
 }
 
 /**
@@ -10597,7 +10597,7 @@ export type ZeaburBuilderEnv = {
    * The Secret the value comes from; none for a literal value.
    * @nullable
    */
-  secret?: string | null
+  secretName?: string | null
 }
 
 /**
@@ -11551,13 +11551,13 @@ export const ReadmeLanguage = {
  */
 export type Release = {
   /** The last day it gets patches. */
-  endOfLifeAt: string
+  endOfLifeOn: string
   /** From this day only critical fixes are made ("maintenance mode"). */
-  maintenanceStartsAt: string
+  maintenanceStartsOn: string
   /** `1.34`. */
   minor: string
   /** Its first release. */
-  releasedAt: string
+  releasedOn: string
 }
 
 /**
@@ -12569,7 +12569,7 @@ export type Upgrades = {
   attention: UpgradeFinding[]
   badge?: UpgradeFinding | null
   /** When the bundled table was copied from the Kubernetes schedule. */
-  dataCopiedAt: string
+  dataCopiedOn: string
   /**
    * `k3s`, `rke2` or `kubesolo`, when the version names one.
    * @nullable
