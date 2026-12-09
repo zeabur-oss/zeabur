@@ -3757,8 +3757,8 @@ dependencies = [
 
 [[package]]
 name = "zeabur-identity-api"
-version = "0.3.8"
-source = "git+https://github.com/zeabur-oss/identity?tag=v0.3.8#9b1b3ccf5363c93a0afe01ec869ed63c58a04c12"
+version = "0.3.9"
+source = "git+https://github.com/zeabur-oss/identity?tag=v0.3.9#ddf223444335e0a26cb4e7805003993b13d574b5"
 dependencies = [
  "aws-lc-rs",
  "k8s-openapi",
