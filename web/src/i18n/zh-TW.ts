@@ -1259,6 +1259,9 @@ export const zhTW: Messages = {
     selected
       ? `${name} 無法在此叢集的 ${others} 節點上執行，副本只會排程到其他節點。`
       : `${name} 無法在此叢集的 ${others} 節點上執行，而且 ${name} 的 chart 沒有依架構挑選節點，副本可能排程到這些節點而無法啟動。`,
+  "components.restarts": (name) =>
+    `${name} 會把這些資料庫換成新的映像檔。每個資料庫都會重新啟動，一次一個成員。`,
+  "components.restartStops": "只有一個成員，會短暫停止",
   "components.unchanged": (name) =>
     `${name} 不是 Zeabur 安裝或設定的，所以 Zeabur 不會改動它。要讓兩者一起運作，請自行將下列幾行加入 ${name} 的 Helm values。`,
   "components.conflicts":
@@ -3011,6 +3014,9 @@ export const zhTW: Messages = {
   "db.settings": "資料庫設定",
   "db.computeHint": "副本數量，以及每個副本取得的 CPU 和記憶體。",
   "db.customSize": "目前使用物件中手動設定的值，選擇規格後會取代。",
+  "db.componentUnfinished": (name) => `${name} 還沒裝完，新的資料庫會無法啟動。請先套用它的變更。`,
+  "db.openComponent": (name) => `開啟 ${name}`,
+  "db.noTemplate": (engine) => `Zeabur 還讀不到 Zeabur Catalog 裡的 ${engine} 範本，請稍後再試。`,
   "db.storage.invalid": "請輸入大小，例如 10 GiB。",
   "db.storage.shrink": (current: string) => `只能擴充，不能小於 ${current}。`,
   "db.storage.operatorFixed": (engine) =>

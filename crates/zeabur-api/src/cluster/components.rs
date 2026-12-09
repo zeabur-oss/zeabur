@@ -89,10 +89,13 @@ use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_kube::k8s_openapi::{ByteString, Resource as _};
 use zeabur_kube::{
-    Cluster, ClusterError, ClusterExt, DynamicObject, ObjectTarget, Preconditions, ResourceRef,
-    ServedResource, WriteBody, WriteRequest, Written,
+    Cluster, ClusterError, ClusterExt, ClusterFacts, DynamicObject, ObjectTarget, Preconditions,
+    ResourceRef, ServedResource, WriteBody, WriteRequest, Written,
 };
 use zeabur_model::PodSecurityLevel;
+use zeabur_modules::cloudnative_pg::crd::ClusterImageCatalog;
+use zeabur_modules::cloudnative_pg::{CLUSTER_IMAGE_CATALOGS, CLUSTERS, Rollout, rollouts};
+use zeabur_modules::try_parsed;
 
 use super::catalog::Catalog;
 use super::node_shells::require_admin;
@@ -363,6 +366,37 @@ pub enum ComponentWarning {
         /// it does not run on.
         selected: bool,
     },
+    /// The install moves databases to a new image, and their operator restarts their members one
+    /// at a time.
+    #[serde(rename_all = "camelCase")]
+    Restarts {
+        /// The component.
+        component: String,
+        /// The databases, by namespace and name.
+        databases: Vec<RestartingDatabase>,
+    },
+}
+
+/// A database that restarts on a new image.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct RestartingDatabase {
+    /// Its namespace.
+    pub namespace: String,
+    /// Its name.
+    pub name: String,
+    /// How many members it runs. A database of one member stops while it restarts.
+    pub members: i64,
+}
+
+impl From<Rollout> for RestartingDatabase {
+    fn from(rollout: Rollout) -> Self {
+        Self {
+            namespace: rollout.namespace,
+            name: rollout.name,
+            members: rollout.members,
+        }
+    }
 }
 
 impl From<engine::Warning> for ComponentWarning {
@@ -642,6 +676,62 @@ pub(crate) fn zeabur_namespace(state: &AppState) -> String {
 /// it knows manages. It refuses the others.
 pub(crate) const fn plans(source: InstallSource) -> bool {
     matches!(source, InstallSource::Zeabur | InstallSource::Other)
+}
+
+/// The inline releases of a component Zeabur installed that it has not started: none of their
+/// objects exist. A component installed before the catalog added such a release lacks it until
+/// its plan is applied again.
+pub(crate) async fn inline_unstarted(
+    cluster: &dyn Cluster,
+    file: &ComponentFile,
+    facts: &ClusterFacts,
+) -> Result<Vec<String>, ApiError> {
+    let releases = engine::inline_releases(file, facts)
+        .map_err(|e| ApiError::from(Problem::new(Kind::Internal, e)))?;
+    if releases.is_empty() {
+        return Ok(Vec::new());
+    }
+    let served = cluster
+        .served_resources()
+        .await
+        .map_err(|e| ApiError::from(e.into_problem("the cluster's resources")))?;
+    let mut unstarted = Vec::new();
+    for (release, objects) in releases {
+        let mut started = false;
+        for object in &objects {
+            let (Some(types), Some(name)) = (&object.types, object.metadata.name.as_deref()) else {
+                continue;
+            };
+            let group = types.api_version.rsplit_once('/').map_or("", |(g, _)| g);
+            let Some(resource) = served
+                .iter()
+                .find(|r| r.group == group && r.kind == types.kind)
+            else {
+                continue;
+            };
+            let namespace = resource.namespaced.then(|| {
+                object
+                    .metadata
+                    .namespace
+                    .as_deref()
+                    .unwrap_or(&release.namespace)
+            });
+            let what = format!("{} {name}", types.kind);
+            if cluster
+                .find_object(&resource.as_ref(), namespace, name)
+                .await
+                .map_err(|e| ApiError::from(e.into_problem(&what)))?
+                .is_some()
+            {
+                started = true;
+                break;
+            }
+        }
+        if !started {
+            unstarted.push(release.name.clone());
+        }
+    }
+    Ok(unstarted)
 }
 
 /// Whether the plan of `installation` writes Zeabur's own objects for it again: Zeabur [`plans`]
@@ -1083,6 +1173,7 @@ impl World {
             }
         }
         self.refuse_releases_elsewhere(&install.steps, &managed)?;
+        warnings.extend(self.restarts(cluster, &install.steps).await?);
         let ready = steps.iter().all(|s| s.state == StepState::Ready);
         for component in &install.components {
             let Some(file) = self.snapshot.components.get(component) else {
@@ -1166,6 +1257,58 @@ impl World {
     /// The write of an object that exists and changes is dry-run first: a field another manager
     /// owns with another value fails the step, unless `taken` lists it for the object, which
     /// forces the write.
+    /// The databases that restart because `steps` change an image they follow: each
+    /// `ClusterImageCatalog` whose image of a major version changes restarts the PostgreSQL
+    /// `Cluster`s that name it and that major.
+    #[expect(clippy::disallowed_types, reason = "component objects of any kind")]
+    async fn restarts(
+        &self,
+        cluster: &dyn Cluster,
+        steps: &[engine::Step],
+    ) -> Result<Vec<ComponentWarning>, ApiError> {
+        let mut warnings = Vec::new();
+        let mut clusters: Option<Vec<DynamicObject>> = None;
+        for step in steps {
+            for desired in &step.objects {
+                let Some(target) = self.place(desired) else {
+                    continue;
+                };
+                if target.resource() != CLUSTER_IMAGE_CATALOGS.resource() {
+                    continue;
+                }
+                let Ok(next) = try_parsed::<ClusterImageCatalog>(&desired.object) else {
+                    continue;
+                };
+                let Some(found) = read(cluster, &target).await? else {
+                    continue;
+                };
+                let Ok(now) = try_parsed::<ClusterImageCatalog>(&found) else {
+                    continue;
+                };
+                if now.spec == next.spec {
+                    continue;
+                }
+                let listed = match clusters.take() {
+                    Some(listed) => listed,
+                    None => cluster
+                        .list_objects(&CLUSTERS.resource(), None)
+                        .await
+                        .map_err(|e| ApiError::from(e.into_problem("PostgreSQL clusters")))?
+                        .unwrap_or_default(),
+                };
+                let databases = rollouts(&target.name, &now.spec, &next.spec, &listed);
+                clusters = Some(listed);
+                if !databases.is_empty() {
+                    warnings.push(ComponentWarning::Restarts {
+                        component: step.component.clone(),
+                        databases: databases.into_iter().map(Into::into).collect(),
+                    });
+                }
+            }
+        }
+        Ok(warnings)
+    }
+
     async fn install_step(
         &self,
         cluster: &dyn Cluster,

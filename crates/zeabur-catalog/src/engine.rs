@@ -2235,6 +2235,34 @@ pub fn unstarted(file: &ComponentFile, facts: &ClusterFacts) -> Vec<String> {
         .collect()
 }
 
+/// The objects of each inline release of the component, by release name, as the file writes them.
+///
+/// A release whose `skipIfPresent` CRDs all exist is left out, as the install leaves it out. If
+/// none of a release's objects exist, it has not started: [`unstarted`] reads only charts.
+///
+/// # Errors
+///
+/// A release's objects do not read.
+#[expect(clippy::disallowed_types, reason = "component objects of any kind")]
+pub fn inline_releases<'a>(
+    file: &'a ComponentFile,
+    facts: &ClusterFacts,
+) -> Result<Vec<(&'a InlineRelease, Vec<DynamicObject>)>, String> {
+    file.declaration
+        .releases
+        .iter()
+        .filter_map(|r| match r {
+            Release::Inline(inline) => Some(inline),
+            Release::Helm(_) | Release::Manifest(_) | Release::Unknown => None,
+        })
+        .filter(|r| {
+            r.skip_if_present.is_empty()
+                || !r.skip_if_present.iter().all(|crd| facts.crds.contains(crd))
+        })
+        .map(|r| Ok((r, objects_of(&r.manifests)?)))
+        .collect()
+}
+
 /// The installed components that need `id`, which keep it from being removed. An installed
 /// component whose file does not read may need it too, so it also keeps `id`.
 #[must_use]

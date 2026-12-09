@@ -5020,6 +5020,18 @@ export type ComponentStep = {
 }
 
 /**
+ * A database that restarts on a new image.
+ */
+export type RestartingDatabase = {
+  /** How many members it runs. A database of one member stops while it restarts. */
+  members: number
+  /** Its name. */
+  name: string
+  /** Its namespace. */
+  namespace: string
+}
+
+/**
  * What to know before installing.
  */
 export type ComponentWarning =
@@ -5053,6 +5065,13 @@ export type ComponentWarning =
        */
       selected: boolean
       type: "someNodes"
+    }
+  | {
+      /** The component. */
+      component: string
+      /** The databases, by namespace and name. */
+      databases: RestartingDatabase[]
+      type: "restarts"
     }
 
 /**

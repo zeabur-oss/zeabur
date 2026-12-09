@@ -69,6 +69,7 @@ mod tests {
         aligned::<cloudnative_pg::crd::Cluster>("cloudnative-pg");
         aligned::<cloudnative_pg::crd::ScheduledBackup>("cloudnative-pg");
         aligned::<cloudnative_pg::crd::Backup>("cloudnative-pg");
+        aligned::<cloudnative_pg::crd::ClusterImageCatalog>("cloudnative-pg");
         aligned::<cloudnative_pg::crd::ObjectStore>("cloudnative-pg");
     }
 

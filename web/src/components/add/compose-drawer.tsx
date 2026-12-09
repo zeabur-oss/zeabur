@@ -6,11 +6,13 @@ import { TrimmedInput } from "@/components/form-field"
 import { toProblem } from "@/api/client"
 import * as zeabur from "@/api/zeabur"
 import {
+  capabilitiesQuery,
   clusterQuery,
   creatableQuery,
   databasesQuery,
   nodesQuery,
   objectStorageQuery,
+  templatesQuery,
 } from "@/api/queries"
 import { useTakenNames } from "@/components/add/taken"
 import { useGates } from "@/components/gate"
@@ -31,7 +33,13 @@ import {
   type KeptReason,
   type Managed,
 } from "@/model/compose"
-import { creatable, engineName } from "@/model/databases"
+import {
+  creatable,
+  engineName,
+  missingTemplate,
+  unfinishedRequirement,
+  type Engine,
+} from "@/model/databases"
 import {
   hostProblem,
   imageOptions,
@@ -57,15 +65,35 @@ function useComposeContext(project: string) {
   const operators = useQuery(databasesQuery(project)).data?.operators ?? []
   const store = useQuery(objectStorageQuery(project)).data
   const nodes = useQuery(nodesQuery).data?.items.length || 1
+  const templates = useQuery(templatesQuery).data?.items ?? []
   const gates = useGates(project)
   const databases = gates("changeDatabases").open
   const objectStorage = gates("changeObjectStorage").open
   const mayCreate = (engine: Managed) => (engine === "objectStorage" ? objectStorage : databases)
   const taken = useTakenNames(project)
+  const installations = useQuery(capabilitiesQuery).data?.items.flatMap((c) => c.installations)
+  const states = providerStates(
+    operators,
+    store,
+    (engine) =>
+      missingTemplate(engine, templates) ||
+      unfinishedRequirement(engine, templates, installations) !== undefined,
+  )
+  return { domains, options, nodes, templates, states, mayCreate, taken }
+}
+
+/** Each engine the project can make, and whether its operator is ready. An engine made from a
+ * template is offered once Zeabur has the template and its component is fully installed. */
+function providerStates(
+  operators: Parameters<typeof creatable>[0],
+  store: { error?: Parameters<typeof providerState>[0] } | undefined,
+  blocked: (engine: Engine) => boolean,
+) {
   const states: Partial<Record<Managed, ProviderState>> = {}
-  for (const o of creatable(operators)) states[o.engine] = providerState(o.error)
+  for (const o of creatable(operators))
+    if (!blocked(o.engine)) states[o.engine] = providerState(o.error)
   if (store) states.objectStorage = providerState(store.error)
-  return { domains, options, nodes, states, mayCreate, taken }
+  return states
 }
 
 /** The file as the server reads it, and whether the text changed since. */
@@ -101,7 +129,7 @@ function useChoices(
 function differencesOf(
   conversion: Conversion | undefined,
   offers: Map<string, Offer>,
-  context: { project: string; nodes: number },
+  context: Parameters<typeof differences>[3],
 ): Map<string, Difference[]> {
   const out = new Map<string, Difference[]>()
   for (const service of conversion?.services ?? []) {
@@ -126,7 +154,11 @@ export function ComposeDrawer({ project, onClose }: { project: string; onClose: 
     conversion,
     context,
   )
-  const diffs = differencesOf(conversion, offers, { project, nodes: context.nodes })
+  const diffs = differencesOf(conversion, offers, {
+    project,
+    nodes: context.nodes,
+    templates: context.templates,
+  })
   const made = (conversion?.services ?? []).filter((s) => s.image)
   const problems = problemsOf(t, made, choices.published, context.taken)
   const planner = usePlanStep(project, onClose, () => {
