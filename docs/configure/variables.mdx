@@ -72,6 +72,8 @@ On the **Variables** tab, click **Add secret variable** under **Secret variables
 
 Zeabur puts the values in the service's secret `<service>-env`, such as `web-env`, and creates it if the service doesn't have one yet. After you apply, the values stay hidden. Only people with permission to read secrets can show them. To change a value later, click the secret's name to open its editor.
 
+![Add secret variable panel: NAME=value lines that go in the secret web-env](../images/shots/variables-add-secret.avif)
+
 ## Edit values from config files or secrets
 
 **Environment variables** lists the variables read from config files, and **Secret variables** lists the variables read from secrets, each with its source. Click a source name to open its editor. For a secret, each value stays hidden until you click its eye icon, and the copy button copies a value without showing it. For a binary value, the editor shows its size and a download button. You can also enter new values without showing the old ones. Use YAML to edit config file data marked **Binary**.

@@ -50,6 +50,7 @@ export function AddSecret({
       variant={empty ? "outline" : "ghost"}
       size={empty ? "sm" : "xs"}
       disabled={disabled}
+      data-testid="add-secret"
       onClick={() => setAdding(true)}
     >
       {empty ? (

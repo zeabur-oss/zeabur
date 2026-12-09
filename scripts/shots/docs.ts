@@ -520,6 +520,18 @@ test("variables-edit", async ({ page, shot }) => {
   await expect(page.locator('main [data-slot="tabs-content"] input').first()).toBeVisible()
   await shot({ clip: 'main [data-slot="tabs-content"]' })
 })
+test("variables-add-secret", async ({ page, shot }) => {
+  await page.goto("/projects/shop/services/Deployment/web?tab=variables", {
+    waitUntil: "networkidle",
+  })
+  await expect(page.locator('[data-testid="add-secret"]')).toBeVisible()
+  await page.locator('[data-testid="add-secret"]').click()
+  await page
+    .locator('[data-slot="dialog-content"] textarea')
+    .first()
+    .fill("STRIPE_SECRET_KEY=sk_test_example\nSESSION_SECRET=change-me")
+  await shot({ clip: '[data-slot="dialog-content"]' })
+})
 test("variables-review", async ({ page, shot }) => {
   await page.goto("/projects/shop/services/Deployment/web?tab=variables", {
     waitUntil: "networkidle",
