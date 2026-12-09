@@ -31,7 +31,7 @@ export const missing = (template: AppTemplate) =>
   template.requires.filter((r) => r.state === "missing")
 
 /** The inputs a person sees, in the catalogue's order. */
-export const shownInputs = (template: AppTemplate) => template.inputs.filter((i) => !i.generate)
+const shownInputs = (template: AppTemplate) => template.inputs.filter((i) => !i.generate)
 
 /** A block of the deploy form: a group of the template, or none for the first block. */
 export type InputBlock = { group?: TemplateGroup; inputs: TemplateInput[] }
