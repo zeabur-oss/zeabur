@@ -1,6 +1,5 @@
 import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
-import { useEffect } from "react"
 import CheckIcon from "~icons/ph/check"
 import DesktopIcon from "~icons/ph/desktop"
 import HardDrivesIcon from "~icons/ph/hard-drives"
@@ -58,9 +57,6 @@ export function ContextMenu() {
   const place = cluster?.name ?? lastKnown().cluster ?? ""
   const source = cluster ? nameSourceOf(cluster, t) : undefined
   const who = name || t("shell.whoamiUnknown")
-  useEffect(() => {
-    if (place) document.title = `${place} – Zeabur`
-  }, [place])
 
   return (
     <Menu>
