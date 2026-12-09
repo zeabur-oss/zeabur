@@ -11248,7 +11248,7 @@ export type SeaweedAccessKey = {
    */
   phase?: string | null
   /**
-   * Whether deleting its `S3Credentials` deletes the key in SeaweedFS too: false with any
+   * Whether deleting its `S3Credentials` deletes the key in `SeaweedFS` too: false with any
    * `reclaimPolicy` but `Delete`.
    */
   revocable: boolean

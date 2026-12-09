@@ -21038,7 +21038,7 @@ components:
         revocable:
           type: boolean
           description: |-
-            Whether deleting its `S3Credentials` deletes the key in SeaweedFS too: false with any
+            Whether deleting its `S3Credentials` deletes the key in `SeaweedFS` too: false with any
             `reclaimPolicy` but `Delete`.
         secret:
           type: string
