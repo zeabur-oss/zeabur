@@ -71,22 +71,10 @@ export const engineLicence: Partial<Record<Engine, string>> = {
 /** Server versions the form offers, newest first. */
 export const versions: Record<Engine, { label: string; image: string }[]> = {
   postgresql: [
-    {
-      label: "19",
-      image: "ghcr.io/cloudnative-pg/postgresql:19-standard-trixie",
-    },
-    {
-      label: "18",
-      image: "ghcr.io/cloudnative-pg/postgresql:18-standard-trixie",
-    },
-    {
-      label: "17",
-      image: "ghcr.io/cloudnative-pg/postgresql:17-standard-trixie",
-    },
-    {
-      label: "16",
-      image: "ghcr.io/cloudnative-pg/postgresql:16-standard-trixie",
-    },
+    { label: "19", image: "ghcr.io/cloudnative-pg/postgresql:19-standard-trixie" },
+    { label: "18", image: "ghcr.io/cloudnative-pg/postgresql:18-standard-trixie" },
+    { label: "17", image: "ghcr.io/cloudnative-pg/postgresql:17-standard-trixie" },
+    { label: "16", image: "ghcr.io/cloudnative-pg/postgresql:16-standard-trixie" },
   ],
   mongodb: [
     { label: "8.0", image: "percona/percona-server-mongodb:8.0.32-14" },
@@ -97,12 +85,7 @@ export const versions: Record<Engine, { label: string; image: string }[]> = {
     { label: "12.3", image: "mariadb:12.3.3" },
     { label: "11.8", image: "mariadb:11.8.3" },
   ],
-  dragonfly: [
-    {
-      label: "1.34",
-      image: "docker.dragonflydb.io/dragonflydb/dragonfly:v1.34.1",
-    },
-  ],
+  dragonfly: [{ label: "1.34", image: "docker.dragonflydb.io/dragonflydb/dragonfly:v1.34.1" }],
 }
 
 /** The version a new database starts with, where it is not the newest. */
@@ -123,62 +106,29 @@ interface Resources {
  * higher. https://www.mongodb.com/docs/manual/core/wiredtiger/#memory-use */
 export const presetResources: Record<Engine, Record<SizePreset, Resources>> = {
   postgresql: {
-    small: {
-      requests: { cpu: "100m", memory: "256Mi" },
-      limits: { memory: "512Mi" },
-    },
-    medium: {
-      requests: { cpu: "500m", memory: "1Gi" },
-      limits: { memory: "1Gi" },
-    },
+    small: { requests: { cpu: "100m", memory: "256Mi" }, limits: { memory: "512Mi" } },
+    medium: { requests: { cpu: "500m", memory: "1Gi" }, limits: { memory: "1Gi" } },
     large: { requests: { cpu: "1", memory: "2Gi" }, limits: { memory: "2Gi" } },
   },
   mongodb: {
-    small: {
-      requests: { cpu: "100m", memory: "512Mi" },
-      limits: { memory: "1Gi" },
-    },
-    medium: {
-      requests: { cpu: "500m", memory: "1Gi" },
-      limits: { memory: "2Gi" },
-    },
+    small: { requests: { cpu: "100m", memory: "512Mi" }, limits: { memory: "1Gi" } },
+    medium: { requests: { cpu: "500m", memory: "1Gi" }, limits: { memory: "2Gi" } },
     large: { requests: { cpu: "1", memory: "2Gi" }, limits: { memory: "4Gi" } },
   },
   mysql: {
-    small: {
-      requests: { cpu: "100m", memory: "512Mi" },
-      limits: { memory: "1Gi" },
-    },
-    medium: {
-      requests: { cpu: "500m", memory: "1Gi" },
-      limits: { memory: "2Gi" },
-    },
+    small: { requests: { cpu: "100m", memory: "512Mi" }, limits: { memory: "1Gi" } },
+    medium: { requests: { cpu: "500m", memory: "1Gi" }, limits: { memory: "2Gi" } },
     large: { requests: { cpu: "1", memory: "2Gi" }, limits: { memory: "4Gi" } },
   },
   mariadb: {
-    small: {
-      requests: { cpu: "100m", memory: "256Mi" },
-      limits: { memory: "512Mi" },
-    },
-    medium: {
-      requests: { cpu: "500m", memory: "1Gi" },
-      limits: { memory: "1Gi" },
-    },
+    small: { requests: { cpu: "100m", memory: "256Mi" }, limits: { memory: "512Mi" } },
+    medium: { requests: { cpu: "500m", memory: "1Gi" }, limits: { memory: "1Gi" } },
     large: { requests: { cpu: "1", memory: "2Gi" }, limits: { memory: "2Gi" } },
   },
   dragonfly: {
-    small: {
-      requests: { cpu: "100m", memory: "128Mi" },
-      limits: { cpu: "1", memory: "384Mi" },
-    },
-    medium: {
-      requests: { cpu: "500m", memory: "256Mi" },
-      limits: { cpu: "2", memory: "768Mi" },
-    },
-    large: {
-      requests: { cpu: "1", memory: "512Mi" },
-      limits: { cpu: "4", memory: "1280Mi" },
-    },
+    small: { requests: { cpu: "100m", memory: "128Mi" }, limits: { cpu: "1", memory: "384Mi" } },
+    medium: { requests: { cpu: "500m", memory: "256Mi" }, limits: { cpu: "2", memory: "768Mi" } },
+    large: { requests: { cpu: "1", memory: "512Mi" }, limits: { cpu: "4", memory: "1280Mi" } },
   },
 }
 
@@ -358,10 +308,7 @@ export function madeFor(database: string, changes: Change[]): Change[] {
 
 const labelled = (database: string, object: Manifest): Manifest => {
   const metadata = (object.metadata as Manifest | undefined) ?? {}
-  const labels = {
-    ...(metadata.labels as Manifest | undefined),
-    [DATABASE_LABEL]: database,
-  }
+  const labels = { ...(metadata.labels as Manifest | undefined), [DATABASE_LABEL]: database }
   return { ...object, metadata: { ...metadata, labels } }
 }
 
@@ -393,12 +340,7 @@ const claimSpec = (storage: string, storageClass?: string) => ({
  * in a URL without escaping. */
 export const passwordSecret = (name: string): Change => ({
   op: "create",
-  object: {
-    apiVersion: "v1",
-    kind: "Secret",
-    metadata: { name },
-    type: "Opaque",
-  },
+  object: { apiVersion: "v1", kind: "Secret", metadata: { name }, type: "Opaque" },
   generate: { password: { bytes: 18, encoding: "base64url" } },
 })
 
@@ -431,10 +373,7 @@ const BUILD: Record<Engine, Build> = {
       kind: "PerconaServerMongoDB",
       // The operator deletes the data claims with the cluster, as CloudNativePG does.
       // https://docs.percona.com/percona-operator-for-mongodb/operator.html#metadata
-      metadata: {
-        name: form.name,
-        finalizers: ["percona.com/delete-psmdb-pvc"],
-      },
+      metadata: { name: form.name, finalizers: ["percona.com/delete-psmdb-pvc"] },
       spec: {
         image,
         // Fewer than three members is allowed only when asked for by name: it has no redundancy.
@@ -473,10 +412,7 @@ const BUILD: Record<Engine, Build> = {
       kind: "MySQLCluster",
       metadata: {
         name: form.name,
-        annotations: {
-          [APP_DATABASE]: "app",
-          [APP_SECRET]: `${form.name}-app`,
-        },
+        annotations: { [APP_DATABASE]: "app", [APP_SECRET]: `${form.name}-app` },
       },
       spec: {
         replicas: form.members,
@@ -508,18 +444,10 @@ const BUILD: Record<Engine, Build> = {
         image,
         replicas: form.members,
         ...(form.members > 1 ? { replication: { enabled: true } } : {}),
-        rootPasswordSecretKeyRef: {
-          name: `${form.name}-root`,
-          key: "password",
-          generate: false,
-        },
+        rootPasswordSecretKeyRef: { name: `${form.name}-root`, key: "password", generate: false },
         database: "app",
         username: "app",
-        passwordSecretKeyRef: {
-          name: `${form.name}-app`,
-          key: "password",
-          generate: false,
-        },
+        passwordSecretKeyRef: { name: `${form.name}-app`, key: "password", generate: false },
         storage: {
           size: form.storage,
           ...(form.storageClass ? { storageClassName: form.storageClass } : {}),
@@ -540,9 +468,7 @@ const BUILD: Record<Engine, Build> = {
         replicas: form.members,
         resources,
         args: dragonflyArgs(resources.limits),
-        authentication: {
-          passwordFromSecret: { name: `${form.name}-auth`, key: "password" },
-        },
+        authentication: { passwordFromSecret: { name: `${form.name}-auth`, key: "password" } },
         // Snapshots on a volume each hour; Dragonfly also saves one when it stops.
         snapshot: {
           cron: "0 * * * *",
@@ -609,10 +535,7 @@ function appSetup(form: NewDatabase, image: string): Manifest {
                   name: "WRITABLE_PASSWORD",
                   valueFrom: from(`moco-${form.name}`, "WRITABLE_PASSWORD"),
                 },
-                {
-                  name: "APP_PASSWORD",
-                  valueFrom: from(`${form.name}-app`, "password"),
-                },
+                { name: "APP_PASSWORD", valueFrom: from(`${form.name}-app`, "password") },
               ],
               securityContext: restricted,
             },
@@ -699,11 +622,7 @@ export const jobAccount = (name: string): Change =>
 
 /** What MOCO's backup and restore Jobs ask for. The upstream default, 4 CPUs and 4 GiB, leaves
  * the Jobs Pending on a small node. */
-export const MOCO_JOB_RESOURCES = {
-  threads: 2,
-  cpu: "500m",
-  memory: "1Gi",
-} as const
+export const MOCO_JOB_RESOURCES = { threads: 2, cpu: "500m", memory: "1Gi" } as const
 
 /** MOCO's backup and restore Jobs: the bucket, the keys from `secretName` as AWS variables, and a
  * scratch volume as big as the data. They run as the ServiceAccount `account`.
@@ -749,10 +668,7 @@ function mariaStorage(
       endpoint: endpoint.replace(/^https?:\/\//, "").replace(/\/+$/, ""),
       region: region || "us-east-1",
       accessKeyIdSecretKeyRef: { name: secretName, key: "AWS_ACCESS_KEY_ID" },
-      secretAccessKeySecretKeyRef: {
-        name: secretName,
-        key: "AWS_SECRET_ACCESS_KEY",
-      },
+      secretAccessKeySecretKeyRef: { name: secretName, key: "AWS_SECRET_ACCESS_KEY" },
       tls: { enabled: endpoint.startsWith("https://") },
     },
   }
@@ -764,11 +680,8 @@ const TEMPLATE_LABEL = "templates.zeabur.com/template"
  * label of the database's Pods, so that a catalogue template's NetworkPolicies let them reach the
  * database and the backup store. */
 function mariaBackupPods(database: Database) {
-  const spec = (
-    database.object as {
-      spec?: { podMetadata?: { labels?: Record<string, string> } }
-    }
-  ).spec
+  const spec = (database.object as { spec?: { podMetadata?: { labels?: Record<string, string> } } })
+    .spec
   const template = spec?.podMetadata?.labels?.[TEMPLATE_LABEL]
   return {
     labels: {
@@ -922,10 +835,7 @@ export function backupKeys(
   listed?: Schemas.ObjectList,
 ) {
   if (data !== undefined)
-    return {
-      keysExist: true,
-      regionSaved: holdsRegion(database, Object.keys(data)),
-    }
+    return { keysExist: true, regionSaved: holdsRegion(database, Object.keys(data)) }
   const secret = backupNames(database.name).secret
   const keysExist = (listed?.items ?? []).some(
     (kind) => kind.resource === "secrets" && kind.items.some((o) => o.name === secret),
@@ -955,11 +865,7 @@ function keyWrites({ database, target, keysExist }: Writing): Change[] {
         [keys.secretAccessKey]: target.secretKey.trim(),
       }
   const set = { ...typed, ...(regionInSecret(database.engine) ? more : {}) }
-  const changes = Object.entries(set).map(([key, value]) => ({
-    op: "set",
-    key,
-    value,
-  }))
+  const changes = Object.entries(set).map(([key, value]) => ({ op: "set", key, value }))
   return changes.length > 0 ? [{ op: "data", kind: "Secret", name, changes }] : []
 }
 
@@ -1009,15 +915,7 @@ function specEdit(
   const { group, version, resource } = address
   const apiVersion = group ? `${group}/${version}` : version
   const yaml = JSON.stringify({ apiVersion, kind, metadata: { name }, spec })
-  return [
-    {
-      op: "edit",
-      resource: { group, version, resource },
-      name,
-      yaml,
-      specOnly: true,
-    },
-  ]
+  return [{ op: "edit", resource: { group, version, resource }, name, yaml, specOnly: true }]
 }
 
 /** `after`, of the plural `resource`, created, or, when the object exists as the form last wrote
@@ -1116,10 +1014,7 @@ function withPlugin(spec: Manifest, store?: string) {
         name: PLUGIN,
         ...(own && "enabled" in own ? { enabled: true } : {}),
         isWALArchiver: true,
-        parameters: {
-          ...(own?.parameters as Manifest | undefined),
-          barmanObjectName: store,
-        },
+        parameters: { ...(own?.parameters as Manifest | undefined), barmanObjectName: store },
       }
     : own && { ...own, enabled: false }
   if (!entry) return
@@ -1255,10 +1150,7 @@ function mariaBackup(database: Database, target: BackupTarget, suspend: boolean)
     metadata: { name: names.schedule },
     spec: {
       mariaDbRef: { name: database.name },
-      schedule: {
-        cron: backupCron(target.time),
-        ...(suspend ? { suspend: true } : {}),
-      },
+      schedule: { cron: backupCron(target.time), ...(suspend ? { suspend: true } : {}) },
       maxRetention: `${target.keepDays * 24}h`,
       compression: "gzip",
       storage: mariaStorage(
@@ -1312,13 +1204,7 @@ export function writeBackups(
   const current = ownBackups(database) ? currentTarget(database) : undefined
   return madeFor(
     database.name,
-    BACKUPS[backupEngine(database)]({
-      database,
-      target,
-      current,
-      keysExist,
-      regionSaved,
-    }),
+    BACKUPS[backupEngine(database)]({ database, target, current, keysExist, regionSaved }),
   )
 }
 
@@ -1543,11 +1429,7 @@ export function removeBackup(run: Schemas.BackupRun): Change[] {
   return [
     {
       op: "delete",
-      resource: {
-        group: "postgresql.cnpg.io",
-        version: "v1",
-        resource: "backups",
-      },
+      resource: { group: "postgresql.cnpg.io", version: "v1", resource: "backups" },
       name: run.name,
     },
   ]
@@ -1641,15 +1523,9 @@ export function outside(project: string, database: Database): Outside {
   const localPort = localPortOf(c.port)
   const reads: Outside["reads"] = []
   if (c.secret && !c.username && c.usernameKey)
-    reads.push({
-      label: "username",
-      command: readCommand(project, c.secret, c.usernameKey),
-    })
+    reads.push({ label: "username", command: readCommand(project, c.secret, c.usernameKey) })
   if (c.secret)
-    reads.push({
-      label: "password",
-      command: readCommand(project, c.secret, c.passwordKey),
-    })
+    reads.push({ label: "password", command: readCommand(project, c.secret, c.passwordKey) })
   const user = c.username ? encodeURIComponent(c.username) : "<username>"
   const address = `127.0.0.1:${localPort}`
   const db = c.database ?? ""
@@ -1778,10 +1654,7 @@ export function commands(project: string, database: Database) {
   const pod = q(shellPod(database))
   const container = serverContainer[database.engine]
   const command = shellCommand(database).map(q).join(" ")
-  return {
-    describe,
-    shell: `kubectl exec -it -n ${ns} ${pod} -c ${container} -- ${command}`,
-  }
+  return { describe, shell: `kubectl exec -it -n ${ns} ${pod} -c ${container} -- ${command}` }
 }
 
 export interface DatabaseShape {
@@ -1831,10 +1704,7 @@ function reshapeMongodb({ spec, members, resources, storage, database }: Reshapi
       ...first,
       size: members,
       ...(resources ? { resources } : {}),
-      volumeSpec: {
-        ...volume,
-        persistentVolumeClaim: withStorage(claim, storage),
-      },
+      volumeSpec: { ...volume, persistentVolumeClaim: withStorage(claim, storage) },
     },
     ...rest,
   ]
@@ -1908,10 +1778,7 @@ function withStorage(claim: Manifest, storage: string): Manifest {
   const asked = (claim.resources as Manifest | undefined) ?? {}
   return {
     ...claim,
-    resources: {
-      ...asked,
-      requests: { ...(asked.requests as Manifest | undefined), storage },
-    },
+    resources: { ...asked, requests: { ...(asked.requests as Manifest | undefined), storage } },
   }
 }
 
@@ -1920,23 +1787,12 @@ function withStorage(claim: Manifest, storage: string): Manifest {
 export function deleteDatabase(database: Database): Change[] {
   const { group, version, resource } = databaseAddress(database)
   return [
-    {
-      op: "delete",
-      resource: { group, version, resource },
-      name: database.name,
-      owned: true,
-    },
+    { op: "delete", resource: { group, version, resource }, name: database.name, owned: true },
   ]
 }
 
 /** Restarting the database: the operator replaces its instances. */
 export function restartDatabase(database: Database): Change[] {
   const { group, version, resource } = databaseAddress(database)
-  return [
-    {
-      op: "restartRoot",
-      resource: { group, version, resource },
-      name: database.name,
-    },
-  ]
+  return [{ op: "restartRoot", resource: { group, version, resource }, name: database.name }]
 }
