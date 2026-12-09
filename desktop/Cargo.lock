@@ -6728,8 +6728,8 @@ dependencies = [
 
 [[package]]
 name = "zeabur-builder-api"
-version = "0.3.3"
-source = "git+https://github.com/zeabur-oss/builder?tag=v0.3.3#c924005b8345f22783ae0011fbaa941d34be3851"
+version = "0.3.4"
+source = "git+https://github.com/zeabur-oss/builder?tag=v0.3.4#ddc60dfbdb7dc1e7c451e7943594487eee4a1109"
 dependencies = [
  "jiff 0.2.46",
  "k8s-openapi",
