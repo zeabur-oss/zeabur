@@ -90,11 +90,22 @@ for values in "$chart"/ci/*-values.yaml; do
   expect "$name" "$out" \
     "[select(.kind == \"ClusterRole\") | .metadata.name as \$n | .rules[] | select(.resources[] == \"namespaces\") | .verbs[] | select(. != \"get\" and . != \"list\") | \$n + \" \" + .] | join(\",\")" \
     "zeabur-project-developer-rules patch"
+  # With an HTTPRoute for Zeabur, a second policy keeps its domains, which no Ingress holds.
+  policies="zeabur-project-namespace,Fail,namespaces/UPDATE,zeabur-system-hosts,Fail,ingresses/CREATE/UPDATE,httproutes/CREATE/UPDATE"
+  bindings="zeabur-project-namespace,Deny,,zeabur-system-hosts,Deny,zeabur,zeabur-system-hosts,Deny,zeabur-identity"
+  params="zeabur-system-hosts=Ingress"
+  if [[ "$(yq '.httpRoute.enabled // false' "$values")" == true ]]; then
+    policies+=",zeabur-system-hosts-httproutes,Fail,ingresses/CREATE/UPDATE,httproutes/CREATE/UPDATE"
+    bindings+=",zeabur-system-hosts-httproutes,Deny,zeabur"
+    params+=",zeabur-system-hosts-httproutes=HTTPRoute"
+  fi
   vap='select(.kind == "ValidatingAdmissionPolicy")'
   expect "$name" "$out" "$vap | [.metadata.name, .spec.failurePolicy, (.spec.matchConstraints.resourceRules[] | .resources + .operations | join(\"/\"))] | join(\",\")" \
-    "zeabur-project-namespace,Fail,namespaces/UPDATE,zeabur-system-hosts,Fail,ingresses/CREATE/UPDATE,httproutes/CREATE/UPDATE"
+    "$policies"
   expect "$name" "$out" 'select(.kind == "ValidatingAdmissionPolicyBinding") | [.spec.policyName, (.spec.validationActions | join("/")), .spec.paramRef.namespace // ""] | join(",")' \
-    "zeabur-project-namespace,Deny,,zeabur-system-hosts,Deny,zeabur,zeabur-system-hosts,Deny,zeabur-identity"
+    "$bindings"
+  expect "$name" "$out" "[$vap | select(.metadata.name | test(\"^zeabur-system-hosts\")) | .metadata.name + \"=\" + .spec.paramKind.kind] | join(\",\")" \
+    "$params"
   # Secret values and shells in containers belong to developers only. The registry client
   # forwards a port, and Zeabur binds it in the build registry's namespace only.
   expect "$name" "$out" \

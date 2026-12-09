@@ -111,8 +111,9 @@ memberRoles:
   enabled: true
 
 # The ValidatingAdmissionPolicy zeabur-system-hosts (Kubernetes 1.30+): a domain of an Ingress in
-# a system namespace, this one or one in `namespaces`, is that namespace's only, and each Ingress or
-# HTTPRoute in another namespace names its domains, so a project cannot take over Zeabur's address.
+# a system namespace, this one or one in `namespaces`, or of Zeabur's HTTPRoute, is that
+# namespace's only, and each Ingress or HTTPRoute in another namespace names its domains, so a
+# project cannot take over Zeabur's address.
 # A namespace labelled zeabur.com/platform=true is a system namespace too, and is not checked.
 systemHosts:
   enabled: true

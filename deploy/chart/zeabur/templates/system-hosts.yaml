@@ -2,19 +2,32 @@
 # Only the system namespace that serves a domain can use that domain. Each route outside the
 # system namespaces must name a domain: Traefik serves a rule without a host on all domains, and a
 # longer path or `router.priority` puts it before Zeabur's rule. Each binding names one system
-# namespace. Its Ingresses are the parameters, so nothing here changes when a domain changes.
+# namespace. Its routes are the parameters, so nothing here changes when a domain changes.
 # A wildcard covers all names below it, because Traefik and Gateway API match more than one label.
+# The Ingresses of every system namespace are parameters; with `httpRoute.enabled`, so are the
+# HTTPRoutes of this one. A policy has one kind of parameter, so a second policy reads the
+# HTTPRoutes and checks only their domains.
+{{- $policies := list (dict "name" "zeabur-system-hosts" "kind" "Ingress" "namespaces" (uniq (prepend .Values.systemHosts.namespaces .Release.Namespace))) }}
+{{- if .Values.httpRoute.enabled }}
+{{- $policies = append $policies (dict "name" "zeabur-system-hosts-httproutes" "kind" "HTTPRoute" "namespaces" (list .Release.Namespace)) }}
+{{- end }}
+{{- range $policies }}
+---
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicy
 metadata:
-  name: zeabur-system-hosts
+  name: {{ .name }}
   labels:
-    {{- include "zeabur.labels" . | nindent 4 }}
+    {{- include "zeabur.labels" $ | nindent 4 }}
 spec:
   failurePolicy: Fail
   paramKind:
+    {{- if eq .kind "Ingress" }}
     apiVersion: networking.k8s.io/v1
-    kind: Ingress
+    {{- else }}
+    apiVersion: gateway.networking.k8s.io/v1
+    {{- end }}
+    kind: {{ .kind }}
   matchConstraints:
     resourceRules:
       - apiGroups: [networking.k8s.io]
@@ -48,9 +61,14 @@ spec:
         : [has(object.spec.hostnames) ? object.spec.hostnames : []]
     - name: taken
       expression: >-
+        {{- if eq .kind "Ingress" }}
         [has(params.spec.rules) ? params.spec.rules.filter(r, has(r.host)).map(r, r.host) : []] +
         (has(params.spec.tls) ? params.spec.tls.filter(t, has(t.hosts)).map(t, t.hosts) : [])
+        {{- else }}
+        [has(params.spec.hostnames) ? params.spec.hostnames : []]
+        {{- end }}
   validations:
+    {{- if eq .kind "Ingress" }}
     - expression: >-
         variables.system || !variables.ingress || !has(object.spec.rules) ||
         object.spec.rules.all(r, has(r.host) && r.host != '')
@@ -58,6 +76,11 @@ spec:
       message: >-
         Add a host to every rule of this Ingress. A rule without a host takes its path on every
         domain, Zeabur's own included.
+    - expression: variables.system || !variables.ingress || !has(object.spec.defaultBackend)
+      reason: Invalid
+      message: >-
+        Remove spec.defaultBackend from this Ingress and add a rule with a host. A default
+        backend takes every domain that no rule names.
     - expression: >-
         variables.system || variables.ingress ||
         (has(object.spec.hostnames) && size(object.spec.hostnames) > 0)
@@ -65,6 +88,7 @@ spec:
       message: >-
         Add a hostname to this HTTPRoute. Without one it takes every domain of its listener,
         Zeabur's own included.
+    {{- end }}
     - expression: >-
         variables.owner || !variables.claims.exists(c, c.exists(h, variables.taken.exists(t,
         t.exists(s, h == s || (h.startsWith('*.') && s.endsWith(h.substring(1)))))))
@@ -72,20 +96,22 @@ spec:
       messageExpression: >-
         'The ' + params.metadata.namespace + ' namespace serves this domain, so no other
         namespace can use it or a wildcard that covers it. Choose another domain.'
-{{- range uniq (prepend .Values.systemHosts.namespaces .Release.Namespace) }}
+{{- $policy := .name }}
+{{- range .namespaces }}
 ---
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicyBinding
 metadata:
-  name: zeabur-system-hosts-{{ . }}
+  name: {{ $policy }}-{{ . }}
   labels:
     {{- include "zeabur.labels" $ | nindent 4 }}
 spec:
-  policyName: zeabur-system-hosts
+  policyName: {{ $policy }}
   validationActions: [Deny]
   paramRef:
     namespace: {{ . }}
     selector: {}
     parameterNotFoundAction: Allow
+{{- end }}
 {{- end }}
 {{- end }}

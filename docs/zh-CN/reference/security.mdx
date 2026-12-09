@@ -336,11 +336,12 @@ RKE2 需要把路径中的 `k3s` 换成 `rke2`。`watch` 开始时记录一条 `
 
 开发者可以在项目中创建 Ingress 和 HTTPRoute。如果不加限制，只要在 Zeabur 开源版的域名上写一条路径更长的规则，就能抢占 Zeabur 开源版的部分网址，将请求转发到自己的服务。因此，chart 会添加 `zeabur-system-hosts` 准入策略（`systemHosts.enabled`，默认开启）。项目创建或修改 Ingress、HTTPRoute 时，策略会检查：
 
-- 不能使用 `zeabur` 和 `zeabur-identity` Namespace 中的 Ingress 正在使用的域名，写在 `spec.tls` 中也不行。
+- 不能使用 `zeabur` 和 `zeabur-identity` Namespace 中的 Ingress 正在使用的域名，写在 `spec.tls` 中也不行。Zeabur 开源版通过 HTTPRoute 对外提供服务时（`httpRoute.enabled`），`zeabur` Namespace 中 HTTPRoute 使用的域名也算在内。
 - 不能使用涵盖这些域名的通配符域名。例如 Zeabur 开源版使用 `zeabur.example.com` 时，策略会阻止 `*.example.com`。
 - Ingress 的每条规则都必须填写 `host`，HTTPRoute 至少要有一个 `hostnames`。路由未填写域名时，会接收每个域名的请求，包括 Zeabur 开源版的域名。
+- Ingress 不能设置 `spec.defaultBackend`。默认后端会接收所有没有规则的域名的请求。
 
-策略直接读取这两个 Namespace 的 Ingress，Zeabur 开源版或 Zeabur Identity 更换域名时，不用修改策略。带有 `zeabur.com/platform: "true"` 标签的 Namespace 可以不填写域名，但同样不能使用 Zeabur 开源版和 Zeabur Identity 的域名。只修改标签或 annotation、未改动 `spec` 的更新不检查。管理员也受这条策略限制。
+策略直接读取这两个 Namespace 的路由，Zeabur 开源版或 Zeabur Identity 更换域名时，不用修改策略。带有 `zeabur.com/platform: "true"` 标签的 Namespace 可以不填写域名，但同样不能使用 Zeabur 开源版和 Zeabur Identity 的域名。只修改标签或 annotation、未改动 `spec` 的更新不检查。管理员也受这条策略限制。
 
 策略只在写入时检查，安装前已有的路由会保留。使用以下命令找出使用 Zeabur 开源版域名或未填写域名的 Ingress，再自行处理：
 
@@ -349,7 +350,7 @@ kubectl get ingress --all-namespaces \
   -o custom-columns='NAMESPACE:.metadata.namespace,NAME:.metadata.name,HOSTS:.spec.rules[*].host'
 ```
 
-要让策略只警告、不阻止请求，将 binding 改为 `Warn`。Zeabur Identity 的 binding 是 `zeabur-system-hosts-zeabur-identity`，修改方式相同：
+要让策略只警告、不阻止请求，将 binding 改为 `Warn`。Zeabur Identity 的 binding 是 `zeabur-system-hosts-zeabur-identity`，Zeabur 开源版 HTTPRoute 的 binding 是 `zeabur-system-hosts-httproutes-zeabur`，修改方式相同：
 
 ```sh
 kubectl patch validatingadmissionpolicybinding zeabur-system-hosts-zeabur \
@@ -378,7 +379,7 @@ kubectl patch validatingadmissionpolicybinding zeabur-system-hosts-zeabur \
   --type merge -p '{"spec":{"validationActions":["Deny"]}}'
 ```
 
-`zeabur-system-hosts-zeabur-identity` 的修改方式相同。
+`zeabur-system-hosts-zeabur-identity` 的修改方式相同。开启 `httpRoute.enabled` 时，也要检查 `zeabur-system-hosts-httproutes-zeabur`。
 
 ## 私下报告漏洞
 

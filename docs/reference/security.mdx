@@ -337,11 +337,12 @@ Both rotate the file at 100 MB, keep at most 10 old files, and retain them for a
 
 Developers can create Ingress and HTTPRoute objects in their projects. Without restrictions, a developer could add a rule with a longer path on Zeabur OSS's domain, take over part of Zeabur OSS's address space, and send those requests to their own service. The chart therefore adds the `zeabur-system-hosts` admission policy (`systemHosts.enabled`, on by default). When a project creates or updates an Ingress or HTTPRoute, the policy checks that:
 
-- It doesn't use a domain already used by an Ingress in the `zeabur` or `zeabur-identity` namespace, including in `spec.tls`.
+- It doesn't use a domain already used by an Ingress in the `zeabur` or `zeabur-identity` namespace, including in `spec.tls`. When Zeabur OSS is served by an HTTPRoute (`httpRoute.enabled`), the domains of HTTPRoutes in the `zeabur` namespace count too.
 - It doesn't use a wildcard domain covering those domains. For example, if Zeabur OSS uses `zeabur.example.com`, the policy blocks `*.example.com`.
 - Every Ingress rule specifies a `host`, and every HTTPRoute has at least one `hostnames` entry. A route without a domain accepts requests for every domain, including Zeabur OSS's.
+- No Ingress sets `spec.defaultBackend`. A default backend accepts requests for every domain that no rule names.
 
-The policy reads Ingress objects directly from these two namespaces. It doesn't need updating when Zeabur OSS or Zeabur Identity changes domains. Namespaces labeled `zeabur.com/platform: "true"` can omit domains, but still can't use Zeabur OSS's or Zeabur Identity's domains. The policy doesn't check updates that change only labels or annotations and leave `spec` alone. The policy also applies to administrators.
+The policy reads the routes directly from these two namespaces. It doesn't need updating when Zeabur OSS or Zeabur Identity changes domains. Namespaces labeled `zeabur.com/platform: "true"` can omit domains, but still can't use Zeabur OSS's or Zeabur Identity's domains. The policy doesn't check updates that change only labels or annotations and leave `spec` alone. The policy also applies to administrators.
 
 The policy only checks writes. Routes that existed before installation remain. Use this command to find Ingress objects that use Zeabur OSS's domains or don't specify a domain, then fix them by hand:
 
@@ -350,7 +351,7 @@ kubectl get ingress --all-namespaces \
   -o custom-columns='NAMESPACE:.metadata.namespace,NAME:.metadata.name,HOSTS:.spec.rules[*].host'
 ```
 
-To make the policy warn instead of block, change the binding to `Warn`. Zeabur Identity's binding is `zeabur-system-hosts-zeabur-identity`; change it the same way:
+To make the policy warn instead of block, change the binding to `Warn`. Zeabur Identity's binding is `zeabur-system-hosts-zeabur-identity`, and the binding for Zeabur OSS's HTTPRoute is `zeabur-system-hosts-httproutes-zeabur`; change them the same way:
 
 ```sh
 kubectl patch validatingadmissionpolicybinding zeabur-system-hosts-zeabur \
@@ -379,7 +380,7 @@ kubectl patch validatingadmissionpolicybinding zeabur-system-hosts-zeabur \
   --type merge -p '{"spec":{"validationActions":["Deny"]}}'
 ```
 
-Change `zeabur-system-hosts-zeabur-identity` the same way.
+Change `zeabur-system-hosts-zeabur-identity` the same way. With `httpRoute.enabled`, also check `zeabur-system-hosts-httproutes-zeabur`.
 
 ## Report vulnerabilities privately
 
