@@ -4,6 +4,20 @@ All notable changes to Zeabur. Versions follow [Semantic Versioning](https://sem
 
 ## 0.3.9 (2026-12-09)
 
+### Security
+
+#### Fixes for advisory GHSA-9v5x-2xcv-fwm9
+
+Advisory [GHSA-9v5x-2xcv-fwm9](https://github.com/zeabur-oss/zeabur/security/advisories/GHSA-9v5x-2xcv-fwm9) reported problems in Zeabur OSS 0.3.8 and earlier. This release fixes the ones below. They matter most on a cluster that several people sign in to, and to anyone who runs `zeaburctl up`.
+
+- **Image inspection.** Any signed-in person could make Zeabur read an image from a registry, without rights in the project, and a registry served over HTTPS could redirect that read to a plain HTTP address inside the cluster. Zeabur now first checks that the person may create Deployments in the project, and does not follow a redirect from HTTPS to HTTP.
+- **Zeabur's domain.** When an HTTPRoute served Zeabur OSS (`httpRoute.enabled` without an Ingress), a project's Ingress or HTTPRoute could take Zeabur's domain. A project's Ingress could also take every domain that no rule names, through `spec.defaultBackend`. The `zeabur-system-hosts` policy now refuses both.
+- **Terminals.** An open terminal stayed open after its session ended by the idle or absolute limit, or after Zeabur Identity refused to renew it. It now closes.
+- **Metrics and log stores.** A replica in any project could query the VictoriaMetrics and VictoriaLogs stores, which hold every project's metrics and logs. The cluster page now suggests a NetworkPolicy for each store that lets in only its collectors, Zeabur and Zeabur Proxy. Apply it from the cluster page: Zeabur does not add it by itself.
+- **Database export.** A MySQL or MariaDB database whose name starts with a dash reached the dump tool as an option, and a double quote or backslash in a password could add settings to the dump tool's config file. Names are now passed after `--`, and passwords are escaped.
+- **`zeaburctl up`.** A chain of symbolic links in the folder could point outside it, and `zeaburctl up` uploaded the file it reached. Such links are now skipped, as Builder skips them.
+- **Smaller fixes.** A project's plan accepted a cluster-scoped write to an object named like the project, such as a Node; Kubernetes still checked the person's rights. It now accepts only the project's own Namespace. Every `/api` answer carries `X-Content-Type-Options: nosniff`, and creating a GitHub App sends you back only to Zeabur's own origin.
+
 ### Fixes
 
 #### Templates from Zeabur Catalog's format v3
