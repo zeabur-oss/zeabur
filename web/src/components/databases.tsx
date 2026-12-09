@@ -102,6 +102,12 @@ function Licence({ engine }: { engine: Engine }) {
 const replicatingEngine = (form: { members: number; engine: Engine }) =>
   form.members > 1 ? engineName(form.engine) : undefined
 
+/** `wanted` when it is available, else the first engine available. */
+const firstEngine = (wanted: Engine | undefined, available: Engine[]): Engine =>
+  wanted && available.includes(wanted)
+    ? wanted
+    : (engines.find((e) => available.includes(e)) ?? "postgresql")
+
 /** The new-database form; members and version follow the engine's offer until picked. */
 function useNewDatabase(first: Engine, nodes: number, templates: readonly AppTemplate[]) {
   const [entered, setEntered] = useState<NewDatabase>(() => newDatabase(first, nodes))
@@ -140,10 +146,7 @@ export function NewDatabaseDrawer({
   const t = useT()
   const nodeList = useQuery(nodesQuery).data?.items ?? []
   const nodes = nodeList.length || 1
-  const first =
-    engine && available.includes(engine)
-      ? engine
-      : (engines.find((e) => available.includes(e)) ?? "postgresql")
+  const first = firstEngine(engine, available)
   const templates = useQuery(templatesQuery).data?.items ?? []
   const { form, set, pick, switchEngine } = useNewDatabase(first, nodes, templates)
   const noTemplate = missingTemplate(form.engine, templates)

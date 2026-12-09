@@ -71,10 +71,10 @@ export const engineLicence: Partial<Record<Engine, string>> = {
 }
 
 /** The Zeabur Catalog template a new database of the engine comes from. */
-export const TEMPLATES: Partial<Record<Engine, string>> = { postgresql: "postgresql" }
+const TEMPLATES: Partial<Record<Engine, string>> = { postgresql: "postgresql" }
 
 /** The template a new database of `engine` comes from, among `templates`. */
-export const templateOf = (engine: Engine, templates: readonly AppTemplate[]) =>
+const templateOf = (engine: Engine, templates: readonly AppTemplate[]) =>
   templates.find((t) => t.id === TEMPLATES[engine])
 
 /** Server versions the form offers for the engines not made from a template, newest first. */
