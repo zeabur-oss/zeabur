@@ -5958,8 +5958,6 @@ components:
       enum:
       - build-failed
       - build-succeeded
-      - deploy-failed
-      - deploy-succeeded
       - crash-loop
       - out-of-memory
       - database-unhealthy
@@ -21805,6 +21803,7 @@ components:
       - paused
       - failed
       - rolloutStuck
+      - notReady
       - scaledToZero
       - completed
       - unknown
@@ -21885,6 +21884,7 @@ components:
       - runFailed
       - podSecurity
       - deadlineExceeded
+      - notReady
       - replicaFailure
     SuffixCheck:
       type: object

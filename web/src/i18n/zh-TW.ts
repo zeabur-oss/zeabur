@@ -190,6 +190,7 @@ export const zhTW: Messages = {
   "status.scheduled": "已排程",
   "status.paused": "已暫停",
   "status.rolloutStuck": "部署卡住",
+  "status.notReady": "超過 10 分鐘未就緒",
   "status.failed": "失敗",
   "status.building": "建置中",
   "status.waitingUpload": "等待上傳",
@@ -2608,8 +2609,6 @@ export const zhTW: Messages = {
   "notify.hint.chatId": "一串數字。群組的 ID 以 -100 開頭。",
   "notify.event.build-failed": "建置失敗",
   "notify.event.build-succeeded": "建置成功",
-  "notify.event.deploy-failed": "部署失敗",
-  "notify.event.deploy-succeeded": "部署成功",
   "notify.event.crash-loop": "反覆當機",
   "notify.event.out-of-memory": "記憶體不足",
   "notify.event.database-unhealthy": "資料庫異常",
@@ -4355,8 +4354,8 @@ export const zhTW: Messages = {
   "sentence.rollout.stuck.runFailed": (p) => `${p.name} 的部署卡住了：新副本執行失敗。`,
   "sentence.rollout.stuck.podSecurity": (p) =>
     `${p.name} 的部署卡住了：安全性設定讓新副本無法啟動。`,
-  "sentence.rollout.stuck.deadlineExceeded": (p) =>
-    `${p.name} 的部署卡住了：期限（progressDeadlineSeconds）內沒有進展。`,
+  "sentence.rollout.stuck.deadlineExceeded": (p) => `${p.name} 的部署卡住了：期限內沒有進展。`,
+  "sentence.rollout.stuck.notReady": (p) => `${p.name} 有副本超過 10 分鐘未就緒。`,
   "sentence.rollout.stuck.replicaFailure": (p) => `${p.name} 的部署卡住了：叢集無法建立新副本。`,
   // ia:start
   "preview.starts": "會啟動的服務",

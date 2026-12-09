@@ -1469,12 +1469,7 @@ fn alerting() -> Vec<DynamicObject> {
             &S::Slack {
                 webhook_url: "https://hooks.slack.com/services/demo".to_owned(),
             },
-            &[
-                E::DeployFailed,
-                E::BuildFailed,
-                E::CrashLoop,
-                E::OutOfMemory,
-            ],
+            &[E::BuildFailed, E::CrashLoop, E::OutOfMemory],
             operational.clone(),
         ),
         channel(

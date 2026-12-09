@@ -189,6 +189,7 @@ export const zhCN: Messages = {
   "status.scheduled": "定时运行",
   "status.paused": "已暂停",
   "status.rolloutStuck": "部署卡住",
+  "status.notReady": "超过 10 分钟未就绪",
   "status.failed": "失败",
   "status.building": "构建中",
   "status.waitingUpload": "等待上传",
@@ -2596,8 +2597,6 @@ export const zhCN: Messages = {
   "notify.hint.chatId": "一串数字。群组的 ID 以 -100 开头。",
   "notify.event.build-failed": "构建失败",
   "notify.event.build-succeeded": "构建成功",
-  "notify.event.deploy-failed": "部署失败",
-  "notify.event.deploy-succeeded": "部署成功",
   "notify.event.crash-loop": "反复崩溃",
   "notify.event.out-of-memory": "内存不足",
   "notify.event.database-unhealthy": "数据库异常",
@@ -4332,8 +4331,8 @@ export const zhCN: Messages = {
   "sentence.rollout.stuck.runFailed": (p) => `${p.name} 的部署卡住了：新副本运行失败。`,
   "sentence.rollout.stuck.podSecurity": (p) =>
     `${p.name} 的部署卡住了：安全性设置让新副本无法启动。`,
-  "sentence.rollout.stuck.deadlineExceeded": (p) =>
-    `${p.name} 的部署卡住了：期限（progressDeadlineSeconds）内没有进展。`,
+  "sentence.rollout.stuck.deadlineExceeded": (p) => `${p.name} 的部署卡住了：期限内没有进展。`,
+  "sentence.rollout.stuck.notReady": (p) => `${p.name} 有副本超过 10 分钟未就绪。`,
   "sentence.rollout.stuck.replicaFailure": (p) => `${p.name} 的部署卡住了：集群无法创建新副本。`,
   // ia:start
   "preview.starts": "会启动的服务",

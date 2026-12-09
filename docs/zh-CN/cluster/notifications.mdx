@@ -5,7 +5,7 @@ description: 添加通知渠道、选择事件并发送测试，让管理员收�
 
 打开**集群** → **通知**，点击**添加渠道**，选择接收位置和事件。应用后点击**发送测试**，到 Slack、邮箱或其他接收位置确认是否收到通知。
 
-集群的渠道接收节点、Falco 运行时安全事件和系统 Namespace 的告警。单个项目的构建、部署或数据库事件，需要在该项目的**设置** → **通知**中另行添加渠道。
+集群的渠道接收节点、Falco 运行时安全事件和系统 Namespace 的告警。单个项目的构建、崩溃或数据库事件，需要在该项目的**设置** → **通知**中另行添加渠道。
 
 ## 开始之前
 
@@ -69,7 +69,7 @@ description: 添加通知渠道、选择事件并发送测试，让管理员收�
 
 一个渠道由两个名为 `zeabur-notify-<名称>` 的对象组成，都带有标签 `zeabur.com/notification-channel: <名称>`：Secret 存储地址、令牌和密码，`VMAlertmanagerConfig` 配置路由和接收设置。集群的渠道位于 `observability` Namespace，项目的渠道位于项目自己的 Namespace。
 
-下面是项目 `shop` 的 Slack 渠道，接收崩溃重启和部署失败事件：
+下面是项目 `shop` 的 Slack 渠道，接收崩溃重启和内存不足事件：
 
 ```yaml
 apiVersion: v1
@@ -96,7 +96,7 @@ spec:
   route:
     receiver: events
     matchers:
-      - zeabur_event=~"crash-loop|deploy-failed|test"
+      - zeabur_event=~"crash-loop|out-of-memory|test"
       - zeabur_channel=~"|ops"
     group_by: ["..."]
     group_wait: 30s
@@ -124,7 +124,7 @@ spec:
 
 以下几处需要按示例填写：
 
-- 第一个 matcher 列出要接收的事件，最后要加上 `test`，才能收到**发送测试**发出的告警。项目可用的事件有 `build-failed`、`build-succeeded`、`deploy-failed`、`deploy-succeeded`、`crash-loop`、`out-of-memory`、`database-unhealthy`、`backup-failed`、`volume-almost-full`、`certificate`。集群的渠道可用 `node-not-ready`、`runtime-security`、`crash-loop`、`volume-almost-full`、`certificate`、`backup-failed`。
+- 第一个 matcher 列出要接收的事件，最后要加上 `test`，才能收到**发送测试**发出的告警。项目可用的事件有 `build-failed`、`build-succeeded`、`crash-loop`、`out-of-memory`、`database-unhealthy`、`backup-failed`、`volume-almost-full`、`certificate`。集群的渠道可用 `node-not-ready`、`runtime-security`、`crash-loop`、`volume-almost-full`、`certificate`、`backup-failed`。
 - 第二个 matcher 中的 `|ops` 让该渠道既接收常规告警，也接收指定发送给 `ops` 的测试告警。
 - `events` 和 `states` 的接收配置相同，只有 `send_resolved` 不同。状态类告警恢复时会再次发送通知。
 

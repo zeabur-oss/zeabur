@@ -5,7 +5,7 @@ description: Add notification channels, choose events, and send a test so node a
 
 Open **Cluster** → **Notifications**, click **Add channel**, and choose a destination and events. After applying the changes, click **Send test** and check Slack, email, or the other destination for the message.
 
-Cluster channels receive node alerts, Falco runtime security events, and alerts from system namespaces. For build, deployment, or database events in a specific project, add a separate channel under that project's **Settings** → **Notifications**.
+Cluster channels receive node alerts, Falco runtime security events, and alerts from system namespaces. For build, crash loop, or database events in a specific project, add a separate channel under that project's **Settings** → **Notifications**.
 
 ## Before you begin
 
@@ -69,7 +69,7 @@ You can't change the channel type. To switch from Slack to email, for example, a
 
 A channel consists of two objects named `zeabur-notify-<name>`, both with the label `zeabur.com/notification-channel: <name>`: a secret stores URLs, tokens, and passwords, and a `VMAlertmanagerConfig` stores routing and receiver settings. Cluster channels live in the `observability` namespace. Project channels live in the project's own namespace.
 
-The following Slack channel for the `shop` project receives crash loop and deployment failure alerts:
+The following Slack channel for the `shop` project receives crash loop and out-of-memory alerts:
 
 ```yaml
 apiVersion: v1
@@ -96,7 +96,7 @@ spec:
   route:
     receiver: events
     matchers:
-      - zeabur_event=~"crash-loop|deploy-failed|test"
+      - zeabur_event=~"crash-loop|out-of-memory|test"
       - zeabur_channel=~"|ops"
     group_by: ["..."]
     group_wait: 30s
@@ -124,7 +124,7 @@ spec:
 
 Keep these details in the configuration:
 
-- The first matcher lists the events to receive. Add `test` at the end so **Send test** can deliver a message. Project channels support `build-failed`, `build-succeeded`, `deploy-failed`, `deploy-succeeded`, `crash-loop`, `out-of-memory`, `database-unhealthy`, `backup-failed`, `volume-almost-full`, and `certificate`. Cluster channels support `node-not-ready`, `runtime-security`, `crash-loop`, `volume-almost-full`, `certificate`, and `backup-failed`.
+- The first matcher lists the events to receive. Add `test` at the end so **Send test** can deliver a message. Project channels support `build-failed`, `build-succeeded`, `crash-loop`, `out-of-memory`, `database-unhealthy`, `backup-failed`, `volume-almost-full`, and `certificate`. Cluster channels support `node-not-ready`, `runtime-security`, `crash-loop`, `volume-almost-full`, `certificate`, and `backup-failed`.
 - The second matcher's `|ops` lets this channel receive regular alerts and tests addressed to `ops`.
 - The `events` and `states` receiver settings are identical except for `send_resolved`. State alerts send another notification when the condition resolves.
 

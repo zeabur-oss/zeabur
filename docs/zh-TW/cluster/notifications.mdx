@@ -5,7 +5,7 @@ description: 新增通知管道、選擇事件並傳送測試，讓節點與叢�
 
 打開**叢集** → **通知**，按**新增管道**，選擇接收位置和事件。套用後按**傳送測試**，到 Slack、信箱或其他接收位置確認有收到。
 
-叢集的管道接收節點、Falco 執行期安全事件和系統 Namespace 的警示。個別專案的建置、部署或資料庫事件，要在該專案的**設定** → **通知**另外新增管道。
+叢集的管道接收節點、Falco 執行期安全事件和系統 Namespace 的警示。個別專案的建置、當機或資料庫事件，要在該專案的**設定** → **通知**另外新增管道。
 
 ## 開始之前
 
@@ -69,7 +69,7 @@ description: 新增通知管道、選擇事件並傳送測試，讓節點與叢�
 
 一個管道是兩個名為 `zeabur-notify-<名稱>` 的物件，都帶 label `zeabur.com/notification-channel: <名稱>`：Secret 放網址、權杖和密碼，`VMAlertmanagerConfig` 寫路由和接收設定。叢集的管道放在 `observability` Namespace，專案的管道放在專案自己的 Namespace。
 
-下面是專案 `shop` 的 Slack 管道，收當機重新啟動和部署失敗：
+下面是專案 `shop` 的 Slack 管道，收當機重新啟動和記憶體不足：
 
 ```yaml
 apiVersion: v1
@@ -96,7 +96,7 @@ spec:
   route:
     receiver: events
     matchers:
-      - zeabur_event=~"crash-loop|deploy-failed|test"
+      - zeabur_event=~"crash-loop|out-of-memory|test"
       - zeabur_channel=~"|ops"
     group_by: ["..."]
     group_wait: 30s
@@ -124,7 +124,7 @@ spec:
 
 幾個要照著寫的地方：
 
-- 第一個 matcher 列出要收的事件，最後要加上 `test`，**傳送測試**才收得到。專案可用的事件有 `build-failed`、`build-succeeded`、`deploy-failed`、`deploy-succeeded`、`crash-loop`、`out-of-memory`、`database-unhealthy`、`backup-failed`、`volume-almost-full`、`certificate`。叢集的管道可用 `node-not-ready`、`runtime-security`、`crash-loop`、`volume-almost-full`、`certificate`、`backup-failed`。
+- 第一個 matcher 列出要收的事件，最後要加上 `test`，**傳送測試**才收得到。專案可用的事件有 `build-failed`、`build-succeeded`、`crash-loop`、`out-of-memory`、`database-unhealthy`、`backup-failed`、`volume-almost-full`、`certificate`。叢集的管道可用 `node-not-ready`、`runtime-security`、`crash-loop`、`volume-almost-full`、`certificate`、`backup-failed`。
 - 第二個 matcher 的 `|ops` 讓這個管道收一般警示，也收指名給 `ops` 的測試。
 - `events` 和 `states` 兩個接收設定內容相同，只差 `send_resolved`。狀態類的警示恢復時會再通知一次。
 

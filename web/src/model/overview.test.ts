@@ -148,11 +148,21 @@ describe("a rollout on the overview", () => {
   })
 
   test("joins the cause it waits on, and is stuck when the server says so", () => {
-    expect(shown(rollout({}), [imagePull])).toStrictEqual({ as: "line", stuck: false })
+    expect(shown(rollout({}), [imagePull])).toStrictEqual({ as: "line", label: "waits" })
     expect(shown(rollout({ status: "stuck" }), [imagePull])).toStrictEqual({
       as: "line",
-      stuck: true,
+      label: "stuck",
     })
+  })
+
+  test("of a StatefulSet or DaemonSet is never a stuck Deployment", () => {
+    for (const kind of ["StatefulSet", "DaemonSet"] as const) {
+      const workload = { kind, name: "db" }
+      const notReady = rollout({ workload, status: "stuck", reason: "notReady" })
+      expect(shown(notReady, [imagePull])).toStrictEqual({ as: "line", label: "notReady" })
+      const crashing = rollout({ workload, status: "stuck", reason: "crashLoop" })
+      expect(shown(crashing, [imagePull])).toStrictEqual({ as: "line", label: "waits" })
+    }
   })
 
   test("says nothing of its own when no release is under way", () => {

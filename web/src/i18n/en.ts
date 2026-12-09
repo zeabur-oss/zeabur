@@ -194,6 +194,7 @@ export const en = {
   "status.scheduled": "Scheduled",
   "status.paused": "Paused",
   "status.rolloutStuck": "Rollout stuck",
+  "status.notReady": "Not ready for over 10 minutes",
   "status.failed": "Failed",
   "status.building": "Building",
   "status.waitingUpload": "Waiting for upload",
@@ -2850,8 +2851,6 @@ export const en = {
   "notify.hint.chatId": "A number. Group chats start with -100.",
   "notify.event.build-failed": "Build failed",
   "notify.event.build-succeeded": "Build succeeded",
-  "notify.event.deploy-failed": "Deploy failed",
-  "notify.event.deploy-succeeded": "Deploy succeeded",
   "notify.event.crash-loop": "Crash loop",
   "notify.event.out-of-memory": "Out of memory",
   "notify.event.database-unhealthy": "Database unhealthy",
@@ -4778,7 +4777,9 @@ export const en = {
   "sentence.rollout.stuck.podSecurity": (p: P) =>
     `The rollout of ${p.name} is stuck: security settings keep a new replica from starting.`,
   "sentence.rollout.stuck.deadlineExceeded": (p: P) =>
-    `The rollout of ${p.name} is stuck: it made no progress before its deadline (progressDeadlineSeconds).`,
+    `The rollout of ${p.name} is stuck: it made no progress before its deadline.`,
+  "sentence.rollout.stuck.notReady": (p: P) =>
+    `${p.name} has a replica that has not been ready for over 10 minutes.`,
   "sentence.rollout.stuck.replicaFailure": (p: P) =>
     `The rollout of ${p.name} is stuck: the cluster can't create a new replica.`,
   // ia:start

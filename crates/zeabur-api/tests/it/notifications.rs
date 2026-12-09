@@ -66,7 +66,7 @@ mod tests {
     }
 
     fn add() -> Value {
-        json!({"op": "add", "name": "ops", "events": ["deploy-failed", "crash-loop"],
+        json!({"op": "add", "name": "ops", "events": ["out-of-memory", "crash-loop"],
                "settings": {"type": "slack", "webhookUrl": HOOK}})
     }
 
@@ -122,7 +122,7 @@ mod tests {
         assert_eq!(channel["kind"], "slack");
         assert_eq!(channel["target"], Value::Null);
         assert_eq!(channel["status"], "waiting");
-        assert_eq!(channel["events"], json!(["crash-loop", "deploy-failed"]));
+        assert_eq!(channel["events"], json!(["crash-loop", "out-of-memory"]));
         assert_eq!(
             found["verdict"],
             json!({"outcome": "waiting", "count": 1, "health": "idle"})
@@ -141,7 +141,7 @@ mod tests {
         let (planned, _) = applied(
             &app,
             BASE,
-            &json!({"op": "edit", "name": "ops", "events": ["deploy-failed"],
+            &json!({"op": "edit", "name": "ops", "events": ["crash-loop"],
                     "settings": {"type": "slack", "webhookUrl": ""}}),
         )
         .await;
@@ -153,7 +153,7 @@ mod tests {
         let (planned, _) = applied(
             &app,
             BASE,
-            &json!({"op": "edit", "name": "ops", "events": ["deploy-failed"],
+            &json!({"op": "edit", "name": "ops", "events": ["crash-loop"],
                     "settings": {"type": "slack", "webhookUrl": "https://hooks.slack.com/services/new-secret"}}),
         )
         .await;
@@ -168,7 +168,7 @@ mod tests {
             "POST",
             &format!("{BASE}/plan"),
             Some(
-                &json!({"op": "edit", "name": "ops", "events": ["deploy-failed"],
+                &json!({"op": "edit", "name": "ops", "events": ["crash-loop"],
                          "settings": {"type": "discord", "webhookUrl": HOOK}}),
             ),
         )

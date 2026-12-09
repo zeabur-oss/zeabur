@@ -113,10 +113,6 @@ pub enum AlertmanagerEvent {
     BuildFailed,
     /// A build succeeded.
     BuildSucceeded,
-    /// A rollout passed its progress deadline.
-    DeployFailed,
-    /// A rollout finished.
-    DeploySucceeded,
     /// A container keeps crashing.
     CrashLoop,
     /// A container used its memory limit and restarted.
@@ -137,11 +133,9 @@ pub enum AlertmanagerEvent {
 
 impl AlertmanagerEvent {
     /// The events a project's channel can receive.
-    pub const PROJECT: [Self; 10] = [
+    pub const PROJECT: [Self; 8] = [
         Self::BuildFailed,
         Self::BuildSucceeded,
-        Self::DeployFailed,
-        Self::DeploySucceeded,
         Self::CrashLoop,
         Self::OutOfMemory,
         Self::DatabaseUnhealthy,
@@ -165,8 +159,6 @@ impl AlertmanagerEvent {
         match self {
             Self::BuildFailed => "build-failed",
             Self::BuildSucceeded => "build-succeeded",
-            Self::DeployFailed => "deploy-failed",
-            Self::DeploySucceeded => "deploy-succeeded",
             Self::CrashLoop => "crash-loop",
             Self::OutOfMemory => "out-of-memory",
             Self::DatabaseUnhealthy => "database-unhealthy",
@@ -1407,10 +1399,8 @@ mod tests {
         serde_json::to_value(object).unwrap()
     }
 
-    const EVENTS: [AlertmanagerEvent; 2] = [
-        AlertmanagerEvent::DeployFailed,
-        AlertmanagerEvent::CrashLoop,
-    ];
+    const EVENTS: [AlertmanagerEvent; 2] =
+        [AlertmanagerEvent::OutOfMemory, AlertmanagerEvent::CrashLoop];
 
     #[test]
     fn a_config_names_its_secrets_but_never_holds_them() {
@@ -1449,10 +1439,7 @@ mod tests {
         assert_eq!(channel.target.as_deref(), Some("ntfy.sh"));
         assert_eq!(
             channel.events,
-            vec![
-                AlertmanagerEvent::CrashLoop,
-                AlertmanagerEvent::DeployFailed
-            ]
+            vec![AlertmanagerEvent::CrashLoop, AlertmanagerEvent::OutOfMemory]
         );
         assert_eq!(channel.status, AlertmanagerChannelStatus::Rejected);
         assert_eq!(channel.reason.as_deref(), Some("bad matcher"));
@@ -1651,9 +1638,27 @@ mod tests {
         assert_eq!(
             config.pointer("/spec/route/matchers"),
             Some(&json!([
-                "zeabur_event=~\"crash-loop|deploy-failed|test\"",
+                "zeabur_event=~\"crash-loop|out-of-memory|test\"",
                 "zeabur_channel=~\"|team\""
             ]))
+        );
+    }
+
+    #[test]
+    fn a_stored_channel_drops_events_zeabur_no_longer_sends() {
+        let settings = AlertmanagerChannelSettings::Slack {
+            webhook_url: "https://hooks.slack.com/services/x".to_owned(),
+        };
+        let mut stored = json_of(config("shop", "team", &settings, &EVENTS));
+        stored["spec"]["route"]["matchers"][0] =
+            json!("zeabur_event=~\"crash-loop|deploy-failed|test\"");
+        let channel = channel(&read(object(stored.clone())).unwrap());
+        assert_eq!(channel.events, vec![AlertmanagerEvent::CrashLoop]);
+
+        let saved = with_events(read(object(stored)).unwrap(), "team", &channel.events);
+        assert_eq!(
+            saved.spec.route.matchers[0],
+            "zeabur_event=~\"crash-loop|test\""
         );
     }
 

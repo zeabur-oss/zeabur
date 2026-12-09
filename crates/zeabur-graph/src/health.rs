@@ -12,8 +12,9 @@
 //!    `RolloutStuck`: the release before still serves, but the failing pod does not recover on its
 //!    own.
 //! 2. Otherwise the workload's [`Stage`] decides: `Failed` and `Degraded` (no replica ready) fail,
-//!    `Progressing` progresses (a Deployment past its progress deadline with a ready replica warns,
-//!    as `RolloutStuck`), and `Paused`, `Suspended`, `Completed` and `Unknown` are idle.
+//!    `Progressing` progresses, and `Paused`, `Suspended`, `Completed` and `Unknown` are idle. A
+//!    [stalled](crate::stalled) Deployment with a ready replica warns, as `RolloutStuck`; a stalled
+//!    StatefulSet or DaemonSet fails, as `NotReady`.
 //! 3. A `Running` workload is idle when it is a CronJob or scaled to zero, fails when no replica is
 //!    ready, warns when fewer replicas are ready than wanted, and is ok otherwise.
 //!
@@ -163,6 +164,14 @@ pub fn status(
     }
     match stage {
         Stage::Failed if serving => of(Health::Warn, StatusWord::RolloutStuck),
+        Stage::Failed
+            if matches!(
+                workload.kind,
+                WorkloadKind::StatefulSet | WorkloadKind::DaemonSet
+            ) =>
+        {
+            of(Health::Fail, StatusWord::NotReady)
+        }
         Stage::Failed => of(Health::Fail, StatusWord::Failed),
         Stage::Degraded => of(Health::Fail, StatusWord::Degraded),
         Stage::Progressing => of(Health::Progress, StatusWord::RollingOut),
@@ -322,6 +331,16 @@ mod tests {
             status(&zero.workload, zero.stage, &zero.pods, None).word,
             StatusWord::ScaledToZero
         );
+    }
+
+    #[test]
+    fn a_stalled_stateful_set_or_daemon_set_fails_as_not_ready_even_with_a_ready_replica() {
+        for kind in [WorkloadKind::StatefulSet, WorkloadKind::DaemonSet] {
+            let stalled = service(kind, Stage::Failed, Some((2, 3)));
+            let read = status(&stalled.workload, stalled.stage, &stalled.pods, None);
+            assert_eq!(read.health, Health::Fail, "{kind:?}");
+            assert_eq!(read.word, StatusWord::NotReady, "{kind:?}");
+        }
     }
 
     #[test]

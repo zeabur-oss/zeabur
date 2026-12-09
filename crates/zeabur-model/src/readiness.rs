@@ -486,6 +486,39 @@ pub fn pod(pod: &Pod, now: Timestamp) -> Readiness {
     }
 }
 
+/// How long a pod of a StatefulSet or DaemonSet can stay not ready before the workload's rollout
+/// counts as stalled.
+///
+/// These kinds have no progress deadline, so Zeabur uses the default of a
+/// Deployment's `spec.progressDeadlineSeconds` [k8s-progress-deadline].
+///
+/// [k8s-progress-deadline]: https://kubernetes.io/docs/concepts/workloads/controllers/deployment/#progress-deadline-seconds
+pub const PROGRESS_DEADLINE: SignedDuration = SignedDuration::from_secs(600);
+
+/// Whether `pod` has not been ready for [`PROGRESS_DEADLINE`] at `now`.
+///
+/// The pod is not being deleted, it was made at least that long before `now`, and its `Ready`
+/// condition is absent, or is not `True` and last changed at least that long before `now`.
+#[must_use]
+pub fn unready_past_deadline(pod: &Pod, now: Timestamp) -> bool {
+    let long_ago = |time: Option<Timestamp>| {
+        time.is_some_and(|time| now.duration_since(time) >= PROGRESS_DEADLINE)
+    };
+    if pod.metadata.deletion_timestamp.is_some()
+        || !long_ago(pod.metadata.creation_timestamp.as_ref().map(|t| t.0))
+    {
+        return false;
+    }
+    let conditions = pod.status.as_ref().and_then(|s| s.conditions.as_deref());
+    let ready = conditions
+        .unwrap_or_default()
+        .iter()
+        .find(|condition| condition.type_ == "Ready");
+    ready.is_none_or(|ready| {
+        ready.status != "True" && long_ago(ready.last_transition_time.as_ref().map(|t| t.0))
+    })
+}
+
 /// A Job, by kstatus `jobConditions`.
 ///
 /// A `Complete` condition makes it current and a `Failed` condition fails it. Otherwise it is in
@@ -625,6 +658,45 @@ mod tests {
 
     fn of(status: Status, reason: Reason) -> Readiness {
         Readiness { status, reason }
+    }
+
+    #[test]
+    fn a_pod_passes_the_deadline_once_it_was_not_ready_for_ten_minutes() {
+        let now: Timestamp = "2026-11-13T12:00:00Z".parse().unwrap();
+        // Minutes past 11:00 on the day of `now`.
+        let at = |minute: u32| format!("2026-11-13T11:{minute:02}:00Z");
+        let pod = |created: u32, ready: Option<(&str, u32)>, deleting: bool| -> Pod {
+            let conditions: Vec<Value> = ready
+                .map(|(status, since)| {
+                    json!({"type": "Ready", "status": status, "lastTransitionTime": at(since)})
+                })
+                .into_iter()
+                .collect();
+            let mut metadata = json!({"name": "db-0", "creationTimestamp": at(created)});
+            if deleting {
+                metadata["deletionTimestamp"] = json!(at(59));
+            }
+            typed(json!({"metadata": metadata, "status": {"conditions": conditions}}))
+        };
+        let cases = [
+            ("never ready", pod(40, Some(("False", 40)), false), true),
+            ("not scheduled", pod(40, None, false), true),
+            (
+                "new for 5 minutes",
+                pod(55, Some(("False", 55)), false),
+                false,
+            ),
+            ("ready", pod(0, Some(("True", 1)), false), false),
+            (
+                "not ready for a minute",
+                pod(0, Some(("False", 59)), false),
+                false,
+            ),
+            ("being deleted", pod(40, Some(("False", 40)), true), false),
+        ];
+        for (name, pod, stalled) in cases {
+            assert_eq!(unready_past_deadline(&pod, now), stalled, "{name}");
+        }
     }
 
     #[test]
