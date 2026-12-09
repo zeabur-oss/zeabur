@@ -39,6 +39,8 @@ export function explainedBy(event: Event, diagnoses: Diagnosis[]): boolean {
 /** Why an address can't be reached when the hop that fails is only the replicas' readiness. */
 type Waiting = "cause" | "stopped" | "noReplica"
 
+type LineLabel = "waits" | "stuck" | "notReady"
+
 type RolloutShown =
   | { as: "none" }
   | { as: "card" }
@@ -46,7 +48,7 @@ type RolloutShown =
    * A line in the cause's card: the release waits on it, a Deployment's is stuck when it never
    * will, and a StatefulSet or DaemonSet has a replica not ready for ten minutes.
    */
-  | { as: "line"; label: "waits" | "stuck" | "notReady" }
+  | { as: "line"; label: LineLabel }
 
 export interface Overview {
   /** The diagnoses to show, causes only. */
@@ -102,16 +104,23 @@ export function overviewOf(
   }
 }
 
+const settled = (rollout: Rollout | undefined): rollout is undefined =>
+  !rollout || rollout.status === "done" || rollout.desired === 0
+
+const underway = (rollout: Rollout) =>
+  rollout.revision != null && (rollout.old > 0 || rollout.updated < rollout.desired)
+
+function lineLabel(rollout: Rollout): LineLabel {
+  if (rollout.reason === "notReady") return "notReady"
+  return rollout.status === "stuck" && rollout.workload.kind === "Deployment" ? "stuck" : "waits"
+}
+
 function rolloutShown(rollout: Rollout | undefined, causes: Diagnosis[]): RolloutShown {
-  if (!rollout || rollout.status === "done" || rollout.desired === 0) return { as: "none" }
+  if (settled(rollout)) return { as: "none" }
   if (causes.length === 0) return { as: "card" }
   // A replica crashing with no release under way is the diagnosis alone, not a stuck rollout.
-  const underway =
-    rollout.revision != null && (rollout.old > 0 || rollout.updated < rollout.desired)
-  if (!underway) return { as: "none" }
-  if (rollout.reason === "notReady") return { as: "line", label: "notReady" }
-  const stuck = rollout.status === "stuck" && rollout.workload.kind === "Deployment"
-  return { as: "line", label: stuck ? "stuck" : "waits" }
+  if (!underway(rollout)) return { as: "none" }
+  return { as: "line", label: lineLabel(rollout) }
 }
 
 /** Plain words for the event reasons people meet most; the reason itself stays beside them. */

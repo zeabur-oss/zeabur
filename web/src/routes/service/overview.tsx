@@ -317,23 +317,29 @@ function BuildLine({
   onTab: OnTab
 }) {
   const t = useT()
-  const { builds, built } = useServiceBuilds(project, service)
-  const build = built[0]?.build
-  const run = build ? runsOf(builds.data?.runs ?? [], build)[0] : undefined
+  const { build, run } = latestBuild(useServiceBuilds(project, service))
   const failed = statusOf(service).reason === "BuildFailed"
   const waiting = !failed && statusOf(service).word === "waitingUpload"
   const why = buildWhy(t, { service, build, run, failed, waiting })
   const upload = uploadOf(build)
+  const uploadAction = waiting ? upload : undefined
   return (
     <>
       <p className="mt-1 flex max-w-prose flex-wrap items-baseline gap-x-2 gap-y-1 text-sm text-secondary">
         {why ? <span className="min-w-0 break-words">{why}</span> : null}
-        {waiting && upload ? <UploadAction project={project} build={upload} primary /> : null}
+        {uploadAction ? <UploadAction project={project} build={uploadAction} primary /> : null}
         <More onClick={() => onTab("builds")}>{t("overview.seeBuild")}</More>
       </p>
       {upload ? <UploadProgress project={project} build={upload} /> : null}
     </>
   )
+}
+
+/** The service's latest build and that build's latest run. */
+function latestBuild({ builds, built }: ReturnType<typeof useServiceBuilds>) {
+  const build = built[0]?.build
+  const run = build ? runsOf(builds.data?.runs ?? [], build)[0] : undefined
+  return { build, run }
 }
 
 /** The name of a Build of an uploaded folder. */
@@ -379,9 +385,6 @@ function Summary({
   const t = useT()
   const headline = useHeadline()
   const status = statusOf(service)
-  const facts = useStatusFacts()(undefined, status.pod)
-  const term = status.pod?.running ? undefined : status.reason
-  const buildSaid = buildSays(service)
   return (
     <SummaryCard aria-label={t("common.status")}>
       <SummaryCardMain>
@@ -395,26 +398,9 @@ function Summary({
         </SummaryCardStatus>
         {addresses}
         <Started pods={service.pods} created={service.createdAt} />
-        {buildSaid ? <BuildLine project={project} service={service} onTab={onTab} /> : null}
-        {(facts || term) && !isHealthy(status) && !buildSaid ? (
-          <p className="mt-1 flex flex-wrap items-baseline gap-x-2 text-sm text-secondary">
-            {facts}
-            {term ? <TermDetail translate="no">{term}</TermDetail> : null}
-          </p>
-        ) : null}
-        {!isHealthy(status) && !explained && !buildSaid ? <Exceptions service={service} /> : null}
-        {warnings > 0 ? (
-          <p className="mt-1 flex flex-wrap items-baseline gap-x-2 text-sm text-secondary">
-            {t("overview.recentWarnings", warnings)}
-            <More onClick={() => onTab("deployments")}>{t("overview.seeDeployments")}</More>
-          </p>
-        ) : null}
-        {status.unchecked ? (
-          <p className="mt-2 flex max-w-prose flex-wrap items-baseline gap-x-2 gap-y-1 text-sm text-secondary">
-            {t("status.uncheckedWhy")}
-            <More onClick={() => onTab("health-checks")}>{t("status.addTrafficCheck")}</More>
-          </p>
-        ) : null}
+        <StatusDetail project={project} service={service} explained={explained} onTab={onTab} />
+        <WarningsNote warnings={warnings} onTab={onTab} />
+        {status.unchecked ? <UncheckedNote onTab={onTab} /> : null}
         <Facts project={project} service={service} />
       </SummaryCardMain>
       {isTask(service.kind) ? null : (
@@ -425,6 +411,62 @@ function Summary({
         />
       )}
     </SummaryCard>
+  )
+}
+
+/** Why the service is not healthy: its build, or its pod and what no diagnosis explains. */
+function StatusDetail({
+  project,
+  service,
+  explained,
+  onTab,
+}: {
+  project: string
+  service: Service
+  explained: boolean
+  onTab: OnTab
+}) {
+  if (buildSays(service)) return <BuildLine project={project} service={service} onTab={onTab} />
+  if (isHealthy(statusOf(service))) return null
+  return (
+    <>
+      <PodFacts service={service} />
+      {explained ? null : <Exceptions service={service} />}
+    </>
+  )
+}
+
+function PodFacts({ service }: { service: Service }) {
+  const status = statusOf(service)
+  const facts = useStatusFacts()(undefined, status.pod)
+  const term = status.pod?.running ? undefined : status.reason
+  if (!facts && !term) return null
+  return (
+    <p className="mt-1 flex flex-wrap items-baseline gap-x-2 text-sm text-secondary">
+      {facts}
+      {term ? <TermDetail translate="no">{term}</TermDetail> : null}
+    </p>
+  )
+}
+
+function WarningsNote({ warnings, onTab }: { warnings: number; onTab: OnTab }) {
+  const t = useT()
+  if (warnings === 0) return null
+  return (
+    <p className="mt-1 flex flex-wrap items-baseline gap-x-2 text-sm text-secondary">
+      {t("overview.recentWarnings", warnings)}
+      <More onClick={() => onTab("deployments")}>{t("overview.seeDeployments")}</More>
+    </p>
+  )
+}
+
+function UncheckedNote({ onTab }: { onTab: OnTab }) {
+  const t = useT()
+  return (
+    <p className="mt-2 flex max-w-prose flex-wrap items-baseline gap-x-2 gap-y-1 text-sm text-secondary">
+      {t("status.uncheckedWhy")}
+      <More onClick={() => onTab("health-checks")}>{t("status.addTrafficCheck")}</More>
+    </p>
   )
 }
 
