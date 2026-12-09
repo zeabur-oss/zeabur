@@ -1,4 +1,4 @@
-description: An object owned by a claim of a StatefulSet's claim template belongs to the StatefulSet, one owned by a claim a Deployment mounts belongs to the Deployment, and one owned by a claim no workload uses is an orphan.
+description: An object owned by a claim of a StatefulSet's claim template belongs to the StatefulSet, one owned by a claim a Deployment mounts belongs to the Deployment, one owned by a claim no workload uses is an orphan, and a Secret owned by a Service its Deployment owns stays with that Deployment as well as with the workload the Service selects.
 operation: graph.attribution
 params:
   namespace: demo

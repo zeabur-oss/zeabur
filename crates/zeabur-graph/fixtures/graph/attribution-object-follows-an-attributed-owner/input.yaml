@@ -114,3 +114,52 @@ spec:
   restoreMethod:
     folder:
       claimName: old
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: worker
+  namespace: demo
+  uid: deploy-worker
+spec:
+  selector:
+    matchLabels:
+      app: worker
+  template:
+    metadata:
+      labels:
+        app: worker
+    spec:
+      containers:
+        - name: worker
+          image: busybox:1.37
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: queue
+  namespace: demo
+  uid: svc-queue
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: Deployment
+      name: app
+      uid: deploy-app
+      controller: true
+spec:
+  selector:
+    app: worker
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: queue-token
+  namespace: demo
+  uid: secret-queue-token
+  ownerReferences:
+    - apiVersion: v1
+      kind: Service
+      name: queue
+      uid: svc-queue
+      controller: true
+type: Opaque

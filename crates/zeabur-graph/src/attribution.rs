@@ -569,20 +569,15 @@ fn owner_relations(all: &[Workload<'_>], graph: &OwnerGraph, out: &mut Vec<Relat
         if by_key.contains_key(key) {
             continue;
         }
-        let nearest = graph.owners(key).into_iter().find_map(|owner| {
-            by_key
-                .get(owner)
-                .map(|workload| (std::slice::from_ref(workload), RelationKind::Owner))
-                .or_else(|| {
-                    used.get(owner)
-                        .map(|workloads| (workloads.as_slice(), RelationKind::ThroughOwner))
-                })
-        });
-        if let Some((workloads, how)) = nearest {
+        let owners = graph.owners(key);
+        if let Some(workload) = owners.iter().find_map(|owner| by_key.get(*owner)) {
+            out.push(owner_relation(workload, key, key, RelationKind::Owner));
+        }
+        if let Some(workloads) = owners.iter().find_map(|owner| used.get(*owner)) {
             out.extend(
                 workloads
                     .iter()
-                    .map(|workload| owner_relation(workload, key, key, how)),
+                    .map(|workload| owner_relation(workload, key, key, RelationKind::ThroughOwner)),
             );
         }
     }
