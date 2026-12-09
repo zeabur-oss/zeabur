@@ -1065,6 +1065,9 @@ export const zhTW: Messages = {
   "vars.names": (service) => `指向服務 ${service}`,
   "vars.atRuntime": "執行時決定",
   "vars.allKeys": "所有鍵",
+  "vars.everyConfigKey": "讀入這個設定檔的所有鍵",
+  "vars.everySecretKey": "讀入這個機密變數的所有鍵",
+  "vars.everyKeyPrefixed": (what, prefix) => `${what}，名稱前加上 ${prefix}`,
   "vars.keys": (n) => `${n} 個鍵`,
 
   "net.path": "路徑",

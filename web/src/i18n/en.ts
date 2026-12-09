@@ -1151,6 +1151,10 @@ export const en = {
   "vars.names": (service: string) => `Points to the service ${service}`,
   "vars.atRuntime": "Set at runtime",
   "vars.allKeys": "All keys",
+  "vars.everyConfigKey": "Every key in this config file",
+  "vars.everySecretKey": "Every key in this secret",
+  "vars.everyKeyPrefixed": (what: string, prefix: string) =>
+    `${what}, with ${prefix} before each name`,
   "vars.keys": (n: number) => plural(n, "key", "keys"),
 
   // Networking

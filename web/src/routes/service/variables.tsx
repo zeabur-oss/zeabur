@@ -1,7 +1,6 @@
 import { useQuery } from "@tanstack/react-query"
 import { Link, useNavigate } from "@tanstack/react-router"
 import {
-  Fragment,
   lazy,
   Suspense,
   useRef,
@@ -77,6 +76,7 @@ import {
   type EnvRow,
   type RowProblem,
 } from "@/model/env-edit"
+import { importedKeys, type ImportedKey } from "@/model/imported-keys"
 import { isLongList } from "@/model/lists"
 import type { Gate } from "@/components/gate"
 import { AddSecret } from "@/routes/service/add-secret"
@@ -554,67 +554,27 @@ export function VariablesTab({
   }) => {
     const name = i.source.name ?? ""
     const secret = i.source.kind === "Secret" && name ? name : undefined
-    const revealed = secret ? secrets[secret]?.values : undefined
-    const data = i.source.kind === "ConfigMap" ? configMaps.get(name) : undefined
-    const count = revealed
-      ? Object.keys(revealed).length
-      : data
-        ? Object.keys(data).length
-        : (i.keyCount ?? undefined)
-    const key = `${container}/${i.origin.fieldPath ?? name}`
     return (
-      <Fragment key={key}>
-        <li className="grid grid-cols-1 items-center gap-x-4 gap-y-1 py-2 sm:grid-cols-variable-actions">
-          <span
-            className="min-w-0 break-all font-mono text-xs font-medium text-muted-foreground"
-            translate="no"
-          >
-            {i.prefix ? `${i.prefix}*` : t("vars.allKeys")}
-          </span>
-          <span className="flex min-w-0 items-center gap-1">
-            {count !== undefined ? (
-              <span className="text-xs text-muted-foreground">{t("vars.keys", count)}</span>
-            ) : secret ? (
-              <Masked />
-            ) : null}
-            {secret ? secretToggle(secret) : null}
-          </span>
-          <span className="flex min-w-0 items-center gap-1 sm:max-w-72 sm:justify-end">
-            {i.pendingRestart ? <PendingMark pending={i.pendingRestart} /> : null}
-            <SourceLink
-              source={i.source}
-              whole
-              onOpen={(kind, n) => setEditor({ kind, name: n })}
-            />
-            <StopImport
-              imported={i}
-              container={container}
-              multi={multi}
-              editing={Boolean(editing)}
-              managed={managed}
-              gate={gates("changeServices")}
-              planner={planner}
-              workload={workload}
-            />
-          </span>
-        </li>
-        {Object.entries(revealed ?? {}).map(([k, v]) => (
-          <li
-            key={`${key}/${k}`}
-            className="grid grid-cols-1 items-center gap-x-4 gap-y-1 py-2 sm:grid-cols-variable-actions"
-          >
-            <span className="min-w-0 break-all font-mono text-xs font-medium" translate="no">
-              {`${i.prefix ?? ""}${k}`}
-            </span>
-            <span className="flex min-w-0 items-center gap-1">
-              <span className="truncate font-mono text-xs" translate="no">
-                {v.value}
-              </span>
-              <CopyButton value={v.value} />
-            </span>
-          </li>
-        ))}
-      </Fragment>
+      <ImportedGroup
+        key={`${container}/${i.origin.fieldPath ?? name}`}
+        imported={i}
+        data={i.source.kind === "ConfigMap" ? configMaps.get(name) : undefined}
+        revealed={secret ? secrets[secret]?.values : undefined}
+        toggle={secret ? secretToggle(secret) : null}
+        onOpen={(kind, n) => setEditor({ kind, name: n })}
+        stop={
+          <StopImport
+            imported={i}
+            container={container}
+            multi={multi}
+            editing={Boolean(editing)}
+            managed={managed}
+            gate={gates("changeServices")}
+            planner={planner}
+            workload={workload}
+          />
+        }
+      />
     )
   }
 
@@ -1607,4 +1567,74 @@ function objectRows<
       .filter((o) => o.container === c.name && o.imported.source.kind === kind)
       .map((o) => ({ ...o, env: undefined })),
   ])
+}
+
+/** One `envFrom` import: a line naming the source, then each variable it gives. */
+function ImportedGroup({
+  imported,
+  data,
+  revealed,
+  toggle,
+  onOpen,
+  stop,
+}: {
+  imported: Schemas.ImportedEnv
+  data?: Record<string, string>
+  revealed?: Revealed
+  toggle: ReactNode
+  onOpen: (kind: "ConfigMap" | "Secret", name: string) => void
+  stop: ReactNode
+}) {
+  const t = useT()
+  const keys = importedKeys(imported, data, revealed)
+  const what = t(imported.source.kind === "Secret" ? "vars.everySecretKey" : "vars.everyConfigKey")
+  return (
+    <>
+      <li className="flex flex-wrap items-center gap-x-2 gap-y-1 pt-2 pb-1">
+        <SourceLink source={imported.source} whole onOpen={onOpen} />
+        <span className="text-xs text-tertiary">
+          {imported.prefix ? t("vars.everyKeyPrefixed", what, imported.prefix) : what}
+        </span>
+        <span className="ml-auto flex items-center gap-1">
+          {imported.pendingRestart ? <PendingMark pending={imported.pendingRestart} /> : null}
+          {toggle}
+          {stop}
+        </span>
+      </li>
+      {keys ? (
+        keys.map((k) => <ImportedKeyRow key={k.key} entry={k} />)
+      ) : (
+        <li className="grid grid-cols-1 items-center gap-x-4 gap-y-1 py-2 sm:grid-cols-variable-actions">
+          <span className="text-xs text-muted-foreground">
+            {t("vars.keys", imported.keyCount ?? 0)}
+          </span>
+        </li>
+      )}
+    </>
+  )
+}
+
+function ImportedKeyRow({ entry }: { entry: ImportedKey }) {
+  const t = useT()
+  return (
+    <li className="grid grid-cols-1 items-center gap-x-4 gap-y-1 py-2 sm:grid-cols-variable-actions">
+      <span className="min-w-0 break-all font-mono text-xs font-medium" translate="no">
+        {entry.name}
+      </span>
+      <span className="flex min-w-0 items-center gap-1">
+        {entry.value !== undefined ? (
+          <>
+            <span className="truncate font-mono text-xs" translate="no">
+              {entry.value}
+            </span>
+            <CopyButton value={entry.value} />
+          </>
+        ) : entry.binary ? (
+          <span className="text-xs text-muted-foreground">{t("data.binary")}</span>
+        ) : (
+          <Masked />
+        )}
+      </span>
+    </li>
+  )
 }

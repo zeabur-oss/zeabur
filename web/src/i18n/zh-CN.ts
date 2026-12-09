@@ -1060,6 +1060,9 @@ export const zhCN: Messages = {
   "vars.names": (service) => `指向服务 ${service}`,
   "vars.atRuntime": "运行时确定",
   "vars.allKeys": "所有键",
+  "vars.everyConfigKey": "读入这个配置文件的所有键",
+  "vars.everySecretKey": "读入这个机密变量的所有键",
+  "vars.everyKeyPrefixed": (what, prefix) => `${what}，名称前加上 ${prefix}`,
   "vars.keys": (n) => `${n} 个键`,
 
   "net.path": "路径",
