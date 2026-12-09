@@ -12766,6 +12766,8 @@ export type VolumeUsageList = {
 export type WhoAmI = {
   /** In Zeabur Identity's admins group. */
   admin: boolean
+  /** The name to show: the display name, else `username` without the Zeabur Identity prefix. */
+  displayName: string
   /** Groups. */
   groups: string[]
   /** Signed in with Zeabur Identity, whose roles the interface can name. */

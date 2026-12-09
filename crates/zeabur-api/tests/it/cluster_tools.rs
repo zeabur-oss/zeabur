@@ -36,6 +36,7 @@ mod tests {
             identity: Identity {
                 username: "zeabur:alice@example.com".to_owned(),
                 groups: vec!["zeabur:admins".to_owned()],
+                ..Identity::default()
             },
             namespaces: vec![namespace("shop")],
             ..State::default()
@@ -48,6 +49,7 @@ mod tests {
             identity: Identity {
                 username: "system:serviceaccount:zeabur:zeabur".to_owned(),
                 groups: Vec::new(),
+                ..Identity::default()
             },
             namespaces: vec![namespace(NAMESPACE)],
             ..State::default()

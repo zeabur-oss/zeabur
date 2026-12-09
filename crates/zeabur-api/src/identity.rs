@@ -10,6 +10,7 @@ use axum::extract::{FromRef, FromRequestParts};
 use axum::http::request::Parts;
 use serde::Serialize;
 use utoipa::ToSchema;
+use zeabur_kube::Identity;
 
 use crate::error::{ApiError, Problems};
 use crate::extract::Json;
@@ -68,7 +69,23 @@ pub(crate) async fn whoami(Person(cluster): Person) -> Result<Json<WhoAmI>, ApiE
     Ok(Json(WhoAmI {
         member: identity.username.starts_with(USER_PREFIX),
         admin: identity.groups.iter().any(|g| g == ADMINS_GROUP),
+        display_name: display_name(&identity).to_owned(),
         username: identity.username,
         groups: identity.groups,
     }))
+}
+
+// TODO(zeabur-oss/identity#304): use `zeabur_identity_api::NAME_EXTRA_KEY` once released.
+const NAME_EXTRA_KEY: &str = "identity.zeabur.com/name";
+
+/// The display name Zeabur Identity maps into `extra`, else the user name without its prefix.
+fn display_name(identity: &Identity) -> &str {
+    identity
+        .extra
+        .get(NAME_EXTRA_KEY)
+        .and_then(|names| names.first())
+        .filter(|name| !name.is_empty())
+        .map(String::as_str)
+        .or_else(|| identity.username.strip_prefix(USER_PREFIX))
+        .unwrap_or(&identity.username)
 }

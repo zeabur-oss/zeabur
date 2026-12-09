@@ -54,6 +54,7 @@ fn cluster(user: &str) -> MemoryCluster {
         identity: Identity {
             username: user.to_owned(),
             groups,
+            ..Identity::default()
         },
         namespaces: vec![namespace],
         objects: BTreeMap::from([(

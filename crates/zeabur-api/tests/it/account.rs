@@ -44,6 +44,7 @@ mod tests {
                     "zeabur:developers".to_owned(),
                     "system:authenticated".to_owned(),
                 ],
+                ..Identity::default()
             },
             namespaces: vec![
                 namespace("web", true),

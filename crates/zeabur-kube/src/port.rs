@@ -840,6 +840,8 @@ pub struct Identity {
     pub username: String,
     /// Groups.
     pub groups: Vec<String>,
+    /// What the authenticator added, such as the display name.
+    pub extra: BTreeMap<String, Vec<String>>,
 }
 
 /// Which part of a container's log to read.

@@ -33,6 +33,7 @@ mod tests {
             identity: Identity {
                 username: PERSON.to_owned(),
                 groups: vec!["zeabur:admins".to_owned()],
+                ..Identity::default()
             },
             nodes: vec![
                 serde_json::from_value(json!({"metadata": {"name": "vps-1", "uid": "node-1"}}))
