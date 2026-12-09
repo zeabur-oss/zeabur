@@ -472,7 +472,8 @@ impl<'a> Placer<'a> {
                 RelationKind::Selector
                 | RelationKind::ClaimTemplate
                 | RelationKind::ImagePullSecret
-                | RelationKind::Owner => None,
+                | RelationKind::Owner
+                | RelationKind::ThroughOwner => None,
             };
             let workload = relation.workload.kind;
             let (Some(capability), Some(object), Some(workload)) = (

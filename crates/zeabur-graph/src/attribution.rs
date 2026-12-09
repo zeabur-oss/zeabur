@@ -572,24 +572,41 @@ fn owner_relations(all: &[Workload<'_>], graph: &OwnerGraph, out: &mut Vec<Relat
         let nearest = graph.owners(key).into_iter().find_map(|owner| {
             by_key
                 .get(owner)
-                .map(std::slice::from_ref)
-                .or_else(|| used.get(owner).map(Vec::as_slice))
+                .map(|workload| (std::slice::from_ref(workload), RelationKind::Owner))
+                .or_else(|| {
+                    used.get(owner)
+                        .map(|workloads| (workloads.as_slice(), RelationKind::ThroughOwner))
+                })
         });
-        for workload in nearest.into_iter().flatten() {
-            out.push(owner_relation(workload, key, key));
+        if let Some((workloads, how)) = nearest {
+            out.extend(
+                workloads
+                    .iter()
+                    .map(|workload| owner_relation(workload, key, key, how)),
+            );
         }
     }
     for (workload, top, key) in &found {
-        out.push(owner_relation(workload, top, key));
+        out.push(owner_relation(
+            workload,
+            top,
+            key,
+            RelationKind::ThroughOwner,
+        ));
     }
 }
 
 /// `workload` to `object`, through the owner references of `named`.
-fn owner_relation(workload: &WorkloadRef, object: &ObjectKey, named: &ObjectKey) -> Relation {
+fn owner_relation(
+    workload: &WorkloadRef,
+    object: &ObjectKey,
+    named: &ObjectKey,
+    how: RelationKind,
+) -> Relation {
     relation(
         workload,
         local(object),
-        RelationKind::Owner,
+        how,
         ObjectReference::field(
             &named.kind,
             &named.name,
