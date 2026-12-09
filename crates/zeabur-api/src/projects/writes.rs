@@ -109,8 +109,8 @@ pub struct ReviewedWrite {
     /// The write.
     pub write: Write,
     /// The Secret values the apply fills in.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub fill: Option<Fill>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub fills: Vec<Fill>,
     /// For an object a `create` makes, the index of that change in the request.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub change: Option<usize>,
@@ -587,7 +587,7 @@ pub fn reviewed(plan: &Plan) -> Vec<ReviewedWrite> {
         .map(|o| ReviewedWrite {
             target: o.target.clone(),
             write: o.write.clone(),
-            fill: o.fill.clone(),
+            fills: o.fills.clone(),
             change: o.change,
         })
         .collect()
@@ -690,33 +690,38 @@ async fn fill(
     writes: &mut [ReviewedWrite],
 ) -> Result<(), ApiError> {
     for reviewed in writes {
-        let values = match &reviewed.fill {
-            None => continue,
-            Some(Fill::DeployKey) => vec![(
-                zeabur_plan::SSH_PRIVATE_KEY.to_owned(),
-                deploy_keys::private_key(project)?,
-            )],
-            Some(Fill::S3Keys(copy)) => {
-                let (access, secret) = s3_destinations::keys(cluster, &copy.destination).await?;
-                vec![
-                    (copy.access_key_id.clone(), access),
-                    (copy.secret_access_key.clone(), secret),
-                ]
+        let mut values = Vec::new();
+        for fill in &reviewed.fills {
+            match fill {
+                Fill::DeployKey => values.push((
+                    zeabur_plan::SSH_PRIVATE_KEY.to_owned(),
+                    deploy_keys::private_key(project)?,
+                )),
+                Fill::S3Keys(copy) => {
+                    let (access, secret) =
+                        s3_destinations::keys(cluster, &copy.destination).await?;
+                    values.push((copy.access_key_id.clone(), access));
+                    values.push((copy.secret_access_key.clone(), secret));
+                }
+                Fill::Random { values: random } => {
+                    for (key, how) in random {
+                        values.push((key.clone(), random_value(*how)?));
+                    }
+                }
+                Fill::Sealed { .. } | Fill::S3CredentialsFile { .. } => {
+                    return Err(ApiError::from(Problem::new(
+                        Kind::BadRequest,
+                        format!(
+                            "The write of {} fills in a value that a project's plan never makes.",
+                            reviewed.target.name
+                        ),
+                    )));
+                }
             }
-            Some(Fill::Random { values }) => values
-                .iter()
-                .map(|(key, how)| Ok((key.clone(), random_value(*how)?)))
-                .collect::<Result<_, ApiError>>()?,
-            Some(Fill::Sealed { .. } | Fill::S3CredentialsFile { .. }) => {
-                return Err(ApiError::from(Problem::new(
-                    Kind::BadRequest,
-                    format!(
-                        "The write of {} fills in a value that a project's plan never makes.",
-                        reviewed.target.name
-                    ),
-                )));
-            }
-        };
+        }
+        if values.is_empty() {
+            continue;
+        }
         let string_data = reviewed.write.string_data_mut().ok_or_else(|| {
             ApiError::from(Problem::new(
                 Kind::BadRequest,

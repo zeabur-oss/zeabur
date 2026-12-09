@@ -11,7 +11,7 @@ import {
   jobAccount,
   MOCO_JOB_RESOURCES,
   madeFor,
-  newPassword,
+  passwordSecret,
   perThreadCaches,
   splitDestination,
   type Database,
@@ -84,7 +84,10 @@ const PLUGIN = "barman-cloud.cloudnative-pg.io"
 type Spec = Manifest
 type Store = NonNullable<Database["backups"]["store"]>
 
-const create = (body: Manifest): Change => ({ op: "create", object: { ...body } })
+const create = (body: Manifest): Change => ({
+  op: "create",
+  object: { ...body },
+})
 
 /** What one engine adds to the copy: it edits `spec` in place and returns the writes. */
 interface Restoring {
@@ -96,14 +99,20 @@ interface Restoring {
   store?: Store
   /** The copy's object, once `spec` is set. */
   object: Manifest
-  /** A new Secret with a password, key `password`. */
+  /** A new Secret with a password Zeabur makes at apply, key `password`. */
   secret: (name: string) => Change
   /** The values of the original's Secret that `keptSecret` names, for the copy's own. */
   copied?: Record<string, string>
 }
 
 const secretOf = (name: string, data: Record<string, string>): Change =>
-  create({ apiVersion: "v1", kind: "Secret", metadata: { name }, type: "Opaque", stringData: data })
+  create({
+    apiVersion: "v1",
+    kind: "Secret",
+    metadata: { name },
+    type: "Opaque",
+    stringData: data,
+  })
 
 /** The original's Secret whose passwords the backup holds, and the suffix of the copy's own:
  * MongoDB's system users, MySQL's app user, MariaDB's root. The copy gets a Secret of its own with
@@ -179,7 +188,10 @@ function restoreMongodb({ source, point, name, spec, store, object, copied }: Re
       apiVersion: "psmdb.percona.com/v1",
       kind: "PerconaServerMongoDBRestore",
       metadata: { name: `${name}-restore` },
-      spec: { clusterName: name, backupSource: { type: "logical", destination: point.from, s3 } },
+      spec: {
+        clusterName: name,
+        backupSource: { type: "logical", destination: point.from, s3 },
+      },
     }),
   ]
 }
@@ -224,13 +236,22 @@ function restoreMariadb({ point, name, spec, store, object, secret, copied }: Re
   delete spec.suspend
   const root = (spec.rootPasswordSecretKeyRef as Manifest | undefined) ?? {}
   const kept = copied ? [secretOf(`${name}-root`, copied)] : []
-  if (copied) spec.rootPasswordSecretKeyRef = { ...root, name: `${name}-root`, generate: false }
+  if (copied)
+    spec.rootPasswordSecretKeyRef = {
+      ...root,
+      name: `${name}-root`,
+      generate: false,
+    }
   spec.bootstrapFrom = {
     backupRef: { name: store?.name },
     ...(point.from ? { targetRecoveryTime: point.from } : {}),
   }
   if (!spec.passwordSecretKeyRef) return [...kept, create(object)]
-  spec.passwordSecretKeyRef = { name: `${name}-app`, key: "password", generate: false }
+  spec.passwordSecretKeyRef = {
+    name: `${name}-app`,
+    key: "password",
+    generate: false,
+  }
   return [...kept, secret(`${name}-app`), create(object)]
 }
 
@@ -273,10 +294,12 @@ export function restoreChanges(
   point: RestorePoint,
   name: string,
   project: string,
-  password = newPassword,
   copied?: Record<string, string>,
 ): Change[] {
-  const original = source.object as Manifest & { metadata?: Manifest; spec?: Manifest }
+  const original = source.object as Manifest & {
+    metadata?: Manifest
+    spec?: Manifest
+  }
   const spec = structuredClone(original.spec ?? {})
   const object = {
     apiVersion: source.apiVersion,
@@ -284,7 +307,6 @@ export function restoreChanges(
     metadata: copyMetadata(original.metadata, source.name, point, name),
     spec,
   }
-  const secret = (secretName: string) => secretOf(secretName, { password: password() })
   return madeFor(
     name,
     RESTORE[backupEngine(source)]({
@@ -295,7 +317,7 @@ export function restoreChanges(
       spec,
       store: source.backups.store ?? undefined,
       object,
-      secret,
+      secret: passwordSecret,
       copied,
     }),
   )
@@ -327,10 +349,18 @@ function repoint(env: Env, from: Repoint, to: Repoint): EnvEdit | undefined {
   if (env.source.kind === "Secret") {
     const name = env.source.name ? matchingSecret(env.source.name, from, to) : undefined
     if (!name || name === env.source.name) return undefined
-    return { op: "set", name: env.name, valueFrom: { secretName: name, key: env.source.key } }
+    return {
+      op: "set",
+      name: env.name,
+      valueFrom: { secretName: name, key: env.source.key },
+    }
   }
   if (env.source.kind !== "Literal" || !env.value?.includes(at)) return undefined
-  return { op: "set", name: env.name, value: env.value.replaceAll(at, `@${to.connection.host}:`) }
+  return {
+    op: "set",
+    name: env.name,
+    value: env.value.replaceAll(at, `@${to.connection.host}:`),
+  }
 }
 
 /** The variables that read `from`, set to read `to` instead: Secrets by the matching Secret of

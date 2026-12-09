@@ -866,6 +866,10 @@ pub struct CopyS3KeysChange {
     pub access_key_id: String,
     /// The key the secret access key goes under.
     pub secret_access_key: String,
+    /// The `stringData` keys whose values the apply makes as random bytes, by key. The plan
+    /// shows a stand-in for each.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub generate: BTreeMap<String, Random>,
 }
 
 const fn yes() -> bool {
@@ -1496,8 +1500,8 @@ pub struct PlannedObject {
     #[cfg_attr(feature = "openapi", schema(ignore))]
     pub raw_after: RawObject,
     /// The Secret values the apply fills in; the write holds a stand-in for each.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub fill: Option<Fill>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub fills: Vec<Fill>,
     /// The plan did not read the object, so the dry run that gives `before`, `after` and
     /// `changes` ([`PlannedObject::answered`]) reads it first.
     #[serde(skip)]
@@ -1628,7 +1632,7 @@ pub enum Fill {
         /// The `stringData` key.
         key: String,
     },
-    /// New random values, by `stringData` key, as the create's `generate` asks.
+    /// New random values, by `stringData` key, as the change's `generate` asks.
     Random {
         /// How to make each value, by key.
         values: BTreeMap<String, Random>,

@@ -186,7 +186,7 @@ function PointForm({
     const copied = await keptValues(project, database)
     step.plan({
       title: t("db.restore.plan", database.name, name),
-      changes: restoreChanges(database, chosen, name, project, undefined, copied?.values),
+      changes: restoreChanges(database, chosen, name, project, copied?.values),
       notes: restoreNotes(t, locale, database.name, chosen, name, copied?.kept),
     })
   }
@@ -231,10 +231,10 @@ function PointForm({
 
 type Range = { from: Date; to: Date }
 
-const AS_OF = { backup: "db.restore.asOf", time: "db.restore.asOfTime" } as const satisfies Record<
-  Mode,
-  string
->
+const AS_OF = {
+  backup: "db.restore.asOf",
+  time: "db.restore.asOfTime",
+} as const satisfies Record<Mode, string>
 
 function useNameProblem(project: string, name: string) {
   const all = useQuery(databasesQuery(project)).data?.items ?? []
@@ -313,7 +313,10 @@ function BackupField({
         value={value}
         onValueChange={onChange}
         translate="no"
-        items={points.map((p) => ({ value: p.backup, label: pointLabel(t, locale, p) }))}
+        items={points.map((p) => ({
+          value: p.backup,
+          label: pointLabel(t, locale, p),
+        }))}
       />
     </FormField>
   )

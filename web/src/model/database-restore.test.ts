@@ -52,12 +52,21 @@ const base = (patch: Partial<Database>): Database =>
       secret: "shop-app",
       passwordKey: "password",
     },
-    app: { username: "app", database: "app", secret: "shop-app", passwordKey: "password" },
+    app: {
+      username: "app",
+      database: "app",
+      secret: "shop-app",
+      passwordKey: "password",
+    },
     backups: { schedules: [], runs: [], ready: true },
     ...patch,
   }) as Database
 
-const point = { backup: "shop-1", time: "2026-10-22T03:01:00Z", from: "20261022T030000" }
+const point = {
+  backup: "shop-1",
+  time: "2026-10-22T03:01:00Z",
+  from: "20261022T030000",
+}
 
 describe("restore points", () => {
   test("are the succeeded runs that name what to restore", () => {
@@ -92,7 +101,10 @@ describe("restoring into a new database", () => {
         store: { name: "shop-backups", inUse: true },
       },
       object: {
-        spec: { instances: 2, plugins: [{ name: "barman-cloud.cloudnative-pg.io" }] },
+        spec: {
+          instances: 2,
+          plugins: [{ name: "barman-cloud.cloudnative-pg.io" }],
+        },
       },
     })
     const [cluster] = bodies(restoreChanges(pg, point, "copy", "demo"))
@@ -136,7 +148,10 @@ describe("restoring into a new database", () => {
             {
               name: "barman-cloud.cloudnative-pg.io",
               isWALArchiver: true,
-              parameters: { barmanObjectName: "shop-backups", serverName: "shop-2025" },
+              parameters: {
+                barmanObjectName: "shop-backups",
+                serverName: "shop-2025",
+              },
             },
           ],
         },
@@ -167,7 +182,10 @@ describe("restoring into a new database", () => {
               name: "barman-cloud.cloudnative-pg.io",
               enabled: false,
               isWALArchiver: true,
-              parameters: { barmanObjectName: "shop-backups", serverName: "shop-2025" },
+              parameters: {
+                barmanObjectName: "shop-backups",
+                serverName: "shop-2025",
+              },
             },
           ],
         },
@@ -219,17 +237,30 @@ describe("restoring into a new database", () => {
   })
 
   test("MongoDB keeps the original's users Secret and restores the destination into the copy", () => {
-    const s3 = { bucket: "b", prefix: "shop", credentialsSecret: "shop-backups-s3" }
+    const s3 = {
+      bucket: "b",
+      prefix: "shop",
+      credentialsSecret: "shop-backups-s3",
+    }
     const mongo = base({
       engine: "mongodb",
       apiVersion: "psmdb.percona.com/v1",
       kind: "PerconaServerMongoDB",
-      backups: { schedules: [], runs: [], ready: true, store: { name: "backups", inUse: true } },
+      backups: {
+        schedules: [],
+        runs: [],
+        ready: true,
+        store: { name: "backups", inUse: true },
+      },
       object: {
         metadata: { finalizers: ["percona.com/delete-psmdb-pvc"] },
         spec: {
           secrets: { users: "shop-secrets" },
-          backup: { enabled: true, storages: { backups: { s3 } }, tasks: [{ name: "x" }] },
+          backup: {
+            enabled: true,
+            storages: { backups: { s3 } },
+            tasks: [{ name: "x" }],
+          },
         },
       },
     })
@@ -252,10 +283,21 @@ describe("restoring into a new database", () => {
       engine: "mongodb",
       apiVersion: "psmdb.percona.com/v1",
       kind: "PerconaServerMongoDB",
-      backups: { schedules: [], runs: [], ready: true, store: { name: "backups", inUse: true } },
+      backups: {
+        schedules: [],
+        runs: [],
+        ready: true,
+        store: { name: "backups", inUse: true },
+      },
       object: {
         metadata: {},
-        spec: { backup: { enabled: false, storages: { backups: { s3: {} } }, tasks: [] } },
+        spec: {
+          backup: {
+            enabled: false,
+            storages: { backups: { s3: {} } },
+            tasks: [],
+          },
+        },
       },
     })
     const [cluster] = bodies(restoreChanges(mongo, point, "copy", "demo"))
@@ -268,7 +310,12 @@ describe("restoring into a new database", () => {
       engine: "mongodb",
       apiVersion: "psmdb.percona.com/v1",
       kind: "PerconaServerMongoDB",
-      backups: { schedules: [], runs: [], ready: true, store: { name: "backups", inUse: true } },
+      backups: {
+        schedules: [],
+        runs: [],
+        ready: true,
+        store: { name: "backups", inUse: true },
+      },
       object: {
         metadata: {},
         spec: {
@@ -303,7 +350,10 @@ describe("restoring into a new database", () => {
       },
       object: {
         metadata: {
-          annotations: { "zeabur.com/app-database": "app", "zeabur.com/app-secret": "shop-app" },
+          annotations: {
+            "zeabur.com/app-database": "app",
+            "zeabur.com/app-secret": "shop-app",
+          },
         },
         spec: { replicas: 3, backupPolicyName: "shop-backups" },
       },
@@ -317,7 +367,9 @@ describe("restoring into a new database", () => {
     expect(at(cluster, "spec", "restore")).toMatchObject({
       jobConfig: { serviceAccountName: account?.metadata.name },
     })
-    expect(cluster?.metadata.annotations).toMatchObject({ "zeabur.com/app-secret": "shop-app" })
+    expect(cluster?.metadata.annotations).toMatchObject({
+      "zeabur.com/app-secret": "shop-app",
+    })
     expect(at(cluster, "spec", "backupPolicyName")).toBeUndefined()
     expect(at(cluster, "spec", "restore")).toMatchObject({
       sourceName: "shop",
@@ -352,7 +404,7 @@ describe("restoring into a new database", () => {
       },
     })
     const [secret, server] = bodies(
-      restoreChanges(maria, { ...point, from: "2026-10-22T03:01:00Z" }, "copy", "demo", () => "pw"),
+      restoreChanges(maria, { ...point, from: "2026-10-22T03:01:00Z" }, "copy", "demo"),
     )
     expect(secret?.metadata.name).toBe("copy-app")
     expect(at(server, "spec", "rootPasswordSecretKeyRef", "name")).toBe("shop-root")
@@ -372,13 +424,24 @@ describe("the copy's own Secrets", () => {
       engine: "mongodb",
       apiVersion: "psmdb.percona.com/v1",
       kind: "PerconaServerMongoDB",
-      backups: { schedules: [], runs: [], ready: true, store: { name: "backups", inUse: true } },
+      backups: {
+        schedules: [],
+        runs: [],
+        ready: true,
+        store: { name: "backups", inUse: true },
+      },
       object: {
-        spec: { secrets: { users: "shop-users" }, backup: { storages: { backups: { s3: {} } } } },
+        spec: {
+          secrets: { users: "shop-users" },
+          backup: { storages: { backups: { s3: {} } } },
+        },
       },
     })
-    expect(keptSecret(mongo)).toEqual({ name: "shop-users", suffix: "secrets" })
-    const changes = bodies(restoreChanges(mongo, point, "copy", "demo", undefined, values))
+    expect(keptSecret(mongo)).toEqual({
+      name: "shop-users",
+      suffix: "secrets",
+    })
+    const changes = bodies(restoreChanges(mongo, point, "copy", "demo", values))
     const secret = changes.find((b) => b?.kind === "Secret")
     const cluster = changes.find((b) => b?.kind === "PerconaServerMongoDB")
     expect(secret?.metadata.name).toBe("copy-secrets")
@@ -391,19 +454,26 @@ describe("the copy's own Secrets", () => {
       engine: "mysql",
       apiVersion: "moco.cybozu.com/v1beta2",
       kind: "MySQLCluster",
-      backups: { schedules: [], runs: [], ready: true, store: { name: "p", inUse: true } },
+      backups: {
+        schedules: [],
+        runs: [],
+        ready: true,
+        store: { name: "p", inUse: true },
+      },
       object: {
         metadata: { annotations: { "zeabur.com/app-secret": "shop-app" } },
         spec: {},
       },
     })
     expect(keptSecret(mysql)).toEqual({ name: "shop-app", suffix: "app" })
-    const changes = bodies(restoreChanges(mysql, point, "copy", "demo", undefined, values))
+    const changes = bodies(restoreChanges(mysql, point, "copy", "demo", values))
     const secret = changes.find((b) => b?.kind === "Secret")
     const cluster = changes.find((b) => b?.kind === "MySQLCluster")
     expect(secret?.metadata.name).toBe("copy-app")
     expect(secret?.stringData).toEqual(values)
-    expect(cluster?.metadata.annotations).toMatchObject({ "zeabur.com/app-secret": "copy-app" })
+    expect(cluster?.metadata.annotations).toMatchObject({
+      "zeabur.com/app-secret": "copy-app",
+    })
   })
 
   test("MariaDB's copy gets a root Secret of its own with the original's password", () => {
@@ -411,13 +481,20 @@ describe("the copy's own Secrets", () => {
       engine: "mariadb",
       apiVersion: "k8s.mariadb.com/v1alpha1",
       kind: "MariaDB",
-      backups: { schedules: [], runs: [], ready: true, store: { name: "s", inUse: true } },
+      backups: {
+        schedules: [],
+        runs: [],
+        ready: true,
+        store: { name: "s", inUse: true },
+      },
       object: {
-        spec: { rootPasswordSecretKeyRef: { name: "shop-root", key: "password" } },
+        spec: {
+          rootPasswordSecretKeyRef: { name: "shop-root", key: "password" },
+        },
       },
     })
     expect(keptSecret(maria)).toEqual({ name: "shop-root", suffix: "root" })
-    const changes = bodies(restoreChanges(maria, point, "copy", "demo", undefined, values))
+    const changes = bodies(restoreChanges(maria, point, "copy", "demo", values))
     const secret = changes.find((b) => b?.kind === "Secret")
     const server = changes.find((b) => b?.kind === "MariaDB")
     expect(secret?.metadata.name).toBe("copy-root")

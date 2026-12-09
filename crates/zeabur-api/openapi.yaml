@@ -5219,8 +5219,8 @@ paths:
       - projects
       summary: |-
         The changes that back `claim` up on a schedule: the Secret `<claim>-backup` with the keys and
-        a new restic password, a `PodConfig` when the pods do not run as root, the claim labelled and
-        annotated for K8up, and the `Schedule` `<claim>-backup`. Nothing is written.
+        a restic password the apply makes, a `PodConfig` when the pods do not run as root, the claim
+        labelled and annotated for K8up, and the `Schedule` `<claim>-backup`. Nothing is written.
       operationId: planVolumeBackups
       parameters:
       - name: project
@@ -10394,6 +10394,15 @@ components:
         destination:
           type: string
           description: The destination's name.
+        generate:
+          type: object
+          description: |-
+            The `stringData` keys whose values the apply makes as random bytes, by key. The plan
+            shows a stand-in for each.
+          additionalProperties:
+            $ref: "#/components/schemas/Random"
+          propertyNames:
+            type: string
         object:
           type: object
           description: |-
@@ -12307,7 +12316,7 @@ components:
             enum:
             - s3CredentialsFile
       - type: object
-        description: New random values, by `stringData` key, as the create's `generate` asks.
+        description: New random values, by `stringData` key, as the change's `generate` asks.
         required:
         - values
         - type
@@ -17700,11 +17709,11 @@ components:
           items:
             $ref: "#/components/schemas/FieldChange"
           description: The fields that change.
-        fill:
-          oneOf:
-          - $ref: "#/components/schemas/Fill"
-            description: The Secret values the apply fills in; the write holds a stand-in for each.
-          - type: "null"
+        fills:
+          type: array
+          items:
+            $ref: "#/components/schemas/Fill"
+          description: The Secret values the apply fills in; the write holds a stand-in for each.
         owners:
           type: array
           items:
@@ -20183,11 +20192,11 @@ components:
           - "null"
           description: For an object a `create` makes, the index of that change in the request.
           minimum: 0
-        fill:
-          oneOf:
-          - $ref: "#/components/schemas/Fill"
-            description: The Secret values the apply fills in.
-          - type: "null"
+        fills:
+          type: array
+          items:
+            $ref: "#/components/schemas/Fill"
+          description: The Secret values the apply fills in.
         target:
           $ref: "#/components/schemas/PlanTarget"
           description: The object.

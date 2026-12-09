@@ -58,7 +58,7 @@ pub(crate) fn apply_body(changes: &Value, planned: &Value) -> Value {
             json!({
                 "target": o["target"],
                 "write": o["write"],
-                "fill": o["fill"],
+                "fills": o.get("fills").cloned().unwrap_or_else(|| json!([])),
                 "change": o["change"],
             })
         })

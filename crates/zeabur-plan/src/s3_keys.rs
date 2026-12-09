@@ -3,7 +3,8 @@
 //! The change gives the whole Secret: its name, labels, `type` and `stringData`, nothing else.
 //! The labels let a form mark the copy as its own, such as a database's `zeabur.com/database`. The
 //! plan writes it with [`FILLED_AT_APPLY`] under the two keys and the [`Fill`] that names the
-//! destination; the apply reads the destination's keys as the person and writes them. A new
+//! destination; the apply reads the destination's keys as the person and writes them. The keys
+//! the change asks to `generate` also get a stand-in, and the apply makes their values. A new
 //! Secret is created; an existing one that no tool manages gets a merge patch of that
 //! `stringData` and the marks, and keeps the keys it does not name, unread. The copy is the only
 //! change of its Secret in a plan. Either way the Secret is labelled [`LABEL`] with the
@@ -38,6 +39,7 @@ impl Planner<'_> {
             object,
             access_key_id,
             secret_access_key,
+            generate,
         } = copy;
         whole_secret(object)?;
         let name = meta_of(object).name.unwrap_or_default();
@@ -45,7 +47,7 @@ impl Planner<'_> {
         let keys = [access_key_id.as_str(), secret_access_key.as_str()];
         let mut given = object.clone();
         mark(&mut given, destination, &keys.join(","));
-        for key in keys {
+        for key in keys.into_iter().chain(generate.keys().map(String::as_str)) {
             set(&mut given, &["stringData", key], json!(FILLED_AT_APPLY));
         }
         let at = if let Some(existing) = self.input.snapshot.secret(name) {
@@ -54,14 +56,17 @@ impl Planner<'_> {
             self.create_object(&given, index)?;
             self.objects.len().saturating_sub(1)
         };
-        self.fills.insert(
-            at,
-            Fill::S3Keys(S3Keys {
-                destination: destination.clone(),
-                access_key_id: access_key_id.clone(),
-                secret_access_key: secret_access_key.clone(),
-            }),
-        );
+        let fills = self.fills.entry(at).or_default();
+        fills.push(Fill::S3Keys(S3Keys {
+            destination: destination.clone(),
+            access_key_id: access_key_id.clone(),
+            secret_access_key: secret_access_key.clone(),
+        }));
+        if !generate.is_empty() {
+            fills.push(Fill::Random {
+                values: generate.clone(),
+            });
+        }
         self.readers(DataKind::Secret, name);
         Ok(())
     }
@@ -271,6 +276,7 @@ mod tests {
                     object,
                     access_key_id: "ACCESS_KEY_ID".to_owned(),
                     secret_access_key: "ACCESS_SECRET_KEY".to_owned(),
+                    generate: std::collections::BTreeMap::new(),
                 })],
             },
         )
@@ -304,6 +310,56 @@ mod tests {
             let refused = copy_into(&existing(), object).unwrap_err();
             assert_eq!(refused.code, "s3_keys_not_whole_secret", "{pointer}");
         }
+    }
+
+    /// A key the copy generates is a stand-in in the plan, and the apply makes it beside the
+    /// destination's keys.
+    #[test]
+    fn a_generated_key_of_a_copy_is_made_at_apply() {
+        let snapshot = Snapshot {
+            namespace: "shop".to_owned(),
+            secrets: vec![serde_json::from_value(existing()).unwrap()],
+            ..Snapshot::default()
+        };
+        let mut object = backups();
+        object["stringData"] = json!({"AWS_DEFAULT_REGION": "auto"});
+        let random = crate::Random {
+            bytes: 16,
+            encoding: crate::RandomEncoding::Base64url,
+        };
+        let generate = std::collections::BTreeMap::from([("RESTIC_PASSWORD".to_owned(), random)]);
+        let planned = plan(
+            Input::new(&snapshot, "2026-12-01T00:00:00Z"),
+            &PlanRequest {
+                changes: vec![Change::CopyS3Keys(CopyS3KeysChange {
+                    destination: "r2".to_owned(),
+                    object,
+                    access_key_id: "ACCESS_KEY_ID".to_owned(),
+                    secret_access_key: "ACCESS_SECRET_KEY".to_owned(),
+                    generate: generate.clone(),
+                })],
+            },
+        )
+        .unwrap();
+        let [copied] = planned.objects.as_slice() else {
+            panic!("{planned:?}");
+        };
+        let string_data = copied.write.string_data().unwrap();
+        assert_eq!(
+            string_data["RESTIC_PASSWORD"],
+            json!(crate::FILLED_AT_APPLY)
+        );
+        assert_eq!(
+            copied.fills,
+            vec![
+                crate::Fill::S3Keys(crate::S3Keys {
+                    destination: "r2".to_owned(),
+                    access_key_id: "ACCESS_KEY_ID".to_owned(),
+                    secret_access_key: "ACCESS_SECRET_KEY".to_owned(),
+                }),
+                crate::Fill::Random { values: generate },
+            ]
+        );
     }
 
     /// A database's form labels the copy as its own.
