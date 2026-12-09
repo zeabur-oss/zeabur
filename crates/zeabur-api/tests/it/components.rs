@@ -987,7 +987,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_removal_deletes_only_the_objects_it_found_unchanged() {
+    async fn a_removal_deletes_the_objects_it_found_by_uid() {
         let cluster = cluster();
         let app = app(&cluster, false);
         call(&app, "apply", "install", "0.7.4").await;
@@ -1012,9 +1012,36 @@ mod tests {
         assert!(
             deletions
                 .iter()
-                .all(|p| p.uid.is_some() && p.resource_version.is_some()),
-            "every deletion names the uid and resourceVersion it found: {deletions:?}"
+                .all(|p| p.uid.is_some() && p.resource_version.is_none()),
+            "every deletion names the uid it found and no resourceVersion: {deletions:?}"
         );
+    }
+
+    #[tokio::test]
+    async fn a_removal_deletes_an_object_a_controller_wrote_the_status_of_after_the_plan() {
+        let cluster = cluster();
+        let app = app(&cluster, false);
+        call(&app, "apply", "install", "0.7.4").await;
+        chart_installed(&cluster);
+        call(&app, "apply", "install", "0.7.4").await;
+        // The first step of the removal deletes the issuers.
+        let issuer = cluster
+            .inspect(|s| {
+                s.dynamic
+                    .iter()
+                    .find(|o| o.types.as_ref().is_some_and(|t| t.kind == "ClusterIssuer"))
+                    .and_then(|o| o.metadata.name.clone())
+            })
+            .flatten()
+            .expect("the install wrote a ClusterIssuer");
+        cluster.update(|s| {
+            s.status_writers.insert(format!("ClusterIssuer/{issuer}"));
+        });
+
+        let (status, applied) = call(&app, "apply", "remove", "0.7.4").await;
+
+        assert_eq!(status, StatusCode::OK, "{applied}");
+        assert!(dynamic(&cluster, "ClusterIssuer", &issuer).is_none());
     }
 
     /// The HelmChart's deletes, after the writes `before` had already counted.
