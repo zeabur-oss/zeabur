@@ -2,7 +2,7 @@
 //!
 //! Not through kube-apiserver's service proxy, so the store's own NetworkPolicy can admit Zeabur's
 //! pod by its labels. Who may read is still the person's `get` on the Service's
-//! `services/proxy`, which [`crate::settings::store_text`] reviews before each read.
+//! `services/proxy`, which `settings::store_text` reviews before each read.
 
 use std::future::Future;
 use std::pin::Pin;
