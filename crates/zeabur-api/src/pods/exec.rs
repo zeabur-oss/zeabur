@@ -572,13 +572,12 @@ pub(crate) async fn relay(
     }
 }
 
-/// Completes when the person signs out; never when nobody can.
+/// Completes when the session ends: the channel turns `true` at sign-out and closes when the
+/// session ends any other way. Never completes when nobody signs in.
 async fn signed_out_signal(signed_out: &mut Option<tokio::sync::watch::Receiver<bool>>) {
     match signed_out {
         Some(receiver) => {
-            if receiver.wait_for(|ended| *ended).await.is_err() {
-                std::future::pending::<()>().await;
-            }
+            drop(receiver.wait_for(|ended| *ended).await);
         }
         None => std::future::pending().await,
     }
