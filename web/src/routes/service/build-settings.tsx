@@ -246,8 +246,8 @@ function BuildOptionsForm({
                       {variable.name}
                     </span>
                     <span className="truncate type-meta text-muted-foreground">
-                      {variable.secret
-                        ? t("buildOptions.fromSecret", variable.secret)
+                      {variable.secretName
+                        ? t("buildOptions.fromSecret", variable.secretName)
                         : t("buildOptions.literal")}
                     </span>
                   </div>

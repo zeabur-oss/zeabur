@@ -135,7 +135,7 @@ const REWRITE: Record<
   url: (v, database) => (database.engine === "s3" ? s3Url : urlVariables)(v, database),
   host: (v, database) => [{ name: v.name, value: withPort(database, v.value) }],
   password: (v, _, app) => [
-    { name: v.name, valueFrom: { secretName: app.secret, key: app.passwordKey } },
+    { name: v.name, valueFrom: { secretName: app.secretName, key: app.passwordKey } },
   ],
   user: (v, database, app) =>
     database.engine === "s3"
@@ -143,7 +143,7 @@ const REWRITE: Record<
           {
             name: v.name,
             valueFrom: {
-              secretName: app.secret,
+              secretName: app.secretName,
               key: database.connection.usernameKey ?? "accessKey",
             },
           },

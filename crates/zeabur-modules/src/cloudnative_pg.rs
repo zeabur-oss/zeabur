@@ -374,7 +374,7 @@ fn store(read: &StoreRead<'_>, in_use: bool) -> Store {
         name: read.name().to_owned(),
         destination: filled(Some(&configuration.destination_path)),
         endpoint: filled(configuration.endpoint_url.as_ref()),
-        secret: configuration
+        secret_name: configuration
             .s3_credentials
             .as_ref()
             .and_then(|c| c.secret_access_key.as_ref())
@@ -396,7 +396,7 @@ fn app_user(name: &str, own: Option<&str>, username: &str, database: &str) -> Op
     own.is_none().then(|| AppUser {
         username: username.to_owned(),
         database: Some(database.to_owned()),
-        secret: format!("{name}-app"),
+        secret_name: format!("{name}-app"),
         password_key: "password".to_owned(),
     })
 }
@@ -491,7 +491,7 @@ pub fn database(
                 name: store_shown.clone(),
                 destination: None,
                 endpoint: None,
-                secret: None,
+                secret_name: None,
                 region: None,
                 retention: None,
                 in_use,
@@ -577,7 +577,7 @@ pub fn database(
             port: 5432,
             database: Some(application.database),
             username: Some(application.username),
-            secret: own_secret.unwrap_or_else(|| format!("{name}-app")),
+            secret_name: own_secret.unwrap_or_else(|| format!("{name}-app")),
             username_key: Some("username".to_owned()),
             password_key: "password".to_owned(),
             options: None,
@@ -890,18 +890,18 @@ mod tests {
         assert_eq!(db.primary.as_deref(), Some("pg-1"));
         assert_eq!(db.storage_class.as_deref(), Some("longhorn"));
         assert_eq!(db.connection.host, "pg-rw.shop.svc");
-        assert_eq!(db.connection.secret, "pg-app");
+        assert_eq!(db.connection.secret_name, "pg-app");
         assert_eq!(db.connection.username.as_deref(), Some("app"));
         assert_eq!(
             db.app
                 .as_ref()
-                .map(|a| (a.secret.as_str(), a.database.as_deref())),
+                .map(|a| (a.secret_name.as_str(), a.database.as_deref())),
             Some(("pg-app", Some("app")))
         );
         let store = db.backups.store.unwrap();
         assert!(store.in_use);
         assert_eq!(store.retention.as_deref(), Some("30d"));
-        assert_eq!(store.secret.as_deref(), Some("pg-backups-s3"));
+        assert_eq!(store.secret_name.as_deref(), Some("pg-backups-s3"));
         assert_eq!(db.backups.runs.len(), 1);
         assert_eq!(db.backups.runs[0].outcome, Outcome::Running);
         assert!(db.backups.ready);
@@ -1341,7 +1341,7 @@ mod tests {
         assert_eq!(db.version.as_deref(), Some("18.6"));
         assert_eq!(db.storage.as_deref(), Some("1Gi"));
         assert_eq!(db.storage_class.as_deref(), Some("standard"));
-        assert_eq!(db.connection.secret, "cluster-example-app-user");
+        assert_eq!(db.connection.secret_name, "cluster-example-app-user");
         assert!(db.resources.is_some());
         assert_eq!(db.backups.errors, []);
         let found = findings("shop", &[schedule], &[backup]);

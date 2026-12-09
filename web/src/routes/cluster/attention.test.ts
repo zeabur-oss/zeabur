@@ -103,14 +103,14 @@ describe("version items", () => {
     const past = eolItem(t, date, {
       ...quiet,
       attention: [{ state: "end-of-life", health: "fail" }],
-      release: { endOfLifeAt: "2025-06-28" },
+      release: { endOfLifeOn: "2025-06-28" },
     })
     expect(past).toMatchObject({ health: "fail" })
     expect(past?.text).toContain("2025-06-28")
     const soon = eolItem(t, date, {
       ...quiet,
       attention: [{ state: "maintenance", health: "warn" }],
-      release: { endOfLifeAt: "2026-12-28" },
+      release: { endOfLifeOn: "2026-12-28" },
     })
     expect(soon).toMatchObject({ health: "warn" })
     expect(soon?.detail).toContain("After that it gets no security fixes.")

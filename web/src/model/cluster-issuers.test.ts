@@ -25,7 +25,7 @@ describe("certificates of a domain", () => {
   })
 
   test("where the certificate comes from now", () => {
-    const tls = [{ host: "shop.example.test", secret: "shop-tls" }]
+    const tls = [{ host: "shop.example.test", secretName: "shop-tls" }]
     expect(certificateNow(route({ issuer: "letsencrypt", tls }), "shop.example.test")).toEqual({
       as: "issuer",
       issuer: "letsencrypt",

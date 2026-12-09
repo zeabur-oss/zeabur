@@ -1918,7 +1918,7 @@ mod tests {
         };
         let before = on(|| "2026-10-15T00:00:00Z".parse().unwrap()).await;
         assert_eq!(before["minor"], "1.34");
-        assert_eq!(before["release"]["endOfLifeAt"], "2026-10-27");
+        assert_eq!(before["release"]["endOfLifeOn"], "2026-10-27");
         assert!(before.get("patch").is_none() && before.get("nextMinor").is_none());
         assert!(before.get("updateCheck").is_none() && before.get("latestFrom").is_none());
         assert_eq!(before["states"], json!(["maintenance"]));

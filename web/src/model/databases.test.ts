@@ -103,7 +103,7 @@ const postgres: Database = {
     port: 5432,
     database: "app",
     username: "app",
-    secret: "pg-app",
+    secretName: "pg-app",
     usernameKey: "username",
     passwordKey: "password",
   },
@@ -130,7 +130,7 @@ const mongo: Database = {
     host: "mongo-rs0.shop.svc",
     port: 27017,
     database: "admin",
-    secret: "mongo-secrets",
+    secretName: "mongo-secrets",
     usernameKey: "MONGODB_DATABASE_ADMIN_USER",
     passwordKey: "MONGODB_DATABASE_ADMIN_PASSWORD",
     options: "replicaSet=rs0",
@@ -158,7 +158,7 @@ const community: Database = {
     port: 27017,
     database: "admin",
     username: "app",
-    secret: "mongo-admin-app",
+    secretName: "mongo-admin-app",
     usernameKey: "username",
     passwordKey: "password",
     options: "replicaSet=mongo",
@@ -491,7 +491,7 @@ describe("connecting", () => {
     const cache: Database = {
       ...postgres,
       engine: "dragonfly",
-      connection: { host: "cache.shop.svc", port: 6379, secret: "", passwordKey: "password" },
+      connection: { host: "cache.shop.svc", port: 6379, secretName: "", passwordKey: "password" },
     }
     expect(outside("shop", cache)).toMatchObject({
       forward: "kubectl -n shop port-forward svc/cache 16379:6379",
@@ -847,7 +847,7 @@ describe("MySQL, MariaDB and Dragonfly", () => {
             destination: "s3://backups/db",
             endpoint: "https://s3.test",
             region: "eu",
-            secret: "db-backups-s3",
+            secretName: "db-backups-s3",
             inUse: true,
           },
         },
@@ -985,7 +985,7 @@ describe("changing backups", () => {
   const t = echoT
   const store = (name: string, more = {}) => ({
     name,
-    secret: "db-backups-s3",
+    secretName: "db-backups-s3",
     destination: "s3://backups/db",
     endpoint: "http://s3.test:8333",
     inUse: true,

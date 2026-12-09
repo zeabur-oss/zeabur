@@ -114,7 +114,7 @@ mod tests {
         assert_eq!(status, StatusCode::OK, "{dates}");
         assert_eq!(
             dates,
-            json!({"secret": "web-shop-example-test-cert",
+            json!({"secretName": "web-shop-example-test-cert",
                    "notBefore": "2026-01-01T00:00:00Z", "notAfter": "2126-01-01T00:00:00Z"})
         );
         assert!(!dates.to_string().contains(key_line()));

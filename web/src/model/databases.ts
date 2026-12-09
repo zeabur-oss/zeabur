@@ -772,7 +772,9 @@ function ownSchedule(database: Database) {
 /** The database's backups are the ones Zeabur set up, so its form can change them. */
 export function ownBackups(database: Database) {
   const store = database.backups.store
-  return store?.name === storeName(database) && store.secret === backupNames(database.name).secret
+  return (
+    store?.name === storeName(database) && store.secretName === backupNames(database.name).secret
+  )
 }
 
 /** Whole days in a duration such as "7d" or "168h". */
@@ -1399,7 +1401,7 @@ export function backUpNow(database: Database, now: Date): Change[] {
             prefix,
             store?.endpoint ?? "",
             store?.region ?? "",
-            store?.secret ?? backupNames(database.name).secret,
+            store?.secretName ?? backupNames(database.name).secret,
           ),
           podMetadata: mariaBackupPods(database),
           podSecurityContext: restrictedPod(999),
@@ -1531,17 +1533,17 @@ export function outside(project: string, database: Database): Outside {
   const service = c.host.split(".")[0] ?? c.host
   const localPort = localPortOf(c.port)
   const reads: Outside["reads"] = []
-  if (c.secret && !c.username && c.usernameKey)
-    reads.push({ label: "username", command: readCommand(project, c.secret, c.usernameKey) })
-  if (c.secret)
-    reads.push({ label: "password", command: readCommand(project, c.secret, c.passwordKey) })
+  if (c.secretName && !c.username && c.usernameKey)
+    reads.push({ label: "username", command: readCommand(project, c.secretName, c.usernameKey) })
+  if (c.secretName)
+    reads.push({ label: "password", command: readCommand(project, c.secretName, c.passwordKey) })
   const user = c.username ? encodeURIComponent(c.username) : "<username>"
   const address = `127.0.0.1:${localPort}`
   const db = c.database ?? ""
   const uri = (() => {
     switch (database.engine) {
       case "dragonfly":
-        return c.secret ? `redis://:<password>@${address}` : `redis://${address}`
+        return c.secretName ? `redis://:<password>@${address}` : `redis://${address}`
       // The forward reaches one member; the driver must not look for the others, whose
       // addresses work only inside the cluster.
       case "mongodb":

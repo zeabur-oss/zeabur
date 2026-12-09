@@ -117,7 +117,7 @@ fn first_user(spec: &MongoDBCommunitySpec, name: &str) -> Option<AppUser> {
     Some(AppUser {
         username,
         database: Some(db),
-        secret,
+        secret_name: secret,
         password_key: "password".to_owned(),
     })
 }
@@ -218,7 +218,7 @@ pub fn database(namespace: &str, cluster: &DynamicObject) -> Result<Database, No
             port,
             database: user.as_ref().and_then(|u| u.database.clone()),
             username: user.as_ref().map(|u| u.username.clone()),
-            secret: user.as_ref().map_or_default(|u| u.secret.clone()),
+            secret_name: user.as_ref().map_or_default(|u| u.secret_name.clone()),
             username_key: Some("username".to_owned()),
             password_key: "password".to_owned(),
             options: Some(options),
@@ -293,10 +293,10 @@ mod tests {
         );
         let c = &db.connection;
         assert_eq!((c.host.as_str(), c.port), ("mongo-svc.shop.svc", 27017));
-        assert_eq!(c.secret, "mongo-admin-my-user");
+        assert_eq!(c.secret_name, "mongo-admin-my-user");
         assert_eq!(c.username.as_deref(), Some("my-user"));
         assert_eq!(c.options.as_deref(), Some("replicaSet=mongo"));
-        assert_eq!(db.app.as_ref().unwrap().secret, "mongo-admin-my-user");
+        assert_eq!(db.app.as_ref().unwrap().secret_name, "mongo-admin-my-user");
         assert!(db.backups.store.is_none() && db.backups.runs.is_empty());
     }
 
@@ -320,7 +320,7 @@ mod tests {
         assert_eq!(db.storage.as_deref(), Some("10G"));
         let c = &db.connection;
         assert_eq!((c.host.as_str(), c.port), ("db.shop.svc", 27018));
-        assert_eq!(c.secret, "shop-login");
+        assert_eq!(c.secret_name, "shop-login");
         assert_eq!(c.options.as_deref(), Some("replicaSet=mongo&tls=true"));
     }
 
@@ -341,7 +341,7 @@ mod tests {
             ),
         );
         assert_eq!((db.state, db.ready), (State::Failed, 0));
-        assert_eq!(db.connection.secret, "");
+        assert_eq!(db.connection.secret_name, "");
         assert_eq!(db.app, None);
     }
 
@@ -403,7 +403,7 @@ mod tests {
         let db = database("shop", &cluster);
         assert_eq!((db.state, db.members), (State::Progressing, 3));
         assert_eq!(db.version.as_deref(), Some("6.0.5"));
-        assert_eq!(db.connection.secret, "example-mongodb-admin-my-user");
+        assert_eq!(db.connection.secret_name, "example-mongodb-admin-my-user");
     }
 
     #[test]

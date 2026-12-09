@@ -703,7 +703,7 @@ pub fn object_storage(
             port,
             database: None,
             username: key.user.clone(),
-            secret: key.secret.clone(),
+            secret_name: key.secret.clone(),
             username_key: Some(key.access_field.clone()),
             password_key: key.secret_field.clone(),
             options: None,
@@ -913,7 +913,7 @@ mod tests {
             (connection.host.as_str(), connection.port),
             ("files-s3.shop.svc", 8333)
         );
-        assert_eq!(connection.secret, "files-app");
+        assert_eq!(connection.secret_name, "files-app");
         assert_eq!(connection.username_key.as_deref(), Some("accessKey"));
         assert_eq!(connection.password_key, "secretKey");
         assert_eq!(store.access_key.unwrap().id.as_deref(), Some("AKIA1"));
@@ -1114,7 +1114,7 @@ mod tests {
         )
         .unwrap();
         let connection = store.connection.unwrap();
-        assert_eq!(connection.secret, "files-app-s3");
+        assert_eq!(connection.secret_name, "files-app-s3");
         assert_eq!(connection.username.as_deref(), Some("app"));
         let key = store.access_key.unwrap();
         assert_eq!(key.id.as_deref(), Some("AKIA1"));
@@ -1188,7 +1188,7 @@ mod tests {
         assert_eq!(store.buckets[0].deletes_contents, Some(false));
         assert_eq!(store.iam.len(), 4);
         let connection = store.connection.unwrap();
-        assert_eq!(connection.secret, "alice-s3-secret");
+        assert_eq!(connection.secret_name, "alice-s3-secret");
         // The examples are manifests to apply: they have no `status`, which is not a gap.
         assert_eq!(store.errors, []);
     }
