@@ -459,6 +459,35 @@ fn docs_build() -> [DynamicObject; 2] {
 }
 
 /// The `agent` builder, ready, signing in with the key in each project's Secret `model`.
+/// A key of the object storage `files` that can only read `uploads`.
+fn cdn_key() -> Vec<DynamicObject> {
+    let store = json!({"name": "files"});
+    let meta = json!({"name": "files-cdn", "namespace": "lab"});
+    [
+        json!({"kind": "S3Identity", "spec": {"seaweedRef": store}}),
+        json!({"kind": "S3Policy", "spec": {"seaweedRef": store, "statements": [
+            {"effect": "Allow", "actions": ["s3:ListBucket", "s3:GetBucketLocation"],
+                "resources": ["uploads"]},
+            {"effect": "Allow", "actions": ["s3:GetObject"], "resources": ["uploads/*"]}]}}),
+        json!({"kind": "S3PolicyBinding", "spec": {"seaweedRef": store,
+            "policyRef": {"name": "files-cdn"},
+            "subjects": [{"kind": "S3Identity", "name": "files-cdn"}]}}),
+        json!({"kind": "S3Credentials", "spec": {"seaweedRef": store,
+                "identityRef": {"name": "files-cdn"}},
+            "status": {"phase": "Ready", "accessKey": "ZK7P3D9V5HTC",
+                "identityName": "files-cdn", "secretName": "files-cdn"}}),
+    ]
+    .into_iter()
+    .map(|mut object| {
+        if let Some(fields) = object.as_object_mut() {
+            fields.insert("apiVersion".into(), json!("seaweed.seaweedfs.com/v1"));
+            fields.insert("metadata".into(), meta.clone());
+        }
+        from(object)
+    })
+    .collect()
+}
+
 fn agent_builder() -> DynamicObject {
     serde_json::from_value(json!({
         "apiVersion": "builder.zeabur.com/v1alpha1", "kind": "ClusterBuilder",
@@ -1271,35 +1300,6 @@ fn state() -> State {
                     "subjects": [{"kind": "S3Identity", "name": "files-app"}]}
             })),
             from(json!({
-                "apiVersion": "seaweed.seaweedfs.com/v1", "kind": "S3Credentials",
-                "metadata": {"name": "files-cdn", "namespace": "lab"},
-                "spec": {"seaweedRef": {"name": "files"},
-                    "identityRef": {"name": "files-cdn"}},
-                "status": {"phase": "Ready", "accessKey": "ZK7P3D9V5HTC", "identityName": "files-cdn",
-                    "secretName": "files-cdn"}
-            })),
-            from(json!({
-                "apiVersion": "seaweed.seaweedfs.com/v1", "kind": "S3Identity",
-                "metadata": {"name": "files-cdn", "namespace": "lab"},
-                "spec": {"seaweedRef": {"name": "files"}}
-            })),
-            from(json!({
-                "apiVersion": "seaweed.seaweedfs.com/v1", "kind": "S3Policy",
-                "metadata": {"name": "files-cdn", "namespace": "lab"},
-                "spec": {"seaweedRef": {"name": "files"},
-                    "statements": [
-                        {"effect": "Allow", "actions": ["s3:ListBucket", "s3:GetBucketLocation"],
-                            "resources": ["uploads"]},
-                        {"effect": "Allow", "actions": ["s3:GetObject"], "resources": ["uploads/*"]}]}
-            })),
-            from(json!({
-                "apiVersion": "seaweed.seaweedfs.com/v1", "kind": "S3PolicyBinding",
-                "metadata": {"name": "files-cdn", "namespace": "lab"},
-                "spec": {"seaweedRef": {"name": "files"},
-                    "policyRef": {"name": "files-cdn"},
-                    "subjects": [{"kind": "S3Identity", "name": "files-cdn"}]}
-            })),
-            from(json!({
                 "apiVersion": "seaweed.seaweedfs.com/v1", "kind": "Bucket",
                 "metadata": {"name": "uploads", "namespace": "lab"},
                 "spec": {"clusterRef": {"name": "files"}, "reclaimPolicy": "Delete"},
@@ -1317,6 +1317,7 @@ fn state() -> State {
         .into_iter()
         .chain(live)
         .chain(docs_build())
+        .chain(cdn_key())
         .chain([storefront_build(), agent_builder()])
         .chain([mongodb_community()])
         .chain(checkout_build())

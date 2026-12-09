@@ -169,9 +169,9 @@ pub struct AccessKey {
     /// The Secret the operator writes the key to.
     pub secret: String,
     /// The Secret's key holding the access key ID.
-    pub access_key_field: String,
+    pub id_field: String,
     /// The Secret's key holding the secret access key.
-    pub secret_key_field: String,
+    pub secret_field: String,
     /// The statements of every `S3Policy` given to its user, which the gateway alone decides by
     /// once a user has a policy. Absent when they do not tell what the key may do: its user has
     /// no policy (the gateway then reads grants kept on the user), or one given by name only or
@@ -585,8 +585,8 @@ fn key_of(credentials: &Located<'_, crd::S3Credentials>) -> Key {
             id: filled(status.and_then(|s| s.access_key.as_ref())),
             phase: status.and_then(|s| s.phase.clone()),
             secret: secret.clone(),
-            access_key_field: access_field.clone(),
-            secret_key_field: secret_field.clone(),
+            id_field: access_field.clone(),
+            secret_field: secret_field.clone(),
             statements: None,
         },
         secret,
@@ -634,6 +634,45 @@ fn statements_of(
         }));
     }
     Some(statements)
+}
+
+/// The port the S3 gateway listens on: its own, or the operator's 8333.
+fn s3_port(spec: &crd::SeaweedSpec) -> u16 {
+    spec.s3
+        .and_then(|s3| s3.port)
+        .and_then(|p| u16::try_from(p).ok())
+        .unwrap_or(8333)
+}
+
+/// Every key of the store `name`, by name, with its statements unless a policy or binding in
+/// `unread` does not read: it may be this store's and change what a key may do.
+fn keys_of(
+    name: &str,
+    credentials: &[Located<'_, crd::S3Credentials>],
+    policies: &[Located<'_, crd::S3Policy>],
+    bindings: &[Located<'_, crd::S3PolicyBinding>],
+    unread: &[ApiStatus],
+) -> Vec<AccessKey> {
+    let mine = |store: &Option<String>| store.as_deref() == Some(name);
+    let iam_read = unread.iter().all(|e| {
+        e.details
+            .as_ref()
+            .is_none_or(|d| d.kind != "S3Policy" && d.kind != "S3PolicyBinding")
+    });
+    let policies: Vec<_> = policies.iter().filter(|l| mine(&l.store)).collect();
+    let bindings: Vec<_> = bindings.iter().filter(|l| mine(&l.store)).collect();
+    let mut keys: Vec<AccessKey> = credentials
+        .iter()
+        .filter(|c| mine(&c.store))
+        .map(|c| AccessKey {
+            statements: iam_read
+                .then(|| statements_of(&c.kind.spec.identity_ref.name, &policies, &bindings))
+                .flatten(),
+            ..key_of(c).shown
+        })
+        .collect();
+    keys.sort_by(|a, b| a.name.cmp(&b.name));
+    keys
 }
 
 /// The IAM objects of the store `name`, by kind and name.
@@ -746,44 +785,9 @@ pub fn object_storage(
     let storage_class = volume.and_then(|v| filled(v.storage_class_name.as_ref()));
     let version = filled(spec.version.as_ref())
         .or_else(|| image.as_deref().and_then(databases::tag).map(str::to_owned));
-    let port = spec
-        .s3
-        .and_then(|s3| s3.port)
-        .and_then(|p| u16::try_from(p).ok())
-        .unwrap_or(8333);
+    let port = s3_port(spec);
 
     let key = access_key(&name, &credentials).map(key_of);
-    let store_policies: Vec<_> = policies
-        .iter()
-        .filter(|l| l.store.as_deref() == Some(name.as_str()))
-        .collect();
-    let store_bindings: Vec<_> = bindings
-        .iter()
-        .filter(|l| l.store.as_deref() == Some(name.as_str()))
-        .collect();
-    // A policy or binding that does not read may be this store's and change what a key may do.
-    let iam_read = gaps.shown.iter().all(|e| {
-        e.details
-            .as_ref()
-            .is_none_or(|d| d.kind != "S3Policy" && d.kind != "S3PolicyBinding")
-    });
-    let mut keys: Vec<AccessKey> = credentials
-        .iter()
-        .filter(|c| c.store.as_deref() == Some(name.as_str()))
-        .map(|c| {
-            let mut shown = key_of(c).shown;
-            if iam_read {
-                shown.statements = statements_of(
-                    &c.kind.spec.identity_ref.name,
-                    &store_policies,
-                    &store_bindings,
-                );
-            }
-            shown
-        })
-        .collect();
-    keys.sort_by(|a, b| a.name.cmp(&b.name));
-
     let mut rows: Vec<Bucket> = buckets
         .iter()
         .filter(|b| b.store.as_deref() == Some(name.as_str()))
@@ -837,7 +841,7 @@ pub fn object_storage(
         iam: objects,
         connection,
         access_key: key.map(|key| key.shown),
-        keys,
+        keys: keys_of(&name, &credentials, &policies, &bindings, &gaps.shown),
         buckets: rows,
         created_at: seaweed.metadata.creation_timestamp.as_ref().map(|t| t.0),
         object: written(seaweed),
@@ -1036,7 +1040,7 @@ mod tests {
         );
         let cdn = &store.keys[2];
         assert_eq!(
-            (cdn.access_key_field.as_str(), cdn.secret_key_field.as_str()),
+            (cdn.id_field.as_str(), cdn.secret_field.as_str()),
             ("accessKey", "secretKey")
         );
         assert_eq!(

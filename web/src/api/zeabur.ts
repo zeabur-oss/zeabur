@@ -11233,13 +11233,13 @@ export type SeaweedPolicyStatement = {
  * An access key of the store, from an `S3Credentials`.
  */
 export type SeaweedAccessKey = {
-  /** The Secret's key holding the access key ID. */
-  accessKeyField: string
   /**
    * The access key ID, once the operator made it; it is not secret.
    * @nullable
    */
   id?: string | null
+  /** The Secret's key holding the access key ID. */
+  idField: string
   /** The `S3Credentials` object's name. */
   name: string
   /**
@@ -11250,7 +11250,7 @@ export type SeaweedAccessKey = {
   /** The Secret the operator writes the key to. */
   secret: string
   /** The Secret's key holding the secret access key. */
-  secretKeyField: string
+  secretField: string
   /**
    * The statements of every `S3Policy` given to its user, which the gateway alone decides by
    * once a user has a policy. Absent when they do not tell what the key may do: its user has

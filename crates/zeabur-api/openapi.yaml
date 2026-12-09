@@ -21014,17 +21014,17 @@ components:
       - name
       - user
       - secret
-      - accessKeyField
-      - secretKeyField
+      - idField
+      - secretField
       properties:
-        accessKeyField:
-          type: string
-          description: The Secret's key holding the access key ID.
         id:
           type:
           - string
           - "null"
           description: The access key ID, once the operator made it; it is not secret.
+        idField:
+          type: string
+          description: The Secret's key holding the access key ID.
         name:
           type: string
           description: The `S3Credentials` object's name.
@@ -21036,7 +21036,7 @@ components:
         secret:
           type: string
           description: The Secret the operator writes the key to.
-        secretKeyField:
+        secretField:
           type: string
           description: The Secret's key holding the secret access key.
         statements:

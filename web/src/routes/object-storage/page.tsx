@@ -493,8 +493,8 @@ function keyConnection(store: ObjectStorage, key: AccessKey): ObjectStorage["con
     store.connection && {
       ...store.connection,
       secret: key.secret,
-      usernameKey: key.accessKeyField,
-      passwordKey: key.secretKeyField,
+      usernameKey: key.idField,
+      passwordKey: key.secretField,
     }
   )
 }
@@ -561,9 +561,7 @@ function KeyRow({
   const t = useT()
   const gate = useGate(project, "changeObjectStorage")
   const [open, setOpen] = useState(false)
-  const grants = keyGrants(accessKey)
   const connection = keyConnection(store, accessKey)
-  const entries = grants ? Object.entries(grants) : []
   return (
     <li className="flex min-w-0 flex-col gap-2 py-2 pr-2 pl-4">
       <div className="flex min-w-0 items-center gap-3">
@@ -572,20 +570,7 @@ function KeyRow({
           <span className="truncate type-mono" translate="no">
             {accessKey.name}
           </span>
-          <span className="flex flex-wrap gap-1">
-            {grants === undefined ? (
-              <span className="type-meta text-muted-foreground">{t("s3.keyCustom")}</span>
-            ) : entries.length === 0 ? (
-              <span className="type-meta text-muted-foreground">{t("s3.keyNoBuckets")}</span>
-            ) : (
-              entries.map(([bucket, access]) => (
-                <Badge key={bucket} variant="outline">
-                  <span translate="no">{bucket}</span>
-                  <span className="text-muted-foreground">{t(`s3.keyAccess.${access}`)}</span>
-                </Badge>
-              ))
-            )}
-          </span>
+          <KeyAccess grants={keyGrants(accessKey)} />
         </div>
         {accessKey.phase && accessKey.phase !== "Ready" ? (
           <StatusPill health={accessKey.phase === "Failed" ? "fail" : "progress"} size="sm">
@@ -688,5 +673,27 @@ function NewKeyDrawer({
         </FormField>
       </ReviewForm>
     </PlanDrawer>
+  )
+}
+
+/** The buckets a key reaches and its access on each. */
+function KeyAccess({ grants }: { grants: Record<string, BucketAccess> | undefined }) {
+  const t = useT()
+  const entries = grants ? Object.entries(grants) : []
+  if (!grants || entries.length === 0)
+    return (
+      <span className="type-meta text-muted-foreground">
+        {t(grants ? "s3.keyNoBuckets" : "s3.keyCustom")}
+      </span>
+    )
+  return (
+    <span className="flex flex-wrap gap-1">
+      {entries.map(([bucket, access]) => (
+        <Badge key={bucket} variant="outline">
+          <span translate="no">{bucket}</span>
+          <span className="text-muted-foreground">{t(`s3.keyAccess.${access}`)}</span>
+        </Badge>
+      ))}
+    </span>
   )
 }

@@ -357,18 +357,28 @@ export function keyGrants(
   if (!key.statements) return undefined
   const grants: Record<string, BucketAccess> = {}
   for (const statement of key.statements) {
-    if (statement.effect !== "Allow") return undefined
-    if (!statement.actions.every((a) => known.has(a))) return undefined
-    for (const resource of statement.resources) {
-      const bucket = resource.replace(ARN, "").replace(/\/\*$/, "")
-      if (bucket === "" || /[*?/]/.test(bucket)) return undefined
-      const writes = statement.actions.some(
-        (a) => !ACTIONS.read.bucket.includes(a) && !ACTIONS.read.objects.includes(a),
-      )
-      grants[bucket] = writes || grants[bucket] === "readWrite" ? "readWrite" : "read"
-    }
+    const access = accessOf(statement)
+    const buckets = statement.resources.map(bucketOf)
+    if (!access || buckets.includes(undefined)) return undefined
+    for (const bucket of buckets as string[])
+      grants[bucket] = grants[bucket] === "readWrite" ? "readWrite" : access
   }
   return grants
+}
+
+const reads = new Set([...ACTIONS.read.bucket, ...ACTIONS.read.objects])
+
+/** The access an Allow of only known actions gives. */
+function accessOf(statement: Statement): BucketAccess | undefined {
+  if (statement.effect !== "Allow" || !statement.actions.every((a) => known.has(a)))
+    return undefined
+  return statement.actions.every((a) => reads.has(a)) ? "read" : "readWrite"
+}
+
+/** The one bucket a resource names, as `<bucket>`, `<bucket>/*` or their ARNs. */
+function bucketOf(resource: string): string | undefined {
+  const bucket = resource.replace(ARN, "").replace(/\/\*$/, "")
+  return bucket === "" || /[*?/]/.test(bucket) ? undefined : bucket
 }
 
 /** The objects of a new key named `<store>-<name>`: its user, its key, and a policy that allows

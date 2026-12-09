@@ -98,7 +98,7 @@ mod tests {
         let cdn = &found[1];
         assert_eq!(cdn["secret"], "files-cdn");
         assert_eq!(
-            (&cdn["accessKeyField"], &cdn["secretKeyField"]),
+            (&cdn["idField"], &cdn["secretField"]),
             (&json!("accessKey"), &json!("secretKey"))
         );
         assert_eq!(
