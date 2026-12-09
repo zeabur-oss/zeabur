@@ -31,8 +31,9 @@
 //! closes with `1000`. It also closes on its own with **`4001` "idle, reconnect"** after [`IDLE`]
 //! without a byte either way. The kubelet has the same kind of limit
 //! (`--streaming-connection-idle-timeout`, four hours by default [kubelet]); a browser tab is left
-//! open more easily than a shell, so Zeabur's is shorter. When the person signs out, the server
-//! closes their terminals at once with **`4002` "signed out"**.
+//! open more easily than a shell, so Zeabur's is shorter. When the person's session ends (sign-out,
+//! its idle or absolute limit, a refused renewal), the server closes their terminals at once with
+//! **`4002` "signed out"**.
 //!
 //! Codes 4000–4999 are for private use [rfc6455] (§7.4.2).
 //!
@@ -117,7 +118,7 @@ const DRAIN: Duration = Duration::from_secs(2);
 /// The close code after [`IDLE`].
 pub const CLOSE_IDLE: u16 = 4001;
 
-/// The close code when the person signs out.
+/// The close code when the person's session ends.
 pub const CLOSE_SIGNED_OUT: u16 = 4002;
 
 /// A control frame from the browser.
@@ -247,7 +248,7 @@ pub(crate) struct Terminal {
     pub(crate) idle: Duration,
     /// The person's token, for a tools pod (see the `tools` module).
     pub(crate) handoff: Option<crate::access::Handoff>,
-    /// Turns `true` when the person signs out.
+    /// Turns `true` or closes when the person's session ends.
     pub(crate) signed_out: Option<tokio::sync::watch::Receiver<bool>>,
     /// Receives [`Feature::TerminalOpened`](zeabur_telemetry::Feature) once a session is ready.
     pub(crate) used: Option<crate::used::Used>,
@@ -498,8 +499,8 @@ pub(crate) fn pick_container(
     Err(problem.into())
 }
 
-/// Copies bytes both ways until the process ends, the browser leaves, the person signs out or
-/// the terminal idles.
+/// Copies bytes both ways until the process ends, the browser leaves, the person's session ends
+/// or the terminal idles.
 /// Standard input is written as the process takes it, so a process that is busy writing output
 /// never blocks the reading of more input, nor the other way round.
 pub(crate) async fn relay(
