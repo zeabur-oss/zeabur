@@ -52,7 +52,9 @@ pub(crate) fn create(dev: &DevCluster) -> Result<(), String> {
             .ok()
             .filter(|image| !image.is_empty())
             .unwrap_or_else(|| K3S_IMAGE.to_owned());
-        // No k3d load balancer: port 443 maps straight onto the server node.
+        // No k3d load balancer: port 443 maps straight onto the server node, on loopback only.
+        // Every client is on this machine (`*.localhost`, or an SSH tunnel to a VM), and a
+        // socket another process holds on port 443 of another address does not stop the bind.
         dev.cmd("k3d")
             .args(["cluster", "create", NAME, "--image", &k3s_image, "--no-lb"])
             .args(["--wait", "--timeout", "300s"])
@@ -69,7 +71,7 @@ pub(crate) fn create(dev: &DevCluster) -> Result<(), String> {
             .arg(format!(
                 "--kube-apiserver-arg=authentication-config={AUTHN_DIR}/authn.yaml@server:0"
             ))
-            .args(["--port", "443:443@server:0:direct"])
+            .args(["--port", "127.0.0.1:443:443@server:0:direct"])
             .run()
             .inspect_err(|_| report_port_443(dev))
             .map_err(|e| format!("creating the cluster: {e}"))?;
