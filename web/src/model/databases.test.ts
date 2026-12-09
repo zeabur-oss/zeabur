@@ -32,7 +32,7 @@ import {
   nameProblem,
   newBackupTarget,
   newDatabase,
-  newPassword,
+  passwordSecret,
   outside,
   presetOf,
   dragonflyArgs,
@@ -681,7 +681,7 @@ describe("reshaping", () => {
           ? at(created(c), "metadata", "labels", DATABASE_LABEL)
           : "edit",
       )
-    const mysql = createDatabase({ ...newDatabase("mysql", 1), name: "shop" }, password)
+    const mysql = createDatabase({ ...newDatabase("mysql", 1), name: "shop" })
     expect(labels(mysql).every((l) => l === "shop")).toBe(true)
     const target = {
       ...newBackupTarget(),
@@ -699,7 +699,6 @@ describe("reshaping", () => {
   })
 })
 
-const password = () => "pw"
 const objects = (changes: ReturnType<typeof createDatabase>) =>
   changes.map((c): unknown => (c.op === "create" ? c.object : {}))
 
@@ -707,7 +706,7 @@ describe("MySQL, MariaDB and Dragonfly", () => {
   test("MySQL is a MOCO cluster whose every container passes the restricted standard", () => {
     const form = { ...newDatabase("mysql", 3), storageClass: "fast" }
     expect(form.members).toBe(3)
-    const [, cluster] = objects(createDatabase(form, password))
+    const [, cluster] = objects(createDatabase(form))
     expect(at(cluster, "kind")).toBe("MySQLCluster")
     const pod = at(cluster, "spec", "podTemplate", "spec")
     expect(at(pod, "securityContext")).toMatchObject({ runAsNonRoot: true, runAsUser: 10000 })
@@ -722,7 +721,7 @@ describe("MySQL, MariaDB and Dragonfly", () => {
   })
 
   test("MySQL gets an app database and user from a Job that reads the passwords from Secrets", () => {
-    const changes = objects(createDatabase(newDatabase("mysql", 1), password))
+    const changes = objects(createDatabase(newDatabase("mysql", 1)))
     expect(
       changes.map((o) => `${String(at(o, "kind"))}/${String(at(o, "metadata", "name"))}`),
     ).toEqual(["Secret/mysql-app", "MySQLCluster/mysql", "Job/mysql-app-setup"])
@@ -740,7 +739,7 @@ describe("MySQL, MariaDB and Dragonfly", () => {
   })
 
   test("MariaDB and Dragonfly get their passwords in Secrets Zeabur makes first", () => {
-    const maria = objects(createDatabase({ ...newDatabase("mariadb", 3), members: 2 }, password))
+    const maria = objects(createDatabase({ ...newDatabase("mariadb", 3), members: 2 }))
     expect(
       maria.map((o) => `${String(at(o, "kind"))}/${String(at(o, "metadata", "name"))}`),
     ).toEqual(["Secret/mariadb-root", "Secret/mariadb-app", "MariaDB/mariadb"])
@@ -749,8 +748,8 @@ describe("MySQL, MariaDB and Dragonfly", () => {
       passwordSecretKeyRef: { name: "mariadb-app", key: "password", generate: false },
       podSecurityContext: { runAsNonRoot: true },
     })
-    const cache = objects(createDatabase(newDatabase("dragonfly", 1), password))
-    expect(at(cache[0], "stringData")).toEqual({ password: "pw" })
+    const cache = objects(createDatabase(newDatabase("dragonfly", 1)))
+    expect(at(cache[0], "stringData")).toBeUndefined()
     expect(at(cache[1], "spec", "authentication", "passwordFromSecret", "name")).toBe(
       "dragonfly-auth",
     )
@@ -767,8 +766,11 @@ describe("MySQL, MariaDB and Dragonfly", () => {
     ).toBe("2Gi")
   })
 
-  test("a generated password is 24 letters and digits", () => {
-    expect(newPassword()).toMatch(/^[A-Za-z0-9]{24}$/)
+  test("a password Secret holds no password: Zeabur makes it at apply", () => {
+    expect(passwordSecret("cache-auth")).toMatchObject({
+      generate: { password: { bytes: 18, encoding: "base64url" } },
+    })
+    expect(at(created(passwordSecret("cache-auth")), "stringData")).toBeUndefined()
   })
 
   const as = (engine: Database["engine"], kind: string, resource: string, spec = {}) =>
@@ -864,7 +866,7 @@ describe("MySQL, MariaDB and Dragonfly", () => {
   test("every Dragonfly preset gets threads and maxmemory that fit its limits", () => {
     for (const size of sizePresets) {
       const form = { ...newDatabase("dragonfly", 1), size }
-      const args = list(at(objects(createDatabase(form, () => "pw"))[1], "spec", "args")).filter(
+      const args = list(at(objects(createDatabase(form))[1], "spec", "args")).filter(
         (a) => typeof a === "string",
       )
       const threads = Number(args.find((a) => a.startsWith("--proactor_threads="))?.split("=")[1])

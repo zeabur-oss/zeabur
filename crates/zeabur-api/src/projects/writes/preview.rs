@@ -636,7 +636,7 @@ mod tests {
             warnings: Vec::new(),
             raw_before: None,
             raw_after: if deletes { Value::Null } else { body },
-            fill: None,
+            fills: Vec::new(),
             after_from_dry_run: false,
         }
     }

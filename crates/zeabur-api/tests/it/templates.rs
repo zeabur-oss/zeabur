@@ -120,9 +120,9 @@ mod tests {
             .find(|o| o["target"]["name"] == "miniflux-secrets")
             .unwrap();
         assert_eq!(
-            secret["fill"],
-            json!({"type": "random",
-                   "values": {"admin-password": {"bytes": 32, "encoding": "base64url"}}}),
+            secret["fills"],
+            json!([{"type": "random",
+                    "values": {"admin-password": {"bytes": 32, "encoding": "base64url"}}}]),
             "{secret}"
         );
         let (status, applied) = send(
