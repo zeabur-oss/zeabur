@@ -41,6 +41,7 @@ import {
   reshapeDatabase,
   sizePresets,
   memberOptions,
+  unfinishedRequirement,
   versionChoices,
   operatorName,
   creatable,
@@ -194,6 +195,28 @@ describe("a new database", () => {
     expect(versionChoices("postgresql", templates)).toEqual(["19", "18", "17", "16"])
     expect(memberOptions("postgresql", templates)).toEqual([1, 2, 3, 4, 5])
     expect(newDatabase("postgresql", 1, templates).version).toBe("18")
+  })
+
+  test("PostgreSQL waits for a CloudNativePG whose plan has a step left, such as its image catalog", () => {
+    const requirement = {
+      capability: "databases",
+      component: "cloudnative-pg",
+      name: "CloudNativePG",
+      state: "installed",
+    } as const
+    const withCnpg = [postgresTemplate({ requires: [requirement] })]
+    const cnpg = (unstarted?: string[]): Schemas.Installation => ({
+      component: "cloudnative-pg",
+      displayName: "CloudNativePG",
+      running: true,
+      source: "zeabur",
+      ...(unstarted ? { unstarted } : {}),
+    })
+    expect(unfinishedRequirement("postgresql", withCnpg, [cnpg(["image-catalog"])])).toEqual(
+      requirement,
+    )
+    expect(unfinishedRequirement("postgresql", withCnpg, [cnpg()])).toBeUndefined()
+    expect(unfinishedRequirement("postgresql", withCnpg, undefined)).toBeUndefined()
   })
 
   test("PostgreSQL is the catalogue template, with the form's values as its inputs", () => {

@@ -3289,6 +3289,9 @@ export const en = {
   "db.settings": "Database settings",
   "db.computeHint": "How many replicas run, and the CPU and memory each one gets.",
   "db.customSize": "Set by hand in the object; picking a size replaces it.",
+  "db.componentUnfinished": (name: string) =>
+    `${name} is not fully installed, so a new database would not start. Apply its changes first.`,
+  "db.openComponent": (name: string) => `Open ${name}`,
   "db.noTemplate": (engine: string) =>
     `Zeabur can't read the ${engine} template from Zeabur Catalog yet. Try again in a moment.`,
   "db.storage.invalid": "A size such as 10 GiB.",

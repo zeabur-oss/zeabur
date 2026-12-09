@@ -89,8 +89,8 @@ use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_kube::k8s_openapi::{ByteString, Resource as _};
 use zeabur_kube::{
-    Cluster, ClusterError, ClusterExt, DynamicObject, ObjectTarget, Preconditions, ResourceRef,
-    ServedResource, WriteBody, WriteRequest, Written,
+    Cluster, ClusterError, ClusterExt, ClusterFacts, DynamicObject, ObjectTarget, Preconditions,
+    ResourceRef, ServedResource, WriteBody, WriteRequest, Written,
 };
 use zeabur_model::PodSecurityLevel;
 use zeabur_modules::cloudnative_pg::crd::ClusterImageCatalog;
@@ -676,6 +676,62 @@ pub(crate) fn zeabur_namespace(state: &AppState) -> String {
 /// it knows manages. It refuses the others.
 pub(crate) const fn plans(source: InstallSource) -> bool {
     matches!(source, InstallSource::Zeabur | InstallSource::Other)
+}
+
+/// The inline releases of a component Zeabur installed that it has not started: none of their
+/// objects exist. A component installed before the catalog added such a release lacks it until
+/// its plan is applied again.
+pub(crate) async fn inline_unstarted(
+    cluster: &dyn Cluster,
+    file: &ComponentFile,
+    facts: &ClusterFacts,
+) -> Result<Vec<String>, ApiError> {
+    let releases = engine::inline_releases(file, facts)
+        .map_err(|e| ApiError::from(Problem::new(Kind::Internal, e)))?;
+    if releases.is_empty() {
+        return Ok(Vec::new());
+    }
+    let served = cluster
+        .served_resources()
+        .await
+        .map_err(|e| ApiError::from(e.into_problem("the cluster's resources")))?;
+    let mut unstarted = Vec::new();
+    for (release, objects) in releases {
+        let mut started = false;
+        for object in &objects {
+            let (Some(types), Some(name)) = (&object.types, object.metadata.name.as_deref()) else {
+                continue;
+            };
+            let group = types.api_version.rsplit_once('/').map_or("", |(g, _)| g);
+            let Some(resource) = served
+                .iter()
+                .find(|r| r.group == group && r.kind == types.kind)
+            else {
+                continue;
+            };
+            let namespace = resource.namespaced.then(|| {
+                object
+                    .metadata
+                    .namespace
+                    .as_deref()
+                    .unwrap_or(&release.namespace)
+            });
+            let what = format!("{} {name}", types.kind);
+            if cluster
+                .find_object(&resource.as_ref(), namespace, name)
+                .await
+                .map_err(|e| ApiError::from(e.into_problem(&what)))?
+                .is_some()
+            {
+                started = true;
+                break;
+            }
+        }
+        if !started {
+            unstarted.push(release.name.clone());
+        }
+    }
+    Ok(unstarted)
 }
 
 /// Whether the plan of `installation` writes Zeabur's own objects for it again: Zeabur [`plans`]

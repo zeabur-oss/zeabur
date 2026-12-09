@@ -2998,6 +2998,8 @@ export const zhCN: Messages = {
   "db.settings": "数据库设置",
   "db.computeHint": "副本数量，以及每个副本分配到的 CPU 和内存。",
   "db.customSize": "目前使用对象中手动设置的值，选择规格后会替换。",
+  "db.componentUnfinished": (name) => `${name} 还没装完，新的数据库会无法启动。请先应用它的更改。`,
+  "db.openComponent": (name) => `打开 ${name}`,
   "db.noTemplate": (engine) => `Zeabur 还读不到 Zeabur Catalog 里的 ${engine} 模板，请稍后再试。`,
   "db.storage.invalid": "请输入大小，例如 10 GiB。",
   "db.storage.shrink": (current: string) => `只能扩容，不能小于 ${current}。`,

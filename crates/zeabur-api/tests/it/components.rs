@@ -2275,9 +2275,29 @@ mod tests {
         cnpg_chart(&cluster, "cnpg", "cloudnative-pg");
         let installation = cnpg_installation(&app).await;
         assert_eq!(installation["source"], "zeabur");
-        assert_eq!(installation["unstarted"], json!(["plugin-barman-cloud"]));
+        assert_eq!(
+            installation["unstarted"],
+            json!(["plugin-barman-cloud", "image-catalog"])
+        );
 
         cnpg_chart(&cluster, "plugin-barman-cloud", "plugin-barman-cloud");
+        cluster.update(|s| {
+            s.served.push(served(
+                "postgresql.cnpg.io",
+                "clusterimagecatalogs",
+                "ClusterImageCatalog",
+                false,
+            ));
+        });
+        put(
+            &cluster,
+            json!({
+                "apiVersion": "postgresql.cnpg.io/v1",
+                "kind": "ClusterImageCatalog",
+                "metadata": {"name": "postgresql-standard-trixie"},
+                "spec": {"images": []},
+            }),
+        );
         let installation = cnpg_installation(&app).await;
         assert_eq!(installation.get("unstarted"), None, "{installation}");
     }

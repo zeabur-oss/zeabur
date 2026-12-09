@@ -3014,6 +3014,8 @@ export const zhTW: Messages = {
   "db.settings": "資料庫設定",
   "db.computeHint": "副本數量，以及每個副本取得的 CPU 和記憶體。",
   "db.customSize": "目前使用物件中手動設定的值，選擇規格後會取代。",
+  "db.componentUnfinished": (name) => `${name} 還沒裝完，新的資料庫會無法啟動。請先套用它的變更。`,
+  "db.openComponent": (name) => `開啟 ${name}`,
   "db.noTemplate": (engine) => `Zeabur 還讀不到 Zeabur Catalog 裡的 ${engine} 範本，請稍後再試。`,
   "db.storage.invalid": "請輸入大小，例如 10 GiB。",
   "db.storage.shrink": (current: string) => `只能擴充，不能小於 ${current}。`,

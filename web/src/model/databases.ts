@@ -98,6 +98,18 @@ const templateInput = (template: AppTemplate | undefined, name: string) =>
 export const missingTemplate = (engine: Engine, templates: readonly AppTemplate[]) =>
   TEMPLATES[engine] !== undefined && !templateOf(engine, templates)
 
+/** The component the engine's template needs whose installation Zeabur has not finished: a
+ * catalog update added a step that its plan has not applied. Unknown without `installations`. */
+export function unfinishedRequirement(
+  engine: Engine,
+  templates: readonly AppTemplate[],
+  installations: readonly Schemas.Installation[] | undefined,
+): Schemas.Requirement | undefined {
+  return templateOf(engine, templates)?.requires.find((r) =>
+    installations?.some((i) => i.component === r.component && (i.unstarted?.length ?? 0) > 0),
+  )
+}
+
 /** Whether the form's storage is no size, or one the engine's template refuses. */
 export function storageBad(form: NewDatabase, templates: readonly AppTemplate[]): boolean {
   const input = templateInput(templateOf(form.engine, templates), "storage")

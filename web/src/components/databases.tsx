@@ -3,7 +3,8 @@ import { useState } from "react"
 import WarningIcon from "~icons/ph/warning"
 
 import type { Schemas } from "@/api/client"
-import { databasesQuery, nodesQuery, templatesQuery } from "@/api/queries"
+import { capabilitiesQuery, databasesQuery, nodesQuery, templatesQuery } from "@/api/queries"
+import { OpenComponentButton } from "@/components/component-installs"
 import { SizeDetail } from "@/components/amount-input"
 import { FormField, NameField } from "@/components/form-field"
 import { ConnectFields, useNewConnections } from "@/components/connect"
@@ -31,6 +32,7 @@ import {
   dbWord,
   missingTemplate,
   storageBad,
+  unfinishedRequirement,
   versionChoices,
   type Database,
   type Engine,
@@ -108,6 +110,42 @@ const firstEngine = (wanted: Engine | undefined, available: Engine[]): Engine =>
     ? wanted
     : (engines.find((e) => available.includes(e)) ?? "postgresql")
 
+type TemplateProblem =
+  | { kind: "missing" }
+  | { kind: "unfinished"; requirement: Schemas.Requirement }
+  | undefined
+
+/** Why the engine's template cannot make a database that starts yet. */
+function useTemplateProblem(engine: Engine, templates: readonly AppTemplate[]): TemplateProblem {
+  const installations = useQuery(capabilitiesQuery).data?.items.flatMap((c) => c.installations)
+  if (missingTemplate(engine, templates)) return { kind: "missing" }
+  const requirement = unfinishedRequirement(engine, templates, installations)
+  return requirement ? { kind: "unfinished", requirement } : undefined
+}
+
+function TemplateProblem({ problem, engine }: { problem: TemplateProblem; engine: Engine }) {
+  const t = useT()
+  if (!problem) return null
+  const { component, name } = problem.kind === "unfinished" ? problem.requirement : {}
+  return (
+    <Alert variant="destructive" role="alert">
+      <WarningIcon aria-hidden="true" />
+      <AlertDescription>
+        {problem.kind === "missing" ? t("db.noTemplate", engineName(engine)) : null}
+        {name ? t("db.componentUnfinished", name) : null}
+        {component && name ? (
+          <>
+            {t("common.gap")}
+            <OpenComponentButton id={component} className="underline">
+              {t("db.openComponent", name)}
+            </OpenComponentButton>
+          </>
+        ) : null}
+      </AlertDescription>
+    </Alert>
+  )
+}
+
 /** The new-database form; members and version follow the engine's offer until picked. */
 function useNewDatabase(first: Engine, nodes: number, templates: readonly AppTemplate[]) {
   const [entered, setEntered] = useState<NewDatabase>(() => newDatabase(first, nodes))
@@ -149,7 +187,7 @@ export function NewDatabaseDrawer({
   const first = firstEngine(engine, available)
   const templates = useQuery(templatesQuery).data?.items ?? []
   const { form, set, pick, switchEngine } = useNewDatabase(first, nodes, templates)
-  const noTemplate = missingTemplate(form.engine, templates)
+  const templateProblem = useTemplateProblem(form.engine, templates)
   const [tried, setTried] = useState(false)
   const step = usePlanStep(project, onClose)
   const storage = useStorage(project)
@@ -159,7 +197,7 @@ export function NewDatabaseDrawer({
   const resources = presetResources[form.engine][form.size]
   const review = () => {
     setTried(true)
-    if (nameIssue || storageIssue || noTemplate || connections.problem) return
+    if (nameIssue || storageIssue || templateProblem || connections.problem) return
     step.plan({
       title: t("db.planCreate", form.name),
       changes: [
@@ -258,12 +296,7 @@ export function NewDatabaseDrawer({
           onChange={(name) => set({ storageClass: chosenClass(storage, name) })}
         />
         <Licence engine={form.engine} />
-        {noTemplate ? (
-          <Alert variant="destructive" role="alert">
-            <WarningIcon aria-hidden="true" />
-            <AlertDescription>{t("db.noTemplate", engineName(form.engine))}</AlertDescription>
-          </Alert>
-        ) : null}
+        <TemplateProblem problem={templateProblem} engine={form.engine} />
         {form.members === 1 ? (
           <Alert variant="warn" role="note">
             <WarningIcon aria-hidden="true" />

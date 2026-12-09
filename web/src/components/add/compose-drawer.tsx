@@ -6,6 +6,7 @@ import { TrimmedInput } from "@/components/form-field"
 import { toProblem } from "@/api/client"
 import * as zeabur from "@/api/zeabur"
 import {
+  capabilitiesQuery,
   clusterQuery,
   creatableQuery,
   databasesQuery,
@@ -32,8 +33,13 @@ import {
   type KeptReason,
   type Managed,
 } from "@/model/compose"
-import { creatable, engineName, missingTemplate } from "@/model/databases"
-import type { AppTemplate } from "@/model/app-templates"
+import {
+  creatable,
+  engineName,
+  missingTemplate,
+  unfinishedRequirement,
+  type Engine,
+} from "@/model/databases"
 import {
   hostProblem,
   imageOptions,
@@ -65,20 +71,27 @@ function useComposeContext(project: string) {
   const objectStorage = gates("changeObjectStorage").open
   const mayCreate = (engine: Managed) => (engine === "objectStorage" ? objectStorage : databases)
   const taken = useTakenNames(project)
-  const states = providerStates(operators, store, templates)
+  const installations = useQuery(capabilitiesQuery).data?.items.flatMap((c) => c.installations)
+  const states = providerStates(
+    operators,
+    store,
+    (engine) =>
+      missingTemplate(engine, templates) ||
+      unfinishedRequirement(engine, templates, installations) !== undefined,
+  )
   return { domains, options, nodes, templates, states, mayCreate, taken }
 }
 
 /** Each engine the project can make, and whether its operator is ready. An engine made from a
- * template is offered once Zeabur has the template. */
+ * template is offered once Zeabur has the template and its component is fully installed. */
 function providerStates(
   operators: Parameters<typeof creatable>[0],
   store: { error?: Parameters<typeof providerState>[0] } | undefined,
-  templates: readonly AppTemplate[],
+  blocked: (engine: Engine) => boolean,
 ) {
   const states: Partial<Record<Managed, ProviderState>> = {}
   for (const o of creatable(operators))
-    if (!missingTemplate(o.engine, templates)) states[o.engine] = providerState(o.error)
+    if (!blocked(o.engine)) states[o.engine] = providerState(o.error)
   if (store) states.objectStorage = providerState(store.error)
   return states
 }

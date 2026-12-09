@@ -265,6 +265,9 @@ pub(crate) async fn capabilities(
                 && let Some(file) = snapshot.components.get(&installation.component)
             {
                 installation.unstarted = zeabur_catalog::engine::unstarted(file, &facts);
+                installation
+                    .unstarted
+                    .extend(components::inline_unstarted(cluster.as_ref(), file, &facts).await?);
             }
             installation.outdated = components::zeaburs_outdated(
                 cluster.as_ref(),
