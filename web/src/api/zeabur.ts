@@ -12702,6 +12702,8 @@ export type WhoAmI = {
   groups: string[]
   /** Signed in with Zeabur Identity, whose roles the interface can name. */
   member: boolean
+  /** The name to show: `username` without an OIDC issuer prefix. */
+  person: string
   /** User name. */
   username: string
 }

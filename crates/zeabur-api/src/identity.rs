@@ -65,10 +65,39 @@ pub(crate) async fn whoami(Person(cluster): Person) -> Result<Json<WhoAmI>, ApiE
         .whoami()
         .await
         .map_err(|e| ApiError::from(e.into_problem("your identity")))?;
+    let person = person_of(&identity.username).to_owned();
     Ok(Json(WhoAmI {
         member: identity.username.starts_with(USER_PREFIX),
         admin: identity.groups.iter().any(|g| g == ADMINS_GROUP),
         username: identity.username,
+        person,
         groups: identity.groups,
     }))
+}
+
+/// The person a Kubernetes user name stands for: an OIDC user name carries the issuer's prefix
+/// (`zeabur:ada@example.com`), which is not theirs. `system:` names are Kubernetes' own.
+fn person_of(username: &str) -> &str {
+    if username.starts_with("system:") {
+        return username;
+    }
+    username
+        .rsplit_once(':')
+        .map_or(username, |(_prefix, person)| person)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::person_of;
+
+    #[test]
+    fn an_oidc_prefix_is_not_the_person() {
+        assert_eq!(person_of("zeabur:yjpan@example.com"), "yjpan@example.com");
+        assert_eq!(person_of("oidc:issuer:ada"), "ada");
+        assert_eq!(person_of("ada@example.com"), "ada@example.com");
+        assert_eq!(
+            person_of("system:serviceaccount:zeabur:zeabur"),
+            "system:serviceaccount:zeabur:zeabur"
+        );
+    }
 }

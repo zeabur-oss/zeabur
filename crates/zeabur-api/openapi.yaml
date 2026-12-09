@@ -23795,6 +23795,7 @@ components:
       description: Who the cluster says the person is.
       required:
       - username
+      - person
       - groups
       - member
       - admin
@@ -23810,6 +23811,9 @@ components:
         member:
           type: boolean
           description: Signed in with Zeabur Identity, whose roles the interface can name.
+        person:
+          type: string
+          description: "The name to show: `username` without an OIDC issuer prefix."
         username:
           type: string
           description: User name.

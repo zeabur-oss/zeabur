@@ -38,6 +38,7 @@ mod tests {
     fn a_success_is_the_servers_type_and_a_refusal_its_problem() {
         let whoami = WhoAmI {
             username: "alice".to_owned(),
+            person: "alice".to_owned(),
             groups: Vec::new(),
             member: false,
             admin: false,

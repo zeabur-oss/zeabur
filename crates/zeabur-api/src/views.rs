@@ -52,6 +52,8 @@ pub(crate) fn refused(group: &str, resource: &str, status: Status) -> Status {
 pub struct WhoAmI {
     /// User name.
     pub username: String,
+    /// The name to show: `username` without an OIDC issuer prefix.
+    pub person: String,
     /// Groups.
     pub groups: Vec<String>,
     /// Signed in with Zeabur Identity, whose roles the interface can name.

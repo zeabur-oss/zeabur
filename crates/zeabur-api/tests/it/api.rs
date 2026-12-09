@@ -213,8 +213,8 @@ mod tests {
     async fn whoami_says_whether_you_are_a_zeabur_identity_member_or_admin() {
         let you = get(&cluster(), "/api/v1/whoami").await;
         assert_eq!(
-            (&you["member"], &you["admin"]),
-            (&json!(false), &json!(false))
+            (&you["person"], &you["member"], &you["admin"]),
+            (&json!("alice"), &json!(false), &json!(false))
         );
         let admin = cluster();
         admin.update(|s| {
@@ -225,8 +225,16 @@ mod tests {
         });
         let you = get(&admin, "/api/v1/whoami").await;
         assert_eq!(
-            (&you["member"], &you["admin"]),
-            (&json!(true), &json!(true))
+            (&you["person"], &you["member"], &you["admin"]),
+            (&json!("ada"), &json!(true), &json!(true))
+        );
+        admin.update(|s| {
+            s.identity.username = "system:serviceaccount:zeabur:zeabur".to_owned();
+        });
+        let you = get(&admin, "/api/v1/whoami").await;
+        assert_eq!(
+            &you["person"],
+            &json!("system:serviceaccount:zeabur:zeabur")
         );
     }
 
