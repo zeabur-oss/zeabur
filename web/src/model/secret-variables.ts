@@ -27,17 +27,23 @@ export function secretRows(
   })
 }
 
-/** `rows` once the Secret's values are read: a hidden row shows the stored value. */
-export const withRevealed = (
+/** `rows` once the Secret's values are read: a hidden row shows the stored value, and a key no
+ * row holds yet is added to `container`. */
+export function withRevealed(
   rows: readonly EnvRow[],
   revealed: Readonly<Record<string, { value: string }>>,
-): EnvRow[] =>
-  rows.map((row) => {
+  container: string,
+): EnvRow[] {
+  const shown = rows.map((row) => {
     const value = row.hidden && row.was ? revealed[row.was.name]?.value : undefined
     return value === undefined || !row.was
       ? row
       : { ...row, value, was: { ...row.was, value }, hidden: false }
   })
+  const held = new Set(rows.flatMap((row) => (row.was?.secret ? [row.was.name] : [])))
+  const missing = Object.keys(revealed).filter((key) => !held.has(key))
+  return [...shown, ...secretRows(container, missing, revealed)]
+}
 
 export interface OwnSecret {
   workload: Schemas.WorkloadRef

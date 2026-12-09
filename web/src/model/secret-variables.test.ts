@@ -6,6 +6,7 @@ import {
   changesOf,
   fromDotenv,
   problemsOf,
+  removedFromEnv,
   secretEditsOf,
   toDotenv,
   type EnvRow,
@@ -67,7 +68,7 @@ describe("a secret row without the right to read it", () => {
   })
 
   test("shows the stored value once revealed", () => {
-    expect(withRevealed([hidden], { TOKEN: { value: "t" } })[0]).toMatchObject({
+    expect(withRevealed([hidden], { TOKEN: { value: "t" } }, "app")[0]).toMatchObject({
       value: "t",
       hidden: false,
     })
@@ -180,4 +181,21 @@ test("an env entry that overrides a key of the Secret is valid until one of them
   expect(problemsOf([env("TOKEN", "t"), secret], taken).size).toBe(0)
   const renamed = { ...env("TOKEN", "t"), value: "u" }
   expect(Object.fromEntries(problemsOf([renamed, secret], taken))).toEqual({ TOKEN: "duplicate" })
+})
+
+test("revealing the Secret while editing adds the keys no row holds yet", () => {
+  const rows = withRevealed([env("PORT", "80")], { TOKEN: { value: "t" } }, "app")
+  expect(rows.map((row) => [row.name, row.value, row.secret ?? false])).toEqual([
+    ["PORT", "80", false],
+    ["TOKEN", "t", true],
+  ])
+})
+
+test("removing a key of the Secret removes nothing from env of the same name", () => {
+  const [secret] = secretRows("app", ["DATABASE_URL"]) as [EnvRow]
+  const rows = [env("DATABASE_URL", "x"), { ...secret, removed: true }]
+  expect(removedFromEnv(rows, "app")).toEqual([])
+  expect(removedFromEnv([{ ...env("DATABASE_URL", "x"), removed: true }], "app")).toEqual([
+    "DATABASE_URL",
+  ])
 })

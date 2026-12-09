@@ -73,6 +73,7 @@ import {
   quote,
   rowState,
   secretEditsOf,
+  removedFromEnv,
   toDotenv,
   type EnvRow,
   type RowProblem,
@@ -208,7 +209,7 @@ export function VariablesTab({
         ),
         [name]: { values: answer.values },
       }))
-      if (name === own.name) setRows((rows) => withRevealed(rows, answer.values))
+      if (name === own.name) setRows((rows) => withRevealed(rows, answer.values, own.container))
     } catch (error) {
       setSecrets((previous) => ({ ...previous, [name]: { problem: toProblem(error) } }))
     }
@@ -337,9 +338,7 @@ export function VariablesTab({
       ...dropped
         .filter((key) => key.startsWith(`${c.name}/`))
         .map((key) => key.slice(c.name.length + 1)),
-      ...effective
-        .filter((r) => r.container === c.name && r.was && r.removed)
-        .map((r) => r.was?.name ?? ""),
+      ...removedFromEnv(effective, c.name),
     ]
     return removed.flatMap((name) => {
       const found = editing ? disconnection(name, c.env, databases) : undefined

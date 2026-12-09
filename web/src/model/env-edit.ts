@@ -66,6 +66,13 @@ export function problemsOf(
   return problems
 }
 
+/** The names removed from `container`'s `env`; a removed key of the Secret is not one, even when
+ * `env` also sets that name. */
+export const removedFromEnv = (rows: readonly EnvRow[], container: string) =>
+  rows.flatMap((row) =>
+    row.container === container && row.removed && row.was && !row.was.secret ? [row.was.name] : [],
+  )
+
 /** The names `rows` set and the stored names they drop, in `env` or in the Secret. */
 function edits(rows: readonly EnvRow[], secret: boolean) {
   const sets = rows
