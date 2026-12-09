@@ -161,6 +161,8 @@ spec:
 
 同一节点上的 kubelet 健康检查不需要规则。公开域名、NodePort 和 LoadBalancer 的流量也照常进入。
 
+会把请求发送到用户指定网址的平台组件，例如 Alertmanager 的通知 webhook，能连接每个项目的服务。
+
 集群中没有任何 Namespace 带有这个标签时（例如在已有集群上直接运行 `zeaburctl ui`），Zeabur 开源版无法区分哪些 Namespace 属于平台组件，因此不会写入 NetworkPolicy，以免阻断 Ingress controller。要启用，先为平台组件的 Namespace 添加标签：
 
 ```sh
@@ -235,6 +237,8 @@ tools 副本默认最多运行 30 分钟。最后一个终端关闭时，Zeabur 
 ## 指标与历史日志
 
 能通过 `services/proxy` 查询 metrics store 的人，也能查询同一 metrics store 中其他项目的指标。
+
+Zeabur Catalog 安装的 VictoriaMetrics store 只接受它自己的 vmagent、vmalert、Zeabur Proxy 和 kube-apiserver 的 `services/proxy` 连接。项目中的副本不能直接查询。
 
 启用 Zeabur Proxy 后，用量历史改由 Proxy 读取默认的 metrics store。用户必须在该 Namespace 中拥有 `get metrics.proxy.zeabur.com` 权限，每次查询也会添加 VictoriaMetrics 的 `extra_label=namespace=<Namespace>`，因此只能获取这个 Namespace 的 series。Proxy 只开放查询、范围查询、series、label 名称和 label 值这几个 API，拒绝导出、federate 和 TSDB 状态请求。
 

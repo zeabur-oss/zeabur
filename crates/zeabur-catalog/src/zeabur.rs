@@ -1,9 +1,9 @@
 //! The objects Zeabur adds when it installs a component.
 //!
-//! These are the alert rules of its notifications with VictoriaMetrics, and Zeabur Proxy's
-//! access to the log store with VictoriaLogs. They ship with the Zeabur version that reads them,
-//! not with the catalog. [`engine::steps_of`] adds them as a last step of the component, and
-//! `zeaburctl components export` prints them.
+//! These are the alert rules of its notifications and the peers of the metrics store with
+//! VictoriaMetrics, and Zeabur Proxy's access to the log store with VictoriaLogs. They ship with
+//! the Zeabur version that reads them, not with the catalog. [`engine::steps_of`] adds them as a
+//! last step of the component, and `zeaburctl components export` prints them.
 //!
 //! [`engine::steps_of`]: crate::engine::steps_of
 
@@ -27,7 +27,11 @@ const NAMESPACE_NAME: &str = "kubernetes.io/metadata.name";
 const FILES: [(&str, &str); 2] = [
     (
         "victoria-metrics",
-        include_str!("../zeabur/notification-rules.yaml"),
+        concat!(
+            include_str!("../zeabur/notification-rules.yaml"),
+            "---\n",
+            include_str!("../zeabur/metrics-store.yaml")
+        ),
     ),
     ("victoria-logs", include_str!("../zeabur/proxy-logs.yaml")),
 ];
@@ -195,6 +199,28 @@ mod tests {
             from["podSelector"]["matchLabels"]["app.kubernetes.io/name"],
             "zeabur-proxy"
         );
+    }
+
+    #[test]
+    fn the_metrics_store_admits_its_components_and_zeaburs_proxy() {
+        let objects = objects("victoria-metrics", "platform").unwrap();
+        let policy = serde_json::to_value(&objects[1]).unwrap();
+        assert_eq!(policy["kind"], NetworkPolicy::KIND);
+        assert_eq!(
+            policy["spec"]["podSelector"]["matchLabels"]["app.kubernetes.io/name"],
+            "vmsingle"
+        );
+        let from = &policy["spec"]["ingress"][0]["from"];
+        let peer = |at: usize| {
+            (
+                from[at]["namespaceSelector"]["matchLabels"][NAMESPACE_NAME].clone(),
+                from[at]["podSelector"]["matchLabels"]["app.kubernetes.io/name"].clone(),
+            )
+        };
+        assert_eq!(peer(0), (serde_json::Value::Null, "vmagent".into()));
+        assert_eq!(peer(1), (serde_json::Value::Null, "vmalert".into()));
+        assert_eq!(peer(2), ("platform".into(), "zeabur-proxy".into()));
+        assert_eq!(from.as_array().unwrap().len(), 3);
     }
 
     #[test]

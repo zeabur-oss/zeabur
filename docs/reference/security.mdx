@@ -161,6 +161,8 @@ spec:
 
 Health checks from the kubelet on the same node don't need a rule. Traffic through public domains, NodePort, and LoadBalancer still arrives as usual.
 
+Platform components that send requests to URLs people choose, such as Alertmanager's notification webhooks, can reach every project's services.
+
 If no namespace in the cluster has this label, such as when you run `zeaburctl ui` directly on an existing cluster, Zeabur OSS can't identify platform namespaces. It doesn't write a connection rule, because that rule would block the Ingress controller. To enable isolation, first label the namespaces containing platform components:
 
 ```sh
@@ -235,6 +237,8 @@ Only cluster administrators can use the node terminal. Its replica runs in a ded
 ## Metrics and historical logs
 
 Anyone who can query a metrics store through `services/proxy` can also query metrics for other projects in that store.
+
+The VictoriaMetrics store from Zeabur Catalog accepts connections only from its own vmagent and vmalert, Zeabur Proxy, and kube-apiserver's `services/proxy`. Replicas in projects can't query it directly.
 
 When Zeabur Proxy is enabled, it reads usage history from the default metrics store. Users must have `get metrics.proxy.zeabur.com` in the namespace. Each query also includes VictoriaMetrics' `extra_label=namespace=<Namespace>`, so it only returns series from that namespace. The Proxy exposes only the query, range query, series, label names, and label values APIs. It rejects export, federate, and TSDB status requests.
 
