@@ -1,7 +1,13 @@
 import { fixed, type OpsOf } from "@/components/plan/ops/op"
 
 export const projectOps: OpsOf<
-  "adopt" | "unadopt" | "createProject" | "deleteProject" | "forceDeleteProject" | "details"
+  | "adopt"
+  | "unadopt"
+  | "createProject"
+  | "deleteProject"
+  | "forceDeleteProject"
+  | "details"
+  | "warnRestricted"
 > = {
   adopt: fixed("confirm.adopt", "action.adopt"),
   unadopt: fixed("confirm.unadopt", "action.unadopt"),
@@ -9,4 +15,5 @@ export const projectOps: OpsOf<
   deleteProject: fixed("confirm.deleteProject", "action.deleteProject"),
   forceDeleteProject: fixed("confirm.forceDeleteProject", "action.forceDeleteProject"),
   details: fixed("confirm.details", "action.saveDetails"),
+  warnRestricted: fixed("confirm.warnRestricted", "action.addLabel"),
 }

@@ -45,9 +45,7 @@ use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use zeabur_core::names::{LABEL_PROJECT, MANAGE_VERB, is_system_namespace};
 use zeabur_core::problem::{Denied, Problem};
-use zeabur_kube::{
-    AccessRules, Cluster, ClusterError, ObjectTarget, ResourceRef, WriteBody, WriteRequest,
-};
+use zeabur_kube::{AccessRules, Cluster, ResourceRef};
 use zeabur_model::{
     AccessReview, ObjectReference, PodSecurityLevel, ProjectBuildLimits, ProjectDetails,
 };
@@ -199,111 +197,4 @@ pub(crate) async fn rights(
     });
     let can_change = AccessReview::from(patch);
     (can_change.clone(), can_change.and(manage))
-}
-
-/// Moves the Pod Security `warn` label of every project namespace from `baseline` to
-/// `restricted`, as a new project has it; returns the namespaces changed.
-///
-/// With it, the dry runs of a project's plans return kube-apiserver's warning for a workload that
-/// breaks `restricted` (`zeabur_plan::project_namespace`). Zeabur wrote `baseline` before; a
-/// namespace with any other value, or none, is left as it is. Each patch tests the old value
-/// first, so a label changed since the list is not overwritten.
-///
-/// # Errors
-///
-/// The first list or patch that fails.
-pub async fn warn_restricted(cluster: &dyn Cluster) -> Result<Vec<String>, ClusterError> {
-    let baseline = PodSecurityLevel::Baseline.as_str();
-    // RFC 6901: `/` in a key is `~1`.
-    let path = format!(
-        "/metadata/labels/{}",
-        PodSecurityLevel::WARN.replace('/', "~1")
-    );
-    let mut changed = Vec::new();
-    for namespace in cluster.namespaces().await? {
-        let labels = namespace.metadata.labels.unwrap_or_default();
-        let Some(name) = namespace.metadata.name else {
-            continue;
-        };
-        let warns = labels.get(PodSecurityLevel::WARN).map(String::as_str);
-        if !labels.contains_key(LABEL_PROJECT) || warns != Some(baseline) {
-            continue;
-        }
-        let request = WriteRequest {
-            target: ObjectTarget {
-                api_version: "v1".to_owned(),
-                kind: "Namespace".to_owned(),
-                plural: "namespaces".to_owned(),
-                namespace: String::new(),
-                name: name.clone(),
-            },
-            body: WriteBody::JsonPatch(serde_json::json!([
-                {"op": "test", "path": path, "value": baseline},
-                {"op": "replace", "path": path,
-                 "value": PodSecurityLevel::Restricted.as_str()},
-            ])),
-            dry_run: false,
-        };
-        cluster.write(&request).await?;
-        changed.push(name);
-    }
-    Ok(changed)
-}
-
-#[cfg(test)]
-mod tests {
-    use std::collections::BTreeMap;
-
-    use serde_json::json;
-    use zeabur_kube::k8s_openapi::api::core::v1::Namespace;
-    use zeabur_kube::memory::{MemoryCluster, State};
-
-    use super::warn_restricted;
-
-    const WARN: &str = "pod-security.kubernetes.io/warn";
-
-    fn namespace(name: &str, labels: &serde_json::Value) -> Namespace {
-        serde_json::from_value(json!({"metadata": {"name": name, "resourceVersion": "1",
-            "labels": labels}}))
-        .unwrap()
-    }
-
-    #[tokio::test]
-    async fn only_projects_that_zeabur_labelled_baseline_move_to_restricted() {
-        let cluster = MemoryCluster::new(State {
-            namespaces: vec![
-                namespace(
-                    "old",
-                    &json!({"zeabur.com/project": "true", WARN: "baseline"}),
-                ),
-                namespace(
-                    "chosen",
-                    &json!({"zeabur.com/project": "true", WARN: "privileged"}),
-                ),
-                namespace("unset", &json!({"zeabur.com/project": "true"})),
-                namespace("other", &json!({WARN: "baseline"})),
-            ],
-            ..State::default()
-        });
-        assert_eq!(warn_restricted(&cluster).await.unwrap(), ["old"]);
-        let warns: BTreeMap<String, Option<String>> = cluster
-            .inspect(|s| {
-                s.namespaces
-                    .iter()
-                    .map(|n| {
-                        let labels = n.metadata.labels.clone().unwrap_or_default();
-                        (n.metadata.name.clone().unwrap(), labels.get(WARN).cloned())
-                    })
-                    .collect()
-            })
-            .unwrap();
-        assert_eq!(warns["old"].as_deref(), Some("restricted"));
-        assert_eq!(warns["chosen"].as_deref(), Some("privileged"));
-        assert_eq!(warns["unset"], None);
-        assert_eq!(warns["other"].as_deref(), Some("baseline"));
-        assert_eq!(
-            warn_restricted(&cluster).await.unwrap(),
-            Vec::<String>::new()
-        );
-    }
 }

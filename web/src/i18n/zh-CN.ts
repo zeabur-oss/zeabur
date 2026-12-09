@@ -1349,6 +1349,7 @@ export const zhCN: Messages = {
   "action.openDebugTerminal": "打开调试终端",
   "action.openToolsTerminal": "打开 kubectl 终端",
   "action.saveDetails": "保存详细信息",
+  "action.addLabel": "加上标签",
   "action.saveGroup": "保存分组",
   "action.saveBuildLimits": "保存构建上限",
   "title.adopt": (ns) => `使用已有的 Namespace ${ns}`,
@@ -1384,6 +1385,8 @@ export const zhCN: Messages = {
   "confirm.labelVolume": (claim) =>
     `给 ${claim} 加上标签和注解，之后只按此卷自己的定时备份，不会重启任何服务。`,
   "confirm.details": "把名称、描述和图标保存到 Namespace 上。",
+  "confirm.warnRestricted":
+    "为此 Namespace 加上 pod-security.kubernetes.io/warn: restricted 标签。服务照常运行，之后检查变更时会列出达不到“严格”的地方。",
   "confirm.buildLimits": "把构建内存和 CPU 保存到 Namespace 上。之后开始的构建会应用。",
   "access.title": (ns) => `无法更改 ${ns}`,
   "access.you": "<你的用户名>",
@@ -2180,6 +2183,7 @@ export const zhCN: Messages = {
   "fix.readiness": (container: string) => `为 ${container} 添加就绪检查`,
   "fix.addVolume": (container, path) => `把 ${container} 的 ${path} 存到卷上`,
   "fix.isolateProject": (project: string) => `隔离 ${project} 的服务`,
+  "fix.warnRestricted": (project: string) => `为 ${project} 加上 warn 标签`,
   "gap.unreadable": "部分检查需要你没有的权限。",
   "reach.title": "连接规则",
   "reach.addPolicy": "添加规则",

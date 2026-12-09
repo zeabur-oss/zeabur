@@ -78,6 +78,7 @@ export const namespaceOps = new Set<Schemas.Change["op"]>([
   "forceDeleteProject",
   "details",
   "buildLimits",
+  "warnRestricted",
   "createProject",
 ])
 

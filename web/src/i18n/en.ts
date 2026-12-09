@@ -1465,6 +1465,7 @@ export const en = {
   "action.openDebugTerminal": "Open debug terminal",
   "action.openToolsTerminal": "Open kubectl terminal",
   "action.saveDetails": "Save details",
+  "action.addLabel": "Add label",
   "action.saveGroup": "Save groups",
   "action.saveBuildLimits": "Save build limits",
   "title.adopt": (ns: string) => `Use the existing namespace ${ns}`,
@@ -1501,6 +1502,8 @@ export const en = {
   "confirm.labelVolume": (claim: string) =>
     `Adds a label and an annotation to ${claim} so that only its own schedule backs it up. Nothing restarts.`,
   "confirm.details": "Saves the name, description, and icon on the namespace.",
+  "confirm.warnRestricted":
+    "Adds the label pod-security.kubernetes.io/warn: restricted to the namespace. Services keep running. Reviews of later changes list what falls short of Strict.",
   "confirm.buildLimits":
     "Saves the build memory and CPU on the namespace. Builds that start after this use them.",
   "access.title": (ns: string) => `You can't change ${ns}`,
@@ -2381,6 +2384,7 @@ export const en = {
   "fix.readiness": (container: string) => `Add a traffic check to ${container}`,
   "fix.addVolume": (container: string, path: string) => `Keep ${path} of ${container} on a volume`,
   "fix.isolateProject": (project: string) => `Isolate the services of ${project}`,
+  "fix.warnRestricted": (project: string) => `Add the warn label to ${project}`,
   "gap.unreadable": "Some checks need rights you don't have.",
   "reach.title": "Connection rules",
   "reach.addPolicy": "Add rule",

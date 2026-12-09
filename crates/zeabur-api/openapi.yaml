@@ -8473,6 +8473,19 @@ components:
             - buildLimits
       - type: object
         description: |-
+          Have kube-apiserver warn when a workload of the project breaks the Pod Security
+          `restricted` level: add the Namespace's `pod-security.kubernetes.io/warn: restricted`
+          label. A plan's dry run then returns that warning. Refused when the Namespace has a warn
+          label.
+        required:
+        - op
+        properties:
+          op:
+            type: string
+            enum:
+            - warnRestricted
+      - type: object
+        description: |-
           Make a scheduled task from a service: a CronJob that runs a command in a copy of one of
           its containers (see the `tasks` module).
         required:

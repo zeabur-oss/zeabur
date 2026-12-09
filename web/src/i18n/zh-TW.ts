@@ -1356,6 +1356,7 @@ export const zhTW: Messages = {
   "action.openDebugTerminal": "開啟除錯終端機",
   "action.openToolsTerminal": "開啟 kubectl 終端機",
   "action.saveDetails": "儲存詳細資料",
+  "action.addLabel": "加上標籤",
   "action.saveGroup": "儲存分組",
   "action.saveBuildLimits": "儲存建置上限",
   "title.adopt": (ns) => `使用既有的 Namespace ${ns}`,
@@ -1391,6 +1392,8 @@ export const zhTW: Messages = {
   "confirm.labelVolume": (claim) =>
     `在 ${claim} 加上標籤和註解，之後只依此磁碟區自己的排程備份，不會重新啟動任何服務。`,
   "confirm.details": "把名稱、描述和圖示儲存到 Namespace 上。",
+  "confirm.warnRestricted":
+    "為此 Namespace 加上 pod-security.kubernetes.io/warn: restricted 標籤。服務照常運作，之後檢查變更時會列出達不到「嚴格」的地方。",
   "confirm.buildLimits": "把建置記憶體和 CPU 儲存到 Namespace 上。之後開始的建置會套用。",
   "access.title": (ns) => `無法變更 ${ns}`,
   "access.you": "<你的使用者名稱>",
@@ -2191,6 +2194,7 @@ export const zhTW: Messages = {
   "fix.readiness": (container: string) => `為 ${container} 加上就緒檢查`,
   "fix.addVolume": (container, path) => `把 ${container} 的 ${path} 存到磁碟區`,
   "fix.isolateProject": (project: string) => `隔離 ${project} 的服務`,
+  "fix.warnRestricted": (project: string) => `為 ${project} 加上 warn 標籤`,
   "gap.unreadable": "部分檢查需要你沒有的權限。",
   "reach.title": "連線規則",
   "reach.addPolicy": "新增規則",

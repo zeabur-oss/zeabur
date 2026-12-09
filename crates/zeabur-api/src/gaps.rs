@@ -24,7 +24,7 @@ use zeabur_core::names::LABEL_PROJECT;
 use zeabur_core::problem::Status;
 use zeabur_gaps::{
     BUILTIN, ClusterTraits, GatewayRef, IngressClassFact, Input, NamespaceFact, cluster_gaps,
-    evaluate, retired_classes,
+    evaluate, pod_security_warn, retired_classes,
 };
 use zeabur_kube::{Cluster, ClusterError, ClusterExt as _, ResourceRef};
 use zeabur_model::Gap;
@@ -162,9 +162,9 @@ pub(crate) async fn project(
 }
 
 /// The gaps the modules find in `project`: NetworkPolicy blocking a connection the
-/// project's variables imply, services no NetworkPolicy protects, and claims or databases no
-/// backup schedule covers. Their reads are the person's; a refused read is named in `unreadable`
-/// and its rule has nothing to say.
+/// project's variables imply, services no NetworkPolicy protects, claims or databases no
+/// backup schedule covers, and a Namespace without the Pod Security warn label. Their reads are the
+/// person's; a refused read is named in `unreadable` and its rule has nothing to say.
 async fn module_findings(
     cluster: &dyn Cluster,
     catalogue: &[zeabur_catalog::Component],
@@ -218,7 +218,34 @@ async fn module_findings(
         unreadable.extend(backups.errors);
     }
     found.extend(longhorn_findings(cluster, project, snapshot, projection).await?);
+    found.extend(namespace_findings(cluster, project, unreadable).await?);
     Ok(found)
+}
+
+/// The rule `pod-security-warn` on the project's Namespace, when it is a project. A refused read
+/// is named in `unreadable`.
+async fn namespace_findings(
+    cluster: &dyn Cluster,
+    project: &str,
+    unreadable: &mut Vec<Status>,
+) -> Result<Vec<Gap>, ApiError> {
+    let resource = ResourceRef::new("", "v1", "namespaces", "Namespace");
+    let labels = match cluster.get_object(&resource, None, project).await {
+        Ok(namespace) => namespace
+            .and_then(|n| n.metadata.labels)
+            .unwrap_or_default(),
+        Err(error) => {
+            let refusal = error
+                .into_unreadable(&resource.key())
+                .map_err(|other| ApiError::from(other.into_problem("Namespace")))?;
+            unreadable.push(refusal.into());
+            return Ok(Vec::new());
+        }
+    };
+    if !labels.contains_key(LABEL_PROJECT) {
+        return Ok(Vec::new());
+    }
+    Ok(pod_security_warn(project, &labels).into_iter().collect())
 }
 
 /// The rule `degraded-volume` on the project's claims. A refused read of PersistentVolumes or of

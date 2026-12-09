@@ -1954,6 +1954,9 @@ export type Change =
       op: "buildLimits"
     }
   | {
+      op: "warnRestricted"
+    }
+  | {
       /** The command, run by `/bin/sh -c`. */
       command: string
       /** What happens when a run is due while the last one still runs. */

@@ -20,7 +20,6 @@ mod components;
 mod config;
 mod output;
 mod pages;
-mod projects;
 mod proxy;
 mod server;
 mod telemetry;
@@ -42,7 +41,6 @@ use zeabur_kube::{ClusterEndpoint, UserClient, UserToken};
 
 use crate::components::ComponentsArgs;
 use crate::config::{Args, Config};
-use crate::projects::ProjectsArgs;
 use crate::server::{Auth, Connection, IssuerPage};
 
 /// How often sessions that are over are removed.
@@ -64,10 +62,9 @@ fn log_filter() -> Targets {
         .with_target("kube", LevelFilter::OFF)
 }
 
-/// What the command line asks for: `zeabur components …`, `zeabur projects …`, else the server.
+/// What the command line asks for: `zeabur components …`, else the server.
 enum Command {
     Components(ComponentsArgs),
-    Projects(ProjectsArgs),
     Serve(Box<Args>),
 }
 
@@ -79,11 +76,6 @@ impl Command {
         if rest.next_if(|first| first == "components").is_some() {
             let program = OsString::from("zeabur components");
             Self::Components(ComponentsArgs::parse_from(
-                std::iter::once(program).chain(rest),
-            ))
-        } else if rest.next_if(|first| first == "projects").is_some() {
-            let program = OsString::from("zeabur projects");
-            Self::Projects(ProjectsArgs::parse_from(
                 std::iter::once(program).chain(rest),
             ))
         } else {
@@ -107,7 +99,6 @@ async fn main() -> ExitCode {
     }
     let result = match &command {
         Command::Components(components) => components::run(components).await,
-        Command::Projects(projects) => projects::run(projects).await,
         Command::Serve(args) => match args.check() {
             Ok(config) => serve(args, config).await,
             Err(message) => Err(message),

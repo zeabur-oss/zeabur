@@ -20,6 +20,8 @@
 //!   every object, and is only no longer shown as a project.
 //! - **Details** are three annotations (display name, description, icon), set, replaced or removed
 //!   one by one.
+//! - **Warning at `restricted`** adds the warn label a new project has to a project without one,
+//!   such as a namespace made before Zeabur wrote it or adopted from elsewhere.
 //! - **Build limits** are two annotations (build memory, build CPU) that Zeabur Builder reads,
 //!   handled the same way; a value is a Kubernetes quantity above zero.
 //!
@@ -325,6 +327,39 @@ impl Planner<'_> {
             ],
             "already has these details.",
         )
+    }
+
+    /// Adds the label that warns at `restricted` (see [`project_namespace`]) to a project that
+    /// has no warn label.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "a plan's working object is a Value edited by JSON Patch"
+    )]
+    pub(crate) fn warn_restricted(&mut self) -> Result<(), PlanError> {
+        let (index, name) = self.namespace_object()?;
+        if !self.adopted(index) {
+            return Err(error(
+                ErrorKind::Conflict,
+                "not_adopted",
+                format!("{name} is not a project; adopt it first."),
+            ));
+        }
+        let current = self.current(index);
+        let path = pointer(&["metadata", "labels", PodSecurityLevel::WARN]);
+        if current.pointer(&path).is_some() {
+            return Err(error(
+                ErrorKind::Conflict,
+                "already_warns",
+                format!("{name} already has a Pod Security warn label."),
+            ));
+        }
+        let operations = set_key(
+            &current,
+            "labels",
+            PodSecurityLevel::WARN,
+            PodSecurityLevel::Restricted.as_str(),
+        );
+        self.patch(index, operations)
     }
 
     pub(crate) fn build_limits(

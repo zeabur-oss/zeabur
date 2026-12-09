@@ -166,6 +166,7 @@ fn weigh_one(change: &Change, ready: &ReadyPods) -> Weight {
         | Change::CreateProject { .. }
         | Change::Details { .. }
         | Change::BuildLimits { .. }
+        | Change::WarnRestricted
         | Change::Rebuild { .. }
         | Change::UploadToken { .. } => weight(RiskLevel::Low),
         Change::Data { changes, .. } if changes.iter().any(|edit| edit.op == "remove") => {

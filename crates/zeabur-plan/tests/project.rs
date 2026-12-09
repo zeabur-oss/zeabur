@@ -197,6 +197,33 @@ mod tests {
         assert_eq!(error.kind, ErrorKind::NotFound);
     }
 
+    const WARN: &str = "pod-security.kubernetes.io/warn";
+
+    #[test]
+    fn warning_at_restricted_adds_the_warn_label_and_nothing_else() {
+        let stored = shop(true);
+        let change: Change = serde_json::from_value(json!({"op": "warnRestricted"})).unwrap();
+        let plan = planned(Some(&stored), vec![change]).unwrap();
+        let (after, _) = applied(&plan, &stored);
+        only(&stored, &after, "labels", WARN, Some("restricted"));
+    }
+
+    #[test]
+    fn warning_at_restricted_is_refused_with_a_warn_label_or_outside_a_project() {
+        let mut stored = shop(true);
+        stored["metadata"]["labels"][WARN] = json!("baseline");
+        let error = planned(Some(&stored), vec![Change::WarnRestricted]).unwrap_err();
+        assert_eq!(
+            (error.kind, error.code.as_str()),
+            (ErrorKind::Conflict, "already_warns")
+        );
+        let error = planned(Some(&shop(false)), vec![Change::WarnRestricted]).unwrap_err();
+        assert_eq!(
+            (error.kind, error.code.as_str()),
+            (ErrorKind::Conflict, "not_adopted")
+        );
+    }
+
     fn details(name: Option<&str>, description: Option<&str>, icon: Option<ProjectIcon>) -> Change {
         Change::Details {
             display_name: name.map(str::to_owned),

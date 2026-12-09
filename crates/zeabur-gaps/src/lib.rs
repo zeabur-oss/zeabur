@@ -27,7 +27,7 @@ pub use incident::{
 pub use rules::{
     BUILTIN, ClusterTraits, DanglingRoute, HealthChecks, IngressClassFact, IngressToHttpRoute,
     Input, NamespaceFact, RETIRED_INGRESS_CONTROLLERS, ResourceLimits, Rule, cluster_gaps,
-    evaluate, retired_classes,
+    evaluate, pod_security_warn, retired_classes,
 };
 pub use trace::{
     Certificate, Certificates, Challenge, Resolved, TraceInput, diagnoses as trace_diagnoses,

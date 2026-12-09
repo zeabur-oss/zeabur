@@ -31,7 +31,7 @@ use zeabur_kube::{
 };
 
 /// The service account token of this pod, which kubelet renews.
-pub(crate) const TOKEN_FILE: &str = "/var/run/secrets/kubernetes.io/serviceaccount/token";
+const TOKEN_FILE: &str = "/var/run/secrets/kubernetes.io/serviceaccount/token";
 /// How long to wait before asking for the plan again.
 const POLL: Duration = Duration::from_secs(3);
 /// The largest answer read.
@@ -106,9 +106,9 @@ pub(crate) async fn run(args: &ComponentsArgs) -> Result<(), String> {
     Ok(())
 }
 
-/// Deletes `binding` once its Job's work is done, so a failure only leaves the binding to the
-/// next `helm upgrade`, which removes it.
-pub(crate) async fn revoke(cluster: &UserClient, binding: &str) {
+/// Deletes `binding`. The components are ready, so a failure only leaves the binding to the next
+/// `helm upgrade`, which removes it.
+async fn revoke(cluster: &UserClient, binding: &str) {
     let request = WriteRequest {
         target: ObjectTarget {
             api_version: "rbac.authorization.k8s.io/v1".to_owned(),
@@ -121,9 +121,9 @@ pub(crate) async fn revoke(cluster: &UserClient, binding: &str) {
         dry_run: false,
     };
     match cluster.write(&request).await {
-        Ok(_written) => tracing::info!(event = "job.revoke", binding, "deleted"),
+        Ok(_written) => tracing::info!(event = "components.revoke", binding, "deleted"),
         Err(error) => {
-            tracing::warn!(event = "job.revoke", binding, %error, "not deleted");
+            tracing::warn!(event = "components.revoke", binding, %error, "not deleted");
         }
     }
 }
