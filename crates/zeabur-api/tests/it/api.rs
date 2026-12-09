@@ -241,11 +241,9 @@ mod tests {
             you.update(|s| {
                 s.identity = Identity {
                     username: username.to_owned(),
-                    extra: name
-                        .map(|name| {
-                            [("identity.zeabur.com/name".to_owned(), vec![name.to_owned()])].into()
-                        })
-                        .unwrap_or_default(),
+                    extra: name.map_or_default(|name| {
+                        [("identity.zeabur.com/name".to_owned(), vec![name.to_owned()])].into()
+                    }),
                     ..Identity::default()
                 };
             });
