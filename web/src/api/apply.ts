@@ -8,10 +8,10 @@ export async function applyPlan(
   plan: Pick<Schemas.PlanResponse, "objects">,
   via?: Schemas.Via,
 ) {
-  const writes = plan.objects.map(({ target, write, fill, change }) => ({
+  const writes = plan.objects.map(({ target, write, fills, change }) => ({
     target,
     write,
-    fill,
+    fills,
     change,
   }))
   return await zeabur.applyProject(project, { changes, writes, via })

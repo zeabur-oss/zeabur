@@ -972,7 +972,9 @@ impl<'a> Planner<'a> {
         self.create_object(&to_json(secret)?, index)?;
         if secret.type_.as_deref() == Some(SSH_AUTH) {
             self.fills
-                .insert(self.objects.len().saturating_sub(1), Fill::DeployKey);
+                .entry(self.objects.len().saturating_sub(1))
+                .or_default()
+                .push(Fill::DeployKey);
         }
         Ok(())
     }

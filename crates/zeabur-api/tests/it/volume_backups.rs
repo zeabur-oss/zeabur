@@ -9,9 +9,9 @@ mod tests {
     use axum::http::StatusCode;
     use serde_json::{Value, json};
     use zeabur_kube::memory::{MemoryCluster, State};
-    use zeabur_kube::{DynamicObject, NamespaceObjects, ServedResource};
+    use zeabur_kube::{DynamicObject, NamespaceObjects, ServedResource, WriteBody};
 
-    use crate::common::{app, send};
+    use crate::common::{app, planned_and_applied, send};
 
     fn cluster() -> MemoryCluster {
         with(Vec::new(), false)
@@ -154,9 +154,11 @@ mod tests {
             })),
             "{body}"
         );
-        let secret = created(&body, "Secret");
-        let password = secret["stringData"]["RESTIC_PASSWORD"].as_str().unwrap();
-        assert!(password.len() >= 24, "{secret}");
+        assert_eq!(
+            created(&body, "Secret")["stringData"].get("RESTIC_PASSWORD"),
+            None,
+            "{body}"
+        );
         assert_eq!(
             created(&body, "PodConfig")["spec"]["template"]["spec"]["securityContext"]["runAsUser"],
             1000
@@ -167,22 +169,30 @@ mod tests {
         let (status, planned) =
             send(&app, "POST", "/api/v1/projects/shop/plan", Some(&request)).await;
         assert_eq!(status, StatusCode::OK, "{planned}");
-        for object in planned["objects"].as_array().unwrap() {
-            assert!(
-                !object["afterYaml"].to_string().contains(password),
-                "{object}"
-            );
-        }
     }
 
+    /// The draft and the plan hold no restic password: the apply makes it.
     #[tokio::test]
-    async fn each_schedule_gets_its_own_password() {
+    async fn the_password_is_made_at_apply() {
         let cluster = cluster();
-        let root = json!({"type": "root"});
-        let (_, one) = draft(&cluster, &form(&root)).await;
-        let (_, two) = draft(&cluster, &form(&root)).await;
-        let password = |d: &Value| created(d, "Secret")["stringData"]["RESTIC_PASSWORD"].clone();
-        assert_ne!(password(&one), password(&two));
+        let (_, body) = draft(&cluster, &form(&json!({"type": "root"}))).await;
+        let secret = &body["changes"][0];
+        assert_eq!(
+            secret["generate"],
+            json!({"RESTIC_PASSWORD": {"bytes": 16, "encoding": "base64url"}}),
+            "{body}"
+        );
+        let planned = planned_and_applied(&app(&cluster), "shop", json!([secret])).await;
+        assert_eq!(
+            planned["objects"][0]["write"]["body"]["stringData"]["RESTIC_PASSWORD"],
+            zeabur_plan::FILLED_AT_APPLY
+        );
+        let writes = cluster.inspect(|s| s.writes.clone()).unwrap();
+        let WriteBody::Create(written) = &writes[0].body else {
+            panic!("a creation is a POST");
+        };
+        let password = written["stringData"]["RESTIC_PASSWORD"].as_str().unwrap();
+        assert_eq!(password.len(), 22, "{password}");
     }
 
     #[tokio::test]
@@ -201,6 +211,11 @@ mod tests {
             "{body}"
         );
         assert_eq!(copy["object"]["stringData"].get("AWS_ACCESS_KEY_ID"), None);
+        assert_eq!(copy["object"]["stringData"].get("RESTIC_PASSWORD"), None);
+        assert_eq!(
+            copy["generate"]["RESTIC_PASSWORD"]["encoding"], "base64url",
+            "{body}"
+        );
     }
 
     #[tokio::test]

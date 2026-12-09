@@ -388,19 +388,13 @@ const claimSpec = (storage: string, storageClass?: string) => ({
   resources: { requests: { storage } },
 })
 
-const ALPHABET = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
-
-/** 24 letters and digits, safe in a URL without escaping. */
-export function newPassword(): string {
-  let out = ""
-  while (out.length < 24)
-    for (const byte of crypto.getRandomValues(new Uint8Array(32)))
-      if (byte < 248 && out.length < 24) out += ALPHABET[byte % ALPHABET.length]
-  return out
-}
-
-const secret = (name: string, data: Record<string, string>) =>
-  create({ apiVersion: "v1", kind: "Secret", metadata: { name }, type: "Opaque", stringData: data })
+/** A new Secret `name` whose key `password` Zeabur makes at apply: 24 base64url characters, safe
+ * in a URL without escaping. */
+export const passwordSecret = (name: string): Change => ({
+  op: "create",
+  object: { apiVersion: "v1", kind: "Secret", metadata: { name }, type: "Opaque" },
+  generate: { password: { bytes: 18, encoding: "base64url" } },
+})
 
 /** MOCO's containers besides `mysqld`, which run as the pod's user. */
 const MOCO_CONTAINERS = ["agent", "moco-init", "slow-log"]
@@ -553,14 +547,11 @@ function fromTemplate(form: NewDatabase, template: AppTemplate): Change {
 }
 
 /** The Secrets Zeabur makes for a database: the app passwords, MariaDB's root, Dragonfly's. */
-function passwordSecrets(form: NewDatabase, password: () => string): Change[] {
-  if (form.engine === "mysql") return [secret(`${form.name}-app`, { password: password() })]
+function passwordSecrets(form: NewDatabase): Change[] {
+  if (form.engine === "mysql") return [passwordSecret(`${form.name}-app`)]
   if (form.engine === "mariadb")
-    return [
-      secret(`${form.name}-root`, { password: password() }),
-      secret(`${form.name}-app`, { password: password() }),
-    ]
-  if (form.engine === "dragonfly") return [secret(`${form.name}-auth`, { password: password() })]
+    return [passwordSecret(`${form.name}-root`), passwordSecret(`${form.name}-app`)]
+  if (form.engine === "dragonfly") return [passwordSecret(`${form.name}-auth`)]
   return []
 }
 
@@ -615,18 +606,14 @@ function appSetup(form: NewDatabase, image: string): Manifest {
 
 /** The changes that create the database; an engine made from a template needs it in
  * `templates`. */
-export function createDatabase(
-  form: NewDatabase,
-  templates: readonly AppTemplate[],
-  password = newPassword,
-): Change[] {
+export function createDatabase(form: NewDatabase, templates: readonly AppTemplate[]): Change[] {
   if (form.engine === "postgresql") {
     const template = templateOf(form.engine, templates)
     if (!template) throw new Error(`Zeabur offers no ${TEMPLATES[form.engine]} template`)
     return [fromTemplate(form, template)]
   }
   return madeFor(form.name, [
-    ...passwordSecrets(form, password),
+    ...passwordSecrets(form),
     create(databaseObject({ ...form, engine: form.engine })),
     ...(form.engine === "mysql" ? [create(appSetup(form, imageOf("mysql", form.version)))] : []),
   ])

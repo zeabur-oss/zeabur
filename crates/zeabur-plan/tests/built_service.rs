@@ -688,7 +688,7 @@ mod tests {
             .iter()
             .find(|o| o.target.kind == "Secret")
             .unwrap();
-        assert_eq!(planned.fill, Some(Fill::DeployKey));
+        assert_eq!(planned.fills, vec![Fill::DeployKey]);
 
         *git_fields(&mut change.build).0 = "https://gitlab.com/acme/site".to_owned();
         assert_eq!(git_plan(change).unwrap_err().code, "unchecked_host_keys");

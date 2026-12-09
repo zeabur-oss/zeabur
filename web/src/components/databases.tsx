@@ -12,11 +12,11 @@ import { PlanDrawer, ReviewFooter, ReviewForm } from "@/components/plan/plan-dra
 import { usePlanStep } from "@/components/plan/planner"
 import { StatusPill } from "@/components/status"
 import { StorageClassField, StorageSizeField, useStorage } from "@/components/storage-class"
-import { useT } from "@/i18n"
+import { useT, type Translate } from "@/i18n"
 import { Tooltip } from "@zeabur-oss/design-system/components/tooltip"
 import { engineVersion } from "@/model/database-parts"
 import { pendingDatabase } from "@/model/connect"
-import { chosenClass } from "@/model/storage"
+import { chosenClass, databaseClass } from "@/model/storage"
 import type { AppTemplate } from "@/model/app-templates"
 import {
   createDatabase,
@@ -146,23 +146,48 @@ function TemplateProblem({ problem, engine }: { problem: TemplateProblem; engine
   )
 }
 
-/** The new-database form; members and version follow the engine's offer until picked. */
-function useNewDatabase(first: Engine, nodes: number, templates: readonly AppTemplate[]) {
+type Picked = Partial<Pick<NewDatabase, "members" | "version">> & { storageClass?: boolean }
+
+/** The form as entered, with the members, version and storage class it suggests until the
+ * person picks them. */
+function filled(
+  entered: NewDatabase,
+  picked: Picked,
+  offered: NewDatabase,
+  storage: Schemas.ProjectStorage | undefined,
+): NewDatabase {
+  const members = picked.members ?? offered.members
+  const storageClass = picked.storageClass ? entered.storageClass : databaseClass(storage, members)
+  return { ...entered, members, version: picked.version ?? offered.version, storageClass }
+}
+
+function membersHint(form: NewDatabase, nodes: number, t: Translate): string | undefined {
+  if (form.engine === "mongodb" && nodes > 1 && form.members < 3) return t("db.replicaSetHint")
+  if (nodes <= 1 && form.members === 1) return t("db.onOneNode")
+  return undefined
+}
+
+/** The new-database form. */
+function useNewDatabase(
+  first: Engine,
+  nodes: number,
+  templates: readonly AppTemplate[],
+  storage: Schemas.ProjectStorage | undefined,
+) {
   const [entered, setEntered] = useState<NewDatabase>(() => newDatabase(first, nodes))
-  const [picked, setPicked] = useState<Partial<Pick<NewDatabase, "members" | "version">>>({})
+  const [picked, setPicked] = useState<Picked>({})
   const offered = newDatabase(entered.engine, nodes, templates)
   return {
-    form: {
-      ...entered,
-      members: picked.members ?? offered.members,
-      version: picked.version ?? offered.version,
-    },
+    form: filled(entered, picked, offered, storage),
     set: (patch: Partial<NewDatabase>) => setEntered((f) => ({ ...f, ...patch })),
-    pick: (patch: Partial<Pick<NewDatabase, "members" | "version">>) =>
-      setPicked((p) => ({ ...p, ...patch })),
+    pick: (patch: Picked) => setPicked((p) => ({ ...p, ...patch })),
     switchEngine: (engine: Engine) => {
-      setEntered((f) => ({ ...newDatabase(engine, nodes, templates), name: f.name }))
-      setPicked({})
+      setEntered((f) => ({
+        ...newDatabase(engine, nodes, templates),
+        name: f.name,
+        storageClass: f.storageClass,
+      }))
+      setPicked((p) => ({ storageClass: p.storageClass }))
     },
   }
 }
@@ -186,11 +211,11 @@ export function NewDatabaseDrawer({
   const nodes = nodeList.length || 1
   const first = firstEngine(engine, available)
   const templates = useQuery(templatesQuery).data?.items ?? []
-  const { form, set, pick, switchEngine } = useNewDatabase(first, nodes, templates)
+  const storage = useStorage(project)
+  const { form, set, pick, switchEngine } = useNewDatabase(first, nodes, templates, storage)
   const templateProblem = useTemplateProblem(form.engine, templates)
   const [tried, setTried] = useState(false)
   const step = usePlanStep(project, onClose)
-  const storage = useStorage(project)
   const connections = useNewConnections(project, pendingDatabase(form, project))
   const nameIssue = nameProblem(form.name, taken)
   const storageIssue = storageBad(form, templates)
@@ -250,16 +275,7 @@ export function NewDatabaseDrawer({
               }))}
             />
           </FormField>
-          <FormField
-            label={t("db.field.members")}
-            hint={
-              form.engine === "mongodb" && nodes > 1 && form.members < 3
-                ? t("db.replicaSetHint")
-                : nodes <= 1 && form.members === 1
-                  ? t("db.onOneNode")
-                  : undefined
-            }
-          >
+          <FormField label={t("db.field.members")} hint={membersHint(form, nodes, t)}>
             <Select
               size="sm"
               value={String(form.members)}
@@ -293,7 +309,10 @@ export function NewDatabaseDrawer({
           storage={storage}
           value={form.storageClass}
           engine={replicatingEngine(form)}
-          onChange={(name) => set({ storageClass: chosenClass(storage, name) })}
+          onChange={(name) => {
+            pick({ storageClass: true })
+            set({ storageClass: chosenClass(storage, name) })
+          }}
         />
         <Licence engine={form.engine} />
         <TemplateProblem problem={templateProblem} engine={form.engine} />

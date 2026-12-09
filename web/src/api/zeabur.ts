@@ -1469,6 +1469,12 @@ export type ImageServiceChange = {
 }
 
 /**
+ * The `stringData` keys whose values the apply makes as random bytes, by key. The plan
+ * shows a stand-in for each.
+ */
+export type CopyS3KeysChangeGenerate = { [key: string]: Random }
+
+/**
  * The Secret: `metadata.name`, `metadata.labels`, `type` and `stringData` with its other
  * keys, nothing else.
  */
@@ -1482,6 +1488,11 @@ export type CopyS3KeysChange = {
   accessKeyId: string
   /** The destination's name. */
   destination: string
+  /**
+   * The `stringData` keys whose values the apply makes as random bytes, by key. The plan
+   * shows a stand-in for each.
+   */
+  generate?: CopyS3KeysChangeGenerate
   /**
    * The Secret: `metadata.name`, `metadata.labels`, `type` and `stringData` with its other
    * keys, nothing else.
@@ -2170,7 +2181,8 @@ export type ReviewedWrite = {
    * @nullable
    */
   change?: number | null
-  fill?: Fill | null
+  /** The Secret values the apply fills in. */
+  fills?: Fill[]
   /** The object. */
   target: PlanTarget
   /** The write. */
@@ -9866,7 +9878,8 @@ export type PlannedObject = {
   change?: number | null
   /** The fields that change. */
   changes: FieldChange[]
-  fill?: Fill | null
+  /** The Secret values the apply fills in; the write holds a stand-in for each. */
+  fills?: Fill[]
   /**
    * The fields the write takes from other managers, as the dry run answers
    * ([`PlannedObject::answered`]).
@@ -11381,7 +11394,7 @@ export type ProjectRecommendations = {
 }
 
 /**
- * What kind of disk a `StorageClass` gives, from its provisioner.
+ * What kind of disk a `StorageClass` gives, from its provisioner and its parameters.
  */
 export type StorageKind = (typeof StorageKind)[keyof typeof StorageKind]
 
@@ -16534,8 +16547,8 @@ export const getPlanVolumeBackupsUrl = (project: ProjectName, claim: string) => 
 
 /**
  * @summary The changes that back `claim` up on a schedule: the Secret `<claim>-backup` with the keys and
-a new restic password, a `PodConfig` when the pods do not run as root, the claim labelled and
-annotated for K8up, and the `Schedule` `<claim>-backup`. Nothing is written.
+a restic password the apply makes, a `PodConfig` when the pods do not run as root, the claim
+labelled and annotated for K8up, and the `Schedule` `<claim>-backup`. Nothing is written.
  */
 export const planVolumeBackups = async (
   project: ProjectName,
