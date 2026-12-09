@@ -57,7 +57,24 @@ pub(crate) async fn stand_ins(sandbox: &Sandbox, kinds: &[&str]) {
             );
             tokio::time::sleep(Duration::from_millis(500)).await;
         }
+        // kube-apiserver serves custom resources from its CRD cache, which can still hold an
+        // earlier test's terminating CRD of the same name, and discovery can still list that
+        // CRD. The establishing controller reads that cache, so once this CRD is Established,
+        // the cache holds it; discovery follows it after that.
         let deadline = tokio::time::Instant::now() + Duration::from_secs(60);
+        while !crds.get(&name).await.unwrap().status.is_some_and(|status| {
+            status
+                .conditions
+                .unwrap_or_default()
+                .iter()
+                .any(|condition| condition.type_ == "Established" && condition.status == "True")
+        }) {
+            assert!(
+                tokio::time::Instant::now() < deadline,
+                "the stand-in CRD {name} is not established"
+            );
+            tokio::time::sleep(Duration::from_millis(500)).await;
+        }
         while !admin
             .list_api_group_resources(&format!("{GROUP}/v1"))
             .await
