@@ -27,7 +27,7 @@ use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Credential, Person};
 use crate::services::metrics::{HistorySource, HistoryVia};
 use crate::services::store::{LOGS, Source, fetch, read};
-use crate::settings::StoreState;
+use crate::settings::{StoreRead, StoreState};
 
 /// The most lines one history holds.
 const MAX_LINES: u32 = 1000;
@@ -267,7 +267,11 @@ pub(crate) async fn history(
         start,
         params.limit,
     );
-    let direct = Source::Store(cluster.as_ref(), store);
+    let direct = Source::Store(StoreRead {
+        cluster: cluster.as_ref(),
+        service: store,
+        direct: None,
+    });
     let through_proxy = match (&state.zeabur_proxy, &handoff) {
         (Some(proxy), Some(handoff)) => Some(Source::Proxy(
             proxy.as_ref(),

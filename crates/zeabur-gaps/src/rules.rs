@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use zeabur_graph::{Snapshot, ingress_backends};
 use zeabur_model::http_route::{ConditionStatus, HttpRoute};
-use zeabur_model::kernel::isolation::{PROJECT_POLICY, project_policy};
+use zeabur_model::kernel::isolation::{PROJECT_POLICY, StoreFence, project_policy};
 use zeabur_model::kernel::names::GatewayRef;
 use zeabur_model::{
     Citation, Container, Fix, FixKind, FixValues, Gap, HttpRouteExt, Message, ObjectReference,
@@ -715,6 +715,22 @@ fn project_policy_citations() -> Vec<Citation> {
     ]
 }
 
+/// A store from Zeabur Catalog that is installed and whose policy is not, so every pod can
+/// query it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OpenStore {
+    /// The store and the policy that would fence it.
+    pub fence: StoreFence,
+}
+
+/// The guidance behind the rule `store-open`.
+fn store_citations() -> Vec<Citation> {
+    vec![Citation {
+        title: "Kubernetes: Network Policies".to_owned(),
+        url: "https://kubernetes.io/docs/concepts/services-networking/network-policies/".to_owned(),
+    }]
+}
+
 /// What the cluster itself is missing, apart from any project:
 ///
 /// - An IngressClass served by a retired controller. Its fix is to install a maintained controller
@@ -723,8 +739,14 @@ fn project_policy_citations() -> Vec<Citation> {
 ///   [`PLATFORM_LABEL`](zeabur_model::kernel::isolation::PLATFORM_LABEL). Without that label
 ///   nothing tells which namespaces the platform runs in, and the policy would lock them out, so no
 ///   gap is reported. Its fix plans the policy.
+/// - An [`OpenStore`]. Its fix plans the store's policy (`networkPolicy.fenceStore`, the parameter
+///   `fence` names it).
 #[must_use]
-pub fn cluster_gaps(classes: &[IngressClassFact], namespaces: &[NamespaceFact]) -> Vec<Gap> {
+pub fn cluster_gaps(
+    classes: &[IngressClassFact],
+    namespaces: &[NamespaceFact],
+    open_stores: &[OpenStore],
+) -> Vec<Gap> {
     let rule = IngressToHttpRoute;
     let mut gaps: Vec<Gap> = classes
         .iter()
@@ -764,6 +786,24 @@ pub fn cluster_gaps(classes: &[IngressClassFact], namespaces: &[NamespaceFact]) 
                 }),
         );
     }
+    gaps.extend(open_stores.iter().map(|OpenStore { fence }| {
+        Gap {
+            rule: "store-open".to_owned(),
+            severity: Severity::Warning,
+            subject: ObjectReference::complete(
+                "v1",
+                "Service",
+                Some(fence.namespace),
+                fence.service,
+            ),
+            service: None,
+            message: Message::new("gap.storeOpen")
+                .with("namespace", fence.namespace)
+                .with("service", fence.service),
+            fix: Fix::new(FixKind::Plan, "networkPolicy.fenceStore").with("fence", fence.policy),
+            citations: store_citations(),
+        }
+    }));
     gaps.sort_by(|a, b| a.subject.cmp(&b.subject));
     gaps
 }
@@ -787,7 +827,7 @@ mod tests {
                 controller: "traefik.io/ingress-controller".to_owned(),
             },
         ];
-        let gaps = cluster_gaps(&classes, &[]);
+        let gaps = cluster_gaps(&classes, &[], &[]);
         assert_eq!(gaps.len(), 1);
         assert_eq!(
             gaps[0].subject,
@@ -818,10 +858,10 @@ mod tests {
             namespace("scratch", false, false, false),
         ];
         // No namespace names the platform: nothing to let in, so no gap.
-        assert_eq!(cluster_gaps(&[], &namespaces), Vec::<Gap>::new());
+        assert_eq!(cluster_gaps(&[], &namespaces, &[]), Vec::<Gap>::new());
         let mut labelled = namespaces.to_vec();
         labelled.push(namespace("traefik", false, true, false));
-        let gaps = cluster_gaps(&[], &labelled);
+        let gaps = cluster_gaps(&[], &labelled, &[]);
         let subjects: Vec<&ObjectReference> = gaps.iter().map(|g| &g.subject).collect();
         assert_eq!(subjects, [&ObjectReference::object("Namespace", "shop")]);
         let objects: Vec<NetworkPolicy> =

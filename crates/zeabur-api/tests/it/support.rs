@@ -85,6 +85,14 @@ impl TestApi {
         self
     }
 
+    pub(crate) fn with_store_http(
+        mut self,
+        http: Arc<dyn zeabur_api::services::direct::ServiceHttp>,
+    ) -> Self {
+        self.options.store_http = Some(http);
+        self
+    }
+
     pub(crate) fn with_zeabur_proxy(mut self, proxy: Arc<dyn ZeaburProxy>) -> Self {
         self.options.zeabur_proxy = Some(proxy);
         self

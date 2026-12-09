@@ -54,6 +54,7 @@ mod scenes;
 mod shared_variables;
 mod source_upload;
 mod storage;
+mod store_fences;
 #[cfg(test)]
 mod support;
 mod templates;

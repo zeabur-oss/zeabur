@@ -1,0 +1,116 @@
+//! The cluster suggestion that fences a store from Zeabur Catalog, and its plan, against an
+//! in-memory cluster.
+
+#[cfg(test)]
+mod tests {
+    use axum::http::StatusCode;
+    use serde_json::{Value, json};
+    use zeabur_api::Settings;
+    use zeabur_kube::memory::{MemoryCluster, State};
+    use zeabur_kube::{DynamicObject, Identity};
+
+    use crate::common::send;
+    use crate::support::TestApi;
+
+    const PLAN: &str = "/api/v1/cluster/store-fences/zeabur-metrics-store/plan";
+    const APPLY: &str = "/api/v1/cluster/store-fences/zeabur-metrics-store/apply";
+
+    fn object(value: Value) -> DynamicObject {
+        serde_json::from_value(value).unwrap()
+    }
+
+    fn cluster() -> MemoryCluster {
+        MemoryCluster::new(State {
+            identity: Identity {
+                username: "alice".to_owned(),
+                groups: vec![],
+            },
+            dynamic: vec![object(json!({"apiVersion": "v1", "kind": "Service",
+                "metadata": {"name": "vmsingle-vm-victoria-metrics-k8s-stack",
+                             "namespace": "observability"}}))],
+            ..State::default()
+        })
+    }
+
+    fn in_cluster() -> Settings {
+        Settings {
+            namespace: Some("zeabur".to_owned()),
+            ..Settings::default()
+        }
+    }
+
+    fn open(gaps: &Value) -> Option<Value> {
+        gaps["items"]
+            .as_array()?
+            .iter()
+            .find(|g| g["rule"] == "store-open")
+            .cloned()
+    }
+
+    #[tokio::test]
+    async fn an_open_metrics_store_is_a_cluster_suggestion_whose_plan_creates_its_policy() {
+        let cluster = cluster();
+        let router = TestApi::new(&cluster).with_settings(in_cluster()).router();
+        let (status, gaps) = send(&router, "GET", "/api/v1/cluster/gaps", None).await;
+        assert_eq!(status, StatusCode::OK, "{gaps}");
+        let gap = open(&gaps).expect("the store is installed and open");
+        assert_eq!(gap["severity"], "warning");
+        assert_eq!(
+            gap["subject"]["name"],
+            "vmsingle-vm-victoria-metrics-k8s-stack"
+        );
+        assert_eq!(gap["fix"]["id"], "networkPolicy.fenceStore");
+        assert_eq!(gap["fix"]["params"]["fence"], "zeabur-metrics-store");
+
+        let (status, plan) = send(&router, "POST", PLAN, None).await;
+        assert_eq!(status, StatusCode::OK, "{plan}");
+        let write = &plan["writes"][0];
+        assert_eq!(write["target"]["namespace"], "observability");
+        assert_eq!(write["target"]["name"], "zeabur-metrics-store");
+        let body = &write["write"]["body"];
+        assert_eq!(body["kind"], "NetworkPolicy");
+        assert!(
+            body["spec"]["ingress"][0]["from"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(
+                    |peer| peer["namespaceSelector"]["matchLabels"]["kubernetes.io/metadata.name"]
+                        == "zeabur"
+                ),
+            "{body}"
+        );
+
+        // Only the policy Zeabur plans is created.
+        let mut changed = plan.clone();
+        changed["writes"][0]["write"]["body"]["spec"]["ingress"] = json!([{}]);
+        let (status, problem) = send(&router, "POST", APPLY, Some(&changed)).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{problem}");
+        assert_eq!(cluster.inspect(|s| s.writes.len()), Some(0));
+
+        let (status, body) = send(&router, "POST", APPLY, Some(&plan)).await;
+        assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+        let writes = cluster.inspect(|s| s.writes.clone()).unwrap();
+        assert_eq!(writes.len(), 1);
+        assert_eq!(writes[0].target.name, "zeabur-metrics-store");
+
+        cluster.update(|s| {
+            s.dynamic
+                .push(object(json!({"apiVersion": "networking.k8s.io/v1",
+                "kind": "NetworkPolicy",
+                "metadata": {"name": "zeabur-metrics-store", "namespace": "observability"}})));
+        });
+        let (_, gaps) = send(&router, "GET", "/api/v1/cluster/gaps", None).await;
+        assert_eq!(open(&gaps), None);
+    }
+
+    #[tokio::test]
+    async fn zeabur_on_a_persons_computer_offers_no_fence() {
+        let cluster = cluster();
+        let router = TestApi::new(&cluster).router();
+        let (_, gaps) = send(&router, "GET", "/api/v1/cluster/gaps", None).await;
+        assert_eq!(open(&gaps), None);
+        let (status, problem) = send(&router, "POST", PLAN, None).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{problem}");
+    }
+}

@@ -524,7 +524,8 @@ paths:
       - cluster
       summary: |-
         What the cluster itself is missing, apart from any project: an IngressClass served by a
-        retired controller, and a project namespace without its NetworkPolicy.
+        retired controller, a project namespace without its NetworkPolicy, and a store from Zeabur
+        Catalog that every pod can query.
       operationId: listClusterGaps
       responses:
         "200":
@@ -1261,6 +1262,79 @@ paths:
               schema:
                 $ref: "#/components/schemas/Problem"
         "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  "/api/v1/cluster/store-fences/{name}/apply":
+    post:
+      tags:
+      - cluster
+      summary: Creates the policy a plan returned, as you.
+      operationId: applyStoreFence
+      parameters:
+      - name: name
+        in: path
+        description: The policy's name
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StoreFenceApply"
+        required: true
+      responses:
+        "204":
+          description: Created
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "409":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  "/api/v1/cluster/store-fences/{name}/plan":
+    post:
+      tags:
+      - cluster
+      summary: |-
+        Works out the policy that admits to a store only its own components and Zeabur; writes
+        nothing. `400` where Zeabur runs on a person's computer.
+      operationId: planStoreFence
+      parameters:
+      - name: name
+        in: path
+        description: The policy's name
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StoreFencePlan"
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "404":
           content:
             application/problem+json:
               schema:
@@ -21863,6 +21937,28 @@ components:
       - local
       - replicated
       - other
+    StoreFenceApply:
+      type: object
+      description: The writes a plan returned.
+      required:
+      - writes
+      properties:
+        writes:
+          type: array
+          items:
+            $ref: "#/components/schemas/ClusterWrite"
+          description: The writes.
+    StoreFencePlan:
+      type: object
+      description: "What fencing a store writes: the policy's creation."
+      required:
+      - writes
+      properties:
+        writes:
+          type: array
+          items:
+            $ref: "#/components/schemas/ClusterWrite"
+          description: The write.
     StoreState:
       type: string
       description: Whether the metrics store answered, as the person. An open set.

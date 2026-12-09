@@ -236,9 +236,9 @@ tools 副本默认最多运行 30 分钟。最后一个终端关闭时，Zeabur 
 
 ## 指标与历史日志
 
-能通过 `services/proxy` 查询 metrics store 的人，也能查询同一 metrics store 中其他项目的指标。
+对 metrics store 的 Service 拥有 `get services/proxy` 权限的人，也能查询同一 metrics store 中其他项目的指标。集群中的 Zeabur 开源版会为每位用户检查这个权限，再直接连接默认 metrics store 的 Service 地址读取。在设置中另选的 store，以及在你电脑上运行的 Zeabur 开源版（`zeaburctl ui`、Zeabur Desktop），都通过 kube-apiserver 的 `services/proxy` 读取。
 
-Zeabur Catalog 安装的 VictoriaMetrics store 只接受它自己的 vmagent、vmalert、Zeabur Proxy 和 kube-apiserver 的 `services/proxy` 连接。项目中的副本不能直接查询。
+在加上 NetworkPolicy 之前，任何副本都能连接 Zeabur Catalog 安装的 VictoriaMetrics store。集群页面的**缺少的设置**会提供这个 NetworkPolicy，点击**修正**即可检查内容再应用。应用后，只有 store 自己的 vmagent、vmalert、Zeabur 开源版和 Zeabur Proxy 能连接，项目中的副本就无法查询。在你电脑上运行的 Zeabur 开源版仍通过 `services/proxy` 读取，所以 store 要在 kube-apiserver 所在的节点上，才能看到用量历史。
 
 启用 Zeabur Proxy 后，用量历史改由 Proxy 读取默认的 metrics store。用户必须在该 Namespace 中拥有 `get metrics.proxy.zeabur.com` 权限，每次查询也会添加 VictoriaMetrics 的 `extra_label=namespace=<Namespace>`，因此只能获取这个 Namespace 的 series。Proxy 只开放查询、范围查询、series、label 名称和 label 值这几个 API，拒绝导出、federate 和 TSDB 状态请求。
 

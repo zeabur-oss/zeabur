@@ -14,9 +14,11 @@
 use std::collections::BTreeMap;
 
 use k8s_openapi::api::networking::v1::{
-    NetworkPolicy, NetworkPolicyIngressRule, NetworkPolicyPeer, NetworkPolicySpec,
+    NetworkPolicy, NetworkPolicyIngressRule, NetworkPolicyPeer, NetworkPolicyPort,
+    NetworkPolicySpec,
 };
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::{LabelSelector, ObjectMeta};
+use k8s_openapi::apimachinery::pkg::util::intstr::IntOrString;
 
 /// The name of the project's own policy.
 pub const PROJECT_POLICY: &str = "zeabur-project";
@@ -65,6 +67,85 @@ pub fn allow_from(namespace: &str, from: &str) -> NetworkPolicy {
         namespace,
         vec![namespace_with(NAMESPACE_NAME_LABEL, from)],
     )
+}
+
+/// A store from Zeabur Catalog that every pod can query until a policy admits only its own
+/// components and Zeabur.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct StoreFence {
+    /// The policy's name, which also names the fence in the API.
+    pub policy: &'static str,
+    /// The store's namespace.
+    pub namespace: &'static str,
+    /// The store's Service.
+    pub service: &'static str,
+    /// The `app.kubernetes.io/name` and `app.kubernetes.io/instance` of the store's pods.
+    pub pods: (&'static str, &'static str),
+    /// The port the store serves on.
+    pub port: i32,
+    /// The `app.kubernetes.io/name` of the pods in the store's namespace that write or read it.
+    pub peers: &'static [&'static str],
+}
+
+/// VictoriaMetrics from Zeabur Catalog: vmagent writes and scrapes it, vmalert reads it and
+/// writes its rules' results.
+pub const METRICS_STORE: StoreFence = StoreFence {
+    policy: "zeabur-metrics-store",
+    namespace: "observability",
+    service: "vmsingle-vm-victoria-metrics-k8s-stack",
+    pods: ("vmsingle", "vm-victoria-metrics-k8s-stack"),
+    port: 8428,
+    peers: &["vmagent", "vmalert"],
+};
+
+/// The fences a cluster suggestion offers.
+pub const STORE_FENCES: [StoreFence; 1] = [METRICS_STORE];
+
+/// The policy that admits to `fence`'s store only its peers, Zeabur and Zeabur Proxy.
+///
+/// Zeabur's pods are held to `zeabur_namespace` by a namespace selector, as anyone can label a
+/// pod in their own namespace.
+#[must_use]
+pub fn store_policy(fence: &StoreFence, zeabur_namespace: &str) -> NetworkPolicy {
+    let named = |name: &str| LabelSelector {
+        match_labels: Some(BTreeMap::from([(
+            "app.kubernetes.io/name".to_owned(),
+            name.to_owned(),
+        )])),
+        ..LabelSelector::default()
+    };
+    let zeabur = ["zeabur", "zeabur-proxy"].map(|name| NetworkPolicyPeer {
+        pod_selector: Some(named(name)),
+        ..namespace_with(NAMESPACE_NAME_LABEL, zeabur_namespace)
+    });
+    let peers = fence
+        .peers
+        .iter()
+        .map(|name| NetworkPolicyPeer {
+            pod_selector: Some(named(name)),
+            ..NetworkPolicyPeer::default()
+        })
+        .chain(zeabur)
+        .collect();
+    let mut store = named(fence.pods.0);
+    if let Some(labels) = store.match_labels.as_mut() {
+        labels.insert(
+            "app.kubernetes.io/instance".to_owned(),
+            fence.pods.1.to_owned(),
+        );
+    }
+    let mut policy = policy(fence.policy, fence.namespace, peers);
+    if let Some(spec) = policy.spec.as_mut() {
+        spec.pod_selector = Some(store);
+        if let Some(rule) = spec.ingress.as_mut().and_then(|rules| rules.first_mut()) {
+            rule.ports = Some(vec![NetworkPolicyPort {
+                port: Some(IntOrString::Int(fence.port)),
+                protocol: Some("TCP".to_owned()),
+                ..NetworkPolicyPort::default()
+            }]);
+        }
+    }
+    policy
 }
 
 /// A policy that isolates every pod of `namespace` for ingress, except from `from`.
@@ -124,6 +205,37 @@ mod tests {
             policy["spec"]["ingress"][0]["from"][0]["namespaceSelector"]["matchLabels"]
                 [NAMESPACE_NAME_LABEL],
             "blog"
+        );
+    }
+
+    #[test]
+    fn the_store_policy_admits_its_peers_and_zeaburs_pods_in_zeaburs_namespace() {
+        let policy = serde_json::to_value(store_policy(&METRICS_STORE, "zeabur")).unwrap();
+        assert_eq!(policy["metadata"]["namespace"], "observability");
+        assert_eq!(
+            policy["spec"]["podSelector"]["matchLabels"]["app.kubernetes.io/instance"],
+            "vm-victoria-metrics-k8s-stack"
+        );
+        let rule = &policy["spec"]["ingress"][0];
+        assert_eq!(rule["ports"][0]["port"], 8428);
+        let from = rule["from"].as_array().unwrap();
+        let zeabur: Vec<_> = from
+            .iter()
+            .filter(|peer| peer.get("namespaceSelector").is_some())
+            .map(|peer| {
+                assert_eq!(
+                    peer["namespaceSelector"]["matchLabels"][NAMESPACE_NAME_LABEL],
+                    "zeabur"
+                );
+                peer["podSelector"]["matchLabels"]["app.kubernetes.io/name"].clone()
+            })
+            .collect();
+        assert_eq!(zeabur, ["zeabur", "zeabur-proxy"]);
+        assert!(
+            from.iter()
+                .filter(|peer| peer.get("namespaceSelector").is_none())
+                .all(|peer| peer.get("podSelector").is_some()),
+            "every other peer is a pod of the store's namespace"
         );
     }
 }

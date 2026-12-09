@@ -39,6 +39,9 @@ pub struct AppState {
     pub sign_in: Arc<dyn crate::account::SignInPage>,
     /// Zeabur Proxy, for log history (see [`crate::services::logs`]); `None` without one.
     pub zeabur_proxy: Option<Arc<dyn crate::services::proxy::ZeaburProxy>>,
+    /// Reads the default stores at their Services' addresses (see [`crate::settings`]); `None`
+    /// on a person's computer, where those addresses do not resolve.
+    pub store_http: Option<Arc<dyn crate::services::direct::ServiceHttp>>,
     /// Reads images' configurations from their registries (see [`crate::images`]).
     pub images: Arc<crate::images::Inspector>,
     /// The client of GitHub's API; `None` when TLS could not be set up.

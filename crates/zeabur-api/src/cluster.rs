@@ -72,6 +72,7 @@ pub mod object_store;
 pub mod restore_copy;
 pub mod s3;
 pub mod s3_destinations;
+pub mod store_fences;
 pub mod templates;
 pub mod tools;
 pub mod upgrade;
@@ -547,7 +548,7 @@ pub(crate) async fn nodes(
             None
         ),
         cluster.namespaces(),
-        disks::ask(cluster.as_ref(), &state.settings, disks::NODE_FILESYSTEMS)
+        disks::ask(cluster.as_ref(), &state, disks::NODE_FILESYSTEMS)
     );
     let nodes = nodes.map_err(|e| {
         refused(

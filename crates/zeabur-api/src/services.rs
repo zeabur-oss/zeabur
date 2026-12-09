@@ -1,6 +1,7 @@
 //! A project's services (workloads): each cut from the project document, its releases and the
 //! history of its usage.
 
+pub mod direct;
 pub mod evidence;
 pub mod logs;
 pub mod metrics;

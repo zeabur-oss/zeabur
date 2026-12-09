@@ -12086,6 +12086,22 @@ export type SignInSetting = {
 export type SslipName = string
 
 /**
+ * The writes a plan returned.
+ */
+export type StoreFenceApply = {
+  /** The writes. */
+  writes: ClusterWrite[]
+}
+
+/**
+ * What fencing a store writes: the policy's creation.
+ */
+export type StoreFencePlan = {
+  /** The write. */
+  writes: ClusterWrite[]
+}
+
+/**
  * A Plan, reduced to what an upgrade overview needs.
  */
 export type SystemUpgradeControllerPlan = {
@@ -13488,7 +13504,8 @@ export const getListClusterGapsUrl = () => {
 
 /**
  * @summary What the cluster itself is missing, apart from any project: an IngressClass served by a
-retired controller, and a project namespace without its NetworkPolicy.
+retired controller, a project namespace without its NetworkPolicy, and a store from Zeabur
+Catalog that every pod can query.
  */
 export const listClusterGaps = async (
   options?: Parameters<typeof zeaburFetch>[1],
@@ -14015,6 +14032,44 @@ export const planS3Destinations = async (
     method: "POST",
     headers: getHeaders({ "Content-Type": "application/json" }, options?.headers),
     body: JSON.stringify(s3DestinationsPlanRequest),
+  })
+}
+
+export const getApplyStoreFenceUrl = (name: string) => {
+  return `/api/v1/cluster/store-fences/${encodeURIComponent(String(name))}/apply`
+}
+
+/**
+ * @summary Creates the policy a plan returned, as you.
+ */
+export const applyStoreFence = async (
+  name: string,
+  storeFenceApply: StoreFenceApply,
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<void> => {
+  return zeaburFetch<void>(getApplyStoreFenceUrl(name), {
+    ...options,
+    method: "POST",
+    headers: getHeaders({ "Content-Type": "application/json" }, options?.headers),
+    body: JSON.stringify(storeFenceApply),
+  })
+}
+
+export const getPlanStoreFenceUrl = (name: string) => {
+  return `/api/v1/cluster/store-fences/${encodeURIComponent(String(name))}/plan`
+}
+
+/**
+ * @summary Works out the policy that admits to a store only its own components and Zeabur; writes
+nothing. `400` where Zeabur runs on a person's computer.
+ */
+export const planStoreFence = async (
+  name: string,
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<StoreFencePlan> => {
+  return zeaburFetch<StoreFencePlan>(getPlanStoreFenceUrl(name), {
+    ...options,
+    method: "POST",
   })
 }
 

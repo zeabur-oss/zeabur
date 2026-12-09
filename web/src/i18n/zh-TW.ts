@@ -1006,6 +1006,10 @@ export const zhTW: Messages = {
   "clusterTools.about":
     "內含 kubectl 和 helm 的終端機，以你的身分操作整個叢集，kubectl 預設在 default Namespace。終端機在暫時的容器中執行，用完後 Zeabur 會刪除容器。",
   "clusterTools.tab": "叢集",
+  "storeFence.title": "只讓儲存服務自己的元件與 Zeabur 連線",
+  "storeFence.what": "規劃儲存服務的 NetworkPolicy",
+  "storeFence.lead":
+    "套用後，專案的副本就連不到這個儲存服務，只有它自己的元件、Zeabur 與 Zeabur Proxy 能連線。在你電腦上執行的 Zeabur（zeaburctl ui、Zeabur Desktop）透過 kube-apiserver 讀取，所以儲存服務要在 kube-apiserver 所在的節點上，才看得到歷史資料。",
   "clusterTools.title": "開啟叢集的 kubectl 終端機",
   "clusterTools.what": "開啟叢集的 kubectl 終端機",
   "clusterTools.starts": (namespace) =>

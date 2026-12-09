@@ -331,7 +331,7 @@ pub(crate) async fn get(
         message: None,
         errors: store.errors.clone().into_iter().collect(),
     };
-    let direct = Source::Store(cluster.as_ref(), &store.service);
+    let direct = Source::Store(store.read(cluster.as_ref(), state.store_http.as_ref()));
     let through_proxy = match (&state.zeabur_proxy, &handoff, store.source) {
         (Some(proxy), Some(handoff), SettingSource::Default) => Some(Source::Proxy(
             proxy.as_ref(),

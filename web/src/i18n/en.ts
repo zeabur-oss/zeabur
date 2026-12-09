@@ -1087,6 +1087,10 @@ export const en = {
   "clusterTools.about":
     "A terminal with kubectl and helm for the whole cluster, acting as you. kubectl starts in the default namespace. It runs in a temporary container that Zeabur deletes once you're done.",
   "clusterTools.tab": "cluster",
+  "storeFence.title": "Let only the store's own components and Zeabur connect",
+  "storeFence.what": "Planning the store's NetworkPolicy",
+  "storeFence.lead":
+    "Replicas in projects can no longer connect to the store. Its own components, Zeabur and Zeabur Proxy still can. Zeabur on your computer (zeaburctl ui or Zeabur Desktop) reads the store through kube-apiserver, so it shows history only when the store runs on the node that runs kube-apiserver.",
   "clusterTools.title": "Open a kubectl terminal for the cluster",
   "clusterTools.what": "Opening a kubectl terminal for the cluster",
   "clusterTools.starts": (namespace: string) =>
