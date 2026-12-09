@@ -93,8 +93,8 @@ use zeabur_kube::{
     ServedResource, WriteBody, WriteRequest, Written,
 };
 use zeabur_model::PodSecurityLevel;
-use zeabur_modules::cloudnative_pg::crd::{Cluster as PostgresCluster, ClusterImageCatalog};
-use zeabur_modules::cloudnative_pg::{Rollout, rollouts};
+use zeabur_modules::cloudnative_pg::crd::ClusterImageCatalog;
+use zeabur_modules::cloudnative_pg::{CLUSTER_IMAGE_CATALOGS, CLUSTERS, Rollout, rollouts};
 use zeabur_modules::try_parsed;
 
 use super::catalog::Catalog;
@@ -1217,9 +1217,7 @@ impl World {
                 let Some(target) = self.place(desired) else {
                     continue;
                 };
-                if target.kind != ClusterImageCatalog::kind(&())
-                    || target.resource().group != ClusterImageCatalog::group(&())
-                {
+                if target.resource() != CLUSTER_IMAGE_CATALOGS.resource() {
                     continue;
                 }
                 let Ok(next) = try_parsed::<ClusterImageCatalog>(&desired.object) else {
@@ -1237,7 +1235,7 @@ impl World {
                 let listed = match clusters.take() {
                     Some(listed) => listed,
                     None => cluster
-                        .list_objects(&ResourceRef::of::<PostgresCluster>(), None)
+                        .list_objects(&CLUSTERS.resource(), None)
                         .await
                         .map_err(|e| ApiError::from(e.into_problem("PostgreSQL clusters")))?
                         .unwrap_or_default(),

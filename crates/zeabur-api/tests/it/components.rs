@@ -2171,6 +2171,69 @@ mod tests {
         assert_eq!(states(&plan), ["issuers pending", "cert-manager pending"]);
     }
 
+    #[tokio::test]
+    async fn a_new_image_catalog_lists_the_postgresql_databases_that_restart() {
+        let cluster = cluster();
+        cluster.update(|s| {
+            s.served.extend([
+                served(
+                    "postgresql.cnpg.io",
+                    "clusterimagecatalogs",
+                    "ClusterImageCatalog",
+                    false,
+                ),
+                served("postgresql.cnpg.io", "clusters", "Cluster", true),
+            ]);
+        });
+        put(
+            &cluster,
+            json!({
+                "apiVersion": "postgresql.cnpg.io/v1",
+                "kind": "ClusterImageCatalog",
+                "metadata": {"name": "postgresql-standard-trixie", "labels": {
+                    (MANAGED_BY): MANAGED_BY_ZEABUR, (COMPONENT): "cloudnative-pg",
+                }},
+                "spec": {"images": [{"major": 18, "image": "ghcr.io/cloudnative-pg/postgresql:18.0"}]},
+            }),
+        );
+        let postgres = |name: &str, spec: Value| {
+            json!({
+                "apiVersion": "postgresql.cnpg.io/v1",
+                "kind": "Cluster",
+                "metadata": {"name": name, "namespace": "shop"},
+                "spec": spec,
+            })
+        };
+        put(
+            &cluster,
+            postgres(
+                "orders",
+                json!({"instances": 1, "imageCatalogRef": {
+                    "apiGroup": "postgresql.cnpg.io", "kind": "ClusterImageCatalog",
+                    "name": "postgresql-standard-trixie", "major": 18,
+                }}),
+            ),
+        );
+        put(
+            &cluster,
+            postgres(
+                "legacy",
+                json!({"instances": 1, "imageName": "ghcr.io/cloudnative-pg/postgresql:18.0"}),
+            ),
+        );
+        let app = app(&cluster, false);
+        let (status, plan) = call_for(&app, "cloudnative-pg", "plan", "install", "").await;
+        assert_eq!(status, StatusCode::OK, "{plan}");
+        assert!(
+            plan["warnings"].as_array().unwrap().contains(&json!({
+                "type": "restarts",
+                "component": "cloudnative-pg",
+                "databases": [{"namespace": "shop", "name": "orders", "members": 1}],
+            })),
+            "{plan}"
+        );
+    }
+
     /// A HelmChart Zeabur wrote for `release` of cloudnative-pg.
     fn cnpg_chart(cluster: &MemoryCluster, name: &str, release: &str) {
         cluster.update(|s| {

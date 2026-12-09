@@ -119,6 +119,15 @@ pub const CLUSTERS: Read = Read {
     kind: "Cluster",
 };
 
+/// `postgresql.cnpg.io/v1` `ClusterImageCatalog`, cluster-scoped; the CloudNativePG component has
+/// one.
+pub const CLUSTER_IMAGE_CATALOGS: Read = Read {
+    group: "postgresql.cnpg.io",
+    version: "v1",
+    resource: "clusterimagecatalogs",
+    kind: "ClusterImageCatalog",
+};
+
 /// `postgresql.cnpg.io/v1` `ScheduledBackup`, in the project's namespace.
 pub const SCHEDULED_BACKUPS: Read = Read {
     group: "postgresql.cnpg.io",
