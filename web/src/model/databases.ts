@@ -27,7 +27,7 @@ import type { ObjectAddress } from "@/api/queries"
 import { rules } from "@/api/rules"
 import { parseQuantity } from "@/lib/amount"
 import { getExportDatabaseUrl } from "@/api/zeabur"
-import type { AppTemplate } from "@/model/app-templates"
+import { inputProblem, type AppTemplate } from "@/model/app-templates"
 import type { Translate } from "@/i18n"
 import {
   type BackupTime,
@@ -93,6 +93,18 @@ const versions: Partial<Record<Engine, { label: string; image: string }[]>> = {
 
 const templateInput = (template: AppTemplate | undefined, name: string) =>
   template?.inputs.find((i) => i.name === name)
+
+/** Whether `engine` is made from a template that is not among `templates` yet. */
+export const missingTemplate = (engine: Engine, templates: readonly AppTemplate[]) =>
+  TEMPLATES[engine] !== undefined && !templateOf(engine, templates)
+
+/** Whether the form's storage is no size, or one the engine's template refuses. */
+export function storageBad(form: NewDatabase, templates: readonly AppTemplate[]): boolean {
+  const input = templateInput(templateOf(form.engine, templates), "storage")
+  const storage = form.storage.trim()
+  if (parseQuantity(storage) === undefined) return true
+  return input !== undefined && inputProblem(input, storage) !== undefined
+}
 
 /** The versions the form offers: the template's choices, in its order, or the images here. */
 export function versionChoices(engine: Engine, templates: readonly AppTemplate[]): string[] {

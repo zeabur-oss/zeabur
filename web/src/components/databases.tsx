@@ -6,7 +6,6 @@ import type { Schemas } from "@/api/client"
 import { databasesQuery, nodesQuery, templatesQuery } from "@/api/queries"
 import { SizeDetail } from "@/components/amount-input"
 import { FormField, NameField } from "@/components/form-field"
-import { parseQuantity } from "@/lib/amount"
 import { ConnectFields, useNewConnections } from "@/components/connect"
 import { PlanDrawer, ReviewFooter, ReviewForm } from "@/components/plan/plan-drawer"
 import { usePlanStep } from "@/components/plan/planner"
@@ -17,7 +16,7 @@ import { Tooltip } from "@zeabur-oss/design-system/components/tooltip"
 import { engineVersion } from "@/model/database-parts"
 import { pendingDatabase } from "@/model/connect"
 import { chosenClass } from "@/model/storage"
-import { inputProblem } from "@/model/app-templates"
+import type { AppTemplate } from "@/model/app-templates"
 import {
   createDatabase,
   engineLicence,
@@ -30,8 +29,8 @@ import {
   presetResources,
   sizePresets,
   dbWord,
-  TEMPLATES,
-  templateOf,
+  missingTemplate,
+  storageBad,
   versionChoices,
   type Database,
   type Engine,
@@ -103,6 +102,27 @@ function Licence({ engine }: { engine: Engine }) {
 const replicatingEngine = (form: { members: number; engine: Engine }) =>
   form.members > 1 ? engineName(form.engine) : undefined
 
+/** The new-database form; members and version follow the engine's offer until picked. */
+function useNewDatabase(first: Engine, nodes: number, templates: readonly AppTemplate[]) {
+  const [entered, setEntered] = useState<NewDatabase>(() => newDatabase(first, nodes))
+  const [picked, setPicked] = useState<Partial<Pick<NewDatabase, "members" | "version">>>({})
+  const offered = newDatabase(entered.engine, nodes, templates)
+  return {
+    form: {
+      ...entered,
+      members: picked.members ?? offered.members,
+      version: picked.version ?? offered.version,
+    },
+    set: (patch: Partial<NewDatabase>) => setEntered((f) => ({ ...f, ...patch })),
+    pick: (patch: Partial<Pick<NewDatabase, "members" | "version">>) =>
+      setPicked((p) => ({ ...p, ...patch })),
+    switchEngine: (engine: Engine) => {
+      setEntered((f) => ({ ...newDatabase(engine, nodes, templates), name: f.name }))
+      setPicked({})
+    },
+  }
+}
+
 export function NewDatabaseDrawer({
   project,
   engines: available,
@@ -125,31 +145,18 @@ export function NewDatabaseDrawer({
       ? engine
       : (engines.find((e) => available.includes(e)) ?? "postgresql")
   const templates = useQuery(templatesQuery).data?.items ?? []
-  const [entered, setForm] = useState<NewDatabase>(() => newDatabase(first, nodes))
-  const [membersPicked, setMembersPicked] = useState(false)
-  const [versionPicked, setVersionPicked] = useState(false)
-  const offered = newDatabase(entered.engine, nodes, templates)
-  const form = {
-    ...entered,
-    members: membersPicked ? entered.members : offered.members,
-    version: versionPicked ? entered.version : offered.version,
-  }
-  const template = templateOf(form.engine, templates)
-  const noTemplate = TEMPLATES[form.engine] !== undefined && !template
+  const { form, set, pick, switchEngine } = useNewDatabase(first, nodes, templates)
+  const noTemplate = missingTemplate(form.engine, templates)
   const [tried, setTried] = useState(false)
   const step = usePlanStep(project, onClose)
   const storage = useStorage(project)
   const connections = useNewConnections(project, pendingDatabase(form, project))
-  const set = (patch: Partial<NewDatabase>) => setForm((f) => ({ ...f, ...patch }))
   const nameIssue = nameProblem(form.name, taken)
-  const storageInput = template?.inputs.find((i) => i.name === "storage")
-  const storageBad =
-    parseQuantity(form.storage) === undefined ||
-    (storageInput !== undefined && inputProblem(storageInput, form.storage.trim()) !== undefined)
+  const storageIssue = storageBad(form, templates)
   const resources = presetResources[form.engine][form.size]
   const review = () => {
     setTried(true)
-    if (nameIssue || storageBad || noTemplate || connections.problem) return
+    if (nameIssue || storageIssue || noTemplate || connections.problem) return
     step.plan({
       title: t("db.planCreate", form.name),
       changes: [
@@ -174,9 +181,7 @@ export function NewDatabaseDrawer({
               size="sm"
               value={form.engine}
               onValueChange={(engine) => {
-                setForm({ ...newDatabase(engine as Engine, nodes, templates), name: form.name })
-                setMembersPicked(false)
-                setVersionPicked(false)
+                switchEngine(engine as Engine)
                 connections.reset()
               }}
               items={available.map((e) => ({ value: e, label: t(`db.engine.${e}`) }))}
@@ -195,8 +200,7 @@ export function NewDatabaseDrawer({
               size="sm"
               value={form.version}
               onValueChange={(version) => {
-                setVersionPicked(true)
-                set({ version })
+                pick({ version })
               }}
               translate="no"
               items={versionChoices(form.engine, templates).map((v) => ({
@@ -219,8 +223,7 @@ export function NewDatabaseDrawer({
               size="sm"
               value={String(form.members)}
               onValueChange={(members) => {
-                setMembersPicked(true)
-                set({ members: Number(members) })
+                pick({ members: Number(members) })
               }}
               items={memberOptions(form.engine, templates).map((n) => ({
                 value: String(n),
@@ -233,7 +236,7 @@ export function NewDatabaseDrawer({
             storage={storage}
             storageClass={form.storageClass}
             value={form.storage}
-            bad={tried && storageBad}
+            bad={tried && storageIssue}
             onChange={(value) => set({ storage: value })}
           />
           <FormField label={t("db.field.size")} hint={<SizeDetail resources={resources} />}>

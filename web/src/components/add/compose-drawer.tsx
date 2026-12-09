@@ -32,7 +32,8 @@ import {
   type KeptReason,
   type Managed,
 } from "@/model/compose"
-import { creatable, engineName, TEMPLATES, templateOf } from "@/model/databases"
+import { creatable, engineName, missingTemplate } from "@/model/databases"
+import type { AppTemplate } from "@/model/app-templates"
 import {
   hostProblem,
   imageOptions,
@@ -64,13 +65,22 @@ function useComposeContext(project: string) {
   const objectStorage = gates("changeObjectStorage").open
   const mayCreate = (engine: Managed) => (engine === "objectStorage" ? objectStorage : databases)
   const taken = useTakenNames(project)
-  const states: Partial<Record<Managed, ProviderState>> = {}
-  // An engine made from a template is offered once Zeabur has the template.
-  for (const o of creatable(operators))
-    if (!TEMPLATES[o.engine] || templateOf(o.engine, templates))
-      states[o.engine] = providerState(o.error)
-  if (store) states.objectStorage = providerState(store.error)
+  const states = providerStates(operators, store, templates)
   return { domains, options, nodes, templates, states, mayCreate, taken }
+}
+
+/** Each engine the project can make, and whether its operator is ready. An engine made from a
+ * template is offered once Zeabur has the template. */
+function providerStates(
+  operators: Parameters<typeof creatable>[0],
+  store: { error?: Parameters<typeof providerState>[0] } | undefined,
+  templates: readonly AppTemplate[],
+) {
+  const states: Partial<Record<Managed, ProviderState>> = {}
+  for (const o of creatable(operators))
+    if (!missingTemplate(o.engine, templates)) states[o.engine] = providerState(o.error)
+  if (store) states.objectStorage = providerState(store.error)
+  return states
 }
 
 /** The file as the server reads it, and whether the text changed since. */

@@ -802,10 +802,12 @@ pub struct Rollout {
     pub members: i64,
 }
 
-/// The `Cluster`s among `clusters` that follow a major version of the `ClusterImageCatalog`
-/// `catalog` whose image is not the same in `now` and `next`, sorted by namespace and name.
-/// CloudNativePG rolls a changed image out to each `Cluster` that names the catalog and that
-/// major [cnpg-image-catalog]. A `Cluster` that does not read is left out.
+/// The `Cluster`s that restart when the `ClusterImageCatalog` `catalog` goes from `now` to `next`.
+///
+/// These are the `Cluster`s among `clusters` that follow a major version whose image changes,
+/// sorted by namespace and name. CloudNativePG rolls a changed image out to each `Cluster` that
+/// names the catalog and that major [cnpg-image-catalog]. A `Cluster` that does not read is left
+/// out.
 ///
 /// [cnpg-image-catalog]: https://github.com/cloudnative-pg/cloudnative-pg/blob/v1.30.1/docs/src/image_catalog.md
 #[must_use]
@@ -966,7 +968,7 @@ mod tests {
                 .collect::<Vec<_>>(),
             [("a", "pg", 1), ("b", "pg", 3)]
         );
-        assert!(rollouts("std", &now, &now, &clusters).is_empty());
+        assert_eq!(rollouts("std", &now, &now, &clusters), []);
     }
 
     #[test]
