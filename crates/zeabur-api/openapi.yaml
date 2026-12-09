@@ -9797,6 +9797,27 @@ components:
             type: string
             enum:
             - someNodes
+      - type: object
+        description: |-
+          The install moves databases to a new image, and their operator restarts their members one
+          at a time.
+        required:
+        - component
+        - databases
+        - type
+        properties:
+          component:
+            type: string
+            description: The component.
+          databases:
+            type: array
+            items:
+              $ref: "#/components/schemas/RestartingDatabase"
+            description: The databases, by namespace and name.
+          type:
+            type: string
+            enum:
+            - restarts
       description: What to know before installing.
     ComposeRequest:
       type: object
@@ -20082,6 +20103,24 @@ components:
         version:
           type: string
           description: The version.
+    RestartingDatabase:
+      type: object
+      description: A database that restarts on a new image.
+      required:
+      - namespace
+      - name
+      - members
+      properties:
+        members:
+          type: integer
+          format: int64
+          description: How many members it runs. A database of one member stops while it restarts.
+        name:
+          type: string
+          description: Its name.
+        namespace:
+          type: string
+          description: Its namespace.
     RestoreCopy:
       type: object
       description: What a project restore reports.
