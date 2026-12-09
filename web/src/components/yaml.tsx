@@ -46,7 +46,7 @@ export function YamlBlock({
     >
       <CopyButton value={yaml} className="absolute top-2 right-2 z-10" />
       <pre className="mr-11 overflow-x-auto py-3 font-mono text-xs leading-5" translate="no">
-        <code className="flex flex-col">
+        <code className="flex w-max min-w-full flex-col">
           {rows.map((text, index) => {
             const hit = marked?.test(text)
             return (
@@ -85,7 +85,7 @@ export function YamlDiff({ before, after }: { before: string; after: string }) {
       translate="no"
       aria-label={t("plan.diff")}
     >
-      <code className="flex flex-col">
+      <code className="flex w-max min-w-full flex-col">
         {shown.map((line, index) =>
           line === null ? (
             // oxlint-disable-next-line react/no-array-index-key -- lines are positional
