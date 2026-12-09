@@ -3225,7 +3225,7 @@ mod tests {
         assert_eq!(label(&chart[1].object, MANAGED_BY), Some(MANAGED_BY_ZEABUR));
         assert_eq!(
             helm.metadata.annotations.unwrap_or_default()[CATALOG_VERSION],
-            "0.7.4"
+            snapshot().index.catalog.version
         );
 
         // The release's values are the chart's values.
