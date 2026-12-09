@@ -1253,6 +1253,9 @@ export const zhCN: Messages = {
     selected
       ? `${name} 无法在此集群的 ${others} 节点上运行，副本只会调度到其他节点。`
       : `${name} 无法在此集群的 ${others} 节点上运行，而且 ${name} 的 chart 没有按架构选择节点，副本可能调度到这些节点而无法启动。`,
+  "components.restarts": (name) =>
+    `${name} 会把这些数据库换成新的镜像。每个数据库都会重新启动，一次一个成员。`,
+  "components.restartStops": "只有一个成员，会短暂停止",
   "components.unchanged": (name) =>
     `${name} 不是 Zeabur 安装或配置的，所以 Zeabur 不会改动它。要让两者一起工作，请自行将下列几行添加到 ${name} 的 Helm values。`,
   "components.conflicts":

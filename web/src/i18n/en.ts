@@ -1362,6 +1362,9 @@ export const en = {
     selected
       ? `${name} doesn't run on this cluster's ${others} nodes. Its replicas run on the other nodes only.`
       : `${name} doesn't run on this cluster's ${others} nodes, and its chart doesn't pick nodes by architecture. Its replicas can land on those nodes and fail to start.`,
+  "components.restarts": (name: string) =>
+    `${name} moves these databases to a new image. Each one restarts, one member at a time.`,
+  "components.restartStops": "one member, so it stops for a short time",
   "components.unchanged": (name: string) =>
     `Zeabur didn't install or configure ${name}, so it leaves ${name} as it is. To use the two together, add these lines to the Helm values of ${name} yourself.`,
   "components.conflicts":

@@ -100,7 +100,7 @@ crd_names() {
   velero) echo "backups.velero.io backupstoragelocations.velero.io downloadrequests.velero.io podvolumebackups.velero.io restores.velero.io schedules.velero.io" ;;
   percona-mongodb) echo "perconaservermongodbbackups.psmdb.percona.com perconaservermongodbs.psmdb.percona.com" ;;
   dragonfly-operator) echo "dragonflies.dragonflydb.io" ;;
-  cloudnative-pg) echo "backups.postgresql.cnpg.io clusters.postgresql.cnpg.io scheduledbackups.postgresql.cnpg.io objectstores.barmancloud.cnpg.io" ;;
+  cloudnative-pg) echo "backups.postgresql.cnpg.io clusters.postgresql.cnpg.io clusterimagecatalogs.postgresql.cnpg.io scheduledbackups.postgresql.cnpg.io objectstores.barmancloud.cnpg.io" ;;
   mariadb-operator) echo "backups.k8s.mariadb.com mariadbs.k8s.mariadb.com restores.k8s.mariadb.com" ;;
   moco) echo "backuppolicies.moco.cybozu.com mysqlclusters.moco.cybozu.com" ;;
   cert-manager) echo "clusterissuers.cert-manager.io" ;;

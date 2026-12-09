@@ -1259,6 +1259,9 @@ export const zhTW: Messages = {
     selected
       ? `${name} 無法在此叢集的 ${others} 節點上執行，副本只會排程到其他節點。`
       : `${name} 無法在此叢集的 ${others} 節點上執行，而且 ${name} 的 chart 沒有依架構挑選節點，副本可能排程到這些節點而無法啟動。`,
+  "components.restarts": (name) =>
+    `${name} 會把這些資料庫換成新的映像檔。每個資料庫都會重新啟動，一次一個成員。`,
+  "components.restartStops": "只有一個成員，會短暫停止",
   "components.unchanged": (name) =>
     `${name} 不是 Zeabur 安裝或設定的，所以 Zeabur 不會改動它。要讓兩者一起運作，請自行將下列幾行加入 ${name} 的 Helm values。`,
   "components.conflicts":
