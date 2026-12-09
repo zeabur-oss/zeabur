@@ -124,8 +124,8 @@ https://identity.{{ include "zeabur.domain" . }}
 {{- join "," $pairs -}}
 {{- end -}}
 
-{{/* Zeabur Proxy's objects. Its pods carry `app.kubernetes.io/name: zeabur-proxy`, which Zeabur
-     Catalog's NetworkPolicy for VictoriaLogs admits from the namespace `zeabur`. */}}
+{{/* Zeabur Proxy's objects. Its pods carry `app.kubernetes.io/name: zeabur-proxy`, which the
+     NetworkPolicy Zeabur suggests for each store admits from Zeabur's namespace. */}}
 {{- define "zeabur.proxyName" -}}
 {{- printf "%s-proxy" (include "zeabur.fullname" .) | trunc 63 | trimSuffix "-" -}}
 {{- end -}}
