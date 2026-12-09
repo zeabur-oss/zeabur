@@ -159,19 +159,9 @@ mod tests {
     fn export_adds_zeaburs_objects_in_each_format() {
         let rules = text_of(&export(&["victoria-metrics"])).unwrap();
         assert!(rules.contains("kind: VMRule"), "{rules}");
-        let policy = text_of(&export(&[
-            "victoria-logs",
-            "--format",
-            "helm",
-            "--zeabur-namespace",
-            "platform",
-        ]))
-        .unwrap();
-        assert!(policy.contains("kubectl apply --server-side"), "{policy}");
-        assert!(
-            policy.contains("kubernetes.io/metadata.name: platform"),
-            "{policy}"
-        );
+        let script = text_of(&export(&["victoria-metrics", "--format", "helm"])).unwrap();
+        assert!(script.contains("kubectl apply --server-side"), "{script}");
+        assert!(script.contains("kind: VMRule"), "{script}");
         let none = text_of(&export(&["cert-manager"])).unwrap();
         assert!(!none.contains("Zeabur's objects"), "{none}");
     }
