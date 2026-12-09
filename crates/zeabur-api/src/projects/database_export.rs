@@ -55,6 +55,10 @@ struct Dump {
     extension: &'static str,
 }
 
+/// Bash that escapes `\` and `"` in `$p`, for a value inside double quotes in an option or YAML
+/// file.
+const ESCAPE_QUOTED: &str = r#"p=${p//\\/\\\\}; p=${p//\"/\\\"};"#;
+
 const SYSTEM_SCHEMAS: &str = "'mysql','information_schema','performance_schema','sys'";
 
 /// Where a SQL dump's script reads the password.
@@ -81,10 +85,10 @@ fn sql_dump(
     };
     let script = format!(
         "set -o pipefail\n{read}\
-         options() {{ printf '[client]\\nuser=%s\\npassword=\"%s\"\\nhost=127.0.0.1\\n' '{user}' \"${variable}\"; }}\n\
-         schemas=$({client} --defaults-extra-file=<(options) -N -B -e \"SELECT schema_name FROM information_schema.schemata WHERE schema_name NOT IN ({SYSTEM_SCHEMAS})\")\n\
-         if [ -z \"$schemas\" ]; then printf -- '-- No databases\\n' | gzip; exit 0; fi\n\
-         {dump} --defaults-extra-file=<(options) --single-transaction --quick --routines --triggers --events{extra} --databases $schemas | gzip\n"
+         options() {{ local p=\"${variable}\"; {ESCAPE_QUOTED} printf '[client]\\nuser=%s\\npassword=\"%s\"\\nhost=127.0.0.1\\n' '{user}' \"$p\"; }}\n\
+         mapfile -t schemas < <({client} --defaults-extra-file=<(options) -N -B -e \"SELECT schema_name FROM information_schema.schemata WHERE schema_name NOT IN ({SYSTEM_SCHEMAS})\")\n\
+         if [ \"${{#schemas[@]}}\" -eq 0 ]; then printf -- '-- No databases\\n' | gzip; exit 0; fi\n\
+         {dump} --defaults-extra-file=<(options) --single-transaction --quick --routines --triggers --events{extra} --databases -- \"${{schemas[@]}}\" | gzip\n"
     );
     vec!["bash".to_owned(), "-c".to_owned(), script]
 }
@@ -120,10 +124,11 @@ async fn plan(cluster: &dyn Cluster, project: &str, database: &Database) -> Resu
             command: vec![
                 "bash".to_owned(),
                 "-c".to_owned(),
-                "exec mongodump --quiet --archive --gzip --oplog --authenticationDatabase=admin \
-                 --username=\"$(cat /etc/users-secret/MONGODB_BACKUP_USER)\" \
-                 --config=<(printf 'password: \"%s\"\\n' \"$(cat /etc/users-secret/MONGODB_BACKUP_PASSWORD)\")"
-                    .to_owned(),
+                format!(
+                    "exec mongodump --quiet --archive --gzip --oplog --authenticationDatabase=admin \
+                     --username=\"$(cat /etc/users-secret/MONGODB_BACKUP_USER)\" \
+                     --config=<(p=$(cat /etc/users-secret/MONGODB_BACKUP_PASSWORD); {ESCAPE_QUOTED} printf 'password: \"%s\"\\n' \"$p\")"
+                ),
             ],
             input: None,
             extension: "archive.gz",
@@ -170,7 +175,9 @@ async fn plan(cluster: &dyn Cluster, project: &str, database: &Database) -> Resu
             extension: "sql.gz",
         },
         Engine::Dragonfly => {
-            return Err(failed("Dragonfly has no dump to export; its data is on its volume."));
+            return Err(failed(
+                "Dragonfly has no dump to export; its data is on its volume.",
+            ));
         }
     })
 }
@@ -336,4 +343,47 @@ pub(crate) async fn export(
         crate::pods::files::disposition(&format!("{name}-{stamp}.{}", dump.extension)),
     );
     Ok(response)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::Read as _;
+    use std::process::Command;
+
+    use super::*;
+
+    const STUBS: &str = "client() { printf '%s\\n' '-x y*' 'plain'; }\n\
+                         dump() { for a; do printf '[%s]\\n' \"$a\"; done; cat \"${1#--defaults-extra-file=}\"; }\n";
+
+    fn run(source: PasswordSource) -> String {
+        let script = sql_dump("client", "dump", "root", source, "")
+            .pop()
+            .unwrap();
+        let output = Command::new("bash")
+            .arg("-c")
+            .arg(format!("{STUBS}{script}"))
+            .env("PW", "a\"b\\c")
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+        let mut text = String::new();
+        flate2::read::GzDecoder::new(output.stdout.as_slice())
+            .read_to_string(&mut text)
+            .unwrap();
+        text
+    }
+
+    #[test]
+    fn a_dump_names_each_database_whole_after_the_end_of_options() {
+        let text = run(PasswordSource::Env("PW"));
+        let lines: Vec<&str> = text.lines().collect();
+        let at = lines.iter().position(|l| *l == "[--]").unwrap();
+        assert_eq!(&lines[at + 1..at + 3], ["[-x y*]", "[plain]"], "{text}");
+    }
+
+    #[test]
+    fn a_password_with_a_quote_or_backslash_is_written_escaped() {
+        let text = run(PasswordSource::Env("PW"));
+        assert!(text.contains("password=\"a\\\"b\\\\c\"\n"), "{text}");
+    }
 }
