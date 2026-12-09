@@ -1,7 +1,7 @@
-//! An image's ports from its registry: a private image is read with the project's pull Secret,
-//! read as the person, and the credentials go only to the image's registry. An image in the build
-//! registry is read trusting the CA that the catalog's `provides.registry.ca` names, read as the
-//! person.
+//! An image's ports from its registry, read only for a person who may deploy to the project: a
+//! private image is read with the project's pull Secret, read as the person, and the credentials
+//! go only to the image's registry. An image in the build registry is read trusting the CA that
+//! the catalog's `provides.registry.ca` names, read as the person.
 
 #[cfg(test)]
 mod tests {
@@ -97,6 +97,7 @@ mod tests {
         }
     }
 
+    /// `forbidden`: the person may not read Secrets in `shop`.
     fn cluster(forbidden: bool) -> MemoryCluster {
         let config = json!({"auths": {
             "registry.test": {"auth": "bWU6cHc="},
@@ -115,8 +116,8 @@ mod tests {
                     "labels": {"kubernetes.io/arch": "arm64"}}}))
                 .unwrap(),
             ],
-            forbidden_namespaces: if forbidden {
-                ["shop".to_owned()].into()
+            forbidden_in_namespaces: if forbidden {
+                ["secrets".to_owned()].into()
             } else {
                 std::collections::BTreeSet::new()
             },
@@ -207,6 +208,31 @@ mod tests {
         )
         .await;
         assert_eq!(body["exposedPorts"][0]["port"], 3000, "{body}");
+    }
+
+    #[tokio::test]
+    async fn a_person_who_may_not_deploy_to_the_project_reads_no_registry() {
+        let registry = Arc::new(Private::new());
+        let cluster = cluster(false);
+        cluster.update(|s| {
+            s.refused_rights.insert("create deployments".to_owned());
+        });
+        let app = app(&cluster, &registry);
+        let (status, body) = send(
+            &app,
+            "POST",
+            PATH,
+            Some(&json!({"image": "registry.test/acme/api:1", "pullSecret": "api-registry"})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+        assert_eq!(
+            body["denied"],
+            json!({"verb": "create", "group": "apps", "resource": "deployments",
+                   "namespace": "shop"})
+        );
+        assert!(registry.sent.lock().unwrap().is_empty());
+        assert_eq!(cluster.inspect(|s| s.secret_reads), Some(0));
     }
 
     #[tokio::test]
