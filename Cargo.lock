@@ -2563,7 +2563,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "969cde0349344dbbf58b5f9badbfb8f806db13969364eb8007c057ef687007d9"
 dependencies = [
  "annotate-snippets",
- "base64 0.23.1",
+ "base64 0.22.1",
  "encoding_rs_io",
  "granit-parser",
  "nohash-hasher",
@@ -3674,7 +3674,7 @@ dependencies = [
 [[package]]
 name = "zeabur-catalog-format"
 version = "0.5.6"
-source = "git+https://github.com/zeabur-oss/catalog?rev=14a7efc79ca912f2a4362ce7708a89ff2c82ac8f#14a7efc79ca912f2a4362ce7708a89ff2c82ac8f"
+source = "git+https://github.com/zeabur-oss/catalog?tag=v0.7.7#ed7b2812ac6dcf1f2e334d7acb2dcd7e04fbcbc9"
 dependencies = [
  "json-patch 4.2.0",
  "regex",
