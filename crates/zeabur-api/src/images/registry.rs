@@ -448,10 +448,19 @@ fn origin(url: &str) -> &str {
     url.get(..end).unwrap_or(url)
 }
 
-/// `location` against `base`: absolute, or a path on the same origin.
+/// `location` against `base`: absolute, or a path on the same origin. A redirect from an
+/// `https` URL stays on `https`; a plain-`http` registry may redirect either way.
 fn join(base: &str, location: &str) -> Result<String, Unreadable> {
-    if location.starts_with("https://") || location.starts_with("http://") {
+    if location.starts_with("https://") {
         Ok(location.to_owned())
+    } else if location.starts_with("http://") {
+        if base.starts_with("https://") {
+            Err(Unreadable::Unexpected(format!(
+                "a redirect to {location}, which is not an HTTPS URL"
+            )))
+        } else {
+            Ok(location.to_owned())
+        }
     } else if location.starts_with('/') && !location.starts_with("//") {
         Ok(format!("{}{location}", origin(base)))
     } else {
@@ -1027,7 +1036,6 @@ mod tests {
         let manifest = format!("{REGISTRY}/v2/acme/api/manifests/1");
         let targets = [
             format!("{REGISTRY}/v2/acme/api/manifests/2"),
-            "http://registry.test/v2/acme/api/manifests/1".to_owned(),
             "https://other.test/v2/acme/api/manifests/1".to_owned(),
         ];
         let challenges = [
@@ -1065,6 +1073,28 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[tokio::test]
+    async fn a_redirect_from_an_https_registry_to_http_is_not_followed() {
+        let registry = Scripted::new(|get| {
+            if get.url.starts_with(REGISTRY) {
+                return redirect("http://registry.test/v2/acme/api/manifests/1");
+            }
+            Answer {
+                status: 404,
+                ..Answer::default()
+            }
+        });
+        assert!(matches!(
+            read_from(&registry, REGISTRY).await,
+            Err(Unreadable::Unexpected(why)) if why.ends_with("is not an HTTPS URL")
+        ));
+        let urls = registry.urls();
+        assert!(
+            urls.iter().all(|url| url.starts_with("https://")),
+            "{urls:?}"
+        );
     }
 
     #[tokio::test]
@@ -1196,5 +1226,32 @@ mod tests {
         );
         assert!(join("https://a.test/v2/x", "file:///etc/passwd").is_err());
         assert!(join("https://a.test/v2/x", "//b.test/y").is_err());
+    }
+
+    #[test]
+    fn a_redirect_from_https_stays_on_https() {
+        assert_eq!(
+            join("https://a.test/v2/x", "https://cdn.test/y")
+                .ok()
+                .as_deref(),
+            Some("https://cdn.test/y")
+        );
+        assert!(matches!(
+            join("https://a.test/v2/x", "http://cdn.test/y"),
+            Err(Unreadable::Unexpected(why)) if why.ends_with("is not an HTTPS URL")
+        ));
+        // An insecure registry served over plain http.
+        assert_eq!(
+            join("http://10.0.0.5:5000/v2/x", "http://10.0.0.5:5000/v2/y")
+                .ok()
+                .as_deref(),
+            Some("http://10.0.0.5:5000/v2/y")
+        );
+        assert_eq!(
+            join("http://10.0.0.5:5000/v2/x", "https://cdn.test/y")
+                .ok()
+                .as_deref(),
+            Some("https://cdn.test/y")
+        );
     }
 }

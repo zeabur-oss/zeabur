@@ -184,7 +184,7 @@ HTTPS 目的地設定 `outboundProxy.httpsProxy`，HTTP 目的地設定 `outboun
 - 以 `.svc` 或 `.cluster.local` 結尾的名稱，以及叢集的 Pod 與 Service 網段。網段預設是 k3s 與 RKE2 的 `10.42.0.0/16` 和 `10.43.0.0/16`，你的叢集使用其他網段時，設定 `outboundProxy.clusterNetwork`。
 - 你加進 `outboundProxy.noProxy` 的項目，可以寫網域字尾（`.corp.example`）、位址或 CIDR 網段。
 
-Zeabur 開源版拒絕連線的目標和沒有代理時相同。Registry 或備份位址指向這台機器、連結本地位址或雲端中繼資料位址時，即使代理連得到也會被拒絕。Zeabur 開源版會自己檢查位址，再請代理連到那個位址，所以代理的 DNS 回答無法把請求帶到別處。代理本身的位址可以在私有網路內。
+Zeabur 開源版拒絕連線的目標和沒有代理時相同。Registry 或備份位址指向這台機器或連結本地位址（`169.254.0.0/16`、`fe80::/10`）時，即使代理連得到也會被拒絕。Zeabur 開源版會自己檢查位址，再請代理連到那個位址，所以代理的 DNS 回答無法把請求帶到別處。代理本身的位址可以在私有網路內。
 
 這個設定不影響提供記錄與指標的 Zeabur Proxy（`proxy.*`）。以 Identity 登入和呼叫 Kubernetes API 都不經過代理。如果代理會檢查 TLS，也要信任代理的 CA，見[信任私有 CA](#信任私有-ca)。
 

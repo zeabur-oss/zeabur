@@ -14840,7 +14840,8 @@ export const getInspectImageUrl = (project: ProjectName) => {
 
 /**
  * @summary Reads an image's configuration from its registry: the ports it declares and the user it runs
-as. A registry that cannot be read answers `200` with `unreadable`.
+as. Refused with `403` unless the person may create Deployments in the project. A registry
+that cannot be read answers `200` with `unreadable`.
  */
 export const inspectImage = async (
   project: ProjectName,

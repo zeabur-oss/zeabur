@@ -1,10 +1,12 @@
 //! What an image says about itself: `POST /projects/{p}/images/inspect` reads its configuration
 //! from the registry, so the form that deploys it can offer the port it listens on.
 //!
-//! Public images are read anonymously. A private one is read with the credentials the person
-//! typed, or with a pull Secret of the project, which Zeabur reads as the person; credentials go
-//! only to the registry they name. The architectures of the cluster's nodes, where the person
-//! may list nodes, choose among an index's platforms; else `amd64`, then `arm64`.
+//! Only a person who may create Deployments in the project, as a `SelfSubjectAccessReview`
+//! answers, makes Zeabur read a registry. Public images are read anonymously. A private one is
+//! read with the credentials the person typed, or with a pull Secret of the project, which Zeabur
+//! reads as the person; credentials go only to the registry they name. The architectures of the
+//! cluster's nodes, where the person may list nodes, choose among an index's platforms; else
+//! `amd64`, then `arm64`.
 //!
 //! An image in the build registry, such as Zeabur Builder's zot, is read trusting, on top, the CA
 //! that the catalog component providing it names in `provides.registry.ca`, read as the person.
@@ -30,11 +32,11 @@ use secrecy::{ExposeSecret as _, SecretString};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 use utoipa::ToSchema;
-use zeabur_core::problem::{Kind, Problem};
+use zeabur_core::problem::{Denied, Kind, Problem};
 use zeabur_kube::k8s_openapi::api::core::v1::Node;
 use zeabur_kube::{Cluster, ClusterExt as _};
 
-use crate::error::{ApiError, Problems};
+use crate::error::{ApiError, Problems, read_problem};
 use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Person};
 
@@ -329,13 +331,15 @@ impl ImageInspection {
 }
 
 /// Reads an image's configuration from its registry: the ports it declares and the user it runs
-/// as. A registry that cannot be read answers `200` with `unreadable`.
+/// as. Refused with `403` unless the person may create Deployments in the project. A registry
+/// that cannot be read answers `200` with `unreadable`.
 #[utoipa::path(post, path = "/api/v1/projects/{project}/images/inspect", tag = "projects",
     operation_id = "inspectImage",
     params(("project" = crate::rules::ProjectName, Path, description = "The project's namespace")),
     request_body = InspectRequest,
     responses((status = 200, body = ImageInspection),
-              Problems<400>))]
+              Problems<400>,
+              Problems<403>))]
 pub(crate) async fn inspect(
     State(state): State<AppState>,
     Person(cluster): Person,
@@ -351,6 +355,7 @@ pub(crate) async fn inspect(
             ),
         ))
     })?;
+    may_deploy(cluster.as_ref(), &project).await?;
     let credential = match (&request.registry, &request.pull_secret) {
         (Some(login), _) => {
             (registry_name(&login.server) == reference.registry).then(|| Credential {
@@ -432,6 +437,28 @@ pub(crate) async fn inspect(
         }
     };
     Ok(Json(answer))
+}
+
+/// Refused unless kube-apiserver says the person may create Deployments in `project`, so only
+/// someone who may deploy there makes Zeabur read a registry.
+async fn may_deploy(cluster: &dyn Cluster, project: &str) -> Result<(), ApiError> {
+    let right = Denied::new("create", "apps", "deployments", Some(project), None);
+    match cluster.review_access(&right).await {
+        Ok(true) => Ok(()),
+        Ok(false) => {
+            let mut problem = Problem::new(
+                Kind::Forbidden,
+                format!("The cluster does not let you deploy to project {project}."),
+            );
+            problem.deny(right);
+            Err(ApiError::from(problem))
+        }
+        Err(error) => Err(read_problem(
+            error,
+            "whether you may deploy to the project",
+            right,
+        )),
+    }
 }
 
 /// The CA of the build registry (`builds.registry`), when `server` is it: the Secret key that the
