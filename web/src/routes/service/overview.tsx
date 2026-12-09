@@ -72,6 +72,12 @@ type RolloutProgress = Schemas.RolloutProgress
 type ServiceTrace = Schemas.ServiceTrace
 type Route = Schemas.RouteTraceView
 
+const lineLabels = {
+  waits: "rollout.waitsLine",
+  stuck: "rollout.stuckLine",
+  notReady: "status.notReady",
+} as const
+
 /** Health first, then each cause once with what it takes down, then how the service is reached. */
 export function OverviewTab({
   project,
@@ -211,7 +217,7 @@ function AlsoMeans({
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
           <p className="min-w-0 flex-1 basis-60">
             <span className="font-medium">
-              {t(line.stuck ? "rollout.stuckLine" : "rollout.waitsLine")}
+              {t(lineLabels[line.label])}
               {t("common.colon")}
             </span>
             <span className="tabular-nums">

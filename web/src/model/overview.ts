@@ -42,8 +42,11 @@ type Waiting = "cause" | "stopped" | "noReplica"
 type RolloutShown =
   | { as: "none" }
   | { as: "card" }
-  /** A line in the cause's card: the release waits on it, and is stuck when it never will. */
-  | { as: "line"; stuck: boolean }
+  /**
+   * A line in the cause's card: the release waits on it, a Deployment's is stuck when it never
+   * will, and a StatefulSet or DaemonSet has a replica not ready for ten minutes.
+   */
+  | { as: "line"; label: "waits" | "stuck" | "notReady" }
 
 export interface Overview {
   /** The diagnoses to show, causes only. */
@@ -106,10 +109,9 @@ function rolloutShown(rollout: Rollout | undefined, causes: Diagnosis[]): Rollou
   const underway =
     rollout.revision != null && (rollout.old > 0 || rollout.updated < rollout.desired)
   if (!underway) return { as: "none" }
-  return {
-    as: "line",
-    stuck: rollout.status === "stuck",
-  }
+  if (rollout.reason === "notReady") return { as: "line", label: "notReady" }
+  const stuck = rollout.status === "stuck" && rollout.workload.kind === "Deployment"
+  return { as: "line", label: stuck ? "stuck" : "waits" }
 }
 
 /** Plain words for the event reasons people meet most; the reason itself stays beside them. */
