@@ -12,7 +12,7 @@ import { PlanDrawer, ReviewFooter, ReviewForm } from "@/components/plan/plan-dra
 import { usePlanStep } from "@/components/plan/planner"
 import { StatusPill } from "@/components/status"
 import { StorageClassField, StorageSizeField, useStorage } from "@/components/storage-class"
-import { useT } from "@/i18n"
+import { useT, type Translate } from "@/i18n"
 import { Tooltip } from "@zeabur-oss/design-system/components/tooltip"
 import { engineVersion } from "@/model/database-parts"
 import { pendingDatabase } from "@/model/connect"
@@ -100,6 +100,25 @@ function Licence({ engine }: { engine: Engine }) {
 const replicatingEngine = (form: { members: number; engine: Engine }) =>
   form.members > 1 ? engineName(form.engine) : undefined
 
+/** The form as entered, with the instances and the storage class it suggests until the person
+ * picks them. */
+function filled(
+  entered: NewDatabase,
+  picked: { members: boolean; storageClass: boolean },
+  nodes: number,
+  storage: Schemas.ProjectStorage | undefined,
+): NewDatabase {
+  const members = picked.members ? entered.members : newDatabase(entered.engine, nodes).members
+  const storageClass = picked.storageClass ? entered.storageClass : databaseClass(storage, members)
+  return { ...entered, members, storageClass }
+}
+
+function membersHint(form: NewDatabase, nodes: number, t: Translate): string | undefined {
+  if (form.engine === "mongodb" && nodes > 1 && form.members < 3) return t("db.replicaSetHint")
+  if (nodes <= 1 && form.members === 1) return t("db.onOneNode")
+  return undefined
+}
+
 export function NewDatabaseDrawer({
   project,
   engines: available,
@@ -125,12 +144,12 @@ export function NewDatabaseDrawer({
   const [membersPicked, setMembersPicked] = useState(false)
   const [classPicked, setClassPicked] = useState(false)
   const storage = useStorage(project)
-  const members = membersPicked ? entered.members : newDatabase(entered.engine, nodes).members
-  const form = {
-    ...entered,
-    members,
-    storageClass: classPicked ? entered.storageClass : databaseClass(storage, members),
-  }
+  const form = filled(
+    entered,
+    { members: membersPicked, storageClass: classPicked },
+    nodes,
+    storage,
+  )
   const [tried, setTried] = useState(false)
   const step = usePlanStep(project, onClose)
   const connections = useNewConnections(project, pendingDatabase(form, project))
@@ -196,16 +215,7 @@ export function NewDatabaseDrawer({
               }))}
             />
           </FormField>
-          <FormField
-            label={t("db.field.members")}
-            hint={
-              form.engine === "mongodb" && nodes > 1 && form.members < 3
-                ? t("db.replicaSetHint")
-                : nodes <= 1 && form.members === 1
-                  ? t("db.onOneNode")
-                  : undefined
-            }
-          >
+          <FormField label={t("db.field.members")} hint={membersHint(form, nodes, t)}>
             <Select
               size="sm"
               value={String(form.members)}

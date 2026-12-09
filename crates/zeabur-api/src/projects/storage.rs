@@ -345,14 +345,14 @@ mod tests {
 
     use super::*;
 
-    fn class(provisioner: &str, parameters: serde_json::Value) -> StorageClass {
+    fn class(provisioner: &str, parameters: &serde_json::Value) -> StorageClass {
         let class = json!({"provisioner": provisioner, "parameters": parameters});
         serde_json::from_value(class).unwrap()
     }
 
     #[test]
     fn a_class_kind_follows_its_provisioner() {
-        let kind = |provisioner| StorageKind::of(&class(provisioner, json!({})));
+        let kind = |provisioner| StorageKind::of(&class(provisioner, &json!({})));
         assert_eq!(kind("rancher.io/local-path"), StorageKind::Local);
         assert_eq!(kind("driver.longhorn.io"), StorageKind::Replicated);
         assert_eq!(kind("ebs.csi.aws.com"), StorageKind::Other);
@@ -360,7 +360,7 @@ mod tests {
 
     #[test]
     fn a_longhorn_class_with_one_strict_local_replica_is_local() {
-        let longhorn = |parameters| StorageKind::of(&class("driver.longhorn.io", parameters));
+        let longhorn = |parameters| StorageKind::of(&class("driver.longhorn.io", &parameters));
         assert_eq!(
             longhorn(json!({"numberOfReplicas": "1", "dataLocality": "strict-local"})),
             StorageKind::Local
