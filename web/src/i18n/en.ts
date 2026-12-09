@@ -3422,6 +3422,8 @@ export const en = {
   "s3.keyShow": "Keys",
   "s3.keyHide": "Hide",
   "s3.revokeKey": (name: string) => `Revoke access key ${name}`,
+  "s3.keyRetained":
+    "This key stays in object storage when its object is deleted (reclaimPolicy: Retain), so it can't be revoked here.",
   "s3.revokeNote":
     "Apps that use this key lose access at once. A revoked key can't come back; make a new one instead.",
   "s3.planKey": (key: string, store: string) => `Create access key ${key} in ${store}`,

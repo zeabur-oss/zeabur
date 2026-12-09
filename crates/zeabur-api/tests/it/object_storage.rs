@@ -96,7 +96,10 @@ mod tests {
         let names: Vec<&str> = found.iter().filter_map(|k| k["name"].as_str()).collect();
         assert_eq!(names, ["files-app", "files-cdn"]);
         let cdn = &found[1];
-        assert_eq!(cdn["sole"], true);
+        assert_eq!(
+            (&cdn["sole"], &cdn["revocable"]),
+            (&json!(true), &json!(true))
+        );
         assert_eq!(cdn["secret"], "files-cdn");
         assert_eq!(
             (&cdn["idField"], &cdn["secretField"]),

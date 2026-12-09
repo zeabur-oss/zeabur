@@ -11247,6 +11247,11 @@ export type SeaweedAccessKey = {
    * @nullable
    */
   phase?: string | null
+  /**
+   * Whether deleting its `S3Credentials` deletes the key in SeaweedFS too: false with any
+   * `reclaimPolicy` but `Delete`.
+   */
+  revocable: boolean
   /** The Secret the operator writes the key to. */
   secret: string
   /** The Secret's key holding the secret access key. */

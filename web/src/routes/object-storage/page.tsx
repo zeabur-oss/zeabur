@@ -559,7 +559,6 @@ function KeyRow({
   onRevoke: () => void
 }) {
   const t = useT()
-  const gate = useGate(project, "changeObjectStorage")
   const [open, setOpen] = useState(false)
   const connection = keyConnection(store, accessKey)
   return (
@@ -571,32 +570,58 @@ function KeyRow({
             {accessKey.name}
           </span>
           <KeyAccess grants={keyGrants(accessKey)} />
+          {accessKey.revocable ? null : (
+            <span className="type-meta text-muted-foreground">{t("s3.keyRetained")}</span>
+          )}
         </div>
-        {accessKey.phase && accessKey.phase !== "Ready" ? (
-          <StatusPill health={accessKey.phase === "Failed" ? "fail" : "progress"} size="sm">
-            {accessKey.phase}
-          </StatusPill>
-        ) : null}
+        <KeyPhase phase={accessKey.phase} />
         {connection ? (
           <Button variant="ghost" size="xs" aria-expanded={open} onClick={() => setOpen(!open)}>
             {t(open ? "s3.keyHide" : "s3.keyShow")}
           </Button>
         ) : null}
-        <GateTip gate={gate}>
-          <Button
-            variant="ghost"
-            size="icon-xs"
-            aria-label={t("s3.revokeKey", accessKey.name)}
-            onClick={onRevoke}
-          >
-            <TrashIcon aria-hidden="true" />
-          </Button>
-        </GateTip>
+        {accessKey.revocable ? (
+          <RevokeKey project={project} name={accessKey.name} onRevoke={onRevoke} />
+        ) : null}
       </div>
       {open && connection ? (
         <Credentials project={project} c={connection} accessKey={accessKey.id} />
       ) : null}
     </li>
+  )
+}
+
+function KeyPhase({ phase }: { phase: AccessKey["phase"] }) {
+  if (!phase || phase === "Ready") return null
+  return (
+    <StatusPill health={phase === "Failed" ? "fail" : "progress"} size="sm">
+      {phase}
+    </StatusPill>
+  )
+}
+
+function RevokeKey({
+  project,
+  name,
+  onRevoke,
+}: {
+  project: string
+  name: string
+  onRevoke: () => void
+}) {
+  const t = useT()
+  const gate = useGate(project, "changeObjectStorage")
+  return (
+    <GateTip gate={gate}>
+      <Button
+        variant="ghost"
+        size="icon-xs"
+        aria-label={t("s3.revokeKey", name)}
+        onClick={onRevoke}
+      >
+        <TrashIcon aria-hidden="true" />
+      </Button>
+    </GateTip>
   )
 }
 

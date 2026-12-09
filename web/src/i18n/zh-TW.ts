@@ -3134,6 +3134,8 @@ export const zhTW: Messages = {
   "s3.keyShow": "金鑰",
   "s3.keyHide": "隱藏",
   "s3.revokeKey": (name) => `撤銷存取金鑰 ${name}`,
+  "s3.keyRetained":
+    "這把金鑰的物件刪除後，金鑰仍會留在物件儲存（reclaimPolicy: Retain），所以不能在這裡撤銷。",
   "s3.revokeNote": "用這把金鑰的應用程式會立刻無法存取。撤銷後無法復原，只能另建一把。",
   "s3.planKey": (key, store) => `在 ${store} 建立存取金鑰 ${key}`,
   "s3.field.keyName": "名稱",

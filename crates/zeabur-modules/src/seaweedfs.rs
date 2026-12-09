@@ -181,6 +181,9 @@ pub struct AccessKey {
     /// Whether its user, and the policy and binding of its name, serve this key alone, as for a
     /// key Zeabur made: revoking it may then delete them too.
     pub sole: bool,
+    /// Whether deleting its `S3Credentials` deletes the key in `SeaweedFS` too: false with any
+    /// `reclaimPolicy` but `Delete`.
+    pub revocable: bool,
 }
 
 /// One statement of an `S3Policy`, in the AWS policy shape.
@@ -592,6 +595,10 @@ fn key_of(credentials: &Located<'_, crd::S3Credentials>) -> Key {
             secret_field: secret_field.clone(),
             statements: None,
             sole: false,
+            revocable: matches!(
+                credentials.kind.spec.reclaim_policy,
+                None | Some(ReclaimPolicy::Delete)
+            ),
         },
         secret,
         access_field,
@@ -1081,7 +1088,7 @@ mod tests {
     }
 
     #[test]
-    fn only_a_key_whose_user_policy_and_binding_are_its_own_is_sole() {
+    fn a_key_is_sole_when_its_user_policy_and_binding_are_its_own_and_revocable_unless_kept() {
         let key = |name: &str, user: &str| {
             iam(
                 "S3Credentials",
@@ -1091,7 +1098,12 @@ mod tests {
         };
         let credentials = [
             key("files-cdn", "files-cdn"),
-            key("files-old", "files-two"),
+            iam(
+                "S3Credentials",
+                "files-old",
+                &serde_json::json!({"identityRef": {"name": "files-two"},
+                    "reclaimPolicy": "Retain"}),
+            ),
             key("files-two", "files-two"),
             key("files-team", "files-team"),
             key("files-bkt", "files-bkt"),
@@ -1136,18 +1148,21 @@ mod tests {
         let keys: Vec<_> = store
             .keys
             .iter()
-            .map(|k| (k.name.as_str(), k.sole, k.statements.as_ref().map(Vec::len)))
+            .map(|k| {
+                let level = k.statements.as_ref().map(Vec::len);
+                (k.name.as_str(), k.sole, k.revocable, level)
+            })
             .collect();
         assert_eq!(
             keys,
             [
-                ("files-bkt", false, None),
+                ("files-bkt", false, true, None),
                 // Also given the team's policy.
-                ("files-cdn", true, Some(2)),
-                // Its user is files-two's.
-                ("files-old", false, Some(1)),
-                ("files-team", false, Some(1)),
-                ("files-two", false, Some(1)),
+                ("files-cdn", true, true, Some(2)),
+                // Its user is files-two's, and SeaweedFS keeps it when it goes.
+                ("files-old", false, false, Some(1)),
+                ("files-team", false, true, Some(1)),
+                ("files-two", false, true, Some(1)),
             ]
         );
     }

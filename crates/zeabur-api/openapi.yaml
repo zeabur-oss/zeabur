@@ -21017,6 +21017,7 @@ components:
       - idField
       - secretField
       - sole
+      - revocable
       properties:
         id:
           type:
@@ -21034,6 +21035,11 @@ components:
           - string
           - "null"
           description: "`Pending`, `Ready`, `Failed` or `Terminating`, as the operator says."
+        revocable:
+          type: boolean
+          description: |-
+            Whether deleting its `S3Credentials` deletes the key in SeaweedFS too: false with any
+            `reclaimPolicy` but `Delete`.
         secret:
           type: string
           description: The Secret the operator writes the key to.

@@ -183,12 +183,13 @@ pub struct BucketSpec {
     pub reclaim_policy: Option<ReclaimPolicy>,
 }
 
-/// What happens to a `Bucket`'s contents when the object goes.
+/// What happens in `SeaweedFS` to what an object stands for, a bucket and its contents or a key,
+/// when the object goes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
 pub enum ReclaimPolicy {
-    /// The contents stay.
+    /// It stays.
     Retain,
-    /// The bucket and its contents go.
+    /// It goes too.
     Delete,
     /// Another policy.
     #[serde(other)]
@@ -227,7 +228,6 @@ pub struct Usage {
 }
 
 /// `S3Credentials`: an access key of an IAM user, which the operator writes to a Secret.
-#[expect(clippy::struct_field_names, reason = "the CRD's own names")]
 #[derive(CustomResource, Debug, Clone, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
 #[kube(
     group = "seaweed.seaweedfs.com",
@@ -246,6 +246,9 @@ pub struct CredentialsSpec {
     /// Where the operator writes the key.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub secret_ref: Option<SecretRef>,
+    /// Whether the key stays in `SeaweedFS` when the object goes; `Delete` when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reclaim_policy: Option<ReclaimPolicy>,
 }
 
 /// The IAM user of an `S3Credentials`.
