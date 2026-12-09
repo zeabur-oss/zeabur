@@ -577,20 +577,23 @@ fn sealed<T: Serialize>(state: &AppState, prefix: &str, claims: &T) -> Result<St
 /// The longest name GitHub takes for an App.
 pub const NAME_MAX: usize = 34;
 
-/// What is wrong with a manifest request, in words for the person.
+/// What is wrong with a manifest request, in words for the person. The redirect URL must have
+/// the origin (scheme, host and port) of `public_url`, when the server was started with one.
 fn manifest_problem(
     request: &GitHubManifestRequest,
-    public_host: Option<&str>,
+    public_url: Option<&str>,
 ) -> Option<&'static str> {
     let name = request.name.trim();
-    let url = |u: &str| u.starts_with("https://") || u.starts_with("http://");
-    let redirect_host = request
-        .redirect_url
-        .split_once("://")
-        .map(|(_, rest)| rest.split(['/', '?', '#']).next().unwrap_or_default());
+    let redirect = url::Url::parse(&request.redirect_url)
+        .ok()
+        .filter(|u| matches!(u.scheme(), "https" | "http"));
+    let foreign = |public: &str| {
+        let public = url::Url::parse(public).ok().map(|u| u.origin());
+        public.is_none() || public != redirect.as_ref().map(url::Url::origin)
+    };
     if name.is_empty() || name.chars().count() > NAME_MAX {
         Some("A GitHub App's name has 1 to 34 characters.")
-    } else if !url(&request.redirect_url) || public_host.is_some_and(|h| redirect_host != Some(h)) {
+    } else if redirect.is_none() || public_url.is_some_and(foreign) {
         Some("GitHub sends you back to Zeabur's own address only.")
     } else if !request.webhook_url.is_empty() && !request.webhook_url.starts_with("https://") {
         Some("The webhook URL starts with https://.")
@@ -671,7 +674,7 @@ pub(crate) async fn manifest(
     Person(cluster): Person,
     Json(request): Json<GitHubManifestRequest>,
 ) -> Result<Json<GitHubManifest>, ApiError> {
-    if let Some(why) = manifest_problem(&request, state.settings.public_host.as_deref()) {
+    if let Some(why) = manifest_problem(&request, state.settings.public_url.as_deref()) {
         return Err(problem(Kind::Invalid, why));
     }
     let can_change = permission(cluster.as_ref(), "secrets")
@@ -1155,12 +1158,32 @@ mod tests {
 
     #[test]
     fn github_sends_people_back_to_zeabur_only() {
-        let host = Some("zeabur.example.com");
-        assert_eq!(manifest_problem(&request(""), host), None);
-        let mut elsewhere = request("");
-        elsewhere.redirect_url = "https://evil.example.com/settings/github-app".to_owned();
-        assert!(manifest_problem(&elsewhere, host).is_some());
-        assert!(manifest_problem(&request("http://hooks.example.com"), host).is_some());
+        let public = Some("https://zeabur.example.com");
+        assert_eq!(manifest_problem(&request(""), public), None);
+        let redirect_to = |url: &str| GitHubManifestRequest {
+            redirect_url: url.to_owned(),
+            ..request("")
+        };
+        for (url, same) in [
+            ("https://zeabur.example.com:443/settings/github-app", true),
+            ("https://evil.example.com/settings/github-app", false),
+            ("http://zeabur.example.com/settings/github-app", false),
+            ("https://zeabur.example.com:8443/settings/github-app", false),
+            ("https://zeabur.example.com.evil.example/settings", false),
+            ("ftp://zeabur.example.com/settings/github-app", false),
+        ] {
+            assert_eq!(
+                manifest_problem(&redirect_to(url), public).is_none(),
+                same,
+                "{url}"
+            );
+        }
+        assert!(manifest_problem(&request("http://hooks.example.com"), public).is_some());
+        // Without a public URL any http or https address is taken.
+        assert_eq!(
+            manifest_problem(&redirect_to("http://127.0.0.1:8080/settings"), None),
+            None
+        );
     }
 
     #[test]
