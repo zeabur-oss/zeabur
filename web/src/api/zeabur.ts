@@ -12266,6 +12266,25 @@ export type TaskRuns = {
 /**
  * The label and description in other languages (`zh-TW`, `zh-CN`).
  */
+export type TemplateGroupLocales = { [key: string]: InputLocale }
+
+/**
+ * A block of a template's deploy form: the inputs whose `group` names it.
+ */
+export type TemplateGroup = {
+  /** What its inputs set, in English. */
+  description: string
+  /** The block's title, in English. */
+  label: string
+  /** The label and description in other languages (`zh-TW`, `zh-CN`). */
+  locales?: TemplateGroupLocales
+  /** Its name (`email`). */
+  name: string
+}
+
+/**
+ * The label and description in other languages (`zh-TW`, `zh-CN`).
+ */
 export type TemplateInputLocales = { [key: string]: InputLocale }
 
 /**
@@ -12275,6 +12294,11 @@ export type TemplateInput = {
   /** The catalogue's description, in English. */
   description: string
   generate?: Generated | null
+  /**
+   * The `name` of the group the form shows it in; absent for the first block.
+   * @nullable
+   */
+  group?: string | null
   /**
    * A short name for the field, in English, for an input a person gives.
    * @nullable
@@ -12352,6 +12376,8 @@ export type TemplateView = {
    * @nullable
    */
   documentation?: string | null
+  /** The blocks of the deploy form, in order, after the inputs without a group. */
+  groups?: TemplateGroup[]
   /** The application's home page. */
   homepage: string
   /** Its id (`miniflux`). */

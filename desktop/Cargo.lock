@@ -6762,7 +6762,7 @@ dependencies = [
 [[package]]
 name = "zeabur-catalog-format"
 version = "0.5.6"
-source = "git+https://github.com/zeabur-oss/catalog?tag=v0.7.6#deb1a7fbb28ee4996de1ba34d24ab26c4984a173"
+source = "git+https://github.com/zeabur-oss/catalog?tag=v0.7.7#ed7b2812ac6dcf1f2e334d7acb2dcd7e04fbcbc9"
 dependencies = [
  "json-patch 4.2.0",
  "regex",

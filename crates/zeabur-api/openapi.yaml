@@ -22444,6 +22444,30 @@ components:
         template:
           type: string
           description: The template's id (`miniflux`).
+    TemplateGroup:
+      type: object
+      description: "A block of a template's deploy form: the inputs whose `group` names it."
+      required:
+      - name
+      - label
+      - description
+      properties:
+        description:
+          type: string
+          description: What its inputs set, in English.
+        label:
+          type: string
+          description: The block's title, in English.
+        locales:
+          type: object
+          description: The label and description in other languages (`zh-TW`, `zh-CN`).
+          additionalProperties:
+            $ref: "#/components/schemas/InputLocale"
+          propertyNames:
+            type: string
+        name:
+          type: string
+          description: Its name (`email`).
     TemplateInput:
       type: object
       description: An input of a template.
@@ -22463,6 +22487,11 @@ components:
               For a generated input: how to make the value. The value goes into `secret`, and a deploy
               never gives it.
           - type: "null"
+        group:
+          type:
+          - string
+          - "null"
+          description: The `name` of the group the form shows it in; absent for the first block.
         label:
           type:
           - string
@@ -22581,6 +22610,11 @@ components:
           description: |-
             The template's documentation, from the `org.opencontainers.image.documentation`
             annotation of its objects, when that is an https URL.
+        groups:
+          type: array
+          items:
+            $ref: "#/components/schemas/TemplateGroup"
+          description: The blocks of the deploy form, in order, after the inputs without a group.
         homepage:
           type: string
           description: The application's home page.

@@ -8,6 +8,7 @@ type Change = Schemas.Change
 export type AppTemplate = Schemas.TemplateView
 export type TemplateInput = Schemas.TemplateInput
 export type TemplateRisk = Schemas.TemplateRisk
+export type TemplateGroup = Schemas.TemplateGroup
 
 /** The page server of the error pages, which a domain's settings deploy. */
 const ELSEWHERE = new Set(["error-pages"])
@@ -30,7 +31,36 @@ export const missing = (template: AppTemplate) =>
   template.requires.filter((r) => r.state === "missing")
 
 /** The inputs a person sees, in the catalogue's order. */
-export const shownInputs = (template: AppTemplate) => template.inputs.filter((i) => !i.generate)
+const shownInputs = (template: AppTemplate) => template.inputs.filter((i) => !i.generate)
+
+/** A block of the deploy form: a group of the template, or none for the first block. */
+export type InputBlock = { group?: TemplateGroup; inputs: TemplateInput[] }
+
+/**
+ * The shown inputs in blocks: those without a group, then each group in the template's order.
+ * Required inputs come first in each block. Empty blocks are left out.
+ */
+export function inputBlocks(template: AppTemplate): InputBlock[] {
+  const inputs = shownInputs(template)
+  const block = (group: string | undefined) =>
+    inputs
+      .filter((i) => (i.group ?? undefined) === group)
+      .sort((a, b) => Number(b.required) - Number(a.required))
+  const blocks = [
+    { inputs: block(undefined) },
+    ...(template.groups ?? []).map((group) => ({ group, inputs: block(group.name) })),
+  ]
+  return blocks.filter((b) => b.inputs.length > 0)
+}
+
+/** A group's label and description in `locale`, else in English. */
+export function groupWords(group: TemplateGroup, locale: string) {
+  const local = group.locales?.[locale]
+  return {
+    label: local?.label ?? group.label,
+    description: local?.description ?? group.description,
+  }
+}
 
 /** Values to start the form with: all empty. */
 export const startValues = (template: AppTemplate) =>
