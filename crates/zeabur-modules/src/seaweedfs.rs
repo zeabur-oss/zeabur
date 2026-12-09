@@ -409,18 +409,27 @@ fn bucket(namespace: &str, located: &Located<'_, crd::Bucket>) -> Bucket {
 }
 
 /// The access key of a store: the `S3Credentials` named `<store>-app`, as Zeabur makes it, else the
+/// first by name whose user no binding gives a policy, which may limit it to some buckets, else the
 /// first by name.
 fn access_key<'a, 'b>(
     store: &str,
     credentials: &'b [Located<'a, crd::S3Credentials>],
+    bindings: &[Located<'_, crd::S3PolicyBinding>],
 ) -> Option<&'b Located<'a, crd::S3Credentials>> {
     let own = format!("{store}-app");
+    let bound = |user: &str| {
+        bindings.iter().any(|b| {
+            b.store.as_deref() == Some(store)
+                && b.kind.spec.subjects.iter().any(|s| s.is_identity(user))
+        })
+    };
     credentials
         .iter()
         .filter(|c| c.store.as_deref() == Some(store))
         .min_by_key(|c| {
             (
                 c.object.metadata.name.as_deref() != Some(&own),
+                bound(&c.kind.spec.identity_ref.name),
                 c.object.metadata.name.clone(),
             )
         })
@@ -824,7 +833,7 @@ pub fn object_storage(
         .or_else(|| image.as_deref().and_then(databases::tag).map(str::to_owned));
     let port = s3_port(spec);
 
-    let key = access_key(&name, &credentials).map(key_of);
+    let key = access_key(&name, &credentials, &bindings).map(key_of);
     let mut rows: Vec<Bucket> = buckets
         .iter()
         .filter(|b| b.store.as_deref() == Some(name.as_str()))
@@ -1165,6 +1174,37 @@ mod tests {
                 ("files-two", false, true, Some(1)),
             ]
         );
+    }
+
+    #[test]
+    fn without_an_app_key_the_store_prefers_a_key_no_policy_limits() {
+        let key = |name: &str| {
+            iam(
+                "S3Credentials",
+                name,
+                &serde_json::json!({"identityRef": {"name": name}}),
+            )
+        };
+        let credentials = [key("files-cdn"), key("files-owner")];
+        let bindings = [iam(
+            "S3PolicyBinding",
+            "files-cdn",
+            &serde_json::json!({"policyRef": {"name": "files-cdn"},
+                "subjects": [{"name": "files-cdn"}]}),
+        )];
+        let store = object_storage(
+            "shop",
+            &seaweed(&serde_json::json!({})),
+            &[],
+            &credentials,
+            Iam {
+                identities: &[],
+                policies: &[],
+                bindings: &bindings,
+            },
+        )
+        .unwrap();
+        assert_eq!(store.access_key.unwrap().name, "files-owner");
     }
 
     #[test]

@@ -450,9 +450,9 @@ export function revokeKey(
   return [remove("S3Credentials", key.name), ...own.map((kind) => remove(kind, key.name))]
 }
 
-/** The keys other than the one services use. */
-export const scopedKeys = (store: Pick<ObjectStorage, "keys" | "accessKey">): AccessKey[] =>
-  store.keys.filter((k) => k.name !== store.accessKey?.name)
+/** The keys other than `<store>-app`, the one Zeabur makes for services. */
+export const scopedKeys = (store: Pick<ObjectStorage, "keys" | "name">): AccessKey[] =>
+  store.keys.filter((k) => k.name !== `${store.name}-app`)
 
 export type KeyProblem = "empty" | "invalid" | "taken" | "noBuckets"
 

@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test"
 
 import {
+  type AccessKey,
   bucketProblem,
   createKey,
   createObjectStorage,
@@ -8,6 +9,7 @@ import {
   keyProblem,
   keyStatements,
   revokeKey,
+  scopedKeys,
   deleteObjectStorage,
   growObjectStorage,
   newObjectStorage,
@@ -212,5 +214,11 @@ describe("object storage", () => {
     expect(keyProblem(store, "app", some)).toBe("taken")
     expect(keyProblem(store, "cdn", {})).toBe("noBuckets")
     expect(keyProblem(store, "cdn", some)).toBeUndefined()
+  })
+
+  test("every key but the one Zeabur makes for services is managed, even the one services use", () => {
+    const key = (name: string) => ({ name }) as AccessKey
+    const store = { name: "files", keys: [key("files-app"), key("files-cdn"), key("files-owner")] }
+    expect(scopedKeys(store).map((k) => k.name)).toEqual(["files-cdn", "files-owner"])
   })
 })
