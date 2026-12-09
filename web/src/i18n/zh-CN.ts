@@ -1001,6 +1001,10 @@ export const zhCN: Messages = {
   "clusterTools.about":
     "内含 kubectl 和 helm 的终端，以你的身份操作整个集群，kubectl 默认在 default Namespace。终端运行在临时容器中，用完后 Zeabur 会删除容器。",
   "clusterTools.tab": "集群",
+  "storeFence.title": "只让存储服务自己的组件与 Zeabur 连接",
+  "storeFence.what": "规划存储服务的 NetworkPolicy",
+  "storeFence.lead":
+    "应用后，项目的副本就连不到这个存储服务，只有它自己的组件、Zeabur 与 Zeabur Proxy 能连接。在你电脑上运行的 Zeabur（zeaburctl ui、Zeabur Desktop）通过 kube-apiserver 读取，所以存储服务要在 kube-apiserver 所在的节点上，才看得到历史数据。",
   "clusterTools.title": "打开集群的 kubectl 终端",
   "clusterTools.what": "打开集群的 kubectl 终端",
   "clusterTools.starts": (namespace) =>

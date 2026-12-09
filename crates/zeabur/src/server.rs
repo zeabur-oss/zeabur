@@ -123,6 +123,10 @@ pub(crate) fn app(
     );
     let options = zeabur_api::Options {
         terminals: zeabur_api::tools::connect(&settings.terminal),
+        store_http: Some(Arc::new(zeabur_api::services::direct::Direct::new(
+            zeabur_http::Reach::Public,
+            &zeabur_http::tls(settings.trusted_ca.as_deref()),
+        ))),
         settings,
         plan_key: Some(Arc::new(plan_key)),
         sign_in,

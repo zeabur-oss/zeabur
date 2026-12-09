@@ -346,6 +346,18 @@ export const clusterGapsQuery = queryOptions({
   staleTime: 60_000,
 })
 
+/** The policy that lets only a store's own components and Zeabur reach it; writes nothing. */
+export const storeFencePlanQuery = (name: string) =>
+  queryOptions({
+    queryKey: [...clusterGapsQuery.queryKey, "fence", name],
+    queryFn: async ({ signal }) => await zeabur.planStoreFence(name, { signal }),
+    ...reviewOnce,
+  })
+
+export async function applyStoreFence(name: string, plan: Schemas.StoreFencePlan) {
+  return await zeabur.applyStoreFence(name, { writes: plan.writes })
+}
+
 export const clusterBackupsQuery = queryOptions({
   queryKey: ["cluster", "backups"],
   queryFn: async ({ signal }) => await zeabur.getClusterBackups({ signal }),

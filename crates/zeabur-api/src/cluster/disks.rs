@@ -1,5 +1,5 @@
-//! How full disks are, from the metrics store (see `crate::settings`), read as the person through
-//! the service proxy like usage history: each node's filesystem from node-exporter
+//! How full disks are, from the metrics store (see `crate::settings`), read as the person like
+//! usage history: each node's filesystem from node-exporter
 //! (`node_filesystem_{size,free,avail}_bytes`), each claimed volume from the kubelet
 //! (`kubelet_volume_stats_{capacity,used,available}_bytes`, by `namespace` and
 //! `persistentvolumeclaim`) [kubelet-volume-stats]. Both are in what the VictoriaMetrics and
@@ -20,7 +20,8 @@ use zeabur_kube::Cluster;
 use zeabur_kube::k8s_openapi::api::core::v1::Node;
 use zeabur_modules::prometheus_api::{self, PrometheusSample, QUERY, StoreError};
 
-use crate::settings::{Proxied, Settings, StoreState, metrics_store, proxy_get, proxy_refusal};
+use crate::handlers::AppState;
+use crate::settings::{Proxied, StoreState, metrics_store, proxy_refusal, store_get};
 use crate::views::{DiskState, DiskUsage};
 
 /// The mount points that can hold the kubelet's root directory, deepest first.
@@ -77,13 +78,14 @@ impl Asked {
 }
 
 /// The instant query `promql` of the metrics store, as the person.
-pub(crate) async fn ask(cluster: &dyn Cluster, settings: &Settings, promql: &str) -> Asked {
-    let store = metrics_store(cluster, settings).await;
-    let mut unreadable: Vec<Status> = store.errors.into_iter().collect();
+pub(crate) async fn ask(cluster: &dyn Cluster, state: &AppState, promql: &str) -> Asked {
+    let store = metrics_store(cluster, &state.settings).await;
+    let mut unreadable: Vec<Status> = store.errors.clone().into_iter().collect();
     let encoded = form_urlencoded::Serializer::new(String::new())
         .append_pair("query", promql)
         .finish();
-    let answer = match proxy_get(cluster, &store.service, &format!("{QUERY}?{encoded}")).await {
+    let read = store.read(cluster, state.store_http.as_ref());
+    let answer = match store_get(read, &format!("{QUERY}?{encoded}")).await {
         Proxied::Answer(answer) => {
             prometheus_api::samples(&answer).map_err(|StoreError { .. }| DiskState::Unavailable)
         }

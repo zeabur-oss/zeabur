@@ -11,6 +11,7 @@ import { projectGapsQuery, projectQuery } from "@/api/queries"
 import { OpenComponentButton } from "@/components/component-installs"
 import { usePlanner } from "@/components/plan/planner"
 import { StatusPill } from "@/components/status"
+import { StoreFenceDialog } from "@/components/store-fence"
 import { Button, buttonVariants } from "@zeabur-oss/design-system/components/button"
 import { Drawer } from "@zeabur-oss/design-system/components/drawer"
 import { Tooltip } from "@zeabur-oss/design-system/components/tooltip"
@@ -39,6 +40,7 @@ export function GapList({
 }) {
   const t = useT()
   const planner = usePlanner(project ?? "")
+  const [fence, setFence] = useState<string>()
   return (
     <>
       <ul className="flex flex-col">
@@ -48,17 +50,26 @@ export function GapList({
               <UncheckedRow key="unchecked" project={project} services={row.services} />
             ) : null
           const { ask, form } = fixOf(row.gap, document, t)
+          // A cluster fix plans through its own endpoint, not a project's planner.
+          const fenced = row.gap.fix.id === "networkPolicy.fenceStore" && row.gap.fix.params?.fence
           return (
             <GapRow
               key={gapKey(row.gap)}
               gap={row.gap}
-              onPlan={ask ? () => planner.plan({ ...ask, via: "suggestion" }) : undefined}
+              onPlan={
+                ask
+                  ? () => planner.plan({ ...ask, via: "suggestion" })
+                  : fenced
+                    ? () => setFence(fenced)
+                    : undefined
+              }
               form={form}
             />
           )
         })}
       </ul>
       {planner.dialog}
+      {fence ? <StoreFenceDialog name={fence} onClose={() => setFence(undefined)} /> : null}
     </>
   )
 }

@@ -161,6 +161,8 @@ spec:
 
 同一台節點上的 kubelet 健康檢查不需要規則。公開網域、NodePort 和 LoadBalancer 的流量也照常進來。
 
+會把請求送到使用者指定網址的平台元件，例如 Alertmanager 的通知 webhook，連得到每個專案的服務。
+
 叢集裡沒有任何 Namespace 帶這個標籤時（例如在既有叢集上直接執行 `zeaburctl ui`），Zeabur 開源版分不出哪些 Namespace 是平台元件，所以不寫 NetworkPolicy，以免擋掉 Ingress controller。要啟用，先替平台元件的 Namespace 加上標籤：
 
 ```sh
@@ -234,7 +236,9 @@ tools 副本預設最多執行 30 分鐘。最後一個終端機關閉時，Zeab
 
 ## 指標與歷史日誌
 
-能透過 `services/proxy` 查詢 metrics store 的人，也查得到同一個 metrics store 裡其他專案的指標。
+對 metrics store 的 Service 有 `get services/proxy` 權限的人，也查得到同一個 metrics store 裡其他專案的指標。叢集裡的 Zeabur 開源版會替每位使用者檢查這個權限，再直接連到預設 metrics store 的 Service 位址讀取。在設定裡另選的 store，以及在你電腦上執行的 Zeabur 開源版（`zeaburctl ui`、Zeabur Desktop），都透過 kube-apiserver 的 `services/proxy` 讀取。
+
+Zeabur Catalog 裝的 VictoriaMetrics store 在加上 NetworkPolicy 之前，任何副本都能連線。叢集頁面的**缺少的設定**會提供這個 NetworkPolicy，按**修正**就能檢查內容再套用。套用後，只有 store 自己的 vmagent、vmalert、Zeabur 開源版和 Zeabur Proxy 能連線，專案裡的副本就查詢不到。在你電腦上執行的 Zeabur 開源版仍透過 `services/proxy` 讀取，所以 store 要在 kube-apiserver 所在的節點上，才看得到用量歷史。
 
 Zeabur Proxy 啟用後，用量歷史改由 Proxy 讀取預設的 metrics store。使用者要能在該 Namespace `get metrics.proxy.zeabur.com`，每個查詢也會加上 VictoriaMetrics 的 `extra_label=namespace=<Namespace>`，所以只拿得到這個 Namespace 的 series。Proxy 只開放查詢、範圍查詢、series、label 名稱和 label 值這幾個 API，匯出、federate 和 TSDB 狀態都拒絕。
 

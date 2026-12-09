@@ -242,6 +242,8 @@ export const serverZhTw = {
     `專案 ${p.namespace ?? ""} 沒有 NetworkPolicy ${p.policy ?? ""}，叢集中任何副本都能連線到此專案的服務。`,
   "sentence.gap.podSecurityWarn": (p: P) =>
     `專案 ${p.namespace ?? ""} 沒有 Pod Security 的 warn 標籤，Zeabur 無法指出哪些服務達不到「嚴格」。`,
+  "sentence.gap.storeOpen": (p: P) =>
+    `叢集中任何副本都能連線到 ${p.namespace ?? ""} 的 ${p.service ?? ""}，讀取其中每個專案的歷史資料。`,
   "sentence.gap.retiredIngressController": (p: P) =>
     `IngressClass ${p.class ?? ""} 的控制器 ${p.controller ?? ""} 已停止維護。`,
   "sentence.gap.danglingRoute.noService": (p: P) =>

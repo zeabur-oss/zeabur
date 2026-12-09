@@ -128,6 +128,8 @@ planKey:
 # The metrics store usage history, node disk and volume use are read from, until someone
 # chooses another in Settings (kept in the ConfigMap zeabur-settings of this namespace, by
 # whoever may change it): a Service port serving the Prometheus HTTP API, namespace/name:port.
+# Zeabur reads this store at its Service address after checking that the person may `get` its
+# `services/proxy`; with a port name instead of a number, it reads through that proxy.
 # Empty: where Zeabur Catalog installs VictoriaMetrics
 # (observability/vmsingle-vm-victoria-metrics-k8s-stack:8428).
 metricsStore:

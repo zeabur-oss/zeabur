@@ -202,12 +202,7 @@ pub(crate) async fn volumes(
             format!("{project:?} is not a project's name."),
         )));
     }
-    let asked = disks::ask(
-        cluster.as_ref(),
-        &state.settings,
-        &disks::volume_query(&project),
-    )
-    .await;
+    let asked = disks::ask(cluster.as_ref(), &state, &disks::volume_query(&project)).await;
     let read = asked.disks(disks::volume_disks);
     Ok(Json(VolumeUsageList {
         id: format!("projects/{project}/volumes"),

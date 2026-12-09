@@ -1,20 +1,25 @@
 //! Resource usage against an in-memory cluster: live usage from `PodMetrics` per project and per
 //! namespace across the cluster, history from a metrics store reached through the service proxy
-//! (canned answers), disk use from the same store, and the metrics store setting, kept in a
-//! ConfigMap written as the person.
+//! (canned answers) or, in the cluster, at the default store's address after an access review, disk
+//! use from the same store, and the metrics store setting, kept in a ConfigMap written as the
+//! person.
 
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeMap;
+    use std::future::Future;
+    use std::pin::Pin;
+    use std::sync::{Arc, Mutex};
     use std::time::Duration;
 
     use axum::http::StatusCode;
     use serde_json::{Value, json};
     use zeabur_api::Settings;
+    use zeabur_api::services::direct::{Read, ServiceHttp};
     use zeabur_core::problem::Status;
     use zeabur_kube::k8s_openapi::api::core::v1::{Namespace, Pod};
     use zeabur_kube::memory::{MemoryCluster, State};
-    use zeabur_kube::{Identity, NamespaceObjects, ServedResource, WriteBody};
+    use zeabur_kube::{Identity, NamespaceObjects, ServedResource, ServicePort, WriteBody};
 
     use crate::common::send;
     use crate::support::TestApi;
@@ -762,5 +767,102 @@ mod tests {
         )
         .await;
         assert_eq!(status, StatusCode::BAD_REQUEST);
+    }
+
+    /// The default store at its address: what it was asked, and its answers.
+    #[derive(Default)]
+    struct AtAddress {
+        asked: Mutex<Vec<String>>,
+    }
+
+    impl ServiceHttp for AtAddress {
+        fn get<'a>(
+            &'a self,
+            service: &'a ServicePort,
+            port: u16,
+            path_and_query: &'a str,
+        ) -> Pin<Box<dyn Future<Output = Read> + Send + 'a>> {
+            Box::pin(async move {
+                assert_eq!(format!("{service}"), STORE);
+                assert_eq!(port, 8428);
+                self.asked.lock().unwrap().push(path_and_query.to_owned());
+                let answer = if path_and_query.contains("query_range")
+                    || path_and_query.contains("buildinfo")
+                {
+                    store(path_and_query)
+                } else {
+                    disk_store(path_and_query)
+                };
+                Read::Answer(200, answer.unwrap().to_string().into_bytes())
+            })
+        }
+    }
+
+    #[tokio::test]
+    async fn in_the_cluster_the_default_store_is_read_at_its_address_after_an_access_review() {
+        const VOLUMES: &str = "/api/v1/projects/shop/volumes";
+        const NODES: &str = "/api/v1/cluster/nodes";
+        const SETTING: &str = "/api/v1/settings/metrics-store";
+        let cluster = cluster();
+        cluster.update(|s| {
+            s.nodes = vec![
+                serde_json::from_value(json!({"metadata": {"name": "vps-1"},
+                    "status": {"conditions": [{"type": "Ready", "status": "True"}],
+                        "addresses": [{"type": "InternalIP", "address": "10.0.0.1"}]}}))
+                .unwrap(),
+            ];
+        });
+        let store = Arc::new(AtAddress::default());
+        let router = TestApi::new(&cluster)
+            .with_settings(kept())
+            .with_store_http(Arc::<AtAddress>::clone(&store))
+            .router();
+        let read = async |uri: &str| {
+            let (status, body) = send(&router, "GET", uri, None).await;
+            assert_eq!(status, StatusCode::OK, "{uri}: {body}");
+            body
+        };
+
+        assert_eq!(read(HISTORY).await["state"], "available");
+        assert_eq!(read(VOLUMES).await["state"], "available");
+        assert_eq!(read(NODES).await["disk"], "available");
+        assert_eq!(read(SETTING).await["state"], "available");
+        let asked = store.asked.lock().unwrap().clone();
+        for part in [
+            "container_cpu_usage_seconds_total",
+            "kubelet_volume_stats",
+            "node_filesystem",
+            "/api/v1/status/buildinfo",
+        ] {
+            assert!(asked.iter().any(|path| path.contains(part)), "{part}");
+        }
+        assert_eq!(cluster.inspect(|s| s.proxy_requests.len()), Some(0));
+
+        // Without `get` on the Service's `services/proxy`, nothing reaches the store.
+        store.asked.lock().unwrap().clear();
+        cluster.update(|s| {
+            s.refused_rights.insert("get services/proxy".to_owned());
+        });
+        let history = read(HISTORY).await;
+        assert_eq!(history["state"], "unreadable");
+        assert_eq!(history["errors"][0]["details"]["kind"], "services/proxy");
+        let volumes = read(VOLUMES).await;
+        assert_eq!(volumes["state"], "unreadable");
+        assert_eq!(volumes["errors"][0]["details"]["kind"], "services/proxy");
+        assert_eq!(read(NODES).await["disk"], "unreadable");
+        assert_eq!(read(SETTING).await["state"], "unreadable");
+        assert_eq!(store.asked.lock().unwrap().len(), 0);
+        assert_eq!(cluster.inspect(|s| s.proxy_requests.len()), Some(0));
+
+        // A store a person chose is read through the service proxy, as before.
+        cluster.update(|s| {
+            s.refused_rights.clear();
+        });
+        let change = json!({"service": "monitoring/prometheus-operated:9090"});
+        let (status, body) = send(&router, "PUT", SETTING, Some(&change)).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        read(HISTORY).await;
+        assert_eq!(store.asked.lock().unwrap().len(), 0);
+        assert!(cluster.inspect(|s| s.proxy_requests.len()).unwrap() > 0);
     }
 }

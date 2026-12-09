@@ -1,13 +1,14 @@
 //! How a service's history is read from a store (the metrics store, the log store): through Zeabur
-//! Proxy when Zeabur has one, else through kube-apiserver's service proxy as the person. Who may
+//! Proxy when Zeabur has one, else from the store as the person (see
+//! [`crate::settings::store_text`]). Who may
 //! read what each way is in [`crate::services::metrics`].
 
 use futures_util::future::BoxFuture;
 use zeabur_core::problem::Status;
-use zeabur_kube::{Cluster, ServicePort, UserToken};
+use zeabur_kube::UserToken;
 
 use crate::services::proxy::{ZeaburProxy, detail};
-use crate::settings::{ProxyFailure, StoreState, proxy_refusal, proxy_text};
+use crate::settings::{ProxyFailure, StoreRead, StoreState, proxy_refusal, store_text};
 
 /// What Zeabur Proxy serves of a store.
 #[derive(Clone, Copy)]
@@ -33,8 +34,8 @@ pub(crate) const LOGS: Backend = Backend {
 /// Where a history is read from.
 #[derive(Clone, Copy)]
 pub(crate) enum Source<'a> {
-    /// The store's Service through kube-apiserver's service proxy.
-    Store(&'a dyn Cluster, &'a ServicePort),
+    /// The store's Service, as the person.
+    Store(StoreRead<'a>),
     /// Zeabur Proxy, holding every query to the project's namespace.
     Proxy(&'a dyn ZeaburProxy, &'a UserToken, &'a str, Backend),
 }
@@ -76,23 +77,21 @@ fn proxy_refused(backend: Backend, project: &str, message: String) -> Status {
 /// caller decodes.
 pub(crate) async fn fetch(source: Source<'_>, path: &str, encoded: &str) -> Result<String, Missed> {
     match source {
-        Source::Store(cluster, service) => {
-            proxy_text(cluster, service, &format!("{path}?{encoded}"))
-                .await
-                .map_err(
-                    |ProxyFailure {
-                         state,
-                         status,
-                         message,
-                     }| {
-                        let refusal = (state == StoreState::Unreadable)
-                            .then_some(status)
-                            .flatten()
-                            .map(|status| proxy_refusal(service, status));
-                        Missed::Failed(state, refusal, message)
-                    },
-                )
-        }
+        Source::Store(read) => store_text(read, &format!("{path}?{encoded}"))
+            .await
+            .map_err(
+                |ProxyFailure {
+                     state,
+                     status,
+                     message,
+                 }| {
+                    let refusal = (state == StoreState::Unreadable)
+                        .then_some(status)
+                        .flatten()
+                        .map(|status| proxy_refusal(read.service, status));
+                    Missed::Failed(state, refusal, message)
+                },
+            ),
         Source::Proxy(proxy, token, project, backend) => {
             let namespace = form_urlencoded::Serializer::new(String::new())
                 .append_pair("namespace", project)

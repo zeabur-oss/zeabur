@@ -211,6 +211,8 @@ macro_rules! handlers {
             cluster::admin_asks::terminal_access,
             cluster::maintenance::plan,
             cluster::maintenance::apply,
+            cluster::store_fences::plan,
+            cluster::store_fences::apply,
             cluster::nodes,
             cluster::nodes_head,
             cluster::usage::get,
@@ -451,6 +453,9 @@ pub struct Options {
     pub sign_in: Arc<dyn account::SignInPage>,
     /// Zeabur Proxy, for log and usage history, when it is installed.
     pub zeabur_proxy: Option<Arc<dyn services::proxy::ZeaburProxy>>,
+    /// Reads the default stores at their Services' addresses: Zeabur runs in the cluster. `None`
+    /// reads them through kube-apiserver's service proxy.
+    pub store_http: Option<Arc<dyn services::direct::ServiceHttp>>,
     /// Reads images' configurations; `None` connects to registries at `reach`, trusting
     /// `settings.trusted_ca`.
     pub images: Option<Arc<images::Inspector>>,
@@ -484,6 +489,7 @@ impl Default for Options {
             resolver: Arc::new(resolve::System),
             sign_in: Arc::new(account::Fixed(None)),
             zeabur_proxy: None,
+            store_http: None,
             images: None,
             reach: zeabur_http::Reach::Any,
             terminals: None,
@@ -519,6 +525,7 @@ pub fn router_with(access: Arc<dyn ClusterAccess>, options: Options) -> Router {
         resolver,
         sign_in,
         zeabur_proxy,
+        store_http,
         images,
         reach,
         terminals,
@@ -571,6 +578,7 @@ pub fn router_with(access: Arc<dyn ClusterAccess>, options: Options) -> Router {
         tools: Arc::new(tools::Sessions::default()),
         sign_in,
         zeabur_proxy,
+        store_http,
         pusher: Arc::new(projects::oci_push::Pusher::new(reach, &tls, trusted_ca)),
         store: Arc::new(cluster::object_store::Fetcher::new(images.reach(), &tls)),
         gateways: Arc::new(cluster::s3::Gateways::new(

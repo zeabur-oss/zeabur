@@ -16,15 +16,17 @@
 //! Diagnoses (what is going wrong with a service right now) are not gaps: they ride on each
 //! service in the project document, see [`crate::projects`].
 
+use std::collections::BTreeSet;
+
 use axum::extract::State;
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
-use zeabur_core::isolation::{PLATFORM_LABEL, PROJECT_POLICY};
+use zeabur_core::isolation::{PLATFORM_LABEL, PROJECT_POLICY, STORE_FENCES};
 use zeabur_core::names::LABEL_PROJECT;
 use zeabur_core::problem::Status;
 use zeabur_gaps::{
-    BUILTIN, ClusterTraits, GatewayRef, IngressClassFact, Input, NamespaceFact, cluster_gaps,
-    evaluate, pod_security_warn, retired_classes,
+    BUILTIN, ClusterTraits, GatewayRef, IngressClassFact, Input, NamespaceFact, OpenStore,
+    cluster_gaps, evaluate, pod_security_warn, retired_classes,
 };
 use zeabur_kube::{Cluster, ClusterError, ClusterExt as _, ResourceRef};
 use zeabur_model::Gap;
@@ -300,12 +302,12 @@ fn claim_owner(project: &zeabur_model::Project, name: &str) -> Option<zeabur_mod
         .and_then(|r| r.attribution.owners.first().cloned())
 }
 
-/// The cluster's namespaces and which hold the project policy. A refused read is added to
-/// `unreadable` and gives none.
+/// The cluster's namespaces and which hold the project policy, and every NetworkPolicy as
+/// `namespace/name`. A refused read is added to `unreadable` and gives none.
 async fn namespace_facts(
     cluster: &dyn Cluster,
     unreadable: &mut Vec<Status>,
-) -> Result<Vec<NamespaceFact>, ApiError> {
+) -> Result<(Vec<NamespaceFact>, Option<BTreeSet<String>>), ApiError> {
     let namespaces = ResourceRef::new("", "v1", "namespaces", "Namespace");
     let policies = ResourceRef::new(
         "networking.k8s.io",
@@ -329,16 +331,28 @@ async fn namespace_facts(
                 Ok::<_, ApiError>(None)
             }
         };
-    let (Some(found), Some(isolated)) = (read(&namespaces, found)?, read(&policies, isolated)?)
-    else {
-        return Ok(Vec::new());
+    let (found, isolated) = (read(&namespaces, found)?, read(&policies, isolated)?);
+    let every = isolated.as_ref().map(|policies| {
+        policies
+            .iter()
+            .filter_map(|p| {
+                Some(format!(
+                    "{}/{}",
+                    p.namespace.as_deref()?,
+                    p.name.as_deref()?
+                ))
+            })
+            .collect()
+    });
+    let (Some(found), Some(isolated)) = (found, isolated) else {
+        return Ok((Vec::new(), every));
     };
-    let isolated: std::collections::BTreeSet<&str> = isolated
+    let isolated: BTreeSet<&str> = isolated
         .iter()
         .filter(|p| p.name.as_deref() == Some(PROJECT_POLICY))
         .filter_map(|p| p.namespace.as_deref())
         .collect();
-    Ok(found
+    let facts = found
         .iter()
         .filter_map(|meta| {
             let name = meta.name.clone()?;
@@ -351,20 +365,67 @@ async fn namespace_facts(
                 name,
             })
         })
-        .collect())
+        .collect();
+    Ok((facts, every))
+}
+
+/// The stores from Zeabur Catalog that are installed without their policy, when Zeabur runs in
+/// the cluster (its pods are what the policy admits). A store is installed when its Service is
+/// there; a refused read is added to `unreadable` and gives none.
+async fn open_stores(
+    cluster: &dyn Cluster,
+    state: &AppState,
+    policies: Option<&BTreeSet<String>>,
+    unreadable: &mut Vec<Status>,
+) -> Vec<OpenStore> {
+    let (Some(_), Some(policies)) = (&state.settings.namespace, policies) else {
+        return Vec::new();
+    };
+    let services = ResourceRef::new("", "v1", "services", "Service");
+    let mut open = Vec::new();
+    for fence in STORE_FENCES {
+        if policies.contains(&format!("{}/{}", fence.namespace, fence.policy)) {
+            continue;
+        }
+        match cluster
+            .list_metadata(&services, Some(fence.namespace))
+            .await
+        {
+            Ok(found) => {
+                if found
+                    .unwrap_or_default()
+                    .iter()
+                    .any(|meta| meta.name.as_deref() == Some(fence.service))
+                {
+                    open.push(OpenStore { fence });
+                }
+            }
+            Err(error) => {
+                if let Ok(refusal) = error.into_unreadable(&services.key()) {
+                    unreadable.push(refusal.into());
+                }
+            }
+        }
+    }
+    open
 }
 
 /// What the cluster itself is missing, apart from any project: an IngressClass served by a
-/// retired controller, and a project namespace without its NetworkPolicy.
+/// retired controller, a project namespace without its NetworkPolicy, and a store from Zeabur
+/// Catalog that every pod can query.
 #[utoipa::path(get, path = "/api/v1/cluster/gaps", tag = "cluster",
     operation_id = "listClusterGaps",
     responses((status = 200, body = GapList), Problems<403>))]
-pub(crate) async fn cluster(Person(cluster): Person) -> Result<Json<GapList>, ApiError> {
+pub(crate) async fn cluster(
+    State(state): State<AppState>,
+    Person(cluster): Person,
+) -> Result<Json<GapList>, ApiError> {
     let cluster = cluster.as_ref();
     let mut facts = facts(cluster).await?;
-    let namespaces = namespace_facts(cluster, &mut facts.unreadable).await?;
+    let (namespaces, policies) = namespace_facts(cluster, &mut facts.unreadable).await?;
+    let stores = open_stores(cluster, &state, policies.as_ref(), &mut facts.unreadable).await;
     Ok(Json(GapList {
-        items: cluster_gaps(&facts.classes, &namespaces),
+        items: cluster_gaps(&facts.classes, &namespaces, &stores),
         errors: facts.unreadable,
     }))
 }

@@ -161,6 +161,8 @@ spec:
 
 Health checks from the kubelet on the same node don't need a rule. Traffic through public domains, NodePort, and LoadBalancer still arrives as usual.
 
+Platform components that send requests to URLs people choose, such as Alertmanager's notification webhooks, can reach every project's services.
+
 If no namespace in the cluster has this label, such as when you run `zeaburctl ui` directly on an existing cluster, Zeabur OSS can't identify platform namespaces. It doesn't write a connection rule, because that rule would block the Ingress controller. To enable isolation, first label the namespaces containing platform components:
 
 ```sh
@@ -234,7 +236,9 @@ Only cluster administrators can use the node terminal. Its replica runs in a ded
 
 ## Metrics and historical logs
 
-Anyone who can query a metrics store through `services/proxy` can also query metrics for other projects in that store.
+Anyone with `get services/proxy` on a metrics store's Service can also query metrics for other projects in that store. Zeabur OSS in the cluster checks this permission for each user, then reads the default metrics store at its Service address. Stores chosen in Settings, and Zeabur OSS on your computer (`zeaburctl ui`, Zeabur Desktop), read through kube-apiserver's `services/proxy`.
+
+Any replica can connect to the VictoriaMetrics store from Zeabur Catalog until you add a NetworkPolicy. The cluster page offers it under **Missing setup**: press **Fix** to review it. The policy accepts connections only from the store's own vmagent and vmalert, Zeabur OSS, and Zeabur Proxy, so replicas in projects can't query it. Zeabur OSS on your computer still reads through `services/proxy`, so it shows usage history only when the store runs on the node that runs kube-apiserver.
 
 When Zeabur Proxy is enabled, it reads usage history from the default metrics store. Users must have `get metrics.proxy.zeabur.com` in the namespace. Each query also includes VictoriaMetrics' `extra_label=namespace=<Namespace>`, so it only returns series from that namespace. The Proxy exposes only the query, range query, series, label names, and label values APIs. It rejects export, federate, and TSDB status requests.
 

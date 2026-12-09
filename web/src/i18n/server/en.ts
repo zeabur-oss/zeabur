@@ -254,6 +254,8 @@ export const serverEn = {
     `Project ${p.namespace ?? ""} has no NetworkPolicy ${p.policy ?? ""}, so any replica in the cluster can reach its services.`,
   "sentence.gap.podSecurityWarn": (p: P) =>
     `Project ${p.namespace ?? ""} has no Pod Security warn label, so Zeabur can't show which services fall short of Strict.`,
+  "sentence.gap.storeOpen": (p: P) =>
+    `Any replica in the cluster can connect to ${p.service ?? ""} in ${p.namespace ?? ""} and read every project's history in it.`,
   "sentence.gap.retiredIngressController": (p: P) =>
     `IngressClass ${p.class ?? ""} is served by ${p.controller ?? ""}, which is no longer maintained.`,
   "sentence.gap.danglingRoute.noService": (p: P) =>
