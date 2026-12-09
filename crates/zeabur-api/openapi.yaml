@@ -21791,6 +21791,7 @@ components:
       - paused
       - failed
       - rolloutStuck
+      - notReady
       - scaledToZero
       - completed
       - unknown
@@ -21871,6 +21872,7 @@ components:
       - runFailed
       - podSecurity
       - deadlineExceeded
+      - notReady
       - replicaFailure
     SuffixCheck:
       type: object

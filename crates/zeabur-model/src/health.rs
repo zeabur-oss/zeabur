@@ -45,6 +45,8 @@ pub enum StatusWord {
     Failed,
     /// An update does not finish, while replicas of the release before it still serve.
     RolloutStuck,
+    /// A pod of a StatefulSet or DaemonSet has not been ready for ten minutes.
+    NotReady,
     /// Scaled to zero replicas.
     ScaledToZero,
     /// A Job that finished.

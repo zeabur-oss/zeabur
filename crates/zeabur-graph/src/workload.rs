@@ -270,7 +270,7 @@ pub enum Stage {
     Suspended,
     /// A Job that finished successfully.
     Completed,
-    /// A [`stalled`] rollout, or a failed Job.
+    /// A [`stalled`] workload, or a failed Job.
     Failed,
     /// The status says too little to tell.
     Unknown,
@@ -390,51 +390,26 @@ pub fn rolled_out(workload: Workload<'_>) -> bool {
     }
 }
 
-/// Whether the workload's rollout stalled: it made no progress for its deadline.
+/// Whether the workload made no progress for its deadline.
 ///
 /// A Deployment's controller measures `spec.progressDeadlineSeconds` and then reports
 /// `ProgressDeadlineExceeded`, which fails [`readiness::deployment`]. A StatefulSet or DaemonSet
-/// has no deadline, so it stalls when a rollout is in progress and one of its pods has not been
-/// ready for [`readiness::PROGRESS_DEADLINE`] ([`readiness::unready_past_deadline`]). A rollout
-/// of a StatefulSet is in progress while fewer replicas run the update revision than it should
-/// update (`spec.replicas`, less the partition of a `RollingUpdate`); its current revision is no
-/// guide, as the controller moves it only once a `RollingUpdate` without a partition finishes.
-/// A rollout of a DaemonSet is in progress while not every node runs the updated pod.
+/// has no deadline, so it stalls once one of its pods has not been ready for
+/// [`readiness::PROGRESS_DEADLINE`] ([`readiness::unready_past_deadline`]), whether a rollout is
+/// under way or not.
 #[must_use]
 pub fn stalled(snapshot: &Snapshot, workload: Workload<'_>) -> bool {
-    let rolling = match workload {
-        Workload::Deployment(object) => {
-            return readiness::deployment(object).status == Status::Failed;
-        }
-        Workload::StatefulSet(object) => {
-            let spec = object.spec.as_ref();
-            let wanted = desired_replicas(spec.and_then(|spec| spec.replicas));
-            let partition = spec
-                .and_then(|spec| spec.update_strategy.as_ref())
-                .and_then(|strategy| strategy.rolling_update.as_ref())
-                .and_then(|rolling| rolling.partition)
-                .filter(|_| !on_delete(workload))
-                .unwrap_or_default();
-            let updated = object
-                .status
-                .as_ref()
-                .and_then(|status| status.updated_replicas)
-                .unwrap_or_default();
-            updated < wanted - partition
-        }
-        Workload::DaemonSet(object) => object.status.as_ref().is_some_and(|status| {
-            status.updated_number_scheduled.unwrap_or_default() < status.desired_number_scheduled
-        }),
-        Workload::Job(_) | Workload::CronJob(_) => false,
-    };
-    rolling
-        && snapshot.now.is_some_and(|now| {
+    match workload {
+        Workload::Deployment(object) => readiness::deployment(object).status == Status::Failed,
+        Workload::StatefulSet(_) | Workload::DaemonSet(_) => snapshot.now.is_some_and(|now| {
             snapshot
                 .pods
                 .iter()
                 .filter(|pod| crate::pods::belongs(snapshot, workload, pod))
                 .any(|pod| readiness::unready_past_deadline(pod, now))
-        })
+        }),
+        Workload::Job(_) | Workload::CronJob(_) => false,
+    }
 }
 
 /// The stage of `workload` in `snapshot`.

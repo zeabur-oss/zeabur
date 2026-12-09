@@ -6228,6 +6228,7 @@ export const StatusWord = {
   paused: "paused",
   failed: "failed",
   rolloutStuck: "rolloutStuck",
+  notReady: "notReady",
   scaledToZero: "scaledToZero",
   completed: "completed",
   unknown: "unknown",
@@ -11603,6 +11604,7 @@ export const StuckReason = {
   runFailed: "runFailed",
   podSecurity: "podSecurity",
   deadlineExceeded: "deadlineExceeded",
+  notReady: "notReady",
   replicaFailure: "replicaFailure",
 } as const
 

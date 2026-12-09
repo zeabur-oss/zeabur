@@ -9,8 +9,9 @@
 //!
 //! # Stuck
 //!
-//! A [stalled](zeabur_graph::stalled) rollout is stuck: a Deployment past its
-//! `progressDeadlineSeconds`, or a StatefulSet or DaemonSet with a pod not ready for ten minutes.
+//! A [stalled](zeabur_graph::stalled) workload is stuck: a Deployment past its
+//! `progressDeadlineSeconds`, or a StatefulSet or DaemonSet with a pod not ready for ten minutes,
+//! whether a rollout is under way or not.
 //! So is a Deployment that reports `ReplicaFailure` (a pod the quota refused)
 //! [k8s-deployment-failed]. Any workload is stuck once a new pod is in a state it does not leave
 //! alone: a crash loop, out of memory, an
@@ -76,9 +77,10 @@ pub enum StuckReason {
     RunFailed,
     /// Pod Security keeps a new pod from running.
     PodSecurity,
-    /// It made no progress for its deadline: a Deployment's `progressDeadlineSeconds`, or ten
-    /// minutes for a pod of a StatefulSet or DaemonSet that is not ready.
+    /// The Deployment's `progressDeadlineSeconds` passed.
     DeadlineExceeded,
+    /// A pod of the StatefulSet or DaemonSet has not been ready for ten minutes.
+    NotReady,
     /// The Deployment's controller could not create a pod (`ReplicaFailure`).
     ReplicaFailure,
 }
@@ -162,6 +164,7 @@ const fn reason_key(reason: StuckReason) -> &'static str {
         StuckReason::RunFailed => "runFailed",
         StuckReason::PodSecurity => "podSecurity",
         StuckReason::DeadlineExceeded => "deadlineExceeded",
+        StuckReason::NotReady => "notReady",
         StuckReason::ReplicaFailure => "replicaFailure",
     }
 }
@@ -231,7 +234,15 @@ pub(crate) fn progress(
     let from_pods = mine.iter().find_map(|d| stuck_by(d.kind));
     let reason = from_pods
         .or_else(|| failure.map(|_| StuckReason::ReplicaFailure))
-        .or_else(|| deadline.then_some(StuckReason::DeadlineExceeded));
+        .or_else(|| {
+            deadline.then_some(match workload {
+                Workload::Deployment(_) => StuckReason::DeadlineExceeded,
+                Workload::StatefulSet(_)
+                | Workload::DaemonSet(_)
+                | Workload::Job(_)
+                | Workload::CronJob(_) => StuckReason::NotReady,
+            })
+        });
     if failure.is_some() {
         evidence.push(on("status.conditions[type=ReplicaFailure]"));
     }
@@ -498,109 +509,101 @@ mod tests {
     }
 
     #[test]
-    fn a_stateful_set_or_daemon_set_with_a_pod_not_ready_for_ten_minutes_is_stuck_in_both() {
+    fn a_stateful_set_or_daemon_set_with_a_pod_not_ready_for_ten_minutes_is_not_ready_in_both() {
         let now: zeabur_kube::k8s_openapi::jiff::Timestamp =
             "2026-12-08T12:00:00Z".parse().unwrap();
-        let pod = |owner: &str, name: &str, ready_since: &str| -> Pod {
+        let pod = |owner: &str, since: &str| -> Pod {
             typed(
-                json!({"metadata": {"name": name, "creationTimestamp": ready_since,
+                json!({"metadata": {"name": "db-0", "creationTimestamp": since,
                     "ownerReferences": [{"apiVersion": "apps/v1", "kind": owner, "name": "db",
                         "uid": "u", "controller": true}]},
                 "status": {"phase": "Running", "conditions": [{"type": "Ready",
-                    "status": "False", "lastTransitionTime": ready_since}]}}),
+                    "status": "False", "lastTransitionTime": since}]}}),
             )
         };
-        let stateful_set: StatefulSet = typed(json!({"metadata": {"name": "db", "generation": 2},
-            "spec": {"replicas": 3, "serviceName": "db", "selector": {}, "template": {}},
-            "status": {"replicas": 3, "observedGeneration": 2, "updatedReplicas": 1,
+        let stateful_set = |spec: Value, status: Value| -> StatefulSet {
+            let mut spec_with = json!({"serviceName": "db", "selector": {}, "template": {}});
+            spec_with
+                .as_object_mut()
+                .unwrap()
+                .extend(spec.as_object().unwrap().clone());
+            typed(
+                json!({"metadata": {"name": "db", "generation": 2}, "spec": spec_with,
+                "status": status}),
+            )
+        };
+        let daemon_set = |status: Value| -> DaemonSet {
+            typed(json!({"metadata": {"name": "db", "generation": 2},
+                "spec": {"selector": {}, "template": {}}, "status": status}))
+        };
+        let one_replica = stateful_set(
+            json!({"replicas": 1}),
+            json!({"replicas": 1, "observedGeneration": 2, "updatedReplicas": 1,
+                "readyReplicas": 0, "currentRevision": "db-1", "updateRevision": "db-1"}),
+        );
+        let rolling = stateful_set(
+            json!({"replicas": 3}),
+            json!({"replicas": 3, "observedGeneration": 2, "updatedReplicas": 1,
                 "currentReplicas": 2, "readyReplicas": 2, "currentRevision": "db-old",
-                "updateRevision": "db-new"}}));
-        let daemon_set: DaemonSet = typed(json!({"metadata": {"name": "db", "generation": 2},
-            "spec": {"selector": {}, "template": {}},
-            "status": {"observedGeneration": 2, "desiredNumberScheduled": 3,
-                "currentNumberScheduled": 3, "updatedNumberScheduled": 1,
-                "numberAvailable": 2, "numberReady": 2, "numberMisscheduled": 0}}));
-        let cases = [
-            (Workload::StatefulSet(&stateful_set), "StatefulSet"),
-            (Workload::DaemonSet(&daemon_set), "DaemonSet"),
-        ];
-        for (workload, owner) in cases {
-            let at = |since: &str| Snapshot {
-                pods: vec![pod(owner, "db-2", since)],
-                now: Some(now),
-                ..Snapshot::default()
-            };
-            assert_eq!(
-                both_in(&at("2026-12-08T11:55:00Z"), workload),
-                UPDATING,
-                "{owner} for five minutes"
-            );
-            let stuck = at("2026-12-08T11:49:00Z");
-            assert_eq!(
-                both_in(&stuck, workload),
-                (StatusWord::RolloutStuck, RolloutStatus::Stuck),
-                "{owner} for eleven minutes"
-            );
-            let (_, reason, ..) = progress(&stuck, workload, &[], &[], &[]);
-            assert_eq!(reason, Some(StuckReason::DeadlineExceeded), "{owner}");
-        }
-    }
-
-    #[test]
-    fn a_rolled_out_stateful_set_or_daemon_set_whose_pod_goes_unready_is_not_stuck() {
-        let now: zeabur_kube::k8s_openapi::jiff::Timestamp =
-            "2026-12-08T12:00:00Z".parse().unwrap();
-        let pod = |owner: &str| -> Pod {
-            typed(
-                json!({"metadata": {"name": "db-0", "creationTimestamp": "2026-12-01T00:00:00Z",
-                    "ownerReferences": [{"apiVersion": "apps/v1", "kind": owner, "name": "db",
-                        "uid": "u", "controller": true}]},
-                "status": {"phase": "Running", "conditions": [{"type": "Ready",
-                    "status": "False", "lastTransitionTime": "2026-12-08T11:30:00Z"}]}}),
-            )
-        };
-        let stateful_set: StatefulSet = typed(json!({"metadata": {"name": "db", "generation": 2},
-            "spec": {"replicas": 1, "serviceName": "db", "selector": {}, "template": {}},
-            "status": {"replicas": 1, "observedGeneration": 2, "updatedReplicas": 1,
-                "currentReplicas": 1, "readyReplicas": 0, "currentRevision": "db-new",
-                "updateRevision": "db-new"}}));
-        let daemon_set: DaemonSet = typed(json!({"metadata": {"name": "db", "generation": 2},
-            "spec": {"selector": {}, "template": {}},
-            "status": {"observedGeneration": 2, "desiredNumberScheduled": 1,
-                "currentNumberScheduled": 1, "updatedNumberScheduled": 1,
-                "numberAvailable": 0, "numberReady": 0, "numberMisscheduled": 0}}));
-        // With OnDelete the controller keeps the old current revision after every pod is replaced.
-        let on_delete: StatefulSet = typed(json!({"metadata": {"name": "db", "generation": 2},
-            "spec": {"replicas": 1, "serviceName": "db", "selector": {}, "template": {},
-                "updateStrategy": {"type": "OnDelete"}},
-            "status": {"replicas": 1, "observedGeneration": 2, "updatedReplicas": 1,
-                "currentReplicas": 0, "readyReplicas": 0, "currentRevision": "db-old",
-                "updateRevision": "db-new"}}));
-        // A partition keeps the old current revision once the pods above it are new.
-        let partitioned: StatefulSet = typed(json!({"metadata": {"name": "db", "generation": 2},
-            "spec": {"replicas": 3, "serviceName": "db", "selector": {}, "template": {},
-                "updateStrategy": {"type": "RollingUpdate", "rollingUpdate": {"partition": 1}}},
-            "status": {"replicas": 3, "observedGeneration": 2, "updatedReplicas": 2,
+                "updateRevision": "db-new"}),
+        );
+        let on_delete = stateful_set(
+            json!({"replicas": 3, "updateStrategy": {"type": "OnDelete"}}),
+            json!({"replicas": 3, "observedGeneration": 2, "updatedReplicas": 3,
+                "readyReplicas": 2, "currentRevision": "db-old", "updateRevision": "db-new"}),
+        );
+        let partitioned = stateful_set(
+            json!({"replicas": 3,
+                "updateStrategy": {"type": "RollingUpdate", "rollingUpdate": {"partition": 1}}}),
+            json!({"replicas": 3, "observedGeneration": 2, "updatedReplicas": 2,
                 "currentReplicas": 1, "readyReplicas": 2, "currentRevision": "db-old",
-                "updateRevision": "db-new"}}));
+                "updateRevision": "db-new"}),
+        );
+        let one_node = daemon_set(json!({"observedGeneration": 2, "desiredNumberScheduled": 1,
+            "currentNumberScheduled": 1, "updatedNumberScheduled": 1, "numberAvailable": 0,
+            "numberReady": 0, "numberMisscheduled": 0}));
+        let three_nodes = daemon_set(json!({"observedGeneration": 2,
+            "desiredNumberScheduled": 3, "currentNumberScheduled": 3,
+            "updatedNumberScheduled": 1, "numberAvailable": 2, "numberReady": 2,
+            "numberMisscheduled": 0}));
         let cases = [
-            (Workload::StatefulSet(&stateful_set), "StatefulSet"),
-            (Workload::StatefulSet(&on_delete), "StatefulSet"),
-            (Workload::StatefulSet(&partitioned), "StatefulSet"),
-            (Workload::DaemonSet(&daemon_set), "DaemonSet"),
+            (
+                Workload::StatefulSet(&one_replica),
+                "StatefulSet",
+                "one replica",
+            ),
+            (Workload::StatefulSet(&rolling), "StatefulSet", "rolling"),
+            (Workload::StatefulSet(&on_delete), "StatefulSet", "OnDelete"),
+            (
+                Workload::StatefulSet(&partitioned),
+                "StatefulSet",
+                "partitioned",
+            ),
+            (Workload::DaemonSet(&one_node), "DaemonSet", "one node"),
+            (
+                Workload::DaemonSet(&three_nodes),
+                "DaemonSet",
+                "three nodes",
+            ),
         ];
-        for (workload, owner) in cases {
-            let snapshot = Snapshot {
-                pods: vec![pod(owner)],
+        for (workload, owner, case) in cases {
+            let at = |since: &str| Snapshot {
+                pods: vec![pod(owner, since)],
                 now: Some(now),
                 ..Snapshot::default()
             };
-            assert!(!zeabur_graph::stalled(&snapshot, workload), "{owner}");
-            assert_ne!(
-                both_in(&snapshot, workload).1,
-                RolloutStatus::Stuck,
-                "{owner}"
+            let early = at("2026-12-08T11:55:00Z");
+            let (word, panel) = both_in(&early, workload);
+            assert_ne!(word, StatusWord::NotReady, "{case} for five minutes");
+            assert_ne!(panel, RolloutStatus::Stuck, "{case} for five minutes");
+            let late = at("2026-12-08T11:49:00Z");
+            assert_eq!(
+                both_in(&late, workload),
+                (StatusWord::NotReady, RolloutStatus::Stuck),
+                "{case} for eleven minutes"
             );
+            let (_, reason, ..) = progress(&late, workload, &[], &[], &[]);
+            assert_eq!(reason, Some(StuckReason::NotReady), "{case}");
         }
     }
 
