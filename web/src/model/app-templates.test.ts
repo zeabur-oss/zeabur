@@ -5,6 +5,8 @@ import { resolve } from "node:path"
 import {
   deployProblems,
   filterTemplates,
+  groupWords,
+  inputBlocks,
   inputProblem,
   inputWords,
   licenseNames,
@@ -183,6 +185,47 @@ describe("app templates", () => {
     const ghost = template({ tagline: "A blog.", taglineLocales: { "zh-TW": "部落格。" } })
     expect(taglineWords(ghost, "zh-TW")).toBe("部落格。")
     expect(taglineWords(ghost, "zh-CN")).toBe("A blog.")
+  })
+
+  test("the form shows the inputs without a group, then each group, required first", () => {
+    const email = {
+      name: "email",
+      label: "Email",
+      description: "The SMTP server.",
+      locales: { "zh-TW": { label: "寄信", description: "SMTP 伺服器。" } },
+    }
+    const groups = [
+      { name: "resources", label: "Resources", description: "CPU and memory." },
+      email,
+      { name: "unused", label: "Unused", description: "Only a generated input." },
+    ]
+    const shown = template({
+      groups,
+      inputs: [
+        input({ name: "smtpPort", group: "email" }),
+        input({ name: "smtpHost", group: "email", required: true }),
+        input({ name: "memory", group: "resources" }),
+        input({ name: "title" }),
+        input({ name: "ownerEmail", required: true }),
+        { ...password("key", "s", "k"), group: "unused" },
+      ],
+    })
+    const blocks = inputBlocks(shown).map((b) => [b.group?.name, b.inputs.map((i) => i.name)])
+    expect(blocks).toEqual([
+      [undefined, ["ownerEmail", "title"]],
+      ["resources", ["memory"]],
+      ["email", ["smtpHost", "smtpPort"]],
+    ])
+    expect(groupWords(email, "zh-TW")).toEqual({ label: "寄信", description: "SMTP 伺服器。" })
+    expect(groupWords(email, "zh-CN").label).toBe("Email")
+  })
+
+  test("a template without groups is one block in the catalog's order, required first", () => {
+    const shown = template({
+      inputs: [input({ name: "a" }), input({ name: "b", required: true }), input({ name: "c" })],
+    })
+    const blocks = inputBlocks(shown).map((b) => [b.group, b.inputs.map((i) => i.name)])
+    expect(blocks).toEqual([[undefined, ["b", "a", "c"]]])
   })
 
   test("the form starts with every shown input empty", () => {
