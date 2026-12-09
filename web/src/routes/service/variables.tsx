@@ -79,6 +79,7 @@ import {
 } from "@/model/env-edit"
 import { isLongList } from "@/model/lists"
 import type { Gate } from "@/components/gate"
+import { AddSecret } from "@/routes/service/add-secret"
 import { envSecretsOf, type Service } from "@/model/service"
 import { resourceOf } from "@/lib/status"
 
@@ -258,6 +259,8 @@ export function VariablesTab({
   const fromObjects = referenced.filter(
     ({ env }) => env.source.kind === "Secret" || env.source.kind === "ConfigMap",
   )
+  const secretRefs = referenced.filter(({ env }) => env.source.kind === "Secret")
+  const secretImports = imported.filter(({ imported: i }) => i.source.kind === "Secret")
   const fromCluster = referenced.filter(
     ({ env }) => env.source.kind !== "Secret" && env.source.kind !== "ConfigMap",
   )
@@ -265,7 +268,6 @@ export function VariablesTab({
     ...fromObjects.flatMap(({ env }) => (env.pendingRestart ? [env.pendingRestart] : [])),
     ...imported.flatMap(({ imported: i }) => (i.pendingRestart ? [i.pendingRestart] : [])),
   ]
-  const navigate = useNavigate()
   const reloads =
     !service.configReload?.auto &&
     (service.kind === "Deployment" ||
@@ -289,14 +291,15 @@ export function VariablesTab({
   const shownObjects = fromObjects.filter(({ env }) => matches(env.name, env.source.name))
   const shownImported = imported.filter(({ imported: i }) => matches(i.prefix, i.source.name))
   const shownCluster = fromCluster.filter(({ env }) => matches(env.name))
+  const secretCount = secretRefs.length + secretImports.length
   const elsewhere = [
-    ...(fromObjects.length + imported.length > 0
-      ? [{ id: "vars-objects", text: t("vars.alsoObjects", fromObjects.length + imported.length) }]
-      : []),
-    ...(fromCluster.length > 0
-      ? [{ id: "vars-cluster", text: t("vars.alsoCluster", fromCluster.length) }]
-      : []),
-  ]
+    { id: "vars-secrets", count: secretCount, text: t("vars.alsoSecrets", secretCount) },
+    {
+      id: "vars-cluster",
+      count: fromCluster.length,
+      text: t("vars.alsoCluster", fromCluster.length),
+    },
+  ].filter((also) => also.count > 0)
 
   // The editor starts from the cluster with the variables the draft already holds applied.
   const startEditing = (add: boolean) => {
@@ -439,41 +442,16 @@ export function VariablesTab({
     setRows((rows) => pasteInto(rows, row.id, lines, newId))
   }
 
-  const secretToggle = (name: string) => {
-    const state = secrets[name]
-    if (state?.values)
-      return (
-        <Button
-          variant="muted"
-          size="icon-xs"
-          aria-label={t("vars.hide", name)}
-          title={t("vars.hide", name)}
-          onClick={() => hide(name)}
-        >
-          <EyeSlashIcon aria-hidden="true" />
-        </Button>
-      )
-    if (locked)
-      return (
-        <span className="inline-flex size-control-xs shrink-0 items-center justify-center text-muted-foreground">
-          <LockSimpleIcon className="size-3.5" aria-hidden="true" />
-        </span>
-      )
-    return (
-      <GateTip gate={gates("readSecrets")}>
-        <Button
-          variant="muted"
-          size="icon-xs"
-          aria-label={t("vars.reveal", name)}
-          title={t("vars.reveal", name)}
-          disabled={state?.pending}
-          onClick={() => void reveal(name)}
-        >
-          {state?.pending ? <Spinner /> : <EyeIcon aria-hidden="true" />}
-        </Button>
-      </GateTip>
-    )
-  }
+  const secretToggle = (name: string) => (
+    <SecretToggle
+      name={name}
+      state={secrets[name]}
+      locked={locked}
+      gate={gates("readSecrets")}
+      onReveal={() => void reveal(name)}
+      onHide={() => hide(name)}
+    />
+  )
 
   const sourceRow = ({ container, env }: { container: string; env: Schemas.EnvVar }) => {
     const value = valueOf(env)
@@ -659,12 +637,16 @@ export function VariablesTab({
         ? [containerHeading(item.container), row(item, at)]
         : [row(item, at)],
     )
-  const objectRows = containers.flatMap((c) => [
-    ...shownObjects
-      .filter((o) => o.container === c.name)
-      .map((o) => ({ ...o, imported: undefined })),
-    ...shownImported.filter((o) => o.container === c.name).map((o) => ({ ...o, env: undefined })),
-  ])
+  const configRows = objectRows(containers, shownObjects, shownImported, "ConfigMap")
+  const secretRows = objectRows(containers, shownObjects, shownImported, "Secret")
+  const objectList = (rows: typeof configRows) =>
+    rows.length === 0 ? null : (
+      <ul className="flex flex-col divide-y">
+        {byContainer(rows, ({ container, env, imported: i }) =>
+          env ? sourceRow({ container, env }) : i ? importedRows({ container, imported: i }) : null,
+        )}
+      </ul>
+    )
 
   const viewOptions = [
     {
@@ -733,36 +715,15 @@ export function VariablesTab({
       />
       <RefusedKinds errors={refused} line />
       {pending[0] ? (
-        <Alert variant="warn" role="status">
-          <ClockCounterClockwiseIcon aria-hidden="true" />
-          <AlertDescription>
-            <span className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-              <span className="min-w-0 flex-1">
-                {t("env.pendingRestart")}
-                {t("common.colon")}
-                {t("env.pendingRestartDetail", pending[0].pod)}
-              </span>
-              {editTip(
-                <Button variant="outline" size="sm" disabled={Boolean(managed)} onClick={restart}>
-                  {t("title.restart", service.name)}
-                </Button>,
-              )}
-              {reloads ? (
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={() =>
-                    void navigate({
-                      href: `/projects/${encodeURIComponent(project)}/services/${service.kind}/${encodeURIComponent(service.name)}?tab=settings#compute`,
-                    })
-                  }
-                >
-                  {t("env.restartByItself")}
-                </Button>
-              ) : null}
-            </span>
-          </AlertDescription>
-        </Alert>
+        <RestartAlert
+          pending={pending[0]}
+          action={editTip(
+            <Button variant="outline" size="sm" disabled={Boolean(managed)} onClick={restart}>
+              {t("title.restart", service.name)}
+            </Button>,
+          )}
+          settings={reloads ? settingsHref(project, service) : undefined}
+        />
       ) : null}
       {refusedReveal?.[1].problem && !listRefused ? (
         <Refused refusal={refusedReveal[1].problem} what={t("refused.reveal")} line />
@@ -820,6 +781,13 @@ export function VariablesTab({
                   {t("vars.add")}
                 </Button>,
               )}
+              <AddSecret
+                project={project}
+                service={service}
+                empty
+                disabled={Boolean(managed)}
+                tip={editTip}
+              />
             </EmptyContent>
           ) : null}
         </Empty>
@@ -887,7 +855,7 @@ export function VariablesTab({
           <div className="flex flex-col divide-y divide-v2-border overflow-hidden rounded-xl border border-v2-border bg-card">
             {editing ? (
               <VarGroup
-                label={t("vars.direct")}
+                label={t("vars.envGroup")}
                 action={
                   edited > 0 ? (
                     <span className="type-meta text-secondary">{t("vars.edited", edited)}</span>
@@ -927,9 +895,10 @@ export function VariablesTab({
                   </Button>
                   <span className="text-xs text-tertiary">{t("vars.pasteHint")}</span>
                 </div>
+                {objectList(configRows)}
               </VarGroup>
-            ) : literal.length > 0 ? (
-              <VarGroup label={t("vars.direct")} count={long ? literal.length : undefined}>
+            ) : literal.length + configRows.length > 0 ? (
+              <VarGroup label={t("vars.envGroup")} count={long ? literal.length : undefined}>
                 <div className={cn(long && "max-h-90 overflow-y-auto")}>
                   {long ? (
                     <div
@@ -940,7 +909,7 @@ export function VariablesTab({
                       <span>{t("vars.value")}</span>
                     </div>
                   ) : null}
-                  {shownLiteral.length === 0 ? (
+                  {shownLiteral.length + configRows.length === 0 ? (
                     <p className="py-2 text-xs text-muted-foreground">{t("vars.noMatch")}</p>
                   ) : null}
                   <ul className="flex flex-col divide-y">
@@ -990,13 +959,14 @@ export function VariablesTab({
                     })}
                   </ul>
                 </div>
+                {objectList(configRows)}
               </VarGroup>
             ) : null}
 
-            {shownObjects.length + shownImported.length > 0 ? (
+            {secretRows.length > 0 || !editing ? (
               <VarGroup
-                id="vars-objects"
-                label={t("vars.fromObjects")}
+                id="vars-secrets"
+                label={t("vars.secretGroup")}
                 hint={
                   envSecrets.length > 0 ? (
                     <Hint label={t("vars.secretsHint")}>
@@ -1005,15 +975,14 @@ export function VariablesTab({
                   ) : undefined
                 }
               >
-                <ul className="flex flex-col divide-y">
-                  {byContainer(objectRows, ({ container, env, imported: i }) =>
-                    env
-                      ? sourceRow({ container, env })
-                      : i
-                        ? importedRows({ container, imported: i })
-                        : null,
-                  )}
-                </ul>
+                {objectList(secretRows)}
+                <AddSecret
+                  project={project}
+                  service={service}
+                  hidden={Boolean(editing)}
+                  disabled={Boolean(managed)}
+                  tip={editTip}
+                />
               </VarGroup>
             ) : null}
 
@@ -1534,4 +1503,108 @@ function sourceWords(t: Translate, source: Source, whole = false): string {
     case "Literal":
       return ""
   }
+}
+
+/** Shows or hides the values of one Secret; a lock when the person may not read Secrets. */
+function SecretToggle({
+  name,
+  state,
+  locked,
+  gate,
+  onReveal,
+  onHide,
+}: {
+  name: string
+  state: SecretState | undefined
+  locked: boolean
+  gate: Gate
+  onReveal: () => void
+  onHide: () => void
+}) {
+  const t = useT()
+  if (state?.values)
+    return (
+      <Button
+        variant="muted"
+        size="icon-xs"
+        aria-label={t("vars.hide", name)}
+        title={t("vars.hide", name)}
+        onClick={onHide}
+      >
+        <EyeSlashIcon aria-hidden="true" />
+      </Button>
+    )
+  if (locked)
+    return (
+      <span className="inline-flex size-control-xs shrink-0 items-center justify-center text-muted-foreground">
+        <LockSimpleIcon className="size-3.5" aria-hidden="true" />
+      </span>
+    )
+  return (
+    <GateTip gate={gate}>
+      <Button
+        variant="muted"
+        size="icon-xs"
+        aria-label={t("vars.reveal", name)}
+        title={t("vars.reveal", name)}
+        disabled={state?.pending}
+        onClick={onReveal}
+      >
+        {state?.pending ? <Spinner /> : <EyeIcon aria-hidden="true" />}
+      </Button>
+    </GateTip>
+  )
+}
+
+/** Pods still run with the old variables: restart them, or have the service restart by itself. */
+function RestartAlert({
+  pending,
+  action,
+  settings,
+}: {
+  pending: Schemas.PendingRestart
+  action: ReactNode
+  /** The settings section that turns on restarting by itself. */
+  settings?: string
+}) {
+  const t = useT()
+  const navigate = useNavigate()
+  return (
+    <Alert variant="warn" role="status">
+      <ClockCounterClockwiseIcon aria-hidden="true" />
+      <AlertDescription>
+        <span className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+          <span className="min-w-0 flex-1">
+            {t("env.pendingRestart")}
+            {t("common.colon")}
+            {t("env.pendingRestartDetail", pending.pod)}
+          </span>
+          {action}
+          {settings ? (
+            <Button variant="ghost" size="sm" onClick={() => void navigate({ href: settings })}>
+              {t("env.restartByItself")}
+            </Button>
+          ) : null}
+        </span>
+      </AlertDescription>
+    </Alert>
+  )
+}
+
+const settingsHref = (project: string, service: Service) =>
+  `/projects/${encodeURIComponent(project)}/services/${service.kind}/${encodeURIComponent(service.name)}?tab=settings#compute`
+
+/** The variables a container reads from ConfigMaps or from Secrets, container by container. */
+function objectRows<
+  E extends { container: string; env: Schemas.EnvVar },
+  I extends { container: string; imported: Schemas.ImportedEnv },
+>(containers: { name: string }[], objects: E[], imported: I[], kind: "ConfigMap" | "Secret") {
+  return containers.flatMap((c) => [
+    ...objects
+      .filter((o) => o.container === c.name && o.env.source.kind === kind)
+      .map((o) => ({ ...o, imported: undefined })),
+    ...imported
+      .filter((o) => o.container === c.name && o.imported.source.kind === kind)
+      .map((o) => ({ ...o, env: undefined })),
+  ])
 }

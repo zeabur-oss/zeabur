@@ -1126,17 +1126,17 @@ export const en = {
   "nodeShell.gone": "The session ended and its terminal replica was removed.",
 
   // Variables
-  "vars.title": "Environment variables",
+  "vars.title": "Variables",
   "vars.about": "Settings the app reads when it starts, such as a database address or an API key.",
-  "vars.emptyTitle": "No environment variables yet",
+  "vars.emptyTitle": "No variables yet",
   "vars.emptyBody": "Add one to change a setting without building a new image.",
-  "vars.direct": "Set directly",
+  "vars.envGroup": "Environment variables",
   "vars.filter": "Filter variables",
   "vars.noMatch": "No variable matches.",
   "vars.also": "Also ",
-  "vars.alsoObjects": (n: number) => `${n} from config files and secrets`,
+  "vars.alsoSecrets": (n: number) => plural(n, "secret variable", "secret variables"),
   "vars.alsoCluster": (n: number) => `${n} filled in by Kubernetes`,
-  "vars.fromObjects": "From config files and secrets",
+  "vars.secretGroup": "Secret variables",
   "vars.fromCluster": "Filled in by Kubernetes",
   "vars.reveal": (secret: string) => `Show values in ${secret}`,
   "vars.hide": (secret: string) => `Hide values in ${secret}`,
@@ -2279,6 +2279,13 @@ export const en = {
   "vars.edit": "Edit",
   "vars.addRow": "Add a variable",
   "vars.pasteHint": "Paste NAME=value lines into a name to add them all.",
+  "vars.addSecret": "Add secret variable",
+  "vars.secretGoesTo": (secret: string) => `Values go in the secret ${secret} and stay hidden.`,
+  "vars.addSecretLead": (secret: string) =>
+    `Values go in this service's secret ${secret}. After you save, they stay hidden until someone allowed to read secrets shows them.`,
+  "vars.addSecretLeadNew": (secret: string) =>
+    `Zeabur creates the secret ${secret} for this service and puts the values in it. After you save, they stay hidden until someone allowed to read secrets shows them.`,
+  "vars.addSecretPlan": (service: string) => `Add secret variables to ${service}`,
   "vars.dotenv": "Variables as .env",
   "vars.dotenvHint":
     "One NAME=value per line. Quotes, export and # comments work; a line left out is removed.",

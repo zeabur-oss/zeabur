@@ -708,6 +708,25 @@ test("leaving with unsaved variables asks first", async ({ page }) => {
   await expect(panel.getByRole("textbox", { name: "Value of NOTE" })).toHaveValue("unsaved")
 })
 
+test("a secret variable goes in the service's own Secret and stays hidden", async ({ page }) => {
+  const value = "e2e-secret-value"
+  await page.goto(`${project}/services/Deployment/${editor}?tab=variables`)
+  const panel = page.getByRole("tabpanel", { name: "Variables" })
+  await panel.getByRole("button", { name: "Add secret variable" }).click()
+  const drawer = page.getByRole("dialog", { name: "Add secret variable" })
+  await expect(drawer).toContainText(`${editor}-env`)
+  const values = drawer.getByRole("textbox", { name: "Variables" })
+  await values.fill("NOTE=clash")
+  await drawer.getByRole("button", { name: "Review changes" }).click()
+  await expect(drawer).toContainText("already has NOTE")
+  await values.fill(`E2E_SECRET=${value}`)
+  await drawer.getByRole("button", { name: "Review changes" }).click()
+  await confirmPlan(page, `Add secret variables to ${editor}`, "Apply")
+  const secrets = panel.locator("#vars-secrets")
+  await expect(secrets).toContainText("E2E_SECRET", { timeout: 15_000 })
+  await expect(panel).not.toContainText(value)
+})
+
 test("a Secret's key editor hides each value until its eye is pressed", async ({ page }) => {
   await page.goto(`${project}/services/Deployment/${healthy}?tab=variables`)
   const panel = page.getByRole("tabpanel", { name: "Variables" })

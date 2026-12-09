@@ -19,6 +19,8 @@ export type RowProblem = "empty" | "invalid" | "duplicate" | "taken"
 /** Kubernetes also accepts dots and dashes, which a shell cannot read. */
 const nameRule = /^[-._a-zA-Z][-._a-zA-Z0-9]*$/
 
+export const isVariableName = (name: string) => nameRule.test(name)
+
 export function rowState(row: EnvRow): RowState {
   if (!row.was) return "added"
   if (row.removed) return "removed"
