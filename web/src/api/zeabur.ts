@@ -11362,7 +11362,7 @@ export type ProjectRecommendations = {
 }
 
 /**
- * What kind of disk a `StorageClass` gives, from its provisioner.
+ * What kind of disk a `StorageClass` gives, from its provisioner and its parameters.
  */
 export type StorageKind = (typeof StorageKind)[keyof typeof StorageKind]
 

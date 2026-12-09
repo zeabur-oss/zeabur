@@ -16,7 +16,7 @@ import { useT } from "@/i18n"
 import { Tooltip } from "@zeabur-oss/design-system/components/tooltip"
 import { engineVersion } from "@/model/database-parts"
 import { pendingDatabase } from "@/model/connect"
-import { chosenClass } from "@/model/storage"
+import { chosenClass, databaseClass } from "@/model/storage"
 import {
   createDatabase,
   engineLicence,
@@ -123,13 +123,16 @@ export function NewDatabaseDrawer({
       : (engines.find((e) => available.includes(e)) ?? "postgresql")
   const [entered, setForm] = useState<NewDatabase>(() => newDatabase(first, nodes))
   const [membersPicked, setMembersPicked] = useState(false)
+  const [classPicked, setClassPicked] = useState(false)
+  const storage = useStorage(project)
+  const members = membersPicked ? entered.members : newDatabase(entered.engine, nodes).members
   const form = {
     ...entered,
-    members: membersPicked ? entered.members : newDatabase(entered.engine, nodes).members,
+    members,
+    storageClass: classPicked ? entered.storageClass : databaseClass(storage, members),
   }
   const [tried, setTried] = useState(false)
   const step = usePlanStep(project, onClose)
-  const storage = useStorage(project)
   const connections = useNewConnections(project, pendingDatabase(form, project))
   const set = (patch: Partial<NewDatabase>) => setForm((f) => ({ ...f, ...patch }))
   const nameIssue = nameProblem(form.name, taken)
@@ -162,7 +165,11 @@ export function NewDatabaseDrawer({
               size="sm"
               value={form.engine}
               onValueChange={(engine) => {
-                setForm({ ...newDatabase(engine as Engine, nodes), name: form.name })
+                setForm({
+                  ...newDatabase(engine as Engine, nodes),
+                  name: form.name,
+                  storageClass: entered.storageClass,
+                })
                 setMembersPicked(false)
                 connections.reset()
               }}
@@ -233,7 +240,10 @@ export function NewDatabaseDrawer({
           storage={storage}
           value={form.storageClass}
           engine={replicatingEngine(form)}
-          onChange={(name) => set({ storageClass: chosenClass(storage, name) })}
+          onChange={(name) => {
+            setClassPicked(true)
+            set({ storageClass: chosenClass(storage, name) })
+          }}
         />
         <Licence engine={form.engine} />
         {form.members === 1 ? (

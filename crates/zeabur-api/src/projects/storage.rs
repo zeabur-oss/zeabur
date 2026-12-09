@@ -7,11 +7,14 @@
 //! How a class behaves comes from its provisioner [k8s-sc]: k3s's local-path provisioner keeps a
 //! volume in a directory of one node and pins it there with the PersistentVolume's node affinity
 //! [local-path]; Longhorn keeps replicas on several nodes and runs a volume's engine on the node
-//! of the pod that uses it [longhorn].
+//! of the pod that uses it [longhorn], unless its class asks for one replica with
+//! `dataLocality: strict-local`, which keeps the one replica on the engine's node
+//! [longhorn-locality].
 //!
 //! [k8s-sc]: https://kubernetes.io/docs/concepts/storage/storage-classes/
 //! [local-path]: https://github.com/rancher/local-path-provisioner/blob/master/README.md
 //! [longhorn]: https://longhorn.io/docs/1.9.0/concepts/
+//! [longhorn-locality]: https://longhorn.io/docs/1.9.0/high-availability/data-locality/
 
 use std::collections::BTreeMap;
 
@@ -36,12 +39,13 @@ const DEFAULT_CLASS: &str = "storageclass.kubernetes.io/is-default-class";
 /// The node label a local volume's node affinity names its node by.
 const HOSTNAME: &str = "kubernetes.io/hostname";
 
-/// What kind of disk a `StorageClass` gives, from its provisioner.
+/// What kind of disk a `StorageClass` gives, from its provisioner and its parameters.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum StorageKind {
     /// A directory or disk of one node (`rancher.io/local-path`, `openebs.io/local`,
-    /// `kubernetes.io/no-provisioner`): a volume stays on the node it was made on.
+    /// `kubernetes.io/no-provisioner`), or a Longhorn class with one replica and
+    /// `dataLocality: strict-local`: a volume stays on the node it was made on.
     Local,
     /// Longhorn (`driver.longhorn.io`): copies on several nodes; a volume follows its pod.
     Replicated,
@@ -50,15 +54,23 @@ pub enum StorageKind {
 }
 
 impl StorageKind {
-    fn of(provisioner: &str) -> Self {
-        match provisioner {
+    fn of(class: &StorageClass) -> Self {
+        match class.provisioner.as_str() {
             "rancher.io/local-path" | "openebs.io/local" | "kubernetes.io/no-provisioner" => {
                 Self::Local
             }
+            "driver.longhorn.io" if strict_local(class) => Self::Local,
             "driver.longhorn.io" => Self::Replicated,
             _ => Self::Other,
         }
     }
+}
+
+/// Whether a Longhorn class keeps one replica on the node that uses the volume.
+fn strict_local(class: &StorageClass) -> bool {
+    let parameter = |key| class.parameters.as_ref().and_then(|p| p.get(key));
+    parameter("numberOfReplicas").is_some_and(|n| n == "1")
+        && parameter("dataLocality").is_some_and(|l| l == "strict-local")
 }
 
 /// A `StorageClass`.
@@ -268,7 +280,7 @@ fn view(class: &StorageClass) -> StorageClassView {
     StorageClassView {
         origin: ObjectReference::complete("storage.k8s.io/v1", "StorageClass", None, &name),
         name,
-        kind: StorageKind::of(&class.provisioner),
+        kind: StorageKind::of(class),
         provisioner: class.provisioner.clone(),
         default: is_default(class),
         allow_expansion: class.allow_volume_expansion == Some(true),
@@ -333,14 +345,34 @@ mod tests {
 
     use super::*;
 
+    fn class(provisioner: &str, parameters: serde_json::Value) -> StorageClass {
+        let class = json!({"provisioner": provisioner, "parameters": parameters});
+        serde_json::from_value(class).unwrap()
+    }
+
     #[test]
     fn a_class_kind_follows_its_provisioner() {
-        assert_eq!(StorageKind::of("rancher.io/local-path"), StorageKind::Local);
+        let kind = |provisioner| StorageKind::of(&class(provisioner, json!({})));
+        assert_eq!(kind("rancher.io/local-path"), StorageKind::Local);
+        assert_eq!(kind("driver.longhorn.io"), StorageKind::Replicated);
+        assert_eq!(kind("ebs.csi.aws.com"), StorageKind::Other);
+    }
+
+    #[test]
+    fn a_longhorn_class_with_one_strict_local_replica_is_local() {
+        let longhorn = |parameters| StorageKind::of(&class("driver.longhorn.io", parameters));
         assert_eq!(
-            StorageKind::of("driver.longhorn.io"),
+            longhorn(json!({"numberOfReplicas": "1", "dataLocality": "strict-local"})),
+            StorageKind::Local
+        );
+        assert_eq!(
+            longhorn(json!({"numberOfReplicas": "1", "dataLocality": "best-effort"})),
             StorageKind::Replicated
         );
-        assert_eq!(StorageKind::of("ebs.csi.aws.com"), StorageKind::Other);
+        assert_eq!(
+            longhorn(json!({"numberOfReplicas": "3", "dataLocality": "strict-local"})),
+            StorageKind::Replicated
+        );
     }
 
     fn volume(value: serde_json::Value) -> PersistentVolume {

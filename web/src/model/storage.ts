@@ -60,7 +60,8 @@ export function placementOf(
 ): Placement | undefined {
   if (claim?.pinned === true)
     return claim.node ? { kind: "node", node: claim.node } : { kind: "pinned" }
-  if (claim?.pinned === false) return { kind: "moves" }
+  // A local Longhorn volume is not pinned by node affinity but stays with its one replica.
+  if (claim?.pinned === false && storageClass?.kind !== "local") return { kind: "moves" }
   if (storageClass?.kind === "replicated") return { kind: "moves" }
   if (storageClass?.kind !== "local") return undefined
   if (claim?.volume || podNode)
@@ -79,3 +80,17 @@ export const chosenClass = (
   storage: ProjectStorage | undefined,
   choice: string | undefined,
 ): string | undefined => (choice && choice !== defaultClass(storage)?.name ? choice : undefined)
+
+/** The class a new database's volumes go on when the person picks none. With two or more
+ * instances the engine copies the data itself, so a local class, one that can grow first; else,
+ * and with no local class, the cluster's default. */
+export function databaseClass(
+  storage: ProjectStorage | undefined,
+  members: number,
+): string | undefined {
+  if (members < 2) return undefined
+  const local = offeredClasses(storage)
+    .filter((c) => c.kind === "local")
+    .toSorted((a, b) => Number(b.allowExpansion) - Number(a.allowExpansion))
+  return chosenClass(storage, local[0]?.name)
+}
