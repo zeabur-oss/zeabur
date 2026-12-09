@@ -585,7 +585,6 @@ pub(crate) async fn apply(
                 (None, Some(uid)) => {
                     let preconditions = Preconditions {
                         uid: Some(uid.clone()),
-                        resource_version: object.resource_version.clone(),
                         ..Preconditions::default()
                     };
                     (WriteBody::Delete(preconditions), "delete")
@@ -704,10 +703,9 @@ struct Placed {
     /// The object to apply.
     body: Option<DynamicObject>,
     /// Without `body`: the uid of the object to delete, `None` when it is gone or already being
-    /// deleted.
+    /// deleted. The delete pins only the uid: a controller may write the object's status after
+    /// the plan read it, and the removal deletes the object whatever its status is.
     uid: Option<String>,
-    /// Without `body`: the `resourceVersion` of the object to delete.
-    resource_version: Option<String>,
     /// The field manager of the apply.
     field_manager: &'static str,
     /// The apply is forced: the request takes over every field it conflicts on.
@@ -718,16 +716,13 @@ impl Placed {
     /// The deletion of `found`; an object already being deleted needs no second delete.
     #[expect(clippy::disallowed_types, reason = "component objects of any kind")]
     fn deletion(target: ObjectTarget, found: Option<DynamicObject>) -> Self {
-        let (uid, resource_version) = found
+        let uid = found
             .filter(|o| o.metadata.deletion_timestamp.is_none())
-            .map_or((None, None), |o| {
-                (o.metadata.uid, o.metadata.resource_version)
-            });
+            .and_then(|o| o.metadata.uid);
         Self {
             target,
             body: None,
             uid,
-            resource_version,
             field_manager: FIELD_MANAGER,
             force: false,
         }
@@ -1238,7 +1233,6 @@ impl World {
                 target,
                 body: Some(body),
                 uid: None,
-                resource_version: None,
                 field_manager: desired.field_manager,
                 force,
             });

@@ -134,6 +134,9 @@ pub struct State {
     /// Objects whose dry run passes but whose write is refused, as `kind/name`, with
     /// kube-apiserver's answer: what changed in the cluster between the two.
     pub write_refusals: BTreeMap<String, Status>,
+    /// Dynamic objects a controller writes the status of right after each read, as `kind/name`:
+    /// every read leaves the object with the next `resourceVersion`.
+    pub status_writers: BTreeSet<String>,
     /// `ResourceQuotas` per namespace.
     pub resource_quotas: BTreeMap<String, Vec<ResourceQuota>>,
     /// ReplicaSets per namespace.
@@ -445,6 +448,27 @@ fn in_namespace<T: Serialize>(
 }
 
 impl State {
+    /// A controller writes the status of `what` (`kind/name`) when it is one of
+    /// [`State::status_writers`]: the stored object gets the next `resourceVersion`.
+    fn write_status(&mut self, what: &str, resource: &ResourceRef, name: &str) {
+        if !self.status_writers.contains(what) {
+            return;
+        }
+        let Some(stored) = self.dynamic.iter_mut().find(|o| {
+            o.types.as_ref().is_some_and(|t| t.kind == resource.kind)
+                && o.metadata.name.as_deref() == Some(name)
+        }) else {
+            return;
+        };
+        let next = stored
+            .metadata
+            .resource_version
+            .as_deref()
+            .and_then(|v| v.parse::<u64>().ok())
+            .map_or(1, |v| v.saturating_add(1));
+        stored.metadata.resource_version = Some(next.to_string());
+    }
+
     /// What admission answers a write of `what` (`kind/name`), dry run or not.
     fn refusal(&self, what: &str, dry_run: bool) -> Option<Status> {
         self.admission_refusals
@@ -1539,11 +1563,13 @@ impl Cluster for MemoryCluster {
             let Some(items) = self.list_objects(resource, namespace).await? else {
                 return Ok(None);
             };
-            items
+            let found = items
                 .into_iter()
                 .find(|o| o.metadata.name.as_deref() == Some(name))
-                .map(Some)
-                .ok_or_else(|| not_found(&format!("{} {name}", resource.key())))
+                .ok_or_else(|| not_found(&format!("{} {name}", resource.key())))?;
+            let what = format!("{}/{name}", resource.kind);
+            self.lock()?.write_status(&what, resource, name);
+            Ok(Some(found))
         })
     }
 
