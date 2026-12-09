@@ -106,11 +106,14 @@ export function storageBad(form: NewDatabase, templates: readonly AppTemplate[])
   return input !== undefined && inputProblem(input, storage) !== undefined
 }
 
-/** The versions the form offers: the template's choices, in its order, or the images here. */
+/** The versions the form offers, newest first: the template's choices, or the images here. */
 export function versionChoices(engine: Engine, templates: readonly AppTemplate[]): string[] {
   if (!TEMPLATES[engine]) return (versions[engine] ?? []).map((v) => v.label)
   const choices = templateInput(templateOf(engine, templates), "version")?.schema.enum ?? []
-  return choices.map(String)
+  return choices
+    .map(Number)
+    .toSorted((a, b) => b - a)
+    .map(String)
 }
 
 /** The member counts the form offers: the template's range, or the counts here. */

@@ -191,7 +191,7 @@ describe("a new database", () => {
   })
 
   test("PostgreSQL offers the template's versions and member counts and starts on its default", () => {
-    expect(versionChoices("postgresql", templates)).toEqual(["16", "17", "18", "19"])
+    expect(versionChoices("postgresql", templates)).toEqual(["19", "18", "17", "16"])
     expect(memberOptions("postgresql", templates)).toEqual([1, 2, 3, 4, 5])
     expect(newDatabase("postgresql", 1, templates).version).toBe("18")
   })
