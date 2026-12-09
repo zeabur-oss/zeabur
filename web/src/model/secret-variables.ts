@@ -54,12 +54,16 @@ export type SecretVariablesProblem =
   | { kind: "unread"; line: number }
   | { kind: "invalid"; name: string }
   | { kind: "taken"; name: string }
+  | { kind: "prefixed"; prefix: string }
 
-/** Why the lines cannot be added to a container that already has the variables `taken`. */
+/** Why the lines cannot be added to a container that already has the variables `taken`. A
+ * container that reads the Secret with `prefix` would see other names than the lines give. */
 export function secretVariablesProblem(
   parsed: Parsed,
   taken: ReadonlySet<string>,
+  prefix?: string,
 ): SecretVariablesProblem | undefined {
+  if (prefix) return { kind: "prefixed", prefix }
   const unread = parsed.unread[0]
   if (parsed.entries.length === 0) return { kind: "empty" }
   if (unread !== undefined) return { kind: "unread", line: unread }

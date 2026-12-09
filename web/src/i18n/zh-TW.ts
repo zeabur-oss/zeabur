@@ -2100,6 +2100,8 @@ export const zhTW: Messages = {
     `值會存進這個服務的機密變數 ${secret}。存好之後會隱藏，有權讀取機密變數的人才能顯示。`,
   "vars.addSecretLeadNew": (secret) =>
     `Zeabur 會替這個服務建立機密變數 ${secret}，把值存進去。存好之後會隱藏，有權讀取機密變數的人才能顯示。`,
+  "vars.secretPrefixed": (container, secret, prefix) =>
+    `${container} 讀取 ${secret} 時會加上前綴 ${prefix}，讀到的名稱會不一樣。請先在 YAML 移除前綴。`,
   "vars.addSecretPlan": (service) => `在 ${service} 新增機密變數`,
   "vars.dotenv": ".env 格式的環境變數",
   "vars.dotenvHint":

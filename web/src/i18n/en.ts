@@ -2285,6 +2285,8 @@ export const en = {
     `Values go in this service's secret ${secret}. After you save, they stay hidden until someone allowed to read secrets shows them.`,
   "vars.addSecretLeadNew": (secret: string) =>
     `Zeabur creates the secret ${secret} for this service and puts the values in it. After you save, they stay hidden until someone allowed to read secrets shows them.`,
+  "vars.secretPrefixed": (container: string, secret: string, prefix: string) =>
+    `${container} reads ${secret} with the prefix ${prefix}, so it would see other names. Remove the prefix in YAML first.`,
   "vars.addSecretPlan": (service: string) => `Add secret variables to ${service}`,
   "vars.dotenv": "Variables as .env",
   "vars.dotenvHint":

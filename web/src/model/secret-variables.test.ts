@@ -66,4 +66,11 @@ describe("secretVariablesProblem", () => {
   test("a name the container sets in env is refused, as env would win over the secret", () => {
     expect(problem("NOTE=a", ["NOTE"])).toEqual({ kind: "taken", name: "NOTE" })
   })
+
+  test("a container that reads the Secret with a prefix is refused, as it would see other names", () => {
+    expect(secretVariablesProblem(parseDotenv("API_KEY=a"), new Set(), "APP_")).toEqual({
+      kind: "prefixed",
+      prefix: "APP_",
+    })
+  })
 })

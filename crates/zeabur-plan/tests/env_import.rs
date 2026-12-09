@@ -113,4 +113,19 @@ mod tests {
         let error = planned(vec![import()]).unwrap_err();
         assert_eq!(error.code, "unknown_object");
     }
+
+    #[test]
+    fn a_config_map_of_the_same_name_is_not_the_secret() {
+        let config_map = Change::Create {
+            object: json!({
+                "apiVersion": "v1",
+                "kind": "ConfigMap",
+                "metadata": {"name": "web-env"},
+            }),
+            yaml: None,
+            generate: BTreeMap::new(),
+        };
+        let error = planned(vec![import(), config_map]).unwrap_err();
+        assert_eq!(error.code, "unknown_object");
+    }
 }

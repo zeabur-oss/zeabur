@@ -97,19 +97,19 @@ function AddSecretDrawer({
   exists: boolean
   onClose: () => void
 }) {
+  const own = ownSecret(service.name)
+  const target = useTarget(service, own)
+  const { containers, container } = target
   const t = useT()
   const step = usePlanStep(project, onClose)
-  const containers = service.containers
-  const [container, setContainer] = useState(containers[0]?.name ?? "")
   const [text, setText] = useState("")
   const [tried, setTried] = useState(false)
-  const own = ownSecret(service.name)
   const parsed = parseDotenv(text)
-  const current = containers.find((c) => c.name === container)
-  const taken = new Set(current?.env.map((e) => e.name) ?? [])
-  const problem = problemText(t, secretVariablesProblem(parsed, taken))
-  const imported =
-    current?.importedEnv.some((i) => i.source.kind === "Secret" && i.source.name === own) ?? false
+  const problem = problemText(
+    t,
+    { container, secret: own },
+    secretVariablesProblem(parsed, target.taken, target.prefix),
+  )
   const review = () => {
     setTried(true)
     if (problem) return
@@ -119,7 +119,7 @@ function AddSecretDrawer({
         workload: { kind: service.kind, name: service.name },
         container,
         exists,
-        imported,
+        imported: target.imported,
         values: Object.fromEntries(parsed.entries.map((e) => [e.name, e.value])),
       }),
     })
@@ -139,7 +139,7 @@ function AddSecretDrawer({
               size="sm"
               translate="no"
               value={container}
-              onValueChange={setContainer}
+              onValueChange={target.setContainer}
               items={containers.map((c) => ({ value: c.name, label: c.name }))}
             />
           </FormField>
@@ -164,7 +164,11 @@ function AddSecretDrawer({
   )
 }
 
-function problemText(t: Translate, problem: SecretVariablesProblem | undefined) {
+function problemText(
+  t: Translate,
+  where: { container: string; secret: string },
+  problem: SecretVariablesProblem | undefined,
+) {
   switch (problem?.kind) {
     case undefined:
       return undefined
@@ -176,5 +180,26 @@ function problemText(t: Translate, problem: SecretVariablesProblem | undefined) 
       return `${problem.name}${t("common.colon")}${t("vars.problem.invalid")}`
     case "taken":
       return t("useShared.exists", problem.name)
+    case "prefixed":
+      return t("vars.secretPrefixed", where.container, where.secret, problem.prefix)
+  }
+}
+
+/** The regular container the variables go to (the planner imports into those only), the names
+ * it already sets in `env`, and how it reads the Secret `own`. */
+function useTarget(service: Service, own: string) {
+  const containers = service.containers.filter((c) => !c.init)
+  const [container, setContainer] = useState(containers[0]?.name ?? "")
+  const current = containers.find((c) => c.name === container)
+  const reads = current?.importedEnv.find(
+    (i) => i.source.kind === "Secret" && i.source.name === own,
+  )
+  return {
+    containers,
+    container,
+    setContainer,
+    taken: new Set(current?.env.map((e) => e.name)),
+    imported: reads !== undefined,
+    prefix: reads?.prefix ?? undefined,
   }
 }

@@ -2089,6 +2089,8 @@ export const zhCN: Messages = {
     `值会存入这个服务的机密变量 ${secret}。保存后会隐藏，有权读取机密变量的人才能显示。`,
   "vars.addSecretLeadNew": (secret) =>
     `Zeabur 会为这个服务创建机密变量 ${secret}，并把值存进去。保存后会隐藏，有权读取机密变量的人才能显示。`,
+  "vars.secretPrefixed": (container, secret, prefix) =>
+    `${container} 读取 ${secret} 时会加上前缀 ${prefix}，读到的名称会不一样。请先在 YAML 中移除前缀。`,
   "vars.addSecretPlan": (service) => `在 ${service} 添加机密变量`,
   "vars.dotenv": ".env 格式的环境变量",
   "vars.dotenvHint":

@@ -8,7 +8,7 @@
 //! [`Change::Env`]: crate::Change::Env
 //! [env-from]: https://kubernetes.io/docs/tasks/inject-data-application/distribute-credentials-secure/#configure-all-key-value-pairs-in-a-secret-as-container-environment-variables
 
-use k8s_openapi::api::core::v1::EnvFromSource;
+use k8s_openapi::api::core::v1::{ConfigMap, EnvFromSource, Secret};
 use serde_json::json;
 
 use crate::change::{DataKind, EnvImportChange};
@@ -95,14 +95,13 @@ impl Planner<'_> {
         let named = |meta: &k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta| {
             meta.name.as_deref() == Some(name)
         };
-        let kind_name = match kind {
-            DataKind::ConfigMap => "ConfigMap",
-            DataKind::Secret => "Secret",
-        };
-        let requested = self.requested.iter().any(|object| {
-            object.get("apiVersion").and_then(|v| v.as_str()) == Some("v1")
-                && object.get("kind").and_then(|v| v.as_str()) == Some(kind_name)
-                && object.pointer("/metadata/name").and_then(|v| v.as_str()) == Some(name)
+        // k8s-openapi refuses an object of another apiVersion or kind.
+        let requested = self.requested.iter().any(|object| match kind {
+            DataKind::ConfigMap => serde_json::from_value::<ConfigMap>(object.clone())
+                .is_ok_and(|c| named(&c.metadata)),
+            DataKind::Secret => {
+                serde_json::from_value::<Secret>(object.clone()).is_ok_and(|s| named(&s.metadata))
+            }
         });
         requested
             || match kind {
