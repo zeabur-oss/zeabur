@@ -6,8 +6,8 @@ use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use serde::Deserialize;
 use serde_json::{Value, from_value, json, to_value};
 use zeabur_graph::{
-    OwnerGraph, Snapshot, Workload, attribution, classify, deployment_stage, env, env_from,
-    is_machinery_secret, mounts, pods_of, port_protocol, project, provenance, workloads,
+    OtherObject, OwnerGraph, Snapshot, Workload, attribution, classify, deployment_stage, env,
+    env_from, is_machinery_secret, mounts, pods_of, port_protocol, project, provenance, workloads,
 };
 use zeabur_test_support::fixtures::{Fixture, FixtureOp, NoParams, run_op};
 
@@ -40,12 +40,13 @@ pub(crate) fn run(fixture: &Fixture) -> Result<Value, String> {
 /// The namespace of the cases whose operation takes none.
 const DEMO: &str = "demo";
 
-/// Builds the snapshot a cluster reader would: every input object typed by its kind, and
-/// Secrets stripped to metadata and type.
+/// Builds the snapshot a cluster reader would: every input object typed by its kind, Secrets
+/// stripped to metadata and type, and objects of an API group the snapshot has no list for by
+/// metadata alone.
 ///
 /// # Errors
 ///
-/// When an object does not parse or is of a kind the snapshot does not hold.
+/// When an object does not parse or is a core kind the snapshot does not hold.
 pub(crate) fn snapshot(input: &[Value], namespace: &str) -> Result<Snapshot, String> {
     let mut snapshot = Snapshot {
         namespace: namespace.to_owned(),
@@ -53,9 +54,18 @@ pub(crate) fn snapshot(input: &[Value], namespace: &str) -> Result<Snapshot, Str
     };
     for object in input {
         let known = snapshot.insert(object.clone()).map_err(|e| e.to_string())?;
-        if !known {
+        let api_version = object["apiVersion"].as_str().unwrap_or_default();
+        if known {
+            continue;
+        }
+        if !api_version.contains('/') {
             return Err(format!("unsupported kind {}", object["kind"]));
         }
+        snapshot.others.push(OtherObject {
+            api_version: api_version.to_owned(),
+            kind: object["kind"].as_str().unwrap_or_default().to_owned(),
+            metadata: from_value(object["metadata"].clone()).map_err(|e| e.to_string())?,
+        });
     }
     Ok(snapshot)
 }

@@ -1,0 +1,4 @@
+description: An object owned by a claim of a StatefulSet's claim template belongs to the StatefulSet, one owned by a claim a Deployment mounts belongs to the Deployment, and one owned by a claim no workload uses is an orphan.
+operation: graph.attribution
+params:
+  namespace: demo

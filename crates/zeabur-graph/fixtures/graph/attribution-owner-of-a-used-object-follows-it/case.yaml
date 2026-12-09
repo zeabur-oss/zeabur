@@ -1,0 +1,4 @@
+description: The ExternalSecret that owns a Secret a Deployment reads belongs to the Deployment, and so does another Secret it owns; a database that owns a Secret the Deployment reads stays apart, and an ExternalSecret whose Secret nobody reads is an orphan.
+operation: graph.attribution
+params:
+  namespace: demo

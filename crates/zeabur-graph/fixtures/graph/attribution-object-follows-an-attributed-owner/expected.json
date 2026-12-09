@@ -1,0 +1,11 @@
+{
+  "objects": {
+    "PersistentVolumeClaim/data-redis-0": { "ownership": "owned", "owners": [{ "kind": "StatefulSet", "name": "redis" }] },
+    "Restore.k8up.io/data-redis-0-restore-20261208-090503": { "ownership": "owned", "owners": [{ "kind": "StatefulSet", "name": "redis" }] },
+    "PersistentVolumeClaim/uploads": { "ownership": "owned", "owners": [{ "kind": "Deployment", "name": "app" }] },
+    "Restore.k8up.io/uploads-restore-20261208-090503": { "ownership": "owned", "owners": [{ "kind": "Deployment", "name": "app" }] },
+    "PersistentVolumeClaim/old": { "ownership": "orphan", "owners": [] },
+    "Restore.k8up.io/old-restore-20261208-090503": { "ownership": "orphan", "owners": [] }
+  },
+  "workloads": [{ "kind": "Deployment", "name": "app" }, { "kind": "StatefulSet", "name": "redis" }]
+}

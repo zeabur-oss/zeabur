@@ -1,6 +1,6 @@
 //! Which workloads each resource belongs to.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use k8s_openapi::api::apps::v1::StatefulSet;
 use k8s_openapi::api::autoscaling::v2::HorizontalPodAutoscaler;
@@ -60,8 +60,9 @@ pub fn is_machinery_secret(secret: &Secret) -> bool {
 /// (also as projected volume sources), `imagePullSecrets`, the PVCs a StatefulSet's claim
 /// templates created, the Services and `PodDisruptionBudgets` whose selector matches a workload's
 /// pod labels, the Ingresses routing to those Services, the `HorizontalPodAutoscalers` whose
-/// `scaleTargetRef` names a workload, and every object whose owner references lead to a
-/// workload ([`OwnerGraph`]).
+/// `scaleTargetRef` names a workload, and what owner references carry ([`OwnerGraph`]): the
+/// owners of the objects a workload uses, and the objects whose owners are workloads or belong to
+/// one.
 #[must_use]
 pub fn relations(snapshot: &Snapshot) -> Vec<Relation> {
     relations_of(snapshot, &workloads(snapshot), &OwnerGraph::new(snapshot))
@@ -526,29 +527,79 @@ fn budget_relations(all: &[Workload<'_>], budget: &PodDisruptionBudget, out: &mu
     );
 }
 
-/// Every object whose owner references lead to a workload belongs to the nearest one.
+/// The relations owner references carry, by two rules:
+///
+/// 1. The top of the owner chain of an object a workload uses belongs to that workload, unless the
+///    top is a workload, has one below it or is a database. An External Secrets `ExternalSecret`
+///    that writes the Secret a service reads goes with the service.
+/// 2. An object belongs to the workloads of its nearest owner that is a workload or belongs to one,
+///    such as a K8up `Restore` that a claim owns.
 fn owner_relations(all: &[Workload<'_>], graph: &OwnerGraph, out: &mut Vec<Relation>) {
     let by_key: BTreeMap<ObjectKey, WorkloadRef> = all
         .iter()
         .map(|workload| (workload.key(), workload.reference()))
         .collect();
+    let placed: BTreeSet<ObjectKey> = by_key.keys().map(|key| graph.root(key).clone()).collect();
+    let mut nodes: BTreeMap<LocalObjectRef, Vec<&ObjectKey>> = BTreeMap::new();
+    for key in graph.nodes() {
+        nodes.entry(local(key)).or_default().push(key);
+    }
+    let mut used: BTreeMap<&ObjectKey, Vec<WorkloadRef>> = BTreeMap::new();
+    for relation in out.iter() {
+        for &key in nodes.get(&relation.object).into_iter().flatten() {
+            used.entry(key).or_default().push(relation.workload.clone());
+        }
+    }
+    let mut found = Vec::new();
+    for (&key, workloads) in &used {
+        let top = graph.root(key);
+        if top == key || placed.contains(top) || graph.database(top).is_some() {
+            continue;
+        }
+        found.extend(
+            workloads
+                .iter()
+                .map(|workload| (workload.clone(), top, key)),
+        );
+    }
+    for (workload, top, _) in &found {
+        used.entry(top).or_default().push(workload.clone());
+    }
     for key in graph.dependents() {
         if by_key.contains_key(key) {
             continue;
         }
-        if let Some(workload) = graph
-            .owners(key)
-            .into_iter()
-            .find_map(|owner| by_key.get(owner))
-        {
-            out.push(relation(
-                workload,
-                LocalObjectRef::new(&key.group, &key.kind, &key.name),
-                RelationKind::Owner,
-                ObjectReference::field(&key.kind, &key.name, "metadata.ownerReferences".to_owned()),
-            ));
+        let nearest = graph.owners(key).into_iter().find_map(|owner| {
+            by_key
+                .get(owner)
+                .map(std::slice::from_ref)
+                .or_else(|| used.get(owner).map(Vec::as_slice))
+        });
+        for workload in nearest.into_iter().flatten() {
+            out.push(owner_relation(workload, key, key));
         }
     }
+    for (workload, top, key) in &found {
+        out.push(owner_relation(workload, top, key));
+    }
+}
+
+/// `workload` to `object`, through the owner references of `named`.
+fn owner_relation(workload: &WorkloadRef, object: &ObjectKey, named: &ObjectKey) -> Relation {
+    relation(
+        workload,
+        local(object),
+        RelationKind::Owner,
+        ObjectReference::field(
+            &named.kind,
+            &named.name,
+            "metadata.ownerReferences".to_owned(),
+        ),
+    )
+}
+
+fn local(key: &ObjectKey) -> LocalObjectRef {
+    LocalObjectRef::new(&key.group, &key.kind, &key.name)
 }
 
 /// The Services an Ingress routes to, with the field path naming each.

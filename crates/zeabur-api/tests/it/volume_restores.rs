@@ -1,6 +1,6 @@
 //! Restoring a volume from its K8up backups: only the snapshots of the claim are offered, a
 //! restore carries the backup's backend and Pod security, into a new claim like the claim or into
-//! the claim itself.
+//! the claim itself, and is owned by the claim.
 
 #[cfg(test)]
 mod tests {
@@ -82,7 +82,7 @@ mod tests {
                     }))
                     .unwrap()],
                     persistent_volume_claims: vec![serde_json::from_value(json!({
-                        "metadata": {"name": "data", "namespace": "shop"},
+                        "metadata": {"name": "data", "namespace": "shop", "uid": "uid-data"},
                         "spec": {"accessModes": ["ReadWriteOnce"], "storageClassName": "fast",
                                  "resources": {"requests": {"storage": "5Gi"}}}
                     }))
@@ -301,6 +301,11 @@ mod tests {
             json!({"folder": {"claimName": "data"}})
         );
         assert_eq!(restore["spec"]["delete"], true);
+        assert_eq!(
+            restore["metadata"]["ownerReferences"],
+            json!([{"apiVersion": "v1", "kind": "PersistentVolumeClaim", "name": "data",
+                    "uid": "uid-data", "controller": true}])
+        );
     }
 
     #[tokio::test]

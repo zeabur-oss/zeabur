@@ -343,7 +343,8 @@ pub enum RelationKind {
     Route,
     /// A `HorizontalPodAutoscaler`'s `scaleTargetRef` names the workload.
     ScaleTarget,
-    /// The workload is the object's controller, or its controller's, up the owner references.
+    /// Through owner references: the object's nearest owner is the workload or belongs to it, or
+    /// the object is the top owner of one the workload uses.
     Owner,
 }
 
