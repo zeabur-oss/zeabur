@@ -43,6 +43,7 @@ mod tests {
         "traefik",
         "velero",
         "victoria-logs",
+        "victoria-metrics",
         "victoria-metrics-operator",
     ];
 
@@ -2175,9 +2176,9 @@ mod tests {
         assert_eq!(installation.get("unstarted"), None, "{installation}");
     }
 
-    /// Zeabur's NetworkPolicy for VictoriaLogs as this Zeabur writes it, or with another digest.
-    fn proxy_logs(digest: Option<&str>) -> Value {
-        let objects = zeabur_catalog::zeabur::objects("victoria-logs", "zeabur").unwrap();
+    /// Zeabur's alert rules for VictoriaMetrics as this Zeabur writes them, or with another digest.
+    fn rules(digest: Option<&str>) -> Value {
+        let objects = zeabur_catalog::zeabur::objects("victoria-metrics", "zeabur").unwrap();
         let mut policy = serde_json::to_value(&objects[0]).unwrap();
         if let Some(digest) = digest {
             policy["metadata"]["annotations"]["catalog.zeabur.com/source-digest"] = json!(digest);
@@ -2185,8 +2186,8 @@ mod tests {
         policy
     }
 
-    /// VictoriaLogs on the capabilities page, and the state of its step of Zeabur's objects.
-    async fn logs(app: &Router) -> (Value, Value) {
+    /// VictoriaMetrics on the capabilities page, and the state of its step of Zeabur's objects.
+    async fn metrics(app: &Router) -> (Value, Value) {
         let (status, list) = send(app, "GET", "/api/v1/cluster/capabilities", None).await;
         assert_eq!(status, StatusCode::OK, "{list}");
         let installation = list["items"]
@@ -2194,10 +2195,10 @@ mod tests {
             .unwrap()
             .iter()
             .flat_map(|c| c["installations"].as_array().unwrap())
-            .find(|i| i["component"] == "victoria-logs")
+            .find(|i| i["component"] == "victoria-metrics")
             .cloned()
             .unwrap();
-        let (status, plan) = call_for(app, "victoria-logs", "plan", "install", "0.7.4").await;
+        let (status, plan) = call_for(app, "victoria-metrics", "plan", "install", "0.7.4").await;
         assert_eq!(status, StatusCode::OK, "{plan}");
         let step = plan["steps"]
             .as_array()
@@ -2216,19 +2217,23 @@ mod tests {
         cluster.update(|s| {
             s.facts
                 .crds
-                .insert("vlsingles.operator.victoriametrics.com".to_owned());
+                .insert("vmsingles.operator.victoriametrics.com".to_owned());
+            s.served.push(ServedResource {
+                version: "v1beta1".to_owned(),
+                ..served("operator.victoriametrics.com", "vmrules", "VMRule", true)
+            });
         });
-        let (installation, step) = logs(&app).await;
+        let (installation, step) = metrics(&app).await;
         assert_eq!(installation.get("outdated"), None, "{installation}");
         assert_eq!(step, "pending");
 
-        put(&cluster, proxy_logs(None));
-        let (installation, step) = logs(&app).await;
+        put(&cluster, rules(None));
+        let (installation, step) = metrics(&app).await;
         assert_eq!(installation.get("outdated"), None, "{installation}");
         assert_ne!(step, "pending");
 
-        put(&cluster, proxy_logs(Some("older")));
-        let (installation, step) = logs(&app).await;
+        put(&cluster, rules(Some("older")));
+        let (installation, step) = metrics(&app).await;
         assert_eq!(installation["outdated"], true, "{installation}");
         assert_eq!(step, "pending");
     }

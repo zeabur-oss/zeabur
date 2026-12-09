@@ -242,7 +242,7 @@ tools 副本默认最多运行 30 分钟。最后一个终端关闭时，Zeabur 
 
 启用 Zeabur Proxy 后，用量历史改由 Proxy 读取默认的 metrics store。用户必须在该 Namespace 中拥有 `get metrics.proxy.zeabur.com` 权限，每次查询也会添加 VictoriaMetrics 的 `extra_label=namespace=<Namespace>`，因此只能获取这个 Namespace 的 series。Proxy 只开放查询、范围查询、series、label 名称和 label 值这几个 API，拒绝导出、federate 和 TSDB 状态请求。
 
-启用 Zeabur Proxy 后（chart 默认关闭，安装了 VictoriaLogs 或 VictoriaMetrics 时用 `proxy.enabled` 开启；未安装 VictoriaLogs 时，把 `proxy.logs.enabled` 设为 false，Proxy 只提供用量历史），用户必须在该 Namespace 中拥有 `get logs.proxy.zeabur.com` 权限，才能读取这个 Namespace 的历史日志，查询也仅限于这个 Namespace。如果能直接连接 VictoriaLogs 本身，就能绕过这层检查，需要单独限制。
+启用 Zeabur Proxy 后（chart 默认关闭，安装了 VictoriaLogs 或 VictoriaMetrics 时用 `proxy.enabled` 开启；未安装 VictoriaLogs 时，把 `proxy.logs.enabled` 设为 false，Proxy 只提供用量历史），用户必须在该 Namespace 中拥有 `get logs.proxy.zeabur.com` 权限，才能读取这个 Namespace 的历史日志，查询也仅限于这个 Namespace。如果能直接连接 VictoriaLogs 本身，就能绕过这层检查。Zeabur Catalog 安装的 VictoriaLogs store 和 metrics store 一样，**缺少的设置**会提供 NetworkPolicy，应用后只有 store 自己的采集器和 vmagent、Zeabur 开源版和 Zeabur Proxy 能连接。没有 Zeabur Proxy 时，集群中的 Zeabur 开源版会为每位用户检查 store 的 Service 的 `get services/proxy` 权限，再直接连接 Service 地址读取。
 
 ## 机密的加密与访问记录
 

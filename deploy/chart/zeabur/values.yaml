@@ -140,9 +140,9 @@ metricsStore:
   everyoneReads: true
 
 # The log store log history is read from when Zeabur has no Zeabur Proxy (proxy.enabled off): a
-# Service port serving VictoriaLogs' HTTP API, namespace/name:port. Zeabur reads it through the
-# Kubernetes API as the person, who needs `get` on `services/proxy` for it, which is reading every
-# project's logs. Empty: where Zeabur Catalog installs VictoriaLogs
+# Service port serving VictoriaLogs' HTTP API, namespace/name:port. Zeabur reads it at its Service
+# address after checking that the person may `get` its `services/proxy`, which is reading every
+# project's logs; with a port name instead of a number, it reads through that proxy. Empty: where Zeabur Catalog installs VictoriaLogs
 # (observability/vlsingle-victoria-logs:9428).
 logsStore:
   service: ""

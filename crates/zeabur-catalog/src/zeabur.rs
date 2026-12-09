@@ -1,9 +1,8 @@
 //! The objects Zeabur adds when it installs a component.
 //!
-//! These are the alert rules of its notifications with VictoriaMetrics, and Zeabur Proxy's
-//! access to the log store with VictoriaLogs. They ship with the Zeabur version that reads them,
-//! not with the catalog. [`engine::steps_of`] adds them as a last step of the component, and
-//! `zeaburctl components export` prints them.
+//! These are the alert rules of its notifications with VictoriaMetrics. They ship with the Zeabur
+//! version that reads them, not with the catalog. [`engine::steps_of`] adds them as a last step of
+//! the component, and `zeaburctl components export` prints them.
 //!
 //! [`engine::steps_of`]: crate::engine::steps_of
 
@@ -24,13 +23,10 @@ const FILE_NAMESPACE: &str = "zeabur";
 const NAMESPACE_NAME: &str = "kubernetes.io/metadata.name";
 
 /// Each component with Zeabur's objects, and the file that holds them.
-const FILES: [(&str, &str); 2] = [
-    (
-        "victoria-metrics",
-        include_str!("../zeabur/notification-rules.yaml"),
-    ),
-    ("victoria-logs", include_str!("../zeabur/proxy-logs.yaml")),
-];
+const FILES: [(&str, &str); 1] = [(
+    "victoria-metrics",
+    include_str!("../zeabur/notification-rules.yaml"),
+)];
 
 /// The file of `component`'s objects.
 fn file(component: &str) -> Option<&'static str> {
@@ -180,21 +176,6 @@ mod tests {
                 assert!(!crate::engine::holds(&desired, &older), "{component}");
             }
         }
-    }
-
-    #[test]
-    fn the_proxy_policy_admits_zeaburs_namespace() {
-        let objects = objects("victoria-logs", "platform").unwrap();
-        let policy = serde_json::to_value(&objects[0]).unwrap();
-        let from = &policy["spec"]["ingress"][0]["from"][0];
-        assert_eq!(
-            from["namespaceSelector"]["matchLabels"][NAMESPACE_NAME],
-            "platform"
-        );
-        assert_eq!(
-            from["podSelector"]["matchLabels"]["app.kubernetes.io/name"],
-            "zeabur-proxy"
-        );
     }
 
     #[test]

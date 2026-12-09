@@ -29,4 +29,6 @@ install victoria-logs observability
 # The log store and its collector report operational once they are up.
 kubectl -n observability wait vlsingle/victoria-logs --for=jsonpath='{.status.updateStatus}'=operational --timeout=300s
 kubectl -n observability wait vlagent/collector --for=jsonpath='{.status.updateStatus}'=operational --timeout=300s
+# The policy Zeabur suggests for the log store, as a cluster admin applies it from the cluster page.
+cargo run -q --locked -p zeabur-model --example store-policy -- zeabur-log-store zeabur | kubectl apply -f -
 ./scripts/e2e-proxy.sh

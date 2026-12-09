@@ -11,9 +11,11 @@
 //!   in the project's namespace, and reads that namespace's lines only. Developers and anyone with
 //!   Kubernetes' `view` have that right (the chart's `zeabur-proxy-logs-reader`), the same people
 //!   who may read the pods' logs (`pods/log`); Viewers do not.
-//! - Otherwise, through kube-apiserver's service proxy as the person, so the right that decides is
-//!   `get` on `services/proxy` for the log store's Service. That is the right to read every
-//!   project's logs, which only people who may see the whole cluster should have.
+//! - Otherwise, as the person, so the right that decides is `get` on `services/proxy` for the log
+//!   store's Service. That is the right to read every project's logs, which only people who may see
+//!   the whole cluster should have. Zeabur in the cluster reads the store at its Service's address
+//!   after asking kube-apiserver whether the person has that right (`crate::settings::store_text`);
+//!   Zeabur on a person's computer reads through kube-apiserver's service proxy.
 
 use axum::extract::{RawQuery, State};
 use serde::{Deserialize, Serialize};
@@ -267,10 +269,11 @@ pub(crate) async fn history(
         start,
         params.limit,
     );
+    // The log store is the chart's setting, never one chosen in Settings.
     let direct = Source::Store(StoreRead {
         cluster: cluster.as_ref(),
         service: store,
-        direct: None,
+        direct: state.store_http.as_deref(),
     });
     let through_proxy = match (&state.zeabur_proxy, &handoff) {
         (Some(proxy), Some(handoff)) => Some(Source::Proxy(

@@ -242,7 +242,7 @@ Zeabur Catalog 裝的 VictoriaMetrics store 在加上 NetworkPolicy 之前，任
 
 Zeabur Proxy 啟用後，用量歷史改由 Proxy 讀取預設的 metrics store。使用者要能在該 Namespace `get metrics.proxy.zeabur.com`，每個查詢也會加上 VictoriaMetrics 的 `extra_label=namespace=<Namespace>`，所以只拿得到這個 Namespace 的 series。Proxy 只開放查詢、範圍查詢、series、label 名稱和 label 值這幾個 API，匯出、federate 和 TSDB 狀態都拒絕。
 
-Zeabur Proxy 啟用後（chart 預設關閉，裝了 VictoriaLogs 或 VictoriaMetrics 時用 `proxy.enabled` 打開；沒裝 VictoriaLogs 時，把 `proxy.logs.enabled` 設為 false，Proxy 只提供用量歷史），使用者要能在該 Namespace `get logs.proxy.zeabur.com`，才讀得到這個 Namespace 的歷史日誌，查詢也只限於這個 Namespace。VictoriaLogs 本身如果能直接連線，就能繞過這層檢查，要另外限制。
+Zeabur Proxy 啟用後（chart 預設關閉，裝了 VictoriaLogs 或 VictoriaMetrics 時用 `proxy.enabled` 打開；沒裝 VictoriaLogs 時，把 `proxy.logs.enabled` 設為 false，Proxy 只提供用量歷史），使用者要能在該 Namespace `get logs.proxy.zeabur.com`，才讀得到這個 Namespace 的歷史日誌，查詢也只限於這個 Namespace。VictoriaLogs 本身如果能直接連線，就能繞過這層檢查。Zeabur Catalog 裝的 VictoriaLogs store 和 metrics store 一樣，**缺少的設定**會提供 NetworkPolicy，套用後只有 store 自己的收集器和 vmagent、Zeabur 開源版和 Zeabur Proxy 能連線。沒有 Zeabur Proxy 時，叢集裡的 Zeabur 開源版會替每位使用者檢查 store 的 Service 的 `get services/proxy` 權限，再直接連到 Service 位址讀取。
 
 ## 機密的加密與存取紀錄
 

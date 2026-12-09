@@ -1,4 +1,4 @@
-//! The cluster suggestion that fences a store from Zeabur Catalog, and its plan, against an
+//! The cluster suggestions that fence the stores from Zeabur Catalog, and its plan, against an
 //! in-memory cluster.
 
 #[cfg(test)]
@@ -25,9 +25,13 @@ mod tests {
                 username: "alice".to_owned(),
                 groups: vec![],
             },
-            dynamic: vec![object(json!({"apiVersion": "v1", "kind": "Service",
-                "metadata": {"name": "vmsingle-vm-victoria-metrics-k8s-stack",
-                             "namespace": "observability"}}))],
+            dynamic: vec![
+                object(json!({"apiVersion": "v1", "kind": "Service",
+                    "metadata": {"name": "vmsingle-vm-victoria-metrics-k8s-stack",
+                                 "namespace": "observability"}})),
+                object(json!({"apiVersion": "v1", "kind": "Service",
+                    "metadata": {"name": "vlsingle-victoria-logs", "namespace": "observability"}})),
+            ],
             ..State::default()
         })
     }
@@ -39,11 +43,11 @@ mod tests {
         }
     }
 
-    fn open(gaps: &Value) -> Option<Value> {
+    fn open(gaps: &Value, fence: &str) -> Option<Value> {
         gaps["items"]
             .as_array()?
             .iter()
-            .find(|g| g["rule"] == "store-open")
+            .find(|g| g["rule"] == "store-open" && g["fix"]["params"]["fence"] == fence)
             .cloned()
     }
 
@@ -53,14 +57,15 @@ mod tests {
         let router = TestApi::new(&cluster).with_settings(in_cluster()).router();
         let (status, gaps) = send(&router, "GET", "/api/v1/cluster/gaps", None).await;
         assert_eq!(status, StatusCode::OK, "{gaps}");
-        let gap = open(&gaps).expect("the store is installed and open");
+        let gap = open(&gaps, "zeabur-metrics-store").expect("the store is installed and open");
         assert_eq!(gap["severity"], "warning");
         assert_eq!(
             gap["subject"]["name"],
             "vmsingle-vm-victoria-metrics-k8s-stack"
         );
         assert_eq!(gap["fix"]["id"], "networkPolicy.fenceStore");
-        assert_eq!(gap["fix"]["params"]["fence"], "zeabur-metrics-store");
+        let logs = open(&gaps, "zeabur-log-store").expect("the log store is open too");
+        assert_eq!(logs["subject"]["name"], "vlsingle-victoria-logs");
 
         let (status, plan) = send(&router, "POST", PLAN, None).await;
         assert_eq!(status, StatusCode::OK, "{plan}");
@@ -101,7 +106,8 @@ mod tests {
                 "metadata": {"name": "zeabur-metrics-store", "namespace": "observability"}})));
         });
         let (_, gaps) = send(&router, "GET", "/api/v1/cluster/gaps", None).await;
-        assert_eq!(open(&gaps), None);
+        assert_eq!(open(&gaps, "zeabur-metrics-store"), None);
+        assert!(open(&gaps, "zeabur-log-store").is_some());
     }
 
     #[tokio::test]
@@ -109,7 +115,7 @@ mod tests {
         let cluster = cluster();
         let router = TestApi::new(&cluster).router();
         let (_, gaps) = send(&router, "GET", "/api/v1/cluster/gaps", None).await;
-        assert_eq!(open(&gaps), None);
+        assert_eq!(open(&gaps, "zeabur-metrics-store"), None);
         let (status, problem) = send(&router, "POST", PLAN, None).await;
         assert_eq!(status, StatusCode::BAD_REQUEST, "{problem}");
     }
