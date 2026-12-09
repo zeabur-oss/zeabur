@@ -1,0 +1,12 @@
+{
+  "objects": {
+    "ExternalSecret.external-secrets.io/db": { "ownership": "owned", "owners": [{ "kind": "Deployment", "name": "web" }] },
+    "Secret/db": { "ownership": "owned", "owners": [{ "kind": "Deployment", "name": "web" }] },
+    "Secret/db-rotated": { "ownership": "owned", "owners": [{ "kind": "Deployment", "name": "web" }] },
+    "Cluster.postgresql.cnpg.io/pg": { "ownership": "orphan", "owners": [] },
+    "Secret/pg-app": { "ownership": "owned", "owners": [{ "kind": "Deployment", "name": "web" }] },
+    "ExternalSecret.external-secrets.io/unused": { "ownership": "orphan", "owners": [] },
+    "Secret/unused": { "ownership": "orphan", "owners": [] }
+  },
+  "workloads": [{ "kind": "Deployment", "name": "web" }]
+}

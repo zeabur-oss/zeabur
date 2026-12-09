@@ -51,8 +51,9 @@ pub mod crd;
 
 use std::collections::BTreeMap;
 
-use k8s_openapi::api::core::v1::{LocalObjectReference, PodSecurityContext};
-use k8s_openapi::apimachinery::pkg::apis::meta::v1::{LabelSelector, ObjectMeta};
+use k8s_openapi::Resource as _;
+use k8s_openapi::api::core::v1::{LocalObjectReference, PersistentVolumeClaim, PodSecurityContext};
+use k8s_openapi::apimachinery::pkg::apis::meta::v1::{LabelSelector, ObjectMeta, OwnerReference};
 use k8s_openapi::jiff::Timestamp;
 #[expect(
     clippy::disallowed_types,
@@ -701,7 +702,8 @@ pub enum RestoreInto<'a> {
 }
 
 /// A `Restore` named `name` of `snapshot` of `claim`, with `schedule`'s backend and Pod security,
-/// labelled for `claim`.
+/// labelled for `claim` and owned by it, so that it goes with the claim in the project and is
+/// deleted with it.
 ///
 /// Edge: the `Restore` as JSON, the object of a `create` change.
 ///
@@ -714,12 +716,21 @@ pub enum RestoreInto<'a> {
 )]
 pub fn restore(
     schedule: &K8upSchedule,
-    claim: &str,
+    claim: &PersistentVolumeClaim,
     name: &str,
     snapshot: &str,
     into: RestoreInto<'_>,
 ) -> Result<Value, serde_json::Error> {
     let inherited = Inherited::of(schedule);
+    let owner = OwnerReference {
+        api_version: PersistentVolumeClaim::API_VERSION.to_owned(),
+        kind: PersistentVolumeClaim::KIND.to_owned(),
+        name: claim.metadata.name.clone().unwrap_or_default(),
+        uid: claim.metadata.uid.clone().unwrap_or_default(),
+        controller: Some(true),
+        block_owner_deletion: None,
+    };
+    let claim = owner.name.as_str();
     let (target, delete, annotations) = match into {
         RestoreInto::NewClaim(target) => (target, None, None),
         RestoreInto::Claim { replicas } => (
@@ -739,6 +750,7 @@ pub fn restore(
                 claim.to_owned(),
             )])),
             annotations,
+            owner_references: Some(vec![owner.clone()]),
             ..ObjectMeta::default()
         },
         spec: RestoreSpec {
@@ -884,18 +896,17 @@ mod tests {
             })
         );
         assert_eq!(pod_config(&parsed).as_deref(), Some("pod-config"));
+        let uploads: PersistentVolumeClaim =
+            serde_json::from_value(json!({"metadata": {"name": "uploads", "uid": "uid-uploads"}}))
+                .unwrap();
+        let owned = json!([{"apiVersion": "v1", "kind": "PersistentVolumeClaim",
+                            "name": "uploads", "uid": "uid-uploads", "controller": true}]);
         assert_eq!(
-            restore(
-                &parsed,
-                "uploads",
-                "r",
-                "abc",
-                RestoreInto::NewClaim("copy")
-            )
-            .unwrap(),
+            restore(&parsed, &uploads, "r", "abc", RestoreInto::NewClaim("copy")).unwrap(),
             json!({
                 "apiVersion": "k8up.io/v1", "kind": "Restore",
-                "metadata": {"name": "r", "labels": {VOLUME_LABEL: "uploads"}},
+                "metadata": {"name": "r", "labels": {VOLUME_LABEL: "uploads"},
+                             "ownerReferences": owned},
                 "spec": {"snapshot": "abc", "restoreMethod": {"folder": {"claimName": "copy"}},
                          "backend": backend, "podConfigRef": {"name": "pod-config"}}
             })
@@ -903,7 +914,7 @@ mod tests {
         assert_eq!(
             restore(
                 &parsed,
-                "uploads",
+                &uploads,
                 "r",
                 "abc",
                 RestoreInto::Claim { replicas: 2 }
@@ -912,7 +923,7 @@ mod tests {
             json!({
                 "apiVersion": "k8up.io/v1", "kind": "Restore",
                 "metadata": {"name": "r", "labels": {VOLUME_LABEL: "uploads"},
-                             "annotations": {REPLICAS: "2"}},
+                             "annotations": {REPLICAS: "2"}, "ownerReferences": owned},
                 "spec": {"snapshot": "abc", "restoreMethod": {"folder": {"claimName": "uploads"}},
                          "delete": true, "backend": backend, "podConfigRef": {"name": "pod-config"}}
             })

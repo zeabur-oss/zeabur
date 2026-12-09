@@ -1,0 +1,165 @@
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: redis
+  namespace: demo
+  uid: sts-redis
+spec:
+  selector:
+    matchLabels:
+      app: redis
+  template:
+    metadata:
+      labels:
+        app: redis
+    spec:
+      containers:
+        - name: redis
+          image: redis:8
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: app
+  namespace: demo
+  uid: deploy-app
+spec:
+  selector:
+    matchLabels:
+      app: app
+  template:
+    metadata:
+      labels:
+        app: app
+    spec:
+      containers:
+        - name: app
+          image: nginx:1.29
+      volumes:
+        - name: uploads
+          persistentVolumeClaim:
+            claimName: uploads
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: data-redis-0
+  namespace: demo
+  uid: pvc-data-redis-0
+---
+apiVersion: k8up.io/v1
+kind: Restore
+metadata:
+  name: data-redis-0-restore-20261208-090503
+  namespace: demo
+  uid: restore-data-redis-0
+  ownerReferences:
+    - apiVersion: v1
+      kind: PersistentVolumeClaim
+      name: data-redis-0
+      uid: pvc-data-redis-0
+      controller: true
+spec:
+  restoreMethod:
+    folder:
+      claimName: data-redis-0
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: uploads
+  namespace: demo
+  uid: pvc-uploads
+---
+apiVersion: k8up.io/v1
+kind: Restore
+metadata:
+  name: uploads-restore-20261208-090503
+  namespace: demo
+  uid: restore-uploads
+  ownerReferences:
+    - apiVersion: v1
+      kind: PersistentVolumeClaim
+      name: uploads
+      uid: pvc-uploads
+      controller: true
+spec:
+  restoreMethod:
+    folder:
+      claimName: uploads
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: old
+  namespace: demo
+  uid: pvc-old
+---
+apiVersion: k8up.io/v1
+kind: Restore
+metadata:
+  name: old-restore-20261208-090503
+  namespace: demo
+  uid: restore-old
+  ownerReferences:
+    - apiVersion: v1
+      kind: PersistentVolumeClaim
+      name: old
+      uid: pvc-old
+      controller: true
+spec:
+  restoreMethod:
+    folder:
+      claimName: old
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: worker
+  namespace: demo
+  uid: deploy-worker
+spec:
+  selector:
+    matchLabels:
+      app: worker
+  template:
+    metadata:
+      labels:
+        app: worker
+    spec:
+      containers:
+        - name: worker
+          image: busybox:1.37
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: queue
+  namespace: demo
+  uid: svc-queue
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: Deployment
+      name: app
+      uid: deploy-app
+      controller: true
+spec:
+  selector:
+    app: worker
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: queue-token
+  namespace: demo
+  uid: secret-queue-token
+  ownerReferences:
+    - apiVersion: v1
+      kind: Service
+      name: queue
+      uid: svc-queue
+      controller: true
+type: Opaque

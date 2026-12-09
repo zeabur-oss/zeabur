@@ -11,7 +11,8 @@
 //!    (Domains), a `HorizontalPodAutoscaler` or `PodDisruptionBudget` targets it (Scaling), a
 //!    ConfigMap or Secret is an environment variable source or a volume (Variables). This also
 //!    places an object that has an owner, such as the Secret a database operator creates for an app
-//!    to read, unless an object above it is placed.
+//!    to read, unless an object above it is placed. The top of its owner chain, when no rule above
+//!    places it, goes with it: an `ExternalSecret` goes with the Secret it writes.
 //! 4. Otherwise a declared object, or an owner read through discovery, is in Other resources.
 //!
 //! An object whose parent the snapshot does not hold, such as one created first, is in Other
@@ -447,7 +448,8 @@ impl<'a> Placer<'a> {
             .cloned()
     }
 
-    /// The tab and workloads of each object of a built-in kind that references a workload.
+    /// The tab and workloads of each object of a built-in kind that references a workload, and of
+    /// the top of its owner chain.
     fn core_parents(&self) -> BTreeMap<ObjectKey, Vec<(Capability, ObjectKey)>> {
         let mut out: BTreeMap<ObjectKey, Vec<(Capability, ObjectKey)>> = BTreeMap::new();
         for relation in relations(self.snapshot) {
@@ -470,7 +472,8 @@ impl<'a> Placer<'a> {
                 RelationKind::Selector
                 | RelationKind::ClaimTemplate
                 | RelationKind::ImagePullSecret
-                | RelationKind::Owner => None,
+                | RelationKind::Owner
+                | RelationKind::ThroughOwner => None,
             };
             let workload = relation.workload.kind;
             let (Some(capability), Some(object), Some(workload)) = (
@@ -487,6 +490,21 @@ impl<'a> Placer<'a> {
             let parents = out.entry(object).or_default();
             if !parents.contains(&(capability, workload.clone())) {
                 parents.push((capability, workload));
+            }
+        }
+        let tops: Vec<(ObjectKey, Vec<(Capability, ObjectKey)>)> = out
+            .iter()
+            .filter_map(|(key, parents)| {
+                let top = self.graph.root(key);
+                (top != key).then(|| (top.clone(), parents.clone()))
+            })
+            .collect();
+        for (top, parents) in tops {
+            let placed = out.entry(top).or_default();
+            for parent in parents {
+                if !placed.contains(&parent) {
+                    placed.push(parent);
+                }
             }
         }
         out
