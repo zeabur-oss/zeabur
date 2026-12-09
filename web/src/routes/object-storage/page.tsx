@@ -487,19 +487,16 @@ function NewBucketDrawer({
   )
 }
 
-/** Where the gateway answers inside the cluster, for a key of the store. */
-function keyConnection(
-  project: string,
-  store: ObjectStorage,
-  key: AccessKey,
-): NonNullable<ObjectStorage["connection"]> {
-  return {
-    host: store.connection?.host ?? `${store.name}-s3.${project}.svc`,
-    port: store.connection?.port ?? 8333,
-    secret: key.secret,
-    usernameKey: key.accessKeyField,
-    passwordKey: key.secretKeyField,
-  }
+/** The store's endpoint with a key's Secret; none until the gateway's address is known. */
+function keyConnection(store: ObjectStorage, key: AccessKey): ObjectStorage["connection"] {
+  return (
+    store.connection && {
+      ...store.connection,
+      secret: key.secret,
+      usernameKey: key.accessKeyField,
+      passwordKey: key.secretKeyField,
+    }
+  )
 }
 
 function Keys({ project, store }: { project: string; store: ObjectStorage }) {
@@ -565,6 +562,7 @@ function KeyRow({
   const gate = useGate(project, "changeObjectStorage")
   const [open, setOpen] = useState(false)
   const grants = keyGrants(accessKey)
+  const connection = keyConnection(store, accessKey)
   const entries = grants ? Object.entries(grants) : []
   return (
     <li className="flex min-w-0 flex-col gap-2 py-2 pr-2 pl-4">
@@ -594,9 +592,11 @@ function KeyRow({
             {accessKey.phase}
           </StatusPill>
         ) : null}
-        <Button variant="ghost" size="xs" aria-expanded={open} onClick={() => setOpen(!open)}>
-          {t(open ? "s3.keyHide" : "s3.keyShow")}
-        </Button>
+        {connection ? (
+          <Button variant="ghost" size="xs" aria-expanded={open} onClick={() => setOpen(!open)}>
+            {t(open ? "s3.keyHide" : "s3.keyShow")}
+          </Button>
+        ) : null}
         <GateTip gate={gate}>
           <Button
             variant="ghost"
@@ -608,12 +608,8 @@ function KeyRow({
           </Button>
         </GateTip>
       </div>
-      {open ? (
-        <Credentials
-          project={project}
-          c={keyConnection(project, store, accessKey)}
-          accessKey={accessKey.id}
-        />
+      {open && connection ? (
+        <Credentials project={project} c={connection} accessKey={accessKey.id} />
       ) : null}
     </li>
   )
