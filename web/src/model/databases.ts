@@ -78,7 +78,7 @@ export const templateOf = (engine: Engine, templates: readonly AppTemplate[]) =>
   templates.find((t) => t.id === TEMPLATES[engine])
 
 /** Server versions the form offers for the engines not made from a template, newest first. */
-export const versions: Partial<Record<Engine, { label: string; image: string }[]>> = {
+const versions: Partial<Record<Engine, { label: string; image: string }[]>> = {
   mongodb: [
     { label: "8.0", image: "percona/percona-server-mongodb:8.0.32-14" },
     { label: "7.0", image: "percona/percona-server-mongodb:7.0.43-23" },
