@@ -43,6 +43,13 @@ Single-node clusters default to one replica. On multi-node clusters, MongoDB and
 
 With only one replica, no other replica can take over after a failure, and there's only one copy of the data on one volume. For fault tolerance, plan replica placement and storage locations as well as the replica count.
 
+If you don't change the **Storage class**, the form picks one from the replica count:
+
+- Two or more replicas: each replica already has a full copy of the data, so the form picks a **Local disk**, which keeps the data only on the replica's node. A cluster with Longhorn uses `longhorn-local`; other K3s clusters use `local-path`. Longhorn then doesn't copy every write to other nodes.
+- One replica: the cluster's default storage class. When that is Longhorn, the data also has copies on other nodes.
+
+A replica on a local disk runs only on that node. When the node is down, that replica starts again only after the node is back, and the other replicas keep running. When the node's disk is lost, that replica's data is lost with it. Databases that already exist keep their storage class.
+
 ![New PostgreSQL form with the name, version, replica count, and storage filled in, and a warning about using only one replica](../images/shots/database-form.avif)
 
 </Step>

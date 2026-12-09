@@ -61,7 +61,7 @@
 //! namespace's objects are refused, and so is creating a namespace.
 //!
 //! `storageclasses.storage.k8s.io` and `persistentvolumes` in `ZEABUR_DEMO_FORBID` refuse
-//! reading the storage classes (local-path, the default, and Longhorn) and the volumes behind
+//! reading the storage classes (local-path, the default, and Longhorn's) and the volumes behind
 //! claims.
 //!
 //! `ZEABUR_DEMO_KEEL=1` installs Keel, so a project offers Deploy from Git and Upload a folder;
@@ -2924,7 +2924,7 @@ fn maintenance(s: &mut State) {
     }
 }
 
-/// k3s's local-path as the default class and Longhorn beside it. Every claim gets a
+/// k3s's local-path as the default class and Longhorn's two classes beside it. Every claim gets a
 /// PersistentVolume; a local-path one is pinned to the node of the pod that mounts it.
 fn storage(s: &mut State) {
     let class = |name: &str, provisioner: &str, expands: bool, default: bool, binding: &str| {
@@ -2946,6 +2946,10 @@ fn storage(s: &mut State) {
                 "WaitForFirstConsumer",
             ),
             class("longhorn", "driver.longhorn.io", true, false, "Immediate"),
+            from::<StorageClass>(json!({"metadata": {"name": "longhorn-local"},
+                "provisioner": "driver.longhorn.io", "allowVolumeExpansion": true,
+                "reclaimPolicy": "Delete", "volumeBindingMode": "Immediate",
+                "parameters": {"numberOfReplicas": "1", "dataLocality": "strict-local"}})),
         ]
     });
     let first = s

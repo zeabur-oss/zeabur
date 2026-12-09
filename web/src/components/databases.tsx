@@ -12,11 +12,11 @@ import { PlanDrawer, ReviewFooter, ReviewForm } from "@/components/plan/plan-dra
 import { usePlanStep } from "@/components/plan/planner"
 import { StatusPill } from "@/components/status"
 import { StorageClassField, StorageSizeField, useStorage } from "@/components/storage-class"
-import { useT } from "@/i18n"
+import { useT, type Translate } from "@/i18n"
 import { Tooltip } from "@zeabur-oss/design-system/components/tooltip"
 import { engineVersion } from "@/model/database-parts"
 import { pendingDatabase } from "@/model/connect"
-import { chosenClass } from "@/model/storage"
+import { chosenClass, databaseClass } from "@/model/storage"
 import {
   createDatabase,
   engineLicence,
@@ -100,6 +100,25 @@ function Licence({ engine }: { engine: Engine }) {
 const replicatingEngine = (form: { members: number; engine: Engine }) =>
   form.members > 1 ? engineName(form.engine) : undefined
 
+/** The form as entered, with the instances and the storage class it suggests until the person
+ * picks them. */
+function filled(
+  entered: NewDatabase,
+  picked: { members: boolean; storageClass: boolean },
+  nodes: number,
+  storage: Schemas.ProjectStorage | undefined,
+): NewDatabase {
+  const members = picked.members ? entered.members : newDatabase(entered.engine, nodes).members
+  const storageClass = picked.storageClass ? entered.storageClass : databaseClass(storage, members)
+  return { ...entered, members, storageClass }
+}
+
+function membersHint(form: NewDatabase, nodes: number, t: Translate): string | undefined {
+  if (form.engine === "mongodb" && nodes > 1 && form.members < 3) return t("db.replicaSetHint")
+  if (nodes <= 1 && form.members === 1) return t("db.onOneNode")
+  return undefined
+}
+
 export function NewDatabaseDrawer({
   project,
   engines: available,
@@ -123,13 +142,16 @@ export function NewDatabaseDrawer({
       : (engines.find((e) => available.includes(e)) ?? "postgresql")
   const [entered, setForm] = useState<NewDatabase>(() => newDatabase(first, nodes))
   const [membersPicked, setMembersPicked] = useState(false)
-  const form = {
-    ...entered,
-    members: membersPicked ? entered.members : newDatabase(entered.engine, nodes).members,
-  }
+  const [classPicked, setClassPicked] = useState(false)
+  const storage = useStorage(project)
+  const form = filled(
+    entered,
+    { members: membersPicked, storageClass: classPicked },
+    nodes,
+    storage,
+  )
   const [tried, setTried] = useState(false)
   const step = usePlanStep(project, onClose)
-  const storage = useStorage(project)
   const connections = useNewConnections(project, pendingDatabase(form, project))
   const set = (patch: Partial<NewDatabase>) => setForm((f) => ({ ...f, ...patch }))
   const nameIssue = nameProblem(form.name, taken)
@@ -162,7 +184,11 @@ export function NewDatabaseDrawer({
               size="sm"
               value={form.engine}
               onValueChange={(engine) => {
-                setForm({ ...newDatabase(engine as Engine, nodes), name: form.name })
+                setForm({
+                  ...newDatabase(engine as Engine, nodes),
+                  name: form.name,
+                  storageClass: entered.storageClass,
+                })
                 setMembersPicked(false)
                 connections.reset()
               }}
@@ -189,16 +215,7 @@ export function NewDatabaseDrawer({
               }))}
             />
           </FormField>
-          <FormField
-            label={t("db.field.members")}
-            hint={
-              form.engine === "mongodb" && nodes > 1 && form.members < 3
-                ? t("db.replicaSetHint")
-                : nodes <= 1 && form.members === 1
-                  ? t("db.onOneNode")
-                  : undefined
-            }
-          >
+          <FormField label={t("db.field.members")} hint={membersHint(form, nodes, t)}>
             <Select
               size="sm"
               value={String(form.members)}
@@ -233,7 +250,10 @@ export function NewDatabaseDrawer({
           storage={storage}
           value={form.storageClass}
           engine={replicatingEngine(form)}
-          onChange={(name) => set({ storageClass: chosenClass(storage, name) })}
+          onChange={(name) => {
+            setClassPicked(true)
+            set({ storageClass: chosenClass(storage, name) })
+          }}
         />
         <Licence engine={form.engine} />
         {form.members === 1 ? (
