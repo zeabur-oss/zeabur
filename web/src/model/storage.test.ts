@@ -109,6 +109,12 @@ describe("a new database's class", () => {
     expect(databaseClass(withLonghorn, 1)).toBeUndefined()
     const onlyLonghorn = { ...storage, classes: [{ ...longhorn, default: true }] }
     expect(databaseClass(onlyLonghorn, 3)).toBeUndefined()
+    const staticLocal = { ...localPath, name: "disks", provisioner: "kubernetes.io/no-provisioner" }
+    const withStatic = {
+      ...onlyLonghorn,
+      classes: [...onlyLonghorn.classes, { ...staticLocal, default: false }],
+    }
+    expect(databaseClass(withStatic, 3)).toBeUndefined()
     expect(databaseClass(refused, 3)).toBeUndefined()
   })
 })
