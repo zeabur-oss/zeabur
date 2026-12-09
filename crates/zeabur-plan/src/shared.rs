@@ -90,23 +90,34 @@ impl Planner<'_> {
         self.patch(index, operations)
     }
 
+    /// The ConfigMap or Secret is in the project, or a `create` of this plan makes it.
     fn data_exists(&self, kind: DataKind, name: &str) -> bool {
         let named = |meta: &k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta| {
             meta.name.as_deref() == Some(name)
         };
-        match kind {
-            DataKind::ConfigMap => self
-                .input
-                .snapshot
-                .config_maps
-                .iter()
-                .any(|c| named(&c.metadata)),
-            DataKind::Secret => self
-                .input
-                .snapshot
-                .secrets
-                .iter()
-                .any(|s| named(&s.metadata)),
-        }
+        let kind_name = match kind {
+            DataKind::ConfigMap => "ConfigMap",
+            DataKind::Secret => "Secret",
+        };
+        let requested = self.requested.iter().any(|object| {
+            object.get("apiVersion").and_then(|v| v.as_str()) == Some("v1")
+                && object.get("kind").and_then(|v| v.as_str()) == Some(kind_name)
+                && object.pointer("/metadata/name").and_then(|v| v.as_str()) == Some(name)
+        });
+        requested
+            || match kind {
+                DataKind::ConfigMap => self
+                    .input
+                    .snapshot
+                    .config_maps
+                    .iter()
+                    .any(|c| named(&c.metadata)),
+                DataKind::Secret => self
+                    .input
+                    .snapshot
+                    .secrets
+                    .iter()
+                    .any(|s| named(&s.metadata)),
+            }
     }
 }
