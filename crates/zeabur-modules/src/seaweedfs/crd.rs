@@ -300,7 +300,7 @@ pub struct IdentitySpec {
     pub seaweed_ref: SeaweedRef,
 }
 
-/// `S3Policy`: an IAM policy. Only the `Seaweed` it is for is read.
+/// `S3Policy`: an IAM policy, as statements or as a raw policy document.
 #[derive(CustomResource, Debug, Clone, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
 #[kube(
     group = "seaweed.seaweedfs.com",
@@ -313,9 +313,34 @@ pub struct IdentitySpec {
 pub struct PolicySpec {
     /// The `Seaweed` it is for.
     pub seaweed_ref: SeaweedRef,
+    /// The policy as statements; empty when `policyDocument` holds it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub statements: Vec<PolicyStatement>,
+    /// The policy as a raw AWS policy document, for what statements cannot say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub policy_document: Option<String>,
 }
 
-/// `S3PolicyBinding`: a policy given to users. Only the `Seaweed` it is for is read.
+/// One statement of an `S3Policy`, in the AWS policy shape.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+pub struct PolicyStatement {
+    /// `Allow` or `Deny`.
+    pub effect: PolicyEffect,
+    /// S3 actions such as `s3:GetObject`, or `*` and `s3:*`.
+    pub actions: Vec<String>,
+    /// ARNs, or the operator's shorthand `<bucket>` and `<bucket>/*`, or `*`.
+    pub resources: Vec<String>,
+}
+
+/// Whether a statement allows or denies.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[expect(missing_docs, reason = "the values say it")]
+pub enum PolicyEffect {
+    Allow,
+    Deny,
+}
+
+/// `S3PolicyBinding`: a policy given to users.
 #[derive(CustomResource, Debug, Clone, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
 #[kube(
     group = "seaweed.seaweedfs.com",
@@ -328,6 +353,24 @@ pub struct PolicySpec {
 pub struct PolicyBindingSpec {
     /// The `Seaweed` it is for.
     pub seaweed_ref: SeaweedRef,
+    /// The policy: an `S3Policy` of the namespace, else an IAM policy by name.
+    pub policy_ref: PolicyRef,
+    /// The users it is given to.
+    pub subjects: Vec<Subject>,
+}
+
+/// The policy of an `S3PolicyBinding`.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+pub struct PolicyRef {
+    /// Its name.
+    pub name: String,
+}
+
+/// A user of an `S3PolicyBinding`: an `S3Identity` of the namespace, else an IAM user by name.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+pub struct Subject {
+    /// Its name.
+    pub name: String,
 }
 
 /// A resource quantity: a whole number, which `IntOrString` would limit to 32 bits, or text such

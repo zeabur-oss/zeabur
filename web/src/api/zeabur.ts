@@ -11218,9 +11218,23 @@ export type ProjectNamespace = ProjectDetails &
   }
 
 /**
- * The access key services use, from an `S3Credentials` of the store.
+ * One statement of an `S3Policy`, in the AWS policy shape.
+ */
+export type SeaweedPolicyStatement = {
+  /** S3 actions such as `s3:GetObject`, or `*` and `s3:*`. */
+  actions: string[]
+  /** `Allow` or `Deny`. */
+  effect: string
+  /** ARNs, or the operator's shorthand `<bucket>` and `<bucket>/*`, or `*`. */
+  resources: string[]
+}
+
+/**
+ * An access key of the store, from an `S3Credentials`.
  */
 export type SeaweedAccessKey = {
+  /** The Secret's key holding the access key ID. */
+  accessKeyField: string
   /**
    * The access key ID, once the operator made it; it is not secret.
    * @nullable
@@ -11233,6 +11247,18 @@ export type SeaweedAccessKey = {
    * @nullable
    */
   phase?: string | null
+  /** The Secret the operator writes the key to. */
+  secret: string
+  /** The Secret's key holding the secret access key. */
+  secretKeyField: string
+  /**
+   * The statements of every `S3Policy` given to its user, which the gateway alone decides by
+   * once a user has a policy. Absent when they do not tell what the key may do: its user has
+   * no policy (the gateway then reads grants kept on the user), or one given by name only or
+   * as a raw policy document.
+   * @nullable
+   */
+  statements?: SeaweedPolicyStatement[] | null
   /** The IAM user it belongs to. */
   user: string
 }
@@ -11309,6 +11335,8 @@ export type SeaweedObjectStorage = {
    * @nullable
    */
   image?: string | null
+  /** Every access key of the store, the one services use too, by name. */
+  keys: SeaweedAccessKey[]
   /** Pods asked for, over the master, volume servers, filer and S3 gateway. */
   members: number
   /**

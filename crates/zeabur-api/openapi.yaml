@@ -21009,11 +21009,17 @@ components:
           description: The pod's name.
     SeaweedAccessKey:
       type: object
-      description: The access key services use, from an `S3Credentials` of the store.
+      description: An access key of the store, from an `S3Credentials`.
       required:
       - name
       - user
+      - secret
+      - accessKeyField
+      - secretKeyField
       properties:
+        accessKeyField:
+          type: string
+          description: The Secret's key holding the access key ID.
         id:
           type:
           - string
@@ -21027,6 +21033,23 @@ components:
           - string
           - "null"
           description: "`Pending`, `Ready`, `Failed` or `Terminating`, as the operator says."
+        secret:
+          type: string
+          description: The Secret the operator writes the key to.
+        secretKeyField:
+          type: string
+          description: The Secret's key holding the secret access key.
+        statements:
+          type:
+          - array
+          - "null"
+          items:
+            $ref: "#/components/schemas/SeaweedPolicyStatement"
+          description: |-
+            The statements of every `S3Policy` given to its user, which the gateway alone decides by
+            once a user has a policy. Absent when they do not tell what the key may do: its user has
+            no policy (the gateway then reads grants kept on the user), or one given by name only or
+            as a raw policy document.
         user:
           type: string
           description: The IAM user it belongs to.
@@ -21091,6 +21114,7 @@ components:
       - members
       - ready
       - iam
+      - keys
       - buckets
       - object
       - pods
@@ -21140,6 +21164,11 @@ components:
           - string
           - "null"
           description: The `SeaweedFS` image.
+        keys:
+          type: array
+          items:
+            $ref: "#/components/schemas/SeaweedAccessKey"
+          description: Every access key of the store, the one services use too, by name.
         members:
           type: integer
           format: int64
@@ -21194,6 +21223,27 @@ components:
           - string
           - "null"
           description: The `SeaweedFS` version, from the image tag.
+    SeaweedPolicyStatement:
+      type: object
+      description: One statement of an `S3Policy`, in the AWS policy shape.
+      required:
+      - effect
+      - actions
+      - resources
+      properties:
+        actions:
+          type: array
+          items:
+            type: string
+          description: S3 actions such as `s3:GetObject`, or `*` and `s3:*`.
+        effect:
+          type: string
+          description: "`Allow` or `Deny`."
+        resources:
+          type: array
+          items:
+            type: string
+          description: ARNs, or the operator's shorthand `<bucket>` and `<bucket>/*`, or `*`.
     SecretKey:
       type: object
       description: A key of a Secret.

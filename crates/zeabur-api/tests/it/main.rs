@@ -42,6 +42,7 @@ mod metrics_history;
 mod namespace;
 mod node_shell;
 mod notifications;
+mod object_storage;
 mod placement;
 mod pod_security;
 mod preview;

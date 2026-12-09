@@ -1,5 +1,6 @@
-// Object storage the SeaweedFS Operator runs: a `Seaweed` with an S3 gateway, its `Bucket`s, and
-// one IAM user (`S3Identity`, `S3Credentials`, `S3Policy`, `S3PolicyBinding`) that services use.
+// Object storage the SeaweedFS Operator runs: a `Seaweed` with an S3 gateway, its `Bucket`s, one
+// IAM user (`S3Identity`, `S3Credentials`, `S3Policy`, `S3PolicyBinding`) that services use, and
+// more users whose policy reaches only some buckets.
 // https://github.com/seaweedfs/seaweedfs-operator/tree/seaweedfs-operator-0.1.43/api/v1
 import type { Schemas } from "@/api/client"
 import { rules } from "@/api/rules"
@@ -10,6 +11,8 @@ import { parseQuantity } from "@/lib/amount"
 
 export type ObjectStorage = Schemas.SeaweedObjectStorage
 export type Bucket = Schemas.SeaweedBucket
+export type AccessKey = Schemas.SeaweedAccessKey
+type Statement = Schemas.SeaweedPolicyStatement
 type Change = Schemas.Change
 
 const API_VERSION = "seaweed.seaweedfs.com/v1"
@@ -51,12 +54,21 @@ const restrictedPod = {
   fsGroup: 1000,
   seccompProfile: { type: "RuntimeDefault" },
 }
-const restricted = { allowPrivilegeEscalation: false, capabilities: { drop: ["ALL"] } }
-const secured = { podSecurityContext: restrictedPod, containerSecurityContext: restricted }
+const restricted = {
+  allowPrivilegeEscalation: false,
+  capabilities: { drop: ["ALL"] },
+}
+const secured = {
+  podSecurityContext: restrictedPod,
+  containerSecurityContext: restricted,
+}
 
 /** What each SeaweedFS server asks for, sized for a small node. The operator copies these to the
  * container and keeps `storage` for the volume server's claim. */
-const sized = { requests: { cpu: "50m", memory: "128Mi" }, limits: { memory: "512Mi" } }
+const sized = {
+  requests: { cpu: "50m", memory: "128Mi" },
+  limits: { memory: "512Mi" },
+}
 
 /** SeaweedFS writes each bucket to volumes of its own and makes 7 at a time, each up to
  * `volumeSizeLimitMB` (30000 by default and at most). Without a count, a volume server takes as
@@ -129,11 +141,21 @@ export function createObjectStorage(form: NewObjectStorage): Change[] {
           ...(storageClass ? { storageClassName: storageClass } : {}),
           ...secured,
         },
-        filer: { replicas: 1, persistence: persisted(storageClass), ...sized, ...secured },
+        filer: {
+          replicas: 1,
+          persistence: persisted(storageClass),
+          ...sized,
+          ...secured,
+        },
         s3: { replicas: 1, port: PORT, ...sized, ...secured },
       },
     }),
-    create({ apiVersion: API_VERSION, kind: "S3Identity", metadata: { name: user }, spec: ref }),
+    create({
+      apiVersion: API_VERSION,
+      kind: "S3Identity",
+      metadata: { name: user },
+      spec: ref,
+    }),
     create({
       apiVersion: API_VERSION,
       kind: "S3Credentials",
@@ -144,13 +166,20 @@ export function createObjectStorage(form: NewObjectStorage): Change[] {
       apiVersion: API_VERSION,
       kind: "S3Policy",
       metadata: { name: user },
-      spec: { ...ref, statements: [{ effect: "Allow", actions: ["s3:*"], resources: ["*"] }] },
+      spec: {
+        ...ref,
+        statements: [{ effect: "Allow", actions: ["s3:*"], resources: ["*"] }],
+      },
     }),
     create({
       apiVersion: API_VERSION,
       kind: "S3PolicyBinding",
       metadata: { name: user },
-      spec: { ...ref, policyRef: { name: user }, subjects: [{ kind: "S3Identity", name: user }] },
+      spec: {
+        ...ref,
+        policyRef: { name: user },
+        subjects: [{ kind: "S3Identity", name: user }],
+      },
     }),
     ...form.buckets.map((b) => create(bucketObject(name, b))),
   ]
@@ -171,7 +200,9 @@ export const deleteBucket = (bucket: Bucket): Change[] => [remove("Bucket", buck
 /** Deleting the store: its buckets, its IAM objects, then the `Seaweed`. The plan also deletes the
  * volumes the operator keeps. */
 export const deleteObjectStorage = (
-  store: Pick<ObjectStorage, "name" | "iam"> & { buckets: Pick<Bucket, "name">[] },
+  store: Pick<ObjectStorage, "name" | "iam"> & {
+    buckets: Pick<Bucket, "name">[]
+  },
 ): Change[] => [
   ...store.buckets.map((b) => remove("Bucket", b.name)),
   ...store.iam.filter((o) => PLURAL[o.kind]).map((o) => remove(o.kind, o.name)),
@@ -245,7 +276,10 @@ export function growObjectStorage(
   storage: string,
 ): Change[] {
   type Part = Record<string, unknown>
-  type Spec = { master?: Part; volume?: Part & { requests?: Record<string, string> } }
+  type Spec = {
+    master?: Part
+    volume?: Part & { requests?: Record<string, string> }
+  }
   const object = structuredClone(store.object) as { spec?: Spec }
   const spec = (object.spec ??= {})
   const limits = volumeLimits(storage.trim())
@@ -253,7 +287,15 @@ export function growObjectStorage(
   const volume = (spec.volume = { ...spec.volume, ...limits.volume })
   volume.requests = { ...volume.requests, storage: storage.trim() }
   const { name, ...resource } = storeAddress(store)
-  return [{ op: "edit", resource, name, yaml: JSON.stringify(object), specOnly: true }]
+  return [
+    {
+      op: "edit",
+      resource,
+      name,
+      yaml: JSON.stringify(object),
+      specOnly: true,
+    },
+  ]
 }
 
 /** Events about the store, its pods and its buckets. */
@@ -266,4 +308,139 @@ export function storeEvents(events: Event[], store: ObjectStorage): Event[] {
     if (r.kind === "Bucket") return buckets.has(r.name)
     return r.kind === "Pod" && pods.has(r.name)
   })
+}
+
+/** What a key may do in one bucket. */
+export type BucketAccess = "read" | "readWrite"
+
+/** The S3 actions of each access, on the bucket and on its objects, as the gateway's policy engine
+ * resolves requests: listing and multipart uploads act on the bucket, the rest on objects.
+ * https://github.com/seaweedfs/seaweedfs/blob/4.48/weed/s3api/s3_action_resolver.go */
+const ACTIONS: Record<BucketAccess, { bucket: string[]; objects: string[] }> = {
+  read: {
+    bucket: ["s3:ListBucket", "s3:GetBucketLocation"],
+    objects: ["s3:GetObject"],
+  },
+  readWrite: {
+    bucket: ["s3:ListBucket", "s3:GetBucketLocation", "s3:ListBucketMultipartUploads"],
+    objects: [
+      "s3:GetObject",
+      "s3:PutObject",
+      "s3:DeleteObject",
+      "s3:AbortMultipartUpload",
+      "s3:ListMultipartUploadParts",
+    ],
+  },
+}
+
+/** The statements that allow `grants`, in the operator's `S3Policy` shape. */
+export function keyStatements(grants: Record<string, BucketAccess>): Statement[] {
+  return Object.entries(grants).flatMap(([bucket, access]) => [
+    { effect: "Allow", actions: ACTIONS[access].bucket, resources: [bucket] },
+    {
+      effect: "Allow",
+      actions: ACTIONS[access].objects,
+      resources: [`${bucket}/*`],
+    },
+  ])
+}
+
+const ARN = "arn:aws:s3:::"
+const known = new Set(Object.values(ACTIONS).flatMap((a) => [...a.bucket, ...a.objects]))
+
+/** What a key may do in each bucket, from its statements; `undefined` when they say more than
+ * read or read and write per bucket (a deny, a wildcard, another action), or Zeabur cannot read
+ * them, so the page never claims less than the key may do. */
+export function keyGrants(
+  key: Pick<AccessKey, "statements">,
+): Record<string, BucketAccess> | undefined {
+  if (!key.statements) return undefined
+  const grants: Record<string, BucketAccess> = {}
+  for (const statement of key.statements) {
+    if (statement.effect !== "Allow") return undefined
+    if (!statement.actions.every((a) => known.has(a))) return undefined
+    for (const resource of statement.resources) {
+      const bucket = resource.replace(ARN, "").replace(/\/\*$/, "")
+      if (bucket === "" || /[*?/]/.test(bucket)) return undefined
+      const writes = statement.actions.some(
+        (a) => !ACTIONS.read.bucket.includes(a) && !ACTIONS.read.objects.includes(a),
+      )
+      grants[bucket] = writes || grants[bucket] === "readWrite" ? "readWrite" : "read"
+    }
+  }
+  return grants
+}
+
+/** The objects of a new key named `<store>-<name>`: its user, its key, and a policy that allows
+ * `grants` and nothing else. */
+export function createKey(
+  store: string,
+  name: string,
+  grants: Record<string, BucketAccess>,
+): Change[] {
+  const user = `${store}-${name}`
+  const ref = { seaweedRef: { name: store } }
+  return [
+    create({
+      apiVersion: API_VERSION,
+      kind: "S3Identity",
+      metadata: { name: user },
+      spec: ref,
+    }),
+    create({
+      apiVersion: API_VERSION,
+      kind: "S3Policy",
+      metadata: { name: user },
+      spec: { ...ref, statements: keyStatements(grants) },
+    }),
+    create({
+      apiVersion: API_VERSION,
+      kind: "S3PolicyBinding",
+      metadata: { name: user },
+      spec: {
+        ...ref,
+        policyRef: { name: user },
+        subjects: [{ kind: "S3Identity", name: user }],
+      },
+    }),
+    create({
+      apiVersion: API_VERSION,
+      kind: "S3Credentials",
+      metadata: { name: user },
+      spec: { ...ref, identityRef: { name: user } },
+    }),
+  ]
+}
+
+/** Revoking a key: its `S3Credentials` first, which stops it, then the user, policy and binding
+ * of the same name that Zeabur made with it. */
+export function revokeKey(
+  store: Pick<ObjectStorage, "iam">,
+  key: Pick<AccessKey, "name">,
+): Change[] {
+  const own = ["S3PolicyBinding", "S3Policy", "S3Identity"].filter((kind) =>
+    store.iam.some((o) => o.kind === kind && o.name === key.name),
+  )
+  return [remove("S3Credentials", key.name), ...own.map((kind) => remove(kind, key.name))]
+}
+
+/** The keys other than the one services use. */
+export const scopedKeys = (store: Pick<ObjectStorage, "keys" | "accessKey">): AccessKey[] =>
+  store.keys.filter((k) => k.name !== store.accessKey?.name)
+
+export type KeyProblem = "empty" | "invalid" | "taken" | "noBuckets"
+
+const KEY_NAME = /^[a-z0-9]([-a-z0-9]*[a-z0-9])?$/
+
+export function keyProblem(
+  store: Pick<ObjectStorage, "name" | "iam">,
+  name: string,
+  grants: Record<string, BucketAccess>,
+): KeyProblem | undefined {
+  if (name === "") return "empty"
+  const user = `${store.name}-${name}`
+  if (!KEY_NAME.test(name) || user.length > 63) return "invalid"
+  if (store.iam.some((o) => o.name === user)) return "taken"
+  if (Object.keys(grants).length === 0) return "noBuckets"
+  return undefined
 }
