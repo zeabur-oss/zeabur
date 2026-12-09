@@ -14060,8 +14060,8 @@ export const getPlanStoreFenceUrl = (name: string) => {
 }
 
 /**
- * @summary Works out the policy that admits to a store only its own components and Zeabur; writes
-nothing. `400` where Zeabur runs on a person's computer.
+ * @summary Works out the policy that admits to a store only its own components and Zeabur, for a person
+signed in; writes nothing. `400` where Zeabur runs on a person's computer.
  */
 export const planStoreFence = async (
   name: string,

@@ -64,8 +64,8 @@ fn planned(state: &AppState, name: &str) -> Result<(StoreFence, ClusterWrite), A
     Ok((fence, ClusterWrite::create(target, body.clone(), &body)))
 }
 
-/// Works out the policy that admits to a store only its own components and Zeabur; writes
-/// nothing. `400` where Zeabur runs on a person's computer.
+/// Works out the policy that admits to a store only its own components and Zeabur, for a person
+/// signed in; writes nothing. `400` where Zeabur runs on a person's computer.
 #[utoipa::path(post, path = "/api/v1/cluster/store-fences/{name}/plan", tag = "cluster",
     operation_id = "planStoreFence",
     params(("name" = String, Path, description = "The policy's name")),
@@ -74,6 +74,7 @@ fn planned(state: &AppState, name: &str) -> Result<(StoreFence, ClusterWrite), A
               Problems<404>))]
 pub(crate) async fn plan(
     State(state): State<AppState>,
+    Person(_): Person,
     Path(name): Path<String>,
 ) -> Result<Json<StoreFencePlan>, ApiError> {
     let (_, write) = planned(&state, &name)?;

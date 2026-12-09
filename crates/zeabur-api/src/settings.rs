@@ -664,7 +664,7 @@ pub(crate) mod store {
         pub(crate) cluster: &'a dyn Cluster,
         pub(crate) service: &'a ServicePort,
         /// The client for the Service's address: Zeabur runs in the cluster and this is the
-        /// default store, the one the cluster suggestion `metrics-store-open` fences.
+        /// default store, the one the cluster suggestion `store-open` fences.
         pub(crate) direct: Option<&'a dyn ServiceHttp>,
     }
 
