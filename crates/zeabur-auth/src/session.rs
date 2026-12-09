@@ -92,7 +92,7 @@ pub enum Activity {
     Background,
 }
 
-/// Turns `true` when the person signs out of the session.
+/// Turns `true` at sign-out, and closes when the session ends any other way.
 pub type SignedOut = tokio::sync::watch::Receiver<bool>;
 
 /// A credential and when it expires.
@@ -111,7 +111,7 @@ pub struct Credentials<T> {
     pub username: String,
     /// The credential.
     pub base: Bound<T>,
-    /// Open terminals watch this to close at sign-out.
+    /// Turns true or closes when the session ends; open terminals watch it to close.
     pub signed_out: SignedOut,
 }
 
@@ -392,6 +392,7 @@ impl<T: Clone + Send + Sync + 'static> Sessions<T> {
 #[cfg(test)]
 mod tests {
     use std::sync::atomic::{AtomicI64, Ordering};
+    use std::time::Duration;
 
     use secrecy::ExposeSecret as _;
 
@@ -718,6 +719,62 @@ mod tests {
             Lookup::SignedOut
         ));
         assert!(rig.sessions.end_session(&id).is_none());
+    }
+
+    /// Whether `watcher` sees the session end: it turned `true` or closed.
+    async fn ended(mut watcher: SignedOut) -> bool {
+        tokio::time::timeout(Duration::from_secs(5), watcher.wait_for(|ended| *ended))
+            .await
+            .is_ok()
+    }
+
+    async fn watcher(rig: &Rig, id: &str) -> SignedOut {
+        let Lookup::Active(credentials) = rig.sessions.current(id, Activity::Person).await else {
+            panic!("signed in");
+        };
+        credentials.signed_out
+    }
+
+    #[tokio::test]
+    async fn a_session_that_ends_without_sign_out_tells_its_watchers() {
+        let limits = Limits {
+            idle: 100,
+            absolute: 250,
+            refresh_margin: 60,
+        };
+        let rig = Rig::new(limits).await;
+        let looked_up = rig.sign_in("alice").await;
+        let looked_up_watcher = watcher(&rig, &looked_up).await;
+        let swept = rig.sign_in("bob").await;
+        let swept = watcher(&rig, &swept).await;
+        rig.advance(100);
+        assert!(matches!(
+            rig.sessions.current(&looked_up, Activity::Person).await,
+            Lookup::SignedOut
+        ));
+        assert!(ended(looked_up_watcher).await);
+        assert_eq!(rig.sessions.sweep(), 0);
+        assert!(ended(swept).await);
+
+        // The issuer refuses the renewal: the refresh token was revoked since.
+        let rig = Rig::new(Limits::default()).await;
+        let id = rig.sign_in("carol").await;
+        let refresh = rig.sessions.end_session(&id).unwrap();
+        rig.oauth.revoke(&refresh).await.unwrap();
+        let tokens = TokenSet {
+            access_token: SecretString::from("carol:1".to_owned()),
+            expires_in: 600,
+            refresh_token: Some(refresh),
+            refresh_expires_in: Some(3600),
+        };
+        let id = rig.start("carol", tokens);
+        let refused = watcher(&rig, &id).await;
+        rig.advance(590);
+        assert!(matches!(
+            rig.sessions.current(&id, Activity::Person).await,
+            Lookup::SignedOut
+        ));
+        assert!(ended(refused).await);
     }
 
     #[tokio::test]

@@ -49,8 +49,8 @@ pub trait ClusterAccess: Send + Sync + 'static {
         None
     }
 
-    /// Turns `true` when the person of [`ClusterAccess::for_request`] signs out; their open
-    /// terminals close then. `None` where nobody signs out.
+    /// Turns `true` or closes when the session of the person of [`ClusterAccess::for_request`]
+    /// ends; their open terminals close then. `None` where nobody signs in.
     fn signed_out(&self, _parts: &Parts) -> Option<tokio::sync::watch::Receiver<bool>> {
         None
     }
