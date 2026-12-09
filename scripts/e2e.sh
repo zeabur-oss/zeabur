@@ -256,6 +256,7 @@ if kubectl get crd httproutes.gateway.networking.k8s.io >/dev/null 2>&1; then
       { echo "error: HTTPRoute mode: ${case#*|} in $project: $out" >&2; exit 1; }
   done
   helm rollback zeabur -n "$namespace" --wait --timeout=180s >/dev/null
+  echo "domains: Zeabur keeps its domain behind an HTTPRoute"
 fi
 echo "domains: the system namespaces keep theirs"
 
