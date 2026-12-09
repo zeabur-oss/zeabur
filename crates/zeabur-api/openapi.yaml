@@ -22006,7 +22006,9 @@ components:
           description: "`reclaimPolicy`: what becomes of a volume when its claim is deleted (`Delete`, `Retain`)."
     StorageKind:
       type: string
-      description: What kind of disk a `StorageClass` gives, from its provisioner and its parameters.
+      description: >-
+        What kind of disk a `StorageClass` gives, from its provisioner and its
+        parameters.
       enum:
       - local
       - replicated
