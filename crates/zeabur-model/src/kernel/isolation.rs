@@ -98,8 +98,19 @@ pub const METRICS_STORE: StoreFence = StoreFence {
     peers: &["vmagent", "vmalert"],
 };
 
+/// The log store of Zeabur Catalog's VictoriaLogs: the collector writes to it and vmagent scrapes
+/// it.
+pub const LOG_STORE: StoreFence = StoreFence {
+    policy: "zeabur-log-store",
+    namespace: "observability",
+    service: "vlsingle-victoria-logs",
+    pods: ("vlsingle", "victoria-logs"),
+    port: 9428,
+    peers: &["vlagent", "vmagent"],
+};
+
 /// The fences a cluster suggestion offers.
-pub const STORE_FENCES: [StoreFence; 1] = [METRICS_STORE];
+pub const STORE_FENCES: [StoreFence; 2] = [METRICS_STORE, LOG_STORE];
 
 /// The policy that admits to `fence`'s store only its peers, Zeabur and Zeabur Proxy.
 ///

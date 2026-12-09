@@ -1,5 +1,6 @@
 //! A service's log history: through Zeabur Proxy when Zeabur has one (the person's token and one
-//! namespace's query reach it), else through kube-apiserver's service proxy as the person. Each
+//! namespace's query reach it), else as the person: at the store's address after an access review
+//! in the cluster, through kube-apiserver's service proxy on a person's computer. Each
 //! answer becomes a state the interface can explain.
 
 #[cfg(test)]
@@ -12,8 +13,10 @@ mod tests {
     use axum::http::StatusCode;
     use secrecy::ExposeSecret as _;
     use serde_json::json;
+    use zeabur_api::services::direct::{Read, ServiceHttp};
     use zeabur_api::services::proxy::{ProxyAnswer, ZeaburProxy};
     use zeabur_core::problem::Status;
+    use zeabur_kube::ServicePort;
     use zeabur_kube::k8s_openapi::jiff::Timestamp;
     use zeabur_kube::memory::{MemoryCluster, State};
 
@@ -243,6 +246,61 @@ mod tests {
             "{params:?}"
         );
         assert_eq!(params["limit"], "5");
+    }
+
+    /// The log store at its Service's address, as Zeabur in the cluster reads it.
+    #[derive(Default)]
+    struct AtAddress {
+        asked: Mutex<Vec<String>>,
+    }
+
+    impl ServiceHttp for AtAddress {
+        fn get<'a>(
+            &'a self,
+            service: &'a ServicePort,
+            port: u16,
+            path_and_query: &'a str,
+        ) -> Pin<Box<dyn Future<Output = Read> + Send + 'a>> {
+            assert_eq!(format!("{service}"), STORE);
+            assert_eq!(port, 9428);
+            self.asked.lock().unwrap().push(path_and_query.to_owned());
+            Box::pin(std::future::ready(Read::Answer(
+                200,
+                LINES.as_bytes().to_vec(),
+            )))
+        }
+    }
+
+    #[tokio::test]
+    async fn in_the_cluster_the_log_store_is_read_at_its_address_after_an_access_review() {
+        let cluster = MemoryCluster::new(State::default());
+        let store = Arc::new(AtAddress::default());
+        let app = TestApi::new(&cluster)
+            .signed_in(TOKEN)
+            .with_clock(now)
+            .with_store_http(Arc::<AtAddress>::clone(&store))
+            .router();
+        let (status, body) = send(&app, "GET", PATH, None).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["state"], "available", "{body}");
+        assert_eq!(body["lines"][0]["message"], "earlier");
+        assert!(
+            store.asked.lock().unwrap()[0].starts_with("/select/logsql/query?"),
+            "{:?}",
+            store.asked
+        );
+        assert_eq!(cluster.inspect(|s| s.proxy_requests.len()), Some(0));
+
+        // Without `get` on the Service's `services/proxy`, nothing reaches the store.
+        store.asked.lock().unwrap().clear();
+        cluster.update(|s| {
+            s.refused_rights.insert("get services/proxy".to_owned());
+        });
+        let (_, body) = send(&app, "GET", PATH, None).await;
+        assert_eq!(body["state"], "unreadable", "{body}");
+        assert_eq!(body["errors"][0]["details"]["kind"], "services/proxy");
+        assert_eq!(store.asked.lock().unwrap().len(), 0);
+        assert_eq!(cluster.inspect(|s| s.proxy_requests.len()), Some(0));
     }
 
     #[tokio::test]
