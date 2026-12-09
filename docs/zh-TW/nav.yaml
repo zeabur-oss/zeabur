@@ -1,7 +1,7 @@
 - group: get-started
   label: 開始使用
   pages:
-    from-zeabur-com: 從 Zeabur 過來
+    from-zeabur-com: 從 Zeabur 搬家到自己的主機
     first-project: 部署第一個服務
     how-it-works: Zeabur 開源版如何管理服務
 - group: install
