@@ -415,7 +415,8 @@ fn selector_relations(
 }
 
 /// An Ingress belongs to the workloads its backend Services select (`selected`, by Service
-/// name). A maintenance Ingress belongs to the workloads of the Ingress that owns it.
+/// name), and so do the Secrets its `spec.tls` names. A maintenance Ingress belongs to the
+/// workloads of the Ingress that owns it.
 fn route_relations(
     selected: &BTreeMap<&str, Vec<&WorkloadRef>>,
     ingresses: &[Ingress],
@@ -430,26 +431,40 @@ fn route_relations(
         },
         None => (ingress, false),
     };
+    let mut routed_to: Vec<&WorkloadRef> = Vec::new();
     for (service, path) in ingress_backends(routed) {
         let path = if owned {
             "metadata.ownerReferences".to_owned()
         } else {
             path
         };
-        out.extend(
-            selected
-                .get(service)
-                .into_iter()
-                .flatten()
-                .map(|&workload| {
-                    relation(
-                        workload,
-                        LocalObjectRef::of::<Ingress>(name),
-                        RelationKind::Route,
-                        ObjectReference::field("Ingress", name, path.clone()),
-                    )
-                }),
-        );
+        let workloads = selected.get(service).into_iter().flatten().copied();
+        out.extend(workloads.clone().map(|workload| {
+            relation(
+                workload,
+                LocalObjectRef::of::<Ingress>(name),
+                RelationKind::Route,
+                ObjectReference::field("Ingress", name, path.clone()),
+            )
+        }));
+        routed_to.extend(workloads);
+    }
+    let tls = ingress
+        .spec
+        .iter()
+        .flat_map(|spec| spec.tls.iter().flatten());
+    for (index, secret) in tls.enumerate() {
+        let Some(secret_name) = secret.secret_name.as_deref() else {
+            continue;
+        };
+        out.extend(routed_to.iter().map(|&workload| {
+            relation(
+                workload,
+                LocalObjectRef::of::<Secret>(secret_name),
+                RelationKind::Route,
+                ObjectReference::field("Ingress", name, format!("spec.tls[{index}].secretName")),
+            )
+        }));
     }
 }
 
