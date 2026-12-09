@@ -12,18 +12,42 @@
         "rust-overlay": "rust-overlay"
       },
       "locked": {
-        "lastModified": 1796727248,
-        "narHash": "sha256-VjwSLeMWRLfxADjUgwNvEKdRzV6qd3Nx62RRJ4f3fRs=",
+        "lastModified": 1796829039,
+        "narHash": "sha256-LhyQvM21EEDC7q/GOq9/Lej53DQ9xEUF+LKRu5LmNNM=",
         "owner": "zeabur-oss",
         "repo": "catalog",
-        "rev": "1cb22a82989f1441be2a99c30e0506c3ce8ecd2d",
+        "rev": "deb1a7fbb28ee4996de1ba34d24ab26c4984a173",
         "type": "github"
       },
       "original": {
         "owner": "zeabur-oss",
+        "ref": "v0.7.6",
         "repo": "catalog",
-        "rev": "1cb22a82989f1441be2a99c30e0506c3ce8ecd2d",
         "type": "github"
+      }
+    },
+    "catalog-api": {
+      "flake": false,
+      "locked": {
+        "narHash": "sha256-lD6kxANP+nbrQkoaLjOUbMm0cWIEC4/EvMze7NSASr4=",
+        "type": "tarball",
+        "url": "https://github.com/zeabur-oss/catalog/releases/download/v0.7.6/api-v3.tar.gz"
+      },
+      "original": {
+        "type": "tarball",
+        "url": "https://github.com/zeabur-oss/catalog/releases/download/v0.7.6/api-v3.tar.gz"
+      }
+    },
+    "catalog-bundle": {
+      "flake": false,
+      "locked": {
+        "narHash": "sha256-Cmhp0XD9NacKVkPFDfWjr7wlLFIJeAfXKvq0DueDgYI=",
+        "type": "tarball",
+        "url": "https://github.com/zeabur-oss/catalog/releases/download/v0.7.6/bundle.tar.gz"
+      },
+      "original": {
+        "type": "tarball",
+        "url": "https://github.com/zeabur-oss/catalog/releases/download/v0.7.6/bundle.tar.gz"
       }
     },
     "flake-utils": {
@@ -106,6 +130,8 @@
     "root": {
       "inputs": {
         "catalog": "catalog",
+        "catalog-api": "catalog-api",
+        "catalog-bundle": "catalog-bundle",
         "nixpkgs": "nixpkgs",
         "oss": "oss",
         "rust-overlay": "rust-overlay_2"

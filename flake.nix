@@ -8,13 +8,22 @@
       url = "github:oxalica/rust-overlay";
       inputs.nixpkgs.follows = "nixpkgs";
     };
-    # Zeabur Catalog's source at the commit that zeabur-catalog-format in Cargo.toml names, for the
-    # tests that read its conformance cases, its API and its bundle, and for the chart corpus.
-    # Zeabur reads the catalog only from its API.
+    # Zeabur Catalog's source at a release tag, the same tag as zeabur-catalog-format in
+    # Cargo.toml, for the tests that read its conformance cases and the chart corpus. Zeabur reads
+    # the catalog only from its API.
     catalog = {
-      url = "github:zeabur-oss/catalog/1cb22a82989f1441be2a99c30e0506c3ce8ecd2d";
+      url = "github:zeabur-oss/catalog/v0.7.6";
       inputs.nixpkgs.follows = "nixpkgs";
       inputs.oss.follows = "oss";
+    };
+    # The same release's API (the fixture the tests read) and bundle (its crosscheck.json).
+    catalog-api = {
+      url = "https://github.com/zeabur-oss/catalog/releases/download/v0.7.6/api-v3.tar.gz";
+      flake = false;
+    };
+    catalog-bundle = {
+      url = "https://github.com/zeabur-oss/catalog/releases/download/v0.7.6/bundle.tar.gz";
+      flake = false;
     };
     # The base shell of every zeabur-oss repository (Bun, the release tools and the shared linters).
     oss = {
@@ -73,13 +82,6 @@
 
       devShells = forEachSupportedSystem (
         { pkgs, system }:
-        let
-          # The catalog's bundle (crosscheck.json and the conformance cases), unpacked.
-          catalogBundle = pkgs.runCommand "catalog-bundle" { } ''
-            mkdir $out
-            tar -xzf ${inputs.catalog.packages.${system}.release}/bundle.tar.gz -C $out
-          '';
-        in
         {
           default = pkgs.mkShell {
             inputsFrom = [ inputs.oss.devShells.${system}.base ];
@@ -126,8 +128,8 @@
               # Zeabur Catalog's source at the release in flake.lock (scripts/render-chart-corpus.sh,
               # the conformance tests), its API (the catalog the tests read) and its bundle.
               ZEABUR_CATALOG = "${inputs.catalog}";
-              ZEABUR_CATALOG_API = "${inputs.catalog.packages.${system}.api}/v3";
-              ZEABUR_CATALOG_BUNDLE = "${catalogBundle}";
+              ZEABUR_CATALOG_API = "${inputs.catalog-api}";
+              ZEABUR_CATALOG_BUNDLE = "${inputs.catalog-bundle}";
               # Browser tests (scripts/e2e-ui.sh) and screenshots (scripts/docs-shots.sh): Chromium
               # from nixpkgs, matching the @playwright/test version pinned in web/package.json
               # (playwright-driver.version).
