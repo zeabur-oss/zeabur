@@ -3,7 +3,7 @@ import { useState } from "react"
 import WarningIcon from "~icons/ph/warning"
 
 import type { Schemas } from "@/api/client"
-import { databasesQuery, nodesQuery } from "@/api/queries"
+import { databasesQuery, nodesQuery, templatesQuery } from "@/api/queries"
 import { SizeDetail } from "@/components/amount-input"
 import { FormField, NameField } from "@/components/form-field"
 import { parseQuantity } from "@/lib/amount"
@@ -17,19 +17,22 @@ import { Tooltip } from "@zeabur-oss/design-system/components/tooltip"
 import { engineVersion } from "@/model/database-parts"
 import { pendingDatabase } from "@/model/connect"
 import { chosenClass } from "@/model/storage"
+import { inputProblem } from "@/model/app-templates"
 import {
   createDatabase,
   engineLicence,
   engineName,
   engines,
-  memberChoices,
+  memberOptions,
   nameProblem,
   newDatabase,
   creatable,
   presetResources,
   sizePresets,
   dbWord,
-  versions,
+  TEMPLATES,
+  templateOf,
+  versionChoices,
   type Database,
   type Engine,
   type NewDatabase,
@@ -121,27 +124,36 @@ export function NewDatabaseDrawer({
     engine && available.includes(engine)
       ? engine
       : (engines.find((e) => available.includes(e)) ?? "postgresql")
+  const templates = useQuery(templatesQuery).data?.items ?? []
   const [entered, setForm] = useState<NewDatabase>(() => newDatabase(first, nodes))
   const [membersPicked, setMembersPicked] = useState(false)
+  const [versionPicked, setVersionPicked] = useState(false)
+  const offered = newDatabase(entered.engine, nodes, templates)
   const form = {
     ...entered,
-    members: membersPicked ? entered.members : newDatabase(entered.engine, nodes).members,
+    members: membersPicked ? entered.members : offered.members,
+    version: versionPicked ? entered.version : offered.version,
   }
+  const template = templateOf(form.engine, templates)
+  const noTemplate = TEMPLATES[form.engine] !== undefined && !template
   const [tried, setTried] = useState(false)
   const step = usePlanStep(project, onClose)
   const storage = useStorage(project)
   const connections = useNewConnections(project, pendingDatabase(form, project))
   const set = (patch: Partial<NewDatabase>) => setForm((f) => ({ ...f, ...patch }))
   const nameIssue = nameProblem(form.name, taken)
-  const storageBad = parseQuantity(form.storage) === undefined
+  const storageInput = template?.inputs.find((i) => i.name === "storage")
+  const storageBad =
+    parseQuantity(form.storage) === undefined ||
+    (storageInput !== undefined && inputProblem(storageInput, form.storage.trim()) !== undefined)
   const resources = presetResources[form.engine][form.size]
   const review = () => {
     setTried(true)
-    if (nameIssue || storageBad || connections.problem) return
+    if (nameIssue || storageBad || noTemplate || connections.problem) return
     step.plan({
       title: t("db.planCreate", form.name),
       changes: [
-        ...createDatabase({ ...form, storage: form.storage.trim() }),
+        ...createDatabase({ ...form, storage: form.storage.trim() }, templates),
         ...connections.changes(),
       ],
       notes: connections.notes(),
@@ -162,8 +174,9 @@ export function NewDatabaseDrawer({
               size="sm"
               value={form.engine}
               onValueChange={(engine) => {
-                setForm({ ...newDatabase(engine as Engine, nodes), name: form.name })
+                setForm({ ...newDatabase(engine as Engine, nodes, templates), name: form.name })
                 setMembersPicked(false)
+                setVersionPicked(false)
                 connections.reset()
               }}
               items={available.map((e) => ({ value: e, label: t(`db.engine.${e}`) }))}
@@ -181,11 +194,14 @@ export function NewDatabaseDrawer({
             <Select
               size="sm"
               value={form.version}
-              onValueChange={(version) => set({ version })}
+              onValueChange={(version) => {
+                setVersionPicked(true)
+                set({ version })
+              }}
               translate="no"
-              items={versions[form.engine].map((v) => ({
-                value: v.label,
-                label: `${engineName(form.engine)} ${v.label}`,
+              items={versionChoices(form.engine, templates).map((v) => ({
+                value: v,
+                label: `${engineName(form.engine)} ${v}`,
               }))}
             />
           </FormField>
@@ -206,7 +222,7 @@ export function NewDatabaseDrawer({
                 setMembersPicked(true)
                 set({ members: Number(members) })
               }}
-              items={memberChoices[form.engine].map((n) => ({
+              items={memberOptions(form.engine, templates).map((n) => ({
                 value: String(n),
                 label: String(n),
               }))}
@@ -236,6 +252,12 @@ export function NewDatabaseDrawer({
           onChange={(name) => set({ storageClass: chosenClass(storage, name) })}
         />
         <Licence engine={form.engine} />
+        {noTemplate ? (
+          <Alert variant="destructive" role="alert">
+            <WarningIcon aria-hidden="true" />
+            <AlertDescription>{t("db.noTemplate", engineName(form.engine))}</AlertDescription>
+          </Alert>
+        ) : null}
         {form.members === 1 ? (
           <Alert variant="warn" role="note">
             <WarningIcon aria-hidden="true" />
