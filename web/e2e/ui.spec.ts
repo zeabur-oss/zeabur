@@ -735,7 +735,7 @@ test("a variable locked in the editor moves to the service's own Secret and stay
   await expect(panel.getByRole("button", { name: "Keep E2E_DOTENV secret" })).toBeDisabled()
   await value.fill("replaced")
   await page.getByRole("button", { name: "Save", exact: true }).click()
-  await confirmPlan(page, `Save changes to ${editor}`, /./)
+  await confirmPlan(page, `Save changes to ${editor}`, /^Apply/)
   await expect(panel.locator("#vars-secrets")).toContainText("E2E_DOTENV", { timeout: 15_000 })
   await expect(panel).not.toContainText("replaced")
 })

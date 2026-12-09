@@ -2,7 +2,14 @@ import { describe, expect, test } from "bun:test"
 
 import type { Schemas } from "@/api/client"
 
-import { changesOf, fromDotenv, secretEditsOf, toDotenv, type EnvRow } from "@/model/env-edit"
+import {
+  changesOf,
+  fromDotenv,
+  problemsOf,
+  secretEditsOf,
+  toDotenv,
+  type EnvRow,
+} from "@/model/env-edit"
 import { ownSecretChanges, secretRows, startRows, withRevealed } from "@/model/secret-variables"
 
 const workload = { kind: "Deployment", name: "web" } as const
@@ -46,6 +53,12 @@ describe("a secret row without the right to read it", () => {
   test("takes a new value without the old one", () => {
     expect(secretEditsOf([{ ...hidden, value: "new", hidden: false }])).toEqual([
       { key: "TOKEN", op: "set", value: "new" },
+    ])
+  })
+
+  test("takes an empty value typed over the dots", () => {
+    expect(secretEditsOf([{ ...hidden, hidden: false, value: "" }])).toEqual([
+      { key: "TOKEN", op: "set", value: "" },
     ])
   })
 
@@ -159,4 +172,12 @@ describe("the editor's first rows", () => {
       { key: "OTHER", op: "set", value: "o" },
     ])
   })
+})
+
+test("an env entry that overrides a key of the Secret is valid until one of them changes", () => {
+  const [secret] = secretRows("app", ["TOKEN"]) as [EnvRow]
+  const taken = new Map([["app", new Set(["TOKEN"])]])
+  expect(problemsOf([env("TOKEN", "t"), secret], taken).size).toBe(0)
+  const renamed = { ...env("TOKEN", "t"), value: "u" }
+  expect(Object.fromEntries(problemsOf([renamed, secret], taken))).toEqual({ TOKEN: "duplicate" })
 })

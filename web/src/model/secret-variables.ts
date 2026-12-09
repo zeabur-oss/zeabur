@@ -19,7 +19,7 @@ export function secretRows(
       container,
       name: key,
       value: value ?? "",
-      was: { name: key, value: value ?? "", secret: true },
+      was: value === undefined ? { name: key, secret: true } : { name: key, value, secret: true },
       removed: false,
       secret: true,
       hidden: value === undefined,

@@ -7,8 +7,9 @@ export interface EnvRow {
   container: string
   name: string
   value: string
-  /** As in the cluster; absent for an added row. */
-  was?: { name: string; value: string; secret?: boolean }
+  /** As in the cluster; absent for an added row. `value` is absent while a secret row's stored
+   * value is unknown. */
+  was?: { name: string; value?: string; secret?: boolean }
   removed: boolean
   /** Kept in the service's own Secret rather than in the container's `env`. */
   secret?: boolean
@@ -42,8 +43,9 @@ const live = (row: EnvRow) => !row.removed && !blank(row)
 export const editedCount = (rows: readonly EnvRow[]) =>
   rows.filter((row) => !blank(row) && rowState(row) !== "same").length
 
-/** What is wrong with each row's name; `taken` holds, by container, the names another source
- * (a Secret, a config file, Kubernetes) already sets. */
+/** What is wrong with each edited row's name; `taken` holds, by container, the names another
+ * source (a Secret, a config file, Kubernetes) already sets. A row as stored has no problem: an
+ * `env` entry may override a key that `envFrom` also gives. */
 export function problemsOf(
   rows: readonly EnvRow[],
   taken: ReadonlyMap<string, ReadonlySet<string>>,
@@ -54,7 +56,7 @@ export function problemsOf(
     counts.set(key, (counts.get(key) ?? 0) + 1)
   }
   const problems = new Map<string, RowProblem>()
-  for (const row of rows.filter(live)) {
+  for (const row of rows.filter((row) => live(row) && rowState(row) !== "same")) {
     const name = row.name.trim()
     if (name === "") problems.set(row.id, "empty")
     else if (!nameRule.test(name)) problems.set(row.id, "invalid")

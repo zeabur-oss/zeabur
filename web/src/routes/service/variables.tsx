@@ -1660,7 +1660,7 @@ function RemovedRow({ row, onUndo }: { row: EnvRow; onUndo: () => void }) {
         className="col-span-2 truncate font-mono text-xs text-tertiary line-through sm:col-span-1"
         translate="no"
       >
-        {row.was?.value}
+        {row.was?.secret ? "••••••••" : row.was?.value}
       </span>
       <span className="type-meta text-fail-strong">{t("vars.state.removed")}</span>
       <Button
