@@ -13503,6 +13503,15 @@ components:
             How many keys the imported object holds now; absent when that is unknown (the object
             is missing, or its key count was not read).
           minimum: 0
+        keys:
+          type:
+          - array
+          - "null"
+          items:
+            type: string
+          description: |-
+            The names of those keys, without values; absent when they are unknown. A Secret's come
+            from its `managedFields`, and only when they account for every key.
         origin:
           $ref: "#/components/schemas/ObjectReference"
           description: The entry in its workload.
