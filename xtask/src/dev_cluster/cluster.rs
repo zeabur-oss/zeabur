@@ -71,10 +71,23 @@ pub(crate) fn create(dev: &DevCluster) -> Result<(), String> {
             ))
             .args(["--port", "443:443@server:0:direct"])
             .run()
+            .inspect_err(|_| report_port_443(dev))
             .map_err(|e| format!("creating the cluster: {e}"))?;
     }
     let kubeconfig = dev.cmd("k3d").args(["kubeconfig", "get", NAME]).read()?;
     dev.write("kubeconfig", &kubeconfig).map(drop)
+}
+
+/// Prints the sockets on this machine's port 443 and the containers, since k3d says only that the
+/// port is in use. The processes show where `sudo` needs no password.
+fn report_port_443(dev: &DevCluster) {
+    let ss = ["ss", "-tanpe", "( sport = :443 )"];
+    if dev.cmd("sudo").args(["-n", "true"]).attempt() {
+        dev.cmd("sudo").arg("-n").args(ss).report();
+    } else {
+        dev.cmd(ss[0]).args(&ss[1..]).report();
+    }
+    dev.cmd("docker").args(["ps", "-a"]).report();
 }
 
 pub(crate) fn traefik(dev: &DevCluster) -> Result<(), String> {
