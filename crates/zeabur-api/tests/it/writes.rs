@@ -329,6 +329,16 @@ mod tests {
     #[tokio::test]
     async fn a_write_outside_the_project_is_refused_before_anything_is_sent() {
         let cluster = cluster();
+        // A cluster-scoped kind of another group that is also called Namespace.
+        cluster.update(|s| {
+            s.served.push(zeabur_kube::ServedResource::readable(
+                "example.com",
+                "v1",
+                "namespaces",
+                "Namespace",
+                false,
+            ));
+        });
         let app = app(&cluster);
         let env = set_env("web");
         let planned = plan(&app, &env).await;
@@ -363,6 +373,21 @@ mod tests {
                 &planned,
                 "/writes/0/target",
                 json!({"apiVersion": "v1", "kind": "Node", "plural": "nodes", "name": "node-1"}),
+                "it is neither in the project's namespace nor the project's Namespace",
+            ),
+            (
+                &env,
+                &planned,
+                "/writes/0/target",
+                json!({"apiVersion": "v1", "kind": "Node", "plural": "nodes", "name": "shop"}),
+                "it is neither in the project's namespace nor the project's Namespace",
+            ),
+            (
+                &env,
+                &planned,
+                "/writes/0/target",
+                json!({"apiVersion": "example.com/v1", "kind": "Namespace",
+                       "plural": "namespaces", "name": "shop"}),
                 "it is neither in the project's namespace nor the project's Namespace",
             ),
             (

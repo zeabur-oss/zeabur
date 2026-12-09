@@ -27,6 +27,9 @@ kubeconfig and rights, so every write is theirs.
 Read freely with `kubectl get`, `kubectl describe` and `kubectl logs`. `zeaburctl doctor` gives the
 cluster's health and what to fix.
 
+Never print a Secret's values. `kubectl get secret -o yaml` or `-o json` shows them, base64-encoded;
+to see which keys a Secret has, use `kubectl describe secret`, which shows only their sizes.
+
 ## Writing
 
 Every write goes through one file, a diff the person approves, and a server-side apply of that same

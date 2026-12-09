@@ -554,7 +554,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn no_answer_is_cached_or_tagged() {
+    async fn no_answer_is_cached_tagged_or_sniffed() {
         let cluster = cluster();
         // A log stream keeps the `no-cache` Server-Sent Events carry; everything else is
         // `no-store`.
@@ -580,6 +580,11 @@ mod tests {
                 "{method} {uri}"
             );
             assert!(headers.get("etag").is_none(), "{method} {uri}");
+            assert_eq!(
+                headers.get("x-content-type-options").unwrap(),
+                "nosniff",
+                "{method} {uri}"
+            );
         }
         let (status, ..) = send(
             app(&cluster),

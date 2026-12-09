@@ -595,7 +595,7 @@ pub fn router_with(access: Arc<dyn ClusterAccess>, options: Options) -> Router {
         .method_not_allowed_fallback(handlers::method_not_allowed)
         .route("/api", axum::routing::any(handlers::not_found))
         .route("/api/{*rest}", axum::routing::any(handlers::not_found))
-        .layer(axum::middleware::from_fn(cache::no_store))
+        .layer(axum::middleware::from_fn(cache::answer_headers))
         .layer(axum::middleware::from_fn(timing::server_timing))
         .layer(handlers::catch_panic())
         .with_state(state)

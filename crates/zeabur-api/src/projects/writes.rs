@@ -655,7 +655,11 @@ fn out_of_scope(
         return Some("the plural is not of that kind");
     }
     let namespace = !target.namespaced();
-    if resource.namespaced == namespace || (namespace && target.name != project) {
+    let the_namespace = group.is_empty()
+        && target.plural == "namespaces"
+        && target.kind == "Namespace"
+        && target.name == project;
+    if resource.namespaced == namespace || (namespace && !the_namespace) {
         return Some("it is neither in the project's namespace nor the project's Namespace");
     }
     if let Write::Create { body } | Write::Apply { body } = &write.write {
