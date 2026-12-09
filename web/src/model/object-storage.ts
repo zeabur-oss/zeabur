@@ -346,39 +346,55 @@ export function keyStatements(grants: Record<string, BucketAccess>): Statement[]
 }
 
 const ARN = "arn:aws:s3:::"
-const known = new Set(Object.values(ACTIONS).flatMap((a) => [...a.bucket, ...a.objects]))
 
-/** What a key may do in each bucket, from its statements; `undefined` when they say more than
- * read or read and write per bucket (a deny, a wildcard, another action), or Zeabur cannot read
- * them, so the page never claims less than the key may do. */
+/** What a key may do in each bucket, from its statements; `undefined` unless every bucket gets
+ * exactly the actions of read, or of read and write (no deny, wildcard, prefix or other action),
+ * or when Zeabur cannot read them, so the page never claims more or less than the key may do. */
 export function keyGrants(
   key: Pick<AccessKey, "statements">,
 ): Record<string, BucketAccess> | undefined {
-  if (!key.statements) return undefined
+  const allowed = key.statements && allowedActions(key.statements)
+  if (!allowed) return undefined
   const grants: Record<string, BucketAccess> = {}
-  for (const statement of key.statements) {
-    const access = accessOf(statement)
-    const buckets = statement.resources.map(bucketOf)
-    if (!access || buckets.includes(undefined)) return undefined
-    for (const bucket of buckets as string[])
-      grants[bucket] = grants[bucket] === "readWrite" ? "readWrite" : access
+  for (const [bucket, sets] of allowed) {
+    const access = (["read", "readWrite"] as const).find(
+      (a) => same(sets.bucket, ACTIONS[a].bucket) && same(sets.objects, ACTIONS[a].objects),
+    )
+    if (!access) return undefined
+    grants[bucket] = access
   }
   return grants
 }
 
-const reads = new Set([...ACTIONS.read.bucket, ...ACTIONS.read.objects])
+type Allowed = Map<string, { bucket: Set<string>; objects: Set<string> }>
 
-/** The access an Allow of only known actions gives. */
-function accessOf(statement: Statement): BucketAccess | undefined {
-  if (statement.effect !== "Allow" || !statement.actions.every((a) => known.has(a)))
-    return undefined
-  return statement.actions.every((a) => reads.has(a)) ? "read" : "readWrite"
+/** The actions allowed on each bucket and on its objects; `undefined` with a deny, a pattern or a
+ * prefix. */
+function allowedActions(statements: Statement[]): Allowed | undefined {
+  const allowed: Allowed = new Map()
+  for (const statement of statements) {
+    const targets = statement.resources.map(targetOf)
+    if (statement.effect !== "Allow" || targets.includes(undefined)) return undefined
+    for (const target of targets as NonNullable<ReturnType<typeof targetOf>>[]) {
+      const sets = allowed.get(target.bucket) ?? { bucket: new Set(), objects: new Set() }
+      for (const action of statement.actions) sets[target.part].add(action)
+      allowed.set(target.bucket, sets)
+    }
+  }
+  return allowed
 }
 
-/** The one bucket a resource names, as `<bucket>`, `<bucket>/*` or their ARNs. */
-function bucketOf(resource: string): string | undefined {
-  const bucket = resource.replace(ARN, "").replace(/\/\*$/, "")
-  return bucket === "" || /[*?/]/.test(bucket) ? undefined : bucket
+const same = (set: Set<string>, list: string[]) =>
+  set.size === list.length && list.every((a) => set.has(a))
+
+/** The bucket a resource names and whether it is the bucket or its objects, from `<bucket>`,
+ * `<bucket>/*` or their ARNs; `undefined` for a pattern or a prefix. */
+function targetOf(resource: string): { bucket: string; part: "bucket" | "objects" } | undefined {
+  const path = resource.replace(ARN, "")
+  const objects = path.endsWith("/*")
+  const bucket = objects ? path.slice(0, -2) : path
+  if (bucket === "" || /[*?/]/.test(bucket)) return undefined
+  return { bucket, part: objects ? "objects" : "bucket" }
 }
 
 /** The objects of a new key named `<store>-<name>`: its user, its key, and a policy that allows
@@ -422,14 +438,14 @@ export function createKey(
   ]
 }
 
-/** Revoking a key: its `S3Credentials` first, which stops it, then the user, policy and binding
- * of the same name that Zeabur made with it. */
+/** Revoking a key: its `S3Credentials` first, which stops it, then, when they serve it alone,
+ * the user, policy and binding of the same name. */
 export function revokeKey(
   store: Pick<ObjectStorage, "iam">,
-  key: Pick<AccessKey, "name">,
+  key: Pick<AccessKey, "name" | "sole">,
 ): Change[] {
-  const own = ["S3PolicyBinding", "S3Policy", "S3Identity"].filter((kind) =>
-    store.iam.some((o) => o.kind === kind && o.name === key.name),
+  const own = ["S3PolicyBinding", "S3Policy", "S3Identity"].filter(
+    (kind) => key.sole && store.iam.some((o) => o.kind === kind && o.name === key.name),
   )
   return [remove("S3Credentials", key.name), ...own.map((kind) => remove(kind, key.name))]
 }

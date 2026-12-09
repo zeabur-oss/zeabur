@@ -369,8 +369,19 @@ pub struct PolicyRef {
 /// A user of an `S3PolicyBinding`: an `S3Identity` of the namespace, else an IAM user by name.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
 pub struct Subject {
+    /// `S3Identity` when absent, or `Bucket`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<String>,
     /// Its name.
     pub name: String,
+}
+
+impl Subject {
+    /// Whether it is the `S3Identity` `name`.
+    #[must_use]
+    pub fn is_identity(&self, name: &str) -> bool {
+        self.name == name && self.kind.as_deref().is_none_or(|k| k == "S3Identity")
+    }
 }
 
 /// A resource quantity: a whole number, which `IntOrString` would limit to 32 bits, or text such

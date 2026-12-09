@@ -21016,6 +21016,7 @@ components:
       - secret
       - idField
       - secretField
+      - sole
       properties:
         id:
           type:
@@ -21039,6 +21040,11 @@ components:
         secretField:
           type: string
           description: The Secret's key holding the secret access key.
+        sole:
+          type: boolean
+          description: |-
+            Whether its user, and the policy and binding of its name, serve this key alone, as for a
+            key Zeabur made: revoking it may then delete them too.
         statements:
           type:
           - array

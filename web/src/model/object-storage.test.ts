@@ -164,11 +164,23 @@ describe("object storage", () => {
         },
       ],
     ],
+    ["only a delete", [{ effect: "Allow", actions: ["s3:DeleteObject"], resources: ["media/*"] }]],
+    ["only a listing", [{ effect: "Allow", actions: ["s3:ListBucket"], resources: ["media"] }]],
+    [
+      "a download allowed on the bucket",
+      [
+        {
+          effect: "Allow",
+          actions: ["s3:ListBucket", "s3:GetBucketLocation", "s3:GetObject"],
+          resources: ["media"],
+        },
+      ],
+    ],
   ])("a key whose policy has %s is not shown as limited", (_, statements) => {
     expect(keyGrants({ statements })).toBeUndefined()
   })
 
-  test("revoking a key deletes its key first, then what Zeabur made with it", () => {
+  test("revoking a key deletes its key, then its user, policy and binding when they serve it alone", () => {
     const store = {
       iam: [
         origin("S3Identity", "files-cdn"),
@@ -178,10 +190,12 @@ describe("object storage", () => {
         origin("S3Identity", "files-app"),
       ],
     }
-    const names = revokeKey(store, { name: "files-cdn" }).map((c) =>
-      c.op === "delete" ? `${c.resource.resource}/${c.name}` : c.op,
-    )
-    expect(names).toEqual([
+    const names = (sole: boolean) =>
+      revokeKey(store, { name: "files-cdn", sole }).map((c) =>
+        c.op === "delete" ? `${c.resource.resource}/${c.name}` : c.op,
+      )
+    expect(names(false)).toEqual(["s3credentials/files-cdn"])
+    expect(names(true)).toEqual([
       "s3credentials/files-cdn",
       "s3policybindings/files-cdn",
       "s3policies/files-cdn",

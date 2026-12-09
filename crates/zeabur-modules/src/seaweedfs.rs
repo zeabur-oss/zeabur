@@ -178,6 +178,9 @@ pub struct AccessKey {
     /// as a raw policy document.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub statements: Option<Vec<PolicyStatement>>,
+    /// Whether its user, and the policy and binding of its name, serve this key alone, as for a
+    /// key Zeabur made: revoking it may then delete them too.
+    pub sole: bool,
 }
 
 /// One statement of an `S3Policy`, in the AWS policy shape.
@@ -588,6 +591,7 @@ fn key_of(credentials: &Located<'_, crd::S3Credentials>) -> Key {
             id_field: access_field.clone(),
             secret_field: secret_field.clone(),
             statements: None,
+            sole: false,
         },
         secret,
         access_field,
@@ -606,7 +610,7 @@ fn statements_of(
 ) -> Option<Vec<PolicyStatement>> {
     let given: Vec<&str> = bindings
         .iter()
-        .filter(|b| b.kind.spec.subjects.iter().any(|s| s.name == identity))
+        .filter(|b| b.kind.spec.subjects.iter().any(|s| s.is_identity(identity)))
         .map(|b| b.kind.spec.policy_ref.name.as_str())
         .collect();
     if given.is_empty() {
@@ -634,6 +638,31 @@ fn statements_of(
         }));
     }
     Some(statements)
+}
+
+/// Whether the user of `key`, and the policy and binding of its name, serve it alone: the user
+/// has its name and no other key, the binding gives only that policy to only that user, and no
+/// other binding gives the policy.
+fn sole(
+    key: &Located<'_, crd::S3Credentials>,
+    credentials: &[Located<'_, crd::S3Credentials>],
+    bindings: &[&Located<'_, crd::S3PolicyBinding>],
+) -> bool {
+    let name = name_of(key.object);
+    let user = &key.kind.spec.identity_ref.name;
+    let shared = credentials
+        .iter()
+        .any(|c| c.kind.spec.identity_ref.name == *user && name_of(c.object) != name);
+    let alone = bindings.iter().all(|b| {
+        let spec = &b.kind.spec;
+        if name_of(b.object) == name {
+            spec.policy_ref.name == name
+                && matches!(spec.subjects.as_slice(), [s] if s.is_identity(&name))
+        } else {
+            spec.policy_ref.name != name
+        }
+    });
+    *user == name && !shared && alone
 }
 
 /// The port the S3 gateway listens on: its own, or the operator's 8333.
@@ -668,6 +697,7 @@ fn keys_of(
             statements: iam_read
                 .then(|| statements_of(&c.kind.spec.identity_ref.name, &policies, &bindings))
                 .flatten(),
+            sole: iam_read && sole(c, credentials, &bindings),
             ..key_of(c).shown
         })
         .collect();
@@ -1048,6 +1078,78 @@ mod tests {
             read
         );
         assert_eq!(store.access_key.unwrap().name, "files-app");
+    }
+
+    #[test]
+    fn only_a_key_whose_user_policy_and_binding_are_its_own_is_sole() {
+        let key = |name: &str, user: &str| {
+            iam(
+                "S3Credentials",
+                name,
+                &serde_json::json!({"identityRef": {"name": user}}),
+            )
+        };
+        let credentials = [
+            key("files-cdn", "files-cdn"),
+            key("files-old", "files-two"),
+            key("files-two", "files-two"),
+            key("files-team", "files-team"),
+            key("files-bkt", "files-bkt"),
+        ];
+        let read = serde_json::json!({"statements": [
+            {"effect": "Allow", "actions": ["s3:GetObject"], "resources": ["media/*"]}
+        ]});
+        let policies = ["files-cdn", "files-two", "files-team", "files-bkt"]
+            .map(|n| iam("S3Policy", n, &read));
+        let binding = |name: &str, subjects: Value| {
+            iam(
+                "S3PolicyBinding",
+                name,
+                &serde_json::json!({"policyRef": {"name": name}, "subjects": subjects}),
+            )
+        };
+        let bindings = [
+            binding("files-cdn", serde_json::json!([{"name": "files-cdn"}])),
+            binding("files-two", serde_json::json!([{"name": "files-two"}])),
+            binding(
+                "files-team",
+                serde_json::json!([{"name": "files-team"}, {"name": "files-cdn"}]),
+            ),
+            // A bucket's policy, not the user's of the same name.
+            binding(
+                "files-bkt",
+                serde_json::json!([{"kind": "Bucket", "name": "files-bkt"}]),
+            ),
+        ];
+        let store = object_storage(
+            "shop",
+            &seaweed(&serde_json::json!({})),
+            &[],
+            &credentials,
+            Iam {
+                identities: &[],
+                policies: &policies,
+                bindings: &bindings,
+            },
+        )
+        .unwrap();
+        let keys: Vec<_> = store
+            .keys
+            .iter()
+            .map(|k| (k.name.as_str(), k.sole, k.statements.as_ref().map(Vec::len)))
+            .collect();
+        assert_eq!(
+            keys,
+            [
+                ("files-bkt", false, None),
+                // Also given the team's policy.
+                ("files-cdn", true, Some(2)),
+                // Its user is files-two's.
+                ("files-old", false, Some(1)),
+                ("files-team", false, Some(1)),
+                ("files-two", false, Some(1)),
+            ]
+        );
     }
 
     #[test]
