@@ -55,6 +55,9 @@ async fn a_project_with_a_database_goes_away() {
         .await
         .unwrap();
     cnpg::stand_ins(&sandbox, &["Cluster"]).await;
+    // The apply waits at most a minute for the Cluster to go, and the collector may not watch a
+    // stand-in made a moment ago for longer than that.
+    cnpg::collected(&sandbox, "Cluster").await;
     let clusters = cnpg::objects(&sandbox, "Cluster");
     let database: DynamicObject = serde_json::from_value(json!({
         "apiVersion": "postgresql.cnpg.io/v1", "kind": "Cluster",

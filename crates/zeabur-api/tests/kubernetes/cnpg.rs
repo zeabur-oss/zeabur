@@ -4,12 +4,13 @@
 
 use std::time::Duration;
 
-use kube::api::{Api, DynamicObject, PostParams};
+use kube::api::{Api, DeleteParams, DynamicObject, PostParams};
 use kube::core::GroupVersionKind;
 use kube::discovery::ApiResource;
 use serde_json::json;
+use zeabur_kube::k8s_openapi::api::core::v1::ConfigMap;
 use zeabur_kube::k8s_openapi::apiextensions_apiserver::pkg::apis::apiextensions::v1::CustomResourceDefinition;
-use zeabur_test_support::sandbox::Sandbox;
+use zeabur_test_support::sandbox::{Sandbox, create};
 
 pub(crate) const GROUP: &str = "postgresql.cnpg.io";
 
@@ -86,5 +87,41 @@ pub(crate) async fn stand_ins(sandbox: &Sandbox, kinds: &[&str]) {
             );
             tokio::time::sleep(Duration::from_millis(500)).await;
         }
+    }
+}
+
+/// Waits until the garbage collector carries out a foreground deletion of a `kind` object.
+///
+/// kube-controller-manager's garbage collector watches a resource only after its discovery sync
+/// (`Sync` in `pkg/controller/garbagecollector`, every 30 s after the last sync ended) lists it,
+/// and until then a foreground deletion of a stand-in made a moment ago stays held. A probe object
+/// with a dependent that blocks its deletion is deleted in the foreground; it is gone once the
+/// collector has deleted that dependent.
+pub(crate) async fn collected(sandbox: &Sandbox, kind: &str) {
+    let probes = objects(sandbox, kind);
+    let probe: DynamicObject = serde_json::from_value(json!({
+        "apiVersion": format!("{GROUP}/v1"), "kind": kind,
+        "metadata": {"name": "gc-probe"}, "spec": {}
+    }))
+    .unwrap();
+    let probe = probes.create(&PostParams::default(), &probe).await.unwrap();
+    create(
+        &sandbox.admin_api::<ConfigMap>(),
+        json!({"metadata": {"name": "gc-probe", "ownerReferences": [{
+            "apiVersion": format!("{GROUP}/v1"), "kind": kind, "name": "gc-probe",
+            "uid": probe.metadata.uid, "blockOwnerDeletion": true}]}}),
+    )
+    .await;
+    probes
+        .delete("gc-probe", &DeleteParams::foreground())
+        .await
+        .unwrap();
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(120);
+    while probes.get_opt("gc-probe").await.unwrap().is_some() {
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "the garbage collector does not collect {kind} objects"
+        );
+        tokio::time::sleep(Duration::from_millis(500)).await;
     }
 }
