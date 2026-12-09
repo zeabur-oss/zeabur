@@ -22,7 +22,7 @@ concurrency:
 
 jobs:
   release-pr:
-    uses: zeabur-oss/.github/.github/workflows/release-pr.yml@11f16156522fcd2d7a50215025aa9f331aafc962 # main
+    uses: zeabur-oss/.github/.github/workflows/release-pr.yml@d0a0da9d56dee86beba7b02f933b47f80def9555 # main
     with:
       version: ${{ inputs.version }}
       prerelease: ${{ inputs.prerelease }}
