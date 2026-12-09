@@ -497,6 +497,16 @@ test("object-storage-form", async ({ page, shot }) => {
   await page.locator('[data-slot="dialog-content"] [data-slot="checkbox"]').nth(2).click()
   await shot({ clip: '[data-slot="dialog-content"]' })
 })
+test("object-storage-key", async ({ page, shot }) => {
+  await page.goto("/projects/lab/object-storage/files", { waitUntil: "networkidle" })
+  const keys = page.locator('section[aria-labelledby="s3-keys"]')
+  await expect(keys.locator("li")).toBeVisible()
+  await keys.locator("> div:first-child button").click()
+  await page.locator('[data-slot="dialog-content"] input').first().fill("backup")
+  await page.locator('[data-slot="dialog-content"] [role="combobox"]').first().click()
+  await page.locator('[role="option"]').last().click()
+  await shot({ clip: '[data-slot="dialog-content"]' })
+})
 // A service's settings (docs/zh-TW/deploy/cron-jobs.mdx, configure/variables.mdx, volumes.mdx, domains.mdx).
 test("cron-job-form", async ({ page, shot }) => {
   await page.goto("/projects/shop/services/Deployment/web?tab=settings", {

@@ -3409,6 +3409,34 @@ export const en = {
   "s3.deletesFiles": (bucket: string) => `The files in ${bucket} are deleted with it.`,
   "s3.keepsFiles": (bucket: string) =>
     `Only the Kubernetes object is deleted. The files in ${bucket} stay in the store.`,
+  "s3.keys": "Access keys",
+  "s3.newKey": "New access key",
+  "s3.keysEmpty":
+    "Only the key services use, which reaches every bucket. Make a key for a tool that needs only some buckets.",
+  "s3.keyAccess.none": "No access",
+  "s3.keyAccess.read": "Read only",
+  "s3.keyAccess.readWrite": "Read and write",
+  "s3.keyAccessOf": (bucket: string) => `Access to ${bucket}`,
+  "s3.keyCustom": "Access set outside Zeabur",
+  "s3.keyNoBuckets": "No buckets",
+  "s3.keyShow": "Keys",
+  "s3.keyHide": "Hide",
+  "s3.revokeKey": (name: string) => `Revoke access key ${name}`,
+  "s3.revokeNote":
+    "Apps that use this key lose access at once. A revoked key can't come back; make a new one instead.",
+  "s3.planKey": (key: string, store: string) => `Create access key ${key} in ${store}`,
+  "s3.field.keyName": "Name",
+  "s3.keyNameHint": (store: string) =>
+    `Lowercase letters, digits and hyphens. The key is named ${store}-<name>.`,
+  "s3.keyBuckets": "Buckets it can use",
+  "s3.keyAccessHint":
+    "Read only lists and downloads files. Read and write also uploads and deletes them.",
+  "s3.keyNoBucketsYet": "This store has no buckets yet. Create a bucket first.",
+  "s3.key.empty": "Give it a name.",
+  "s3.key.invalid":
+    "Lowercase letters, digits and hyphens, starting and ending with a letter or digit, and short enough for the store's name in front.",
+  "s3.key.taken": "This store already has a key of this name.",
+  "s3.key.noBuckets": "Give it access to at least one bucket.",
   "add.composeKept.roleObjectStorage": (image: string) =>
     `Runs ${image} as it is: your role can't create object storage in this project.`,
   "db.host": "Host",

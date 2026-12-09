@@ -224,6 +224,7 @@ test("a folder whose files cannot be counted can still be left undeleted", async
           },
         ],
         iam: [],
+        keys: [],
         members: 1,
         object: {
           apiVersion: "seaweed.seaweedfs.com/v1",

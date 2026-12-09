@@ -1271,6 +1271,35 @@ fn state() -> State {
                     "subjects": [{"kind": "S3Identity", "name": "files-app"}]}
             })),
             from(json!({
+                "apiVersion": "seaweed.seaweedfs.com/v1", "kind": "S3Credentials",
+                "metadata": {"name": "files-cdn", "namespace": "lab"},
+                "spec": {"seaweedRef": {"name": "files"},
+                    "identityRef": {"name": "files-cdn"}},
+                "status": {"phase": "Ready", "accessKey": "ZK7P3D9V5HTC", "identityName": "files-cdn",
+                    "secretName": "files-cdn"}
+            })),
+            from(json!({
+                "apiVersion": "seaweed.seaweedfs.com/v1", "kind": "S3Identity",
+                "metadata": {"name": "files-cdn", "namespace": "lab"},
+                "spec": {"seaweedRef": {"name": "files"}}
+            })),
+            from(json!({
+                "apiVersion": "seaweed.seaweedfs.com/v1", "kind": "S3Policy",
+                "metadata": {"name": "files-cdn", "namespace": "lab"},
+                "spec": {"seaweedRef": {"name": "files"},
+                    "statements": [
+                        {"effect": "Allow", "actions": ["s3:ListBucket", "s3:GetBucketLocation"],
+                            "resources": ["uploads"]},
+                        {"effect": "Allow", "actions": ["s3:GetObject"], "resources": ["uploads/*"]}]}
+            })),
+            from(json!({
+                "apiVersion": "seaweed.seaweedfs.com/v1", "kind": "S3PolicyBinding",
+                "metadata": {"name": "files-cdn", "namespace": "lab"},
+                "spec": {"seaweedRef": {"name": "files"},
+                    "policyRef": {"name": "files-cdn"},
+                    "subjects": [{"kind": "S3Identity", "name": "files-cdn"}]}
+            })),
+            from(json!({
                 "apiVersion": "seaweed.seaweedfs.com/v1", "kind": "Bucket",
                 "metadata": {"name": "uploads", "namespace": "lab"},
                 "spec": {"clusterRef": {"name": "files"}, "reclaimPolicy": "Delete"},
