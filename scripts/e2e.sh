@@ -223,6 +223,7 @@ refused=(
   "Ingress|{\"rules\": [{\"http\": $backend}]}"
   "Ingress|{\"rules\": [{\"host\": \"*.localhost\", \"http\": $backend}]}"
   "Ingress|{\"tls\": [{\"hosts\": [\"zeabur.localhost\"]}], \"rules\": [{\"host\": \"shop.localhost\", \"http\": $backend}]}"
+  "Ingress|{\"defaultBackend\": {\"service\": {\"name\": \"talker\", \"port\": {\"number\": 80}}}}"
 )
 if kubectl get crd httproutes.gateway.networking.k8s.io >/dev/null 2>&1; then
   refused+=("HTTPRoute|{\"rules\": [{}]}" "HTTPRoute|{\"hostnames\": [\"*.localhost\"], \"rules\": [{}]}")
@@ -236,6 +237,27 @@ for case in "${refused[@]}"; do
 done
 out=$(admit Ingress "{\"rules\": [{\"host\": \"shop.localhost\", \"http\": $backend}]}") ||
   { echo "error: the cluster refused a project's own domain: $out" >&2; exit 1; }
+# Served by an HTTPRoute instead of an Ingress, Zeabur keeps its domain too.
+if kubectl get crd httproutes.gateway.networking.k8s.io >/dev/null 2>&1; then
+  helm upgrade zeabur "$root/deploy/chart/zeabur" -n "$namespace" --reuse-values --wait --timeout=180s \
+    --set ingress.enabled=false --set httpRoute.enabled=true \
+    --set-json 'httpRoute.parentRefs=[{"name": "zeabur-e2e", "namespace": "kube-system"}]' >/dev/null
+  kubectl -n "$namespace" get httproute/zeabur >/dev/null
+  [[ -z "$(kubectl -n "$namespace" get ingress -o name)" ]] ||
+    { echo "error: an Ingress is left in $namespace in HTTPRoute mode" >&2; exit 1; }
+  for case in "Ingress|{\"rules\": [{\"host\": \"zeabur.localhost\", \"http\": $backend}]}" \
+    "HTTPRoute|{\"hostnames\": [\"zeabur.localhost\"], \"rules\": [{}]}"; do
+    # A new policy takes a moment to reach the API server's admission.
+    for _ in $(seq 1 30); do
+      out=$(admit "${case%%|*}" "${case#*|}") || break
+      sleep 1
+    done
+    [[ "$out" == *zeabur-system-hosts-httproutes* ]] ||
+      { echo "error: HTTPRoute mode: ${case#*|} in $project: $out" >&2; exit 1; }
+  done
+  helm rollback zeabur -n "$namespace" --wait --timeout=180s >/dev/null
+  echo "domains: Zeabur keeps its domain behind an HTTPRoute"
+fi
 echo "domains: the system namespaces keep theirs"
 
 # --- Memory when idle -----------------------------------------------------------------------------
