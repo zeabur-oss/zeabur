@@ -1418,6 +1418,8 @@ export const en = {
   "components.changeValues": "Change values",
   "components.releaseHint":
     "Helm values over the catalog's, in YAML. Zeabur writes them to spec.values of the HelmChartConfig with the same name, where kubectl can change them too.",
+  "components.inputsHint": (names: string) =>
+    `Values of the inputs ${names}, in YAML, such as storageClass: fast. Zeabur patches the release's objects with them and keeps them in an annotation on those objects.`,
   "components.value.set": "Set",
   "components.value.kept": "Kept from the last install",
   "components.value.generated": "Random, made by Zeabur",
@@ -2994,6 +2996,17 @@ export const en = {
   "add.templateInputEmpty": "Fill this in.",
   "add.templateInputInvalid": (pattern: string) =>
     `Doesn't match the expected format (${pattern}).`,
+  "add.templateInputChoice": "Pick one of the choices.",
+  "add.templateInputNumber": (min?: number, max?: number) =>
+    min !== undefined && max !== undefined
+      ? `Enter a whole number from ${min} to ${max}.`
+      : min !== undefined
+        ? `Enter a whole number of at least ${min}.`
+        : max !== undefined
+          ? `Enter a whole number of at most ${max}.`
+          : "Enter a whole number.",
+  "add.templateInputLength": (n: number) => `Use at most ${n} characters.`,
+  "add.templateInputUnset": "Not set",
   "add.templateInputDefault": (value: string) => `Left empty, it becomes ${value}.`,
   "add.templateOptional": "Optional",
   "add.templateRisks": (n: number) => `Before you deploy: ${plural(n, "thing", "things")} to know`,

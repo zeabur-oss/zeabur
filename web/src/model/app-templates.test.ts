@@ -44,7 +44,7 @@ const words = () =>
 
 const input = (patch: Partial<TemplateInput> & { name: string }): TemplateInput => ({
   description: "",
-  pattern: ".*",
+  schema: { type: "string" },
   required: false,
   ...patch,
 })
@@ -52,7 +52,7 @@ const input = (patch: Partial<TemplateInput> & { name: string }): TemplateInput 
 const password = (name: string, secret: string, key: string) =>
   input({
     name,
-    pattern: "^[A-Za-z0-9_-]{43}$",
+    schema: { type: "string", pattern: "^[A-Za-z0-9_-]{43}$" },
     generate: { bytes: 32, encoding: "base64url" },
     secret: { name: secret, key },
   })
@@ -98,17 +98,36 @@ const shownWords = (c: WordsCase) => {
 }
 
 describe("app templates", () => {
-  test("a value is checked against the whole pattern, and an empty one only when required", () => {
+  test("a value is checked against its schema, and an empty one only when required", () => {
     const cidr = input({
       name: "storageCidr",
       required: true,
-      pattern: "([0-9]{1,3}\\.){3}[0-9]{1,3}/([0-9]|[12][0-9]|3[0-2])",
+      schema: {
+        type: "string",
+        pattern: "^([0-9]{1,3}\\.){3}[0-9]{1,3}/([0-9]|[12][0-9]|3[0-2])$",
+      },
     })
     expect(inputProblem(cidr, "")).toBe("empty")
     expect(inputProblem(cidr, "10.0.0.1")).toBe("invalid")
     expect(inputProblem(cidr, "x10.0.0.1/32")).toBe("invalid")
     expect(inputProblem(cidr, "10.0.0.1/32")).toBeUndefined()
     expect(inputProblem({ ...cidr, required: false }, "")).toBeUndefined()
+
+    const contains = input({
+      name: "tag",
+      schema: { type: "string", pattern: "[a-z]", maxLength: 3 },
+    })
+    expect(inputProblem(contains, "1a1")).toBeUndefined()
+    expect(inputProblem(contains, "1a11")).toBe("invalid")
+
+    const members = input({ name: "members", schema: { type: "integer", minimum: 1, maximum: 5 } })
+    expect(inputProblem(members, "3")).toBeUndefined()
+    expect(inputProblem(members, "6")).toBe("invalid")
+    expect(inputProblem(members, "2.5")).toBe("invalid")
+
+    const version = input({ name: "version", schema: { type: "integer", enum: [16, 17, 18] } })
+    expect(inputProblem(version, "17")).toBeUndefined()
+    expect(inputProblem(version, "15")).toBe("invalid")
   })
 
   test("a missing component, a missing issuer, the domain or an input stops the deploy", () => {

@@ -91,7 +91,11 @@ export function InputsForm({
                     {release.release}
                   </span>
                 }
-                hint={t("components.releaseHint")}
+                hint={
+                  release.inline
+                    ? t("components.inputsHint", inputNames(release))
+                    : t("components.releaseHint")
+                }
                 errors={checked ? release.problems : []}
               >
                 <Suspense fallback={<Skeleton variant="card" className="h-24 w-full" />}>
@@ -142,6 +146,10 @@ export function InputsForm({
     </section>
   )
 }
+
+/** The names of an inline release's inputs: the properties of its schema. */
+const inputNames = (release: Schemas.ComponentRelease) =>
+  Object.keys((release.schema.properties as Record<string, unknown> | undefined) ?? {}).join(", ")
 
 /** The catalog's description, then where the value comes from when the field is empty. */
 function hintOf(t: Translate, secret: Schemas.ComponentSecret) {

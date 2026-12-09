@@ -75,7 +75,7 @@ Claude Code 或 Codex 这类 Coding Agent 可以用 `zeaburctl templates export`
 把 Zeabur Catalog 的模板 <模板> 部署到我集群的项目 <项目>，按照 https://oss.zeabur.com/zh-CN/docs/zeabur/deploy/templates.md 操作。
 先问我要用哪个 kubeconfig context，kubectl、`zeaburctl templates export` 和 `zeaburctl doctor` 都用 --context 指定。zeaburctl 的版本要与我的 Zeabur 开源版相同。
 只部署 `zeaburctl templates export <模板> --project <项目>` 输出的内容。不要自己选择版本或值，也不要自己写 manifest、Compose 文件或 Helm 命令。
-输出中每个 <名称> 占位符的值都要问我。拿到值后再导出一次：<domain> 用 --domain，<clusterIssuer> 用 --cluster-issuer，其他占位符用 --set <名称>=<值>。把这次的输出保存为一个文件，模板只用这个文件部署。
+模板需要的每个字段都要问我，再各用 --set <名称>=<值> 传入：domain、clusterIssuer，以及 zeaburctl 说必填的每个字段。把这次的输出保存为一个文件，模板只用这个文件部署。
 如果 zeaburctl 提示集群缺少组件，先问我集群适合 helmchart、flux 还是 argocd 哪种 --format，把 `zeaburctl components export <组件> --format <格式>` 输出的内容另存为一个文件，先装好组件。
 每次写入集群前，先给我看 `kubectl diff --server-side --field-manager zeabur -f <文件>` 的结果，等我同意后，再对同一个文件运行 `kubectl apply --server-side --field-manager zeabur -f <文件>`。
 完成后运行 `zeaburctl doctor --output json`，告诉我结果。
@@ -92,14 +92,14 @@ Agent 需要 zeaburctl、kubectl，以及能连接集群的 kubeconfig。Agent �
 ```sh
 umask 077
 zeaburctl templates export miniflux --project shop \
-  --domain miniflux.example.com --cluster-issuer letsencrypt > miniflux.yaml
+  --set domain=miniflux.example.com --set clusterIssuer=letsencrypt > miniflux.yaml
 kubectl diff --server-side --field-manager zeabur -f miniflux.yaml
 kubectl apply --server-side --field-manager zeabur -f miniflux.yaml
 ```
 
 - `--field-manager zeabur` 让写入的字段与 Zeabur 开源版自己写的一样，之后在 Zeabur 开源版修改或移除这个模板，不会遇到字段冲突。
 - 输出最前面是存放模板密码和密钥的机密变量。每次运行都会生成新值，因此只导出一次，应用那一份文件。之后再导出一次并应用，会替换运行中应用的密码。不要将这份文件纳入版本控制。
-- 模板需要填写的字段用 `--set <名称>=<值>` 传入，例如 `--set adminEmail=me@example.com`。字段名称位于模板 `template.yaml` 的 `inputs` 中。没有提供的必填字段，以及没有提供的 `--domain` 和 `--cluster-issuer`，会以 `<名称>` 占位符出现。应用前用这些选项提供值，再导出一次。`--cluster-issuer` 是集群管理员为 Zeabur 开源版设置的签发者（`domains.clusterIssuer`）。
+- 模板需要填写的字段用 `--set <名称>=<值>` 传入，例如 `--set adminEmail=me@example.com`。字段名称位于模板 `template.yaml` 的 `inputs` 中。模板需要公开域名时，域名用 `domain` 传入；集群管理员为 Zeabur 开源版设置的签发者（`domains.clusterIssuer`）用 `clusterIssuer` 传入。缺少必填字段时，命令不会输出任何对象，并指出是哪个字段。
 - 集群缺少模板需要的组件时，命令会指出来，并给出安装这些组件的 `zeaburctl components export` 命令。详见 [zeaburctl](../reference/zeaburctl.mdx#templates-export)。
 
 删除整个模板：

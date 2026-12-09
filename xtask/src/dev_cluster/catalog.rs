@@ -6,7 +6,7 @@ use std::time::Duration;
 use super::DevCluster;
 
 /// Zeabur Catalog's API, which `ZEABUR_CATALOG_URL` replaces.
-const API: &str = "https://oss-catalog.zeabur.com/v2/";
+const API: &str = "https://oss-catalog.zeabur.com/v3/";
 
 /// `CATALOG_STOP_AT`: the release from which on the catalog's commands are left out.
 pub(crate) fn stop_at_from_env() -> Option<String> {

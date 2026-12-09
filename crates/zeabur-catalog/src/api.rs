@@ -8,7 +8,7 @@
 //! releases. It is the only catalog Zeabur reads: the binary carries none. Nothing here does I/O:
 //! `zeabur-api` fetches the files and keeps the snapshot.
 //!
-//! The path names the API's major version (`v2`). Every catalog release on `v2` only adds to it
+//! The path names the API's major version (`v3`). Every catalog release on `v3` only adds to it
 //! [catalog-api], so Zeabur reads any of them and leaves out the fields it does not know. A file
 //! that does not decode is kept as a problem with its id ([`Snapshot::problems`],
 //! [`Snapshot::template_problems`]), not left out.
@@ -25,7 +25,7 @@ use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_model::kernel::dns::is_dns_label;
 
 /// Where the API is when no mirror is set.
-pub const DEFAULT_URL: &str = "https://oss-catalog.zeabur.com/v2/";
+pub const DEFAULT_URL: &str = "https://oss-catalog.zeabur.com/v3/";
 
 /// The largest file Zeabur reads from the API.
 pub const MAX_FILE: usize = 1 << 20;

@@ -4840,7 +4840,8 @@ export type ComponentReleaseCatalog = { [key: string]: unknown }
 export type ComponentReleaseLayer = { [key: string]: unknown }
 
 /**
- * The JSON Schema of the values a person may set, from the catalog's `settings`.
+ * The JSON Schema of the values a person may set: the catalog's `settings`, or for an
+ * inline release one property per input.
  */
 export type ComponentReleaseSchema = { [key: string]: unknown }
 
@@ -4854,6 +4855,8 @@ export type ComponentRelease = {
   component: string
   /** The dotted paths of the values this plan generates. */
   generated: string[]
+  /** An inline release: its values are its inputs', which patch its objects, not Helm values. */
+  inline: boolean
   /**
    * The person's layer: the given one, else the one on the cluster, with the values Zeabur
    * generates.
@@ -4866,7 +4869,10 @@ export type ComponentRelease = {
   problems: string[]
   /** The release, the key in `values.<component>.releases`. */
   release: string
-  /** The JSON Schema of the values a person may set, from the catalog's `settings`. */
+  /**
+   * The JSON Schema of the values a person may set: the catalog's `settings`, or for an
+   * inline release one property per input.
+   */
   schema: ComponentReleaseSchema
   /** The plan writes the layer. */
   write: boolean
@@ -8064,6 +8070,57 @@ export type InputLocale = {
   description: string
   /** A short name for the field. */
   label: string
+}
+
+/**
+ * The value of an input.
+ */
+export type InputValue = boolean | number | string
+
+/**
+ * The JSON type of an input's value.
+ */
+export type InputType = (typeof InputType)[keyof typeof InputType]
+
+export const InputType = {
+  string: "string",
+  integer: "integer",
+  boolean: "boolean",
+} as const
+
+/**
+ * The JSON Schema of an input's value, with the keywords the catalogue uses.
+ */
+export type InputSchema = {
+  default?: InputValue | null
+  /**
+   * The values it may take, in the order a form lists them.
+   * @nullable
+   */
+  enum?: InputValue[] | null
+  /**
+   * The most characters a string has.
+   * @minimum 0
+   * @nullable
+   */
+  maxLength?: number | null
+  /**
+   * The largest integer.
+   * @nullable
+   */
+  maximum?: number | null
+  /**
+   * The smallest integer.
+   * @nullable
+   */
+  minimum?: number | null
+  /**
+   * A regular expression a string matches (RE2 syntax, not anchored).
+   * @nullable
+   */
+  pattern?: string | null
+  /** The JSON type. */
+  type: InputType
 }
 
 /**
@@ -12183,11 +12240,6 @@ export type TemplateInputLocales = { [key: string]: InputLocale }
  * An input of a template.
  */
 export type TemplateInput = {
-  /**
-   * The value when a deploy does not give the input.
-   * @nullable
-   */
-  default?: string | null
   /** The catalogue's description, in English. */
   description: string
   generate?: Generated | null
@@ -12200,10 +12252,10 @@ export type TemplateInput = {
   locales?: TemplateInputLocales
   /** Its name (`adminEmail`). */
   name: string
-  /** The regular expression the whole value matches (RE2 syntax). */
-  pattern: string
   /** A deploy must give it. */
   required: boolean
+  /** What a value is. */
+  schema: InputSchema
   secret?: SecretKey | null
 }
 

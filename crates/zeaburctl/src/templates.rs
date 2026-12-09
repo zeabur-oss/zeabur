@@ -26,9 +26,9 @@ enum TemplatesCommand {
     /// Print the objects that deploying a template into a project writes, the same ones the web
     /// interface writes, as YAML for `kubectl apply --server-side`.
     ///
-    /// Required inputs that are not given show as `<name>` placeholders; replace them first. Each
-    /// run generates new values for the template's generated Secrets, so save one export and
-    /// apply that file.
+    /// Give each required input with `--set`, `domain` and `clusterIssuer` included. Each run
+    /// generates new values for the template's generated Secrets, so save one export and apply
+    /// that file.
     Export(ExportArgs),
 }
 
@@ -39,14 +39,8 @@ struct ExportArgs {
     /// The project to deploy into: its namespace.
     #[arg(long)]
     project: String,
-    /// The domain, for a template that routes one.
-    #[arg(long)]
-    domain: Option<String>,
-    /// The cert-manager `ClusterIssuer` Zeabur uses (the chart's `domains.clusterIssuer`), for a
-    /// template that asks for certificates.
-    #[arg(long)]
-    cluster_issuer: Option<String>,
-    /// An input's value, as `<name>=<value>`; repeat it for each input.
+    /// An input's value, as `<name>=<value>`; repeat it for each input. A template that routes a
+    /// domain takes it as `domain`, and the cert-manager `ClusterIssuer` as `clusterIssuer`.
     #[arg(long = "set", value_parser = input)]
     inputs: Vec<(String, String)>,
     /// The kubeconfig context to use (default: the current one).
@@ -70,7 +64,7 @@ pub(crate) async fn run(args: &TemplatesArgs) -> ExitCode {
     let TemplatesCommand::Export(export) = &args.command;
     let text = crate::catalog::read(true)
         .await
-        .and_then(|(_, catalog)| text(export, &catalog).map_err(|e| e.to_string()));
+        .and_then(|(_, catalog)| text(export, &catalog).map_err(|e| message(&e)));
     let text = match text {
         Ok(text) => text,
         Err(error) => {
@@ -89,8 +83,6 @@ fn text(args: &ExportArgs, catalog: &Catalog) -> Result<String, RenderError> {
         &args.template,
         &RenderOptions {
             namespace: &args.project,
-            domain: args.domain.as_deref(),
-            cluster_issuer: args.cluster_issuer.as_deref(),
             inputs: &inputs,
         },
     )?;
@@ -103,6 +95,22 @@ fn text(args: &ExportArgs, catalog: &Catalog) -> Result<String, RenderError> {
             template: args.template.clone(),
             detail: e.to_string(),
         })
+}
+
+/// The error, and for an input not given, the option that gives it.
+fn message(error: &RenderError) -> String {
+    match error {
+        RenderError::NoDomain | RenderError::NoClusterIssuer | RenderError::Missing(_) => {
+            let name = error.input().unwrap_or_default();
+            format!("{error} Give it with --set {name}=<value>.")
+        }
+        RenderError::UnknownTemplate(_)
+        | RenderError::Namespace(_)
+        | RenderError::Generated(_)
+        | RenderError::Invalid { .. }
+        | RenderError::UnknownInput(_)
+        | RenderError::Broken { .. } => error.to_string(),
+    }
 }
 
 /// Says on stderr which components the template needs that the cluster does not serve, with the
@@ -186,24 +194,29 @@ mod tests {
     }
 
     #[test]
-    fn export_prints_placeholders_for_inputs_not_given() {
-        let missing = text_of(&export(&["wordpress", "--project", "blog"])).unwrap();
-        assert!(missing.contains("<adminEmail>"), "{missing}");
-        assert!(missing.contains("namespace: blog"), "{missing}");
+    fn export_refuses_a_missing_input_and_prints_the_given_ones() {
+        let missing = text_of(&export(&["wordpress", "--project", "blog"])).unwrap_err();
+        assert_eq!(missing, RenderError::NoDomain);
+        assert!(
+            message(&missing).ends_with("Give it with --set domain=<value>."),
+            "{}",
+            message(&missing)
+        );
         let given = text_of(&export(&[
             "wordpress",
             "--project",
             "blog",
-            "--domain",
-            "blog.example.com",
-            "--cluster-issuer",
-            "letsencrypt",
+            "--set",
+            "domain=blog.example.com",
+            "--set",
+            "clusterIssuer=letsencrypt",
             "--set",
             "adminEmail=me@example.com",
         ]))
         .unwrap();
-        assert!(!given.contains("<adminEmail>"), "{given}");
+        assert!(given.contains("namespace: blog"), "{given}");
         assert!(given.contains("blog.example.com"), "{given}");
+        assert!(given.contains("me@example.com"), "{given}");
     }
 
     #[test]

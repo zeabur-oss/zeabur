@@ -12,16 +12,16 @@
         "rust-overlay": "rust-overlay"
       },
       "locked": {
-        "lastModified": 1796629054,
-        "narHash": "sha256-kXGWN+TEzkisDoIs46TkDeXzpIi7yuvc45Y9c8fikF4=",
+        "lastModified": 1796829039,
+        "narHash": "sha256-LhyQvM21EEDC7q/GOq9/Lej53DQ9xEUF+LKRu5LmNNM=",
         "owner": "zeabur-oss",
         "repo": "catalog",
-        "rev": "26f8416cdec9f339ab929439e694665b8d71e399",
+        "rev": "deb1a7fbb28ee4996de1ba34d24ab26c4984a173",
         "type": "github"
       },
       "original": {
         "owner": "zeabur-oss",
-        "ref": "v0.7.4",
+        "ref": "v0.7.6",
         "repo": "catalog",
         "type": "github"
       }
@@ -29,25 +29,25 @@
     "catalog-api": {
       "flake": false,
       "locked": {
-        "narHash": "sha256-z6wS0j2G+WVh3TXgPl5Zi8mzpyhuCnPo+Ne88p808P4=",
+        "narHash": "sha256-lD6kxANP+nbrQkoaLjOUbMm0cWIEC4/EvMze7NSASr4=",
         "type": "tarball",
-        "url": "https://github.com/zeabur-oss/catalog/releases/download/v0.7.4/api-v2.tar.gz"
+        "url": "https://github.com/zeabur-oss/catalog/releases/download/v0.7.6/api-v3.tar.gz"
       },
       "original": {
         "type": "tarball",
-        "url": "https://github.com/zeabur-oss/catalog/releases/download/v0.7.4/api-v2.tar.gz"
+        "url": "https://github.com/zeabur-oss/catalog/releases/download/v0.7.6/api-v3.tar.gz"
       }
     },
     "catalog-bundle": {
       "flake": false,
       "locked": {
-        "narHash": "sha256-fLnW4sHfL6BRnIpVRVg4SSpS/WIW7JrblqAFdIRnxms=",
+        "narHash": "sha256-Cmhp0XD9NacKVkPFDfWjr7wlLFIJeAfXKvq0DueDgYI=",
         "type": "tarball",
-        "url": "https://github.com/zeabur-oss/catalog/releases/download/v0.7.4/bundle.tar.gz"
+        "url": "https://github.com/zeabur-oss/catalog/releases/download/v0.7.6/bundle.tar.gz"
       },
       "original": {
         "type": "tarball",
-        "url": "https://github.com/zeabur-oss/catalog/releases/download/v0.7.4/bundle.tar.gz"
+        "url": "https://github.com/zeabur-oss/catalog/releases/download/v0.7.6/bundle.tar.gz"
       }
     },
     "flake-utils": {

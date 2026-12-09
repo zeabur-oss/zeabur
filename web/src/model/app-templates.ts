@@ -65,17 +65,46 @@ export function riskWords(risk: TemplateRisk, locale: string) {
   }
 }
 
-/** Why a value is refused: a required one left empty, or one the pattern does not match. A
- * pattern JavaScript cannot read is left to the server. */
+/** Why a value is refused: a required one left empty, or one its schema refuses. A pattern
+ * JavaScript cannot read is left to the server. */
 export function inputProblem(input: TemplateInput, value: string): "empty" | "invalid" | undefined {
   if (value === "") return input.required ? "empty" : undefined
+  return refused(input.schema, value) ? "invalid" : undefined
+}
+
+type InputSchema = Schemas.InputSchema
+
+function refused(schema: InputSchema, value: string): boolean {
+  if (schema.enum && !schema.enum.some((choice) => String(choice) === value)) return true
+  switch (schema.type) {
+    case "boolean":
+      return value !== "true" && value !== "false"
+    case "integer":
+      return integerRefused(schema, value)
+    case "string":
+      return stringRefused(schema, value)
+  }
+  return false
+}
+
+function integerRefused(schema: InputSchema, value: string) {
+  if (!/^-?\d+$/.test(value)) return true
+  const n = Number(value)
+  return (
+    (schema.minimum != null && n < schema.minimum) || (schema.maximum != null && n > schema.maximum)
+  )
+}
+
+function stringRefused(schema: InputSchema, value: string) {
+  if (schema.maxLength != null && [...value].length > schema.maxLength) return true
+  if (schema.pattern == null) return false
   let pattern: RegExp
   try {
-    pattern = new RegExp(`^(?:${input.pattern})$`)
+    pattern = new RegExp(schema.pattern, "u")
   } catch {
-    return undefined
+    return false
   }
-  return pattern.test(value) ? undefined : "invalid"
+  return !pattern.test(value)
 }
 
 /** What stops the deploy: a component the cluster lacks, no issuer when the template needs one,

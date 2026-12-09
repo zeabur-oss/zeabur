@@ -1310,6 +1310,8 @@ export const zhTW: Messages = {
   "components.changeValues": "修改設定值",
   "components.releaseHint":
     "疊在 Catalog 設定值之上的 Helm 設定值，用 YAML 撰寫。Zeabur 會寫進同名 HelmChartConfig 的 spec.values，也可以用 kubectl 修改。",
+  "components.inputsHint": (names) =>
+    `輸入項 ${names} 的值，用 YAML 撰寫，例如 storageClass: fast。Zeabur 會用這些值修改這個 release 的物件，並記在物件的註解裡。`,
   "components.value.set": "已設定",
   "components.value.kept": "沿用上次安裝的值",
   "components.value.generated": "由 Zeabur 隨機產生",
@@ -2742,6 +2744,17 @@ export const zhTW: Messages = {
   "add.templateGenerated": (secrets) => `套用時 Zeabur 會產生密碼和金鑰，存進機密變數 ${secrets}。`,
   "add.templateInputEmpty": "此欄必填。",
   "add.templateInputInvalid": (pattern) => `格式不符（${pattern}）。`,
+  "add.templateInputChoice": "請從選項中選一個。",
+  "add.templateInputNumber": (min, max) =>
+    min !== undefined && max !== undefined
+      ? `請填 ${min} 到 ${max} 的整數。`
+      : min !== undefined
+        ? `請填 ${min} 以上的整數。`
+        : max !== undefined
+          ? `請填 ${max} 以下的整數。`
+          : "請填整數。",
+  "add.templateInputLength": (n) => `最多 ${n} 個字元。`,
+  "add.templateInputUnset": "不指定",
   "add.templateInputDefault": (value) => `留空時使用 ${value}。`,
   "add.templateOptional": "選填",
   "add.templateRisks": (n) => `注意事項（${n}）`,

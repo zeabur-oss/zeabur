@@ -29,7 +29,7 @@ zeaburctl ui --context production --no-browser
 zeaburctl doctor --context production --output json
 zeaburctl up ./site --project shop --service site
 zeaburctl components export cert-manager
-zeaburctl templates export miniflux --project shop --domain rss.example.com
+zeaburctl templates export miniflux --project shop --set domain=rss.example.com --set clusterIssuer=letsencrypt
 ```
 
 `ui`、`doctor`、`up`、`templates export` 都接受 `--context`。省略时使用 kubeconfig 的当前 context，命令不会修改 kubeconfig。
@@ -175,7 +175,7 @@ Zeabur OSS 从组件页安装的组件，你的设置值放在与 chart 同名�
 ## `templates export`
 
 ```sh
-zeaburctl templates export <id> --project <项目> [--domain <域名>] [--cluster-issuer <签发者>] [--set <名称>=<值>]... [--context <名称>]
+zeaburctl templates export <id> --project <项目> [--set <名称>=<值>]... [--context <名称>]
 ```
 
 模板部署到项目时会写入一组对象，这个命令以 YAML 输出它们，可以直接交给 `kubectl diff --server-side` 和 `kubectl apply --server-side`。这些对象与网页界面写入的相同，标签一样，`metadata.namespace` 为该项目。模板来自 zeaburctl 内置的 Catalog。
@@ -183,13 +183,11 @@ zeaburctl templates export <id> --project <项目> [--domain <域名>] [--cluste
 | 选项 | 用途 |
 |---|---|
 | `--project` | 要部署到的项目，必填 |
-| `--domain` | 模板需要公开域名时，填入的域名 |
-| `--cluster-issuer` | 为 Zeabur 开源版设置的 `ClusterIssuer`（`domains.clusterIssuer`），模板申请证书时使用 |
-| `--set <名称>=<值>` | 一个字段的值，每个字段各写一次 |
+| `--set <名称>=<值>` | 一个字段的值，每个字段各写一次。模板需要公开域名时，域名用 `domain` 传入；为 Zeabur 开源版设置的 `ClusterIssuer`（`domains.clusterIssuer`）用 `clusterIssuer` 传入 |
 | `--context` | 检查组件使用的 kubeconfig context，默认为当前 context |
 
 - 输出最前面是存放模板密码和密钥的机密变量。每次运行都会生成新值，因此保存一份输出，应用那个文件。
-- 没有提供的必填字段、域名和签发者会以 `<名称>` 占位符出现。应用前用上面的选项提供值，再导出一次。
+- 缺少必填字段时，命令不会输出任何对象，并指出是哪个字段。
 - 模板 ID 不存在、值不符合字段格式，或用 `--set` 指定了会自动生成的字段，命令都会停止。
 - 集群缺少模板需要的组件时，命令会在 stderr 中说明，并给出安装这个组件的 `zeaburctl components export` 命令。无法连接集群时，会说明没有检查组件，仍然输出对象。
 

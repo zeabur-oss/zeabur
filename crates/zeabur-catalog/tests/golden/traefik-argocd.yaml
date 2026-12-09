@@ -18,7 +18,7 @@ metadata:
   name: traefik
 ---
 # gateway-api-crds: apply with `kubectl apply --server-side -f`, or vendor into your repository:
-#   https://github.com/kubernetes-sigs/gateway-api/releases/download/v1.6.3/standard-install.yaml
+#   https://github.com/kubernetes-sigs/gateway-api/releases/download/v1.7.0/standard-install.yaml
 # Argo CD reads OCI Helm charts through a repository with enableOCI.
 apiVersion: v1
 kind: Secret
@@ -43,7 +43,7 @@ spec:
   source:
     repoURL: ghcr.io/traefik/helm
     chart: traefik
-    targetRevision: 42.1.3
+    targetRevision: 43.0.0
     helm:
       releaseName: traefik
       valuesObject:
@@ -79,7 +79,7 @@ spec:
           name: traefik
         image:
           repository: traefik
-          tag: v3.7.19@sha256:a6c0194dda77bcb804824580f36fa7edc56e315b1acfe933366c8b52844a78a4
+          tag: v3.8.0@sha256:00c9734983e74ae35a1fc18eaee9e9da13f3dde95c4e45b3b8c3b60e0dbd2d17
         providers:
           kubernetesCRD:
             allowCrossNamespace: false

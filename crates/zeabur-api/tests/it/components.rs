@@ -25,6 +25,7 @@ mod tests {
     use serde_json::{Value, json};
     use sha2::{Digest as _, Sha256};
     use zeabur_api::cluster::catalog::{Fetch, Fetched};
+    use zeabur_catalog::engine::{COMPONENT, INPUTS, MANAGED_BY, MANAGED_BY_ZEABUR};
     use zeabur_core::problem::Status;
     use zeabur_kube::k8s_openapi::api::core::v1::Node;
     use zeabur_kube::memory::{MemoryCluster, State};
@@ -48,6 +49,12 @@ mod tests {
     ];
 
     /// The file of the component `id` in the catalog the tests read.
+    /// The version of the fixture's catalog, which a plan and an apply name.
+    fn catalog_version() -> String {
+        let index = zeabur_catalog::api::fixture_file("catalog.json").unwrap();
+        zeabur_catalog::api::index(&index).unwrap().catalog.version
+    }
+
     fn fixture(id: &str) -> Vec<u8> {
         zeabur_catalog::api::fixture_file(&format!("components/{id}.json")).unwrap()
     }
@@ -87,7 +94,7 @@ mod tests {
                 crd("clusterpolicyreports.wgpolicyk8s.io"),
             ),
             (
-                "https://github.com/kubernetes-sigs/gateway-api/releases/download/v1.6.3/\
+                "https://github.com/kubernetes-sigs/gateway-api/releases/download/v1.7.0/\
                  standard-install.yaml"
                     .to_owned(),
                 crd(HTTP_ROUTE_CRD),
@@ -95,9 +102,9 @@ mod tests {
         ]
     }
 
-    /// Zeabur Catalog v0.7.4 with the components of `FIXTURES` and no templates, or no answer at
-    /// all; `tampered` answers each manifest file with other bytes than the catalog's digest. With
-    /// `contributes` adds values to another component.
+    /// The fixture's Zeabur Catalog with the components of `FIXTURES` and no templates, or no
+    /// answer at all; `tampered` answers each manifest file with other bytes than the catalog's
+    /// digest. With `contributes` adds values to another component.
     #[derive(Default)]
     struct Api {
         down: bool,
@@ -117,8 +124,8 @@ mod tests {
     }
 
     const BOUNCER: &str = "ports:\n  web:\n    middlewares:\n    - bouncer\n";
-    const PACKAGED_TRAEFIK: &str = "42.4.101+up42.4.1";
-    const OLDER_PACKAGED_TRAEFIK: &str = "41.6.101+up41.6.1";
+    const PACKAGED_TRAEFIK: &str = "43.0.101+up43.0.0";
+    const OLDER_PACKAGED_TRAEFIK: &str = "42.4.101+up42.4.1";
 
     fn bouncer() -> Value {
         json!({"ports": {"web": {"middlewares": ["bouncer"]}}})
@@ -310,7 +317,7 @@ mod tests {
             app,
             "POST",
             &format!("/api/v1/cluster/components/velero/{verb}"),
-            Some(&json!({"action": "install", "catalogVersion": "0.7.4", "values": values})),
+            Some(&json!({"action": "install", "catalogVersion": catalog_version(), "values": values})),
         )
         .await
     }
@@ -455,7 +462,7 @@ mod tests {
 
         let (status, plan) = call(&app, "plan", "install", "").await;
         assert_eq!(status, StatusCode::OK, "{plan}");
-        assert_eq!(plan["catalogVersion"], "0.7.4");
+        assert_eq!(plan["catalogVersion"], catalog_version());
         assert_eq!(plan["components"], json!(["cert-manager"]));
         assert_eq!(states(&plan), ["cert-manager pending", "issuers pending"]);
         let chart = &plan["steps"][0]["writes"][1];
@@ -477,7 +484,7 @@ mod tests {
 
         // The first step: the namespace and the chart, dry run first; the answer names what
         // each write left.
-        let (status, applied) = call(&app, "apply", "install", "0.7.4").await;
+        let (status, applied) = call(&app, "apply", "install", &catalog_version()).await;
         assert_eq!(status, StatusCode::OK, "{applied}");
         assert_eq!(
             states(&applied["plan"]),
@@ -500,15 +507,15 @@ mod tests {
         assert_eq!(applied["written"].as_array().unwrap().len(), writes.len());
 
         // Nothing new is written while helm-controller works.
-        call(&app, "apply", "install", "0.7.4").await;
-        let (_, applied) = call(&app, "apply", "install", "0.7.4").await;
+        call(&app, "apply", "install", &catalog_version()).await;
+        let (_, applied) = call(&app, "apply", "install", &catalog_version()).await;
         assert_eq!(
             states(&applied["plan"]),
             ["cert-manager waiting", "issuers pending"]
         );
 
         chart_installed(&cluster);
-        let (_, applied) = call(&app, "apply", "install", "0.7.4").await;
+        let (_, applied) = call(&app, "apply", "install", &catalog_version()).await;
         assert_eq!(
             states(&applied["plan"]),
             ["cert-manager ready", "issuers ready"]
@@ -542,12 +549,12 @@ mod tests {
                 .to_string()
                 .contains("letsencrypt-account-key")
         );
-        let (_, applied) = call(&app, "apply", "remove", "0.7.4").await;
+        let (_, applied) = call(&app, "apply", "remove", &catalog_version()).await;
         assert_eq!(
             states(&applied["plan"]),
             ["issuers ready", "cert-manager pending"]
         );
-        let (_, applied) = call(&app, "apply", "remove", "0.7.4").await;
+        let (_, applied) = call(&app, "apply", "remove", &catalog_version()).await;
         assert_eq!(applied["plan"]["done"], true, "{applied}");
         assert!(dynamic(&cluster, "HelmChart", "cert-manager").is_none());
         let namespaces = cluster.inspect(|s| s.namespaces.len()).unwrap();
@@ -767,7 +774,7 @@ mod tests {
     async fn a_field_kubectl_owns_fails_the_plan_until_the_person_takes_it_over() {
         let cluster = cluster();
         let app = app(&cluster, false);
-        call(&app, "apply", "install", "0.7.4").await;
+        call(&app, "apply", "install", &catalog_version()).await;
         let version =
             dynamic(&cluster, "HelmChart", "cert-manager").unwrap()["spec"]["version"].clone();
         chart_version_set_by(&cluster, "kubectl");
@@ -788,7 +795,7 @@ mod tests {
             }]),
         );
         let before = cluster.inspect(|s| s.writes.len()).unwrap();
-        let (status, applied) = call(&app, "apply", "install", "0.7.4").await;
+        let (status, applied) = call(&app, "apply", "install", &catalog_version()).await;
         assert_eq!(status, StatusCode::OK, "{applied}");
         assert_eq!(
             cluster.inspect(|s| s.writes.len()),
@@ -799,7 +806,7 @@ mod tests {
         let (_, plan) = taking_over(&app, "plan", "").await;
         assert_eq!(plan["steps"][0]["state"], "pending", "{plan}");
         assert_eq!(chart_conflicts(&plan).1, true);
-        let (status, applied) = taking_over(&app, "apply", "0.7.4").await;
+        let (status, applied) = taking_over(&app, "apply", &catalog_version()).await;
         assert_eq!(status, StatusCode::OK, "{applied}");
         let writes = cluster.inspect(|s| s.writes.clone()).unwrap();
         let chart_write = writes
@@ -830,7 +837,7 @@ mod tests {
     async fn a_conflict_fails_its_step_even_when_another_object_of_it_needs_a_write() {
         let cluster = cluster();
         let app = app(&cluster, false);
-        call(&app, "apply", "install", "0.7.4").await;
+        call(&app, "apply", "install", &catalog_version()).await;
         chart_version_set_by(&cluster, "kubectl");
         cluster.update(|s| {
             s.namespaces
@@ -840,7 +847,7 @@ mod tests {
         let (_, plan) = call(&app, "plan", "install", "").await;
         assert_eq!(plan["steps"][0]["state"], "failed", "{plan}");
         let before = cluster.inspect(|s| s.writes.len()).unwrap();
-        call(&app, "apply", "install", "0.7.4").await;
+        call(&app, "apply", "install", &catalog_version()).await;
         assert_eq!(
             cluster.inspect(|s| s.writes.len()),
             Some(before),
@@ -852,7 +859,7 @@ mod tests {
     async fn a_field_flux_owns_is_marked_as_written_back_by_a_controller() {
         let cluster = cluster();
         let app = app(&cluster, false);
-        call(&app, "apply", "install", "0.7.4").await;
+        call(&app, "apply", "install", &catalog_version()).await;
         chart_version_set_by(&cluster, "kustomize-controller");
 
         let (_, plan) = call(&app, "plan", "install", "").await;
@@ -865,7 +872,7 @@ mod tests {
     async fn a_field_argo_cds_application_controller_owns_is_marked_as_written_back() {
         let cluster = cluster();
         let app = app(&cluster, false);
-        call(&app, "apply", "install", "0.7.4").await;
+        call(&app, "apply", "install", &catalog_version()).await;
         chart_version_set_by(&cluster, "argocd-application-controller");
 
         let (_, plan) = call(&app, "plan", "install", "").await;
@@ -876,7 +883,7 @@ mod tests {
     async fn a_field_another_manager_owns_with_zeaburs_value_is_no_conflict() {
         let cluster = cluster();
         let app = app(&cluster, false);
-        call(&app, "apply", "install", "0.7.4").await;
+        call(&app, "apply", "install", &catalog_version()).await;
         let mut chart = dynamic(&cluster, "HelmChart", "cert-manager").unwrap();
         chart["spec"]["version"] = json!("0.0.1");
         chart["metadata"]["managedFields"] = json!([
@@ -925,7 +932,7 @@ mod tests {
         );
 
         // cert-manager was installed with no layer: its removal deletes no config.
-        call(&app, "apply", "install", "0.7.4").await;
+        call(&app, "apply", "install", &catalog_version()).await;
         let (status, plan) = call(&app, "plan", "remove", "").await;
         assert_eq!(status, StatusCode::OK, "{plan}");
         assert_eq!(configs(&plan), Vec::<(String, String)>::new(), "{plan}");
@@ -991,11 +998,11 @@ mod tests {
     async fn a_removal_deletes_the_objects_it_found_by_uid() {
         let cluster = cluster();
         let app = app(&cluster, false);
-        call(&app, "apply", "install", "0.7.4").await;
+        call(&app, "apply", "install", &catalog_version()).await;
         chart_installed(&cluster);
-        call(&app, "apply", "install", "0.7.4").await;
-        call(&app, "apply", "remove", "0.7.4").await;
-        let (_, applied) = call(&app, "apply", "remove", "0.7.4").await;
+        call(&app, "apply", "install", &catalog_version()).await;
+        call(&app, "apply", "remove", &catalog_version()).await;
+        let (_, applied) = call(&app, "apply", "remove", &catalog_version()).await;
         assert_eq!(applied["plan"]["done"], true, "{applied}");
         let deletions: Vec<_> = cluster
             .inspect(|s| s.writes.clone())
@@ -1022,9 +1029,9 @@ mod tests {
     async fn a_removal_deletes_an_object_a_controller_wrote_the_status_of_after_the_plan() {
         let cluster = cluster();
         let app = app(&cluster, false);
-        call(&app, "apply", "install", "0.7.4").await;
+        call(&app, "apply", "install", &catalog_version()).await;
         chart_installed(&cluster);
-        call(&app, "apply", "install", "0.7.4").await;
+        call(&app, "apply", "install", &catalog_version()).await;
         // The first step of the removal deletes the issuers.
         let issuer = cluster
             .inspect(|s| {
@@ -1039,7 +1046,7 @@ mod tests {
             s.status_writers.insert(format!("ClusterIssuer/{issuer}"));
         });
 
-        let (status, applied) = call(&app, "apply", "remove", "0.7.4").await;
+        let (status, applied) = call(&app, "apply", "remove", &catalog_version()).await;
 
         assert_eq!(status, StatusCode::OK, "{applied}");
         assert!(dynamic(&cluster, "ClusterIssuer", &issuer).is_none());
@@ -1065,17 +1072,17 @@ mod tests {
     async fn a_removal_does_not_delete_again_what_is_already_being_deleted() {
         let cluster = cluster();
         let app = app(&cluster, false);
-        call(&app, "apply", "install", "0.7.4").await;
+        call(&app, "apply", "install", &catalog_version()).await;
         chart_installed(&cluster);
-        call(&app, "apply", "install", "0.7.4").await;
+        call(&app, "apply", "install", &catalog_version()).await;
         // The first step of the removal deletes the issuers; the next one the HelmChart.
-        call(&app, "apply", "remove", "0.7.4").await;
+        call(&app, "apply", "remove", &catalog_version()).await;
         let mut chart = dynamic(&cluster, "HelmChart", "cert-manager").unwrap();
         chart["metadata"]["deletionTimestamp"] = json!("2030-01-01T00:00:00Z");
         put(&cluster, chart);
         let before = cluster.inspect(|s| s.writes.len()).unwrap();
 
-        let (status, applied) = call(&app, "apply", "remove", "0.7.4").await;
+        let (status, applied) = call(&app, "apply", "remove", &catalog_version()).await;
 
         assert_eq!(status, StatusCode::OK, "{applied}");
         assert_eq!(chart_deletes(&cluster, before), 0, "{applied}");
@@ -1085,10 +1092,10 @@ mod tests {
     async fn a_delete_that_finds_the_object_gone_counts_as_done() {
         let cluster = cluster();
         let app = app(&cluster, false);
-        call(&app, "apply", "install", "0.7.4").await;
+        call(&app, "apply", "install", &catalog_version()).await;
         chart_installed(&cluster);
-        call(&app, "apply", "install", "0.7.4").await;
-        call(&app, "apply", "remove", "0.7.4").await;
+        call(&app, "apply", "install", &catalog_version()).await;
+        call(&app, "apply", "remove", &catalog_version()).await;
         // helm-controller removes its finalizer between the plan's read and the delete.
         cluster.update(|s| {
             s.write_refusals.insert(
@@ -1101,7 +1108,7 @@ mod tests {
             );
         });
 
-        let (status, applied) = call(&app, "apply", "remove", "0.7.4").await;
+        let (status, applied) = call(&app, "apply", "remove", &catalog_version()).await;
 
         assert_eq!(status, StatusCode::OK, "{applied}");
     }
@@ -1282,7 +1289,7 @@ mod tests {
                 .contains("enforce: privileged"),
             "{namespace}"
         );
-        call(&app, "apply", "install", "0.7.4").await;
+        call(&app, "apply", "install", &catalog_version()).await;
         assert_eq!(enforce(&cluster), "privileged");
     }
 
@@ -1325,7 +1332,7 @@ mod tests {
                 .contains("enforce: privileged"),
             "{namespace}"
         );
-        call(&app, "apply", "install", "0.7.4").await;
+        call(&app, "apply", "install", &catalog_version()).await;
         assert_eq!(enforce(&cluster), "privileged");
     }
 
@@ -1334,7 +1341,7 @@ mod tests {
         let cluster = cluster();
         privileged_cert_manager(&cluster);
         let app = app(&cluster, false);
-        call(&app, "apply", "install", "0.7.4").await;
+        call(&app, "apply", "install", &catalog_version()).await;
         assert_eq!(enforce(&cluster), "restricted");
     }
 
@@ -1353,7 +1360,8 @@ mod tests {
                 vec![warning.to_owned()],
             );
         });
-        let (status, plan) = call(&app(&cluster, false), "plan", "install", "0.7.4").await;
+        let (status, plan) =
+            call(&app(&cluster, false), "plan", "install", &catalog_version()).await;
         assert_eq!(status, StatusCode::OK, "{plan}");
         let writes: Vec<&Value> = plan["steps"]
             .as_array()
@@ -1379,7 +1387,7 @@ mod tests {
     async fn a_certificate_outside_cert_managers_namespace_keeps_it() {
         let cluster = cluster();
         let app = app(&cluster, false);
-        call(&app, "apply", "install", "0.7.4").await;
+        call(&app, "apply", "install", &catalog_version()).await;
         chart_installed(&cluster);
         put(
             &cluster,
@@ -1404,7 +1412,7 @@ mod tests {
     async fn an_object_zeabur_wrote_for_another_component_keeps_it_in_any_namespace() {
         let cluster = cluster();
         let app = app(&cluster, false);
-        call(&app, "apply", "install", "0.7.4").await;
+        call(&app, "apply", "install", &catalog_version()).await;
         chart_installed(&cluster);
         put(
             &cluster,
@@ -1432,7 +1440,7 @@ mod tests {
     async fn a_component_needing_it_keeps_it_but_its_leftover_crds_do_not() {
         let cluster = cluster();
         let app = app(&cluster, false);
-        call(&app, "apply", "install", "0.7.4").await;
+        call(&app, "apply", "install", &catalog_version()).await;
         chart_installed(&cluster);
         cluster.update(|s| {
             s.facts
@@ -1586,7 +1594,7 @@ mod tests {
             "the controller file's Namespace is written once, by the first step"
         );
 
-        let (_, applied) = call_for(&app, suc, "apply", "install", "0.7.4").await;
+        let (_, applied) = call_for(&app, suc, "apply", "install", &catalog_version()).await;
         assert_eq!(
             states(&applied["plan"]),
             ["crds waiting", "controller pending"]
@@ -1602,7 +1610,7 @@ mod tests {
             suc
         );
         established(&cluster, "plans.upgrade.cattle.io");
-        let (_, applied) = call_for(&app, suc, "apply", "install", "0.7.4").await;
+        let (_, applied) = call_for(&app, suc, "apply", "install", &catalog_version()).await;
         assert_eq!(
             states(&applied["plan"]),
             ["crds ready", "controller waiting"]
@@ -1620,7 +1628,7 @@ mod tests {
             plan["leftovers"],
             json!(["customresourcedefinitions/plans.upgrade.cattle.io"])
         );
-        let (_, applied) = call_for(&app, suc, "apply", "remove", "0.7.4").await;
+        let (_, applied) = call_for(&app, suc, "apply", "remove", &catalog_version()).await;
         assert_eq!(applied["plan"]["done"], true, "{applied}");
         assert!(
             dynamic(
@@ -1637,7 +1645,7 @@ mod tests {
         let cluster = cluster_with_crds();
         let app = app(&cluster, false);
         let suc = "system-upgrade-controller";
-        call_for(&app, suc, "apply", "install", "0.7.4").await;
+        call_for(&app, suc, "apply", "install", &catalog_version()).await;
         // The controller updates its embedded CRD on start: Zeabur's labels go, its fields stay.
         let mut crd = dynamic(
             &cluster,
@@ -1693,7 +1701,7 @@ mod tests {
         // Once Zeabur wrote them, the release stays in the plan.
         let cluster = cluster_with_crds();
         let app = app(&cluster, false);
-        let (_, applied) = call_for(&app, "falco", "apply", "install", "0.7.4").await;
+        let (_, applied) = call_for(&app, "falco", "apply", "install", &catalog_version()).await;
         assert_eq!(
             states(&applied["plan"])[0],
             "policy-report-crds waiting",
@@ -1805,7 +1813,14 @@ mod tests {
                 "cert-manager pending"
             ]
         );
-        call_for(&app, "cloudnative-pg", "apply", "install", "0.7.4").await;
+        call_for(
+            &app,
+            "cloudnative-pg",
+            "apply",
+            "install",
+            &catalog_version(),
+        )
+        .await;
         chart_installed(&cluster);
         // The last step writes the chart again with cloudnative-pg's value, and helm-controller
         // installs it.
@@ -1839,7 +1854,14 @@ mod tests {
     async fn a_component_waits_for_the_health_checks_of_the_one_it_needs() {
         let cluster = cluster();
         let app = app(&cluster, false);
-        call_for(&app, "cloudnative-pg", "apply", "install", "0.7.4").await;
+        call_for(
+            &app,
+            "cloudnative-pg",
+            "apply",
+            "install",
+            &catalog_version(),
+        )
+        .await;
         chart_installed(&cluster);
         // helm-controller is done, but cert-manager's webhook does not serve yet.
         cluster.update(|s| {
@@ -1858,8 +1880,22 @@ mod tests {
         });
 
         // cert-manager's own issuers are written; cloudnative-pg's chart waits.
-        call_for(&app, "cloudnative-pg", "apply", "install", "0.7.4").await;
-        let (_, applied) = call_for(&app, "cloudnative-pg", "apply", "install", "0.7.4").await;
+        call_for(
+            &app,
+            "cloudnative-pg",
+            "apply",
+            "install",
+            &catalog_version(),
+        )
+        .await;
+        let (_, applied) = call_for(
+            &app,
+            "cloudnative-pg",
+            "apply",
+            "install",
+            &catalog_version(),
+        )
+        .await;
         let plan = &applied["plan"];
         assert_eq!(
             states(plan)[..3],
@@ -1892,7 +1928,14 @@ mod tests {
                 }
             }
         });
-        call_for(&app, "cloudnative-pg", "apply", "install", "0.7.4").await;
+        call_for(
+            &app,
+            "cloudnative-pg",
+            "apply",
+            "install",
+            &catalog_version(),
+        )
+        .await;
         assert!(dynamic(&cluster, "HelmChart", "cnpg").is_some());
     }
 
@@ -1914,13 +1957,13 @@ mod tests {
         assert_eq!(steps[crds]["writes"][0]["name"], HTTP_ROUTE_CRD);
         assert_eq!(steps[config]["writes"][0]["kind"], "HelmChartConfig");
 
-        call(&app, "apply", "install", "0.7.4").await;
+        call(&app, "apply", "install", &catalog_version()).await;
         chart_installed(&cluster);
-        call(&app, "apply", "install", "0.7.4").await;
-        call(&app, "apply", "install", "0.7.4").await;
+        call(&app, "apply", "install", &catalog_version()).await;
+        call(&app, "apply", "install", &catalog_version()).await;
         assert!(dynamic(&cluster, "HelmChartConfig", "traefik").is_none());
         established(&cluster, HTTP_ROUTE_CRD);
-        let (_, applied) = call(&app, "apply", "install", "0.7.4").await;
+        let (_, applied) = call(&app, "apply", "install", &catalog_version()).await;
         assert!(states(&applied["plan"]).ends_with(&[
             "gateway-api-crds ready".to_owned(),
             "traefik waiting".to_owned(),
@@ -1947,7 +1990,7 @@ mod tests {
         );
         // The config stays, empty, and cert-manager waits until Traefik is installed without
         // the values: its middleware is still in Traefik until then.
-        let (_, applied) = call(&app, "apply", "remove", "0.7.4").await;
+        let (_, applied) = call(&app, "apply", "remove", &catalog_version()).await;
         let config = dynamic(&cluster, "HelmChartConfig", "traefik").unwrap();
         assert_eq!(config["spec"]["valuesContent"], "");
         assert_eq!(
@@ -1972,7 +2015,7 @@ mod tests {
                 "traefik pending"
             ]
         );
-        let (_, applied) = call(&app, "apply", "remove", "0.7.4").await;
+        let (_, applied) = call(&app, "apply", "remove", &catalog_version()).await;
         assert_eq!(
             states(&applied["plan"]),
             [
@@ -1983,7 +2026,7 @@ mod tests {
             ]
         );
         assert!(dynamic(&cluster, "HelmChartConfig", "traefik").is_some());
-        let (_, applied) = call(&app, "apply", "remove", "0.7.4").await;
+        let (_, applied) = call(&app, "apply", "remove", &catalog_version()).await;
         assert_eq!(
             states(&applied["plan"]),
             [
@@ -1993,7 +2036,7 @@ mod tests {
                 "traefik pending"
             ]
         );
-        let (status, applied) = call(&app, "apply", "remove", "0.7.4").await;
+        let (status, applied) = call(&app, "apply", "remove", &catalog_version()).await;
         assert_eq!(status, StatusCode::OK, "{applied}");
         assert_eq!(applied["plan"]["done"], true, "{applied}");
         assert!(dynamic(&cluster, "HelmChartConfig", "traefik").is_none());
@@ -2002,12 +2045,12 @@ mod tests {
     #[tokio::test]
     async fn a_removal_plan_tells_a_rewrite_of_another_component_from_a_delete() {
         let (cluster, app) = packaged(PACKAGED_TRAEFIK);
-        call(&app, "apply", "install", "0.7.4").await;
+        call(&app, "apply", "install", &catalog_version()).await;
         chart_installed(&cluster);
-        call(&app, "apply", "install", "0.7.4").await;
-        call(&app, "apply", "install", "0.7.4").await;
+        call(&app, "apply", "install", &catalog_version()).await;
+        call(&app, "apply", "install", &catalog_version()).await;
         established(&cluster, HTTP_ROUTE_CRD);
-        call(&app, "apply", "install", "0.7.4").await;
+        call(&app, "apply", "install", &catalog_version()).await;
 
         let (status, plan) = call(&app, "plan", "remove", "").await;
         assert_eq!(status, StatusCode::OK, "{plan}");
@@ -2034,12 +2077,12 @@ mod tests {
     #[tokio::test]
     async fn a_removal_keeps_a_config_with_the_persons_own_values() {
         let (cluster, app) = packaged(PACKAGED_TRAEFIK);
-        call(&app, "apply", "install", "0.7.4").await;
+        call(&app, "apply", "install", &catalog_version()).await;
         chart_installed(&cluster);
-        call(&app, "apply", "install", "0.7.4").await;
-        call(&app, "apply", "install", "0.7.4").await;
+        call(&app, "apply", "install", &catalog_version()).await;
+        call(&app, "apply", "install", &catalog_version()).await;
         established(&cluster, HTTP_ROUTE_CRD);
-        call(&app, "apply", "install", "0.7.4").await;
+        call(&app, "apply", "install", &catalog_version()).await;
         let mut config = dynamic(&cluster, "HelmChartConfig", "traefik").unwrap();
         config["spec"]["values"] = json!({"logs": {"general": {"level": "DEBUG"}}});
         put(&cluster, config);
@@ -2060,12 +2103,12 @@ mod tests {
     #[tokio::test]
     async fn an_installed_config_with_other_values_is_written_again() {
         let (cluster, app) = packaged(PACKAGED_TRAEFIK);
-        call(&app, "apply", "install", "0.7.4").await;
+        call(&app, "apply", "install", &catalog_version()).await;
         chart_installed(&cluster);
-        call(&app, "apply", "install", "0.7.4").await;
-        call(&app, "apply", "install", "0.7.4").await;
+        call(&app, "apply", "install", &catalog_version()).await;
+        call(&app, "apply", "install", &catalog_version()).await;
         established(&cluster, HTTP_ROUTE_CRD);
-        call(&app, "apply", "install", "0.7.4").await;
+        call(&app, "apply", "install", &catalog_version()).await;
         // helm-controller installs Traefik with the config.
         traefik_installed(&cluster);
         let (_, plan) = call(&app, "plan", "install", "").await;
@@ -2083,7 +2126,7 @@ mod tests {
             states(&plan).last().map(String::as_str),
             Some("traefik pending")
         );
-        call(&app, "apply", "install", "0.7.4").await;
+        call(&app, "apply", "install", &catalog_version()).await;
         let config = dynamic(&cluster, "HelmChartConfig", "traefik").unwrap();
         assert_packaged_traefik_values(&config);
     }
@@ -2119,9 +2162,9 @@ mod tests {
             "values": BOUNCER,
         })));
 
-        call(&app, "apply", "install", "0.7.4").await;
+        call(&app, "apply", "install", &catalog_version()).await;
         chart_installed(&cluster);
-        call(&app, "apply", "install", "0.7.4").await;
+        call(&app, "apply", "install", &catalog_version()).await;
         let config = dynamic(&cluster, "HelmChartConfig", "traefik").unwrap();
         assert_eq!(config["spec"], theirs["spec"]);
         let (_, plan) = call(&app, "plan", "remove", "").await;
@@ -2198,7 +2241,14 @@ mod tests {
             .find(|i| i["component"] == "victoria-metrics")
             .cloned()
             .unwrap();
-        let (status, plan) = call_for(app, "victoria-metrics", "plan", "install", "0.7.4").await;
+        let (status, plan) = call_for(
+            app,
+            "victoria-metrics",
+            "plan",
+            "install",
+            &catalog_version(),
+        )
+        .await;
         assert_eq!(status, StatusCode::OK, "{plan}");
         let step = plan["steps"]
             .as_array()
@@ -2208,6 +2258,50 @@ mod tests {
             .unwrap()["state"]
             .clone();
         (installation, step)
+    }
+
+    #[tokio::test]
+    async fn an_inline_release_keeps_its_inputs_in_an_annotation() {
+        let cluster = cluster();
+        let app = app(&cluster, false);
+        cluster.update(|s| {
+            s.facts
+                .crds
+                .insert("vlsingles.operator.victoriametrics.com".to_owned());
+            s.served.push(served(
+                "operator.victoriametrics.com",
+                "vlsingles",
+                "VLSingle",
+                true,
+            ));
+        });
+        // What an earlier install wrote with `storageClass: fast`.
+        put(
+            &cluster,
+            json!({
+                "apiVersion": "operator.victoriametrics.com/v1",
+                "kind": "VLSingle",
+                "metadata": {
+                    "name": "victoria-logs",
+                    "namespace": "observability",
+                    "labels": {(MANAGED_BY): MANAGED_BY_ZEABUR, (COMPONENT): "victoria-logs"},
+                    "annotations": {(INPUTS): r#"{"storageClass":"fast"}"#},
+                },
+                "spec": {"storage": {"storageClassName": "fast"}},
+            }),
+        );
+
+        let (status, plan) =
+            call_for(&app, "victoria-logs", "plan", "install", &catalog_version()).await;
+        assert_eq!(status, StatusCode::OK, "{plan}");
+        let release = release_of(&plan, "logs");
+        assert_eq!(release["inline"], true);
+        assert_eq!(
+            release["layer"],
+            json!({"storageClass": "fast"}),
+            "{release}"
+        );
+        assert_eq!(release["write"], false);
     }
 
     #[tokio::test]
@@ -2247,17 +2341,17 @@ mod tests {
             .with_catalog(Arc::new(Api::default()))
             .with_used(used)
             .router();
-        call(&app, "apply", "install", "0.7.4").await;
-        call(&app, "apply", "install", "0.7.4").await;
+        call(&app, "apply", "install", &catalog_version()).await;
+        call(&app, "apply", "install", &catalog_version()).await;
         assert_eq!(taken(&seen), Vec::<Feature>::new());
         chart_installed(&cluster);
-        let (status, applied) = call(&app, "apply", "install", "0.7.4").await;
+        let (status, applied) = call(&app, "apply", "install", &catalog_version()).await;
         assert_eq!(status, StatusCode::OK, "{applied}");
         let installed = [Feature::ComponentInstalled("cert-manager".to_owned())];
         assert_eq!(taken(&seen), installed);
-        call(&app, "apply", "install", "0.7.4").await;
-        call(&app, "apply", "remove", "0.7.4").await;
-        call(&app, "apply", "remove", "0.7.4").await;
+        call(&app, "apply", "install", &catalog_version()).await;
+        call(&app, "apply", "remove", &catalog_version()).await;
+        call(&app, "apply", "remove", &catalog_version()).await;
         assert_eq!(taken(&seen), installed);
     }
 
@@ -2270,13 +2364,13 @@ mod tests {
             .with_catalog(Arc::new(Api::default()))
             .with_used(used)
             .router();
-        call(&app, "apply", "install", "0.7.4").await;
+        call(&app, "apply", "install", &catalog_version()).await;
         chart_installed(&cluster);
         cluster.update(|s| {
             s.forbidden_writes
                 .insert("ClusterIssuer/letsencrypt".to_owned());
         });
-        let (status, _) = call(&app, "apply", "install", "0.7.4").await;
+        let (status, _) = call(&app, "apply", "install", &catalog_version()).await;
         assert_ne!(status, StatusCode::OK);
         assert_eq!(taken(&seen), Vec::<Feature>::new());
     }
