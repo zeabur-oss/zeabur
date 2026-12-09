@@ -10,6 +10,7 @@ use axum::extract::{FromRef, FromRequestParts};
 use axum::http::request::Parts;
 use serde::Serialize;
 use utoipa::ToSchema;
+use zeabur_identity_api::NAME_EXTRA_KEY;
 use zeabur_kube::Identity;
 
 use crate::error::{ApiError, Problems};
@@ -74,9 +75,6 @@ pub(crate) async fn whoami(Person(cluster): Person) -> Result<Json<WhoAmI>, ApiE
         groups: identity.groups,
     }))
 }
-
-// TODO(zeabur-oss/identity#304): use `zeabur_identity_api::NAME_EXTRA_KEY` once released.
-const NAME_EXTRA_KEY: &str = "identity.zeabur.com/name";
 
 /// The display name Zeabur Identity maps into `extra`, else the user name without its prefix.
 fn display_name(identity: &Identity) -> &str {
