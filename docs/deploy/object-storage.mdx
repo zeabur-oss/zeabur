@@ -87,13 +87,13 @@ These keys can read and write every bucket in this object storage. `S3_BUCKET` o
 A CDN, a backup tool or an outside service often needs only one or two buckets. Make it its own key, with only the buckets and access it needs:
 
 1. In the object storage's **Overview** → **Access keys**, click **New access key**.
-2. Enter a name, for example `cdn`. The key is named `files-cdn`.
+2. Enter a name, for example `backup`. The key is named `files-backup`.
 3. For each bucket, choose **Read only**, **Read and write** or **No access**. Read only lists and downloads files. Read and write also uploads and deletes them.
 4. Click **Review changes** and apply.
 
 ![The new access key form, with the name backup and Read and write for the bucket uploads](../images/shots/object-storage-key.avif)
 
-When the key is ready, click **Keys** on its row and copy **Endpoint**, **Region** and **Access key ID**. If you have permission, reveal the secret access key. If the key is used on a bucket it wasn't given, or a read-only key uploads or deletes a file, the S3 gateway answers `AccessDenied`.
+When the key is ready, click **Keys** on its row and copy **Endpoint**, **Region**, and **Access key ID**. If you have permission, click **Reveal** next to **Secret access key**. If the key is used on a bucket it wasn't given, or a read-only key uploads or deletes a file, the S3 gateway answers `AccessDenied`.
 
 When you no longer need the key, click the delete button on its row to revoke it. The S3 gateway refuses the key at once, and apps that use it lose access. You can't undo a revoke; make a new key instead.
 
@@ -335,7 +335,7 @@ spec:
     name: files-cdn
 ```
 
-For a bucket with read and write, add `s3:ListBucketMultipartUploads` to the first statement, and `s3:PutObject`, `s3:DeleteObject`, `s3:AbortMultipartUpload` and `s3:ListMultipartUploadParts` to the second. The key is in the `files-cdn` secret. To revoke it, delete these four objects, the S3Credentials first.
+For a bucket with read and write, add `s3:ListBucketMultipartUploads` to the first entry of `statements`, and `s3:PutObject`, `s3:DeleteObject`, `s3:AbortMultipartUpload` and `s3:ListMultipartUploadParts` to the second. The key is in the `files-cdn` secret. To revoke it, delete these four objects, the S3Credentials first.
 
 **Connect to a service** only adds environment variables to the service. Save the following as `connect.yaml` and apply it with `kubectl -n shop patch deployment web --patch-file connect.yaml`:
 

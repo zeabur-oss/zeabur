@@ -3412,7 +3412,7 @@ export const en = {
   "s3.keys": "Access keys",
   "s3.newKey": "New access key",
   "s3.keysEmpty":
-    "Only the key services use, which reaches every bucket. Make a key for a tool that needs only some buckets.",
+    "Only the key that services use, which reaches every bucket. Make a key for a tool that needs only some buckets.",
   "s3.keyAccess.none": "No access",
   "s3.keyAccess.read": "Read only",
   "s3.keyAccess.readWrite": "Read and write",

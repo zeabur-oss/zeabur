@@ -3115,7 +3115,7 @@ export const zhCN: Messages = {
   "s3.keyAccess.readWrite": "读写",
   "s3.keyAccessOf": (bucket) => `${bucket} 的访问权限`,
   "s3.keyCustom": "权限在 Zeabur 之外设置",
-  "s3.keyNoBuckets": "没有可用的存储桶",
+  "s3.keyNoBuckets": "没有存储桶",
   "s3.keyShow": "密钥",
   "s3.keyHide": "隐藏",
   "s3.revokeKey": (name) => `撤销访问密钥 ${name}`,

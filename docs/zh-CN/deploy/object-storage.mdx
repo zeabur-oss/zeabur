@@ -86,14 +86,14 @@ description: 创建 SeaweedFS 对象存储，让应用通过 S3 连接上传文�
 
 CDN、备份工具或外部服务通常只需要一两个存储桶。为它另建一把密钥，只给它需要的存储桶和权限：
 
-1. 在对象存储的**概览** → **访问密钥**点击**新建访问密钥**。
-2. 输入名称，例如 `cdn`。密钥会命名为 `files-cdn`。
+1. 在对象存储的**概览** → **访问密钥**，点击**新建访问密钥**。
+2. 填写名称，例如 `backup`。密钥会命名为 `files-backup`。
 3. 为每个存储桶选择**只读**、**读写**或**不能访问**。只读可以列出和下载文件；读写还能上传和删除文件。
 4. 点击**检查变更**后应用。
 
 ![新建访问密钥的表单，名称填 backup，存储桶 uploads 选择读写](../images/shots/object-storage-key.avif)
 
-密钥就绪后，在该行点击**密钥**，复制**端点**、**区域**与**访问密钥 ID**，有权限时再显示秘密访问密钥。这把密钥用在没有给它的存储桶，或用只读密钥上传、删除文件，S3 网关都会返回 `AccessDenied`。
+密钥就绪后，在该行点击**密钥**，复制**端点**、**区域**和**访问密钥 ID**。有权限时，点击**私密访问密钥**旁的**显示**。这把密钥用在没有给它的存储桶，或用只读密钥上传、删除文件，S3 网关都会返回 `AccessDenied`。
 
 不再需要时，点击该行的删除按钮撤销。撤销后 S3 网关会立即拒绝这把密钥，使用它的应用会无法访问。撤销无法恢复，只能另建一把。
 
@@ -335,7 +335,7 @@ spec:
     name: files-cdn
 ```
 
-读写的存储桶，在第一段加 `s3:ListBucketMultipartUploads`，在第二段加 `s3:PutObject`、`s3:DeleteObject`、`s3:AbortMultipartUpload` 和 `s3:ListMultipartUploadParts`。密钥存在 `files-cdn` 机密变量中。撤销就是删除这四个对象，先删 S3Credentials。
+读写的存储桶，在 `statements` 的第一条加 `s3:ListBucketMultipartUploads`，在第二条加 `s3:PutObject`、`s3:DeleteObject`、`s3:AbortMultipartUpload` 和 `s3:ListMultipartUploadParts`。密钥存在 `files-cdn` 机密变量中。撤销就是删除这四个对象，先删 S3Credentials。
 
 **连接到服务**只是为服务添加环境变量。保存为 `connect.yaml`，用 `kubectl -n shop patch deployment web --patch-file connect.yaml` 应用：
 

@@ -86,18 +86,18 @@ description: 建立 SeaweedFS 物件儲存，讓應用程式透過 S3 連線上�
 
 CDN、備份工具或外部服務通常只需要一兩個儲存貯體。替它另建一把金鑰，只給它需要的儲存貯體和權限：
 
-1. 在物件儲存的**概覽** → **存取金鑰**按**新增存取金鑰**。
-2. 填入名稱，例如 `cdn`。金鑰會命名為 `files-cdn`。
+1. 在物件儲存的**概覽** → **存取金鑰**，按**新增存取金鑰**。
+2. 填入名稱，例如 `backup`。金鑰會命名為 `files-backup`。
 3. 替每個儲存貯體選**唯讀**、**讀寫**或**不能存取**。唯讀可以列出和下載檔案；讀寫還能上傳和刪除檔案。
 4. 按**檢查變更**後套用。
 
 ![新增存取金鑰的表單，名稱填 backup，儲存貯體 uploads 選讀寫](../images/shots/object-storage-key.avif)
 
-金鑰就緒後，在該列按**金鑰**，複製**端點**、**區域**與**存取金鑰 ID**，有權限時再顯示私密存取金鑰。這把金鑰用在沒有給它的儲存貯體，或用唯讀金鑰上傳、刪除檔案，S3 閘道都會回 `AccessDenied`。
+金鑰就緒後，在該列按**金鑰**，複製**端點**、**區域**與**存取金鑰 ID**。有權限時，按**私密存取金鑰**旁的**顯示**。這把金鑰用在沒有給它的儲存貯體，或用唯讀金鑰上傳、刪除檔案，S3 閘道都會回 `AccessDenied`。
 
 不再需要時，按該列的刪除按鈕撤銷。撤銷後 S3 閘道會立刻拒絕這把金鑰，用它的應用程式會無法存取。撤銷無法復原，只能另建一把。
 
-頁面只在政策由這些動作組成時列出儲存貯體和權限。在 Zeabur 開源版之外改過的政策，頁面會寫**權限在 Zeabur 之外設定**。
+頁面只在政策由這些動作組成時列出儲存貯體和權限。在 Zeabur 開源版以外改過的政策，頁面會顯示**權限在 Zeabur 以外設定**。
 
 ## 新增與刪除儲存貯體
 
@@ -335,7 +335,7 @@ spec:
     name: files-cdn
 ```
 
-讀寫的儲存貯體，在第一段加 `s3:ListBucketMultipartUploads`，在第二段加 `s3:PutObject`、`s3:DeleteObject`、`s3:AbortMultipartUpload` 和 `s3:ListMultipartUploadParts`。金鑰存在 `files-cdn` 機密變數。撤銷就是刪除這四個物件，先刪 S3Credentials。
+讀寫的儲存貯體，在 `statements` 的第一條加 `s3:ListBucketMultipartUploads`，在第二條加 `s3:PutObject`、`s3:DeleteObject`、`s3:AbortMultipartUpload` 和 `s3:ListMultipartUploadParts`。金鑰存在 `files-cdn` 機密變數裡。撤銷就是刪除這四個物件，先刪 S3Credentials。
 
 **接到服務**只是替服務加環境變數。存成 `connect.yaml`，用 `kubectl -n shop patch deployment web --patch-file connect.yaml` 套用：
 
