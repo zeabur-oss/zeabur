@@ -25,7 +25,7 @@ export const withRevealed = (
         : undefined
     if (value === undefined) return row
     const was = row.was && sameRef(row.was.from, from) ? { ...row.was, value } : row.was
-    return { ...row, value, hidden: false, was }
+    return { ...row, value, hidden: false, was, stored: storedOf(from, value) }
   })
 
 /** `rows` once a Secret is hidden again, or every Secret when `secret` is not given: each row
@@ -124,8 +124,12 @@ function rowOf(container: string, env: Schemas.EnvVar, valueOf: ValueOf): EnvRow
     removed: false,
     from,
     hidden: value === undefined,
+    stored: storedOf(from, value),
   }
 }
+
+const storedOf = (from: KeyRef | undefined, value: string | undefined) =>
+  from && value !== undefined ? { from, value } : undefined
 
 function withEnvEdit(
   rows: EnvRow[],
@@ -136,17 +140,19 @@ function withEnvEdit(
 ): EnvRow[] {
   const at = (row: EnvRow) => row.container === container && row.was?.name === edit.name
   const from = refOfEdit(edit)
+  const value = from ? valueOf(from) : (edit.value ?? "")
+  const set = {
+    from,
+    value: value ?? "",
+    hidden: value === undefined,
+    stored: storedOf(from, value),
+  }
   if (!rows.some(at))
     return edit.op === "remove"
       ? rows
-      : [...rows, { ...newRow(container), name: edit.name, value: edit.value ?? "", from }]
-  const value = from ? valueOf(from) : (edit.value ?? "")
+      : [...rows, { ...newRow(container), name: edit.name, ...set }]
   return rows.map((row) =>
-    !at(row)
-      ? row
-      : edit.op === "remove"
-        ? { ...row, removed: true }
-        : { ...row, from, value: value ?? "", hidden: value === undefined },
+    !at(row) ? row : edit.op === "remove" ? { ...row, removed: true } : { ...row, ...set },
   )
 }
 

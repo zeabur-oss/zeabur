@@ -27,6 +27,8 @@ export interface EnvRow {
   /** The referenced key's value is not known here: it keeps the stored one until a new one is
    * typed. */
   hidden?: boolean
+  /** What the key holds, when known. A row that shows it writes nothing to the key. */
+  stored?: { from: KeyRef; value: string }
 }
 
 export type RowState = "same" | "changed" | "added" | "removed"
@@ -137,7 +139,7 @@ export function keyEditsOf(
   for (const row of rows) {
     const from = row.from
     if (!from || !live(row) || row.hidden) continue
-    if (sameRef(from, row.was?.from) && !valueChanged(row)) continue
+    if (row.stored && sameRef(row.stored.from, from) && row.stored.value === row.value) continue
     const id = `${from.kind}/${from.name}`
     const entry = byObject.get(id) ?? { kind: from.kind, name: from.name, changes: [] }
     entry.changes = [

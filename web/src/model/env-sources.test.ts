@@ -232,6 +232,39 @@ describe("the editor's first rows", () => {
   })
 })
 
+test("a reference staged elsewhere starts with the key's value and writes nothing", () => {
+  const shared = { kind: "ConfigMap", name: "shared", key: "URL" } as const
+  const staged: Schemas.Change[] = [
+    {
+      op: "env",
+      workload,
+      container: "app",
+      changes: [{ name: "URL", op: "set", valueFrom: { configMapName: "shared", key: "URL" } }],
+    },
+  ]
+  const rows = (known?: string) =>
+    startRows({
+      entries: [],
+      valueOf: () => known,
+      staged,
+      workload,
+      fallback: "app",
+      newRow: (container) => ({ id: "new", container, name: "", value: "", removed: false }),
+    })
+  expect(rows("https://x").map((r) => [r.value, r.hidden, r.from])).toEqual([
+    ["https://x", false, shared],
+  ])
+  expect(keyEditsOf(rows("https://x"))).toEqual([])
+  expect(rows(undefined).map((r) => r.hidden)).toEqual([true])
+  expect(keyEditsOf(rows(undefined))).toEqual([])
+  expect(changesOf(rows("https://x"))).toEqual([
+    {
+      container: "app",
+      changes: [{ name: "URL", op: "set", valueFrom: { configMapName: "shared", key: "URL" } }],
+    },
+  ])
+})
+
 describe("which source a variable comes from", () => {
   const imports = [
     { source: "first", names: ["A", "B"] },
