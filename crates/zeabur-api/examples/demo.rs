@@ -395,7 +395,7 @@ fn dns() -> zeabur_api::resolve::Fixed {
 }
 
 /// Blog's docs, deployed from Git: its first image is still being built
-/// (`ZEABUR_DEMO_BUILD_FAILED=1`: the build failed; `ZEABUR_DEMO_BUILD_OOM=1`: it ran out of
+/// (`ZEABUR_DEMO_BUILD_FAILED=1`: `npm ci` failed; `ZEABUR_DEMO_BUILD_OOM=1`: it ran out of
 /// memory).
 fn docs_build() -> [DynamicObject; 2] {
     let oom = std::env::var_os("ZEABUR_DEMO_BUILD_OOM").is_some();
@@ -417,7 +417,7 @@ fn docs_build() -> [DynamicObject; 2] {
             json!({})
         } else if failed {
             json!({"conditions": [{"type": "Ready", "status": "False", "reason": "BuildFailed",
-                "message": "railpack: no start command found",
+                "message": "[4/6] RUN npm ci: exit code: 1",
                 "lastTransitionTime": "2026-10-23T08:01:00Z"}]})
         } else {
             json!({})
@@ -437,7 +437,7 @@ fn docs_build() -> [DynamicObject; 2] {
                     "inputTokens": 18_204, "outputTokens": 412}})
         } else if agent.is_some() {
             json!({"phase": "Succeeded", "startTime": "2026-10-23T08:00:05Z",
-                "completionTime": "2026-10-23T08:02:41Z",
+                "completionTime": "2026-10-23T08:02:41Z", "steps": docs_status_steps(),
                 "plan": {"dockerfile": "agent", "modelCalled": true, "port": 4321,
                     "language": "Node.js", "version": "24.9",
                     "buildVariables": ["NPM_TOKEN"], "runtimeVariables": [],
@@ -446,16 +446,180 @@ fn docs_build() -> [DynamicObject; 2] {
             json!({"phase": "Failed", "reason": "OutOfMemory",
                 "message": "buildkitd was killed for its memory. Set the annotation builder.zeabur.com/build-memory on the namespace to raise the limit."})
         } else if failed {
-            json!({"phase": "Failed", "reason": "PlanFailed",
-                "message": "railpack: no start command found. Add a start script to package.json."})
+            json!({"phase": "Failed", "reason": "BuildFailed", "startTime": "2026-10-23T08:00:05Z",
+                "completionTime": "2026-10-23T08:00:41Z",
+                "message": "[4/6] RUN npm ci: process \"/bin/sh -c npm ci\" did not complete successfully: exit code: 1"})
         } else {
-            json!({"phase": "Building", "startTime": "2026-10-23T08:00:05Z"})
+            json!({"phase": "Building", "startTime": minutes_ago(1)})
         }
     });
     [
         serde_json::from_value(build).expect("a Build"),
         serde_json::from_value(run).expect("a BuildRun"),
     ]
+}
+
+/// The steps a finished docs build recorded in `status.steps`, its pod gone.
+fn docs_status_steps() -> Value {
+    let step = |name: &str, start: &str, end: &str, cached: bool| {
+        json!({"name": name, "state": "Succeeded", "cached": cached,
+            "startTime": format!("2026-10-23T08:{start}Z"),
+            "completionTime": format!("2026-10-23T08:{end}Z")})
+    };
+    json!([
+        step(
+            "[internal] load build definition from Dockerfile",
+            "00:31",
+            "00:31",
+            false
+        ),
+        step(
+            "[internal] load metadata for docker.io/library/node:24-slim",
+            "00:31",
+            "00:33",
+            false
+        ),
+        step(
+            "[1/6] FROM docker.io/library/node:24-slim",
+            "00:33",
+            "00:33",
+            true
+        ),
+        step("[internal] load build context", "00:33", "00:34", false),
+        step("[2/6] WORKDIR /app", "00:34", "00:34", true),
+        step(
+            "[3/6] COPY package.json package-lock.json ./",
+            "00:34",
+            "00:34",
+            true
+        ),
+        step("[4/6] RUN npm ci", "00:34", "00:34", true),
+        step("[5/6] COPY . .", "00:34", "00:35", false),
+        step("[6/6] RUN npm run build", "00:35", "02:21", false),
+        step("exporting to image", "02:21", "02:38", false),
+    ])
+}
+
+/// The build container's log of the docs build, as Zeabur Builder's job prints it: the steps
+/// so far while it builds, or the `npm ci` that failed (`ZEABUR_DEMO_BUILD_FAILED=1`).
+fn docs_build_log(failed: bool) -> String {
+    let event = |vertex: u32, name: &str, rest: Value| {
+        let mut line = json!({"vertex": vertex, "name": name});
+        if let (Some(line), Some(rest)) = (line.as_object_mut(), rest.as_object()) {
+            line.extend(rest.clone());
+        }
+        line.to_string()
+    };
+    let started = |vertex, name, second: u32| {
+        event(
+            vertex,
+            name,
+            json!({"event": "started", "time": format!("2026-10-23T08:00:{second:02}Z")}),
+        )
+    };
+    let done = |vertex, name, seconds: f64| {
+        event(vertex, name, json!({"event": "done", "seconds": seconds}))
+    };
+    let cached = |vertex, name| event(vertex, name, json!({"event": "cached"}));
+    let log = |vertex, name, text: &str| {
+        event(
+            vertex,
+            name,
+            json!({"event": "log", "stream": "stderr", "text": text}),
+        )
+    };
+    let definition = "[internal] load build definition from Dockerfile";
+    let metadata = "[internal] load metadata for docker.io/library/node:24-slim";
+    let from = "[1/6] FROM docker.io/library/node:24-slim";
+    let context = "[internal] load build context";
+    let workdir = "[2/6] WORKDIR /app";
+    let manifest = "[3/6] COPY package.json package-lock.json ./";
+    let install = "[4/6] RUN npm ci";
+    let mut lines = vec![
+        started(1, definition, 31),
+        done(1, definition, 0.1),
+        started(2, metadata, 31),
+        done(2, metadata, 1.6),
+        started(3, from, 33),
+        cached(3, from),
+        started(4, context, 33),
+        log(4, context, "transferring context: 2.41MB 0.3s done"),
+        done(4, context, 0.4),
+        started(5, workdir, 34),
+        cached(5, workdir),
+        started(6, manifest, 34),
+        cached(6, manifest),
+        started(7, install, 34),
+    ];
+    if failed {
+        lines.extend([
+            log(7, install, "npm error code ERESOLVE"),
+            log(7, install, "npm error ERESOLVE could not resolve"),
+            log(7, install, "npm error While resolving: @astrojs/starlight@0.36.2"),
+            log(7, install, "npm error Found: astro@6.1.0"),
+            log(7, install, "npm error Could not resolve dependency:"),
+            log(7, install, "npm error peer astro@\"^5.5.0\" from @astrojs/starlight@0.36.2"),
+            event(7, install, json!({"event": "error", "seconds": 6.8,
+                "message": "process \"/bin/sh -c npm ci\" did not complete successfully: exit code: 1"})),
+            json!({"event": "message", "text": "error: failed to solve: process \"/bin/sh -c npm ci\" did not complete successfully: exit code: 1"}).to_string(),
+        ]);
+    } else {
+        let build = "[6/6] RUN npm run build";
+        let copy = "[5/6] COPY . .";
+        lines.extend([
+            log(
+                7,
+                install,
+                "added 412 packages, and audited 413 packages in 18s",
+            ),
+            log(7, install, "found 0 vulnerabilities"),
+            done(7, install, 18.4),
+            started(8, copy, 52),
+            done(8, copy, 0.4),
+            started(9, build, 53),
+            log(9, build, "> docs@1.4.0 build"),
+            log(9, build, "> astro build"),
+            log(9, build, "08:00:55 [build] output: \"static\""),
+            log(9, build, "08:00:55 [build] Collecting build info..."),
+            log(9, build, "08:01:02 [build] Building static entrypoints..."),
+            log(9, build, "08:01:19 [build] generating static routes"),
+        ]);
+    }
+    lines.join("\n")
+}
+
+/// The pod of the docs build run, with its build container's log.
+fn docs_build_pod(s: &mut State) {
+    if std::env::var_os("ZEABUR_DEMO_BUILD_AGENT").is_some()
+        || std::env::var_os("ZEABUR_DEMO_BUILD_OOM").is_some()
+    {
+        return;
+    }
+    let failed = std::env::var_os("ZEABUR_DEMO_BUILD_FAILED").is_some();
+    let name = "docs-x7k2p-4lq9s";
+    let Some(blog) = s.objects.get_mut("blog") else {
+        return;
+    };
+    let state = if failed {
+        json!({"terminated": {"exitCode": 1, "reason": "Error"}})
+    } else {
+        json!({"running": {}})
+    };
+    blog.pods.push(from(json!({
+        "metadata": {"name": name, "namespace": "blog",
+            "creationTimestamp": "2026-10-23T08:00:00Z",
+            "labels": {"builder.zeabur.com/buildrun": "docs-x7k2p"},
+            "ownerReferences": [{"apiVersion": "batch/v1", "kind": "Job", "name": "docs-x7k2p",
+                "uid": "docs-x7k2p", "controller": true}]},
+        "spec": {"nodeName": "vps-3",
+            "initContainers": [{"name": "fetch", "image": "example"}, {"name": "plan", "image": "example"}],
+            "containers": [{"name": "build", "image": "example"}]},
+        "status": {"phase": if failed { "Failed" } else { "Running" },
+            "containerStatuses": [{"name": "build", "ready": !failed, "restartCount": 0,
+                "image": "example", "imageID": "", "state": state}]}
+    })));
+    s.logs
+        .insert(format!("blog/{name}"), docs_build_log(failed));
 }
 
 /// The `agent` builder, ready, signing in with the key in each project's Secret `model`.
@@ -3209,7 +3373,8 @@ fn answer_uploads(s: &mut State, registry: &str) {
     finish_builds(s, now);
 }
 
-/// A run that has been building for eight seconds succeeds, and its `Build` has an image.
+/// A run of an uploaded folder that has been building for eight seconds succeeds, and its `Build`
+/// has an image. Runs of a Git commit keep building.
 fn finish_builds(s: &mut State, now: Timestamp) {
     let mut images = Vec::new();
     for run in s
@@ -3222,8 +3387,13 @@ fn finish_builds(s: &mut State, now: Timestamp) {
             .pointer("/status/startTime")
             .and_then(Value::as_str)
             .and_then(|t| t.parse::<Timestamp>().ok());
-        let building =
-            run.data.pointer("/status/phase").and_then(Value::as_str) == Some("Building");
+        let building = run.data.pointer("/status/phase").and_then(Value::as_str)
+            == Some("Building")
+            && run
+                .data
+                .pointer("/spec/revision")
+                .and_then(Value::as_str)
+                .is_some_and(|r| r.starts_with("sha256:"));
         let late = started.is_some_and(|t| now.duration_since(t) >= SignedDuration::from_secs(8));
         if building && late {
             let digest = run
@@ -3610,6 +3780,7 @@ async fn main() -> std::io::Result<()> {
     let mut state = state();
     object_storage_keys(&mut state);
     autoscalers(&mut state);
+    docs_build_pod(&mut state);
     if std::env::var_os("ZEABUR_DEMO_DELETING").is_some() {
         deleting(&mut state);
     }

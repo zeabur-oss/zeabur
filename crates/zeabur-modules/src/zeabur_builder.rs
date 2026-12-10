@@ -23,6 +23,8 @@ use zeabur_model::{Health, placement};
 
 use crate::{Module, Read, filled};
 
+pub mod steps;
+
 /// The module.
 pub static MODULE: Module = Module {
     id: "zeabur-builder",

@@ -817,8 +817,23 @@ export const zhCN: Messages = {
   "builds.trigger.manual": "手动开始",
   "builds.took": (seconds) =>
     seconds < 60 ? `耗时 ${seconds} 秒` : `耗时 ${Math.floor(seconds / 60)} 分 ${seconds % 60} 秒`,
-  "builds.logs": "日志",
-  "builds.hideLogs": "收起日志",
+  "builds.steps": "步骤",
+  "builds.hideSteps": "收起步骤",
+  "builds.stepCached": "使用缓存",
+  "builds.stepTook": (seconds) =>
+    seconds < 10
+      ? `${seconds.toFixed(1)} 秒`
+      : seconds < 60
+        ? `${Math.round(seconds)} 秒`
+        : `${Math.floor(seconds / 60)} 分 ${Math.round(seconds % 60)} 秒`,
+  "builds.stepRunning": "进行中",
+  "builds.stepStopped": "已中止",
+  "builds.earlierSteps": (count) => `前面还有 ${count} 个步骤没有列出。`,
+  "builds.earlierLines": (count) => `（前面还有 ${count} 行，请看原始日志）`,
+  "builds.noStepsYet": "开始构建镜像后，这里会列出每个步骤。",
+  "builds.noSteps": "这次构建没有记录步骤。",
+  "builds.rawLog": "原始日志",
+  "builds.hideRawLog": "收起原始日志",
   "builds.details": "详细信息",
   "builds.hideDetails": "收起详细信息",
   "builds.reason.PlanFailed":

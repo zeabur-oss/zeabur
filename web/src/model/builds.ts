@@ -4,6 +4,8 @@ import type { Service } from "@/model/service"
 export type Build = Schemas.ProjectBuild
 export type BuildRun = Schemas.ProjectBuildRun
 export type Builds = Schemas.ProjectBuilds
+export type BuildStep = Schemas.BuildStep
+export type BuildSteps = Schemas.ProjectBuildSteps
 
 /**
  * An image's repository as a registry names it: no tag or digest, Docker Hub's host and
@@ -100,6 +102,18 @@ export function durationOf(run: BuildRun, now: number): number | undefined {
   const end = run.finishedAt ? Date.parse(run.finishedAt) : now
   const ms = end - Date.parse(run.startedAt)
   return Number.isFinite(ms) && ms >= 0 ? ms : undefined
+}
+
+/** Whether a run came to an end. */
+export const runFinished = (run: BuildRun) =>
+  run.phase === "Succeeded" || run.phase === "Failed" || run.phase === "Cancelled"
+
+/** A step's dot: a step still running in a run that ended was stopped, so it is idle. */
+export function stepHealth(step: BuildStep, finished: boolean): Schemas.Health {
+  if (step.state === "succeeded") return "ok"
+  if (step.state === "failed") return "fail"
+  if (step.state === "running" && !finished) return "progress"
+  return "idle"
 }
 
 /** The update of the "Auto-deploy new builds" switch, on or off. */

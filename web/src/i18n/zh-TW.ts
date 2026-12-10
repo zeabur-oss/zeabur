@@ -820,8 +820,23 @@ export const zhTW: Messages = {
   "builds.trigger.manual": "手動開始",
   "builds.took": (seconds) =>
     seconds < 60 ? `耗時 ${seconds} 秒` : `耗時 ${Math.floor(seconds / 60)} 分 ${seconds % 60} 秒`,
-  "builds.logs": "日誌",
-  "builds.hideLogs": "收起日誌",
+  "builds.steps": "步驟",
+  "builds.hideSteps": "收起步驟",
+  "builds.stepCached": "使用快取",
+  "builds.stepTook": (seconds) =>
+    seconds < 10
+      ? `${seconds.toFixed(1)} 秒`
+      : seconds < 60
+        ? `${Math.round(seconds)} 秒`
+        : `${Math.floor(seconds / 60)} 分 ${Math.round(seconds % 60)} 秒`,
+  "builds.stepRunning": "進行中",
+  "builds.stepStopped": "已中止",
+  "builds.earlierSteps": (count) => `前面還有 ${count} 個步驟沒有列出。`,
+  "builds.earlierLines": (count) => `（前面還有 ${count} 行，請看原始日誌）`,
+  "builds.noStepsYet": "開始建置映像檔後，這裡會列出每個步驟。",
+  "builds.noSteps": "這次建置沒有記錄步驟。",
+  "builds.rawLog": "原始日誌",
+  "builds.hideRawLog": "收起原始日誌",
   "builds.details": "詳細資料",
   "builds.hideDetails": "收起詳細資料",
   "builds.reason.PlanFailed":

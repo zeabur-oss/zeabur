@@ -93,7 +93,7 @@ If you enter an HTTPS repository URL, Zeabur OSS connects using `git@host:path.g
 
 Select **Review changes** and check the service name, public domain, secrets, and Build.
 
-After applying the changes, open the service's **Builds** tab to check the build status and **Logs** for each build. Until the first build finishes, the service's image tag is `pending`, and there's no version to run. Ten minutes after a build ends, its build replica and logs are deleted.
+After applying the changes, open the service's **Builds** tab to check the build status and the **Steps** of each build: how long each step took, which came from the cache, and which failed. Open a step to read its output; **Raw log** has the full record. Until the first build finishes, the service's image tag is `pending`, and there's no version to run. Ten minutes after a build ends, its build replica and logs are deleted; the step list stays, without the output.
 
 </Step>
 </Steps>
