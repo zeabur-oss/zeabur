@@ -102,6 +102,7 @@ export const zhCN: Messages = {
   "problem.title.plan-expired": "这份变更已过期",
   "problem.title.system-namespace": "此名称保留给 Kubernetes 使用",
   "problem.title.invalid": "集群拒绝了这项更改",
+  "problem.title.refused": "Zeabur 无法进行这项更改",
   "problem.title.too-many-requests": "集群繁忙",
   "problem.title.unavailable": "无法连接集群",
   "problem.title.internal": "Zeabur 发生错误",
@@ -123,6 +124,7 @@ export const zhCN: Messages = {
   "problem.fix.plan-expired": "重新检查变更。",
   "problem.fix.system-namespace": "改用不以 kube- 开头的名称。",
   "problem.fix.invalid": "修正详细信息中集群指出的字段，然后重试。",
+  "problem.fix.refused": "按详细信息调整后，再重试。",
   "problem.fix.too-many-requests": "稍等片刻再重试。",
   "problem.fix.unavailable": "确认集群正在运行，并且这台机器能连接到集群。",
   "problem.fix.internal": "请重试。如果问题持续出现，请附上详细信息反馈。",
@@ -164,6 +166,8 @@ export const zhCN: Messages = {
     "以 kube- 开头的名称是 Kubernetes 组件专用的（kube-system、kube-public、kube-node-lease），不能成为项目。",
   "problemPage.rule.invalid":
     "集群存储对象之前，会按照对象的 schema 和规则检查。集群拒绝了这个对象，并指出了哪些字段无效。",
+  "problemPage.rule.refused":
+    "Zeabur 把更改发送到集群之前会先检查。这项更改没法这样进行，所以 Zeabur 没有发送。详细信息会说明原因和替代做法。",
   "problemPage.rule.too-many-requests":
     "集群会限制同时处理的请求数，以保持响应速度。集群暂时拒绝了这个请求，没有任何更改。",
   "problemPage.rule.unavailable":
@@ -3832,6 +3836,7 @@ export const zhCN: Messages = {
     p.name ? `${p.name} 是 Kubernetes 自用的名称。` : "这是 Kubernetes 自用的名称。",
   "sentence.problem.summary.invalid": (p) =>
     p.name ? `集群拒绝了对 ${p.name} 的更改。` : "集群拒绝了这项更改。",
+  "sentence.problem.summary.refused": () => "Zeabur 没有把这项更改发送到集群。",
   "sentence.problem.summary.too-many-requests": () => "集群正忙。",
   "sentence.problem.summary.github": (p) => `GitHub 没有正常响应：${p.detail}`,
   "sentence.problem.github.fix": () => "请重试。如果一直失败，请确认集群能访问 GitHub。",

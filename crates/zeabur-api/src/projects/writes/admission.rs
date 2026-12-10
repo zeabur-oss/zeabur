@@ -83,6 +83,7 @@ pub(crate) async fn refine(
         | Kind::Managed
         | Kind::PlanExpired
         | Kind::SystemNamespace
+        | Kind::Refused
         | Kind::Invalid
         | Kind::TooManyRequests
         | Kind::Unavailable

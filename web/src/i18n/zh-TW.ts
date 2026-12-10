@@ -102,6 +102,7 @@ export const zhTW: Messages = {
   "problem.title.plan-expired": "這份變更已過期",
   "problem.title.system-namespace": "此名稱保留給 Kubernetes 使用",
   "problem.title.invalid": "叢集拒絕了這項變更",
+  "problem.title.refused": "Zeabur 無法進行這項變更",
   "problem.title.too-many-requests": "叢集忙碌中",
   "problem.title.unavailable": "無法連上叢集",
   "problem.title.internal": "Zeabur 發生錯誤",
@@ -124,6 +125,7 @@ export const zhTW: Messages = {
   "problem.fix.plan-expired": "重新檢查變更。",
   "problem.fix.system-namespace": "改用不是 kube- 開頭的名稱。",
   "problem.fix.invalid": "修正詳細資訊中叢集指出的欄位，再試一次。",
+  "problem.fix.refused": "依詳細資訊調整後，再試一次。",
   "problem.fix.too-many-requests": "稍候再試一次。",
   "problem.fix.unavailable": "確認叢集正在運作，而且這台機器能連上叢集。",
   "problem.fix.internal": "請再試一次。如果問題持續發生，請附上詳細資訊回報。",
@@ -165,6 +167,8 @@ export const zhTW: Messages = {
     "kube- 開頭的名稱是 Kubernetes 元件專用的（kube-system、kube-public、kube-node-lease），不能成為專案。",
   "problemPage.rule.invalid":
     "叢集儲存物件之前，會依照物件的 schema 和規則檢查。叢集拒絕了這個物件，並指出哪些欄位無效。",
+  "problemPage.rule.refused":
+    "Zeabur 把變更送到叢集之前會先檢查。這項變更沒辦法照這樣做，所以 Zeabur 沒有送出。詳細資訊會說明原因和替代做法。",
   "problemPage.rule.too-many-requests":
     "叢集會限制同時處理的請求數，以維持回應速度。叢集暫時拒絕了這個請求，沒有任何變更。",
   "problemPage.rule.unavailable":
@@ -3851,6 +3855,7 @@ export const zhTW: Messages = {
     p.name ? `${p.name} 是 Kubernetes 自用的名稱。` : "這是 Kubernetes 自用的名稱。",
   "sentence.problem.summary.invalid": (p) =>
     p.name ? `叢集拒絕了對 ${p.name} 的變更。` : "叢集拒絕了這項變更。",
+  "sentence.problem.summary.refused": () => "Zeabur 沒有把這項變更送到叢集。",
   "sentence.problem.summary.too-many-requests": () => "叢集正忙。",
   "sentence.problem.summary.github": (p) => `GitHub 沒有正常回應：${p.detail}`,
   "sentence.problem.github.fix": () => "再試一次。如果一直失敗，請確認叢集能連線到 GitHub。",

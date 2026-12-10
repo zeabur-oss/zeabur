@@ -555,12 +555,12 @@ stringData:
         for (yaml, kind, at) in [
             (
                 "apiVersion: v1\nkind: Namespace\nmetadata:\n  name: other\n",
-                "invalid",
+                "refused",
                 json!({"change": 1, "field": "kind"}),
             ),
             (
                 "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: a\n  namespace: prod\n",
-                "invalid",
+                "refused",
                 json!({"change": 1, "field": "metadata.namespace"}),
             ),
             (
