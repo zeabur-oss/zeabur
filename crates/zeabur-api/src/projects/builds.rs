@@ -9,12 +9,13 @@
 use axum::extract::State;
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
-use zeabur_core::problem::Status;
+use zeabur_core::problem::{Kind, Problem, Status};
 use zeabur_kube::k8s_openapi::api::core::v1::Pod;
 use zeabur_kube::k8s_openapi::jiff::{SignedDuration, Timestamp};
-use zeabur_kube::{Cluster, ClusterError, ClusterExt as _, ResourceRef};
-use zeabur_model::Health;
+use zeabur_kube::{Cluster, ClusterError, ClusterExt as _, LogOptions, ResourceRef};
+use zeabur_model::{Health, ObjectReference};
 use zeabur_modules::Reading;
+use zeabur_modules::zeabur_builder::steps::{self, BUILD_CONTAINER, BuildRun, BuildSteps};
 use zeabur_modules::zeabur_builder::{
     self, BUILD_RUNS, BUILDS, CLUSTER_BUILDERS, RUN_LABEL, ZeaburBuilderBuild, ZeaburBuilderRun,
 };
@@ -241,6 +242,81 @@ pub(crate) async fn built_images(
     for service in services {
         zeabur_builder::built_image(service, &builds, &runs);
     }
+}
+
+/// The last lines of a build container's log that [`steps::from_log`] reads.
+const STEP_LOG_LINES: i64 = 5_000;
+
+/// A run's steps, with where they were read.
+#[derive(Debug, Clone, PartialEq, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectBuildSteps {
+    /// The `BuildRun`.
+    pub origin: ObjectReference,
+    /// Its steps.
+    #[serde(flatten)]
+    pub steps: BuildSteps,
+}
+
+/// A run's build steps, read as the person: from its build container's log while the pod is
+/// there and its log can be read, with each step's output, else from `status.steps`, which the
+/// run writes when it finishes.
+#[utoipa::path(get, path = "/api/v1/projects/{project}/build-runs/{run}/steps", tag = "projects",
+    operation_id = "getBuildRunSteps",
+    params(("project" = crate::rules::ProjectName, Path, description = "The project's namespace"),
+        ("run" = String, Path, description = "The `BuildRun`")),
+    responses((status = 200, body = ProjectBuildSteps), Problems<403>, Problems<404>))]
+pub(crate) async fn run_steps(
+    Person(cluster): Person,
+    Path((project, run)): Path<(String, String)>,
+) -> Result<Json<ProjectBuildSteps>, ApiError> {
+    let what = format!("build run {run}");
+    let object = cluster
+        .find_object(&BUILD_RUNS.resource(), Some(&project), &run)
+        .await
+        .map_err(|e| ApiError::from(e.into_problem(&what)))?
+        .ok_or_else(|| {
+            ApiError::from(Problem::new(
+                Kind::NotFound,
+                format!("{what} could not be found."),
+            ))
+        })?;
+    let build_run: BuildRun = zeabur_modules::try_parsed(&object)
+        .map_err(|e| ApiError::from(ClusterError::from(e).into_problem(&what)))?;
+    let steps = logged_steps(cluster.as_ref(), &project, &run)
+        .await
+        .unwrap_or_else(|| steps::from_status(&build_run));
+    Ok(Json(ProjectBuildSteps {
+        origin: ObjectReference::complete(
+            &BUILD_RUNS.resource().api_version(),
+            BUILD_RUNS.kind,
+            Some(&project),
+            &run,
+        ),
+        steps,
+    }))
+}
+
+/// The steps the build container of `run`'s newest pod logged; `None` when there is no pod, or
+/// its log cannot be read or is empty.
+async fn logged_steps(cluster: &dyn Cluster, project: &str, run: &str) -> Option<BuildSteps> {
+    let pods = cluster
+        .list_labelled(&ResourceRef::of::<Pod>(), Some(project), RUN_LABEL, run)
+        .await
+        .ok()?;
+    let pod = pods
+        .iter()
+        .max_by(|a, b| a.creation_timestamp.cmp(&b.creation_timestamp))?
+        .name
+        .clone()?;
+    let options = LogOptions {
+        container: Some(BUILD_CONTAINER.to_owned()),
+        tail_lines: Some(STEP_LOG_LINES),
+        ..LogOptions::default()
+    };
+    let log = cluster.pod_logs(project, &pod, &options).await.ok()?;
+    let steps = steps::from_log(&log);
+    (!steps.steps.is_empty() || !steps.messages.is_empty()).then_some(steps)
 }
 
 async fn read(

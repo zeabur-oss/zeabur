@@ -2029,6 +2029,44 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
+  "/api/v1/projects/{project}/build-runs/{run}/steps":
+    get:
+      tags:
+      - projects
+      summary: |-
+        A run's build steps, read as the person: from its build container's log while the pod is
+        there and its log can be read, with each step's output, else from `status.steps`, which the
+        run writes when it finishes.
+      operationId: getBuildRunSteps
+      parameters:
+      - name: project
+        in: path
+        description: The project's namespace
+        required: true
+        schema:
+          $ref: "#/components/schemas/ProjectName"
+      - name: run
+        in: path
+        description: The `BuildRun`
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProjectBuildSteps"
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
   "/api/v1/projects/{project}/builds":
     get:
       tags:
@@ -7212,6 +7250,89 @@ components:
             enum:
             - upload
       description: What a `Build` builds.
+    BuildStep:
+      type: object
+      description: "One step of a build: a `BuildKit` vertex, or `fetch` or `plan` when the run stopped there."
+      required:
+      - name
+      - state
+      - cached
+      - lines
+      - omittedLines
+      properties:
+        cached:
+          type: boolean
+          description: It came from the cache.
+        lines:
+          type: array
+          items:
+            type: string
+          description: >-
+            Its last output lines, at most [`MAX_STEP_LINES`]; none when read from the
+            run's status.
+        message:
+          type:
+          - string
+          - "null"
+          description: Its error.
+        name:
+          type: string
+          description: Such as `[2/3] RUN npm ci`.
+        omittedLines:
+          type: integer
+          format: int32
+          description: How many earlier output lines `lines` leaves out.
+          minimum: 0
+        seconds:
+          type:
+          - number
+          - "null"
+          format: double
+          description: How long it took, once it finished.
+        startedAt:
+          type:
+          - string
+          - "null"
+          format: date-time
+          description: When it started.
+        state:
+          $ref: "#/components/schemas/BuildStepState"
+          description: Where it got to.
+    BuildStepState:
+      type: string
+      description: Where a step got to.
+      enum:
+      - running
+      - succeeded
+      - failed
+      - unknown
+    BuildSteps:
+      type: object
+      description: A run's steps, in the order they started.
+      required:
+      - source
+      - steps
+      - omittedSteps
+      - messages
+      properties:
+        messages:
+          type: array
+          items:
+            type: string
+          description: buildctl's own lines, such as its last `error:`, at most [`MAX_MESSAGES`].
+        omittedSteps:
+          type: integer
+          format: int32
+          description: How many earlier steps `steps` leaves out.
+          minimum: 0
+        source:
+          $ref: "#/components/schemas/StepsSource"
+          description: Where they were read.
+        steps:
+          type: array
+          items:
+            $ref: "#/components/schemas/BuildStep"
+          description: The steps.
     BuiltServiceChange:
       type: object
       description: A [`crate::Change::CreateBuiltService`].
@@ -18641,6 +18762,18 @@ components:
             - "null"
             description: Its pod, while it is there.
       description: A run and the pod that ran it.
+    ProjectBuildSteps:
+      allOf:
+      - $ref: "#/components/schemas/BuildSteps"
+        description: Its steps.
+      - type: object
+        required:
+        - origin
+        properties:
+          origin:
+            $ref: "#/components/schemas/ObjectReference"
+            description: The `BuildRun`.
+      description: A run's steps, with where they were read.
     ProjectBuilds:
       type: object
       description: A project's builds.
@@ -22014,6 +22147,12 @@ components:
       - waiting
       - ready
       - failed
+    StepsSource:
+      type: string
+      description: Where a run's steps were read.
+      enum:
+      - log
+      - status
     StorageClassView:
       type: object
       description: A `StorageClass`.

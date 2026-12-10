@@ -3066,6 +3066,79 @@ export type BuildSettings = {
 }
 
 /**
+ * Where a step got to.
+ */
+export type BuildStepState = (typeof BuildStepState)[keyof typeof BuildStepState]
+
+export const BuildStepState = {
+  running: "running",
+  succeeded: "succeeded",
+  failed: "failed",
+  unknown: "unknown",
+} as const
+
+/**
+ * One step of a build: a `BuildKit` vertex, or `fetch` or `plan` when the run stopped there.
+ */
+export type BuildStep = {
+  /** It came from the cache. */
+  cached: boolean
+  /** Its last output lines, at most [`MAX_STEP_LINES`]; none when read from the run's status. */
+  lines: string[]
+  /**
+   * Its error.
+   * @nullable
+   */
+  message?: string | null
+  /** Such as `[2/3] RUN npm ci`. */
+  name: string
+  /**
+   * How many earlier output lines `lines` leaves out.
+   * @minimum 0
+   */
+  omittedLines: number
+  /**
+   * How long it took, once it finished.
+   * @nullable
+   */
+  seconds?: number | null
+  /**
+   * When it started.
+   * @nullable
+   */
+  startedAt?: string | null
+  /** Where it got to. */
+  state: BuildStepState
+}
+
+/**
+ * Where a run's steps were read.
+ */
+export type StepsSource = (typeof StepsSource)[keyof typeof StepsSource]
+
+export const StepsSource = {
+  log: "log",
+  status: "status",
+} as const
+
+/**
+ * A run's steps, in the order they started.
+ */
+export type BuildSteps = {
+  /** buildctl's own lines, such as its last `error:`, at most [`MAX_MESSAGES`]. */
+  messages: string[]
+  /**
+   * How many earlier steps `steps` leaves out.
+   * @minimum 0
+   */
+  omittedSteps: number
+  /** Where they were read. */
+  source: StepsSource
+  /** The steps. */
+  steps: BuildStep[]
+}
+
+/**
  * What one pod of a workload used once idle.
  */
 export type MeasuredPod = {
@@ -10873,6 +10946,14 @@ export type ProjectBuildRun = ZeaburBuilderRun & {
 }
 
 /**
+ * A run's steps, with where they were read.
+ */
+export type ProjectBuildSteps = BuildSteps & {
+  /** The `BuildRun`. */
+  origin: ObjectReference
+}
+
+/**
  * A project's builds.
  */
 export type ProjectBuilds = {
@@ -14664,6 +14745,26 @@ export const getProjectBackups = async (
   options?: Parameters<typeof zeaburFetch>[1],
 ): Promise<ProjectBackups> => {
   return zeaburFetch<ProjectBackups>(getGetProjectBackupsUrl(project), {
+    ...options,
+    method: "GET",
+  })
+}
+
+export const getGetBuildRunStepsUrl = (project: ProjectName, run: string) => {
+  return `/api/v1/projects/${encodeURIComponent(String(project))}/build-runs/${encodeURIComponent(String(run))}/steps`
+}
+
+/**
+ * @summary A run's build steps, read as the person: from its build container's log while the pod is
+there and its log can be read, with each step's output, else from `status.steps`, which the
+run writes when it finishes.
+ */
+export const getBuildRunSteps = async (
+  project: ProjectName,
+  run: string,
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<ProjectBuildSteps> => {
+  return zeaburFetch<ProjectBuildSteps>(getGetBuildRunStepsUrl(project, run), {
     ...options,
     method: "GET",
   })
