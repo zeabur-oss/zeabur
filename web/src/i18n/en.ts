@@ -99,7 +99,7 @@ export const en = {
   "problem.title.plan-expired": "These changes expired",
   "problem.title.system-namespace": "Kubernetes keeps this name for itself",
   "problem.title.invalid": "The cluster rejected the change",
-  "problem.title.refused": "Zeabur can't make this change",
+  "problem.title.refused": "Zeabur cannot make this change",
   "problem.title.too-many-requests": "The cluster is busy",
   "problem.title.unavailable": "The cluster cannot be reached",
   "problem.title.internal": "Something went wrong in Zeabur",

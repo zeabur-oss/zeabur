@@ -312,7 +312,7 @@ impl Kind {
             Self::PlanExpired => "Make the plan again.",
             Self::SystemNamespace => "Adopt a namespace of your own instead.",
             Self::Invalid => "Correct the fields the cluster names in the details, then try again.",
-            Self::Refused => "Do what the details suggest instead, then try again.",
+            Self::Refused => "Change what the details name, then try again.",
             Self::TooManyRequests => "Wait a moment and try again.",
             Self::Unavailable => {
                 "Check that the cluster is running and that this machine can reach it."
