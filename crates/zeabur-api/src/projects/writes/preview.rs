@@ -342,8 +342,21 @@ fn rollouts(plan: &Plan) -> Vec<Rollout> {
             }
             _ => {}
         }
-        if !rollout.actions.is_empty() {
-            out.insert(workload, rollout);
+        if rollout.actions.is_empty() {
+            continue;
+        }
+        // A replace stops the workload, then starts it again: one rollout with both, and the
+        // downtime of the stop.
+        match out.entry(workload) {
+            std::collections::btree_map::Entry::Occupied(mut earlier) => {
+                let earlier = earlier.get_mut();
+                earlier.actions.append(&mut rollout.actions);
+                earlier.replicas = rollout.replicas;
+                earlier.downtime |= rollout.downtime;
+            }
+            std::collections::btree_map::Entry::Vacant(entry) => {
+                entry.insert(rollout);
+            }
         }
     }
     for warning in &plan.warnings {
@@ -699,6 +712,25 @@ mod tests {
         .unwrap();
         assert_eq!(starts, Vec::new());
         assert_eq!(deletes, ["gone"]);
+    }
+
+    #[test]
+    fn a_replaced_workload_stops_and_starts_with_downtime() {
+        let delete = Write::Delete {
+            uid: Some("u-1".to_owned()),
+            resource_version: Some("1".to_owned()),
+            foreground: true,
+        };
+        let rollouts = rollouts(&plan_of(vec![
+            object("apps/v1", "StatefulSet", "db", delete),
+            object("apps/v1", "StatefulSet", "db", create()),
+        ]));
+        let [rollout] = rollouts.as_slice() else {
+            panic!("{rollouts:?}");
+        };
+        assert_eq!(rollout.actions, [RolloutAction::Stop, RolloutAction::Start]);
+        assert!(rollout.downtime);
+        assert_eq!(rollout.replicas, Some(2));
     }
 
     #[test]

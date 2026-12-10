@@ -1501,11 +1501,18 @@ impl PlannedObject {
     /// of the object as `read` (refused unless it still has that `uid` and `resourceVersion`,
     /// foreground so what it owns goes first), then the creation of the object as the patch would
     /// leave it, without the server's bookkeeping and `status`. `None` for anything but a patch of
-    /// an object with a `uid` and `resourceVersion`, and for a Secret, whose creation would carry
-    /// its values.
+    /// an object with a `uid` and `resourceVersion`; for a Secret, whose creation would carry its
+    /// values; and for an object Helm, Argo CD or Flux manages, which would restore it.
     #[must_use]
     pub fn replaced(&self, read: &RawObject) -> Option<[Self; 2]> {
-        if !matches!(self.write, Write::Patch { .. }) || self.target.kind == "Secret" {
+        let by_tool = managed_fields(Some(read)).iter().any(|entry| {
+            entry
+                .manager
+                .as_deref()
+                .and_then(crate::fields::reapplying_tool)
+                .is_some()
+        });
+        if !matches!(self.write, Write::Patch { .. }) || self.target.kind == "Secret" || by_tool {
             return None;
         }
         let meta = crate::json::meta_of(read);
@@ -2315,6 +2322,18 @@ mod tests {
                 "spec": {"selector": {"matchLabels": {"app": "store"}}}})
         );
         assert_eq!(creation.change, Some(0));
+    }
+
+    #[test]
+    fn an_object_a_tool_manages_is_not_replaced() {
+        let mut read = read();
+        read["metadata"]["managedFields"] =
+            json!([{"manager": "helm", "operation": "Update", "apiVersion": "apps/v1"}]);
+        assert!(
+            patch(Target::of::<StatefulSet>("db"), &read)
+                .replaced(&read)
+                .is_none()
+        );
     }
 
     #[test]
