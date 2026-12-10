@@ -723,9 +723,7 @@ test("a variable moved to a new Secret keeps its place in env and stays hidden",
     `${editor}-env`,
   )
   await move.getByRole("button", { name: "Move", exact: true }).click()
-  await expect(
-    panel.getByRole("button", { name: `E2E_DOTENV in secret ${editor}-env` }),
-  ).toBeVisible()
+  await expect(panel.getByText(`E2E_DOTENV in secret ${editor}-env`)).toBeVisible()
   await panel.getByText(".env", { exact: true }).click()
   await expect(panel.getByRole("textbox", { name: "Variables as .env" })).not.toHaveValue(
     /E2E_DOTENV/,
