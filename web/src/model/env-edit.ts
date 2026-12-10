@@ -93,6 +93,15 @@ function entryOf(row: EnvRow): Schemas.EnvEdit {
   }
 }
 
+/** A row that reads a key keeps its name: setting it again would rebuild the reference and drop
+ * what the editor doesn't hold, such as `optional`. */
+const keepsName = (row: EnvRow): EnvRow =>
+  row.was && keepsNameOf(row) ? { ...row, name: row.was.name } : row
+
+/** Whether the row reads a key that was there before the editor opened, so it keeps its name. */
+export const keepsNameOf = (row: EnvRow) =>
+  row.from !== undefined && !row.moved && row.was !== undefined
+
 /** The `env` edits of each container that has any: removals first, then what is set. A row
  * moved into or out of a key keeps its place in `env`; a new value of a referenced key changes
  * the key, not `env`. */
@@ -101,7 +110,7 @@ export function changesOf(
 ): { container: string; changes: Schemas.EnvEdit[] }[] {
   const containers = [...new Set(rows.map((row) => row.container))]
   return containers.flatMap((container) => {
-    const mine = rows.filter((row) => row.container === container)
+    const mine = rows.filter((row) => row.container === container).map(keepsName)
     const sets = mine.filter(
       (row) =>
         live(row) &&

@@ -2298,6 +2298,9 @@ export const en = {
   "vars.moveHidden": "Show the value first.",
   "vars.moveExpands":
     "Kubernetes expands $(…) and $$ only in a plain variable, so this value can't move.",
+  "vars.moveReading": "Reading the secret's keys…",
+  "vars.moveUnread": "Can't read this secret's keys, so the variable can't move into it.",
+  "vars.secretExists": "A secret with this name already exists. Choose it above.",
   "vars.editInSecret": "Edit in the secret",
   "vars.editInConfig": "Edit in the config file",
   "vars.keyTaken": "Another variable or change already uses this key. Choose another key.",

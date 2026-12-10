@@ -106,20 +106,35 @@ const keyName = /^[-._a-zA-Z0-9]+$/
  * and turns `$$` into `$` only in a plain `env` value, so such a value can't move either way. */
 export const expands = (value: string) => /\$[($]/.test(value)
 
-/** The key a variable moves into, or what is wrong with the name of a new Secret or the key.
- * A key in `taken`, which another variable reads or another edit writes, is refused, so a key
- * gets one value. */
-export function moveTarget(
-  name: string,
-  key: string,
-  isNew: boolean,
-  taken: readonly KeyRef[] = [],
-) {
+/** The key a variable moves into, or what is wrong with the target. A key in `taken`, which
+ * another variable reads or another edit writes, is refused, and so is a key the Secret already
+ * holds, so a move writes only a key that has no value yet. An existing Secret's keys must be
+ * read first: until then `held` is undefined and the move waits. */
+export function moveTarget({
+  name,
+  key,
+  secrets,
+  isNew,
+  held,
+  taken = [],
+}: {
+  name: string
+  key: string
+  /** The project's Secrets. */
+  secrets: readonly string[]
+  isNew: boolean
+  /** The keys the chosen existing Secret holds, once read. */
+  held?: readonly string[]
+  taken?: readonly KeyRef[]
+}) {
   const target: KeyRef = { kind: "Secret", name: name.trim(), key }
   const badName = isNew && !secretName.test(target.name)
+  const nameTaken = isNew && secrets.includes(target.name)
   const badKey = !keyName.test(key)
-  const keyTaken = taken.some((ref) => sameRef(ref, target))
-  return { ref: badName || badKey || keyTaken ? undefined : target, badName, badKey, keyTaken }
+  const unread = !isNew && held === undefined
+  const keyTaken = taken.some((ref) => sameRef(ref, target)) || (held ?? []).includes(key)
+  const ok = !badName && !nameTaken && !badKey && !unread && !keyTaken
+  return { ref: ok ? target : undefined, badName, nameTaken, badKey, unread, keyTaken }
 }
 
 /** `rows` with the row of `id` moved into `from`, or back into `env` when `from` is not given.
@@ -137,28 +152,18 @@ export const moveRow = (
     return { ...row, from: undefined, moved: false, value }
   })
 
-/** The keys a move must not write, so that a key gets one value: those the rows or the imports
- * read, those a staged change writes, and those of the Secrets read here. */
+/** The keys a move must not write, besides those its Secret already holds: those the rows read
+ * and those a staged change writes. */
 export function takenKeysOf({
   rows,
-  imports,
   draft,
-  revealed,
 }: {
   rows: readonly EnvRow[]
-  imports: readonly Schemas.ImportedEnv[]
   /** The draft, whose staged changes write keys. */
   draft: { changes: readonly Schemas.Change[] } | null
-  revealed: Readonly<Record<string, { values?: Readonly<Record<string, unknown>> }>>
 }): KeyRef[] {
-  const secret = (name: string, key: string): KeyRef => ({ kind: "Secret", name, key })
   return [
     ...rows.flatMap((row) => (row.from && !row.removed ? [row.from] : [])),
-    ...imports.flatMap((i) =>
-      i.source.kind === "Secret" && i.source.name
-        ? (i.keys ?? []).map((key) => secret(i.source.name ?? "", key))
-        : [],
-    ),
     ...(draft?.changes ?? []).flatMap((change) =>
       change.op === "data" && (change.kind === "Secret" || change.kind === "ConfigMap")
         ? change.changes.map((edit): KeyRef => ({
@@ -167,9 +172,6 @@ export function takenKeysOf({
             key: edit.key,
           }))
         : [],
-    ),
-    ...Object.entries(revealed).flatMap(([name, s]) =>
-      Object.keys(s.values ?? {}).map((key) => secret(name, key)),
     ),
   ]
 }

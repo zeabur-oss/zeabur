@@ -1,7 +1,9 @@
+import { useQuery } from "@tanstack/react-query"
 import { useState } from "react"
 import LockSimpleIcon from "~icons/ph/lock-simple"
 import LockSimpleOpenIcon from "~icons/ph/lock-simple-open"
 
+import * as zeabur from "@/api/zeabur"
 import { useT, type Translate } from "@/i18n"
 import type { EnvRow, KeyRef } from "@/model/env-edit"
 import { expands, moveTarget } from "@/model/env-sources"
@@ -24,6 +26,7 @@ const NEW = "\u0000new"
 /** Moves a row's value into a Secret key, or a row that reads a key back into `env`. */
 export function MoveButton({
   row,
+  project,
   secrets,
   suggested,
   taken,
@@ -31,6 +34,7 @@ export function MoveButton({
   onMove,
 }: {
   row: EnvRow
+  project: string
   /** The project's Secrets. */
   secrets: string[]
   /** The name offered for a new Secret. */
@@ -66,6 +70,7 @@ export function MoveButton({
       </Tooltip>
       {open ? (
         <MoveDialog
+          project={project}
           variable={name}
           secrets={secrets}
           suggested={suggested}
@@ -82,6 +87,7 @@ export function MoveButton({
 }
 
 function MoveDialog({
+  project,
   variable,
   secrets,
   suggested,
@@ -89,6 +95,7 @@ function MoveDialog({
   onClose,
   onMove,
 }: {
+  project: string
   variable: string
   secrets: string[]
   suggested: string
@@ -102,8 +109,16 @@ function MoveDialog({
   const [key, setKey] = useState(variable)
   const [tried, setTried] = useState(false)
   const isNew = choice === NEW
-  const target = moveTarget(isNew ? fresh : choice, key, isNew, taken)
-  const shown = tried ? target : { badName: false, badKey: false, keyTaken: false }
+  const held = useHeldKeys(project, isNew ? undefined : choice)
+  const target = moveTarget({
+    name: isNew ? fresh : choice,
+    key,
+    secrets,
+    isNew,
+    held: held.keys,
+    taken,
+  })
+  const shown = tried ? target : undefined
   return (
     <Dialog open onOpenChange={(next) => (next ? undefined : onClose())}>
       <DialogContent>
@@ -133,13 +148,14 @@ function MoveDialog({
                   { value: NEW, label: t("vars.moveNew") },
                 ]}
               />
+              <HeldNote note={held.note} />
             </div>
             {isNew ? (
               <Field
                 label={t("vars.moveNewName")}
                 value={fresh}
                 onChange={setFresh}
-                error={shown.badName ? t("vars.badSecretName") : undefined}
+                error={nameError(t, shown)}
               />
             ) : null}
             <Field
@@ -154,7 +170,7 @@ function MoveDialog({
           <Button variant="ghost" size="sm" onClick={onClose}>
             {t("edit.cancel")}
           </Button>
-          <Button size="sm" type="submit" form="move-to-secret">
+          <Button size="sm" type="submit" form="move-to-secret" disabled={held.note !== undefined}>
             {t("vars.moveConfirm")}
           </Button>
         </DialogFooter>
@@ -189,5 +205,35 @@ function Field({
   )
 }
 
-const keyError = (t: Translate, shown: { badKey: boolean; keyTaken: boolean }) =>
-  shown.badKey ? t("vars.badKey") : shown.keyTaken ? t("vars.keyTaken") : undefined
+/** The keys Secret `name` holds, read without showing their values, and what to say until then. */
+function useHeldKeys(project: string, name: string | undefined) {
+  const query = useQuery({
+    queryKey: ["secret-keys", project, name],
+    queryFn: async () =>
+      Object.keys((await zeabur.revealSecret(project, name ?? "", { cache: "no-store" })).values),
+    enabled: name !== undefined,
+    gcTime: 0,
+    staleTime: 0,
+  })
+  const waiting = name !== undefined && query.data === undefined
+  const note = waiting
+    ? query.isError
+      ? { failed: true, text: "vars.moveUnread" as const }
+      : { failed: false, text: "vars.moveReading" as const }
+    : undefined
+  return { keys: name === undefined ? undefined : query.data, note }
+}
+
+function HeldNote({ note }: { note: ReturnType<typeof useHeldKeys>["note"] }) {
+  const t = useT()
+  if (!note) return null
+  return <span className={note.failed ? "text-fail-strong" : "text-tertiary"}>{t(note.text)}</span>
+}
+
+type Shown = ReturnType<typeof moveTarget> | undefined
+
+const nameError = (t: Translate, shown: Shown) =>
+  shown?.badName ? t("vars.badSecretName") : shown?.nameTaken ? t("vars.secretExists") : undefined
+
+const keyError = (t: Translate, shown: Shown) =>
+  shown?.badKey ? t("vars.badKey") : shown?.keyTaken ? t("vars.keyTaken") : undefined

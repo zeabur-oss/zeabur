@@ -73,6 +73,7 @@ import {
   quote,
   rowState,
   keyEditsOf,
+  keepsNameOf,
   removedFromEnv,
   toDotenv,
   type EnvRow,
@@ -414,12 +415,7 @@ export function VariablesTab({
       })
     : undefined
   const knownSecrets = new Set([...projectSecrets, ...envSecrets])
-  const takenKeys = takenKeysOf({
-    rows: effective,
-    imports: containers.flatMap((c) => c.importedEnv),
-    draft,
-    revealed: secrets,
-  })
+  const takenKeys = takenKeysOf({ rows: effective, draft })
   const keyValue = keyValueOf(secrets, configMaps)
   const heldKeys = keyChanges(keyEditsOf(effective), existsIn(knownSecrets, configMaps))
   const notes = [...new Set(disconnects.map((d) => d.database))].map(disconnectNote)
@@ -862,6 +858,7 @@ export function VariablesTab({
                       move={
                         <MoveButton
                           row={row}
+                          project={project}
                           secrets={projectSecrets}
                           suggested={`${service.name}-env`}
                           taken={takenKeys}
@@ -1277,6 +1274,7 @@ function EditRow({
           aria-invalid={problem !== undefined}
           aria-describedby={problem ? problemId : undefined}
           value={row.name}
+          readOnly={keepsNameOf(row)}
           // oxlint-disable-next-line jsx-a11y/no-autofocus -- the row was added on request, to be typed in
           autoFocus={focus}
           onChange={(event) => onChange({ ...row, name: event.target.value })}

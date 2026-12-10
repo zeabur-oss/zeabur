@@ -95,6 +95,10 @@ test("moving a variable back sets its value in env and leaves the key", () => {
 })
 
 describe("a row that reads a key", () => {
+  test("keeps its name, so the reference it reads is never rebuilt", () => {
+    expect(changesOf([{ ...ref("TOKEN", token), name: "RENAMED" }])).toEqual([])
+  })
+
   const reads = ref("TOKEN", token)
 
   test("changes nothing as it stands, and never writes the key", () => {
@@ -243,22 +247,38 @@ describe("a value Kubernetes reads differently in env and in a Secret", () => {
 })
 
 describe("the key a variable moves into", () => {
-  test("is a key of an existing Secret, or of a new one with a valid name", () => {
-    expect(moveTarget("web-env", "TOKEN", false).ref).toEqual(token)
-    expect(moveTarget(" web-env ", "TOKEN", true).ref).toEqual(token)
-  })
-
-  test("is not a key another variable reads or another edit writes", () => {
-    expect(moveTarget("web-env", "TOKEN", false, [token])).toMatchObject({
-      ref: undefined,
-      keyTaken: true,
+  const into = (target: Partial<Parameters<typeof moveTarget>[0]>) =>
+    moveTarget({
+      name: "web-env",
+      key: "TOKEN",
+      secrets: ["web-env"],
+      isNew: false,
+      held: [],
+      ...target,
     })
-    expect(moveTarget("web-env", "OTHER", false, [token]).ref).toEqual({ ...token, key: "OTHER" })
+
+  test("is a key of an existing Secret, or of a new one with a valid name", () => {
+    expect(into({}).ref).toEqual(token)
+    expect(into({ name: " app-env ", isNew: true, held: undefined }).ref).toEqual({
+      ...token,
+      name: "app-env",
+    })
   })
 
-  test("needs a valid name for a new Secret and a valid key", () => {
-    expect(moveTarget("Web_Env", "TOKEN", true)).toMatchObject({ ref: undefined, badName: true })
-    expect(moveTarget("web-env", "A B", false)).toMatchObject({ ref: undefined, badKey: true })
+  test("waits until the existing Secret's keys are read", () => {
+    expect(into({ held: undefined })).toMatchObject({ ref: undefined, unread: true })
+  })
+
+  test("is not a key the Secret holds, another variable reads or another edit writes", () => {
+    expect(into({ held: ["TOKEN"] })).toMatchObject({ ref: undefined, keyTaken: true })
+    expect(into({ taken: [token] })).toMatchObject({ ref: undefined, keyTaken: true })
+    expect(into({ key: "OTHER", taken: [token] }).ref).toEqual({ ...token, key: "OTHER" })
+  })
+
+  test("needs a valid key, and a valid name no Secret has for a new Secret", () => {
+    expect(into({ name: "Web_Env", isNew: true })).toMatchObject({ ref: undefined, badName: true })
+    expect(into({ isNew: true })).toMatchObject({ ref: undefined, nameTaken: true })
+    expect(into({ key: "A B" })).toMatchObject({ ref: undefined, badKey: true })
   })
 })
 
@@ -276,15 +296,9 @@ describe("a move", () => {
   })
 })
 
-test("the keys a move must not write are those read, staged or seen", () => {
+test("the keys a move must not write are those read or staged", () => {
   const keys = takenKeysOf({
     rows: [ref("A", token), { ...ref("B", { ...token, key: "B" }), removed: true }],
-    imports: [
-      {
-        source: { kind: "Secret", name: "shared" },
-        keys: ["X"],
-      } as Schemas.ImportedEnv,
-    ],
     draft: {
       changes: [
         {
@@ -295,12 +309,6 @@ test("the keys a move must not write are those read, staged or seen", () => {
         },
       ],
     },
-    revealed: { "web-env": { values: { Z: {} } } },
   })
-  expect(keys).toEqual([
-    token,
-    { kind: "Secret", name: "shared", key: "X" },
-    { kind: "ConfigMap", name: "cfg", key: "Y" },
-    { ...token, key: "Z" },
-  ])
+  expect(keys).toEqual([token, { kind: "ConfigMap", name: "cfg", key: "Y" }])
 })
