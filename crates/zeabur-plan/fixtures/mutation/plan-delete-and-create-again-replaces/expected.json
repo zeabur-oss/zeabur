@@ -1,0 +1,13 @@
+{
+  "objects": [
+    {
+      "target": {"apiVersion": "apps/v1", "kind": "StatefulSet", "name": "db", "plural": "statefulsets"},
+      "write": {"type": "delete", "uid": "s-db", "resourceVersion": "50", "foreground": true}
+    },
+    {
+      "target": {"apiVersion": "apps/v1", "kind": "StatefulSet", "name": "db", "plural": "statefulsets"},
+      "write": {"type": "create", "body": {"spec": {"selector": {"matchLabels": {"app": "store"}}}}},
+      "change": 0
+    }
+  ]
+}

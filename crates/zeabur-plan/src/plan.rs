@@ -1803,10 +1803,21 @@ impl<'a> Planner<'a> {
         for reference in std::mem::take(&mut self.restarts) {
             self.restart(&reference)?;
         }
+        let created: Vec<Target> = self
+            .objects
+            .iter()
+            .filter(|w| w.original.is_none() && !w.deleted)
+            .map(|w| w.target.clone())
+            .collect();
         let mut objects: Vec<PlannedObject> = Vec::new();
-        for (index, working) in self.objects.into_iter().enumerate() {
-            // Each write is dry-run alone, so two of one object both pass it.
-            if objects.iter().any(|o| o.target == working.target) {
+        for (index, mut working) in self.objects.into_iter().enumerate() {
+            // Each write is dry-run alone, so two of one object both pass it. A deletion followed
+            // by a creation is a replace: the apply waits for the deletion before it creates.
+            let replaces = working.original.is_none()
+                && objects
+                    .iter()
+                    .any(|o| o.target == working.target && matches!(o.write, Write::Delete { .. }));
+            if !replaces && objects.iter().any(|o| o.target == working.target) {
                 let target = &working.target;
                 return Err(error(
                     ErrorKind::BadRequest,
@@ -1833,6 +1844,8 @@ impl<'a> Planner<'a> {
                 .as_ref()
                 .and_then(|o| meta_of(o).resource_version);
             if working.deleted {
+                // What a replaced object owns goes before it, so its new copy starts alone.
+                working.foreground |= created.contains(&working.target);
                 objects.push(crate::delete::deletion(working)?);
                 continue;
             }

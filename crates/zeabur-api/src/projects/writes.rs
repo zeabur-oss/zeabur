@@ -445,25 +445,44 @@ pub(crate) async fn plan(
     } else {
         templates::place(&placements, &node_architectures(cluster.as_ref()).await)?
     };
-    let (mut plan, ready) = compute_any(
-        &planner,
-        cluster.as_ref(),
-        &project,
-        &opened,
-        &made_at,
-        now,
-        &state.settings,
-    )
-    .await?;
-    // The plans of a project's objects and of its namespace. The writes of a new project go in a
-    // namespace that does not exist yet, and Zeabur's service account writes a tools pod; apply
-    // dry-runs those a step at a time.
-    if matches!(
-        class_of(&opened.changes).map_err(plan_problem)?,
-        PlanClass::Objects | PlanClass::Namespace
-    ) {
-        creations::dry_run(cluster.as_ref(), &project, &opened, &mut plan).await?;
-    }
+    // An edit kube-apiserver refuses to make in place is planned again as a deletion and a
+    // creation; a refusal of the deletion is about the edit.
+    let mut opened = opened;
+    let mut replaces: Vec<(usize, usize)> = Vec::new();
+    let (mut plan, ready) = loop {
+        let (mut plan, ready) = compute_any(
+            &planner,
+            cluster.as_ref(),
+            &project,
+            &opened,
+            &made_at,
+            now,
+            &state.settings,
+        )
+        .await
+        .map_err(|e| at_edit(e, &replaces))?;
+        // The plans of a project's objects and of its namespace. The writes of a new project go
+        // in a namespace that does not exist yet, and Zeabur's service account writes a tools
+        // pod; apply dry-runs those a step at a time.
+        if matches!(
+            class_of(&opened.changes).map_err(plan_problem)?,
+            PlanClass::Objects | PlanClass::Namespace
+        ) && let Some(replaced) =
+            creations::dry_run(cluster.as_ref(), &project, &opened, &mut plan).await?
+        {
+            let edit = opened
+                .changes
+                .iter()
+                .zip(&replaced.changes)
+                .position(|pair| matches!(pair, (Change::Edit { .. }, Change::Create { .. })));
+            if let Some(edit) = edit {
+                replaces.push((replaced.changes.len().saturating_sub(1), edit));
+            }
+            opened = replaced;
+            continue;
+        }
+        break (plan, ready);
+    };
     for (index, warnings) in pods::dry_run(cluster.as_ref(), &project, &opened, &plan).await? {
         if let Some(object) = plan.objects.get_mut(index) {
             object.warnings.extend(warnings);
@@ -485,6 +504,17 @@ pub(crate) async fn plan(
         risk,
         gaps,
     }))
+}
+
+/// `error`, with a deletion added to replace an edit named as that edit: `replaces` pairs each
+/// such deletion's change with the edit's.
+fn at_edit(mut error: ApiError, replaces: &[(usize, usize)]) -> ApiError {
+    if let Some(at) = error.0.at.as_mut()
+        && let Some(&(_, edit)) = replaces.iter().find(|(deleted, _)| *deleted == at.change)
+    {
+        at.change = edit;
+    }
+    error
 }
 
 /// The `kubernetes.io/arch` labels of the cluster's nodes, read as the person; empty when the

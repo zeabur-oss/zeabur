@@ -103,16 +103,18 @@ pub(super) fn already_exist(objects: &str, project: &str) -> Problem {
 /// entry of `managedFields` is gone from an answer: an entry of a version no longer served is
 /// dropped, not taken.
 ///
-/// A YAML edit refused with `422` for a field kube-apiserver does not change in place becomes a
-/// replace ([`replacement`]). A form's change does not: what it asks for, such as a bigger claim,
-/// is not what a new object gives. The creation of an object deleted earlier in the plan is not
-/// tried: its name is still taken until the deletion is real.
+/// A YAML edit refused with `422` for a field kube-apiserver does not change in place needs a
+/// replace ([`replacement`]): the dry run stops and returns `request` with that edit as a deletion
+/// and a creation, to plan again, so the deletion is planned and refused as any other. A form's
+/// change does not: what it asks for, such as a bigger claim, is not what a new object gives. The
+/// creation of an object deleted earlier in the plan is not tried: its name is still taken until
+/// the deletion is real.
 pub(super) async fn dry_run(
     cluster: &dyn Cluster,
     project: &str,
     request: &PlanRequest,
     plan: &mut Plan,
-) -> Result<(), ApiError> {
+) -> Result<Option<PlanRequest>, ApiError> {
     let values = secret_values(plan);
     let mut served: Option<Vec<ServedResource>> = None;
     let mut i = 0;
@@ -162,18 +164,14 @@ pub(super) async fn dry_run(
                 }
             }
             Err(error) => {
-                let edited = request.changes.iter().any(|change| {
+                let edit = request.changes.iter().position(|change| {
                     matches!(change, Change::Edit { resource, name, .. }
                         if resource.resource == object.target.plural && *name == object.target.name)
                 });
-                let replace = if edited {
-                    replacement(cluster, project, object, read.as_ref(), &error).await
-                } else {
-                    None
-                };
-                if let Some(replace) = replace {
-                    plan.objects.splice(i..=i, replace);
-                    continue;
+                if let Some(edit) = edit
+                    && let Some(body) = replacement(cluster, project, object, &error).await
+                {
+                    return Ok(Some(replaced(request, edit, body)));
                 }
                 let mut problem = refused(cluster, project, &object.target, &write, error).await;
                 if problem.kind == Kind::AlreadyExists {
@@ -191,13 +189,13 @@ pub(super) async fn dry_run(
         }
         i += 1;
     }
-    Ok(())
+    Ok(None)
 }
 
-/// The deletion and creation that replace `object`, a patch kube-apiserver refused with `error`,
-/// when the refusal is a `422` that names a field and a dry run of the creation is refused only
-/// because the name is taken: the new object is valid, the field just cannot change in place.
-/// `None` otherwise, so the `422` stands.
+/// The object to create in place of `object`, a patch kube-apiserver refused with `error`, when
+/// the refusal is a `422` that names a field and a dry run of the creation is refused only because
+/// the name is taken: the new object is valid, the field just cannot change in place. `None`
+/// otherwise, so the `422` stands. A Secret is not replaced: the plan does not hold its values.
 #[expect(
     clippy::disallowed_types,
     reason = "a plan write carries the raw object of any kind"
@@ -206,29 +204,62 @@ async fn replacement(
     cluster: &dyn Cluster,
     project: &str,
     object: &PlannedObject,
-    read: Option<&Value>,
     error: &ClusterError,
-) -> Option<[PlannedObject; 2]> {
+) -> Option<Value> {
     let ClusterError::Status(status) = error else {
         return None;
     };
-    if status.code != 422 || !status.names_invalid_field() {
+    if status.code != 422 || !status.names_invalid_field() || object.target.kind == "Secret" {
         return None;
     }
-    let replace = object.replaced(read?)?;
-    let [_, creation] = &replace;
+    let Write::Patch { .. } = object.write else {
+        return None;
+    };
+    let body = zeabur_graph::manifest::trim(&object.raw_after);
     let create = WriteRequest {
         dry_run: true,
-        ..super::write_request(project, &creation.target, &creation.write)
+        ..super::write_request(
+            project,
+            &object.target,
+            &Write::Create { body: body.clone() },
+        )
     };
     match cluster.write(&create).await {
         Err(ClusterError::Status(answer))
             if answer.code == 409 && answer.reason == "AlreadyExists" =>
         {
-            Some(replace)
+            Some(body)
         }
         Ok(_) | Err(_) => None,
     }
+}
+
+/// `request` with change `edit`, a YAML edit, as the creation of `body`, and the deletion of the
+/// object it edits added last: the planner deletes before it creates.
+#[expect(
+    clippy::disallowed_types,
+    reason = "a plan write carries the raw object of any kind"
+)]
+fn replaced(request: &PlanRequest, edit: usize, body: Value) -> PlanRequest {
+    let mut request = request.clone();
+    let create = Change::Create {
+        object: body,
+        yaml: None,
+        generate: std::collections::BTreeMap::new(),
+    };
+    if let Some(change) = request.changes.get_mut(edit) {
+        let old = std::mem::replace(change, create);
+        if let Change::Edit { resource, name, .. } = old {
+            request.changes.push(Change::Delete {
+                resource,
+                name,
+                resource_version: None,
+                owned: false,
+                with: None,
+            });
+        }
+    }
+    request
 }
 
 /// `problem`, the `409` to the create at `first`, naming every later create of `plan` whose name

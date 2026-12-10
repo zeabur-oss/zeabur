@@ -353,8 +353,10 @@ impl Planner<'_> {
             plural,
             name: name.to_owned(),
         };
+        // An object the request deletes may be created again: that replaces it.
         if self.objects.iter().any(|o| {
-            o.target.name == target.name
+            !o.deleted
+                && o.target.name == target.name
                 && o.target.plural == target.plural
                 && group_of(&o.target.api_version) == group_of(api_version)
         }) {

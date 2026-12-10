@@ -1134,7 +1134,8 @@ mod tests {
     /// A change kube-apiserver does not make in place is planned as a replace: a StatefulSet's
     /// new selector is a deletion at the uid and `resourceVersion` read, then a creation, and
     /// after apply the StatefulSet has a new uid and the new selector. An edit the creation would
-    /// also refuse keeps its `422`.
+    /// also refuse keeps its `422`. A replace is planned as a deletion, so a StatefulSet a
+    /// controller owns is refused, at the edit.
     #[tokio::test]
     #[ignore = "needs a disposable cluster"]
     async fn a_change_refused_in_place_is_planned_as_a_replace() {
@@ -1186,6 +1187,35 @@ mod tests {
             new.pointer("/spec/selector/matchLabels/app"),
             Some(&json!("store"))
         );
+
+        let config_maps = objects(&admin, &ns, "", "ConfigMap");
+        create(
+            &config_maps,
+            json!({"apiVersion": "v1", "kind": "ConfigMap",
+                   "metadata": {"name": "owner", "namespace": ns}}),
+        )
+        .await;
+        let owner = serde_json::to_value(config_maps.get("owner").await.unwrap()).unwrap();
+        let controlled = |app: &str| {
+            let mut object = template(app);
+            object["metadata"]["name"] = json!("owned");
+            object["metadata"]["ownerReferences"] = json!([{"apiVersion": "v1",
+                "kind": "ConfigMap", "name": "owner", "uid": owner["metadata"]["uid"],
+                "controller": true}]);
+            object
+        };
+        create(&sets, controlled("db")).await;
+        let changes = json!([{"op": "edit", "name": "owned", "yaml": controlled("store").to_string(),
+            "resource": {"group": "apps", "version": "v1", "resource": "statefulsets"}}]);
+        let (status, problem) = post(
+            &app,
+            &format!("/api/v1/projects/{ns}/plan"),
+            &json!({"changes": changes}),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CONFLICT, "{problem}");
+        assert_eq!(problem["code"], json!("owned_by_controller"), "{problem}");
+        assert_eq!(problem["at"]["change"], json!(0), "{problem}");
     }
 
     /// Deletions as the person: a ready-made NetworkPolicy created and then undone at the
