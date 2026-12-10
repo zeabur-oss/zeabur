@@ -47,7 +47,7 @@ pub use container::{
 pub use details::{DESCRIPTION_MAX, DISPLAY_NAME_MAX, ProjectDetails, ProjectIcon};
 pub use diagnosis::{
     AffectedService, Diagnosis, DiagnosisGroup, DiagnosisKind, Fault, FaultLayer, Fixer, Incident,
-    IncidentKind, Message,
+    IncidentKind, Message, Remedy,
 };
 pub use gap::{Citation, Fix, FixKind, FixValues, Gap, Severity};
 pub use health::{Health, PodCause, ProjectHealth, ServiceStatus, StatusWord};

@@ -1,6 +1,7 @@
 [
   {
     "kind": "unexplained",
+    "remedy": "readEvents",
     "pods": [],
     "cause": {
       "key": "diagnosis.unexplained.cause.none",

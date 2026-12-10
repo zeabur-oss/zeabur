@@ -1,6 +1,7 @@
 [
   {
     "kind": "runFailed",
+    "remedy": "readLogs",
     "container": "run",
     "pods": ["invoice-run-101-bbbbb"],
     "cause": {

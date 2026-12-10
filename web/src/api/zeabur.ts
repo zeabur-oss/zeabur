@@ -6822,11 +6822,36 @@ export type DiagnosisGroup = {
 }
 
 /**
+ * What to change, or read, to remove a diagnosis's cause. A client shows each where the person
+ * does it.
+ */
+export type Remedy = (typeof Remedy)[keyof typeof Remedy]
+
+export const Remedy = {
+  readLogs: "readLogs",
+  readEvents: "readEvents",
+  setMemory: "setMemory",
+  setRequests: "setRequests",
+  setReplicas: "setReplicas",
+  setHealthChecks: "setHealthChecks",
+  setNetworking: "setNetworking",
+  setVariables: "setVariables",
+  setStorage: "setStorage",
+  setSecurity: "setSecurity",
+  editObject: "editObject",
+} as const
+
+/**
  * One explained failure of a service's container.
  */
 export type Diagnosis = {
   /** The cause, in one sentence. */
   cause: Message
+  /**
+   * It only follows from another failure of the service: no ready replica, because none
+   * starts.
+   */
+  consequence?: boolean
   /**
    * The container it is about; absent for what is about the service as a whole (traffic,
    * quota, scheduling, the fallback).
@@ -6835,7 +6860,7 @@ export type Diagnosis = {
   /** The status fields and events it rests on. */
   evidence: Evidence[]
   /** Where the cause lies and who can remove it. */
-  fault?: Fault
+  fault: Fault
   /** What to do about it, in one sentence. */
   fix: Message
   /** What it shares with the diagnoses of other services that fail the same way. */
@@ -6861,6 +6886,8 @@ export type Diagnosis = {
    * @nullable
    */
   refusedPort?: number | null
+  /** What to change, or read, to remove the cause. */
+  remedy: Remedy
   /** Why: the rule that applies, with this occurrence's numbers where Zeabur knows them. */
   why: Message
 }

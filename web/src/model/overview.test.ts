@@ -21,7 +21,9 @@ const diagnosis = (
   why: { key: "w" },
   fix: { key: "f" },
   evidence: [],
+  fault: { layer: "configuration", fixer: "you" },
   pods: [],
+  remedy: "readEvents",
   ...more,
 })
 
@@ -29,7 +31,7 @@ const imagePull = diagnosis("imagePull", "notFound", {
   pods: ["web-1"],
   evidence: [{ kind: "Event", name: "b1" }],
 })
-const noReady = diagnosis("unreachable", "noReadyEndpoints")
+const noReady = diagnosis("unreachable", "noReadyEndpoints", { consequence: true })
 
 const hop = (step: Schemas.HopStep, status: Schemas.HopStatus): Schemas.Hop => ({
   step,

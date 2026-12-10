@@ -32,6 +32,7 @@
       }
     },
     "kind": "unexplained",
+    "remedy": "readLogs",
     "pods": [
       "demo-gateway-7d9c8b6f5-new1"
     ],

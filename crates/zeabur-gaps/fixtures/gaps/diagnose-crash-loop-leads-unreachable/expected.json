@@ -1,6 +1,8 @@
 [
   {
     "kind": "crashLoop",
+    "remedy": "readLogs",
+    "consequence": null,
     "container": "api",
     "pods": ["api-1"],
     "cause": {
@@ -10,6 +12,8 @@
   },
   {
     "kind": "unreachable",
+    "remedy": "readEvents",
+    "consequence": true,
     "container": null,
     "cause": {
       "key": "diagnosis.unreachable.cause.noReadyEndpoints",

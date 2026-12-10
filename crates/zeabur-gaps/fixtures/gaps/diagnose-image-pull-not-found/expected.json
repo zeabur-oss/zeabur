@@ -1,6 +1,7 @@
 [
   {
     "kind": "imagePull",
+    "remedy": "readEvents",
     "container": "web",
     "pods": ["web-1"],
     "cause": {

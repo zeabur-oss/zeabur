@@ -519,10 +519,7 @@ fn explains_node(
         .pods
         .iter()
         .any(|pod| on_node.contains(pod.as_str()));
-    pods_there
-        || (diagnosis.kind == DiagnosisKind::Unreachable
-            && diagnosis.cause.key.ends_with(".noReadyEndpoints")
-            && !on_node.is_empty())
+    pods_there || (diagnosis.consequence && !on_node.is_empty())
 }
 
 fn node_of(pod: &k8s_openapi::api::core::v1::Pod) -> Option<&str> {
@@ -720,6 +717,8 @@ mod tests {
             evidence: Vec::new(),
             last_seen_at: None,
             fault: Fault::new(FaultLayer::Code, Fixer::You),
+            remedy: zeabur_model::Remedy::ReadLogs,
+            consequence: false,
             incident: None,
             group: zeabur_model::DiagnosisGroup::of(
                 DiagnosisKind::CrashLoop,

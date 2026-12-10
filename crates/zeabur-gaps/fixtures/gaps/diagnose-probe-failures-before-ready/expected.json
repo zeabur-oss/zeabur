@@ -1,6 +1,7 @@
 [
   {
     "kind": "probeFailure",
+    "remedy": "setHealthChecks",
     "container": "api",
     "pods": ["api-failing"],
     "cause": {

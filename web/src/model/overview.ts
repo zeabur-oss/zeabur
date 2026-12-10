@@ -7,10 +7,6 @@ type Diagnosis = Schemas.Diagnosis
 type Rollout = Schemas.RolloutProgress
 type Route = Schemas.RouteTraceView
 
-/** A diagnosis that only follows from another one: no ready replica, because none starts. */
-const isConsequence = (d: Diagnosis) =>
-  d.kind === "unreachable" && d.cause.key.endsWith(".noReadyEndpoints")
-
 /** The event reasons each kind of diagnosis already explains, on the objects it names. */
 const explains: Record<Diagnosis["kind"], readonly string[]> = {
   imagePull: ["Failed", "BackOff", "ErrImagePull", "ImagePullBackOff", "InspectFailed"],
@@ -89,8 +85,8 @@ export function overviewOf(
   events: Event[],
 ): Overview {
   const diagnoses = service.diagnoses ?? []
-  const hasCause = diagnoses.some((d) => !isConsequence(d))
-  const causes = hasCause ? diagnoses.filter((d) => !isConsequence(d)) : diagnoses
+  const hasCause = diagnoses.some((d) => !d.consequence)
+  const causes = hasCause ? diagnoses.filter((d) => !d.consequence) : diagnoses
   const known: Waiting | undefined =
     causes.length > 0 ? "cause" : service.stopped ? "stopped" : undefined
   const waiting = new Map<string, Waiting>()

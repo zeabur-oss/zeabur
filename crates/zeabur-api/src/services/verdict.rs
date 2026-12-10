@@ -47,15 +47,9 @@ pub(crate) fn of(service: &Service, now: Timestamp) -> ServiceVerdict {
     verdict(Health::Ok, Headline::Running)
 }
 
-/// A diagnosis that only follows from another one: no ready replica, because none starts.
-fn is_consequence(diagnosis: &Diagnosis) -> bool {
-    diagnosis.kind == DiagnosisKind::Unreachable
-        && diagnosis.cause.key.ends_with(".noReadyEndpoints")
-}
-
 /// The diagnoses that are causes; all of them when each is a consequence.
 fn causes(diagnoses: &[Diagnosis]) -> Vec<&Diagnosis> {
-    let causes: Vec<&Diagnosis> = diagnoses.iter().filter(|d| !is_consequence(d)).collect();
+    let causes: Vec<&Diagnosis> = diagnoses.iter().filter(|d| !d.consequence).collect();
     if causes.is_empty() {
         diagnoses.iter().collect()
     } else {
@@ -186,6 +180,7 @@ mod tests {
     }
 
     fn diagnosis(kind: DiagnosisKind, cause: &str, pods: &[&str]) -> Diagnosis {
+        let consequence = cause.ends_with(".noReadyEndpoints");
         let cause = Message::new(cause);
         Diagnosis {
             kind,
@@ -198,6 +193,8 @@ mod tests {
             evidence: Vec::new(),
             last_seen_at: None,
             fault: Fault::default(),
+            remedy: zeabur_model::Remedy::ReadEvents,
+            consequence,
             incident: None,
             refused_port: None,
         }

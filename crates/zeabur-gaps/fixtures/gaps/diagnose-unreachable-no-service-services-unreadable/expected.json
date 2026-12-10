@@ -1,6 +1,7 @@
 [
   {
     "kind": "crashLoop",
+    "remedy": "readLogs",
     "container": "api",
     "pods": [
       "api-1"

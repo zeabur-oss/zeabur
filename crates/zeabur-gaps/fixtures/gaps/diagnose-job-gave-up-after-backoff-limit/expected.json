@@ -1,6 +1,7 @@
 [
   {
     "kind": "runFailed",
+    "remedy": "readLogs",
     "container": "migrate",
     "pods": ["migrate-x7k2p"],
     "cause": {

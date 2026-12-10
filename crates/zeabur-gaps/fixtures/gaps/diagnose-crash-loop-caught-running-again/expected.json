@@ -1,6 +1,7 @@
 [
   {
     "kind": "crashLoop",
+    "remedy": "readLogs",
     "container": "worker",
     "pods": ["worker-1"],
     "cause": {

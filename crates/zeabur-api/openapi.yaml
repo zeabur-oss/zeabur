@@ -11277,11 +11277,18 @@ components:
       - why
       - fix
       - evidence
+      - fault
+      - remedy
       - group
       properties:
         cause:
           $ref: "#/components/schemas/Message"
           description: The cause, in one sentence.
+        consequence:
+          type: boolean
+          description: |-
+            It only follows from another failure of the service: no ready replica, because none
+            starts.
         container:
           type: string
           description: |-
@@ -11329,6 +11336,9 @@ components:
           format: int32
           description: "The port a failing readiness check was refused on: nothing listens there."
           minimum: 0
+        remedy:
+          $ref: "#/components/schemas/Remedy"
+          description: What to change, or read, to remove the cause.
         why:
           $ref: "#/components/schemas/Message"
           description: "Why: the rule that applies, with this occurrence's numbers where Zeabur knows them."
@@ -20005,6 +20015,23 @@ components:
         finalizer:
           type: string
           description: The finalizer (`cnpg.io/cleanup`).
+    Remedy:
+      type: string
+      description: |-
+        What to change, or read, to remove a diagnosis's cause. A client shows each where the person
+        does it.
+      enum:
+      - readLogs
+      - readEvents
+      - setMemory
+      - setRequests
+      - setReplicas
+      - setHealthChecks
+      - setNetworking
+      - setVariables
+      - setStorage
+      - setSecurity
+      - editObject
     Removal:
       type: object
       description: A field the plan removes.

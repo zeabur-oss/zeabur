@@ -1,6 +1,7 @@
 [
   {
     "kind": "outOfMemory",
+    "remedy": "setMemory",
     "container": "api",
     "pods": ["api-1"],
     "cause": {
