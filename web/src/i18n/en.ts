@@ -4055,6 +4055,8 @@ export const en = {
     `Ask a cluster administrator for ${p.rule}, for example with a ClusterRole granting it and a ClusterRoleBinding to you.`,
   "sentence.problem.forbidden.fix.sendGrant": () =>
     "Send this to an admin. It grants only that permission, and only in this project.",
+  "sentence.problem.conflict.fix.olderCrd": () =>
+    "Upgrade the CRD where it was installed, then review the changes again.",
   "sentence.problem.conflict.fix.inUse": () => "Delete them first, then remove it again.",
   "sentence.problem.conflict.fix.removeFirst": () => "Remove them first, then remove it again.",
   "sentence.problem.conflict.fix.alreadyExists": () =>
@@ -4125,6 +4127,8 @@ export const en = {
       : "This conflicts with how things are now.",
   "sentence.problem.summary.changed": (p: P) =>
     p.name ? `${p.name} changed after you reviewed it.` : "It changed after you reviewed it.",
+  "sentence.problem.summary.olderCrd": (p: P) =>
+    `${p.component} needs ${p.crd} ${p.needed} or later. The cluster has ${p.found}, installed by another tool.`,
   "sentence.problem.summary.inUse": (p: P) =>
     p.more === "0" ? `${p.users} still use it.` : `${p.users} and ${p.more} more still use it.`,
   "sentence.problem.summary.already-exists": (p: P) =>

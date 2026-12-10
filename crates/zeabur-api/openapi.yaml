@@ -21737,15 +21737,16 @@ components:
     Settings:
       type: object
       description: |-
-        What a person sets for one component: the person's layer of each chart release, and the value
-        of each Secret key.
+        What a person sets for one component: the person's layer of each release, and the value of
+        each Secret key.
       properties:
         releases:
           type: object
           description: |-
-            The person's layer of each chart release, by release name: Helm values that
-            helm-controller merges over the catalog's. A release given here replaces the layer on the
-            cluster; a release left out keeps it.
+            The person's layer of each release, by release name: for a chart release, Helm values
+            that helm-controller merges over the catalog's; for an inline release, the value of each
+            input by name. A release given here replaces the layer on the cluster; a release left out
+            keeps it.
           additionalProperties:
             type: object
           propertyNames:

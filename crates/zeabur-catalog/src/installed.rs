@@ -180,9 +180,10 @@ pub fn installation(
         unstarted: Vec::new(),
         outdated: false,
     };
-    if let Some(key) = crate::engine::written(facts)
-        .into_iter()
-        .find_map(|(key, id)| (id == component.id).then_some(key))
+    if let Some(key) =
+        zeabur_catalog_engine::installed::written(&crate::cluster::cluster_facts(facts))
+            .into_iter()
+            .find_map(|(key, id)| (id == component.id).then_some(key))
     {
         found.source = InstallSource::Zeabur;
         found.version = facts.k3s_helm_chart_versions.get(&key).cloned();
@@ -305,9 +306,12 @@ mod tests {
         facts.k3s_helm_chart_labels.insert(
             key.clone(),
             [
-                (crate::engine::MANAGED_BY.to_owned(), "zeabur".to_owned()),
                 (
-                    crate::engine::COMPONENT.to_owned(),
+                    zeabur_catalog_engine::objects::MANAGED_BY.to_owned(),
+                    "zeabur".to_owned(),
+                ),
+                (
+                    zeabur_catalog_engine::objects::COMPONENT.to_owned(),
                     "cert-manager".to_owned(),
                 ),
             ]

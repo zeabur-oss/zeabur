@@ -25,9 +25,9 @@ use futures_util::future::BoxFuture;
 use serde::Serialize;
 use utoipa::ToSchema;
 use zeabur_catalog::api::{self, ApiError as CatalogError, MAX_FILE, Snapshot};
-use zeabur_catalog::engine::{self, Download, Manifests};
 use zeabur_catalog::readme::{self, Block, Language};
 use zeabur_catalog::{Catalog as Templates, Component};
+use zeabur_catalog_engine::steps::{self as engine, Download, Manifests};
 use zeabur_core::problem::{Kind, Problem};
 use zeabur_kube::k8s_openapi::api::core::v1::ConfigMap;
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
@@ -528,9 +528,7 @@ async fn read_cache(cluster: &dyn Cluster, namespace: &str) -> Result<Option<Sna
     let Some(bytes) = map.binary_data.and_then(|mut d| d.remove(KEY)) else {
         return Ok(None);
     };
-    Snapshot::decode(&bytes.0)
-        .map(Some)
-        .map_err(|e| e.to_string())
+    api::decode(&bytes.0).map(Some).map_err(|e| e.to_string())
 }
 
 async fn write_cache(
@@ -538,7 +536,7 @@ async fn write_cache(
     namespace: &str,
     snapshot: &Snapshot,
 ) -> Result<(), String> {
-    let bytes = snapshot.encode().map_err(|e| e.to_string())?;
+    let bytes = api::encode(snapshot).map_err(|e| e.to_string())?;
     let map = ConfigMap {
         metadata: ObjectMeta {
             name: Some(CACHE.to_owned()),

@@ -119,12 +119,15 @@ async fn an_administrator_installs_cert_manager_and_removes_it() {
         .map(|w| w["name"].as_str().unwrap())
         .collect();
     assert!(!names.is_empty(), "{installed}");
-    // Ready of an ACME issuer needs the outside Let's Encrypt server. The API server admits an
-    // issuer only through cert-manager's webhook, so an issuer that exists proves the install.
+    // The install is done once each ACME issuer has registered its account with Let's Encrypt.
     for name in &names {
         let issuer = issuers.get(name).await.unwrap();
-        let server = issuer.data["spec"]["acme"]["server"].as_str().unwrap_or("");
-        assert!(server.starts_with("https://"), "{name}: {}", issuer.data);
+        let ready = issuer.data["status"]["conditions"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .any(|c| c["type"] == "Ready" && c["status"] == "True");
+        assert!(ready, "{name}: {}", issuer.data);
     }
 
     apply_all(&app, "remove").await;

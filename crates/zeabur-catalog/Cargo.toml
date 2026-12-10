@@ -15,6 +15,10 @@ workspace = true
 aws-lc-rs.workspace = true
 flate2.workspace = true
 zeabur-catalog-format.workspace = true
+# The install engine: plans and applies components over the person's client (`cluster`).
+zeabur-catalog-engine.workspace = true
+# `kube::core`, the types of the engine's cluster calls.
+kube.workspace = true
 zeabur-kube.workspace = true
 zeabur-model.workspace = true
 # A template's revision, Zeabur Catalog's `sourceDigest` (`templates::source_digest`).

@@ -52,16 +52,17 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use utoipa::ToSchema;
+use zeabur_catalog_engine::pod_security::Level;
+use zeabur_catalog_engine::steps::ChartRelease;
+use zeabur_catalog_engine::{self as engine};
 use zeabur_catalog_format::common::{Distribution, Encoding, Generate, Reference};
 use zeabur_catalog_format::component::{self, Component, Secret as CatalogSecret};
 use zeabur_catalog_format::values::set_path;
 use zeabur_kube::k8s_openapi::Resource;
-use zeabur_model::PodSecurityLevel;
 use zeabur_model::kernel::isolation::PLATFORM_LABEL;
 use zeabur_model::kernel::names::is_system_namespace;
 
 use crate::api::ComponentFile;
-use crate::engine::{self, ChartRelease};
 use crate::zeabur;
 
 /// One way to install a component.
@@ -285,7 +286,7 @@ fn unknown(file: &Component) -> Option<String> {
     {
         return Some("a release type".to_owned());
     }
-    if engine::pod_security(file).is_none() {
+    if Level::of(file.security.pod_security).is_none() {
         return Some("a Pod Security level".to_owned());
     }
     (!file.known()).then(|| "a way to generate a value".to_owned())
@@ -318,14 +319,14 @@ pub fn guide(file: &ComponentFile, zeabur_namespace: &str) -> Result<InstallGuid
             })
             .collect(),
         security: Security {
-            pod_security: engine::pod_security(file)
+            pod_security: Level::of(file.security.pod_security)
                 .map_or_else(String::new, |level| level.as_str().to_owned()),
         },
         inputs: file
             .secrets
             .iter()
             .map(|s| InstallInput {
-                name: engine::secret_key(s),
+                name: engine::inputs::secret_key(s),
                 description: s.description.trim().to_owned(),
                 required: s.required,
                 generated: random(s).is_some(),
@@ -392,7 +393,8 @@ struct Rendered<'a> {
 
 impl<'a> Rendered<'a> {
     fn new(id: &str, file: &'a Component) -> Result<Self, String> {
-        let level = engine::pod_security(file).ok_or_else(|| "a Pod Security level".to_owned())?;
+        let level = Level::of(file.security.pod_security)
+            .ok_or_else(|| "a Pod Security level".to_owned())?;
         let releases = file
             .releases
             .iter()
@@ -403,7 +405,8 @@ impl<'a> Rendered<'a> {
         let mut seen = Vec::new();
         for release in &releases {
             if !seen.contains(&release.namespace)
-                && let Some(namespace) = engine::namespace(release.namespace, level)
+                && let Some(namespace) =
+                    engine::steps::namespace(release.namespace, level, &zeabur::namespace_labels())
             {
                 seen.push(release.namespace);
                 namespaces.push_str(&yaml(&namespace)?);
@@ -422,7 +425,7 @@ impl<'a> Rendered<'a> {
         for release in &releases {
             let mut values = release.values.cloned().unwrap_or_default();
             for generated in release.generated {
-                if engine::lookup(&values, &generated.path)
+                if engine::inputs::lookup(&values, &generated.path)
                     .is_none_or(|v| v.is_null() || v.as_str() == Some(""))
                 {
                     let placeholder = format!("<{}>", what_is_generated(generated.generate));
@@ -463,7 +466,8 @@ impl<'a> Rendered<'a> {
             } => (chart, Some(repo), version),
             Source::Urls(_) | Source::Manifests(_) => return Ok(None),
         };
-        let mut object = engine::chart_object(
+        let empty = Map::new();
+        let mut object = engine::steps::chart_object(
             &ChartRelease {
                 name: release.helm_name,
                 chart,
@@ -471,9 +475,9 @@ impl<'a> Rendered<'a> {
                 version,
                 namespace: release.namespace,
             },
-            values,
+            values.as_object().unwrap_or(&empty),
         )?;
-        engine::label_release(&mut object.metadata, id, release.name);
+        engine::steps::label_release(&mut object.metadata, id, release.name);
         yaml(&object).map(Some)
     }
 
@@ -560,7 +564,7 @@ impl<'a> Rendered<'a> {
             }
             if let Some((_, level)) = exempt.iter().find(|(name, _)| *name == ns) {
                 labels.extend(
-                    engine::POD_SECURITY_MODES
+                    engine::steps::POD_SECURITY_MODES
                         .iter()
                         .map(|mode| format!("{mode}={level}")),
                 );
@@ -763,11 +767,9 @@ impl<'a> Rendered<'a> {
     /// The namespaces of its releases with the Pod Security level they need when it is not
     /// `restricted`; in release order.
     fn exempt_namespaces(&self) -> Vec<(&str, &'static str)> {
-        let level = match engine::pod_security(self.file) {
-            Some(level @ (PodSecurityLevel::Privileged | PodSecurityLevel::Baseline)) => {
-                level.as_str()
-            }
-            Some(PodSecurityLevel::Restricted) | None => return Vec::new(),
+        let level = match Level::of(self.file.security.pod_security) {
+            Some(level @ (Level::Privileged | Level::Baseline)) => level.as_str(),
+            Some(Level::Restricted) | None => return Vec::new(),
         };
         let mut namespaces: Vec<(&str, &'static str)> = Vec::new();
         for release in &self.releases {
@@ -1002,32 +1004,9 @@ impl<'a> Rendered<'a> {
     }
 }
 
-/// Merges `over` into `base` as Helm merges values files: maps merge key by key, anything else
-/// (lists included) replaces. Both are Helm values, an untyped edge.
-#[expect(
-    clippy::disallowed_types,
-    reason = "chart values, whose schema the chart owns"
-)]
-pub(crate) fn merge(base: &mut Value, over: Value) {
-    match (base, over) {
-        (Value::Object(base), Value::Object(over)) => {
-            for (key, value) in over {
-                match base.get_mut(&key) {
-                    Some(existing) => merge(existing, value),
-                    None => {
-                        base.insert(key, value);
-                    }
-                }
-            }
-        }
-        (base, over) => *base = over,
-    }
-}
-
-/// Appends a formatted piece of text.
 /// `object` as a YAML document, with its `apiVersion` and `kind`.
 fn yaml<K: Resource + Serialize>(object: &K) -> Result<String, String> {
-    serde_saphyr::to_string(&engine::dynamic(object)?).map_err(|e| e.to_string())
+    serde_saphyr::to_string(&engine::steps::dynamic(object)?).map_err(|e| e.to_string())
 }
 
 fn push(out: &mut String, text: impl AsRef<str>) {
@@ -1128,13 +1107,6 @@ mod tests {
     }
 
     #[test]
-    fn values_merge_like_helm_maps_merge_and_lists_replace() {
-        let mut base = json!({"a": {"b": 1, "c": [1, 2]}, "d": "x"});
-        merge(&mut base, json!({"a": {"c": [3], "e": true}}));
-        assert_eq!(base, json!({"a": {"b": 1, "c": [3], "e": true}, "d": "x"}));
-    }
-
-    #[test]
     fn every_component_renders_in_every_form_as_valid_yaml() {
         for (component, _) in &files() {
             let guide = guide(component, "zeabur").unwrap_or_else(|e| panic!("{component}: {e}"));
@@ -1202,18 +1174,19 @@ mod tests {
             }
             let id = component.id.clone();
             // The files of manifest releases hold neither kind.
-            let manifests: engine::Manifests = engine::downloads(&component)
+            let manifests: engine::steps::Manifests = engine::steps::downloads(&component)
                 .unwrap()
                 .into_iter()
                 .map(|d| (d.url, "".into()))
                 .collect();
-            let mut written: Vec<Value> = engine::steps_of(
+            let mut written: Vec<Value> = engine::steps::steps_of(
                 &component,
                 "",
                 &manifests,
-                &engine::Resolved::default(),
-                &engine::Contributions::default(),
-                "zeabur",
+                &engine::inputs::Resolved::default(),
+                &zeabur_catalog_format::Contributions::default(),
+                &zeabur::namespace_labels(),
+                &[],
             )
             .unwrap()
             .into_iter()

@@ -5147,9 +5147,10 @@ export type ComponentApplied = {
 }
 
 /**
- * The person's layer of each chart release, by release name: Helm values that
- * helm-controller merges over the catalog's. A release given here replaces the layer on the
- * cluster; a release left out keeps it.
+ * The person's layer of each release, by release name: for a chart release, Helm values
+ * that helm-controller merges over the catalog's; for an inline release, the value of each
+ * input by name. A release given here replaces the layer on the cluster; a release left out
+ * keeps it.
  */
 export type SettingsReleases = { [key: string]: { [key: string]: unknown } }
 
@@ -5159,14 +5160,15 @@ export type SettingsReleases = { [key: string]: { [key: string]: unknown } }
 export type SettingsSecrets = { [key: string]: string }
 
 /**
- * What a person sets for one component: the person's layer of each chart release, and the value
- * of each Secret key.
+ * What a person sets for one component: the person's layer of each release, and the value of
+ * each Secret key.
  */
 export type Settings = {
   /**
-   * The person's layer of each chart release, by release name: Helm values that
-   * helm-controller merges over the catalog's. A release given here replaces the layer on the
-   * cluster; a release left out keeps it.
+   * The person's layer of each release, by release name: for a chart release, Helm values
+   * that helm-controller merges over the catalog's; for an inline release, the value of each
+   * input by name. A release given here replaces the layer on the cluster; a release left out
+   * keeps it.
    */
   releases?: SettingsReleases
   /** The value of each Secret key, by `namespace/name/key`. An empty text is no value. */

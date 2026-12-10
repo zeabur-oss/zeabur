@@ -3708,6 +3708,8 @@ export const zhTW: Messages = {
     `向叢集管理員要求 ${p.rule} 的權限，例如建立授予這項權限的 ClusterRole，以及綁定到你的 ClusterRoleBinding。`,
   "sentence.problem.forbidden.fix.sendGrant": () =>
     "把下面的設定交給管理員。這份設定只授予這項權限，而且只在這個專案有效。",
+  "sentence.problem.conflict.fix.olderCrd": () =>
+    "請到當初安裝的地方升級這個 CRD，再檢查一次變更。",
   "sentence.problem.conflict.fix.inUse": () => "請先刪除這些物件，再試一次移除。",
   "sentence.problem.conflict.fix.removeFirst": () => "請先移除這些物件，再試一次移除。",
   "sentence.problem.conflict.fix.alreadyExists": () => "請先刪除這些物件，或部署到別的專案。",
@@ -3765,6 +3767,8 @@ export const zhTW: Messages = {
     p.name ? `這項要求和 ${p.name} 目前的狀態衝突。` : "這項要求和目前的狀態衝突。",
   "sentence.problem.summary.changed": (p) =>
     p.name ? `${p.name} 在你檢查之後又有變更。` : "此物件在你檢查之後又有變更。",
+  "sentence.problem.summary.olderCrd": (p) =>
+    `${p.component} 需要 ${p.needed} 以上版本的 ${p.crd}，叢集裡的是別的工具裝的 ${p.found}。`,
   "sentence.problem.summary.inUse": (p) =>
     p.more === "0"
       ? `${p.users} 仍在使用此物件。`

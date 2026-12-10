@@ -3690,6 +3690,8 @@ export const zhCN: Messages = {
     `向集群管理员申请 ${p.rule} 的权限，例如创建授予该权限的 ClusterRole，以及绑定到你的 ClusterRoleBinding。`,
   "sentence.problem.forbidden.fix.sendGrant": () =>
     "把下面的配置交给管理员。这份配置只授予这项权限，而且只在这个项目有效。",
+  "sentence.problem.conflict.fix.olderCrd": () =>
+    "请到当初安装的地方升级这个 CRD，再检查一次变更。",
   "sentence.problem.conflict.fix.inUse": () => "请先删除这些对象，再重试移除。",
   "sentence.problem.conflict.fix.removeFirst": () => "请先移除这些对象，再重试移除。",
   "sentence.problem.conflict.fix.alreadyExists": () => "请先删除这些对象，或部署到其他项目。",
@@ -3746,6 +3748,8 @@ export const zhCN: Messages = {
     p.name ? `这项请求与 ${p.name} 当前的状态冲突。` : "这项请求与当前状态冲突。",
   "sentence.problem.summary.changed": (p) =>
     p.name ? `${p.name} 在你检查之后又有了改动。` : "此对象在你检查之后又有了改动。",
+  "sentence.problem.summary.olderCrd": (p) =>
+    `${p.component} 需要 ${p.needed} 及以上版本的 ${p.crd}，集群里的是其他工具装的 ${p.found}。`,
   "sentence.problem.summary.inUse": (p) =>
     p.more === "0"
       ? `${p.users} 仍在使用此对象。`
