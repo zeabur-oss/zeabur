@@ -87,7 +87,10 @@ export default function UseSharedDrawer({
 }) {
   const t = useT()
   const step = usePlanStep(project, onClose)
-  const groups = variableSourcesOf(useQuery(projectQuery(project)).data?.resources ?? [])
+  const workload = { kind: service.kind, name: service.name }
+  const groups = variableSourcesOf(useQuery(projectQuery(project)).data?.resources ?? []).toSorted(
+    (a, b) => Number(likely(b, workload)) - Number(likely(a, workload)),
+  )
   const containers = service.containers.filter((c) => !c.init)
   const [container, setContainer] = useState(containers[0]?.name ?? "")
   const [chosen, setChosen] = useState(groupId(groups[0]))
@@ -95,7 +98,6 @@ export default function UseSharedDrawer({
   const [mode, setMode] = useState<"all" | "one">("all")
   const one = useOneKey(project, kind, name, mode === "one")
   const [tried, setTried] = useState(false)
-  const workload = { kind: service.kind, name: service.name }
   const { problems, change } = planned(t, {
     mode,
     own: containers.find((c) => c.name === container),
@@ -156,6 +158,15 @@ export default function UseSharedDrawer({
 
 type Group = Schemas.Resource
 
+/** The workloads other than `service` that read `group`. */
+const readersBesides = (group: Group, service: Schemas.WorkloadRef) =>
+  group.attribution.owners.filter((o) => o.kind !== service.kind || o.name !== service.name)
+
+/** Other workloads read `group` and `service` does not yet: offered first. */
+const likely = (group: Group, service: Schemas.WorkloadRef) =>
+  readersBesides(group, service).length === group.attribution.owners.length &&
+  group.attribution.owners.length > 0
+
 const groupId = (group: Group | undefined) => (group ? `${group.kind}/${group.name}` : "")
 
 function GroupField({
@@ -172,14 +183,21 @@ function GroupField({
   errors: string[]
 }) {
   const t = useT()
-  const others = (groups.find((g) => groupId(g) === value)?.attribution.owners ?? []).filter(
-    (o) => o.kind !== service.kind || o.name !== service.name,
-  )
+  const chosen = groups.find((g) => groupId(g) === value)
+  const others = chosen ? readersBesides(chosen, service) : []
   return (
     <FormField
       label={t("useShared.group")}
       hint={
-        others.length > 0 ? t("useShared.usedBy", others.map((o) => o.name).join(", ")) : undefined
+        others.length > 0
+          ? t(
+              "useShared.usedBy",
+              t(
+                "common.list",
+                others.map((o) => o.name),
+              ),
+            )
+          : undefined
       }
       errors={errors}
     >
