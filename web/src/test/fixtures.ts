@@ -387,7 +387,8 @@ export const postgresTemplate = (over: Partial<Schemas.TemplateView> = {}): Sche
     { name: "PostgreSQL", license: "PostgreSQL AND Apache-2.0", version: "18", ...over },
   )
 
-/** Zeabur Catalog's templates of the other engines, with their resource and disk inputs. */
+/** Zeabur Catalog's templates of the other engines and of object storage, with their resource
+ * and disk inputs. */
 export const engineTemplates = (): Schemas.TemplateView[] => [
   catalogTemplate("mongodb", [
     templateInput("storage", text("10Gi")),
@@ -414,4 +415,5 @@ export const engineTemplates = (): Schemas.TemplateView[] => [
     templateInput("cpuLimit", text("1")),
     templateInput("memory", text("384Mi")),
   ]),
+  catalogTemplate("seaweedfs", [templateInput("storage", text("10Gi"))]),
 ]

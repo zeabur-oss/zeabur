@@ -4,7 +4,7 @@ import { useState } from "react"
 import WarningIcon from "~icons/ph/warning"
 
 import type { Schemas } from "@/api/client"
-import { objectStorageQuery } from "@/api/queries"
+import { objectStorageQuery, templatesQuery } from "@/api/queries"
 import { ConnectFields, useNewConnections } from "@/components/connect"
 import { NameField } from "@/components/form-field"
 import { parseQuantity } from "@/lib/amount"
@@ -133,14 +133,17 @@ export function NewObjectStorageDrawer({
   onClose: () => void
 }) {
   const t = useT()
+  const templates = useQuery(templatesQuery).data?.items ?? []
   const [form, setForm] = useState<NewObjectStorage>(newObjectStorage)
+  const [typedStorage, setTypedStorage] = useState<string>()
   const [bucket, setBucket] = useState("uploads")
   const [tried, setTried] = useState(false)
   const step = usePlanStep(project, onClose)
   const storage = useStorage(project)
   const set = (patch: Partial<NewObjectStorage>) => setForm((f) => ({ ...f, ...patch }))
   const buckets = bucket ? [bucket] : []
-  const full = { ...form, storage: form.storage.trim(), buckets }
+  const storageText = typedStorage ?? newObjectStorage(templates).storage
+  const full = { ...form, storage: storageText.trim(), buckets }
   const connections = useNewConnections(project, pendingObjectStorage(full, project))
   const nameIssue = nameProblem(form.name, taken)
   const bucketIssue = bucket ? bucketProblem(bucket, []) : undefined
@@ -174,9 +177,9 @@ export function NewObjectStorageDrawer({
             label={t("s3.field.storage")}
             storage={storage}
             storageClass={form.storageClass}
-            value={form.storage}
+            value={storageText}
             bad={tried && storageBad}
-            onChange={(value) => set({ storage: value })}
+            onChange={setTypedStorage}
           />
           <NameField
             label={t("s3.field.bucket")}
