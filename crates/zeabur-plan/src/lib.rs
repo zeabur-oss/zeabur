@@ -57,8 +57,7 @@ pub use change::{
     EgressLimitChange, EnvImportChange, ErrorPageHtml, FILLED_AT_APPLY, FieldOwners, Fill,
     GatewayParent, HttpOnlyReason, IpAllowChange, KeptReason, LabelVolumeChange, NameValue,
     ObjectName, Plan, PlanClass, PlanRequest, PlannedObject, ProbeKind, PublicPortChange, Random,
-    RandomEncoding, RouteKind, RouteRef, S3Keys, ServiceSize, Target, TemplateChange, Update,
-    Warning, Write,
+    RandomEncoding, RouteKind, RouteRef, S3Keys, Target, TemplateChange, Update, Warning, Write,
 };
 pub use checks::{AccessMode, ProbeHandler, ProbeRequest, ResourceRef, VolumeRequest};
 pub use create::{ServedKind, create_order, created_object, resolve};
@@ -66,7 +65,7 @@ pub use delete::{MONGODB_CLAIMS_FINALIZER, data_claims};
 pub use draft::{Draft, DraftNote};
 pub use image_service::{
     HostPort, IMAGE_PATTERN, ImageServiceChange, RegistryLogin, ServiceVariable, ServiceVolume,
-    WaitFor, image_service_objects, service_resources,
+    WaitFor, image_service_objects,
 };
 pub use ip_limits::egress_limit_name;
 pub use owned::{Owned, owned, workload_of};

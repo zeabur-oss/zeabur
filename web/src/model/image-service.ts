@@ -7,9 +7,6 @@ import { textProblem } from "@/model/rules"
 
 type Change = Schemas.Change
 
-export type ImageSize = Schemas.ServiceSize
-export const imageSizes: ImageSize[] = ["small", "medium", "large"]
-
 /** A variable of the new service: a value, or a key of a Secret (a database's connection). */
 export type ServiceVariable = Schemas.ServiceVariable
 
@@ -28,7 +25,6 @@ export interface ImageService {
   /** Plain values go in the Secret `<name>-env` rather than in the Deployment. */
   secretVariables: boolean
   volumes?: ServiceVolume[]
-  size: ImageSize
   replicas: number
   registry?: { server: string; username: string; password: string }
   security: Profile
@@ -55,7 +51,6 @@ export const newImageService = (): ImageService => ({
   host: "",
   variables: [],
   secretVariables: true,
-  size: "small",
   replicas: 1,
   security: "baseline",
 })
@@ -180,7 +175,6 @@ export function imageChange(form: ImageService): Schemas.ImageServiceChange {
     variables: form.variables,
     secretVariables: form.secretVariables,
     volumes: form.volumes ?? [],
-    size: form.size,
     replicas: form.replicas,
     ...(form.registry ? { registry: form.registry } : {}),
     security: form.security,

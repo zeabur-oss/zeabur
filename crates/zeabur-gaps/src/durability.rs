@@ -25,12 +25,11 @@
 //! [docker-valkey]: https://github.com/valkey-io/valkey-container
 //! [docker-rabbitmq]: https://github.com/docker-library/rabbitmq
 
-use zeabur_model::{Citation, Container, FixValues, Gap, Message, MountCategory, Severity};
+use zeabur_model::{
+    Citation, Container, FixValues, Gap, Message, MountCategory, Severity, starting,
+};
 
 use crate::rules::{Input, Rule, container_plan};
-
-/// The size a new disk starts at, as in the storage form.
-const DISK_SIZE: &str = "1Gi";
 
 /// Where an official image keeps its data, by repository; `None` for an image this rule does
 /// not know.
@@ -105,7 +104,7 @@ fn new_disk(container: &Container, directory: &str) -> Option<FixValues> {
     (!container.mounts.iter().any(|m| m.mount_path == directory)).then(|| FixValues::Volume {
         container: container.name.clone(),
         mount_path: directory.to_owned(),
-        size: DISK_SIZE.to_owned(),
+        size: starting::DISK.to_owned(),
     })
 }
 

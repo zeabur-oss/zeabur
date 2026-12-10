@@ -29,10 +29,10 @@ use k8s_openapi::apimachinery::pkg::apis::meta::v1::{LabelSelector, ObjectMeta};
 use k8s_openapi::apimachinery::pkg::util::intstr::IntOrString;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use zeabur_model::PodSecurityLevel;
 use zeabur_model::kernel::dns::{is_hostname, is_rfc1035_label};
+use zeabur_model::{PodSecurityLevel, starting};
 
-use crate::change::{NameValue, ServiceSize};
+use crate::change::NameValue;
 use crate::checks::{VolumeRequest, validate_storage};
 use crate::compose::{MAX_REPLICAS, SERVICE_NAME_MAX};
 use crate::plan::{ErrorKind, PlanError, Planner, error, to_json};
@@ -75,8 +75,6 @@ pub struct ImageServiceChange {
     /// stopping the old one first.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub volumes: Vec<ServiceVolume>,
-    /// What the app asks for.
-    pub size: ServiceSize,
     /// How many pods run.
     #[cfg_attr(feature = "openapi", schema(minimum = 1, maximum = 20))]
     pub replicas: u32,
@@ -327,17 +325,14 @@ fn quantities(list: &[(&str, &str)]) -> BTreeMap<String, Quantity> {
         .collect()
 }
 
-/// What a new service of `size` asks for and may use.
-#[must_use]
-pub fn service_resources(size: ServiceSize) -> ResourceRequirements {
-    let (cpu, memory, limit) = match size {
-        ServiceSize::Small => ("20m", "128Mi", "256Mi"),
-        ServiceSize::Medium => ("250m", "256Mi", "512Mi"),
-        ServiceSize::Large => ("500m", "512Mi", "1Gi"),
-    };
+/// What a new service asks for and may use: the [`starting`] values.
+fn starting_resources() -> ResourceRequirements {
     ResourceRequirements {
-        requests: Some(quantities(&[("cpu", cpu), ("memory", memory)])),
-        limits: Some(quantities(&[("memory", limit)])),
+        requests: Some(quantities(&[
+            ("cpu", starting::CPU),
+            ("memory", starting::MEMORY),
+        ])),
+        limits: Some(quantities(&[("memory", starting::MEMORY_LIMIT)])),
         ..ResourceRequirements::default()
     }
 }
@@ -499,7 +494,7 @@ fn container(
             }]
         }),
         env: (!env.is_empty()).then_some(env),
-        resources: Some(service_resources(change.size)),
+        resources: Some(starting_resources()),
         readiness_probe: first.map(|p| Probe {
             tcp_socket: Some(TCPSocketAction {
                 port: IntOrString::Int(p),

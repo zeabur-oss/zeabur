@@ -136,6 +136,8 @@ pub struct ProjectStorage {
     pub classes: Vec<StorageClassView>,
     /// The project's PersistentVolumeClaims, by name.
     pub claims: Vec<ClaimStorage>,
+    /// The size a new disk starts at, a Kubernetes quantity.
+    pub new_disk_size: String,
     /// What could not be read: `storageclasses.storage.k8s.io`, `persistentvolumeclaims`,
     /// `persistentvolumes`.
     pub errors: Vec<Status>,
@@ -214,6 +216,7 @@ async fn read(cluster: &dyn Cluster, project: &str) -> Result<ProjectStorage, Ap
         id: format!("projects/{project}/storage"),
         classes,
         claims,
+        new_disk_size: zeabur_model::starting::DISK.to_owned(),
         errors: unreadable,
     })
 }

@@ -5367,20 +5367,6 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
-  /api/v1/service-sizes:
-    get:
-      tags:
-      - projects
-      summary: >-
-        The sizes a new service can take, with what each instance of each reserves and
-        may use.
-      operationId: listServiceSizes
-      responses:
-        "200":
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ServiceSizeList"
   /api/v1/session:
     get:
       tags:
@@ -7335,11 +7321,6 @@ components:
               `restricted` or `baseline`. Left out: `restricted` for Railpack, whose images run as a
               regular user, and `baseline` for a Dockerfile, which often runs as root, and for the
               agent, which builds the folder's own Dockerfile when it has one.
-          - type: "null"
-        size:
-          oneOf:
-          - $ref: "#/components/schemas/ServiceSize"
-            description: "What the app asks for. Left out: small."
           - type: "null"
         variables:
           type: array
@@ -13515,7 +13496,6 @@ components:
       - name
       - image
       - secretVariables
-      - size
       - replicas
       - security
       properties:
@@ -13578,9 +13558,6 @@ components:
         security:
           $ref: "#/components/schemas/PodSecurityLevel"
           description: "`restricted`, or `baseline` for any other level."
-        size:
-          $ref: "#/components/schemas/ServiceSize"
-          description: What the app asks for.
         variables:
           type: array
           items:
@@ -19345,6 +19322,7 @@ components:
       - id
       - classes
       - claims
+      - newDiskSize
       - errors
       properties:
         claims:
@@ -19369,6 +19347,9 @@ components:
         id:
           type: string
           description: "`projects/{project}/storage`."
+        newDiskSize:
+          type: string
+          description: The size a new disk starts at, a Kubernetes quantity.
     ProjectSummary:
       allOf:
       - $ref: "#/components/schemas/ProjectDetails"
@@ -21663,63 +21644,6 @@ components:
       - worker
       - job
       - data
-    ServiceSize:
-      type: string
-      description: How much a new service asks for.
-      enum:
-      - small
-      - medium
-      - large
-    ServiceSizeLimits:
-      type: object
-      description: The memory a size may use at most; CPU has no limit.
-      required:
-      - memory
-      properties:
-        memory:
-          type: string
-          description: Memory, such as `512Mi`.
-    ServiceSizeList:
-      type: object
-      description: Every size, smallest first.
-      required:
-      - items
-      properties:
-        items:
-          type: array
-          items:
-            $ref: "#/components/schemas/ServiceSizePreset"
-          description: Small, then medium, then large.
-    ServiceSizePreset:
-      type: object
-      description: What each instance of a service of one size reserves and may use.
-      required:
-      - size
-      - requests
-      - limits
-      properties:
-        limits:
-          $ref: "#/components/schemas/ServiceSizeLimits"
-          description: What the container may use at most.
-        requests:
-          $ref: "#/components/schemas/ServiceSizeRequests"
-          description: What the container reserves.
-        size:
-          $ref: "#/components/schemas/ServiceSize"
-          description: The size, as a new service's change names it.
-    ServiceSizeRequests:
-      type: object
-      description: The CPU and memory a size reserves, as Kubernetes quantities.
-      required:
-      - cpu
-      - memory
-      properties:
-        cpu:
-          type: string
-          description: CPU, such as `250m`.
-        memory:
-          type: string
-          description: Memory, such as `256Mi`.
     ServiceStatus:
       type: object
       description: A service's health, the word for it, and why when a pod keeps failing.

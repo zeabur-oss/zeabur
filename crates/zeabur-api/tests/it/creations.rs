@@ -264,7 +264,7 @@ stringData:
         };
         let app = TestApi::new(&cluster).with_settings(settings).router();
         let change = json!({"name": "site", "image": "ghcr.io/acme/site:1.4", "port": 8080,
-            "host": "site-shop.apps.example.com", "size": "small", "replicas": 1, "secretVariables": true,
+            "host": "site-shop.apps.example.com", "replicas": 1, "secretVariables": true,
             "security": "baseline", "volumes": [{"name": "data", "mountPath": "/data", "size": "1Gi"}]});
         let (status, draft) = send(
             &app,
@@ -312,7 +312,7 @@ stringData:
     #[tokio::test]
     async fn the_yaml_hand_off_keeps_secret_values() {
         let cluster = cluster();
-        let change = json!({"name": "site", "image": "ghcr.io/acme/site:1.4", "size": "small",
+        let change = json!({"name": "site", "image": "ghcr.io/acme/site:1.4",
             "replicas": 1, "secretVariables": true, "security": "baseline",
             "variables": [{"name": "TOKEN", "value": "s3cr3t"}]});
         let (status, draft) = send(

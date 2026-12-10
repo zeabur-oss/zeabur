@@ -40,9 +40,7 @@ use zeabur_graph::Workload;
 use zeabur_model::{ImageUpdates, PodSecurityLevel, UpdateSetting, WorkloadKind, WorkloadRef};
 
 use crate::builds::{KEEL_FORCE, KEEL_POLICY, build_path, builds};
-use crate::change::{
-    BuildMethod, DataEdit, DataKind, FILLED_AT_APPLY, Fill, NameValue, ServiceSize, Update,
-};
+use crate::change::{BuildMethod, DataEdit, DataKind, FILLED_AT_APPLY, Fill, NameValue, Update};
 use crate::checks::ResourceRef;
 use crate::image_service::{
     ImageServiceChange, check_host, check_name, check_variable_names, image_objects, labels_of,
@@ -153,9 +151,6 @@ pub struct BuiltServiceChange {
     /// Variables of the app, kept in the Secret `<name>-env`. `PORT` is added from `port`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub variables: Vec<NameValue>,
-    /// What the app asks for. Left out: small.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub size: Option<ServiceSize>,
     /// `restricted` or `baseline`. Left out: `restricted` for Railpack, whose images run as a
     /// regular user, and `baseline` for a Dockerfile, which often runs as root, and for the
     /// agent, which builds the folder's own Dockerfile when it has one.
@@ -782,7 +777,6 @@ impl<'a> Planner<'a> {
             variables: plain_variables(&variables),
             secret_variables: true,
             volumes: Vec::new(),
-            size: change.size.unwrap_or(ServiceSize::Small),
             replicas: 1,
             registry: None,
             security: change.security.unwrap_or(match change.build.method {

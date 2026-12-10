@@ -1283,17 +1283,6 @@ export type BuildInput = {
 }
 
 /**
- * How much a new service asks for.
- */
-export type ServiceSize = (typeof ServiceSize)[keyof typeof ServiceSize]
-
-export const ServiceSize = {
-  small: "small",
-  medium: "medium",
-  large: "large",
-} as const
-
-/**
  * A [`crate::Change::CreateBuiltService`].
  */
 export type BuiltServiceChange = {
@@ -1317,7 +1306,6 @@ export type BuiltServiceChange = {
    */
   port?: number | null
   security?: PodSecurityLevel | null
-  size?: ServiceSize | null
   /** Variables of the app, kept in the Secret `<name>-env`. `PORT` is added from `port`. */
   variables?: NameValue[]
 }
@@ -1456,8 +1444,6 @@ export type ImageServiceChange = {
   secretVariables: boolean
   /** `restricted`, or `baseline` for any other level. */
   security: PodSecurityLevel
-  /** What the app asks for. */
-  size: ServiceSize
   /** The app's variables. */
   variables?: ServiceVariable[]
   /**
@@ -11591,6 +11577,8 @@ export type ProjectStorage = {
   errors: Status[]
   /** `projects/{project}/storage`. */
   id: string
+  /** The size a new disk starts at, a Kubernetes quantity. */
+  newDiskSize: string
 }
 
 /**
@@ -12162,44 +12150,6 @@ export type ServiceMetrics = {
   state: StoreState
   /** Seconds between two samples of a pod. */
   step: number
-}
-
-/**
- * The memory a size may use at most; CPU has no limit.
- */
-export type ServiceSizeLimits = {
-  /** Memory, such as `512Mi`. */
-  memory: string
-}
-
-/**
- * The CPU and memory a size reserves, as Kubernetes quantities.
- */
-export type ServiceSizeRequests = {
-  /** CPU, such as `250m`. */
-  cpu: string
-  /** Memory, such as `256Mi`. */
-  memory: string
-}
-
-/**
- * What each instance of a service of one size reserves and may use.
- */
-export type ServiceSizePreset = {
-  /** What the container may use at most. */
-  limits: ServiceSizeLimits
-  /** What the container reserves. */
-  requests: ServiceSizeRequests
-  /** The size, as a new service's change names it. */
-  size: ServiceSize
-}
-
-/**
- * Every size, smallest first.
- */
-export type ServiceSizeList = {
-  /** Small, then medium, then large. */
-  items: ServiceSizePreset[]
 }
 
 /**
@@ -16770,22 +16720,6 @@ export const planVolumeRestore = async (
     method: "POST",
     headers: getHeaders({ "Content-Type": "application/json" }, options?.headers),
     body: JSON.stringify(restoreForm),
-  })
-}
-
-export const getListServiceSizesUrl = () => {
-  return `/api/v1/service-sizes`
-}
-
-/**
- * @summary The sizes a new service can take, with what each instance of each reserves and may use.
- */
-export const listServiceSizes = async (
-  options?: Parameters<typeof zeaburFetch>[1],
-): Promise<ServiceSizeList> => {
-  return zeaburFetch<ServiceSizeList>(getListServiceSizesUrl(), {
-    ...options,
-    method: "GET",
   })
 }
 

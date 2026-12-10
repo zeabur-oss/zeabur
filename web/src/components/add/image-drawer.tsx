@@ -13,7 +13,6 @@ import { parseQuantity } from "@/lib/amount"
 import { PlanDrawer } from "@/components/plan/plan-drawer"
 import { PortNoteHint, useImageInspection } from "@/components/add/image-port"
 import { Note, PortField, PublicUrlFields, Toggle } from "@/components/add/built-service"
-import { ImageSizeField } from "@/components/add/image-size"
 import { usePlanStep } from "@/components/plan/planner"
 import { SecurityProfileField } from "@/components/security-profile"
 import { growthWords, useStorage } from "@/components/storage-class"
@@ -261,7 +260,6 @@ export function ImageDrawer({ project, onClose }: { project: string; onClose: ()
           error={shown(problems.host, () => t(`add.problem.host.${problems.host ?? "empty"}`))}
         />
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <ImageSizeField size={form.size} onSize={(size) => set({ size })} />
           <FormField label={t("add.replicas")} hint={volume ? t("add.replicasFixed") : undefined}>
             <Select
               size="sm"
