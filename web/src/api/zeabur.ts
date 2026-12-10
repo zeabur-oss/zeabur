@@ -8178,6 +8178,19 @@ export type ImageInspection = {
   user?: string | null
 }
 
+export type ImageServiceObjectsObjectsItem = { [key: string]: unknown }
+
+/**
+ * The objects of a new image service.
+ */
+export type ImageServiceObjects = {
+  /**
+   * Each object, in the order a plan creates them. Secret values are in the objects, as the
+   * form gave them.
+   */
+  objects: ImageServiceObjectsObjectsItem[]
+}
+
 /**
  * What Keel does with a workload now, by its annotations.
  */
@@ -15096,6 +15109,26 @@ export const getProjectGitHubApp = async (
   return zeaburFetch<ProjectGitHubApp>(getGetProjectGitHubAppUrl(project), {
     ...options,
     method: "GET",
+  })
+}
+
+export const getPreviewImageServiceUrl = (project: ProjectName) => {
+  return `/api/v1/projects/${encodeURIComponent(String(project))}/image-service/yaml`
+}
+
+/**
+ * @summary The objects a `createImageService` change creates, without planning them.
+ */
+export const previewImageService = async (
+  project: ProjectName,
+  imageServiceChange: ImageServiceChange,
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<ImageServiceObjects> => {
+  return zeaburFetch<ImageServiceObjects>(getPreviewImageServiceUrl(project), {
+    ...options,
+    method: "POST",
+    headers: getHeaders({ "Content-Type": "application/json" }, options?.headers),
+    body: JSON.stringify(imageServiceChange),
   })
 }
 

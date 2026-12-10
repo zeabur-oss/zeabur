@@ -49,6 +49,7 @@ pub mod deploy_keys;
 pub(crate) mod events;
 pub(crate) mod forms;
 pub mod gateways;
+pub mod image_service;
 mod members;
 pub mod namespace;
 pub mod namespace_access;

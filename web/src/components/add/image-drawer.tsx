@@ -18,13 +18,15 @@ import { usePlanStep } from "@/components/plan/planner"
 import { SecurityProfileField } from "@/components/security-profile"
 import { growthWords, useStorage } from "@/components/storage-class"
 import { useT } from "@/i18n"
-import { createdYaml, handOff } from "@/lib/adding"
+import { handOff } from "@/lib/adding"
+import { toYaml } from "@/lib/yaml-out"
 import { serviceLink } from "@/lib/place"
 import { portNote, shownPort } from "@/model/image-ports"
 import {
   createImageService,
   hasTag,
   hostProblem,
+  imageChange,
   imageOptions,
   imageProblem,
   nameFromImage,
@@ -154,10 +156,8 @@ export function ImageDrawer({ project, onClose }: { project: string; onClose: ()
     })
   }
   const editYaml = async () => {
-    const { objects } = await zeabur.planProject(project, {
-      changes: createImageService(service()),
-    })
-    handOff(project, createdYaml(objects))
+    const { objects } = await zeabur.previewImageService(project, imageChange(service()))
+    handOff(project, toYaml(objects))
     onClose()
     void navigate({ to: "/projects/$project/create", params: { project } })
   }

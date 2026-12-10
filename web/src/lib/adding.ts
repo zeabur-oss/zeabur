@@ -1,6 +1,5 @@
 import type { Schemas } from "@/api/client"
 import { store } from "@/lib/stores"
-import { toYaml } from "@/lib/yaml-out"
 
 export type AddWhat =
   | "image"
@@ -23,10 +22,6 @@ let handoff: { project: string; yaml: string } | null = null
 export function handOff(project: string, yaml: string) {
   handoff = { project, yaml }
 }
-
-/** The objects a plan creates, in its order, as YAML documents for the YAML page. */
-export const createdYaml = (objects: Schemas.PlanResponse["objects"]) =>
-  toYaml(objects.flatMap((o) => (o.write.type === "create" ? [o.write.body] : [])))
 
 export function handedOff(project: string): string | null {
   return handoff?.project === project ? handoff.yaml : null

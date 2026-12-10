@@ -287,6 +287,7 @@ macro_rules! handlers {
             cluster::github_app::project,
             images::inspect,
             projects::compose::convert_compose,
+            projects::image_service::yaml,
             projects::deploy_keys::public,
             projects::network_policy::presets,
             projects::namespace_access::get,

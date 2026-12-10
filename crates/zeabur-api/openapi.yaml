@@ -2552,6 +2552,41 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
+  "/api/v1/projects/{project}/image-service/yaml":
+    post:
+      tags:
+      - projects
+      summary: The objects a `createImageService` change creates, without planning them.
+      operationId: previewImageService
+      parameters:
+      - name: project
+        in: path
+        description: The project's namespace
+        required: true
+        schema:
+          $ref: "#/components/schemas/ProjectName"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ImageServiceChange"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ImageServiceObjects"
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
   "/api/v1/projects/{project}/images/inspect":
     post:
       tags:
@@ -13316,6 +13351,19 @@ components:
           - $ref: "#/components/schemas/WaitFor"
             description: Hosts and ports an init container waits for before the app starts.
           - type: "null"
+    ImageServiceObjects:
+      type: object
+      description: The objects of a new image service.
+      required:
+      - objects
+      properties:
+        objects:
+          type: array
+          items:
+            type: object
+          description: |-
+            Each object, in the order a plan creates them. Secret values are in the objects, as the
+            form gave them.
     ImageUpdates:
       type: object
       description: A long-running workload's automatic image updates.
