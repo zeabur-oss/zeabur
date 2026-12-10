@@ -6,13 +6,11 @@ import { useT, type Translate } from "@/i18n"
 import { draftable, dropChanges, editCount, mergeChanges, partOf, partOrder } from "@/model/draft"
 import type { DraftPart } from "@/routes/search"
 
-/** Which staged changes a form's edits stand in for: these ops, of this workload (and probe),
- * and the edits of these keys (`kind/name/key`) in staged `data` changes. */
+/** Which staged changes a form's edits stand in for: these ops, of this workload (and probe). */
 interface Scope {
   ops: Schemas.Change["op"][]
   workload: Schemas.WorkloadRef
   probe?: Schemas.ProbeKind
-  keys?: string[]
 }
 
 /** A form's edits as typed, which stand in for the staged changes in its scope. */
@@ -33,20 +31,6 @@ export function covers(scope: Scope, change: Schemas.Change): boolean {
   if (workload && (workload.kind !== scope.workload.kind || workload.name !== scope.workload.name))
     return false
   return scope.probe === undefined || (change.op === "probe" && change.probe === scope.probe)
-}
-
-/** `changes` less the edits of `keys` in `data` changes, and a `data` change left with none. */
-export function withoutKeys(
-  changes: readonly Schemas.Change[],
-  keys: ReadonlySet<string>,
-): Schemas.Change[] {
-  return changes.flatMap((change): Schemas.Change[] => {
-    if (change.op !== "data") return [change]
-    const rest = change.changes.filter(
-      (edit) => !keys.has(`${change.kind}/${change.name}/${edit.key}`),
-    )
-    return rest.length > 0 ? [{ ...change, changes: rest }] : []
-  })
 }
 
 export interface Draft {
@@ -93,14 +77,10 @@ export function useDraftState(): Draft {
     [],
   )
   const held = Object.values(holds)
-  const withHeld = () =>
-    mergeChanges(
-      withoutKeys(
-        changes.filter((c) => !held.some((h) => covers(h.scope, c))),
-        new Set(held.flatMap((h) => h.scope.keys ?? [])),
-      ),
-      held.flatMap((h) => h.changes),
-    )
+  const withHeld = () => [
+    ...changes.filter((c) => !held.some((h) => covers(h.scope, c))),
+    ...held.flatMap((h) => h.changes),
+  ]
   const reset = () => {
     setHolds({})
     setChanges([])

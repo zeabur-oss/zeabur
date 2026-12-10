@@ -12,15 +12,7 @@ import {
   type EnvRow,
   type KeyRef,
 } from "@/model/env-edit"
-import {
-  changeRow,
-  keyChanges,
-  keysOf,
-  moveTarget,
-  startRows,
-  withHidden,
-  withRevealed,
-} from "@/model/env-sources"
+import { keyChanges, moveRow, moveTarget, startRows, takenKeysOf } from "@/model/env-sources"
 import { overriddenBy } from "@/model/imported-keys"
 
 const workload = { kind: "Deployment", name: "web" } as const
@@ -33,20 +25,19 @@ const env = (name: string, value: string): EnvRow => ({
   was: { name, value },
   removed: false,
 })
-/** A row that reads `from`, its value unknown unless given. */
-const ref = (name: string, from: KeyRef, value?: string): EnvRow => ({
+/** A row that reads `from`, read-only in the editor. */
+const ref = (name: string, from: KeyRef): EnvRow => ({
   id: name,
   container: "app",
   name,
-  value: value ?? "",
-  was: value === undefined ? { name, from } : { name, value, from },
+  value: "",
+  was: { name, from },
   removed: false,
   from,
-  hidden: value === undefined,
 })
 
 describe("moving a variable into a Secret", () => {
-  const moved = { ...env("TOKEN", "t"), from: token }
+  const moved = { ...env("TOKEN", "t"), from: token, moved: true }
 
   test("sets the env entry to read the key, in its place", () => {
     expect(changesOf([moved])).toEqual([
@@ -89,60 +80,28 @@ describe("moving a variable into a Secret", () => {
 })
 
 test("moving a variable back sets its value in env and leaves the key", () => {
-  const back = { ...ref("TOKEN", token, "t"), from: undefined }
+  const back = { ...ref("TOKEN", token), value: "t", from: undefined }
   expect(changesOf([back])).toEqual([
     { container: "app", changes: [{ name: "TOKEN", op: "set", value: "t" }] },
   ])
   expect(keyEditsOf([back])).toEqual([])
 })
 
-describe("a row that reads a Secret key without the right to read it", () => {
-  const hidden = ref("TOKEN", token)
+describe("a row that reads a key", () => {
+  const reads = ref("TOKEN", token)
 
-  test("changes nothing as it stands", () => {
-    expect(changesOf([hidden])).toEqual([])
-    expect(keyEditsOf([hidden])).toEqual([])
-  })
-
-  test("takes a new value into the key, not into env", () => {
-    const typed = { ...hidden, value: "new", hidden: false }
-    expect(changesOf([typed])).toEqual([])
-    expect(keyEditsOf([typed])).toEqual([
-      { kind: "Secret", name: "web-env", changes: [{ key: "TOKEN", op: "set", value: "new" }] },
-    ])
-  })
-
-  test("takes an empty value typed over the dots", () => {
-    expect(keyEditsOf([{ ...hidden, value: "", hidden: false }])).toEqual([
-      { kind: "Secret", name: "web-env", changes: [{ key: "TOKEN", op: "set", value: "" }] },
-    ])
+  test("changes nothing as it stands, and never writes the key", () => {
+    expect(changesOf([reads])).toEqual([])
+    expect(keyEditsOf([{ ...reads, value: "typed" }])).toEqual([])
   })
 
   test("is removed from env, and the key stays", () => {
-    const removed = { ...hidden, removed: true }
+    const removed = { ...reads, removed: true }
     expect(changesOf([removed])).toEqual([
       { container: "app", changes: [{ name: "TOKEN", op: "remove" }] },
     ])
     expect(keyEditsOf([removed])).toEqual([])
     expect(removedFromEnv([removed], "app")).toEqual(["TOKEN"])
-  })
-
-  test("shows dots again once the Secret is hidden, unless a new value was typed", () => {
-    const [shown] = withRevealed([hidden], "web-env", { TOKEN: { value: "t" } })
-    const typed = { ...ref("B", { ...token, key: "B" }), value: "new", hidden: false }
-    expect(withHidden([shown as EnvRow, typed], "web-env").map((r) => [r.value, r.hidden])).toEqual(
-      [
-        ["", true],
-        ["new", false],
-      ],
-    )
-    expect(withHidden([shown as EnvRow], "other")).toEqual([shown as EnvRow])
-  })
-
-  test("shows the stored value once the Secret is revealed", () => {
-    const [shown] = withRevealed([hidden], "web-env", { TOKEN: { value: "t" } })
-    expect(shown).toMatchObject({ value: "t", hidden: false, was: { value: "t" } })
-    expect(keyEditsOf([shown as EnvRow])).toEqual([])
   })
 })
 
@@ -162,15 +121,6 @@ test("an env entry that overrides a key another source gives is valid until it c
   expect(Object.fromEntries(problemsOf([{ ...env("TOKEN", "t"), value: "u" }], taken))).toEqual({
     TOKEN: "taken",
   })
-})
-
-test("the editor stands in only for the keys it writes", () => {
-  const rows = [
-    env("PORT", "80"),
-    ref("TOKEN", token),
-    { ...ref("B", { ...token, key: "B" }), value: "b", hidden: false },
-  ]
-  expect(keysOf(keyEditsOf(rows))).toEqual(["Secret/web-env/B"])
 })
 
 describe("the editor's first rows", () => {
@@ -193,24 +143,23 @@ describe("the editor's first rows", () => {
       } satisfies Schemas.EnvVar,
     },
   ]
-  const start = (staged: Schemas.Change[], known?: string) =>
+  const start = (staged: Schemas.Change[]) =>
     startRows({
       entries,
-      valueOf: () => known,
       staged,
       workload,
       fallback: "app",
       newRow: (container) => ({ id: "new", container, name: "", value: "", removed: false }),
     })
 
-  test("hold the values and the keys in env order, a Secret's value hidden until known", () => {
-    expect(start([]).map((r) => [r.name, r.value, r.from?.key, r.hidden])).toEqual([
-      ["PORT", "80", undefined, false],
-      ["TOKEN", "", "TOKEN", true],
+  test("hold the values and the keys in env order", () => {
+    expect(start([]).map((r) => [r.name, r.value, r.from?.key])).toEqual([
+      ["PORT", "80", undefined],
+      ["TOKEN", "", "TOKEN"],
     ])
   })
 
-  test("take the staged moves and key values", () => {
+  test("take the staged env edits and leave staged key values to their object", () => {
     const rows = start([
       {
         op: "env",
@@ -225,39 +174,31 @@ describe("the editor's first rows", () => {
         changes: [{ key: "TOKEN", op: "set", value: "staged" }],
       },
     ])
-    expect(rows.map((r) => [r.name, r.value, r.from?.key, r.hidden])).toEqual([
-      ["PORT", "", "PORT", true],
-      ["TOKEN", "staged", "TOKEN", false],
+    expect(rows.map((r) => [r.name, r.value, r.from?.key])).toEqual([
+      ["PORT", "", "PORT"],
+      ["TOKEN", "", "TOKEN"],
     ])
+    expect(keyEditsOf(rows)).toEqual([])
   })
 })
 
-test("a reference staged elsewhere starts with the key's value and writes nothing", () => {
-  const shared = { kind: "ConfigMap", name: "shared", key: "URL" } as const
-  const staged: Schemas.Change[] = [
-    {
-      op: "env",
-      workload,
-      container: "app",
-      changes: [{ name: "URL", op: "set", valueFrom: { configMapName: "shared", key: "URL" } }],
-    },
-  ]
-  const rows = (known?: string) =>
-    startRows({
-      entries: [],
-      valueOf: () => known,
-      staged,
-      workload,
-      fallback: "app",
-      newRow: (container) => ({ id: "new", container, name: "", value: "", removed: false }),
-    })
-  expect(rows("https://x").map((r) => [r.value, r.hidden, r.from])).toEqual([
-    ["https://x", false, shared],
-  ])
-  expect(keyEditsOf(rows("https://x"))).toEqual([])
-  expect(rows(undefined).map((r) => r.hidden)).toEqual([true])
-  expect(keyEditsOf(rows(undefined))).toEqual([])
-  expect(changesOf(rows("https://x"))).toEqual([
+test("a reference staged elsewhere stays a reference and writes nothing", () => {
+  const rows = startRows({
+    entries: [],
+    staged: [
+      {
+        op: "env",
+        workload,
+        container: "app",
+        changes: [{ name: "URL", op: "set", valueFrom: { configMapName: "shared", key: "URL" } }],
+      },
+    ],
+    workload,
+    fallback: "app",
+    newRow: (container) => ({ id: "new", container, name: "", value: "", removed: false }),
+  })
+  expect(keyEditsOf(rows)).toEqual([])
+  expect(changesOf(rows)).toEqual([
     {
       container: "app",
       changes: [{ name: "URL", op: "set", valueFrom: { configMapName: "shared", key: "URL" } }],
@@ -288,24 +229,59 @@ describe("the key a variable moves into", () => {
     expect(moveTarget(" web-env ", "TOKEN", true).ref).toEqual(token)
   })
 
+  test("is not a key another variable reads or another edit writes", () => {
+    expect(moveTarget("web-env", "TOKEN", false, [token])).toMatchObject({
+      ref: undefined,
+      keyTaken: true,
+    })
+    expect(moveTarget("web-env", "OTHER", false, [token]).ref).toEqual({ ...token, key: "OTHER" })
+  })
+
   test("needs a valid name for a new Secret and a valid key", () => {
     expect(moveTarget("Web_Env", "TOKEN", true)).toMatchObject({ ref: undefined, badName: true })
     expect(moveTarget("web-env", "A B", false)).toMatchObject({ ref: undefined, badKey: true })
   })
 })
 
-test("rows that read the same key share one value", () => {
-  const a = ref("A", token)
-  const b = ref("B", token)
-  const rows = changeRow([a, b, env("C", "c")], { ...a, value: "first", hidden: false })
-  expect(rows.map((r) => [r.name, r.value, r.hidden])).toEqual([
-    ["A", "first", false],
-    ["B", "first", false],
-    ["C", "c", undefined],
+describe("a move", () => {
+  test("marks the row to write its value into the key", () => {
+    expect(moveRow([env("TOKEN", "t")], "TOKEN", token, () => undefined)).toEqual([
+      { ...env("TOKEN", "t"), from: token, moved: true },
+    ])
+  })
+
+  test("back takes the key's value, or the value that was moving", () => {
+    const back = (row: EnvRow) => moveRow([row], "TOKEN", undefined, () => "stored")[0]?.value
+    expect(back(ref("TOKEN", token))).toBe("stored")
+    expect(back({ ...env("TOKEN", "t"), from: token, moved: true })).toBe("t")
+  })
+})
+
+test("the keys a move must not write are those read, staged or seen", () => {
+  const keys = takenKeysOf({
+    rows: [ref("A", token), { ...ref("B", { ...token, key: "B" }), removed: true }],
+    imports: [
+      {
+        source: { kind: "Secret", name: "shared" },
+        keys: ["X"],
+      } as Schemas.ImportedEnv,
+    ],
+    draft: {
+      changes: [
+        {
+          op: "data",
+          kind: "ConfigMap",
+          name: "cfg",
+          changes: [{ key: "Y", op: "set", value: "" }],
+        },
+      ],
+    },
+    revealed: { "web-env": { values: { Z: {} } } },
+  })
+  expect(keys).toEqual([
+    token,
+    { kind: "Secret", name: "shared", key: "X" },
+    { kind: "ConfigMap", name: "cfg", key: "Y" },
+    { ...token, key: "Z" },
   ])
-  expect(keyEditsOf(rows)).toEqual([
-    { kind: "Secret", name: "web-env", changes: [{ key: "TOKEN", op: "set", value: "first" }] },
-  ])
-  const moved = changeRow([a, env("C", "c")], { ...env("C", "c"), from: token })
-  expect(moved.map((r) => r.value)).toEqual(["c", "c"])
 })

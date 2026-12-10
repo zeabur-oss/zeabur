@@ -76,18 +76,18 @@ import {
   removedFromEnv,
   toDotenv,
   type EnvRow,
+  type KeyRef,
   type RowProblem,
 } from "@/model/env-edit"
 import { importedKeys, overriddenBy, type ImportedKey } from "@/model/imported-keys"
 import { isLongList } from "@/model/lists"
 import {
-  changeRow,
   keyChanges,
   keyRefOf,
-  keysOf,
+  moveRow,
+  rowValue,
   startRows,
-  withHidden,
-  withRevealed,
+  takenKeysOf,
 } from "@/model/env-sources"
 import type { Gate } from "@/components/gate"
 import { MoveButton } from "@/routes/service/move-to-secret"
@@ -224,20 +224,16 @@ export function VariablesTab({
         ),
         [name]: { values: answer.values },
       }))
-      setRows((rows) => withRevealed(rows, name, answer.values))
     } catch (error) {
       setSecrets((previous) => ({ ...previous, [name]: { problem: toProblem(error) } }))
     }
   }
-  const hide = (name?: string) => {
+  const hide = (name: string) =>
     setSecrets((previous) => {
-      if (name === undefined) return {}
       const next = { ...previous }
       delete next[name]
       return next
     })
-    setRows((rows) => withHidden(rows, name))
-  }
   const refusedReveal = Object.entries(secrets).find(([, s]) => s.problem && isRefusal(s.problem))
   const listRefused = refused.some((u) => resourceOf(u) === "secrets")
   // Without the right to read Secrets, nothing offers to show their values.
@@ -337,10 +333,6 @@ export function VariablesTab({
   const startEditing = (add: boolean) => {
     const rows = startRows({
       entries: editable,
-      valueOf: (ref) =>
-        ref.kind === "Secret"
-          ? secrets[ref.name]?.values?.[ref.key]?.value
-          : configMaps.get(ref.name)?.[ref.key],
       staged: draft?.changes ?? [],
       workload,
       fallback: containers[0]?.name ?? "",
@@ -422,9 +414,14 @@ export function VariablesTab({
       })
     : undefined
   const knownSecrets = new Set([...projectSecrets, ...envSecrets])
-  const heldKeys = keyChanges(keyEditsOf(effective), (kind, name) =>
-    kind === "Secret" ? knownSecrets.has(name) : configMaps.has(name),
-  )
+  const takenKeys = takenKeysOf({
+    rows: effective,
+    imports: containers.flatMap((c) => c.importedEnv),
+    draft,
+    revealed: secrets,
+  })
+  const keyValue = keyValueOf(secrets, configMaps)
+  const heldKeys = keyChanges(keyEditsOf(effective), existsIn(knownSecrets, configMaps))
   const notes = [...new Set(disconnects.map((d) => d.database))].map(disconnectNote)
   useHold(
     "variables",
@@ -433,7 +430,7 @@ export function VariablesTab({
           changes: [...held, ...heldKeys],
           blocked,
           editing: true,
-          scope: { ops: ["env"], workload, keys: keysOf(keyEditsOf(effective)) },
+          scope: { ops: ["env"], workload },
           notes: notes.length > 0 ? notes : undefined,
         }
       : undefined,
@@ -792,7 +789,7 @@ export function VariablesTab({
                   size="icon-xs"
                   aria-label={t("vars.hideAll")}
                   title={t("vars.hideAll")}
-                  onClick={() => hide()}
+                  onClick={() => setSecrets({})}
                 >
                   <EyeSlashIcon aria-hidden="true" />
                 </Button>
@@ -861,26 +858,33 @@ export function VariablesTab({
                       containers={multi ? containers.map((c) => c.name) : undefined}
                       problem={problems.get(row.id)}
                       focus={focus === row.id}
+                      known={rowValue(row, keyValue)}
                       move={
                         <MoveButton
                           row={row}
                           secrets={projectSecrets}
                           suggested={`${service.name}-env`}
-                          onMove={(from) => setRows((rows) => changeRow(rows, { ...row, from }))}
+                          taken={takenKeys}
+                          known={rowValue(row, keyValue)}
+                          onMove={(from) =>
+                            setRows((rows) => moveRow(rows, row.id, from, keyValue))
+                          }
                         />
                       }
                       source={
                         row.from ? (
-                          <span className="truncate text-xs text-secondary" translate="no">
-                            {sourceWords(t, row.from)}
-                          </span>
+                          <RowSource
+                            from={row.from}
+                            onEdit={() => setEditor(row.from)}
+                            moved={row.moved}
+                          />
                         ) : null
                       }
                       reveal={row.from?.kind === "Secret" ? secretToggle(row.from.name) : null}
                       onChange={(next) =>
                         row.removed && !next.removed && row.was
                           ? keepRow(row.container, row.was.name)
-                          : setRows((rows) => changeRow(rows, next))
+                          : setRows((rows) => rows.map((r) => (r.id === row.id ? next : r)))
                       }
                       onDrop={() => setRows((rows) => rows.filter((r) => r.id !== row.id))}
                       onPaste={(event) => paste(row, event)}
@@ -1221,6 +1225,7 @@ function EditRow({
   containers,
   problem,
   focus,
+  known,
   move,
   source,
   reveal,
@@ -1233,11 +1238,13 @@ function EditRow({
   containers?: string[]
   problem?: RowProblem
   focus: boolean
+  /** The value of the key a read-only row reads, when known. */
+  known?: string
   /** Moves the row's value into a Secret key, and back. */
   move: ReactNode
   /** The key the row reads. */
   source: ReactNode
-  /** Shows the stored value of a hidden row. */
+  /** Shows the value of a Secret key the row reads. */
   reveal: ReactNode
   onChange: (row: EnvRow) => void
   onDrop: () => void
@@ -1288,6 +1295,7 @@ function EditRow({
       <ValueCell
         row={row}
         label={label}
+        known={known}
         move={move}
         source={source}
         reveal={reveal}
@@ -1662,11 +1670,12 @@ function ImportedKeyRow({ entry, unused }: { entry: ImportedKey; unused?: string
   )
 }
 
-/** A row's value: a hidden one shows as dots until a new value is typed over it. A row that reads
- * a key names it below. */
+/** A row's value, to edit. A row that reads a key shows the key's value, dots for a Secret's
+ * until shown, and names the key below with a link to edit it there. */
 function ValueCell({
   row,
   label,
+  known,
   move,
   source,
   reveal,
@@ -1674,28 +1683,78 @@ function ValueCell({
 }: {
   row: EnvRow
   label: string
+  known?: string
   move: ReactNode
   source: ReactNode
   reveal: ReactNode
   onChange: (row: EnvRow) => void
 }) {
   const t = useT()
+  const readOnly = row.from !== undefined && !row.moved
   return (
     <span className="col-span-2 -ml-2.25 flex min-w-0 flex-col gap-0.5 sm:col-span-1">
-      <span className="flex min-w-0 items-center gap-1">
-        <Input
-          size="sm"
-          mono
-          className="min-w-0 flex-1"
-          aria-label={t("vars.valueOf", label || t("vars.name"))}
-          placeholder={row.hidden ? "••••••••" : undefined}
-          value={row.value}
-          onChange={(event) => onChange({ ...row, value: event.target.value, hidden: false })}
-        />
-        {row.hidden ? reveal : null}
+      <span className="flex min-h-8 min-w-0 items-center gap-1">
+        {readOnly ? (
+          <span className="min-w-0 flex-1 truncate pl-2.25 font-mono text-xs" translate="no">
+            {known ?? "••••••••"}
+          </span>
+        ) : (
+          <Input
+            size="sm"
+            mono
+            className="min-w-0 flex-1"
+            aria-label={t("vars.valueOf", label || t("vars.name"))}
+            value={row.value}
+            onChange={(event) => onChange({ ...row, value: event.target.value })}
+          />
+        )}
+        {readOnly && known === undefined ? reveal : null}
         {move}
       </span>
       {source ? <span className="flex min-w-0 pl-1">{source}</span> : null}
+    </span>
+  )
+}
+
+/** Whether a Secret or ConfigMap of the project exists. */
+const existsIn =
+  (secrets: ReadonlySet<string>, configMaps: ReadonlyMap<string, unknown>) =>
+  (kind: KeyRef["kind"], name: string) =>
+    kind === "Secret" ? secrets.has(name) : configMaps.has(name)
+
+/** A key's value, when known: a Secret's once it is shown. */
+const keyValueOf =
+  (
+    secrets: Readonly<Record<string, SecretState>>,
+    configMaps: ReadonlyMap<string, Readonly<Record<string, string>> | null | undefined>,
+  ) =>
+  (ref: KeyRef) =>
+    ref.kind === "Secret"
+      ? secrets[ref.name]?.values?.[ref.key]?.value
+      : configMaps.get(ref.name)?.[ref.key]
+
+/** The key a row reads, with a link to edit it in its Secret or ConfigMap. */
+function RowSource({
+  from,
+  moved,
+  onEdit,
+}: {
+  from: KeyRef
+  /** Moving into the key here: there is nothing to edit there yet. */
+  moved?: boolean
+  onEdit: () => void
+}) {
+  const t = useT()
+  return (
+    <span className="flex min-w-0 items-center gap-2">
+      <span className="truncate text-xs text-secondary" translate="no">
+        {sourceWords(t, from)}
+      </span>
+      {moved ? null : (
+        <Button variant="link" size="xs" onClick={onEdit}>
+          {t(from.kind === "Secret" ? "vars.editInSecret" : "vars.editInConfig")}
+        </Button>
+      )}
     </span>
   )
 }

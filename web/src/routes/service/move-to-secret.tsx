@@ -2,7 +2,7 @@ import { useState } from "react"
 import LockSimpleIcon from "~icons/ph/lock-simple"
 import LockSimpleOpenIcon from "~icons/ph/lock-simple-open"
 
-import { useT } from "@/i18n"
+import { useT, type Translate } from "@/i18n"
 import type { EnvRow, KeyRef } from "@/model/env-edit"
 import { moveTarget } from "@/model/env-sources"
 import { Button } from "@zeabur-oss/design-system/components/button"
@@ -26,6 +26,8 @@ export function MoveButton({
   row,
   secrets,
   suggested,
+  taken,
+  known,
   onMove,
 }: {
   row: EnvRow
@@ -33,6 +35,10 @@ export function MoveButton({
   secrets: string[]
   /** The name offered for a new Secret. */
   suggested: string
+  /** Keys another variable reads or another edit writes. */
+  taken: readonly KeyRef[]
+  /** The value moving back, when known. */
+  known: string | undefined
   onMove: (from: KeyRef | undefined) => void
 }) {
   const t = useT()
@@ -45,15 +51,15 @@ export function MoveButton({
         variant="muted"
         size="icon-xs"
         aria-label={label}
-        disabled={row.hidden}
+        disabled={known === undefined}
         onClick={() => onMove(undefined)}
       >
         <LockSimpleIcon aria-hidden="true" />
       </Button>
     )
     return (
-      <Tooltip content={row.hidden ? t("vars.moveHidden") : label}>
-        {row.hidden ? <span tabIndex={0}>{button}</span> : button}
+      <Tooltip content={known === undefined ? t("vars.moveHidden") : label}>
+        {known === undefined ? <span tabIndex={0}>{button}</span> : button}
       </Tooltip>
     )
   }
@@ -70,6 +76,7 @@ export function MoveButton({
           variable={name}
           secrets={secrets}
           suggested={suggested}
+          taken={taken}
           onClose={() => setOpen(false)}
           onMove={(from) => {
             setOpen(false)
@@ -85,12 +92,14 @@ function MoveDialog({
   variable,
   secrets,
   suggested,
+  taken,
   onClose,
   onMove,
 }: {
   variable: string
   secrets: string[]
   suggested: string
+  taken: readonly KeyRef[]
   onClose: () => void
   onMove: (from: KeyRef) => void
 }) {
@@ -100,8 +109,8 @@ function MoveDialog({
   const [key, setKey] = useState(variable)
   const [tried, setTried] = useState(false)
   const isNew = choice === NEW
-  const target = moveTarget(isNew ? fresh : choice, key, isNew)
-  const shown = tried ? target : { badName: false, badKey: false }
+  const target = moveTarget(isNew ? fresh : choice, key, isNew, taken)
+  const shown = tried ? target : { badName: false, badKey: false, keyTaken: false }
   return (
     <Dialog open onOpenChange={(next) => (next ? undefined : onClose())}>
       <DialogContent>
@@ -144,7 +153,7 @@ function MoveDialog({
               label={t("vars.moveKey")}
               value={key}
               onChange={setKey}
-              error={shown.badKey ? t("vars.badKey") : undefined}
+              error={keyError(t, shown)}
             />
           </form>
         </DialogBody>
@@ -186,3 +195,6 @@ function Field({
     </label>
   )
 }
+
+const keyError = (t: Translate, shown: { badKey: boolean; keyTaken: boolean }) =>
+  shown.badKey ? t("vars.badKey") : shown.keyTaken ? t("vars.keyTaken") : undefined

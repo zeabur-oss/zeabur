@@ -1,5 +1,5 @@
-// The Variables tab's editor: the variables set directly on a service's containers, and those
-// in the service's own Secret, as rows to edit, add, remove and move between the two.
+// The Variables tab's editor: the containers' `env` entries as rows to edit, add and remove. A
+// row's value can move into a Secret key and back; a row that reads a key is read-only here.
 import type { Schemas } from "@/api/client"
 
 /** A key of a Secret or ConfigMap that a variable reads (`valueFrom`). */
@@ -16,19 +16,16 @@ export interface EnvRow {
   id: string
   container: string
   name: string
-  /** The value, or the referenced key's value. */
+  /** The value in `env`, or the value a moved row writes into its key. A row that reads a key
+   * holds none: it is read-only here and edited in its Secret or ConfigMap. */
   value: string
-  /** As in the cluster; absent for an added row. `value` is absent while a referenced Secret
-   * key's value is unknown. */
+  /** As in the cluster; absent for an added row. */
   was?: { name: string; value?: string; from?: KeyRef }
   removed: boolean
-  /** Where the value is kept instead of in `env`. */
+  /** The key the variable reads (`valueFrom`) instead of a value in `env`. */
   from?: KeyRef
-  /** The referenced key's value is not known here: it keeps the stored one until a new one is
-   * typed. */
-  hidden?: boolean
-  /** What the key holds, when known. A row that shows it writes nothing to the key. */
-  stored?: { from: KeyRef; value: string }
+  /** Moved into `from` here: saving writes `value` into that key. */
+  moved?: boolean
 }
 
 export type RowState = "same" | "changed" | "added" | "removed"
@@ -38,7 +35,7 @@ export type RowProblem = "empty" | "invalid" | "duplicate" | "taken"
 /** Kubernetes also accepts dots and dashes, which a shell cannot read. */
 const nameRule = /^[-._a-zA-Z][-._a-zA-Z0-9]*$/
 
-const valueChanged = (row: EnvRow) => !row.hidden && row.value !== row.was?.value
+const valueChanged = (row: EnvRow) => !row.from && row.value !== row.was?.value
 
 export function rowState(row: EnvRow): RowState {
   if (!row.was) return "added"
@@ -111,7 +108,7 @@ export function changesOf(
         (!row.was ||
           row.name.trim() !== row.was.name ||
           !sameRef(row.from, row.was.from) ||
-          (!row.from && valueChanged(row))),
+          valueChanged(row)),
     )
     const setNames = new Set(sets.map((row) => row.name.trim()))
     const removes = mine.flatMap((row) =>
@@ -127,8 +124,8 @@ export function changesOf(
   })
 }
 
-/** The keys to write, by object: a row moved into a key, or a referenced key given a new
- * value. A removed or moved-out row leaves its key in place. */
+/** The keys to write, by object: the value of each row moved into a key. A removed or
+ * moved-back row leaves its key in place. */
 export function keyEditsOf(
   rows: readonly EnvRow[],
 ): { kind: KeyRef["kind"]; name: string; changes: Schemas.DataEdit[] }[] {
@@ -138,14 +135,10 @@ export function keyEditsOf(
   >()
   for (const row of rows) {
     const from = row.from
-    if (!from || !live(row) || row.hidden) continue
-    if (row.stored && sameRef(row.stored.from, from) && row.stored.value === row.value) continue
+    if (!from || !row.moved || !live(row)) continue
     const id = `${from.kind}/${from.name}`
     const entry = byObject.get(id) ?? { kind: from.kind, name: from.name, changes: [] }
-    entry.changes = [
-      ...entry.changes.filter((edit) => edit.key !== from.key),
-      { key: from.key, op: "set", value: row.value },
-    ]
+    entry.changes.push({ key: from.key, op: "set", value: row.value })
     byObject.set(id, entry)
   }
   return [...byObject.values()]
@@ -263,7 +256,6 @@ export function fromDotenv(
         name: entry.name,
         value: entry.value,
         removed: false,
-        hidden: false,
       })
     } else
       added.push({
@@ -300,15 +292,19 @@ export function pasteInto(
     name: first.name,
     value: first.value,
     removed: false,
-    hidden: false,
+    from: undefined,
+    moved: false,
   }
   const extra: EnvRow[] = []
   for (const entry of more) {
     const same = result.findIndex(
-      (row) => row.container === target.container && !row.removed && row.name.trim() === entry.name,
+      (row) =>
+        row.container === target.container &&
+        !row.removed &&
+        (!row.from || row.moved) &&
+        row.name.trim() === entry.name,
     )
-    if (same !== -1)
-      result[same] = { ...(result[same] as EnvRow), value: entry.value, hidden: false }
+    if (same !== -1) result[same] = { ...(result[same] as EnvRow), value: entry.value }
     else
       extra.push({
         id: newId(),

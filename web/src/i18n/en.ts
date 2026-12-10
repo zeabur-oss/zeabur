@@ -2295,7 +2295,10 @@ export const en = {
   "vars.moveNewName": "Name of the new secret",
   "vars.moveKey": "Key",
   "vars.moveConfirm": "Move",
-  "vars.moveHidden": "Show the value or type a new one first.",
+  "vars.moveHidden": "Show the value first.",
+  "vars.editInSecret": "Edit in the secret",
+  "vars.editInConfig": "Edit in the config file",
+  "vars.keyTaken": "Another variable or change already uses this key. Choose another key.",
   "vars.badSecretName":
     "Use lowercase letters, digits, hyphens and dots, and start and end with a letter or digit.",
   "vars.badKey": "Use letters, digits, hyphens, underscores and dots.",

@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test"
 
 import type { Schemas } from "@/api/client"
-import { covers, withoutKeys } from "@/components/plan/draft"
+import { covers } from "@/components/plan/draft"
 
 const api = { kind: "Deployment", name: "api" } as Schemas.WorkloadRef
 const web = { kind: "Deployment", name: "web" } as Schemas.WorkloadRef
@@ -26,29 +26,6 @@ describe("held edits", () => {
     })
     expect(covers(scope, probe("liveness"))).toBe(true)
     expect(covers(scope, probe("readiness"))).toBe(false)
-  })
-
-  test("the variables form stands in only for the keys its rows read", () => {
-    const staged: Schemas.Change[] = [
-      {
-        op: "data",
-        kind: "Secret",
-        name: "shared",
-        changes: [
-          { key: "TOKEN", op: "set", value: "staged" },
-          { key: "OTHER", op: "set", value: "kept" },
-        ],
-      },
-      { op: "data", kind: "Secret", name: "mine", changes: [{ key: "A", op: "remove" }] },
-    ]
-    expect(withoutKeys(staged, new Set(["Secret/shared/TOKEN", "Secret/mine/A"]))).toEqual([
-      {
-        op: "data",
-        kind: "Secret",
-        name: "shared",
-        changes: [{ key: "OTHER", op: "set", value: "kept" }],
-      },
-    ])
   })
 
   test("a claim's growth has no workload and is covered by its op", () => {
