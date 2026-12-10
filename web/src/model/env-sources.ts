@@ -102,6 +102,10 @@ const secretName = /^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9]
 /** A Secret or ConfigMap key. */
 const keyName = /^[-._a-zA-Z0-9]+$/
 
+/** Whether Kubernetes reads `value` differently in `env` and in a Secret: it expands `$(NAME)`
+ * and turns `$$` into `$` only in a plain `env` value, so such a value can't move either way. */
+export const expands = (value: string) => /\$[($]/.test(value)
+
 /** The key a variable moves into, or what is wrong with the name of a new Secret or the key.
  * A key in `taken`, which another variable reads or another edit writes, is refused, so a key
  * gets one value. */

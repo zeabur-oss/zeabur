@@ -2296,6 +2296,8 @@ export const en = {
   "vars.moveKey": "Key",
   "vars.moveConfirm": "Move",
   "vars.moveHidden": "Show the value first.",
+  "vars.moveExpands":
+    "Kubernetes expands $(…) and $$ only in a plain variable, so this value can't move.",
   "vars.editInSecret": "Edit in the secret",
   "vars.editInConfig": "Edit in the config file",
   "vars.keyTaken": "Another variable or change already uses this key. Choose another key.",

@@ -2099,6 +2099,7 @@ export const zhCN: Messages = {
   "vars.moveKey": "键",
   "vars.moveConfirm": "移过去",
   "vars.moveHidden": "请先显示值。",
+  "vars.moveExpands": "Kubernetes 只会展开普通变量里的 $(…) 和 $$，所以这个值不能移动。",
   "vars.editInSecret": "到机密变量修改",
   "vars.editInConfig": "到配置文件修改",
   "vars.keyTaken": "已经有其他变量或变更使用了这个键，请换一个。",

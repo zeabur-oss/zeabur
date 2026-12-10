@@ -4,7 +4,7 @@ import LockSimpleOpenIcon from "~icons/ph/lock-simple-open"
 
 import { useT, type Translate } from "@/i18n"
 import type { EnvRow, KeyRef } from "@/model/env-edit"
-import { moveTarget } from "@/model/env-sources"
+import { expands, moveTarget } from "@/model/env-sources"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import {
   Dialog,
@@ -44,32 +44,25 @@ export function MoveButton({
   const t = useT()
   const [open, setOpen] = useState(false)
   const name = row.name.trim() || row.was?.name || ""
-  if (row.from) {
-    const label = t("vars.moveBack", name)
-    const button = (
-      <Button
-        variant="muted"
-        size="icon-xs"
-        aria-label={label}
-        disabled={known === undefined}
-        onClick={() => onMove(undefined)}
-      >
-        <LockSimpleIcon aria-hidden="true" />
-      </Button>
-    )
-    return (
-      <Tooltip content={known === undefined ? t("vars.moveHidden") : label}>
-        {known === undefined ? <span tabIndex={0}>{button}</span> : button}
-      </Tooltip>
-    )
-  }
-  const label = t("vars.moveToSecret", name)
+  const value = row.from ? known : row.value
+  const blocked =
+    value === undefined ? t("vars.moveHidden") : expands(value) ? t("vars.moveExpands") : undefined
+  const label = row.from ? t("vars.moveBack", name) : t("vars.moveToSecret", name)
+  const button = (
+    <Button
+      variant="muted"
+      size="icon-xs"
+      aria-label={label}
+      disabled={blocked !== undefined}
+      onClick={() => (row.from ? onMove(undefined) : setOpen(true))}
+    >
+      {row.from ? <LockSimpleIcon aria-hidden="true" /> : <LockSimpleOpenIcon aria-hidden="true" />}
+    </Button>
+  )
   return (
     <>
-      <Tooltip content={label}>
-        <Button variant="muted" size="icon-xs" aria-label={label} onClick={() => setOpen(true)}>
-          <LockSimpleOpenIcon aria-hidden="true" />
-        </Button>
+      <Tooltip content={blocked ?? label}>
+        {blocked ? <span tabIndex={0}>{button}</span> : button}
       </Tooltip>
       {open ? (
         <MoveDialog

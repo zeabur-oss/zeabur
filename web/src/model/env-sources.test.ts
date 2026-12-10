@@ -12,7 +12,14 @@ import {
   type EnvRow,
   type KeyRef,
 } from "@/model/env-edit"
-import { keyChanges, moveRow, moveTarget, startRows, takenKeysOf } from "@/model/env-sources"
+import {
+  expands,
+  keyChanges,
+  moveRow,
+  moveTarget,
+  startRows,
+  takenKeysOf,
+} from "@/model/env-sources"
 import { overriddenBy } from "@/model/imported-keys"
 
 const workload = { kind: "Deployment", name: "web" } as const
@@ -220,6 +227,18 @@ describe("which source a variable comes from", () => {
     expect(overriddenBy("B", 0, new Set(), imports)).toEqual({ source: "second" })
     expect(overriddenBy("B", 1, new Set(), imports)).toBeUndefined()
     expect(overriddenBy("A", 0, new Set(), imports)).toBeUndefined()
+  })
+})
+
+describe("a value Kubernetes reads differently in env and in a Secret", () => {
+  test("a value that expands another variable or escapes a dollar can't move", () => {
+    expect(expands("https://$(HOST)/api")).toBe(true)
+    expect(expands("price: $$5")).toBe(true)
+  })
+
+  test("a value with a plain dollar sign means the same in both places", () => {
+    expect(expands("pa$word")).toBe(false)
+    expect(expands("$HOME and ${HOME}")).toBe(false)
   })
 })
 

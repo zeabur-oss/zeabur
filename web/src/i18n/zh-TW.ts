@@ -2110,6 +2110,7 @@ export const zhTW: Messages = {
   "vars.moveKey": "鍵",
   "vars.moveConfirm": "移過去",
   "vars.moveHidden": "請先顯示值。",
+  "vars.moveExpands": "Kubernetes 只會展開一般變數裡的 $(…) 和 $$，所以這個值不能移動。",
   "vars.editInSecret": "到機密變數修改",
   "vars.editInConfig": "到設定檔修改",
   "vars.keyTaken": "已經有其他變數或變更用了這個鍵，請換一個。",
