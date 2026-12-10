@@ -46,7 +46,6 @@ Zeabur 開源版會讀取映像檔宣告的連接埠。確認**連接埠**和應
 | **環境變數** | 每行一個 `KEY=value`。應用程式靠 `PORT` 決定監聽位置時，在這裡自己加上 `PORT`。 |
 | **把值放在 Secret** `<名稱>-env` | 預設開啟，變數的值存進這個機密變數。沒有建立機密變數的權限時，變數會直接寫在 Deployment 裡，也不能使用私有 registry。這時不要在這裡填密碼。 |
 | **磁碟區** | 開啟後填入**掛載路徑**，例如 `/data`，以及**磁碟區大小**，例如 `5Gi`。建立的是新的空白磁碟區。 |
-| **規格** | 選擇**小**、**中**或**大**，欄位下方會列出 CPU 保留量、記憶體保留量與上限。 |
 | **副本數** | 可選 1 到 20，掛載磁碟區時固定為 1。 |
 | **私有 registry** | 開啟後填入 **Registry**、**帳號**、**密碼**，例如 registry 主機 `ghcr.io`。Zeabur 開源版會建立下載映像檔用的機密變數。 |
 | **安全性** | Zeabur 開源版讀取映像檔的 `User`：數字 UID 不是 0（例如 `101`、`1000:1000`）時選**嚴格**；沒有指定使用者，或指定 `root`、`0`、`nginx` 這類使用者名稱時選**相容**。表單會說明原因，建立前仍能切換。 |
@@ -90,7 +89,7 @@ kubectl -n shop rollout status deployment/web
 
 ## 用 kubectl 做同樣的事
 
-表單建立的是一般的 Kubernetes 物件，沒有 Zeabur 開源版專屬的欄位。把下面的 YAML 存成 `web.yaml`，用 `kubectl -n shop apply -f web.yaml` 套用，結果和表單選**嚴格**、**小**規格、開啟公開網域相同：
+表單建立的是一般的 Kubernetes 物件，沒有 Zeabur 開源版專屬的欄位。把下面的 YAML 存成 `web.yaml`，用 `kubectl -n shop apply -f web.yaml` 套用，結果和表單選**嚴格**、開啟公開網域相同：
 
 ```yaml
 apiVersion: v1
@@ -134,7 +133,7 @@ spec:
                 name: web-env
           resources:
             requests:
-              cpu: 100m
+              cpu: 20m
               memory: 128Mi
             limits:
               memory: 256Mi
@@ -188,7 +187,7 @@ spec:
 和表單選項的對應：
 
 - **相容**：Pod 的 `securityContext` 只留 `seccompProfile`，容器的 `securityContext` 只留 `allowPrivilegeEscalation: false`。
-- **中**、**大**規格：CPU 和記憶體保留量分別是 `250m`／`256Mi`（上限 `512Mi`）和 `500m`／`512Mi`（上限 `1Gi`）。
+- CPU 與記憶體：新服務一律從 `20m`／`128Mi`（上限 `256Mi`）開始，之後到**設定** → **運算資源**調整。
 - 沒有憑證簽發者時，Ingress 不帶 annotation 和 `tls`。`letsencrypt` 換成叢集實際的 ClusterIssuer 名稱，用 `kubectl get clusterissuer` 查看。
 - 多個連接埠：Service 的第一個連接埠叫 `http`，其他叫 `port-<號碼>`。
 - **把值放在 Secret** 關閉時，變數改寫在容器的 `env`，不建立 `web-env`。

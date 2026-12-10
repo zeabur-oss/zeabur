@@ -312,13 +312,6 @@ export const gitRepositoryQuery = (url: string) =>
     staleTime: Infinity,
   })
 
-/** What each size of a new service reserves and may use, as the plan writes it. */
-export const serviceSizesQuery = queryOptions({
-  queryKey: ["service-sizes"],
-  queryFn: async ({ signal }) => await zeabur.listServiceSizes({ signal }),
-  staleTime: Infinity,
-})
-
 /** The Zeabur Catalog release Zeabur reads its components from. */
 export const catalogQuery = queryOptions({
   queryKey: ["cluster", "catalog"],

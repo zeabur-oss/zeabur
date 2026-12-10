@@ -378,7 +378,6 @@ async fn create_service(
         port: target.port,
         host: None,
         variables: Vec::new(),
-        size: None,
         security: None,
         build: BuildInput {
             source: BuildSource::Upload {

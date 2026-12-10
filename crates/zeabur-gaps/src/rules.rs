@@ -13,6 +13,7 @@ use zeabur_model::kernel::names::GatewayRef;
 use zeabur_model::{
     Citation, Container, Fix, FixKind, FixValues, Gap, HttpRouteExt, Message, ObjectReference,
     ParentKey, PodSecurityLevel, Project, Service, Severity, WorkloadKind, WorkloadRef, accepted,
+    starting,
 };
 
 /// What a rule may look at.
@@ -105,14 +106,9 @@ pub(crate) fn container_plan(template: &str, service: &Service, values: Option<F
     }
 }
 
-/// Starting values for a container that sets none: small enough for a 2 GB node, a memory limit
-/// at twice the request. The person sees them in the plan before anything is written.
-const STARTING_CPU: &str = "20m";
-const STARTING_MEMORY: &str = "128Mi";
-const STARTING_MEMORY_LIMIT: &str = "256Mi";
-
-/// The container's requests and limits, with the starting values where it sets none. The CPU
-/// limit stays unset when the container sets none.
+/// The container's requests and limits, with [`starting`] values where it sets none. The CPU
+/// limit stays unset when the container sets none. The person sees them in the plan before
+/// anything is written.
 fn starting_resources(container: &Container) -> FixValues {
     let set = container.resources.clone().unwrap_or_default();
     let or = |value: Option<&str>, start: &str| Some(value.unwrap_or(start).to_owned());
@@ -125,14 +121,14 @@ fn starting_resources(container: &Container) -> FixValues {
     FixValues::Resources {
         container: container.name.clone(),
         requests: amounts([
-            ("cpu", or(set.requests.get("cpu"), STARTING_CPU)),
-            ("memory", or(set.requests.get("memory"), STARTING_MEMORY)),
+            ("cpu", or(set.requests.get("cpu"), starting::CPU)),
+            ("memory", or(set.requests.get("memory"), starting::MEMORY)),
         ]),
         limits: amounts([
             ("cpu", set.limits.get("cpu").map(str::to_owned)),
             (
                 "memory",
-                or(set.limits.get("memory"), STARTING_MEMORY_LIMIT),
+                or(set.limits.get("memory"), starting::MEMORY_LIMIT),
             ),
         ]),
     }

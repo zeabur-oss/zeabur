@@ -1000,19 +1000,6 @@ impl BuildMethod {
     }
 }
 
-/// How much a new service asks for.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-#[serde(rename_all = "camelCase")]
-pub enum ServiceSize {
-    /// 20m CPU and 128Mi memory, at most 256Mi.
-    Small,
-    /// 250m CPU and 256Mi memory, at most 512Mi.
-    Medium,
-    /// 500m CPU and 512Mi memory, at most 1Gi.
-    Large,
-}
-
 /// A variable and its value.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]

@@ -13,10 +13,10 @@ import { parseQuantity } from "@/lib/amount"
 import { PlanDrawer } from "@/components/plan/plan-drawer"
 import { PortNoteHint, useImageInspection } from "@/components/add/image-port"
 import { Note, PortField, PublicUrlFields, Toggle } from "@/components/add/built-service"
-import { ImageSizeField } from "@/components/add/image-size"
 import { usePlanStep } from "@/components/plan/planner"
 import { SecurityProfileField } from "@/components/security-profile"
-import { growthWords, useStorage } from "@/components/storage-class"
+import { growthWords, newDiskSize, useStorage } from "@/components/storage-class"
+import { useTyped } from "@/lib/typed"
 import { useT } from "@/i18n"
 import { createdYaml, handOff } from "@/lib/adding"
 import { serviceLink } from "@/lib/place"
@@ -63,11 +63,11 @@ interface Extras {
   password: string
 }
 
-const newExtras = (): Extras => ({
+const newExtras = (volumeSize: string): Extras => ({
   env: "",
   volume: false,
   mountPath: "/data",
-  volumeSize: "1Gi",
+  volumeSize,
   registry: false,
   server: "",
   username: "",
@@ -84,13 +84,12 @@ export function ImageDrawer({ project, onClose }: { project: string; onClose: ()
   const options = imageOptions(rightsOf(useQuery(creatableQuery(project)).data))
   const taken = useTakenNames(project)
   const [form, setForm] = useState<ImageService>(newImageService)
-  const [extras, setExtras] = useState<Extras>(newExtras)
+  const [extras, more] = useTyped(newExtras(newDiskSize(storage)))
   const [named, setNamed] = useState(false)
   const [hosted, setHosted] = useState(false)
   const [tried, setTried] = useState(false)
   const [moreShown, setMoreShown] = useState(false)
   const set = (patch: Partial<ImageService>) => setForm((f) => ({ ...f, ...patch }))
-  const more = (patch: Partial<Extras>) => setExtras((e) => ({ ...e, ...patch }))
 
   const name = named ? form.name : form.image.trim() ? nameFromImage(form.image, taken) : ""
   const [typedPort, setTypedPort] = useState<string>()
@@ -261,7 +260,6 @@ export function ImageDrawer({ project, onClose }: { project: string; onClose: ()
           error={shown(problems.host, () => t(`add.problem.host.${problems.host ?? "empty"}`))}
         />
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <ImageSizeField size={form.size} onSize={(size) => set({ size })} />
           <FormField label={t("add.replicas")} hint={volume ? t("add.replicasFixed") : undefined}>
             <Select
               size="sm"

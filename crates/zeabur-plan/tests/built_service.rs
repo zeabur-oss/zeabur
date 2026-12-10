@@ -25,7 +25,7 @@ mod tests {
     use zeabur_plan::{
         BuildInput, BuildMethod, BuildOptionsChange, BuildSource, BuiltServiceChange, Change,
         ClusterFacts, FILLED_AT_APPLY, Fetched, Fill, GitAccess, Input, NameValue, Plan, PlanError,
-        PlanRequest, PlanSettings, Reads, ServedKind, ServiceSize, SetBuildChange, Write, plan,
+        PlanRequest, PlanSettings, Reads, ServedKind, SetBuildChange, Write, plan,
     };
 
     /// The CRDs of the pinned Zeabur Builder, with the release they come from on the first line.
@@ -300,7 +300,6 @@ mod tests {
             port: None,
             host: None,
             variables: Vec::new(),
-            size: None,
             security: None,
             build: upload("up-1"),
         }
@@ -496,7 +495,6 @@ mod tests {
         docker.build.dockerfile = Some("docker/Dockerfile.prod".to_owned());
         assert!(!strict(docker.clone()));
         docker.security = Some(PodSecurityLevel::Restricted);
-        docker.size = Some(ServiceSize::Large);
         assert!(strict(docker.clone()));
         let build = created(&planned(docker, Some("zot:5000"), None).unwrap(), "Build").unwrap();
         assert_eq!(

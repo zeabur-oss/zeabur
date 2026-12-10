@@ -53,6 +53,8 @@ import { Card, CardRow, SectionLabel } from "@zeabur-oss/design-system/component
 import { Label } from "@zeabur-oss/design-system/components/label"
 import { Switch } from "@zeabur-oss/design-system/components/switch"
 import { providerState, type ProviderState } from "@/lib/status"
+import { newObjectStorage } from "@/model/object-storage"
+import type { AppTemplate } from "@/model/app-templates"
 
 type Finding = ComposeService["findings"][number]
 type Offer = ReturnType<typeof managedOffer>
@@ -75,6 +77,7 @@ function useComposeContext(project: string) {
   const states = providerStates(
     operators,
     store,
+    templates,
     (engine) =>
       missingTemplate(engine, templates) ||
       unfinishedRequirement(engine, templates, installations) !== undefined,
@@ -83,16 +86,19 @@ function useComposeContext(project: string) {
 }
 
 /** Each engine the project can make, and whether its operator is ready. An engine made from a
- * template is offered once Zeabur has the template and its component is fully installed. */
-function providerStates(
+ * template is offered once Zeabur has the template and its component is fully installed; object
+ * storage once Zeabur has the SeaweedFS template, whose disk size a new store starts from. */
+export function providerStates(
   operators: Parameters<typeof creatable>[0],
   store: { error?: Parameters<typeof providerState>[0] } | undefined,
+  templates: AppTemplate[],
   blocked: (engine: Engine) => boolean,
 ) {
   const states: Partial<Record<Managed, ProviderState>> = {}
   for (const o of creatable(operators))
     if (!blocked(o.engine)) states[o.engine] = providerState(o.error)
-  if (store) states.objectStorage = providerState(store.error)
+  if (store && newObjectStorage(templates).storage)
+    states.objectStorage = providerState(store.error)
   return states
 }
 

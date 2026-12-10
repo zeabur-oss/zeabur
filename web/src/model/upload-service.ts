@@ -31,7 +31,6 @@ export const newUploadService = (): UploadService => ({
   publicUrl: true,
   host: "",
   variables: [],
-  size: "small",
   security: "restricted",
 })
 

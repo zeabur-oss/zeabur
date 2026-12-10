@@ -11,11 +11,11 @@
 mod tests {
     use serde_json::{Value, json};
     use zeabur_graph::Snapshot;
-    use zeabur_model::PodSecurityLevel;
+    use zeabur_model::{PodSecurityLevel, starting};
     use zeabur_plan::{
         Change, ClusterFacts, EnvValueFrom, HostPort, ImageServiceChange, Input, Plan, PlanError,
-        PlanRequest, PlanSettings, RegistryLogin, ServedKind, ServiceSize, ServiceVariable,
-        ServiceVolume, WaitFor, Write, plan,
+        PlanRequest, PlanSettings, RegistryLogin, ServedKind, ServiceVariable, ServiceVolume,
+        WaitFor, Write, plan,
     };
 
     fn kind(group: &str, kind: &str, plural: &str) -> ServedKind {
@@ -37,7 +37,6 @@ mod tests {
             variables: Vec::new(),
             secret_variables: true,
             volumes: Vec::new(),
-            size: ServiceSize::Small,
             replicas: 1,
             registry: None,
             security: PodSecurityLevel::Baseline,
@@ -109,15 +108,20 @@ mod tests {
         assert!(created(&plan, "Ingress").is_none());
     }
 
-    /// The Small size asks for 20m CPU and sets no CPU limit, so an idle service reserves little
-    /// and a busy one is not capped.
+    /// A new service starts from the starting values and sets no CPU limit, so an idle service
+    /// reserves little and a busy one is not capped.
     #[test]
-    fn the_small_size_starts_at_20m_cpu() {
+    fn a_new_service_starts_from_the_starting_values() {
         let plan = planned(service(), None).unwrap();
         let deployment = created(&plan, "Deployment").unwrap();
         let resources = &deployment["spec"]["template"]["spec"]["containers"][0]["resources"];
-        assert_eq!(resources["requests"]["cpu"], "20m");
-        assert!(resources["limits"]["cpu"].is_null());
+        assert_eq!(
+            *resources,
+            json!({
+                "requests": {"cpu": starting::CPU, "memory": starting::MEMORY},
+                "limits": {"memory": starting::MEMORY_LIMIT},
+            })
+        );
     }
 
     /// A port adds a Service, with the more ports after it, and a readiness probe; a host an

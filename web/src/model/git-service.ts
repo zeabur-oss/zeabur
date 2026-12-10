@@ -27,7 +27,7 @@ export type Access = "public" | "deployKey" | "token" | "githubApp"
 
 export interface GitService extends Pick<
   ImageService,
-  "name" | "port" | "publicUrl" | "host" | "size" | "security"
+  "name" | "port" | "publicUrl" | "host" | "security"
 > {
   variables: Schemas.NameValue[]
   url: string
@@ -83,7 +83,6 @@ export const newGitService = (): GitService => ({
   publicUrl: true,
   host: "",
   variables: [],
-  size: "small",
   security: "restricted",
 })
 
@@ -174,7 +173,6 @@ export type BuiltService = Pick<
   | "publicUrl"
   | "host"
   | "variables"
-  | "size"
   | "security"
   | "method"
   | "buildVariables"
@@ -250,7 +248,6 @@ export function builtServiceChange(
     ...(port ? { port: Number(port) } : {}),
     ...(port && form.publicUrl ? { host: form.host.trim() } : {}),
     variables: form.variables,
-    size: form.size,
     security: form.security,
     build: { ...build, buildVariables: form.buildVariables },
   }

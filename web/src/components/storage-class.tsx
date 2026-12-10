@@ -20,6 +20,9 @@ const CLASSES = "storageclasses.storage.k8s.io"
 
 export const useStorage = (project: string) => useQuery(storageQuery(project)).data
 
+/** The size a new disk starts at, once the project's storage is read. */
+export const newDiskSize = (storage: ProjectStorage | undefined) => storage?.newDiskSize ?? ""
+
 const classesRefused = (storage: ProjectStorage | undefined) =>
   storage?.errors.some((e) => resourceOf(e) === CLASSES) ?? false
 

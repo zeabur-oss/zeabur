@@ -4,10 +4,11 @@ import { useState } from "react"
 import WarningIcon from "~icons/ph/warning"
 
 import type { Schemas } from "@/api/client"
-import { objectStorageQuery } from "@/api/queries"
+import { objectStorageQuery, templatesQuery } from "@/api/queries"
 import { ConnectFields, useNewConnections } from "@/components/connect"
 import { NameField } from "@/components/form-field"
 import { parseQuantity } from "@/lib/amount"
+import { useTyped } from "@/lib/typed"
 import { useGate } from "@/components/gate"
 import { OpenButton } from "@/components/store-detail"
 import { PlanDrawer, ReviewFooter, ReviewForm } from "@/components/plan/plan-drawer"
@@ -22,7 +23,6 @@ import {
   createObjectStorage,
   newObjectStorage,
   pendingObjectStorage,
-  type NewObjectStorage,
   type ObjectStorage,
 } from "@/model/object-storage"
 import { chosenClass } from "@/model/storage"
@@ -133,12 +133,11 @@ export function NewObjectStorageDrawer({
   onClose: () => void
 }) {
   const t = useT()
-  const [form, setForm] = useState<NewObjectStorage>(newObjectStorage)
+  const [form, set] = useTyped(newObjectStorage(useQuery(templatesQuery).data?.items))
   const [bucket, setBucket] = useState("uploads")
   const [tried, setTried] = useState(false)
   const step = usePlanStep(project, onClose)
   const storage = useStorage(project)
-  const set = (patch: Partial<NewObjectStorage>) => setForm((f) => ({ ...f, ...patch }))
   const buckets = bucket ? [bucket] : []
   const full = { ...form, storage: form.storage.trim(), buckets }
   const connections = useNewConnections(project, pendingObjectStorage(full, project))

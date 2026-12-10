@@ -196,8 +196,16 @@ function bucketsOf(conversion: Conversion, store: ComposeService): string[] {
   return [...new Set([...own, ...named])].filter((b) => !bucketProblem(b, []))
 }
 
-function storeForm(conversion: Conversion, service: ComposeService): NewObjectStorage {
-  return { ...newObjectStorage(), name: service.name, buckets: bucketsOf(conversion, service) }
+function storeForm(
+  conversion: Conversion,
+  service: ComposeService,
+  templates: readonly AppTemplate[],
+): NewObjectStorage {
+  return {
+    ...newObjectStorage(templates),
+    name: service.name,
+    buckets: bucketsOf(conversion, service),
+  }
 }
 
 /** How a service an operator makes differs from its Compose service. */
@@ -217,7 +225,7 @@ function managedTarget(
   { project, nodes, templates }: Place,
 ) {
   if (engine === "objectStorage") {
-    const form = storeForm(conversion, service)
+    const form = storeForm(conversion, service, templates)
     const port = pendingObjectStorage(form, project).connection.port
     return { port, storage: form.storage, members: 1, version: undefined }
   }
@@ -265,7 +273,7 @@ export function composeChanges(
     const engine = service.counterpart ? ENGINE[service.counterpart] : undefined
     if (!engine || !choices.managed.has(service.name)) continue
     if (engine === "objectStorage") {
-      const form = storeForm(conversion, service)
+      const form = storeForm(conversion, service, context.templates)
       databases.set(service.name, {
         changes: createObjectStorage(form),
         connection: pendingObjectStorage(form, context.project),

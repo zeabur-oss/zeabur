@@ -63,18 +63,16 @@ export function Amount({
   return value ? amount(value, dimension) : fallback
 }
 
-/** The sentence under a size choice: what each instance reserves and may use. */
+/** What each member of a new database reserves and may use. */
 export function SizeDetail({
   resources,
 }: {
-  resources: { requests: { cpu: string; memory: string }; limits: { memory: string } }
+  resources: { requests: { cpu?: string; memory?: string }; limits: { memory?: string } }
 }) {
   const t = useT()
   const { amount } = useQuantityFormat()
-  return t(
-    "db.sizeDetail",
-    amount(resources.requests.cpu, "cpu"),
-    amount(resources.requests.memory, "bytes"),
-    amount(resources.limits.memory, "bytes"),
-  )
+  const { cpu, memory } = resources.requests
+  const limit = resources.limits.memory
+  if (!cpu || !memory || !limit) return null
+  return t("db.sizeDetail", amount(cpu, "cpu"), amount(memory, "bytes"), amount(limit, "bytes"))
 }

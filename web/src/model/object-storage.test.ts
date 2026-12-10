@@ -15,7 +15,7 @@ import {
   growObjectStorage,
   newObjectStorage,
 } from "@/model/object-storage"
-import { at, origin } from "@/test/fixtures"
+import { at, engineTemplates, origin } from "@/test/fixtures"
 
 type Made = { [key: string]: unknown }
 const isMade = (object: unknown): object is Made =>
@@ -25,7 +25,9 @@ const made = (changes: ReturnType<typeof createObjectStorage>) =>
 
 describe("object storage", () => {
   test("a new store is a Seaweed, one IAM user with full access, and its buckets", () => {
-    const objects = made(createObjectStorage({ ...newObjectStorage(), buckets: ["uploads"] }))
+    const objects = made(
+      createObjectStorage({ ...newObjectStorage(engineTemplates()), buckets: ["uploads"] }),
+    )
     expect(
       objects.map((o) => `${String(at(o, "kind"))}/${String(at(o, "metadata", "name"))}`),
     ).toEqual([
@@ -47,7 +49,9 @@ describe("object storage", () => {
   })
 
   test("every SeaweedFS server asks for CPU and memory and has a memory limit", () => {
-    const [seaweed] = made(createObjectStorage({ ...newObjectStorage(), storage: "20Gi" }))
+    const [seaweed] = made(
+      createObjectStorage({ ...newObjectStorage(engineTemplates()), storage: "20Gi" }),
+    )
     for (const part of ["master", "volume", "filer", "s3"]) {
       expect(at(seaweed, "spec", part, "requests", "cpu")).toBeString()
       expect(at(seaweed, "spec", part, "requests", "memory")).toBeString()
@@ -61,7 +65,7 @@ describe("object storage", () => {
     ["10Gi", 10 * 1024],
     ["10Ti", 10 * 1024 * 1024],
   ])("a %s store has volumes for many buckets within its disk", (storage, mib) => {
-    const [seaweed] = made(createObjectStorage({ ...newObjectStorage(), storage }))
+    const [seaweed] = made(createObjectStorage({ ...newObjectStorage(engineTemplates()), storage }))
     const size = Number(at(seaweed, "spec", "master", "volumeSizeLimitMB"))
     const count = Number(at(seaweed, "spec", "volume", "maxVolumeCounts"))
     expect(count).toBeGreaterThanOrEqual(7 * 10)

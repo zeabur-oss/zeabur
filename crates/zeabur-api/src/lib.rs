@@ -71,7 +71,6 @@ pub mod resources;
 mod role_yaml;
 pub mod rules;
 pub mod sealing;
-pub mod service_sizes;
 pub mod services;
 pub mod settings;
 pub mod timeline;
@@ -288,7 +287,6 @@ macro_rules! handlers {
             projects::source_upload::upload,
             projects::deploy_keys::host_keys,
             git::repository,
-            service_sizes::list,
             cluster::github_app::project,
             images::inspect,
             projects::compose::convert_compose,

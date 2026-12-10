@@ -6,7 +6,6 @@ import { useId, useState, type ReactNode } from "react"
 import CaretRightIcon from "~icons/ph/caret-right"
 
 import { buildsQuery, clusterQuery, creatableQuery } from "@/api/queries"
-import { ImageSizeField } from "@/components/add/image-size"
 import { SecurityProfileField } from "@/components/security-profile"
 import { useTakenNames } from "@/components/add/taken"
 import { FormField, TrimmedInput } from "@/components/form-field"
@@ -354,7 +353,7 @@ export function PublicUrlFields({
   )
 }
 
-/** "More settings": the directory, Dockerfile, variables, size and security. */
+/** "More settings": the directory, Dockerfile, variables and security. */
 export function MoreSection({
   built,
   problems,
@@ -402,9 +401,9 @@ export function MoreSection({
   )
 }
 
-type BuildFields = Pick<GitService, "directory" | "dockerfile" | "method" | "size">
+type BuildFields = Pick<GitService, "directory" | "dockerfile" | "method">
 
-/** The fields behind "More settings": where and how to build, variables, size and security. */
+/** The fields behind "More settings": where and how to build, variables and security. */
 function MoreFields({
   project,
   source = "git",
@@ -483,7 +482,6 @@ function MoreFields({
           onChange={(event) => onBuildEnv(event.target.value)}
         />
       </FormField>
-      <ImageSizeField size={form.size} onSize={(size) => set({ size })} />
       <SecurityProfileField project={project} built value={security} onChange={onSecurity} />
     </div>
   )

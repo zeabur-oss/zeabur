@@ -330,7 +330,6 @@ mod tests {
                 port: None,
                 host: None,
                 variables: Vec::new(),
-                size: None,
                 security: None,
                 build: BuildInput {
                     source: BuildSource::Git {

@@ -47,6 +47,7 @@ const storage: ProjectStorage = {
   id: "projects/shop/storage",
   classes: [longhorn, localPath],
   claims: [],
+  newDiskSize: "1Gi",
   errors: [],
 }
 

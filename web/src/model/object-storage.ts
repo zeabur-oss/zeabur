@@ -8,6 +8,7 @@ import type { Connectable } from "@/model/connect"
 import { fits } from "@/model/rules"
 import type { Event } from "@/model/service"
 import { parseQuantity } from "@/lib/amount"
+import type { AppTemplate } from "@/model/app-templates"
 
 export type ObjectStorage = Schemas.SeaweedObjectStorage
 export type Bucket = Schemas.SeaweedBucket
@@ -38,11 +39,14 @@ export interface NewObjectStorage {
   buckets: string[]
 }
 
-export const newObjectStorage = (): NewObjectStorage => ({
-  name: "files",
-  storage: "10Gi",
-  buckets: [],
-})
+/** A new store, with the disk of Zeabur Catalog's `seaweedfs` template; none without it. */
+export const newObjectStorage = (templates: readonly AppTemplate[] = []): NewObjectStorage => {
+  const input = templates
+    .find((t) => t.id === "seaweedfs")
+    ?.inputs.find((i) => i.name === "storage")
+  const storage = input?.schema.default
+  return { name: "files", storage: storage == null ? "" : String(storage), buckets: [] }
+}
 
 /** The IAM user Zeabur makes for services, and the name of each of its objects. */
 const userOf = (store: string) => `${store}-app`

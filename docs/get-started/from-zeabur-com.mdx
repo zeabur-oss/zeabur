@@ -103,13 +103,13 @@ Ask the user these before the inventory, in one message:
 
 - **SSH access.** A server that Zeabur manages for the user can have no stored SSH credential, and then `server exec` fails. Ask for the address, the user name and a key or password for each such server.
 - **Which services to move.** Include the suspended and stopped services, and ask for each one whether to move it. Create a stopped service in Zeabur OSS with 0 replicas, so it exists and doesn't run.
-- **Sizes you can't read.** If you can't read a service's memory use, for example because it is stopped, start with the Medium size. After the first run, read the real use with `kubectl top pod` and set the size from it.
+- **Sizes you can't read.** If you can't read a service's memory use, for example because it is stopped, start with a memory maximum of 512 MiB. After the first run, read the real use with `kubectl top pod` and set the amounts from it.
 
 ### Known limits
 
 - **The running digest.** The Zeabur CLI doesn't show the digest of the image that runs. Resolve the tag to a digest with `docker buildx imagetools inspect <image>:<tag>`, pin that digest, and tell the user it is the digest the tag has now.
 - **Builds need Keel.** Deploy from Git and Upload a folder both need Zeabur Builder and Keel. Install both before you create either kind of service.
-- **Memory.** A service made from an image gets the Small size by default, so its memory maximum is 256 MiB. A service that used more on Zeabur is stopped with `OOMKilled`. Set each service's memory maximum from the use you recorded, with some room, in `resources.limits.memory` of its YAML. To raise it later, use **Settings** → **Compute**, as [Service settings](../configure/service-settings.mdx) shows.
+- **Memory.** A service made from an image gets a memory maximum of 256 MiB by default. A service that used more on Zeabur is stopped with `OOMKilled`. Set each service's memory maximum from the use you recorded, with some room, in `resources.limits.memory` of its YAML. To raise it later, use **Settings** → **Compute**, as [Service settings](../configure/service-settings.mdx) shows.
 - **Prompts.** `variable list` and `domain list` ask which project to use. Pass `-i=false` and name the project and service with flags, so they don't wait for an answer.
 - **Output size.** `service exec` returns at most 3 MB. Write a dump to a file inside the service and read it in pieces smaller than 3 MB, or connect to the database from outside.
 - **SQLite.** Don't copy a SQLite file that an application has open. Make a logical copy with `sqlite3 app.db .dump > app.sql`, and restore it with `sqlite3 new.db < app.sql`.

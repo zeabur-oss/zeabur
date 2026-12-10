@@ -32,6 +32,7 @@ mod provenance;
 pub mod readiness;
 mod reload;
 mod source;
+pub mod starting;
 pub mod status;
 pub mod table;
 mod trace;
