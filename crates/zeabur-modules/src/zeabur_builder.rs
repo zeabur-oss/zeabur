@@ -137,7 +137,7 @@ pub struct ZeaburBuilderEnv {
     /// The name.
     pub name: String,
     /// The Secret the value comes from; none for a literal value.
-    pub secret: Option<String>,
+    pub secret_name: Option<String>,
     /// The key in that Secret.
     pub key: Option<String>,
 }
@@ -151,7 +151,7 @@ fn env(build: &Build) -> Vec<ZeaburBuilderEnv> {
             let from = e.value_from.as_ref().map(|v| &v.secret_key_ref);
             ZeaburBuilderEnv {
                 name: e.name.clone(),
-                secret: from.and_then(|r| filled(Some(&r.name))),
+                secret_name: from.and_then(|r| filled(Some(&r.name))),
                 key: from.and_then(|r| filled(Some(&r.key))),
             }
         })
@@ -742,12 +742,12 @@ mod tests {
             [
                 ZeaburBuilderEnv {
                     name: "NODE_ENV".to_owned(),
-                    secret: None,
+                    secret_name: None,
                     key: None
                 },
                 ZeaburBuilderEnv {
                     name: "NPM_TOKEN".to_owned(),
-                    secret: Some("web-build-env".to_owned()),
+                    secret_name: Some("web-build-env".to_owned()),
                     key: Some("NPM_TOKEN".to_owned()),
                 },
             ]

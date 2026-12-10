@@ -14,7 +14,7 @@
       "@svgr/core": "8.1.0",
       "@svgr/plugin-jsx": "8.1.0",
       "@tailwindcss/vite": "4.3.5",
-      "@tanstack/react-query": "5.105.0",
+      "@tanstack/react-query": "5.108.4",
       "@types/bun": "1.4.5",
       "@types/node": "26.6.11",
       "@types/react": "19.3.3",
@@ -37,7 +37,7 @@
     }
   },
   "dependencies": {
-    "@zeabur-oss/release": "github:zeabur-oss/.github#2bf12cf06696a0319677f99d8fd74a02b805f5de"
+    "@zeabur-oss/release": "github:zeabur-oss/.github#d0a0da9d56dee86beba7b02f933b47f80def9555"
   },
   "devDependencies": {
     "@types/bun": "catalog:"

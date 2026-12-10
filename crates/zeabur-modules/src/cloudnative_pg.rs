@@ -66,7 +66,8 @@ use zeabur_model::Status as ApiStatus;
 use zeabur_model::readiness::{self, Condition, GenericStatus, Reason, Status};
 
 use self::crd::{
-    Backup, BackupPhase, Cluster, ClusterSpec, ConditionStatus, ObjectStore, ScheduledBackup,
+    Backup, BackupPhase, Cluster, ClusterImageCatalogSpec, ClusterSpec, ConditionStatus,
+    ObjectStore, ScheduledBackup,
 };
 use crate::backups::{Findings, Outcome, Run, Schedule, Target, TargetKind, newest};
 use crate::databases::{
@@ -116,6 +117,15 @@ pub const CLUSTERS: Read = Read {
     version: "v1",
     resource: "clusters",
     kind: "Cluster",
+};
+
+/// `postgresql.cnpg.io/v1` `ClusterImageCatalog`, cluster-scoped; the CloudNativePG component has
+/// one.
+pub const CLUSTER_IMAGE_CATALOGS: Read = Read {
+    group: "postgresql.cnpg.io",
+    version: "v1",
+    resource: "clusterimagecatalogs",
+    kind: "ClusterImageCatalog",
 };
 
 /// `postgresql.cnpg.io/v1` `ScheduledBackup`, in the project's namespace.
@@ -374,7 +384,7 @@ fn store(read: &StoreRead<'_>, in_use: bool) -> Store {
         name: read.name().to_owned(),
         destination: filled(Some(&configuration.destination_path)),
         endpoint: filled(configuration.endpoint_url.as_ref()),
-        secret: configuration
+        secret_name: configuration
             .s3_credentials
             .as_ref()
             .and_then(|c| c.secret_access_key.as_ref())
@@ -396,7 +406,7 @@ fn app_user(name: &str, own: Option<&str>, username: &str, database: &str) -> Op
     own.is_none().then(|| AppUser {
         username: username.to_owned(),
         database: Some(database.to_owned()),
-        secret: format!("{name}-app"),
+        secret_name: format!("{name}-app"),
         password_key: "password".to_owned(),
     })
 }
@@ -491,7 +501,7 @@ pub fn database(
                 name: store_shown.clone(),
                 destination: None,
                 endpoint: None,
-                secret: None,
+                secret_name: None,
                 region: None,
                 retention: None,
                 in_use,
@@ -510,7 +520,13 @@ pub fn database(
         .and_then(databases::tag)
         .and_then(|t| t.split('-').next())
         .filter(|v| v.starts_with(|c: char| c.is_ascii_digit()))
-        .map(str::to_owned);
+        .map(str::to_owned)
+        .or_else(|| {
+            image
+                .is_none()
+                .then(|| spec.image_catalog_ref.as_ref().map(|r| r.major.to_string()))
+                .flatten()
+        });
     let application = application(spec);
     let own_secret = application.own_secret.clone();
     let app = app_user(
@@ -577,7 +593,7 @@ pub fn database(
             port: 5432,
             database: Some(application.database),
             username: Some(application.username),
-            secret: own_secret.unwrap_or_else(|| format!("{name}-app")),
+            secret_name: own_secret.unwrap_or_else(|| format!("{name}-app")),
             username_key: Some("username".to_owned()),
             password_key: "password".to_owned(),
             options: None,
@@ -772,6 +788,64 @@ fn all_findings(
     out
 }
 
+/// The kind of a cluster-wide image catalog in a `Cluster`'s `spec.imageCatalogRef`.
+const CLUSTER_IMAGE_CATALOG: &str = "ClusterImageCatalog";
+
+/// A `Cluster` that CloudNativePG restarts on a new image, one instance at a time.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Rollout {
+    /// Its namespace.
+    pub namespace: String,
+    /// Its name.
+    pub name: String,
+    /// How many instances it runs; one stops while it restarts.
+    pub members: i64,
+}
+
+/// The `Cluster`s that restart when the `ClusterImageCatalog` `catalog` goes from `now` to `next`.
+///
+/// These are the `Cluster`s among `clusters` that follow a major version whose image changes,
+/// sorted by namespace and name. CloudNativePG rolls a changed image out to each `Cluster` that
+/// names the catalog and that major [cnpg-image-catalog]. A `Cluster` that does not read is left
+/// out.
+///
+/// [cnpg-image-catalog]: https://github.com/cloudnative-pg/cloudnative-pg/blob/v1.30.1/docs/src/image_catalog.md
+#[must_use]
+#[expect(
+    clippy::disallowed_types,
+    reason = "takes the generic list (`crate::Reading::Objects`) and reads each as a Cluster"
+)]
+pub fn rollouts(
+    catalog: &str,
+    now: &ClusterImageCatalogSpec,
+    next: &ClusterImageCatalogSpec,
+    clusters: &[DynamicObject],
+) -> Vec<Rollout> {
+    let image = |spec: &ClusterImageCatalogSpec, major: i64| {
+        spec.images
+            .iter()
+            .find(|i| i.major == major)
+            .map(|i| i.image.clone())
+    };
+    let mut out: Vec<Rollout> = clusters
+        .iter()
+        .filter_map(|object| {
+            let cluster = try_parsed::<Cluster>(object).ok()?;
+            let followed = cluster.spec.image_catalog_ref.as_ref()?;
+            let changes = followed.kind == CLUSTER_IMAGE_CATALOG
+                && followed.name == catalog
+                && image(now, followed.major) != image(next, followed.major);
+            changes.then(|| Rollout {
+                namespace: object.metadata.namespace.clone().unwrap_or_default(),
+                name: object.metadata.name.clone().unwrap_or_default(),
+                members: cluster.spec.instances,
+            })
+        })
+        .collect();
+    out.sort();
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -843,6 +917,73 @@ mod tests {
         assert_eq!(found.runs[0].outcome, Outcome::Succeeded);
     }
 
+    fn following(namespace: &str, name: &str, catalog_ref: &serde_json::Value) -> DynamicObject {
+        object(serde_json::json!({
+            "apiVersion": "postgresql.cnpg.io/v1", "kind": "Cluster",
+            "metadata": {"name": name, "namespace": namespace},
+            "spec": {"instances": 1, "imageCatalogRef": catalog_ref},
+        }))
+    }
+
+    fn images(images: &[(i64, &str)]) -> ClusterImageCatalogSpec {
+        ClusterImageCatalogSpec {
+            images: images
+                .iter()
+                .map(|(major, image)| crd::CatalogImage {
+                    major: *major,
+                    image: (*image).to_owned(),
+                })
+                .collect(),
+        }
+    }
+
+    #[test]
+    fn a_new_image_of_a_major_restarts_the_clusters_that_follow_it_and_no_others() {
+        let catalog_ref = |kind: &str, name: &str, major: i64| serde_json::json!({"apiGroup": "postgresql.cnpg.io", "kind": kind, "name": name, "major": major});
+        let mut three = following("b", "pg", &catalog_ref("ClusterImageCatalog", "std", 18));
+        three.data["spec"]["instances"] = serde_json::json!(3);
+        let clusters = [
+            three,
+            following("a", "pg", &catalog_ref("ClusterImageCatalog", "std", 18)),
+            following("a", "old", &catalog_ref("ClusterImageCatalog", "std", 17)),
+            following(
+                "a",
+                "other",
+                &catalog_ref("ClusterImageCatalog", "minimal", 18),
+            ),
+            following("a", "own", &catalog_ref("ImageCatalog", "std", 18)),
+            object(serde_json::json!({
+                "apiVersion": "postgresql.cnpg.io/v1", "kind": "Cluster",
+                "metadata": {"name": "pinned", "namespace": "a"},
+                "spec": {"instances": 1, "imageName": "ghcr.io/cloudnative-pg/postgresql:18"},
+            })),
+        ];
+        let now = images(&[(17, "pg:17.1"), (18, "pg:18.1")]);
+        let next = images(&[(17, "pg:17.1"), (18, "pg:18.2")]);
+        let restarted = rollouts("std", &now, &next, &clusters);
+        assert_eq!(
+            restarted
+                .iter()
+                .map(|r| (r.namespace.as_str(), r.name.as_str(), r.members))
+                .collect::<Vec<_>>(),
+            [("a", "pg", 1), ("b", "pg", 3)]
+        );
+        assert_eq!(rollouts("std", &now, &now, &clusters), []);
+    }
+
+    #[test]
+    fn a_cluster_on_an_image_catalog_shows_its_major_until_the_operator_reports_the_image() {
+        let pg = following(
+            "shop",
+            "pg",
+            &serde_json::json!({"apiGroup": "postgresql.cnpg.io", "kind": "ClusterImageCatalog",
+                                "name": "std", "major": 17}),
+        );
+        let db = database("shop", &pg, &[], &[], &[]);
+        assert_eq!(db.version.as_deref(), Some("17"));
+        assert_eq!(db.image, None);
+    }
+
     #[test]
     fn a_healthy_cluster_with_its_plugin_store_and_its_own_backups() {
         let pg = object(serde_json::json!({
@@ -890,18 +1031,18 @@ mod tests {
         assert_eq!(db.primary.as_deref(), Some("pg-1"));
         assert_eq!(db.storage_class.as_deref(), Some("longhorn"));
         assert_eq!(db.connection.host, "pg-rw.shop.svc");
-        assert_eq!(db.connection.secret, "pg-app");
+        assert_eq!(db.connection.secret_name, "pg-app");
         assert_eq!(db.connection.username.as_deref(), Some("app"));
         assert_eq!(
             db.app
                 .as_ref()
-                .map(|a| (a.secret.as_str(), a.database.as_deref())),
+                .map(|a| (a.secret_name.as_str(), a.database.as_deref())),
             Some(("pg-app", Some("app")))
         );
         let store = db.backups.store.unwrap();
         assert!(store.in_use);
         assert_eq!(store.retention.as_deref(), Some("30d"));
-        assert_eq!(store.secret.as_deref(), Some("pg-backups-s3"));
+        assert_eq!(store.secret_name.as_deref(), Some("pg-backups-s3"));
         assert_eq!(db.backups.runs.len(), 1);
         assert_eq!(db.backups.runs[0].outcome, Outcome::Running);
         assert!(db.backups.ready);
@@ -1341,7 +1482,7 @@ mod tests {
         assert_eq!(db.version.as_deref(), Some("18.6"));
         assert_eq!(db.storage.as_deref(), Some("1Gi"));
         assert_eq!(db.storage_class.as_deref(), Some("standard"));
-        assert_eq!(db.connection.secret, "cluster-example-app-user");
+        assert_eq!(db.connection.secret_name, "cluster-example-app-user");
         assert!(db.resources.is_some());
         assert_eq!(db.backups.errors, []);
         let found = findings("shop", &[schedule], &[backup]);

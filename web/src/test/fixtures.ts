@@ -198,7 +198,7 @@ export const database = (over: Partial<Schemas.Database> = {}): Schemas.Database
   apiVersion: "postgresql.cnpg.io/v1",
   backups: { ready: false, runs: [], schedules: [] },
   claims: [],
-  connection: { host: "pg-rw.shop.svc", passwordKey: "password", port: 5432, secret: "pg-app" },
+  connection: { host: "pg-rw.shop.svc", passwordKey: "password", port: 5432, secretName: "pg-app" },
   engine: "postgresql",
   kind: "Cluster",
   members: 1,
@@ -329,3 +329,42 @@ export function at(value: unknown, ...path: (string | number)[]): unknown {
 
 /** `value` as a list, or an empty one. */
 export const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : [])
+
+const templateInput = (name: string, schema: Schemas.InputSchema): Schemas.TemplateInput => ({
+  name,
+  description: "",
+  required: false,
+  schema,
+})
+
+/** Zeabur Catalog's `postgresql` template, with the inputs the database form fills. */
+export const postgresTemplate = (
+  over: Partial<Schemas.TemplateView> = {},
+): Schemas.TemplateView => ({
+  id: "postgresql",
+  name: "PostgreSQL",
+  tagline: "",
+  license: "PostgreSQL AND Apache-2.0",
+  homepage: "https://www.postgresql.org/",
+  version: "18",
+  revision: "r1",
+  labels: {},
+  requires: [],
+  services: [],
+  requests: {},
+  summary: "",
+  risks: [],
+  needsDomain: false,
+  needsClusterIssuer: false,
+  inputs: [
+    templateInput("name", { type: "string", default: "postgresql" }),
+    templateInput("version", { type: "integer", enum: [16, 17, 18, 19], default: 18 }),
+    templateInput("members", { type: "integer", minimum: 1, maximum: 5, default: 1 }),
+    templateInput("storage", { type: "string", pattern: "^[1-9][0-9]{0,5}(Mi|Gi|Ti)$" }),
+    templateInput("storageClass", { type: "string" }),
+    templateInput("cpuRequest", { type: "string" }),
+    templateInput("cpuLimit", { type: "string" }),
+    templateInput("memory", { type: "string" }),
+  ],
+  ...over,
+})

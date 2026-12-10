@@ -69,6 +69,7 @@ stringData:
             identity: Identity {
                 username: "alice".to_owned(),
                 groups: Vec::new(),
+                ..Identity::default()
             },
             namespaces: vec![namespace],
             objects: BTreeMap::from([(
@@ -174,7 +175,7 @@ stringData:
             zeabur_plan::FILLED_AT_APPLY
         );
         let mut tampered = planned.clone();
-        tampered["objects"][0]["fill"]["values"]["RESTIC_PASSWORD"]["bytes"] = json!(4);
+        tampered["objects"][0]["fills"][0]["values"]["RESTIC_PASSWORD"]["bytes"] = json!(4);
         let (status, refused) = apply(&app, &request, &tampered).await;
         assert_eq!(status, StatusCode::BAD_REQUEST, "{refused}");
 

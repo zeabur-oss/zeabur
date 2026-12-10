@@ -21,8 +21,9 @@ export type CertificateNow =
 export function certificateNow(route: Schemas.Route, host: string): CertificateNow {
   const entry = route.tls?.find((t) => t.host === host)
   if (!entry) return { as: "none" }
-  if (route.issuer) return { as: "issuer", issuer: route.issuer, secret: entry.secret ?? undefined }
-  return entry.secret ? { as: "secret", secret: entry.secret } : { as: "none" }
+  if (route.issuer)
+    return { as: "issuer", issuer: route.issuer, secret: entry.secretName ?? undefined }
+  return entry.secretName ? { as: "secret", secret: entry.secretName } : { as: "none" }
 }
 
 export type PemProblem = "certificate" | "key"

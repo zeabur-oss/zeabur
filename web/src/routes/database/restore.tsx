@@ -186,7 +186,7 @@ function PointForm({
     const copied = await keptValues(project, database)
     step.plan({
       title: t("db.restore.plan", database.name, name),
-      changes: restoreChanges(database, chosen, name, project, undefined, copied?.values),
+      changes: restoreChanges(database, chosen, name, project, copied?.values),
       notes: restoreNotes(t, locale, database.name, chosen, name, copied?.kept),
     })
   }

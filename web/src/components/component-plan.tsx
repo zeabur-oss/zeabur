@@ -526,6 +526,23 @@ function PlanBody({
                   warning.selected,
                 )
               : null}
+            {warning.type === "restarts" ? (
+              <>
+                {t("components.restarts", warning.component)}
+                <ul className="mt-2 flex flex-col gap-1">
+                  {warning.databases.map((d) => (
+                    <li key={`${d.namespace}/${d.name}`}>
+                      <span translate="no">{`${d.namespace}/${d.name}`}</span>
+                      {d.members <= 1 ? (
+                        <span className="text-muted-foreground">
+                          {`${t("common.sep")}${t("components.restartStops")}`}
+                        </span>
+                      ) : null}
+                    </li>
+                  ))}
+                </ul>
+              </>
+            ) : null}
             {warning.type === "unchanged" ? (
               <>
                 {t("components.unchanged", warning.component)}

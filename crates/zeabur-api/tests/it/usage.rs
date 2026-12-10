@@ -32,6 +32,7 @@ mod tests {
             identity: Identity {
                 username: "alice".to_owned(),
                 groups: vec!["developers".to_owned()],
+                ..Identity::default()
             },
             namespaces: vec![
                 serde_json::from_value(json!({"metadata": {"name": "shop"}})).unwrap(),
@@ -211,6 +212,7 @@ mod tests {
             identity: Identity {
                 username: "alice".to_owned(),
                 groups: vec![],
+                ..Identity::default()
             },
             namespaces: vec![
                 serde_json::from_value(json!({"metadata": {"name": "shop",

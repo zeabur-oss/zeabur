@@ -62,6 +62,7 @@ mod tests {
             identity: Identity {
                 username: username.to_owned(),
                 groups: vec![],
+                ..Identity::default()
             },
             served,
             dynamic: vec![

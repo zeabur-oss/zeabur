@@ -372,7 +372,7 @@ fn time(tag: u8, value: &[u8]) -> Option<Timestamp> {
 #[serde(rename_all = "camelCase")]
 pub(crate) struct CertificateDates {
     /// The Secret.
-    pub(crate) secret: String,
+    pub(crate) secret_name: String,
     /// From when the certificate is valid.
     pub(crate) not_before: Timestamp,
     /// When it expires.
@@ -406,7 +406,7 @@ pub(crate) async fn get(
         )));
     };
     Ok(Json(CertificateDates {
-        secret,
+        secret_name: secret,
         not_before,
         not_after,
     }))

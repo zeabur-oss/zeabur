@@ -1,0 +1,4 @@
+description: The TLS Secret an Ingress names in spec.tls belongs to the workloads the Ingress routes to; a TLS Secret of an Ingress that routes nowhere, and one nothing names, are orphans.
+operation: graph.attribution
+params:
+  namespace: demo

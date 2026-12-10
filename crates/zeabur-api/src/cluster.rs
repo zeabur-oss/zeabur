@@ -265,6 +265,9 @@ pub(crate) async fn capabilities(
                 && let Some(file) = snapshot.components.get(&installation.component)
             {
                 installation.unstarted = zeabur_catalog::engine::unstarted(file, &facts);
+                installation
+                    .unstarted
+                    .extend(components::inline_unstarted(cluster.as_ref(), file, &facts).await?);
             }
             installation.outdated = components::zeaburs_outdated(
                 cluster.as_ref(),
@@ -712,7 +715,7 @@ pub(crate) async fn upgrades(
         kubernetes_version: version,
         minor: assessment.minor,
         release: assessment.release,
-        data_copied_at: versions::DATA_AS_OF,
+        data_copied_on: versions::DATA_AS_OF,
         badge,
         attention,
         states: assessment.states,

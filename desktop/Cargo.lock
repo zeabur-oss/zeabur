@@ -15,7 +15,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3019c0b8d883a8a17df3129e417ef463c087807d245e8881a31d583dee1c0519"
 dependencies = [
  "cfg-if",
- "getrandom 0.3.4",
  "getrandom 0.4.3",
  "once_cell",
  "serde",
@@ -932,7 +931,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d045de693cb712d0b22c6a64be5b953f67b3ce00ab5ad3dd5d8b441886ab8e1a"
 dependencies = [
  "quote",
- "syn 2.0.119",
+ "syn 3.0.10",
 ]
 
 [[package]]
@@ -4352,7 +4351,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d43fb82d550b07e6f929a58d7d0935182602f48ddead875f5ee313c41c8f07fe"
 dependencies = [
  "annotate-snippets",
- "base64 0.22.1",
+ "base64 0.21.7",
  "encoding_rs_io",
  "granit-parser",
  "nohash-hasher",
@@ -5279,7 +5278,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.3.4",
+ "getrandom 0.4.3",
  "once_cell",
  "rustix",
  "windows-sys 0.61.2",
@@ -6679,7 +6678,7 @@ dependencies = [
 
 [[package]]
 name = "zeabur-api"
-version = "0.3.8"
+version = "0.3.9"
 dependencies = [
  "axum",
  "base64 0.23.1",
@@ -6729,8 +6728,8 @@ dependencies = [
 
 [[package]]
 name = "zeabur-builder-api"
-version = "0.3.3"
-source = "git+https://github.com/zeabur-oss/builder?tag=v0.3.3#c924005b8345f22783ae0011fbaa941d34be3851"
+version = "0.3.4"
+source = "git+https://github.com/zeabur-oss/builder?tag=v0.3.4#ddc60dfbdb7dc1e7c451e7943594487eee4a1109"
 dependencies = [
  "jiff 0.2.46",
  "k8s-openapi",
@@ -6742,7 +6741,7 @@ dependencies = [
 
 [[package]]
 name = "zeabur-catalog"
-version = "0.3.8"
+version = "0.3.9"
 dependencies = [
  "aws-lc-rs",
  "base64 0.23.1",
@@ -6763,7 +6762,7 @@ dependencies = [
 [[package]]
 name = "zeabur-catalog-format"
 version = "0.5.6"
-source = "git+https://github.com/zeabur-oss/catalog?tag=v0.7.6#deb1a7fbb28ee4996de1ba34d24ab26c4984a173"
+source = "git+https://github.com/zeabur-oss/catalog?tag=v0.7.7#ed7b2812ac6dcf1f2e334d7acb2dcd7e04fbcbc9"
 dependencies = [
  "json-patch 4.2.0",
  "regex",
@@ -6776,7 +6775,7 @@ dependencies = [
 
 [[package]]
 name = "zeabur-core"
-version = "0.3.8"
+version = "0.3.9"
 dependencies = [
  "aws-lc-rs",
  "base64 0.23.1",
@@ -6791,7 +6790,7 @@ dependencies = [
 
 [[package]]
 name = "zeabur-desktop"
-version = "0.3.8"
+version = "0.3.9"
 dependencies = [
  "gtk",
  "k8s-openapi",
@@ -6815,7 +6814,7 @@ dependencies = [
 
 [[package]]
 name = "zeabur-embed"
-version = "0.3.8"
+version = "0.3.9"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -6823,7 +6822,7 @@ dependencies = [
 
 [[package]]
 name = "zeabur-gaps"
-version = "0.3.8"
+version = "0.3.9"
 dependencies = [
  "k8s-openapi",
  "serde",
@@ -6834,7 +6833,7 @@ dependencies = [
 
 [[package]]
 name = "zeabur-graph"
-version = "0.3.8"
+version = "0.3.9"
 dependencies = [
  "k8s-openapi",
  "serde",
@@ -6846,7 +6845,7 @@ dependencies = [
 
 [[package]]
 name = "zeabur-http"
-version = "0.3.8"
+version = "0.3.9"
 dependencies = [
  "bytes",
  "http",
@@ -6863,8 +6862,8 @@ dependencies = [
 
 [[package]]
 name = "zeabur-identity-api"
-version = "0.3.8"
-source = "git+https://github.com/zeabur-oss/identity?tag=v0.3.8#9b1b3ccf5363c93a0afe01ec869ed63c58a04c12"
+version = "0.3.9"
+source = "git+https://github.com/zeabur-oss/identity?tag=v0.3.9#ddf223444335e0a26cb4e7805003993b13d574b5"
 dependencies = [
  "aws-lc-rs",
  "k8s-openapi",
@@ -6878,7 +6877,7 @@ dependencies = [
 
 [[package]]
 name = "zeabur-kube"
-version = "0.3.8"
+version = "0.3.9"
 dependencies = [
  "futures-util",
  "http",
@@ -6905,7 +6904,7 @@ dependencies = [
 
 [[package]]
 name = "zeabur-local"
-version = "0.3.8"
+version = "0.3.9"
 dependencies = [
  "axum",
  "kube",
@@ -6922,7 +6921,7 @@ dependencies = [
 
 [[package]]
 name = "zeabur-model"
-version = "0.3.8"
+version = "0.3.9"
 dependencies = [
  "k8s-openapi",
  "schemars 1.2.3",
@@ -6934,7 +6933,7 @@ dependencies = [
 
 [[package]]
 name = "zeabur-modules"
-version = "0.3.8"
+version = "0.3.9"
 dependencies = [
  "k8s-openapi",
  "kube",
@@ -6949,7 +6948,7 @@ dependencies = [
 
 [[package]]
 name = "zeabur-plan"
-version = "0.3.8"
+version = "0.3.9"
 dependencies = [
  "base64 0.23.1",
  "bcrypt",
@@ -6968,7 +6967,7 @@ dependencies = [
 
 [[package]]
 name = "zeabur-telemetry"
-version = "0.3.8"
+version = "0.3.9"
 dependencies = [
  "bytes",
  "http",
@@ -6982,7 +6981,7 @@ dependencies = [
 
 [[package]]
 name = "zeabur-ui"
-version = "0.3.8"
+version = "0.3.9"
 dependencies = [
  "axum",
  "brotli-decompressor",

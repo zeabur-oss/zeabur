@@ -12,16 +12,16 @@
         "rust-overlay": "rust-overlay"
       },
       "locked": {
-        "lastModified": 1796829039,
-        "narHash": "sha256-LhyQvM21EEDC7q/GOq9/Lej53DQ9xEUF+LKRu5LmNNM=",
+        "lastModified": 1796851119,
+        "narHash": "sha256-UCnkfE2AxPuYB427Kl3k93ha+ZtFVtOQAoExoyVtWfU=",
         "owner": "zeabur-oss",
         "repo": "catalog",
-        "rev": "deb1a7fbb28ee4996de1ba34d24ab26c4984a173",
+        "rev": "ed7b2812ac6dcf1f2e334d7acb2dcd7e04fbcbc9",
         "type": "github"
       },
       "original": {
         "owner": "zeabur-oss",
-        "ref": "v0.7.6",
+        "ref": "v0.7.7",
         "repo": "catalog",
         "type": "github"
       }
@@ -29,25 +29,25 @@
     "catalog-api": {
       "flake": false,
       "locked": {
-        "narHash": "sha256-lD6kxANP+nbrQkoaLjOUbMm0cWIEC4/EvMze7NSASr4=",
+        "narHash": "sha256-2kU41ykyPoJPi/P/dtvbx1hgh3mGwgNDd36ESSj1yKQ=",
         "type": "tarball",
-        "url": "https://github.com/zeabur-oss/catalog/releases/download/v0.7.6/api-v3.tar.gz"
+        "url": "https://github.com/zeabur-oss/catalog/releases/download/v0.7.7/api-v3.tar.gz"
       },
       "original": {
         "type": "tarball",
-        "url": "https://github.com/zeabur-oss/catalog/releases/download/v0.7.6/api-v3.tar.gz"
+        "url": "https://github.com/zeabur-oss/catalog/releases/download/v0.7.7/api-v3.tar.gz"
       }
     },
     "catalog-bundle": {
       "flake": false,
       "locked": {
-        "narHash": "sha256-Cmhp0XD9NacKVkPFDfWjr7wlLFIJeAfXKvq0DueDgYI=",
+        "narHash": "sha256-rS5DOqhGdOUiOBjaCZFO+REhP2Iy96O0itipZm1+3sc=",
         "type": "tarball",
-        "url": "https://github.com/zeabur-oss/catalog/releases/download/v0.7.6/bundle.tar.gz"
+        "url": "https://github.com/zeabur-oss/catalog/releases/download/v0.7.7/bundle.tar.gz"
       },
       "original": {
         "type": "tarball",
-        "url": "https://github.com/zeabur-oss/catalog/releases/download/v0.7.6/bundle.tar.gz"
+        "url": "https://github.com/zeabur-oss/catalog/releases/download/v0.7.7/bundle.tar.gz"
       }
     },
     "flake-utils": {
@@ -113,17 +113,17 @@
         ]
       },
       "locked": {
-        "lastModified": 1796657905,
-        "narHash": "sha256-PtoqeDyff804lgF3TTHBgym/SNs+TJoh9CTKtT8JSVU=",
+        "lastModified": 1796839634,
+        "narHash": "sha256-KYNGqHi5KU69gLYU936O1lasuOvcyIdh8vOsOiZPNro=",
         "owner": "zeabur-oss",
         "repo": ".github",
-        "rev": "2bf12cf06696a0319677f99d8fd74a02b805f5de",
+        "rev": "d0a0da9d56dee86beba7b02f933b47f80def9555",
         "type": "github"
       },
       "original": {
         "owner": "zeabur-oss",
         "repo": ".github",
-        "rev": "2bf12cf06696a0319677f99d8fd74a02b805f5de",
+        "rev": "d0a0da9d56dee86beba7b02f933b47f80def9555",
         "type": "github"
       }
     },

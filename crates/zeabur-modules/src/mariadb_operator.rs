@@ -145,7 +145,7 @@ fn store_of(backup: &BackupRead, s3: &S3) -> Store {
             let tls = s3.tls.and_then(|t| t.enabled) == Some(true);
             format!("{}://{host}", if tls { "https" } else { "http" })
         }),
-        secret: s3
+        secret_name: s3
             .secret_access_key_secret_key_ref
             .as_ref()
             .and_then(|r| filled(r.name.as_ref())),
@@ -236,7 +236,7 @@ fn connection(namespace: &str, name: &str, spec: &MariaDbSpec) -> (Connection, O
         (Some(user), Some(secret)) => Some(AppUser {
             username: user.clone(),
             database: database.clone(),
-            secret: secret.clone(),
+            secret_name: secret.clone(),
             password_key: password_key.clone(),
         }),
         _ => None,
@@ -249,7 +249,7 @@ fn connection(namespace: &str, name: &str, spec: &MariaDbSpec) -> (Connection, O
             .unwrap_or(3306),
         database,
         username,
-        secret: password_secret
+        secret_name: password_secret
             .or_else(|| {
                 spec.root_password_secret_key_ref
                     .as_ref()
@@ -448,7 +448,7 @@ mod tests {
         assert_eq!((db.state, db.ready), (State::Ready, 1));
         assert_eq!(db.version.as_deref(), Some("11.8.3"));
         assert_eq!(db.connection.host, "maria.shop.svc");
-        assert_eq!(db.connection.secret, "maria-app");
+        assert_eq!(db.connection.secret_name, "maria-app");
         let store = db.backups.store.unwrap();
         assert_eq!(store.name, "maria-scheduled");
         assert_eq!(store.destination.as_deref(), Some("s3://b/maria"));
@@ -627,7 +627,7 @@ mod tests {
         let db = database("shop", &server, &[backup], &[]);
         assert_eq!(db.storage.as_deref(), Some("1Gi"));
         assert_eq!(db.connection.port, 3306);
-        assert_eq!(db.connection.secret, "mariadb-password");
+        assert_eq!(db.connection.secret_name, "mariadb-password");
         assert_eq!(
             db.app.as_ref().and_then(|a| a.database.as_deref()),
             Some("mariadb")

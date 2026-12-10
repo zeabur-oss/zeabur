@@ -230,10 +230,16 @@ pub(crate) async fn draft(
             form.snapshot
         )));
     }
+    let read = |e| read_problem(e, &format!("project {project}"), project_read(&project));
+    let source = cluster
+        .find::<PersistentVolumeClaim>(Some(&project), &claim)
+        .await
+        .map_err(read)?
+        .ok_or_else(|| missing(format!("claim {claim}")))?;
     let now = (state.clock)();
     let name = restore_name(&claim, now);
     let restore = |into| {
-        k8up::restore(&schedule, &claim, &name, &form.snapshot, into)
+        k8up::restore(&schedule, &source, &name, &form.snapshot, into)
             .map(|object| Change::Create {
                 object,
                 yaml: None,
@@ -241,14 +247,8 @@ pub(crate) async fn draft(
             })
             .map_err(|e| internal("K8up restore", &e))
     };
-    let read = |e| read_problem(e, &format!("project {project}"), project_read(&project));
     let changes = match &form.into {
         RestoreTarget::NewClaim { name: into } => {
-            let source = cluster
-                .find::<PersistentVolumeClaim>(Some(&project), &claim)
-                .await
-                .map_err(read)?
-                .ok_or_else(|| missing(format!("claim {claim}")))?;
             let object = serde_json::to_value(new_claim(&source, into, &form.snapshot))
                 .map_err(|e| internal("claim", &e))?;
             vec![

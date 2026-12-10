@@ -1469,6 +1469,12 @@ export type ImageServiceChange = {
 }
 
 /**
+ * The `stringData` keys whose values the apply makes as random bytes, by key. The plan
+ * shows a stand-in for each.
+ */
+export type CopyS3KeysChangeGenerate = { [key: string]: Random }
+
+/**
  * The Secret: `metadata.name`, `metadata.labels`, `type` and `stringData` with its other
  * keys, nothing else.
  */
@@ -1482,6 +1488,11 @@ export type CopyS3KeysChange = {
   accessKeyId: string
   /** The destination's name. */
   destination: string
+  /**
+   * The `stringData` keys whose values the apply makes as random bytes, by key. The plan
+   * shows a stand-in for each.
+   */
+  generate?: CopyS3KeysChangeGenerate
   /**
    * The Secret: `metadata.name`, `metadata.labels`, `type` and `stringData` with its other
    * keys, nothing else.
@@ -2170,7 +2181,8 @@ export type ReviewedWrite = {
    * @nullable
    */
   change?: number | null
-  fill?: Fill | null
+  /** The Secret values the apply fills in. */
+  fills?: Fill[]
   /** The object. */
   target: PlanTarget
   /** The write. */
@@ -3084,7 +3096,7 @@ export type IdleUse = {
   /** Where it was measured: `<distribution>-<profile>-<architecture>-<Kubernetes version>`. */
   environment: string
   /** The day it was measured. */
-  measuredAt: string
+  measuredOn: string
   /**
    * The pods' working set in bytes.
    * @minimum 0
@@ -3359,7 +3371,7 @@ export type CertificateDates = {
   /** From when the certificate is valid. */
   notBefore: string
   /** The Secret. */
-  secret: string
+  secretName: string
 }
 
 /**
@@ -5008,6 +5020,18 @@ export type ComponentStep = {
 }
 
 /**
+ * A database that restarts on a new image.
+ */
+export type RestartingDatabase = {
+  /** How many members it runs. A database of one member stops while it restarts. */
+  members: number
+  /** Its name. */
+  name: string
+  /** Its namespace. */
+  namespace: string
+}
+
+/**
  * What to know before installing.
  */
 export type ComponentWarning =
@@ -5041,6 +5065,13 @@ export type ComponentWarning =
        */
       selected: boolean
       type: "someNodes"
+    }
+  | {
+      /** The component. */
+      component: string
+      /** The databases, by namespace and name. */
+      databases: RestartingDatabase[]
+      type: "restarts"
     }
 
 /**
@@ -6004,7 +6035,7 @@ export type DatabaseAppUser = {
   /** The Secret's key holding the password. */
   passwordKey: string
   /** The Secret holding its password, in the project. */
-  secret: string
+  secretName: string
   /** The user name. */
   username: string
 }
@@ -6077,7 +6108,7 @@ export type DatabaseBackupStore = {
    * The Secret holding the access keys.
    * @nullable
    */
-  secret?: string | null
+  secretName?: string | null
 }
 
 /**
@@ -6127,7 +6158,7 @@ export type DatabaseConnection = {
    */
   port: number
   /** The Secret holding the credentials, in the project. */
-  secret: string
+  secretName: string
   /**
    * The user name, when the spec says it.
    * @nullable
@@ -9853,7 +9884,8 @@ export type PlannedObject = {
   change?: number | null
   /** The fields that change. */
   changes: FieldChange[]
-  fill?: Fill | null
+  /** The Secret values the apply fills in; the write holds a stand-in for each. */
+  fills?: Fill[]
   /**
    * The fields the write takes from other managers, as the dry run answers
    * ([`PlannedObject::answered`]).
@@ -10253,7 +10285,7 @@ export type RouteTls = {
    * default certificate serves the host.
    * @nullable
    */
-  secret?: string | null
+  secretName?: string | null
 }
 
 /**
@@ -10590,7 +10622,7 @@ export type ZeaburBuilderEnv = {
    * The Secret the value comes from; none for a literal value.
    * @nullable
    */
-  secret?: string | null
+  secretName?: string | null
 }
 
 /**
@@ -11368,7 +11400,7 @@ export type ProjectRecommendations = {
 }
 
 /**
- * What kind of disk a `StorageClass` gives, from its provisioner.
+ * What kind of disk a `StorageClass` gives, from its provisioner and its parameters.
  */
 export type StorageKind = (typeof StorageKind)[keyof typeof StorageKind]
 
@@ -11544,13 +11576,13 @@ export const ReadmeLanguage = {
  */
 export type Release = {
   /** The last day it gets patches. */
-  endOfLifeAt: string
+  endOfLifeOn: string
   /** From this day only critical fixes are made ("maintenance mode"). */
-  maintenanceStartsAt: string
+  maintenanceStartsOn: string
   /** `1.34`. */
   minor: string
   /** Its first release. */
-  releasedAt: string
+  releasedOn: string
 }
 
 /**
@@ -12240,6 +12272,25 @@ export type TaskRuns = {
 /**
  * The label and description in other languages (`zh-TW`, `zh-CN`).
  */
+export type TemplateGroupLocales = { [key: string]: InputLocale }
+
+/**
+ * A block of a template's deploy form: the inputs whose `group` names it.
+ */
+export type TemplateGroup = {
+  /** What its inputs set, in English. */
+  description: string
+  /** The block's title, in English. */
+  label: string
+  /** The label and description in other languages (`zh-TW`, `zh-CN`). */
+  locales?: TemplateGroupLocales
+  /** Its name (`email`). */
+  name: string
+}
+
+/**
+ * The label and description in other languages (`zh-TW`, `zh-CN`).
+ */
 export type TemplateInputLocales = { [key: string]: InputLocale }
 
 /**
@@ -12249,6 +12300,11 @@ export type TemplateInput = {
   /** The catalogue's description, in English. */
   description: string
   generate?: Generated | null
+  /**
+   * The `name` of the group the form shows it in; absent for the first block.
+   * @nullable
+   */
+  group?: string | null
   /**
    * A short name for the field, in English, for an input a person gives.
    * @nullable
@@ -12326,6 +12382,8 @@ export type TemplateView = {
    * @nullable
    */
   documentation?: string | null
+  /** The blocks of the deploy form, in order, after the inputs without a group. */
+  groups?: TemplateGroup[]
   /** The application's home page. */
   homepage: string
   /** Its id (`miniflux`). */
@@ -12562,7 +12620,7 @@ export type Upgrades = {
   attention: UpgradeFinding[]
   badge?: UpgradeFinding | null
   /** When the bundled table was copied from the Kubernetes schedule. */
-  dataCopiedAt: string
+  dataCopiedOn: string
   /**
    * `k3s`, `rke2` or `kubesolo`, when the version names one.
    * @nullable
@@ -12772,6 +12830,8 @@ export type VolumeUsageList = {
 export type WhoAmI = {
   /** In Zeabur Identity's admins group. */
   admin: boolean
+  /** The name to show: the display name, else `username` without the Zeabur Identity prefix. */
+  displayName: string
   /** Groups. */
   groups: string[]
   /** Signed in with Zeabur Identity, whose roles the interface can name. */
@@ -16521,8 +16581,8 @@ export const getPlanVolumeBackupsUrl = (project: ProjectName, claim: string) => 
 
 /**
  * @summary The changes that back `claim` up on a schedule: the Secret `<claim>-backup` with the keys and
-a new restic password, a `PodConfig` when the pods do not run as root, the claim labelled and
-annotated for K8up, and the `Schedule` `<claim>-backup`. Nothing is written.
+a restic password the apply makes, a `PodConfig` when the pods do not run as root, the claim
+labelled and annotated for K8up, and the `Schedule` `<claim>-backup`. Nothing is written.
  */
 export const planVolumeBackups = async (
   project: ProjectName,

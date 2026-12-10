@@ -24,10 +24,10 @@ const postgres = {
   connection: {
     host: "pg-main-rw.shop.svc",
     port: 5432,
-    secret: "pg-main-app",
+    secretName: "pg-main-app",
     passwordKey: "password",
   },
-  app: { username: "app", database: "app", secret: "pg-main-app", passwordKey: "password" },
+  app: { username: "app", database: "app", secretName: "pg-main-app", passwordKey: "password" },
 } as Database
 
 const mongo = {
@@ -36,11 +36,16 @@ const mongo = {
   connection: {
     host: "mongo-rs0.shop.svc",
     port: 27017,
-    secret: "mongo-secrets",
+    secretName: "mongo-secrets",
     passwordKey: "MONGODB_DATABASE_ADMIN_PASSWORD",
     options: "replicaSet=rs0",
   },
-  app: { username: "app", database: "app", secret: "mongo-custom-user-secret", passwordKey: "app" },
+  app: {
+    username: "app",
+    database: "app",
+    secretName: "mongo-custom-user-secret",
+    passwordKey: "app",
+  },
 } as Database
 
 type Env = Service["containers"][number]["env"][number]

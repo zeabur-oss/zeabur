@@ -642,7 +642,7 @@ function RseqNote({ project, database }: { project: string; database: Database }
 function Connection({ project, database }: { project: string; database: Database }) {
   const t = useT()
   const c = database.connection
-  const revealed = useReveal(project, c.secret)
+  const revealed = useReveal(project, c.secretName)
   const secret = revealed.secret
   const password = secret?.values?.[c.passwordKey]?.value
   const username =
@@ -666,7 +666,7 @@ function Connection({ project, database }: { project: string; database: Database
         <CardRow label={t("db.port")}>{mono(String(c.port))}</CardRow>
         {c.database ? <CardRow label={t("db.database")}>{mono(c.database)}</CardRow> : null}
         <UsernameRow connection={c}>
-          {username ? mono(username) : <InSecret secret={c.secret} />}
+          {username ? mono(username) : <InSecret secret={c.secretName} />}
         </UsernameRow>
         <RevealRow label={t("db.password")} value={password} reveal={revealed} />
         <CardRow label={t("db.uri")}>
@@ -674,7 +674,7 @@ function Connection({ project, database }: { project: string; database: Database
           <CopyText value={() => uri} label={t("common.copy")} />
         </CardRow>
       </CardRows>
-      {secret?.problem ? <Problem problem={secret.problem} what={c.secret} /> : null}
+      {secret?.problem ? <Problem problem={secret.problem} what={c.secretName} /> : null}
     </Section>
   )
 }
@@ -901,7 +901,10 @@ function TargetRows({
           )}
         </CardRow>
         <CardRow label={t("db.backup.retention")}>{retention}</CardRow>
-        <KeysFrom project={project} secret={store.secret ?? backupNames(database.name).secret} />
+        <KeysFrom
+          project={project}
+          secret={store.secretName ?? backupNames(database.name).secret}
+        />
       </CardRows>
       {note ? <p className="type-meta text-muted-foreground">{t(note)}</p> : null}
     </>

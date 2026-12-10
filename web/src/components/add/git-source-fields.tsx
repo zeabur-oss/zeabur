@@ -1,7 +1,7 @@
 // How a Build reads a Git repository, as "Deploy from Git" and a service's Settings → Build both
 // ask for it: the repository, its branch, and the access with its deploy key or token.
 import { useMutation, type UseMutationResult } from "@tanstack/react-query"
-import { useState, type ReactNode } from "react"
+import { useEffect, useEffectEvent, useState, type ReactNode } from "react"
 import ArrowSquareOutIcon from "~icons/ph/arrow-square-out"
 
 import { toProblem, type Schemas } from "@/api/client"
@@ -80,6 +80,23 @@ export function useGitSource<F extends GitSource>(
 }
 
 export type GitSourceState = ReturnType<typeof useGitSource<GitSource>>
+
+/** `review`, run again once the read of the address answers when it was asked for during the
+ * read: review waits for the read, and a click before it answers is kept, not dropped. */
+export function useReviewAfterRead(git: GitSourceState, review: () => void) {
+  const reading = git.problems.url === "pending"
+  const [held, setHeld] = useState(false)
+  const rerun = useEffectEvent(review)
+  useEffect(() => {
+    if (!held || reading) return
+    setHeld(false)
+    rerun()
+  }, [held, reading])
+  return () => {
+    if (reading) setHeld(true)
+    review()
+  }
+}
 
 /** The repository, then its branch beside `aside` (the build method). */
 export function RepositoryFields({

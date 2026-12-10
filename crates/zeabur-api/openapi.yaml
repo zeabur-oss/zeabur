@@ -5219,8 +5219,8 @@ paths:
       - projects
       summary: |-
         The changes that back `claim` up on a schedule: the Secret `<claim>-backup` with the keys and
-        a new restic password, a `PodConfig` when the pods do not run as root, the claim labelled and
-        annotated for K8up, and the `Schedule` `<claim>-backup`. Nothing is written.
+        a restic password the apply makes, a `PodConfig` when the pods do not run as root, the claim
+        labelled and annotated for K8up, and the `Schedule` `<claim>-backup`. Nothing is written.
       operationId: planVolumeBackups
       parameters:
       - name: project
@@ -7425,7 +7425,7 @@ components:
       type: object
       description: The dates of the certificate in a `kubernetes.io/tls` Secret. Never its key.
       required:
-      - secret
+      - secretName
       - notBefore
       - notAfter
       properties:
@@ -7437,7 +7437,7 @@ components:
           type: string
           format: date-time
           description: From when the certificate is valid.
-        secret:
+        secretName:
           type: string
           description: The Secret.
     CertificateSource:
@@ -9797,6 +9797,27 @@ components:
             type: string
             enum:
             - someNodes
+      - type: object
+        description: |-
+          The install moves databases to a new image, and their operator restarts their members one
+          at a time.
+        required:
+        - component
+        - databases
+        - type
+        properties:
+          component:
+            type: string
+            description: The component.
+          databases:
+            type: array
+            items:
+              $ref: "#/components/schemas/RestartingDatabase"
+            description: The databases, by namespace and name.
+          type:
+            type: string
+            enum:
+            - restarts
       description: What to know before installing.
     ComposeRequest:
       type: object
@@ -10394,6 +10415,15 @@ components:
         destination:
           type: string
           description: The destination's name.
+        generate:
+          type: object
+          description: |-
+            The `stringData` keys whose values the apply makes as random bytes, by key. The plan
+            shows a stand-in for each.
+          additionalProperties:
+            $ref: "#/components/schemas/Random"
+          propertyNames:
+            type: string
         object:
           type: object
           description: |-
@@ -10712,7 +10742,7 @@ components:
       description: A database user for applications, and the Secret key holding its password.
       required:
       - username
-      - secret
+      - secretName
       - passwordKey
       properties:
         database:
@@ -10725,7 +10755,7 @@ components:
         passwordKey:
           type: string
           description: The Secret's key holding the password.
-        secret:
+        secretName:
           type: string
           description: The Secret holding its password, in the project.
         username:
@@ -10786,7 +10816,7 @@ components:
           - string
           - "null"
           description: How long backups are kept, as the provider writes it (`30d`, or a count).
-        secret:
+        secretName:
           type:
           - string
           - "null"
@@ -10846,7 +10876,7 @@ components:
       required:
       - host
       - port
-      - secret
+      - secretName
       - passwordKey
       properties:
         database:
@@ -10870,7 +10900,7 @@ components:
           format: int32
           description: The port.
           minimum: 0
-        secret:
+        secretName:
           type: string
           description: The Secret holding the credentials, in the project.
         username:
@@ -12307,7 +12337,7 @@ components:
             enum:
             - s3CredentialsFile
       - type: object
-        description: New random values, by `stringData` key, as the create's `generate` asks.
+        description: New random values, by `stringData` key, as the change's `generate` asks.
         required:
         - values
         - type
@@ -13297,7 +13327,7 @@ components:
       - memoryBytes
       - cpuMillicores
       - environment
-      - measuredAt
+      - measuredOn
       - pods
       properties:
         cpuMillicores:
@@ -13308,7 +13338,7 @@ components:
         environment:
           type: string
           description: "Where it was measured: `<distribution>-<profile>-<architecture>-<Kubernetes version>`."
-        measuredAt:
+        measuredOn:
           type: string
           format: date
           description: The day it was measured.
@@ -17709,11 +17739,11 @@ components:
           items:
             $ref: "#/components/schemas/FieldChange"
           description: The fields that change.
-        fill:
-          oneOf:
-          - $ref: "#/components/schemas/Fill"
-            description: The Secret values the apply fills in; the write holds a stand-in for each.
-          - type: "null"
+        fills:
+          type: array
+          items:
+            $ref: "#/components/schemas/Fill"
+          description: The Secret values the apply fills in; the write holds a stand-in for each.
         owners:
           type: array
           items:
@@ -19772,22 +19802,22 @@ components:
       description: One Kubernetes minor release and its support window. Dates are `YYYY-MM-DD`.
       required:
       - minor
-      - releasedAt
-      - maintenanceStartsAt
-      - endOfLifeAt
+      - releasedOn
+      - maintenanceStartsOn
+      - endOfLifeOn
       properties:
-        endOfLifeAt:
+        endOfLifeOn:
           type: string
           format: date
           description: The last day it gets patches.
-        maintenanceStartsAt:
+        maintenanceStartsOn:
           type: string
           format: date
           description: From this day only critical fixes are made ("maintenance mode").
         minor:
           type: string
           description: "`1.34`."
-        releasedAt:
+        releasedOn:
           type: string
           format: date
           description: Its first release.
@@ -20091,6 +20121,24 @@ components:
         version:
           type: string
           description: The version.
+    RestartingDatabase:
+      type: object
+      description: A database that restarts on a new image.
+      required:
+      - namespace
+      - name
+      - members
+      properties:
+        members:
+          type: integer
+          format: int64
+          description: How many members it runs. A database of one member stops while it restarts.
+        name:
+          type: string
+          description: Its name.
+        namespace:
+          type: string
+          description: Its namespace.
     RestoreCopy:
       type: object
       description: What a project restore reports.
@@ -20192,11 +20240,11 @@ components:
           - "null"
           description: For an object a `create` makes, the index of that change in the request.
           minimum: 0
-        fill:
-          oneOf:
-          - $ref: "#/components/schemas/Fill"
-            description: The Secret values the apply fills in.
-          - type: "null"
+        fills:
+          type: array
+          items:
+            $ref: "#/components/schemas/Fill"
+          description: The Secret values the apply fills in.
         target:
           $ref: "#/components/schemas/PlanTarget"
           description: The object.
@@ -20631,7 +20679,7 @@ components:
         host:
           type: string
           description: The host.
-        secret:
+        secretName:
           type:
           - string
           - "null"
@@ -22015,7 +22063,9 @@ components:
           description: "`reclaimPolicy`: what becomes of a volume when its claim is deleted (`Delete`, `Retain`)."
     StorageKind:
       type: string
-      description: What kind of disk a `StorageClass` gives, from its provisioner.
+      description: >-
+        What kind of disk a `StorageClass` gives, from its provisioner and its
+        parameters.
       enum:
       - local
       - replicated
@@ -22403,6 +22453,30 @@ components:
         template:
           type: string
           description: The template's id (`miniflux`).
+    TemplateGroup:
+      type: object
+      description: "A block of a template's deploy form: the inputs whose `group` names it."
+      required:
+      - name
+      - label
+      - description
+      properties:
+        description:
+          type: string
+          description: What its inputs set, in English.
+        label:
+          type: string
+          description: The block's title, in English.
+        locales:
+          type: object
+          description: The label and description in other languages (`zh-TW`, `zh-CN`).
+          additionalProperties:
+            $ref: "#/components/schemas/InputLocale"
+          propertyNames:
+            type: string
+        name:
+          type: string
+          description: Its name (`email`).
     TemplateInput:
       type: object
       description: An input of a template.
@@ -22422,6 +22496,11 @@ components:
               For a generated input: how to make the value. The value goes into `secret`, and a deploy
               never gives it.
           - type: "null"
+        group:
+          type:
+          - string
+          - "null"
+          description: The `name` of the group the form shows it in; absent for the first block.
         label:
           type:
           - string
@@ -22540,6 +22619,11 @@ components:
           description: |-
             The template's documentation, from the `org.opencontainers.image.documentation`
             annotation of its objects, when that is an https URL.
+        groups:
+          type: array
+          items:
+            $ref: "#/components/schemas/TemplateGroup"
+          description: The blocks of the deploy form, in order, after the inputs without a group.
         homepage:
           type: string
           description: The application's home page.
@@ -23091,7 +23175,7 @@ components:
       required:
       - id
       - kubernetesVersion
-      - dataCopiedAt
+      - dataCopiedOn
       - states
       - attention
       - skew
@@ -23109,7 +23193,7 @@ components:
           - $ref: "#/components/schemas/UpgradeFinding"
             description: "The one state the cluster's header and Home show: the most severe that shows."
           - type: "null"
-        dataCopiedAt:
+        dataCopiedOn:
           type: string
           format: date
           description: When the bundled table was copied from the Kubernetes schedule.
@@ -23963,6 +24047,7 @@ components:
       description: Who the cluster says the person is.
       required:
       - username
+      - displayName
       - groups
       - member
       - admin
@@ -23970,6 +24055,9 @@ components:
         admin:
           type: boolean
           description: In Zeabur Identity's admins group.
+        displayName:
+          type: string
+          description: "The name to show: the display name, else `username` without the Zeabur Identity prefix."
         groups:
           type: array
           items:
@@ -24409,7 +24497,7 @@ components:
         name:
           type: string
           description: The name.
-        secret:
+        secretName:
           type:
           - string
           - "null"

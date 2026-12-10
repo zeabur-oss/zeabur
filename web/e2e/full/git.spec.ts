@@ -1,5 +1,6 @@
 import type { Page } from "@playwright/test"
 
+import * as api from "../api.ts"
 import { expect, test } from "../fixtures.ts"
 import { deleteService } from "./git.ts"
 import { invite, member, signInAdmin, toast } from "./members.ts"
@@ -33,6 +34,10 @@ async function deploy(page: Page, service: string, branch = "") {
   await page.getByRole("button", { name: "New", exact: true }).click()
   await page.getByRole("menuitem", { name: "Deploy from Git", exact: true }).click()
   const drawer = page.getByRole("dialog", { name: "Deploy from Git" })
+  // Review is asked for while Zeabur still reads the address, and opens once the read answers.
+  let release!: () => void
+  const read = new Promise<void>((resolve) => (release = resolve))
+  await api.hold(page, "inspectGitRepository", [{ url: repository }], read)
   await drawer.getByRole("textbox", { name: "Repository" }).fill(repository)
   const branchBox = drawer.getByRole("textbox", { name: "Branch" })
   await expect(branchBox).toHaveValue("")
@@ -43,6 +48,8 @@ async function deploy(page: Page, service: string, branch = "") {
   await drawer.getByRole("textbox", { name: "Name" }).fill(service)
   await drawer.getByRole("textbox", { name: "Port" }).fill(port)
   await drawer.getByRole("button", { name: "Review changes", exact: true }).click()
+  await expect(drawer).toContainText("Checking the address…")
+  release()
   const plan = page.getByRole("dialog", { name: `Deploy ${service} from Git` })
   await expect(plan.getByRole("button", { name: "Back" })).toBeVisible()
   await expect(plan).toContainText("Build")

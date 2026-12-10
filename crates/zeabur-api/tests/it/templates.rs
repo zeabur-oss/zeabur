@@ -25,6 +25,7 @@ mod tests {
             identity: Identity {
                 username: "alice".to_owned(),
                 groups: Vec::new(),
+                ..Identity::default()
             },
             namespaces: vec![namespace],
             objects: BTreeMap::from([(
@@ -120,9 +121,9 @@ mod tests {
             .find(|o| o["target"]["name"] == "miniflux-secrets")
             .unwrap();
         assert_eq!(
-            secret["fill"],
-            json!({"type": "random",
-                   "values": {"admin-password": {"bytes": 32, "encoding": "base64url"}}}),
+            secret["fills"],
+            json!([{"type": "random",
+                    "values": {"admin-password": {"bytes": 32, "encoding": "base64url"}}}]),
             "{secret}"
         );
         let (status, applied) = send(

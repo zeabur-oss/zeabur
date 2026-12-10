@@ -343,7 +343,7 @@ pub(crate) struct Planner<'a> {
     /// The key changes of a Secret, by object index.
     pub(crate) keys: BTreeMap<usize, KeyChanges>,
     /// The Secret values the apply fills in, by object index.
-    pub(crate) fills: BTreeMap<usize, Fill>,
+    pub(crate) fills: BTreeMap<usize, Vec<Fill>>,
 }
 
 /// The merge patch of a Secret a copy writes.
@@ -1871,7 +1871,7 @@ impl<'a> Planner<'a> {
                 owners: Vec::new(),
                 resource_version,
                 write,
-                fill: self.fills.remove(&index),
+                fills: self.fills.remove(&index).unwrap_or_default(),
                 change,
                 warnings: Vec::new(),
                 raw_before: working.original,

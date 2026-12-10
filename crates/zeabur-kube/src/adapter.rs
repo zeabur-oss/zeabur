@@ -434,6 +434,7 @@ impl Cluster for UserClient {
             Ok(Identity {
                 username: user.username.unwrap_or_default(),
                 groups: user.groups.unwrap_or_default(),
+                extra: user.extra.unwrap_or_default(),
             })
         })
     }

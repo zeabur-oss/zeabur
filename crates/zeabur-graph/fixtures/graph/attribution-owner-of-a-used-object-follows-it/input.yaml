@@ -1,0 +1,100 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: web
+  namespace: demo
+  uid: deploy-web
+spec:
+  selector:
+    matchLabels:
+      app: web
+  template:
+    metadata:
+      labels:
+        app: web
+    spec:
+      containers:
+        - name: app
+          image: nginx:1.29
+          envFrom:
+            - secretRef:
+                name: db
+            - secretRef:
+                name: pg-app
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: db
+  namespace: demo
+  uid: es-db
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: db
+  namespace: demo
+  uid: secret-db
+  ownerReferences:
+    - apiVersion: external-secrets.io/v1
+      kind: ExternalSecret
+      name: db
+      uid: es-db
+      controller: true
+type: Opaque
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: db-rotated
+  namespace: demo
+  uid: secret-db-rotated
+  ownerReferences:
+    - apiVersion: external-secrets.io/v1
+      kind: ExternalSecret
+      name: db
+      uid: es-db
+      controller: true
+type: Opaque
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: pg
+  namespace: demo
+  uid: cnpg-pg
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: pg-app
+  namespace: demo
+  uid: secret-pg-app
+  ownerReferences:
+    - apiVersion: postgresql.cnpg.io/v1
+      kind: Cluster
+      name: pg
+      uid: cnpg-pg
+      controller: true
+type: kubernetes.io/basic-auth
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: unused
+  namespace: demo
+  uid: es-unused
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: unused
+  namespace: demo
+  uid: secret-unused
+  ownerReferences:
+    - apiVersion: external-secrets.io/v1
+      kind: ExternalSecret
+      name: unused
+      uid: es-unused
+      controller: true
+type: Opaque

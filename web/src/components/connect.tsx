@@ -85,7 +85,7 @@ function connectAsk(
 
 /** The services to connect, and the variables each gets. */
 function connectNote(t: Translate, database: Connectable, name: string, extras: boolean) {
-  const secret = database.app?.secret ?? ""
+  const secret = database.app?.secretName ?? ""
   if (database.engine === "postgresql") return t("connect.note.postgresql", secret)
   if (database.engine === "s3") return t("connect.note.s3", secret)
   return t("connect.note.url", secret, name, namesOf(database, name, extras).password ?? "")

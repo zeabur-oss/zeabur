@@ -398,7 +398,7 @@ mod tests {
         assert_eq!(events["readiness"], Value::Null);
         assert_eq!(events["pods"][0]["name"], "events-0");
         assert_eq!(events["connection"]["host"], "events-svc.shop.svc");
-        assert_eq!(events["connection"]["secret"], "events-admin-app");
+        assert_eq!(events["connection"]["secretName"], "events-admin-app");
         assert!(named(&answer, "mysql").get("unmanaged").is_none());
     }
 

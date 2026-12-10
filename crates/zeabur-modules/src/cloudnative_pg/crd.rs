@@ -39,6 +39,9 @@ pub struct ClusterSpec {
     /// The PostgreSQL image, when it does not come from an image catalog.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub image_name: Option<String>,
+    /// The image catalog and major version its image comes from, without `image_name`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub image_catalog_ref: Option<ImageCatalogRef>,
     /// How the first instance starts.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bootstrap: Option<Bootstrap>,
@@ -56,6 +59,43 @@ pub struct ClusterSpec {
     /// Edge: shown as the operator stores them, so a quantity keeps its number or string form.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub resources: Option<StoredResources>,
+}
+
+/// The image catalog entry a `Cluster` runs.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ImageCatalogRef {
+    /// `ImageCatalog`, in the cluster's namespace, or `ClusterImageCatalog`.
+    pub kind: String,
+    /// The catalog's name.
+    pub name: String,
+    /// The PostgreSQL major version.
+    pub major: i64,
+}
+
+/// `ClusterImageCatalog`: a PostgreSQL image for each major version, which every `Cluster` that
+/// names it and a major runs. When an image changes, CloudNativePG rolls it out to them.
+#[derive(CustomResource, Debug, Clone, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[kube(
+    group = "postgresql.cnpg.io",
+    version = "v1",
+    kind = "ClusterImageCatalog",
+    plural = "clusterimagecatalogs"
+)]
+#[serde(rename_all = "camelCase")]
+pub struct ClusterImageCatalogSpec {
+    /// The image of each major version.
+    pub images: Vec<CatalogImage>,
+}
+
+/// One image of an image catalog.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct CatalogImage {
+    /// The PostgreSQL major version.
+    pub major: i64,
+    /// The image.
+    pub image: String,
 }
 
 /// How the first instance of a `Cluster` starts.

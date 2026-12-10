@@ -59,7 +59,7 @@ fn clean_path(path: &str) -> String {
 
 fn reads(build: &ZeaburBuilderBuild, secret: &str, name: &str) -> bool {
     build.env.iter().any(|e| {
-        e.name == name && e.secret.as_deref() == Some(secret) && e.key.as_deref() == Some(name)
+        e.name == name && e.secret_name.as_deref() == Some(secret) && e.key.as_deref() == Some(name)
     })
 }
 
@@ -146,18 +146,17 @@ pub(crate) fn changes_for(
     let exists = build
         .env
         .iter()
-        .any(|e| e.secret.as_deref() == Some(secret.as_str()));
-    let dropped: Vec<&String> = form
-        .removed
-        .iter()
-        .filter(|name| {
-            removable(name)
-                && build
-                    .env
-                    .iter()
-                    .any(|e| e.name == **name && e.secret.as_deref() == Some(secret.as_str()))
-        })
-        .collect();
+        .any(|e| e.secret_name.as_deref() == Some(secret.as_str()));
+    let dropped: Vec<&String> =
+        form.removed
+            .iter()
+            .filter(|name| {
+                removable(name)
+                    && build.env.iter().any(|e| {
+                        e.name == **name && e.secret_name.as_deref() == Some(secret.as_str())
+                    })
+            })
+            .collect();
     if exists && (!form.set.is_empty() || !dropped.is_empty()) {
         let edits = dropped
             .into_iter()

@@ -52,6 +52,8 @@ pub(crate) fn refused(group: &str, resource: &str, status: Status) -> Status {
 pub struct WhoAmI {
     /// User name.
     pub username: String,
+    /// The name to show: the display name, else `username` without the Zeabur Identity prefix.
+    pub display_name: String,
     /// Groups.
     pub groups: Vec<String>,
     /// Signed in with Zeabur Identity, whose roles the interface can name.
@@ -752,7 +754,7 @@ pub struct Upgrades {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub release: Option<zeabur_catalog::versions::Release>,
     /// When the bundled table was copied from the Kubernetes schedule.
-    pub data_copied_at: zeabur_kube::k8s_openapi::jiff::civil::Date,
+    pub data_copied_on: zeabur_kube::k8s_openapi::jiff::civil::Date,
     /// Every state that applies, most severe first. An open set.
     pub states: Vec<zeabur_catalog::versions::UpgradeState>,
     /// The one state the cluster's header and Home show: the most severe that shows.

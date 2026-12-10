@@ -224,12 +224,9 @@ impl Planner<'_> {
                     .map(|key| (key.clone(), json!(FILLED_AT_APPLY))),
             );
         }
-        self.fills.insert(
-            at,
-            Fill::Random {
-                values: generate.clone(),
-            },
-        );
+        self.fills.entry(at).or_default().push(Fill::Random {
+            values: generate.clone(),
+        });
         Ok(())
     }
 

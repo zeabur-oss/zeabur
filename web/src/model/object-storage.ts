@@ -194,7 +194,7 @@ export function connectable(store: ObjectStorage): Connectable {
   const connection = store.connection ?? {
     host: `${store.name}-s3`,
     port: PORT,
-    secret: "",
+    secretName: "",
     passwordKey: "secretKey",
   }
   return {
@@ -204,7 +204,7 @@ export function connectable(store: ObjectStorage): Connectable {
     app: store.connection
       ? {
           username: store.connection.username ?? "",
-          secret: store.connection.secret,
+          secretName: store.connection.secretName,
           passwordKey: store.connection.passwordKey,
         }
       : undefined,
@@ -222,11 +222,11 @@ export function pendingObjectStorage(form: NewObjectStorage, project: string): C
       host: `${form.name}-s3.${project}.svc`,
       port: PORT,
       username: user,
-      secret: user,
+      secretName: user,
       usernameKey: "accessKey",
       passwordKey: "secretKey",
     },
-    app: { username: user, secret: user, passwordKey: "secretKey" },
+    app: { username: user, secretName: user, passwordKey: "secretKey" },
     buckets: form.buckets,
   }
 }

@@ -12,22 +12,22 @@
     # Cargo.toml, for the tests that read its conformance cases and the chart corpus. Zeabur reads
     # the catalog only from its API.
     catalog = {
-      url = "github:zeabur-oss/catalog/v0.7.6";
+      url = "github:zeabur-oss/catalog/v0.7.7";
       inputs.nixpkgs.follows = "nixpkgs";
       inputs.oss.follows = "oss";
     };
     # The same release's API (the fixture the tests read) and bundle (its crosscheck.json).
     catalog-api = {
-      url = "https://github.com/zeabur-oss/catalog/releases/download/v0.7.6/api-v3.tar.gz";
+      url = "https://github.com/zeabur-oss/catalog/releases/download/v0.7.7/api-v3.tar.gz";
       flake = false;
     };
     catalog-bundle = {
-      url = "https://github.com/zeabur-oss/catalog/releases/download/v0.7.6/bundle.tar.gz";
+      url = "https://github.com/zeabur-oss/catalog/releases/download/v0.7.7/bundle.tar.gz";
       flake = false;
     };
     # The base shell of every zeabur-oss repository (Bun, the release tools and the shared linters).
     oss = {
-      url = "github:zeabur-oss/.github/2bf12cf06696a0319677f99d8fd74a02b805f5de";
+      url = "github:zeabur-oss/.github/d0a0da9d56dee86beba7b02f933b47f80def9555";
       inputs.nixpkgs.follows = "nixpkgs";
     };
   };

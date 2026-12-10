@@ -14,6 +14,7 @@ import { Sidebar } from "@/components/shell/sidebar"
 import { useT } from "@/i18n"
 import { adding } from "@/lib/adding"
 import { usePlace } from "@/lib/place"
+import { usePageTitle } from "@/lib/title"
 import { mobileNav, palette } from "@/lib/stores"
 import { useTheme } from "@/theme"
 import { Logo } from "@zeabur-oss/design-system/components/brand"
@@ -37,6 +38,7 @@ const AddHost = lazy(() => import("@/components/add/host").then((m) => ({ defaul
 export function AppShell() {
   const t = useT()
   const place = usePlace()
+  usePageTitle()
   const mobileOpen = mobileNav.useValue()
   const add = adding.useValue()
   const theme = useTheme()

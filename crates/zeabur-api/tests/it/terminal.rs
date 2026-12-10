@@ -58,6 +58,7 @@ mod tests {
             identity: Identity {
                 username: "alice@example.com".to_owned(),
                 groups: vec!["developers".to_owned()],
+                ..Identity::default()
             },
             namespaces: vec![namespace("shop")],
             objects: BTreeMap::from([(
@@ -79,6 +80,7 @@ mod tests {
             identity: Identity {
                 username: "system:serviceaccount:zeabur:zeabur".to_owned(),
                 groups: Vec::new(),
+                ..Identity::default()
             },
             namespaces: vec![namespace(TERMINALS)],
             objects: BTreeMap::from([(

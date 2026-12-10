@@ -265,7 +265,7 @@ fn route(object: &Ingress, mut maintenance: Vec<String>) -> Route {
         .flat_map(|entry| {
             entry.hosts.iter().flatten().map(|host| RouteTls {
                 host: host.clone(),
-                secret: entry.secret_name.clone(),
+                secret_name: entry.secret_name.clone(),
             })
         })
         .collect();

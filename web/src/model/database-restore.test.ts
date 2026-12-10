@@ -49,10 +49,10 @@ const base = (patch: Partial<Database>): Database =>
     connection: {
       host: "shop-rw.demo.svc",
       port: 5432,
-      secret: "shop-app",
+      secretName: "shop-app",
       passwordKey: "password",
     },
-    app: { username: "app", database: "app", secret: "shop-app", passwordKey: "password" },
+    app: { username: "app", database: "app", secretName: "shop-app", passwordKey: "password" },
     backups: { schedules: [], runs: [], ready: true },
     ...patch,
   }) as Database
@@ -297,7 +297,7 @@ describe("restoring into a new database", () => {
           name: "shop-backups",
           destination: "s3://b/moco/demo/shop",
           endpoint: "https://s3.test",
-          secret: "shop-backups-s3",
+          secretName: "shop-backups-s3",
           inUse: true,
         },
       },
@@ -352,7 +352,7 @@ describe("restoring into a new database", () => {
       },
     })
     const [secret, server] = bodies(
-      restoreChanges(maria, { ...point, from: "2026-10-22T03:01:00Z" }, "copy", "demo", () => "pw"),
+      restoreChanges(maria, { ...point, from: "2026-10-22T03:01:00Z" }, "copy", "demo"),
     )
     expect(secret?.metadata.name).toBe("copy-app")
     expect(at(server, "spec", "rootPasswordSecretKeyRef", "name")).toBe("shop-root")
@@ -378,7 +378,7 @@ describe("the copy's own Secrets", () => {
       },
     })
     expect(keptSecret(mongo)).toEqual({ name: "shop-users", suffix: "secrets" })
-    const changes = bodies(restoreChanges(mongo, point, "copy", "demo", undefined, values))
+    const changes = bodies(restoreChanges(mongo, point, "copy", "demo", values))
     const secret = changes.find((b) => b?.kind === "Secret")
     const cluster = changes.find((b) => b?.kind === "PerconaServerMongoDB")
     expect(secret?.metadata.name).toBe("copy-secrets")
@@ -398,7 +398,7 @@ describe("the copy's own Secrets", () => {
       },
     })
     expect(keptSecret(mysql)).toEqual({ name: "shop-app", suffix: "app" })
-    const changes = bodies(restoreChanges(mysql, point, "copy", "demo", undefined, values))
+    const changes = bodies(restoreChanges(mysql, point, "copy", "demo", values))
     const secret = changes.find((b) => b?.kind === "Secret")
     const cluster = changes.find((b) => b?.kind === "MySQLCluster")
     expect(secret?.metadata.name).toBe("copy-app")
@@ -417,7 +417,7 @@ describe("the copy's own Secrets", () => {
       },
     })
     expect(keptSecret(maria)).toEqual({ name: "shop-root", suffix: "root" })
-    const changes = bodies(restoreChanges(maria, point, "copy", "demo", undefined, values))
+    const changes = bodies(restoreChanges(maria, point, "copy", "demo", values))
     const secret = changes.find((b) => b?.kind === "Secret")
     const server = changes.find((b) => b?.kind === "MariaDB")
     expect(secret?.metadata.name).toBe("copy-root")
@@ -452,10 +452,10 @@ describe("moving services between the original and the restored database", () =>
       connection: {
         host: `${name}-rs0.demo.svc`,
         port: 27017,
-        secret: `${name}-secrets`,
+        secretName: `${name}-secrets`,
         passwordKey: "p",
       },
-      app: { username: "app", database: "app", secret, passwordKey: "app" },
+      app: { username: "app", database: "app", secretName: secret, passwordKey: "app" },
     })
 
   test("a Secret variable reads the copy's Secret, and a URL its host; others are left alone", () => {

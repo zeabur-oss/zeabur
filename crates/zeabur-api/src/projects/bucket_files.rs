@@ -487,13 +487,13 @@ async fn read_keys(
     connection: &zeabur_modules::databases::Connection,
 ) -> Result<Keys, ApiError> {
     let values = cluster
-        .reveal_secret(project, &connection.secret)
+        .reveal_secret(project, &connection.secret_name)
         .await
         .map_err(|e| {
             read_problem(
                 e,
                 &format!("the access key of store {store}"),
-                get_read("", "secrets", Some(project), &connection.secret),
+                get_read("", "secrets", Some(project), &connection.secret_name),
             )
         })?;
     let value = |key: &str| {
@@ -513,7 +513,7 @@ async fn read_keys(
                 Kind::Conflict,
                 format!(
                     "Secret {} has no access key for store {store} yet.",
-                    connection.secret
+                    connection.secret_name
                 ),
             ))
         })

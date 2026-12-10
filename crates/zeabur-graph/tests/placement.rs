@@ -40,6 +40,10 @@ mod tests {
              "parent": {"selects": {"apiVersion": "v1", "kind": "PersistentVolumeClaim",
                                     "selectorsPath": "spec.labelSelectors",
                                     "matchAnnotations": {"k8up.io/backup": "true"}}},
+             "run": {}},
+            {"apiVersion": "k8up.io/v1", "kind": "Restore", "capability": "backups",
+             "parent": {"name": {"path": "spec.restoreMethod.folder.claimName",
+                                 "apiVersion": "v1", "kind": "PersistentVolumeClaim"}},
              "run": {}}
         ]))
         .unwrap()
@@ -534,5 +538,66 @@ mod tests {
             names(tab(web, Capability::Scaling)),
             [("ScaledObject", "web")]
         );
+    }
+
+    #[test]
+    fn an_external_secret_that_writes_a_secret_a_service_reads_is_on_the_service_s_variables_tab() {
+        let mut web = deployment("web");
+        web["spec"]["template"]["spec"]["containers"][0]["envFrom"] =
+            json!([{"secretRef": {"name": "db"}}]);
+        let mut snapshot = snapshot(vec![
+            web,
+            json!({"apiVersion": "v1", "kind": "Secret", "type": "Opaque",
+                   "metadata": meta("db", 0, Some(("external-secrets.io/v1", "ExternalSecret", "db")))}),
+        ]);
+        snapshot.owners.push(OwnerObject {
+            api_version: "external-secrets.io/v1".to_owned(),
+            kind: "ExternalSecret".to_owned(),
+            resource: "externalsecrets".to_owned(),
+            metadata: from_value::<ObjectMeta>(meta("db", 0, None)).unwrap(),
+            status: Some(GenericStatus::default()),
+        });
+
+        let placement = place(&snapshot, &declarations());
+
+        assert_eq!(placement.other, []);
+        let web = root(&placement, "Deployment", "web");
+        assert_eq!(
+            names(tab(web, Capability::Variables)),
+            [("ExternalSecret", "db")]
+        );
+    }
+
+    #[test]
+    fn a_restore_its_claim_owns_goes_with_the_claim_s_workload() {
+        let mut set = json!({"apiVersion": "apps/v1", "kind": "StatefulSet",
+            "metadata": meta("redis", 0, None),
+            "spec": {"selector": {"matchLabels": {"app": "redis"}},
+                     "template": {"metadata": {"labels": {"app": "redis"}},
+                                  "spec": {"containers": [{"name": "redis", "image": "redis"}]}},
+                     "volumeClaimTemplates": [{"metadata": {"name": "data"}}]}});
+        set["metadata"]["uid"] = json!("uid-redis");
+        let mut snapshot = snapshot(vec![set, claim("data-redis-0", json!({}))]);
+        snapshot.declared.push(declared(
+            "k8up.io/v1",
+            "Restore",
+            meta(
+                "data-redis-0-restore-1",
+                1,
+                Some(("v1", "PersistentVolumeClaim", "data-redis-0")),
+            ),
+            &json!({"restoreMethod": {"folder": {"claimName": "data-redis-0"}}}),
+            &json!([]),
+        ));
+
+        let placement = place(&snapshot, &declarations());
+
+        assert_eq!(placement.other, []);
+        let backups = tab(
+            root(&placement, "StatefulSet", "redis"),
+            Capability::Backups,
+        );
+        assert_eq!(names(backups), [("Restore", "data-redis-0-restore-1")]);
+        assert_eq!(backups[0].rule, PlacementRule::Owner);
     }
 }

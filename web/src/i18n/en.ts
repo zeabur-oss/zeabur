@@ -1366,6 +1366,9 @@ export const en = {
     selected
       ? `${name} doesn't run on this cluster's ${others} nodes. Its replicas run on the other nodes only.`
       : `${name} doesn't run on this cluster's ${others} nodes, and its chart doesn't pick nodes by architecture. Its replicas can land on those nodes and fail to start.`,
+  "components.restarts": (name: string) =>
+    `${name} moves these databases to a new image. Each one restarts, one member at a time.`,
+  "components.restartStops": "one member, so it stops for a short time",
   "components.unchanged": (name: string) =>
     `Zeabur didn't install or configure ${name}, so it leaves ${name} as it is. To use the two together, add these lines to the Helm values of ${name} yourself.`,
   "components.conflicts":
@@ -3307,6 +3310,11 @@ export const en = {
   "db.settings": "Database settings",
   "db.computeHint": "How many replicas run, and the CPU and memory each one gets.",
   "db.customSize": "Set by hand in the object; picking a size replaces it.",
+  "db.componentUnfinished": (name: string) =>
+    `${name} is not fully installed, so a new database would not start. Apply its changes first.`,
+  "db.openComponent": (name: string) => `Open ${name}`,
+  "db.noTemplate": (engine: string) =>
+    `Zeabur can't read the ${engine} template from Zeabur Catalog yet. Try again in a moment.`,
   "db.storage.invalid": "A size such as 10 GiB.",
   "db.storage.shrink": (current: string) => `It can grow, not go below ${current}.`,
   "db.storage.operatorFixed": (engine: string) =>

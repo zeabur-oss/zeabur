@@ -338,12 +338,17 @@ pub enum RelationKind {
     ImagePullSecret,
     /// A Service's or `PodDisruptionBudget`'s selector matches the workload's pod labels.
     Selector,
-    /// An Ingress routes to a Service that selects the workload.
+    /// An Ingress routes to a Service that selects the workload, or names a TLS Secret
+    /// (`spec.tls[].secretName`) for the hostnames it serves.
     Route,
     /// A `HorizontalPodAutoscaler`'s `scaleTargetRef` names the workload.
     ScaleTarget,
-    /// The workload is the object's controller, or its controller's, up the owner references.
+    /// The workload is the object's controller, or its controller's, up the owner references:
+    /// the garbage collector deletes the object with the workload.
     Owner,
+    /// Owner references tie the object to one the workload uses: it is the top owner of one, or
+    /// its nearest owner belongs to the workload. It is not deleted with the workload.
+    ThroughOwner,
 }
 
 /// One reference between a workload and a resource.

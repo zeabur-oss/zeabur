@@ -1,6 +1,6 @@
 {
   "name": "zeabur-web",
-  "version": "0.3.8",
+  "version": "0.3.9",
   "private": true,
   "type": "module",
   "exports": {
@@ -29,7 +29,7 @@
     "@tanstack/react-form": "1.33.6",
     "@tanstack/react-query": "catalog:",
     "@tanstack/react-router": "1.170.46",
-    "@tanstack/react-virtual": "3.14.28",
+    "@tanstack/react-virtual": "3.14.31",
     "@xterm/addon-fit": "0.11.0",
     "@xterm/xterm": "6.0.0",
     "@zeabur-oss/design-system": "catalog:",
@@ -56,7 +56,7 @@
     "@types/react": "catalog:",
     "@types/react-dom": "catalog:",
     "@vitejs/plugin-react": "catalog:",
-    "orval": "8.49.0",
+    "orval": "8.51.0",
     "oxc-transform-react": "catalog:",
     "oxfmt": "catalog:",
     "oxlint": "catalog:",

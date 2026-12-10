@@ -11,7 +11,7 @@ import {
   jobAccount,
   MOCO_JOB_RESOURCES,
   madeFor,
-  newPassword,
+  passwordSecret,
   perThreadCaches,
   splitDestination,
   type Database,
@@ -96,7 +96,7 @@ interface Restoring {
   store?: Store
   /** The copy's object, once `spec` is set. */
   object: Manifest
-  /** A new Secret with a password, key `password`. */
+  /** A new Secret with a password Zeabur makes at apply, key `password`. */
   secret: (name: string) => Change
   /** The values of the original's Secret that `keptSecret` names, for the copy's own. */
   copied?: Record<string, string>
@@ -198,7 +198,7 @@ function restoreMysql({ source, point, name, project, spec, store, object, copie
     jobConfig: {
       serviceAccountName: account,
       bucketConfig: { bucketName: bucket, ...endpoint, usePathStyle: true },
-      envFrom: [{ secretRef: { name: store?.secret ?? `${source.name}-backups-s3` } }],
+      envFrom: [{ secretRef: { name: store?.secretName ?? `${source.name}-backups-s3` } }],
       ...MOCO_JOB_RESOURCES,
       workVolume: {
         ephemeral: {
@@ -273,7 +273,6 @@ export function restoreChanges(
   point: RestorePoint,
   name: string,
   project: string,
-  password = newPassword,
   copied?: Record<string, string>,
 ): Change[] {
   const original = source.object as Manifest & { metadata?: Manifest; spec?: Manifest }
@@ -284,7 +283,6 @@ export function restoreChanges(
     metadata: copyMetadata(original.metadata, source.name, point, name),
     spec,
   }
-  const secret = (secretName: string) => secretOf(secretName, { password: password() })
   return madeFor(
     name,
     RESTORE[backupEngine(source)]({
@@ -295,7 +293,7 @@ export function restoreChanges(
       spec,
       store: source.backups.store ?? undefined,
       object,
-      secret,
+      secret: passwordSecret,
       copied,
     }),
   )
@@ -316,8 +314,8 @@ type Env = Target["containers"][number]["env"][number]
 
 /** The Secret of `to` that matches the one of `from` that `secret` names. */
 function matchingSecret(secret: string, from: Repoint, to: Repoint) {
-  if (secret === from.app?.secret) return to.app?.secret
-  if (secret === from.connection.secret) return to.connection.secret
+  if (secret === from.app?.secretName) return to.app?.secretName
+  if (secret === from.connection.secretName) return to.connection.secretName
   return undefined
 }
 

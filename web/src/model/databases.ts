@@ -1,6 +1,7 @@
 // Databases an operator runs: the objects Zeabur's forms create, and what the pages show of them.
 //
-// PostgreSQL is a CloudNativePG `Cluster`; its backups go through the Barman Cloud plugin (an
+// PostgreSQL is a CloudNativePG `Cluster`, created from Zeabur Catalog's `postgresql` template; its
+// image follows the CloudNativePG component's image catalog. Its backups go through the Barman Cloud plugin (an
 // `ObjectStore` with the S3 target, named in the cluster's `spec.plugins`, and `ScheduledBackup` /
 // `Backup` objects with `method: plugin`). The in-tree `barmanObjectStore` is deprecated and gone in
 // CloudNativePG 1.32.
@@ -26,6 +27,7 @@ import type { ObjectAddress } from "@/api/queries"
 import { rules } from "@/api/rules"
 import { parseQuantity } from "@/lib/amount"
 import { getExportDatabaseUrl } from "@/api/zeabur"
+import { inputProblem, type AppTemplate } from "@/model/app-templates"
 import type { Translate } from "@/i18n"
 import {
   type BackupTime,
@@ -68,14 +70,15 @@ export const engineLicence: Partial<Record<Engine, string>> = {
   dragonfly: "Apache-2.0 AND BUSL-1.1",
 }
 
-/** Server versions the form offers, newest first. */
-export const versions: Record<Engine, { label: string; image: string }[]> = {
-  postgresql: [
-    { label: "19", image: "ghcr.io/cloudnative-pg/postgresql:19-standard-trixie" },
-    { label: "18", image: "ghcr.io/cloudnative-pg/postgresql:18-standard-trixie" },
-    { label: "17", image: "ghcr.io/cloudnative-pg/postgresql:17-standard-trixie" },
-    { label: "16", image: "ghcr.io/cloudnative-pg/postgresql:16-standard-trixie" },
-  ],
+/** The Zeabur Catalog template a new database of the engine comes from. */
+const TEMPLATES: Partial<Record<Engine, string>> = { postgresql: "postgresql" }
+
+/** The template a new database of `engine` comes from, among `templates`. */
+const templateOf = (engine: Engine, templates: readonly AppTemplate[]) =>
+  templates.find((t) => t.id === TEMPLATES[engine])
+
+/** Server versions the form offers for the engines not made from a template, newest first. */
+const versions: Partial<Record<Engine, { label: string; image: string }[]>> = {
   mongodb: [
     { label: "8.0", image: "percona/percona-server-mongodb:8.0.32-14" },
     { label: "7.0", image: "percona/percona-server-mongodb:7.0.43-23" },
@@ -88,8 +91,49 @@ export const versions: Record<Engine, { label: string; image: string }[]> = {
   dragonfly: [{ label: "1.34", image: "docker.dragonflydb.io/dragonflydb/dragonfly:v1.34.1" }],
 }
 
-/** The version a new database starts with, where it is not the newest. */
-const defaultVersion: Partial<Record<Engine, string>> = { postgresql: "18" }
+const templateInput = (template: AppTemplate | undefined, name: string) =>
+  template?.inputs.find((i) => i.name === name)
+
+/** Whether `engine` is made from a template that is not among `templates` yet. */
+export const missingTemplate = (engine: Engine, templates: readonly AppTemplate[]) =>
+  TEMPLATES[engine] !== undefined && !templateOf(engine, templates)
+
+/** The component the engine's template needs whose installation Zeabur has not finished: a
+ * catalog update added a step that its plan has not applied. Unknown without `installations`. */
+export function unfinishedRequirement(
+  engine: Engine,
+  templates: readonly AppTemplate[],
+  installations: readonly Schemas.Installation[] | undefined,
+): Schemas.Requirement | undefined {
+  return templateOf(engine, templates)?.requires.find((r) =>
+    installations?.some((i) => i.component === r.component && (i.unstarted?.length ?? 0) > 0),
+  )
+}
+
+/** Whether the form's storage is no size, or one the engine's template refuses. */
+export function storageBad(form: NewDatabase, templates: readonly AppTemplate[]): boolean {
+  const input = templateInput(templateOf(form.engine, templates), "storage")
+  const storage = form.storage.trim()
+  if (parseQuantity(storage) === undefined) return true
+  return input !== undefined && inputProblem(input, storage) !== undefined
+}
+
+/** The versions the form offers, newest first: the template's choices, or the images here. */
+export function versionChoices(engine: Engine, templates: readonly AppTemplate[]): string[] {
+  if (!TEMPLATES[engine]) return (versions[engine] ?? []).map((v) => v.label)
+  const choices = templateInput(templateOf(engine, templates), "version")?.schema.enum ?? []
+  return choices
+    .map(Number)
+    .toSorted((a, b) => b - a)
+    .map(String)
+}
+
+/** The member counts the form offers: the template's range, or the counts here. */
+export function memberOptions(engine: Engine, templates: readonly AppTemplate[]): number[] {
+  const { minimum, maximum } = templateInput(templateOf(engine, templates), "members")?.schema ?? {}
+  if (!TEMPLATES[engine] || minimum == null || maximum == null) return memberChoices[engine]
+  return Array.from({ length: maximum - minimum + 1 }, (_, i) => minimum + i)
+}
 
 /** The Percona Backup for MongoDB agent the operator's 1.23 chart ships. */
 const PBM_IMAGE = "percona/percona-backup-mongodb:2.15.0"
@@ -105,10 +149,11 @@ interface Resources {
 /** Per member. MongoDB's cache takes half of memory less 1 GiB, at least 256 MiB, so it starts
  * higher. https://www.mongodb.com/docs/manual/core/wiredtiger/#memory-use */
 export const presetResources: Record<Engine, Record<SizePreset, Resources>> = {
+  // The template sets one memory amount as both request and limit, and always a CPU limit.
   postgresql: {
-    small: { requests: { cpu: "100m", memory: "256Mi" }, limits: { memory: "512Mi" } },
-    medium: { requests: { cpu: "500m", memory: "1Gi" }, limits: { memory: "1Gi" } },
-    large: { requests: { cpu: "1", memory: "2Gi" }, limits: { memory: "2Gi" } },
+    small: { requests: { cpu: "100m", memory: "512Mi" }, limits: { cpu: "1", memory: "512Mi" } },
+    medium: { requests: { cpu: "500m", memory: "1Gi" }, limits: { cpu: "2", memory: "1Gi" } },
+    large: { requests: { cpu: "1", memory: "2Gi" }, limits: { cpu: "4", memory: "2Gi" } },
   },
   mongodb: {
     small: { requests: { cpu: "100m", memory: "512Mi" }, limits: { memory: "1Gi" } },
@@ -251,12 +296,17 @@ const defaults: Record<Engine, { name: string; storage: string; quorum: boolean 
   dragonfly: { name: "dragonfly", storage: "2Gi", quorum: false },
 }
 
-export function newDatabase(engine: Engine, nodes: number): NewDatabase {
+export function newDatabase(
+  engine: Engine,
+  nodes: number,
+  templates: readonly AppTemplate[] = [],
+): NewDatabase {
   const d = defaults[engine]
+  const version = templateInput(templateOf(engine, templates), "version")?.schema.default
   return {
     engine,
     name: d.name,
-    version: defaultVersion[engine] ?? versions[engine][0]?.label ?? "",
+    version: version != null ? String(version) : (versionChoices(engine, templates)[0] ?? ""),
     members: d.quorum && nodes > 1 ? 3 : 1,
     storage: d.storage,
     size: "small",
@@ -312,8 +362,10 @@ const labelled = (database: string, object: Manifest): Manifest => {
   return { ...object, metadata: { ...metadata, labels } }
 }
 
-const imageOf = (engine: Engine, label: string) =>
-  versions[engine].find((v) => v.label === label)?.image ?? versions[engine][0]?.image ?? ""
+const imageOf = (engine: Engine, label: string) => {
+  const offered = versions[engine] ?? []
+  return offered.find((v) => v.label === label)?.image ?? offered[0]?.image ?? ""
+}
 
 const restricted = {
   allowPrivilegeEscalation: false,
@@ -336,19 +388,13 @@ const claimSpec = (storage: string, storageClass?: string) => ({
   resources: { requests: { storage } },
 })
 
-const ALPHABET = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
-
-/** 24 letters and digits, safe in a URL without escaping. */
-export function newPassword(): string {
-  let out = ""
-  while (out.length < 24)
-    for (const byte of crypto.getRandomValues(new Uint8Array(32)))
-      if (byte < 248 && out.length < 24) out += ALPHABET[byte % ALPHABET.length]
-  return out
-}
-
-const secret = (name: string, data: Record<string, string>) =>
-  create({ apiVersion: "v1", kind: "Secret", metadata: { name }, type: "Opaque", stringData: data })
+/** A new Secret `name` whose key `password` Zeabur makes at apply: 24 base64url characters, safe
+ * in a URL without escaping. */
+export const passwordSecret = (name: string): Change => ({
+  op: "create",
+  object: { apiVersion: "v1", kind: "Secret", metadata: { name }, type: "Opaque" },
+  generate: { password: { bytes: 18, encoding: "base64url" } },
+})
 
 /** MOCO's containers besides `mysqld`, which run as the pod's user. */
 const MOCO_CONTAINERS = ["agent", "moco-init", "slow-log"]
@@ -356,23 +402,7 @@ const MOCO_CONTAINERS = ["agent", "moco-init", "slow-log"]
 type Build = (form: NewDatabase, image: string, resources: Resources) => Manifest
 
 /** The object the form creates, by engine. */
-const BUILD: Record<Engine, Build> = {
-  postgresql: (form, image, resources) => {
-    return {
-      apiVersion: "postgresql.cnpg.io/v1",
-      kind: "Cluster",
-      metadata: { name: form.name },
-      spec: {
-        instances: form.members,
-        imageName: image,
-        storage: {
-          size: form.storage,
-          ...(form.storageClass ? { storageClass: form.storageClass } : {}),
-        },
-        resources,
-      },
-    }
-  },
+const BUILD: Record<Exclude<Engine, "postgresql">, Build> = {
   mongodb: (form, image, resources) => {
     const object = {
       apiVersion: "psmdb.percona.com/v1",
@@ -487,22 +517,41 @@ const BUILD: Record<Engine, Build> = {
   },
 }
 
-const databaseObject = (form: NewDatabase): Manifest =>
+const databaseObject = (form: NewDatabase & { engine: Exclude<Engine, "postgresql"> }): Manifest =>
   BUILD[form.engine](
     form,
     imageOf(form.engine, form.version),
     presetResources[form.engine][form.size],
   )
 
+/** The template change that creates the database, with the form's values as its inputs. */
+function fromTemplate(form: NewDatabase, template: AppTemplate): Change {
+  const { requests, limits } = presetResources[form.engine][form.size]
+  const values: Record<string, string | undefined> = {
+    name: form.name,
+    version: form.version,
+    members: String(form.members),
+    storage: form.storage,
+    storageClass: form.storageClass,
+    cpuRequest: requests.cpu,
+    cpuLimit: limits.cpu,
+    memory: limits.memory,
+  }
+  const inputs = Object.fromEntries(
+    template.inputs.flatMap((i) => {
+      const value = values[i.name]
+      return value ? [[i.name, value]] : []
+    }),
+  )
+  return { op: "template", template: template.id, revision: template.revision, inputs }
+}
+
 /** The Secrets Zeabur makes for a database: the app passwords, MariaDB's root, Dragonfly's. */
-function passwordSecrets(form: NewDatabase, password: () => string): Change[] {
-  if (form.engine === "mysql") return [secret(`${form.name}-app`, { password: password() })]
+function passwordSecrets(form: NewDatabase): Change[] {
+  if (form.engine === "mysql") return [passwordSecret(`${form.name}-app`)]
   if (form.engine === "mariadb")
-    return [
-      secret(`${form.name}-root`, { password: password() }),
-      secret(`${form.name}-app`, { password: password() }),
-    ]
-  if (form.engine === "dragonfly") return [secret(`${form.name}-auth`, { password: password() })]
+    return [passwordSecret(`${form.name}-root`), passwordSecret(`${form.name}-app`)]
+  if (form.engine === "dragonfly") return [passwordSecret(`${form.name}-auth`)]
   return []
 }
 
@@ -555,12 +604,20 @@ function appSetup(form: NewDatabase, image: string): Manifest {
   }
 }
 
-export const createDatabase = (form: NewDatabase, password = newPassword): Change[] =>
-  madeFor(form.name, [
-    ...passwordSecrets(form, password),
-    create(databaseObject(form)),
+/** The changes that create the database; an engine made from a template needs it in
+ * `templates`. */
+export function createDatabase(form: NewDatabase, templates: readonly AppTemplate[]): Change[] {
+  if (form.engine === "postgresql") {
+    const template = templateOf(form.engine, templates)
+    if (!template) throw new Error(`Zeabur offers no ${TEMPLATES[form.engine]} template`)
+    return [fromTemplate(form, template)]
+  }
+  return madeFor(form.name, [
+    ...passwordSecrets(form),
+    create(databaseObject({ ...form, engine: form.engine })),
     ...(form.engine === "mysql" ? [create(appSetup(form, imageOf("mysql", form.version)))] : []),
   ])
+}
 
 export interface BackupTarget extends S3Target {
   time: BackupTime
@@ -772,7 +829,9 @@ function ownSchedule(database: Database) {
 /** The database's backups are the ones Zeabur set up, so its form can change them. */
 export function ownBackups(database: Database) {
   const store = database.backups.store
-  return store?.name === storeName(database) && store.secret === backupNames(database.name).secret
+  return (
+    store?.name === storeName(database) && store.secretName === backupNames(database.name).secret
+  )
 }
 
 /** Whole days in a duration such as "7d" or "168h". */
@@ -1399,7 +1458,7 @@ export function backUpNow(database: Database, now: Date): Change[] {
             prefix,
             store?.endpoint ?? "",
             store?.region ?? "",
-            store?.secret ?? backupNames(database.name).secret,
+            store?.secretName ?? backupNames(database.name).secret,
           ),
           podMetadata: mariaBackupPods(database),
           podSecurityContext: restrictedPod(999),
@@ -1531,17 +1590,17 @@ export function outside(project: string, database: Database): Outside {
   const service = c.host.split(".")[0] ?? c.host
   const localPort = localPortOf(c.port)
   const reads: Outside["reads"] = []
-  if (c.secret && !c.username && c.usernameKey)
-    reads.push({ label: "username", command: readCommand(project, c.secret, c.usernameKey) })
-  if (c.secret)
-    reads.push({ label: "password", command: readCommand(project, c.secret, c.passwordKey) })
+  if (c.secretName && !c.username && c.usernameKey)
+    reads.push({ label: "username", command: readCommand(project, c.secretName, c.usernameKey) })
+  if (c.secretName)
+    reads.push({ label: "password", command: readCommand(project, c.secretName, c.passwordKey) })
   const user = c.username ? encodeURIComponent(c.username) : "<username>"
   const address = `127.0.0.1:${localPort}`
   const db = c.database ?? ""
   const uri = (() => {
     switch (database.engine) {
       case "dragonfly":
-        return c.secret ? `redis://:<password>@${address}` : `redis://${address}`
+        return c.secretName ? `redis://:<password>@${address}` : `redis://${address}`
       // The forward reaches one member; the driver must not look for the others, whose
       // addresses work only inside the cluster.
       case "mongodb":

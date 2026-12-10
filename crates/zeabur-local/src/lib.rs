@@ -227,6 +227,7 @@ mod tests {
             identity: Identity {
                 username: "zeabur:alice".to_owned(),
                 groups: Vec::new(),
+                ..Identity::default()
             },
             ..State::default()
         });

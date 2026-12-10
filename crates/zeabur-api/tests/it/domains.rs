@@ -28,6 +28,7 @@ mod tests {
             identity: Identity {
                 username: "alice".to_owned(),
                 groups: vec![],
+                ..Identity::default()
             },
             objects: BTreeMap::from([(
                 "zeabur".to_owned(),

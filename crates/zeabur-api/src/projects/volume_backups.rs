@@ -18,7 +18,6 @@ use std::collections::BTreeMap;
 use axum::extract::State;
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
-use zeabur_core::crypto::random_token;
 use zeabur_core::problem::{Kind, Problem};
 use zeabur_kube::ClusterExt as _;
 use zeabur_kube::k8s_openapi::api::core::v1::{
@@ -33,7 +32,9 @@ use zeabur_modules::k8up::crd::{
     Retention, S3, Schedule, ScheduleBackup, ScheduleSpec,
 };
 use zeabur_modules::k8up::{self, BACKUP_ANNOTATION, VOLUME_LABEL};
-use zeabur_plan::{Change, CopyS3KeysChange, Draft, LabelVolumeChange, ResourceRef};
+use zeabur_plan::{
+    Change, CopyS3KeysChange, Draft, LabelVolumeChange, Random, RandomEncoding, ResourceRef,
+};
 
 use super::backups::read_all;
 use crate::error::{ApiError, Problems, get_read, read_problem};
@@ -241,15 +242,16 @@ fn key_of(secret: &str, key: &str) -> SecretKeySelector {
 }
 
 /// The Secret `name` with the bucket's keys, the repository's password and the region: a
-/// `create` with typed keys, a `copyS3Keys` with a destination's.
+/// `create` with typed keys, a `copyS3Keys` with a destination's. The apply makes the password.
 fn keys_secret(name: &str, form: &VolumeBackupForm) -> Result<Change, ApiError> {
-    let password = random_token::<16>().map_err(|_error| {
-        ApiError::from(Problem::new(
-            Kind::Internal,
-            "The system random number generator failed, so Zeabur could not make the password.",
-        ))
-    })?;
-    let mut values = BTreeMap::from([(PASSWORD.to_owned(), password)]);
+    let generate = BTreeMap::from([(
+        PASSWORD.to_owned(),
+        Random {
+            bytes: 16,
+            encoding: RandomEncoding::Base64url,
+        },
+    )]);
+    let mut values = BTreeMap::new();
     let region = form.region.trim();
     if !region.is_empty() {
         values.insert(REGION.to_owned(), region.to_owned());
@@ -279,13 +281,14 @@ fn keys_secret(name: &str, form: &VolumeBackupForm) -> Result<Change, ApiError> 
         None => Change::Create {
             object,
             yaml: None,
-            generate: BTreeMap::new(),
+            generate,
         },
         Some(destination) => Change::CopyS3Keys(CopyS3KeysChange {
             destination,
             object,
             access_key_id: ACCESS_KEY_ID.to_owned(),
             secret_access_key: SECRET_ACCESS_KEY.to_owned(),
+            generate,
         }),
     })
 }
@@ -397,8 +400,8 @@ fn schedule(name: &str, project: &str, claim: &str, form: &VolumeBackupForm) -> 
 }
 
 /// The changes that back `claim` up on a schedule: the Secret `<claim>-backup` with the keys and
-/// a new restic password, a `PodConfig` when the pods do not run as root, the claim labelled and
-/// annotated for K8up, and the `Schedule` `<claim>-backup`. Nothing is written.
+/// a restic password the apply makes, a `PodConfig` when the pods do not run as root, the claim
+/// labelled and annotated for K8up, and the `Schedule` `<claim>-backup`. Nothing is written.
 #[utoipa::path(post, path = "/api/v1/projects/{project}/volumes/{claim}/backups/plan", tag = "projects",
     operation_id = "planVolumeBackups",
     params(("project" = crate::rules::ProjectName, Path, description = "The project's namespace"),

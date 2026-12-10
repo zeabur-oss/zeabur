@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query"
-import { useId, useState } from "react"
+import { useId, useState, type ReactNode } from "react"
 import ArrowLeftIcon from "~icons/ph/arrow-left"
 import ArrowSquareOutIcon from "~icons/ph/arrow-square-out"
 import CaretRightIcon from "~icons/ph/caret-right"
@@ -18,7 +18,8 @@ import {
   generatedSecrets,
   listed,
   missing,
-  shownInputs,
+  groupWords,
+  inputBlocks,
   startValues,
   inputWords,
   riskWords,
@@ -26,6 +27,7 @@ import {
   taglineWords,
   templateChanges,
   type AppTemplate,
+  type TemplateGroup,
   type TemplateInput,
   licenseNames,
 } from "@/model/app-templates"
@@ -225,15 +227,24 @@ function DeployForm({
           onChange={setTypedHost}
         />
       ) : null}
-      {shownInputs(template).map((input) => (
-        <InputField
-          key={input.name}
-          input={input}
-          value={values[input.name] ?? ""}
-          problem={shown?.inputs[input.name]}
-          onChange={(value) => setValues((v) => ({ ...v, [input.name]: value }))}
-        />
-      ))}
+      {inputBlocks(template).map((block, _, blocks) => {
+        const fields = block.inputs.map((input) => (
+          <InputField
+            key={input.name}
+            input={input}
+            value={values[input.name] ?? ""}
+            problem={shown?.inputs[input.name]}
+            onChange={(value) => setValues((v) => ({ ...v, [input.name]: value }))}
+          />
+        ))
+        return block.group && blocks.length > 1 ? (
+          <InputGroup key={block.group.name} group={block.group}>
+            {fields}
+          </InputGroup>
+        ) : (
+          fields
+        )
+      })}
       {generatedNote(t, template).map((note) => (
         <p key={note} className="type-meta text-muted-foreground">
           {note}
@@ -430,6 +441,22 @@ function Risks({ template }: { template: AppTemplate }) {
         </ul>
       </CollapsibleContent>
     </Collapsible>
+  )
+}
+
+/** A group of the template's inputs, under its label and description. */
+function InputGroup({ group, children }: { group: TemplateGroup; children: ReactNode }) {
+  const { locale } = useI18n()
+  const words = groupWords(group, locale)
+  const id = useId()
+  return (
+    <fieldset aria-describedby={id} className="flex min-w-0 flex-col gap-4 pt-2">
+      <legend className="float-left w-full type-heading text-main">{words.label}</legend>
+      <p id={id} className="-mt-3 type-meta text-muted-foreground">
+        {words.description}
+      </p>
+      {children}
+    </fieldset>
   )
 }
 
