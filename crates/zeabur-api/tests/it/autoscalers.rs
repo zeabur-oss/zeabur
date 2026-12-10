@@ -96,7 +96,7 @@ mod tests {
 
     fn image_service(name: &str) -> Value {
         json!([{"op": "createImageService", "name": name, "image": "nginx:1.27",
-            "size": "small", "replicas": 1, "secretVariables": true, "security": "baseline"}])
+            "replicas": 1, "secretVariables": true, "security": "baseline"}])
     }
 
     fn created_kinds(cluster: &MemoryCluster) -> Vec<(String, Value)> {
