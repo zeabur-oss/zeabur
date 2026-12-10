@@ -286,14 +286,20 @@ pub(crate) async fn send(
     Ok(written)
 }
 
-/// Waits until `target` does not exist, or [`REPLACE_WAIT`] has passed. A failed watch ends the
-/// wait.
+/// Waits until `target` does not exist, or [`REPLACE_WAIT`] has passed. Reads the object once a
+/// second with `get`, which the plan already needed to read it, as a watch needs `list` and
+/// `watch` too. A read that fails ends the wait.
 async fn gone(cluster: &dyn Cluster, target: &ObjectTarget) {
-    use futures_util::StreamExt as _;
     let resource = target.resource();
-    let mut states =
-        cluster.watch_object(&resource, target.namespace(), &target.name, REPLACE_WAIT);
-    let wait = async { while let Some(Ok(Some(_))) = states.next().await {} };
+    let wait = async {
+        while cluster
+            .get_object(&resource, target.namespace(), &target.name)
+            .await
+            .is_ok()
+        {
+            tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+        }
+    };
     let _elapsed = tokio::time::timeout(REPLACE_WAIT, wait).await;
 }
 
