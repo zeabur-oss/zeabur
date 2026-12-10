@@ -3,7 +3,6 @@ kind: Secret
 metadata:
   name: shared
   namespace: demo
-  labels: {zeabur.com/shared-variables: "true"}
 type: Opaque
 ---
 apiVersion: apps/v1

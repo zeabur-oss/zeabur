@@ -265,6 +265,13 @@ export function envSecretsOf(service: Service): string[] {
 
 export type Project = Schemas.Project
 
+/** The project's config files and secrets that a service can read variables from. */
+export const variableSourcesOf = (resources: Schemas.Resource[]): Schemas.Resource[] =>
+  resources.filter(
+    (r) =>
+      (r.kind === "ConfigMap" || r.kind === "Secret") && !r.name.startsWith("sh.helm.release."),
+  )
+
 /** The domains of every service in the project. */
 export const projectDomains = (project: Project): Domain[] =>
   project.services.flatMap((service) => domainsOf(project, service))

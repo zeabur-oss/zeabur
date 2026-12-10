@@ -26,7 +26,6 @@ export type Action =
   | "readSecrets"
   | "changeSecrets"
   | "changeConfig"
-  | "changeSharedVariables"
   | "changeDomains"
   | "createServices"
   | "changeStorage"

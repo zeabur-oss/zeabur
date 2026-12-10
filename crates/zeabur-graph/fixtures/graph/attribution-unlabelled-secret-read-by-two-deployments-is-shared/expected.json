@@ -1,0 +1,40 @@
+{
+  "objects": {
+    "Secret/api-keys": {
+      "ownership": "shared",
+      "owners": [
+        {
+          "kind": "Deployment",
+          "name": "api"
+        },
+        {
+          "kind": "Deployment",
+          "name": "worker"
+        }
+      ]
+    },
+    "Secret/mailer": {
+      "ownership": "shared",
+      "owners": [
+        {
+          "kind": "Deployment",
+          "name": "api"
+        },
+        {
+          "kind": "Deployment",
+          "name": "worker"
+        }
+      ]
+    }
+  },
+  "workloads": [
+    {
+      "kind": "Deployment",
+      "name": "api"
+    },
+    {
+      "kind": "Deployment",
+      "name": "worker"
+    }
+  ]
+}
