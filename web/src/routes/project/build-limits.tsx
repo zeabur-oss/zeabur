@@ -12,7 +12,7 @@ import {
   type BuildLimit,
 } from "@/model/project"
 import { Button } from "@zeabur-oss/design-system/components/button"
-import { Card, CardFooter, CardRow } from "@zeabur-oss/design-system/components/card"
+import { Row, Rows } from "@/components/settings-rows"
 import { Input } from "@zeabur-oss/design-system/components/input"
 
 /** The memory and CPU one build of the project may use; empty uses Builder's default. */
@@ -72,11 +72,11 @@ function LimitsForm({ namespace }: { namespace: Schemas.ProjectNamespace }) {
           if (!closed) void form.handleSubmit()
         }}
       >
-        <Card variant="list">
+        <Rows>
           {rows.map((row) => (
             <form.Field key={row.name} name={row.name} validators={{ onChange: check(row.name) }}>
               {(f) => (
-                <CardRow label={row.label} description={row.hint} className="max-sm:items-stretch">
+                <Row label={row.label} description={row.hint} className="max-sm:items-stretch">
                   <FormField
                     label={row.label}
                     hideLabel
@@ -93,7 +93,7 @@ function LimitsForm({ namespace }: { namespace: Schemas.ProjectNamespace }) {
                       onBlur={f.handleBlur}
                     />
                   </FormField>
-                </CardRow>
+                </Row>
               )}
             </form.Field>
           ))}
@@ -108,7 +108,7 @@ function LimitsForm({ namespace }: { namespace: Schemas.ProjectNamespace }) {
           >
             {([changed, valid]) =>
               closed || changed ? (
-                <CardFooter className="justify-end">
+                <div className="flex items-center justify-end gap-2 py-3">
                   {closed ? null : (
                     <Button type="button" variant="ghost" size="sm" onClick={() => form.reset()}>
                       {t("draft.discard")}
@@ -119,11 +119,11 @@ function LimitsForm({ namespace }: { namespace: Schemas.ProjectNamespace }) {
                       {t("action.saveBuildLimits")}
                     </Button>
                   </GateTip>
-                </CardFooter>
+                </div>
               ) : null
             }
           </form.Subscribe>
-        </Card>
+        </Rows>
       </form>
       {planner.dialog}
     </section>

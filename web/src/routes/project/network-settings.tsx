@@ -10,7 +10,7 @@ import { usePlanner } from "@/components/plan/planner"
 import { useT } from "@/i18n"
 import type { Gate } from "@/components/gate"
 import { Button } from "@zeabur-oss/design-system/components/button"
-import { Card, CardRow } from "@zeabur-oss/design-system/components/card"
+import { Row, Rows } from "@/components/settings-rows"
 import { Select } from "@zeabur-oss/design-system/components/select"
 
 type Ask = (title: string, changes: Promise<Schemas.Draft>) => void
@@ -31,8 +31,8 @@ export function NetworkSettings({ project }: { project: string }) {
   if (!reach) return null
   return (
     <section>
-      <Card variant="list">
-        <CardRow
+      <Rows>
+        <Row
           label={t("network.isolation")}
           description={reach.projectPolicy ? t("network.isolated") : t("network.open")}
         >
@@ -49,7 +49,7 @@ export function NetworkSettings({ project }: { project: string }) {
               </Button>
             </GateTip>
           )}
-        </CardRow>
+        </Row>
         {reach.projectPolicy ? (
           <AllowedProjects
             project={project}
@@ -58,7 +58,7 @@ export function NetworkSettings({ project }: { project: string }) {
             ask={ask}
           />
         ) : null}
-      </Card>
+      </Rows>
       {failure ? <Problem error={failure} /> : null}
       {planner.dialog}
     </section>
@@ -85,7 +85,7 @@ function AllowedProjects({
   return (
     <>
       {allowed.map((a) => (
-        <CardRow
+        <Row
           key={a.policy}
           label={<span translate="no">{a.namespace}</span>}
           description={t("network.allowedHint", a.policy)}
@@ -104,9 +104,9 @@ function AllowedProjects({
               {t("network.disallow")}
             </Button>
           </GateTip>
-        </CardRow>
+        </Row>
       ))}
-      <CardRow
+      <Row
         label={t("network.allow")}
         description={choices.length > 0 ? t("network.allowHint") : t("network.noOthers")}
         className="max-sm:items-stretch"
@@ -114,7 +114,7 @@ function AllowedProjects({
         {choices.length > 0 ? (
           <AllowPicker project={project} choices={choices} gate={gate} ask={ask} />
         ) : null}
-      </CardRow>
+      </Row>
     </>
   )
 }
