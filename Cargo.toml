@@ -134,7 +134,7 @@ zeabur-builder-api = { git = "https://github.com/zeabur-oss/builder", tag = "v0.
 # Zeabur Identity's custom resources, at the release of the identity dependency in
 # deploy/chart/zeabur/Chart.yaml (zeabur-api's `identity_api_matches_the_chart` test checks that
 # they agree).
-zeabur-identity-api = { git = "https://github.com/zeabur-oss/identity", tag = "v0.3.9", default-features = false }
+zeabur-identity-api = { git = "https://github.com/zeabur-oss/identity", tag = "v0.3.10", default-features = false }
 kube = { version = "5.2", default-features = false, features = ["client", "rustls-tls", "aws-lc-rs", "ws", "jsonpatch", "runtime"] }
 # RFC 6902 patches: the one kube-core already depends on (feature `jsonpatch`).
 json-patch = { version = "5", default-features = false, features = ["diff"] }
