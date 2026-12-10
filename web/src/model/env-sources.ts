@@ -28,6 +28,30 @@ export const withRevealed = (
     return { ...row, value, hidden: false, was }
   })
 
+/** `rows` once a Secret is hidden again, or every Secret when `secret` is not given: each row
+ * that reads one of its keys and still holds the stored value shows dots. */
+export const withHidden = (rows: readonly EnvRow[], secret?: string): EnvRow[] =>
+  rows.map((row) =>
+    readsSecret(row, secret) && showsStored(row) ? { ...row, value: "", hidden: true } : row,
+  )
+
+const readsSecret = (row: EnvRow, secret?: string) =>
+  row.from?.kind === "Secret" && (secret === undefined || row.from.name === secret)
+
+const showsStored = (row: EnvRow) =>
+  !row.hidden && sameRef(row.was?.from, row.from) && row.value === row.was?.value
+
+/** `rows` with `next` in place of the row of its id. A key holds one value, so every other row
+ * that reads the same key takes its value. */
+export const changeRow = (rows: readonly EnvRow[], next: EnvRow): EnvRow[] =>
+  rows.map((row) =>
+    row.id === next.id
+      ? next
+      : next.from && !next.removed && !row.removed && sameRef(row.from, next.from)
+        ? { ...row, value: next.value, hidden: next.hidden }
+        : row,
+  )
+
 /** The changes that write `edits`: into each object that exists, or a new Secret made with
  * them. */
 export function keyChanges(

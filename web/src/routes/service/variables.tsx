@@ -80,7 +80,15 @@ import {
 } from "@/model/env-edit"
 import { importedKeys, overriddenBy, type ImportedKey } from "@/model/imported-keys"
 import { isLongList } from "@/model/lists"
-import { keyChanges, keyRefOf, keysOf, startRows, withRevealed } from "@/model/env-sources"
+import {
+  changeRow,
+  keyChanges,
+  keyRefOf,
+  keysOf,
+  startRows,
+  withHidden,
+  withRevealed,
+} from "@/model/env-sources"
 import type { Gate } from "@/components/gate"
 import { MoveButton } from "@/routes/service/move-to-secret"
 import { envSecretsOf, type Service } from "@/model/service"
@@ -221,12 +229,15 @@ export function VariablesTab({
       setSecrets((previous) => ({ ...previous, [name]: { problem: toProblem(error) } }))
     }
   }
-  const hide = (name: string) =>
+  const hide = (name?: string) => {
     setSecrets((previous) => {
+      if (name === undefined) return {}
       const next = { ...previous }
       delete next[name]
       return next
     })
+    setRows((rows) => withHidden(rows, name))
+  }
   const refusedReveal = Object.entries(secrets).find(([, s]) => s.problem && isRefusal(s.problem))
   const listRefused = refused.some((u) => resourceOf(u) === "secrets")
   // Without the right to read Secrets, nothing offers to show their values.
@@ -781,7 +792,7 @@ export function VariablesTab({
                   size="icon-xs"
                   aria-label={t("vars.hideAll")}
                   title={t("vars.hideAll")}
-                  onClick={() => setSecrets({})}
+                  onClick={() => hide()}
                 >
                   <EyeSlashIcon aria-hidden="true" />
                 </Button>
@@ -855,11 +866,7 @@ export function VariablesTab({
                           row={row}
                           secrets={projectSecrets}
                           suggested={`${service.name}-env`}
-                          onMove={(from) =>
-                            setRows((rows) =>
-                              rows.map((r) => (r.id === row.id ? { ...r, from } : r)),
-                            )
-                          }
+                          onMove={(from) => setRows((rows) => changeRow(rows, { ...row, from }))}
                         />
                       }
                       source={
@@ -873,7 +880,7 @@ export function VariablesTab({
                       onChange={(next) =>
                         row.removed && !next.removed && row.was
                           ? keepRow(row.container, row.was.name)
-                          : setRows((rows) => rows.map((r) => (r.id === row.id ? next : r)))
+                          : setRows((rows) => changeRow(rows, next))
                       }
                       onDrop={() => setRows((rows) => rows.filter((r) => r.id !== row.id))}
                       onPaste={(event) => paste(row, event)}

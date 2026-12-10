@@ -12,7 +12,15 @@ import {
   type EnvRow,
   type KeyRef,
 } from "@/model/env-edit"
-import { keyChanges, keysOf, moveTarget, startRows, withRevealed } from "@/model/env-sources"
+import {
+  changeRow,
+  keyChanges,
+  keysOf,
+  moveTarget,
+  startRows,
+  withHidden,
+  withRevealed,
+} from "@/model/env-sources"
 import { overriddenBy } from "@/model/imported-keys"
 
 const workload = { kind: "Deployment", name: "web" } as const
@@ -117,6 +125,18 @@ describe("a row that reads a Secret key without the right to read it", () => {
     ])
     expect(keyEditsOf([removed])).toEqual([])
     expect(removedFromEnv([removed], "app")).toEqual(["TOKEN"])
+  })
+
+  test("shows dots again once the Secret is hidden, unless a new value was typed", () => {
+    const [shown] = withRevealed([hidden], "web-env", { TOKEN: { value: "t" } })
+    const typed = { ...ref("B", { ...token, key: "B" }), value: "new", hidden: false }
+    expect(withHidden([shown as EnvRow, typed], "web-env").map((r) => [r.value, r.hidden])).toEqual(
+      [
+        ["", true],
+        ["new", false],
+      ],
+    )
+    expect(withHidden([shown as EnvRow], "other")).toEqual([shown as EnvRow])
   })
 
   test("shows the stored value once the Secret is revealed", () => {
@@ -239,4 +259,20 @@ describe("the key a variable moves into", () => {
     expect(moveTarget("Web_Env", "TOKEN", true)).toMatchObject({ ref: undefined, badName: true })
     expect(moveTarget("web-env", "A B", false)).toMatchObject({ ref: undefined, badKey: true })
   })
+})
+
+test("rows that read the same key share one value", () => {
+  const a = ref("A", token)
+  const b = ref("B", token)
+  const rows = changeRow([a, b, env("C", "c")], { ...a, value: "first", hidden: false })
+  expect(rows.map((r) => [r.name, r.value, r.hidden])).toEqual([
+    ["A", "first", false],
+    ["B", "first", false],
+    ["C", "c", undefined],
+  ])
+  expect(keyEditsOf(rows)).toEqual([
+    { kind: "Secret", name: "web-env", changes: [{ key: "TOKEN", op: "set", value: "first" }] },
+  ])
+  const moved = changeRow([a, env("C", "c")], { ...env("C", "c"), from: token })
+  expect(moved.map((r) => r.value)).toEqual(["c", "c"])
 })
