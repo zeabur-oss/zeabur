@@ -21018,16 +21018,29 @@ components:
           description: The pod's name.
     SeaweedAccessKey:
       type: object
-      description: The access key services use, from an `S3Credentials` of the store.
+      description: An access key of the store, from an `S3Credentials`.
       required:
       - name
       - user
+      - secret
+      - idField
+      - secretField
+      - managed
       properties:
         id:
           type:
           - string
           - "null"
           description: The access key ID, once the operator made it; it is not secret.
+        idField:
+          type: string
+          description: The Secret's key holding the access key ID.
+        managed:
+          type: boolean
+          description: |-
+            Whether Zeabur made it: its user, policy, binding and `S3Credentials` all have its name and
+            the label `zeabur.com/access-key=<name>`, the binding gives that policy to that user alone,
+            and deleting the `S3Credentials` deletes the key. Zeabur shows and revokes only these.
         name:
           type: string
           description: The `S3Credentials` object's name.
@@ -21036,6 +21049,22 @@ components:
           - string
           - "null"
           description: "`Pending`, `Ready`, `Failed` or `Terminating`, as the operator says."
+        secret:
+          type: string
+          description: The Secret the operator writes the key to.
+        secretField:
+          type: string
+          description: The Secret's key holding the secret access key.
+        statements:
+          type:
+          - array
+          - "null"
+          items:
+            $ref: "#/components/schemas/SeaweedPolicyStatement"
+          description: |-
+            The statements of the policy of a key Zeabur made, which the gateway alone decides by once
+            a user has a policy. Absent for any other key, and when another binding also gives its user
+            a policy or its own is a raw policy document.
         user:
           type: string
           description: The IAM user it belongs to.
@@ -21100,6 +21129,7 @@ components:
       - members
       - ready
       - iam
+      - keys
       - buckets
       - object
       - pods
@@ -21149,6 +21179,11 @@ components:
           - string
           - "null"
           description: The `SeaweedFS` image.
+        keys:
+          type: array
+          items:
+            $ref: "#/components/schemas/SeaweedAccessKey"
+          description: Every access key of the store, the one services use too, by name.
         members:
           type: integer
           format: int64
@@ -21203,6 +21238,27 @@ components:
           - string
           - "null"
           description: The `SeaweedFS` version, from the image tag.
+    SeaweedPolicyStatement:
+      type: object
+      description: One statement of an `S3Policy`, in the AWS policy shape.
+      required:
+      - effect
+      - actions
+      - resources
+      properties:
+        actions:
+          type: array
+          items:
+            type: string
+          description: S3 actions such as `s3:GetObject`, or `*` and `s3:*`.
+        effect:
+          type: string
+          description: "`Allow` or `Deny`."
+        resources:
+          type: array
+          items:
+            type: string
+          description: ARNs, or the operator's shorthand `<bucket>` and `<bucket>/*`, or `*`.
     SecretKey:
       type: object
       description: A key of a Secret.

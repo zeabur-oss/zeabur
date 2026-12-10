@@ -151,7 +151,7 @@ pub struct Bucket {
     pub deletes_contents: Option<bool>,
 }
 
-/// The access key services use, from an `S3Credentials` of the store.
+/// An access key of the store, from an `S3Credentials`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 #[schema(as = SeaweedAccessKey)]
@@ -166,6 +166,33 @@ pub struct AccessKey {
     /// `Pending`, `Ready`, `Failed` or `Terminating`, as the operator says.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub phase: Option<String>,
+    /// The Secret the operator writes the key to.
+    pub secret: String,
+    /// The Secret's key holding the access key ID.
+    pub id_field: String,
+    /// The Secret's key holding the secret access key.
+    pub secret_field: String,
+    /// The statements of the policy of a key Zeabur made, which the gateway alone decides by once
+    /// a user has a policy. Absent for any other key, and when another binding also gives its user
+    /// a policy or its own is a raw policy document.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub statements: Option<Vec<PolicyStatement>>,
+    /// Whether Zeabur made it: its user, policy, binding and `S3Credentials` all have its name and
+    /// the label `zeabur.com/access-key=<name>`, the binding gives that policy to that user alone,
+    /// and deleting the `S3Credentials` deletes the key. Zeabur shows and revokes only these.
+    pub managed: bool,
+}
+
+/// One statement of an `S3Policy`, in the AWS policy shape.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+#[schema(as = SeaweedPolicyStatement)]
+pub struct PolicyStatement {
+    /// `Allow` or `Deny`.
+    pub effect: String,
+    /// S3 actions such as `s3:GetObject`, or `*` and `s3:*`.
+    pub actions: Vec<String>,
+    /// ARNs, or the operator's shorthand `<bucket>` and `<bucket>/*`, or `*`.
+    pub resources: Vec<String>,
 }
 
 /// One object store.
@@ -214,6 +241,8 @@ pub struct ObjectStorage {
     /// The access key services use; absent when the store has none.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub access_key: Option<AccessKey>,
+    /// Every access key of the store, the one services use too, by name.
+    pub keys: Vec<AccessKey>,
     /// Its buckets, by name.
     pub buckets: Vec<Bucket>,
     /// When it was created.
@@ -377,18 +406,27 @@ fn bucket(namespace: &str, located: &Located<'_, crd::Bucket>) -> Bucket {
 }
 
 /// The access key of a store: the `S3Credentials` named `<store>-app`, as Zeabur makes it, else the
+/// first by name whose user no binding gives a policy, which may limit it to some buckets, else the
 /// first by name.
 fn access_key<'a, 'b>(
     store: &str,
     credentials: &'b [Located<'a, crd::S3Credentials>],
+    bindings: &[Located<'_, crd::S3PolicyBinding>],
 ) -> Option<&'b Located<'a, crd::S3Credentials>> {
     let own = format!("{store}-app");
+    let bound = |user: &str| {
+        bindings.iter().any(|b| {
+            b.store.as_deref() == Some(store)
+                && b.kind.spec.subjects.iter().any(|s| s.is_identity(user))
+        })
+    };
     credentials
         .iter()
         .filter(|c| c.store.as_deref() == Some(store))
         .min_by_key(|c| {
             (
                 c.object.metadata.name.as_deref() != Some(&own),
+                bound(&c.kind.spec.identity_ref.name),
                 c.object.metadata.name.clone(),
             )
         })
@@ -541,26 +579,177 @@ fn key_of(credentials: &Located<'_, crd::S3Credentials>) -> Key {
         |value: Option<&String>, default: &str| filled(value).unwrap_or_else(|| default.to_owned());
     let user = filled(status.and_then(|s| s.identity_name.as_ref()))
         .or_else(|| filled(Some(&credentials.kind.spec.identity_ref.name)));
+    let secret = filled(reference.and_then(|r| r.name.as_ref()))
+        .or_else(|| credentials.object.metadata.name.clone())
+        .unwrap_or_default();
+    let access_field = field(
+        reference.and_then(|r| r.access_key_field.as_ref()),
+        "accessKey",
+    );
+    let secret_field = field(
+        reference.and_then(|r| r.secret_key_field.as_ref()),
+        "secretKey",
+    );
     Key {
-        secret: filled(reference.and_then(|r| r.name.as_ref()))
-            .or_else(|| credentials.object.metadata.name.clone())
-            .unwrap_or_default(),
-        access_field: field(
-            reference.and_then(|r| r.access_key_field.as_ref()),
-            "accessKey",
-        ),
-        secret_field: field(
-            reference.and_then(|r| r.secret_key_field.as_ref()),
-            "secretKey",
-        ),
         shown: AccessKey {
             name: name_of(credentials.object),
             user: user.clone().unwrap_or_default(),
             id: filled(status.and_then(|s| s.access_key.as_ref())),
             phase: status.and_then(|s| s.phase.clone()),
+            secret: secret.clone(),
+            id_field: access_field.clone(),
+            secret_field: secret_field.clone(),
+            statements: None,
+            managed: false,
         },
+        secret,
+        access_field,
+        secret_field,
         user,
     }
+}
+
+/// The label Zeabur puts on the four objects of a key it makes, with the key's name.
+pub const KEY_LABEL: &str = "zeabur.com/access-key";
+
+/// The IAM objects of a namespace that read, with their stores.
+struct LocatedIam<'a> {
+    identities: Vec<Located<'a, crd::S3Identity>>,
+    policies: Vec<Located<'a, crd::S3Policy>>,
+    bindings: Vec<Located<'a, crd::S3PolicyBinding>>,
+}
+
+/// The IAM objects of `iam` that read; one that does not read is an error in `errors`.
+fn locate_iam<'a>(iam: &Iam<'a>, errors: &mut Vec<ApiStatus>) -> LocatedIam<'a> {
+    LocatedIam {
+        identities: locate(
+            iam.identities,
+            |i: &crd::S3Identity| Some(&i.spec.seaweed_ref),
+            errors,
+        ),
+        policies: locate(
+            iam.policies,
+            |p: &crd::S3Policy| Some(&p.spec.seaweed_ref),
+            errors,
+        ),
+        bindings: locate(
+            iam.bindings,
+            |b: &crd::S3PolicyBinding| Some(&b.spec.seaweed_ref),
+            errors,
+        ),
+    }
+}
+
+/// Whether `meta` carries [`KEY_LABEL`] with `name`.
+fn labelled(meta: &ObjectMeta, name: &str) -> bool {
+    meta.labels
+        .as_ref()
+        .and_then(|l| l.get(KEY_LABEL))
+        .is_some_and(|v| v == name)
+}
+
+/// Whether Zeabur made `key`, as [`AccessKey::managed`] says.
+fn managed(key: &Located<'_, crd::S3Credentials>, store: &str, iam: &LocatedIam<'_>) -> bool {
+    let name = name_of(key.object);
+    let own = |meta: &ObjectMeta, located: &Option<String>| {
+        meta.name.as_deref() == Some(name.as_str())
+            && located.as_deref() == Some(store)
+            && labelled(meta, &name)
+    };
+    let identity = iam
+        .identities
+        .iter()
+        .any(|i| own(&i.object.metadata, &i.store) && i.kind.spec.name.is_none());
+    let policy = iam
+        .policies
+        .iter()
+        .any(|p| own(&p.object.metadata, &p.store) && p.kind.spec.name.is_none());
+    let binding = iam.bindings.iter().any(|b| {
+        let spec = &b.kind.spec;
+        own(&b.object.metadata, &b.store)
+            && spec.policy_ref.name == name
+            && matches!(spec.subjects.as_slice(), [s] if s.is_identity(&name))
+    });
+    labelled(&key.object.metadata, &name)
+        && key.kind.spec.identity_ref.name == name
+        && matches!(
+            key.kind.spec.reclaim_policy,
+            None | Some(ReclaimPolicy::Delete)
+        )
+        && identity
+        && policy
+        && binding
+}
+
+/// The statements of the policy of the key `name` Zeabur made; none when another binding also
+/// names its user or the policy is a raw document.
+fn statements_of(name: &str, store: &str, iam: &LocatedIam<'_>) -> Option<Vec<PolicyStatement>> {
+    let others = iam.bindings.iter().any(|b| {
+        b.store.as_deref() == Some(store)
+            && name_of(b.object) != name
+            && b.kind.spec.subjects.iter().any(|s| s.is_identity(name))
+    });
+    let spec = &iam
+        .policies
+        .iter()
+        .find(|p| p.store.as_deref() == Some(store) && name_of(p.object) == name)?
+        .kind
+        .spec;
+    if others || spec.statements.is_empty() || filled(spec.policy_document.as_ref()).is_some() {
+        return None;
+    }
+    Some(
+        spec.statements
+            .iter()
+            .map(|s| PolicyStatement {
+                effect: match s.effect {
+                    crd::PolicyEffect::Allow => "Allow",
+                    crd::PolicyEffect::Deny => "Deny",
+                }
+                .to_owned(),
+                actions: s.actions.clone(),
+                resources: s.resources.clone(),
+            })
+            .collect(),
+    )
+}
+
+/// The port the S3 gateway listens on: its own, or the operator's 8333.
+fn s3_port(spec: &crd::SeaweedSpec) -> u16 {
+    spec.s3
+        .and_then(|s3| s3.port)
+        .and_then(|p| u16::try_from(p).ok())
+        .unwrap_or(8333)
+}
+
+/// Every key of the store `name`, by name, with its statements unless a policy or binding in
+/// `unread` does not read: it may be this store's and change what a key may do.
+fn keys_of(
+    store: &str,
+    credentials: &[Located<'_, crd::S3Credentials>],
+    iam: &LocatedIam<'_>,
+    unread: &[ApiStatus],
+) -> Vec<AccessKey> {
+    let iam_read = unread.iter().all(|e| {
+        e.details.as_ref().is_none_or(|d| {
+            !["S3Identity", "S3Policy", "S3PolicyBinding"].contains(&d.kind.as_str())
+        })
+    });
+    let mut keys: Vec<AccessKey> = credentials
+        .iter()
+        .filter(|c| c.store.as_deref() == Some(store))
+        .map(|c| {
+            let managed = iam_read && managed(c, store, iam);
+            let name = name_of(c.object);
+            AccessKey {
+                statements: managed.then(|| statements_of(&name, store, iam)).flatten(),
+                managed,
+                ..key_of(c).shown
+            }
+        })
+        .collect();
+    keys.sort_by(|a, b| a.name.cmp(&b.name));
+    keys
 }
 
 /// The IAM objects of the store `name`, by kind and name.
@@ -568,9 +757,7 @@ fn iam_origins(
     namespace: &str,
     name: &str,
     credentials: &[Located<'_, crd::S3Credentials>],
-    identities: &[Located<'_, crd::S3Identity>],
-    policies: &[Located<'_, crd::S3Policy>],
-    bindings: &[Located<'_, crd::S3PolicyBinding>],
+    iam: &LocatedIam<'_>,
 ) -> Vec<zeabur_model::ObjectReference> {
     let mut objects: Vec<zeabur_model::ObjectReference> = [
         (
@@ -582,15 +769,18 @@ fn iam_origins(
         ),
         (
             "S3Identity",
-            identities.iter().map(|l| (l.object, &l.store)).collect(),
+            iam.identities
+                .iter()
+                .map(|l| (l.object, &l.store))
+                .collect(),
         ),
         (
             "S3Policy",
-            policies.iter().map(|l| (l.object, &l.store)).collect(),
+            iam.policies.iter().map(|l| (l.object, &l.store)).collect(),
         ),
         (
             "S3PolicyBinding",
-            bindings.iter().map(|l| (l.object, &l.store)).collect(),
+            iam.bindings.iter().map(|l| (l.object, &l.store)).collect(),
         ),
     ]
     .into_iter()
@@ -646,21 +836,7 @@ pub fn object_storage(
         |c: &crd::S3Credentials| Some(&c.spec.seaweed_ref),
         &mut gaps.connection,
     );
-    let identities = locate(
-        iam.identities,
-        |i: &crd::S3Identity| Some(&i.spec.seaweed_ref),
-        &mut gaps.shown,
-    );
-    let policies = locate(
-        iam.policies,
-        |p: &crd::S3Policy| Some(&p.spec.seaweed_ref),
-        &mut gaps.shown,
-    );
-    let bindings = locate(
-        iam.bindings,
-        |b: &crd::S3PolicyBinding| Some(&b.spec.seaweed_ref),
-        &mut gaps.shown,
-    );
+    let located = locate_iam(&iam, &mut gaps.shown);
 
     let (members, ready) = counts(spec, parsed.status.as_ref());
     let (state, readiness, listed) =
@@ -673,14 +849,9 @@ pub fn object_storage(
     let storage_class = volume.and_then(|v| filled(v.storage_class_name.as_ref()));
     let version = filled(spec.version.as_ref())
         .or_else(|| image.as_deref().and_then(databases::tag).map(str::to_owned));
-    let port = spec
-        .s3
-        .and_then(|s3| s3.port)
-        .and_then(|p| u16::try_from(p).ok())
-        .unwrap_or(8333);
+    let port = s3_port(spec);
 
-    let key = access_key(&name, &credentials).map(key_of);
-
+    let key = access_key(&name, &credentials, &located.bindings).map(key_of);
     let mut rows: Vec<Bucket> = buckets
         .iter()
         .filter(|b| b.store.as_deref() == Some(name.as_str()))
@@ -688,14 +859,7 @@ pub fn object_storage(
         .collect();
     rows.sort_by(|a, b| a.s3_name.cmp(&b.s3_name));
 
-    let objects = iam_origins(
-        namespace,
-        &name,
-        &credentials,
-        &identities,
-        &policies,
-        &bindings,
-    );
+    let objects = iam_origins(namespace, &name, &credentials, &located);
 
     let connection = if gaps.connection.is_empty() {
         key.as_ref().map(|key| Connection {
@@ -734,6 +898,7 @@ pub fn object_storage(
         iam: objects,
         connection,
         access_key: key.map(|key| key.shown),
+        keys: keys_of(&name, &credentials, &located, &gaps.shown),
         buckets: rows,
         created_at: seaweed.metadata.creation_timestamp.as_ref().map(|t| t.0),
         object: written(seaweed),
@@ -775,6 +940,7 @@ impl ObjectStorage {
             iam: Vec::new(),
             connection: None,
             access_key: None,
+            keys: Vec::new(),
             buckets: Vec::new(),
             created_at: seaweed.metadata.creation_timestamp.as_ref().map(|t| t.0),
             object: written(seaweed),
@@ -836,6 +1002,202 @@ mod tests {
         let mut big = seaweed(&serde_json::json!({}));
         big.data["spec"]["volume"]["requests"]["storage"] = serde_json::json!(10_737_418_240_i64);
         assert_eq!(store(&big).storage.as_deref(), Some("10737418240"));
+    }
+
+    fn iam(kind: &str, name: &str, spec: &Value) -> DynamicObject {
+        let mut spec = spec.clone();
+        spec["seaweedRef"] = serde_json::json!({"name": "files"});
+        object(serde_json::json!({
+            "apiVersion": API_VERSION, "kind": kind,
+            "metadata": {"name": name, "namespace": "shop"},
+            "spec": spec
+        }))
+    }
+
+    /// The four objects of a key `name` as Zeabur makes them, `labelled` or not.
+    fn zeabur_key(name: &str, labelled: bool) -> [DynamicObject; 4] {
+        let read = serde_json::json!([
+            {"effect": "Allow", "actions": ["s3:ListBucket"], "resources": ["media"]},
+            {"effect": "Allow", "actions": ["s3:GetObject"], "resources": ["media/*"]}
+        ]);
+        [
+            ("S3Identity", serde_json::json!({})),
+            ("S3Policy", serde_json::json!({"statements": read})),
+            (
+                "S3PolicyBinding",
+                serde_json::json!({"policyRef": {"name": name},
+                    "subjects": [{"kind": "S3Identity", "name": name}]}),
+            ),
+            (
+                "S3Credentials",
+                serde_json::json!({"identityRef": {"name": name}}),
+            ),
+        ]
+        .map(|(kind, spec)| {
+            let mut object = iam(kind, name, &spec);
+            if labelled {
+                object.metadata.labels = Some([(KEY_LABEL.to_owned(), name.to_owned())].into());
+            }
+            object
+        })
+    }
+
+    #[test]
+    fn only_a_key_zeabur_made_is_managed_and_shows_its_policy() {
+        let mut objects: Vec<DynamicObject> = [
+            zeabur_key("files-cdn", true),
+            zeabur_key("files-hand", false),
+            zeabur_key("files-team", true),
+            zeabur_key("files-kept", true),
+            zeabur_key("files-alias", true),
+        ]
+        .into_iter()
+        .flatten()
+        .collect();
+        for object in &mut objects {
+            match (
+                object.types.as_ref().map(|t| t.kind.as_str()),
+                object.metadata.name.as_deref(),
+            ) {
+                (Some("S3Credentials"), Some("files-kept")) => {
+                    object.data["spec"]["reclaimPolicy"] = serde_json::json!("Retain");
+                }
+                (Some("S3Policy"), Some("files-alias")) => {
+                    object.data["spec"]["name"] = serde_json::json!("reader");
+                }
+                _ => {}
+            }
+        }
+        // Another binding also gives files-team's user a policy.
+        objects.push(iam(
+            "S3PolicyBinding",
+            "team",
+            &serde_json::json!({"policyRef": {"name": "team"},
+                "subjects": [{"name": "files-team"}]}),
+        ));
+        let of = |kind: &str| -> Vec<DynamicObject> {
+            objects
+                .iter()
+                .filter(|o| o.types.as_ref().is_some_and(|t| t.kind == kind))
+                .cloned()
+                .collect()
+        };
+        let store = object_storage(
+            "shop",
+            &seaweed(&serde_json::json!({})),
+            &[],
+            &of("S3Credentials"),
+            Iam {
+                identities: &of("S3Identity"),
+                policies: &of("S3Policy"),
+                bindings: &of("S3PolicyBinding"),
+            },
+        )
+        .unwrap();
+        let keys: Vec<_> = store
+            .keys
+            .iter()
+            .map(|k| {
+                (
+                    k.name.as_str(),
+                    k.managed,
+                    k.statements.as_ref().map(Vec::len),
+                )
+            })
+            .collect();
+        assert_eq!(
+            keys,
+            [
+                ("files-alias", false, None),
+                ("files-cdn", true, Some(2)),
+                ("files-hand", false, None),
+                ("files-kept", false, None),
+                ("files-team", true, None),
+            ]
+        );
+        let cdn = &store.keys[1];
+        assert_eq!(
+            (
+                cdn.secret.as_str(),
+                cdn.id_field.as_str(),
+                cdn.secret_field.as_str()
+            ),
+            ("files-cdn", "accessKey", "secretKey")
+        );
+    }
+
+    #[test]
+    fn without_an_app_key_the_store_prefers_a_key_no_policy_limits() {
+        let key = |name: &str| {
+            iam(
+                "S3Credentials",
+                name,
+                &serde_json::json!({"identityRef": {"name": name}}),
+            )
+        };
+        let credentials = [key("files-cdn"), key("files-owner")];
+        let bindings = [iam(
+            "S3PolicyBinding",
+            "files-cdn",
+            &serde_json::json!({"policyRef": {"name": "files-cdn"},
+                "subjects": [{"name": "files-cdn"}]}),
+        )];
+        let store = object_storage(
+            "shop",
+            &seaweed(&serde_json::json!({})),
+            &[],
+            &credentials,
+            Iam {
+                identities: &[],
+                policies: &[],
+                bindings: &bindings,
+            },
+        )
+        .unwrap();
+        assert_eq!(store.access_key.unwrap().name, "files-owner");
+    }
+
+    #[test]
+    fn a_policy_that_does_not_read_leaves_every_key_without_statements() {
+        let credentials = [iam(
+            "S3Credentials",
+            "files-cdn",
+            &serde_json::json!({"identityRef": {"name": "files-cdn"}}),
+        )];
+        let policies = [
+            iam(
+                "S3Policy",
+                "files-cdn",
+                &serde_json::json!({"statements": [
+                    {"effect": "Allow", "actions": ["s3:GetObject"], "resources": ["media/*"]}
+                ]}),
+            ),
+            iam(
+                "S3Policy",
+                "files-odd",
+                &serde_json::json!({"statements": [{"effect": "Maybe"}]}),
+            ),
+        ];
+        let bindings = [iam(
+            "S3PolicyBinding",
+            "files-cdn",
+            &serde_json::json!({"policyRef": {"name": "files-cdn"},
+                "subjects": [{"name": "files-cdn"}]}),
+        )];
+        let store = object_storage(
+            "shop",
+            &seaweed(&serde_json::json!({})),
+            &[],
+            &credentials,
+            Iam {
+                identities: &[],
+                policies: &policies,
+                bindings: &bindings,
+            },
+        )
+        .unwrap();
+        assert_eq!(store.keys[0].statements, None);
+        assert_eq!(named(&store.errors), ["S3Policy files-odd"]);
     }
 
     #[test]

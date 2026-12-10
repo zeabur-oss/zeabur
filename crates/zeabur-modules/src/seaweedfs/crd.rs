@@ -183,12 +183,13 @@ pub struct BucketSpec {
     pub reclaim_policy: Option<ReclaimPolicy>,
 }
 
-/// What happens to a `Bucket`'s contents when the object goes.
+/// What happens in `SeaweedFS` to what an object stands for, a bucket and its contents or a key,
+/// when the object goes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
 pub enum ReclaimPolicy {
-    /// The contents stay.
+    /// It stays.
     Retain,
-    /// The bucket and its contents go.
+    /// It goes too.
     Delete,
     /// Another policy.
     #[serde(other)]
@@ -227,7 +228,6 @@ pub struct Usage {
 }
 
 /// `S3Credentials`: an access key of an IAM user, which the operator writes to a Secret.
-#[expect(clippy::struct_field_names, reason = "the CRD's own names")]
 #[derive(CustomResource, Debug, Clone, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
 #[kube(
     group = "seaweed.seaweedfs.com",
@@ -246,6 +246,9 @@ pub struct CredentialsSpec {
     /// Where the operator writes the key.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub secret_ref: Option<SecretRef>,
+    /// Whether the key stays in `SeaweedFS` when the object goes; `Delete` when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reclaim_policy: Option<ReclaimPolicy>,
 }
 
 /// The IAM user of an `S3Credentials`.
@@ -298,9 +301,12 @@ pub struct CredentialsStatus {
 pub struct IdentitySpec {
     /// The `Seaweed` it is for.
     pub seaweed_ref: SeaweedRef,
+    /// The IAM name, when it is not the object's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
 }
 
-/// `S3Policy`: an IAM policy. Only the `Seaweed` it is for is read.
+/// `S3Policy`: an IAM policy, as statements or as a raw policy document.
 #[derive(CustomResource, Debug, Clone, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
 #[kube(
     group = "seaweed.seaweedfs.com",
@@ -313,9 +319,37 @@ pub struct IdentitySpec {
 pub struct PolicySpec {
     /// The `Seaweed` it is for.
     pub seaweed_ref: SeaweedRef,
+    /// The IAM name, when it is not the object's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// The policy as statements; empty when `policyDocument` holds it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub statements: Vec<PolicyStatement>,
+    /// The policy as a raw AWS policy document, for what statements cannot say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub policy_document: Option<String>,
 }
 
-/// `S3PolicyBinding`: a policy given to users. Only the `Seaweed` it is for is read.
+/// One statement of an `S3Policy`, in the AWS policy shape.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+pub struct PolicyStatement {
+    /// `Allow` or `Deny`.
+    pub effect: PolicyEffect,
+    /// S3 actions such as `s3:GetObject`, or `*` and `s3:*`.
+    pub actions: Vec<String>,
+    /// ARNs, or the operator's shorthand `<bucket>` and `<bucket>/*`, or `*`.
+    pub resources: Vec<String>,
+}
+
+/// Whether a statement allows or denies.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[expect(missing_docs, reason = "the values say it")]
+pub enum PolicyEffect {
+    Allow,
+    Deny,
+}
+
+/// `S3PolicyBinding`: a policy given to users.
 #[derive(CustomResource, Debug, Clone, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
 #[kube(
     group = "seaweed.seaweedfs.com",
@@ -328,6 +362,35 @@ pub struct PolicySpec {
 pub struct PolicyBindingSpec {
     /// The `Seaweed` it is for.
     pub seaweed_ref: SeaweedRef,
+    /// The policy: an `S3Policy` of the namespace, else an IAM policy by name.
+    pub policy_ref: PolicyRef,
+    /// The users it is given to.
+    pub subjects: Vec<Subject>,
+}
+
+/// The policy of an `S3PolicyBinding`.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+pub struct PolicyRef {
+    /// Its name.
+    pub name: String,
+}
+
+/// A user of an `S3PolicyBinding`: an `S3Identity` of the namespace, else an IAM user by name.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+pub struct Subject {
+    /// `S3Identity` when absent, or `Bucket`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<String>,
+    /// Its name.
+    pub name: String,
+}
+
+impl Subject {
+    /// Whether it is the `S3Identity` `name`.
+    #[must_use]
+    pub fn is_identity(&self, name: &str) -> bool {
+        self.name == name && self.kind.as_deref().is_none_or(|k| k == "S3Identity")
+    }
 }
 
 /// A resource quantity: a whole number, which `IntOrString` would limit to 32 bits, or text such

@@ -853,6 +853,17 @@ data:
   key2: ""
   key3: ""
 ---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: files-cdn
+  namespace: lab
+type: Opaque
+data:
+  key1: ""
+  key2: ""
+  key3: ""
+---
 apiVersion: apps/v1
 kind: ReplicaSet
 metadata:

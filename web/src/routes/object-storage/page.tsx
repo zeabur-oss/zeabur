@@ -8,6 +8,7 @@ import FolderOpenIcon from "~icons/ph/folder-open"
 import GearSixIcon from "~icons/ph/gear-six"
 import HardDrivesIcon from "~icons/ph/hard-drives"
 import InfoIcon from "~icons/ph/info"
+import KeyIcon from "~icons/ph/key"
 import ListBulletsIcon from "~icons/ph/list-bullets"
 import PlusIcon from "~icons/ph/plus"
 import TextAlignLeftIcon from "~icons/ph/text-align-left"
@@ -17,7 +18,7 @@ import WarningIcon from "~icons/ph/warning"
 import { objectStorageQuery } from "@/api/queries"
 import { ConnectServices } from "@/components/connect"
 import { CopyText } from "@/components/copy-text"
-import { NameField } from "@/components/form-field"
+import { FormField, NameField } from "@/components/form-field"
 import { GateTip, useGate } from "@/components/gate"
 import { ObjectStorageState } from "@/components/object-storage"
 import { PlanDrawer, ReviewFooter, ReviewForm } from "@/components/plan/plan-drawer"
@@ -43,10 +44,17 @@ import {
   bucketProblem,
   connectable,
   createBucket,
+  createKey,
   deleteBucket,
   deleteObjectStorage,
+  keyGrants,
+  keyProblem,
+  revokeKey,
+  scopedKeys,
   storeEvents,
+  type AccessKey,
   type Bucket,
+  type BucketAccess,
   type ObjectStorage,
 } from "@/model/object-storage"
 import type { Event } from "@/model/service"
@@ -57,7 +65,9 @@ import { objectStorageTabs, type ObjectStorageTab } from "@/routes/search"
 import { StoreMenu, StoreShell, useStorePage, type ShellTab } from "@/routes/store/shell"
 import { Events, MemberLogs } from "@/routes/service/views"
 import { Alert, AlertDescription } from "@zeabur-oss/design-system/components/alert"
+import { Badge } from "@zeabur-oss/design-system/components/badge"
 import { Button } from "@zeabur-oss/design-system/components/button"
+import { Select } from "@zeabur-oss/design-system/components/select"
 import {
   SummaryCard,
   SummaryCardAside,
@@ -275,6 +285,7 @@ function Overview({
       <Warnings events={events} onEvents={onEvents} />
       <Connection project={project} store={store} />
       <Buckets project={project} store={store} onFiles={onFiles} />
+      <Keys project={project} store={store} />
     </div>
   )
 }
@@ -473,5 +484,242 @@ function NewBucketDrawer({
         />
       </ReviewForm>
     </PlanDrawer>
+  )
+}
+
+/** The store's endpoint with a key's Secret; none until the gateway's address is known. */
+function keyConnection(store: ObjectStorage, key: AccessKey): ObjectStorage["connection"] {
+  return (
+    store.connection && {
+      ...store.connection,
+      secretName: key.secret,
+      usernameKey: key.idField,
+      passwordKey: key.secretField,
+    }
+  )
+}
+
+function Keys({ project, store }: { project: string; store: ObjectStorage }) {
+  const t = useT()
+  const gate = useGate(project, "changeObjectStorage")
+  const planner = usePlanner(project)
+  const [adding, setAdding] = useState(false)
+  const keys = scopedKeys(store)
+  const revoke = (key: AccessKey) =>
+    planner.plan({
+      title: t("s3.revokeKey", key.name),
+      changes: revokeKey(key),
+      notes: [t("s3.revokeNote")],
+    })
+  return (
+    <Section
+      id="s3-keys"
+      title={t("s3.keys")}
+      action={
+        <GateTip gate={gate}>
+          <Button variant="outline" size="xs" onClick={() => setAdding(true)}>
+            <PlusIcon aria-hidden="true" data-icon="inline-start" />
+            {t("s3.newKey")}
+          </Button>
+        </GateTip>
+      }
+    >
+      {keys.length === 0 ? (
+        <p className="type-meta text-muted-foreground">{t("s3.keysEmpty")}</p>
+      ) : (
+        <ul className="flex flex-col divide-y divide-main rounded-lg border border-main bg-card">
+          {keys.map((key) => (
+            <KeyRow
+              key={key.name}
+              project={project}
+              store={store}
+              accessKey={key}
+              onRevoke={() => revoke(key)}
+            />
+          ))}
+        </ul>
+      )}
+      {adding ? (
+        <NewKeyDrawer project={project} store={store} onClose={() => setAdding(false)} />
+      ) : null}
+      {planner.dialog}
+    </Section>
+  )
+}
+
+function KeyRow({
+  project,
+  store,
+  accessKey,
+  onRevoke,
+}: {
+  project: string
+  store: ObjectStorage
+  accessKey: AccessKey
+  onRevoke: () => void
+}) {
+  const t = useT()
+  const [open, setOpen] = useState(false)
+  const connection = keyConnection(store, accessKey)
+  return (
+    <li className="flex min-w-0 flex-col gap-2 py-2 pr-2 pl-4">
+      <div className="flex min-w-0 items-center gap-3">
+        <KeyIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+        <div className="flex min-w-0 flex-1 flex-col gap-1">
+          <span className="truncate type-mono" translate="no">
+            {accessKey.name}
+          </span>
+          {accessKey.managed ? (
+            <KeyAccess grants={keyGrants(accessKey)} />
+          ) : (
+            <span className="type-meta text-muted-foreground">{t("s3.keyOutside")}</span>
+          )}
+        </div>
+        <KeyPhase phase={accessKey.phase} />
+        {connection ? (
+          <Button variant="ghost" size="xs" aria-expanded={open} onClick={() => setOpen(!open)}>
+            {t(open ? "s3.keyHide" : "s3.keyShow")}
+          </Button>
+        ) : null}
+        {accessKey.managed ? (
+          <RevokeKey project={project} name={accessKey.name} onRevoke={onRevoke} />
+        ) : null}
+      </div>
+      {open && connection ? (
+        <Credentials project={project} c={connection} accessKey={accessKey.id} />
+      ) : null}
+    </li>
+  )
+}
+
+function KeyPhase({ phase }: { phase: AccessKey["phase"] }) {
+  if (!phase || phase === "Ready") return null
+  return (
+    <StatusPill health={phase === "Failed" ? "fail" : "progress"} size="sm">
+      {phase}
+    </StatusPill>
+  )
+}
+
+function RevokeKey({
+  project,
+  name,
+  onRevoke,
+}: {
+  project: string
+  name: string
+  onRevoke: () => void
+}) {
+  const t = useT()
+  const gate = useGate(project, "changeObjectStorage")
+  return (
+    <GateTip gate={gate}>
+      <Button
+        variant="ghost"
+        size="icon-xs"
+        aria-label={t("s3.revokeKey", name)}
+        onClick={onRevoke}
+      >
+        <TrashIcon aria-hidden="true" />
+      </Button>
+    </GateTip>
+  )
+}
+
+function NewKeyDrawer({
+  project,
+  store,
+  onClose,
+}: {
+  project: string
+  store: ObjectStorage
+  onClose: () => void
+}) {
+  const t = useT()
+  const [name, setName] = useState("")
+  const [grants, setGrants] = useState<Record<string, BucketAccess>>({})
+  const [tried, setTried] = useState(false)
+  const step = usePlanStep(project, onClose)
+  const problem = keyProblem(store, name, grants)
+  const choose = (bucket: string, access: BucketAccess | "none") => {
+    const next = { ...grants }
+    if (access === "none") delete next[bucket]
+    else next[bucket] = access
+    setGrants(next)
+  }
+  const review = () => {
+    setTried(true)
+    if (problem) return
+    step.plan({
+      title: t("s3.planKey", `${store.name}-${name}`, store.name),
+      changes: createKey(store.name, name, grants),
+    })
+  }
+  const options = (["none", "read", "readWrite"] as const).map((value) => ({
+    value,
+    label: t(`s3.keyAccess.${value}`),
+  }))
+  return (
+    <PlanDrawer
+      step={step}
+      onClose={onClose}
+      title={t("s3.newKey")}
+      footer={<ReviewFooter onCancel={onClose} onReview={review} />}
+    >
+      <ReviewForm onReview={review}>
+        <NameField
+          label={t("s3.field.keyName")}
+          hint={t("s3.keyNameHint", store.name)}
+          error={tried && problem && problem !== "noBuckets" ? t(`s3.key.${problem}`) : undefined}
+          value={name}
+          onChange={setName}
+        />
+        <FormField
+          label={t("s3.keyBuckets")}
+          hint={t("s3.keyAccessHint")}
+          errors={tried && problem === "noBuckets" ? [t("s3.key.noBuckets")] : []}
+        >
+          {store.buckets.length === 0 ? (
+            <p className="type-meta text-muted-foreground">{t("s3.keyNoBucketsYet")}</p>
+          ) : (
+            <CardRows>
+              {store.buckets.map((bucket) => (
+                <CardRow key={bucket.name} label={bucket.s3Name}>
+                  <Select
+                    size="sm"
+                    aria-label={t("s3.keyAccessOf", bucket.s3Name)}
+                    value={grants[bucket.s3Name] ?? "none"}
+                    onValueChange={(access) => choose(bucket.s3Name, access)}
+                    items={options}
+                  />
+                </CardRow>
+              ))}
+            </CardRows>
+          )}
+        </FormField>
+      </ReviewForm>
+    </PlanDrawer>
+  )
+}
+
+/** The buckets a key reaches and its access on each. */
+function KeyAccess({ grants }: { grants: Record<string, BucketAccess> | undefined }) {
+  const t = useT()
+  const entries = grants ? Object.entries(grants) : []
+  if (!grants || entries.length === 0)
+    return (
+      <span className="type-meta text-muted-foreground">
+        {t(grants ? "s3.keyNoBuckets" : "s3.keyCustom")}
+      </span>
+    )
+  return (
+    <span className="flex flex-wrap gap-1">
+      {entries.map(([bucket, access]) => (
+        <Badge key={bucket} variant="outline">
+          <span translate="no">{bucket}</span>
+          <span className="text-muted-foreground">{t(`s3.keyAccess.${access}`)}</span>
+        </Badge>
+      ))}
+    </span>
   )
 }
