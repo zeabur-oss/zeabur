@@ -832,6 +832,175 @@ export type TemplateChange = {
 }
 
 /**
+ * A [`Change::PrivateAddress`](crate::Change::PrivateAddress).
+ */
+export type PrivateAddressForm = {
+  /** The port the app answers on, 1 to 65535. */
+  port: number
+  /** The workload: a Deployment, a StatefulSet or a DaemonSet. */
+  workload: WorkloadRef
+}
+
+/**
+ * A variable and its value.
+ */
+export type NameValue = {
+  /** The variable's name. */
+  name: string
+  /** Its value. */
+  value: string
+}
+
+/**
+ * A [`Change::BuildOptionsForm`](crate::Change::BuildOptionsForm): what the options form of a
+ * `Build` holds.
+ */
+export type BuildOptionsForm = {
+  /** The `Build`'s name. */
+  build: string
+  /** The build context inside the repository or folder; empty for its root. */
+  directory: string
+  /** The Dockerfile, relative to the context; empty for `Dockerfile`. */
+  dockerfile: string
+  /** The variables to remove. */
+  removed?: string[]
+  /** The variables to set, each with its value. */
+  set?: NameValue[]
+}
+
+/**
+ * Who K8up's backup and prune pods run as: the service's own user.
+ */
+export type BackupUser =
+  | {
+      type: "root"
+    }
+  | {
+      /**
+       * The `fsGroup`.
+       * @nullable
+       */
+      fsGroup?: number | null
+      /**
+       * The group ID.
+       * @nullable
+       */
+      group?: number | null
+      type: "user"
+      /**
+       * The user ID.
+       * @nullable
+       */
+      user?: number | null
+    }
+
+/**
+ * The keys of the bucket.
+ */
+export type BackupKeys =
+  | {
+      /** The access key ID. */
+      accessKey: string
+      /** The secret access key. */
+      secretKey: string
+      type: "typed"
+    }
+  | {
+      /** The destination's name. */
+      name: string
+      type: "destination"
+    }
+
+/**
+ * When a backup runs, in UTC: daily, or weekly on `day`.
+ */
+export type BackupTime = {
+  /**
+   * The day of a weekly backup, Sunday 0.
+   * @minimum 0
+   * @maximum 6
+   */
+  day: number
+  /**
+   * Minutes past midnight.
+   * @minimum 0
+   * @maximum 1439
+   */
+  minute: number
+  /** Weekly on `day`; daily when false. */
+  weekly: boolean
+}
+
+/**
+ * A [`Change::BackUpVolume`](crate::Change::BackUpVolume): a schedule of backups of one claim,
+ * to an S3 bucket.
+ */
+export type VolumeBackupForm = {
+  /** Who the backup and prune pods run as. */
+  as: BackupUser
+  /** The bucket. */
+  bucket: string
+  /** The claim. */
+  claim: string
+  /** The bucket's endpoint: an `http` or `https` URL. */
+  endpoint: string
+  /**
+   * One backup a day, for this many days.
+   * @minimum 1
+   * @maximum 365
+   */
+  keepDays: number
+  /**
+   * The newest backups to keep, whatever their age.
+   * @minimum 0
+   * @maximum 100
+   */
+  keepLast: number
+  /**
+   * One backup a week, for this many weeks.
+   * @minimum 0
+   * @maximum 520
+   */
+  keepWeekly: number
+  /** The bucket's keys. */
+  keys: BackupKeys
+  /** The folder in the bucket; `<project>/<claim>` when empty. */
+  path?: string
+  /** The bucket's region; the store's default when empty. */
+  region?: string
+  /** When the backups run. */
+  time: BackupTime
+}
+
+/**
+ * Where a restore writes the files.
+ */
+export type RestoreTarget =
+  | {
+      /** The new claim's name. */
+      name: string
+      type: "newClaim"
+    }
+  | {
+      type: "claim"
+      /** The workload that mounts the claim. */
+      workload: WorkloadRef
+    }
+
+/**
+ * A [`Change::RestoreVolume`](crate::Change::RestoreVolume): a restore of one snapshot of a
+ * claim.
+ */
+export type VolumeRestoreForm = {
+  /** The claim. */
+  claim: string
+  /** Where the files go. */
+  into: RestoreTarget
+  /** restic's ID of the snapshot: one of the claim's. */
+  snapshot: string
+}
+
+/**
  * A [`Change::ErrorPages`].
  */
 export type ErrorPagesChange = {
@@ -1169,16 +1338,6 @@ export type Random = {
   bytes: number
   /** How to encode them. */
   encoding: RandomEncoding
-}
-
-/**
- * A variable and its value.
- */
-export type NameValue = {
-  /** The variable's name. */
-  name: string
-  /** Its value. */
-  value: string
 }
 
 /**
@@ -1614,6 +1773,41 @@ export type Change =
     })
   | (TemplateChange & {
       op: "template"
+    })
+  | {
+      op: "isolateProject"
+    }
+  | {
+      /** The namespace to let in. */
+      from: string
+      op: "allowNamespace"
+    }
+  | {
+      op: "disallowNamespace"
+      /** The policy that lets a namespace in. */
+      policy: string
+    }
+  | (PrivateAddressForm & {
+      op: "privateAddress"
+    })
+  | (BuildOptionsForm & {
+      op: "buildOptionsForm"
+    })
+  | (VolumeBackupForm & {
+      op: "backUpVolume"
+    })
+  | {
+      /** The claim. */
+      claim: string
+      op: "stopVolumeBackups"
+    }
+  | {
+      /** The claim. */
+      claim: string
+      op: "backUpVolumeNow"
+    }
+  | (VolumeRestoreForm & {
+      op: "restoreVolume"
     })
   | (ErrorPagesChange & {
       op: "errorPages"
@@ -2495,23 +2689,6 @@ export type BackupDeletion = {
 }
 
 /**
- * The keys of the bucket.
- */
-export type BackupKeys =
-  | {
-      /** The access key ID. */
-      accessKey: string
-      /** The secret access key. */
-      secretKey: string
-      type: "typed"
-    }
-  | {
-      /** The destination's name. */
-      name: string
-      type: "destination"
-    }
-
-/**
  * A catalogue component, as an install link names it.
  */
 export type ComponentRef = {
@@ -2577,52 +2754,6 @@ export type BackupSchedule = {
   /** What it covers in the project. */
   targets: BackupTarget[]
 }
-
-/**
- * When a backup runs, in UTC: daily, or weekly on `day`.
- */
-export type BackupTime = {
-  /**
-   * The day of a weekly backup, Sunday 0.
-   * @minimum 0
-   * @maximum 6
-   */
-  day: number
-  /**
-   * Minutes past midnight.
-   * @minimum 0
-   * @maximum 1439
-   */
-  minute: number
-  /** Weekly on `day`; daily when false. */
-  weekly: boolean
-}
-
-/**
- * Who K8up's backup and prune pods run as: the service's own user.
- */
-export type BackupUser =
-  | {
-      type: "root"
-    }
-  | {
-      /**
-       * The `fsGroup`.
-       * @nullable
-       */
-      fsGroup?: number | null
-      /**
-       * The group ID.
-       * @nullable
-       */
-      group?: number | null
-      type: "user"
-      /**
-       * The user ID.
-       * @nullable
-       */
-      user?: number | null
-    }
 
 /**
  * The cluster's backups in one state. An open set.
@@ -3036,20 +3167,6 @@ export const BuildGitAccess = {
   token: "token",
   deployKey: "deployKey",
 } as const
-
-/**
- * What the options form holds.
- */
-export type BuildOptionsForm = {
-  /** The build context inside the repository or folder; empty for its root. */
-  directory: string
-  /** The Dockerfile, relative to the context; empty for `Dockerfile`. */
-  dockerfile: string
-  /** The variables to remove. */
-  removed?: string[]
-  /** The variables to set, each with its value. */
-  set?: NameValue[]
-}
 
 /**
  * Where a service deployed from Git keeps its images, as an administrator installed Zeabur (the
@@ -7025,34 +7142,6 @@ export type DomainsSetting = {
 }
 
 /**
- * A note of a draft. An open set.
- */
-export type DraftNote =
-  | {
-      /** `<service>.<namespace>.svc:<port>`. */
-      address: string
-      type: "privateAddress"
-    }
-  | {
-      /** Each port, as `8080` or `53/UDP`. */
-      ports: string[]
-      type: "otherPorts"
-    }
-
-/**
- * Changes to plan, with notes.
- */
-export type Draft = {
-  /**
-   * The changes, as `POST /api/v1/projects/{project}/plan` takes them; empty when there is
-   * nothing to change.
-   */
-  changes: Change[]
-  /** What the changes do not say themselves. */
-  notes: DraftNote[]
-}
-
-/**
  * The drain flag that leaves Zeabur's terminal pods out.
  */
 export type DrainPodSelector = string
@@ -9996,6 +10085,21 @@ export type Plan = {
 }
 
 /**
+ * A note of a plan. An open set.
+ */
+export type PlanNote =
+  | {
+      /** `<service>.<namespace>.svc:<port>`. */
+      address: string
+      type: "privateAddress"
+    }
+  | {
+      /** Each port, as `8080` or `53/UDP`. */
+      ports: string[]
+      type: "otherPorts"
+    }
+
+/**
  * What the `agent` builder's planner reported for a run: where the Dockerfile came from, or why
  * it stopped, and what the model used.
  */
@@ -10190,6 +10294,8 @@ export type Risk = {
 export type PlanResponse = Plan & {
   /** What the workloads it creates miss: resource requests and limits, health checks. */
   gaps?: Gap[]
+  /** What the changes of a form do not say themselves, such as the address of a new Service. */
+  notes?: PlanNote[]
   /**
    * What the plan does once applied: the pods it replaces, whether new ones fit, the data
    * and fields it removes.
@@ -11747,31 +11853,6 @@ export type Requirement = {
 }
 
 /**
- * Where a restore writes the files.
- */
-export type RestoreTarget =
-  | {
-      /** The new claim's name. */
-      name: string
-      type: "newClaim"
-    }
-  | {
-      type: "claim"
-      /** The workload that mounts the claim. */
-      workload: WorkloadRef
-    }
-
-/**
- * A restore of one snapshot of a claim.
- */
-export type RestoreForm = {
-  /** Where the files go. */
-  into: RestoreTarget
-  /** restic's ID of the snapshot: one of the claim's. */
-  snapshot: string
-}
-
-/**
  * One value of a revealed Secret.
  */
 export type SecretValue = {
@@ -12767,44 +12848,6 @@ export type UploadedSource = {
 }
 
 /**
- * A schedule of backups of one claim, to an S3 bucket.
- */
-export type VolumeBackupForm = {
-  /** Who the backup and prune pods run as. */
-  as: BackupUser
-  /** The bucket. */
-  bucket: string
-  /** The bucket's endpoint: an `http` or `https` URL. */
-  endpoint: string
-  /**
-   * One backup a day, for this many days.
-   * @minimum 1
-   * @maximum 365
-   */
-  keepDays: number
-  /**
-   * The newest backups to keep, whatever their age.
-   * @minimum 0
-   * @maximum 100
-   */
-  keepLast: number
-  /**
-   * One backup a week, for this many weeks.
-   * @minimum 0
-   * @maximum 520
-   */
-  keepWeekly: number
-  /** The bucket's keys. */
-  keys: BackupKeys
-  /** The folder in the bucket; `<project>/<claim>` when empty. */
-  path?: string
-  /** The bucket's region; the store's default when empty. */
-  region?: string
-  /** When the backups run. */
-  time: BackupTime
-}
-
-/**
  * A `Restore` of a claim's backups.
  */
 export type VolumeRestore = {
@@ -13102,16 +13145,6 @@ export type GetNamespaceAccessRequestParams = {
   manage?: boolean
 }
 
-export type GetAllowChangesParams = {
-  /** The namespace to let in. */
-  from: string
-}
-
-export type GetDisallowChangesParams = {
-  /** The policy that lets a namespace in. */
-  policy: string
-}
-
 export type ListNetworkPolicyPresetsParams = {
   /** The service, `<kind>/<name>` (`deployment/api`; any case). */
   service: string
@@ -13329,11 +13362,6 @@ export type GetServiceLogHistoryParams = {
 export type GetServiceMetricsParams = {
   /** `1h` (the default, a point every 15 s), `6h` (1 min), `24h` (5 min) or `7d` (30 min). */
   range?: string
-}
-
-export type GetPrivateAddressParams = {
-  /** The port the app answers on, 1 to 65535. */
-  port: number
 }
 
 const getHeaders = (
@@ -14818,28 +14846,6 @@ export const revealDeployKey = async (
   })
 }
 
-export const getPreviewBuildOptionsUrl = (project: ProjectName, build: string) => {
-  return `/api/v1/projects/${encodeURIComponent(String(project))}/builds/${encodeURIComponent(String(build))}/options`
-}
-
-/**
- * @summary The changes to plan to give a `Build` the options of the form, read against the `Build` as it
-is now. Nothing is written.
- */
-export const previewBuildOptions = async (
-  project: ProjectName,
-  build: string,
-  buildOptionsForm: BuildOptionsForm,
-  options?: Parameters<typeof zeaburFetch>[1],
-): Promise<Draft> => {
-  return zeaburFetch<Draft>(getPreviewBuildOptionsUrl(project, build), {
-    ...options,
-    method: "POST",
-    headers: getHeaders({ "Content-Type": "application/json" }, options?.headers),
-    body: JSON.stringify(buildOptionsForm),
-  })
-}
-
 export const getUploadBuildSourceUrl = (
   project: ProjectName,
   build: string,
@@ -15093,27 +15099,6 @@ export const getProjectGitHubApp = async (
   })
 }
 
-export const getPreviewImageServiceUrl = (project: ProjectName) => {
-  return `/api/v1/projects/${encodeURIComponent(String(project))}/image-service/yaml`
-}
-
-/**
- * @summary A draft that creates each object of the service (`create`), in the order a plan creates
-them. Secret values are in the objects, as the form gave them.
- */
-export const previewImageService = async (
-  project: ProjectName,
-  imageServiceChange: ImageServiceChange,
-  options?: Parameters<typeof zeaburFetch>[1],
-): Promise<Draft> => {
-  return zeaburFetch<Draft>(getPreviewImageServiceUrl(project), {
-    ...options,
-    method: "POST",
-    headers: getHeaders({ "Content-Type": "application/json" }, options?.headers),
-    body: JSON.stringify(imageServiceChange),
-  })
-}
-
 export const getInspectImageUrl = (project: ProjectName) => {
   return `/api/v1/projects/${encodeURIComponent(String(project))}/images/inspect`
 }
@@ -15200,88 +15185,6 @@ export const getNamespaceAccessRequest = async (
   options?: Parameters<typeof zeaburFetch>[1],
 ): Promise<NamespaceAccessRequest> => {
   return zeaburFetch<NamespaceAccessRequest>(getGetNamespaceAccessRequestUrl(project, params), {
-    ...options,
-    method: "GET",
-  })
-}
-
-export const getGetAllowChangesUrl = (project: ProjectName, params: GetAllowChangesParams) => {
-  const normalizedParams = new URLSearchParams()
-
-  Object.entries(params || {}).forEach(([key, value]) => {
-    if (value !== undefined) {
-      normalizedParams.append(key, value === null ? "null" : String(value))
-    }
-  })
-
-  const stringifiedParams = normalizedParams.toString()
-
-  return stringifiedParams.length > 0
-    ? `/api/v1/projects/${encodeURIComponent(String(project))}/network-policy/allow?${stringifiedParams}`
-    : `/api/v1/projects/${encodeURIComponent(String(project))}/network-policy/allow`
-}
-
-/**
- * @summary The policy that lets every pod of the namespace `from` reach every pod of the project, to plan
-as a new object (`create`). Nothing is written.
- */
-export const getAllowChanges = async (
-  project: ProjectName,
-  params: GetAllowChangesParams,
-  options?: Parameters<typeof zeaburFetch>[1],
-): Promise<Draft> => {
-  return zeaburFetch<Draft>(getGetAllowChangesUrl(project, params), {
-    ...options,
-    method: "GET",
-  })
-}
-
-export const getGetDisallowChangesUrl = (
-  project: ProjectName,
-  params: GetDisallowChangesParams,
-) => {
-  const normalizedParams = new URLSearchParams()
-
-  Object.entries(params || {}).forEach(([key, value]) => {
-    if (value !== undefined) {
-      normalizedParams.append(key, value === null ? "null" : String(value))
-    }
-  })
-
-  const stringifiedParams = normalizedParams.toString()
-
-  return stringifiedParams.length > 0
-    ? `/api/v1/projects/${encodeURIComponent(String(project))}/network-policy/disallow?${stringifiedParams}`
-    : `/api/v1/projects/${encodeURIComponent(String(project))}/network-policy/disallow`
-}
-
-/**
- * @summary Deletes the policy that lets a namespace in, to plan as a `delete`. Nothing is written.
- */
-export const getDisallowChanges = async (
-  project: ProjectName,
-  params: GetDisallowChangesParams,
-  options?: Parameters<typeof zeaburFetch>[1],
-): Promise<Draft> => {
-  return zeaburFetch<Draft>(getGetDisallowChangesUrl(project, params), {
-    ...options,
-    method: "GET",
-  })
-}
-
-export const getGetIsolationChangesUrl = (project: ProjectName) => {
-  return `/api/v1/projects/${encodeURIComponent(String(project))}/network-policy/isolate`
-}
-
-/**
- * @summary The policy that stops other projects from reaching the project's pods, to plan as a new object
-(`create`). Nothing is written.
- */
-export const getIsolationChanges = async (
-  project: ProjectName,
-  options?: Parameters<typeof zeaburFetch>[1],
-): Promise<Draft> => {
-  return zeaburFetch<Draft>(getGetIsolationChangesUrl(project), {
     ...options,
     method: "GET",
   })
@@ -16345,44 +16248,6 @@ export const getServiceMetrics = async (
   })
 }
 
-export const getGetPrivateAddressUrl = (
-  project: ProjectName,
-  kind: string,
-  name: string,
-  params: GetPrivateAddressParams,
-) => {
-  const normalizedParams = new URLSearchParams()
-
-  Object.entries(params || {}).forEach(([key, value]) => {
-    if (value !== undefined) {
-      normalizedParams.append(key, value === null ? "null" : String(value))
-    }
-  })
-
-  const stringifiedParams = normalizedParams.toString()
-
-  return stringifiedParams.length > 0
-    ? `/api/v1/projects/${encodeURIComponent(String(project))}/services/${encodeURIComponent(String(kind))}/${encodeURIComponent(String(name))}/private-address?${stringifiedParams}`
-    : `/api/v1/projects/${encodeURIComponent(String(project))}/services/${encodeURIComponent(String(kind))}/${encodeURIComponent(String(name))}/private-address`
-}
-
-/**
- * @summary The ClusterIP Service that gives a workload a private address on one port, to plan as a new
-object (`create`), with its address and the other ports it has as notes. Nothing is written.
- */
-export const getPrivateAddress = async (
-  project: ProjectName,
-  kind: string,
-  name: string,
-  params: GetPrivateAddressParams,
-  options?: Parameters<typeof zeaburFetch>[1],
-): Promise<Draft> => {
-  return zeaburFetch<Draft>(getGetPrivateAddressUrl(project, kind, name, params), {
-    ...options,
-    method: "GET",
-  })
-}
-
 export const getListServiceReleasesUrl = (project: ProjectName, kind: string, name: string) => {
   return `/api/v1/projects/${encodeURIComponent(String(project))}/services/${encodeURIComponent(String(kind))}/${encodeURIComponent(String(name))}/releases`
 }
@@ -16642,68 +16507,6 @@ export const getVolumeUsage = async (
   })
 }
 
-export const getPlanVolumeBackupNowUrl = (project: ProjectName, claim: string) => {
-  return `/api/v1/projects/${encodeURIComponent(String(project))}/volumes/${encodeURIComponent(String(claim))}/backups/now/plan`
-}
-
-/**
- * @summary The change that backs `claim` up now, read as the person: a `Backup` that runs once the
-schedule that covers the claim, as the project's backups show it. Nothing is written.
- */
-export const planVolumeBackupNow = async (
-  project: ProjectName,
-  claim: string,
-  options?: Parameters<typeof zeaburFetch>[1],
-): Promise<Draft> => {
-  return zeaburFetch<Draft>(getPlanVolumeBackupNowUrl(project, claim), {
-    ...options,
-    method: "POST",
-  })
-}
-
-export const getPlanVolumeBackupsUrl = (project: ProjectName, claim: string) => {
-  return `/api/v1/projects/${encodeURIComponent(String(project))}/volumes/${encodeURIComponent(String(claim))}/backups/plan`
-}
-
-/**
- * @summary The changes that back `claim` up on a schedule: the Secret `<claim>-backup` with the keys and
-a restic password the apply makes, a `PodConfig` when the pods do not run as root, the claim
-labelled and annotated for K8up, and the `Schedule` `<claim>-backup`. Nothing is written.
- */
-export const planVolumeBackups = async (
-  project: ProjectName,
-  claim: string,
-  volumeBackupForm: VolumeBackupForm,
-  options?: Parameters<typeof zeaburFetch>[1],
-): Promise<Draft> => {
-  return zeaburFetch<Draft>(getPlanVolumeBackupsUrl(project, claim), {
-    ...options,
-    method: "POST",
-    headers: getHeaders({ "Content-Type": "application/json" }, options?.headers),
-    body: JSON.stringify(volumeBackupForm),
-  })
-}
-
-export const getPlanStopVolumeBackupsUrl = (project: ProjectName, claim: string) => {
-  return `/api/v1/projects/${encodeURIComponent(String(project))}/volumes/${encodeURIComponent(String(claim))}/backups/stop/plan`
-}
-
-/**
- * @summary The changes that stop the backups of `claim`, read as the person: the delete of the claim's own
-`Schedule`, and of the `PodConfig` it names. The Secret stays: its password restores the
-backups taken. Nothing is written.
- */
-export const planStopVolumeBackups = async (
-  project: ProjectName,
-  claim: string,
-  options?: Parameters<typeof zeaburFetch>[1],
-): Promise<Draft> => {
-  return zeaburFetch<Draft>(getPlanStopVolumeBackupsUrl(project, claim), {
-    ...options,
-    method: "POST",
-  })
-}
-
 export const getGetVolumeRestoresUrl = (project: ProjectName, claim: string) => {
   return `/api/v1/projects/${encodeURIComponent(String(project))}/volumes/${encodeURIComponent(String(claim))}/restores`
 }
@@ -16720,29 +16523,6 @@ export const getVolumeRestores = async (
   return zeaburFetch<VolumeRestores>(getGetVolumeRestoresUrl(project, claim), {
     ...options,
     method: "GET",
-  })
-}
-
-export const getPlanVolumeRestoreUrl = (project: ProjectName, claim: string) => {
-  return `/api/v1/projects/${encodeURIComponent(String(project))}/volumes/${encodeURIComponent(String(claim))}/restores/plan`
-}
-
-/**
- * @summary The changes that restore one snapshot of `claim`, read as the person. Into a new claim: the
-claim and the `Restore`. Into the claim itself: the workload scaled to zero, and the `Restore`,
-which notes the replicas to start it again with. Nothing is written.
- */
-export const planVolumeRestore = async (
-  project: ProjectName,
-  claim: string,
-  restoreForm: RestoreForm,
-  options?: Parameters<typeof zeaburFetch>[1],
-): Promise<Draft> => {
-  return zeaburFetch<Draft>(getPlanVolumeRestoreUrl(project, claim), {
-    ...options,
-    method: "POST",
-    headers: getHeaders({ "Content-Type": "application/json" }, options?.headers),
-    body: JSON.stringify(restoreForm),
   })
 }
 

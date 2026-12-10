@@ -745,6 +745,19 @@ impl<'a> Planner<'a> {
                 "unopened_template",
                 "A template is planned by the server that carries it.",
             )),
+            Change::IsolateProject
+            | Change::AllowNamespace { .. }
+            | Change::DisallowNamespace { .. }
+            | Change::PrivateAddress(_)
+            | Change::BuildOptionsForm(_)
+            | Change::BackUpVolume(_)
+            | Change::StopVolumeBackups { .. }
+            | Change::BackUpVolumeNow { .. }
+            | Change::RestoreVolume(_) => Err(error(
+                ErrorKind::BadRequest,
+                "unopened_form",
+                "A form is planned by the server that reads what it needs.",
+            )),
             Change::DebugContainer { .. } | Change::ClusterTools => Err(error(
                 ErrorKind::BadRequest,
                 TERMINAL_ALONE,

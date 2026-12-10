@@ -1,13 +1,12 @@
 //! Restoring a volume from its K8up backups:
 //!
 //! - `GET /projects/{p}/volumes/{claim}/restores`: the snapshots of the claim and its restores.
-//! - `POST /projects/{p}/volumes/{claim}/restores/plan`: the changes that restore one snapshot,
-//!   into a new claim or into the claim itself. Nothing is written.
+//! - `restoreVolume`, as the plan opens it: the changes that restore one snapshot, into a new claim
+//!   or into the claim itself.
 
 use std::collections::BTreeMap;
 
-use axum::extract::State;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use utoipa::ToSchema;
 use zeabur_core::problem::{Kind, Problem, Status};
 use zeabur_kube::k8s_openapi::api::core::v1::{
@@ -17,15 +16,14 @@ use zeabur_kube::k8s_openapi::apimachinery::pkg::api::resource::Quantity;
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_kube::{Cluster, ClusterExt, DynamicObject};
-use zeabur_model::WorkloadRef;
 use zeabur_modules::NotReadable;
 use zeabur_modules::k8up::{self, RestoreInto, RestoreView, SnapshotView};
-use zeabur_plan::{Change, Draft};
+use zeabur_plan::{Change, RestoreTarget, VolumeRestoreForm};
 
 use super::backups::read_all;
 use crate::error::{ApiError, Problems, project_read, read_problem};
 use crate::extract::{Json, Path};
-use crate::handlers::{AppState, Person};
+use crate::handlers::Person;
 use crate::projects::snapshot;
 
 /// The annotations of a claim a restore makes: the claim and the snapshot it came from.
@@ -108,33 +106,6 @@ pub(crate) async fn get(
     Ok(Json(out))
 }
 
-/// A restore of one snapshot of a claim.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct RestoreForm {
-    /// restic's ID of the snapshot: one of the claim's.
-    pub snapshot: String,
-    /// Where the files go.
-    pub into: RestoreTarget,
-}
-
-/// Where a restore writes the files.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize, ToSchema)]
-#[serde(tag = "type", rename_all = "camelCase")]
-pub enum RestoreTarget {
-    /// A new claim like the claim, of this name. The claim stays as it is.
-    NewClaim {
-        /// The new claim's name.
-        name: String,
-    },
-    /// The claim itself. `workload` mounts it: it stops while the restore runs, and the files
-    /// the snapshot does not have are deleted.
-    Claim {
-        /// The workload that mounts the claim.
-        workload: WorkloadRef,
-    },
-}
-
 fn internal(what: &str, error: &serde_json::Error) -> ApiError {
     ApiError::from(Problem::new(
         Kind::Internal,
@@ -188,21 +159,16 @@ fn new_claim(claim: &PersistentVolumeClaim, name: &str, snapshot: &str) -> Persi
     }
 }
 
-/// The changes that restore one snapshot of `claim`, read as the person. Into a new claim: the
-/// claim and the `Restore`. Into the claim itself: the workload scaled to zero, and the `Restore`,
-/// which notes the replicas to start it again with. Nothing is written.
-#[utoipa::path(post, path = "/api/v1/projects/{project}/volumes/{claim}/restores/plan", tag = "projects",
-    operation_id = "planVolumeRestore",
-    params(("project" = crate::rules::ProjectName, Path, description = "The project's namespace"),
-           ("claim" = String, Path, description = "The claim")),
-    request_body = RestoreForm,
-    responses((status = 200, body = Draft), Problems<404>))]
-pub(crate) async fn draft(
-    State(state): State<AppState>,
-    Person(cluster): Person,
-    Path((project, claim)): Path<(String, String)>,
-    Json(form): Json<RestoreForm>,
-) -> Result<Json<Draft>, ApiError> {
+/// The changes that restore one snapshot of the claim of `form`, read as the person. Into a new
+/// claim: the claim and the `Restore`. Into the claim itself: the workload scaled to zero, and the
+/// `Restore`, which notes the replicas to start it again with.
+pub(crate) async fn open(
+    cluster: &dyn Cluster,
+    project: &str,
+    form: &VolumeRestoreForm,
+    now: Timestamp,
+) -> Result<Vec<Change>, ApiError> {
+    let claim = &form.claim;
     let missing = |what: String| {
         ApiError::from(Problem::new(
             Kind::NotFound,
@@ -211,7 +177,7 @@ pub(crate) async fn draft(
     };
     let mut unreadable = Vec::new();
     let no_schedule = || missing(format!("backup schedule of claim {claim}"));
-    let [schedules, snapshots, _] = k8up_objects(cluster.as_ref(), &project, &mut unreadable)
+    let [schedules, snapshots, _] = k8up_objects(cluster, project, &mut unreadable)
         .await?
         .map_err(|status| {
             ApiError::from(Problem::new(
@@ -220,8 +186,8 @@ pub(crate) async fn draft(
             ))
         })?;
     let mut unread = Vec::new();
-    let schedule = k8up::schedule_of(&schedules, &claim, &mut unread).ok_or_else(no_schedule)?;
-    if !k8up::snapshots(&snapshots, &schedule, &claim, &mut unread)
+    let schedule = k8up::schedule_of(&schedules, claim, &mut unread).ok_or_else(no_schedule)?;
+    if !k8up::snapshots(&snapshots, &schedule, claim, &mut unread)
         .iter()
         .any(|s| s.id == form.snapshot)
     {
@@ -230,14 +196,13 @@ pub(crate) async fn draft(
             form.snapshot
         )));
     }
-    let read = |e| read_problem(e, &format!("project {project}"), project_read(&project));
+    let read = |e| read_problem(e, &format!("project {project}"), project_read(project));
     let source = cluster
-        .find::<PersistentVolumeClaim>(Some(&project), &claim)
+        .find::<PersistentVolumeClaim>(Some(project), claim)
         .await
         .map_err(read)?
         .ok_or_else(|| missing(format!("claim {claim}")))?;
-    let now = (state.clock)();
-    let name = restore_name(&claim, now);
+    let name = restore_name(claim, now);
     let restore = |into| {
         k8up::restore(&schedule, &source, &name, &form.snapshot, into)
             .map(|object| Change::Create {
@@ -261,7 +226,7 @@ pub(crate) async fn draft(
             ]
         }
         RestoreTarget::Claim { workload } => {
-            let objects = cluster.namespace_workloads(&project).await.map_err(read)?;
+            let objects = cluster.namespace_workloads(project).await.map_err(read)?;
             let (snapshot, _) = snapshot(objects, now);
             let found = zeabur_graph::workloads(&snapshot)
                 .into_iter()
@@ -280,7 +245,7 @@ pub(crate) async fn draft(
             ]
         }
     };
-    Ok(Json(Draft::of(changes)))
+    Ok(changes)
 }
 
 #[cfg(test)]

@@ -72,14 +72,14 @@ use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_kube::{Cluster, ClusterExt as _, ObjectTarget, WriteRequest};
 use zeabur_plan::{
     Change, ChangeReads, ClusterFacts, ErrorKind, Fill, Input, Plan, PlanClass, PlanError,
-    PlanRequest, PlanSettings, Random, RandomEncoding, Reads, Target, Write, class_of,
+    PlanNote, PlanRequest, PlanSettings, Random, RandomEncoding, Reads, Target, Write, class_of,
 };
 
 use crate::cluster::s3_destinations;
 use crate::error::{ApiError, Problems, project_read, read_problem};
 use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Credential, Person};
-use crate::projects::{deploy_keys, snapshot, templates};
+use crate::projects::{deploy_keys, forms, snapshot, templates};
 use crate::sealing as token;
 use crate::settings::Settings;
 
@@ -98,6 +98,9 @@ pub struct PlanResponse {
     /// What the workloads it creates miss: resource requests and limits, health checks.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub gaps: Vec<zeabur_model::Gap>,
+    /// What the changes of a form do not say themselves, such as the address of a new Service.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub notes: Vec<PlanNote>,
 }
 
 /// One write of a plan, sent back to `apply` as the plan returned it.
@@ -420,6 +423,8 @@ pub(crate) async fn plan(
         .map_err(|e| ApiError::from(e.into_problem("your identity")))?;
     let now = token::whole_second((state.clock)())?;
     let made_at = now.to_string();
+    let forms::Opened { request, notes } =
+        forms::open(cluster.as_ref(), &project, request, now).await?;
     let planner = terminal::Planner {
         settings: &state.settings.terminal,
         person: &identity.username,
@@ -483,6 +488,7 @@ pub(crate) async fn plan(
         preview,
         risk,
         gaps,
+        notes,
     }))
 }
 

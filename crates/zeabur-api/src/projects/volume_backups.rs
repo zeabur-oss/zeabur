@@ -1,25 +1,18 @@
-//! Backing a volume up on a schedule with K8up:
+//! Backing a volume up on a schedule with K8up, as the plan opens the changes of the forms:
 //!
-//! - `POST /projects/{p}/volumes/{claim}/backups/plan`: the changes that back the claim up to an S3
-//!   bucket: a Secret with the bucket's keys and the restic repository's password, a `PodConfig`
-//!   when the pods may not run as root, the claim labelled for selection, and a `Schedule` that
-//!   backs up that claim alone and prunes by its retention [k8up-api].
-//! - `POST /projects/{p}/volumes/{claim}/backups/stop/plan`: the deletes of the claim's own
-//!   `Schedule` and its `PodConfig`.
-//! - `POST /projects/{p}/volumes/{claim}/backups/now/plan`: a `Backup` that runs the claim's
-//!   schedule once.
-//!
-//! Nothing is written.
+//! - `backUpVolume`: the changes that back the claim up to an S3 bucket: a Secret with the bucket's
+//!   keys and the restic repository's password, a `PodConfig` when the pods may not run as root,
+//!   the claim labelled for selection, and a `Schedule` that backs up that claim alone and prunes
+//!   by its retention [k8up-api].
+//! - `stopVolumeBackups`: the deletes of the claim's own `Schedule` and its `PodConfig`.
+//! - `backUpVolumeNow`: a `Backup` that runs the claim's schedule once.
 //!
 //! [k8up-api]: https://docs.k8up.io/k8up/2.16/references/api-reference.html
 
 use std::collections::BTreeMap;
 
-use axum::extract::State;
-use serde::{Deserialize, Serialize};
-use utoipa::ToSchema;
+use serde::Serialize;
 use zeabur_core::problem::{Kind, Problem};
-use zeabur_kube::ClusterExt as _;
 use zeabur_kube::k8s_openapi::api::core::v1::{
     Capabilities, Container, EnvFromSource, LocalObjectReference, PersistentVolumeClaim,
     PodSecurityContext, SeccompProfile, Secret, SecretEnvSource, SecretKeySelector,
@@ -27,19 +20,19 @@ use zeabur_kube::k8s_openapi::api::core::v1::{
 };
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::{LabelSelector, ObjectMeta};
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
+use zeabur_kube::{Cluster, ClusterExt as _};
 use zeabur_modules::k8up::crd::{
     Backend, BackupSpec, PodConfig, PodConfigPodSpec, PodConfigSpec, PodConfigTemplate, Prune,
     Retention, S3, Schedule, ScheduleBackup, ScheduleSpec,
 };
 use zeabur_modules::k8up::{self, BACKUP_ANNOTATION, VOLUME_LABEL};
 use zeabur_plan::{
-    Change, CopyS3KeysChange, Draft, LabelVolumeChange, Random, RandomEncoding, ResourceRef,
+    BackupKeys, BackupTime, BackupUser, Change, CopyS3KeysChange, LabelVolumeChange, Random,
+    RandomEncoding, ResourceRef, VolumeBackupForm,
 };
 
 use super::backups::read_all;
-use crate::error::{ApiError, Problems, get_read, read_problem};
-use crate::extract::{Json, Path};
-use crate::handlers::{AppState, Person};
+use crate::error::{ApiError, get_read, read_problem};
 
 /// The key of the restic repository's password in the Secret.
 const PASSWORD: &str = "RESTIC_PASSWORD";
@@ -54,111 +47,24 @@ const LABEL_VALUE_MAX: usize = 63;
 const DAY: u32 = 24 * 60;
 const WEEK: u32 = 7 * DAY;
 
-/// A schedule of backups of one claim, to an S3 bucket.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct VolumeBackupForm {
-    /// The bucket's endpoint: an `http` or `https` URL.
-    pub endpoint: String,
-    /// The bucket.
-    pub bucket: String,
-    /// The folder in the bucket; `<project>/<claim>` when empty.
-    #[serde(default)]
-    pub path: String,
-    /// The bucket's region; the store's default when empty.
-    #[serde(default)]
-    pub region: String,
-    /// The bucket's keys.
-    pub keys: BackupKeys,
-    /// When the backups run.
-    pub time: BackupTime,
-    /// One backup a day, for this many days.
-    #[schema(minimum = 1, maximum = 365)]
-    pub keep_days: u32,
-    /// The newest backups to keep, whatever their age.
-    #[schema(maximum = 100)]
-    pub keep_last: u32,
-    /// One backup a week, for this many weeks.
-    #[schema(maximum = 520)]
-    pub keep_weekly: u32,
-    /// Who the backup and prune pods run as.
-    #[serde(rename = "as")]
-    pub run_as: BackupUser,
+/// The time as five cron fields.
+fn cron(time: BackupTime) -> String {
+    let day = if time.weekly {
+        time.day.to_string()
+    } else {
+        "*".to_owned()
+    };
+    format!("{} {} * * {day}", time.minute % 60, time.minute / 60)
 }
 
-/// The keys of the bucket.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize, ToSchema)]
-#[serde(tag = "type", rename_all = "camelCase")]
-pub enum BackupKeys {
-    /// Keys the person typed.
-    #[serde(rename_all = "camelCase")]
-    Typed {
-        /// The access key ID.
-        access_key: String,
-        /// The secret access key.
-        secret_key: String,
-    },
-    /// The keys of a saved S3 destination, which the apply copies.
-    Destination {
-        /// The destination's name.
-        name: String,
-    },
-}
-
-/// When a backup runs, in UTC: daily, or weekly on `day`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, ToSchema)]
-pub struct BackupTime {
-    /// Weekly on `day`; daily when false.
-    pub weekly: bool,
-    /// The day of a weekly backup, Sunday 0.
-    #[schema(maximum = 6)]
-    pub day: u32,
-    /// Minutes past midnight.
-    #[schema(maximum = 1439)]
-    pub minute: u32,
-}
-
-impl BackupTime {
-    /// The time as five cron fields.
-    fn cron(self) -> String {
-        let day = if self.weekly {
-            self.day.to_string()
-        } else {
-            "*".to_owned()
-        };
-        format!("{} {} * * {day}", self.minute % 60, self.minute / 60)
+/// The time `minutes` later, onto the next day after midnight.
+const fn later(time: BackupTime, minutes: u32) -> BackupTime {
+    let at = (time.day * DAY + time.minute + minutes) % WEEK;
+    BackupTime {
+        weekly: time.weekly,
+        day: at / DAY,
+        minute: at % DAY,
     }
-
-    /// The time `minutes` later, onto the next day after midnight.
-    const fn later(self, minutes: u32) -> Self {
-        let at = (self.day * DAY + self.minute + minutes) % WEEK;
-        Self {
-            weekly: self.weekly,
-            day: at / DAY,
-            minute: at % DAY,
-        }
-    }
-}
-
-/// Who K8up's backup and prune pods run as: the service's own user.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, ToSchema)]
-#[serde(tag = "type", rename_all = "camelCase")]
-pub enum BackupUser {
-    /// Root, which reads every file.
-    Root,
-    /// Not root: the service's user, group and `fsGroup`, the image's when absent.
-    #[serde(rename_all = "camelCase")]
-    User {
-        /// The user ID.
-        #[serde(default)]
-        user: Option<i64>,
-        /// The group ID.
-        #[serde(default)]
-        group: Option<i64>,
-        /// The `fsGroup`.
-        #[serde(default)]
-        fs_group: Option<i64>,
-    },
 }
 
 fn refused(detail: String) -> ApiError {
@@ -372,7 +278,7 @@ fn schedule(name: &str, project: &str, claim: &str, form: &VolumeBackupForm) -> 
                 name: name.to_owned(),
             }),
             backup: Some(ScheduleBackup {
-                schedule: Some(form.time.cron()),
+                schedule: Some(cron(form.time)),
                 run: BackupSpec {
                     label_selectors: vec![LabelSelector {
                         match_labels: Some(BTreeMap::from([(
@@ -385,7 +291,7 @@ fn schedule(name: &str, project: &str, claim: &str, form: &VolumeBackupForm) -> 
                 },
             }),
             prune: Some(Prune {
-                schedule: Some(form.time.later(60).cron()),
+                schedule: Some(cron(later(form.time, 60))),
                 retention: Some(Retention {
                     keep_last: Some(i64::from(form.keep_last)),
                     keep_hourly: None,
@@ -399,23 +305,14 @@ fn schedule(name: &str, project: &str, claim: &str, form: &VolumeBackupForm) -> 
     )
 }
 
-/// The changes that back `claim` up on a schedule: the Secret `<claim>-backup` with the keys and
-/// a restic password the apply makes, a `PodConfig` when the pods do not run as root, the claim
-/// labelled and annotated for K8up, and the `Schedule` `<claim>-backup`. Nothing is written.
-#[utoipa::path(post, path = "/api/v1/projects/{project}/volumes/{claim}/backups/plan", tag = "projects",
-    operation_id = "planVolumeBackups",
-    params(("project" = crate::rules::ProjectName, Path, description = "The project's namespace"),
-           ("claim" = String, Path, description = "The claim")),
-    request_body = VolumeBackupForm,
-    responses((status = 200, body = Draft), Problems<422>))]
-pub(crate) async fn draft(
-    _person: Person,
-    Path((project, claim)): Path<(String, String)>,
-    Json(form): Json<VolumeBackupForm>,
-) -> Result<Json<Draft>, ApiError> {
-    check(&claim, &form)?;
-    let name = k8up::schedule_name(&claim);
-    let mut changes = vec![keys_secret(&name, &form)?];
+/// The changes that back the claim of `form` up on a schedule: the Secret `<claim>-backup` with
+/// the keys and a restic password the apply makes, a `PodConfig` when the pods do not run as root,
+/// the claim labelled and annotated for K8up, and the `Schedule` `<claim>-backup`.
+pub(crate) fn open(project: &str, form: &VolumeBackupForm) -> Result<Vec<Change>, ApiError> {
+    let claim = &form.claim;
+    check(claim, form)?;
+    let name = k8up::schedule_name(claim);
+    let mut changes = vec![keys_secret(&name, form)?];
     if let BackupUser::User {
         user,
         group,
@@ -433,10 +330,10 @@ pub(crate) async fn draft(
         annotations: BTreeMap::from([(BACKUP_ANNOTATION.to_owned(), "true".to_owned())]),
     }));
     changes.push(created(
-        &schedule(&name, &project, &claim, &form),
+        &schedule(&name, project, claim, form),
         "K8up Schedule",
     )?);
-    Ok(Json(Draft::of(changes)))
+    Ok(changes)
 }
 
 /// A `404`: `project` has no `what` that the person can see.
@@ -464,19 +361,15 @@ fn deleted(resource: &str, name: String) -> Change {
 
 /// The changes that stop the backups of `claim`, read as the person: the delete of the claim's own
 /// `Schedule`, and of the `PodConfig` it names. The Secret stays: its password restores the
-/// backups taken. Nothing is written.
-#[utoipa::path(post, path = "/api/v1/projects/{project}/volumes/{claim}/backups/stop/plan", tag = "projects",
-    operation_id = "planStopVolumeBackups",
-    params(("project" = crate::rules::ProjectName, Path, description = "The project's namespace"),
-           ("claim" = String, Path, description = "The claim")),
-    responses((status = 200, body = Draft), Problems<403>, Problems<404>))]
-pub(crate) async fn stop(
-    Person(cluster): Person,
-    Path((project, claim)): Path<(String, String)>,
-) -> Result<Json<Draft>, ApiError> {
-    let name = k8up::schedule_name(&claim);
+/// backups taken.
+pub(crate) async fn open_stop(
+    cluster: &dyn Cluster,
+    project: &str,
+    claim: &str,
+) -> Result<Vec<Change>, ApiError> {
+    let name = k8up::schedule_name(claim);
     let object = cluster
-        .find_object(&k8up::SCHEDULES.resource(), Some(&project), &name)
+        .find_object(&k8up::SCHEDULES.resource(), Some(project), &name)
         .await
         .map_err(|e| {
             read_problem(
@@ -485,19 +378,19 @@ pub(crate) async fn stop(
                 get_read(
                     k8up::SCHEDULES.group,
                     k8up::SCHEDULES.resource,
-                    Some(&project),
+                    Some(project),
                     &name,
                 ),
             )
         })?
-        .ok_or_else(|| missing(&project, &format!("backup schedule {name}")))?;
+        .ok_or_else(|| missing(project, &format!("backup schedule {name}")))?;
     // A schedule that does not read names no PodConfig that Zeabur knows of; it still goes.
     let pod_config = zeabur_modules::try_parsed(&object)
         .ok()
         .and_then(|schedule| k8up::pod_config(&schedule));
     let mut changes = vec![deleted(k8up::SCHEDULES.resource, name)];
     changes.extend(pod_config.map(|name| deleted("podconfigs", name)));
-    Ok(Json(Draft::of(changes)))
+    Ok(changes)
 }
 
 /// `<claim>-<UTC time to the second>`.
@@ -506,30 +399,25 @@ fn backup_name(claim: &str, now: Timestamp) -> String {
 }
 
 /// The change that backs `claim` up now, read as the person: a `Backup` that runs once the
-/// schedule that covers the claim, as the project's backups show it. Nothing is written.
-#[utoipa::path(post, path = "/api/v1/projects/{project}/volumes/{claim}/backups/now/plan", tag = "projects",
-    operation_id = "planVolumeBackupNow",
-    params(("project" = crate::rules::ProjectName, Path, description = "The project's namespace"),
-           ("claim" = String, Path, description = "The claim")),
-    responses((status = 200, body = Draft), Problems<403>, Problems<404>))]
-pub(crate) async fn now(
-    State(state): State<AppState>,
-    Person(cluster): Person,
-    Path((project, claim)): Path<(String, String)>,
-) -> Result<Json<Draft>, ApiError> {
-    let cluster = cluster.as_ref();
+/// schedule that covers the claim, as the project's backups show it.
+pub(crate) async fn open_now(
+    cluster: &dyn Cluster,
+    project: &str,
+    claim: &str,
+    now: Timestamp,
+) -> Result<Change, ApiError> {
     let source = cluster
-        .find::<PersistentVolumeClaim>(Some(&project), &claim)
+        .find::<PersistentVolumeClaim>(Some(project), claim)
         .await
         .map_err(|e| {
             read_problem(
                 e,
                 &format!("claim {claim}"),
-                get_read("", "persistentvolumeclaims", Some(&project), &claim),
+                get_read("", "persistentvolumeclaims", Some(project), claim),
             )
         })?
-        .ok_or_else(|| missing(&project, &format!("claim {claim}")))?;
-    let [schedules] = read_all(cluster, [&k8up::SCHEDULES], Some(&project), &mut Vec::new())
+        .ok_or_else(|| missing(project, &format!("claim {claim}")))?;
+    let [schedules] = read_all(cluster, [&k8up::SCHEDULES], Some(project), &mut Vec::new())
         .await
         .map_err(|e| ApiError::from(e.into_problem(&format!("backups of {project}"))))?
         .map_err(|status| {
@@ -539,14 +427,14 @@ pub(crate) async fn now(
             ))
         })?;
     let volume = k8up::Volume {
-        name: claim.clone(),
+        name: claim.to_owned(),
         labels: source.metadata.labels.unwrap_or_default(),
         annotations: source.metadata.annotations.unwrap_or_default(),
     };
     let schedule = k8up::covering_schedule(&schedules, &volume)
-        .ok_or_else(|| missing(&project, &format!("backup schedule of claim {claim}")))?;
-    let backup = k8up::backup(&schedule, &backup_name(&claim, (state.clock)()));
-    Ok(Json(Draft::of(vec![created(&backup, "K8up Backup")?])))
+        .ok_or_else(|| missing(project, &format!("backup schedule of claim {claim}")))?;
+    let backup = k8up::backup(&schedule, &backup_name(claim, now));
+    created(&backup, "K8up Backup")
 }
 
 #[cfg(test)]
@@ -560,19 +448,41 @@ mod tests {
             day: 6,
             minute: 23 * 60 + 30,
         };
-        assert_eq!(late.cron(), "30 23 * * 6");
-        assert_eq!(late.later(60).cron(), "30 0 * * 0");
+        assert_eq!(cron(late), "30 23 * * 6");
+        assert_eq!(cron(later(late, 60)), "30 0 * * 0");
         let daily = BackupTime {
             weekly: false,
             day: 0,
             minute: 3 * 60,
         };
-        assert_eq!(daily.later(60).cron(), "0 4 * * *");
+        assert_eq!(cron(later(daily, 60)), "0 4 * * *");
     }
 
     #[test]
     fn a_backup_is_named_for_the_claim_and_the_utc_second() {
         let now: Timestamp = "2026-12-08T09:05:03.250Z".parse().unwrap();
         assert_eq!(backup_name("data", now), "data-20261208-090503");
+    }
+
+    /// A destination's keys are copied at apply: the Secret holds the region, and the apply
+    /// copies the keys and makes the password.
+    #[test]
+    fn keys_of_a_destination_are_copied_at_apply() {
+        let form: VolumeBackupForm = serde_json::from_value(serde_json::json!({
+            "claim": "data", "endpoint": "https://s3.test/", "bucket": "backups", "region": "eu",
+            "keys": {"type": "destination", "name": "r2"},
+            "time": {"weekly": false, "day": 0, "minute": 180},
+            "keepDays": 7, "keepLast": 3, "keepWeekly": 4, "as": {"type": "root"}
+        }))
+        .unwrap();
+        let changes = open("shop", &form).unwrap();
+        let copy = serde_json::to_value(&changes[0]).unwrap();
+        assert_eq!(copy["op"], "copyS3Keys", "{copy}");
+        assert_eq!(copy["destination"], "r2");
+        assert_eq!(copy["accessKeyId"], "AWS_ACCESS_KEY_ID");
+        assert_eq!(copy["object"]["stringData"]["AWS_DEFAULT_REGION"], "eu");
+        assert_eq!(copy["object"]["stringData"].get("AWS_ACCESS_KEY_ID"), None);
+        assert_eq!(copy["object"]["stringData"].get("RESTIC_PASSWORD"), None);
+        assert_eq!(copy["generate"]["RESTIC_PASSWORD"]["encoding"], "base64url");
     }
 }

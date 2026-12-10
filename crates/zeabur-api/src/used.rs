@@ -133,6 +133,8 @@ fn turned_on(change: &Change) -> Option<Feature> {
         Some(Feature::CronJobCreated)
     } else if let Change::Rollback { .. } = change {
         Some(Feature::RollbackUsed)
+    } else if let Change::RestoreVolume(_) = change {
+        Some(Feature::DataRestored(RestoreKind::Volume))
     } else {
         None
     }

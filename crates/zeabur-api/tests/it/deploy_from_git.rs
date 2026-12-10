@@ -289,9 +289,10 @@ mod tests {
         assert_eq!(answer["builds"]["registry"], "zot.zot.svc:5000");
     }
 
-    /// The build options form's answer is a draft whose changes plan.
+    /// The build options form plans as a change, read against the `Build`: the paths go in the
+    /// `Build` and a new value in a new Secret.
     #[tokio::test]
-    async fn the_build_options_are_a_draft_that_plans() {
+    async fn the_build_options_form_plans() {
         let cluster = cluster();
         cluster.update(|s| {
             let mut build = build();
@@ -300,22 +301,20 @@ mod tests {
             s.dynamic.push(serde_json::from_value(build).unwrap());
         });
         let app = git_app(&cluster);
-        let form = json!({"directory": "web", "dockerfile": "",
-                          "set": [{"name": "NPM_TOKEN", "value": "t0ken"}]});
-        let (status, draft) = send(
-            &app,
-            "POST",
-            "/api/v1/projects/shop/builds/site/options",
-            Some(&form),
-        )
-        .await;
-        assert_eq!(status, StatusCode::OK, "{draft}");
-        assert_eq!(draft["notes"], json!([]));
-        assert!(!draft["changes"].as_array().unwrap().is_empty(), "{draft}");
-        let request = json!({"changes": draft["changes"]});
+        let request = json!({"changes": [{"op": "buildOptionsForm", "build": "site",
+            "directory": "web", "dockerfile": "",
+            "set": [{"name": "NPM_TOKEN", "value": "t0ken"}]}]});
         let (status, planned) =
             send(&app, "POST", "/api/v1/projects/shop/plan", Some(&request)).await;
         assert_eq!(status, StatusCode::OK, "{planned}");
+        let kinds: Vec<&Value> = planned["objects"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|o| &o["target"]["kind"])
+            .collect();
+        assert!(kinds.contains(&&json!("Build")), "{planned}");
+        assert!(kinds.contains(&&json!("Secret")), "{planned}");
     }
 
     fn waiting_service(cluster: &MemoryCluster, run_phase: Option<&str>) {

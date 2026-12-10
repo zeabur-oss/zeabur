@@ -220,28 +220,41 @@ mod tests {
         ])
     }
 
-    async fn draft(cluster: &MemoryCluster, form: &Value) -> (StatusCode, Value) {
+    /// The plan of restoring `snapshot` of `data` `into` a place.
+    async fn plan(cluster: &MemoryCluster, snapshot: &str, into: &Value) -> (StatusCode, Value) {
+        let change = json!({"op": "restoreVolume", "claim": "data", "snapshot": snapshot,
+                            "into": into});
         send(
             &app(cluster),
             "POST",
-            "/api/v1/projects/shop/volumes/data/restores/plan",
-            Some(form),
+            "/api/v1/projects/shop/plan",
+            Some(&json!({ "changes": [change] })),
         )
         .await
+    }
+
+    /// The body the plan creates of `kind`.
+    fn created<'a>(plan: &'a Value, kind: &str) -> &'a Value {
+        let object = plan["objects"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|o| o["write"]["type"] == "create" && o["write"]["body"]["kind"] == kind)
+            .unwrap_or_else(|| panic!("no {kind} in {plan}"));
+        &object["write"]["body"]
     }
 
     #[tokio::test]
     async fn a_restore_into_a_new_claim_copies_the_claim_and_runs_like_its_backups() {
         let cluster = with_snapshot();
-        let (status, body) = draft(
+        let (status, body) = plan(
             &cluster,
-            &json!({"snapshot": "aaaaaaaa1111", "into": {"type": "newClaim", "name": "data-copy"}}),
+            "aaaaaaaa1111",
+            &json!({"type": "newClaim", "name": "data-copy"}),
         )
         .await;
         assert_eq!(status, StatusCode::OK, "{body}");
-        let claim = &body["changes"][0]["object"];
-        assert_eq!(body["changes"][0]["op"], "create");
-        assert_eq!(claim["kind"], "PersistentVolumeClaim");
+        let claim = created(&body, "PersistentVolumeClaim");
         assert_eq!(claim["metadata"]["name"], "data-copy");
         assert_eq!(
             claim["metadata"]["annotations"],
@@ -252,8 +265,7 @@ mod tests {
             json!({"accessModes": ["ReadWriteOnce"], "storageClassName": "fast",
                    "resources": {"requests": {"storage": "5Gi"}}})
         );
-        let restore = &body["changes"][1]["object"];
-        assert_eq!(restore["kind"], "Restore");
+        let restore = created(&body, "Restore");
         assert!(
             restore["metadata"]["name"]
                 .as_str()
@@ -280,18 +292,23 @@ mod tests {
     #[tokio::test]
     async fn a_restore_into_the_claim_stops_the_workload_and_notes_its_replicas() {
         let cluster = with_snapshot();
-        let (status, body) = draft(
+        let (status, body) = plan(
             &cluster,
-            &json!({"snapshot": "aaaaaaaa1111",
-                    "into": {"type": "claim", "workload": {"kind": "Deployment", "name": "web"}}}),
+            "aaaaaaaa1111",
+            &json!({"type": "claim", "workload": {"kind": "Deployment", "name": "web"}}),
         )
         .await;
         assert_eq!(status, StatusCode::OK, "{body}");
-        assert_eq!(
-            body["changes"][0],
-            json!({"op": "scale", "workload": {"kind": "Deployment", "name": "web"}, "replicas": 0})
+        let scaled = &body["objects"][0];
+        assert_eq!(scaled["target"]["kind"], "Deployment", "{body}");
+        assert!(
+            scaled["write"]["operations"]
+                .as_array()
+                .unwrap()
+                .contains(&json!({"op": "replace", "path": "/spec/replicas", "value": 0})),
+            "{scaled}"
         );
-        let restore = &body["changes"][1]["object"];
+        let restore = created(&body, "Restore");
         assert_eq!(
             restore["metadata"]["annotations"]["zeabur.com/replicas"],
             "3"
@@ -311,9 +328,10 @@ mod tests {
     #[tokio::test]
     async fn a_snapshot_of_another_claim_is_not_restored() {
         let cluster = with_snapshot();
-        let (status, body) = draft(
+        let (status, body) = plan(
             &cluster,
-            &json!({"snapshot": "cccccccc3333", "into": {"type": "newClaim", "name": "data-copy"}}),
+            "cccccccc3333",
+            &json!({"type": "newClaim", "name": "data-copy"}),
         )
         .await;
         assert_eq!(status, StatusCode::NOT_FOUND, "{body}");

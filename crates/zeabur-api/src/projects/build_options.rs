@@ -1,49 +1,28 @@
-//! The changes that give a `Build` new options: `POST /projects/{p}/builds/{build}/options`.
+//! The changes that give a `Build` new options, as the plan opens a `buildOptionsForm`.
 //!
 //! The options form sends the directory, the Dockerfile, the variables to remove and the ones to
-//! set. The answer is a draft of the changes to plan, which read the `Build` as it is now:
+//! set. The plan opens them into these changes, read against the `Build` as it is now:
 //!
 //! - a `buildOptions` change for the paths and for the variables that read from the `Build`'s
 //!   Secret, `<build>-build-env`;
 //! - the values go in that Secret, as a `data` change when the `Build` already reads it and as a
 //!   new Secret when it does not. A value is never in the `Build`.
-//!
-//! Nothing is written.
 
 use std::collections::BTreeMap;
 
-use axum::extract::State;
-use serde::Deserialize;
-use utoipa::ToSchema;
 use zeabur_core::problem::{Kind, Problem};
+use zeabur_kube::Cluster;
 use zeabur_kube::k8s_openapi::api::core::v1::Secret;
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
+use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_modules::Reading;
 use zeabur_modules::zeabur_builder::{self, BUILDS, ZeaburBuilderBuild};
 use zeabur_plan::{
-    BuildOptionsChange, Change, DataEdit, DataKind, Draft, EnvEdit, EnvValueFrom, NameValue,
-    SERVICE_LABEL, variables_name,
+    BuildOptionsChange, BuildOptionsForm, Change, DataEdit, DataKind, EnvEdit, EnvValueFrom,
+    NameValue, SERVICE_LABEL, variables_name,
 };
 
-use crate::error::{ApiError, Problems, project_read, read_problem};
-use crate::extract::{Json, Path};
-use crate::handlers::{AppState, Person};
-
-/// What the options form holds.
-#[derive(Debug, Clone, Deserialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct BuildOptionsForm {
-    /// The build context inside the repository or folder; empty for its root.
-    pub directory: String,
-    /// The Dockerfile, relative to the context; empty for `Dockerfile`.
-    pub dockerfile: String,
-    /// The variables to remove.
-    #[serde(default)]
-    pub removed: Vec<String>,
-    /// The variables to set, each with its value.
-    #[serde(default)]
-    pub set: Vec<NameValue>,
-}
+use crate::error::{ApiError, project_read, read_problem};
 
 /// A path inside the repository as the `Build` takes it: no `./` or `/` in front, no `/` behind.
 fn clean_path(path: &str) -> String {
@@ -182,20 +161,15 @@ pub(crate) fn changes_for(
     Ok(changes)
 }
 
-/// The changes to plan to give a `Build` the options of the form, read against the `Build` as it
-/// is now. Nothing is written.
-#[utoipa::path(post, path = "/api/v1/projects/{project}/builds/{build}/options", tag = "projects",
-    operation_id = "previewBuildOptions",
-    params(("project" = crate::rules::ProjectName, Path, description = "The project's namespace"),
-           ("build" = String, Path, description = "The `Build`'s name")),
-    request_body = BuildOptionsForm,
-    responses((status = 200, body = Draft), Problems<404>))]
-pub(crate) async fn options(
-    State(state): State<AppState>,
-    Person(cluster): Person,
-    Path((project, name)): Path<(String, String)>,
-    Json(form): Json<BuildOptionsForm>,
-) -> Result<Json<Draft>, ApiError> {
+/// The changes that give the `Build` of `form` its options, read against the `Build` as it is
+/// now, as the person.
+pub(crate) async fn open(
+    cluster: &dyn Cluster,
+    project: &str,
+    form: &BuildOptionsForm,
+    now: Timestamp,
+) -> Result<Vec<Change>, ApiError> {
+    let name = &form.build;
     let missing = || {
         ApiError::from(Problem::new(
             Kind::NotFound,
@@ -203,19 +177,19 @@ pub(crate) async fn options(
         ))
     };
     let Reading::Objects(objects) =
-        crate::cluster::modules::read_in(cluster.as_ref(), &BUILDS, Some(&project))
+        crate::cluster::modules::read_in(cluster, &BUILDS, Some(project))
             .await
-            .map_err(|e| read_problem(e, &format!("project {project}"), project_read(&project)))?
+            .map_err(|e| read_problem(e, &format!("project {project}"), project_read(project)))?
     else {
         return Err(missing());
     };
     let parsed = zeabur_modules::try_parsed_all(&objects)
         .map_err(|e| ApiError::from(e.into_problem(&format!("project {project}"))))?;
-    let build = zeabur_builder::builds(&parsed, Some((state.clock)()))
+    let build = zeabur_builder::builds(&parsed, Some(now))
         .into_iter()
-        .find(|b| b.name == name)
+        .find(|b| b.name == *name)
         .ok_or_else(missing)?;
-    Ok(Json(Draft::of(changes_for(&build, &form)?)))
+    changes_for(&build, form)
 }
 
 #[cfg(test)]
@@ -240,6 +214,7 @@ mod tests {
 
     fn form(set: &[(&str, &str)], removed: &[&str], directory: &str) -> BuildOptionsForm {
         BuildOptionsForm {
+            build: "web".to_owned(),
             directory: directory.to_owned(),
             dockerfile: String::new(),
             removed: removed.iter().map(|s| (*s).to_owned()).collect(),

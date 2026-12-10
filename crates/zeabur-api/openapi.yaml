@@ -2136,44 +2136,6 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
-  "/api/v1/projects/{project}/builds/{build}/options":
-    post:
-      tags:
-      - projects
-      summary: |-
-        The changes to plan to give a `Build` the options of the form, read against the `Build` as it
-        is now. Nothing is written.
-      operationId: previewBuildOptions
-      parameters:
-      - name: project
-        in: path
-        description: The project's namespace
-        required: true
-        schema:
-          $ref: "#/components/schemas/ProjectName"
-      - name: build
-        in: path
-        description: The `Build`'s name
-        required: true
-        schema:
-          type: string
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/BuildOptionsForm"
-        required: true
-      responses:
-        "200":
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Draft"
-        "404":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/Problem"
   "/api/v1/projects/{project}/builds/{build}/source":
     post:
       tags:
@@ -2590,43 +2552,6 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
-  "/api/v1/projects/{project}/image-service/yaml":
-    post:
-      tags:
-      - projects
-      summary: |-
-        A draft that creates each object of the service (`create`), in the order a plan creates
-        them. Secret values are in the objects, as the form gave them.
-      operationId: previewImageService
-      parameters:
-      - name: project
-        in: path
-        description: The project's namespace
-        required: true
-        schema:
-          $ref: "#/components/schemas/ProjectName"
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/ImageServiceChange"
-        required: true
-      responses:
-        "200":
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Draft"
-        "400":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/Problem"
-        "422":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/Problem"
   "/api/v1/projects/{project}/images/inspect":
     post:
       tags:
@@ -2749,91 +2674,6 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/NamespaceAccessRequest"
-  "/api/v1/projects/{project}/network-policy/allow":
-    get:
-      tags:
-      - projects
-      summary: |-
-        The policy that lets every pod of the namespace `from` reach every pod of the project, to plan
-        as a new object (`create`). Nothing is written.
-      operationId: getAllowChanges
-      parameters:
-      - name: project
-        in: path
-        description: The project's namespace
-        required: true
-        schema:
-          $ref: "#/components/schemas/ProjectName"
-      - name: from
-        in: query
-        description: The namespace to let in.
-        required: true
-        schema:
-          type: string
-      responses:
-        "200":
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Draft"
-        "422":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/Problem"
-  "/api/v1/projects/{project}/network-policy/disallow":
-    get:
-      tags:
-      - projects
-      summary: >-
-        Deletes the policy that lets a namespace in, to plan as a `delete`. Nothing is
-        written.
-      operationId: getDisallowChanges
-      parameters:
-      - name: project
-        in: path
-        description: The project's namespace
-        required: true
-        schema:
-          $ref: "#/components/schemas/ProjectName"
-      - name: policy
-        in: query
-        description: The policy that lets a namespace in.
-        required: true
-        schema:
-          type: string
-      responses:
-        "200":
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Draft"
-        "422":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/Problem"
-  "/api/v1/projects/{project}/network-policy/isolate":
-    get:
-      tags:
-      - projects
-      summary: |-
-        The policy that stops other projects from reaching the project's pods, to plan as a new object
-        (`create`). Nothing is written.
-      operationId: getIsolationChanges
-      parameters:
-      - name: project
-        in: path
-        description: The project's namespace
-        required: true
-        schema:
-          $ref: "#/components/schemas/ProjectName"
-      responses:
-        "200":
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Draft"
   "/api/v1/projects/{project}/network-policy/presets":
     get:
       tags:
@@ -4717,54 +4557,6 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
-  "/api/v1/projects/{project}/services/{kind}/{name}/private-address":
-    get:
-      tags:
-      - services
-      summary: |-
-        The ClusterIP Service that gives a workload a private address on one port, to plan as a new
-        object (`create`), with its address and the other ports it has as notes. Nothing is written.
-      operationId: getPrivateAddress
-      parameters:
-      - name: project
-        in: path
-        required: true
-        schema:
-          $ref: "#/components/schemas/ProjectName"
-      - name: kind
-        in: path
-        description: deployment, statefulset or daemonset; any case
-        required: true
-        schema:
-          type: string
-      - name: name
-        in: path
-        required: true
-        schema:
-          type: string
-      - name: port
-        in: query
-        description: The port the app answers on, 1 to 65535.
-        required: true
-        schema:
-          type: integer
-          format: int32
-      responses:
-        "200":
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Draft"
-        "404":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/Problem"
-        "422":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/Problem"
   "/api/v1/projects/{project}/services/{kind}/{name}/releases":
     get:
       tags:
@@ -5182,120 +4974,6 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
-  "/api/v1/projects/{project}/volumes/{claim}/backups/now/plan":
-    post:
-      tags:
-      - projects
-      summary: |-
-        The change that backs `claim` up now, read as the person: a `Backup` that runs once the
-        schedule that covers the claim, as the project's backups show it. Nothing is written.
-      operationId: planVolumeBackupNow
-      parameters:
-      - name: project
-        in: path
-        description: The project's namespace
-        required: true
-        schema:
-          $ref: "#/components/schemas/ProjectName"
-      - name: claim
-        in: path
-        description: The claim
-        required: true
-        schema:
-          type: string
-      responses:
-        "200":
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Draft"
-        "403":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/Problem"
-        "404":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/Problem"
-  "/api/v1/projects/{project}/volumes/{claim}/backups/plan":
-    post:
-      tags:
-      - projects
-      summary: |-
-        The changes that back `claim` up on a schedule: the Secret `<claim>-backup` with the keys and
-        a restic password the apply makes, a `PodConfig` when the pods do not run as root, the claim
-        labelled and annotated for K8up, and the `Schedule` `<claim>-backup`. Nothing is written.
-      operationId: planVolumeBackups
-      parameters:
-      - name: project
-        in: path
-        description: The project's namespace
-        required: true
-        schema:
-          $ref: "#/components/schemas/ProjectName"
-      - name: claim
-        in: path
-        description: The claim
-        required: true
-        schema:
-          type: string
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/VolumeBackupForm"
-        required: true
-      responses:
-        "200":
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Draft"
-        "422":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/Problem"
-  "/api/v1/projects/{project}/volumes/{claim}/backups/stop/plan":
-    post:
-      tags:
-      - projects
-      summary: |-
-        The changes that stop the backups of `claim`, read as the person: the delete of the claim's own
-        `Schedule`, and of the `PodConfig` it names. The Secret stays: its password restores the
-        backups taken. Nothing is written.
-      operationId: planStopVolumeBackups
-      parameters:
-      - name: project
-        in: path
-        description: The project's namespace
-        required: true
-        schema:
-          $ref: "#/components/schemas/ProjectName"
-      - name: claim
-        in: path
-        description: The claim
-        required: true
-        schema:
-          type: string
-      responses:
-        "200":
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Draft"
-        "403":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/Problem"
-        "404":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/Problem"
   "/api/v1/projects/{project}/volumes/{claim}/restores":
     get:
       tags:
@@ -5324,45 +5002,6 @@ paths:
               schema:
                 $ref: "#/components/schemas/VolumeRestores"
         "403":
-          content:
-            application/problem+json:
-              schema:
-                $ref: "#/components/schemas/Problem"
-  "/api/v1/projects/{project}/volumes/{claim}/restores/plan":
-    post:
-      tags:
-      - projects
-      summary: |-
-        The changes that restore one snapshot of `claim`, read as the person. Into a new claim: the
-        claim and the `Restore`. Into the claim itself: the workload scaled to zero, and the `Restore`,
-        which notes the replicas to start it again with. Nothing is written.
-      operationId: planVolumeRestore
-      parameters:
-      - name: project
-        in: path
-        description: The project's namespace
-        required: true
-        schema:
-          $ref: "#/components/schemas/ProjectName"
-      - name: claim
-        in: path
-        description: The claim
-        required: true
-        schema:
-          type: string
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/RestoreForm"
-        required: true
-      responses:
-        "200":
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Draft"
-        "404":
           content:
             application/problem+json:
               schema:
@@ -7140,11 +6779,17 @@ components:
             `false` goes back to the saved one.
     BuildOptionsForm:
       type: object
-      description: What the options form holds.
+      description: |-
+        A [`Change::BuildOptionsForm`](crate::Change::BuildOptionsForm): what the options form of a
+        `Build` holds.
       required:
+      - build
       - directory
       - dockerfile
       properties:
+        build:
+          type: string
+          description: The `Build`'s name.
         directory:
           type: string
           description: The build context inside the repository or folder; empty for its root.
@@ -7775,6 +7420,139 @@ components:
           Deploy a template of Zeabur Catalog in the project. The API renders it and opens it into
           the `create` of each object. The values of its generated inputs are Secrets that the same
           request creates.
+      - type: object
+        description: |-
+          Stop other projects from reaching the project's pods: the API opens it into the `create`
+          of the project's own NetworkPolicy.
+        required:
+        - op
+        properties:
+          op:
+            type: string
+            enum:
+            - isolateProject
+      - type: object
+        description: |-
+          Let every pod of the namespace `from` reach every pod of the project: the API opens it
+          into the `create` of a NetworkPolicy.
+        required:
+        - from
+        - op
+        properties:
+          from:
+            type: string
+            description: The namespace to let in.
+          op:
+            type: string
+            enum:
+            - allowNamespace
+      - type: object
+        description: "Stop letting a namespace in: the API opens it into the `delete` of the policy."
+        required:
+        - policy
+        - op
+        properties:
+          op:
+            type: string
+            enum:
+            - disallowNamespace
+          policy:
+            type: string
+            description: The policy that lets a namespace in.
+      - allOf:
+        - $ref: "#/components/schemas/PrivateAddressForm"
+          description: |-
+            Give a workload a private address on one port: the API opens it into the `create` of
+            the `ClusterIP` Service `kubectl expose` would make, and notes the address.
+        - type: object
+          required:
+          - op
+          properties:
+            op:
+              type: string
+              enum:
+              - privateAddress
+        description: |-
+          Give a workload a private address on one port: the API opens it into the `create` of
+          the `ClusterIP` Service `kubectl expose` would make, and notes the address.
+      - allOf:
+        - $ref: "#/components/schemas/BuildOptionsForm"
+          description: |-
+            Give a `Build` the options of its form: the API opens it, against the `Build` as it is,
+            into a `buildOptions` change and the values in the `Build`'s Secret.
+        - type: object
+          required:
+          - op
+          properties:
+            op:
+              type: string
+              enum:
+              - buildOptionsForm
+        description: |-
+          Give a `Build` the options of its form: the API opens it, against the `Build` as it is,
+          into a `buildOptions` change and the values in the `Build`'s Secret.
+      - allOf:
+        - $ref: "#/components/schemas/VolumeBackupForm"
+          description: |-
+            Back a claim up on a schedule with K8up: the API opens it into the Secret of the keys, a
+            `PodConfig` when the pods do not run as root, the claim's labels and the `Schedule`.
+        - type: object
+          required:
+          - op
+          properties:
+            op:
+              type: string
+              enum:
+              - backUpVolume
+        description: |-
+          Back a claim up on a schedule with K8up: the API opens it into the Secret of the keys, a
+          `PodConfig` when the pods do not run as root, the claim's labels and the `Schedule`.
+      - type: object
+        description: |-
+          Stop the backups of a claim: the API opens it into the deletes of the claim's own
+          `Schedule` and its `PodConfig`.
+        required:
+        - claim
+        - op
+        properties:
+          claim:
+            type: string
+            description: The claim.
+          op:
+            type: string
+            enum:
+            - stopVolumeBackups
+      - type: object
+        description: |-
+          Back a claim up once now: the API opens it into the `create` of a `Backup` that runs
+          the schedule that covers the claim.
+        required:
+        - claim
+        - op
+        properties:
+          claim:
+            type: string
+            description: The claim.
+          op:
+            type: string
+            enum:
+            - backUpVolumeNow
+      - allOf:
+        - $ref: "#/components/schemas/VolumeRestoreForm"
+          description: |-
+            Restore one snapshot of a claim: the API opens it into a new claim or the workload
+            scaled to zero, and the K8up `Restore`.
+        - type: object
+          required:
+          - op
+          properties:
+            op:
+              type: string
+              enum:
+              - restoreVolume
+        description: |-
+          Restore one snapshot of a claim: the API opens it into a new claim or the workload
+          scaled to zero, and the K8up `Restore`.
       - allOf:
         - $ref: "#/components/schemas/ErrorPagesChange"
           description: Show the project's error pages on every hostname of an Ingress, or stop.
@@ -11546,56 +11324,6 @@ components:
           description: |-
             The addresses the cluster's Ingresses are served on: what a wildcard record points to.
             Empty when none could be read.
-    Draft:
-      type: object
-      description: Changes to plan, with notes.
-      required:
-      - changes
-      - notes
-      properties:
-        changes:
-          type: array
-          items:
-            $ref: "#/components/schemas/Change"
-          description: |-
-            The changes, as `POST /api/v1/projects/{project}/plan` takes them; empty when there is
-            nothing to change.
-        notes:
-          type: array
-          items:
-            $ref: "#/components/schemas/DraftNote"
-          description: What the changes do not say themselves.
-    DraftNote:
-      oneOf:
-      - type: object
-        description: The address other services reach a new Service at.
-        required:
-        - address
-        - type
-        properties:
-          address:
-            type: string
-            description: "`<service>.<namespace>.svc:<port>`."
-          type:
-            type: string
-            enum:
-            - privateAddress
-      - type: object
-        description: The other ports the containers declare, which the new Service also has.
-        required:
-        - ports
-        - type
-        properties:
-          ports:
-            type: array
-            items:
-              type: string
-            description: Each port, as `8080` or `53/UDP`.
-          type:
-            type: string
-            enum:
-            - otherPorts
-      description: A note of a draft. An open set.
     DrainPodSelector:
       type: string
       description: The drain flag that leaves Zeabur's terminal pods out.
@@ -16870,6 +16598,37 @@ components:
           items:
             $ref: "#/components/schemas/Reapplier"
           description: The tools among them that write the field again, sorted.
+    PlanNote:
+      oneOf:
+      - type: object
+        description: The address other services reach a new Service at.
+        required:
+        - address
+        - type
+        properties:
+          address:
+            type: string
+            description: "`<service>.<namespace>.svc:<port>`."
+          type:
+            type: string
+            enum:
+            - privateAddress
+      - type: object
+        description: The other ports the containers declare, which the new Service also has.
+        required:
+        - ports
+        - type
+        properties:
+          ports:
+            type: array
+            items:
+              type: string
+            description: Each port, as `8080` or `53/UDP`.
+          type:
+            type: string
+            enum:
+            - otherPorts
+      description: A note of a plan. An open set.
     PlanReport:
       type: object
       description: |-
@@ -16969,6 +16728,13 @@ components:
             items:
               $ref: "#/components/schemas/Gap"
             description: "What the workloads it creates miss: resource requests and limits, health checks."
+          notes:
+            type: array
+            items:
+              $ref: "#/components/schemas/PlanNote"
+            description: >-
+              What the changes of a form do not say themselves, such as the address of a new
+              Service.
           preview:
             $ref: "#/components/schemas/Preview"
             description: |-
@@ -18270,6 +18036,20 @@ components:
           items:
             $ref: "#/components/schemas/Rollout"
           description: The workloads whose pods change, sorted.
+    PrivateAddressForm:
+      type: object
+      description: A [`Change::PrivateAddress`](crate::Change::PrivateAddress).
+      required:
+      - workload
+      - port
+      properties:
+        port:
+          type: integer
+          format: int32
+          description: The port the app answers on, 1 to 65535.
+        workload:
+          $ref: "#/components/schemas/WorkloadRef"
+          description: "The workload: a Deployment, a StatefulSet or a DaemonSet."
     ProbeHandler:
       type: string
       description: How a probe checks the container.
@@ -20264,19 +20044,6 @@ components:
         source:
           type: string
           description: The namespace restored.
-    RestoreForm:
-      type: object
-      description: A restore of one snapshot of a claim.
-      required:
-      - snapshot
-      - into
-      properties:
-        into:
-          $ref: "#/components/schemas/RestoreTarget"
-          description: Where the files go.
-        snapshot:
-          type: string
-          description: "restic's ID of the snapshot: one of the claim's."
     RestoreTarget:
       oneOf:
       - type: object
@@ -23872,8 +23639,11 @@ components:
       - suggestion
     VolumeBackupForm:
       type: object
-      description: A schedule of backups of one claim, to an S3 bucket.
+      description: |-
+        A [`Change::BackUpVolume`](crate::Change::BackUpVolume): a schedule of backups of one claim,
+        to an S3 bucket.
       required:
+      - claim
       - endpoint
       - bucket
       - keys
@@ -23889,6 +23659,9 @@ components:
         bucket:
           type: string
           description: The bucket.
+        claim:
+          type: string
+          description: The claim.
         endpoint:
           type: string
           description: "The bucket's endpoint: an `http` or `https` URL."
@@ -24037,6 +23810,25 @@ components:
           - "null"
           format: date-time
           description: When it was created.
+    VolumeRestoreForm:
+      type: object
+      description: |-
+        A [`Change::RestoreVolume`](crate::Change::RestoreVolume): a restore of one snapshot of a
+        claim.
+      required:
+      - claim
+      - snapshot
+      - into
+      properties:
+        claim:
+          type: string
+          description: The claim.
+        into:
+          $ref: "#/components/schemas/RestoreTarget"
+          description: Where the files go.
+        snapshot:
+          type: string
+          description: "restic's ID of the snapshot: one of the claim's."
     VolumeRestores:
       type: object
       description: What a claim can be restored from.

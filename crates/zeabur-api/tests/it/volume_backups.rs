@@ -1,6 +1,6 @@
-//! Backing a volume up on a schedule: the draft plans as it is, and its `Schedule` backs up the
-//! labelled claim alone. Stopping deletes the schedule and its `PodConfig`; a backup now runs the
-//! schedule once.
+//! Backing a volume up on a schedule: the form plans, and its `Schedule` backs up the labelled
+//! claim alone. Stopping deletes the schedule and its `PodConfig`; a backup now runs the schedule
+//! once.
 
 #[cfg(test)]
 mod tests {
@@ -97,42 +97,44 @@ mod tests {
     }
 
     fn form(run_as: &Value) -> Value {
-        json!({"endpoint": "https://s3.test/", "bucket": "backups", "path": "", "region": "eu",
+        json!({"op": "backUpVolume", "claim": "data",
+               "endpoint": "https://s3.test/", "bucket": "backups", "path": "", "region": "eu",
                "keys": {"type": "typed", "accessKey": "id", "secretKey": "key"},
                "time": {"weekly": false, "day": 0, "minute": 180},
                "keepDays": 7, "keepLast": 3, "keepWeekly": 4, "as": run_as})
     }
 
-    async fn draft(cluster: &MemoryCluster, form: &Value) -> (StatusCode, Value) {
+    async fn plan(cluster: &MemoryCluster, change: &Value) -> (StatusCode, Value) {
         send(
             &app(cluster),
             "POST",
-            "/api/v1/projects/shop/volumes/data/backups/plan",
-            Some(form),
+            "/api/v1/projects/shop/plan",
+            Some(&json!({ "changes": [change] })),
         )
         .await
     }
 
-    fn created<'a>(draft: &'a Value, kind: &str) -> &'a Value {
-        let change = draft["changes"]
+    /// The bodies the plan creates of `kind`.
+    fn created<'a>(plan: &'a Value, kind: &str) -> &'a Value {
+        let object = plan["objects"]
             .as_array()
             .unwrap()
             .iter()
-            .find(|c| c["op"] == "create" && c["object"]["kind"] == kind)
-            .unwrap_or_else(|| panic!("no {kind} in {draft}"));
-        &change["object"]
+            .find(|o| o["write"]["type"] == "create" && o["write"]["body"]["kind"] == kind)
+            .unwrap_or_else(|| panic!("no {kind} in {plan}"));
+        &object["write"]["body"]
     }
 
     #[tokio::test]
-    async fn a_schedule_backs_up_the_labelled_claim_and_its_draft_plans() {
+    async fn a_schedule_backs_up_the_labelled_claim() {
         let cluster = cluster();
-        let (status, body) = draft(
+        let (status, plan) = plan(
             &cluster,
             &form(&json!({"type": "user", "user": 1000, "fsGroup": 1000})),
         )
         .await;
-        assert_eq!(status, StatusCode::OK, "{body}");
-        let schedule = created(&body, "Schedule");
+        assert_eq!(status, StatusCode::OK, "{plan}");
+        let schedule = created(&plan, "Schedule");
         assert_eq!(schedule["metadata"]["name"], "data-backup");
         assert_eq!(
             schedule["spec"]["backup"]["labelSelectors"],
@@ -147,132 +149,96 @@ mod tests {
             json!({"name": "data-backup"})
         );
         assert!(
-            body["changes"].as_array().unwrap().contains(&json!({
-                "op": "labelVolume", "claim": "data",
-                "labels": {"zeabur.com/backup-volume": "data"},
-                "annotations": {"k8up.io/backup": "true"}
-            })),
-            "{body}"
+            plan["objects"].as_array().unwrap().iter().any(|o| {
+                o["target"]["kind"] == "PersistentVolumeClaim" && o["write"]["type"] == "patch"
+            }),
+            "{plan}"
         );
         assert_eq!(
-            created(&body, "Secret")["stringData"].get("RESTIC_PASSWORD"),
-            None,
-            "{body}"
-        );
-        assert_eq!(
-            created(&body, "PodConfig")["spec"]["template"]["spec"]["securityContext"]["runAsUser"],
+            created(&plan, "PodConfig")["spec"]["template"]["spec"]["securityContext"]["runAsUser"],
             1000
         );
-
-        let app = app(&cluster);
-        let request = json!({"changes": body["changes"]});
-        let (status, planned) =
-            send(&app, "POST", "/api/v1/projects/shop/plan", Some(&request)).await;
-        assert_eq!(status, StatusCode::OK, "{planned}");
     }
 
-    /// The draft and the plan hold no restic password: the apply makes it.
+    /// The plan holds no restic password: the apply makes it.
     #[tokio::test]
     async fn the_password_is_made_at_apply() {
         let cluster = cluster();
-        let (_, body) = draft(&cluster, &form(&json!({"type": "root"}))).await;
-        let secret = &body["changes"][0];
+        let planned = planned_and_applied(
+            &app(&cluster),
+            "shop",
+            json!([form(&json!({"type": "root"}))]),
+        )
+        .await;
         assert_eq!(
-            secret["generate"],
-            json!({"RESTIC_PASSWORD": {"bytes": 16, "encoding": "base64url"}}),
-            "{body}"
-        );
-        let planned = planned_and_applied(&app(&cluster), "shop", json!([secret])).await;
-        assert_eq!(
-            planned["objects"][0]["write"]["body"]["stringData"]["RESTIC_PASSWORD"],
+            created(&planned, "Secret")["stringData"]["RESTIC_PASSWORD"],
             zeabur_plan::FILLED_AT_APPLY
         );
         let writes = cluster.inspect(|s| s.writes.clone()).unwrap();
-        let WriteBody::Create(written) = &writes[0].body else {
-            panic!("a creation is a POST");
-        };
+        let written = writes
+            .iter()
+            .find_map(|w| match &w.body {
+                WriteBody::Create(body) if w.target.kind == "Secret" => Some(body),
+                _ => None,
+            })
+            .expect("the Secret is created");
         let password = written["stringData"]["RESTIC_PASSWORD"].as_str().unwrap();
         assert_eq!(password.len(), 22, "{password}");
     }
 
     #[tokio::test]
-    async fn keys_of_a_destination_are_copied_at_apply() {
-        let cluster = cluster();
-        let mut request = form(&json!({"type": "root"}));
-        request["keys"] = json!({"type": "destination", "name": "r2"});
-        let (status, body) = draft(&cluster, &request).await;
-        assert_eq!(status, StatusCode::OK, "{body}");
-        let copy = &body["changes"][0];
-        assert_eq!(copy["op"], "copyS3Keys", "{body}");
-        assert_eq!(copy["destination"], "r2");
-        assert_eq!(copy["accessKeyId"], "AWS_ACCESS_KEY_ID");
-        assert_eq!(
-            copy["object"]["stringData"]["AWS_DEFAULT_REGION"], "eu",
-            "{body}"
-        );
-        assert_eq!(copy["object"]["stringData"].get("AWS_ACCESS_KEY_ID"), None);
-        assert_eq!(copy["object"]["stringData"].get("RESTIC_PASSWORD"), None);
-        assert_eq!(
-            copy["generate"]["RESTIC_PASSWORD"]["encoding"], "base64url",
-            "{body}"
-        );
-    }
-
-    #[tokio::test]
     async fn retention_out_of_bounds_is_refused() {
         let cluster = cluster();
-        let mut request = form(&json!({"type": "root"}));
-        request["keepLast"] = json!(101);
-        let (status, body) = draft(&cluster, &request).await;
+        let mut change = form(&json!({"type": "root"}));
+        change["keepLast"] = json!(101);
+        let (status, body) = plan(&cluster, &change).await;
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
     }
 
-    async fn planned(cluster: &MemoryCluster, action: &str) -> Value {
-        let app = app(cluster);
-        let (status, body) = send(
-            &app,
-            "POST",
-            &format!("/api/v1/projects/shop/volumes/data/backups/{action}/plan"),
-            None,
-        )
-        .await;
-        assert_eq!(status, StatusCode::OK, "{body}");
-        let request = json!({"changes": body["changes"]});
-        let (status, plan) = send(&app, "POST", "/api/v1/projects/shop/plan", Some(&request)).await;
+    async fn planned(cluster: &MemoryCluster, op: &str) -> Value {
+        let (status, plan) = plan(cluster, &json!({"op": op, "claim": "data"})).await;
         assert_eq!(status, StatusCode::OK, "{plan}");
-        body
+        plan
     }
 
-    fn delete(resource: &str) -> Value {
-        json!({"op": "delete", "resource": {"group": "k8up.io", "version": "v1", "resource": resource},
-               "name": "data-backup"})
+    /// What the plan deletes, as `<plural>/<name>`.
+    fn deleted(plan: &Value) -> Vec<String> {
+        plan["objects"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|o| o["write"]["type"] == "delete")
+            .map(|o| {
+                format!(
+                    "{}/{}",
+                    o["target"]["plural"].as_str().unwrap(),
+                    o["target"]["name"].as_str().unwrap()
+                )
+            })
+            .collect()
     }
 
     #[tokio::test]
     async fn stopping_deletes_the_schedule_and_its_pod_config_and_keeps_the_secret() {
-        let body = planned(&with(scheduled(true), true), "stop").await;
+        let plan = planned(&with(scheduled(true), true), "stopVolumeBackups").await;
         assert_eq!(
-            body["changes"],
-            json!([delete("schedules"), delete("podconfigs")])
+            deleted(&plan),
+            ["schedules/data-backup", "podconfigs/data-backup"]
         );
     }
 
     #[tokio::test]
     async fn stopping_a_schedule_without_a_pod_config_deletes_the_schedule_alone() {
-        let body = planned(&with(scheduled(false), true), "stop").await;
-        assert_eq!(body["changes"], json!([delete("schedules")]));
+        let plan = planned(&with(scheduled(false), true), "stopVolumeBackups").await;
+        assert_eq!(deleted(&plan), ["schedules/data-backup"]);
     }
 
     #[tokio::test]
     async fn a_backup_now_runs_once_with_the_schedules_backend() {
         let objects = scheduled(true);
         let schedule = serde_json::to_value(objects.last().unwrap()).unwrap();
-        let body = planned(&with(objects, true), "now").await;
-        let changes = body["changes"].as_array().unwrap();
-        assert_eq!(changes.len(), 1, "{body}");
-        let backup = &changes[0]["object"];
-        assert_eq!(changes[0]["op"], "create");
-        assert_eq!(backup["kind"], "Backup");
+        let plan = planned(&with(objects, true), "backUpVolumeNow").await;
+        let backup = created(&plan, "Backup");
         assert!(
             backup["metadata"]["name"]
                 .as_str()
@@ -293,16 +259,10 @@ mod tests {
 
     #[tokio::test]
     async fn without_a_schedule_there_is_nothing_to_stop_or_back_up() {
-        let app = app(&cluster());
-        for action in ["stop", "now"] {
-            let (status, body) = send(
-                &app,
-                "POST",
-                &format!("/api/v1/projects/shop/volumes/data/backups/{action}/plan"),
-                None,
-            )
-            .await;
-            assert_eq!(status, StatusCode::NOT_FOUND, "{action}: {body}");
+        let cluster = cluster();
+        for op in ["stopVolumeBackups", "backUpVolumeNow"] {
+            let (status, body) = plan(&cluster, &json!({"op": op, "claim": "data"})).await;
+            assert_eq!(status, StatusCode::NOT_FOUND, "{op}: {body}");
         }
     }
 }

@@ -1,8 +1,8 @@
-//! The private address of a workload that has none: the `ClusterIP` Service `GET
-//! /projects/{p}/services/{kind}/{name}/private-address?port=` makes, as `kubectl expose` would.
+//! The private address of a workload that has none: the `ClusterIP` Service a `privateAddress`
+//! change makes, as `kubectl expose` would.
 //!
-//! Nothing is written. The answer is a draft: the Service as a new object (`create`), with the
-//! address and the other ports as notes.
+//! The plan opens the change into the Service as a new object (`create`), and notes the address
+//! and the other ports.
 //!
 //! - **Name.** The workload's name, as a Service name: a DNS label that starts with a letter, so
 //!   `api.worker` is `api-worker`, a name that starts with a digit gets `svc-` and a name past 63
@@ -16,35 +16,21 @@
 
 use std::collections::BTreeMap;
 
-use axum::extract::{RawQuery, State};
 use zeabur_core::problem::{Kind, Problem};
+use zeabur_kube::Cluster;
 use zeabur_kube::k8s_openapi::api::core::v1::{
     Container, ContainerPort, Service as KubeService, ServicePort, ServiceSpec,
 };
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_kube::k8s_openapi::apimachinery::pkg::util::intstr::IntOrString;
-use zeabur_model::WorkloadKind;
-use zeabur_plan::{Change, Draft, DraftNote, SERVICE_LABEL};
+use zeabur_kube::k8s_openapi::jiff::Timestamp;
+use zeabur_plan::{Change, PlanNote, PrivateAddressForm, SERVICE_LABEL};
 
-use crate::error::{ApiError, Problems, project_read, read_problem};
-use crate::extract::{Json, Path};
-use crate::handlers::{AppState, Person};
+use crate::error::{ApiError, project_read, read_problem};
 use crate::projects::snapshot;
 
 /// The longest Kubernetes name of a Service, and the longest label value.
 const LABEL_MAX: usize = 63;
-
-/// The query of [`get`] (for the description; parsed by hand like the other queries).
-#[expect(
-    dead_code,
-    reason = "describes the parameter in the OpenAPI document; parsed by hand"
-)]
-#[derive(Debug, utoipa::IntoParams)]
-#[into_params(parameter_in = Query)]
-pub(crate) struct PrivateAddressQuery {
-    /// The port the app answers on, 1 to 65535.
-    port: i32,
-}
 
 /// A port a container declares, once per number and protocol.
 fn declared(containers: &[Container]) -> Vec<&ContainerPort> {
@@ -163,45 +149,45 @@ fn refused(detail: String) -> ApiError {
     ApiError::from(Problem::new(Kind::Invalid, detail))
 }
 
-/// The ClusterIP Service that gives a workload a private address on one port, to plan as a new
-/// object (`create`), with its address and the other ports it has as notes. Nothing is written.
-#[utoipa::path(get, path = "/api/v1/projects/{project}/services/{kind}/{name}/private-address", tag = "services",
-    operation_id = "getPrivateAddress",
-    params(("project" = crate::rules::ProjectName, Path),
-           ("kind" = String, Path, description = "deployment, statefulset or daemonset; any case"),
-           ("name" = String, Path),
-           PrivateAddressQuery),
-    responses((status = 200, body = Draft), Problems<404>, Problems<422>))]
-pub(crate) async fn get(
-    State(state): State<AppState>,
-    Person(cluster): Person,
-    Path((project, kind, name)): Path<(String, String, String)>,
-    RawQuery(query): RawQuery,
-) -> Result<Json<Draft>, ApiError> {
+/// The `create` of the ClusterIP Service that gives a workload a private address on one port, and
+/// notes of its address and the other ports it has, read as the person.
+pub(crate) async fn open(
+    cluster: &dyn Cluster,
+    project: &str,
+    form: &PrivateAddressForm,
+    now: Timestamp,
+) -> Result<(Change, Vec<PlanNote>), ApiError> {
+    let PrivateAddressForm {
+        workload: wanted,
+        port,
+    } = form;
+    let port = *port;
+    let name = &wanted.name;
     let missing = || {
         ApiError::from(Problem::new(
             Kind::NotFound,
-            format!("Project {project} has no {kind} named {name}, or you cannot see it."),
+            format!(
+                "Project {project} has no {:?} named {name}, or you cannot see it.",
+                wanted.kind
+            ),
         ))
     };
-    let workload_kind = WorkloadKind::parse(&kind).ok_or_else(missing)?;
-    let port = form_urlencoded::parse(query.unwrap_or_default().as_bytes())
-        .find(|(key, _)| key == "port")
-        .and_then(|(_, value)| value.parse::<i32>().ok())
-        .filter(|p| (1..=65535).contains(p))
-        .ok_or_else(|| refused("The query needs a port, 1 to 65535.".to_owned()))?;
+    if !(1..=65535).contains(&port) {
+        return Err(refused("The port is 1 to 65535.".to_owned()));
+    }
     let objects = cluster
-        .namespace_workloads(&project)
+        .namespace_workloads(project)
         .await
-        .map_err(|e| read_problem(e, &format!("project {project}"), project_read(&project)))?;
-    let (snapshot, _) = snapshot(objects, (state.clock)());
+        .map_err(|e| read_problem(e, &format!("project {project}"), project_read(project)))?;
+    let (snapshot, _) = snapshot(objects, now);
     let workload = zeabur_graph::workloads(&snapshot)
         .into_iter()
-        .find(|w| w.kind() == workload_kind && w.name() == name)
+        .find(|w| w.kind() == wanted.kind && w.name() == *name)
         .ok_or_else(missing)?;
     let selector = workload.selector().ok_or_else(|| {
         refused(format!(
-            "A {kind} has no pod selector for a Service to use."
+            "A {:?} has no pod selector for a Service to use.",
+            wanted.kind
         ))
     })?;
     let labels = selector
@@ -217,7 +203,7 @@ pub(crate) async fn get(
     let containers: Vec<Container> = workload
         .pod_spec()
         .map_or_default(|spec| spec.containers.clone());
-    let object = build(&name, &containers, labels, port);
+    let object = build(name, &containers, labels, port);
     let others: Vec<String> = declared(&containers)
         .into_iter()
         .filter(|p| p.container_port != port || protocol(p).is_some())
@@ -234,20 +220,20 @@ pub(crate) async fn get(
             format!("Zeabur could not write the Service as JSON: {e}"),
         ))
     })?;
-    let mut notes = vec![DraftNote::PrivateAddress {
-        address: format!("{}.{project}.svc:{}", service_name(&name), port),
+    let mut notes = vec![PlanNote::PrivateAddress {
+        address: format!("{}.{project}.svc:{}", service_name(name), port),
     }];
     if !others.is_empty() {
-        notes.push(DraftNote::OtherPorts { ports: others });
+        notes.push(PlanNote::OtherPorts { ports: others });
     }
-    Ok(Json(Draft {
-        changes: vec![Change::Create {
+    Ok((
+        Change::Create {
             object,
             yaml: None,
             generate: BTreeMap::new(),
-        }],
+        },
         notes,
-    }))
+    ))
 }
 
 #[cfg(test)]

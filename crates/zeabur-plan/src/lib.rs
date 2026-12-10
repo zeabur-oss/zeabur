@@ -18,10 +18,10 @@ pub mod checks;
 pub mod compose;
 mod create;
 mod delete;
-mod draft;
 pub mod edit;
 mod error_pages;
 pub mod fields;
+mod forms;
 mod image_service;
 mod ip_limits;
 pub mod json;
@@ -63,7 +63,10 @@ pub use change::{
 pub use checks::{AccessMode, ProbeHandler, ProbeRequest, ResourceRef, VolumeRequest};
 pub use create::{ServedKind, create_order, created_object, resolve};
 pub use delete::{MONGODB_CLAIMS_FINALIZER, data_claims};
-pub use draft::{Draft, DraftNote};
+pub use forms::{
+    BackupKeys, BackupTime, BackupUser, BuildOptionsForm, PlanNote, PrivateAddressForm,
+    RestoreTarget, VolumeBackupForm, VolumeRestoreForm,
+};
 pub use image_service::{
     HostPort, IMAGE_PATTERN, ImageServiceChange, RegistryLogin, ServiceVariable, ServiceVolume,
     WaitFor, image_service_objects, service_resources,

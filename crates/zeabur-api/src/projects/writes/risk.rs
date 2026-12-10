@@ -173,6 +173,8 @@ fn weigh_one(change: &Change, ready: &ReadyPods) -> Weight {
             high(RiskReason::DeletesKeys)
         }
         Change::Create { object, .. } if isolates(object) => high(RiskReason::Isolates),
+        Change::IsolateProject => high(RiskReason::Isolates),
+        Change::RestoreVolume(_) => high(RiskReason::Storage),
         Change::EgressLimit(limit) if limit.enabled => high(RiskReason::Isolates),
         Change::PublicPort(port) if !port.remove => high(RiskReason::OpensPort),
         Change::Rollback { .. } => high(RiskReason::Rollback),
@@ -188,7 +190,9 @@ fn weigh_one(change: &Change, ready: &ReadyPods) -> Weight {
         Change::Delete { .. }
         | Change::RemoveBuild { .. }
         | Change::DeleteProject
-        | Change::ForceDeleteProject => high(RiskReason::Deletes),
+        | Change::ForceDeleteProject
+        | Change::DisallowNamespace { .. }
+        | Change::StopVolumeBackups { .. } => high(RiskReason::Deletes),
         Change::Env { .. }
         | Change::Data { .. }
         | Change::AddDomain(_)
@@ -200,6 +204,11 @@ fn weigh_one(change: &Change, ready: &ReadyPods) -> Weight {
         | Change::ErrorPageHtml(_)
         | Change::PageServer(_)
         | Change::Template(_)
+        | Change::AllowNamespace { .. }
+        | Change::PrivateAddress(_)
+        | Change::BuildOptionsForm(_)
+        | Change::BackUpVolume(_)
+        | Change::BackUpVolumeNow { .. }
         | Change::ErrorPages(_)
         | Change::Maintenance(_)
         | Change::Certificate(_)

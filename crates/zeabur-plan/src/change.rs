@@ -22,6 +22,7 @@ use zeabur_model::{
 
 use crate::built_service::{BuiltServiceChange, SetBuildChange};
 use crate::checks::{ProbeRequest, ResourceRef, VolumeRequest};
+use crate::forms::{BuildOptionsForm, PrivateAddressForm, VolumeBackupForm, VolumeRestoreForm};
 use crate::image_service::ImageServiceChange;
 use crate::rules::{EnvEdit, FieldChange};
 
@@ -57,8 +58,8 @@ pub enum Update {
     },
 }
 
-// `zeabur-api` resolves `PageServer` and `Template` into other changes before the planner sees
-// them. The planner rejects them.
+// `zeabur-api` resolves `PageServer`, `Template` and the forms (`forms` module) into other
+// changes before the planner sees them. The planner rejects them.
 /// One change a person asks for.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -127,6 +128,48 @@ pub enum Change {
     /// the `create` of each object. The values of its generated inputs are Secrets that the same
     /// request creates.
     Template(TemplateChange),
+    /// Stop other projects from reaching the project's pods: the API opens it into the `create`
+    /// of the project's own NetworkPolicy.
+    IsolateProject,
+    /// Let every pod of the namespace `from` reach every pod of the project: the API opens it
+    /// into the `create` of a NetworkPolicy.
+    #[serde(rename_all = "camelCase")]
+    AllowNamespace {
+        /// The namespace to let in.
+        from: String,
+    },
+    /// Stop letting a namespace in: the API opens it into the `delete` of the policy.
+    #[serde(rename_all = "camelCase")]
+    DisallowNamespace {
+        /// The policy that lets a namespace in.
+        policy: String,
+    },
+    /// Give a workload a private address on one port: the API opens it into the `create` of
+    /// the `ClusterIP` Service `kubectl expose` would make, and notes the address.
+    PrivateAddress(PrivateAddressForm),
+    /// Give a `Build` the options of its form: the API opens it, against the `Build` as it is,
+    /// into a `buildOptions` change and the values in the `Build`'s Secret.
+    BuildOptionsForm(BuildOptionsForm),
+    /// Back a claim up on a schedule with K8up: the API opens it into the Secret of the keys, a
+    /// `PodConfig` when the pods do not run as root, the claim's labels and the `Schedule`.
+    BackUpVolume(VolumeBackupForm),
+    /// Stop the backups of a claim: the API opens it into the deletes of the claim's own
+    /// `Schedule` and its `PodConfig`.
+    #[serde(rename_all = "camelCase")]
+    StopVolumeBackups {
+        /// The claim.
+        claim: String,
+    },
+    /// Back a claim up once now: the API opens it into the `create` of a `Backup` that runs
+    /// the schedule that covers the claim.
+    #[serde(rename_all = "camelCase")]
+    BackUpVolumeNow {
+        /// The claim.
+        claim: String,
+    },
+    /// Restore one snapshot of a claim: the API opens it into a new claim or the workload
+    /// scaled to zero, and the K8up `Restore`.
+    RestoreVolume(VolumeRestoreForm),
     /// Show the project's error pages on every hostname of an Ingress, or stop.
     ErrorPages(ErrorPagesChange),
     /// Show the maintenance page on a hostname instead of its workload, or stop.
@@ -701,6 +744,15 @@ impl Change {
             | Self::ErrorPageHtml(_)
             | Self::PageServer(_)
             | Self::Template(_)
+            | Self::IsolateProject
+            | Self::AllowNamespace { .. }
+            | Self::DisallowNamespace { .. }
+            | Self::PrivateAddress(_)
+            | Self::BuildOptionsForm(_)
+            | Self::BackUpVolume(_)
+            | Self::StopVolumeBackups { .. }
+            | Self::BackUpVolumeNow { .. }
+            | Self::RestoreVolume(_)
             | Self::ErrorPages(_)
             | Self::Maintenance(_)
             | Self::Certificate(_)
@@ -806,6 +858,15 @@ impl Change {
             | Self::ErrorPageHtml(_)
             | Self::PageServer(_)
             | Self::Template(_)
+            | Self::IsolateProject
+            | Self::AllowNamespace { .. }
+            | Self::DisallowNamespace { .. }
+            | Self::PrivateAddress(_)
+            | Self::BuildOptionsForm(_)
+            | Self::BackUpVolume(_)
+            | Self::StopVolumeBackups { .. }
+            | Self::BackUpVolumeNow { .. }
+            | Self::RestoreVolume(_)
             | Self::ErrorPages(_)
             | Self::Maintenance(_)
             | Self::Certificate(_)

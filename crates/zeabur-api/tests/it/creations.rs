@@ -250,8 +250,8 @@ stringData:
 
     /// The "Docker image" form sends the service, and the server makes its objects: a Deployment,
     /// its Service, an Ingress asking the configured issuer for HTTPS, and a volume claim, planned
-    /// without discovery and created claim first, Ingress last. Its YAML hand-off is a draft that
-    /// creates the same objects in plan order, and plans.
+    /// without discovery and created claim first, Ingress last. Its YAML hand-off, the bodies
+    /// the plan creates, plans again as `create` changes.
     #[tokio::test]
     async fn a_service_from_an_image_is_created_without_discovery() {
         let cluster = cluster();
@@ -266,28 +266,24 @@ stringData:
         let change = json!({"name": "site", "image": "ghcr.io/acme/site:1.4", "port": 8080,
             "host": "site-shop.apps.example.com", "size": "small", "replicas": 1, "secretVariables": true,
             "security": "baseline", "volumes": [{"name": "data", "mountPath": "/data", "size": "1Gi"}]});
-        let (status, draft) = send(
-            &app,
-            "POST",
-            "/api/v1/projects/shop/image-service/yaml",
-            Some(&change),
-        )
-        .await;
-        assert_eq!(status, StatusCode::OK, "{draft}");
-        let created = draft["changes"].as_array().unwrap();
-        assert!(created.iter().all(|c| c["op"] == "create"), "{draft}");
-        let kinds: Vec<&Value> = created.iter().map(|c| &c["object"]["kind"]).collect();
-        assert_eq!(
-            kinds,
-            ["PersistentVolumeClaim", "Deployment", "Service", "Ingress"]
-        );
-        let (status, planned) = plan(&app, &json!({"changes": draft["changes"]})).await;
-        assert_eq!(status, StatusCode::OK, "{planned}");
         let mut op = change.clone();
         op["op"] = json!("createImageService");
         let request = json!({"changes": [op]});
         let (status, planned) = plan(&app, &request).await;
         assert_eq!(status, StatusCode::OK, "{planned}");
+        let handed_off: Vec<Value> = planned["objects"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|o| json!({"op": "create", "object": o["write"]["body"]}))
+            .collect();
+        let kinds: Vec<&Value> = handed_off.iter().map(|c| &c["object"]["kind"]).collect();
+        assert_eq!(
+            kinds,
+            ["PersistentVolumeClaim", "Deployment", "Service", "Ingress"]
+        );
+        let (status, replanned) = plan(&app, &json!({"changes": handed_off})).await;
+        assert_eq!(status, StatusCode::OK, "{replanned}");
         let (status, applied) = apply(&app, &request, &planned).await;
         assert_eq!(status, StatusCode::OK, "{applied}");
         let writes = cluster.inspect(|s| s.writes.clone()).unwrap();
@@ -315,22 +311,18 @@ stringData:
         let change = json!({"name": "site", "image": "ghcr.io/acme/site:1.4", "size": "small",
             "replicas": 1, "secretVariables": true, "security": "baseline",
             "variables": [{"name": "TOKEN", "value": "s3cr3t"}]});
-        let (status, draft) = send(
-            &app(&cluster),
-            "POST",
-            "/api/v1/projects/shop/image-service/yaml",
-            Some(&change),
-        )
-        .await;
-        assert_eq!(status, StatusCode::OK, "{draft}");
-        let secret = draft["changes"]
+        let mut op = change;
+        op["op"] = json!("createImageService");
+        let (status, planned) = plan(&app(&cluster), &json!({"changes": [op]})).await;
+        assert_eq!(status, StatusCode::OK, "{planned}");
+        let secret = planned["objects"]
             .as_array()
             .unwrap()
             .iter()
-            .find(|c| c["object"]["kind"] == "Secret")
+            .find(|o| o["write"]["body"]["kind"] == "Secret")
             .unwrap();
         assert_eq!(
-            secret["object"]["stringData"]["TOKEN"], "s3cr3t",
+            secret["write"]["body"]["stringData"]["TOKEN"], "s3cr3t",
             "{secret}"
         );
     }
