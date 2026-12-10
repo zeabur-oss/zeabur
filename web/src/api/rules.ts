@@ -79,9 +79,16 @@ export const rules = {
   "ClusterNameChange.name": {
     maxLength: 63,
   },
+  "DatabaseBackupsForm.keepDays": {
+    minimum: 1,
+    maximum: 365,
+  },
   DatabaseName: {
     maxLength: 30,
     pattern: "^[a-z]([-a-z0-9]*[a-z0-9])?$",
+  },
+  "DatabaseShapeForm.members": {
+    minimum: 1,
   },
   DrainPodSelector: {
     default: "--pod-selector='!zeabur.com/tools'",

@@ -2386,6 +2386,212 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
+  "/api/v1/projects/{project}/databases/{engine}/{name}/backups/now/plan":
+    post:
+      tags:
+      - projects
+      summary: >-
+        The change that backs the database up once now, to where its backups go, read
+        as the person.
+      operationId: planDatabaseBackupNow
+      parameters:
+      - name: project
+        in: path
+        description: The project's namespace
+        required: true
+        schema:
+          $ref: "#/components/schemas/ProjectName"
+      - name: engine
+        in: path
+        description: "`postgresql`, `mongodb`, `mysql`, `mariadb` or `dragonfly`"
+        required: true
+        schema:
+          type: string
+      - name: name
+        in: path
+        description: The database
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Draft"
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  "/api/v1/projects/{project}/databases/{engine}/{name}/backups/plan":
+    post:
+      tags:
+      - projects
+      summary: |-
+        The changes that back the database of `form` up as it says, read as the person: the keys
+        Secret, where the backups go, the schedule, and the database edited to use them.
+      operationId: planDatabaseBackups
+      parameters:
+      - name: project
+        in: path
+        description: The project's namespace
+        required: true
+        schema:
+          $ref: "#/components/schemas/ProjectName"
+      - name: engine
+        in: path
+        description: "`postgresql`, `mongodb`, `mysql`, `mariadb` or `dragonfly`"
+        required: true
+        schema:
+          type: string
+      - name: name
+        in: path
+        description: The database
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DatabaseBackupsForm"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Draft"
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  "/api/v1/projects/{project}/databases/{engine}/{name}/backups/stop/plan":
+    post:
+      tags:
+      - projects
+      summary: |-
+        The changes that turn the database's backups off, read as the person. Where the operator can
+        pause, the schedule pauses: CloudNativePG's plugin entry is disabled and its schedule paused,
+        MariaDB's schedule paused. MongoDB keeps its storage and tasks for turning backups on again.
+        MOCO deletes the backup CronJob once the cluster names no policy; the policy stays.
+      operationId: planStopDatabaseBackups
+      parameters:
+      - name: project
+        in: path
+        description: The project's namespace
+        required: true
+        schema:
+          $ref: "#/components/schemas/ProjectName"
+      - name: engine
+        in: path
+        description: "`postgresql`, `mongodb`, `mysql`, `mariadb` or `dragonfly`"
+        required: true
+        schema:
+          type: string
+      - name: name
+        in: path
+        description: The database
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Draft"
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  "/api/v1/projects/{project}/databases/{engine}/{name}/backups/{backup}/remove/plan":
+    post:
+      tags:
+      - projects
+      summary: |-
+        The delete of the CloudNativePG `Backup` `backup` of the database, which frees it for the next
+        backup.
+      operationId: planRemoveDatabaseBackup
+      parameters:
+      - name: project
+        in: path
+        description: The project's namespace
+        required: true
+        schema:
+          $ref: "#/components/schemas/ProjectName"
+      - name: engine
+        in: path
+        description: "`postgresql`, `mongodb`, `mysql`, `mariadb` or `dragonfly`"
+        required: true
+        schema:
+          type: string
+      - name: name
+        in: path
+        description: The database
+        required: true
+        schema:
+          type: string
+      - name: backup
+        in: path
+        description: The backup
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Draft"
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
   "/api/v1/projects/{project}/databases/{engine}/{name}/export":
     get:
       tags:
@@ -2427,6 +2633,108 @@ paths:
               schema:
                 $ref: "#/components/schemas/Problem"
         "409":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  "/api/v1/projects/{project}/databases/{engine}/{name}/per-thread-caches/plan":
+    post:
+      tags:
+      - projects
+      summary: |-
+        The edit that gives each replica set of a MongoDB 8 per-thread caches, read as the person;
+        none for an earlier MongoDB or one that has them.
+      operationId: planPerThreadCaches
+      parameters:
+      - name: project
+        in: path
+        description: The project's namespace
+        required: true
+        schema:
+          $ref: "#/components/schemas/ProjectName"
+      - name: engine
+        in: path
+        description: "`postgresql`, `mongodb`, `mysql`, `mariadb` or `dragonfly`"
+        required: true
+        schema:
+          type: string
+      - name: name
+        in: path
+        description: The database
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Draft"
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  "/api/v1/projects/{project}/databases/{engine}/{name}/shape/plan":
+    post:
+      tags:
+      - projects
+      summary: |-
+        The edit that gives the database of `form` its members, their resources and storage, read as
+        the person. A Dragonfly's storage stays: the operator keeps its claim template.
+      operationId: planDatabaseShape
+      parameters:
+      - name: project
+        in: path
+        description: The project's namespace
+        required: true
+        schema:
+          $ref: "#/components/schemas/ProjectName"
+      - name: engine
+        in: path
+        description: "`postgresql`, `mongodb`, `mysql`, `mariadb` or `dragonfly`"
+        required: true
+        schema:
+          type: string
+      - name: name
+        in: path
+        description: The database
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DatabaseShapeForm"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Draft"
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "422":
           content:
             application/problem+json:
               schema:
@@ -3012,6 +3320,102 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
+  "/api/v1/projects/{project}/object-storage/{store}/buckets/plan":
+    post:
+      tags:
+      - projects
+      summary: |-
+        The `create` of the bucket of `form` in the store `store`, which the store's user reads and
+        writes. Nothing is written.
+      operationId: planNewBucket
+      parameters:
+      - name: project
+        in: path
+        description: The project's namespace
+        required: true
+        schema:
+          $ref: "#/components/schemas/ProjectName"
+      - name: store
+        in: path
+        description: The store
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NewBucketForm"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Draft"
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "409":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  "/api/v1/projects/{project}/object-storage/{store}/buckets/{bucket}/delete/plan":
+    post:
+      tags:
+      - projects
+      summary: >-
+        The delete of the bucket `bucket` of the store `store`, with its contents.
+        Nothing is written.
+      operationId: planDeleteBucket
+      parameters:
+      - name: project
+        in: path
+        description: The project's namespace
+        required: true
+        schema:
+          $ref: "#/components/schemas/ProjectName"
+      - name: store
+        in: path
+        description: The store
+        required: true
+        schema:
+          type: string
+      - name: bucket
+        in: path
+        description: The bucket's S3 name
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Draft"
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
   "/api/v1/projects/{project}/object-storage/{store}/buckets/{bucket}/folders":
     post:
       tags:
@@ -3535,6 +3939,55 @@ paths:
               schema:
                 $ref: "#/components/schemas/Problem"
         "503":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  "/api/v1/projects/{project}/object-storage/{store}/storage/plan":
+    post:
+      tags:
+      - projects
+      summary: |-
+        The edit that grows the volume servers' disks of the store `store` to the size of `form`, and
+        the volumes to fill them, read as the person; the operator grows each claim in place. Nothing
+        is written.
+      operationId: planStoreStorage
+      parameters:
+      - name: project
+        in: path
+        description: The project's namespace
+        required: true
+        schema:
+          $ref: "#/components/schemas/ProjectName"
+      - name: store
+        in: path
+        description: The store
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StoreStorageForm"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Draft"
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "422":
           content:
             application/problem+json:
               schema:
@@ -10940,6 +11393,45 @@ components:
           - $ref: "#/components/schemas/DatabaseBackupStore"
             description: Where they go, when set up.
           - type: "null"
+    DatabaseBackupsForm:
+      type: object
+      description: Backups of a database to an S3 bucket, on a schedule.
+      required:
+      - endpoint
+      - bucket
+      - time
+      - keepDays
+      properties:
+        bucket:
+          type: string
+          description: The bucket.
+        endpoint:
+          type: string
+          description: "The bucket's endpoint: an `http` or `https` URL."
+        keepDays:
+          type: integer
+          format: int32
+          description: How many days of backups to keep.
+          maximum: 365
+          minimum: 1
+        keys:
+          oneOf:
+          - $ref: "#/components/schemas/BackupKeys"
+            description: The bucket's keys; absent keeps the keys of the database's keys Secret.
+          - type: "null"
+        path:
+          type: string
+          description: |-
+            The folder in the bucket; the database's name when empty. MySQL ignores it: MOCO writes to
+            `moco/<namespace>/<name>`.
+        region:
+          type: string
+          description: >-
+            The bucket's region; `us-east-1` when empty, or the region the keys Secret
+            holds.
+        time:
+          $ref: "#/components/schemas/BackupTime"
+          description: When the backups run.
     DatabaseConnection:
       type: object
       description: Where and as whom to connect, inside the cluster.
@@ -11091,6 +11583,28 @@ components:
           - "null"
           format: date-time
           description: When the backup was taken.
+    DatabaseShapeForm:
+      type: object
+      description: The members of a database, what each asks for, and its storage.
+      required:
+      - members
+      - storage
+      properties:
+        members:
+          type: integer
+          format: int64
+          description: How many members it runs.
+          minimum: 1
+        resources:
+          oneOf:
+          - $ref: "#/components/schemas/MemberResources"
+            description: What each member asks for and may use; absent leaves it as it is.
+          - type: "null"
+        storage:
+          type: string
+          description: >-
+            Each member's storage, a quantity such as `10Gi`; it only grows. Dragonfly
+            keeps its own.
     DatabaseStart:
       type: object
       description: "A database object a plan creates: its operator starts its members."
@@ -14744,6 +15258,26 @@ components:
           items:
             $ref: "#/components/schemas/ClusterWrite"
           description: The writes, in order; send them back to `apply` unchanged.
+    MemberResources:
+      type: object
+      description: >-
+        A member's CPU and memory, by resource (`cpu`, `memory`); one left out is not
+        set.
+      properties:
+        limits:
+          type: object
+          description: The most each member may use.
+          additionalProperties:
+            type: string
+          propertyNames:
+            type: string
+        requests:
+          type: object
+          description: What each member reserves.
+          additionalProperties:
+            type: string
+          propertyNames:
+            type: string
     MemberRole:
       type: string
       description: What a member may do in the cluster, as far as Zeabur Identity grants it.
@@ -15381,6 +15915,15 @@ components:
         toOutside:
           $ref: "#/components/schemas/NetworkPolicyAccess"
           description: Addresses outside the cluster's pods.
+    NewBucketForm:
+      type: object
+      description: A new bucket of a store.
+      required:
+      - bucket
+      properties:
+        bucket:
+          type: string
+          description: The bucket's S3 name.
     NodeAction:
       type: string
       description: What a plan changes on a node.
@@ -22185,6 +22728,15 @@ components:
       - not-configured
       - unreadable
       - unavailable
+    StoreStorageForm:
+      type: object
+      description: The size of a store's disks.
+      required:
+      - storage
+      properties:
+        storage:
+          type: string
+          description: Each volume server's disk, a quantity such as `20Gi`; it only grows.
     StuckReason:
       type: string
       description: Why a rollout is stuck.
