@@ -23,6 +23,11 @@ function stepFact(t: Translate, step: BuildStep, finished: boolean) {
 function StepRow({ step, finished }: { step: BuildStep; finished: boolean }) {
   const t = useT()
   const [open, setOpen] = useState(step.state === "failed")
+  const [state, setState] = useState(step.state)
+  if (state !== step.state) {
+    setState(step.state)
+    if (step.state === "failed") setOpen(true)
+  }
   const fact = stepFact(t, step, finished)
   const head = (
     <>

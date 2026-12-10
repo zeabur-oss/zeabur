@@ -845,7 +845,7 @@ function RunStepsBody({ project, run }: { project: string; run: BuildRun }) {
   const t = useT()
   const finished = runFinished(run)
   const steps = useQuery({
-    ...buildStepsQuery(project, run.name),
+    ...buildStepsQuery(project, run.name, run.phase),
     refetchInterval: finished ? false : 3_000,
   })
   const [raw, setRaw] = useState(false)
