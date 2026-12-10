@@ -8,6 +8,7 @@ import { objectStorageQuery, templatesQuery } from "@/api/queries"
 import { ConnectFields, useNewConnections } from "@/components/connect"
 import { NameField } from "@/components/form-field"
 import { parseQuantity } from "@/lib/amount"
+import { useTyped } from "@/lib/typed"
 import { useGate } from "@/components/gate"
 import { OpenButton } from "@/components/store-detail"
 import { PlanDrawer, ReviewFooter, ReviewForm } from "@/components/plan/plan-drawer"
@@ -22,7 +23,6 @@ import {
   createObjectStorage,
   newObjectStorage,
   pendingObjectStorage,
-  type NewObjectStorage,
   type ObjectStorage,
 } from "@/model/object-storage"
 import { chosenClass } from "@/model/storage"
@@ -133,17 +133,13 @@ export function NewObjectStorageDrawer({
   onClose: () => void
 }) {
   const t = useT()
-  const templates = useQuery(templatesQuery).data?.items ?? []
-  const [form, setForm] = useState<NewObjectStorage>(newObjectStorage)
-  const [typedStorage, setTypedStorage] = useState<string>()
+  const [form, set] = useTyped(newObjectStorage(useQuery(templatesQuery).data?.items))
   const [bucket, setBucket] = useState("uploads")
   const [tried, setTried] = useState(false)
   const step = usePlanStep(project, onClose)
   const storage = useStorage(project)
-  const set = (patch: Partial<NewObjectStorage>) => setForm((f) => ({ ...f, ...patch }))
   const buckets = bucket ? [bucket] : []
-  const storageText = typedStorage ?? newObjectStorage(templates).storage
-  const full = { ...form, storage: storageText.trim(), buckets }
+  const full = { ...form, storage: form.storage.trim(), buckets }
   const connections = useNewConnections(project, pendingObjectStorage(full, project))
   const nameIssue = nameProblem(form.name, taken)
   const bucketIssue = bucket ? bucketProblem(bucket, []) : undefined
@@ -177,9 +173,9 @@ export function NewObjectStorageDrawer({
             label={t("s3.field.storage")}
             storage={storage}
             storageClass={form.storageClass}
-            value={storageText}
+            value={form.storage}
             bad={tried && storageBad}
-            onChange={setTypedStorage}
+            onChange={(value) => set({ storage: value })}
           />
           <NameField
             label={t("s3.field.bucket")}

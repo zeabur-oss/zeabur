@@ -20,6 +20,7 @@ import { Amount, AmountInput } from "@/components/amount-input"
 import { FormField } from "@/components/form-field"
 import {
   kindWord,
+  newDiskSize,
   placementWords,
   reclaimWords,
   StorageClassField,
@@ -112,7 +113,7 @@ export function StorageTab({ project, service }: { project: string; service: Ser
     id: `new-${nextId.current++}`,
     container: multi ? containers[0]?.name : undefined,
     mountPath: "",
-    size: storage?.newDiskSize ?? "",
+    size: newDiskSize(storage),
     readOnly: false,
     removed: false,
     name: null,

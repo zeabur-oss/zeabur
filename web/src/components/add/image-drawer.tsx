@@ -15,7 +15,8 @@ import { PortNoteHint, useImageInspection } from "@/components/add/image-port"
 import { Note, PortField, PublicUrlFields, Toggle } from "@/components/add/built-service"
 import { usePlanStep } from "@/components/plan/planner"
 import { SecurityProfileField } from "@/components/security-profile"
-import { growthWords, useStorage } from "@/components/storage-class"
+import { growthWords, newDiskSize, useStorage } from "@/components/storage-class"
+import { useTyped } from "@/lib/typed"
 import { useT } from "@/i18n"
 import { createdYaml, handOff } from "@/lib/adding"
 import { serviceLink } from "@/lib/place"
@@ -55,18 +56,18 @@ interface Extras {
   env: string
   volume: boolean
   mountPath: string
-  /** Unset until typed: the size a new disk starts at. */
-  volumeSize?: string
+  volumeSize: string
   registry: boolean
   server: string
   username: string
   password: string
 }
 
-const newExtras = (): Extras => ({
+const newExtras = (volumeSize: string): Extras => ({
   env: "",
   volume: false,
   mountPath: "/data",
+  volumeSize,
   registry: false,
   server: "",
   username: "",
@@ -83,13 +84,12 @@ export function ImageDrawer({ project, onClose }: { project: string; onClose: ()
   const options = imageOptions(rightsOf(useQuery(creatableQuery(project)).data))
   const taken = useTakenNames(project)
   const [form, setForm] = useState<ImageService>(newImageService)
-  const [extras, setExtras] = useState<Extras>(newExtras)
+  const [extras, more] = useTyped(newExtras(newDiskSize(storage)))
   const [named, setNamed] = useState(false)
   const [hosted, setHosted] = useState(false)
   const [tried, setTried] = useState(false)
   const [moreShown, setMoreShown] = useState(false)
   const set = (patch: Partial<ImageService>) => setForm((f) => ({ ...f, ...patch }))
-  const more = (patch: Partial<Extras>) => setExtras((e) => ({ ...e, ...patch }))
 
   const name = named ? form.name : form.image.trim() ? nameFromImage(form.image, taken) : ""
   const [typedPort, setTypedPort] = useState<string>()
@@ -109,7 +109,6 @@ export function ImageDrawer({ project, onClose }: { project: string; onClose: ()
   const secrets = options.secrets
   const volume = options.volume && extras.volume
   const registry = secrets && extras.registry
-  const volumeSize = extras.volumeSize ?? storage?.newDiskSize ?? ""
 
   const service = (): ImageService => ({
     ...form,
@@ -121,7 +120,7 @@ export function ImageDrawer({ project, onClose }: { project: string; onClose: ()
     variables: env.variables,
     secretVariables: secrets && form.secretVariables,
     volumes: volume
-      ? [{ name: "data", mountPath: extras.mountPath.trim(), size: volumeSize }]
+      ? [{ name: "data", mountPath: extras.mountPath.trim(), size: extras.volumeSize }]
       : undefined,
     replicas: volume ? 1 : form.replicas,
     registry: registry
@@ -136,7 +135,7 @@ export function ImageDrawer({ project, onClose }: { project: string; onClose: ()
     host: publicUrl ? hostProblem(host) : undefined,
     env: env.bad.length > 0,
     mountPath: volume && !MOUNT_PATH.test(extras.mountPath.trim()),
-    volumeSize: volume && parseQuantity(volumeSize) === undefined,
+    volumeSize: volume && parseQuantity(extras.volumeSize) === undefined,
     registry:
       registry && [extras.server, extras.username, extras.password].some((v) => v.trim() === ""),
   }
@@ -337,7 +336,7 @@ export function ImageDrawer({ project, onClose }: { project: string; onClose: ()
                         >
                           <AmountInput
                             dimension="bytes"
-                            value={volumeSize}
+                            value={extras.volumeSize}
                             onChange={(volumeSize) => more({ volumeSize })}
                           />
                         </FormField>
