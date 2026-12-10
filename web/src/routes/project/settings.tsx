@@ -1,7 +1,7 @@
 import { useForm } from "@tanstack/react-form"
 import { useQuery } from "@tanstack/react-query"
 import { getRouteApi, Link } from "@tanstack/react-router"
-import { lazy, Suspense, useState } from "react"
+import { useState } from "react"
 import CaretDownIcon from "~icons/ph/caret-down"
 
 import type { Schemas } from "@/api/client"
@@ -43,10 +43,6 @@ import {
 import { Textarea } from "@zeabur-oss/design-system/components/textarea"
 import { ToggleGroup, ToggleGroupItem } from "@zeabur-oss/design-system/components/toggle-group"
 import { PageColumn } from "@zeabur-oss/design-system/components/page-column"
-
-const SharedVariables = lazy(() =>
-  import("@/routes/project/shared-variables").then((m) => ({ default: m.SharedVariablesSection })),
-)
 
 type ClusterCoverage = Schemas.ClusterCoverage
 
@@ -116,7 +112,7 @@ function PartBody({
     case "notifications":
       return <Notifications project={project} />
     case "services":
-      return <ServicesPart project={project} />
+      return <BatchActions project={project} />
     case "danger":
       return <DangerZone project={project} />
   }
@@ -161,19 +157,6 @@ function ProjectDetails({ namespace }: { namespace: Schemas.ProjectNamespace }) 
         />
       ) : null}
     </>
-  )
-}
-
-/** What applies to every service of the project: shared variables, pause and restart. */
-function ServicesPart({ project }: { project: string }) {
-  const t = useT()
-  return (
-    <div className="flex flex-col gap-8">
-      <Suspense fallback={<LoadingRows label={t("common.loading")} rows={2} />}>
-        <SharedVariables project={project} />
-      </Suspense>
-      <BatchActions project={project} />
-    </div>
   )
 }
 

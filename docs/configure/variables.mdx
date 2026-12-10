@@ -1,9 +1,9 @@
 ---
 title: Configure environment variables
-description: Change the settings a service reads at startup, or let multiple services read the same set of shared variables.
+description: Change the settings a service reads at startup, or let multiple services read the same config file or secret.
 ---
 
-When you finish this page, the service starts with the environment variables you set, such as `APP_URL` or `LOG_LEVEL`. When several services need the same values, put them in shared variables, and let each service choose which keys to read.
+When you finish this page, the service starts with the environment variables you set, such as `APP_URL` or `LOG_LEVEL`. When several services need the same values, put them in one config file or secret, and let each service choose which keys to read.
 
 <Figure label="A change waits in a draft, you review it, and only then is it applied to the cluster">
 <FigFlow>
@@ -21,7 +21,7 @@ When you finish this page, the service starts with the environment variables you
 
 - You have a service and permission to edit it. If the service is marked as managed by Helm, Argo CD, or Flux, make changes in the original values or Git repository.
 - You know the variable names and values the app needs. These are the environment variables the service reads while it runs. For [Git deployments](../deploy/git.mdx), edit build variables in the build settings.
-- Store passwords and API keys as secret variables. Values under **Environment variables** appear in the service settings. Only people with permission to read secrets can see the values of secret variables, and of shared variables stored as **Secret**.
+- Store passwords and API keys as secret variables. Values under **Environment variables** appear in the service settings. Only people with permission to read secrets can see the values of secret variables.
 
 ## Edit variables for this service
 
@@ -82,7 +82,7 @@ When the same name comes from more than one source, only one value takes effect:
 
 First, check **Read by** at the top of the editor. For example, if both `web` and `worker` read `app-config`, changing its values from the editor opened in `web` changes the source for both services. The list also includes services that mount the source as a file.
 
-After editing a key or clicking **Add key**, submit the changes for review. When you open the source editor from a service page, it adds your changes to that service's draft. You still need to click **Review changes** at the bottom of the page and apply them. Opening the same source from the project's **Settings** takes you directly to the change review instead.
+After editing a key or clicking **Add key**, submit the changes for review. When you open the source editor from a service page, it adds your changes to that service's draft. You still need to click **Review changes** at the bottom of the page and apply them.
 
 ### Let running services read the new values
 
@@ -94,27 +94,23 @@ After you edit a config file or secret, replicas that are already running keep r
 
 **May still use the old value until restarted** means the source changed after a replica started. Expand the notice to see which replicas are affected. A completed Job doesn't run again when its source changes.
 
-## Create shared variables and connect them to a service
+## Let several services read the same values
 
 <Steps>
 <Step>
 
-### Add a set of shared variables
+### Put the values in a secret
 
-Open **Shared variables** in the project's **Settings** and click **Add shared variables**. Enter a **Name**, choose **Secret** or **Plain text** under **Store values as**, then enter one `NAME=value` per line under **Variables**.
-
-![The panel for adding shared variables, named app-config, with APP_URL and LOG_LEVEL on two lines](../images/shots/shared-variables-add.avif)
-
-Click **Review changes**, confirm the changes, then click **Create**. This only creates the shared variables. The service doesn't read them yet.
+In the first service, follow [Keep a variable secret](#keep-a-variable-secret) to move the values into a secret, such as `app-secrets`. If a config file or secret already holds them, skip this step.
 
 </Step>
 <Step>
 
-### Choose which keys the service reads
+### Let another service read it
 
-Return to the service's **Variables** tab and click **Use shared variables**. Select the set you just created. If the service has multiple containers, select a container too.
+Open the other service's **Variables** tab and click **Read a config file or secret**. Select the config file or secret to read. The services that already read it appear below. If the service has multiple containers, select a container too.
 
-![The panel for using shared variables, where you choose the shared variables and keys to read](../images/shots/shared-variables-use.avif)
+![The panel for reading a config file or secret, where you choose the source and keys to read](../images/shots/shared-variables-use.avif)
 
 - **All keys**: Every key becomes an environment variable, including keys added later.
 - **One key**: Select a **Key**, then set the **Variable name** in the container. For example, read `api-token` as `API_TOKEN`.
@@ -126,7 +122,7 @@ This side panel has its own **Review changes** and apply steps. It doesn't add c
 
 ### Confirm the service reads the source
 
-Check the source name under **Environment variables** or **Secret variables** in the service. Then return to the project's **Settings** → **Shared variables** and confirm that the service appears under **Used by**. Once the new replicas are ready, check the app's settings.
+Check the source name under **Environment variables** or **Secret variables** in the service. Click the source name to open its editor, and confirm that **Read by** at the top lists every service. Once the new replicas are ready, check the app's settings.
 
 </Step>
 </Steps>
@@ -135,31 +131,31 @@ Check the source name under **Environment variables** or **Secret variables** in
 
 For a variable set directly, click its row's remove button in **Edit**, then review and apply.
 
-For variables imported as a set, select **Stop reading** on the source row, then review and apply. This disconnects the service from the source but keeps the shared source.
+For variables imported as a set, select **Stop reading** on the source row, then review and apply. This disconnects the service from the source but keeps the source.
 
-For a variable that reads a single key, select **Remove variable** next to the source, then review and apply. This removes only the variable from the service. The shared source and all its keys remain.
+For a variable that reads a single key, select **Remove variable** next to the source, then review and apply. This removes only the variable from the service. The source and all its keys remain.
 
-To delete an entire set of shared variables, first confirm that **Used by** is empty in the project's **Settings** → **Shared variables**. In the cluster, shared variables are a ConfigMap (plain text) or a Secret (secret). Open the one with the same name in the project's **Objects**, click **Delete** under **YAML**, review, and apply. If a service still reads keys from this source, new replicas fail to start because they can't find the source.
+A config file or secret that no service reads is marked **Unused** under **Other objects** in the project's sidebar. To delete it, open it, click **Delete** under **YAML**, review, and apply.
 
 ## Verify the result
 
-On the **Variables** tab, variables set directly and variables read from config files appear under **Environment variables**. Variables read from secrets appear under **Secret variables**. Variables from shared sources show their source names. In the project's **Settings** → **Shared variables**, **Used by** lists the services that read each source.
+On the **Variables** tab, variables set directly and variables read from config files appear under **Environment variables**. Variables read from secrets appear under **Secret variables**. Variables read from a config file or secret show their source names. **Read by** at the top of the source editor lists every service that reads it.
 
 ## Troubleshooting
 
 | Message or result | What to do next |
 | --- | --- |
 | **Another variable already uses this name** or **A config file, secret, or Kubernetes already sets this name** | Edit the variable at its source, or choose another name. Only one value takes effect for variables with the same name in a container. |
-| **Use shared variables** is missing | Create at least one set of shared variables in the project's **Settings** first. This button also doesn't appear while you're editing the service's variables or when another tool manages the service. |
+| **Read a config file or secret** is missing | The project has no config file or secret yet. Create one by following [Keep a variable secret](#keep-a-variable-secret). This button also doesn't appear while you're editing the service's variables or when another tool manages the service. |
 | **You don't have permission to read secrets, so values are hidden.** | Revealing secret values needs its own permission, separate from permission to edit the service. See [Permissions](../reference/permissions.mdx). |
-| The shared source changed, but the app still uses old values | Restart the services that read it. If automatic restarts are on, ask a cluster administrator to check that Reloader is running. |
+| The source changed, but the app still uses old values | Restart the services that read it. If automatic restarts are on, ask a cluster administrator to check that Reloader is running. |
 | The changes are marked as expired | Review the current source and values again, then apply the new changes. |
 
 If the app's public URL changes, also check its [domains](./domains.mdx) and variables such as `APP_URL`. Use [maintenance mode](./maintenance.mdx) to handle visitor traffic during maintenance.
 
 ## Do the same with kubectl
 
-Environment variables are stored in the workload's Pod template, the settings the cluster follows to create each replica. Shared variables are standard config files or secrets. Zeabur OSS doesn't store a separate copy of this data. The examples below use project `demo` and service `web`.
+Environment variables are stored in the workload's Pod template, the settings the cluster follows to create each replica. Config files and secrets are standard ConfigMaps and Secrets. Zeabur OSS doesn't store a separate copy of this data. The examples below use project `demo` and service `web`.
 
 Setting and removing a variable directly changes the container's `env`:
 
@@ -168,7 +164,7 @@ kubectl -n demo set env deployment/web NODE_ENV=production
 kubectl -n demo set env deployment/web NODE_ENV-
 ```
 
-Shared variables are config files or secrets with the label `zeabur.com/shared-variables: "true"`. The project's **Settings** → **Shared variables** lists them based on this label:
+A ConfigMap or Secret that two or more workloads read is shared. It needs no label. Every ConfigMap and Secret of the project appears in the list under **Read a config file or secret**:
 
 ```yaml
 apiVersion: v1
@@ -176,8 +172,6 @@ kind: ConfigMap
 metadata:
   name: app-config
   namespace: demo
-  labels:
-    zeabur.com/shared-variables: "true"
 data:
   APP_URL: https://app.example.com
   LOG_LEVEL: info
@@ -187,14 +181,12 @@ kind: Secret
 metadata:
   name: app-secrets
   namespace: demo
-  labels:
-    zeabur.com/shared-variables: "true"
 type: Opaque
 stringData:
   api-token: change-me
 ```
 
-How a service reads shared variables is defined on the container. **All keys** uses `envFrom`, and **One key** uses `valueFrom` in `env`. **Restart when its config files or secrets change** sets the annotation `reloader.stakater.com/auto: "true"` on the workload itself, not its replica template. Only Deployment, StatefulSet, and DaemonSet support this option:
+How a service reads a ConfigMap or Secret is defined on the container. **All keys** uses `envFrom`, and **One key** uses `valueFrom` in `env`. **Restart when its config files or secrets change** sets the annotation `reloader.stakater.com/auto: "true"` on the workload itself, not its replica template. Only Deployment, StatefulSet, and DaemonSet support this option:
 
 ```yaml
 apiVersion: apps/v1
@@ -248,7 +240,7 @@ kubectl -n demo annotate deployment web reloader.stakater.com/auto=true
 kubectl -n demo annotate deployment web reloader.stakater.com/auto-
 ```
 
-If you change a shared source without Reloader, restart the services that read it manually:
+If you change a source without Reloader, restart the services that read it manually:
 
 ```sh
 kubectl -n demo rollout restart deployment/web
@@ -262,7 +254,7 @@ Check the settings in the Pod template and the actual value in the container:
 
 ```sh
 kubectl -n demo get deployment web -o jsonpath='{.spec.template.spec.containers[0].env}'
-kubectl -n demo get configmap,secret -l zeabur.com/shared-variables=true
+kubectl -n demo get configmap,secret
 kubectl -n demo exec deploy/web -- printenv NODE_ENV
 ```
 

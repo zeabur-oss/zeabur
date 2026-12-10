@@ -1,9 +1,9 @@
 ---
 title: 配置环境变量
-description: 修改服务启动时读取的配置，或让多个服务读取同一组共享变量。
+description: 修改服务启动时读取的配置，或让多个服务读取同一个配置文件或机密变量。
 ---
 
-完成这一页后，服务会用你配置的环境变量启动，例如 `APP_URL` 或 `LOG_LEVEL`。多个服务要用同一组值时，可以放进共享变量，各服务再选择要读取哪些键。
+完成这一页后，服务会用你配置的环境变量启动，例如 `APP_URL` 或 `LOG_LEVEL`。多个服务要用同一组值时，可以放进一个配置文件或机密变量，各服务再选择要读取哪些键。
 
 <Figure label="变更先放进草稿，检查过后才应用到集群">
 <FigFlow>
@@ -21,7 +21,7 @@ description: 修改服务启动时读取的配置，或让多个服务读取同�
 
 - 已有一个服务，并且有权修改。服务标记为由 Helm、Argo CD 或 Flux 管理时，需要回到原来的 values 或 Git 仓库修改。
 - 知道应用需要的变量名称和值。这里配置的是服务运行时读取的环境变量。[从 Git 部署](../deploy/git.mdx)时使用的构建变量需要在构建配置中修改。
-- 密码或 API 密钥放在机密变量中。**环境变量**的值会显示在服务配置里。机密变量和选择 **Secret** 的共享变量，只有有权读取机密变量的人才能看到值。
+- 密码或 API 密钥放在机密变量中。**环境变量**的值会显示在服务配置里。机密变量的值只有有权读取机密变量的人才能看到。
 
 ## 修改这个服务的变量
 
@@ -82,7 +82,7 @@ LOG_LEVEL=info
 
 先查看编辑器上方的**读取的服务**。例如，`web` 和 `worker` 都读取 `app-config`，从 `web` 打开编辑器后修改值，会同时修改两个服务读取的来源。将这个来源挂载为文件的服务也会列在其中。
 
-修改键或点击**添加键**后，提交检查。从服务页面打开的来源编辑器会把修改加入该服务的草稿，仍需在页面底部点击**检查变更**并应用。从项目**设置**打开同一个来源时，则会直接打开变更检查。
+修改键或点击**添加键**后，提交检查。从服务页面打开的来源编辑器会把修改加入该服务的草稿，仍需在页面底部点击**检查变更**并应用。
 
 ### 让正在运行的服务读到新值
 
@@ -94,27 +94,23 @@ LOG_LEVEL=info
 
 看到**重新启动前可能仍在使用旧的值**，表示来源在某个副本启动后发生过修改。展开提示可以查看具体是哪些副本。已经运行完毕的 Job 不会因为来源修改而重新运行。
 
-## 创建共享变量并让服务读取
+## 让多个服务读取同一组值
 
 <Steps>
 <Step>
 
-### 添加一组共享变量
+### 把值放进机密变量
 
-进入项目**设置**中的**共享变量**，点击**添加共享变量**。输入**名称**，在**值的保存方式**中选择 **Secret** 或**明文**，再在**变量**中每行输入一个 `NAME=value`。
-
-![添加共享变量的面板，名称是 app-config，变量有 APP_URL 和 LOG_LEVEL 两行](../images/shots/shared-variables-add.avif)
-
-点击**检查变更**，确认后点击**创建**。这一步只创建共享变量，服务还不会读取。
+在第一个服务按照[把变量设为机密变量](#把变量设为机密变量)的步骤，把值移到一个机密变量，例如 `app-secrets`。已经有配置文件或机密变量时，可以跳过这一步。
 
 </Step>
 <Step>
 
-### 选择服务要读取的键
+### 让另一个服务读取
 
-回到服务的**变量**，点击**使用共享变量**。选择刚创建的那组变量。服务有多个容器时，还需要选择容器。
+到另一个服务的**变量**，点击**读取配置文件或机密变量**。选择要读取的配置文件或机密变量，下方会列出已经在读取它的服务。服务有多个容器时，还需要选择容器。
 
-![使用共享变量的面板，选择要读取的共享变量和键](../images/shots/shared-variables-use.avif)
+![读取配置文件或机密变量的面板，选择要读取的来源和键](../images/shots/shared-variables-use.avif)
 
 - **所有键**：每个键都会成为环境变量，之后添加的键也会包含在内。
 - **单个键**：选择**键**，再设置容器里的**变量名**，例如将 `api-token` 读取为 `API_TOKEN`。
@@ -126,7 +122,7 @@ LOG_LEVEL=info
 
 ### 确认读取关系
 
-在服务的**环境变量**或**机密变量**中确认来源名称，再回到项目**设置** → **共享变量**，确认**使用的服务**中出现该服务。等新副本就绪后，再确认应用的配置。
+在服务的**环境变量**或**机密变量**中确认来源名称。点击来源名称打开编辑器，确认上方**读取的服务**列出了每个服务。等新副本就绪后，再确认应用的配置。
 
 </Step>
 </Steps>
@@ -135,31 +131,31 @@ LOG_LEVEL=info
 
 对于直接配置的变量，可以在**编辑**中点击该行的移除按钮，再检查并应用。
 
-对于整组导入的变量，在来源行选择**停止读取**，再检查并应用。这会移除服务的读取关系，保留共享来源。
+对于整组导入的变量，在来源行选择**停止读取**，再检查并应用。这会移除服务的读取关系，保留来源。
 
-对于只读取单个键的变量，在来源旁选择**移除变量**，再检查并应用。共享来源和其中所有的键都会保留，只移除服务上的这个变量。
+对于只读取单个键的变量，在来源旁选择**移除变量**，再检查并应用。来源和其中所有的键都会保留，只移除服务上的这个变量。
 
-要删除整组共享变量，先在项目**设置** → **共享变量**中确认**使用的服务**已清空，共享变量在集群中是一个 ConfigMap（明文）或 Secret（机密）。到项目**对象**打开同名的那一个，在 **YAML** 中点击**删除**，检查后应用。仍有服务读取其中的键时，之后启动的副本会因为找不到这个来源而无法启动。
+没有任何服务读取的配置文件或机密变量，在项目侧边栏的**其他对象**中会标为**未使用**。要删除它，打开它，在 **YAML** 中点击**删除**，检查后应用。
 
 ## 确认结果
 
-在**变量**选项卡中，直接设置和从配置文件读取的变量列在**环境变量**，从机密变量读取的变量列在**机密变量**。来自共享变量的会显示来源名称。项目**设置** → **共享变量**中的**使用的服务**会列出读取每组共享变量的服务。
+在**变量**选项卡中，直接设置和从配置文件读取的变量列在**环境变量**，从机密变量读取的变量列在**机密变量**。从配置文件或机密变量读取的变量会显示来源名称。来源编辑器上方的**读取的服务**会列出读取它的每个服务。
 
 ## 遇到问题
 
 | 界面或结果 | 后续处理 |
 | --- | --- |
 | **另一个变量已经使用了这个名称**或**配置文件、机密变量或 Kubernetes 已经设置了这个名称** | 到该变量的来源修改，或换一个名称。同一个容器里的同名变量只会有一个值生效。 |
-| 没有**使用共享变量** | 先到项目**设置**创建至少一组共享变量。服务正在编辑变量或由其他工具管理时，也不会显示这个按钮。 |
+| 没有**读取配置文件或机密变量** | 项目里还没有配置文件或机密变量。先按照[把变量设为机密变量](#把变量设为机密变量)创建一个。服务正在编辑变量或由其他工具管理时，也不会显示这个按钮。 |
 | **你没有读取 Secret 的权限，因此值会隐藏。** | 显示机密变量的值需要另外的权限，与修改服务的权限分开，见[权限](../reference/permissions.mdx)。 |
-| 共享来源已修改，应用仍使用旧值 | 重启读取这个来源的服务。已开启自动重启时，请集群管理员确认 Reloader 正在运行。 |
+| 来源已修改，应用仍使用旧值 | 重启读取这个来源的服务。已开启自动重启时，请集群管理员确认 Reloader 正在运行。 |
 | 显示变更已过期 | 重新检查当前的来源和值，再应用新的变更。 |
 
 应用的公开网址变更后，还需要一起查看[域名](./domains.mdx)与 `APP_URL` 等变量。维护期间的访客流量可以另用[维护模式](./maintenance.mdx)处理。
 
 ## 用 kubectl 做同样的事
 
-环境变量写在工作负载的 Pod template 里，也就是集群创建每个副本时遵循的配置。共享变量是普通的 ConfigMap 或 Secret，Zeabur 开源版不会另外保存任何数据。以下以项目 `demo`、服务 `web` 为例。
+环境变量写在工作负载的 Pod template 里，也就是集群创建每个副本时遵循的配置。配置文件和机密变量是普通的 ConfigMap 和 Secret，Zeabur 开源版不会另外保存任何数据。以下以项目 `demo`、服务 `web` 为例。
 
 直接配置和移除一个变量，等于修改容器的 `env`：
 
@@ -168,7 +164,7 @@ kubectl -n demo set env deployment/web NODE_ENV=production
 kubectl -n demo set env deployment/web NODE_ENV-
 ```
 
-共享变量就是带有 `zeabur.com/shared-variables: "true"` 标签的 ConfigMap 或 Secret。项目**设置** → **共享变量**根据这个标签列出这些对象：
+两个以上的工作负载读取同一个 ConfigMap 或 Secret 时，它就是共享的，不需要任何标签。项目里的 ConfigMap 和 Secret 都会出现在**读取配置文件或机密变量**的列表中：
 
 ```yaml
 apiVersion: v1
@@ -176,8 +172,6 @@ kind: ConfigMap
 metadata:
   name: app-config
   namespace: demo
-  labels:
-    zeabur.com/shared-variables: "true"
 data:
   APP_URL: https://app.example.com
   LOG_LEVEL: info
@@ -187,14 +181,12 @@ kind: Secret
 metadata:
   name: app-secrets
   namespace: demo
-  labels:
-    zeabur.com/shared-variables: "true"
 type: Opaque
 stringData:
   api-token: change-me
 ```
 
-服务读取共享变量的方式写在容器配置中。**所有键**对应 `envFrom`，**单个键**对应 `env` 的 `valueFrom`。**配置文件或机密变量变更时自动重启**对应工作负载本身（不是 Pod template）的 annotation `reloader.stakater.com/auto: "true"`，只有 Deployment、StatefulSet 和 DaemonSet 能开启：
+服务读取 ConfigMap 或 Secret 的方式写在容器配置中。**所有键**对应 `envFrom`，**单个键**对应 `env` 的 `valueFrom`。**配置文件或机密变量变更时自动重启**对应工作负载本身（不是 Pod template）的 annotation `reloader.stakater.com/auto: "true"`，只有 Deployment、StatefulSet 和 DaemonSet 能开启：
 
 ```yaml
 apiVersion: apps/v1
@@ -248,7 +240,7 @@ kubectl -n demo annotate deployment web reloader.stakater.com/auto=true
 kubectl -n demo annotate deployment web reloader.stakater.com/auto-
 ```
 
-修改共享来源后又没有 Reloader 时，需要手动重启读取这个来源的服务：
+修改来源后又没有 Reloader 时，需要手动重启读取这个来源的服务：
 
 ```sh
 kubectl -n demo rollout restart deployment/web
@@ -262,7 +254,7 @@ kubectl -n demo rollout restart deployment/web
 
 ```sh
 kubectl -n demo get deployment web -o jsonpath='{.spec.template.spec.containers[0].env}'
-kubectl -n demo get configmap,secret -l zeabur.com/shared-variables=true
+kubectl -n demo get configmap,secret
 kubectl -n demo exec deploy/web -- printenv NODE_ENV
 ```
 

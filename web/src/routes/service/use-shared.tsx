@@ -7,7 +7,8 @@ import { FormField } from "@/components/form-field"
 import { PlanDrawer, ReviewFooter, ReviewForm } from "@/components/plan/plan-drawer"
 import { usePlanStep } from "@/components/plan/planner"
 import { useT, type Translate } from "@/i18n"
-import type { Service } from "@/model/service"
+import { kindName } from "@/i18n/kind-name"
+import { variableSourcesOf, type Service } from "@/model/service"
 import { ContainerField } from "@/routes/service/container-field"
 import { Input } from "@zeabur-oss/design-system/components/input"
 import { RadioGroup, RadioOption } from "@zeabur-oss/design-system/components/radio"
@@ -18,7 +19,7 @@ const VARIABLE = /^[A-Za-z_][A-Za-z0-9_]*$/
 
 type Container = Schemas.Service["containers"][number]
 
-/** The keys of a shared group, read only when one key is to be chosen. */
+/** The keys of a config file or secret, read only when one key is to be chosen. */
 function useKeys(project: string, kind: Kind, name: string, wanted: boolean): string[] {
   const configMaps = useQuery({
     ...configMapsQuery(project),
@@ -73,7 +74,7 @@ function planned(t: Translate, asked: Asked) {
   return { problems, change: name && key && !problems.variable ? change : undefined }
 }
 
-/** Read a project's shared variables in one container: every key (`envFrom`) or one key
+/** Read a config file or secret of the project in one container: every key (`envFrom`) or one key
  * (`env[].valueFrom`). */
 export default function UseSharedDrawer({
   project,
@@ -86,9 +87,7 @@ export default function UseSharedDrawer({
 }) {
   const t = useT()
   const step = usePlanStep(project, onClose)
-  const groups = (useQuery(projectQuery(project)).data?.resources ?? []).filter(
-    (r) => r.sharedVariables,
-  )
+  const groups = variableSourcesOf(useQuery(projectQuery(project)).data?.resources ?? [])
   const containers = service.containers.filter((c) => !c.init)
   const [container, setContainer] = useState(containers[0]?.name ?? "")
   const [chosen, setChosen] = useState(groupId(groups[0]))
@@ -128,6 +127,7 @@ export default function UseSharedDrawer({
       <ReviewForm onReview={review}>
         <GroupField
           groups={groups}
+          service={workload}
           value={chosen}
           onChange={setChosen}
           errors={shown(problems.group)}
@@ -160,18 +160,29 @@ const groupId = (group: Group | undefined) => (group ? `${group.kind}/${group.na
 
 function GroupField({
   groups,
+  service,
   value,
   onChange,
   errors,
 }: {
   groups: Group[]
+  service: Schemas.WorkloadRef
   value: string
   onChange: (id: string) => void
   errors: string[]
 }) {
   const t = useT()
+  const others = (groups.find((g) => groupId(g) === value)?.attribution.owners ?? []).filter(
+    (o) => o.kind !== service.kind || o.name !== service.name,
+  )
   return (
-    <FormField label={t("useShared.group")} errors={errors}>
+    <FormField
+      label={t("useShared.group")}
+      hint={
+        others.length > 0 ? t("useShared.usedBy", others.map((o) => o.name).join(", ")) : undefined
+      }
+      errors={errors}
+    >
       <Select
         size="sm"
         translate="no"
@@ -179,7 +190,7 @@ function GroupField({
         onValueChange={onChange}
         items={groups.map((g) => ({
           value: groupId(g),
-          label: `${g.name} (${g.kind === "Secret" ? t("shared.secret") : t("shared.plain")})`,
+          label: `${g.name} (${kindName(t, g.kind)})`,
         }))}
       />
     </FormField>

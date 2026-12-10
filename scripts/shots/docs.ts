@@ -365,7 +365,8 @@ test("project-new-review", async ({ page, shot }) => {
   await expect(page.locator('[data-slot="dialog-content"] button:text-is("YAML")')).toBeVisible()
   await shot({ clip: '[data-slot="dialog-content"]:has(button:text-is("YAML"))' })
 })
-// A project's settings and shared variables (docs/zh-TW/configure/projects.mdx, variables.mdx).
+// A project's settings (docs/zh-TW/configure/projects.mdx) and reading a config file or secret
+// (variables.mdx).
 test("project-details", async ({ page, shot }) => {
   await page.goto("/projects/shop/settings", { waitUntil: "networkidle" })
   const details = "#namespace section:has(> form)"
@@ -376,18 +377,6 @@ test("project-network", async ({ page, shot }) => {
   await page.goto("/projects/shop/settings", { waitUntil: "networkidle" })
   await expect(page.locator("#network")).toBeVisible()
   await shot({ clip: "#network" })
-})
-test("shared-variables-add", async ({ page, shot }) => {
-  await page.goto("/projects/shop/settings", { waitUntil: "networkidle" })
-  await expect(page.locator('[data-testid="shared-add"]')).toBeVisible()
-  await page.locator('[data-testid="shared-add"]').click()
-  await expect(page.locator('[data-slot="dialog-content"] input').first()).toBeVisible()
-  await page.locator('[data-slot="dialog-content"] input').first().fill("app-config")
-  await page
-    .locator('[data-slot="dialog-content"] textarea')
-    .first()
-    .fill("APP_URL=https://app.example.com\nLOG_LEVEL=info")
-  await shot({ clip: '[data-slot="dialog-content"]' })
 })
 test("shared-variables-use", async ({ page, shot }) => {
   await page.goto("/projects/shop/services/Deployment/web?tab=variables", {

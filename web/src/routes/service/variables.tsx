@@ -92,7 +92,7 @@ import {
 } from "@/model/env-sources"
 import type { Gate } from "@/components/gate"
 import { MoveButton } from "@/routes/service/move-to-secret"
-import { envSecretsOf, type Service } from "@/model/service"
+import { envSecretsOf, variableSourcesOf, type Service } from "@/model/service"
 import { resourceOf } from "@/lib/status"
 
 const UseShared = lazy(() => import("@/routes/service/use-shared"))
@@ -1167,10 +1167,8 @@ function UseSharedEntry({
 }) {
   const t = useT()
   const [open, setOpen] = useState(false)
-  const shared = (useQuery(projectQuery(project)).data?.resources ?? []).some(
-    (r) => r.sharedVariables,
-  )
-  if (editing || managed || !shared) return null
+  const sources = variableSourcesOf(useQuery(projectQuery(project)).data?.resources ?? [])
+  if (editing || managed || sources.length === 0) return null
   return (
     <div>
       <GateTip gate={gate}>
