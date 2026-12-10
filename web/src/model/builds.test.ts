@@ -12,6 +12,7 @@ import {
   repositoryOf,
   runsLatest,
   shortSha,
+  stepHealth,
   takesNewBuilds,
   type Build,
   type BuildRun,
@@ -191,4 +192,13 @@ test("the build switch is on only when Keel takes every new build", () => {
   expect(takesNewBuilds(updating({ type: "other", policy: "force" }))).toBe(true)
   expect(takesNewBuilds(updating({ type: "image", policy: "sameTag" }))).toBe(false)
   expect(takesNewBuilds(updating(null))).toBe(false)
+})
+
+test("a step still running when its run ended reads as stopped, not in progress", () => {
+  const step = (state: Schemas.BuildStepState) =>
+    ({ name: "RUN x", state, cached: false, lines: [], omittedLines: 0 }) as Schemas.BuildStep
+  expect(stepHealth(step("running"), false)).toBe("progress")
+  expect(stepHealth(step("running"), true)).toBe("idle")
+  expect(stepHealth(step("failed"), true)).toBe("fail")
+  expect(stepHealth(step("succeeded"), true)).toBe("ok")
 })

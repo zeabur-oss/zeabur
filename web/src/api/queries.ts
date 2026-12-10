@@ -673,6 +673,13 @@ export const buildsQuery = (project: string) =>
     refetchIntervalInBackground: false,
   })
 
+export const buildStepsQuery = (project: string, run: string) =>
+  queryOptions({
+    queryKey: ["project", project, "builds", run, "steps"],
+    queryFn: async ({ signal }) => await zeabur.getBuildRunSteps(project, run, { signal }),
+    refetchIntervalInBackground: false,
+  })
+
 export const backupsQuery = (project: string) =>
   queryOptions({
     queryKey: ["project", project, "backups"],

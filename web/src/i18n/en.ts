@@ -888,8 +888,27 @@ export const en = {
   "builds.trigger.manual": "Started manually",
   "builds.took": (seconds: number) =>
     seconds < 60 ? `took ${seconds} s` : `took ${Math.floor(seconds / 60)} min ${seconds % 60} s`,
-  "builds.logs": "Logs",
-  "builds.hideLogs": "Hide logs",
+  "builds.steps": "Steps",
+  "builds.hideSteps": "Hide steps",
+  "builds.stepCached": "Cached",
+  "builds.stepTook": (seconds: number) =>
+    seconds < 10
+      ? `${seconds.toFixed(1)} s`
+      : seconds < 60
+        ? `${Math.round(seconds)} s`
+        : `${Math.floor(seconds / 60)} min ${Math.round(seconds % 60)} s`,
+  "builds.stepRunning": "Running",
+  "builds.stepStopped": "Stopped",
+  "builds.earlierSteps": (count: number) =>
+    count === 1 ? "1 earlier step isn't shown." : `${count} earlier steps aren't shown.`,
+  "builds.earlierLines": (count: number) =>
+    count === 1
+      ? "(1 earlier line is in the raw log)"
+      : `(${count} earlier lines are in the raw log)`,
+  "builds.noStepsYet": "Steps show up here once the image starts building.",
+  "builds.noSteps": "This build didn't record any steps.",
+  "builds.rawLog": "Raw log",
+  "builds.hideRawLog": "Hide raw log",
   "builds.details": "Details",
   "builds.hideDetails": "Hide details",
   "builds.reason.PlanFailed":
