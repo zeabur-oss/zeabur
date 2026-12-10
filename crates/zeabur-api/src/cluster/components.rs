@@ -5,7 +5,7 @@
 //! | `POST /api/v1/cluster/components/{id}/plan` | what installing or removing the component writes, step by step, and how far each step has come; writes nothing |
 //! | `POST /api/v1/cluster/components/{id}/apply` | writes the next step whose earlier steps are ready, and answers with each write's result and the plan |
 //!
-//! An install is the steps of [`zeabur_catalog::engine::install`]: each release's objects,
+//! An install is the steps of [`zeabur_catalog_engine::install::install`]: each release's objects,
 //! with the files of manifest releases downloaded and checked by
 //! [`super::catalog::Catalog::manifests`], server-side applied with field manager `zeabur`. The
 //! apply is not forced, so a field that another manager owns with another value fails the write
@@ -69,14 +69,14 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use utoipa::ToSchema;
 use zeabur_catalog::api::{ComponentFile, Snapshot};
-use zeabur_catalog::engine::{
+use zeabur_catalog::format::common::Generate;
+use zeabur_catalog::format::component::{Health, LabelSelector, Release, SelectorOperator};
+use zeabur_catalog::{InstallSource, Installation, migrate};
+use zeabur_catalog_engine::{
     self, CHART_NAMESPACE, COMPONENT, Desired, FIELD_MANAGER, InputState, Inputs, MANAGED_BY,
     MANAGED_BY_ZEABUR, Manifests, PackagedChart, Progress, Refusal, SETTINGS_FIELD_MANAGER,
     Settings, Target, Values,
 };
-use zeabur_catalog::format::common::Generate;
-use zeabur_catalog::format::component::{Health, LabelSelector, Release, SelectorOperator};
-use zeabur_catalog::{InstallSource, Installation, migrate};
 use zeabur_core::message::Message;
 use zeabur_core::problem::{Denied, Kind, Problem};
 use zeabur_kube::helm_controller::helmchartconfigs::HelmChartConfig;
@@ -399,17 +399,17 @@ impl From<Rollout> for RestartingDatabase {
     }
 }
 
-impl From<engine::Warning> for ComponentWarning {
-    fn from(warning: engine::Warning) -> Self {
+impl From<engine::install::Warning> for ComponentWarning {
+    fn from(warning: engine::install::Warning) -> Self {
         match warning {
-            engine::Warning::Untested { component } => Self::Untested { component },
-            engine::Warning::Privileged { component, level } => {
+            engine::install::Warning::Untested { component } => Self::Untested { component },
+            engine::install::Warning::Privileged { component, level } => {
                 Self::Privileged { component, level }
             }
-            engine::Warning::Unchanged { component, values } => {
+            engine::install::Warning::Unchanged { component, values } => {
                 Self::Unchanged { component, values }
             }
-            engine::Warning::SomeNodes {
+            engine::install::Warning::SomeNodes {
                 component,
                 others,
                 selected,
@@ -736,7 +736,7 @@ pub(crate) async fn inline_unstarted(
 
 /// Whether the plan of `installation` writes Zeabur's own objects for it again: Zeabur [`plans`]
 /// it, wrote those objects, and one of them is now missing or does not hold what this Zeabur
-/// writes ([`engine::holds`]). None found means Zeabur did not install the component, so
+/// writes ([`engine::holds::holds`]). None found means Zeabur did not install the component, so
 /// nothing is out of date.
 pub(crate) async fn zeaburs_outdated(
     cluster: &dyn Cluster,
@@ -764,7 +764,7 @@ pub(crate) async fn zeaburs_outdated(
             .await
             .map_err(|e| ApiError::from(e.into_problem(&what)))?;
         written |= found.is_some();
-        stale |= !found.is_some_and(|f| engine::holds(desired, &f));
+        stale |= !found.is_some_and(|f| engine::holds::holds(desired, &f));
     }
     Ok(written && stale)
 }
@@ -908,7 +908,7 @@ impl World {
                 ))
             })
             .collect();
-        let written = engine::written(&facts).into_values().collect();
+        let written = engine::installed::written(&facts).into_values().collect();
         let served = cluster
             .served_resources()
             .await
@@ -1023,7 +1023,7 @@ impl World {
                 let layer = read(cluster, &target)
                     .await?
                     .filter(|o| ours(&o.metadata, id))
-                    .and_then(|o| o.metadata.annotations?.remove(engine::INPUTS))
+                    .and_then(|o| o.metadata.annotations?.remove(engine::objects::INPUTS))
                     .and_then(|a| serde_json::from_str::<Map<String, engine::ChartValue>>(&a).ok())
                     .unwrap_or_default();
                 if !layer.is_empty() {
@@ -1045,7 +1045,9 @@ impl World {
                     .and_then(|values| values.get(&at.key))
                     .and_then(|b| String::from_utf8(b.clone()).ok());
                 if let Some(value) = value {
-                    settings.secrets.insert(engine::secret_key(secret), value);
+                    settings
+                        .secrets
+                        .insert(engine::inputs::secret_key(secret), value);
                 }
             }
             if settings != Settings::default() {
@@ -1072,7 +1074,10 @@ impl World {
     /// Refuses a component that is installed and that Zeabur did not install.
     /// Refuses an install that writes a person's layer when the cluster's `HelmChartConfig` has
     /// no `spec.values`.
-    fn refuse_without_config_values(&self, install: &engine::Install) -> Result<(), ApiError> {
+    fn refuse_without_config_values(
+        &self,
+        install: &engine::install::Install,
+    ) -> Result<(), ApiError> {
         if !self.config_values
             && install
                 .steps
@@ -1210,7 +1215,7 @@ impl World {
     /// chart would uninstall someone else's release.
     fn refuse_releases_elsewhere(
         &self,
-        steps: &[engine::Step],
+        steps: &[engine::steps::Step],
         managed: &BTreeSet<String>,
     ) -> Result<(), ApiError> {
         let elsewhere = steps.iter().find(|step| {
@@ -1264,7 +1269,7 @@ impl World {
     async fn restarts(
         &self,
         cluster: &dyn Cluster,
-        steps: &[engine::Step],
+        steps: &[engine::steps::Step],
     ) -> Result<Vec<ComponentWarning>, ApiError> {
         let mut warnings = Vec::new();
         let mut clusters: Option<Vec<DynamicObject>> = None;
@@ -1312,8 +1317,8 @@ impl World {
     async fn install_step(
         &self,
         cluster: &dyn Cluster,
-        step: &engine::Step,
-        later: &[engine::Step],
+        step: &engine::steps::Step,
+        later: &[engine::steps::Step],
         earlier_ready: bool,
         taken: &[TakeOver],
     ) -> Result<PlannedStep, ApiError> {
@@ -1364,10 +1369,10 @@ impl World {
                 .find(|d| self.place(d).as_ref() == Some(&target));
             let held = again
                 .zip(found.as_ref())
-                .is_some_and(|(d, found)| engine::holds(&d.object, found));
+                .is_some_and(|(d, found)| engine::holds::holds(&d.object, found));
             let changes = !held
                 && found.as_ref().is_some_and(|found| {
-                    !engine::holds(&body, found)
+                    !engine::holds::holds(&body, found)
                         || (target.kind == Namespace::KIND && relabels(&body, found))
                 });
             let conflicts = if changes && desired.field_manager == FIELD_MANAGER {
@@ -1418,9 +1423,12 @@ impl World {
 
     /// The steps of `file` a removal deletes: its settings configs, and no values from other
     /// components.
-    async fn removed_steps(&self, file: &ComponentFile) -> Result<Vec<engine::Step>, ApiError> {
+    async fn removed_steps(
+        &self,
+        file: &ComponentFile,
+    ) -> Result<Vec<engine::steps::Step>, ApiError> {
         let manifests = self.manifests([file]).await?;
-        engine::removal_steps_of(
+        engine::steps::removal_steps_of(
             file,
             &self.snapshot.index.catalog.version,
             &manifests,
@@ -1441,7 +1449,7 @@ impl World {
             .get(id)
             .ok_or_else(|| refusal(&Refusal::Unknown(id.to_owned())))?;
         let needing: BTreeSet<String> = self.running.union(&self.written).cloned().collect();
-        let needing = engine::needed_by(&self.snapshot, id, &needing);
+        let needing = engine::snapshot::needed_by(&self.snapshot, id, &needing);
         if !needing.is_empty() {
             return Err(needed(&needing.join(", "), id));
         }
@@ -1449,7 +1457,7 @@ impl World {
         let own = self.removed_steps(file).await?;
         let mut zeaburs = false;
         let mut leftovers = file.declaration.leftovers.clone();
-        leftovers.extend(engine::input_secrets(file));
+        leftovers.extend(engine::inputs::input_secrets(file));
         let (rewrites, emptied) = self.rewrites_without(cluster, id, taken).await?;
         let (mut steps, mut placed_steps): (Vec<_>, Vec<_>) =
             rewrites.into_iter().map(|p| (p.view, p.placed)).unzip();
@@ -1534,9 +1542,10 @@ impl World {
         cluster: &dyn Cluster,
         id: &str,
         given: &Values,
-    ) -> Result<engine::Install, ApiError> {
+    ) -> Result<engine::install::Install, ApiError> {
         let target = self.target();
-        let order = engine::components(&self.snapshot, id, &target).map_err(|r| refusal(&r))?;
+        let order =
+            engine::install::components(&self.snapshot, id, &target).map_err(|r| refusal(&r))?;
         // A contribution writes its target's chart again, with the target's kept values.
         let targets = self.targets(&order);
         let written: Vec<String> = order
@@ -1567,7 +1576,7 @@ impl World {
             packaged: &packaged,
             ..target
         };
-        let mut install = engine::install(&self.snapshot, id, &target, &manifests, inputs)
+        let mut install = engine::install::install(&self.snapshot, id, &target, &manifests, inputs)
             .map_err(|r| refusal(&r))?;
         for step in &mut install.steps {
             if skipped(cluster, step).await? {
@@ -1586,12 +1595,12 @@ impl World {
         order: &[String],
         given: &Values,
         kept: &Values,
-    ) -> Result<Option<engine::ServiceAddresses>, ApiError> {
+    ) -> Result<Option<engine::inputs::ServiceAddresses>, ApiError> {
         let has = |values: &Values, id: &str, release: &str, path: &str| {
             values
                 .get(id)
                 .and_then(|s| s.releases.get(release))
-                .and_then(|layer| engine::lookup(layer, path))
+                .and_then(|layer| engine::inputs::lookup(layer, path))
                 .is_some_and(|v| !v.is_null() && v.as_str() != Some(""))
         };
         let needed = order.iter().any(|id| {
@@ -1625,7 +1634,7 @@ impl World {
             .into_iter()
             .filter_map(|a| a.metadata.name?.parse().ok())
             .collect();
-        Ok(Some(engine::ServiceAddresses { cidrs, taken }))
+        Ok(Some(engine::inputs::ServiceAddresses { cidrs, taken }))
     }
 
     /// The files of the manifest releases of `files`.
@@ -1635,7 +1644,7 @@ impl World {
     ) -> Result<Manifests, ApiError> {
         let mut downloads = Vec::new();
         for file in files {
-            downloads.extend(engine::downloads(file).map_err(|r| refusal(&r))?);
+            downloads.extend(engine::steps::downloads(file).map_err(|r| refusal(&r))?);
         }
         self.catalog.manifests(downloads).await
     }
@@ -1704,7 +1713,7 @@ impl World {
         cluster: &dyn Cluster,
         id: &str,
         taken: &[TakeOver],
-    ) -> Result<(Vec<PlannedStep>, Vec<engine::Step>), ApiError> {
+    ) -> Result<(Vec<PlannedStep>, Vec<engine::steps::Step>), ApiError> {
         let targets = self.targets(&[id.to_owned()]);
         let (kept, unmigrated) = self.kept(cluster, &targets).await?;
         let packaged = self.packaged_targets(cluster, &targets).await?;
@@ -1728,7 +1737,7 @@ impl World {
             packaged: &packaged,
             ..self.target()
         };
-        let rewrites = engine::without(&self.snapshot, id, &target, &manifests, inputs)
+        let rewrites = engine::install::without(&self.snapshot, id, &target, &manifests, inputs)
             .map_err(|r| refusal(&r))?;
         let mut planned_steps: Vec<PlannedStep> = Vec::new();
         let mut emptied = Vec::new();
@@ -1932,7 +1941,7 @@ impl World {
                 })?
                 .unwrap_or_default();
             let job = self.job(cluster, &chart).await?;
-            return Ok(engine::config_progress(
+            return Ok(engine::progress::config_progress(
                 &found.metadata,
                 &chart,
                 job.as_ref(),
@@ -1943,7 +1952,7 @@ impl World {
                 .api_version
                 .split_once('/')
                 .unwrap_or(("", &target.api_version));
-            return Ok(engine::object_progress(
+            return Ok(engine::progress::object_progress(
                 group,
                 &target.kind,
                 Some(found),
@@ -1952,7 +1961,7 @@ impl World {
         }
         let chart: HelmChart = found.clone().try_parse().unwrap_or_default();
         let job = self.job(cluster, &chart).await?;
-        Ok(engine::chart_progress(&chart, job.as_ref()))
+        Ok(engine::progress::chart_progress(&chart, job.as_ref()))
     }
 
     /// The Job a `HelmChart`'s status names.
@@ -1981,11 +1990,11 @@ impl World {
         let now = self.now;
         let mut checks = Vec::new();
         for check in &file.declaration.health {
-            let resource = engine::health_resource(&check.resource, &self.served);
+            let resource = engine::progress::health_resource(&check.resource, &self.served);
             let progress = match resource {
                 Some(resource) if ready => {
                     let objects = self.check_objects(cluster, file, check, resource).await?;
-                    engine::check_progress(check, resource, &objects, now)
+                    engine::progress::check_progress(check, resource, &objects, now)
                 }
                 None if ready => Progress::Waiting,
                 Some(_) | None => Progress::Pending,
@@ -2002,7 +2011,7 @@ impl World {
                 state,
                 advice: check.advice.clone(),
                 message,
-                timeout_seconds: engine::timeout_seconds(&check.timeout),
+                timeout_seconds: engine::progress::timeout_seconds(&check.timeout),
             });
         }
         Ok(checks)
@@ -2069,7 +2078,7 @@ const fn gone(found: Option<&DynamicObject>) -> Progress {
 
 /// The values of a step's `HelmChartConfig`; `None` when it has none or the step writes
 /// something else.
-fn config_values(step: &engine::Step) -> Option<String> {
+fn config_values(step: &engine::steps::Step) -> Option<String> {
     step.objects.iter().find_map(|d| {
         let config: HelmChartConfig = d
             .object
@@ -2145,7 +2154,7 @@ fn keep_level(desired: &mut ObjectMeta, found: &ObjectMeta) {
 
 /// Whether every CRD of the step's `skipIfPresent` exists and Zeabur did not write it for the
 /// component: the cluster already has what the release installs.
-async fn skipped(cluster: &dyn Cluster, step: &engine::Step) -> Result<bool, ApiError> {
+async fn skipped(cluster: &dyn Cluster, step: &engine::steps::Step) -> Result<bool, ApiError> {
     if step.skip_if_present.is_empty() {
         return Ok(false);
     }
@@ -2193,7 +2202,7 @@ fn kind(object: &DynamicObject) -> &str {
 }
 
 /// A chart release as the plan shows it.
-fn release_view(r: &engine::ReleaseSettings) -> ComponentRelease {
+fn release_view(r: &engine::inputs::ReleaseSettings) -> ComponentRelease {
     ComponentRelease {
         component: r.component.clone(),
         release: r.release.clone(),
@@ -2208,10 +2217,10 @@ fn release_view(r: &engine::ReleaseSettings) -> ComponentRelease {
 }
 
 /// A Secret key as the plan shows it, without its value.
-fn secret_view(s: &engine::SecretValue) -> ComponentSecret {
+fn secret_view(s: &engine::inputs::SecretValue) -> ComponentSecret {
     ComponentSecret {
         component: s.component.clone(),
-        key: engine::secret_key(&s.secret),
+        key: engine::inputs::secret_key(&s.secret),
         description: s.secret.description.trim().to_owned(),
         required: s.secret.required,
         generated: matches!(s.secret.generate, Some(Generate::Random { .. })),

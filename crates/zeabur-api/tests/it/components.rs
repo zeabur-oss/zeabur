@@ -25,7 +25,7 @@ mod tests {
     use serde_json::{Value, json};
     use sha2::{Digest as _, Sha256};
     use zeabur_api::cluster::catalog::{Fetch, Fetched};
-    use zeabur_catalog::engine::{COMPONENT, INPUTS, MANAGED_BY, MANAGED_BY_ZEABUR};
+    use zeabur_catalog_engine::objects::{COMPONENT, INPUTS, MANAGED_BY, MANAGED_BY_ZEABUR};
     use zeabur_core::problem::Status;
     use zeabur_kube::k8s_openapi::api::core::v1::Node;
     use zeabur_kube::memory::{MemoryCluster, State};

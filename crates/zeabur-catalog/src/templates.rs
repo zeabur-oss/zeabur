@@ -297,7 +297,7 @@ impl Generated {
             Encoding::Base64url => format::Encoding::Base64url,
             Encoding::Hex => format::Encoding::Hex,
         };
-        crate::engine::random(self.bytes, encoding)
+        zeabur_catalog_engine::inputs::random(self.bytes, encoding, crate::zeabur::fill_random)
     }
 }
 

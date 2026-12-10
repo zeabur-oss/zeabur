@@ -27,7 +27,8 @@ use base64::engine::general_purpose::STANDARD;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use utoipa::ToSchema;
-use zeabur_catalog::{engine, zeabur};
+use zeabur_catalog::zeabur;
+use zeabur_catalog_engine as engine;
 use zeabur_core::problem::{Denied, Kind, Problem, Status};
 use zeabur_kube::k8s_openapi::api::batch::v1::Job;
 use zeabur_kube::k8s_openapi::api::core::v1::Secret;
@@ -386,7 +387,7 @@ pub(crate) async fn cluster_get(
 }
 
 /// Whether `found`, the rule set on the cluster, holds what this Zeabur writes, as the
-/// VictoriaMetrics component's plan judges it with [`engine::holds`].
+/// VictoriaMetrics component's plan judges it with [`engine::holds::holds`].
 #[expect(
     clippy::disallowed_types,
     reason = "a plan write carries the raw object of any kind"
@@ -395,7 +396,7 @@ fn rules_state(found: Option<&DynamicObject>) -> Result<RulesState, ApiError> {
     let Some(found) = found else {
         return Ok(RulesState::Missing);
     };
-    Ok(if engine::holds(&rules_object()?, found) {
+    Ok(if engine::holds::holds(&rules_object()?, found) {
         RulesState::Current
     } else {
         RulesState::Outdated

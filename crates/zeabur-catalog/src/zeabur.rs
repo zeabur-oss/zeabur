@@ -1,17 +1,19 @@
 //! The objects Zeabur adds when it installs a component.
 //!
 //! These are the alert rules of its notifications with VictoriaMetrics. They ship with the Zeabur
-//! version that reads them, not with the catalog. [`engine::steps_of`] adds them as a last step of
-//! the component, and `zeaburctl components export` prints them.
-//!
-//! [`engine::steps_of`]: crate::engine::steps_of
+//! version that reads them, not with the catalog. The catalog engine adds them as a last step of
+//! the component ([`extra`]), and `zeaburctl components export` prints them.
+
+use std::collections::BTreeMap;
 
 use sha2::{Digest as _, Sha256};
+use zeabur_catalog_engine::objects::{FIELD_MANAGER, SOURCE_DIGEST};
+use zeabur_catalog_engine::snapshot::Snapshot;
+use zeabur_catalog_engine::steps::{Desired, Step, dynamic, label_release};
 use zeabur_kube::k8s_openapi::Resource as _;
 use zeabur_kube::k8s_openapi::api::networking::v1::NetworkPolicy;
 use zeabur_kube::{DynamicObject, ResourceRef};
-
-use crate::engine::{SOURCE_DIGEST, dynamic, label_release};
+use zeabur_model::kernel::isolation::PLATFORM_LABEL;
 
 /// The release name of the step with Zeabur's objects.
 pub const RELEASE: &str = "zeabur";
@@ -38,9 +40,67 @@ fn file(component: &str) -> Option<&'static str> {
 
 /// The SHA-256 of the file of `component`'s objects, hex; `None` when Zeabur adds none. A
 /// written object carries it in [`SOURCE_DIGEST`], so a different value means another Zeabur
-/// version wrote it, and [`crate::engine::holds`] writes it again.
+/// version wrote it, and [`zeabur_catalog_engine::plan::holds`] writes it again.
 fn digest(component: &str) -> Option<String> {
     file(component).map(|text| hex::encode(Sha256::digest(text)))
+}
+
+/// The labels of every namespace the catalog engine writes: a project's policy admits the
+/// platform's namespaces, so an operator reaches the databases it runs in a project.
+#[must_use]
+pub fn namespace_labels() -> BTreeMap<String, String> {
+    BTreeMap::from([(PLATFORM_LABEL.to_owned(), "true".to_owned())])
+}
+
+/// The step with the objects Zeabur adds to `component`, if it adds any.
+///
+/// # Errors
+///
+/// The file of its objects does not read.
+pub fn step(component: &str, zeabur_namespace: &str) -> Result<Option<Step>, String> {
+    let objects = objects(component, zeabur_namespace)?;
+    Ok((!objects.is_empty()).then(|| Step {
+        component: component.to_owned(),
+        release: RELEASE.to_owned(),
+        objects: objects
+            .into_iter()
+            .map(|object| Desired {
+                namespace: object.metadata.namespace.clone().unwrap_or_default(),
+                object,
+                field_manager: FIELD_MANAGER,
+            })
+            .collect(),
+        skip_if_present: Vec::new(),
+    }))
+}
+
+/// The steps Zeabur adds to the components of `snapshot`, as the catalog engine takes them.
+///
+/// # Errors
+///
+/// The file of a component's objects does not read.
+pub fn extra(
+    snapshot: &Snapshot,
+    zeabur_namespace: &str,
+) -> Result<BTreeMap<String, Vec<Step>>, String> {
+    snapshot
+        .components
+        .keys()
+        .filter_map(|id| {
+            step(id, zeabur_namespace)
+                .transpose()
+                .map(|s| s.map(|s| (id.clone(), vec![s])))
+        })
+        .collect()
+}
+
+/// Fills `buffer` with random bytes, for the values the catalog engine generates.
+///
+/// # Errors
+///
+/// The system's random number generator fails.
+pub fn fill_random(buffer: &mut [u8]) -> Result<(), String> {
+    aws_lc_rs::rand::fill(buffer).map_err(|_unspecified| "no random bytes".to_owned())
 }
 
 /// The resource of one of the [`objects`], to read it with.
@@ -166,14 +226,20 @@ mod tests {
     fn an_object_from_another_zeabur_version_is_written_again() {
         for (component, _) in FILES {
             for desired in objects(component, "zeabur").unwrap() {
-                assert!(crate::engine::holds(&desired, &desired), "{component}");
+                assert!(
+                    zeabur_catalog_engine::plan::holds(&desired, &desired),
+                    "{component}"
+                );
                 let mut older = desired.clone();
                 older
                     .metadata
                     .annotations
                     .get_or_insert_default()
                     .insert(SOURCE_DIGEST.to_owned(), "0".repeat(64));
-                assert!(!crate::engine::holds(&desired, &older), "{component}");
+                assert!(
+                    !zeabur_catalog_engine::plan::holds(&desired, &older),
+                    "{component}"
+                );
             }
         }
     }
@@ -183,8 +249,11 @@ mod tests {
         let objects = objects("victoria-metrics", "zeabur").unwrap();
         let metadata = &objects[0].metadata;
         let labels = metadata.labels.as_ref().unwrap();
-        assert_eq!(labels[crate::engine::COMPONENT], "victoria-metrics");
-        assert_eq!(labels[crate::engine::RELEASE], RELEASE);
+        assert_eq!(
+            labels[zeabur_catalog_engine::objects::COMPONENT],
+            "victoria-metrics"
+        );
+        assert_eq!(labels[zeabur_catalog_engine::objects::RELEASE], RELEASE);
         assert_eq!(
             metadata.annotations.as_ref().unwrap()[SOURCE_DIGEST],
             digest("victoria-metrics").unwrap()

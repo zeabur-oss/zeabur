@@ -57,7 +57,7 @@ pub(crate) fn place(
     let mut warnings = Vec::new();
     for placement in placements {
         let listed = placement.architectures.iter().map(String::as_str);
-        let others = zeabur_catalog::engine::other_architectures(listed, nodes);
+        let others = zeabur_catalog_engine::install::other_architectures(listed, nodes);
         if others.is_empty() {
             continue;
         }
@@ -131,7 +131,7 @@ pub(crate) fn open(
                 placements.push(Placement {
                     template: template.template.clone(),
                     architectures,
-                    selected: zeabur_catalog::engine::selects_architecture(&Value::Array(
+                    selected: zeabur_catalog_engine::install::selects_architecture(&Value::Array(
                         objects.clone(),
                     )),
                 });

@@ -18,7 +18,7 @@ pub use zeabur_catalog_format::component::{Addon, DetectedWorkload, Detection};
 use zeabur_kube::ClusterFacts;
 
 pub mod api;
-pub mod engine;
+pub mod cluster;
 pub mod install;
 pub mod installed;
 mod kube_version;
@@ -71,7 +71,8 @@ pub struct Component {
     /// What it uses that Zeabur cannot install yet, from the catalog release Zeabur read; absent
     /// when Zeabur installs it, or has not read the catalog.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub unsupported: Option<engine::Unsupported>,
+    #[schema(value_type = Option<UnsupportedSchema>)]
+    pub unsupported: Option<zeabur_catalog_engine::install::Unsupported>,
     /// The memory it uses, from Zeabur Catalog's measurement of its idle pods and the `use` of
     /// its work; absent when the catalogue has no measurement of it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -365,6 +366,22 @@ fn running(detection: &Detection, facts: &ClusterFacts) -> Vec<String> {
         }
     }
     found
+}
+
+/// The API schema of [`zeabur_catalog_engine::install::Unsupported`]: what a component uses that
+/// Zeabur cannot install yet.
+#[derive(ToSchema)]
+#[schema(as = Unsupported)]
+#[serde(rename_all = "camelCase")]
+#[expect(dead_code, reason = "only its schema is used")]
+enum UnsupportedSchema {
+    /// It adds values to other components' releases and has no Helm chart.
+    ContributesWithoutChart,
+    /// It has a release type, a Pod Security level or a way to generate an input that this
+    /// build does not know.
+    NewerRelease,
+    /// Its file in the catalog release Zeabur read does not decode.
+    Unreadable,
 }
 
 #[cfg(test)]

@@ -25,9 +25,9 @@ use futures_util::future::BoxFuture;
 use serde::Serialize;
 use utoipa::ToSchema;
 use zeabur_catalog::api::{self, ApiError as CatalogError, MAX_FILE, Snapshot};
-use zeabur_catalog::engine::{self, Download, Manifests};
 use zeabur_catalog::readme::{self, Block, Language};
 use zeabur_catalog::{Catalog as Templates, Component};
+use zeabur_catalog_engine::steps::{self as engine, Download, Manifests};
 use zeabur_core::problem::{Kind, Problem};
 use zeabur_kube::k8s_openapi::api::core::v1::ConfigMap;
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
@@ -360,7 +360,7 @@ impl Catalog {
                     .download(download.url.clone())
                     .await
                     .map_err(unavailable)?;
-                let text: Arc<str> = engine::verify(&download, bytes)
+                let text: Arc<str> = engine::steps::verify(&download, bytes)
                     .map_err(|why| Problem::new(Kind::Invalid, why))?
                     .into();
                 self.files

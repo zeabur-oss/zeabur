@@ -258,13 +258,13 @@ pub(crate) async fn capabilities(
     if let Some(snapshot) = current.snapshot {
         for component in capabilities.iter_mut().flat_map(|c| &mut c.components) {
             component.unsupported =
-                zeabur_catalog::engine::unsupported_in(&snapshot, &component.id);
+                zeabur_catalog_engine::install::unsupported_in(&snapshot, &component.id);
         }
         for installation in capabilities.iter_mut().flat_map(|c| &mut c.installations) {
             if installation.source == zeabur_catalog::InstallSource::Zeabur
                 && let Some(file) = snapshot.components.get(&installation.component)
             {
-                installation.unstarted = zeabur_catalog::engine::unstarted(file, &facts);
+                installation.unstarted = zeabur_catalog_engine::installed::unstarted(file, &facts);
                 installation
                     .unstarted
                     .extend(components::inline_unstarted(cluster.as_ref(), file, &facts).await?);
