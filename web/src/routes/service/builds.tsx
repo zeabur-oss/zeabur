@@ -1,5 +1,5 @@
 import { useMutation, useQuery } from "@tanstack/react-query"
-import { Link, useParams } from "@tanstack/react-router"
+import { Link, useParams, useSearch } from "@tanstack/react-router"
 import { useState } from "react"
 import ArrowClockwiseIcon from "~icons/ph/arrow-clockwise"
 import ArrowSquareOutIcon from "~icons/ph/arrow-square-out"
@@ -15,6 +15,13 @@ import * as zeabur from "@/api/zeabur"
 import { buildStepsQuery, buildsQuery, capabilitiesQuery, logsQuery } from "@/api/queries"
 import { useGitRepository } from "@/components/add/git-repository"
 import { StepList } from "@/components/build-steps"
+import { PrototypeSwitcher } from "@/components/prototype-switcher"
+import {
+  VariantA,
+  VariantB,
+  VariantC,
+  variants,
+} from "@/routes/service/build-record-proto/variants"
 import { Ago, CopyButton, Segmented } from "@/components/bits"
 import { InstallAlert } from "@/components/install-alert"
 import { LoadingRows } from "@/components/page"
@@ -178,7 +185,7 @@ function BuildView({
           plan={plan}
         />
       )}
-      <History project={project} runs={runs} />
+      <History project={project} runs={runs} build={build} />
     </>
   )
 }
@@ -779,9 +786,12 @@ const triggers = {
   manual: "builds.trigger.manual",
 } as const
 
-function History({ project, runs }: { project: string; runs: BuildRun[] }) {
+function History({ project, runs, build }: { project: string; runs: BuildRun[]; build: Build }) {
   const t = useT()
   const [now] = useState(() => Date.now())
+  const { variant: picked } = useSearch({ strict: false }) as { variant?: string }
+  const choices = [{ key: "0", name: "現在的設計" }, ...variants]
+  const variant = choices.some((v) => v.key === picked) ? picked! : "A"
   if (runs.length === 0) return null
   return (
     <section aria-labelledby="builds-history" className="flex flex-col gap-4">
@@ -815,13 +825,45 @@ function History({ project, runs }: { project: string; runs: BuildRun[] }) {
                   .join(t("common.sep")) || undefined
               }
             >
-              <RunSteps project={project} run={run} newest={i === 0} />
+              <RunRecord
+                project={project}
+                run={run}
+                build={build}
+                newest={i === 0}
+                variant={variant}
+              />
             </TimelineItem>
           )
         })}
       </Timeline>
+      <PrototypeSwitcher variants={choices} current={variant} />
     </section>
   )
+}
+
+function RunRecord({
+  project,
+  run,
+  build,
+  newest,
+  variant,
+}: {
+  project: string
+  run: BuildRun
+  build: Build
+  newest: boolean
+  variant: string
+}) {
+  const rawLog = run.pod ? (
+    <RawLog project={project} pod={run.pod} containers={run.containers} />
+  ) : runFinished(run) ? (
+    <LogsGone message={undefined} />
+  ) : null
+  const props = { project, run, build, newest, rawLog }
+  if (variant === "B") return <VariantB {...props} />
+  if (variant === "C") return <VariantC {...props} />
+  if (variant === "A") return <VariantA {...props} />
+  return <RunSteps project={project} run={run} newest={newest} />
 }
 
 /** A run's steps, open at first for the newest run while it builds or when it failed, with the raw

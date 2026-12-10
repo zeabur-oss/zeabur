@@ -91,6 +91,8 @@ interface ServiceSearch {
   range?: Range
   /** Per replica when absent. */
   split?: Split
+  /** PROTOTYPE (proto/build-log): the build record's design. */
+  variant?: string
 }
 
 export const serviceSearch = z.pipe(
@@ -100,13 +102,15 @@ export const serviceSearch = z.pipe(
     pod: text,
     range: choice(ranges),
     split: choice(splits),
+    variant: text,
   }),
-  z.transform(({ tab, mode, pod, range, split }): ServiceSearch => ({
+  z.transform(({ tab, mode, pod, range, split, variant }): ServiceSearch => ({
     tab: tab === "overview" ? undefined : tab,
     mode: mode && tab === serviceModes[mode] ? mode : undefined,
     pod,
     range,
     split,
+    variant,
   })),
 )
 
