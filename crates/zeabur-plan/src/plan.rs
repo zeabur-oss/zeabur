@@ -753,7 +753,16 @@ impl<'a> Planner<'a> {
             | Change::BackUpVolume(_)
             | Change::StopVolumeBackups { .. }
             | Change::BackUpVolumeNow { .. }
-            | Change::RestoreVolume(_) => Err(error(
+            | Change::RestoreVolume(_)
+            | Change::DatabaseBackups(_)
+            | Change::TurnOffDatabaseBackups { .. }
+            | Change::BackUpDatabaseNow { .. }
+            | Change::RemoveDatabaseBackup { .. }
+            | Change::ReshapeDatabase(_)
+            | Change::AddPerThreadCaches { .. }
+            | Change::CreateBucket { .. }
+            | Change::DeleteBucket { .. }
+            | Change::GrowObjectStorage { .. } => Err(error(
                 ErrorKind::BadRequest,
                 "unopened_form",
                 "A form is planned by the server that reads what it needs.",

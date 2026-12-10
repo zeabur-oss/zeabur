@@ -7589,6 +7589,169 @@ components:
           Restore one snapshot of a claim: the API opens it into a new claim or the workload
           scaled to zero, and the K8up `Restore`.
       - allOf:
+        - $ref: "#/components/schemas/DatabaseBackupsForm"
+          description: |-
+            Back a database up to an S3 bucket on a schedule, or change where and when: the API opens
+            it into the keys Secret, the operator's backup objects and the database's edit.
+        - type: object
+          required:
+          - op
+          properties:
+            op:
+              type: string
+              enum:
+              - databaseBackups
+        description: |-
+          Back a database up to an S3 bucket on a schedule, or change where and when: the API opens
+          it into the keys Secret, the operator's backup objects and the database's edit.
+      - type: object
+        description: |-
+          Turn a database's backups off: the API opens it into the database's edit and, where the
+          operator can, its schedule paused. The keys Secret and the backups stay.
+        required:
+        - resource
+        - name
+        - op
+        properties:
+          name:
+            type: string
+            description: The database's name.
+          op:
+            type: string
+            enum:
+            - turnOffDatabaseBackups
+          resource:
+            $ref: "#/components/schemas/ResourceRef"
+            description: The database's resource.
+      - type: object
+        description: |-
+          Back a database up once now: the API opens it into the `create` of the operator's backup
+          object. Not for MySQL, which MOCO backs up only on its schedule.
+        required:
+        - resource
+        - name
+        - op
+        properties:
+          name:
+            type: string
+            description: The database's name.
+          op:
+            type: string
+            enum:
+            - backUpDatabaseNow
+          resource:
+            $ref: "#/components/schemas/ResourceRef"
+            description: The database's resource.
+      - type: object
+        description: |-
+          Remove one backup record of a PostgreSQL database, which frees it for the next backup:
+          the API opens it into the delete of the CloudNativePG `Backup`.
+        required:
+        - resource
+        - name
+        - backup
+        - op
+        properties:
+          backup:
+            type: string
+            description: The `Backup`.
+          name:
+            type: string
+            description: The database's name.
+          op:
+            type: string
+            enum:
+            - removeDatabaseBackup
+          resource:
+            $ref: "#/components/schemas/ResourceRef"
+            description: The database's resource.
+      - allOf:
+        - $ref: "#/components/schemas/ReshapeDatabaseForm"
+          description: |-
+            Give a database its members, their size and storage: the API opens it into the edit of
+            the database's object.
+        - type: object
+          required:
+          - op
+          properties:
+            op:
+              type: string
+              enum:
+              - reshapeDatabase
+        description: |-
+          Give a database its members, their size and storage: the API opens it into the edit of
+          the database's object.
+      - type: object
+        description: |-
+          Give a MongoDB 8 of the Percona Operator per-thread caches (`GLIBC_TUNABLES`): the API
+          opens it into the edit of the database's object.
+        required:
+        - resource
+        - name
+        - op
+        properties:
+          name:
+            type: string
+            description: The database's name.
+          op:
+            type: string
+            enum:
+            - addPerThreadCaches
+          resource:
+            $ref: "#/components/schemas/ResourceRef"
+            description: The database's resource.
+      - type: object
+        description: |-
+          Add a bucket to an object storage: the API opens it into the `create` of a `Bucket` its
+          services' user may use.
+        required:
+        - store
+        - bucket
+        - op
+        properties:
+          bucket:
+            type: string
+            description: The S3 bucket name.
+          op:
+            type: string
+            enum:
+            - createBucket
+          store:
+            type: string
+            description: The `Seaweed`.
+      - type: object
+        description: "Delete a bucket and its contents: the API opens it into the delete of the `Bucket`."
+        required:
+        - name
+        - op
+        properties:
+          name:
+            type: string
+            description: The `Bucket`'s name.
+          op:
+            type: string
+            enum:
+            - deleteBucket
+      - type: object
+        description: |-
+          Grow an object storage's volume servers' disks, and the volumes to fill them: the API
+          opens it into the edit of the `Seaweed`.
+        required:
+        - store
+        - storage
+        - op
+        properties:
+          op:
+            type: string
+            enum:
+            - growObjectStorage
+          storage:
+            type: string
+            description: The disk of each volume server, a quantity such as `20Gi`; it only grows.
+          store:
+            type: string
+            description: The `Seaweed`.
+      - allOf:
         - $ref: "#/components/schemas/ErrorPagesChange"
           description: Show the project's error pages on every hostname of an Ingress, or stop.
         - type: object
@@ -10772,6 +10935,55 @@ components:
           - $ref: "#/components/schemas/DatabaseBackupStore"
             description: Where they go, when set up.
           - type: "null"
+    DatabaseBackupsForm:
+      type: object
+      description: |-
+        A [`Change::DatabaseBackups`](crate::Change::DatabaseBackups): backups of a database to an S3
+        bucket, on a schedule.
+      required:
+      - resource
+      - name
+      - endpoint
+      - bucket
+      - time
+      - keepDays
+      properties:
+        bucket:
+          type: string
+          description: The bucket.
+        endpoint:
+          type: string
+          description: "The bucket's endpoint: an `http` or `https` URL."
+        keepDays:
+          type: integer
+          format: int32
+          description: How many days of backups to keep.
+          maximum: 365
+          minimum: 1
+        keys:
+          oneOf:
+          - $ref: "#/components/schemas/BackupKeys"
+            description: The bucket's keys; absent keeps the keys of the database's keys Secret.
+          - type: "null"
+        name:
+          type: string
+          description: The database's name.
+        path:
+          type: string
+          description: |-
+            The folder in the bucket; the database's name when empty. MySQL ignores it: MOCO writes to
+            `moco/<namespace>/<name>`.
+        region:
+          type: string
+          description: >-
+            The bucket's region; `us-east-1` when empty, or the region the keys Secret
+            holds.
+        resource:
+          $ref: "#/components/schemas/ResourceRef"
+          description: The database's resource.
+        time:
+          $ref: "#/components/schemas/BackupTime"
+          description: When the backups run.
     DatabaseConnection:
       type: object
       description: Where and as whom to connect, inside the cluster.
@@ -19972,6 +20184,38 @@ components:
       - installed
       - missing
       - unknown
+    ReshapeDatabaseForm:
+      type: object
+      description: |-
+        A [`Change::ReshapeDatabase`](crate::Change::ReshapeDatabase): the members of a database, the
+        size of each, and its storage.
+      required:
+      - resource
+      - name
+      - members
+      - storage
+      properties:
+        members:
+          type: integer
+          format: int64
+          description: How many members it runs.
+          minimum: 1
+        name:
+          type: string
+          description: The database's name.
+        resource:
+          $ref: "#/components/schemas/ResourceRef"
+          description: The database's resource.
+        resources:
+          type:
+          - object
+          - "null"
+          description: What each member asks for and may use; absent leaves it as it is.
+        storage:
+          type: string
+          description: >-
+            Each member's storage, a quantity such as `10Gi`; it only grows. Dragonfly
+            keeps its own.
     Resource:
       type: object
       description: A resource of the namespace and the workloads it belongs to.

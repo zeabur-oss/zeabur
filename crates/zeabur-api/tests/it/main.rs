@@ -23,6 +23,7 @@ mod cluster_tools;
 mod common;
 mod components;
 mod creations;
+mod database_forms;
 mod databases;
 mod deploy_from_git;
 mod domains;

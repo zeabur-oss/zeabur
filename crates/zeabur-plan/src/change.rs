@@ -22,7 +22,10 @@ use zeabur_model::{
 
 use crate::built_service::{BuiltServiceChange, SetBuildChange};
 use crate::checks::{ProbeRequest, ResourceRef, VolumeRequest};
-use crate::forms::{BuildOptionsForm, PrivateAddressForm, VolumeBackupForm, VolumeRestoreForm};
+use crate::forms::{
+    BuildOptionsForm, DatabaseBackupsForm, PrivateAddressForm, ReshapeDatabaseForm,
+    VolumeBackupForm, VolumeRestoreForm,
+};
 use crate::image_service::ImageServiceChange;
 use crate::rules::{EnvEdit, FieldChange};
 
@@ -170,6 +173,74 @@ pub enum Change {
     /// Restore one snapshot of a claim: the API opens it into a new claim or the workload
     /// scaled to zero, and the K8up `Restore`.
     RestoreVolume(VolumeRestoreForm),
+    /// Back a database up to an S3 bucket on a schedule, or change where and when: the API opens
+    /// it into the keys Secret, the operator's backup objects and the database's edit.
+    DatabaseBackups(DatabaseBackupsForm),
+    /// Turn a database's backups off: the API opens it into the database's edit and, where the
+    /// operator can, its schedule paused. The keys Secret and the backups stay.
+    #[serde(rename_all = "camelCase")]
+    TurnOffDatabaseBackups {
+        /// The database's resource.
+        resource: ResourceRef,
+        /// The database's name.
+        name: String,
+    },
+    /// Back a database up once now: the API opens it into the `create` of the operator's backup
+    /// object. Not for MySQL, which MOCO backs up only on its schedule.
+    #[serde(rename_all = "camelCase")]
+    BackUpDatabaseNow {
+        /// The database's resource.
+        resource: ResourceRef,
+        /// The database's name.
+        name: String,
+    },
+    /// Remove one backup record of a PostgreSQL database, which frees it for the next backup:
+    /// the API opens it into the delete of the CloudNativePG `Backup`.
+    #[serde(rename_all = "camelCase")]
+    RemoveDatabaseBackup {
+        /// The database's resource.
+        resource: ResourceRef,
+        /// The database's name.
+        name: String,
+        /// The `Backup`.
+        backup: String,
+    },
+    /// Give a database its members, their size and storage: the API opens it into the edit of
+    /// the database's object.
+    ReshapeDatabase(ReshapeDatabaseForm),
+    /// Give a MongoDB 8 of the Percona Operator per-thread caches (`GLIBC_TUNABLES`): the API
+    /// opens it into the edit of the database's object.
+    #[serde(rename_all = "camelCase")]
+    AddPerThreadCaches {
+        /// The database's resource.
+        resource: ResourceRef,
+        /// The database's name.
+        name: String,
+    },
+    /// Add a bucket to an object storage: the API opens it into the `create` of a `Bucket` its
+    /// services' user may use.
+    #[serde(rename_all = "camelCase")]
+    CreateBucket {
+        /// The `Seaweed`.
+        store: String,
+        /// The S3 bucket name.
+        bucket: String,
+    },
+    /// Delete a bucket and its contents: the API opens it into the delete of the `Bucket`.
+    #[serde(rename_all = "camelCase")]
+    DeleteBucket {
+        /// The `Bucket`'s name.
+        name: String,
+    },
+    /// Grow an object storage's volume servers' disks, and the volumes to fill them: the API
+    /// opens it into the edit of the `Seaweed`.
+    #[serde(rename_all = "camelCase")]
+    GrowObjectStorage {
+        /// The `Seaweed`.
+        store: String,
+        /// The disk of each volume server, a quantity such as `20Gi`; it only grows.
+        storage: String,
+    },
     /// Show the project's error pages on every hostname of an Ingress, or stop.
     ErrorPages(ErrorPagesChange),
     /// Show the maintenance page on a hostname instead of its workload, or stop.
@@ -753,6 +824,15 @@ impl Change {
             | Self::StopVolumeBackups { .. }
             | Self::BackUpVolumeNow { .. }
             | Self::RestoreVolume(_)
+            | Self::DatabaseBackups(_)
+            | Self::TurnOffDatabaseBackups { .. }
+            | Self::BackUpDatabaseNow { .. }
+            | Self::RemoveDatabaseBackup { .. }
+            | Self::ReshapeDatabase(_)
+            | Self::AddPerThreadCaches { .. }
+            | Self::CreateBucket { .. }
+            | Self::DeleteBucket { .. }
+            | Self::GrowObjectStorage { .. }
             | Self::ErrorPages(_)
             | Self::Maintenance(_)
             | Self::Certificate(_)
@@ -868,6 +948,15 @@ impl Change {
             | Self::StopVolumeBackups { .. }
             | Self::BackUpVolumeNow { .. }
             | Self::RestoreVolume(_)
+            | Self::DatabaseBackups(_)
+            | Self::TurnOffDatabaseBackups { .. }
+            | Self::BackUpDatabaseNow { .. }
+            | Self::RemoveDatabaseBackup { .. }
+            | Self::ReshapeDatabase(_)
+            | Self::AddPerThreadCaches { .. }
+            | Self::CreateBucket { .. }
+            | Self::DeleteBucket { .. }
+            | Self::GrowObjectStorage { .. }
             | Self::ErrorPages(_)
             | Self::Maintenance(_)
             | Self::Certificate(_)

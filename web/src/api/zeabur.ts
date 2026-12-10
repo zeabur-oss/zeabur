@@ -1001,6 +1001,78 @@ export type VolumeRestoreForm = {
 }
 
 /**
+ * A namespaced resource, as a request path names it.
+ */
+export type ResourceRef = {
+  /** The API group; empty for the core group. */
+  group?: string
+  /** The resource (plural). */
+  resource: string
+  /** The version. */
+  version: string
+}
+
+/**
+ * A [`Change::DatabaseBackups`](crate::Change::DatabaseBackups): backups of a database to an S3
+ * bucket, on a schedule.
+ */
+export type DatabaseBackupsForm = {
+  /** The bucket. */
+  bucket: string
+  /** The bucket's endpoint: an `http` or `https` URL. */
+  endpoint: string
+  /**
+   * How many days of backups to keep.
+   * @minimum 1
+   * @maximum 365
+   */
+  keepDays: number
+  keys?: BackupKeys | null
+  /** The database's name. */
+  name: string
+  /**
+   * The folder in the bucket; the database's name when empty. MySQL ignores it: MOCO writes to
+   * `moco/<namespace>/<name>`.
+   */
+  path?: string
+  /** The bucket's region; `us-east-1` when empty, or the region the keys Secret holds. */
+  region?: string
+  /** The database's resource. */
+  resource: ResourceRef
+  /** When the backups run. */
+  time: BackupTime
+}
+
+/**
+ * What each member asks for and may use; absent leaves it as it is.
+ * @nullable
+ */
+export type ReshapeDatabaseFormResources = { [key: string]: unknown } | null
+
+/**
+ * A [`Change::ReshapeDatabase`](crate::Change::ReshapeDatabase): the members of a database, the
+ * size of each, and its storage.
+ */
+export type ReshapeDatabaseForm = {
+  /**
+   * How many members it runs.
+   * @minimum 1
+   */
+  members: number
+  /** The database's name. */
+  name: string
+  /** The database's resource. */
+  resource: ResourceRef
+  /**
+   * What each member asks for and may use; absent leaves it as it is.
+   * @nullable
+   */
+  resources?: ReshapeDatabaseFormResources
+  /** Each member's storage, a quantity such as `10Gi`; it only grows. Dragonfly keeps its own. */
+  storage: string
+}
+
+/**
  * A [`Change::ErrorPages`].
  */
 export type ErrorPagesChange = {
@@ -1073,18 +1145,6 @@ export type PublicPortChange = {
   service: string
   /** The workload. */
   workload: WorkloadRef
-}
-
-/**
- * A namespaced resource, as a request path names it.
- */
-export type ResourceRef = {
-  /** The API group; empty for the core group. */
-  group?: string
-  /** The resource (plural). */
-  resource: string
-  /** The version. */
-  version: string
 }
 
 /**
@@ -1809,6 +1869,61 @@ export type Change =
   | (VolumeRestoreForm & {
       op: "restoreVolume"
     })
+  | (DatabaseBackupsForm & {
+      op: "databaseBackups"
+    })
+  | {
+      /** The database's name. */
+      name: string
+      op: "turnOffDatabaseBackups"
+      /** The database's resource. */
+      resource: ResourceRef
+    }
+  | {
+      /** The database's name. */
+      name: string
+      op: "backUpDatabaseNow"
+      /** The database's resource. */
+      resource: ResourceRef
+    }
+  | {
+      /** The `Backup`. */
+      backup: string
+      /** The database's name. */
+      name: string
+      op: "removeDatabaseBackup"
+      /** The database's resource. */
+      resource: ResourceRef
+    }
+  | (ReshapeDatabaseForm & {
+      op: "reshapeDatabase"
+    })
+  | {
+      /** The database's name. */
+      name: string
+      op: "addPerThreadCaches"
+      /** The database's resource. */
+      resource: ResourceRef
+    }
+  | {
+      /** The S3 bucket name. */
+      bucket: string
+      op: "createBucket"
+      /** The `Seaweed`. */
+      store: string
+    }
+  | {
+      /** The `Bucket`'s name. */
+      name: string
+      op: "deleteBucket"
+    }
+  | {
+      op: "growObjectStorage"
+      /** The disk of each volume server, a quantity such as `20Gi`; it only grows. */
+      storage: string
+      /** The `Seaweed`. */
+      store: string
+    }
   | (ErrorPagesChange & {
       op: "errorPages"
     })

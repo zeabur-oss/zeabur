@@ -192,7 +192,9 @@ fn weigh_one(change: &Change, ready: &ReadyPods) -> Weight {
         | Change::DeleteProject
         | Change::ForceDeleteProject
         | Change::DisallowNamespace { .. }
-        | Change::StopVolumeBackups { .. } => high(RiskReason::Deletes),
+        | Change::StopVolumeBackups { .. }
+        | Change::RemoveDatabaseBackup { .. }
+        | Change::DeleteBucket { .. } => high(RiskReason::Deletes),
         Change::Env { .. }
         | Change::Data { .. }
         | Change::AddDomain(_)
@@ -209,6 +211,13 @@ fn weigh_one(change: &Change, ready: &ReadyPods) -> Weight {
         | Change::BuildOptionsForm(_)
         | Change::BackUpVolume(_)
         | Change::BackUpVolumeNow { .. }
+        | Change::DatabaseBackups(_)
+        | Change::TurnOffDatabaseBackups { .. }
+        | Change::BackUpDatabaseNow { .. }
+        | Change::ReshapeDatabase(_)
+        | Change::AddPerThreadCaches { .. }
+        | Change::CreateBucket { .. }
+        | Change::GrowObjectStorage { .. }
         | Change::ErrorPages(_)
         | Change::Maintenance(_)
         | Change::Certificate(_)

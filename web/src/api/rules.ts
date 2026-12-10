@@ -79,6 +79,10 @@ export const rules = {
   "ClusterNameChange.name": {
     maxLength: 63,
   },
+  "DatabaseBackupsForm.keepDays": {
+    minimum: 1,
+    maximum: 365,
+  },
   DatabaseName: {
     maxLength: 30,
     pattern: "^[a-z]([-a-z0-9]*[a-z0-9])?$",
@@ -156,6 +160,9 @@ export const rules = {
   "PublicPortChange.external": {
     minimum: 1,
     maximum: 65535,
+  },
+  "ReshapeDatabaseForm.members": {
+    minimum: 1,
   },
   "S3DestinationFields.bucket": {
     pattern: "^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$",

@@ -67,11 +67,11 @@ const fn later(time: BackupTime, minutes: u32) -> BackupTime {
     }
 }
 
-fn refused(detail: String) -> ApiError {
+pub(super) fn refused(detail: String) -> ApiError {
     ApiError::from(Problem::new(Kind::Invalid, detail))
 }
 
-fn internal(what: &str, error: &serde_json::Error) -> ApiError {
+pub(super) fn internal(what: &str, error: &serde_json::Error) -> ApiError {
     ApiError::from(Problem::new(
         Kind::Internal,
         format!("Zeabur could not write the {what}: {error}"),
@@ -79,7 +79,7 @@ fn internal(what: &str, error: &serde_json::Error) -> ApiError {
 }
 
 /// A `create` of `object`, a `what`.
-fn created(object: &impl Serialize, what: &str) -> Result<Change, ApiError> {
+pub(super) fn created(object: &impl Serialize, what: &str) -> Result<Change, ApiError> {
     serde_json::to_value(object)
         .map(|object| Change::Create {
             object,
@@ -337,7 +337,7 @@ pub(crate) fn open(project: &str, form: &VolumeBackupForm) -> Result<Vec<Change>
 }
 
 /// A `404`: `project` has no `what` that the person can see.
-fn missing(project: &str, what: &str) -> ApiError {
+pub(super) fn missing(project: &str, what: &str) -> ApiError {
     ApiError::from(Problem::new(
         Kind::NotFound,
         format!("Project {project} has no {what}, or you cannot see it."),
@@ -394,7 +394,7 @@ pub(crate) async fn open_stop(
 }
 
 /// `<claim>-<UTC time to the second>`.
-fn backup_name(claim: &str, now: Timestamp) -> String {
+pub(super) fn backup_name(claim: &str, now: Timestamp) -> String {
     format!("{claim}-{}", now.strftime("%Y%m%d-%H%M%S"))
 }
 

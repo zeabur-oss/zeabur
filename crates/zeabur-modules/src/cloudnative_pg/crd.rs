@@ -236,6 +236,7 @@ impl ConditionStatus {
     plural = "scheduledbackups",
     namespaced
 )]
+#[serde(rename_all = "camelCase")]
 pub struct ScheduledBackupSpec {
     /// A six-field cron expression whose first field is seconds.
     pub schedule: String,
@@ -244,6 +245,22 @@ pub struct ScheduledBackupSpec {
     /// Whether it is paused.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub suspend: Option<bool>,
+    /// What owns the backups it takes: `self`, `cluster` or `none`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub backup_owner_reference: Option<String>,
+    /// How it backs up, such as `plugin`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub method: Option<String>,
+    /// The plugin that backs up.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plugin_configuration: Option<PluginConfiguration>,
+}
+
+/// The plugin a backup goes through.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+pub struct PluginConfiguration {
+    /// The plugin's name.
+    pub name: String,
 }
 
 /// `Backup`: one base backup of a `Cluster`.
@@ -256,9 +273,16 @@ pub struct ScheduledBackupSpec {
     namespaced,
     status = "BackupStatus"
 )]
+#[serde(rename_all = "camelCase")]
 pub struct BackupSpec {
     /// The `Cluster` it backs up.
     pub cluster: LocalObjectReference,
+    /// How it backs up, such as `plugin`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub method: Option<String>,
+    /// The plugin that backs up.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plugin_configuration: Option<PluginConfiguration>,
 }
 
 /// A `Backup`'s status.
@@ -334,6 +358,36 @@ pub struct ObjectStoreSpec {
     /// How long backups stay, such as `30d`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub retention_policy: Option<String>,
+    /// The plugin's sidecar in each instance.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub instance_sidecar_configuration: Option<SidecarConfiguration>,
+}
+
+/// The Barman Cloud sidecar of each instance.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+pub struct SidecarConfiguration {
+    /// What it asks for and may use.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resources: Option<Resources>,
+}
+
+/// CPU and memory, as quantities by resource name.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize, Serialize, JsonSchema)]
+pub struct Resources {
+    /// What it asks for.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub requests: BTreeMap<String, String>,
+    /// What it may use.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub limits: BTreeMap<String, String>,
+}
+
+/// How a backup or the archive compresses its files.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+pub struct Compression {
+    /// `snappy`, `gzip` and others.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub compression: Option<String>,
 }
 
 /// An `ObjectStore`'s bucket and how to reach it.
@@ -356,15 +410,27 @@ pub struct Configuration {
         skip_serializing_if = "Option::is_none"
     )]
     pub s3_credentials: Option<S3Credentials>,
+    /// How the write-ahead log is archived.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wal: Option<Compression>,
+    /// How base backups are written.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub data: Option<Compression>,
 }
 
 /// An `ObjectStore`'s S3 access key.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct S3Credentials {
+    /// The Secret key with the access key ID.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub access_key_id: Option<SecretKeySelector>,
     /// The Secret key with the secret access key.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub secret_access_key: Option<SecretKeySelector>,
+    /// The Secret key with the region.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub region: Option<SecretKeySelector>,
 }
 
 /// A key of a Secret of the same namespace.

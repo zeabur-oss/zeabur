@@ -7,7 +7,8 @@ use zeabur_plan::{Change, PlanNote, PlanRequest};
 
 use crate::error::ApiError;
 use crate::projects::{
-    build_options, private_address, project_isolation, volume_backups, volume_restores,
+    build_options, database_forms, object_storage_forms, private_address, project_isolation,
+    volume_backups, volume_restores,
 };
 
 /// A request with its forms opened, and what they note.
@@ -28,6 +29,15 @@ const fn is_form(change: &Change) -> bool {
             | Change::StopVolumeBackups { .. }
             | Change::BackUpVolumeNow { .. }
             | Change::RestoreVolume(_)
+            | Change::DatabaseBackups(_)
+            | Change::TurnOffDatabaseBackups { .. }
+            | Change::BackUpDatabaseNow { .. }
+            | Change::RemoveDatabaseBackup { .. }
+            | Change::ReshapeDatabase(_)
+            | Change::AddPerThreadCaches { .. }
+            | Change::CreateBucket { .. }
+            | Change::DeleteBucket { .. }
+            | Change::GrowObjectStorage { .. }
     )
 }
 
@@ -76,6 +86,48 @@ pub(crate) async fn open(
             }
             Change::RestoreVolume(form) => {
                 changes.extend(volume_restores::open(cluster, project, &form, now).await?);
+            }
+            Change::DatabaseBackups(form) => {
+                changes.extend(database_forms::open_backups(cluster, project, &form).await?);
+            }
+            Change::TurnOffDatabaseBackups { resource, name } => {
+                changes.extend(
+                    database_forms::open_turn_off(cluster, project, &resource, &name).await?,
+                );
+            }
+            Change::BackUpDatabaseNow { resource, name } => {
+                changes
+                    .push(database_forms::open_now(cluster, project, &resource, &name, now).await?);
+            }
+            Change::RemoveDatabaseBackup {
+                resource,
+                name,
+                backup,
+            } => {
+                changes.push(
+                    database_forms::open_remove(cluster, project, &resource, &name, &backup)
+                        .await?,
+                );
+            }
+            Change::ReshapeDatabase(form) => {
+                changes.extend(database_forms::open_reshape(cluster, project, &form).await?);
+            }
+            Change::AddPerThreadCaches { resource, name } => {
+                changes.extend(
+                    database_forms::open_per_thread_caches(cluster, project, &resource, &name)
+                        .await?,
+                );
+            }
+            Change::CreateBucket { store, bucket } => {
+                changes.push(object_storage_forms::create_bucket(&store, &bucket)?);
+            }
+            Change::DeleteBucket { name } => {
+                changes.push(object_storage_forms::delete_bucket(&name));
+            }
+            Change::GrowObjectStorage { store, storage } => {
+                changes.extend(
+                    object_storage_forms::open_grow(cluster, project, &store, &storage).await?,
+                );
             }
             other => changes.push(other),
         }

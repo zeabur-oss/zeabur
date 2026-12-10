@@ -64,8 +64,9 @@ pub use checks::{AccessMode, ProbeHandler, ProbeRequest, ResourceRef, VolumeRequ
 pub use create::{ServedKind, create_order, created_object, resolve};
 pub use delete::{MONGODB_CLAIMS_FINALIZER, data_claims};
 pub use forms::{
-    BackupKeys, BackupTime, BackupUser, BuildOptionsForm, PlanNote, PrivateAddressForm,
-    RestoreTarget, VolumeBackupForm, VolumeRestoreForm,
+    BackupKeys, BackupTime, BackupUser, BuildOptionsForm, DatabaseBackupsForm, MemberResources,
+    PlanNote, PrivateAddressForm, ReshapeDatabaseForm, RestoreTarget, VolumeBackupForm,
+    VolumeRestoreForm,
 };
 pub use image_service::{
     HostPort, IMAGE_PATTERN, ImageServiceChange, RegistryLogin, ServiceVariable, ServiceVolume,

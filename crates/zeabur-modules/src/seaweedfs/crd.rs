@@ -181,6 +181,18 @@ pub struct BucketSpec {
     /// What happens to the contents when the object goes; `Retain` when absent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reclaim_policy: Option<ReclaimPolicy>,
+    /// The users that may use it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub access: Vec<BucketAccess>,
+}
+
+/// A user's access to a bucket.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+pub struct BucketAccess {
+    /// The IAM user.
+    pub user: String,
+    /// What it may do: `Read`, `Write`, `List`, `Tagging` or `Admin`.
+    pub actions: Vec<String>,
 }
 
 /// What happens in `SeaweedFS` to what an object stands for, a bucket and its contents or a key,

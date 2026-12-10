@@ -2,10 +2,12 @@
 //! turns it into the changes the planner makes writes of, before it plans. The planner refuses
 //! these changes. The notes are what the changes do not say themselves; the plan returns them.
 
+use k8s_openapi::api::core::v1::ResourceRequirements;
 use serde::{Deserialize, Serialize};
 use zeabur_model::WorkloadRef;
 
 use crate::change::NameValue;
+use crate::checks::ResourceRef;
 
 /// A note of a plan. An open set.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -180,3 +182,63 @@ pub enum RestoreTarget {
         workload: WorkloadRef,
     },
 }
+
+/// A [`Change::DatabaseBackups`](crate::Change::DatabaseBackups): backups of a database to an S3
+/// bucket, on a schedule.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "camelCase")]
+pub struct DatabaseBackupsForm {
+    /// The database's resource.
+    pub resource: ResourceRef,
+    /// The database's name.
+    pub name: String,
+    /// The bucket's endpoint: an `http` or `https` URL.
+    pub endpoint: String,
+    /// The bucket.
+    pub bucket: String,
+    /// The folder in the bucket; the database's name when empty. MySQL ignores it: MOCO writes to
+    /// `moco/<namespace>/<name>`.
+    #[serde(default)]
+    pub path: String,
+    /// The bucket's region; `us-east-1` when empty, or the region the keys Secret holds.
+    #[serde(default)]
+    pub region: String,
+    /// The bucket's keys; absent keeps the keys of the database's keys Secret.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub keys: Option<BackupKeys>,
+    /// When the backups run.
+    pub time: BackupTime,
+    /// How many days of backups to keep.
+    #[cfg_attr(feature = "openapi", schema(minimum = 1, maximum = 365))]
+    pub keep_days: u32,
+}
+
+/// A [`Change::ReshapeDatabase`](crate::Change::ReshapeDatabase): the members of a database, the
+/// size of each, and its storage.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "camelCase")]
+pub struct ReshapeDatabaseForm {
+    /// The database's resource.
+    pub resource: ResourceRef,
+    /// The database's name.
+    pub name: String,
+    /// How many members it runs.
+    #[cfg_attr(feature = "openapi", schema(minimum = 1))]
+    pub members: i64,
+    /// What each member asks for and may use; absent leaves it as it is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(value_type = Option<Object>))]
+    pub resources: Option<MemberResources>,
+    /// Each member's storage, a quantity such as `10Gi`; it only grows. Dragonfly keeps its own.
+    pub storage: String,
+}
+
+/// A container's `resources`.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct MemberResources(pub ResourceRequirements);
+
+// Quantities compare as their text, which is an equivalence.
+impl Eq for MemberResources {}

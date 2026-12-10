@@ -1,0 +1,365 @@
+//! What backing a database up to an S3 bucket needs of every engine.
+//!
+//! The names Zeabur gives the objects, the time as cron, the keys Secret's keys, and the form as
+//! the backups are now. Each engine's objects are in its own module's `writes`.
+
+use crate::backups::Schedule;
+use crate::databases::{Database, Engine};
+use crate::percona_mongodb;
+
+/// The most days of backups a database keeps.
+pub const MAX_KEEP_DAYS: u32 = 365;
+
+/// The days of backups a database keeps when its backups do not say.
+pub const DEFAULT_KEEP_DAYS: u32 = 7;
+
+/// The names Zeabur gives what backs a database up.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Names {
+    /// The keys Secret.
+    pub secret: String,
+    /// Where the backups go: an `ObjectStore` or a `BackupPolicy`.
+    pub store: String,
+    /// The schedule.
+    pub schedule: String,
+    /// MOCO's backup Jobs' ServiceAccount.
+    pub account: String,
+}
+
+impl Names {
+    /// The names for the database `name`.
+    #[must_use]
+    pub fn of(name: &str) -> Self {
+        Self {
+            secret: format!("{name}-backups-s3"),
+            store: format!("{name}-backups"),
+            schedule: format!("{name}-scheduled"),
+            account: format!("{name}-backup"),
+        }
+    }
+}
+
+/// When a backup runs, in UTC.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Time {
+    /// Once a week on `day`, else every day.
+    pub weekly: bool,
+    /// The day of the week, 0 for Sunday.
+    pub day: u32,
+    /// The minute of the day.
+    pub minute: u32,
+}
+
+/// 03:00 every day.
+pub const DEFAULT_TIME: Time = Time {
+    weekly: false,
+    day: 0,
+    minute: 3 * 60,
+};
+
+impl Time {
+    /// The time as five cron fields, or six with a first field of seconds.
+    #[must_use]
+    pub fn cron(self, seconds: bool) -> String {
+        let day = if self.weekly {
+            self.day.to_string()
+        } else {
+            "*".to_owned()
+        };
+        let fields = format!("{} {} * * {day}", self.minute % 60, self.minute / 60);
+        if seconds {
+            format!("0 {fields}")
+        } else {
+            fields
+        }
+    }
+
+    /// The time of a cron expression of the shape [`Time::cron`] writes; none for another shape.
+    #[must_use]
+    pub fn of_cron(cron: &str) -> Option<Self> {
+        let mut fields: Vec<&str> = cron.split_whitespace().collect();
+        if fields.len() == 6 && fields.first() == Some(&"0") {
+            fields.remove(0);
+        }
+        let [minute, hour, "*", "*", day] = fields.as_slice() else {
+            return None;
+        };
+        let minute = field(minute, 59)?;
+        let hour = field(hour, 23)?;
+        let weekly = *day != "*";
+        let day = if weekly { field(day, 7)? } else { 0 };
+        Some(Self {
+            weekly,
+            day: day % 7,
+            minute: hour * 60 + minute,
+        })
+    }
+}
+
+/// One or two digits no greater than `max`.
+fn field(text: &str, max: u32) -> Option<u32> {
+    digits(text)
+        .filter(|_| text.len() <= 2)
+        .filter(|n| *n <= max)
+}
+
+fn digits(text: &str) -> Option<u32> {
+    if text.is_empty() || !text.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    text.parse().ok()
+}
+
+/// Where and when a database's backups go.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Target {
+    /// The bucket's endpoint.
+    pub endpoint: String,
+    /// The bucket.
+    pub bucket: String,
+    /// The folder in the bucket; the database's name when empty.
+    pub path: String,
+    /// The region; empty for the default.
+    pub region: String,
+    /// The access key ID; empty keeps the keys Secret's.
+    pub access_key: String,
+    /// The secret access key; empty keeps the keys Secret's.
+    pub secret_key: String,
+    /// The S3 destination whose keys the Secret gets instead.
+    pub destination: Option<String>,
+    /// When backups run.
+    pub time: Time,
+    /// How many days of backups stay.
+    pub keep_days: u32,
+}
+
+impl Target {
+    /// The folder of the backups of the database `name`.
+    #[must_use]
+    pub fn folder(&self, name: &str) -> String {
+        let folder = self.path.trim().trim_matches('/');
+        if folder.is_empty() {
+            name.to_owned()
+        } else {
+            folder.to_owned()
+        }
+    }
+
+    /// The keys Secret exists and the target names no other keys, so the Secret stays.
+    #[must_use]
+    pub fn keeps_keys(&self, keys_exist: bool) -> bool {
+        keys_exist
+            && self.destination.is_none()
+            && self.access_key.trim().is_empty()
+            && self.secret_key.trim().is_empty()
+    }
+
+    /// The target names typed keys and one of them is empty.
+    #[must_use]
+    pub fn needs_keys(&self) -> bool {
+        self.destination.is_none()
+            && (self.access_key.trim().is_empty() || self.secret_key.trim().is_empty())
+    }
+}
+
+/// The bucket and folder of `s3://bucket/folder`.
+#[must_use]
+pub fn split_destination(destination: Option<&str>) -> (String, String) {
+    let path = destination.unwrap_or_default();
+    let path = path.strip_prefix("s3://").unwrap_or(path);
+    match path.split_once('/') {
+        Some((bucket, folder)) => (bucket.to_owned(), folder.to_owned()),
+        None => (path.to_owned(), String::new()),
+    }
+}
+
+/// Whole days in a duration such as `7d` or `168h`.
+#[must_use]
+pub fn days_of(duration: &str) -> Option<u32> {
+    if let Some(days) = duration.strip_suffix('d').and_then(digits) {
+        return Some(days);
+    }
+    duration
+        .strip_suffix('h')
+        .and_then(digits)
+        .filter(|hours| hours % 24 == 0)
+        .map(|hours| hours / 24)
+}
+
+/// The days MongoDB's `runs` backups cover. The most days, weekly, round up to one more week,
+/// which reads back as those days.
+const fn mongo_days(runs: u32, weekly: bool) -> u32 {
+    if !weekly {
+        return runs;
+    }
+    let days = runs.saturating_mul(7);
+    if days.saturating_sub(7) < MAX_KEEP_DAYS && days > MAX_KEEP_DAYS {
+        MAX_KEEP_DAYS
+    } else {
+        days
+    }
+}
+
+/// The name of the object Zeabur keeps the destination in, as [`crate::databases::Store::name`]
+/// says it; none for an engine Zeabur does not back up.
+#[must_use]
+pub fn store_name(database: &Database) -> Option<String> {
+    let names = Names::of(&database.name);
+    match database.engine {
+        Engine::Postgresql | Engine::Mysql => Some(names.store),
+        Engine::Mongodb => Some("backups".to_owned()),
+        Engine::Mariadb => Some(names.schedule),
+        Engine::Dragonfly => None,
+    }
+}
+
+/// The schedule Zeabur set up, by its name after the namespace.
+#[must_use]
+pub fn own_schedule(database: &Database) -> Option<&Schedule> {
+    let names = Names::of(&database.name);
+    let name = match database.engine {
+        Engine::Postgresql | Engine::Mariadb => names.schedule,
+        Engine::Mongodb => format!("{}/scheduled", database.name),
+        Engine::Mysql => names.store,
+        Engine::Dragonfly => return None,
+    };
+    let suffix = format!("/{name}");
+    database
+        .backups
+        .schedules
+        .iter()
+        .find(|s| s.name.ends_with(&suffix))
+}
+
+/// The database's backups are the ones Zeabur set up, so the form can change them.
+#[must_use]
+pub fn own_backups(database: &Database) -> bool {
+    database.backups.store.as_ref().is_some_and(|store| {
+        Some(&store.name) == store_name(database).as_ref()
+            && store.secret_name.as_deref() == Some(Names::of(&database.name).secret.as_str())
+    })
+}
+
+/// The form as the database's backups are, with no keys.
+#[must_use]
+pub fn current_target(database: &Database) -> Target {
+    let store = database.backups.store.as_ref();
+    let (bucket, folder) = split_destination(store.and_then(|s| s.destination.as_deref()));
+    let task = if database.engine == Engine::Mongodb {
+        percona_mongodb::writes::scheduled_task(&database.object)
+    } else {
+        None
+    };
+    let cron = task
+        .as_ref()
+        .and_then(|t| t.schedule.clone())
+        .or_else(|| own_schedule(database).map(|s| s.cron.clone()))
+        .unwrap_or_default();
+    let time = Time::of_cron(&cron).unwrap_or(DEFAULT_TIME);
+    let days = task.as_ref().map_or_else(
+        || store.and_then(|s| s.retention.as_deref()).and_then(days_of),
+        |task| task.count.map(|runs| mongo_days(runs, time.weekly)),
+    );
+    Target {
+        endpoint: store.and_then(|s| s.endpoint.clone()).unwrap_or_default(),
+        bucket,
+        path: if database.engine == Engine::Mysql {
+            String::new()
+        } else {
+            folder
+        },
+        region: store.and_then(|s| s.region.clone()).unwrap_or_default(),
+        access_key: String::new(),
+        secret_key: String::new(),
+        destination: None,
+        time,
+        keep_days: days.filter(|d| *d != 0).unwrap_or(DEFAULT_KEEP_DAYS),
+    }
+}
+
+/// The keys of a database's keys Secret.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SecretKeys {
+    /// The access key ID's.
+    pub access_key_id: &'static str,
+    /// The secret access key's.
+    pub secret_access_key: &'static str,
+    /// The region's, where the Secret holds it.
+    pub region: Option<&'static str>,
+}
+
+const AWS_ACCESS_KEY_ID: &str = "AWS_ACCESS_KEY_ID";
+const AWS_SECRET_ACCESS_KEY: &str = "AWS_SECRET_ACCESS_KEY";
+
+/// The keys Secret's keys of `engine`; none for an engine Zeabur does not back up.
+#[must_use]
+pub const fn secret_keys(engine: Engine) -> Option<SecretKeys> {
+    match engine {
+        Engine::Postgresql => Some(SecretKeys {
+            access_key_id: "ACCESS_KEY_ID",
+            secret_access_key: "ACCESS_SECRET_KEY",
+            region: Some("REGION"),
+        }),
+        Engine::Mongodb => Some(SecretKeys {
+            access_key_id: AWS_ACCESS_KEY_ID,
+            secret_access_key: AWS_SECRET_ACCESS_KEY,
+            region: None,
+        }),
+        Engine::Mysql | Engine::Mariadb => Some(SecretKeys {
+            access_key_id: AWS_ACCESS_KEY_ID,
+            secret_access_key: AWS_SECRET_ACCESS_KEY,
+            region: Some("AWS_REGION"),
+        }),
+        Engine::Dragonfly => None,
+    }
+}
+
+/// Engines whose region only the keys Secret holds.
+#[must_use]
+pub const fn region_in_secret(engine: Engine) -> bool {
+    matches!(engine, Engine::Postgresql | Engine::Mysql)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_time_is_cron_and_reads_back() {
+        assert_eq!(DEFAULT_TIME.cron(true), "0 0 3 * * *");
+        let weekly = Time {
+            weekly: true,
+            ..DEFAULT_TIME
+        };
+        assert_eq!(weekly.cron(false), "0 3 * * 0");
+        assert_eq!(Time::of_cron("0 0 3 * * 0"), Some(weekly));
+        assert_eq!(Time::of_cron("0 3 * * 7"), Some(weekly));
+        assert_eq!(Time::of_cron("*/30 * * * *"), None);
+        assert_eq!(Time::of_cron("0 0 0 * * *").map(|t| t.minute), Some(0));
+        assert_eq!(Time::of_cron("0 0 * * * *"), None);
+    }
+
+    #[test]
+    fn days_read_from_days_or_whole_days_of_hours() {
+        assert_eq!(days_of("7d"), Some(7));
+        assert_eq!(days_of("72h"), Some(3));
+        assert_eq!(days_of("5h"), None);
+        assert_eq!(days_of("2"), None);
+    }
+
+    #[test]
+    fn weekly_runs_kept_a_year_read_as_a_year() {
+        assert_eq!(mongo_days(53, true), MAX_KEEP_DAYS);
+        assert_eq!(mongo_days(5, true), 35);
+        assert_eq!(mongo_days(90, false), 90);
+    }
+
+    #[test]
+    fn a_destination_splits_at_its_first_slash() {
+        assert_eq!(
+            split_destination(Some("s3://backups/moco/shop/db")),
+            ("backups".to_owned(), "moco/shop/db".to_owned())
+        );
+        assert_eq!(split_destination(None), (String::new(), String::new()));
+    }
+}
