@@ -1704,6 +1704,28 @@ impl Cluster for MemoryCluster {
                 }
                 current => current,
             };
+            // A patch or an apply that names a `resourceVersion` requires the object to be at it.
+            if let (
+                WriteBody::MergePatch(body)
+                | WriteBody::Apply(body)
+                | WriteBody::ApplyAs { object: body, .. },
+                Some(_),
+            ) = (&request.body, &current)
+                && let Some(wanted) = body
+                    .pointer("/metadata/resourceVersion")
+                    .and_then(Value::as_str)
+                && Some(wanted) != version.as_deref()
+            {
+                return Err(ClusterError::Status(Status::new(
+                    409,
+                    "Conflict",
+                    format!(
+                        "Operation cannot be fulfilled on {} \"{}\": the object has been \
+                         modified; please apply your changes to the latest version and try again",
+                        target.plural, target.name
+                    ),
+                )));
+            }
             let taken = match (&request.body, &current) {
                 (WriteBody::Apply(body), Some(current)) => {
                     owned_elsewhere(current, body, crate::port::FIELD_MANAGER)

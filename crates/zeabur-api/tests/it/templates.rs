@@ -576,6 +576,55 @@ mod tests {
         planned
     }
 
+    /// An upgrade gives a generated key the Secret lacks a value once: a second apply of the
+    /// same reviewed upgrade is refused and keeps the value.
+    #[tokio::test]
+    async fn an_upgrade_fills_a_missing_generated_key_once() {
+        let cluster = cluster();
+        serve_cloudnative_pg(&cluster);
+        let app = TestApi::new(&cluster).with_settings(settings()).router();
+        plan_and_apply(&app, &miniflux()).await;
+        let secret = ObjectTarget {
+            api_version: "v1".to_owned(),
+            kind: "Secret".to_owned(),
+            plural: "secrets".to_owned(),
+            namespace: "shop".to_owned(),
+            name: "miniflux-secrets".to_owned(),
+        };
+        cluster
+            .write(&WriteRequest {
+                target: secret,
+                body: WriteBody::MergePatch(json!({"data": {"admin-password": null}})),
+                dry_run: false,
+            })
+            .await
+            .unwrap();
+        let password = || {
+            cluster
+                .inspect(|s| {
+                    s.secret_values
+                        .get("shop/miniflux-secrets")
+                        .and_then(|v| v.get("admin-password"))
+                        .cloned()
+                })
+                .unwrap()
+        };
+        assert_eq!(password(), None);
+        let request = upgrade(&[]);
+        let planned = plan_and_apply(&app, &request).await;
+        let filled = password();
+        assert!(filled.is_some());
+        let (status, problem) = send(
+            &app,
+            "POST",
+            "/api/v1/projects/shop/apply",
+            Some(&apply_body(&request["changes"], &planned)),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CONFLICT, "{problem}");
+        assert_eq!(password(), filled);
+    }
+
     /// A field the person changed after the install is theirs: the upgrade names it, keeps it,
     /// and gives it the template's value only when the person takes it.
     #[tokio::test]

@@ -194,13 +194,22 @@ async fn plan_object(
 
 /// The merge patch of a generated Secret that exists. Its create recorded the generated values
 /// as `zeabur-catalog`'s, so an apply that leaves them out would remove them; the patch sets the
-/// labels, the annotations and the missing keys, and removes nothing.
+/// labels, the annotations and the missing keys, and removes nothing. A patch that fills in keys
+/// names the `resourceVersion` read, so a second apply of it, or one after another write, is
+/// refused instead of giving a key another value.
 fn patched_secret(
     target: ObjectTarget,
     found: Option<DynamicObject>,
-    body: Value,
+    mut body: Value,
     fills: Vec<Fill>,
 ) -> PlannedObject {
+    let resource_version = found.and_then(|f| f.metadata.resource_version);
+    if !fills.is_empty()
+        && let Some(version) = &resource_version
+        && let Some(metadata) = body.get_mut("metadata").and_then(Value::as_object_mut)
+    {
+        metadata.insert("resourceVersion".to_owned(), json!(version));
+    }
     PlannedObject {
         target: Target {
             api_version: target.api_version,
@@ -214,7 +223,7 @@ fn patched_secret(
         after_yaml: None,
         changes: Vec::new(),
         owners: Vec::new(),
-        resource_version: found.and_then(|f| f.metadata.resource_version),
+        resource_version,
         write: Write::MergePatch { body: body.clone() },
         change: None,
         warnings: Vec::new(),

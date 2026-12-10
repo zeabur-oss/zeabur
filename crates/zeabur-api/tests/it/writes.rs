@@ -212,10 +212,15 @@ mod tests {
         let created: Vec<&Value> = writes
             .iter()
             .map(|w| {
-                let WriteBody::Create(body) = &w.body else {
+                // The page server is a template, so its objects are created as `zeabur-catalog`.
+                let WriteBody::CreateAs {
+                    field_manager: "zeabur-catalog",
+                    object,
+                } = &w.body
+                else {
                     panic!("not a creation: {:?}", w.body);
                 };
-                body
+                object
             })
             .collect();
         let named = |kind: &str, name: &str| {
