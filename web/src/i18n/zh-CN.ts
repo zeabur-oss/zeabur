@@ -3119,8 +3119,7 @@ export const zhCN: Messages = {
   "s3.keyShow": "密钥",
   "s3.keyHide": "隐藏",
   "s3.revokeKey": (name) => `撤销访问密钥 ${name}`,
-  "s3.keyRetained":
-    "这把密钥的对象删除后，密钥仍会留在对象存储（reclaimPolicy: Retain），所以不能在这里撤销。",
+  "s3.keyOutside": "这把密钥不是在 Zeabur 创建的，这里不会显示它的权限，也不能在这里撤销。",
   "s3.revokeNote": "使用这把密钥的应用会立即无法访问。撤销后无法恢复，只能另建一把。",
   "s3.planKey": (key, store) => `在 ${store} 中创建访问密钥 ${key}`,
   "s3.field.keyName": "名称",
@@ -3131,6 +3130,7 @@ export const zhCN: Messages = {
   "s3.key.empty": "请输入名称。",
   "s3.key.invalid":
     "使用小写字母、数字和连字符，开头和结尾必须是字母或数字，加上对象存储名称后不能太长。",
+  "s3.key.reserved": "app 是 Zeabur 给服务用的密钥名称，请换一个名称。",
   "s3.key.taken": "这个对象存储已经有同名的密钥。",
   "s3.key.noBuckets": "至少让它访问一个存储桶。",
   "add.composeKept.roleObjectStorage": (image) =>

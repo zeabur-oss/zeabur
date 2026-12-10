@@ -3422,8 +3422,8 @@ export const en = {
   "s3.keyShow": "Keys",
   "s3.keyHide": "Hide",
   "s3.revokeKey": (name: string) => `Revoke access key ${name}`,
-  "s3.keyRetained":
-    "This key stays in object storage when its object is deleted (reclaimPolicy: Retain), so it can't be revoked here.",
+  "s3.keyOutside":
+    "Managed outside Zeabur, so its access isn't shown here and you can't revoke it here.",
   "s3.revokeNote":
     "Apps that use this key lose access at once. A revoked key can't come back; make a new one instead.",
   "s3.planKey": (key: string, store: string) => `Create access key ${key} in ${store}`,
@@ -3437,6 +3437,7 @@ export const en = {
   "s3.key.empty": "Give it a name.",
   "s3.key.invalid":
     "Lowercase letters, digits and hyphens, starting and ending with a letter or digit, and short enough for the store's name in front.",
+  "s3.key.reserved": "app is the name of the key Zeabur makes for services. Pick another name.",
   "s3.key.taken": "This store already has a key of this name.",
   "s3.key.noBuckets": "Give it access to at least one bucket.",
   "add.composeKept.roleObjectStorage": (image: string) =>

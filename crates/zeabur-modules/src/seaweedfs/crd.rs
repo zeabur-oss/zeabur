@@ -301,6 +301,9 @@ pub struct CredentialsStatus {
 pub struct IdentitySpec {
     /// The `Seaweed` it is for.
     pub seaweed_ref: SeaweedRef,
+    /// The IAM name, when it is not the object's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
 }
 
 /// `S3Policy`: an IAM policy, as statements or as a raw policy document.
@@ -316,6 +319,9 @@ pub struct IdentitySpec {
 pub struct PolicySpec {
     /// The `Seaweed` it is for.
     pub seaweed_ref: SeaweedRef,
+    /// The IAM name, when it is not the object's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
     /// The policy as statements; empty when `policyDocument` holds it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub statements: Vec<PolicyStatement>,

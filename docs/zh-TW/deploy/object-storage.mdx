@@ -97,6 +97,8 @@ CDN、備份工具或外部服務通常只需要一兩個儲存貯體。替它�
 
 不再需要時，按該列的刪除按鈕撤銷。撤銷後 S3 閘道會立刻拒絕這把金鑰，用它的應用程式會無法存取。撤銷無法復原，只能另建一把。
 
+只有在這裡建立的金鑰會顯示權限和刪除按鈕。物件儲存的其他金鑰會標示不是在 Zeabur 建立的，要修改或撤銷，請回到建立它的地方。
+
 頁面只在政策由這些動作組成時列出儲存貯體和權限。在 Zeabur 開源版以外改過的政策，頁面會顯示**權限在 Zeabur 以外設定**。
 
 ## 新增與刪除儲存貯體
@@ -292,6 +294,8 @@ apiVersion: seaweed.seaweedfs.com/v1
 kind: S3Identity
 metadata:
   name: files-cdn
+  labels:
+    zeabur.com/access-key: files-cdn
 spec:
   seaweedRef:
     name: files
@@ -300,6 +304,8 @@ apiVersion: seaweed.seaweedfs.com/v1
 kind: S3Policy
 metadata:
   name: files-cdn
+  labels:
+    zeabur.com/access-key: files-cdn
 spec:
   seaweedRef:
     name: files
@@ -315,6 +321,8 @@ apiVersion: seaweed.seaweedfs.com/v1
 kind: S3PolicyBinding
 metadata:
   name: files-cdn
+  labels:
+    zeabur.com/access-key: files-cdn
 spec:
   seaweedRef:
     name: files
@@ -328,6 +336,8 @@ apiVersion: seaweed.seaweedfs.com/v1
 kind: S3Credentials
 metadata:
   name: files-cdn
+  labels:
+    zeabur.com/access-key: files-cdn
 spec:
   seaweedRef:
     name: files

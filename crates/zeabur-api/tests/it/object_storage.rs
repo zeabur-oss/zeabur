@@ -54,7 +54,9 @@ mod tests {
         let named = |kind: &str, spec: Value| {
             json!({"op": "create", "object": {
                 "apiVersion": API, "kind": kind,
-                "metadata": {"name": "files-cdn"}, "spec": spec}})
+                "metadata": {"name": "files-cdn",
+                    "labels": {"zeabur.com/access-key": "files-cdn"}},
+                "spec": spec}})
         };
         let store = json!({"name": "files"});
         json!([
@@ -96,10 +98,7 @@ mod tests {
         let names: Vec<&str> = found.iter().filter_map(|k| k["name"].as_str()).collect();
         assert_eq!(names, ["files-app", "files-cdn"]);
         let cdn = &found[1];
-        assert_eq!(
-            (&cdn["sole"], &cdn["revocable"]),
-            (&json!(true), &json!(true))
-        );
+        assert_eq!(cdn["managed"], true);
         assert_eq!(cdn["secret"], "files-cdn");
         assert_eq!(
             (&cdn["idField"], &cdn["secretField"]),
@@ -109,7 +108,8 @@ mod tests {
             cdn["statements"],
             reader()[2]["object"]["spec"]["statements"]
         );
-        // The store's own key has no policy Zeabur can read here, so it claims none.
+        // Zeabur did not make the store's key this way, so it claims nothing about it.
+        assert_eq!(found[0]["managed"], false);
         assert!(found[0].get("statements").is_none(), "{}", found[0]);
 
         let revoke: Vec<Value> = [

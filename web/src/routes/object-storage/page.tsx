@@ -508,7 +508,7 @@ function Keys({ project, store }: { project: string; store: ObjectStorage }) {
   const revoke = (key: AccessKey) =>
     planner.plan({
       title: t("s3.revokeKey", key.name),
-      changes: revokeKey(store, key),
+      changes: revokeKey(key),
       notes: [t("s3.revokeNote")],
     })
   return (
@@ -569,9 +569,10 @@ function KeyRow({
           <span className="truncate type-mono" translate="no">
             {accessKey.name}
           </span>
-          <KeyAccess grants={keyGrants(accessKey)} />
-          {accessKey.revocable ? null : (
-            <span className="type-meta text-muted-foreground">{t("s3.keyRetained")}</span>
+          {accessKey.managed ? (
+            <KeyAccess grants={keyGrants(accessKey)} />
+          ) : (
+            <span className="type-meta text-muted-foreground">{t("s3.keyOutside")}</span>
           )}
         </div>
         <KeyPhase phase={accessKey.phase} />
@@ -580,7 +581,7 @@ function KeyRow({
             {t(open ? "s3.keyHide" : "s3.keyShow")}
           </Button>
         ) : null}
-        {accessKey.revocable ? (
+        {accessKey.managed ? (
           <RevokeKey project={project} name={accessKey.name} onRevoke={onRevoke} />
         ) : null}
       </div>

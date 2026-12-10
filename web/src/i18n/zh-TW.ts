@@ -3134,8 +3134,7 @@ export const zhTW: Messages = {
   "s3.keyShow": "金鑰",
   "s3.keyHide": "隱藏",
   "s3.revokeKey": (name) => `撤銷存取金鑰 ${name}`,
-  "s3.keyRetained":
-    "這把金鑰的物件刪除後，金鑰仍會留在物件儲存（reclaimPolicy: Retain），所以不能在這裡撤銷。",
+  "s3.keyOutside": "這把金鑰不是在 Zeabur 建立的，這裡不會顯示它的權限，也不能在這裡撤銷。",
   "s3.revokeNote": "用這把金鑰的應用程式會立刻無法存取。撤銷後無法復原，只能另建一把。",
   "s3.planKey": (key, store) => `在 ${store} 建立存取金鑰 ${key}`,
   "s3.field.keyName": "名稱",
@@ -3146,6 +3145,7 @@ export const zhTW: Messages = {
   "s3.key.empty": "請輸入名稱。",
   "s3.key.invalid":
     "只能用小寫字母、數字和連字號，開頭和結尾要是字母或數字，加上物件儲存名稱後不能太長。",
+  "s3.key.reserved": "app 是 Zeabur 給服務用的金鑰名稱，請換一個名稱。",
   "s3.key.taken": "這個物件儲存已經有同名的金鑰。",
   "s3.key.noBuckets": "至少讓它存取一個儲存貯體。",
   "add.composeKept.roleObjectStorage": (image) =>

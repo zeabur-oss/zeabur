@@ -97,6 +97,8 @@ When the key is ready, click **Keys** on its row and copy **Endpoint**, **Region
 
 When you no longer need the key, click the delete button on its row to revoke it. The S3 gateway refuses the key at once, and apps that use it lose access. You can't undo a revoke; make a new key instead.
 
+The page shows access and a delete button only for keys made here. Other keys of the store show as managed outside Zeabur; change or revoke them where they were made.
+
 The page shows the buckets and access only when the policy has just these actions. For a policy changed outside Zeabur OSS, the page says **Access set outside Zeabur**.
 
 ## Add and delete buckets
@@ -292,6 +294,8 @@ apiVersion: seaweed.seaweedfs.com/v1
 kind: S3Identity
 metadata:
   name: files-cdn
+  labels:
+    zeabur.com/access-key: files-cdn
 spec:
   seaweedRef:
     name: files
@@ -300,6 +304,8 @@ apiVersion: seaweed.seaweedfs.com/v1
 kind: S3Policy
 metadata:
   name: files-cdn
+  labels:
+    zeabur.com/access-key: files-cdn
 spec:
   seaweedRef:
     name: files
@@ -315,6 +321,8 @@ apiVersion: seaweed.seaweedfs.com/v1
 kind: S3PolicyBinding
 metadata:
   name: files-cdn
+  labels:
+    zeabur.com/access-key: files-cdn
 spec:
   seaweedRef:
     name: files
@@ -328,6 +336,8 @@ apiVersion: seaweed.seaweedfs.com/v1
 kind: S3Credentials
 metadata:
   name: files-cdn
+  labels:
+    zeabur.com/access-key: files-cdn
 spec:
   seaweedRef:
     name: files

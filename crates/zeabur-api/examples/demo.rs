@@ -462,7 +462,8 @@ fn docs_build() -> [DynamicObject; 2] {
 /// A key of the object storage `files` that can only read `uploads`.
 fn cdn_key() -> Vec<DynamicObject> {
     let store = json!({"name": "files"});
-    let meta = json!({"name": "files-cdn", "namespace": "lab"});
+    let meta = json!({"name": "files-cdn", "namespace": "lab",
+        "labels": {"zeabur.com/access-key": "files-cdn"}});
     [
         json!({"kind": "S3Identity", "spec": {"seaweedRef": store}}),
         json!({"kind": "S3Policy", "spec": {"seaweedRef": store, "statements": [

@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test"
 
 import {
   type AccessKey,
+  KEY_LABEL,
   bucketProblem,
   createKey,
   createObjectStorage,
@@ -101,7 +102,7 @@ describe("object storage", () => {
     expect(bucketProblem("uploads", ["uploads"])).toBe("taken")
   })
 
-  test("a key is a user, a policy that allows only its buckets, its binding and its key", () => {
+  test("a key is a user, a policy that allows only its buckets, its binding and its key, labelled", () => {
     const objects = made(createKey("files", "cdn", { media: "read", uploads: "readWrite" }))
     expect(
       objects.map((o) => `${String(at(o, "kind"))}/${String(at(o, "metadata", "name"))}`),
@@ -128,6 +129,9 @@ describe("object storage", () => {
       expect.arrayContaining(["s3:PutObject", "s3:DeleteObject"]),
     )
     expect(at(objects[2], "spec", "subjects")).toEqual([{ kind: "S3Identity", name: "files-cdn" }])
+    for (const object of objects) {
+      expect(at(object, "metadata", "labels")).toEqual({ [KEY_LABEL]: "files-cdn" })
+    }
   })
 
   test("a key's buckets and access read back from its statements", () => {
@@ -182,22 +186,11 @@ describe("object storage", () => {
     expect(keyGrants({ statements })).toBeUndefined()
   })
 
-  test("revoking a key deletes its key, then its user, policy and binding when they serve it alone", () => {
-    const store = {
-      iam: [
-        origin("S3Identity", "files-cdn"),
-        origin("S3Policy", "files-cdn"),
-        origin("S3PolicyBinding", "files-cdn"),
-        origin("S3Credentials", "files-cdn"),
-        origin("S3Identity", "files-app"),
-      ],
-    }
-    const names = (sole: boolean) =>
-      revokeKey(store, { name: "files-cdn", sole }).map((c) =>
-        c.op === "delete" ? `${c.resource.resource}/${c.name}` : c.op,
-      )
-    expect(names(false)).toEqual(["s3credentials/files-cdn"])
-    expect(names(true)).toEqual([
+  test("revoking a key deletes its key first, then its binding, policy and user", () => {
+    const names = revokeKey({ name: "files-cdn" }).map((c) =>
+      c.op === "delete" ? `${c.resource.resource}/${c.name}` : c.op,
+    )
+    expect(names).toEqual([
       "s3credentials/files-cdn",
       "s3policybindings/files-cdn",
       "s3policies/files-cdn",
@@ -205,13 +198,14 @@ describe("object storage", () => {
     ])
   })
 
-  test("a key's name is checked against the store's users and needs a bucket", () => {
-    const store = { name: "files", iam: [origin("S3Identity", "files-app")] }
+  test("a key's name is checked against the store's users and app, and needs a bucket", () => {
+    const store = { name: "files", iam: [origin("S3Identity", "files-media")] }
     const some = { media: "read" } as const
     expect(keyProblem(store, "", some)).toBe("empty")
     expect(keyProblem(store, "Cdn", some)).toBe("invalid")
     expect(keyProblem(store, "x".repeat(58), some)).toBe("invalid")
-    expect(keyProblem(store, "app", some)).toBe("taken")
+    expect(keyProblem(store, "media", some)).toBe("taken")
+    expect(keyProblem(store, "app", some)).toBe("reserved")
     expect(keyProblem(store, "cdn", {})).toBe("noBuckets")
     expect(keyProblem(store, "cdn", some)).toBeUndefined()
   })

@@ -11240,6 +11240,12 @@ export type SeaweedAccessKey = {
   id?: string | null
   /** The Secret's key holding the access key ID. */
   idField: string
+  /**
+   * Whether Zeabur made it: its user, policy, binding and `S3Credentials` all have its name and
+   * the label `zeabur.com/access-key=<name>`, the binding gives that policy to that user alone,
+   * and deleting the `S3Credentials` deletes the key. Zeabur shows and revokes only these.
+   */
+  managed: boolean
   /** The `S3Credentials` object's name. */
   name: string
   /**
@@ -11247,25 +11253,14 @@ export type SeaweedAccessKey = {
    * @nullable
    */
   phase?: string | null
-  /**
-   * Whether deleting its `S3Credentials` deletes the key in `SeaweedFS` too: false with any
-   * `reclaimPolicy` but `Delete`.
-   */
-  revocable: boolean
   /** The Secret the operator writes the key to. */
   secret: string
   /** The Secret's key holding the secret access key. */
   secretField: string
   /**
-   * Whether its user, and the policy and binding of its name, serve this key alone, as for a
-   * key Zeabur made: revoking it may then delete them too.
-   */
-  sole: boolean
-  /**
-   * The statements of every `S3Policy` given to its user, which the gateway alone decides by
-   * once a user has a policy. Absent when they do not tell what the key may do: its user has
-   * no policy (the gateway then reads grants kept on the user), or one given by name only or
-   * as a raw policy document.
+   * The statements of the policy of a key Zeabur made, which the gateway alone decides by once
+   * a user has a policy. Absent for any other key, and when another binding also gives its user
+   * a policy or its own is a raw policy document.
    * @nullable
    */
   statements?: SeaweedPolicyStatement[] | null

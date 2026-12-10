@@ -397,8 +397,12 @@ function targetOf(resource: string): { bucket: string; part: "bucket" | "objects
   return { bucket, part: objects ? "objects" : "bucket" }
 }
 
+/** The label Zeabur puts on the four objects of a key it makes, with the key's name; Zeabur shows
+ * and revokes only keys that carry it. */
+export const KEY_LABEL = "zeabur.com/access-key"
+
 /** The objects of a new key named `<store>-<name>`: its user, its key, and a policy that allows
- * `grants` and nothing else. */
+ * `grants` and nothing else, each with {@link KEY_LABEL}. */
 export function createKey(
   store: string,
   name: string,
@@ -406,23 +410,24 @@ export function createKey(
 ): Change[] {
   const user = `${store}-${name}`
   const ref = { seaweedRef: { name: store } }
+  const metadata = { name: user, labels: { [KEY_LABEL]: user } }
   return [
     create({
       apiVersion: API_VERSION,
       kind: "S3Identity",
-      metadata: { name: user },
+      metadata,
       spec: ref,
     }),
     create({
       apiVersion: API_VERSION,
       kind: "S3Policy",
-      metadata: { name: user },
+      metadata,
       spec: { ...ref, statements: keyStatements(grants) },
     }),
     create({
       apiVersion: API_VERSION,
       kind: "S3PolicyBinding",
-      metadata: { name: user },
+      metadata,
       spec: {
         ...ref,
         policyRef: { name: user },
@@ -432,29 +437,24 @@ export function createKey(
     create({
       apiVersion: API_VERSION,
       kind: "S3Credentials",
-      metadata: { name: user },
+      metadata,
       spec: { ...ref, identityRef: { name: user } },
     }),
   ]
 }
 
-/** Revoking a key: its `S3Credentials` first, which stops it, then, when they serve it alone,
- * the user, policy and binding of the same name. */
-export function revokeKey(
-  store: Pick<ObjectStorage, "iam">,
-  key: Pick<AccessKey, "name" | "sole">,
-): Change[] {
-  const own = ["S3PolicyBinding", "S3Policy", "S3Identity"].filter(
-    (kind) => key.sole && store.iam.some((o) => o.kind === kind && o.name === key.name),
+/** Revoking a key Zeabur made: its `S3Credentials` first, which stops it, then its binding,
+ * policy and user. */
+export const revokeKey = (key: Pick<AccessKey, "name">): Change[] =>
+  ["S3Credentials", "S3PolicyBinding", "S3Policy", "S3Identity"].map((kind) =>
+    remove(kind, key.name),
   )
-  return [remove("S3Credentials", key.name), ...own.map((kind) => remove(kind, key.name))]
-}
 
 /** The keys other than `<store>-app`, the one Zeabur makes for services. */
 export const scopedKeys = (store: Pick<ObjectStorage, "keys" | "name">): AccessKey[] =>
   store.keys.filter((k) => k.name !== `${store.name}-app`)
 
-export type KeyProblem = "empty" | "invalid" | "taken" | "noBuckets"
+export type KeyProblem = "empty" | "invalid" | "reserved" | "taken" | "noBuckets"
 
 const KEY_NAME = /^[a-z0-9]([-a-z0-9]*[a-z0-9])?$/
 
@@ -466,6 +466,8 @@ export function keyProblem(
   if (name === "") return "empty"
   const user = `${store.name}-${name}`
   if (!KEY_NAME.test(name) || user.length > 63) return "invalid"
+  // `<store>-app` is the key Zeabur makes for services.
+  if (name === "app") return "reserved"
   if (store.iam.some((o) => o.name === user)) return "taken"
   if (Object.keys(grants).length === 0) return "noBuckets"
   return undefined
