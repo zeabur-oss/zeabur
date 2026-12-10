@@ -215,7 +215,7 @@ curl --cacert ca.crt -H "Authorization: Bearer $TOKEN" -X PATCH \
 
 ### 设置变量
 
-修改的是服务**变量**标签页中**直接设置**的变量，新副本启动时会使用新值。
+修改的是服务**变量**标签页中**环境变量**的变量，新副本启动时会使用新值。
 
 ```sh
 kubectl set env deployment/web -c web LOG_LEVEL=debug

@@ -222,6 +222,57 @@ mod tests {
         assert_eq!(imports[0].key_count, Some(1));
     }
 
+    /// `web` imports the Secret `tokens`, which holds `count` keys and whose managers own
+    /// `data.API_KEY` and `stringData.TOKEN`.
+    fn secret_import(count: usize) -> Snapshot {
+        let mut deployment = deployment(&json!([]));
+        deployment["spec"]["template"]["spec"]["containers"][0]["envFrom"] =
+            json!([{"secretRef": {"name": "tokens"}}]);
+        let mut snapshot = snapshot(deployment, &json!({}));
+        snapshot.secrets = vec![
+            from_value(json!({
+                "apiVersion": "v1",
+                "kind": "Secret",
+                "metadata": {"name": "tokens", "namespace": "demo", "managedFields": [
+                    {"manager": "kubectl", "operation": "Update", "fieldsType": "FieldsV1",
+                     "fieldsV1": {"f:data": {".": {}, "f:API_KEY": {}}, "f:type": {}}},
+                    {"manager": "zeabur", "operation": "Apply", "fieldsType": "FieldsV1",
+                     "fieldsV1": {"f:stringData": {"f:TOKEN": {}}}}
+                ]}
+            }))
+            .unwrap(),
+        ];
+        snapshot
+            .secret_key_counts
+            .insert("tokens".to_owned(), count);
+        snapshot
+    }
+
+    #[test]
+    fn a_secret_import_names_its_keys_from_managed_fields() {
+        let snapshot = secret_import(2);
+        let imports = env_from(&snapshot, workloads(&snapshot)[0], "app").unwrap();
+        assert_eq!(
+            imports[0].keys,
+            Some(vec!["API_KEY".to_owned(), "TOKEN".to_owned()])
+        );
+    }
+
+    #[test]
+    fn a_secret_whose_managed_fields_miss_a_key_gives_only_its_count() {
+        let snapshot = secret_import(3);
+        let imports = env_from(&snapshot, workloads(&snapshot)[0], "app").unwrap();
+        assert_eq!(imports[0].key_count, Some(3));
+        assert_eq!(imports[0].keys, None);
+    }
+
+    #[test]
+    fn a_config_map_import_names_its_keys() {
+        let snapshot = snapshot(deployment(&json!([])), &json!({}));
+        let imports = env_from(&snapshot, workloads(&snapshot)[0], "app").unwrap();
+        assert_eq!(imports[0].keys, Some(vec!["A".to_owned()]));
+    }
+
     #[test]
     fn an_import_of_a_gitops_managed_object_is_read_only() {
         let snapshot = snapshot(

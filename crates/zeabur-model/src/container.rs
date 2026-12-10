@@ -200,6 +200,10 @@ pub struct ImportedEnv {
     /// is missing, or its key count was not read).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub key_count: Option<usize>,
+    /// The names of those keys, without values; absent when they are unknown. A Secret's come
+    /// from its `managedFields`, and only when they account for every key.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub keys: Option<Vec<String>>,
     /// The import must not be edited in place; see [`ReadOnlyReason`].
     pub read_only: bool,
     /// Why it is read-only.

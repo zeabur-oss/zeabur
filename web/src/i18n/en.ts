@@ -1126,17 +1126,17 @@ export const en = {
   "nodeShell.gone": "The session ended and its terminal replica was removed.",
 
   // Variables
-  "vars.title": "Environment variables",
+  "vars.title": "Variables",
   "vars.about": "Settings the app reads when it starts, such as a database address or an API key.",
-  "vars.emptyTitle": "No environment variables yet",
+  "vars.emptyTitle": "No variables yet",
   "vars.emptyBody": "Add one to change a setting without building a new image.",
-  "vars.direct": "Set directly",
+  "vars.envGroup": "Environment variables",
   "vars.filter": "Filter variables",
   "vars.noMatch": "No variable matches.",
   "vars.also": "Also ",
-  "vars.alsoObjects": (n: number) => `${n} from config files and secrets`,
+  "vars.alsoSecrets": (n: number) => plural(n, "secret variable", "secret variables"),
   "vars.alsoCluster": (n: number) => `${n} filled in by Kubernetes`,
-  "vars.fromObjects": "From config files and secrets",
+  "vars.secretGroup": "Secret variables",
   "vars.fromCluster": "Filled in by Kubernetes",
   "vars.reveal": (secret: string) => `Show values in ${secret}`,
   "vars.hide": (secret: string) => `Hide values in ${secret}`,
@@ -1151,6 +1151,10 @@ export const en = {
   "vars.names": (service: string) => `Points to the service ${service}`,
   "vars.atRuntime": "Set at runtime",
   "vars.allKeys": "All keys",
+  "vars.everyConfigKey": "Every key in this config file",
+  "vars.everySecretKey": "Every key in this secret",
+  "vars.everyKeyPrefixed": (what: string, prefix: string) =>
+    `${what}, with ${prefix} before each name`,
   "vars.keys": (n: number) => plural(n, "key", "keys"),
 
   // Networking
@@ -2283,6 +2287,31 @@ export const en = {
   "vars.edit": "Edit",
   "vars.addRow": "Add a variable",
   "vars.pasteHint": "Paste NAME=value lines into a name to add them all.",
+  "vars.moveToSecret": (name: string) => `Move ${name} to a secret`,
+  "vars.moveBack": (name: string) => `Move ${name} back to the service`,
+  "vars.moveLead":
+    "The value is stored in the secret, and the service reads it from there. Only people who can read secrets see it. The variable keeps its place, so it still wins over the same name in config files and secrets the service reads in whole.",
+  "vars.moveSecret": "Secret",
+  "vars.moveNew": "New secret",
+  "vars.moveNewName": "Name of the new secret",
+  "vars.moveKey": "Key",
+  "vars.moveConfirm": "Move",
+  "vars.moveHidden": "Show the value first.",
+  "vars.moveExpands":
+    "Kubernetes expands $(…) and $$ only in a plain variable, so this value can't move.",
+  "vars.moveReading": "Reading the secret's keys…",
+  "vars.moveUnread": "Can't read this secret's keys, so the variable can't move into it.",
+  "vars.secretExists": "A secret with this name already exists. Choose it above.",
+  "vars.editInSecret": "Edit in the secret",
+  "vars.editInConfig": "Edit in the config file",
+  "vars.keyTaken": "Another variable or change already uses this key. Choose another key.",
+  "vars.badSecretName":
+    "Use lowercase letters, digits, hyphens and dots, and start and end with a letter or digit.",
+  "vars.badKey": "Use letters, digits, hyphens, underscores and dots.",
+  "vars.dotenvRefs":
+    "Variables kept in a config file or secret are not in this text. Edit them in the list.",
+  "vars.overriddenByEnv": "Not used: a variable set on the service has this name.",
+  "vars.overriddenBy": (source: string) => `Not used: ${source}, read later, has this name.`,
   "vars.dotenv": "Variables as .env",
   "vars.dotenvHint":
     "One NAME=value per line. Quotes, export and # comments work; a line left out is removed.",

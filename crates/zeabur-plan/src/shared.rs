@@ -8,7 +8,7 @@
 //! [`Change::Env`]: crate::Change::Env
 //! [env-from]: https://kubernetes.io/docs/tasks/inject-data-application/distribute-credentials-secure/#configure-all-key-value-pairs-in-a-secret-as-container-environment-variables
 
-use k8s_openapi::api::core::v1::EnvFromSource;
+use k8s_openapi::api::core::v1::{ConfigMap, EnvFromSource, Secret};
 use serde_json::json;
 
 use crate::change::{DataKind, EnvImportChange};
@@ -90,23 +90,33 @@ impl Planner<'_> {
         self.patch(index, operations)
     }
 
+    /// The ConfigMap or Secret is in the project, or a `create` of this plan makes it.
     fn data_exists(&self, kind: DataKind, name: &str) -> bool {
         let named = |meta: &k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta| {
             meta.name.as_deref() == Some(name)
         };
-        match kind {
-            DataKind::ConfigMap => self
-                .input
-                .snapshot
-                .config_maps
-                .iter()
-                .any(|c| named(&c.metadata)),
-            DataKind::Secret => self
-                .input
-                .snapshot
-                .secrets
-                .iter()
-                .any(|s| named(&s.metadata)),
-        }
+        // k8s-openapi refuses an object of another apiVersion or kind.
+        let requested = self.requested.iter().any(|object| match kind {
+            DataKind::ConfigMap => serde_json::from_value::<ConfigMap>(object.clone())
+                .is_ok_and(|c| named(&c.metadata)),
+            DataKind::Secret => {
+                serde_json::from_value::<Secret>(object.clone()).is_ok_and(|s| named(&s.metadata))
+            }
+        });
+        requested
+            || match kind {
+                DataKind::ConfigMap => self
+                    .input
+                    .snapshot
+                    .config_maps
+                    .iter()
+                    .any(|c| named(&c.metadata)),
+                DataKind::Secret => self
+                    .input
+                    .snapshot
+                    .secrets
+                    .iter()
+                    .any(|s| named(&s.metadata)),
+            }
     }
 }

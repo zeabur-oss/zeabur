@@ -5645,6 +5645,12 @@ export type ImportedEnv = {
    * @nullable
    */
   keyCount?: number | null
+  /**
+   * The names of those keys, without values; absent when they are unknown. A Secret's come
+   * from its `managedFields`, and only when they account for every key.
+   * @nullable
+   */
+  keys?: string[] | null
   /** The entry in its workload. */
   origin: ObjectReference
   pendingRestart?: PendingRestart | null

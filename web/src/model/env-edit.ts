@@ -1,15 +1,31 @@
-// The Variables tab's editor: the variables set directly on a service's containers as rows to
-// edit, add and remove, and the one env change per container that carries them.
+// The Variables tab's editor: the containers' `env` entries as rows to edit, add and remove. A
+// row's value can move into a Secret key and back; a row that reads a key is read-only here.
 import type { Schemas } from "@/api/client"
+
+/** A key of a Secret or ConfigMap that a variable reads (`valueFrom`). */
+export interface KeyRef {
+  kind: "Secret" | "ConfigMap"
+  name: string
+  key: string
+}
+
+export const sameRef = (a?: KeyRef, b?: KeyRef) =>
+  a === b || (a?.kind === b?.kind && a?.name === b?.name && a?.key === b?.key)
 
 export interface EnvRow {
   id: string
   container: string
   name: string
+  /** The value in `env`, or the value a moved row writes into its key. A row that reads a key
+   * holds none: it is read-only here and edited in its Secret or ConfigMap. */
   value: string
   /** As in the cluster; absent for an added row. */
-  was?: { name: string; value: string }
+  was?: { name: string; value?: string; from?: KeyRef }
   removed: boolean
+  /** The key the variable reads (`valueFrom`) instead of a value in `env`. */
+  from?: KeyRef
+  /** Moved into `from` here: saving writes `value` into that key. */
+  moved?: boolean
 }
 
 export type RowState = "same" | "changed" | "added" | "removed"
@@ -19,10 +35,14 @@ export type RowProblem = "empty" | "invalid" | "duplicate" | "taken"
 /** Kubernetes also accepts dots and dashes, which a shell cannot read. */
 const nameRule = /^[-._a-zA-Z][-._a-zA-Z0-9]*$/
 
+const valueChanged = (row: EnvRow) => !row.from && row.value !== row.was?.value
+
 export function rowState(row: EnvRow): RowState {
   if (!row.was) return "added"
   if (row.removed) return "removed"
-  return row.name === row.was.name && row.value === row.was.value ? "same" : "changed"
+  return row.name === row.was.name && sameRef(row.from, row.was.from) && !valueChanged(row)
+    ? "same"
+    : "changed"
 }
 
 /** An added row nothing has been typed in. */
@@ -33,8 +53,8 @@ const live = (row: EnvRow) => !row.removed && !blank(row)
 export const editedCount = (rows: readonly EnvRow[]) =>
   rows.filter((row) => !blank(row) && rowState(row) !== "same").length
 
-/** What is wrong with each row's name; `taken` holds, by container, the names another source
- * (a Secret, a config file, Kubernetes) already sets. */
+/** What is wrong with each edited row's name; `taken` holds, by container, the names another
+ * source (a database, Kubernetes) already sets. A row as stored has no problem. */
 export function problemsOf(
   rows: readonly EnvRow[],
   taken: ReadonlyMap<string, ReadonlySet<string>>,
@@ -45,7 +65,7 @@ export function problemsOf(
     counts.set(key, (counts.get(key) ?? 0) + 1)
   }
   const problems = new Map<string, RowProblem>()
-  for (const row of rows.filter(live)) {
+  for (const row of rows.filter((row) => live(row) && rowState(row) !== "same")) {
     const name = row.name.trim()
     if (name === "") problems.set(row.id, "empty")
     else if (!nameRule.test(name)) problems.set(row.id, "invalid")
@@ -55,25 +75,82 @@ export function problemsOf(
   return problems
 }
 
-/** The edits of each container that has any: removals first, then what is set. */
+/** The names removed from `container`'s `env`. */
+export const removedFromEnv = (rows: readonly EnvRow[], container: string) =>
+  rows.flatMap((row) =>
+    row.container === container && row.removed && row.was ? [row.was.name] : [],
+  )
+
+/** The `env` entry a row sets: its value, or a reference to its key. */
+function entryOf(row: EnvRow): Schemas.EnvEdit {
+  const name = row.name.trim()
+  if (!row.from) return { name, op: "set", value: row.value }
+  const { kind, name: object, key } = row.from
+  return {
+    name,
+    op: "set",
+    valueFrom: kind === "Secret" ? { secretName: object, key } : { configMapName: object, key },
+  }
+}
+
+/** A row that reads a key keeps its name: setting it again would rebuild the reference and drop
+ * what the editor doesn't hold, such as `optional`. */
+const keepsName = (row: EnvRow): EnvRow =>
+  row.was && keepsNameOf(row) ? { ...row, name: row.was.name } : row
+
+/** Whether the row reads a key that was there before the editor opened, so it keeps its name. */
+export const keepsNameOf = (row: EnvRow) =>
+  row.from !== undefined && !row.moved && row.was !== undefined
+
+/** The `env` edits of each container that has any: removals first, then what is set. A row
+ * moved into or out of a key keeps its place in `env`; a new value of a referenced key changes
+ * the key, not `env`. */
 export function changesOf(
   rows: readonly EnvRow[],
 ): { container: string; changes: Schemas.EnvEdit[] }[] {
   const containers = [...new Set(rows.map((row) => row.container))]
   return containers.flatMap((container) => {
-    const own = rows.filter((row) => row.container === container)
-    const sets: Schemas.EnvEdit[] = own
-      .filter((row) => live(row) && rowState(row) !== "same")
-      .map((row) => ({ name: row.name.trim(), op: "set", value: row.value }))
-    const setNames = new Set(sets.map((edit) => edit.name))
-    const removes = own.flatMap((row): Schemas.EnvEdit[] =>
+    const mine = rows.filter((row) => row.container === container).map(keepsName)
+    const sets = mine.filter(
+      (row) =>
+        live(row) &&
+        (!row.was ||
+          row.name.trim() !== row.was.name ||
+          !sameRef(row.from, row.was.from) ||
+          valueChanged(row)),
+    )
+    const setNames = new Set(sets.map((row) => row.name.trim()))
+    const removes = mine.flatMap((row) =>
       row.was && (row.removed || row.name.trim() !== row.was.name) && !setNames.has(row.was.name)
-        ? [{ name: row.was.name, op: "remove" }]
+        ? [row.was.name]
         : [],
     )
-    const changes = [...removes, ...sets]
+    const changes: Schemas.EnvEdit[] = [
+      ...removes.map((name): Schemas.EnvEdit => ({ name, op: "remove" })),
+      ...sets.map(entryOf),
+    ]
     return changes.length > 0 ? [{ container, changes }] : []
   })
+}
+
+/** The keys to write, by object: the value of each row moved into a key. A removed or
+ * moved-back row leaves its key in place. */
+export function keyEditsOf(
+  rows: readonly EnvRow[],
+): { kind: KeyRef["kind"]; name: string; changes: Schemas.DataEdit[] }[] {
+  const byObject = new Map<
+    string,
+    { kind: KeyRef["kind"]; name: string; changes: Schemas.DataEdit[] }
+  >()
+  for (const row of rows) {
+    const from = row.from
+    if (!from || !row.moved || !live(row)) continue
+    const id = `${from.kind}/${from.name}`
+    const entry = byObject.get(id) ?? { kind: from.kind, name: from.name, changes: [] }
+    entry.changes.push({ key: from.key, op: "set", value: row.value })
+    byObject.set(id, entry)
+  }
+  return [...byObject.values()]
 }
 
 export interface Parsed {
@@ -159,20 +236,23 @@ export function quote(value: string): string {
   return /[\s#"'\\]/.test(value) || value === "" ? JSON.stringify(value) : value
 }
 
+/** The `env` rows as text; rows that read a key stay out of it. */
 export const toDotenv = (rows: readonly EnvRow[]) =>
   rows
-    .filter(live)
+    .filter((row) => live(row) && !row.from)
     .map((row) => `${row.name.trim()}=${quote(row.value)}`)
     .join("\n")
 
-/** The rows `text` makes of one container's: a name the cluster has keeps its row, one it lacks
- * is added, and a row the text leaves out is removed. */
+/** The rows `text` makes of one container's `env` rows: a name the cluster has keeps its row,
+ * one it lacks is added, and a row the text leaves out is removed. Rows that read a key are
+ * kept. */
 export function fromDotenv(
   rows: readonly EnvRow[],
   container: string,
   entries: Parsed["entries"],
 ): EnvRow[] {
-  const own = rows.filter((row) => row.container === container && row.was)
+  const text = (row: EnvRow) => row.container === container && !row.from
+  const own = rows.filter((row) => text(row) && row.was)
   const used = new Set<string>()
   const kept = new Map<string, EnvRow>()
   const added: EnvRow[] = []
@@ -180,7 +260,12 @@ export function fromDotenv(
     const row = own.find((r) => r.was?.name === entry.name && !used.has(r.id))
     if (row) {
       used.add(row.id)
-      kept.set(row.id, { ...row, name: entry.name, value: entry.value, removed: false })
+      kept.set(row.id, {
+        ...row,
+        name: entry.name,
+        value: entry.value,
+        removed: false,
+      })
     } else
       added.push({
         id: `text-${entry.line}`,
@@ -191,7 +276,7 @@ export function fromDotenv(
       })
   }
   return [
-    ...rows.filter((row) => row.container !== container),
+    ...rows.filter((row) => !text(row)),
     ...own.map((row) => kept.get(row.id) ?? { ...row, removed: true }),
     ...added,
   ]
@@ -211,11 +296,22 @@ export function pasteInto(
   const [first, ...more] = entries
   if (!first) return result
   const index = result.findIndex((row) => row.id === at)
-  result[index] = { ...target, name: first.name, value: first.value, removed: false }
+  result[index] = {
+    ...target,
+    name: first.name,
+    value: first.value,
+    removed: false,
+    from: undefined,
+    moved: false,
+  }
   const extra: EnvRow[] = []
   for (const entry of more) {
     const same = result.findIndex(
-      (row) => row.container === target.container && !row.removed && row.name.trim() === entry.name,
+      (row) =>
+        row.container === target.container &&
+        !row.removed &&
+        (!row.from || row.moved) &&
+        row.name.trim() === entry.name,
     )
     if (same !== -1) result[same] = { ...(result[same] as EnvRow), value: entry.value }
     else

@@ -21,7 +21,7 @@ When you finish this page, the service starts with the environment variables you
 
 - You have a service and permission to edit it. If the service is marked as managed by Helm, Argo CD, or Flux, make changes in the original values or Git repository.
 - You know the variable names and values the app needs. These are the environment variables the service reads while it runs. For [Git deployments](../deploy/git.mdx), edit build variables in the build settings.
-- Store passwords and API keys in secrets. Values under **Set directly** appear in the service settings. When you choose **Secret** for shared variables, only people with permission to read secrets can see the values.
+- Store passwords and API keys as secret variables. Values under **Environment variables** appear in the service settings. Only people with permission to read secrets can see the values of secret variables, and of shared variables stored as **Secret**.
 
 ## Edit variables for this service
 
@@ -30,9 +30,9 @@ When you finish this page, the service starts with the environment variables you
 
 ### Open the editor
 
-Open the project, select the service, then open **Variables** → **Edit**. Under **Set directly**, edit a name or value, or click **Add a variable** to add a row. If the service has multiple containers, choose which container should read the new variable.
+Open the project, select the service, then open **Variables** → **Edit**. Under **Environment variables**, edit a name or value, or click **Add a variable** to add a row. If the service has multiple containers, choose which container should read the new variable.
 
-![Environment variable editor: each row under Set directly has an editable name and value, with Add variable below](../images/shots/variables-edit.avif)
+![Environment variable editor: each row under Environment variables has an editable name and value, with Add variable below](../images/shots/variables-edit.avif)
 
 Paste multiple lines of `NAME=value` into the name field to add several variables at once. For a single container, you can also switch to the `.env` editor:
 
@@ -66,9 +66,19 @@ Return to **Overview** and wait for the replicas to be ready. Then check the app
 
 Before applying, click **Discard** to drop the changes. To undo changes you've already applied, restore the previous values, then review and apply again.
 
+## Keep a variable secret
+
+In the editor, click the lock icon at the end of a row. Choose one of the project's secrets, or **New secret** and a name such as `web-env`, then the key, which is the variable's name by default. You can't choose a key that the secret already holds or that another variable reads. A value with `$(…)` or `$$` can't move, because Kubernetes expands those only in a variable kept in the service settings. Click **Move**. The value goes in that secret, and the service reads it from there instead of keeping it in the service settings. The variable keeps its place, so it still takes effect over the same name in config files and secrets that the service reads in whole. Save as usual: the review lists the new value of the key, and creates the secret if it doesn't exist yet.
+
+The row then shows the secret and key under its value. A variable that reads a key of a secret or config file has no value field in the editor, and its name can't change. A secret's value shows as dots until you show it, and only people with permission to read secrets can show it. To change the value, click **Edit in the secret** or **Edit in the config file** under the row, and edit it in that source's editor. To move a variable back to the service settings, click the lock again. For a secret, show the value first. The key stays in the secret until you remove it there. The `.env` view holds only the variables kept in the service settings, so secret values never appear there as plain text.
+
+When the same name comes from more than one source, only one value takes effect: a variable in the list wins over a config file or secret read in whole, and of those, the one read later wins. The variables that don't take effect are crossed out, with the source that wins.
+
+![Moving STRIPE_SECRET_KEY to the secret web-env](../images/shots/variables-secret.avif)
+
 ## Edit values from config files or secrets
 
-**From config files and secrets** lists the source of each variable. Click a source name to open its editor. For a secret, each value stays hidden until you click its eye icon, and the copy button copies a value without showing it. For a binary value, the editor shows its size and a download button. You can also enter new values without showing the old ones. Use YAML to edit config file data marked **Binary**.
+**Environment variables** lists the variables read from config files, and **Secret variables** lists the variables read from secrets, each with its source. Click a source name to open its editor. For a secret, each value stays hidden until you click its eye icon, and the copy button copies a value without showing it. For a binary value, the editor shows its size and a download button. You can also enter new values without showing the old ones. Use YAML to edit config file data marked **Binary**.
 
 First, check **Read by** at the top of the editor. For example, if both `web` and `worker` read `app-config`, changing its values from the editor opened in `web` changes the source for both services. The list also includes services that mount the source as a file.
 
@@ -116,7 +126,7 @@ This side panel has its own **Review changes** and apply steps. It doesn't add c
 
 ### Confirm the service reads the source
 
-Check the source name under **From config files and secrets** in the service. Then return to the project's **Settings** → **Shared variables** and confirm that the service appears under **Used by**. Once the new replicas are ready, check the app's settings.
+Check the source name under **Environment variables** or **Secret variables** in the service. Then return to the project's **Settings** → **Shared variables** and confirm that the service appears under **Used by**. Once the new replicas are ready, check the app's settings.
 
 </Step>
 </Steps>
@@ -133,7 +143,7 @@ To delete an entire set of shared variables, first confirm that **Used by** is e
 
 ## Verify the result
 
-On the **Variables** tab, variables set directly appear under **Set directly**. Variables read from shared sources appear under **From config files and secrets**, along with their source names. In the project's **Settings** → **Shared variables**, **Used by** lists the services that read each source.
+On the **Variables** tab, variables set directly and variables read from config files appear under **Environment variables**. Variables read from secrets appear under **Secret variables**. Variables from shared sources show their source names. In the project's **Settings** → **Shared variables**, **Used by** lists the services that read each source.
 
 ## Troubleshooting
 
