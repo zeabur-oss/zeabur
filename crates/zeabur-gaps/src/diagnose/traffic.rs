@@ -12,7 +12,8 @@
 //! - **`targetPort`.** A Service sends to its `targetPort` (its `port` when unset). A name must be
 //!   the name of a container port, or the Service has nowhere to send; a number reaches any port
 //!   the program listens on, declared or not, so a number is only named when the containers declare
-//!   ports and none of them is it [k8s-service-ports].
+//!   ports and none of them is it [k8s-service-ports]. Restartable init containers can supply a
+//!   named port on the Service's protocol [k8s-find-port].
 //! - **No ready pod.** A Service sends only to ready pods; with none ready it has no endpoint
 //!   [k8s-service].
 //! - **Route not accepted.** A Gateway accepts an `HTTPRoute`, and resolves its backends, per
@@ -23,10 +24,13 @@
 //! [k8s-container-ports]: https://kubernetes.io/docs/reference/kubernetes-api/workload-resources/pod-v1/#ports
 //! [helm-create]: https://helm.sh/docs/helm/helm_create/
 //! [k8s-service-ports]: https://kubernetes.io/docs/concepts/services-networking/service/#field-spec-ports
+//! [k8s-find-port]: https://github.com/kubernetes/kubernetes/blob/v1.36.0/staging/src/k8s.io/endpointslice/utils.go#L377-L409
 //! [gateway-route-status]: https://gateway-api.sigs.k8s.io/reference/spec/#routeconditiontype
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use k8s_openapi::api::core::v1::{ContainerPort, ServicePort};
+use k8s_openapi::apimachinery::pkg::util::intstr::IntOrString;
 use zeabur_graph::{Snapshot, Workload, endpoint, env, ingress_backends, named_hosts};
 use zeabur_model::http_route::HttpRoute;
 use zeabur_model::{
@@ -42,7 +46,8 @@ use super::{Found, truncate};
 pub(super) struct Traffic<'a> {
     /// The Services by name as endpoints, the first of each name. A service names its own
     /// ([`Service::endpoint_names`]); they are looked up here.
-    endpoints: BTreeMap<&'a str, Endpoint>,
+    /// The original Kubernetes ports are kept in declaration order.
+    endpoints: BTreeMap<&'a str, (Endpoint, &'a [ServicePort])>,
     /// Whether the Services could be listed
     /// ([`Namespace::services_readable`](super::Namespace::services_readable)); when not,
     /// `endpoints` is empty and none is known to be missing.
@@ -116,7 +121,10 @@ impl<'a> Traffic<'a> {
         let mut endpoints = BTreeMap::new();
         for object in &snapshot.services {
             if let Some(name) = object.metadata.name.as_deref() {
-                endpoints.entry(name).or_insert_with(|| endpoint(object));
+                endpoints.entry(name).or_insert_with(|| {
+                    let ports = object.spec.as_ref().and_then(|s| s.ports.as_deref());
+                    (endpoint(object), ports.unwrap_or_default())
+                });
             }
         }
         Self {
@@ -228,6 +236,38 @@ pub(crate) fn declared(workload: Workload<'_>) -> Vec<(String, Option<String>, i
         .collect()
 }
 
+/// The native sidecar port selected by name and protocol, if no app port matches both.
+pub(crate) fn sidecar_port(
+    workload: Workload<'_>,
+    service: &ServicePort,
+) -> Option<(String, Option<String>, i32)> {
+    let IntOrString::String(name) = service.target_port.as_ref()? else {
+        return None;
+    };
+    let spec = workload.pod_spec()?;
+    let sidecars = spec.init_containers.as_ref()?;
+    let matches = |p: &ContainerPort| {
+        p.name.as_ref() == Some(name)
+            && p.protocol.as_deref().unwrap_or("TCP")
+                == service.protocol.as_deref().unwrap_or("TCP")
+    };
+    if spec
+        .containers
+        .iter()
+        .flat_map(|c| c.ports.iter().flatten())
+        .any(matches)
+    {
+        return None;
+    }
+    sidecars
+        .iter()
+        .filter(|c| c.restart_policy.as_deref() == Some("Always"))
+        .find_map(|c| {
+            let p = c.ports.as_ref()?.iter().find(|p| matches(p))?;
+            Some((c.name.clone(), p.name.clone(), p.container_port))
+        })
+}
+
 pub(super) fn unreachable(
     found: &mut Found,
     service: &Service,
@@ -258,7 +298,7 @@ pub(super) fn unreachable(
         );
     };
 
-    let endpoints: Vec<&Endpoint> = service
+    let endpoints: Vec<_> = service
         .endpoint_names
         .iter()
         .filter_map(|name| traffic.endpoints.get(name.as_str()))
@@ -279,10 +319,10 @@ pub(super) fn unreachable(
         return;
     }
 
-    for endpoint in &endpoints {
-        for port in &endpoint.ports {
+    for (endpoint, service_ports) in &endpoints {
+        for (port, raw) in endpoint.ports.iter().zip(*service_ports) {
             let target = target_of(port);
-            if !target_matches(&target, &ports) {
+            if !target_matches(&target, &ports) && sidecar_port(workload, raw).is_none() {
                 add(
                     "targetPort",
                     &[
@@ -306,7 +346,10 @@ pub(super) fn unreachable(
         add(
             "noReadyEndpoints",
             &[("endpoint", service.endpoint_names.join(", "))],
-            endpoints.iter().map(|e| e.origin.clone().into()).collect(),
+            endpoints
+                .iter()
+                .map(|(e, _)| e.origin.clone().into())
+                .collect(),
             None,
         );
     }

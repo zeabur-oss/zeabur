@@ -39,7 +39,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use k8s_openapi::api::core::v1::Service as KubeService;
+use k8s_openapi::api::core::v1::{Service as KubeService, ServicePort};
 use k8s_openapi::api::networking::v1::{Ingress, IngressServiceBackend};
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use k8s_openapi::jiff::Timestamp;
@@ -54,7 +54,7 @@ use zeabur_model::{
 };
 
 use crate::diagnose::fault::{consequence, fault, remedy};
-use crate::diagnose::traffic::{declared, describe, target_matches, target_of};
+use crate::diagnose::traffic::{declared, describe, sidecar_port, target_matches, target_of};
 use crate::{Component, ComponentKind, IngressClassFact};
 
 /// What looking up a name gave.
@@ -927,7 +927,7 @@ fn backend_hops(
         .flatten()
         .collect();
     let selects = service.endpoint_names.iter().any(|n| n == backend);
-    let chosen: Vec<zeabur_model::Port> = if !input.services_readable {
+    let chosen: Vec<_> = if !input.services_readable {
         hops.push(base(HopStatus::Unknown, "unreadable"));
         Vec::new()
     } else if object.is_none() {
@@ -970,7 +970,8 @@ fn backend_hops(
         object
             .map_or_else(Vec::new, |o| zeabur_graph::endpoint(o).ports)
             .into_iter()
-            .filter(|p| {
+            .zip(ports)
+            .filter(|(p, _)| {
                 port.is_none_or(|wanted| {
                     p.port.to_string() == wanted || p.name.as_deref() == Some(wanted)
                 })
@@ -985,7 +986,7 @@ fn target_port(
     input: &TraceInput<'_>,
     service: &Service,
     backend: &str,
-    chosen: &[zeabur_model::Port],
+    chosen: &[(zeabur_model::Port, &ServicePort)],
 ) -> Hop {
     let workload = zeabur_graph::workloads(input.snapshot)
         .into_iter()
@@ -997,8 +998,18 @@ fn target_port(
         return hop(HopStep::TargetPort, HopStatus::Unknown, "notReached")
             .with("endpoint", backend);
     }
-    let declared = declared(workload);
-    for port in chosen {
+    let mut declared = declared(workload);
+    let mut sidecars = Vec::new();
+    let mut undeclared = false;
+    for (port, raw) in chosen {
+        if let Some(sidecar) = sidecar_port(workload, raw) {
+            if !sidecars.contains(&sidecar) {
+                sidecars.push(sidecar);
+            }
+            continue;
+        }
+        // A numeric target with no application port declarations can still have a listener.
+        undeclared |= declared.is_empty();
         let target = target_of(port);
         if !target_matches(&target, &declared) {
             return hop(HopStep::TargetPort, HopStatus::Failed, "mismatch")
@@ -1010,12 +1021,13 @@ fn target_port(
                 .evidence(port.origin.clone());
         }
     }
-    let targets: Vec<String> = chosen.iter().map(target_of).collect();
-    if declared.is_empty() {
+    let targets: Vec<String> = chosen.iter().map(|(p, _)| target_of(p)).collect();
+    if undeclared {
         return hop(HopStep::TargetPort, HopStatus::Unknown, "undeclared")
             .with("endpoint", backend)
             .saw(targets.join(", "));
     }
+    declared.extend(sidecars);
     hop(HopStep::TargetPort, HopStatus::Ok, "ok")
         .with("endpoint", backend)
         .expected(describe(&declared))
