@@ -6623,6 +6623,7 @@ export const Kind = {
   "plan-expired": "plan-expired",
   "system-namespace": "system-namespace",
   invalid: "invalid",
+  refused: "refused",
   "too-many-requests": "too-many-requests",
   unavailable: "unavailable",
   internal: "internal",
@@ -6642,7 +6643,7 @@ export const UnavailableLog = {
 
 /**
  * An RFC 9457 problem, with Zeabur's extension members `kind`, `summary`, `why`, `fix`,
- * `evidence`, `fields`, `kubernetes`, `managedBy`, `denied`, `at` and `applied`.
+ * `code`, `evidence`, `fields`, `kubernetes`, `managedBy`, `denied`, `at` and `applied`.
  */
 export type Problem = {
   /**
@@ -6651,6 +6652,12 @@ export type Problem = {
    */
   applied?: AppliedObject[]
   at?: ProblemAt | null
+  /**
+   * Zeabur's stable `snake_case` code for a refusal of its own, such as `feature_unsupported`,
+   * so a client tells refusals apart without reading `detail`.
+   * @nullable
+   */
+  code?: string | null
   denied?: Denied | null
   /** What happened, in plain language, for this occurrence. */
   detail: string
