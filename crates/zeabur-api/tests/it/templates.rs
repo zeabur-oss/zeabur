@@ -561,6 +561,30 @@ mod tests {
     }
 
     /// Miniflux's upgrade, taking over `take` of its Deployment.
+    /// An upgrade checks the nodes' architectures as a deploy does: a template whose nodes are
+    /// gone is refused instead of replacing pods that run.
+    #[tokio::test]
+    async fn an_upgrade_for_other_architectures_is_refused() {
+        let cluster = cluster();
+        serve_cloudnative_pg(&cluster);
+        cluster.update(|s| s.nodes = vec![node("vps-2", "amd64")]);
+        let app = TestApi::new(&cluster).with_settings(settings()).router();
+        plan_and_apply(&app, &mattermost()).await;
+        cluster.update(|s| s.nodes = vec![node("vps-1", "arm64")]);
+        let mut request = mattermost();
+        request["changes"][0]["op"] = json!("upgradeTemplate");
+        let (status, problem) =
+            send(&app, "POST", "/api/v1/projects/shop/plan", Some(&request)).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
+        assert!(
+            problem["detail"]
+                .as_str()
+                .unwrap()
+                .contains("runs on amd64 nodes only"),
+            "{problem}"
+        );
+    }
+
     fn upgrade(take: &[&str]) -> Value {
         let mut change = json!({"op": "upgradeTemplate", "template": "miniflux",
             "revision": revision("miniflux"), "domain": "rss.example.com"});

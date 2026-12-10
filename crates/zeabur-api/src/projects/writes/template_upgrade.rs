@@ -43,7 +43,8 @@ use crate::projects::templates;
 ///
 /// # Errors
 ///
-/// What [`templates`] refuses for the template, its domain and inputs; `400` for a rendered kind
+/// What [`templates`] refuses for the template, its domain, its inputs and the nodes'
+/// architectures; `400` for a rendered kind
 /// the cluster does not serve or one outside the namespace; what kube-apiserver answers the reads
 /// and the dry runs.
 pub(super) async fn compute(
@@ -71,6 +72,18 @@ pub(super) async fn compute(
         &upgrade.inputs,
     )
     .map_err(|e| templates::problem(&e, 0, &upgrade.template))?;
+    let placed = if template.architectures.is_empty() {
+        Vec::new()
+    } else {
+        let placement = templates::Placement {
+            template: upgrade.template.clone(),
+            architectures: template.architectures.clone(),
+            selected: zeabur_catalog_engine::install::selects_architecture(&Value::Array(
+                objects.clone(),
+            )),
+        };
+        templates::place(&[placement], &super::node_architectures(cluster).await)?
+    };
     let served: Vec<ServedKind> = cluster
         .served_resources()
         .await
@@ -109,7 +122,7 @@ pub(super) async fn compute(
     Ok(Plan {
         objects: planned,
         impact: Vec::new(),
-        warnings: Vec::new(),
+        warnings: placed,
     })
 }
 
