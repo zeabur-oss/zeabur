@@ -2609,13 +2609,13 @@ mod tests {
             .map(|o| &o["operationId"])
             .collect();
         assert!(ids.contains(&&json!("getServiceMetrics")));
+        assert!(ids.contains(&&json!("previewImageService")));
         for gone in [
             "getServiceHistory",
             "getAllowChanges",
             "getDisallowChanges",
             "getIsolationChanges",
             "previewBuildOptions",
-            "previewImageService",
             "getPrivateAddress",
             "planVolumeBackups",
             "planStopVolumeBackups",

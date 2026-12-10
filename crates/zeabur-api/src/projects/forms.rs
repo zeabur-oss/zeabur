@@ -48,7 +48,7 @@ pub(crate) async fn open(
             notes: Vec::new(),
         });
     }
-    let mut changes = Vec::with_capacity(request.changes.len());
+    let mut changes = Vec::new();
     let mut notes = Vec::new();
     for change in request.changes {
         match change {
