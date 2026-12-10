@@ -8,13 +8,14 @@ import { ObjectYaml } from "@/components/store-detail"
 import { GateNote, GateTip, useGate } from "@/components/gate"
 import { kindWord, useGrowth } from "@/components/storage-class"
 import { usePlanner } from "@/components/plan/planner"
-import { useT } from "@/i18n"
+import { useT, type Translate } from "@/i18n"
 import { plainAmount } from "@/lib/quantity"
 import { aboveLimit, isAmount } from "@/lib/amount"
 import {
   amountsOf,
   commands,
   databaseAddress,
+  dragonflyLeastMemory,
   memberChoices,
   engineName,
   reshapeDatabase,
@@ -82,8 +83,9 @@ const AMOUNT_LABELS = {
   memoryLimit: "form.memoryLimit",
 } as const
 
-/** What is wrong with each typed amount: not a quantity, or a request above its limit. */
-function amountProblemsOf(amounts: Amounts) {
+/** What is wrong with each typed amount: not a quantity, a request above its limit, or, for
+ * Dragonfly, a memory limit below what its threads need. */
+function amountProblemsOf(amounts: Amounts, engine: Database["engine"], t: Translate) {
   const problem = (key: keyof Amounts, limit?: keyof Amounts) => {
     const dimension = key.startsWith("cpu") ? "cpu" : "bytes"
     if (!isAmount(amounts[key], dimension)) return "form.badQuantity" as const
@@ -91,12 +93,25 @@ function amountProblemsOf(amounts: Amounts) {
       return "form.requestAboveLimit" as const
     return undefined
   }
-  return {
-    cpuRequest: problem("cpuRequest", "cpuLimit"),
-    cpuLimit: problem("cpuLimit"),
-    memoryRequest: problem("memoryRequest", "memoryLimit"),
-    memoryLimit: problem("memoryLimit"),
+  const text = (key: keyof Amounts, limit?: keyof Amounts) => {
+    const found = problem(key, limit)
+    return found && t(found)
   }
+  return {
+    cpuRequest: text("cpuRequest", "cpuLimit"),
+    cpuLimit: text("cpuLimit"),
+    memoryRequest: text("memoryRequest", "memoryLimit"),
+    memoryLimit: text("memoryLimit") ?? dragonflyShort(amounts, engine, t),
+  }
+}
+
+function dragonflyShort(amounts: Amounts, engine: Database["engine"], t: Translate) {
+  if (engine !== "dragonfly" || !amounts.memoryLimit.trim() || !isAmount(amounts.cpuLimit, "cpu"))
+    return undefined
+  const least = dragonflyLeastMemory({ cpu: amounts.cpuLimit.trim() || undefined })
+  return least && aboveLimit(least, amounts.memoryLimit, "bytes")
+    ? t("db.dragonflyMemory", least)
+    : undefined
 }
 
 const shapeKey = (d: Database) => `${d.members}/${d.storage}/${JSON.stringify(d.resources)}`
@@ -112,7 +127,7 @@ function Shape({ project, database }: { project: string; database: Database }) {
   const [tried, setTried] = useState(false)
   const problem = storageProblem(database.storage, storage)
   const resized = AMOUNT_KEYS.some((key) => amounts[key].trim() !== asked[key])
-  const amountProblems = amountProblemsOf(amounts)
+  const amountProblems = amountProblemsOf(amounts, database.engine, t)
   const changed =
     members !== database.members || resized || storage.trim() !== (database.storage ?? "")
   const choices = memberChoices[database.engine].includes(database.members)
@@ -168,7 +183,7 @@ function Shape({ project, database }: { project: string; database: Database }) {
               <FormField
                 key={key}
                 label={t(AMOUNT_LABELS[key])}
-                errors={tried && amountProblems[key] ? [t(amountProblems[key])] : []}
+                errors={tried && amountProblems[key] ? [amountProblems[key]] : []}
               >
                 <AmountInput
                   dimension={key.startsWith("cpu") ? "cpu" : "bytes"}

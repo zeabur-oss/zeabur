@@ -3020,6 +3020,8 @@ export const zhTW: Messages = {
   "db.field.storage": "每個副本的儲存空間",
   "db.field.compute": "CPU 與記憶體",
   "db.computeLater": "建立後可在設定裡調整。",
+  "db.dragonflyMemory": (least) =>
+    `Dragonfly 依 CPU 上限的核心數開執行緒，每個執行緒要 320 MiB。記憶體上限至少要 ${least}。`,
   "db.sizeDetail": (cpu, memory, limit) =>
     `每個副本保留 ${cpu}與 ${memory} 記憶體，最多可使用 ${limit}。`,
   "db.name.empty": "請輸入名稱。",

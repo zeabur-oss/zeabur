@@ -36,6 +36,8 @@ import {
   passwordSecret,
   outside,
   dragonflyArgs,
+  dragonflyLeastMemory,
+  amountsOf,
   reshapeDatabase,
   startingResources,
   missingTemplate,
@@ -931,6 +933,26 @@ describe("MySQL, MariaDB and Dragonfly", () => {
       expect(args).toContain("--version_check=false")
       expect(maxmemory).toBeLessThan(384)
     }
+  })
+
+  test("a CPU limit sets Dragonfly's threads, so its memory limit must hold 320 MiB for each", () => {
+    expect(dragonflyLeastMemory({ cpu: "4" })).toBe("1280Mi")
+    expect(dragonflyLeastMemory({ cpu: "1500m" })).toBe("640Mi")
+    expect(dragonflyLeastMemory({ memory: "1Gi" })).toBeUndefined()
+  })
+
+  test("amounts read a quantity the object holds as a number", () => {
+    const cache = as("dragonfly", "Dragonfly", "dragonflies", {})
+    const amounts = amountsOf({
+      ...cache,
+      resources: { requests: { cpu: 0.5 }, limits: { cpu: 1, memory: "384Mi" } },
+    } as typeof cache)
+    expect(amounts).toEqual({
+      cpuRequest: "0.5",
+      cpuLimit: "1",
+      memoryRequest: "",
+      memoryLimit: "384Mi",
+    })
   })
 
   test("a Dragonfly without a CPU limit gets threads from its memory", () => {

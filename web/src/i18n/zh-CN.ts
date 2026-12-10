@@ -3004,6 +3004,8 @@ export const zhCN: Messages = {
   "db.field.storage": "每个副本的存储空间",
   "db.field.compute": "CPU 和内存",
   "db.computeLater": "创建后可在设置里调整。",
+  "db.dragonflyMemory": (least) =>
+    `Dragonfly 按 CPU 上限的核数开线程，每个线程需要 320 MiB。内存上限至少要 ${least}。`,
   "db.sizeDetail": (cpu, memory, limit) =>
     `每个副本预留 ${cpu}和 ${memory} 内存，最多可使用 ${limit}。`,
   "db.name.empty": "请输入名称。",

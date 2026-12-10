@@ -195,6 +195,13 @@ export function dragonflyArgs(limits: Resources["limits"]): string[] {
   ]
 }
 
+/** The least memory limit that holds Dragonfly's `maxmemory` when a CPU limit sets its threads,
+ * as a quantity; undefined when the CPU limit does not set them. */
+export function dragonflyLeastMemory(limits: Resources["limits"]): string | undefined {
+  const cpu = limits.cpu ? cores(limits.cpu) : 0
+  return cpu > 0 ? `${Math.ceil(cpu) * 320}Mi` : undefined
+}
+
 const DRAGONFLY_OWN = ["--proactor_threads=", "--maxmemory=", "--version_check="]
 
 /** `args` with the flags Zeabur sets from the size replaced and the others kept. */
@@ -1732,12 +1739,17 @@ export interface Amounts {
 
 /** The amounts the database's object asks for per member. */
 export function amountsOf(database: Database): Amounts {
-  const resources = (database.resources ?? {}) as Partial<Resources>
+  // The operator's object may hold a quantity as a JSON number, such as `cpu: 1`.
+  const resources = (database.resources ?? {}) as {
+    requests?: Record<string, string | number>
+    limits?: Record<string, string | number>
+  }
+  const text = (value: string | number | undefined) => (value === undefined ? "" : String(value))
   return {
-    cpuRequest: resources.requests?.cpu ?? "",
-    cpuLimit: resources.limits?.cpu ?? "",
-    memoryRequest: resources.requests?.memory ?? "",
-    memoryLimit: resources.limits?.memory ?? "",
+    cpuRequest: text(resources.requests?.cpu),
+    cpuLimit: text(resources.limits?.cpu),
+    memoryRequest: text(resources.requests?.memory),
+    memoryLimit: text(resources.limits?.memory),
   }
 }
 

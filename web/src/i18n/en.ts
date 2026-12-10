@@ -3302,6 +3302,8 @@ export const en = {
   "db.field.storage": "Storage per replica",
   "db.field.compute": "CPU and memory",
   "db.computeLater": "Change them in Settings once it runs.",
+  "db.dragonflyMemory": (least: string) =>
+    `Dragonfly runs a thread for each core of the CPU maximum, and each thread needs 320 MiB. Set at least ${least}.`,
   "db.sizeDetail": (cpu: string, memory: string, limit: string) =>
     `Each replica reserves ${cpu} and ${memory} of memory, and may use up to ${limit}.`,
   "db.name.empty": "Give it a name.",
