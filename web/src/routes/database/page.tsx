@@ -378,7 +378,7 @@ function BackUpNow({ project, database }: { project: string; database: Database 
   const plan = () =>
     planner.plan({
       title: t("db.backup.planNow", database.name),
-      changes: backUpNow(database, new Date()),
+      changes: backUpNow(database),
       summary: backUpNowSummary(t, database),
     })
   return (
@@ -954,7 +954,7 @@ function Runs({ project, database }: { project: string; database: Database }) {
                 onClick={() =>
                   planner.plan({
                     title: t("db.backup.removeTitle", r.name),
-                    changes: removeBackup(r),
+                    changes: removeBackup(database, r),
                     summary: removeBackupSummary(t, r),
                   })
                 }
@@ -1031,7 +1031,7 @@ function BackupForm({
     if (problems.length > 0) return
     planner.plan({
       title: t(backupsOn(database) ? "db.backup.planEdit" : "db.backup.plan", database.name),
-      changes: writeBackups(database, target, keysExist, regionSaved),
+      changes: writeBackups(database, target, keysExist),
       summary: backupsSummary(t, database, target, keysExist),
       notes: backupsNotes(t, database, target),
     })

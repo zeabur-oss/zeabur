@@ -142,7 +142,6 @@ function Deletion({
   const t = useT()
   const backups = useBackups(project).data
   const databases = useQuery(databasesQuery(project)).data?.items ?? []
-  const now = new Date()
   const { staying } = backupFates(deletion.backups)
   const backUpButton = (onClick: () => void) => (
     <Button variant="outline" size="xs" onClick={onClick}>
@@ -157,7 +156,7 @@ function Deletion({
     if (!canBackUpNow(database.engine) || !database.backups.ready) return null
     return backUp({
       title: t("db.backup.planNow", database.name),
-      changes: backUpNow(database, now),
+      changes: backUpNow(database),
       summary: backUpNowSummary(t, database),
     })
   }

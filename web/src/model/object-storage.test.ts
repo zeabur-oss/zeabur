@@ -4,6 +4,7 @@ import {
   type AccessKey,
   KEY_LABEL,
   bucketProblem,
+  createBucket,
   createKey,
   createObjectStorage,
   keyGrants,
@@ -81,17 +82,13 @@ describe("object storage", () => {
     )
   })
 
-  test("growing the disks changes only the spec, keeping its other requests", () => {
-    const store = {
-      name: "files",
-      object: { spec: { volume: { requests: { cpu: "1", storage: "10Gi" } } } },
-    }
-    const [grow] = growObjectStorage(store, " 20Gi ")
-    expect(grow).toMatchObject({ op: "edit", name: "files", specOnly: true })
-    const yaml = grow?.op === "edit" ? JSON.parse(grow.yaml) : undefined
-    expect(yaml.spec.volume.requests).toEqual({ cpu: "1", storage: "20Gi" })
-    const { volumeSizeLimitMB: size } = yaml.spec.master
-    expect(size * yaml.spec.volume.maxVolumeCounts).toBeGreaterThan(10 * 1024)
+  test("bucket and disk changes name the store for the server to build", () => {
+    expect(growObjectStorage({ name: "files" }, " 20Gi ")).toEqual([
+      { op: "growObjectStorage", store: "files", storage: "20Gi" },
+    ])
+    expect(createBucket("files", "media")).toEqual([
+      { op: "createBucket", store: "files", bucket: "media" },
+    ])
   })
 
   test("bucket names follow the server's bucket rule", () => {

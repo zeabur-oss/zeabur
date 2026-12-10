@@ -2,6 +2,7 @@ import type { Schemas } from "@/api/client"
 import type { Translate } from "@/i18n"
 import type { PodsOf } from "@/model/undo"
 import { buildOps } from "@/components/plan/ops/build"
+import { databaseOps } from "@/components/plan/ops/databases"
 import { formOps } from "@/components/plan/ops/forms"
 import { networkOps } from "@/components/plan/ops/network"
 import { objectOps } from "@/components/plan/ops/objects"
@@ -24,6 +25,7 @@ const ops: OpsOf<Op> = {
   ...taskOps,
   ...projectOps,
   ...formOps,
+  ...databaseOps,
 }
 
 export function sentenceOf<O extends Op>(
