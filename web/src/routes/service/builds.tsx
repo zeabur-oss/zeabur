@@ -842,13 +842,12 @@ function RunSteps({ project, run, newest }: { project: string; run: BuildRun; ne
 }
 
 function RunStepsBody({ project, run }: { project: string; run: BuildRun }) {
-  const t = useT()
   const finished = runFinished(run)
   const steps = useQuery({
     ...buildStepsQuery(project, run.name, run.phase),
     refetchInterval: finished ? false : 3_000,
   })
-  const [raw, setRaw] = useState(false)
+  const stepError = steps.data?.steps.some((step) => step.message) ?? false
   return (
     <div className="mt-2 flex min-w-0 flex-col gap-2">
       {steps.isPending ? (
@@ -859,32 +858,52 @@ function RunStepsBody({ project, run }: { project: string; run: BuildRun }) {
         <StepList steps={steps.data} finished={finished} />
       )}
       {run.pod ? (
-        <>
-          <Button
-            variant="ghost"
-            size="xs"
-            className="-ml-2 self-start"
-            onClick={() => setRaw(!raw)}
-          >
-            {t(raw ? "builds.hideRawLog" : "builds.rawLog")}
-          </Button>
-          {raw ? <PodLogs project={project} pod={run.pod} containers={run.containers} /> : null}
-        </>
+        <RawLog project={project} pod={run.pod} containers={run.containers} />
       ) : finished ? (
-        <>
-          {run.message && !steps.data?.steps.some((step) => step.message) ? (
-            <p
-              className="font-mono text-xs break-words whitespace-pre-wrap text-secondary"
-              lang="en"
-              translate="no"
-            >
-              {run.message}
-            </p>
-          ) : null}
-          <p className="text-sm text-secondary">{t("builds.logsGone")}</p>
-        </>
+        <LogsGone message={stepError ? undefined : run.message} />
       ) : null}
     </div>
+  )
+}
+
+function RawLog({
+  project,
+  pod,
+  containers,
+}: {
+  project: string
+  pod: string
+  containers: string[]
+}) {
+  const t = useT()
+  const [raw, setRaw] = useState(false)
+  return (
+    <>
+      <Button variant="ghost" size="xs" className="-ml-2 self-start" onClick={() => setRaw(!raw)}>
+        {t(raw ? "builds.hideRawLog" : "builds.rawLog")}
+      </Button>
+      {raw ? <PodLogs project={project} pod={pod} containers={containers} /> : null}
+    </>
+  )
+}
+
+/** A finished run whose pod is gone: its message, when no step shows the error, and that the
+ * logs are gone. */
+function LogsGone({ message }: { message: string | null | undefined }) {
+  const t = useT()
+  return (
+    <>
+      {message ? (
+        <p
+          className="font-mono text-xs break-words whitespace-pre-wrap text-secondary"
+          lang="en"
+          translate="no"
+        >
+          {message}
+        </p>
+      ) : null}
+      <p className="text-sm text-secondary">{t("builds.logsGone")}</p>
+    </>
   )
 }
 
