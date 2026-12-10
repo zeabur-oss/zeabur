@@ -63,6 +63,9 @@ mod tests {
     const SUC: &str =
         "https://github.com/rancher/system-upgrade-controller/releases/download/v0.21.1";
     const HTTP_ROUTE_CRD: &str = "httproutes.gateway.networking.k8s.io";
+    /// The annotation that gives each Gateway API CRD its release.
+    const GATEWAY_API_VERSION: &str =
+        "  annotations:\n    gateway.networking.k8s.io/bundle-version: v1.7.0\n";
     const POLICY_REPORTS: &str = "https://raw.githubusercontent.com/kubernetes-retired/\
         wg-policy-prototypes/ed0ca5a1c7788055074c7500915b76fc4518ed33/policy-report/crd/\
         wgpolicyk8s.io/v1alpha2/wgpolicyk8s.io_";
@@ -98,7 +101,7 @@ mod tests {
                 "https://github.com/kubernetes-sigs/gateway-api/releases/download/v1.7.0/\
                  standard-install.yaml"
                     .to_owned(),
-                crd(HTTP_ROUTE_CRD),
+                crd(HTTP_ROUTE_CRD) + GATEWAY_API_VERSION,
             ),
         ]
     }
@@ -1264,6 +1267,35 @@ mod tests {
         );
     }
 
+    /// Given Gateway API's `HTTPRoute` CRD from another installation, older than the one Traefik
+    /// brings, when Traefik's install is planned, then it is refused with both versions and a
+    /// summary the page translates.
+    #[tokio::test]
+    async fn an_older_crd_from_another_installation_refuses_the_install() {
+        let cluster = cluster();
+        cluster.update(|s| {
+            s.dynamic
+                .retain(|o| o.metadata.name.as_deref() != Some("traefik"));
+            s.facts.k3s_helm_charts.clear();
+            s.facts.ingress_controllers.clear();
+        });
+        put(
+            &cluster,
+            json!({
+                "apiVersion": "apiextensions.k8s.io/v1", "kind": "CustomResourceDefinition",
+                "metadata": {"name": HTTP_ROUTE_CRD,
+                             "annotations": {"gateway.networking.k8s.io/bundle-version": "v1.0.0"}},
+            }),
+        );
+        let (status, problem) =
+            call_for(&app(&cluster, false), "traefik", "plan", "install", "").await;
+        assert_eq!(status, StatusCode::CONFLICT, "{problem}");
+        assert_eq!(problem["summary"]["key"], "problem.summary.olderCrd");
+        assert_eq!(problem["summary"]["params"]["crd"], HTTP_ROUTE_CRD);
+        assert_eq!(problem["summary"]["params"]["found"], "v1.0.0");
+        assert_eq!(problem["summary"]["params"]["needed"], "v1.7.0");
+    }
+
     #[tokio::test]
     async fn a_component_helm_installed_is_not_installed_again() {
         let cluster = cluster();
@@ -1682,7 +1714,10 @@ mod tests {
         assert_eq!(states(&plan), ["controller pending"]);
         assert_eq!(
             plan["leftovers"],
-            json!(["customresourcedefinitions/plans.upgrade.cattle.io"])
+            json!([
+                "customresourcedefinitions/plans.upgrade.cattle.io",
+                "namespaces/system-upgrade"
+            ])
         );
         let (_, applied) = call_for(&app, suc, "apply", "remove", &catalog_version()).await;
         assert_eq!(applied["plan"]["done"], true, "{applied}");

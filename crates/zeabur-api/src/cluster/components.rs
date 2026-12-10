@@ -1174,12 +1174,29 @@ fn plan_problem(error: PlanError) -> ApiError {
             "{component} is already installed, and not by Zeabur. Zeabur does not change a \
              component it did not install."
         )),
-        older @ PlanError::OlderCrd { .. } => {
-            let mut text = older.to_string();
-            if let Some(first) = text.get_mut(..1) {
-                first.make_ascii_uppercase();
-            }
-            conflict(format!("{text}."))
+        PlanError::OlderCrd {
+            component,
+            crd,
+            found,
+            needed,
+        } => {
+            let mut problem = Problem::new(
+                Kind::Conflict,
+                format!(
+                    "{component} needs {crd} {needed} or later, and the cluster has {found} from \
+                     another installation."
+                ),
+            );
+            problem.summary = Message::new("problem.summary.olderCrd")
+                .with("component", component)
+                .with("crd", crd)
+                .with("found", found)
+                .with("needed", needed);
+            problem.fix_for_occasion(
+                "Upgrade the CRD where it was installed, then review the changes again.",
+                Message::new("problem.conflict.fix.olderCrd"),
+            );
+            ApiError::from(problem)
         }
         PlanError::NoConfigValues => ApiError::from(Problem::new(
             Kind::Invalid,
