@@ -642,7 +642,8 @@ mod tests {
             "kind": "crashLoop", "container": "app", "pods": ["web-2-abcde"],
             "cause": {"key": "diagnosis.crashLoop.cause.exitCode", "params": {}},
             "why": {"key": "w", "params": {}}, "fix": {"key": "f", "params": {}},
-            "evidence": [], "group": {"key": "crashLoop"}}))
+            "evidence": [], "group": {"key": "crashLoop"},
+            "fault": {"layer": "code", "fixer": "you"}, "remedy": "readLogs"}))
         .unwrap();
         let (status, reason, mine, _) = progress(
             &Snapshot::default(),

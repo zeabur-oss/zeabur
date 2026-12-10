@@ -53,7 +53,7 @@ use zeabur_model::{
     RouteTrace, Service, is_sslip, reads_as_address,
 };
 
-use crate::diagnose::fault::fault;
+use crate::diagnose::fault::{consequence, fault, remedy};
 use crate::diagnose::traffic::{declared, describe, target_matches, target_of};
 use crate::{Component, ComponentKind, IngressClassFact};
 
@@ -1070,15 +1070,18 @@ pub fn diagnoses(traces: &[RouteTrace], service: &Service) -> Vec<Diagnosis> {
         if out.iter().any(|d| d.cause == cause) {
             continue;
         }
+        let fix = sentence("fix");
         out.push(Diagnosis {
             kind: DiagnosisKind::Unreachable,
             container: String::new(),
             pods: Vec::new(),
             fault: fault(DiagnosisKind::Unreachable, &cause),
+            remedy: remedy(DiagnosisKind::Unreachable, &cause, &fix),
+            consequence: consequence(DiagnosisKind::Unreachable, &cause),
             group: DiagnosisGroup::of(DiagnosisKind::Unreachable, &cause),
             cause,
             why: sentence("why"),
-            fix: sentence("fix"),
+            fix,
             evidence: hop.evidence.clone(),
             last_seen_at: None,
             incident: (variant == "controllerDown")

@@ -1,6 +1,7 @@
 [
   {
     "kind": "unschedulable",
+    "remedy": "setRequests",
     "container": null,
     "pods": [
       "api-1"

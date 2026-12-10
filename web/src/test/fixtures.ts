@@ -61,10 +61,12 @@ export const gap = (over: Partial<Schemas.Gap> = {}): Schemas.Gap => ({
 export const diagnosis = (over: Partial<Schemas.Diagnosis> = {}): Schemas.Diagnosis => ({
   cause: { key: "cause" },
   evidence: [],
+  fault: { layer: "code", fixer: "you" },
   fix: { key: "fix" },
   group: { key: "pod" },
   kind: "crashLoop",
   pods: [],
+  remedy: "readLogs",
   why: { key: "why" },
   ...over,
 })

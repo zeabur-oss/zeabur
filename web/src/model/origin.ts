@@ -1,44 +1,16 @@
-// Where a problem comes from and who can fix it: the diagnosis's `fault`, or for an answer without
-// one, its kind and cause.
+// Where a problem comes from and who can fix it: the diagnosis's `fault`.
 import type { Schemas } from "@/api/client"
 
-type Diagnosis = Schemas.Diagnosis
-
 export type Layer = Schemas.FaultLayer
-export type Fixer = Schemas.Fixer | "unknown"
+export type Fixer = Schemas.Fixer
 
 export interface ProblemOrigin {
   origin: Layer
   fixer: Fixer
 }
 
-export function originOf(d: Diagnosis): ProblemOrigin {
-  if (d.fault) return { origin: d.fault.layer, fixer: d.fault.fixer }
-  const cause = d.cause.key
-  switch (d.kind) {
-    case "crashLoop":
-    case "runFailed":
-      return { origin: "code", fixer: "you" }
-    case "outOfMemory":
-    case "probeFailure":
-    case "unreachable":
-    case "configMissing":
-      return { origin: "configuration", fixer: "you" }
-    case "imagePull":
-      return cause.endsWith(".rateLimited") || cause.endsWith(".unreachable")
-        ? { origin: "upstream", fixer: "you" }
-        : { origin: "configuration", fixer: "you" }
-    case "quotaBlocked":
-      return { origin: "cluster", fixer: "clusterAdmin" }
-    case "podSecurity":
-      return { origin: "configuration", fixer: "you" }
-    case "unschedulable":
-      return cause.endsWith(".cpu") || cause.endsWith(".memory")
-        ? { origin: "cluster", fixer: "you" }
-        : { origin: "cluster", fixer: "clusterAdmin" }
-    case "unexplained":
-      return { origin: "unknown", fixer: "unknown" }
-  }
+export function originOf(d: Schemas.Diagnosis): ProblemOrigin {
+  return { origin: d.fault.layer, fixer: d.fault.fixer }
 }
 
 export const originRank: Record<Layer, number> = {

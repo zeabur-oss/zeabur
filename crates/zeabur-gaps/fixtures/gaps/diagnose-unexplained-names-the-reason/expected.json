@@ -1,6 +1,7 @@
 [
   {
     "kind": "unexplained",
+    "remedy": "readEvents",
     "container": "api",
     "pods": [
       "api-1"

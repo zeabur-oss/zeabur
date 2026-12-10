@@ -1,6 +1,7 @@
 [
   {
     "kind": "podSecurity",
+    "remedy": "setSecurity",
     "container": "web",
     "pods": [
       "web-1"

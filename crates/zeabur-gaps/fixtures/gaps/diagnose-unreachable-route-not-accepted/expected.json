@@ -1,6 +1,7 @@
 [
   {
     "kind": "unreachable",
+    "remedy": "setNetworking",
     "container": null,
     "cause": {
       "key": "diagnosis.unreachable.cause.routeNotAccepted",

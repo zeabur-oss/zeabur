@@ -15,20 +15,65 @@
 //!   a certificate cert-manager has not issued is cert-manager's to report, though the cause (a DNS
 //!   record, a challenge the domain does not answer) is usually the service's to fix.
 //! - The fallback says nothing about where the cause lies: **unknown**.
+//!
+//! The remedy names where the cause is removed, or the log or events that say more when Zeabur
+//! cannot tell.
 
-use zeabur_model::{DiagnosisKind, Fault, FaultLayer, Fixer, Message};
+use zeabur_model::{DiagnosisKind, Fault, FaultLayer, Fixer, Message, Remedy};
+
+/// The last part of a sentence key: `noLimit` of `diagnosis.outOfMemory.cause.noLimit`.
+fn variant(message: &Message) -> &str {
+    message.key.rsplit('.').next().unwrap_or_default()
+}
+
+/// Whether a diagnosis of `kind` with `cause` only follows from another failure of the service: a
+/// Service with no ready pod, because none starts.
+pub(crate) fn consequence(kind: DiagnosisKind, cause: &Message) -> bool {
+    kind == DiagnosisKind::Unreachable && variant(cause) == "noReadyEndpoints"
+}
+
+/// The remedy of a diagnosis of `kind` whose cause is `cause` and fix `fix`.
+pub(crate) fn remedy(kind: DiagnosisKind, cause: &Message, fix: &Message) -> Remedy {
+    match kind {
+        DiagnosisKind::CrashLoop | DiagnosisKind::RunFailed => Remedy::ReadLogs,
+        DiagnosisKind::OutOfMemory => Remedy::SetMemory,
+        DiagnosisKind::ProbeFailure => Remedy::SetHealthChecks,
+        DiagnosisKind::Unreachable if consequence(kind, cause) => Remedy::ReadEvents,
+        DiagnosisKind::Unreachable => Remedy::SetNetworking,
+        DiagnosisKind::QuotaBlocked => Remedy::SetReplicas,
+        DiagnosisKind::Unschedulable => match variant(cause) {
+            "cpu" | "memory" => Remedy::SetRequests,
+            _ => Remedy::ReadEvents,
+        },
+        DiagnosisKind::ConfigMissing => match variant(cause) {
+            "volume" => Remedy::SetStorage,
+            _ => Remedy::SetVariables,
+        },
+        DiagnosisKind::ImagePull => Remedy::ReadEvents,
+        DiagnosisKind::PodSecurity => match variant(fix) {
+            "privileged" => Remedy::EditObject,
+            _ => Remedy::SetSecurity,
+        },
+        DiagnosisKind::Unexplained => match (variant(fix), variant(cause)) {
+            ("multiAttach", _) => Remedy::EditObject,
+            ("outOfMemory", _) => Remedy::SetMemory,
+            (_, "notReady") => Remedy::ReadLogs,
+            _ => Remedy::ReadEvents,
+        },
+    }
+}
 
 /// The fault of a diagnosis of `kind` whose cause is `cause`.
 pub(crate) fn fault(kind: DiagnosisKind, cause: &Message) -> Fault {
     use FaultLayer::{Cluster, Code, Configuration, Unknown, Upstream};
     use Fixer::{ClusterAdmin, You};
-    let variant = cause.key.rsplit('.').next().unwrap_or_default();
+    let sub = variant(cause);
     match kind {
-        DiagnosisKind::CrashLoop | DiagnosisKind::RunFailed => match variant {
+        DiagnosisKind::CrashLoop | DiagnosisKind::RunFailed => match sub {
             "exitCode" => Fault::new(Code, You),
             _ => Fault::new(Configuration, You),
         },
-        DiagnosisKind::OutOfMemory => match variant {
+        DiagnosisKind::OutOfMemory => match sub {
             "noLimit" => Fault::new(Cluster, You),
             _ => Fault::new(Configuration, You),
         },
@@ -41,7 +86,7 @@ pub(crate) fn fault(kind: DiagnosisKind, cause: &Message) -> Fault {
                     None => fault,
                 }
             };
-            match variant {
+            match sub {
                 "rateLimited" | "unknown" => upstream(You),
                 "unreachable" => upstream(ClusterAdmin),
                 _ => Fault::new(Configuration, You),
@@ -50,7 +95,7 @@ pub(crate) fn fault(kind: DiagnosisKind, cause: &Message) -> Fault {
         DiagnosisKind::ProbeFailure | DiagnosisKind::ConfigMissing => {
             Fault::new(Configuration, You)
         }
-        DiagnosisKind::Unreachable => match variant {
+        DiagnosisKind::Unreachable => match sub {
             "noReadyEndpoints" => Fault::new(Code, You),
             "controllerDown" => {
                 Fault::new(FaultLayer::Component, Fixer::ComponentOwner).of("ingress")
@@ -63,7 +108,7 @@ pub(crate) fn fault(kind: DiagnosisKind, cause: &Message) -> Fault {
             Some("baseline" | "privileged") => Fault::new(Configuration, ClusterAdmin),
             _ => Fault::new(Configuration, You),
         },
-        DiagnosisKind::Unschedulable => match variant {
+        DiagnosisKind::Unschedulable => match sub {
             "placement" | "claimMissing" => Fault::new(Configuration, You),
             _ => Fault::new(Cluster, ClusterAdmin),
         },

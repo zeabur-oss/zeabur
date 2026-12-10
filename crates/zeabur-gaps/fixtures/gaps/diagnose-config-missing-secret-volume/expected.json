@@ -1,6 +1,7 @@
 [
   {
     "kind": "configMissing",
+    "remedy": "setStorage",
     "container": "app",
     "pods": [
       "app-1"

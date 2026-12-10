@@ -65,8 +65,13 @@ pub struct Diagnosis {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_seen_at: Option<Timestamp>,
     /// Where the cause lies and who can remove it.
-    #[serde(default)]
     pub fault: Fault,
+    /// What to change, or read, to remove the cause.
+    pub remedy: Remedy,
+    /// It only follows from another failure of the service: no ready replica, because none
+    /// starts.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub consequence: bool,
     /// The cluster incident this is a symptom of ([`Incident::id`]); set only in answers that
     /// read the incidents too.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -76,6 +81,36 @@ pub struct Diagnosis {
     pub refused_port: Option<u16>,
     /// What it shares with the diagnoses of other services that fail the same way.
     pub group: DiagnosisGroup,
+}
+
+/// What to change, or read, to remove a diagnosis's cause. A client shows each where the person
+/// does it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "camelCase")]
+pub enum Remedy {
+    /// Read the container's log: the program says why it exits or is not ready.
+    ReadLogs,
+    /// Read the events of the service and its pods.
+    ReadEvents,
+    /// Raise the container's memory limit.
+    SetMemory,
+    /// Lower the CPU or memory the containers reserve, so a node has room.
+    SetRequests,
+    /// Run fewer replicas, so the project stays within its quota.
+    SetReplicas,
+    /// Change the health checks.
+    SetHealthChecks,
+    /// Change the ports, the Service or the route that sends traffic to it.
+    SetNetworking,
+    /// Add the variable, Secret or ConfigMap the container reads.
+    SetVariables,
+    /// Change the disks the containers mount.
+    SetStorage,
+    /// Change the security settings the containers run with.
+    SetSecurity,
+    /// Change the object itself, where no form has the field.
+    EditObject,
 }
 
 /// The cause's values that name the service itself; the others (an image, a Secret) are shared.

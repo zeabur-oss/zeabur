@@ -1,6 +1,7 @@
 [
   {
     "kind": "outOfMemory",
+    "remedy": "setMemory",
     "container": "worker",
     "pods": ["worker-1"],
     "cause": {"key": "diagnosis.outOfMemory.cause.noLimit", "params": {"container": "worker"}},

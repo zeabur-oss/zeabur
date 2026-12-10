@@ -72,46 +72,24 @@ export function diagnosisAction(d: Diagnosis, logs = true, toLogs = false): Diag
     : action
 }
 
+/** Where each remedy is done: its tab, and the button that opens it. */
+const remedyAction: Record<Schemas.Remedy, Omit<DiagnosisAction, "pod">> = {
+  readLogs: { tab: "logs", label: "diagnosis.action.logs" },
+  readEvents: { tab: "events", label: "diagnosis.action.events" },
+  setMemory: { tab: "compute", label: "diagnosis.action.memory" },
+  setRequests: { tab: "compute", label: "diagnosis.action.reservation" },
+  setReplicas: { tab: "compute", label: "diagnosis.action.replicas" },
+  setHealthChecks: { tab: "health-checks", label: "diagnosis.action.healthChecks" },
+  setNetworking: { tab: "networking", label: "diagnosis.action.networking" },
+  setVariables: { tab: "variables", label: "diagnosis.action.variables" },
+  setStorage: { tab: "storage", label: "diagnosis.action.storage" },
+  setSecurity: { tab: "security", label: "diagnosis.action.security" },
+  editObject: { tab: "yaml", label: "diagnosis.action.yaml" },
+}
+
 function actionOf(d: Diagnosis): DiagnosisAction {
-  const pod = d.pods[0]
-  const cause = d.cause.key
-  switch (d.kind) {
-    case "crashLoop":
-    case "runFailed":
-      return { tab: "logs", label: "diagnosis.action.logs", pod }
-    case "outOfMemory":
-      return { tab: "compute", label: "diagnosis.action.memory" }
-    case "probeFailure":
-      return { tab: "health-checks", label: "diagnosis.action.healthChecks" }
-    case "unreachable":
-      return cause.endsWith(".noReadyEndpoints")
-        ? { tab: "events", label: "diagnosis.action.events" }
-        : { tab: "networking", label: "diagnosis.action.networking" }
-    case "quotaBlocked":
-      return { tab: "compute", label: "diagnosis.action.replicas" }
-    case "unschedulable":
-      return cause.endsWith(".cpu") || cause.endsWith(".memory")
-        ? { tab: "compute", label: "diagnosis.action.reservation" }
-        : { tab: "events", label: "diagnosis.action.events", pod }
-    case "configMissing":
-      return cause.endsWith(".volume")
-        ? { tab: "storage", label: "diagnosis.action.storage" }
-        : { tab: "variables", label: "diagnosis.action.variables" }
-    case "unexplained":
-      if (d.fix.key === "diagnosis.unexplained.fix.multiAttach")
-        return { tab: "yaml", label: "diagnosis.action.yaml" }
-      if (d.fix.key === "diagnosis.unexplained.fix.outOfMemory")
-        return { tab: "compute", label: "diagnosis.action.memory" }
-      return cause.endsWith(".notReady")
-        ? { tab: "logs", label: "diagnosis.action.logs", pod }
-        : { tab: "events", label: "diagnosis.action.events", pod }
-    case "imagePull":
-      return { tab: "events", label: "diagnosis.action.events", pod }
-    case "podSecurity":
-      return d.fix.key.endsWith(".privileged")
-        ? { tab: "yaml", label: "diagnosis.action.yaml" }
-        : { tab: "security", label: "diagnosis.action.security" }
-  }
+  const action = remedyAction[d.remedy]
+  return action.tab === "logs" || action.tab === "events" ? { ...action, pod: d.pods[0] } : action
 }
 
 export function DiagnosisLine({ diagnoses }: { diagnoses?: Diagnosis[] }) {

@@ -1,6 +1,7 @@
 [
   {
     "kind": "configMissing",
+    "remedy": "setVariables",
     "container": "api",
     "pods": [
       "api-1"

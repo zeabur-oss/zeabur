@@ -1,6 +1,7 @@
 [
   {
     "kind": "quotaBlocked",
+    "remedy": "setReplicas",
     "container": null,
     "pods": [],
     "cause": {
