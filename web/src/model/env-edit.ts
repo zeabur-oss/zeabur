@@ -2,19 +2,30 @@
 // in the service's own Secret, as rows to edit, add, remove and move between the two.
 import type { Schemas } from "@/api/client"
 
+/** A key of a Secret or ConfigMap that a variable reads (`valueFrom`). */
+export interface KeyRef {
+  kind: "Secret" | "ConfigMap"
+  name: string
+  key: string
+}
+
+export const sameRef = (a?: KeyRef, b?: KeyRef) =>
+  a === b || (a?.kind === b?.kind && a?.name === b?.name && a?.key === b?.key)
+
 export interface EnvRow {
   id: string
   container: string
   name: string
+  /** The value, or the referenced key's value. */
   value: string
-  /** As in the cluster; absent for an added row. `value` is absent while a secret row's stored
-   * value is unknown. */
-  was?: { name: string; value?: string; secret?: boolean }
+  /** As in the cluster; absent for an added row. `value` is absent while a referenced Secret
+   * key's value is unknown. */
+  was?: { name: string; value?: string; from?: KeyRef }
   removed: boolean
-  /** Kept in the service's own Secret rather than in the container's `env`. */
-  secret?: boolean
-  /** A secret row whose value is not known here: it keeps the stored one until a new one is
-   * typed, and cannot be renamed or moved before that. */
+  /** Where the value is kept instead of in `env`. */
+  from?: KeyRef
+  /** The referenced key's value is not known here: it keeps the stored one until a new one is
+   * typed. */
   hidden?: boolean
 }
 
@@ -25,12 +36,12 @@ export type RowProblem = "empty" | "invalid" | "duplicate" | "taken"
 /** Kubernetes also accepts dots and dashes, which a shell cannot read. */
 const nameRule = /^[-._a-zA-Z][-._a-zA-Z0-9]*$/
 
+const valueChanged = (row: EnvRow) => !row.hidden && row.value !== row.was?.value
+
 export function rowState(row: EnvRow): RowState {
   if (!row.was) return "added"
   if (row.removed) return "removed"
-  return row.name === row.was.name &&
-    (row.hidden || row.value === row.was.value) &&
-    Boolean(row.secret) === Boolean(row.was.secret)
+  return row.name === row.was.name && sameRef(row.from, row.was.from) && !valueChanged(row)
     ? "same"
     : "changed"
 }
@@ -44,8 +55,7 @@ export const editedCount = (rows: readonly EnvRow[]) =>
   rows.filter((row) => !blank(row) && rowState(row) !== "same").length
 
 /** What is wrong with each edited row's name; `taken` holds, by container, the names another
- * source (a Secret, a config file, Kubernetes) already sets. A row as stored has no problem: an
- * `env` entry may override a key that `envFrom` also gives. */
+ * source (a database, Kubernetes) already sets. A row as stored has no problem. */
 export function problemsOf(
   rows: readonly EnvRow[],
   taken: ReadonlyMap<string, ReadonlySet<string>>,
@@ -66,57 +76,77 @@ export function problemsOf(
   return problems
 }
 
-/** The names removed from `container`'s `env`; a removed key of the Secret is not one, even when
- * `env` also sets that name. */
+/** The names removed from `container`'s `env`. */
 export const removedFromEnv = (rows: readonly EnvRow[], container: string) =>
   rows.flatMap((row) =>
-    row.container === container && row.removed && row.was && !row.was.secret ? [row.was.name] : [],
+    row.container === container && row.removed && row.was ? [row.was.name] : [],
   )
 
-/** The names `rows` set and the stored names they drop, in `env` or in the Secret. */
-function edits(rows: readonly EnvRow[], secret: boolean) {
-  const sets = rows
-    .filter((row) => live(row) && Boolean(row.secret) === secret && rowState(row) !== "same")
-    .map((row) => ({ name: row.name.trim(), value: row.value }))
-  const setNames = new Set(sets.map((edit) => edit.name))
-  const removes = rows.flatMap((row) =>
-    row.was &&
-    Boolean(row.was.secret) === secret &&
-    (row.removed || row.name.trim() !== row.was.name || Boolean(row.secret) !== secret) &&
-    !setNames.has(row.was.name)
-      ? [row.was.name]
-      : [],
-  )
-  return { sets, removes }
+/** The `env` entry a row sets: its value, or a reference to its key. */
+function entryOf(row: EnvRow): Schemas.EnvEdit {
+  const name = row.name.trim()
+  if (!row.from) return { name, op: "set", value: row.value }
+  const { kind, name: object, key } = row.from
+  return {
+    name,
+    op: "set",
+    valueFrom: kind === "Secret" ? { secretName: object, key } : { configMapName: object, key },
+  }
 }
 
-/** The `env` edits of each container that has any: removals first, then what is set. A row moved
- * into the Secret is removed here. */
+/** The `env` edits of each container that has any: removals first, then what is set. A row
+ * moved into or out of a key keeps its place in `env`; a new value of a referenced key changes
+ * the key, not `env`. */
 export function changesOf(
   rows: readonly EnvRow[],
 ): { container: string; changes: Schemas.EnvEdit[] }[] {
   const containers = [...new Set(rows.map((row) => row.container))]
   return containers.flatMap((container) => {
-    const { sets, removes } = edits(
-      rows.filter((row) => row.container === container),
-      false,
+    const mine = rows.filter((row) => row.container === container)
+    const sets = mine.filter(
+      (row) =>
+        live(row) &&
+        (!row.was ||
+          row.name.trim() !== row.was.name ||
+          !sameRef(row.from, row.was.from) ||
+          (!row.from && valueChanged(row))),
+    )
+    const setNames = new Set(sets.map((row) => row.name.trim()))
+    const removes = mine.flatMap((row) =>
+      row.was && (row.removed || row.name.trim() !== row.was.name) && !setNames.has(row.was.name)
+        ? [row.was.name]
+        : [],
     )
     const changes: Schemas.EnvEdit[] = [
       ...removes.map((name): Schemas.EnvEdit => ({ name, op: "remove" })),
-      ...sets.map(({ name, value }): Schemas.EnvEdit => ({ name, op: "set", value })),
+      ...sets.map(entryOf),
     ]
     return changes.length > 0 ? [{ container, changes }] : []
   })
 }
 
-/** The edits of the service's own Secret: removals first, then what is set. A row moved out of
- * it is removed here, and a hidden row keeps its value. */
-export function secretEditsOf(rows: readonly EnvRow[]): Schemas.DataEdit[] {
-  const { sets, removes } = edits(rows, true)
-  return [
-    ...removes.map((key): Schemas.DataEdit => ({ key, op: "remove" })),
-    ...sets.map(({ name, value }): Schemas.DataEdit => ({ key: name, op: "set", value })),
-  ]
+/** The keys to write, by object: a row moved into a key, or a referenced key given a new
+ * value. A removed or moved-out row leaves its key in place. */
+export function keyEditsOf(
+  rows: readonly EnvRow[],
+): { kind: KeyRef["kind"]; name: string; changes: Schemas.DataEdit[] }[] {
+  const byObject = new Map<
+    string,
+    { kind: KeyRef["kind"]; name: string; changes: Schemas.DataEdit[] }
+  >()
+  for (const row of rows) {
+    const from = row.from
+    if (!from || !live(row) || row.hidden) continue
+    if (sameRef(from, row.was?.from) && !valueChanged(row)) continue
+    const id = `${from.kind}/${from.name}`
+    const entry = byObject.get(id) ?? { kind: from.kind, name: from.name, changes: [] }
+    entry.changes = [
+      ...entry.changes.filter((edit) => edit.key !== from.key),
+      { key: from.key, op: "set", value: row.value },
+    ]
+    byObject.set(id, entry)
+  }
+  return [...byObject.values()]
 }
 
 export interface Parsed {
@@ -202,21 +232,22 @@ export function quote(value: string): string {
   return /[\s#"'\\]/.test(value) || value === "" ? JSON.stringify(value) : value
 }
 
-/** The `env` rows as text; secret rows stay out of it. */
+/** The `env` rows as text; rows that read a key stay out of it. */
 export const toDotenv = (rows: readonly EnvRow[]) =>
   rows
-    .filter((row) => live(row) && !row.secret)
+    .filter((row) => live(row) && !row.from)
     .map((row) => `${row.name.trim()}=${quote(row.value)}`)
     .join("\n")
 
 /** The rows `text` makes of one container's `env` rows: a name the cluster has keeps its row,
- * one it lacks is added, and a row the text leaves out is removed. Secret rows are kept. */
+ * one it lacks is added, and a row the text leaves out is removed. Rows that read a key are
+ * kept. */
 export function fromDotenv(
   rows: readonly EnvRow[],
   container: string,
   entries: Parsed["entries"],
 ): EnvRow[] {
-  const text = (row: EnvRow) => row.container === container && !row.secret
+  const text = (row: EnvRow) => row.container === container && !row.from
   const own = rows.filter((row) => text(row) && row.was)
   const used = new Set<string>()
   const kept = new Map<string, EnvRow>()
@@ -283,7 +314,6 @@ export function pasteInto(
         name: entry.name,
         value: entry.value,
         removed: false,
-        secret: target.secret,
       })
   }
   result.splice(index + 1, 0, ...extra)

@@ -2283,13 +2283,23 @@ export const en = {
   "vars.edit": "Edit",
   "vars.addRow": "Add a variable",
   "vars.pasteHint": "Paste NAME=value lines into a name to add them all.",
-  "vars.lock": (name: string) => `Keep ${name} secret`,
-  "vars.lockOn": (secret: string) => `Kept in the secret ${secret}. Its value stays hidden.`,
-  "vars.lockOff": "Kept on the service. Anyone who can see the service can read it.",
-  "vars.lockHidden": "Show the value or type a new one first.",
-  "vars.dotenvSecrets": "Secret variables are not in this text. Edit them in the list.",
-  "vars.secretPrefixed": (container: string, secret: string, prefix: string) =>
-    `${container} reads ${secret} with the prefix ${prefix}, so it would see other names. Remove the prefix in YAML first.`,
+  "vars.moveToSecret": (name: string) => `Move ${name} to a secret`,
+  "vars.moveBack": (name: string) => `Move ${name} back to the service`,
+  "vars.moveLead":
+    "The value is stored in the secret, and the service reads it from there. Only people who can read secrets see it. The variable keeps its place, so it still wins over the same name in config files and secrets the service reads in whole.",
+  "vars.moveSecret": "Secret",
+  "vars.moveNew": "New secret",
+  "vars.moveNewName": "Name of the new secret",
+  "vars.moveKey": "Key",
+  "vars.moveConfirm": "Move",
+  "vars.moveHidden": "Show the value or type a new one first.",
+  "vars.badSecretName":
+    "Use lowercase letters, digits, hyphens and dots, and start and end with a letter or digit.",
+  "vars.badKey": "Use letters, digits, hyphens, underscores and dots.",
+  "vars.dotenvRefs":
+    "Variables kept in a config file or secret are not in this text. Edit them in the list.",
+  "vars.overriddenByEnv": "Not used: a variable set on the service has this name.",
+  "vars.overriddenBy": (source: string) => `Not used: ${source}, read later, has this name.`,
   "vars.dotenv": "Variables as .env",
   "vars.dotenvHint":
     "One NAME=value per line. Quotes, export and # comments work; a line left out is removed.",

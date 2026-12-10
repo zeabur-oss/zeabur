@@ -510,40 +510,27 @@ test("cron-job-form", async ({ page, shot }) => {
   await shot({ clip: '[data-slot="dialog-content"]' })
 })
 test("variables-edit", async ({ page, shot }) => {
-  await page.goto("/projects/shop/services/Deployment/web?tab=variables", {
-    waitUntil: "networkidle",
-  })
-  await expect(page.locator('main [data-slot="section-header"]')).toBeVisible()
-  await page
-    .locator('main [data-slot="section-header"] [role="group"] ~ button:last-of-type')
-    .click()
+  await editVariables(page)
   await expect(page.locator('main [data-slot="tabs-content"] input').first()).toBeVisible()
   await shot({ clip: 'main [data-slot="tabs-content"]' })
 })
 test("variables-secret", async ({ page, shot }) => {
-  await page.goto("/projects/shop/services/Deployment/web?tab=variables", {
-    waitUntil: "networkidle",
-  })
-  await expect(page.locator('main [data-slot="section-header"]')).toBeVisible()
-  await page
-    .locator('main [data-slot="section-header"] [role="group"] ~ button:last-of-type')
-    .click()
-  await page.locator('main [data-slot="tabs-content"] li button[aria-pressed]').first().waitFor()
+  await editVariables(page)
   await page.getByRole("button", { name: /^Add a variable$|^新增變數$|^添加变量$/ }).click()
-  const row = page.locator('main [data-slot="tabs-content"] li:has(button[aria-pressed])').last()
+  const row = page.locator('main [data-slot="tabs-content"] li:has(input)').last()
   await row.locator("input").first().fill("STRIPE_SECRET_KEY")
   await row.locator("input").nth(1).fill("sk_test_example")
-  await row.locator("button[aria-pressed]").click()
-  await shot({ clip: 'main [data-slot="tabs-content"]' })
+  await row
+    .getByRole("button", { name: /STRIPE_SECRET_KEY (to a secret|移到機密變數|移到机密变量)$/ })
+    .click()
+  const dialog = page.locator('[data-slot="dialog-content"]')
+  await dialog.getByRole("combobox").click()
+  await page.getByRole("option", { name: /^(New secret|新的機密變數|新的机密变量)$/ }).click()
+  await expect(dialog.getByRole("textbox").first()).toHaveValue("web-env")
+  await shot({ clip: '[data-slot="dialog-content"]' })
 })
 test("variables-review", async ({ page, shot }) => {
-  await page.goto("/projects/shop/services/Deployment/web?tab=variables", {
-    waitUntil: "networkidle",
-  })
-  await expect(page.locator('main [data-slot="section-header"]')).toBeVisible()
-  await page
-    .locator('main [data-slot="section-header"] [role="group"] ~ button:last-of-type')
-    .click()
+  await editVariables(page)
   await page.locator('main [data-slot="tabs-content"] input').nth(1).fill("staging")
   await page.locator('[data-slot="draft-bar"] button:last-child').click()
   await expect(page.locator('[data-slot="dialog-content"] [role="group"]')).toBeVisible()
@@ -1005,3 +992,13 @@ test("change-review", async ({ page, shot }) => {
   await expect(page.locator('[role="dialog"] pre, [role="dialog"] code').first()).toBeVisible()
   await shot({ clip: '[role="dialog"]' })
 })
+
+async function editVariables(page: Page) {
+  await page.goto("/projects/shop/services/Deployment/web?tab=variables", {
+    waitUntil: "networkidle",
+  })
+  await expect(page.locator('main [data-slot="section-header"]')).toBeVisible()
+  await page
+    .locator('main [data-slot="section-header"] [role="group"] ~ button:last-of-type')
+    .click()
+}

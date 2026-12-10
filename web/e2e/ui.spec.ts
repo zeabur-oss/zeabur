@@ -708,31 +708,40 @@ test("leaving with unsaved variables asks first", async ({ page }) => {
   await expect(panel.getByRole("textbox", { name: "Value of NOTE" })).toHaveValue("unsaved")
 })
 
-test("a variable locked in the editor moves to the service's own Secret and stays hidden", async ({
+test("a variable moved to a new Secret keeps its place in env and stays hidden", async ({
   page,
 }) => {
   await page.goto(`${project}/services/Deployment/${editor}?tab=variables`)
   const panel = page.getByRole("tabpanel", { name: "Variables" })
   await expect(panel).toContainText("E2E_DOTENV", { timeout: 15_000 })
   await panel.getByRole("button", { name: "Edit", exact: true }).click()
-  const lock = panel.getByRole("button", { name: "Keep E2E_DOTENV secret" })
-  await lock.click()
-  await expect(lock).toHaveAttribute("aria-pressed", "true")
+  await panel.getByRole("button", { name: "Move E2E_DOTENV to a secret" }).click()
+  const move = page.getByRole("dialog", { name: "Move E2E_DOTENV to a secret" })
+  await move.getByRole("combobox", { name: "Secret" }).click()
+  await page.getByRole("option", { name: "New secret" }).click()
+  await expect(move.getByRole("textbox", { name: "Name of the new secret" })).toHaveValue(
+    `${editor}-env`,
+  )
+  await move.getByRole("button", { name: "Move", exact: true }).click()
+  await expect(
+    panel.getByRole("button", { name: `E2E_DOTENV in secret ${editor}-env` }),
+  ).toBeVisible()
   await panel.getByText(".env", { exact: true }).click()
-  const text = panel.getByRole("textbox", { name: "Variables as .env" })
-  await expect(text).not.toHaveValue(/E2E_DOTENV/)
-  await expect(panel).toContainText("Secret variables are not in this text")
+  await expect(panel.getByRole("textbox", { name: "Variables as .env" })).not.toHaveValue(
+    /E2E_DOTENV/,
+  )
   await panel.getByText("List", { exact: true }).click()
   await page.getByRole("button", { name: "Save", exact: true }).click()
   await confirmPlan(page, `Save changes to ${editor}`, /^Apply/, `${editor}-env`)
-  const secrets = panel.locator("#vars-secrets")
-  await expect(secrets).toContainText("E2E_DOTENV", { timeout: 15_000 })
+  await expect(panel.locator("#vars-secrets")).toContainText("E2E_DOTENV", { timeout: 15_000 })
   await expect(panel).not.toContainText("a # b")
 
   await panel.getByRole("button", { name: "Edit", exact: true }).click()
   const value = panel.getByRole("textbox", { name: "Value of E2E_DOTENV" })
   await expect(value).toHaveValue("")
-  await expect(panel.getByRole("button", { name: "Keep E2E_DOTENV secret" })).toBeDisabled()
+  await expect(
+    panel.getByRole("button", { name: "Move E2E_DOTENV back to the service" }),
+  ).toBeDisabled()
   await value.fill("replaced")
   await page.getByRole("button", { name: "Save", exact: true }).click()
   await confirmPlan(page, `Save changes to ${editor}`, "Save values")
