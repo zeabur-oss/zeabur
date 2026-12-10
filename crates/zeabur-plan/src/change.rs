@@ -1515,7 +1515,8 @@ impl PlannedObject {
     /// foreground so what it owns goes first), then the creation of the object as the patch would
     /// leave it, without the server's bookkeeping and `status`. `None` for anything but a patch of
     /// an object with a `uid` and `resourceVersion`; for a Secret, whose creation would carry its
-    /// values; and for an object Helm, Argo CD or Flux manages, which would restore it.
+    /// values; for a PersistentVolumeClaim, whose new volume would be empty; and for an object
+    /// Helm, Argo CD or Flux manages, which would restore it.
     #[must_use]
     pub fn replaced(&self, read: &RawObject) -> Option<[Self; 2]> {
         let by_tool = managed_fields(Some(read)).iter().any(|entry| {
@@ -1525,7 +1526,13 @@ impl PlannedObject {
                 .and_then(crate::fields::reapplying_tool)
                 .is_some()
         });
-        if !matches!(self.write, Write::Patch { .. }) || self.target.kind == "Secret" || by_tool {
+        if !matches!(self.write, Write::Patch { .. })
+            || matches!(
+                self.target.kind.as_str(),
+                "Secret" | "PersistentVolumeClaim"
+            )
+            || by_tool
+        {
             return None;
         }
         let meta = crate::json::meta_of(read);

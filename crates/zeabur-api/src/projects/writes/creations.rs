@@ -103,12 +103,14 @@ pub(super) fn already_exist(objects: &str, project: &str) -> Problem {
 /// entry of `managedFields` is gone from an answer: an entry of a version no longer served is
 /// dropped, not taken.
 ///
-/// A patch refused with `422` for a field kube-apiserver does not change in place becomes a
-/// replace ([`replacement`]). The creation of an object deleted earlier in the plan is not tried:
-/// its name is still taken until the deletion is real.
+/// A YAML edit refused with `422` for a field kube-apiserver does not change in place becomes a
+/// replace ([`replacement`]). A form's change does not: what it asks for, such as a bigger claim,
+/// is not what a new object gives. The creation of an object deleted earlier in the plan is not
+/// tried: its name is still taken until the deletion is real.
 pub(super) async fn dry_run(
     cluster: &dyn Cluster,
     project: &str,
+    request: &PlanRequest,
     plan: &mut Plan,
 ) -> Result<(), ApiError> {
     let values = secret_values(plan);
@@ -160,9 +162,16 @@ pub(super) async fn dry_run(
                 }
             }
             Err(error) => {
-                if let Some(replace) =
+                let edited = request.changes.iter().any(|change| {
+                    matches!(change, Change::Edit { resource, name, .. }
+                        if resource.resource == object.target.plural && *name == object.target.name)
+                });
+                let replace = if edited {
                     replacement(cluster, project, object, read.as_ref(), &error).await
-                {
+                } else {
+                    None
+                };
+                if let Some(replace) = replace {
                     plan.objects.splice(i..=i, replace);
                     continue;
                 }

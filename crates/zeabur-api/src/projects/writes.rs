@@ -461,7 +461,7 @@ pub(crate) async fn plan(
         class_of(&opened.changes).map_err(plan_problem)?,
         PlanClass::Objects | PlanClass::Namespace
     ) {
-        creations::dry_run(cluster.as_ref(), &project, &mut plan).await?;
+        creations::dry_run(cluster.as_ref(), &project, &opened, &mut plan).await?;
     }
     for (index, warnings) in pods::dry_run(cluster.as_ref(), &project, &opened, &plan).await? {
         if let Some(object) = plan.objects.get_mut(index) {
