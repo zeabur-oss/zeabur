@@ -111,7 +111,9 @@ fn parse<K: DeserializeOwned>(kind: &str, object: &Value) -> Result<K, ApiError>
     })
 }
 
-/// The Deployments and StatefulSets `plan` starts or scales up, with the pods each adds.
+/// The Deployments and StatefulSets `plan` starts or scales up, with the pods each adds. A
+/// workload deleted and created again adds only the pods it had not had before: its old pods go
+/// first.
 fn added<'p>(request: &PlanRequest, plan: &'p Plan) -> Result<Vec<Added<'p>>, ApiError> {
     let mut added = Vec::new();
     for (index, object) in plan.objects.iter().enumerate() {
@@ -125,7 +127,14 @@ fn added<'p>(request: &PlanRequest, plan: &'p Plan) -> Result<Vec<Added<'p>>, Ap
         let Some(after) = Workload::read(kind, &object.raw_after).transpose()? else {
             continue;
         };
-        let before = match &object.before {
+        let replaced = matches!(object.write, Write::Create { .. })
+            .then(|| {
+                plan.objects.iter().take(index).find(|earlier| {
+                    earlier.target == object.target && matches!(earlier.write, Write::Delete { .. })
+                })
+            })
+            .flatten();
+        let before = match replaced.map_or(object.before.as_ref(), |d| d.before.as_ref()) {
             Some(before) => Workload::read(kind, before)
                 .transpose()?
                 .map_or(0, |w| w.replicas),
@@ -426,6 +435,35 @@ mod tests {
         pod(&workload, "web-dry-run-", plan)
             .spec?
             .service_account_name
+    }
+
+    #[test]
+    fn a_replaced_workload_adds_only_the_pods_it_had_not_had() {
+        let spec = |replicas: u32| {
+            json!({"apiVersion": "apps/v1", "kind": "StatefulSet", "metadata": {"name": "db"},
+                "spec": {"replicas": replicas, "selector": {}, "serviceName": "db",
+                    "template": {"spec": {"containers": [{"name": "db"}]}}}})
+        };
+        let replace = |replicas: u32| {
+            let mut deletion = planned("StatefulSet", "db");
+            deletion["write"] = json!({"type": "delete", "foreground": true});
+            deletion["before"] = spec(2);
+            let mut replaced = plan(&[deletion, planned("StatefulSet", "db")]);
+            replaced.objects[1].raw_after = spec(replicas);
+            replaced
+        };
+        let request = PlanRequest {
+            changes: Vec::new(),
+        };
+        let same = replace(2);
+        assert!(added(&request, &same).unwrap().is_empty());
+        let more = replace(3);
+        let pods: Vec<u64> = added(&request, &more)
+            .unwrap()
+            .iter()
+            .map(|a| a.pods)
+            .collect();
+        assert_eq!(pods, [1]);
     }
 
     #[test]
