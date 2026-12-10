@@ -184,28 +184,30 @@ export function compareProjects(
   return sign * named(a).localeCompare(named(b))
 }
 
-/** The parts of a project's Settings, each grouping what changes one kind of object. */
+/** The parts of a project's Settings, each named by what it is for. */
 export type ProjectPart =
-  | "namespace"
-  | "services"
-  | "network"
+  | "project"
+  | "builds"
+  | "connections"
   | "backups"
   | "notifications"
+  | "services"
   | "danger"
 
-/** The parts shown: a project not shown in Zeabur has only its namespace; the danger zone,
+/** The parts shown: a project not shown in Zeabur has only its details; the danger zone,
  * last, only where removing or deleting it is possible. */
 export function projectPartsOf(
   namespace: Pick<Schemas.ProjectNamespace, "adopted" | "system" | "deleting">,
   has: { network: boolean; backups: boolean },
 ): ProjectPart[] {
-  if (!namespace.adopted) return ["namespace"]
+  if (!namespace.adopted) return ["project"]
   return [
-    "namespace",
-    "services",
-    ...(has.network ? (["network"] as const) : []),
+    "project",
+    "builds",
+    ...(has.network ? (["connections"] as const) : []),
     ...(has.backups ? (["backups"] as const) : []),
     "notifications",
+    "services",
     ...(namespace.system || namespace.deleting ? [] : (["danger"] as const)),
   ]
 }

@@ -1539,14 +1539,21 @@ export const en = {
     "Kubernetes keeps this namespace for its own components, so it can't be a project.",
   "projectSettings.title": "Project settings",
   "projectSettings.back": "Back",
-  "projectSettings.sections": "Settings of this project",
-  "projectPart.namespace": "Namespace",
-  "projectPart.services": "Services",
-  "projectPart.network": "Network",
+  "projectPart.project": "Project",
+  "projectPart.project.about": "The project's name, icon and description, and who can open it.",
+  "projectPart.builds": "Builds",
+  "projectPart.builds.about": "How much memory and CPU one build of this project may use.",
+  "projectPart.connections": "Connections",
+  "projectPart.connections.about": "Which other projects may connect to this project's services.",
   "projectPart.backups": "Backups",
+  "projectPart.backups.about": "Whether the cluster's backups cover this project.",
   "projectPart.notifications": "Notifications",
+  "projectPart.notifications.about": "Where to send notifications when this project has a problem.",
+  "projectPart.services": "All services",
+  "projectPart.services.about":
+    "Shared variables for all services. Pause or restart every service at once.",
   "projectPart.danger": "Danger zone",
-  "projectSettings.general": "General",
+  "projectPart.danger.about": "Remove the project from Zeabur, or delete it permanently.",
   "projectMembers.about": "Admin accounts can open every project. Other members need a role in it.",
   "projectMembers.invite": "Invite someone to this project",
   "projectMembers.inviteHint":
@@ -1603,20 +1610,17 @@ export const en = {
     "Fill in server with the address you reach the Kubernetes API on, such as https://203.0.113.10:6443.",
   "apiTokens.shown.ca": "CA certificate",
   "apiTokens.docs": "Use the token with kubectl or curl",
-  "projectSettings.basic": "Basic information",
   "projectSettings.iconHint": "Shown beside the project's name.",
   "projectSettings.changeIcon": "Change icon",
   "projectSettings.name": "Project name",
   "projectSettings.nameHint": (ns: string) =>
     `Shown in place of ${ns}. The namespace's own name can't change.`,
   "projectSettings.descriptionHint": "What the project is for, shown under its name.",
-  "projectSettings.namespaceGroup": "Kubernetes namespace",
   "projectSettings.namespace": "Namespace",
   "projectSettings.namespaceHint": "The project is this namespace. Its name can't change.",
   "projectSettings.shown": "Shown as a project",
   "projectSettings.shownNo":
     "No. Showing it as a project only adds Zeabur's project label; nothing else changes.",
-  "projectSettings.builds": "Builds",
   "projectSettings.buildMemory": "Build memory",
   "projectSettings.buildMemoryHint":
     "The most memory one build of this project may use, like 2Gi. Leave it empty to use Builder's default.",
@@ -1630,7 +1634,6 @@ export const en = {
   "projectSettings.buildNeedsAdmin":
     "Changing the build limits needs more rights than changing the name.",
   "buildLimits.default": "Builder's default",
-  "network.title": "Network",
   "network.isolation": "Other projects",
   "network.isolated":
     "Can't reach this project's services. Services in this project and Zeabur's components still can.",
@@ -1646,7 +1649,6 @@ export const en = {
   "network.noOthers": "No other project to let in.",
   "network.allowAction": "Allow",
   "network.allowTitle": (from: string, project: string) => `Let ${from} reach ${project}`,
-  "projectSettings.batch": "Batch actions",
   "projectSettings.pauseAll": "Pause all services",
   "projectSettings.pauseAllHint":
     "Stops every service in this project; you can bring them back later.",
@@ -1654,7 +1656,6 @@ export const en = {
   "projectSettings.restartAll": "Restart all services",
   "projectSettings.restartAllHint":
     "Replaces the replicas of every service that can restart, a few at a time.",
-  "projectSettings.danger": "Danger zone",
   "projectSettings.remove": "Remove from Zeabur",
   "projectSettings.removeHint":
     "Removes only Zeabur's project label. The namespace and everything in it stay.",

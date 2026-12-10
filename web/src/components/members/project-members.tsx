@@ -10,7 +10,7 @@ import { useT } from "@/i18n"
 import { linkState, memberName, projectPeople } from "@/model/members"
 import { Avatar } from "@zeabur-oss/design-system/components/avatar"
 import { Button, buttonVariants } from "@zeabur-oss/design-system/components/button"
-import { Card, CardRow, SectionLabel } from "@zeabur-oss/design-system/components/card"
+import { SettingRow, SettingRows } from "@/components/settings-rows"
 
 const SHOWN = 7
 
@@ -28,12 +28,10 @@ export function ProjectMembers({ namespace }: { namespace: { name: string; adopt
   const people = projectPeople(data.items, project)
   const more = people.length - SHOWN
   return (
-    <section>
-      <SectionLabel>{t("members.title")}</SectionLabel>
-      <p className="mb-3 type-meta text-muted-foreground">{t("projectMembers.about")}</p>
-      <Card variant="list">
+    <div>
+      <SettingRows>
         {people.slice(0, SHOWN).map(({ member, role }) => (
-          <CardRow
+          <SettingRow
             key={member.username}
             label={
               <span className="flex min-w-0 items-center gap-2.5">
@@ -48,18 +46,22 @@ export function ProjectMembers({ namespace }: { namespace: { name: string; adopt
             <span className="text-sm text-secondary">
               {role === "admin" ? t("members.role.admin") : t(`roles.${role}`)}
             </span>
-          </CardRow>
+          </SettingRow>
         ))}
         {more > 0 ? (
-          <CardRow label={t("projectMembers.more", more)}>
+          <SettingRow label={t("projectMembers.more", more)}>
             <Link to="/members" className={buttonVariants({ variant: "outline", size: "sm" })}>
               {t("projectMembers.all")}
             </Link>
-          </CardRow>
+          </SettingRow>
         ) : null}
-        <CardRow
+        <SettingRow
           label={t("projectMembers.invite")}
-          description={data.projectRoles ? t("projectMembers.inviteHint") : undefined}
+          description={
+            data.projectRoles
+              ? `${t("projectMembers.about")} ${t("projectMembers.inviteHint")}`
+              : t("projectMembers.about")
+          }
         >
           <GateTip gate={manage}>
             <Button
@@ -72,8 +74,8 @@ export function ProjectMembers({ namespace }: { namespace: { name: string; adopt
               {t("members.invite")}
             </Button>
           </GateTip>
-        </CardRow>
-      </Card>
+        </SettingRow>
+      </SettingRows>
       {inviting ? (
         <InviteDialog
           members={data.items}
@@ -82,6 +84,6 @@ export function ProjectMembers({ namespace }: { namespace: { name: string; adopt
           onClose={() => setInviting(false)}
         />
       ) : null}
-    </section>
+    </div>
   )
 }

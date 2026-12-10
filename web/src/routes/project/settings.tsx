@@ -1,7 +1,7 @@
 import { useForm } from "@tanstack/react-form"
 import { useQuery } from "@tanstack/react-query"
 import { getRouteApi, Link } from "@tanstack/react-router"
-import { lazy, Suspense, useState, type ReactNode } from "react"
+import { lazy, Suspense, useState } from "react"
 import CaretDownIcon from "~icons/ph/caret-down"
 
 import type { Schemas } from "@/api/client"
@@ -29,10 +29,10 @@ import {
   type ProjectIconName,
   type ProjectPart,
 } from "@/model/project"
-import { Part, PartNav } from "@/components/part-nav"
 import type { Service } from "@/model/service"
 import { Button, buttonVariants } from "@zeabur-oss/design-system/components/button"
-import { Card, CardFooter, CardRow, SectionLabel } from "@zeabur-oss/design-system/components/card"
+import { Part } from "@/components/part-nav"
+import { SettingRow, SettingRows } from "@/components/settings-rows"
 import { Input } from "@zeabur-oss/design-system/components/input"
 import { PageHeader } from "@zeabur-oss/design-system/components/page-header"
 import {
@@ -59,7 +59,7 @@ export function ProjectSettingsPage() {
   const data = namespace.data
   return (
     <PageColumn width="content" gap="xl" className="mt-6 mb-20 md:mt-8">
-      <PageHeader title={t("projectSettings.general")} />
+      <PageHeader title={t("projectSettings.title")} />
       <ProjectDeleting project={project} />
       {namespace.isPending ? (
         <LoadingRows label={t("common.loading")} rows={4} />
@@ -79,52 +79,59 @@ export function ProjectSettings({ namespace }: { namespace: Schemas.ProjectNames
     ?.networkPolicy
   const backups = useQuery({ ...backupsQuery(project), enabled: namespace.adopted }).data?.cluster
   const parts = projectPartsOf(namespace, { network: !!reach, backups: !!backups })
-  const shown = (part: ProjectPart) => parts.includes(part)
   return (
-    <>
-      <PartNav
-        label={t("projectSettings.sections")}
-        parts={parts}
-        name={(part) => t(`projectPart.${part}`)}
-      />
-      <NamespacePart namespace={namespace} />
-      {shown("services") ? <ServicesPart namespace={namespace} /> : null}
-      {shown("network") ? (
-        <Part id="network" label={t("projectPart.network")}>
-          <NetworkSettings project={project} />
+    <div className="flex flex-col gap-12">
+      {parts.map((id) => (
+        <Part key={id} id={id} label={t(`projectPart.${id}`)}>
+          <header className="mb-2 flex flex-col gap-1">
+            <h2 className="type-name text-main">{t(`projectPart.${id}`)}</h2>
+            <p className="type-meta text-secondary">{t(`projectPart.${id}.about`)}</p>
+          </header>
+          <PartBody id={id} namespace={namespace} backups={backups} />
         </Part>
-      ) : null}
-      {backups ? (
-        <Part id="backups" label={t("projectPart.backups")}>
-          <ClusterBackups coverage={backups} />
-        </Part>
-      ) : null}
-      {shown("notifications") ? (
-        <Part id="notifications" label={t("projectPart.notifications")}>
-          <Group label={t("notify.title")}>
-            <Notifications project={project} />
-          </Group>
-        </Part>
-      ) : null}
-      {shown("danger") ? (
-        <Part id="danger" label={t("projectPart.danger")}>
-          <DangerZone project={project} />
-        </Part>
-      ) : null}
-    </>
+      ))}
+    </div>
   )
 }
 
-/** The project's details, its Kubernetes namespace and who may use it. */
-function NamespacePart({ namespace }: { namespace: Schemas.ProjectNamespace }) {
+function PartBody({
+  id,
+  namespace,
+  backups,
+}: {
+  id: ProjectPart
+  namespace: Schemas.ProjectNamespace
+  backups?: ClusterCoverage | null
+}) {
+  const project = namespace.name
+  switch (id) {
+    case "project":
+      return <ProjectDetails namespace={namespace} />
+    case "builds":
+      return <BuildLimits namespace={namespace} />
+    case "connections":
+      return <NetworkSettings project={project} />
+    case "backups":
+      return backups ? <ClusterBackups coverage={backups} /> : null
+    case "notifications":
+      return <Notifications project={project} />
+    case "services":
+      return <ServicesPart project={project} />
+    case "danger":
+      return <DangerZone project={project} />
+  }
+}
+
+/** The project's details and who may use it, then the Kubernetes namespace behind it. */
+function ProjectDetails({ namespace }: { namespace: Schemas.ProjectNamespace }) {
   const t = useT()
   const [help, setHelp] = useState(false)
   const readOnly = !mayChange(namespace)
   return (
-    <Part id="namespace" label={t("projectPart.namespace")}>
-      <div className="flex flex-col gap-8">
+    <>
+      <div>
         {namespace.adopted ? (
-          <Group label={t("projectSettings.basic")}>
+          <>
             {readOnly ? (
               <p className="mb-3 flex flex-wrap items-center gap-2 text-sm text-secondary">
                 {t("projectSettings.readOnly")}
@@ -139,10 +146,10 @@ function NamespacePart({ namespace }: { namespace: Schemas.ProjectNamespace }) {
               namespace={namespace}
               readOnly={readOnly}
             />
-          </Group>
+          </>
         ) : null}
-        <NamespaceGroup namespace={namespace} />
         <ProjectMembers namespace={namespace} />
+        <NamespaceGroup namespace={namespace} />
       </div>
       {help ? (
         <AccessDialog
@@ -153,27 +160,20 @@ function NamespacePart({ namespace }: { namespace: Schemas.ProjectNamespace }) {
           onClose={() => setHelp(false)}
         />
       ) : null}
-    </Part>
+    </>
   )
 }
 
-/** What applies to every service of the project: shared variables, build limits, batch actions. */
-function ServicesPart({ namespace }: { namespace: Schemas.ProjectNamespace }) {
+/** What applies to every service of the project: shared variables, pause and restart. */
+function ServicesPart({ project }: { project: string }) {
   const t = useT()
   return (
-    <Part id="services" label={t("projectPart.services")}>
-      <div className="flex flex-col gap-8">
-        <Suspense fallback={<LoadingRows label={t("common.loading")} rows={2} />}>
-          <SharedVariables project={namespace.name} />
-        </Suspense>
-        <BuildLimits
-          // A new form when the saved limits change, so it starts from them.
-          key={JSON.stringify([namespace.buildMemory, namespace.buildCpu])}
-          namespace={namespace}
-        />
-        <BatchActions project={namespace.name} />
-      </div>
-    </Part>
+    <div className="flex flex-col gap-8">
+      <Suspense fallback={<LoadingRows label={t("common.loading")} rows={2} />}>
+        <SharedVariables project={project} />
+      </Suspense>
+      <BatchActions project={project} />
+    </div>
   )
 }
 
@@ -181,50 +181,46 @@ function ServicesPart({ namespace }: { namespace: Schemas.ProjectNamespace }) {
 function NamespaceGroup({ namespace }: { namespace: Schemas.ProjectNamespace }) {
   const t = useT()
   return (
-    <Group label={t("projectSettings.namespaceGroup")}>
-      <Card variant="list">
-        <CardRow
-          label={t("projectSettings.namespace")}
-          description={t("projectSettings.namespaceHint")}
+    <SettingRows>
+      <SettingRow
+        label={t("projectSettings.namespace")}
+        description={t("projectSettings.namespaceHint")}
+      >
+        <span className="flex items-center gap-1 font-mono text-sm" translate="no">
+          {namespace.name}
+          <CopyButton value={namespace.name} />
+        </span>
+      </SettingRow>
+      {namespace.adopted && !namespace.system ? null : (
+        <SettingRow
+          label={t("projectSettings.shown")}
+          description={
+            namespace.system ? t("projectSettings.system") : t("projectSettings.shownNo")
+          }
         >
-          <span className="flex items-center gap-1 font-mono text-sm" translate="no">
-            {namespace.name}
-            <CopyButton value={namespace.name} />
-          </span>
-        </CardRow>
-        {namespace.adopted && !namespace.system ? null : (
-          <CardRow
-            label={t("projectSettings.shown")}
-            description={
-              namespace.system ? t("projectSettings.system") : t("projectSettings.shownNo")
-            }
-          >
-            {namespace.system ? null : <AdoptButton namespace={namespace.name} adopted={false} />}
-          </CardRow>
-        )}
-      </Card>
-    </Group>
+          {namespace.system ? null : <AdoptButton namespace={namespace.name} adopted={false} />}
+        </SettingRow>
+      )}
+    </SettingRows>
   )
 }
 
 function DangerZone({ project }: { project: string }) {
   const t = useT()
   return (
-    <Group label={t("projectSettings.danger")}>
-      <Card variant="list">
-        <CardRow label={t("projectSettings.remove")} description={t("projectSettings.removeHint")}>
-          <AdoptButton
-            namespace={project}
-            adopted
-            variant="destructive"
-            label={t("projectSettings.removeAction")}
-          />
-        </CardRow>
-        <CardRow label={t("projectSettings.delete")} description={t("projectSettings.deleteHint")}>
-          <DeleteProjectButton project={project} />
-        </CardRow>
-      </Card>
-    </Group>
+    <SettingRows>
+      <SettingRow label={t("projectSettings.remove")} description={t("projectSettings.removeHint")}>
+        <AdoptButton
+          namespace={project}
+          adopted
+          variant="destructive"
+          label={t("projectSettings.removeAction")}
+        />
+      </SettingRow>
+      <SettingRow label={t("projectSettings.delete")} description={t("projectSettings.deleteHint")}>
+        <DeleteProjectButton project={project} />
+      </SettingRow>
+    </SettingRows>
   )
 }
 
@@ -247,15 +243,6 @@ function DeleteProjectButton({ project }: { project: string }) {
       </Button>
       {planner.dialog}
     </>
-  )
-}
-
-function Group({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <section>
-      <SectionLabel>{label}</SectionLabel>
-      {children}
-    </section>
   )
 }
 
@@ -299,12 +286,15 @@ function DetailsForm({
         if (!readOnly) void form.handleSubmit()
       }}
     >
-      <Card variant="list">
+      <SettingRows>
         <form.Field name="icon">
           {(f) => (
-            <CardRow label={t("projectSettings.icon")} description={t("projectSettings.iconHint")}>
+            <SettingRow
+              label={t("projectSettings.icon")}
+              description={t("projectSettings.iconHint")}
+            >
               <IconPicker value={f.state.value} onChange={f.handleChange} disabled={readOnly} />
-            </CardRow>
+            </SettingRow>
           )}
         </form.Field>
         <form.Field
@@ -312,7 +302,7 @@ function DetailsForm({
           validators={{ onChange: atMost(rules["Change.details.displayName"].maxLength) }}
         >
           {(f) => (
-            <CardRow
+            <SettingRow
               label={t("projectSettings.name")}
               description={t("projectSettings.nameHint", namespace.name)}
               className="max-sm:items-stretch"
@@ -331,7 +321,7 @@ function DetailsForm({
                   onBlur={f.handleBlur}
                 />
               </FormField>
-            </CardRow>
+            </SettingRow>
           )}
         </form.Field>
         <form.Field
@@ -339,7 +329,7 @@ function DetailsForm({
           validators={{ onChange: atMost(rules["Change.details.description"].maxLength) }}
         >
           {(f) => (
-            <CardRow
+            <SettingRow
               label={t("projectSettings.description")}
               description={t("projectSettings.descriptionHint")}
               align="start"
@@ -359,7 +349,7 @@ function DetailsForm({
                   onBlur={f.handleBlur}
                 />
               </FormField>
-            </CardRow>
+            </SettingRow>
           )}
         </form.Field>
         {readOnly ? null : (
@@ -374,19 +364,19 @@ function DetailsForm({
           >
             {([changed]) =>
               changed ? (
-                <CardFooter className="justify-end">
+                <div className="flex items-center justify-end gap-2 py-3">
                   <Button type="button" variant="ghost" size="sm" onClick={() => form.reset()}>
                     {t("draft.discard")}
                   </Button>
                   <Button type="submit" size="sm">
                     {t("action.saveDetails")}
                   </Button>
-                </CardFooter>
+                </div>
               ) : null
             }
           </form.Subscribe>
         )}
-      </Card>
+      </SettingRows>
       {planner.dialog}
     </form>
   )
@@ -467,9 +457,9 @@ function BatchActions({ project }: { project: string }) {
   const restarting = services.filter(restartable)
   if (services.length === 0) return null
   return (
-    <Group label={t("projectSettings.batch")}>
-      <Card variant="list">
-        <CardRow
+    <>
+      <SettingRows>
+        <SettingRow
           label={t("projectSettings.pauseAll")}
           description={t("projectSettings.pauseAllHint")}
         >
@@ -493,8 +483,8 @@ function BatchActions({ project }: { project: string }) {
               {t("projectSettings.pause")}
             </Button>
           </GateTip>
-        </CardRow>
-        <CardRow
+        </SettingRow>
+        <SettingRow
           label={t("projectSettings.restartAll")}
           description={t("projectSettings.restartAllHint")}
         >
@@ -516,10 +506,10 @@ function BatchActions({ project }: { project: string }) {
               {t("ops.restart")}
             </Button>
           </GateTip>
-        </CardRow>
-      </Card>
+        </SettingRow>
+      </SettingRows>
       {planner.dialog}
-    </Group>
+    </>
   )
 }
 
@@ -544,17 +534,12 @@ function ClusterBackups({ coverage }: { coverage: ClusterCoverage }) {
     }
   })()
   return (
-    <Group label={t("backups.title")}>
-      <Card variant="list">
-        <CardRow label={t("clusterBackups.project.label")} description={line}>
-          <Link
-            to="/cluster/backups"
-            className={buttonVariants({ variant: "outline", size: "sm" })}
-          >
-            {t("clusterBackups.project.open")}
-          </Link>
-        </CardRow>
-      </Card>
-    </Group>
+    <SettingRows>
+      <SettingRow label={t("clusterBackups.project.label")} description={line}>
+        <Link to="/cluster/backups" className={buttonVariants({ variant: "outline", size: "sm" })}>
+          {t("clusterBackups.project.open")}
+        </Link>
+      </SettingRow>
+    </SettingRows>
   )
 }

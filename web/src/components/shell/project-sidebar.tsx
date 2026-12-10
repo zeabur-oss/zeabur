@@ -8,7 +8,6 @@ import DatabaseIcon from "~icons/ph/database"
 import FolderSimpleIcon from "~icons/ph/folder-simple"
 import GearSixIcon from "~icons/ph/gear-six"
 import HardDrivesIcon from "~icons/ph/hard-drives"
-import InfoIcon from "~icons/ph/info"
 import SquaresFourIcon from "~icons/ph/squares-four"
 import StackIcon from "~icons/ph/stack"
 
@@ -100,23 +99,6 @@ function SettingsSidebar({ project }: { project: string }) {
         {t("projectSettings.back")}
       </SidebarItem>
       <h2 className="shrink-0 truncate px-2 type-name">{t("projectSettings.title")}</h2>
-      <SidebarContent>
-        <SidebarGroup>
-          <SidebarItem
-            render={
-              <Link
-                to="/projects/$project/settings"
-                params={{ project }}
-                activeOptions={{ exact: true, includeSearch: false }}
-              />
-            }
-            icon={<InfoIcon aria-hidden="true" />}
-            current
-          >
-            {t("projectSettings.general")}
-          </SidebarItem>
-        </SidebarGroup>
-      </SidebarContent>
       <SidebarFooter>
         <DockToggle />
         <ContextMenu />
