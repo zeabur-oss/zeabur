@@ -12,7 +12,6 @@ import {
   revokeKey,
   scopedKeys,
   deleteObjectStorage,
-  growObjectStorage,
   newObjectStorage,
 } from "@/model/object-storage"
 import { at, engineTemplates, origin } from "@/test/fixtures"
@@ -83,19 +82,6 @@ describe("object storage", () => {
     expect(deleteObjectStorage(store).map((c) => c.op === "delete" && c.resource.resource)).toEqual(
       ["buckets", "s3identities", "s3credentials", "seaweeds"],
     )
-  })
-
-  test("growing the disks changes only the spec, keeping its other requests", () => {
-    const store = {
-      name: "files",
-      object: { spec: { volume: { requests: { cpu: "1", storage: "10Gi" } } } },
-    }
-    const [grow] = growObjectStorage(store, " 20Gi ")
-    expect(grow).toMatchObject({ op: "edit", name: "files", specOnly: true })
-    const yaml = grow?.op === "edit" ? JSON.parse(grow.yaml) : undefined
-    expect(yaml.spec.volume.requests).toEqual({ cpu: "1", storage: "20Gi" })
-    const { volumeSizeLimitMB: size } = yaml.spec.master
-    expect(size * yaml.spec.volume.maxVolumeCounts).toBeGreaterThan(10 * 1024)
   })
 
   test("bucket names follow the server's bucket rule", () => {

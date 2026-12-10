@@ -189,17 +189,11 @@ export function createObjectStorage(form: NewObjectStorage): Change[] {
   ]
 }
 
-export const createBucket = (store: string, bucket: string): Change[] => [
-  create(bucketObject(store, bucket)),
-]
-
 const remove = (kind: string, name: string): Change => ({
   op: "delete",
   resource: { group: GROUP, version: "v1", resource: PLURAL[kind] ?? "" },
   name,
 })
-
-export const deleteBucket = (bucket: Bucket): Change[] => [remove("Bucket", bucket.name)]
 
 /** Deleting the store: its buckets, its IAM objects, then the `Seaweed`. The plan also deletes the
  * volumes the operator keeps. */
@@ -272,35 +266,6 @@ export const storeAddress = (store: Pick<ObjectStorage, "name">) => ({
   resource: "seaweeds",
   name: store.name,
 })
-
-/** Growing the volume servers' disks, and the volumes to fill them; the operator grows each claim
- * in place. */
-export function growObjectStorage(
-  store: Pick<ObjectStorage, "name" | "object">,
-  storage: string,
-): Change[] {
-  type Part = Record<string, unknown>
-  type Spec = {
-    master?: Part
-    volume?: Part & { requests?: Record<string, string> }
-  }
-  const object = structuredClone(store.object) as { spec?: Spec }
-  const spec = (object.spec ??= {})
-  const limits = volumeLimits(storage.trim())
-  spec.master = { ...spec.master, ...limits.master }
-  const volume = (spec.volume = { ...spec.volume, ...limits.volume })
-  volume.requests = { ...volume.requests, storage: storage.trim() }
-  const { name, ...resource } = storeAddress(store)
-  return [
-    {
-      op: "edit",
-      resource,
-      name,
-      yaml: JSON.stringify(object),
-      specOnly: true,
-    },
-  ]
-}
 
 /** Events about the store, its pods and its buckets. */
 export function storeEvents(events: Event[], store: ObjectStorage): Event[] {
