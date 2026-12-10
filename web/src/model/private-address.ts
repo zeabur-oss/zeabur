@@ -1,5 +1,5 @@
 // What the form for a workload's private address knows before the server builds the Service
-// (`getPrivateAddress`): whether it can have one, and which port to suggest.
+// (the `privateAddress` change): whether it can have one, and which port to suggest.
 import type { Schemas } from "@/api/client"
 import { builtContainers, runsLatest, type Build } from "@/model/builds"
 import type { Service } from "@/model/service"

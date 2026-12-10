@@ -67,10 +67,15 @@ export const labelable = (claim: string) => claim.length <= 63
 
 const scheduleName = (claim: string) => `${claim}-backup`
 
-/** The form as `planVolumeBackups` takes it. */
-export function volumeBackupForm(target: VolumeTarget, as: BackupUser): Schemas.VolumeBackupForm {
+/** The `backUpVolume` change's form. */
+export function volumeBackupForm(
+  claim: string,
+  target: VolumeTarget,
+  as: BackupUser,
+): Schemas.VolumeBackupForm {
   const { endpoint, bucket, path, region, time, keepDays, keepLast, keepWeekly } = target
   return {
+    claim,
     endpoint,
     bucket,
     path,

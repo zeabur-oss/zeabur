@@ -2,9 +2,7 @@ import { useQuery } from "@tanstack/react-query"
 import { useState } from "react"
 
 import type { Schemas } from "@/api/client"
-import * as zeabur from "@/api/zeabur"
 import { projectQuery, projectsQuery } from "@/api/queries"
-import { Problem } from "@/components/problem"
 import { GateTip, useGates } from "@/components/gate"
 import { usePlanner } from "@/components/plan/planner"
 import { useT } from "@/i18n"
@@ -13,7 +11,7 @@ import { Button } from "@zeabur-oss/design-system/components/button"
 import { SettingRow, SettingRows } from "@/components/settings-rows"
 import { Select } from "@zeabur-oss/design-system/components/select"
 
-type Ask = (title: string, changes: Promise<Schemas.Draft>) => void
+type Ask = (title: string, change: Schemas.Change) => void
 type Allowed = Schemas.NetworkPolicyAllowedNamespace
 
 /** Whether other projects can reach this one, and the projects let in. */
@@ -22,12 +20,7 @@ export function NetworkSettings({ project }: { project: string }) {
   const reach = useQuery(projectQuery(project)).data?.extensions?.networkPolicy
   const planner = usePlanner(project)
   const gate = useGates(project)("changeNetworkPolicies")
-  const [failure, setFailure] = useState<unknown>(undefined)
-  /** Plans the changes the server builds. */
-  const ask: Ask = (title, request) => {
-    setFailure(undefined)
-    void request.then(({ changes }) => planner.plan({ title, changes })).catch(setFailure)
-  }
+  const ask: Ask = (title, change) => planner.plan({ title, changes: [change] })
   if (!reach) return null
   return (
     <section>
@@ -41,9 +34,7 @@ export function NetworkSettings({ project }: { project: string }) {
               <Button
                 variant="outline"
                 size="sm"
-                onClick={() =>
-                  ask(t("fix.isolateProject", project), zeabur.getIsolationChanges(project))
-                }
+                onClick={() => ask(t("fix.isolateProject", project), { op: "isolateProject" })}
               >
                 {t("network.isolate")}
               </Button>
@@ -59,7 +50,6 @@ export function NetworkSettings({ project }: { project: string }) {
           />
         ) : null}
       </SettingRows>
-      {failure ? <Problem error={failure} /> : null}
       {planner.dialog}
     </section>
   )
@@ -95,10 +85,10 @@ function AllowedProjects({
               variant="ghost"
               size="sm"
               onClick={() =>
-                ask(
-                  t("network.disallowTitle", a.namespace, project),
-                  zeabur.getDisallowChanges(project, { policy: a.policy }),
-                )
+                ask(t("network.disallowTitle", a.namespace, project), {
+                  op: "disallowNamespace",
+                  policy: a.policy,
+                })
               }
             >
               {t("network.disallow")}
@@ -149,10 +139,7 @@ function AllowPicker({
           variant="outline"
           size="sm"
           onClick={() =>
-            ask(
-              t("network.allowTitle", pick, project),
-              zeabur.getAllowChanges(project, { from: pick }),
-            )
+            ask(t("network.allowTitle", pick, project), { op: "allowNamespace", from: pick })
           }
         >
           {t("network.allowAction")}

@@ -1,10 +1,8 @@
 import { useQuery } from "@tanstack/react-query"
 import { useState, type ReactNode } from "react"
 
-import * as zeabur from "@/api/zeabur"
 import { creatableQuery } from "@/api/queries"
 import { FormField } from "@/components/form-field"
-import { Problem } from "@/components/problem"
 import { GateNote, useGate } from "@/components/gate"
 import { usePlanner } from "@/components/plan/planner"
 import { useT } from "@/i18n"
@@ -151,7 +149,6 @@ function BuildOptionsForm({
     dockerfile: pathProblem(options.dockerfile),
     env: parsed.bad.length > 0,
   }
-  const [failure, setFailure] = useState<unknown>(undefined)
   const edited = isEdited(build, options, set)
   const dockerfileShown = build.builder === "dockerfile" || !!build.dockerfile
   const toggle = (name: string) =>
@@ -164,14 +161,10 @@ function BuildOptionsForm({
   const review = () => {
     setTried(true)
     if (Object.values(problems).some(Boolean) || !edited) return
-    setFailure(undefined)
-    void zeabur
-      .previewBuildOptions(project, build.name, { ...options, set })
-      .then(({ changes }) => {
-        if (changes.length > 0)
-          planner.plan({ title: t("title.buildOptions", build.name), changes })
-      })
-      .catch(setFailure)
+    planner.plan({
+      title: t("title.buildOptions", build.name),
+      changes: [{ op: "buildOptionsForm", build: build.name, ...options, set }],
+    })
   }
   const shown = (problem: unknown, text: string) => (tried && problem ? [text] : [])
 
@@ -288,7 +281,6 @@ function BuildOptionsForm({
           />
         </FormField>
       </div>
-      {failure ? <Problem error={failure} /> : null}
       <div className="flex flex-wrap items-center justify-between gap-2">
         {stop}
         <Button type="submit" size="sm" disabled={disabled || !edited}>

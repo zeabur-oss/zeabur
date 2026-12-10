@@ -422,6 +422,21 @@ group("a group change", () => {
 })
 
 group("actionOf", () => {
+  test("a form the server opens is said and confirmed as what the person asked", () => {
+    const ask = (change: Schemas.Change) => ({ changes: [change] })
+    const private_ = ask({ op: "privateAddress", workload: api, port: 8080 })
+    expect(describe(t, private_, plan(), pods({})).lines).toStrictEqual([
+      "confirm.privateAddress(api, 8080)",
+    ])
+    expect(actionOf(t, private_)).toBe("action.create")
+    const stop = ask({ op: "stopVolumeBackups", claim: "data" })
+    expect(describe(t, stop, plan(), pods({})).lines).toStrictEqual([
+      "backups.volume.stopSaid(data, data-backup)",
+    ])
+    expect(actionOf(t, stop)).toBe("backups.volume.stop")
+    expect(actionOf(t, ask({ op: "isolateProject" }))).toBe("action.isolate")
+  })
+
   test("a port change has a button", () => {
     expect(actionOf(t, { changes: [{ op: "port", workload: api, from: 80, to: 8080 }] })).toBe(
       "action.save",

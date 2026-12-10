@@ -7,13 +7,11 @@ import WarningIcon from "~icons/ph/warning"
 
 import { type Schemas } from "@/api/client"
 import { volumeRestoresQuery } from "@/api/queries"
-import * as zeabur from "@/api/zeabur"
 import { rules } from "@/api/rules"
 import { Ago } from "@/components/bits"
 import { FormField, NameField } from "@/components/form-field"
 import { GateTip, useGate } from "@/components/gate"
 import { PlanDrawer, ReviewFooter, ReviewForm } from "@/components/plan/plan-drawer"
-import { Problem } from "@/components/problem"
 import { usePlanner, usePlanStep } from "@/components/plan/planner"
 import { StatusPill } from "@/components/status"
 import { Unusable } from "@/components/refused"
@@ -318,7 +316,6 @@ function RestoreDrawer({
     claim,
   )
   const [tried, setTried] = useState(false)
-  const [failure, setFailure] = useState<unknown>(undefined)
   const intoProblem = badName(into, claim)
   const title = t(TITLE[mode], claim)
   const ready = mode === "new" ? !intoProblem : understood
@@ -327,11 +324,11 @@ function RestoreDrawer({
     if (!point || !ready) return
     const ask = { point, when: formatTime(point.takenAt, locale), claim, into, service }
     const { target, notes } = PLANS[mode](t, ask)
-    setFailure(undefined)
-    void zeabur
-      .planVolumeRestore(project, claim, { snapshot: point.id, into: target })
-      .then(({ changes }) => step.plan({ title, changes, notes }))
-      .catch(setFailure)
+    step.plan({
+      title,
+      changes: [{ op: "restoreVolume", claim, snapshot: point.id, into: target }],
+      notes,
+    })
   }
   return (
     <PlanDrawer
@@ -364,7 +361,6 @@ function RestoreDrawer({
             onUnderstood={setUnderstood}
           />
         )}
-        {failure ? <Problem error={failure} /> : null}
       </ReviewForm>
     </PlanDrawer>
   )

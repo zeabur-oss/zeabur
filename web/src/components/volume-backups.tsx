@@ -7,14 +7,12 @@ import WarningIcon from "~icons/ph/warning"
 
 import type { Schemas } from "@/api/client"
 import { namespaceQuery } from "@/api/queries"
-import * as zeabur from "@/api/zeabur"
 import { CoverageRow, ObjectName, POINTS_SHOWN, PointList, useBackups } from "@/components/backups"
 import { OpenComponentButton } from "@/components/component-installs"
 import { FormField, NumberInput } from "@/components/form-field"
 import { GateTip, useGate } from "@/components/gate"
 import { PlanDrawer, ReviewFooter, ReviewForm } from "@/components/plan/plan-drawer"
-import { type PlanAsk, usePlanner, usePlanStep } from "@/components/plan/planner"
-import { Problem } from "@/components/problem"
+import { usePlanner, usePlanStep } from "@/components/plan/planner"
 import { BackupTimeField, S3Fields } from "@/components/s3-fields"
 import { Schedule } from "@/components/schedule"
 import { VolumeRestore } from "@/components/volume-restore"
@@ -128,8 +126,7 @@ export function VolumeBackups({
   )
 }
 
-/** Plans the changes the server builds. */
-type Ask = (request: Promise<Schemas.Draft>, plan: Omit<PlanAsk, "changes">) => void
+type Ask = (title: string, change: Schemas.Change) => void
 
 function ClaimRow({
   project,
@@ -149,11 +146,7 @@ function ClaimRow({
   const schedule = scheduleOf(data, claim)
   const from = data.keysFrom[`${claim}-backup`]
   const planner = usePlanner(project)
-  const [failure, setFailure] = useState<unknown>(undefined)
-  const ask: Ask = (request, plan) => {
-    setFailure(undefined)
-    void request.then(({ changes }) => planner.plan({ ...plan, changes })).catch(setFailure)
-  }
+  const ask: Ask = (title, change) => planner.plan({ title, changes: [change] })
   const keeps = Object.entries(schedule?.retention ?? {})
     .filter(([, n]) => n > 0)
     .map(([period, n]) => t(`backups.volume.keep.${period}` as "backups.volume.keep.last", n))
@@ -173,7 +166,6 @@ function ClaimRow({
   return (
     <>
       <CoverageRow coverage={coverage} detail={detail} action={action} />
-      {failure ? <Problem error={failure} /> : null}
       <PointList points={coverage.points.slice(0, POINTS_SHOWN)} />
       {schedule ? <ScheduleSettings schedule={schedule} from={from} /> : null}
       {planner.dialog}
@@ -202,9 +194,7 @@ function ScheduleActions({
             variant="outline"
             size="xs"
             onClick={() =>
-              ask(zeabur.planVolumeBackupNow(project, claim), {
-                title: t("backups.volume.planNow", claim),
-              })
+              ask(t("backups.volume.planNow", claim), { op: "backUpVolumeNow", claim })
             }
           >
             <ArchiveIcon aria-hidden="true" data-icon="inline-start" />
@@ -218,13 +208,7 @@ function ScheduleActions({
             variant="ghost"
             size="xs"
             onClick={() =>
-              ask(zeabur.planStopVolumeBackups(project, claim), {
-                title: t("backups.volume.planStop", claim),
-                summary: {
-                  lines: [t("backups.volume.stopSaid", claim, `${claim}-backup`)],
-                  action: t("backups.volume.stop"),
-                },
-              })
+              ask(t("backups.volume.planStop", claim), { op: "stopVolumeBackups", claim })
             }
           >
             {t("backups.volume.stop")}
@@ -285,7 +269,6 @@ function ScheduleDrawer({
   const t = useT()
   const [target, setTarget] = useState<VolumeTarget>(newVolumeTarget)
   const [tried, setTried] = useState(false)
-  const [failure, setFailure] = useState<unknown>(undefined)
   const step = usePlanStep(project, onClose)
   const enforced = useQuery(namespaceQuery(project)).data?.podSecurity
   const refused = user.type === "root" && enforced === "restricted"
@@ -299,11 +282,11 @@ function ScheduleDrawer({
     setTried(true)
     if (refused || problems.length > 0) return
     const notes = [t("backups.volume.password", `${claim}-backup`), userNote(t, user)]
-    setFailure(undefined)
-    void zeabur
-      .planVolumeBackups(project, claim, volumeBackupForm(target, user))
-      .then(({ changes }) => step.plan({ title: t("db.backup.plan", claim), changes, notes }))
-      .catch(setFailure)
+    step.plan({
+      title: t("db.backup.plan", claim),
+      changes: [{ op: "backUpVolume", ...volumeBackupForm(claim, target, user) }],
+      notes,
+    })
   }
   const count = (key: "keepLast" | "keepDays" | "keepWeekly", label: string) => (
     <FormField label={label} errors={key === "keepDays" ? errors("keep") : []}>
@@ -367,7 +350,6 @@ function ScheduleDrawer({
           {count("keepDays", t("backups.volume.keepDaily"))}
           {count("keepWeekly", t("backups.volume.keepWeekly"))}
         </S3Fields>
-        {failure ? <Problem error={failure} /> : null}
       </ReviewForm>
     </PlanDrawer>
   )

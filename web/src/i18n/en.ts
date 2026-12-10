@@ -2009,6 +2009,15 @@ export const en = {
     `Zeabur Builder stops building ${service}, and its Build is deleted.`,
   "confirm.rebuild": (build: string) =>
     `Zeabur Builder builds ${build} again from the newest commit of its branch.`,
+  "confirm.isolateProject":
+    "Only the services of this project and of the projects you let in can reach its services.",
+  "confirm.allowNamespace": (from: string) =>
+    `The services of ${from} can reach every service of this project.`,
+  "confirm.privateAddress": (service: string, port: number) =>
+    `The other services of this project reach port ${port} of ${service} at a private address.`,
+  "confirm.backUpVolume": (claim: string) => `K8up backs up ${claim} on its schedule.`,
+  "confirm.backUpVolumeNow": (claim: string) => `K8up backs up ${claim} once, now.`,
+  "confirm.restoreVolume": (claim: string) => `K8up restores a backup point of ${claim}.`,
   "confirm.buildOptions": (build: string) =>
     `Zeabur Builder builds ${build} with these options from the next build.`,
   "confirm.uploadToken": (build: string) =>
@@ -2165,6 +2174,7 @@ export const en = {
   "action.saveYaml": "Save YAML",
   "action.isolate": "Isolate",
   "action.allow": "Allow",
+  "action.restore": "Restore",
   "action.create": "Create",
   "action.redirect": "Redirect",
   "action.stopRedirect": "Remove redirect",

@@ -28,7 +28,6 @@ import {
   projectGatewaysQuery,
   traceQuery,
 } from "@/api/queries"
-import * as zeabur from "@/api/zeabur"
 import { DnsHint, DomainSetup, DomainState } from "@/components/domain-setup"
 import { GateTip, useGate, gateOf } from "@/components/gate"
 import { ReviewWord, useDraft } from "@/components/plan/draft"
@@ -38,7 +37,6 @@ import { usePlanner, type PlanAsk } from "@/components/plan/planner"
 import { refusedAmong, RefusedKinds } from "@/components/refused"
 import { FilterField } from "@/components/filter-field"
 import { FormField, TrimmedInput } from "@/components/form-field"
-import { Problem } from "@/components/problem"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import { Checkbox } from "@zeabur-oss/design-system/components/checkbox"
 import {
@@ -641,21 +639,12 @@ type PrivateAddressProps = {
   onDomain: () => void
 }
 
-function privateNote(t: ReturnType<typeof useT>, note: Schemas.DraftNote): string {
-  switch (note.type) {
-    case "privateAddress":
-      return t("net.privateWillBe", note.address)
-    case "otherPorts":
-      return t("net.privateAlso", t("common.list", note.ports))
-  }
-}
-
-function privateAsk(t: ReturnType<typeof useT>, service: Service, draft: Schemas.Draft): PlanAsk {
+function privateAsk(t: ReturnType<typeof useT>, service: Service, port: number): PlanAsk {
+  const workload = { kind: service.kind, name: service.name }
   return {
     title: t("title.addPrivate", service.name),
-    service: { kind: service.kind, name: service.name },
-    changes: draft.changes,
-    notes: draft.notes.map((note) => privateNote(t, note)),
+    service: workload,
+    changes: [{ op: "privateAddress", workload, port }],
   }
 }
 
@@ -714,14 +703,7 @@ function PrivateAddressFields({
   const gate = gateOf("createServices", rightsOf(creatable)("", "services"), "project")
   const number = Number(port)
   const valid = port.trim() !== "" && isPort(number)
-  const [failure, setFailure] = useState<unknown>(undefined)
-  const review = (chosen: number) => {
-    setFailure(undefined)
-    void zeabur
-      .getPrivateAddress(project, service.kind, service.name, { port: chosen })
-      .then((answer) => planner.plan(privateAsk(t, service, answer)))
-      .catch(setFailure)
-  }
+  const review = (chosen: number) => planner.plan(privateAsk(t, service, chosen))
   return (
     <>
       <ImagePortOffer
@@ -756,7 +738,6 @@ function PrivateAddressFields({
           </Managed>
         </div>
         <p className="type-meta text-muted-foreground">{t("net.privatePortHint")}</p>
-        {failure ? <Problem error={failure} /> : null}
         {offerDomain ? <DomainOffer checked={domain} onChange={setDomain} /> : null}
       </form>
       {planner.dialog}

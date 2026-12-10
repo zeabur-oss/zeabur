@@ -1842,6 +1842,13 @@ export const zhTW: Messages = {
   "confirm.removeBuild": (service) =>
     `Zeabur Builder 會停止建置 ${service}，並刪除這個服務的 Build。`,
   "confirm.rebuild": (build) => `Zeabur Builder 會用分支最新的提交重新建置 ${build}。`,
+  "confirm.isolateProject": "只有此專案和你允許的專案中的服務，能連線到此專案的服務。",
+  "confirm.allowNamespace": (from) => `${from} 的服務可以連線到此專案的所有服務。`,
+  "confirm.privateAddress": (service, port) =>
+    `此專案的其他服務可以透過私有位址，連到 ${service} 的 ${port} 連接埠。`,
+  "confirm.backUpVolume": (claim) => `K8up 會依排程備份 ${claim}。`,
+  "confirm.backUpVolumeNow": (claim) => `K8up 會立即備份 ${claim} 一次。`,
+  "confirm.restoreVolume": (claim) => `K8up 會用 ${claim} 的備份點還原。`,
   "confirm.buildOptions": (build) => `從下一次建置起，Zeabur Builder 用這些選項建置 ${build}。`,
   "confirm.uploadToken": (build) => `Zeabur Builder 會讓你在 15 分鐘內上傳資料夾到 ${build}。`,
   "confirm.archiveDigest": (build) => `Zeabur Builder 會用你上傳的資料夾建置 ${build}。`,
@@ -1978,6 +1985,7 @@ export const zhTW: Messages = {
   "action.saveYaml": "儲存 YAML",
   "action.isolate": "隔離",
   "action.allow": "允許",
+  "action.restore": "還原",
   "action.create": "建立",
   "action.redirect": "轉址",
   "action.stopRedirect": "取消轉址",

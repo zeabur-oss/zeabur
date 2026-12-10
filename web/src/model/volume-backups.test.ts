@@ -21,14 +21,16 @@ const target = {
 
 describe("volume backups", () => {
   test("keys come typed, or from an S3 destination by name", () => {
-    expect(volumeBackupForm(target, { type: "root" })).toMatchObject({
+    expect(volumeBackupForm("data", target, { type: "root" })).toMatchObject({
       keys: { type: "typed", accessKey: "id", secretKey: "key" },
       keepDays: 7,
       keepLast: 3,
       keepWeekly: 4,
       as: { type: "root" },
     })
-    expect(volumeBackupForm({ ...target, destination: "r2" }, { type: "root" }).keys).toEqual({
+    expect(
+      volumeBackupForm("data", { ...target, destination: "r2" }, { type: "root" }).keys,
+    ).toEqual({
       type: "destination",
       name: "r2",
     })

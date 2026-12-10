@@ -2,18 +2,16 @@
 // for a backup's; the person comes back to delete once it has run.
 import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
-import { useState, type ReactNode } from "react"
+import type { ReactNode } from "react"
 import ArchiveIcon from "~icons/ph/archive"
 import WarningIcon from "~icons/ph/warning"
 
 import type { Schemas } from "@/api/client"
 import { databasesQuery } from "@/api/queries"
-import * as zeabur from "@/api/zeabur"
 import { CoverageRow, lastOf, useBackups, type Coverage } from "@/components/backups"
 import { DocsLink } from "@/components/docs-link"
 import { bounded } from "@/components/plan/groups"
 import type { PlanAsk } from "@/components/plan/planner"
-import { Problem } from "@/components/problem"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import { useT, type Translate } from "@/i18n"
 import { backUpNow, backUpNowSummary, canBackUpNow } from "@/model/databases"
@@ -146,7 +144,6 @@ function Deletion({
   const databases = useQuery(databasesQuery(project)).data?.items ?? []
   const now = new Date()
   const { staying } = backupFates(deletion.backups)
-  const [failure, setFailure] = useState<unknown>(undefined)
   const backUpButton = (onClick: () => void) => (
     <Button variant="outline" size="xs" onClick={onClick}>
       <ArchiveIcon aria-hidden="true" data-icon="inline-start" />
@@ -167,12 +164,9 @@ function Deletion({
   const volumeAction = (claim: string, coverage: Coverage): ReactNode => {
     const schedule = backups ? scheduleOf(backups, claim) : undefined
     if (recentBackup(lastOf(coverage)) || !schedule || schedule.error) return null
-    return backUpButton(() => {
-      setFailure(undefined)
-      void zeabur
-        .planVolumeBackupNow(project, claim)
-        .then(({ changes }) => reopen({ title: t("deletion.backUpVolume", claim), changes }))
-        .catch(setFailure)
+    return backUp({
+      title: t("deletion.backUpVolume", claim),
+      changes: [{ op: "backUpVolumeNow", claim }],
     })
   }
   return (
@@ -218,7 +212,6 @@ function Deletion({
             })}
           </ul>
         ) : null}
-        {failure ? <Problem error={failure} /> : null}
         {deletion.toolsPods.length > 0 ? (
           <p className="type-meta text-muted-foreground">{t("deletion.toolsPods")}</p>
         ) : null}

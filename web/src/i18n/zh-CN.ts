@@ -1832,6 +1832,13 @@ export const zhCN: Messages = {
   "confirm.removeBuild": (service) =>
     `Zeabur Builder 会停止构建 ${service}，并删除这个服务的 Build。`,
   "confirm.rebuild": (build) => `Zeabur Builder 会用分支最新的提交重新构建 ${build}。`,
+  "confirm.isolateProject": "只有此项目和你允许的项目中的服务，能连接到此项目的服务。",
+  "confirm.allowNamespace": (from) => `${from} 的服务可以连接到此项目的所有服务。`,
+  "confirm.privateAddress": (service, port) =>
+    `此项目的其他服务可以通过私有地址，连到 ${service} 的 ${port} 端口。`,
+  "confirm.backUpVolume": (claim) => `K8up 会按计划备份 ${claim}。`,
+  "confirm.backUpVolumeNow": (claim) => `K8up 会立即备份 ${claim} 一次。`,
+  "confirm.restoreVolume": (claim) => `K8up 会用 ${claim} 的备份点还原。`,
   "confirm.buildOptions": (build) => `从下一次构建起，Zeabur Builder 用这些选项构建 ${build}。`,
   "confirm.uploadToken": (build) => `Zeabur Builder 会让你在 15 分钟内上传文件夹到 ${build}。`,
   "confirm.archiveDigest": (build) => `Zeabur Builder 会用你上传的文件夹构建 ${build}。`,
@@ -1967,6 +1974,7 @@ export const zhCN: Messages = {
   "action.saveYaml": "保存 YAML",
   "action.isolate": "隔离",
   "action.allow": "允许",
+  "action.restore": "还原",
   "action.create": "创建",
   "action.redirect": "重定向",
   "action.stopRedirect": "取消重定向",

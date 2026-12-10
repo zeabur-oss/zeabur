@@ -25,7 +25,6 @@ import {
   createImageService,
   hasTag,
   hostProblem,
-  imageChange,
   imageOptions,
   imageProblem,
   nameFromImage,
@@ -155,8 +154,10 @@ export function ImageDrawer({ project, onClose }: { project: string; onClose: ()
     })
   }
   const editYaml = async () => {
-    const { changes } = await zeabur.previewImageService(project, imageChange(service()))
-    handOff(project, createdYaml(changes))
+    const { objects } = await zeabur.planProject(project, {
+      changes: createImageService(service()),
+    })
+    handOff(project, createdYaml(objects))
     onClose()
     void navigate({ to: "/projects/$project/create", params: { project } })
   }

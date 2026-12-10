@@ -24,9 +24,9 @@ export function handOff(project: string, yaml: string) {
   handoff = { project, yaml }
 }
 
-/** The objects the `create` changes of a draft make, as YAML documents for the YAML page. */
-export const createdYaml = (changes: readonly Schemas.Change[]) =>
-  toYaml(changes.flatMap((c) => (c.op === "create" && c.object ? [c.object] : [])))
+/** The objects a plan creates, in its order, as YAML documents for the YAML page. */
+export const createdYaml = (objects: Schemas.PlanResponse["objects"]) =>
+  toYaml(objects.flatMap((o) => (o.write.type === "create" ? [o.write.body] : [])))
 
 export function handedOff(project: string): string | null {
   return handoff?.project === project ? handoff.yaml : null
