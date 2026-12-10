@@ -475,14 +475,12 @@ function alertVariant(warnings: Schemas.PlanWarning[]): "destructive" | "warn" {
 }
 
 /** What the plan notes that its changes do not say, such as the address of a new Service. */
-function planNote(t: Translate, note: Schemas.PlanNote): string {
-  switch (note.type) {
-    case "privateAddress":
-      return t("net.privateWillBe", note.address)
-    case "otherPorts":
-      return t("net.privateAlso", t("common.list", note.ports))
-  }
-}
+const planNotes = (t: Translate, plan: Schemas.PlanResponse): string[] =>
+  (plan.notes ?? []).map((note) =>
+    note.type === "privateAddress"
+      ? t("net.privateWillBe", note.address)
+      : t("net.privateAlso", t("common.list", note.ports)),
+  )
 
 function PlanBody({
   plan,
@@ -531,7 +529,7 @@ function PlanBody({
           className="text-sm text-muted-foreground"
         />
       ))}
-      {[...notes, ...(plan.notes ?? []).map((note) => planNote(t, note))].map((note) => (
+      {[...notes, ...planNotes(t, plan)].map((note) => (
         <p key={note} className="text-sm text-muted-foreground">
           {note}
         </p>

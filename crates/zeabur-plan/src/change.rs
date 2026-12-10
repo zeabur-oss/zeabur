@@ -806,6 +806,7 @@ impl Change {
 
     /// The cluster reads the change needs besides the project's objects.
     #[must_use]
+    #[expect(clippy::too_many_lines, reason = "one arm per change kind")]
     pub fn reads(&self) -> ChangeReads {
         let none = ChangeReads::default();
         match self {
