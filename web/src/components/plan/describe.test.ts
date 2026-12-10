@@ -85,6 +85,39 @@ group("describe", () => {
     expect(d.action).toBe("action.restart")
   })
 
+  test("a replaced object says why it is deleted and created again, and is not also affected", () => {
+    const target = {
+      apiVersion: "apps/v1",
+      kind: "StatefulSet",
+      plural: "statefulsets",
+      name: "db",
+    }
+    const db = { kind: "StatefulSet", name: "db" } as const
+    const d = describe(
+      t,
+      {
+        changes: [
+          {
+            op: "edit",
+            name: "db",
+            yaml: "",
+            resource: { group: "apps", version: "v1", resource: "statefulsets" },
+          },
+        ],
+      },
+      plan({
+        objects: [
+          plannedObject({ target, write: { type: "delete", foreground: true } }),
+          plannedObject({ target, after: {}, write: { type: "create", body: {} } }),
+        ],
+        impact: [db],
+      }),
+      pods({}),
+    )
+    expect(d.lines).toContain("confirm.recreated(StatefulSet, db)")
+    expect(d.lines.some((line) => line.startsWith("confirm.alsoAffects"))).toBe(false)
+  })
+
   test("a restart of a single pod says it may be down", () => {
     const d = describe(
       t,

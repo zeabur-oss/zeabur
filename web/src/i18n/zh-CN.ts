@@ -1821,6 +1821,8 @@ export const zhCN: Messages = {
   "confirm.configReloadOff": (name) => `${name} 的配置文件或机密变量变更时，不再自动重启。`,
   "confirm.alsoReads": (names, object) => `也会影响 ${names}（读取 ${object}）。`,
   "confirm.alsoAffects": (names) => `也会影响 ${names}。`,
+  "confirm.recreated": (kind, name) =>
+    `Kubernetes 无法直接修改 ${kind} ${name} 的这项设置，所以 Zeabur 会先删除它，再重新创建。`,
   "confirm.addDomain": (host, service) => `${host} 会指向 ${service}。`,
   "confirm.port": (service, from, to) =>
     `${service} 从端口 ${from} 改用 ${to}：容器端口、健康检查和 PORT 都会跟着调整，私有地址也会把流量转发到 ${to}。`,

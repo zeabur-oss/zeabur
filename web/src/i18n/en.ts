@@ -1997,6 +1997,8 @@ export const en = {
   "confirm.alsoReads": (names: string, object: string, count: number) =>
     `Also affects ${names} (${count === 1 ? "it reads" : "they read"} ${object}).`,
   "confirm.alsoAffects": (names: string) => `Also affects ${names}.`,
+  "confirm.recreated": (kind: string, name: string) =>
+    `Kubernetes cannot make this change to ${kind} ${name} in place, so Zeabur deletes it and creates it again.`,
   "confirm.addDomain": (host: string, service: string) => `Serve ${service} at ${host}.`,
   "confirm.port": (service: string, from: number, to: number) =>
     `${service} moves from port ${from} to ${to}: its container port, health checks and PORT change, and its private addresses send traffic to ${to}.`,

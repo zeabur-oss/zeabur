@@ -112,10 +112,10 @@ function usePlan(
   const description = plan.data ? describe(t, ask, plan.data, podsOf, mountsOf) : undefined
   const grouped = !!description?.facts
   const light = level === "low" && !grouped
-  const named = typedName(ask.changes, project)
+  const named = typedName(ask.changes, project, plan.data)
   const [typed, setTyped] = useState("")
   const typedInput = useRef<HTMLInputElement>(null)
-  const unconfirmed = awaitsName(ask.changes, typed, project)
+  const unconfirmed = awaitsName(ask.changes, typed, project, plan.data)
 
   const confirm = () => {
     if (!plan.data) return
@@ -585,7 +585,7 @@ function plannedObjects(objects: Schemas.PlannedObject[]) {
     <div className="flex flex-col gap-4">
       {objects.map((object) => (
         <PlannedObject
-          key={`${object.target.kind}/${object.target.name}`}
+          key={`${object.target.kind}/${object.target.name}/${object.write.type}`}
           object={object}
           named={objects.length > 1}
         />

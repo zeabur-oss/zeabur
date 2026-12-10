@@ -4,7 +4,8 @@ import type { Schemas } from "@/api/client"
 import { en } from "@/i18n/en"
 import { zhCN } from "@/i18n/zh-CN"
 import { zhTW } from "@/i18n/zh-TW"
-import { aroundName, awaitsName, typedName } from "@/model/typed-name"
+import { plannedObject } from "@/test/fixtures"
+import { aroundName, awaitsName, recreated, typedName } from "@/model/typed-name"
 
 type Change = Schemas.Change
 
@@ -40,4 +41,42 @@ describe("typed confirmation", () => {
       expect(awaitsName(deletion, "shop", "shop")).toBe(false)
     },
   )
+
+  const target = { apiVersion: "apps/v1", kind: "StatefulSet", plural: "statefulsets", name: "db" }
+  const replace = (dataLoss: Schemas.DataLoss[]) => ({
+    objects: [
+      plannedObject({ target, write: { type: "delete", foreground: true } }),
+      plannedObject({ target, write: { type: "create", body: {} } }),
+    ],
+    preview: {
+      dataLoss,
+      databases: [],
+      deletedDatabases: [],
+      domains: [],
+      removals: [],
+      rollouts: [],
+    },
+  })
+  const edit: Change[] = [
+    {
+      op: "edit",
+      name: "db",
+      yaml: "",
+      resource: { group: "apps", version: "v1", resource: "statefulsets" },
+    },
+  ]
+
+  test("a replace that loses claim data waits for the object's name; one that loses none does not", () => {
+    const claims: Schemas.DataLoss = {
+      kind: "claimsOfStatefulSet",
+      workload: { kind: "StatefulSet", name: "db" },
+      claim: "data",
+    }
+    const pods: Schemas.DataLoss = { ...claims, kind: "emptyDir", claim: null, volume: "tmp" }
+    expect(recreated(replace([]))).toEqual([target])
+    expect(typedName(edit, undefined, replace([claims]))).toBe("db")
+    expect(awaitsName(edit, "", undefined, replace([claims]))).toBe(true)
+    expect(awaitsName(edit, "db", undefined, replace([claims]))).toBe(false)
+    expect(typedName(edit, undefined, replace([pods]))).toBe(undefined)
+  })
 })

@@ -14,6 +14,7 @@ import {
 import { actionOfChange, rolling, sentenceOf } from "@/components/plan/ops"
 import { editCount, partOf } from "@/model/draft"
 import { problemText } from "@/model/problem"
+import { recreated } from "@/model/typed-name"
 import { undoOf, type PodsOf } from "@/model/undo"
 
 type Change = Schemas.Change
@@ -152,6 +153,8 @@ export function describe(
   const said = ask.changes.flatMap((c) => (c.op === "restart" ? [c.workload] : []))
   if (edits && ask.service) said.push(ask.service)
   lines.push(...terminalLines(t, plan))
+  const remade = recreated(plan)
+  for (const target of remade) lines.push(t("confirm.recreated", target.kind, target.name))
   if (ask.changes.some((c) => c.op === "rollback") && hasWarning(plan, "configNotRolledBack"))
     lines.push(t("confirm.notRolledBack"))
   for (const workload of replaced(plan))
@@ -193,6 +196,7 @@ export function describe(
     (w) =>
       !(ask.service && same(w, ask.service)) &&
       !deleted.includes(w.name) &&
+      !remade.some((r) => r.kind === w.kind && r.name === w.name) &&
       !replaced(plan).some((r) => same(r, w)) &&
       !waiting.some((r) => same(r, w)) &&
       !reloaded.some((r) => same(r, w)),

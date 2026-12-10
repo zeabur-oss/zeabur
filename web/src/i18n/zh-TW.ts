@@ -1831,6 +1831,8 @@ export const zhTW: Messages = {
   "confirm.configReloadOff": (name) => `${name} 的設定檔或機密變數變更時，不再自動重新啟動。`,
   "confirm.alsoReads": (names, object) => `也會影響 ${names}（讀取 ${object}）。`,
   "confirm.alsoAffects": (names) => `也會影響 ${names}。`,
+  "confirm.recreated": (kind, name) =>
+    `Kubernetes 無法直接修改 ${kind} ${name} 的這項設定，所以 Zeabur 會先刪除它，再重新建立。`,
   "confirm.addDomain": (host, service) => `${host} 會指向 ${service}。`,
   "confirm.port": (service, from, to) =>
     `${service} 從連接埠 ${from} 改用 ${to}：容器連接埠、健康檢查和 PORT 都會跟著調整，私有位址也會把流量轉送到 ${to}。`,
