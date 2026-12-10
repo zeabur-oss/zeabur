@@ -31,6 +31,7 @@ import {
 } from "@/model/project"
 import type { Service } from "@/model/service"
 import { Button, buttonVariants } from "@zeabur-oss/design-system/components/button"
+import { Part } from "@/components/part-nav"
 import { SettingRow, SettingRows } from "@/components/settings-rows"
 import { Input } from "@zeabur-oss/design-system/components/input"
 import { PageHeader } from "@zeabur-oss/design-system/components/page-header"
@@ -81,13 +82,13 @@ export function ProjectSettings({ namespace }: { namespace: Schemas.ProjectNames
   return (
     <div className="flex flex-col gap-12">
       {parts.map((id) => (
-        <section key={id} id={id} aria-label={t(`projectPart.${id}`)} className="scroll-mt-6">
+        <Part key={id} id={id} label={t(`projectPart.${id}`)}>
           <header className="mb-2 flex flex-col gap-1">
             <h2 className="type-name text-main">{t(`projectPart.${id}`)}</h2>
             <p className="type-meta text-secondary">{t(`projectPart.${id}.about`)}</p>
           </header>
           <PartBody id={id} namespace={namespace} backups={backups} />
-        </section>
+        </Part>
       ))}
     </div>
   )
