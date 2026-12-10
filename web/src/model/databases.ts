@@ -70,10 +70,20 @@ export const engineLicence: Partial<Record<Engine, string>> = {
   dragonfly: "Apache-2.0 AND BUSL-1.1",
 }
 
-/** The Zeabur Catalog template a new database of the engine comes from. */
-const TEMPLATES: Partial<Record<Engine, string>> = { postgresql: "postgresql" }
+/** The Zeabur Catalog template of each engine. It gives a new database its starting CPU, memory
+ * and disk; the engines in `FROM_TEMPLATE` are also created from it. */
+const TEMPLATES: Record<Engine, string> = {
+  postgresql: "postgresql",
+  mongodb: "mongodb",
+  mysql: "mysql",
+  mariadb: "mariadb",
+  dragonfly: "dragonfly",
+}
 
-/** The template a new database of `engine` comes from, among `templates`. */
+/** The engines whose new databases the template creates; the others are built here. */
+const FROM_TEMPLATE: ReadonlySet<Engine> = new Set(["postgresql"])
+
+/** The template of `engine`, among `templates`. */
 const templateOf = (engine: Engine, templates: readonly AppTemplate[]) =>
   templates.find((t) => t.id === TEMPLATES[engine])
 
@@ -94,9 +104,9 @@ const versions: Partial<Record<Engine, { label: string; image: string }[]>> = {
 const templateInput = (template: AppTemplate | undefined, name: string) =>
   template?.inputs.find((i) => i.name === name)
 
-/** Whether `engine` is made from a template that is not among `templates` yet. */
+/** Whether the template of `engine` is not among `templates` yet. */
 export const missingTemplate = (engine: Engine, templates: readonly AppTemplate[]) =>
-  TEMPLATES[engine] !== undefined && !templateOf(engine, templates)
+  !templateOf(engine, templates)
 
 /** The component the engine's template needs whose installation Zeabur has not finished: a
  * catalog update added a step that its plan has not applied. Unknown without `installations`. */
@@ -120,7 +130,7 @@ export function storageBad(form: NewDatabase, templates: readonly AppTemplate[])
 
 /** The versions the form offers, newest first: the template's choices, or the images here. */
 export function versionChoices(engine: Engine, templates: readonly AppTemplate[]): string[] {
-  if (!TEMPLATES[engine]) return (versions[engine] ?? []).map((v) => v.label)
+  if (!FROM_TEMPLATE.has(engine)) return (versions[engine] ?? []).map((v) => v.label)
   const choices = templateInput(templateOf(engine, templates), "version")?.schema.enum ?? []
   return choices
     .map(Number)
@@ -131,50 +141,35 @@ export function versionChoices(engine: Engine, templates: readonly AppTemplate[]
 /** The member counts the form offers: the template's range, or the counts here. */
 export function memberOptions(engine: Engine, templates: readonly AppTemplate[]): number[] {
   const { minimum, maximum } = templateInput(templateOf(engine, templates), "members")?.schema ?? {}
-  if (!TEMPLATES[engine] || minimum == null || maximum == null) return memberChoices[engine]
+  if (!FROM_TEMPLATE.has(engine) || minimum == null || maximum == null) return memberChoices[engine]
   return Array.from({ length: maximum - minimum + 1 }, (_, i) => minimum + i)
 }
 
 /** The Percona Backup for MongoDB agent the operator's 1.23 chart ships. */
 const PBM_IMAGE = "percona/percona-backup-mongodb:2.15.0"
 
-export type SizePreset = "small" | "medium" | "large"
-export const sizePresets: SizePreset[] = ["small", "medium", "large"]
-
-interface Resources {
-  requests: { cpu: string; memory: string }
-  limits: { cpu?: string; memory: string }
+export interface Resources {
+  requests: { cpu?: string; memory?: string }
+  limits: { cpu?: string; memory?: string }
 }
 
-/** Per member. MongoDB's cache takes half of memory less 1 GiB, at least 256 MiB, so it starts
- * higher. https://www.mongodb.com/docs/manual/core/wiredtiger/#memory-use */
-export const presetResources: Record<Engine, Record<SizePreset, Resources>> = {
-  // The template sets one memory amount as both request and limit, and always a CPU limit.
-  postgresql: {
-    small: { requests: { cpu: "100m", memory: "512Mi" }, limits: { cpu: "1", memory: "512Mi" } },
-    medium: { requests: { cpu: "500m", memory: "1Gi" }, limits: { cpu: "2", memory: "1Gi" } },
-    large: { requests: { cpu: "1", memory: "2Gi" }, limits: { cpu: "4", memory: "2Gi" } },
-  },
-  mongodb: {
-    small: { requests: { cpu: "100m", memory: "512Mi" }, limits: { memory: "1Gi" } },
-    medium: { requests: { cpu: "500m", memory: "1Gi" }, limits: { memory: "2Gi" } },
-    large: { requests: { cpu: "1", memory: "2Gi" }, limits: { memory: "4Gi" } },
-  },
-  mysql: {
-    small: { requests: { cpu: "100m", memory: "512Mi" }, limits: { memory: "1Gi" } },
-    medium: { requests: { cpu: "500m", memory: "1Gi" }, limits: { memory: "2Gi" } },
-    large: { requests: { cpu: "1", memory: "2Gi" }, limits: { memory: "4Gi" } },
-  },
-  mariadb: {
-    small: { requests: { cpu: "100m", memory: "256Mi" }, limits: { memory: "512Mi" } },
-    medium: { requests: { cpu: "500m", memory: "1Gi" }, limits: { memory: "1Gi" } },
-    large: { requests: { cpu: "1", memory: "2Gi" }, limits: { memory: "2Gi" } },
-  },
-  dragonfly: {
-    small: { requests: { cpu: "100m", memory: "128Mi" }, limits: { cpu: "1", memory: "384Mi" } },
-    medium: { requests: { cpu: "500m", memory: "256Mi" }, limits: { cpu: "2", memory: "768Mi" } },
-    large: { requests: { cpu: "1", memory: "512Mi" }, limits: { cpu: "4", memory: "1280Mi" } },
-  },
+/** The default of the template input `name`, as text. */
+function inputDefault(template: AppTemplate | undefined, name: string): string | undefined {
+  const value = templateInput(template, name)?.schema.default
+  return value == null ? undefined : String(value)
+}
+
+/** What a new database of `engine` asks for per member: its template's defaults. A template sets
+ * one `memory` for both, or `memoryRequest` and `memoryLimit`. */
+export function startingResources(engine: Engine, templates: readonly AppTemplate[]): Resources {
+  const template = templateOf(engine, templates)
+  const at = (name: string) => inputDefault(template, name)
+  const amounts = (entries: Record<string, string | undefined>) =>
+    Object.fromEntries(Object.entries(entries).filter(([, v]) => v !== undefined))
+  return {
+    requests: amounts({ cpu: at("cpuRequest"), memory: at("memory") ?? at("memoryRequest") }),
+    limits: amounts({ cpu: at("cpuLimit"), memory: at("memory") ?? at("memoryLimit") }),
+  }
 }
 
 const MIB = 1024 * 1024
@@ -190,7 +185,9 @@ const cores = (quantity: string): number => (parseQuantity(quantity, -3) ?? 0) /
 export function dragonflyArgs(limits: Resources["limits"]): string[] {
   const cpu = limits.cpu ? cores(limits.cpu) : 0
   const threads =
-    cpu > 0 ? Math.ceil(cpu) : Math.max(1, Math.floor((0.8 * bytes(limits.memory)) / (256 * MIB)))
+    cpu > 0
+      ? Math.ceil(cpu)
+      : Math.max(1, Math.floor((0.8 * bytes(limits.memory ?? "")) / (256 * MIB)))
   return [
     `--proactor_threads=${threads}`,
     `--maxmemory=${threads * 256}mb`,
@@ -210,12 +207,6 @@ function withDragonflyArgs(args: unknown, limits: Resources["limits"]): string[]
   ]
 }
 
-/** The preset whose numbers the database asks for, if any. */
-export function presetOf(engine: Engine, resources: unknown): SizePreset | undefined {
-  const asked = sorted(resources ?? null)
-  return sizePresets.find((p) => sorted(presetResources[engine][p]) === asked)
-}
-
 /** JSON with object keys in order: the API may return them in another. */
 const sorted = (value: unknown): string =>
   JSON.stringify(value, (_, v: unknown) =>
@@ -233,7 +224,6 @@ export interface NewDatabase {
   storage: string
   /** The StorageClass its volumes ask for; none for the cluster's default. */
   storageClass?: string
-  size: SizePreset
 }
 
 /** MongoDB 8 or later, from a version label (`8.0`), a version (`8.0.32-14`) or an image. */
@@ -287,13 +277,13 @@ export function rseqNote(database: Database): "set" | "missing" | undefined {
 export const addPerThreadCaches = (database: Database): Change[] =>
   editObject(database, (spec) => perThreadCaches(spec, database.version ?? database.image))
 
-/** Defaults for the form: one member on a single node, else three. */
-const defaults: Record<Engine, { name: string; storage: string; quorum: boolean }> = {
-  postgresql: { name: "postgres", storage: "5Gi", quorum: false },
-  mongodb: { name: "mongodb", storage: "10Gi", quorum: true },
-  mysql: { name: "mysql", storage: "10Gi", quorum: true },
-  mariadb: { name: "mariadb", storage: "10Gi", quorum: false },
-  dragonfly: { name: "dragonfly", storage: "2Gi", quorum: false },
+/** Defaults for the form: one member on a single node, else three. The disk is the template's. */
+const defaults: Record<Engine, { name: string; quorum: boolean }> = {
+  postgresql: { name: "postgres", quorum: false },
+  mongodb: { name: "mongodb", quorum: true },
+  mysql: { name: "mysql", quorum: true },
+  mariadb: { name: "mariadb", quorum: false },
+  dragonfly: { name: "dragonfly", quorum: false },
 }
 
 export function newDatabase(
@@ -308,8 +298,7 @@ export function newDatabase(
     name: d.name,
     version: version != null ? String(version) : (versionChoices(engine, templates)[0] ?? ""),
     members: d.quorum && nodes > 1 ? 3 : 1,
-    storage: d.storage,
-    size: "small",
+    storage: inputDefault(templateOf(engine, templates), "storage") ?? "",
   }
 }
 
@@ -517,25 +506,25 @@ const BUILD: Record<Exclude<Engine, "postgresql">, Build> = {
   },
 }
 
-const databaseObject = (form: NewDatabase & { engine: Exclude<Engine, "postgresql"> }): Manifest =>
+const databaseObject = (
+  form: NewDatabase & { engine: Exclude<Engine, "postgresql"> },
+  templates: readonly AppTemplate[],
+): Manifest =>
   BUILD[form.engine](
     form,
     imageOf(form.engine, form.version),
-    presetResources[form.engine][form.size],
+    startingResources(form.engine, templates),
   )
 
-/** The template change that creates the database, with the form's values as its inputs. */
+/** The template change that creates the database, with the form's values as its inputs. The
+ * template's own defaults give its CPU and memory. */
 function fromTemplate(form: NewDatabase, template: AppTemplate): Change {
-  const { requests, limits } = presetResources[form.engine][form.size]
   const values: Record<string, string | undefined> = {
     name: form.name,
     version: form.version,
     members: String(form.members),
     storage: form.storage,
     storageClass: form.storageClass,
-    cpuRequest: requests.cpu,
-    cpuLimit: limits.cpu,
-    memory: limits.memory,
   }
   const inputs = Object.fromEntries(
     template.inputs.flatMap((i) => {
@@ -614,7 +603,7 @@ export function createDatabase(form: NewDatabase, templates: readonly AppTemplat
   }
   return madeFor(form.name, [
     ...passwordSecrets(form),
-    create(databaseObject({ ...form, engine: form.engine })),
+    create(databaseObject({ ...form, engine: form.engine }, templates)),
     ...(form.engine === "mysql" ? [create(appSetup(form, imageOf("mysql", form.version)))] : []),
   ])
 }
@@ -1727,10 +1716,41 @@ export function commands(project: string, database: Database) {
 
 export interface DatabaseShape {
   members: number
-  /** Unchanged when absent: what the database asks for is no preset. */
-  size?: SizePreset
+  /** Per member; unchanged when absent. */
+  resources?: Resources
   /** Per member, as `5Gi`. */
   storage: string
+}
+
+/** What each member reserves and may use, as the settings form types it; empty for unset. */
+export interface Amounts {
+  cpuRequest: string
+  cpuLimit: string
+  memoryRequest: string
+  memoryLimit: string
+}
+
+/** The amounts the database's object asks for per member. */
+export function amountsOf(database: Database): Amounts {
+  const resources = (database.resources ?? {}) as Partial<Resources>
+  return {
+    cpuRequest: resources.requests?.cpu ?? "",
+    cpuLimit: resources.limits?.cpu ?? "",
+    memoryRequest: resources.requests?.memory ?? "",
+    memoryLimit: resources.limits?.memory ?? "",
+  }
+}
+
+/** `amounts` as the object's `resources`, without the unset ones. */
+export function resourcesOf(amounts: Amounts): Resources {
+  const set = (entries: Record<string, string>) =>
+    Object.fromEntries(
+      Object.entries(entries).flatMap(([k, v]) => (v.trim() ? [[k, v.trim()]] : [])),
+    )
+  return {
+    requests: set({ cpu: amounts.cpuRequest, memory: amounts.memoryRequest }),
+    limits: set({ cpu: amounts.cpuLimit, memory: amounts.memoryLimit }),
+  }
 }
 
 /** A volume can grow, not shrink. */
@@ -1833,9 +1853,7 @@ export const reshapeDatabase = (database: Database, shape: DatabaseShape): Chang
     RESHAPE[database.engine]({
       spec,
       members: shape.members,
-      resources: shape.size
-        ? structuredClone(presetResources[database.engine][shape.size])
-        : undefined,
+      resources: shape.resources && structuredClone(shape.resources),
       storage: shape.storage.trim(),
       database,
     }),

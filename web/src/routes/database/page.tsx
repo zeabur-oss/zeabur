@@ -83,7 +83,7 @@ import {
   removeBackup,
   removeBackupSummary,
   newBackupTarget,
-  presetOf,
+  amountsOf,
   serverContainer,
   dbWord,
   targetProblems,
@@ -463,7 +463,6 @@ function Overview({
   onSettings: () => void
 }) {
   const t = useT()
-  const preset = presetOf(database.engine, database.resources)
   return (
     <div className="flex flex-col gap-7">
       <Restored project={project} database={database} />
@@ -492,8 +491,8 @@ function Overview({
             <SummaryCardFact label={t("db.fact.storage")}>
               <Storage project={project} database={database} />
             </SummaryCardFact>
-            <SummaryCardFact label={t("db.fact.size")}>
-              {preset ? t(`db.size.${preset}`) : t("db.fact.custom")}
+            <SummaryCardFact label={t("db.fact.reserved")}>
+              <Reserved database={database} />
             </SummaryCardFact>
             <SummaryCardFact label={t("db.backup.last")}>
               <LastBackup database={database} />
@@ -1092,4 +1091,16 @@ function FormNotes({ project, database }: { project: string; database: Database 
       ) : null}
     </>
   )
+}
+
+/** The CPU and memory each member reserves, as its object asks. */
+function Reserved({ database }: { database: Database }) {
+  const t = useT()
+  const { amount } = useQuantityFormat()
+  const { cpuRequest, memoryRequest } = amountsOf(database)
+  const shown = [
+    cpuRequest && amount(cpuRequest, "cpu"),
+    memoryRequest && amount(memoryRequest, "bytes"),
+  ].filter(Boolean)
+  return shown.length > 0 ? shown.join(t("common.sep")) : "—"
 }

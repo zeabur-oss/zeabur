@@ -27,8 +27,7 @@ import {
   nameProblem,
   newDatabase,
   creatable,
-  presetResources,
-  sizePresets,
+  startingResources,
   dbWord,
   missingTemplate,
   storageBad,
@@ -146,9 +145,11 @@ function TemplateProblem({ problem, engine }: { problem: TemplateProblem; engine
   )
 }
 
-type Picked = Partial<Pick<NewDatabase, "members" | "version">> & { storageClass?: boolean }
+type Picked = Partial<Pick<NewDatabase, "members" | "version" | "storage">> & {
+  storageClass?: boolean
+}
 
-/** The form as entered, with the members, version and storage class it suggests until the
+/** The form as entered, with the members, version, disk and storage class it suggests until the
  * person picks them. */
 function filled(
   entered: NewDatabase,
@@ -158,7 +159,13 @@ function filled(
 ): NewDatabase {
   const members = picked.members ?? offered.members
   const storageClass = picked.storageClass ? entered.storageClass : databaseClass(storage, members)
-  return { ...entered, members, version: picked.version ?? offered.version, storageClass }
+  return {
+    ...entered,
+    members,
+    version: picked.version ?? offered.version,
+    storage: picked.storage ?? offered.storage,
+    storageClass,
+  }
 }
 
 function membersHint(form: NewDatabase, nodes: number, t: Translate): string | undefined {
@@ -219,7 +226,7 @@ export function NewDatabaseDrawer({
   const connections = useNewConnections(project, pendingDatabase(form, project))
   const nameIssue = nameProblem(form.name, taken)
   const storageIssue = storageBad(form, templates)
-  const resources = presetResources[form.engine][form.size]
+  const resources = startingResources(form.engine, templates)
   const review = () => {
     setTried(true)
     if (nameIssue || storageIssue || templateProblem || connections.problem) return
@@ -294,15 +301,12 @@ export function NewDatabaseDrawer({
             storageClass={form.storageClass}
             value={form.storage}
             bad={tried && storageIssue}
-            onChange={(value) => set({ storage: value })}
+            onChange={(value) => pick({ storage: value })}
           />
-          <FormField label={t("db.field.size")} hint={<SizeDetail resources={resources} />}>
-            <Select
-              size="sm"
-              value={form.size}
-              onValueChange={(size) => set({ size: size as NewDatabase["size"] })}
-              items={sizePresets.map((p) => ({ value: p, label: t(`db.size.${p}`) }))}
-            />
+          <FormField label={t("db.field.compute")} hint={t("db.computeLater")}>
+            <p className="text-sm">
+              <SizeDetail resources={resources} />
+            </p>
           </FormField>
         </div>
         <StorageClassField

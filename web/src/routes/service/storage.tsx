@@ -112,7 +112,7 @@ export function StorageTab({ project, service }: { project: string; service: Ser
     id: `new-${nextId.current++}`,
     container: multi ? containers[0]?.name : undefined,
     mountPath: "",
-    size: "1Gi",
+    size: storage?.newDiskSize ?? "",
     readOnly: false,
     removed: false,
     name: null,

@@ -709,7 +709,6 @@ group("deploying from Git or an image", () => {
       name: "web",
       image: "nginx:1.27",
       secretVariables: true,
-      size: "small",
       replicas: 1,
       security: "baseline",
     },

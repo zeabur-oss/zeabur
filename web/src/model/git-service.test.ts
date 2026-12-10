@@ -237,7 +237,6 @@ describe("the change", () => {
       name: "site",
       port: 3000,
       variables: [],
-      size: "small",
       security: "restricted",
       build: {
         source: {

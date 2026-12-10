@@ -2,7 +2,7 @@ import { useState, type ReactNode } from "react"
 
 import { PartNav } from "@/components/part-nav"
 import { CopyText } from "@/components/copy-text"
-import { AmountInput, SizeDetail } from "@/components/amount-input"
+import { AmountInput } from "@/components/amount-input"
 import { FormField } from "@/components/form-field"
 import { ObjectYaml } from "@/components/store-detail"
 import { GateNote, GateTip, useGate } from "@/components/gate"
@@ -10,19 +10,19 @@ import { kindWord, useGrowth } from "@/components/storage-class"
 import { usePlanner } from "@/components/plan/planner"
 import { useT } from "@/i18n"
 import { plainAmount } from "@/lib/quantity"
+import { aboveLimit, isAmount } from "@/lib/amount"
 import {
+  amountsOf,
   commands,
   databaseAddress,
   memberChoices,
-  presetOf,
-  presetResources,
   engineName,
   reshapeDatabase,
+  resourcesOf,
   storageFixed,
-  sizePresets,
   storageProblem,
+  type Amounts,
   type Database,
-  type SizePreset,
 } from "@/model/databases"
 import type { ServiceMode } from "@/routes/search"
 import { ModeSwitch } from "@/routes/service/views"
@@ -33,7 +33,7 @@ import { unreadAsWhole } from "@/lib/status"
 
 const parts = ["compute", "storage"] as const
 
-/** Instances, size and storage; or, in its YAML view, the operator's object and kubectl. A
+/** Instances, their CPU and memory, and storage; or, in its YAML view, the operator's object and kubectl. A
  * database Zeabur does not create shows only its object's YAML. */
 export function DatabaseSettings({
   project,
@@ -68,22 +68,53 @@ export function DatabaseSettings({
   )
 }
 
+const AMOUNT_ROWS = [
+  ["cpuRequest", "cpuLimit"],
+  ["memoryRequest", "memoryLimit"],
+] as const satisfies (keyof Amounts)[][]
+
+const AMOUNT_KEYS = AMOUNT_ROWS.flat()
+
+const AMOUNT_LABELS = {
+  cpuRequest: "form.cpuRequest",
+  cpuLimit: "form.cpuLimit",
+  memoryRequest: "form.memoryRequest",
+  memoryLimit: "form.memoryLimit",
+} as const
+
+/** What is wrong with each typed amount: not a quantity, or a request above its limit. */
+function amountProblemsOf(amounts: Amounts) {
+  const problem = (key: keyof Amounts, limit?: keyof Amounts) => {
+    const dimension = key.startsWith("cpu") ? "cpu" : "bytes"
+    if (!isAmount(amounts[key], dimension)) return "form.badQuantity" as const
+    if (limit && aboveLimit(amounts[key], amounts[limit], dimension))
+      return "form.requestAboveLimit" as const
+    return undefined
+  }
+  return {
+    cpuRequest: problem("cpuRequest", "cpuLimit"),
+    cpuLimit: problem("cpuLimit"),
+    memoryRequest: problem("memoryRequest", "memoryLimit"),
+    memoryLimit: problem("memoryLimit"),
+  }
+}
+
 const shapeKey = (d: Database) => `${d.members}/${d.storage}/${JSON.stringify(d.resources)}`
 
 function Shape({ project, database }: { project: string; database: Database }) {
   const t = useT()
   const gate = useGate(project, "changeDatabases")
   const planner = usePlanner(project)
-  const preset = presetOf(database.engine, database.resources)
+  const asked = amountsOf(database)
   const [members, setMembers] = useState(database.members)
-  const [size, setSize] = useState<SizePreset | "custom">(preset ?? "custom")
+  const [amounts, setAmounts] = useState(asked)
   const [storage, setStorage] = useState(database.storage ?? "")
   const [tried, setTried] = useState(false)
   const problem = storageProblem(database.storage, storage)
+  const resized = AMOUNT_KEYS.some((key) => amounts[key].trim() !== asked[key])
+  const amountProblems = amountProblemsOf(amounts)
   const changed =
-    members !== database.members ||
-    size !== (preset ?? "custom") ||
-    storage.trim() !== (database.storage ?? "")
+    members !== database.members || resized || storage.trim() !== (database.storage ?? "")
   const choices = memberChoices[database.engine].includes(database.members)
     ? memberChoices[database.engine]
     : [...memberChoices[database.engine], database.members].sort((a, b) => a - b)
@@ -91,12 +122,12 @@ function Shape({ project, database }: { project: string; database: Database }) {
   const { storageClass, fixed, description } = useDatabaseGrowth(project, database)
   const review = () => {
     setTried(true)
-    if (problem) return
+    if (problem || Object.values(amountProblems).some(Boolean)) return
     planner.plan({
       title: t("db.reshape", database.name),
       changes: reshapeDatabase(database, {
         members,
-        size: size === "custom" ? undefined : size,
+        resources: resized ? resourcesOf(amounts) : undefined,
         storage,
       }),
     })
@@ -130,28 +161,26 @@ function Shape({ project, database }: { project: string; database: Database }) {
               items={choices.map((n) => ({ value: String(n), label: String(n) }))}
             />
           </FormField>
-          <FormField
-            label={t("db.field.size")}
-            hint={
-              size === "custom" ? (
-                t("db.customSize")
-              ) : (
-                <SizeDetail resources={presetResources[database.engine][size]} />
-              )
-            }
-          >
-            <Select
-              size="sm"
-              value={size}
-              disabled={disabled}
-              onValueChange={setSize}
-              items={[
-                ...(preset ? [] : [{ value: "custom" as const, label: t("db.fact.custom") }]),
-                ...sizePresets.map((p) => ({ value: p, label: t(`db.size.${p}`) })),
-              ]}
-            />
-          </FormField>
         </div>
+        {AMOUNT_ROWS.map((row) => (
+          <div key={row[0]} className="grid grid-cols-1 items-start gap-4 sm:grid-cols-2">
+            {row.map((key) => (
+              <FormField
+                key={key}
+                label={t(AMOUNT_LABELS[key])}
+                errors={tried && amountProblems[key] ? [t(amountProblems[key])] : []}
+              >
+                <AmountInput
+                  dimension={key.startsWith("cpu") ? "cpu" : "bytes"}
+                  value={amounts[key]}
+                  placeholder={t("form.notSet")}
+                  disabled={disabled}
+                  onChange={(value) => setAmounts((a) => ({ ...a, [key]: value }))}
+                />
+              </FormField>
+            ))}
+          </div>
+        ))}
       </Part>
       <Part id="storage" title={t("part.storage")} description={description}>
         <div className="grid grid-cols-1 items-start gap-4 sm:grid-cols-2">

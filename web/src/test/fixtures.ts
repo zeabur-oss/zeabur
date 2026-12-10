@@ -339,16 +339,18 @@ const templateInput = (name: string, schema: Schemas.InputSchema): Schemas.Templ
   schema,
 })
 
-/** Zeabur Catalog's `postgresql` template, with the inputs the database form fills. */
-export const postgresTemplate = (
+/** A Zeabur Catalog template with `inputs`. */
+const catalogTemplate = (
+  id: string,
+  inputs: Schemas.TemplateInput[],
   over: Partial<Schemas.TemplateView> = {},
 ): Schemas.TemplateView => ({
-  id: "postgresql",
-  name: "PostgreSQL",
+  id,
+  name: id,
   tagline: "",
-  license: "PostgreSQL AND Apache-2.0",
-  homepage: "https://www.postgresql.org/",
-  version: "18",
+  license: "",
+  homepage: "",
+  version: "1",
   revision: "r1",
   labels: {},
   requires: [],
@@ -358,15 +360,58 @@ export const postgresTemplate = (
   risks: [],
   needsDomain: false,
   needsClusterIssuer: false,
-  inputs: [
-    templateInput("name", { type: "string", default: "postgresql" }),
-    templateInput("version", { type: "integer", enum: [16, 17, 18, 19], default: 18 }),
-    templateInput("members", { type: "integer", minimum: 1, maximum: 5, default: 1 }),
-    templateInput("storage", { type: "string", pattern: "^[1-9][0-9]{0,5}(Mi|Gi|Ti)$" }),
-    templateInput("storageClass", { type: "string" }),
-    templateInput("cpuRequest", { type: "string" }),
-    templateInput("cpuLimit", { type: "string" }),
-    templateInput("memory", { type: "string" }),
-  ],
+  inputs,
   ...over,
 })
+
+const text = (value: string): Schemas.InputSchema => ({ type: "string", default: value })
+
+/** Zeabur Catalog's `postgresql` template, with the inputs the database form fills. */
+export const postgresTemplate = (over: Partial<Schemas.TemplateView> = {}): Schemas.TemplateView =>
+  catalogTemplate(
+    "postgresql",
+    [
+      templateInput("name", { type: "string", default: "postgresql" }),
+      templateInput("version", { type: "integer", enum: [16, 17, 18, 19], default: 18 }),
+      templateInput("members", { type: "integer", minimum: 1, maximum: 5, default: 1 }),
+      templateInput("storage", {
+        type: "string",
+        pattern: "^[1-9][0-9]{0,5}(Mi|Gi|Ti)$",
+        default: "5Gi",
+      }),
+      templateInput("storageClass", { type: "string" }),
+      templateInput("cpuRequest", text("100m")),
+      templateInput("cpuLimit", text("1")),
+      templateInput("memory", text("512Mi")),
+    ],
+    { name: "PostgreSQL", license: "PostgreSQL AND Apache-2.0", version: "18", ...over },
+  )
+
+/** Zeabur Catalog's templates of the other engines, with their resource and disk inputs. */
+export const engineTemplates = (): Schemas.TemplateView[] => [
+  catalogTemplate("mongodb", [
+    templateInput("storage", text("10Gi")),
+    templateInput("cpuRequest", text("100m")),
+    templateInput("cpuLimit", text("1")),
+    templateInput("memory", text("1Gi")),
+  ]),
+  catalogTemplate("mysql", [
+    templateInput("storage", text("10Gi")),
+    templateInput("cpuRequest", text("100m")),
+    templateInput("cpuLimit", text("1")),
+    templateInput("memoryRequest", text("512Mi")),
+    templateInput("memoryLimit", text("1Gi")),
+  ]),
+  catalogTemplate("mariadb", [
+    templateInput("storage", text("10Gi")),
+    templateInput("cpuRequest", text("100m")),
+    templateInput("cpuLimit", text("1")),
+    templateInput("memory", text("512Mi")),
+  ]),
+  catalogTemplate("dragonfly", [
+    templateInput("storage", text("2Gi")),
+    templateInput("cpuRequest", text("100m")),
+    templateInput("cpuLimit", text("1")),
+    templateInput("memory", text("384Mi")),
+  ]),
+]

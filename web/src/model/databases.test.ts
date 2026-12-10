@@ -5,7 +5,7 @@ import type { Schemas } from "@/api/client"
 import { actionOf, describe as describePlan } from "@/components/plan/describe"
 import { databaseLink } from "@/lib/place"
 import { databaseNodes } from "@/model/database-parts"
-import { postgresTemplate } from "@/test/fixtures"
+import { engineTemplates, postgresTemplate } from "@/test/fixtures"
 
 import {
   backUpNow,
@@ -35,11 +35,10 @@ import {
   newDatabase,
   passwordSecret,
   outside,
-  presetOf,
   dragonflyArgs,
-  presetResources,
   reshapeDatabase,
-  sizePresets,
+  startingResources,
+  missingTemplate,
   memberOptions,
   unfinishedRequirement,
   versionChoices,
@@ -66,7 +65,7 @@ import {
   pod,
 } from "@/test/fixtures"
 
-const templates = [postgresTemplate()]
+const templates = [postgresTemplate(), ...engineTemplates()]
 
 const created = (change: Schemas.Change | undefined): unknown => {
   if (change?.op !== "create" || !change.object) throw new Error("expected a create change")
@@ -187,8 +186,8 @@ const target = {
 describe("a new database", () => {
   test("one member on one node; MongoDB asks for three where there are more", () => {
     expect(newDatabase("postgresql", 3).members).toBe(1)
-    expect(newDatabase("mongodb", 1).members).toBe(1)
-    expect(newDatabase("mongodb", 3).members).toBe(3)
+    expect(newDatabase("mongodb", 1, templates).members).toBe(1)
+    expect(newDatabase("mongodb", 3, templates).members).toBe(3)
   })
 
   test("PostgreSQL offers the template's versions and member counts and starts on its default", () => {
@@ -231,9 +230,6 @@ describe("a new database", () => {
           version: "17",
           members: "1",
           storage: "5Gi",
-          cpuRequest: "100m",
-          cpuLimit: "1",
-          memory: "512Mi",
         },
       },
     ])
@@ -243,7 +239,10 @@ describe("a new database", () => {
   test("a chosen storage class goes where each operator reads it", () => {
     const pg = { ...newDatabase("postgresql", 1, templates), storageClass: "longhorn" }
     expect(createDatabase(pg, templates)[0]).toMatchObject({ inputs: { storageClass: "longhorn" } })
-    const [mongo] = createDatabase({ ...newDatabase("mongodb", 3), storageClass: "local-path" }, [])
+    const [mongo] = createDatabase(
+      { ...newDatabase("mongodb", 3, templates), storageClass: "local-path" },
+      templates,
+    )
     expect(at(created(mongo), "spec", "replsets", 0, "volumeSpec")).toEqual({
       persistentVolumeClaim: {
         storageClassName: "local-path",
@@ -253,24 +252,30 @@ describe("a new database", () => {
   })
 
   test("a MongoDB replica set under three members says so, and is never sharded", () => {
-    const [one] = createDatabase(newDatabase("mongodb", 1), [])
+    const [one] = createDatabase(newDatabase("mongodb", 1, templates), templates)
     const spec = at(created(one), "spec")
     expect(at(spec, "unsafeFlags")).toEqual({ replsetSize: true })
     expect(at(spec, "sharding")).toEqual({ enabled: false })
     expect(at(spec, "users")).toEqual([
       { name: "app", db: "app", roles: [{ name: "readWrite", db: "app" }] },
     ])
-    const [three] = createDatabase(newDatabase("mongodb", 3), [])
+    const [three] = createDatabase(newDatabase("mongodb", 3, templates), templates)
     expect(at(created(three), "spec", "unsafeFlags")).toBeUndefined()
   })
 
   test("a MongoDB names its users Secret, so it is not the operator's shared default", () => {
-    const [change] = createDatabase({ ...newDatabase("mongodb", 3), name: "mongo" }, [])
+    const [change] = createDatabase(
+      { ...newDatabase("mongodb", 3, templates), name: "mongo" },
+      templates,
+    )
     expect(at(created(change), "spec", "secrets")).toEqual({ users: "mongo-secrets" })
   })
 
   test("a MongoDB takes its data volumes with it when deleted", () => {
-    const [change] = createDatabase({ ...newDatabase("mongodb", 3), name: "mongo" }, [])
+    const [change] = createDatabase(
+      { ...newDatabase("mongodb", 3, templates), name: "mongo" },
+      templates,
+    )
     expect(at(created(change), "metadata")).toEqual({
       name: "mongo",
       finalizers: ["percona.com/delete-psmdb-pvc"],
@@ -287,11 +292,26 @@ describe("a new database", () => {
     expect(nameProblem("pg-main", [])).toBeUndefined()
   })
 
-  test("a preset is recognised from the resources", () => {
-    expect(presetOf("mongodb", presetResources.mongodb.large)).toBe("large")
-    const { requests, limits } = presetResources.postgresql.small
-    expect(presetOf("postgresql", { limits, requests })).toBe("small")
-    expect(presetOf("mongodb", { requests: { cpu: "3" } })).toBeUndefined()
+  test("a new database starts from its template's CPU, memory and disk", () => {
+    expect(startingResources("mysql", templates)).toEqual({
+      requests: { cpu: "100m", memory: "512Mi" },
+      limits: { cpu: "1", memory: "1Gi" },
+    })
+    expect(startingResources("mongodb", templates)).toEqual({
+      requests: { cpu: "100m", memory: "1Gi" },
+      limits: { cpu: "1", memory: "1Gi" },
+    })
+    expect(newDatabase("mariadb", 1, templates).storage).toBe("10Gi")
+    const maria = objects(createDatabase(newDatabase("mariadb", 1, templates), templates)).find(
+      (o) => at(o, "kind") === "MariaDB",
+    )
+    expect(at(maria, "spec", "resources")).toEqual(startingResources("mariadb", templates))
+  })
+
+  test("without the engine's template the form has no starting values to offer", () => {
+    expect(missingTemplate("mongodb", [])).toBe(true)
+    expect(missingTemplate("mongodb", templates)).toBe(false)
+    expect(newDatabase("mongodb", 1).storage).toBe("")
   })
 })
 
@@ -301,9 +321,15 @@ const mongodEnv = (changes: unknown[]) =>
 
 describe("MongoDB 8 memory setting", () => {
   test("a new MongoDB 8 keeps rseq in glibc; MongoDB 7 is left alone", () => {
-    const eight = createDatabase({ ...newDatabase("mongodb", 1), version: "8.0" }, [])
+    const eight = createDatabase(
+      { ...newDatabase("mongodb", 1, templates), version: "8.0" },
+      templates,
+    )
     expect(mongodEnv(eight)).toEqual([{ name: "GLIBC_TUNABLES", value: "glibc.pthread.rseq=1" }])
-    const seven = createDatabase({ ...newDatabase("mongodb", 1), version: "7.0" }, [])
+    const seven = createDatabase(
+      { ...newDatabase("mongodb", 1, templates), version: "7.0" },
+      templates,
+    )
     expect(mongodEnv(seven)).toBeUndefined()
   })
 
@@ -654,8 +680,12 @@ describe("reshaping", () => {
     expect(storageProblem(null, "1Gi")).toBeUndefined()
   })
 
-  test("PostgreSQL's instances, size and storage are the Cluster's spec", () => {
-    const [edit] = reshapeDatabase(postgres, { members: 3, size: "medium", storage: "10Gi" })
+  test("PostgreSQL's instances, resources and storage are the Cluster's spec", () => {
+    const resources = {
+      requests: { cpu: "500m", memory: "1Gi" },
+      limits: { cpu: "2", memory: "1Gi" },
+    }
+    const [edit] = reshapeDatabase(postgres, { members: 3, resources, storage: "10Gi" })
     expect(edit).toMatchObject({
       op: "edit",
       resource: { group: "postgresql.cnpg.io", version: "v1", resource: "clusters" },
@@ -663,7 +693,7 @@ describe("reshaping", () => {
     })
     const spec = JSON.parse((edit as { yaml: string }).yaml).spec
     expect(spec.instances).toBe(3)
-    expect(spec.resources).toEqual(presetResources.postgresql.medium)
+    expect(spec.resources).toEqual(resources)
     expect(spec.storage).toEqual({ size: "10Gi" })
     expect(spec).not.toHaveProperty("plugins")
   })
@@ -672,7 +702,7 @@ describe("reshaping", () => {
     const grown = structuredClone({ ...mongo, storage: "2Gi" })
     const live = (grown.object as { spec: Record<string, unknown> }).spec
     live.unsafeFlags = { replsetSize: true }
-    const [edit] = reshapeDatabase(grown, { members: 3, size: "small", storage: "4Gi" })
+    const [edit] = reshapeDatabase(grown, { members: 3, storage: "4Gi" })
     const spec = merged(live, JSON.parse((edit as { yaml: string }).yaml).spec)
     expect(list(spec.replsets)[0]).toMatchObject({
       name: "rs0",
@@ -681,10 +711,7 @@ describe("reshaping", () => {
     })
     expect(spec.enableVolumeExpansion).toBe(true)
     expect(spec.unsafeFlags).toBeUndefined()
-    const [one] = reshapeDatabase(
-      { ...mongo, storage: "2Gi" },
-      { members: 1, size: "small", storage: "2Gi" },
-    )
+    const [one] = reshapeDatabase({ ...mongo, storage: "2Gi" }, { members: 1, storage: "2Gi" })
     const single = JSON.parse((one as { yaml: string }).yaml).spec
     expect(single.unsafeFlags).toEqual({ replsetSize: true })
     expect(single.enableVolumeExpansion).toBeUndefined()
@@ -708,7 +735,7 @@ describe("reshaping", () => {
           ? at(created(c), "metadata", "labels", DATABASE_LABEL)
           : "edit",
       )
-    const mysql = createDatabase({ ...newDatabase("mysql", 1), name: "shop" }, [])
+    const mysql = createDatabase({ ...newDatabase("mysql", 1, templates), name: "shop" }, templates)
     expect(labels(mysql).every((l) => l === "shop")).toBe(true)
     const target = {
       ...newBackupTarget(),
@@ -731,9 +758,9 @@ const objects = (changes: ReturnType<typeof createDatabase>) =>
 
 describe("MySQL, MariaDB and Dragonfly", () => {
   test("MySQL is a MOCO cluster whose every container passes the restricted standard", () => {
-    const form = { ...newDatabase("mysql", 3), storageClass: "fast" }
+    const form = { ...newDatabase("mysql", 3, templates), storageClass: "fast" }
     expect(form.members).toBe(3)
-    const [, cluster] = objects(createDatabase(form, []))
+    const [, cluster] = objects(createDatabase(form, templates))
     expect(at(cluster, "kind")).toBe("MySQLCluster")
     const pod = at(cluster, "spec", "podTemplate", "spec")
     expect(at(pod, "securityContext")).toMatchObject({ runAsNonRoot: true, runAsUser: 10000 })
@@ -748,7 +775,7 @@ describe("MySQL, MariaDB and Dragonfly", () => {
   })
 
   test("MySQL gets an app database and user from a Job that reads the passwords from Secrets", () => {
-    const changes = objects(createDatabase(newDatabase("mysql", 1), []))
+    const changes = objects(createDatabase(newDatabase("mysql", 1, templates), templates))
     expect(
       changes.map((o) => `${String(at(o, "kind"))}/${String(at(o, "metadata", "name"))}`),
     ).toEqual(["Secret/mysql-app", "MySQLCluster/mysql", "Job/mysql-app-setup"])
@@ -766,7 +793,9 @@ describe("MySQL, MariaDB and Dragonfly", () => {
   })
 
   test("MariaDB and Dragonfly get their passwords in Secrets Zeabur makes first", () => {
-    const maria = objects(createDatabase({ ...newDatabase("mariadb", 3), members: 2 }, []))
+    const maria = objects(
+      createDatabase({ ...newDatabase("mariadb", 3, templates), members: 2 }, templates),
+    )
     expect(
       maria.map((o) => `${String(at(o, "kind"))}/${String(at(o, "metadata", "name"))}`),
     ).toEqual(["Secret/mariadb-root", "Secret/mariadb-app", "MariaDB/mariadb"])
@@ -775,7 +804,7 @@ describe("MySQL, MariaDB and Dragonfly", () => {
       passwordSecretKeyRef: { name: "mariadb-app", key: "password", generate: false },
       podSecurityContext: { runAsNonRoot: true },
     })
-    const cache = objects(createDatabase(newDatabase("dragonfly", 1), []))
+    const cache = objects(createDatabase(newDatabase("dragonfly", 1, templates), templates))
     expect(at(cache[0], "stringData")).toBeUndefined()
     expect(at(cache[1], "spec", "authentication", "passwordFromSecret", "name")).toBe(
       "dragonfly-auth",
@@ -890,17 +919,17 @@ describe("MySQL, MariaDB and Dragonfly", () => {
     })
   })
 
-  test("every Dragonfly preset gets threads and maxmemory that fit its limits", () => {
-    for (const size of sizePresets) {
-      const form = { ...newDatabase("dragonfly", 1), size }
-      const args = list(at(objects(createDatabase(form, []))[1], "spec", "args")).filter(
+  test("a new Dragonfly gets threads and maxmemory that fit its limits", () => {
+    {
+      const form = newDatabase("dragonfly", 1, templates)
+      const args = list(at(objects(createDatabase(form, templates))[1], "spec", "args")).filter(
         (a) => typeof a === "string",
       )
       const threads = Number(args.find((a) => a.startsWith("--proactor_threads="))?.split("=")[1])
       const maxmemory = Number(args.find((a) => a.startsWith("--maxmemory="))?.match(/\d+/)?.[0])
       expect(maxmemory).toBe(threads * 256)
       expect(args).toContain("--version_check=false")
-      expect(maxmemory).toBeLessThan(parseInt(presetResources.dragonfly[size].limits.memory))
+      expect(maxmemory).toBeLessThan(384)
     }
   })
 
@@ -913,7 +942,14 @@ describe("MySQL, MariaDB and Dragonfly", () => {
     const cache = as("dragonfly", "Dragonfly", "dragonflies", {
       args: ["--proactor_threads=1", "--maxmemory=256mb", "--cluster_mode=emulated"],
     })
-    const [edit] = reshapeDatabase(cache, { members: 1, size: "large", storage: "2Gi" })
+    const [edit] = reshapeDatabase(cache, {
+      members: 1,
+      resources: {
+        requests: { cpu: "1", memory: "512Mi" },
+        limits: { cpu: "4", memory: "1280Mi" },
+      },
+      storage: "2Gi",
+    })
     const spec = edit?.op === "edit" ? JSON.parse(edit.yaml).spec : {}
     expect(spec.args).toEqual([
       "--cluster_mode=emulated",
@@ -929,12 +965,13 @@ describe("MySQL, MariaDB and Dragonfly", () => {
       podTemplate: { spec: { containers: [{ name: "mysqld", image: "m" }] } },
       volumeClaimTemplates: [{ metadata: { name: "mysql-data" }, spec: { resources: {} } }],
     })
-    const [edit] = reshapeDatabase(mysql, { members: 3, size: "medium", storage: "8Gi" })
+    const resources = { requests: { cpu: "500m", memory: "1Gi" }, limits: { memory: "2Gi" } }
+    const [edit] = reshapeDatabase(mysql, { members: 3, resources, storage: "8Gi" })
     const spec = edit?.op === "edit" ? JSON.parse(edit.yaml).spec : {}
     expect(spec.replicas).toBe(3)
     expect(spec.podTemplate.spec.containers[0]).toMatchObject({
       image: "m",
-      resources: presetResources.mysql.medium,
+      resources,
     })
     expect(spec.volumeClaimTemplates[0].spec.resources.requests.storage).toBe("8Gi")
   })

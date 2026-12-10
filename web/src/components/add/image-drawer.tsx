@@ -55,7 +55,8 @@ interface Extras {
   env: string
   volume: boolean
   mountPath: string
-  volumeSize: string
+  /** Unset until typed: the size a new disk starts at. */
+  volumeSize?: string
   registry: boolean
   server: string
   username: string
@@ -66,7 +67,6 @@ const newExtras = (): Extras => ({
   env: "",
   volume: false,
   mountPath: "/data",
-  volumeSize: "1Gi",
   registry: false,
   server: "",
   username: "",
@@ -109,6 +109,7 @@ export function ImageDrawer({ project, onClose }: { project: string; onClose: ()
   const secrets = options.secrets
   const volume = options.volume && extras.volume
   const registry = secrets && extras.registry
+  const volumeSize = extras.volumeSize ?? storage?.newDiskSize ?? ""
 
   const service = (): ImageService => ({
     ...form,
@@ -120,7 +121,7 @@ export function ImageDrawer({ project, onClose }: { project: string; onClose: ()
     variables: env.variables,
     secretVariables: secrets && form.secretVariables,
     volumes: volume
-      ? [{ name: "data", mountPath: extras.mountPath.trim(), size: extras.volumeSize }]
+      ? [{ name: "data", mountPath: extras.mountPath.trim(), size: volumeSize }]
       : undefined,
     replicas: volume ? 1 : form.replicas,
     registry: registry
@@ -135,7 +136,7 @@ export function ImageDrawer({ project, onClose }: { project: string; onClose: ()
     host: publicUrl ? hostProblem(host) : undefined,
     env: env.bad.length > 0,
     mountPath: volume && !MOUNT_PATH.test(extras.mountPath.trim()),
-    volumeSize: volume && parseQuantity(extras.volumeSize) === undefined,
+    volumeSize: volume && parseQuantity(volumeSize) === undefined,
     registry:
       registry && [extras.server, extras.username, extras.password].some((v) => v.trim() === ""),
   }
@@ -336,7 +337,7 @@ export function ImageDrawer({ project, onClose }: { project: string; onClose: ()
                         >
                           <AmountInput
                             dimension="bytes"
-                            value={extras.volumeSize}
+                            value={volumeSize}
                             onChange={(volumeSize) => more({ volumeSize })}
                           />
                         </FormField>
