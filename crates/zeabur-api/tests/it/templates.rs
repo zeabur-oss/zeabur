@@ -10,9 +10,13 @@ mod tests {
     use axum::http::StatusCode;
     use serde_json::{Value, json};
     use zeabur_api::settings::{DomainSettings, Settings};
+    use zeabur_core::problem::{Status, StatusCause, StatusDetails};
     use zeabur_kube::k8s_openapi::api::core::v1::Namespace;
     use zeabur_kube::memory::{MemoryCluster, State};
-    use zeabur_kube::{Identity, NamespaceObjects, ServedResource, WriteBody};
+    use zeabur_kube::{
+        Cluster as _, ClusterExt as _, Identity, NamespaceObjects, ObjectTarget, Preconditions,
+        ServedResource, WriteBody, WriteRequest,
+    };
 
     use crate::common::{apply_body, send};
     use crate::support::{FixtureCatalog, TestApi, fixture_templates};
@@ -137,7 +141,7 @@ mod tests {
         let password = cluster
             .inspect(|s| {
                 s.writes.iter().find_map(|w| {
-                    let WriteBody::Create(body) = &w.body else {
+                    let WriteBody::CreateAs { object: body, .. } = &w.body else {
                         return None;
                     };
                     if body["metadata"]["name"] != "miniflux-secrets" {
@@ -183,12 +187,26 @@ mod tests {
             .inspect(|s| {
                 s.writes
                     .iter()
-                    .filter_map(|w| {
-                        if let WriteBody::Create(body) = &w.body {
-                            Some(body.clone())
-                        } else {
-                            None
-                        }
+                    .filter_map(|w| match &w.body {
+                        // A template's objects are applied as its own field manager; a generated
+                        // Secret is created as it.
+                        WriteBody::ApplyAs {
+                            object,
+                            field_manager: "zeabur-catalog",
+                            force: false,
+                        } if object["kind"] != "Secret" => Some(object.clone()),
+                        WriteBody::CreateAs {
+                            object,
+                            field_manager: "zeabur-catalog",
+                        } if object["kind"] == "Secret" => Some(object.clone()),
+                        WriteBody::Create(_)
+                        | WriteBody::CreateAs { .. }
+                        | WriteBody::JsonPatch(_)
+                        | WriteBody::MergePatch(_)
+                        | WriteBody::Apply(_)
+                        | WriteBody::ApplyAs { .. }
+                        | WriteBody::EphemeralContainers(_)
+                        | WriteBody::Delete(_) => None,
                     })
                     .collect()
             })
@@ -263,6 +281,27 @@ mod tests {
         ] {
             assert!(objects.contains(object), "{problem}");
         }
+    }
+
+    /// A template's objects are created: an apply of the same reviewed install again is refused
+    /// and keeps the generated values.
+    #[tokio::test]
+    async fn applying_an_install_again_is_refused_and_keeps_the_objects() {
+        let cluster = cluster();
+        serve_cloudnative_pg(&cluster);
+        let app = TestApi::new(&cluster).with_settings(settings()).router();
+        let planned = plan_and_apply(&app, &miniflux()).await;
+        let secrets = || cluster.inspect(|s| s.secret_values.clone()).unwrap();
+        let generated = secrets();
+        let (status, problem) = send(
+            &app,
+            "POST",
+            "/api/v1/projects/shop/apply",
+            Some(&apply_body(&miniflux()["changes"], &planned)),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CONFLICT, "{problem}");
+        assert_eq!(secrets(), generated);
     }
 
     #[tokio::test]
@@ -500,5 +539,318 @@ mod tests {
                 .any(|w| w["type"] == "someNodes"),
             "{planned}"
         );
+    }
+
+    fn deployment(name: &str) -> ObjectTarget {
+        ObjectTarget {
+            api_version: "apps/v1".to_owned(),
+            kind: "Deployment".to_owned(),
+            plural: "deployments".to_owned(),
+            namespace: "shop".to_owned(),
+            name: name.to_owned(),
+        }
+    }
+
+    async fn replicas(cluster: &MemoryCluster) -> Value {
+        let target = deployment("miniflux");
+        let found = cluster
+            .find_object(&target.resource(), target.namespace(), &target.name)
+            .await
+            .unwrap()
+            .unwrap();
+        serde_json::to_value(found).unwrap()["spec"]["replicas"].clone()
+    }
+
+    /// An upgrade checks the nodes' architectures as a deploy does: a template whose nodes are
+    /// gone is refused instead of replacing pods that run.
+    #[tokio::test]
+    async fn an_upgrade_for_other_architectures_is_refused() {
+        let cluster = cluster();
+        serve_cloudnative_pg(&cluster);
+        cluster.update(|s| s.nodes = vec![node("vps-2", "amd64")]);
+        let app = TestApi::new(&cluster).with_settings(settings()).router();
+        plan_and_apply(&app, &mattermost()).await;
+        cluster.update(|s| s.nodes = vec![node("vps-1", "arm64")]);
+        let mut request = mattermost();
+        request["changes"][0]["op"] = json!("upgradeTemplate");
+        let (status, problem) =
+            send(&app, "POST", "/api/v1/projects/shop/plan", Some(&request)).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
+        assert!(
+            problem["detail"]
+                .as_str()
+                .unwrap()
+                .contains("runs on amd64 nodes only"),
+            "{problem}"
+        );
+    }
+
+    /// Miniflux's upgrade, taking over `take` of its Deployment.
+    fn upgrade(take: &[&str]) -> Value {
+        let mut change = json!({"op": "upgradeTemplate", "template": "miniflux",
+            "revision": revision("miniflux"), "domain": "rss.example.com"});
+        if !take.is_empty() {
+            change["take"] = json!([{"kind": "Deployment", "name": "miniflux", "fields": take}]);
+        }
+        json!({"changes": [change]})
+    }
+
+    async fn plan_and_apply(app: &axum::Router, request: &Value) -> Value {
+        let (status, planned) =
+            send(app, "POST", "/api/v1/projects/shop/plan", Some(request)).await;
+        assert_eq!(status, StatusCode::OK, "{planned}");
+        let (status, applied) = send(
+            app,
+            "POST",
+            "/api/v1/projects/shop/apply",
+            Some(&apply_body(&request["changes"], &planned)),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{applied}");
+        planned
+    }
+
+    /// An upgrade gives a generated key the Secret lacks a value once: a second apply of the
+    /// same reviewed upgrade is refused and keeps the value.
+    #[tokio::test]
+    async fn an_upgrade_fills_a_missing_generated_key_once() {
+        let cluster = cluster();
+        serve_cloudnative_pg(&cluster);
+        let app = TestApi::new(&cluster).with_settings(settings()).router();
+        plan_and_apply(&app, &miniflux()).await;
+        let secret = ObjectTarget {
+            api_version: "v1".to_owned(),
+            kind: "Secret".to_owned(),
+            plural: "secrets".to_owned(),
+            namespace: "shop".to_owned(),
+            name: "miniflux-secrets".to_owned(),
+        };
+        cluster
+            .write(&WriteRequest {
+                target: secret,
+                body: WriteBody::MergePatch(json!({"data": {"admin-password": null}})),
+                dry_run: false,
+            })
+            .await
+            .unwrap();
+        let password = || {
+            cluster
+                .inspect(|s| {
+                    s.secret_values
+                        .get("shop/miniflux-secrets")
+                        .and_then(|v| v.get("admin-password"))
+                        .cloned()
+                })
+                .unwrap()
+        };
+        assert_eq!(password(), None);
+        let request = upgrade(&[]);
+        let planned = plan_and_apply(&app, &request).await;
+        let filled = password();
+        assert!(filled.is_some());
+        let (status, problem) = send(
+            &app,
+            "POST",
+            "/api/v1/projects/shop/apply",
+            Some(&apply_body(&request["changes"], &planned)),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CONFLICT, "{problem}");
+        assert_eq!(password(), filled);
+    }
+
+    /// A generated Secret that was deleted is created again once: a second apply of the same
+    /// upgrade is refused and keeps the values the first one made.
+    #[tokio::test]
+    async fn an_upgrade_creates_a_deleted_generated_secret_once() {
+        let cluster = cluster();
+        serve_cloudnative_pg(&cluster);
+        let app = TestApi::new(&cluster).with_settings(settings()).router();
+        plan_and_apply(&app, &miniflux()).await;
+        cluster
+            .write(&WriteRequest {
+                target: ObjectTarget {
+                    api_version: "v1".to_owned(),
+                    kind: "Secret".to_owned(),
+                    plural: "secrets".to_owned(),
+                    namespace: "shop".to_owned(),
+                    name: "miniflux-secrets".to_owned(),
+                },
+                body: WriteBody::Delete(Preconditions::default()),
+                dry_run: false,
+            })
+            .await
+            .unwrap();
+        let values = || {
+            cluster
+                .inspect(|s| s.secret_values.get("shop/miniflux-secrets").cloned())
+                .unwrap()
+        };
+        assert_eq!(values(), None);
+        let request = upgrade(&[]);
+        let planned = plan_and_apply(&app, &request).await;
+        let created = values();
+        assert!(created.is_some());
+        let (status, problem) = send(
+            &app,
+            "POST",
+            "/api/v1/projects/shop/apply",
+            Some(&apply_body(&request["changes"], &planned)),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CONFLICT, "{problem}");
+        assert_eq!(values(), created);
+    }
+
+    /// A field the person changed after the install is theirs: the upgrade names it, keeps it,
+    /// and gives it the template's value only when the person takes it.
+    #[tokio::test]
+    async fn an_upgrade_keeps_a_field_the_person_changed_and_names_it() {
+        let cluster = cluster();
+        serve_cloudnative_pg(&cluster);
+        let app = TestApi::new(&cluster).with_settings(settings()).router();
+        plan_and_apply(&app, &miniflux()).await;
+        let scaled = json!({"apiVersion": "apps/v1", "kind": "Deployment",
+            "metadata": {"name": "miniflux", "namespace": "shop"}, "spec": {"replicas": 3}});
+        cluster
+            .write(&WriteRequest {
+                target: deployment("miniflux"),
+                body: WriteBody::ApplyAs {
+                    field_manager: "kubectl",
+                    object: scaled,
+                    force: true,
+                },
+                dry_run: false,
+            })
+            .await
+            .unwrap();
+
+        let planned = plan_and_apply(&app, &upgrade(&[])).await;
+        let object = planned["objects"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|o| o["target"]["kind"] == "Deployment")
+            .unwrap();
+        assert_eq!(
+            object["conflicts"],
+            json!([{"field": ".spec.replicas", "manager": "kubectl", "now": "3\n",
+                "zeabur": "1\n", "controller": false}]),
+            "{object}"
+        );
+        assert!(
+            object["write"]["body"]["spec"].get("replicas").is_none(),
+            "{object}"
+        );
+        assert_eq!(replicas(&cluster).await, json!(3));
+
+        let planned = plan_and_apply(&app, &upgrade(&[".spec.replicas"])).await;
+        let object = planned["objects"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|o| o["target"]["kind"] == "Deployment")
+            .unwrap();
+        assert_eq!(
+            object["write"]["take"],
+            json!([".spec.replicas"]),
+            "{object}"
+        );
+        assert_eq!(replicas(&cluster).await, json!(1));
+    }
+
+    /// An upgrade whose dry run kube-apiserver refuses as invalid, as when the template's
+    /// `value` comes back next to the `valueFrom` the person set, asks the person to change the
+    /// object by hand.
+    #[tokio::test]
+    async fn an_upgrade_the_cluster_refuses_as_invalid_asks_for_a_change_by_hand() {
+        let cluster = cluster();
+        serve_cloudnative_pg(&cluster);
+        let app = TestApi::new(&cluster).with_settings(settings()).router();
+        plan_and_apply(&app, &miniflux()).await;
+        cluster.update(|s| {
+            s.admission_refusals.insert(
+                "Deployment/miniflux".to_owned(),
+                Status::new(
+                    422,
+                    "Invalid",
+                    "Deployment.apps \"miniflux\" is invalid: \
+                     spec.template.spec.containers[0].env[2].valueFrom: Invalid value: \"\": \
+                     may not be specified when `value` is not empty",
+                )
+                .with_details(StatusDetails {
+                    name: "miniflux".to_owned(),
+                    kind: "Deployment".to_owned(),
+                    causes: vec![StatusCause {
+                        field: "spec.template.spec.containers[0].env[2].valueFrom".to_owned(),
+                        reason: "FieldValueInvalid".to_owned(),
+                        message: "may not be specified when `value` is not empty".to_owned(),
+                    }],
+                    ..StatusDetails::default()
+                }),
+            );
+        });
+
+        let (status, problem) = send(
+            &app,
+            "POST",
+            "/api/v1/projects/shop/plan",
+            Some(&upgrade(&[])),
+        )
+        .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
+        assert_eq!(
+            problem["fixKey"]["key"], "problem.invalid.fix.templateUpgrade",
+            "{problem}"
+        );
+    }
+
+    /// A forced apply refuses a field another manager changed after the plan, which the person
+    /// did not see.
+    #[tokio::test]
+    async fn an_upgrade_refuses_a_field_changed_after_its_plan() {
+        let cluster = cluster();
+        serve_cloudnative_pg(&cluster);
+        let app = TestApi::new(&cluster).with_settings(settings()).router();
+        plan_and_apply(&app, &miniflux()).await;
+        let change = |manager: &'static str, spec: Value, annotations: Value| WriteRequest {
+            target: deployment("miniflux"),
+            body: WriteBody::ApplyAs {
+                field_manager: manager,
+                object: json!({"apiVersion": "apps/v1", "kind": "Deployment",
+                    "metadata": {"name": "miniflux", "namespace": "shop",
+                        "annotations": annotations},
+                    "spec": spec}),
+                force: true,
+            },
+            dry_run: false,
+        };
+        cluster
+            .write(&change("kubectl", json!({"replicas": 3}), json!({})))
+            .await
+            .unwrap();
+        let request = upgrade(&[".spec.replicas"]);
+        let (status, planned) =
+            send(&app, "POST", "/api/v1/projects/shop/plan", Some(&request)).await;
+        assert_eq!(status, StatusCode::OK, "{planned}");
+        let documentation = "org.opencontainers.image.documentation";
+        let late = json!({documentation: "https://example.com/"});
+        cluster
+            .write(&change("helm", json!({}), late))
+            .await
+            .unwrap();
+        let (status, problem) = send(
+            &app,
+            "POST",
+            "/api/v1/projects/shop/apply",
+            Some(&apply_body(&request["changes"], &planned)),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CONFLICT, "{problem}");
+        assert!(
+            problem["detail"].as_str().unwrap().contains(documentation),
+            "{problem}"
+        );
+        assert_eq!(replicas(&cluster).await, json!(3));
     }
 }

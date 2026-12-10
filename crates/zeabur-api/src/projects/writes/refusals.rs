@@ -152,7 +152,7 @@ pub(super) fn write_problem(
 pub(super) fn denied(write: &WriteRequest) -> Denied {
     let target = &write.target;
     let (verb, name, subresource) = match write.body {
-        WriteBody::Create(_) => ("create", None, ""),
+        WriteBody::Create(_) | WriteBody::CreateAs { .. } => ("create", None, ""),
         WriteBody::JsonPatch(_)
         | WriteBody::MergePatch(_)
         | WriteBody::Apply(_)

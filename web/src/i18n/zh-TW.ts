@@ -1679,6 +1679,17 @@ export const zhTW: Messages = {
   "plan.ownedChoiceData": "存有資料",
   "plan.alsoRestart": () => "一併重新啟動",
   "plan.restartByItself": "下次自動重新啟動",
+  "plan.differentFields": "和範本不同的欄位",
+  "plan.differentFieldsBody":
+    "通常是你部署後改過的欄位。每個欄位都會保留目前的值，除非你選擇範本的值。",
+  "plan.fieldNow": (value) => `目前：${value}`,
+  "plan.fieldTemplate": (value) => `範本：${value}`,
+  "plan.fieldKept": (manager) => `由 ${manager} 設定，更新時保留目前的值。`,
+  "plan.fieldTaken": (manager) => `由 ${manager} 設定，更新時改用範本的值。`,
+  "plan.useTemplate": "改用範本的值",
+  "plan.keepCurrent": "保留目前的值",
+  "plan.useTemplateAll": "全部改用範本的值",
+  "plan.keepCurrentAll": "全部保留目前的值",
   "plan.other": "其他欄位",
   "plan.field.size": "大小",
   "plan.col.field": "欄位",
@@ -1917,6 +1928,7 @@ export const zhTW: Messages = {
   "confirm.errorPageHtml": "把專案錯誤頁面寫入頁面伺服器設定檔。",
   "confirm.pageServer": "部署 Error pages 範本當作頁面伺服器，並放入這些頁面。",
   "confirm.template": (template) => `部署 ${template} 範本。`,
+  "confirm.upgradeTemplate": (template) => `把 ${template} 範本更新到最新版本。`,
   "confirm.errorPages": (route) => `讓 Ingress ${route} 底下所有網域顯示專案錯誤頁面。`,
   "confirm.errorPagesOff": (route) => `Ingress ${route} 不再顯示錯誤頁面。`,
   "confirm.ipAllow": (route, list) =>
@@ -1943,6 +1955,7 @@ export const zhTW: Messages = {
     `刪除 ${name} 和其中的資料，無法復原。物件儲存中的備份會保留。`,
   "action.restart": "重新啟動",
   "action.deploy": "部署",
+  "action.upgrade": "更新",
   "action.rebuild": "重新建置",
   "action.upload": "上傳",
   "action.connectGit": "連結",
@@ -2781,6 +2794,10 @@ export const zhTW: Messages = {
   "add.templateNeeds": (cpu, memory) => `需要 ${cpu} CPU、${memory} 記憶體`,
   "add.installFirst": (names) => `需要先安裝 ${names}`,
   "add.templateDeploy": (name) => `部署 ${name}`,
+  "add.templateUpgrade": (name) => `更新 ${name}`,
+  "add.templateDeployed": "已部署在這個專案",
+  "add.templateUpgradeBody":
+    "Zeabur 會用這些值部署範本的最新版本。和範本不同的欄位會保留目前的值，除非你在下一步選擇範本的值。",
   "add.templateBack": "所有範本",
   "add.templateMissingBody": (many) =>
     `此應用程式需要${many ? "這些元件" : "此元件"}才能執行。請先安裝到叢集，再回來部署。`,
@@ -3802,6 +3819,8 @@ export const zhTW: Messages = {
   "sentence.problem.invalid.fix.componentPackagedChart": (p) =>
     `升級叢集，讓內建的 ${p.component} 用 ${p.major}.x 版 chart，或停用內建的 ${p.component}，改由 Zeabur 從 Zeabur Catalog 安裝。`,
   "sentence.problem.invalid.fix.componentElsewhere": () => "請從此叢集可用的元件中選擇。",
+  "sentence.problem.invalid.fix.templateUpgrade": () =>
+    "更新會把你刪掉的欄位加回來，和你改用的欄位衝突。請先手動改回來，再更新一次。",
   "sentence.problem.conflict.fix.terminalImage": (p) =>
     `請叢集管理員讓節點能拉取 ${p.image}，或在 Zeabur chart 設定 ${p.setting}，改用節點拉得到的映像檔。`,
   "sentence.problem.conflict.fix.terminalContainerStart": () =>

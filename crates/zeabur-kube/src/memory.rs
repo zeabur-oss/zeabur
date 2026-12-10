@@ -1658,7 +1658,10 @@ impl Cluster for MemoryCluster {
                 && target.kind != "Namespace"
                 && matches!(
                     request.body,
-                    WriteBody::Create(_) | WriteBody::Apply(_) | WriteBody::ApplyAs { .. }
+                    WriteBody::Create(_)
+                        | WriteBody::CreateAs { .. }
+                        | WriteBody::Apply(_)
+                        | WriteBody::ApplyAs { .. }
                 )
                 && !state
                     .namespaces
@@ -1701,6 +1704,28 @@ impl Cluster for MemoryCluster {
                 }
                 current => current,
             };
+            // A patch or an apply that names a `resourceVersion` requires the object to be at it.
+            if let (
+                WriteBody::MergePatch(body)
+                | WriteBody::Apply(body)
+                | WriteBody::ApplyAs { object: body, .. },
+                Some(_),
+            ) = (&request.body, &current)
+                && let Some(wanted) = body
+                    .pointer("/metadata/resourceVersion")
+                    .and_then(Value::as_str)
+                && Some(wanted) != version.as_deref()
+            {
+                return Err(ClusterError::Status(Status::new(
+                    409,
+                    "Conflict",
+                    format!(
+                        "Operation cannot be fulfilled on {} \"{}\": the object has been \
+                         modified; please apply your changes to the latest version and try again",
+                        target.plural, target.name
+                    ),
+                )));
+            }
             let taken = match (&request.body, &current) {
                 (WriteBody::Apply(body), Some(current)) => {
                     owned_elsewhere(current, body, crate::port::FIELD_MANAGER)
@@ -1721,7 +1746,7 @@ impl Cluster for MemoryCluster {
             }
             let mut object = match (&request.body, &current) {
                 (WriteBody::Delete(_), _) => return Err(not_applied()),
-                (WriteBody::Create(_), Some(_)) => {
+                (WriteBody::Create(_) | WriteBody::CreateAs { .. }, Some(_)) => {
                     return Err(ClusterError::Status(Status::new(
                         409,
                         "AlreadyExists",
@@ -1730,6 +1755,7 @@ impl Cluster for MemoryCluster {
                 }
                 (
                     WriteBody::Create(body)
+                    | WriteBody::CreateAs { object: body, .. }
                     | WriteBody::Apply(body)
                     | WriteBody::ApplyAs { object: body, .. },
                     None,
@@ -1771,7 +1797,7 @@ impl Cluster for MemoryCluster {
                 object = folded(object)?;
             }
             if let WriteBody::Apply(body) = &request.body {
-                own(&mut object, crate::port::FIELD_MANAGER, body);
+                own(&mut object, crate::port::FIELD_MANAGER, "Apply", body);
             }
             if let WriteBody::ApplyAs {
                 field_manager,
@@ -1779,7 +1805,14 @@ impl Cluster for MemoryCluster {
                 ..
             } = &request.body
             {
-                own(&mut object, field_manager, body);
+                own(&mut object, field_manager, "Apply", body);
+            }
+            if let WriteBody::CreateAs {
+                field_manager,
+                object: body,
+            } = &request.body
+            {
+                own(&mut object, field_manager, "Update", body);
             }
             if request.dry_run {
                 state.dry_runs += 1;
@@ -2277,9 +2310,9 @@ fn apply_conflict(taken: &[OwnedField]) -> ClusterError {
     )
 }
 
-/// Records in `object`'s `metadata.managedFields` that `manager` applied `body`: an apply's
-/// manager owns the fields it sets, and no others [k8s-ssa-managers]. Only the fields of mappings
-/// (`f:`) are recorded; a list is one field.
+/// Records in `object`'s `metadata.managedFields` that `manager` wrote `body` with `operation`
+/// (`Apply`, or `Update` for a create): the manager owns the fields it sets, and no others
+/// [k8s-ssa-managers]. Only the fields of mappings (`f:`) are recorded; a list is one field.
 ///
 /// [k8s-ssa-managers]: https://kubernetes.io/docs/reference/using-api/server-side-apply/#field-management
 #[expect(
@@ -2287,7 +2320,7 @@ fn apply_conflict(taken: &[OwnedField]) -> ClusterError {
     clippy::disallowed_methods,
     reason = "fieldsV1 is a trie of field paths with no schema, over an object of any kind"
 )]
-fn own(object: &mut Value, manager: &str, body: &Value) {
+fn own(object: &mut Value, manager: &str, operation: &str, body: &Value) {
     /// The fields of `value`; a mapping is its fields, and an empty one has none.
     fn fields(value: &Value) -> Value {
         let map = value.as_object().into_iter().flatten();
@@ -2316,7 +2349,7 @@ fn own(object: &mut Value, manager: &str, body: &Value) {
     }
     let entry = json!({
         "manager": manager,
-        "operation": "Apply",
+        "operation": operation,
         "fieldsType": "FieldsV1",
         "fieldsV1": fields(&set),
     });
@@ -2329,7 +2362,7 @@ fn own(object: &mut Value, manager: &str, body: &Value) {
     if let Some(entries) = entries.as_array_mut() {
         entries.retain(|e| {
             e.get("manager").and_then(Value::as_str) != Some(manager)
-                || e.get("operation").and_then(Value::as_str) != Some("Apply")
+                || e.get("operation").and_then(Value::as_str) != Some(operation)
         });
         entries.push(entry);
     }

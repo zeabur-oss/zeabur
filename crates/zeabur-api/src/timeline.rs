@@ -46,6 +46,7 @@ use zeabur_kube::k8s_openapi::api::core::v1::Pod;
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ManagedFieldsEntry;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_kube::{Cluster, ClusterExt as _};
+use zeabur_model::kernel::names::CATALOG_FIELD_MANAGER;
 use zeabur_model::{Message, ObjectReference, WorkloadKind, WorkloadRef, id};
 use zeabur_plan::{Change, PlanRequest, Release};
 
@@ -181,7 +182,9 @@ pub struct Timeline {
 fn tool(entry: &ManagedFieldsEntry) -> ManagerTool {
     let manager = entry.manager.as_deref().unwrap_or_default();
     match manager {
-        m if m == zeabur_model::adapters::FIELD_MANAGER => ManagerTool::Zeabur,
+        m if m == zeabur_model::adapters::FIELD_MANAGER || m == CATALOG_FIELD_MANAGER => {
+            ManagerTool::Zeabur
+        }
         "helm" => ManagerTool::Helm,
         "helm-controller" | "kustomize-controller" => ManagerTool::Flux,
         m if m.starts_with("argocd") => ManagerTool::ArgoCd,

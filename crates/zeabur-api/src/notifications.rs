@@ -455,6 +455,8 @@ async fn rules_writes(
         WriteTarget::of(&am::RULES.resource(), namespace, am::RULES_NAME),
         Write::Apply {
             body: after.clone(),
+            field_manager: zeabur_plan::FieldManager::Zeabur,
+            take: Vec::new(),
         },
         before.as_ref().map(value).transpose()?.as_ref(),
         Some(&after),

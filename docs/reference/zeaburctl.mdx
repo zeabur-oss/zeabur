@@ -178,7 +178,7 @@ A component that Zeabur OSS installed from the components page keeps your values
 zeaburctl templates export <id> --project <project> [--set <name>=<value>]... [--context <name>]
 ```
 
-Prints, as YAML for `kubectl diff --server-side` and `kubectl apply --server-side`, the objects that deploying a template into the project writes. They are the same objects the web interface writes, with the same labels and `metadata.namespace` set to the project. The templates come from zeaburctl's built-in Catalog.
+Prints, as YAML for `kubectl diff --server-side --field-manager zeabur-catalog` and `kubectl apply --server-side --field-manager zeabur-catalog`, the objects that deploying a template into the project writes. They are the same objects the web interface writes, with the same labels and `metadata.namespace` set to the project. The templates come from zeaburctl's built-in Catalog.
 
 | Option | Purpose |
 |---|---|
@@ -187,6 +187,7 @@ Prints, as YAML for `kubectl diff --server-side` and `kubectl apply --server-sid
 | `--context` | The kubeconfig context for the component check. Defaults to the current one |
 
 - The output starts with a secret for the template's passwords and keys. Each run generates new values, so save one export and apply that file.
+- Apply with `--field-manager zeabur-catalog`, the field manager of Zeabur OSS's template writes. A later upgrade in Zeabur OSS then keeps the fields you change by hand.
 - If a required field is missing, the command prints nothing and names the field.
 - An unknown template ID, a value that doesn't match its field's format, and a value for a generated field stop the command.
 - If the cluster lacks a component the template needs, the command says so on stderr and names the `zeaburctl components export` command that installs it. If the cluster can't be reached, it says the components weren't checked and prints the objects anyway.

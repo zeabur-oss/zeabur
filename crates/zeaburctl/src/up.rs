@@ -700,6 +700,7 @@ mod tests {
             .filter_map(|w| match &w.body {
                 WriteBody::JsonPatch(operations) => Some(operations.to_string()),
                 WriteBody::Create(_)
+                | WriteBody::CreateAs { .. }
                 | WriteBody::MergePatch(_)
                 | WriteBody::Apply(_)
                 | WriteBody::ApplyAs { .. }
@@ -718,6 +719,7 @@ mod tests {
                     Some(object.to_string())
                 }
                 WriteBody::Create(_)
+                | WriteBody::CreateAs { .. }
                 | WriteBody::JsonPatch(_)
                 | WriteBody::MergePatch(_)
                 | WriteBody::Apply(_)

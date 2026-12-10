@@ -31,8 +31,16 @@ pub const CLUSTER_ISSUER_INPUT: &str = "clusterIssuer";
 
 /// The labels the catalogue's renderer adds to every object of an install.
 const INSTANCE_LABEL: &str = "app.kubernetes.io/instance";
-const TEMPLATE_LABEL: &str = "templates.zeabur.com/template";
+/// The label on every object of an install with the template's id.
+pub const TEMPLATE_LABEL: &str = "templates.zeabur.com/template";
 const VERSION_LABEL: &str = "app.kubernetes.io/version";
+
+/// The annotation on every object of an install with the template's `revision` it was rendered
+/// from.
+pub const REVISION_ANNOTATION: &str = "templates.zeabur.com/revision";
+/// The annotation on every object of an install with the inputs a person gave, as a JSON object
+/// by name. A generated value stays in its Secret, and the `clusterIssuer` is Zeabur's setting.
+pub const INPUTS_ANNOTATION: &str = "templates.zeabur.com/inputs";
 
 /// A template of Zeabur Catalog.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
@@ -270,6 +278,24 @@ pub struct Generated {
 }
 
 impl Template {
+    /// The annotations of every object of an install given `inputs`: its revision and the inputs
+    /// a person gave, so an upgrade renders the template again with the same values.
+    #[must_use]
+    pub fn annotations(&self, inputs: &BTreeMap<String, String>) -> BTreeMap<String, String> {
+        let given: BTreeMap<&str, &str> = inputs
+            .iter()
+            .filter(|(name, value)| *name != CLUSTER_ISSUER_INPUT && !value.is_empty())
+            .map(|(name, value)| (name.as_str(), value.as_str()))
+            .collect();
+        BTreeMap::from([
+            (REVISION_ANNOTATION.to_owned(), self.revision.clone()),
+            (
+                INPUTS_ANNOTATION.to_owned(),
+                serde_json::to_string(&given).unwrap_or_default(),
+            ),
+        ])
+    }
+
     /// The generated inputs, by the name of the Secret that holds them and then by key.
     #[must_use]
     pub fn generated_inputs(&self) -> BTreeMap<&str, BTreeMap<&str, Generated>> {
@@ -558,7 +584,8 @@ impl Catalog {
 
     /// What deploying `id` writes, as the web interface sends it: a Secret with fresh random
     /// values for each name the generated inputs share, then the objects [`Catalog::render`]
-    /// makes. Each call generates new values.
+    /// makes, each with the install's annotations ([`Template::annotations`]). Each call
+    /// generates new values.
     ///
     /// # Errors
     ///
@@ -569,8 +596,13 @@ impl Catalog {
     )]
     pub fn export(&self, id: &str, options: &RenderOptions<'_>) -> Result<Vec<Value>, RenderError> {
         let objects = self.render(id, options)?;
-        let mut secrets = generated_secrets(&self.template(id)?, options.namespace)?;
+        let template = self.template(id)?;
+        let mut secrets = generated_secrets(&template, options.namespace)?;
         secrets.extend(objects);
+        let annotations = template.annotations(options.inputs);
+        for object in &mut secrets {
+            annotate(object, &annotations);
+        }
         Ok(secrets)
     }
 
@@ -816,6 +848,28 @@ fn objects(manifests: &str) -> Result<Vec<Value>, String> {
     let documents: Vec<Value> =
         serde_saphyr::from_multiple(manifests).map_err(|e| e.to_string())?;
     Ok(documents.into_iter().filter(|o| !o.is_null()).collect())
+}
+
+/// Adds `annotations` to the `metadata.annotations` of `object`, a rendered object of any kind.
+#[expect(
+    clippy::disallowed_types,
+    clippy::disallowed_methods,
+    reason = "templates render objects of any kind"
+)]
+pub fn annotate(object: &mut Value, annotations: &BTreeMap<String, String>) {
+    let Some(metadata) = object.get_mut("metadata").and_then(Value::as_object_mut) else {
+        return;
+    };
+    let Some(map) = metadata
+        .entry("annotations")
+        .or_insert_with(|| json!({}))
+        .as_object_mut()
+    else {
+        return;
+    };
+    for (key, value) in annotations {
+        map.insert(key.clone(), Value::from(value.as_str()));
+    }
 }
 
 /// One Secret for each name the generated inputs share, with a new value for each, as the web

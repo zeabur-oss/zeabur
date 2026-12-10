@@ -40,6 +40,7 @@ mod refusals;
 pub(crate) mod releases;
 pub(crate) mod risk;
 mod secrets;
+mod template_upgrade;
 pub(crate) mod terminal;
 mod volumes;
 
@@ -71,8 +72,8 @@ use zeabur_kube::k8s_openapi::api::storage::v1::StorageClass;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_kube::{Cluster, ClusterExt as _, ObjectTarget, WriteRequest};
 use zeabur_plan::{
-    Change, ChangeReads, ClusterFacts, ErrorKind, Fill, Input, Plan, PlanClass, PlanError,
-    PlanRequest, PlanSettings, Random, RandomEncoding, Reads, Target, Write, class_of,
+    Change, ChangeReads, ClusterFacts, ErrorKind, FieldManager, Fill, Input, Plan, PlanClass,
+    PlanError, PlanRequest, PlanSettings, Random, RandomEncoding, Reads, Target, Write, class_of,
 };
 
 use crate::cluster::s3_destinations;
@@ -351,6 +352,10 @@ fn ready_pods(snapshot: &zeabur_graph::Snapshot, request: &PlanRequest) -> Ready
 /// [`compute`], or [`terminal::compute`] for a terminal's change. `now` is when the plan was
 /// made; `read_at` is the server's clock as the cluster is read. Only [`compute`] reads ready
 /// pods: the other plans restart nothing.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "one per part of the request and of the server"
+)]
 async fn compute_any(
     planner: &terminal::Planner<'_>,
     cluster: &dyn Cluster,
@@ -359,6 +364,7 @@ async fn compute_any(
     now: &str,
     read_at: Timestamp,
     settings: &Settings,
+    catalog: &zeabur_catalog::Catalog,
 ) -> Result<(Plan, ReadyPods), ApiError> {
     let none = |plan| (plan, ReadyPods::new());
     made::refuse_unknown_restarts(request)?;
@@ -394,6 +400,15 @@ async fn compute_any(
                 .await
                 .map(none)
         }
+        PlanClass::UpgradeTemplate => template_upgrade::compute(
+            cluster,
+            catalog,
+            settings.domains.cluster_issuer.as_deref(),
+            project,
+            request,
+        )
+        .await
+        .map(none),
         PlanClass::Objects => compute(cluster, project, request, now, read_at, settings).await,
     }
 }
@@ -453,16 +468,38 @@ pub(crate) async fn plan(
         &made_at,
         now,
         &state.settings,
+        &catalog,
     )
     .await?;
     // The plans of a project's objects and of its namespace. The writes of a new project go in a
     // namespace that does not exist yet, and Zeabur's service account writes a tools pod; apply
     // dry-runs those a step at a time.
+    let class = class_of(&opened.changes).map_err(plan_problem)?;
     if matches!(
-        class_of(&opened.changes).map_err(plan_problem)?,
-        PlanClass::Objects | PlanClass::Namespace
+        class,
+        PlanClass::Objects | PlanClass::Namespace | PlanClass::UpgradeTemplate
     ) {
-        creations::dry_run(cluster.as_ref(), &project, &mut plan).await?;
+        let dry_run = creations::dry_run(cluster.as_ref(), &project, &mut plan).await;
+        if matches!(class, PlanClass::UpgradeTemplate) {
+            dry_run.map_err(template_upgrade::refused)?;
+        } else {
+            dry_run?;
+        }
+    }
+    // A template's objects are applied as `zeabur-catalog`, so an upgrade's apply owns what the
+    // install wrote. A generated Secret stays a create, so a second apply is refused instead of
+    // giving it other values.
+    for object in &mut plan.objects {
+        if let Write::Create { body } = &object.write
+            && object.fills.is_empty()
+            && crate::writes::of_template(body)
+        {
+            object.write = Write::Apply {
+                body: body.clone(),
+                field_manager: FieldManager::Catalog,
+                take: Vec::new(),
+            };
+        }
     }
     for (index, warnings) in pods::dry_run(cluster.as_ref(), &project, &opened, &plan).await? {
         if let Some(object) = plan.objects.get_mut(index) {
@@ -574,6 +611,7 @@ async fn apply_writes(
     if class == PlanClass::DeleteProject {
         return project_deletion::apply(&planner, cluster.as_ref(), project, &writes).await;
     }
+    check_takes(cluster.as_ref(), project, &mut writes).await?;
     fill(cluster.as_ref(), project, &mut writes).await?;
     let applied = write_plan(cluster.as_ref(), project, &writes).await?;
     report_used(state, cluster.as_ref(), &changes.changes, request.via).await;
@@ -663,7 +701,7 @@ fn out_of_scope(
     if resource.namespaced == namespace || (namespace && !the_namespace) {
         return Some("it is neither in the project's namespace nor the project's Namespace");
     }
-    if let Write::Create { body } | Write::Apply { body } = &write.write {
+    if let Write::Create { body } | Write::Apply { body, .. } = &write.write {
         let field = |pointer: &str| body.pointer(pointer).and_then(Value::as_str);
         if field("/apiVersion") != Some(target.api_version.as_str())
             || field("/kind") != Some(target.kind.as_str())
@@ -676,6 +714,75 @@ fn out_of_scope(
         }
     }
     None
+}
+
+/// Refuses a forced apply whose object has a conflict that its `take` does not list: another
+/// manager changed that field after the plan, and the force would overwrite it unseen. The
+/// apply then names the `resourceVersion` this check read, so kube-apiserver refuses it with
+/// `409 Conflict` when the object changed after the check [k8s-concurrency].
+///
+/// [k8s-concurrency]: https://kubernetes.io/docs/reference/using-api/api-concepts/#resource-versions
+///
+/// # Errors
+///
+/// `409` naming the fields; what kube-apiserver answers the read and the dry run.
+#[expect(
+    clippy::disallowed_methods,
+    clippy::disallowed_types,
+    reason = "a reviewed apply holds an object of any kind"
+)]
+async fn check_takes(
+    cluster: &dyn Cluster,
+    project: &str,
+    writes: &mut [ReviewedWrite],
+) -> Result<(), ApiError> {
+    for reviewed in writes {
+        let target = write_request(project, &reviewed.target, &reviewed.write).target;
+        let Write::Apply {
+            body,
+            field_manager,
+            take,
+        } = &mut reviewed.write
+        else {
+            continue;
+        };
+        if take.is_empty() {
+            continue;
+        }
+        let found = cluster
+            .find_object(&target.resource(), target.namespace(), &target.name)
+            .await
+            .map_err(|e| {
+                ApiError::from(e.into_problem(&format!("{} {}", target.kind, target.name)))
+            })?;
+        if let Some(version) = found.and_then(|f| f.metadata.resource_version)
+            && let Some(metadata) = body.get_mut("metadata").and_then(Value::as_object_mut)
+        {
+            metadata.insert("resourceVersion".to_owned(), Value::String(version));
+        }
+        let object: zeabur_kube::DynamicObject = serde_json::from_value(body.clone())
+            .map_err(|e| ApiError::from(Problem::new(Kind::BadRequest, e.to_string())))?;
+        let conflicts =
+            crate::conflicts::conflicts(cluster, &target, field_manager.name(), &object, None)
+                .await?;
+        let unseen: Vec<&str> = conflicts
+            .iter()
+            .filter(|c| !take.contains(&c.field))
+            .map(|c| c.field.as_str())
+            .collect();
+        if !unseen.is_empty() {
+            return Err(ApiError::from(Problem::new(
+                Kind::Conflict,
+                format!(
+                    "Fields of {} {} changed after the plan: {}. Plan again to see them.",
+                    target.kind,
+                    target.name,
+                    unseen.join(", ")
+                ),
+            )));
+        }
+    }
+    Ok(())
 }
 
 /// Writes into the Secrets of `writes` the values the plan left to the apply: a new deploy key,

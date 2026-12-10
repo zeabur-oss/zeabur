@@ -4,7 +4,12 @@ import ArrowLeftIcon from "~icons/ph/arrow-left"
 import ArrowSquareOutIcon from "~icons/ph/arrow-square-out"
 import CaretRightIcon from "~icons/ph/caret-right"
 
-import { clusterQuery, templateReadmeQuery, templatesQuery } from "@/api/queries"
+import {
+  clusterQuery,
+  deployedTemplatesQuery,
+  templateReadmeQuery,
+  templatesQuery,
+} from "@/api/queries"
 import { Readme } from "@/components/add/template-readme"
 import { FormField, TrimmedInput } from "@/components/form-field"
 import { InstallAlert } from "@/components/install-alert"
@@ -14,6 +19,7 @@ import { useI18n, useT, type Translate } from "@/i18n"
 import { useQuantityFormat } from "@/lib/quantity"
 import {
   deployProblems,
+  deployedValues,
   filterTemplates,
   generatedSecrets,
   listed,
@@ -26,13 +32,14 @@ import {
   summaryWords,
   taglineWords,
   templateChanges,
+  upgradeChanges,
   type AppTemplate,
   type TemplateGroup,
   type TemplateInput,
   licenseNames,
 } from "@/model/app-templates"
 import { suggestedHost } from "@/model/image-service"
-import type { TemplateReadme } from "@/api/zeabur"
+import type { DeployedTemplate, TemplateReadme } from "@/api/zeabur"
 import { Alert, AlertDescription } from "@zeabur-oss/design-system/components/alert"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import { Select } from "@zeabur-oss/design-system/components/select"
@@ -52,12 +59,64 @@ export function TemplateDrawer({ project, onClose }: { project: string; onClose:
   const list = useQuery(templatesQuery).data
   const [pickedId, setPickedId] = useState<string>()
   const picked = list?.items.find((item) => item.id === pickedId)
+  // The form starts from the install's values, so it waits for the list of installs; when the
+  // list fails to load, it deploys.
+  const installs = useQuery(deployedTemplatesQuery(project))
+  const deployed = installs.isError ? [] : installs.data?.items
+  const installed = deployed?.find((d) => d.template === pickedId)
   const formId = useId()
   const planner = usePlanStep(project, onClose)
   const footer = (
+    <DrawerFooter
+      formId={picked ? formId : undefined}
+      onBack={() => setPickedId(undefined)}
+      onClose={onClose}
+    />
+  )
+  return (
+    <PlanDrawer
+      step={planner}
+      onClose={onClose}
+      title={picked ? formTitle(t, picked, installed) : t("add.templatesTitle")}
+      description={picked ? taglineWords(picked, locale) : t("add.templatesBody", project)}
+      footer={footer}
+    >
+      {picked && deployed ? (
+        <DeployForm
+          key={picked.id}
+          id={formId}
+          project={project}
+          template={picked}
+          installed={deployed.find((d) => d.template === picked.id)}
+          planner={planner}
+        />
+      ) : null}
+      {!picked && list ? (
+        <TemplateList
+          items={listed(list.items)}
+          deployed={new Set(deployed?.map((d) => d.template))}
+          onPick={setPickedId}
+        />
+      ) : null}
+    </PlanDrawer>
+  )
+}
+
+/** Cancel, and Back and Review when the form `formId` is open. */
+function DrawerFooter({
+  formId,
+  onBack,
+  onClose,
+}: {
+  formId?: string
+  onBack: () => void
+  onClose: () => void
+}) {
+  const t = useT()
+  return (
     <div className="flex w-full flex-wrap items-center gap-2">
-      {picked ? (
-        <Button variant="ghost" size="sm" className="-ml-3" onClick={() => setPickedId(undefined)}>
+      {formId ? (
+        <Button variant="ghost" size="sm" className="-ml-3" onClick={onBack}>
           <ArrowLeftIcon aria-hidden="true" data-icon="inline-start" />
           {t("add.templateBack")}
         </Button>
@@ -66,7 +125,7 @@ export function TemplateDrawer({ project, onClose }: { project: string; onClose:
         <Button variant="ghost" size="sm" onClick={onClose}>
           {t("edit.cancel")}
         </Button>
-        {picked ? (
+        {formId ? (
           <Button size="sm" type="submit" form={formId}>
             {t("edit.review")}
           </Button>
@@ -74,30 +133,17 @@ export function TemplateDrawer({ project, onClose }: { project: string; onClose:
       </div>
     </div>
   )
-  return (
-    <PlanDrawer
-      step={planner}
-      onClose={onClose}
-      title={picked ? t("add.templateDeploy", picked.name) : t("add.templatesTitle")}
-      description={picked ? taglineWords(picked, locale) : t("add.templatesBody", project)}
-      footer={footer}
-    >
-      {picked ? (
-        <DeployForm
-          key={picked.id}
-          id={formId}
-          project={project}
-          template={picked}
-          planner={planner}
-        />
-      ) : list ? (
-        <TemplateList items={listed(list.items)} onPick={setPickedId} />
-      ) : null}
-    </PlanDrawer>
-  )
 }
 
-function TemplateList({ items, onPick }: { items: AppTemplate[]; onPick: (id: string) => void }) {
+function TemplateList({
+  items,
+  deployed,
+  onPick,
+}: {
+  items: AppTemplate[]
+  deployed: Set<string>
+  onPick: (id: string) => void
+}) {
   const t = useT()
   const { locale } = useI18n()
   const [query, setQuery] = useState("")
@@ -119,7 +165,12 @@ function TemplateList({ items, onPick }: { items: AppTemplate[]; onPick: (id: st
       ) : (
         <Card variant="list">
           {shown.map((template) => (
-            <TemplateRow key={template.id} template={template} onPick={onPick} />
+            <TemplateRow
+              key={template.id}
+              template={template}
+              deployed={deployed.has(template.id)}
+              onPick={onPick}
+            />
           ))}
         </Card>
       )}
@@ -129,9 +180,11 @@ function TemplateList({ items, onPick }: { items: AppTemplate[]; onPick: (id: st
 
 function TemplateRow({
   template,
+  deployed,
   onPick,
 }: {
   template: AppTemplate
+  deployed: boolean
   onPick: (id: string) => void
 }) {
   const t = useT()
@@ -150,6 +203,9 @@ function TemplateRow({
           {template.name}
         </span>
         <span className="type-body text-secondary">{taglineWords(template, locale)}</span>
+        {deployed ? (
+          <span className="type-meta text-muted-foreground">{t("add.templateDeployed")}</span>
+        ) : null}
         <span className="type-meta text-muted-foreground">
           {t(
             "add.templateNeeds",
@@ -178,19 +234,22 @@ function DeployForm({
   id,
   project,
   template,
+  installed,
   planner,
 }: {
   id: string
   project: string
   template: AppTemplate
+  /** The install of the template in the project: the form upgrades it. */
+  installed?: DeployedTemplate
   planner: PlanStepState
 }) {
   const t = useT()
   const { locale } = useI18n()
   const domains = useQuery(clusterQuery).data?.domains ?? {}
   const readme = useQuery(templateReadmeQuery(template.id, locale))
-  const [values, setValues] = useState(() => startValues(template))
-  const [typedHost, setTypedHost] = useState<string>()
+  const [values, setValues] = useState(() => firstValues(template, installed))
+  const [typedHost, setTypedHost] = useState(() => installed?.domain ?? undefined)
   const [tried, setTried] = useState(false)
   const host = typedHost ?? suggestedHost(template.id, project, domains.suffixes?.[0])
   const problems = deployProblems(template, values, host, domains.clusterIssuer)
@@ -200,9 +259,9 @@ function DeployForm({
     setTried(true)
     if (problems.blocked) return
     planner.plan({
-      title: t("add.templateDeploy", template.name),
-      changes: templateChanges(template, values, host.trim()),
-      notes: generatedNote(t, template),
+      title: formTitle(t, template, installed),
+      changes: (installed ? upgradeChanges : templateChanges)(template, values, host.trim()),
+      notes: formNotes(t, template, installed),
     })
   }
 
@@ -216,6 +275,7 @@ function DeployForm({
       }}
     >
       <About template={template} guideLink={readme.isError} />
+      <UpgradeBody installed={installed} />
       <Requirements template={template} issuer={domains.clusterIssuer} />
       <Risks template={template} />
       {readme.data ? <Guide readme={readme.data} /> : null}
@@ -245,13 +305,31 @@ function DeployForm({
           fields
         )
       })}
-      {generatedNote(t, template).map((note) => (
+      {formNotes(t, template, installed).map((note) => (
         <p key={note} className="type-meta text-muted-foreground">
           {note}
         </p>
       ))}
     </form>
   )
+}
+
+const formTitle = (t: Translate, template: AppTemplate, installed?: DeployedTemplate) =>
+  t(installed ? "add.templateUpgrade" : "add.templateDeploy", template.name)
+
+/** The form starts with what the install was given, or empty for a deploy. */
+const firstValues = (template: AppTemplate, installed?: DeployedTemplate) =>
+  installed ? deployedValues(template, installed) : startValues(template)
+
+/** An upgrade keeps the generated values, so only a deploy says where they go. */
+const formNotes = (t: Translate, template: AppTemplate, installed?: DeployedTemplate) =>
+  installed ? [] : generatedNote(t, template)
+
+function UpgradeBody({ installed }: { installed?: DeployedTemplate }) {
+  const t = useT()
+  return installed ? (
+    <p className="type-body text-secondary">{t("add.templateUpgradeBody")}</p>
+  ) : null
 }
 
 /** Where the generated values go, when the template has any. */

@@ -712,6 +712,17 @@ pub enum WriteBody {
     /// A new object, `apiVersion`, `kind` and `metadata` included, created with `POST` to its
     /// collection; refused (`409 AlreadyExists`) when one of that name exists.
     Create(WireJson),
+    /// A new object as [`WriteBody::Create`], created as another field manager. The `POST` records
+    /// that manager's `Update` entry in `managedFields`, which a later server-side apply counts as
+    /// another manager's [k8s-ssa-managers].
+    ///
+    /// [k8s-ssa-managers]: https://kubernetes.io/docs/reference/using-api/server-side-apply/#field-management
+    CreateAs {
+        /// The field manager.
+        field_manager: &'static str,
+        /// The object, `apiVersion`, `kind` and `metadata` included.
+        object: WireJson,
+    },
     /// An RFC 6902 JSON Patch, an array of operations [rfc6902]; its `test` operations make it
     /// all-or-nothing against what was read.
     ///

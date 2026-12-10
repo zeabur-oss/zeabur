@@ -638,6 +638,7 @@ mod tests {
             raw_after: if deletes { Value::Null } else { body },
             fills: Vec::new(),
             after_from_dry_run: false,
+            conflicts: Vec::new(),
         }
     }
 

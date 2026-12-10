@@ -116,52 +116,12 @@ pub(crate) async fn write(
 ) -> Result<Written, ClusterError> {
     checked(
         &request.target,
-        !matches!(request.body, WriteBody::Create(_)),
+        !matches!(
+            request.body,
+            WriteBody::Create(_) | WriteBody::CreateAs { .. }
+        ),
     )?;
-    let path = Request::new(collection_path(&request.target));
-    let name = request.target.name.as_str();
-    let patch_params = request::patch_params(request.dry_run);
-    let built = match &request.body {
-        WriteBody::Create(object) => {
-            request::create(&collection_path(&request.target), object, request.dry_run)
-        }
-        WriteBody::JsonPatch(operations) => path
-            .patch(name, &patch_params, &json_patch(operations)?)
-            .map_err(|e| built_wrong(&e)),
-        WriteBody::MergePatch(body) => path
-            .patch(name, &patch_params, &Patch::Merge(body))
-            .map_err(|e| built_wrong(&e)),
-        WriteBody::Apply(object) => path
-            .patch(name, &patch_params, &Patch::Apply(object))
-            .map_err(|e| built_wrong(&e)),
-        WriteBody::ApplyAs {
-            field_manager,
-            object,
-            force,
-        } => {
-            let params = PatchParams {
-                field_manager: Some((*field_manager).to_owned()),
-                force: *force,
-                ..patch_params.clone()
-            };
-            path.patch(name, &params, &Patch::Apply(object))
-                .map_err(|e| built_wrong(&e))
-        }
-        WriteBody::EphemeralContainers(operations) => path
-            .patch_subresource(
-                "ephemeralcontainers",
-                name,
-                &patch_params,
-                &json_patch(operations)?,
-            )
-            .map_err(|e| built_wrong(&e)),
-        WriteBody::Delete(preconditions) => path
-            .delete(
-                name,
-                &request::delete_params(preconditions, request.dry_run),
-            )
-            .map_err(|e| built_wrong(&e)),
-    }?;
+    let built = built(request)?;
     let (body, warnings) = request::send(client, built).await?;
     let decoded = if is_secret(&request.target) {
         secrets::one(&body)
@@ -202,6 +162,66 @@ fn is_secret(target: &ObjectTarget) -> bool {
 
 fn built_wrong(error: &kube::core::request::Error) -> ClusterError {
     ClusterError::Transport(error.to_string())
+}
+
+/// The HTTP request of `request`.
+fn built(request: &WriteRequest) -> Result<http::Request<Vec<u8>>, ClusterError> {
+    let path = Request::new(collection_path(&request.target));
+    let name = request.target.name.as_str();
+    let patch_params = request::patch_params(request.dry_run);
+    match &request.body {
+        WriteBody::Create(object) => request::create(
+            &collection_path(&request.target),
+            object,
+            crate::port::FIELD_MANAGER,
+            request.dry_run,
+        ),
+        WriteBody::CreateAs {
+            field_manager,
+            object,
+        } => request::create(
+            &collection_path(&request.target),
+            object,
+            field_manager,
+            request.dry_run,
+        ),
+        WriteBody::JsonPatch(operations) => path
+            .patch(name, &patch_params, &json_patch(operations)?)
+            .map_err(|e| built_wrong(&e)),
+        WriteBody::MergePatch(body) => path
+            .patch(name, &patch_params, &Patch::Merge(body))
+            .map_err(|e| built_wrong(&e)),
+        WriteBody::Apply(object) => path
+            .patch(name, &patch_params, &Patch::Apply(object))
+            .map_err(|e| built_wrong(&e)),
+        WriteBody::ApplyAs {
+            field_manager,
+            object,
+            force,
+        } => {
+            let params = PatchParams {
+                field_manager: Some((*field_manager).to_owned()),
+                force: *force,
+                ..patch_params
+            };
+            path.patch(name, &params, &Patch::Apply(object))
+                .map_err(|e| built_wrong(&e))
+        }
+        WriteBody::EphemeralContainers(operations) => path
+            .patch_subresource(
+                "ephemeralcontainers",
+                name,
+                &patch_params,
+                &json_patch(operations)?,
+            )
+            .map_err(|e| built_wrong(&e)),
+        WriteBody::Delete(preconditions) => path
+            .delete(
+                name,
+                &request::delete_params(preconditions, request.dry_run),
+            )
+            .map_err(|e| built_wrong(&e)),
+    }
 }
 
 /// The operations of a plan as kube's JSON Patch.

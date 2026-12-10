@@ -181,6 +181,55 @@ export function templateChanges(
   ]
 }
 
+/** The upgrade of a deployed template to the catalogue's revision. Every field a person changed
+ * keeps its value. */
+export function upgradeChanges(
+  template: AppTemplate,
+  values: Record<string, string>,
+  domain?: string,
+): Change[] {
+  return templateChanges(template, values, domain).flatMap((change) => {
+    if (change.op !== "template") return []
+    const { op: _, ...given } = change
+    return [{ ...given, op: "upgradeTemplate" as const }]
+  })
+}
+
+/** Values to start an upgrade's form with: what the install was given. */
+export const deployedValues = (template: AppTemplate, deployed: Schemas.DeployedTemplate) =>
+  Object.fromEntries(shownInputs(template).map((i) => [i.name, deployed.inputs[i.name] ?? ""]))
+
+/** The fields of the plan's objects that a person changed, each with whether the upgrade takes
+ * the template's value. */
+export function changedFields(objects: Schemas.PlannedObject[]) {
+  return objects.flatMap((object) => {
+    const taken = object.write.type === "apply" ? (object.write.take ?? []) : []
+    return (object.conflicts ?? []).map((conflict) => ({
+      kind: object.target.kind,
+      name: object.target.name,
+      conflict,
+      taken: taken.includes(conflict.field),
+    }))
+  })
+}
+
+export type ChangedField = ReturnType<typeof changedFields>[number]
+
+/** `changes` with the template's value taken for exactly the fields of `fields`. */
+export function takingFields(changes: Change[], fields: ChangedField[]): Change[] {
+  const take: Schemas.TakeOver[] = []
+  for (const { kind, name, conflict } of fields) {
+    const object = take.find((t) => t.kind === kind && t.name === name)
+    if (object) object.fields.push(conflict.field)
+    else take.push({ kind, name, fields: [conflict.field] })
+  }
+  return changes.map((change) => {
+    if (change.op !== "upgradeTemplate") return change
+    const { take: _, ...rest } = change
+    return take.length > 0 ? { ...rest, take } : rest
+  })
+}
+
 /** The licence names of an SPDX expression: `Apache-2.0` is `Apache 2.0`, and a `LicenseRef-` id
  * is its name in words. `joined` says how the names combine. A mix of `AND` and `OR` only the
  * expression can say, so `text` holds it with the names in words. */

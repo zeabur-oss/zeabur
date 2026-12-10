@@ -1,10 +1,17 @@
 [profile.default]
 slow-timeout = "5s"
 
-# The cluster tests that make and delete CloudNativePG's stand-in CRDs.
 [test-groups]
+# The cluster tests that make and delete CloudNativePG's stand-in CRDs.
 cnpg-crds = { max-threads = 1 }
+# cert-manager's removal is refused while any Certificate exists, and a template with a domain
+# makes one.
+certificates = { max-threads = 1 }
 
 [[profile.default.overrides]]
 filter = 'binary(kubernetes) & (test(/^project_deletion::/) | test(/^databases::/))'
 test-group = 'cnpg-crds'
+
+[[profile.default.overrides]]
+filter = 'binary(kubernetes) & (test(/^components::an_administrator_installs_cert_manager/) | test(/^templates::/))'
+test-group = 'certificates'

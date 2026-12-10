@@ -20,6 +20,7 @@ import {
   type Description,
 } from "@/components/plan/describe"
 import { bounded, type MountsOf } from "@/components/plan/groups"
+import { ChangedFields } from "@/components/plan/changed-fields"
 import { PlanGroups } from "@/components/plan/groups-view"
 import { KubeWarnings, objectWarnings } from "@/components/plan/kube-warnings"
 import { carryOut } from "@/components/plan/outcome"
@@ -193,6 +194,7 @@ function usePlan(
               void navigate({ href })
             }}
           />
+          <ChangedFields ask={ask} plan={plan.data} reopen={reopen} />
           <ProjectDeletion project={project} plan={plan.data} reopen={reopen} />
         </>
       ) : null}
@@ -598,7 +600,9 @@ function PlannedObject({ object, named }: { object: Schemas.PlannedObject; named
   const t = useT()
   const before = object.beforeYaml ?? ""
   const after = object.afterYaml ?? ""
-  const owned = object.owners.filter((o) => o.managers.some((m) => m !== "zeabur"))
+  const owned = object.owners.filter((o) =>
+    o.managers.some((m) => m !== "zeabur" && m !== "zeabur-catalog"),
+  )
   return (
     <section
       aria-label={`${object.target.kind}/${object.target.name}`}

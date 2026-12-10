@@ -92,10 +92,7 @@ use zeabur_kube::k8s_openapi::Resource as _;
 use zeabur_kube::k8s_openapi::api::core::v1::Secret;
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
-use zeabur_kube::{
-    Cluster, ClusterError, ClusterExt, ClusterFacts, DynamicObject, ObjectTarget, WriteBody,
-    WriteRequest,
-};
+use zeabur_kube::{Cluster, ClusterExt, ClusterFacts, DynamicObject, FIELD_MANAGER, ObjectTarget};
 use zeabur_model::PodSecurityLevel;
 use zeabur_modules::cloudnative_pg::crd::ClusterImageCatalog;
 use zeabur_modules::cloudnative_pg::{CLUSTER_IMAGE_CATALOGS, CLUSTERS, Rollout, rollouts};
@@ -103,6 +100,7 @@ use zeabur_modules::try_parsed;
 
 use super::catalog::Catalog;
 use super::node_shells::require_admin;
+use crate::conflicts::conflicts;
 use crate::error::{ApiError, Problems};
 use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Person};
@@ -148,44 +146,7 @@ pub struct ComponentRequest {
     pub take_over: Vec<TakeOver>,
 }
 
-/// The fields of one object that Zeabur takes over.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct TakeOver {
-    /// The object's kind.
-    pub kind: String,
-    /// Its name.
-    pub name: String,
-    /// Its namespace, for a namespaced object.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub namespace: Option<String>,
-    /// The fields, as a conflict names them.
-    pub fields: Vec<String>,
-}
-
-/// A field of an object that another field manager owns with another value than Zeabur writes.
-///
-/// Zeabur's apply is not forced, so kube-apiserver refuses it with a conflict that names the
-/// field and its manager [ssa-conflicts]. A forced apply takes the field over.
-///
-/// [ssa-conflicts]: https://kubernetes.io/docs/reference/using-api/server-side-apply/#conflicts
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct FieldConflict {
-    /// The field, as kube-apiserver names it, such as `.spec.version`.
-    pub field: String,
-    /// The field manager that owns it, such as `kubectl`.
-    pub manager: String,
-    /// The value now, YAML; absent when Zeabur cannot find the field in the object.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub now: Option<String>,
-    /// The value Zeabur writes, YAML; absent when Zeabur cannot find the field in the object.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub zeabur: Option<String>,
-    /// The manager is a controller that writes the field again from its own source, such as
-    /// Flux or Argo CD, so a value Zeabur writes does not stay.
-    pub controller: bool,
-}
+pub use zeabur_plan::{FieldConflict, TakeOver};
 
 /// How far a step or check has come.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
@@ -929,7 +890,8 @@ async fn conflicts_of(cluster: &dyn Cluster, plan: &Plan) -> Result<Conflicts, A
         let Some(now) = read(cluster, &target).await? else {
             continue;
         };
-        let conflicts = conflicts(cluster, &target, &write.object, Some(&now)).await?;
+        let conflicts =
+            conflicts(cluster, &target, FIELD_MANAGER, &write.object, Some(&now)).await?;
         if !conflicts.is_empty() {
             found.push((place.clone(), conflicts));
         }
@@ -1232,162 +1194,6 @@ fn in_use(id: &str, mut users: Vec<String>) -> ApiError {
     ApiError::from(problem)
 }
 
-/// The fields of `found` that another manager owns with another value than `body`, from a dry
-/// run of Zeabur's apply: kube-apiserver refuses it with `409 Conflict` and a
-/// `FieldManagerConflict` cause for each field [k8s-conflict-error]. None when the dry run
-/// passes or fails for another reason, which the apply's own dry run reports.
-///
-/// [k8s-conflict-error]: https://github.com/kubernetes/kubernetes/blob/master/staging/src/k8s.io/apimachinery/pkg/util/managedfields/internal/conflict.go
-#[expect(
-    clippy::disallowed_types,
-    reason = "a conflict names a field path into an object of any kind"
-)]
-async fn conflicts(
-    cluster: &dyn Cluster,
-    target: &ObjectTarget,
-    body: &DynamicObject,
-    found: Option<&DynamicObject>,
-) -> Result<Vec<FieldConflict>, ApiError> {
-    let body = serde_json::to_value(body)
-        .map_err(|e| ApiError::from(Problem::new(Kind::Internal, e.to_string())))?;
-    let write = WriteRequest {
-        target: target.clone(),
-        body: WriteBody::Apply(body.clone()),
-        dry_run: true,
-    };
-    let Err(ClusterError::Status(status)) = cluster.write(&write).await else {
-        return Ok(Vec::new());
-    };
-    // A Secret's values are not shown.
-    let shown = target.kind != Secret::KIND;
-    let found = found
-        .filter(|_| shown)
-        .and_then(|f| serde_json::to_value(f).ok());
-    let body = shown.then_some(body);
-    let yaml_at = |object: Option<&Value>, field: &str| {
-        object
-            .and_then(|o| field_value(o, field))
-            .and_then(crate::writes::yaml)
-    };
-    Ok(status
-        .causes()
-        .iter()
-        .filter(|c| status.code == 409 && c.reason == "FieldManagerConflict")
-        .filter_map(|c| {
-            let manager = conflict_manager(&c.message)?;
-            Some(FieldConflict {
-                field: c.field.clone(),
-                now: yaml_at(found.as_ref(), &c.field),
-                zeabur: yaml_at(body.as_ref(), &c.field),
-                controller: zeabur_plan::fields::reapplying_tool(&manager).is_some(),
-                manager,
-            })
-        })
-        .collect())
-}
-
-/// The manager a conflict's message names, the Go-quoted string after `conflict with`, as in
-/// `conflict with "kubectl" using v1` [k8s-conflict-error].
-///
-/// [k8s-conflict-error]: https://github.com/kubernetes/kubernetes/blob/master/staging/src/k8s.io/apimachinery/pkg/util/managedfields/internal/conflict.go
-fn conflict_manager(message: &str) -> Option<String> {
-    let quoted = message.strip_prefix("conflict with ")?;
-    let mut end = None;
-    let mut escaped = false;
-    for (i, c) in quoted.char_indices().skip(1) {
-        match c {
-            _ if escaped => escaped = false,
-            '\\' => escaped = true,
-            '"' => {
-                end = Some(i);
-                break;
-            }
-            _ => {}
-        }
-    }
-    serde_json::from_str(quoted.get(..=end?)?).ok()
-}
-
-/// The value at `field` of `object`, a path as kube-apiserver prints it: `.name` for a field,
-/// `[key="value",…]` for the item of a list with those keys, `[="value"]` for the item of a
-/// set, `[0]` for an index [smd-path]. A field name can hold dots, as a label's does, so the
-/// longest name the mapping has wins. `None` when the path is not in the object.
-///
-/// [smd-path]: https://github.com/kubernetes-sigs/structured-merge-diff/blob/master/fieldpath/element.go
-#[expect(
-    clippy::disallowed_types,
-    clippy::disallowed_methods,
-    reason = "a conflict names a field path into an object of any kind"
-)]
-fn field_value<'a>(object: &'a Value, field: &str) -> Option<&'a Value> {
-    if field.is_empty() {
-        return Some(object);
-    }
-    if let Some(rest) = field.strip_prefix('.') {
-        let map = object.as_object()?;
-        let (name, value) = map
-            .iter()
-            .filter(|(name, _)| {
-                rest.strip_prefix(name.as_str())
-                    .is_some_and(|after| after.is_empty() || after.starts_with(['.', '[']))
-            })
-            .max_by_key(|(name, _)| name.len())?;
-        return field_value(value, rest.get(name.len()..)?);
-    }
-    let rest = field.strip_prefix('[')?;
-    let close = item_end(rest)?;
-    let (selector, after) = (rest.get(..close)?, rest.get(close + 1..)?);
-    let items = object.as_array()?;
-    let item = if let Some(value) = selector.strip_prefix('=') {
-        let value: Value = serde_json::from_str(value).ok()?;
-        items.iter().find(|i| **i == value)?
-    } else if let Ok(index) = selector.parse::<usize>() {
-        items.get(index)?
-    } else {
-        let keys = split_keys(selector)?;
-        items
-            .iter()
-            .find(|i| keys.iter().all(|(k, v)| i.get(k) == Some(v)))?
-    };
-    field_value(item, after)
-}
-
-/// Where the selector of a list item ends: its `]`, outside a quoted value.
-fn item_end(selector: &str) -> Option<usize> {
-    let mut quoted = false;
-    let mut escaped = false;
-    for (i, c) in selector.char_indices() {
-        match c {
-            _ if escaped => escaped = false,
-            '\\' if quoted => escaped = true,
-            '"' => quoted = !quoted,
-            ']' if !quoted => return Some(i),
-            _ => {}
-        }
-    }
-    None
-}
-
-/// The keys of a list item's selector, `name="a",port=80`.
-#[expect(
-    clippy::disallowed_types,
-    reason = "a conflict names a field path into an object of any kind"
-)]
-fn split_keys(selector: &str) -> Option<Vec<(&str, Value)>> {
-    let mut keys = Vec::new();
-    let mut rest = selector;
-    while !rest.is_empty() {
-        let (key, value) = rest.split_once('=')?;
-        let mut stream = serde_json::Deserializer::from_str(value).into_iter::<Value>();
-        let parsed = stream.next()?.ok()?;
-        let used = stream.byte_offset();
-        keys.push((key, parsed));
-        rest = value.get(used..)?;
-        rest = rest.strip_prefix(',').unwrap_or(rest);
-    }
-    Some(keys)
-}
-
 /// The request takes over every field of `conflicts` on `target`.
 fn takes_over(taken: &[TakeOver], place: &Place, conflicts: &[FieldConflict]) -> bool {
     taken
@@ -1469,52 +1275,4 @@ fn refusal(refusal: &Refusal) -> ApiError {
     };
     problem.fix_for_occasion(fix, key);
     ApiError::from(problem)
-}
-#[cfg(test)]
-mod tests {
-    use serde_json::json;
-
-    use super::{conflict_manager, field_value};
-
-    #[test]
-    fn a_conflicts_field_finds_its_value_in_mappings_lists_and_dotted_names() {
-        let object = json!({
-            "metadata": {"labels": {"app.kubernetes.io/name": "a", "app": "b"}},
-            "spec": {
-                "containers": [{"name": "web", "image": "nginx"}, {"name": "x", "image": "y"}],
-                "ports": [{"port": 80, "protocol": "TCP", "name": "http"}],
-                "finalizers": ["one", "two"],
-            },
-        });
-        let at = |field| field_value(&object, field).cloned();
-        assert_eq!(
-            at(".metadata.labels.app.kubernetes.io/name"),
-            Some(json!("a"))
-        );
-        assert_eq!(at(".metadata.labels.app"), Some(json!("b")));
-        assert_eq!(
-            at(".spec.containers[name=\"web\"].image"),
-            Some(json!("nginx"))
-        );
-        assert_eq!(
-            at(".spec.ports[port=80,protocol=\"TCP\"].name"),
-            Some(json!("http"))
-        );
-        assert_eq!(at(".spec.finalizers[=\"two\"]"), Some(json!("two")));
-        assert_eq!(at(".spec.containers[1].name"), Some(json!("x")));
-        assert_eq!(at(".spec.missing"), None);
-    }
-
-    #[test]
-    fn a_conflicts_message_names_its_manager() {
-        assert_eq!(
-            conflict_manager("conflict with \"kubectl\" using v1"),
-            Some("kubectl".to_owned())
-        );
-        assert_eq!(
-            conflict_manager("conflict with \"helm-controller\""),
-            Some("helm-controller".to_owned())
-        );
-        assert_eq!(conflict_manager("something else"), None);
-    }
 }
