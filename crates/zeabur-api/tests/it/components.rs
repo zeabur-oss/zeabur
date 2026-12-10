@@ -488,6 +488,24 @@ mod tests {
         });
     }
 
+    /// What cert-manager does once its ACME account registers: each written `ClusterIssuer` is
+    /// `Ready`.
+    fn issuers_registered(cluster: &MemoryCluster) {
+        let issuers: Vec<Value> = cluster
+            .inspect(|s| {
+                s.dynamic
+                    .iter()
+                    .filter(|o| o.types.as_ref().is_some_and(|t| t.kind == "ClusterIssuer"))
+                    .map(|o| serde_json::to_value(o).unwrap())
+                    .collect()
+            })
+            .unwrap();
+        for mut issuer in issuers {
+            issuer["status"] = json!({"conditions": [{"type": "Ready", "status": "True"}]});
+            put(cluster, issuer);
+        }
+    }
+
     /// What helm-controller and cert-manager do once the chart is written: the Job completes,
     /// the CRDs and the Deployments come.
     fn chart_installed(cluster: &MemoryCluster) {
@@ -607,18 +625,17 @@ mod tests {
         let (_, applied) = call(&app, "apply", "install", &catalog_version()).await;
         assert_eq!(
             states(&applied["plan"]),
-            ["cert-manager ready", "issuers ready"]
+            ["cert-manager ready", "issuers waiting"]
         );
         assert!(dynamic(&cluster, "ClusterIssuer", "letsencrypt").is_some());
 
-        // An issuer is ready once cert-manager says so.
+        // An issuer is ready once cert-manager says its account registered.
         let mut issuer = dynamic(&cluster, "ClusterIssuer", "letsencrypt").unwrap();
         issuer["status"] = json!({"conditions": [{"type": "Ready", "status": "False"}]});
-        put(&cluster, issuer.clone());
+        put(&cluster, issuer);
         let (_, plan) = call(&app, "plan", "install", "").await;
         assert_eq!(states(&plan), ["cert-manager ready", "issuers waiting"]);
-        issuer["status"] = json!({"conditions": [{"type": "Ready", "status": "True"}]});
-        put(&cluster, issuer);
+        issuers_registered(&cluster);
         let (_, plan) = call(&app, "plan", "install", "").await;
         assert_eq!(plan["done"], true, "{plan}");
         assert!(
@@ -1971,6 +1988,7 @@ mod tests {
             &catalog_version(),
         )
         .await;
+        issuers_registered(&cluster);
         let (_, applied) = call_for(
             &app,
             "cloudnative-pg",
@@ -2043,6 +2061,7 @@ mod tests {
         call(&app, "apply", "install", &catalog_version()).await;
         chart_installed(&cluster);
         call(&app, "apply", "install", &catalog_version()).await;
+        issuers_registered(&cluster);
         call(&app, "apply", "install", &catalog_version()).await;
         assert!(dynamic(&cluster, "HelmChartConfig", "traefik").is_none());
         established(&cluster, HTTP_ROUTE_CRD);
@@ -2131,6 +2150,7 @@ mod tests {
         call(&app, "apply", "install", &catalog_version()).await;
         chart_installed(&cluster);
         call(&app, "apply", "install", &catalog_version()).await;
+        issuers_registered(&cluster);
         call(&app, "apply", "install", &catalog_version()).await;
         established(&cluster, HTTP_ROUTE_CRD);
         call(&app, "apply", "install", &catalog_version()).await;
@@ -2163,6 +2183,7 @@ mod tests {
         call(&app, "apply", "install", &catalog_version()).await;
         chart_installed(&cluster);
         call(&app, "apply", "install", &catalog_version()).await;
+        issuers_registered(&cluster);
         call(&app, "apply", "install", &catalog_version()).await;
         established(&cluster, HTTP_ROUTE_CRD);
         call(&app, "apply", "install", &catalog_version()).await;
@@ -2189,6 +2210,7 @@ mod tests {
         call(&app, "apply", "install", &catalog_version()).await;
         chart_installed(&cluster);
         call(&app, "apply", "install", &catalog_version()).await;
+        issuers_registered(&cluster);
         call(&app, "apply", "install", &catalog_version()).await;
         established(&cluster, HTTP_ROUTE_CRD);
         call(&app, "apply", "install", &catalog_version()).await;
