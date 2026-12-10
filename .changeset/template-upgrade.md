@@ -1,5 +1,5 @@
 ---
-default: minor
+default: patch
 ---
 
 # Upgrade a deployed template
