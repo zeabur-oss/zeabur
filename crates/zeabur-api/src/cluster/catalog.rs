@@ -360,7 +360,7 @@ impl Catalog {
                     .download(download.url.clone())
                     .await
                     .map_err(unavailable)?;
-                let text: Arc<str> = engine::steps::verify(&download, bytes)
+                let text: Arc<str> = engine::verify(&download, bytes)
                     .map_err(|why| Problem::new(Kind::Invalid, why))?
                     .into();
                 self.files
@@ -528,9 +528,7 @@ async fn read_cache(cluster: &dyn Cluster, namespace: &str) -> Result<Option<Sna
     let Some(bytes) = map.binary_data.and_then(|mut d| d.remove(KEY)) else {
         return Ok(None);
     };
-    Snapshot::decode(&bytes.0)
-        .map(Some)
-        .map_err(|e| e.to_string())
+    api::decode(&bytes.0).map(Some).map_err(|e| e.to_string())
 }
 
 async fn write_cache(
@@ -538,7 +536,7 @@ async fn write_cache(
     namespace: &str,
     snapshot: &Snapshot,
 ) -> Result<(), String> {
-    let bytes = snapshot.encode().map_err(|e| e.to_string())?;
+    let bytes = api::encode(snapshot).map_err(|e| e.to_string())?;
     let map = ConfigMap {
         metadata: ObjectMeta {
             name: Some(CACHE.to_owned()),

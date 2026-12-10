@@ -5,6 +5,11 @@
 //! client, so kube-apiserver authorises each with the person's rights. Zeabur forces the apply of
 //! the person's layer: a value the person saves replaces one `kubectl` set at the same key.
 
+#![expect(
+    clippy::disallowed_types,
+    reason = "the engine's calls carry objects of any kind"
+)]
+
 use std::collections::BTreeMap;
 
 use kube::core::params::Preconditions as EnginePreconditions;

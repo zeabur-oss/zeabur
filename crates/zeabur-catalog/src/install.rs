@@ -466,6 +466,7 @@ impl<'a> Rendered<'a> {
             } => (chart, Some(repo), version),
             Source::Urls(_) | Source::Manifests(_) => return Ok(None),
         };
+        let empty = Map::new();
         let mut object = engine::steps::chart_object(
             &ChartRelease {
                 name: release.helm_name,
@@ -474,7 +475,7 @@ impl<'a> Rendered<'a> {
                 version,
                 namespace: release.namespace,
             },
-            values.as_object().unwrap_or(&Map::new()),
+            values.as_object().unwrap_or(&empty),
         )?;
         engine::steps::label_release(&mut object.metadata, id, release.name);
         yaml(&object).map(Some)
@@ -1003,29 +1004,6 @@ impl<'a> Rendered<'a> {
     }
 }
 
-/// Merges `over` into `base` as Helm merges values files: maps merge key by key, anything else
-/// (lists included) replaces. Both are Helm values, an untyped edge.
-#[expect(
-    clippy::disallowed_types,
-    reason = "chart values, whose schema the chart owns"
-)]
-pub(crate) fn merge(base: &mut Value, over: Value) {
-    match (base, over) {
-        (Value::Object(base), Value::Object(over)) => {
-            for (key, value) in over {
-                match base.get_mut(&key) {
-                    Some(existing) => merge(existing, value),
-                    None => {
-                        base.insert(key, value);
-                    }
-                }
-            }
-        }
-        (base, over) => *base = over,
-    }
-}
-
-/// Appends a formatted piece of text.
 /// `object` as a YAML document, with its `apiVersion` and `kind`.
 fn yaml<K: Resource + Serialize>(object: &K) -> Result<String, String> {
     serde_saphyr::to_string(&engine::steps::dynamic(object)?).map_err(|e| e.to_string())
@@ -1126,13 +1104,6 @@ mod tests {
         let yaml = serde_saphyr::to_string(&values).unwrap();
         let back: Value = serde_saphyr::from_str(&yaml).unwrap();
         assert_eq!(back, values, "{yaml}");
-    }
-
-    #[test]
-    fn values_merge_like_helm_maps_merge_and_lists_replace() {
-        let mut base = json!({"a": {"b": 1, "c": [1, 2]}, "d": "x"});
-        merge(&mut base, json!({"a": {"c": [3], "e": true}}));
-        assert_eq!(base, json!({"a": {"b": 1, "c": [3], "e": true}, "d": "x"}));
     }
 
     #[test]

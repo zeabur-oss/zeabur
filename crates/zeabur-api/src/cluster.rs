@@ -264,7 +264,11 @@ pub(crate) async fn capabilities(
             if installation.source == zeabur_catalog::InstallSource::Zeabur
                 && let Some(file) = snapshot.components.get(&installation.component)
             {
-                installation.unstarted = zeabur_catalog_engine::installed::unstarted(file, &facts);
+                installation.unstarted = zeabur_catalog_engine::installed::unstarted(
+                    &file.id,
+                    &file.declaration,
+                    &zeabur_catalog::cluster::cluster_facts(&facts),
+                );
                 installation
                     .unstarted
                     .extend(components::inline_unstarted(cluster.as_ref(), file, &facts).await?);

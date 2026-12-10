@@ -387,7 +387,7 @@ pub(crate) async fn cluster_get(
 }
 
 /// Whether `found`, the rule set on the cluster, holds what this Zeabur writes, as the
-/// VictoriaMetrics component's plan judges it with [`engine::holds::holds`].
+/// VictoriaMetrics component's plan judges it with [`engine::plan::holds`].
 #[expect(
     clippy::disallowed_types,
     reason = "a plan write carries the raw object of any kind"
@@ -396,7 +396,7 @@ fn rules_state(found: Option<&DynamicObject>) -> Result<RulesState, ApiError> {
     let Some(found) = found else {
         return Ok(RulesState::Missing);
     };
-    Ok(if engine::holds::holds(&rules_object()?, found) {
+    Ok(if engine::plan::holds(&rules_object()?, found) {
         RulesState::Current
     } else {
         RulesState::Outdated
