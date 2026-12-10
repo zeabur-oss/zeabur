@@ -28,6 +28,10 @@ describe("typed confirmation", () => {
       "allow-from-web",
     )
     expect(typedName([{ op: "stopVolumeBackups", claim: "data" }])).toBe("data-backup")
+    expect(typedName([{ op: "deleteBucket", name: "files-media" }])).toBe("files-media")
+    const resource = { group: "postgresql.cnpg.io", version: "v1", resource: "clusters" }
+    const remove: Change = { op: "removeDatabaseBackup", resource, name: "db", backup: "db-1" }
+    expect(typedName([remove])).toBe("db-1")
     expect(typedName([{ op: "backUpVolumeNow", claim: "data" }])).toBe(undefined)
   })
 

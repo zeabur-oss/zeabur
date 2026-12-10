@@ -12,6 +12,10 @@ function deletedName(change: Change): string | undefined {
       return change.policy
     case "stopVolumeBackups":
       return `${change.claim}-backup`
+    case "removeDatabaseBackup":
+      return change.backup
+    case "deleteBucket":
+      return change.name
     default:
       return undefined
   }
