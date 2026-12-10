@@ -161,6 +161,12 @@ async fn plan_object(
         })
         .flat_map(|t| &t.fields)
         .collect();
+    if let Some(found) = &found {
+        keep_switched_sources(
+            &mut body,
+            &serde_json::to_value(found).map_err(|e| internal(&e))?,
+        );
+    }
     let mut take = Vec::new();
     for conflict in &conflicts {
         if taken.contains(&&conflict.field) {
@@ -199,6 +205,42 @@ async fn plan_object(
         after_from_dry_run: found.is_some(),
         conflicts,
     })
+}
+
+/// Leaves out of `body` each environment variable that sets `value` where `live` sets
+/// `valueFrom`, or the other way round. Only one of the two may be set, and the person's switch
+/// removed the template's field, so no conflict names it; the person's variable stays whole.
+/// Lists are matched by `name`, as server-side apply merges containers and variables.
+fn keep_switched_sources(body: &mut Value, live: &Value) {
+    match (body, live) {
+        (Value::Object(body), Value::Object(live)) => {
+            for (key, child) in body.iter_mut() {
+                if let Some(live) = live.get(key) {
+                    keep_switched_sources(child, live);
+                }
+            }
+        }
+        (Value::Array(items), Value::Array(live)) => {
+            items.retain_mut(|item| {
+                let Some(other) = live
+                    .iter()
+                    .find(|l| item.get("name").is_some() && l.get("name") == item.get("name"))
+                else {
+                    return true;
+                };
+                let source = |v: &Value| (v.get("value").is_some(), v.get("valueFrom").is_some());
+                let switched = matches!(
+                    (source(item), source(other)),
+                    ((true, false), (false, true)) | ((false, true), (true, false))
+                );
+                if !switched {
+                    keep_switched_sources(item, other);
+                }
+                !switched
+            });
+        }
+        _ => {}
+    }
 }
 
 /// The write of a generated Secret. A missing one is created, so a second apply, or one after

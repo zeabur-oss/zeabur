@@ -560,7 +560,6 @@ mod tests {
         serde_json::to_value(found).unwrap()["spec"]["replicas"].clone()
     }
 
-    /// Miniflux's upgrade, taking over `take` of its Deployment.
     /// An upgrade checks the nodes' architectures as a deploy does: a template whose nodes are
     /// gone is refused instead of replacing pods that run.
     #[tokio::test]
@@ -585,6 +584,7 @@ mod tests {
         );
     }
 
+    /// Miniflux's upgrade, taking over `take` of its Deployment.
     fn upgrade(take: &[&str]) -> Value {
         let mut change = json!({"op": "upgradeTemplate", "template": "miniflux",
             "revision": revision("miniflux"), "domain": "rss.example.com"});
@@ -756,6 +756,71 @@ mod tests {
             "{object}"
         );
         assert_eq!(replicas(&cluster).await, json!(1));
+    }
+
+    /// A variable the person switched from a value to a reference stays theirs: the upgrade
+    /// leaves it out instead of setting `value` next to the person's `valueFrom`.
+    #[tokio::test]
+    async fn an_upgrade_keeps_a_variable_switched_to_a_reference() {
+        let cluster = cluster();
+        serve_cloudnative_pg(&cluster);
+        let app = TestApi::new(&cluster).with_settings(settings()).router();
+        plan_and_apply(&app, &miniflux()).await;
+        let env = "/spec/template/spec/containers/0/env";
+        let target = deployment("miniflux");
+        let deployed = serde_json::to_value(
+            cluster
+                .find_object(&target.resource(), target.namespace(), &target.name)
+                .await
+                .unwrap()
+                .unwrap(),
+        )
+        .unwrap();
+        let index = deployed
+            .pointer(env)
+            .and_then(Value::as_array)
+            .unwrap()
+            .iter()
+            .position(|e| e["name"] == "RUN_MIGRATIONS")
+            .unwrap();
+        cluster
+            .write(&WriteRequest {
+                target: deployment("miniflux"),
+                body: WriteBody::JsonPatch(json!([{"op": "replace",
+                    "path": format!("{env}/{index}"),
+                    "value": {"name": "RUN_MIGRATIONS", "valueFrom":
+                        {"secretKeyRef": {"name": "miniflux-flags", "key": "migrations"}}}}])),
+                dry_run: false,
+            })
+            .await
+            .unwrap();
+
+        let (status, planned) = send(
+            &app,
+            "POST",
+            "/api/v1/projects/shop/plan",
+            Some(&upgrade(&[])),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{planned}");
+        let object = planned["objects"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|o| o["target"]["kind"] == "Deployment")
+            .unwrap();
+        let variables = object["write"]["body"]
+            .pointer(env)
+            .and_then(Value::as_array)
+            .unwrap();
+        assert!(
+            variables.iter().all(|e| e["name"] != "RUN_MIGRATIONS"),
+            "{variables:?}"
+        );
+        assert!(
+            variables.iter().any(|e| e["name"] == "CREATE_ADMIN"),
+            "{variables:?}"
+        );
     }
 
     /// A forced apply refuses a field another manager changed after the plan, which the person
