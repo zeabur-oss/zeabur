@@ -1,12 +1,12 @@
 import type { ComponentProps, ReactNode } from "react"
 
 /** The rows of one Settings section: no box around them, a hairline above and between. */
-export function Rows(props: ComponentProps<"div">) {
+export function SettingRows(props: ComponentProps<"div">) {
   return <div className="divide-y divide-v2-border border-t border-v2-border" {...props} />
 }
 
 /** One Settings row: label and hint on the left, the control on the right. */
-export function Row({
+export function SettingRow({
   label,
   description,
   align = "center",

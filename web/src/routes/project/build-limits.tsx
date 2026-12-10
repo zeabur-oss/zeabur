@@ -12,7 +12,7 @@ import {
   type BuildLimit,
 } from "@/model/project"
 import { Button } from "@zeabur-oss/design-system/components/button"
-import { Row, Rows } from "@/components/settings-rows"
+import { SettingRow, SettingRows } from "@/components/settings-rows"
 import { Input } from "@zeabur-oss/design-system/components/input"
 
 /** The memory and CPU one build of the project may use; empty uses Builder's default. */
@@ -72,11 +72,15 @@ function LimitsForm({ namespace }: { namespace: Schemas.ProjectNamespace }) {
           if (!closed) void form.handleSubmit()
         }}
       >
-        <Rows>
+        <SettingRows>
           {rows.map((row) => (
             <form.Field key={row.name} name={row.name} validators={{ onChange: check(row.name) }}>
               {(f) => (
-                <Row label={row.label} description={row.hint} className="max-sm:items-stretch">
+                <SettingRow
+                  label={row.label}
+                  description={row.hint}
+                  className="max-sm:items-stretch"
+                >
                   <FormField
                     label={row.label}
                     hideLabel
@@ -93,7 +97,7 @@ function LimitsForm({ namespace }: { namespace: Schemas.ProjectNamespace }) {
                       onBlur={f.handleBlur}
                     />
                   </FormField>
-                </Row>
+                </SettingRow>
               )}
             </form.Field>
           ))}
@@ -123,7 +127,7 @@ function LimitsForm({ namespace }: { namespace: Schemas.ProjectNamespace }) {
               ) : null
             }
           </form.Subscribe>
-        </Rows>
+        </SettingRows>
       </form>
       {planner.dialog}
     </section>

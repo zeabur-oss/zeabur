@@ -31,7 +31,7 @@ import {
 } from "@/model/project"
 import type { Service } from "@/model/service"
 import { Button, buttonVariants } from "@zeabur-oss/design-system/components/button"
-import { Row, Rows } from "@/components/settings-rows"
+import { SettingRow, SettingRows } from "@/components/settings-rows"
 import { Input } from "@zeabur-oss/design-system/components/input"
 import { PageHeader } from "@zeabur-oss/design-system/components/page-header"
 import {
@@ -180,43 +180,46 @@ function ServicesPart({ project }: { project: string }) {
 function NamespaceGroup({ namespace }: { namespace: Schemas.ProjectNamespace }) {
   const t = useT()
   return (
-    <Rows>
-      <Row label={t("projectSettings.namespace")} description={t("projectSettings.namespaceHint")}>
+    <SettingRows>
+      <SettingRow
+        label={t("projectSettings.namespace")}
+        description={t("projectSettings.namespaceHint")}
+      >
         <span className="flex items-center gap-1 font-mono text-sm" translate="no">
           {namespace.name}
           <CopyButton value={namespace.name} />
         </span>
-      </Row>
+      </SettingRow>
       {namespace.adopted && !namespace.system ? null : (
-        <Row
+        <SettingRow
           label={t("projectSettings.shown")}
           description={
             namespace.system ? t("projectSettings.system") : t("projectSettings.shownNo")
           }
         >
           {namespace.system ? null : <AdoptButton namespace={namespace.name} adopted={false} />}
-        </Row>
+        </SettingRow>
       )}
-    </Rows>
+    </SettingRows>
   )
 }
 
 function DangerZone({ project }: { project: string }) {
   const t = useT()
   return (
-    <Rows>
-      <Row label={t("projectSettings.remove")} description={t("projectSettings.removeHint")}>
+    <SettingRows>
+      <SettingRow label={t("projectSettings.remove")} description={t("projectSettings.removeHint")}>
         <AdoptButton
           namespace={project}
           adopted
           variant="destructive"
           label={t("projectSettings.removeAction")}
         />
-      </Row>
-      <Row label={t("projectSettings.delete")} description={t("projectSettings.deleteHint")}>
+      </SettingRow>
+      <SettingRow label={t("projectSettings.delete")} description={t("projectSettings.deleteHint")}>
         <DeleteProjectButton project={project} />
-      </Row>
-    </Rows>
+      </SettingRow>
+    </SettingRows>
   )
 }
 
@@ -282,12 +285,15 @@ function DetailsForm({
         if (!readOnly) void form.handleSubmit()
       }}
     >
-      <Rows>
+      <SettingRows>
         <form.Field name="icon">
           {(f) => (
-            <Row label={t("projectSettings.icon")} description={t("projectSettings.iconHint")}>
+            <SettingRow
+              label={t("projectSettings.icon")}
+              description={t("projectSettings.iconHint")}
+            >
               <IconPicker value={f.state.value} onChange={f.handleChange} disabled={readOnly} />
-            </Row>
+            </SettingRow>
           )}
         </form.Field>
         <form.Field
@@ -295,7 +301,7 @@ function DetailsForm({
           validators={{ onChange: atMost(rules["Change.details.displayName"].maxLength) }}
         >
           {(f) => (
-            <Row
+            <SettingRow
               label={t("projectSettings.name")}
               description={t("projectSettings.nameHint", namespace.name)}
               className="max-sm:items-stretch"
@@ -314,7 +320,7 @@ function DetailsForm({
                   onBlur={f.handleBlur}
                 />
               </FormField>
-            </Row>
+            </SettingRow>
           )}
         </form.Field>
         <form.Field
@@ -322,7 +328,7 @@ function DetailsForm({
           validators={{ onChange: atMost(rules["Change.details.description"].maxLength) }}
         >
           {(f) => (
-            <Row
+            <SettingRow
               label={t("projectSettings.description")}
               description={t("projectSettings.descriptionHint")}
               align="start"
@@ -342,7 +348,7 @@ function DetailsForm({
                   onBlur={f.handleBlur}
                 />
               </FormField>
-            </Row>
+            </SettingRow>
           )}
         </form.Field>
         {readOnly ? null : (
@@ -369,7 +375,7 @@ function DetailsForm({
             }
           </form.Subscribe>
         )}
-      </Rows>
+      </SettingRows>
       {planner.dialog}
     </form>
   )
@@ -451,8 +457,11 @@ function BatchActions({ project }: { project: string }) {
   if (services.length === 0) return null
   return (
     <>
-      <Rows>
-        <Row label={t("projectSettings.pauseAll")} description={t("projectSettings.pauseAllHint")}>
+      <SettingRows>
+        <SettingRow
+          label={t("projectSettings.pauseAll")}
+          description={t("projectSettings.pauseAllHint")}
+        >
           <GateTip gate={gates("scale")}>
             <Button
               variant="outline"
@@ -473,8 +482,8 @@ function BatchActions({ project }: { project: string }) {
               {t("projectSettings.pause")}
             </Button>
           </GateTip>
-        </Row>
-        <Row
+        </SettingRow>
+        <SettingRow
           label={t("projectSettings.restartAll")}
           description={t("projectSettings.restartAllHint")}
         >
@@ -496,8 +505,8 @@ function BatchActions({ project }: { project: string }) {
               {t("ops.restart")}
             </Button>
           </GateTip>
-        </Row>
-      </Rows>
+        </SettingRow>
+      </SettingRows>
       {planner.dialog}
     </>
   )
@@ -524,12 +533,12 @@ function ClusterBackups({ coverage }: { coverage: ClusterCoverage }) {
     }
   })()
   return (
-    <Rows>
-      <Row label={t("clusterBackups.project.label")} description={line}>
+    <SettingRows>
+      <SettingRow label={t("clusterBackups.project.label")} description={line}>
         <Link to="/cluster/backups" className={buttonVariants({ variant: "outline", size: "sm" })}>
           {t("clusterBackups.project.open")}
         </Link>
-      </Row>
-    </Rows>
+      </SettingRow>
+    </SettingRows>
   )
 }

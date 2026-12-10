@@ -10,7 +10,7 @@ import { useT } from "@/i18n"
 import { linkState, memberName, projectPeople } from "@/model/members"
 import { Avatar } from "@zeabur-oss/design-system/components/avatar"
 import { Button, buttonVariants } from "@zeabur-oss/design-system/components/button"
-import { Row, Rows } from "@/components/settings-rows"
+import { SettingRow, SettingRows } from "@/components/settings-rows"
 
 const SHOWN = 7
 
@@ -29,9 +29,9 @@ export function ProjectMembers({ namespace }: { namespace: { name: string; adopt
   const more = people.length - SHOWN
   return (
     <div>
-      <Rows>
+      <SettingRows>
         {people.slice(0, SHOWN).map(({ member, role }) => (
-          <Row
+          <SettingRow
             key={member.username}
             label={
               <span className="flex min-w-0 items-center gap-2.5">
@@ -46,16 +46,16 @@ export function ProjectMembers({ namespace }: { namespace: { name: string; adopt
             <span className="text-sm text-secondary">
               {role === "admin" ? t("members.role.admin") : t(`roles.${role}`)}
             </span>
-          </Row>
+          </SettingRow>
         ))}
         {more > 0 ? (
-          <Row label={t("projectMembers.more", more)}>
+          <SettingRow label={t("projectMembers.more", more)}>
             <Link to="/members" className={buttonVariants({ variant: "outline", size: "sm" })}>
               {t("projectMembers.all")}
             </Link>
-          </Row>
+          </SettingRow>
         ) : null}
-        <Row
+        <SettingRow
           label={t("projectMembers.invite")}
           description={
             data.projectRoles
@@ -74,8 +74,8 @@ export function ProjectMembers({ namespace }: { namespace: { name: string; adopt
               {t("members.invite")}
             </Button>
           </GateTip>
-        </Row>
-      </Rows>
+        </SettingRow>
+      </SettingRows>
       {inviting ? (
         <InviteDialog
           members={data.items}
