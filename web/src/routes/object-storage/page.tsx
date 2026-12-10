@@ -492,7 +492,7 @@ function keyConnection(store: ObjectStorage, key: AccessKey): ObjectStorage["con
   return (
     store.connection && {
       ...store.connection,
-      secret: key.secret,
+      secretName: key.secret,
       usernameKey: key.idField,
       passwordKey: key.secretField,
     }
