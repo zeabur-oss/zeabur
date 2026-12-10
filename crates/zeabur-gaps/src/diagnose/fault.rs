@@ -16,8 +16,8 @@
 //!   record, a challenge the domain does not answer) is usually the service's to fix.
 //! - The fallback says nothing about where the cause lies: **unknown**.
 //!
-//! The remedy is the one place that removes the cause, or the log or events that say more when
-//! Zeabur cannot tell.
+//! The remedy names where the cause is removed, or the log or events that say more when Zeabur
+//! cannot tell.
 
 use zeabur_model::{DiagnosisKind, Fault, FaultLayer, Fixer, Message, Remedy};
 
