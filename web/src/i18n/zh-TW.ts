@@ -3819,6 +3819,8 @@ export const zhTW: Messages = {
   "sentence.problem.invalid.fix.componentPackagedChart": (p) =>
     `升級叢集，讓內建的 ${p.component} 用 ${p.major}.x 版 chart，或停用內建的 ${p.component}，改由 Zeabur 從 Zeabur Catalog 安裝。`,
   "sentence.problem.invalid.fix.componentElsewhere": () => "請從此叢集可用的元件中選擇。",
+  "sentence.problem.invalid.fix.templateUpgrade": () =>
+    "更新會把你刪掉的欄位加回來，和你改用的欄位衝突。請先手動改回來，再更新一次。",
   "sentence.problem.conflict.fix.terminalImage": (p) =>
     `請叢集管理員讓節點能拉取 ${p.image}，或在 Zeabur chart 設定 ${p.setting}，改用節點拉得到的映像檔。`,
   "sentence.problem.conflict.fix.terminalContainerStart": () =>

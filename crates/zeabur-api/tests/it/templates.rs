@@ -10,6 +10,7 @@ mod tests {
     use axum::http::StatusCode;
     use serde_json::{Value, json};
     use zeabur_api::settings::{DomainSettings, Settings};
+    use zeabur_core::problem::{Status, StatusCause, StatusDetails};
     use zeabur_kube::k8s_openapi::api::core::v1::Namespace;
     use zeabur_kube::memory::{MemoryCluster, State};
     use zeabur_kube::{
@@ -758,68 +759,49 @@ mod tests {
         assert_eq!(replicas(&cluster).await, json!(1));
     }
 
-    /// A variable the person switched from a value to a reference stays theirs: the upgrade
-    /// leaves it out instead of setting `value` next to the person's `valueFrom`.
+    /// An upgrade whose dry run kube-apiserver refuses as invalid, as when the template's
+    /// `value` comes back next to the `valueFrom` the person set, asks the person to change the
+    /// object by hand.
     #[tokio::test]
-    async fn an_upgrade_keeps_a_variable_switched_to_a_reference() {
+    async fn an_upgrade_the_cluster_refuses_as_invalid_asks_for_a_change_by_hand() {
         let cluster = cluster();
         serve_cloudnative_pg(&cluster);
         let app = TestApi::new(&cluster).with_settings(settings()).router();
         plan_and_apply(&app, &miniflux()).await;
-        let env = "/spec/template/spec/containers/0/env";
-        let target = deployment("miniflux");
-        let deployed = serde_json::to_value(
-            cluster
-                .find_object(&target.resource(), target.namespace(), &target.name)
-                .await
-                .unwrap()
-                .unwrap(),
-        )
-        .unwrap();
-        let index = deployed
-            .pointer(env)
-            .and_then(Value::as_array)
-            .unwrap()
-            .iter()
-            .position(|e| e["name"] == "RUN_MIGRATIONS")
-            .unwrap();
-        cluster
-            .write(&WriteRequest {
-                target: deployment("miniflux"),
-                body: WriteBody::JsonPatch(json!([{"op": "replace",
-                    "path": format!("{env}/{index}"),
-                    "value": {"name": "RUN_MIGRATIONS", "valueFrom":
-                        {"secretKeyRef": {"name": "miniflux-flags", "key": "migrations"}}}}])),
-                dry_run: false,
-            })
-            .await
-            .unwrap();
+        cluster.update(|s| {
+            s.admission_refusals.insert(
+                "Deployment/miniflux".to_owned(),
+                Status::new(
+                    422,
+                    "Invalid",
+                    "Deployment.apps \"miniflux\" is invalid: \
+                     spec.template.spec.containers[0].env[2].valueFrom: Invalid value: \"\": \
+                     may not be specified when `value` is not empty",
+                )
+                .with_details(StatusDetails {
+                    name: "miniflux".to_owned(),
+                    kind: "Deployment".to_owned(),
+                    causes: vec![StatusCause {
+                        field: "spec.template.spec.containers[0].env[2].valueFrom".to_owned(),
+                        reason: "FieldValueInvalid".to_owned(),
+                        message: "may not be specified when `value` is not empty".to_owned(),
+                    }],
+                    ..StatusDetails::default()
+                }),
+            );
+        });
 
-        let (status, planned) = send(
+        let (status, problem) = send(
             &app,
             "POST",
             "/api/v1/projects/shop/plan",
             Some(&upgrade(&[])),
         )
         .await;
-        assert_eq!(status, StatusCode::OK, "{planned}");
-        let object = planned["objects"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|o| o["target"]["kind"] == "Deployment")
-            .unwrap();
-        let variables = object["write"]["body"]
-            .pointer(env)
-            .and_then(Value::as_array)
-            .unwrap();
-        assert!(
-            variables.iter().all(|e| e["name"] != "RUN_MIGRATIONS"),
-            "{variables:?}"
-        );
-        assert!(
-            variables.iter().any(|e| e["name"] == "CREATE_ADMIN"),
-            "{variables:?}"
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
+        assert_eq!(
+            problem["fixKey"]["key"], "problem.invalid.fix.templateUpgrade",
+            "{problem}"
         );
     }
 

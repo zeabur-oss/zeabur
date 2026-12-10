@@ -474,11 +474,17 @@ pub(crate) async fn plan(
     // The plans of a project's objects and of its namespace. The writes of a new project go in a
     // namespace that does not exist yet, and Zeabur's service account writes a tools pod; apply
     // dry-runs those a step at a time.
+    let class = class_of(&opened.changes).map_err(plan_problem)?;
     if matches!(
-        class_of(&opened.changes).map_err(plan_problem)?,
+        class,
         PlanClass::Objects | PlanClass::Namespace | PlanClass::UpgradeTemplate
     ) {
-        creations::dry_run(cluster.as_ref(), &project, &mut plan).await?;
+        let dry_run = creations::dry_run(cluster.as_ref(), &project, &mut plan).await;
+        if matches!(class, PlanClass::UpgradeTemplate) {
+            dry_run.map_err(template_upgrade::refused)?;
+        } else {
+            dry_run?;
+        }
     }
     // A template's objects are applied as `zeabur-catalog`, so an upgrade's apply owns what the
     // install wrote. A generated Secret stays a create, so a second apply is refused instead of

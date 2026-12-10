@@ -8,6 +8,11 @@
 //! `zeabur-catalog` owns that the new render leaves out is removed by the apply
 //! [ssa-removal].
 //!
+//! A field the person removed has no owner, so no conflict names it, and the apply sets it again.
+//! When that leaves the object invalid, such as a variable with both `value` and `valueFrom`,
+//! kube-apiserver refuses the dry run, and the plan asks the person to change the object by hand
+//! ([`refused`]).
+//!
 //! The generated Secrets keep their values: the apply sends only their metadata, and a new value
 //! for a key the new revision generates and the Secret lacks.
 //!
@@ -24,6 +29,7 @@ use std::collections::BTreeMap;
 
 use serde_json::{Value, json};
 use zeabur_catalog::{Catalog, Template};
+use zeabur_core::message::Message;
 use zeabur_core::problem::{Kind, Problem};
 use zeabur_kube::k8s_openapi::Resource as _;
 use zeabur_kube::k8s_openapi::api::core::v1::Secret;
@@ -161,21 +167,6 @@ async fn plan_object(
         })
         .flat_map(|t| &t.fields)
         .collect();
-    if let Some(found) = &found {
-        let live = serde_json::to_value(found).map_err(|e| internal(&e))?;
-        let owned = live
-            .pointer("/metadata/managedFields")
-            .and_then(Value::as_array)
-            .and_then(|entries| {
-                entries.iter().find(|e| {
-                    e["manager"] == CATALOG_FIELD_MANAGER
-                        && e["operation"] == "Apply"
-                        && e.get("subresource").is_none()
-                })
-            })
-            .and_then(|e| e.get("fieldsV1"));
-        keep_switched_sources(&mut body, &live, owned);
-    }
     let mut take = Vec::new();
     for conflict in &conflicts {
         if taken.contains(&&conflict.field) {
@@ -214,53 +205,6 @@ async fn plan_object(
         after_from_dry_run: found.is_some(),
         conflicts,
     })
-}
-
-/// Leaves out of `body` each environment variable that sets `value` where `live` sets
-/// `valueFrom`, or the other way round, unless `zeabur-catalog` owns the live source (`owned`, its
-/// `fieldsV1`, follows the walk): then the template switched it. Only one of the two may be set,
-/// and the person's switch removed the template's field, so no conflict names it; the person's
-/// variable stays whole. Lists are matched by `name`, as server-side apply merges containers and
-/// variables, and as `fieldsV1` keys them (`k:{"name":…}`) [k8s-fields-v1].
-///
-/// [k8s-fields-v1]: https://kubernetes.io/docs/reference/using-api/server-side-apply/#field-management
-fn keep_switched_sources(body: &mut Value, live: &Value, owned: Option<&Value>) {
-    match (body, live) {
-        (Value::Object(body), Value::Object(live)) => {
-            for (key, child) in body.iter_mut() {
-                if let Some(live) = live.get(key) {
-                    let owned = owned.and_then(|o| o.get(format!("f:{key}")));
-                    keep_switched_sources(child, live, owned);
-                }
-            }
-        }
-        (Value::Array(items), Value::Array(live)) => {
-            items.retain_mut(|item| {
-                let Some(name) = item.get("name").cloned() else {
-                    return true;
-                };
-                let Some(other) = live.iter().find(|l| l.get("name") == Some(&name)) else {
-                    return true;
-                };
-                let owned = owned.and_then(|o| o.get(format!("k:{}", json!({"name": name}))));
-                let source = |v: &Value| (v.get("value").is_some(), v.get("valueFrom").is_some());
-                let switched_by_person = match (source(item), source(other)) {
-                    ((true, false), (false, true)) => {
-                        owned.and_then(|o| o.get("f:valueFrom")).is_none()
-                    }
-                    ((false, true), (true, false)) => {
-                        owned.and_then(|o| o.get("f:value")).is_none()
-                    }
-                    _ => false,
-                };
-                if !switched_by_person {
-                    keep_switched_sources(item, other, owned);
-                }
-                !switched_by_person
-            });
-        }
-        _ => {}
-    }
 }
 
 /// The write of a generated Secret. A missing one is created, so a second apply, or one after
@@ -404,45 +348,19 @@ fn text(object: &Value, pointer: &str) -> String {
         .to_owned()
 }
 
-fn internal(e: &serde_json::Error) -> ApiError {
-    ApiError::from(Problem::new(Kind::Internal, e.to_string()))
+/// `error` with the fix for an upgrade whose dry run kube-apiserver refuses as invalid: a field
+/// the person removed comes back from the template next to the one they set instead.
+pub(super) fn refused(mut error: ApiError) -> ApiError {
+    if error.0.kind == Kind::Invalid {
+        error.0.fix_for_occasion(
+            "The upgrade would bring back a field you removed, next to the one you set instead. \
+             Change it back by hand, then upgrade again.",
+            Message::new("problem.invalid.fix.templateUpgrade"),
+        );
+    }
+    error
 }
 
-#[cfg(test)]
-mod tests {
-    use serde_json::json;
-
-    use super::keep_switched_sources;
-
-    fn container(env: &serde_json::Value) -> serde_json::Value {
-        json!({"spec": {"containers": [{"name": "app", "env": env}]}})
-    }
-
-    /// The live `fieldsV1` of `zeabur-catalog`, owning `source` of variable `A`.
-    fn owning(source: &str) -> serde_json::Value {
-        json!({"f:spec": {"f:containers": {r#"k:{"name":"app"}"#: {"f:env": {
-            r#"k:{"name":"A"}"#: {"f:name": {}, (format!("f:{source}")): {}}}}}}})
-    }
-
-    #[test]
-    fn a_variable_the_person_switched_is_left_out_and_one_the_template_switched_is_kept() {
-        let template =
-            container(&json!([{"name": "A", "value": "1"}, {"name": "B", "value": "2"}]));
-        let reference = json!({"secretKeyRef": {"name": "s", "key": "a"}});
-        let live =
-            container(&json!([{"name": "A", "valueFrom": reference}, {"name": "B", "value": "2"}]));
-
-        // The person switched A: zeabur-catalog owns no `valueFrom`.
-        let mut body = template.clone();
-        keep_switched_sources(&mut body, &live, Some(&owning("value")));
-        assert_eq!(body, container(&json!([{"name": "B", "value": "2"}])));
-        let mut body = template.clone();
-        keep_switched_sources(&mut body, &live, None);
-        assert_eq!(body, container(&json!([{"name": "B", "value": "2"}])));
-
-        // The new revision switches A to a value: zeabur-catalog owns the live `valueFrom`.
-        let mut body = template.clone();
-        keep_switched_sources(&mut body, &live, Some(&owning("valueFrom")));
-        assert_eq!(body, template);
-    }
+fn internal(e: &serde_json::Error) -> ApiError {
+    ApiError::from(Problem::new(Kind::Internal, e.to_string()))
 }

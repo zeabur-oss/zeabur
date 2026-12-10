@@ -183,3 +183,54 @@ async fn an_upgrade_keeps_a_changed_container_field_and_removes_a_dropped_one() 
         "{refused:?}"
     );
 }
+
+/// A variable the person switched from the template's Secret reference to a ConfigMap reference
+/// makes the upgrade's object invalid: the template's `secretKeyRef` comes back next to the
+/// person's `configMapKeyRef`, which no conflict names. The plan asks for a change by hand.
+#[tokio::test]
+#[ignore = "needs a disposable cluster"]
+async fn an_upgrade_that_brings_back_a_removed_reference_asks_for_a_change_by_hand() {
+    let sandbox = Sandbox::new("zeabur-template-switched", rules()).await;
+    let ns = sandbox.namespace().to_owned();
+    let app = app(&sandbox);
+    let deployments = Api::<Deployment>::namespaced(sandbox.admin().clone(), &ns);
+    planned_and_applied(&app, &ns, change("template")).await;
+
+    let deployed = serde_json::to_value(deployments.get(TEMPLATE).await.unwrap()).unwrap();
+    let mut env = deployed["spec"]["template"]["spec"]["containers"][0]["env"].clone();
+    let variable = env
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|e| e["valueFrom"].get("secretKeyRef").is_some())
+        .unwrap_or_else(|| panic!("{deployed}"));
+    variable["valueFrom"] = json!({"secretKeyRef": null,
+        "configMapKeyRef": {"name": "browserless-flags", "key": "token"}});
+    let container = deployed["spec"]["template"]["spec"]["containers"][0]["name"].clone();
+    deployments
+        .patch(
+            TEMPLATE,
+            &PatchParams::default(),
+            &Patch::Strategic(json!({"spec": {"template": {"spec": {"containers": [
+                {"name": container, "env": env}]}}}})),
+        )
+        .await
+        .unwrap();
+
+    let (status, problem) = crate::common::send(
+        &app,
+        "POST",
+        &format!("/api/v1/projects/{ns}/plan"),
+        Some(&json!({"changes": change("upgradeTemplate")})),
+    )
+    .await;
+    assert_eq!(
+        status,
+        axum::http::StatusCode::UNPROCESSABLE_ENTITY,
+        "{problem}"
+    );
+    assert_eq!(
+        problem["fixKey"]["key"], "problem.invalid.fix.templateUpgrade",
+        "{problem}"
+    );
+}

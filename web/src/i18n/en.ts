@@ -4183,6 +4183,8 @@ export const en = {
     `Upgrade the cluster to a release whose packaged ${p.component} uses chart ${p.major}.x, or turn off the packaged ${p.component} so Zeabur installs it from Zeabur Catalog.`,
   "sentence.problem.invalid.fix.componentElsewhere": () =>
     "Choose a component the catalog offers on this cluster.",
+  "sentence.problem.invalid.fix.templateUpgrade": () =>
+    "The upgrade would bring back a field you removed, next to the one you set instead. Change it back by hand, then upgrade again.",
   "sentence.problem.conflict.fix.terminalImage": (p: P) =>
     `Ask a cluster administrator to let the nodes pull ${p.image}, or to set ${p.setting} in Zeabur's chart to an image they can pull.`,
   "sentence.problem.conflict.fix.terminalContainerStart": () =>
