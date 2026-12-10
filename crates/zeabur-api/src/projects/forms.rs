@@ -32,6 +32,10 @@ const fn is_form(change: &Change) -> bool {
 }
 
 /// `request` with each form change in `project` replaced by its changes, in place.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "every change that is not a form passes as it is"
+)]
 pub(crate) async fn open(
     cluster: &dyn Cluster,
     project: &str,
@@ -56,9 +60,9 @@ pub(crate) async fn open(
                 changes.push(project_isolation::disallow(&policy)?);
             }
             Change::PrivateAddress(form) => {
-                let (service, noted) = private_address::open(cluster, project, &form, now).await?;
+                let (service, said) = private_address::open(cluster, project, &form, now).await?;
                 changes.push(service);
-                notes.extend(noted);
+                notes.extend(said);
             }
             Change::BuildOptionsForm(form) => {
                 changes.extend(build_options::open(cluster, project, &form, now).await?);

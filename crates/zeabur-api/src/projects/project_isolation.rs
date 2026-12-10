@@ -1,6 +1,7 @@
-//! The changes that isolate a project and let other projects in, as the network settings ask
-//! for them (`isolateProject`, `allowNamespace`, `disallowNamespace`). The plan opens each into
-//! these changes and checks the rights.
+//! The changes that isolate a project and let other projects in.
+//!
+//! The network settings ask for them as `isolateProject`, `allowNamespace` and
+//! `disallowNamespace`; the plan opens each into these changes and checks the rights.
 
 use std::collections::BTreeMap;
 

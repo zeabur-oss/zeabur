@@ -174,7 +174,6 @@ fn weigh_one(change: &Change, ready: &ReadyPods) -> Weight {
         }
         Change::Create { object, .. } if isolates(object) => high(RiskReason::Isolates),
         Change::IsolateProject => high(RiskReason::Isolates),
-        Change::RestoreVolume(_) => high(RiskReason::Storage),
         Change::EgressLimit(limit) if limit.enabled => high(RiskReason::Isolates),
         Change::PublicPort(port) if !port.remove => high(RiskReason::OpensPort),
         Change::Rollback { .. } => high(RiskReason::Rollback),
@@ -182,7 +181,8 @@ fn weigh_one(change: &Change, ready: &ReadyPods) -> Weight {
         | Change::AddVolume { .. }
         | Change::EditMount { .. }
         | Change::RemoveVolume { .. }
-        | Change::SwapClaim { .. } => high(RiskReason::Storage),
+        | Change::SwapClaim { .. }
+        | Change::RestoreVolume(_) => high(RiskReason::Storage),
         Change::Edit {
             spec_only: false, ..
         } => high(RiskReason::YamlEdit),

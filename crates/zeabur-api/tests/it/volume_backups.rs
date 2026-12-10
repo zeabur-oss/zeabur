@@ -177,9 +177,13 @@ mod tests {
         let writes = cluster.inspect(|s| s.writes.clone()).unwrap();
         let written = writes
             .iter()
-            .find_map(|w| match &w.body {
-                WriteBody::Create(body) if w.target.kind == "Secret" => Some(body),
-                _ => None,
+            .filter(|w| w.target.kind == "Secret")
+            .find_map(|w| {
+                if let WriteBody::Create(body) = &w.body {
+                    Some(body)
+                } else {
+                    None
+                }
             })
             .expect("the Secret is created");
         let password = written["stringData"]["RESTIC_PASSWORD"].as_str().unwrap();
