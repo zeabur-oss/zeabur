@@ -847,6 +847,7 @@ pub(crate) fn deletion(working: Working) -> Result<PlannedObject, PlanError> {
         raw_after: Value::Null,
         fills: Vec::new(),
         after_from_dry_run: false,
+        conflicts: Vec::new(),
         target: working.target,
     })
 }

@@ -832,6 +832,51 @@ export type TemplateChange = {
 }
 
 /**
+ * The fields of one object that Zeabur takes over.
+ */
+export type TakeOver = {
+  /** The fields, as a conflict names them. */
+  fields: string[]
+  /** The object's kind. */
+  kind: string
+  /** Its name. */
+  name: string
+  /**
+   * Its namespace, for a namespaced object.
+   * @nullable
+   */
+  namespace?: string | null
+}
+
+/**
+ * The values of the inputs that are not generated, by name.
+ */
+export type TemplateUpgradeInputs = { [key: string]: string }
+
+/**
+ * A [`Change::UpgradeTemplate`].
+ *
+ * A field that another manager owns with another value is one the person changed, in Zeabur or
+ * with `kubectl`. The plan lists it as a conflict of its object and keeps it: the apply leaves the
+ * field out. A field `take` lists gets the template's value: the apply is forced.
+ */
+export type TemplateUpgrade = {
+  /**
+   * The domain, for a template that routes one.
+   * @nullable
+   */
+  domain?: string | null
+  /** The values of the inputs that are not generated, by name. */
+  inputs?: TemplateUpgradeInputs
+  /** The template's `revision` in the list the form was built from. */
+  revision: string
+  /** The fields that take the template's value, by object. */
+  take?: TakeOver[]
+  /** The template's id (`miniflux`). */
+  template: string
+}
+
+/**
  * A [`Change::ErrorPages`].
  */
 export type ErrorPagesChange = {
@@ -1601,6 +1646,9 @@ export type Change =
   | (TemplateChange & {
       op: "template"
     })
+  | (TemplateUpgrade & {
+      op: "upgradeTemplate"
+    })
   | (ErrorPagesChange & {
       op: "errorPages"
     })
@@ -2103,8 +2151,21 @@ export type Fill =
     }
 
 /**
+ * The field manager a create or an apply names.
+ */
+export type FieldManager = (typeof FieldManager)[keyof typeof FieldManager]
+
+export const FieldManager = {
+  zeabur: "zeabur",
+  "zeabur-catalog": "zeabur-catalog",
+} as const
+
+/**
  * How a planned write changes its object: a new object is created whole, an existing one is
- * patched or deleted. Creations and patches go as the field manager `zeabur`.
+ * patched or deleted.
+ *
+ * Creations and patches go as the field manager `zeabur`, unless a create or
+ * an apply names another.
  */
 export type PlannedWrite =
   | {
@@ -2149,6 +2210,10 @@ export type PlannedWrite =
   | {
       /** The object, `apiVersion`, `kind` and `metadata` included. */
       body: { [key: string]: unknown }
+      /** The field manager; `zeabur` when left out. */
+      fieldManager?: FieldManager
+      /** The fields this write takes over from other managers, as a conflict names them. */
+      take?: string[]
       type: "apply"
     }
   | {
@@ -4983,8 +5048,8 @@ export type ComponentSecret = {
 /**
  * A field of an object that another field manager owns with another value than Zeabur writes.
  *
- * Zeabur's apply is not forced, so kube-apiserver refuses it with a conflict that names the
- * field and its manager [ssa-conflicts]. A forced apply takes the field over.
+ * A server-side apply that is not forced fails with a conflict that names the field and its
+ * manager [ssa-conflicts]. A forced apply takes the field over.
  *
  * [ssa-conflicts]: https://kubernetes.io/docs/reference/using-api/server-side-apply/#conflicts
  */
@@ -5239,23 +5304,6 @@ export type Settings = {
  * `apply`. A release or Secret key left out keeps what is on the cluster.
  */
 export type ComponentRequestValues = { [key: string]: Settings }
-
-/**
- * The fields of one object that Zeabur takes over.
- */
-export type TakeOver = {
-  /** The fields, as a conflict names them. */
-  fields: string[]
-  /** The object's kind. */
-  kind: string
-  /** Its name. */
-  name: string
-  /**
-   * Its namespace, for a namespaced object.
-   * @nullable
-   */
-  namespace?: string | null
-}
 
 /**
  * What to plan.
@@ -6752,6 +6800,41 @@ export type DeployKeyRequest = {
    * @nullable
    */
   knownHosts?: string | null
+}
+
+/**
+ * The other inputs it was given that are not generated, by name.
+ */
+export type DeployedTemplateInputs = { [key: string]: string }
+
+/**
+ * A template deployed in a project, with what its install was given: the form of its upgrade
+ * starts with these values.
+ */
+export type DeployedTemplate = {
+  /**
+   * The domain it was given.
+   * @nullable
+   */
+  domain?: string | null
+  /** The other inputs it was given that are not generated, by name. */
+  inputs: DeployedTemplateInputs
+  /**
+   * The template's `revision` it was rendered from; absent for an install that does not
+   * record it.
+   * @nullable
+   */
+  revision?: string | null
+  /** The template's id (`miniflux`). */
+  template: string
+}
+
+/**
+ * The templates of Zeabur Catalog deployed in a project.
+ */
+export type DeployedTemplates = {
+  /** By template id. */
+  items: DeployedTemplate[]
 }
 
 /**
@@ -9979,6 +10062,11 @@ export type PlannedObject = {
   change?: number | null
   /** The fields that change. */
   changes: FieldChange[]
+  /**
+   * For a template's upgrade: the fields another manager owns with another value than the
+   * template's. The write's `take` lists those it takes over; it leaves the others out.
+   */
+  conflicts?: FieldConflict[]
   /** The Secret values the apply fills in; the write holds a stand-in for each. */
   fills?: Fill[]
   /**
@@ -16482,6 +16570,23 @@ export const getProjectStorage = async (
   options?: Parameters<typeof zeaburFetch>[1],
 ): Promise<ProjectStorage> => {
   return zeaburFetch<ProjectStorage>(getGetProjectStorageUrl(project), {
+    ...options,
+    method: "GET",
+  })
+}
+
+export const getGetDeployedTemplatesUrl = (project: ProjectName) => {
+  return `/api/v1/projects/${encodeURIComponent(String(project))}/templates`
+}
+
+/**
+ * @summary The templates deployed in a project, read from the annotations of their workloads.
+ */
+export const getDeployedTemplates = async (
+  project: ProjectName,
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<DeployedTemplates> => {
+  return zeaburFetch<DeployedTemplates>(getGetDeployedTemplatesUrl(project), {
     ...options,
     method: "GET",
   })

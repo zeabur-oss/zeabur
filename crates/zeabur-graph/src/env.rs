@@ -4,8 +4,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use k8s_openapi::api::core::v1::{ConfigMap, EnvFromSource, EnvVar as KubeEnvVar};
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::{ManagedFieldsEntry, ObjectMeta};
-use zeabur_model::adapters::FIELD_MANAGER;
 use zeabur_model::adapters::provenance::detect_tool;
+use zeabur_model::adapters::{CATALOG_FIELD_MANAGER, FIELD_MANAGER};
 use zeabur_model::{EnvVar, ImportedEnv, ReadOnlyReason, Source, SourceKind};
 
 use crate::fields::{Step, reaches};
@@ -128,7 +128,7 @@ pub(crate) fn env_from_in(
     let path = view.path(workload);
     let list_manager = list_managers(workload, view.list, view.name)
         .into_iter()
-        .find(|manager| *manager != field_manager);
+        .find(|manager| *manager != field_manager && *manager != CATALOG_FIELD_MANAGER);
     Some(
         view.env_from
             .iter()

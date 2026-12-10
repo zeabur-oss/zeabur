@@ -4977,6 +4977,32 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
+  "/api/v1/projects/{project}/templates":
+    get:
+      tags:
+      - projects
+      summary: >-
+        The templates deployed in a project, read from the annotations of their
+        workloads.
+      operationId: getDeployedTemplates
+      parameters:
+      - name: project
+        in: path
+        description: The project's namespace
+        required: true
+        schema:
+          $ref: "#/components/schemas/ProjectName"
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeployedTemplates"
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
   "/api/v1/projects/{project}/terminal-access":
     get:
       tags:
@@ -7756,6 +7782,22 @@ components:
           Deploy a template of Zeabur Catalog in the project. The API renders it and opens it into
           the `create` of each object. The values of its generated inputs are Secrets that the same
           request creates.
+      - allOf:
+        - $ref: "#/components/schemas/TemplateUpgrade"
+          description: |-
+            Write a template of Zeabur Catalog that the project has again, from the catalogue's
+            revision: a server-side apply of each object as `zeabur-catalog`. Planned alone.
+        - type: object
+          required:
+          - op
+          properties:
+            op:
+              type: string
+              enum:
+              - upgradeTemplate
+        description: |-
+          Write a template of Zeabur Catalog that the project has again, from the catalogue's
+          revision: a server-side apply of each object as `zeabur-catalog`. Planned alone.
       - allOf:
         - $ref: "#/components/schemas/ErrorPagesChange"
           description: Show the project's error pages on every hostname of an Ingress, or stop.
@@ -11248,6 +11290,48 @@ components:
           description: |-
             The host's `known_hosts` lines, as `ssh-keyscan` prints them; needed for any host but
             `github.com` and `gitlab.com`, whose keys Zeabur pins.
+    DeployedTemplate:
+      type: object
+      description: |-
+        A template deployed in a project, with what its install was given: the form of its upgrade
+        starts with these values.
+      required:
+      - template
+      - inputs
+      properties:
+        domain:
+          type:
+          - string
+          - "null"
+          description: The domain it was given.
+        inputs:
+          type: object
+          description: The other inputs it was given that are not generated, by name.
+          additionalProperties:
+            type: string
+          propertyNames:
+            type: string
+        revision:
+          type:
+          - string
+          - "null"
+          description: |-
+            The template's `revision` it was rendered from; absent for an install that does not
+            record it.
+        template:
+          type: string
+          description: The template's id (`miniflux`).
+    DeployedTemplates:
+      type: object
+      description: The templates of Zeabur Catalog deployed in a project.
+      required:
+      - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/DeployedTemplate"
+          description: By template id.
     Diagnosis:
       type: object
       description: One explained failure of a service's container.
@@ -12069,8 +12153,8 @@ components:
       description: |-
         A field of an object that another field manager owns with another value than Zeabur writes.
 
-        Zeabur's apply is not forced, so kube-apiserver refuses it with a conflict that names the
-        field and its manager [ssa-conflicts]. A forced apply takes the field over.
+        A server-side apply that is not forced fails with a conflict that names the field and its
+        manager [ssa-conflicts]. A forced apply takes the field over.
 
         [ssa-conflicts]: https://kubernetes.io/docs/reference/using-api/server-side-apply/#conflicts
       required:
@@ -12101,6 +12185,12 @@ components:
           description: >-
             The value Zeabur writes, YAML; absent when Zeabur cannot find the field in the
             object.
+    FieldManager:
+      type: string
+      description: The field manager a create or an apply names.
+      enum:
+      - zeabur
+      - zeabur-catalog
     FileEntry:
       type: object
       description: One entry of a folder.
@@ -17816,6 +17906,13 @@ components:
           items:
             $ref: "#/components/schemas/FieldChange"
           description: The fields that change.
+        conflicts:
+          type: array
+          items:
+            $ref: "#/components/schemas/FieldConflict"
+          description: |-
+            For a template's upgrade: the fields another manager owns with another value than the
+            template's. The write's `take` lists those it takes over; it leaves the others out.
         fills:
           type: array
           items:
@@ -17929,8 +18026,10 @@ components:
             description: The object's `metadata.uid`.
       - type: object
         description: |-
-          A server-side apply of the whole object as Zeabur's field manager, never forced: a field
-          another manager owns fails the write with `409 Conflict` [k8s-ssa-conflicts].
+          A server-side apply of the whole object as `field_manager`. A field another manager owns
+          with another value fails the write with `409 Conflict` [k8s-ssa-conflicts], unless `take`
+          lists it: then the apply is forced, and the apply checks first that every conflict is
+          listed.
 
           [k8s-ssa-conflicts]: https://kubernetes.io/docs/reference/using-api/server-side-apply/#conflicts
         required:
@@ -17940,6 +18039,14 @@ components:
           body:
             type: object
             description: The object, `apiVersion`, `kind` and `metadata` included.
+          fieldManager:
+            $ref: "#/components/schemas/FieldManager"
+            description: The field manager; `zeabur` when left out.
+          take:
+            type: array
+            items:
+              type: string
+            description: The fields this write takes over from other managers, as a conflict names them.
           type:
             type: string
             enum:
@@ -17964,7 +18071,10 @@ components:
             - ephemeralContainers
       description: |-
         How a planned write changes its object: a new object is created whole, an existing one is
-        patched or deleted. Creations and patches go as the field manager `zeabur`.
+        patched or deleted.
+
+        Creations and patches go as the field manager `zeabur`, unless a create or
+        an apply names another.
     PodCause:
       type: string
       description: What a failing pod's reason means for a person. An open set.
@@ -22684,6 +22794,41 @@ components:
             type: string
           propertyNames:
             type: string
+    TemplateUpgrade:
+      type: object
+      description: |-
+        A [`Change::UpgradeTemplate`].
+
+        A field that another manager owns with another value is one the person changed, in Zeabur or
+        with `kubectl`. The plan lists it as a conflict of its object and keeps it: the apply leaves the
+        field out. A field `take` lists gets the template's value: the apply is forced.
+      required:
+      - template
+      - revision
+      properties:
+        domain:
+          type:
+          - string
+          - "null"
+          description: The domain, for a template that routes one.
+        inputs:
+          type: object
+          description: The values of the inputs that are not generated, by name.
+          additionalProperties:
+            type: string
+          propertyNames:
+            type: string
+        revision:
+          type: string
+          description: The template's `revision` in the list the form was built from.
+        take:
+          type: array
+          items:
+            $ref: "#/components/schemas/TakeOver"
+          description: The fields that take the template's value, by object.
+        template:
+          type: string
+          description: The template's id (`miniflux`).
     TemplateView:
       type: object
       description: A template of Zeabur Catalog.

@@ -497,6 +497,10 @@ fn alone_problem(class: PlanClass) -> PlanError {
         PlanClass::DebugContainer | PlanClass::ClusterTools => {
             (TERMINAL_ALONE, TERMINAL_ALONE_DETAIL)
         }
+        PlanClass::UpgradeTemplate => (
+            "upgrade_template_alone",
+            "A template's upgrade is planned on its own.",
+        ),
     };
     error(ErrorKind::BadRequest, code, detail)
 }
@@ -740,7 +744,7 @@ impl<'a> Planner<'a> {
                 keep_failed: *keep_failed,
                 paused: *paused,
             }),
-            Change::PageServer(_) | Change::Template(_) => Err(error(
+            Change::PageServer(_) | Change::Template(_) | Change::UpgradeTemplate(_) => Err(error(
                 ErrorKind::BadRequest,
                 "unopened_template",
                 "A template is planned by the server that carries it.",
@@ -1872,6 +1876,7 @@ impl<'a> Planner<'a> {
                 resource_version,
                 write,
                 fills: self.fills.remove(&index).unwrap_or_default(),
+                conflicts: Vec::new(),
                 change,
                 warnings: Vec::new(),
                 raw_before: working.original,

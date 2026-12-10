@@ -1817,6 +1817,18 @@ export const en = {
   "plan.alsoRestart": (count: number): string =>
     count === 1 ? "Restart it too" : "Restart them too",
   "plan.restartByItself": "Restart automatically next time",
+  "plan.differentFields": "Fields that differ from the template",
+  "plan.differentFieldsBody":
+    "Usually you changed them after deploying. Each keeps its current value unless you choose the template's.",
+  "plan.fieldNow": (value: string) => `Now: ${value}`,
+  "plan.fieldTemplate": (value: string) => `Template: ${value}`,
+  "plan.fieldKept": (manager: string) => `Set by ${manager}. The upgrade keeps this value.`,
+  "plan.fieldTaken": (manager: string) =>
+    `Set by ${manager}. The upgrade uses the template's value.`,
+  "plan.useTemplate": "Use the template's value",
+  "plan.keepCurrent": "Keep the current value",
+  "plan.useTemplateAll": "Use the template's values for all",
+  "plan.keepCurrentAll": "Keep all current values",
   "plan.other": "Other fields",
   "plan.field.size": "Size",
   "plan.col.field": "Field",
@@ -2099,6 +2111,8 @@ export const en = {
   "confirm.errorPageHtml": "Write the project's error pages to the page server's config file.",
   "confirm.pageServer": "Deploy the Error pages template as the page server, with these pages.",
   "confirm.template": (template: string) => `Deploy the ${template} template.`,
+  "confirm.upgradeTemplate": (template: string) =>
+    `Upgrade the ${template} template to its latest version.`,
   "confirm.errorPages": (route: string) =>
     `Show the project's error pages on every domain of Ingress ${route}.`,
   "confirm.errorPagesOff": (route: string) => `Stop showing the error pages on Ingress ${route}.`,
@@ -2130,6 +2144,7 @@ export const en = {
     `Delete ${name} and its data for good. Backups in object storage are kept.`,
   "action.restart": "Restart",
   "action.deploy": "Deploy",
+  "action.upgrade": "Upgrade",
   "action.rebuild": "Build again",
   "action.upload": "Upload",
   "action.connectGit": "Connect",
@@ -3039,6 +3054,10 @@ export const en = {
   "add.templateNeeds": (cpu: string, memory: string) => `Needs ${cpu} and ${memory} of memory`,
   "add.installFirst": (names: string) => `Install ${names} first`,
   "add.templateDeploy": (name: string) => `Deploy ${name}`,
+  "add.templateUpgrade": (name: string) => `Upgrade ${name}`,
+  "add.templateDeployed": "Deployed in this project",
+  "add.templateUpgradeBody":
+    "Zeabur deploys the template's latest version with these values. A field that differs from the template keeps its current value unless you choose the template's in the next step.",
   "add.templateBack": "All templates",
   "add.templateMissingBody": (many: boolean) =>
     `This app won't run without ${many ? "them" : "it"}. Install ${many ? "them" : "it"} on the cluster, then come back to deploy.`,

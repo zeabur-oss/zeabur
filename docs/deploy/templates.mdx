@@ -48,7 +48,7 @@ Passwords and keys are generated in your browser and stored in the secret specif
 
 ### Review and apply
 
-Click **Review changes**, check the items to be created, then apply. **What starts** lists the template's services, databases, and domains, with peak CPU and memory requirements below. If the same template has already been deployed in this project, the review shows the items that already exist. Delete them first, or deploy to another project. Every item is created in this project.
+Click **Review changes**, check the items to be created, then apply. **What starts** lists the template's services, databases, and domains, with peak CPU and memory requirements below. If the template is already deployed in this project, the form upgrades it instead. See [Upgrade a template](#upgrade-a-template). Every item is created in this project.
 
 ![Miniflux deployment review listing the secrets, services, databases, and domains to create](../images/shots/template-review.avif)
 
@@ -59,9 +59,18 @@ Click **Review changes**, check the items to be created, then apply. **What star
 
 After you apply the changes, the template's services and databases appear in the project. Open each service's **Overview**, wait for its replicas to be ready, then open the template's public domain and confirm that the application's page loads.
 
+## Upgrade a template
+
+A new version of Zeabur OSS can bring a newer revision of a template. To upgrade, open **Add** → **App template** in the project. The list marks each template already in the project with **Deployed in this project**. Choose the template. The form starts with the values the deployment was given. Click **Review changes**.
+
+The review lists **Fields that differ from the template**. These are usually fields that someone changed after the deploy, such as a service's CPU and memory. Each field keeps its current value. To use the template's value instead, click **Use the template's value** next to the field, and the review is made again. A field that the new revision no longer sets is removed, unless someone changed it.
+
+- A template that an earlier version of Zeabur OSS deployed lists every field that differs from the new revision on its first upgrade.
+- An object that the new revision no longer has stays in the project. Delete it if you don't need it.
+
 ## Troubleshooting
 
-- Name already exists: Templates use fixed names. If the same template has already been deployed in the project, or a secret with the same name exists, Review changes lists the conflicts. Deploy to another project.
+- Name already exists: Templates use fixed names. If the project has an object with one of these names that the template didn't create, such as a secret, Review changes lists the conflicts. Delete or rename it, or deploy to another project.
 - Field format doesn't match: The required format appears below the field. Update the value to match, then review changes again.
 - Review changes says the cluster doesn't support an object type: A required component isn't installed or is still starting. Check its status on the **Components** page.
 
@@ -77,7 +86,7 @@ Ask me which kubeconfig context to use, and pass it with --context to kubectl, `
 Deploy only what `zeaburctl templates export <template> --project <project>` prints. Don't choose versions or values, and don't write your own manifests, Compose files or Helm commands.
 Ask me for the value of every field the template needs, and give each one as --set <name>=<value>: domain, clusterIssuer and each field zeaburctl names as required. Save that output to one file and use only that file for the template.
 If zeaburctl says the cluster lacks a component, ask me which --format fits my cluster: helmchart, flux or argocd. Save what `zeaburctl components export <component> --format <format>` prints to its own file and install it first.
-Before each write to the cluster, show me the output of `kubectl diff --server-side --field-manager zeabur -f <file>` and wait for my go-ahead. Then run `kubectl apply --server-side --field-manager zeabur -f <file>` on the same file.
+Before each write to the cluster, show me the output of `kubectl diff --server-side --field-manager zeabur-catalog -f <file>` and wait for my go-ahead. Then run `kubectl apply --server-side --field-manager zeabur-catalog -f <file>` on the same file.
 When you finish, run `zeaburctl doctor --output json` and report what it says.
 ```
 
@@ -93,11 +102,11 @@ The agent needs zeaburctl and kubectl with a kubeconfig for the cluster. It writ
 umask 077
 zeaburctl templates export miniflux --project shop \
   --set domain=miniflux.example.com --set clusterIssuer=letsencrypt > miniflux.yaml
-kubectl diff --server-side --field-manager zeabur -f miniflux.yaml
-kubectl apply --server-side --field-manager zeabur -f miniflux.yaml
+kubectl diff --server-side --field-manager zeabur-catalog -f miniflux.yaml
+kubectl apply --server-side --field-manager zeabur-catalog -f miniflux.yaml
 ```
 
-- `--field-manager zeabur` writes the fields as Zeabur OSS does, so you can later change and remove the template in Zeabur OSS without field conflicts.
+- `--field-manager zeabur-catalog` writes the fields as Zeabur OSS writes a template. A later upgrade in Zeabur OSS then keeps the fields you change by hand and updates the rest.
 - The output starts with the secrets that hold the template's passwords and keys. Each run generates new values, so export once and apply that file. Applying a later export again replaces the passwords of a running application. Don't put the file in version control.
 - Give each field the template asks for with `--set <name>=<value>`, such as `--set adminEmail=me@example.com`. Field names are under `inputs` in the template's `template.yaml`. A template that routes a domain takes it as `domain`, and the issuer the cluster administrator set for Zeabur OSS (`domains.clusterIssuer`) as `clusterIssuer`. If a required field is missing, the command prints nothing and names the field.
 - If the cluster lacks a component the template needs, the command says so and names the `zeaburctl components export` command that installs it. See [zeaburctl](../reference/zeaburctl.mdx#templates-export).
@@ -112,7 +121,7 @@ Operator objects, such as databases, have the same labels. Find them with `kubec
 
 ### Check the deployed objects
 
-Every template object, including the secrets that hold generated passwords, has three labels: `app.kubernetes.io/instance` and `templates.zeabur.com/template` contain the template ID, and `app.kubernetes.io/version` contains the application version. List the objects from this deployment:
+Every template object, including the secrets that hold generated passwords, has three labels: `app.kubernetes.io/instance` and `templates.zeabur.com/template` contain the template ID, and `app.kubernetes.io/version` contains the application version. Each also has the annotations `templates.zeabur.com/revision`, the template revision, and `templates.zeabur.com/inputs`, the values it was given. An upgrade starts from them. List the objects from this deployment:
 
 ```sh
 kubectl -n shop get deploy,statefulset,svc,ingress,pvc,secret -l app.kubernetes.io/instance=miniflux

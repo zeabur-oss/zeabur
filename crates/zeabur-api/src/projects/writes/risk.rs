@@ -200,6 +200,7 @@ fn weigh_one(change: &Change, ready: &ReadyPods) -> Weight {
         | Change::ErrorPageHtml(_)
         | Change::PageServer(_)
         | Change::Template(_)
+        | Change::UpgradeTemplate(_)
         | Change::ErrorPages(_)
         | Change::Maintenance(_)
         | Change::Certificate(_)

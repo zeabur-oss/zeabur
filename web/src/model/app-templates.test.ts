@@ -2,7 +2,10 @@ import { describe, expect, test } from "bun:test"
 import { readdirSync, readFileSync } from "node:fs"
 import { resolve } from "node:path"
 
+import type { Schemas } from "@/api/client"
 import {
+  changedFields,
+  deployedValues,
   deployProblems,
   filterTemplates,
   groupWords,
@@ -15,7 +18,9 @@ import {
   startValues,
   summaryWords,
   taglineWords,
+  takingFields,
   templateChanges,
+  upgradeChanges,
   type AppTemplate,
   type TemplateInput,
 } from "@/model/app-templates"
@@ -264,6 +269,48 @@ describe("app templates", () => {
     expect<unknown>(changes).toEqual([
       { op: "template", template: "miniflux", revision: "r1", inputs: {} },
     ])
+  })
+
+  test("an upgrade starts from what the install was given and sends the new revision", () => {
+    const miniflux = template({ inputs: [input({ name: "adminEmail" })] })
+    const values = deployedValues(miniflux, {
+      template: "miniflux",
+      revision: "r0",
+      inputs: { adminEmail: "me@example.com" },
+    })
+    expect<unknown>(upgradeChanges(miniflux, values)).toEqual([
+      {
+        op: "upgradeTemplate",
+        template: "miniflux",
+        revision: "r1",
+        inputs: { adminEmail: "me@example.com" },
+      },
+    ])
+  })
+
+  test("an upgrade takes the template's value for exactly the chosen fields", () => {
+    const conflict = (field: string) => ({ field, manager: "kubectl", controller: false })
+    const object: Schemas.PlannedObject = {
+      target: {
+        apiVersion: "apps/v1",
+        kind: "Deployment",
+        name: "miniflux",
+        plural: "deployments",
+      },
+      write: { type: "apply", body: {}, take: [".spec.replicas"] },
+      changes: [],
+      owners: [],
+      conflicts: [conflict(".spec.replicas"), conflict(".spec.paused")],
+    }
+    const fields = changedFields([object])
+    expect(fields.filter((f) => f.taken).map((f) => f.conflict.field)).toEqual([".spec.replicas"])
+
+    const changes = upgradeChanges(template({}), {})
+    const paused = fields.filter((f) => f.conflict.field === ".spec.paused")
+    expect<unknown>(takingFields(changes, paused)[0]).toMatchObject({
+      take: [{ kind: "Deployment", name: "miniflux", fields: [".spec.paused"] }],
+    })
+    expect(takingFields(changes, [])[0]).not.toHaveProperty("take")
   })
 
   test("the list leaves out the page server and filters by name or tagline", () => {

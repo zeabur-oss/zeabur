@@ -12,7 +12,10 @@ mod tests {
     use zeabur_api::settings::{DomainSettings, Settings};
     use zeabur_kube::k8s_openapi::api::core::v1::Namespace;
     use zeabur_kube::memory::{MemoryCluster, State};
-    use zeabur_kube::{Identity, NamespaceObjects, ServedResource, WriteBody};
+    use zeabur_kube::{
+        Cluster as _, ClusterExt as _, Identity, NamespaceObjects, ObjectTarget, ServedResource,
+        WriteBody, WriteRequest,
+    };
 
     use crate::common::{apply_body, send};
     use crate::support::{FixtureCatalog, TestApi, fixture_templates};
@@ -137,7 +140,7 @@ mod tests {
         let password = cluster
             .inspect(|s| {
                 s.writes.iter().find_map(|w| {
-                    let WriteBody::Create(body) = &w.body else {
+                    let WriteBody::ApplyAs { object: body, .. } = &w.body else {
                         return None;
                     };
                     if body["metadata"]["name"] != "miniflux-secrets" {
@@ -184,8 +187,14 @@ mod tests {
                 s.writes
                     .iter()
                     .filter_map(|w| {
-                        if let WriteBody::Create(body) = &w.body {
-                            Some(body.clone())
+                        // A template's objects are applied as its own field manager.
+                        if let WriteBody::ApplyAs {
+                            object,
+                            field_manager: "zeabur-catalog",
+                            force: false,
+                        } = &w.body
+                        {
+                            Some(object.clone())
                         } else {
                             None
                         }
@@ -500,5 +509,156 @@ mod tests {
                 .any(|w| w["type"] == "someNodes"),
             "{planned}"
         );
+    }
+
+    fn deployment(name: &str) -> ObjectTarget {
+        ObjectTarget {
+            api_version: "apps/v1".to_owned(),
+            kind: "Deployment".to_owned(),
+            plural: "deployments".to_owned(),
+            namespace: "shop".to_owned(),
+            name: name.to_owned(),
+        }
+    }
+
+    async fn replicas(cluster: &MemoryCluster) -> Value {
+        let target = deployment("miniflux");
+        let found = cluster
+            .find_object(&target.resource(), target.namespace(), &target.name)
+            .await
+            .unwrap()
+            .unwrap();
+        serde_json::to_value(found).unwrap()["spec"]["replicas"].clone()
+    }
+
+    /// Miniflux's upgrade, taking over `take` of its Deployment.
+    fn upgrade(take: &[&str]) -> Value {
+        let mut change = json!({"op": "upgradeTemplate", "template": "miniflux",
+            "revision": revision("miniflux"), "domain": "rss.example.com"});
+        if !take.is_empty() {
+            change["take"] = json!([{"kind": "Deployment", "name": "miniflux", "fields": take}]);
+        }
+        json!({"changes": [change]})
+    }
+
+    async fn plan_and_apply(app: &axum::Router, request: &Value) -> Value {
+        let (status, planned) =
+            send(app, "POST", "/api/v1/projects/shop/plan", Some(request)).await;
+        assert_eq!(status, StatusCode::OK, "{planned}");
+        let (status, applied) = send(
+            app,
+            "POST",
+            "/api/v1/projects/shop/apply",
+            Some(&apply_body(&request["changes"], &planned)),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{applied}");
+        planned
+    }
+
+    /// A field the person changed after the install is theirs: the upgrade names it, keeps it,
+    /// and gives it the template's value only when the person takes it.
+    #[tokio::test]
+    async fn an_upgrade_keeps_a_field_the_person_changed_and_names_it() {
+        let cluster = cluster();
+        serve_cloudnative_pg(&cluster);
+        let app = TestApi::new(&cluster).with_settings(settings()).router();
+        plan_and_apply(&app, &miniflux()).await;
+        let scaled = json!({"apiVersion": "apps/v1", "kind": "Deployment",
+            "metadata": {"name": "miniflux", "namespace": "shop"}, "spec": {"replicas": 3}});
+        cluster
+            .write(&WriteRequest {
+                target: deployment("miniflux"),
+                body: WriteBody::ApplyAs {
+                    field_manager: "kubectl",
+                    object: scaled,
+                    force: true,
+                },
+                dry_run: false,
+            })
+            .await
+            .unwrap();
+
+        let planned = plan_and_apply(&app, &upgrade(&[])).await;
+        let object = planned["objects"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|o| o["target"]["kind"] == "Deployment")
+            .unwrap();
+        assert_eq!(
+            object["conflicts"],
+            json!([{"field": ".spec.replicas", "manager": "kubectl", "now": "3\n",
+                "zeabur": "1\n", "controller": false}]),
+            "{object}"
+        );
+        assert!(
+            object["write"]["body"]["spec"].get("replicas").is_none(),
+            "{object}"
+        );
+        assert_eq!(replicas(&cluster).await, json!(3));
+
+        let planned = plan_and_apply(&app, &upgrade(&[".spec.replicas"])).await;
+        let object = planned["objects"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|o| o["target"]["kind"] == "Deployment")
+            .unwrap();
+        assert_eq!(
+            object["write"]["take"],
+            json!([".spec.replicas"]),
+            "{object}"
+        );
+        assert_eq!(replicas(&cluster).await, json!(1));
+    }
+
+    /// A forced apply refuses a field another manager changed after the plan, which the person
+    /// did not see.
+    #[tokio::test]
+    async fn an_upgrade_refuses_a_field_changed_after_its_plan() {
+        let cluster = cluster();
+        serve_cloudnative_pg(&cluster);
+        let app = TestApi::new(&cluster).with_settings(settings()).router();
+        plan_and_apply(&app, &miniflux()).await;
+        let change = |manager: &'static str, spec: Value, annotations: Value| WriteRequest {
+            target: deployment("miniflux"),
+            body: WriteBody::ApplyAs {
+                field_manager: manager,
+                object: json!({"apiVersion": "apps/v1", "kind": "Deployment",
+                    "metadata": {"name": "miniflux", "namespace": "shop",
+                        "annotations": annotations},
+                    "spec": spec}),
+                force: true,
+            },
+            dry_run: false,
+        };
+        cluster
+            .write(&change("kubectl", json!({"replicas": 3}), json!({})))
+            .await
+            .unwrap();
+        let request = upgrade(&[".spec.replicas"]);
+        let (status, planned) =
+            send(&app, "POST", "/api/v1/projects/shop/plan", Some(&request)).await;
+        assert_eq!(status, StatusCode::OK, "{planned}");
+        let documentation = "org.opencontainers.image.documentation";
+        let late = json!({documentation: "https://example.com/"});
+        cluster
+            .write(&change("helm", json!({}), late))
+            .await
+            .unwrap();
+        let (status, problem) = send(
+            &app,
+            "POST",
+            "/api/v1/projects/shop/apply",
+            Some(&apply_body(&request["changes"], &planned)),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CONFLICT, "{problem}");
+        assert!(
+            problem["detail"].as_str().unwrap().contains(documentation),
+            "{problem}"
+        );
+        assert_eq!(replicas(&cluster).await, json!(3));
     }
 }

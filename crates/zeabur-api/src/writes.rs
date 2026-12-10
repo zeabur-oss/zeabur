@@ -22,7 +22,7 @@ use zeabur_kube::{
     Cluster, ClusterError, Identity, ObjectTarget, Preconditions, ResourceRef, WriteBody,
     WriteRequest, Written,
 };
-use zeabur_plan::{Fill, Write};
+use zeabur_plan::{FieldManager, Fill, Write};
 
 use crate::cluster::s3_destinations;
 use crate::error::{ApiError, read_problem};
@@ -181,7 +181,20 @@ pub(crate) fn body(write: &Write) -> WriteBody {
         Write::Create { body } => WriteBody::Create(body.clone()),
         Write::Patch { operations } => WriteBody::JsonPatch(Value::Array(operations.clone())),
         Write::MergePatch { body } => WriteBody::MergePatch(body.clone()),
-        Write::Apply { body } => WriteBody::Apply(body.clone()),
+        Write::Apply {
+            body,
+            field_manager: FieldManager::Zeabur,
+            take,
+        } if take.is_empty() => WriteBody::Apply(body.clone()),
+        Write::Apply {
+            body,
+            field_manager,
+            take,
+        } => WriteBody::ApplyAs {
+            field_manager: field_manager.name(),
+            object: body.clone(),
+            force: !take.is_empty(),
+        },
         Write::EphemeralContainers { operations } => {
             WriteBody::EphemeralContainers(Value::Array(operations.clone()))
         }
@@ -456,7 +469,7 @@ pub(crate) fn in_scope(
     reason = "a plan write carries the raw object of any kind"
 )]
 fn names_another(write: &ClusterWrite) -> Option<&'static str> {
-    let (Write::Create { body } | Write::Apply { body }) = &write.write else {
+    let (Write::Create { body } | Write::Apply { body, .. }) = &write.write else {
         return None;
     };
     let target = &write.target;

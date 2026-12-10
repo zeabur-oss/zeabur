@@ -178,7 +178,7 @@ Zeabur OSS 從元件頁安裝的元件，你的設定值放在和 chart 同名�
 zeaburctl templates export <id> --project <專案> [--set <名稱>=<值>]... [--context <名稱>]
 ```
 
-範本部署到專案時會寫入一組物件，這個指令以 YAML 印出它們，可以直接交給 `kubectl diff --server-side` 和 `kubectl apply --server-side`。這些物件和網頁介面寫入的一樣，標籤相同，`metadata.namespace` 是該專案。範本來自 zeaburctl 內建的 Catalog。
+範本部署到專案時會寫入一組物件，這個指令以 YAML 印出它們，可以直接交給 `kubectl diff --server-side --field-manager zeabur-catalog` 和 `kubectl apply --server-side --field-manager zeabur-catalog`。這些物件和網頁介面寫入的一樣，標籤相同，`metadata.namespace` 是該專案。範本來自 zeaburctl 內建的 Catalog。
 
 | 選項 | 用途 |
 |---|---|
@@ -187,6 +187,7 @@ zeaburctl templates export <id> --project <專案> [--set <名稱>=<值>]... [--
 | `--context` | 檢查元件用的 kubeconfig context，預設是目前的 |
 
 - 輸出最前面是存放範本密碼和金鑰的機密變數。每次執行都會產生新的值，所以存下一份輸出，套用那個檔案。
+- 用 `--field-manager zeabur-catalog` 套用，這是 Zeabur 開源版寫入範本時用的欄位管理者。之後在 Zeabur 開源版更新範本時，你手動改過的欄位會保留。
 - 少了必填欄位時，指令不會印出任何物件，並說出是哪個欄位。
 - 範本 ID 不存在、值不符合欄位格式，或用 `--set` 指定了會自動產生的欄位，指令都會停下。
 - 叢集缺少範本需要的元件時，指令會在 stderr 說明，並寫出安裝這個元件的 `zeaburctl components export` 指令。連不到叢集時，會說沒檢查元件，物件照樣印出。

@@ -72,18 +72,20 @@ file.
 3. Show the person the diff, all of it, and wait for a clear yes:
 
    ```sh
-   kubectl diff --server-side --field-manager zeabur --context prod -f miniflux.yaml
+   kubectl diff --server-side --field-manager zeabur-catalog --context prod -f miniflux.yaml
    ```
 
 4. Apply the same file:
 
    ```sh
-   kubectl apply --server-side --field-manager zeabur --context prod -f miniflux.yaml
+   kubectl apply --server-side --field-manager zeabur-catalog --context prod -f miniflux.yaml
    ```
 
-   `--field-manager zeabur` writes the fields as Zeabur OSS does, so the person can later change
-   and remove the objects in Zeabur OSS; the labels in the export let Zeabur OSS know them as its
-   own template or component. Keep both.
+   Use `--field-manager zeabur-catalog` for a template export and `--field-manager zeabur` for
+   every other file, such as a component export. Each writes the fields as Zeabur OSS does, so the
+   person can later change and remove the objects in Zeabur OSS. With `zeabur-catalog`, a later
+   template upgrade in Zeabur OSS keeps the fields the person changed by hand. The labels in the
+   export let Zeabur OSS know the objects as its own template or component. Keep both.
 
    If apply reports a field conflict, another manager owns that field. Stop and ask; never add
    `--force-conflicts` on your own.

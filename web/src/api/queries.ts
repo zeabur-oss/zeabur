@@ -139,6 +139,13 @@ export const eventsQuery = (project: string, { poll = true }: PollOptions = {}) 
     refetchIntervalInBackground: false,
   })
 
+/** The templates deployed in a project, with what each install was given. */
+export const deployedTemplatesQuery = (project: string) =>
+  queryOptions({
+    queryKey: ["project", project, "objects", "templates"],
+    queryFn: async ({ signal }) => await zeabur.getDeployedTemplates(project, { signal }),
+  })
+
 export const configMapsQuery = (project: string) =>
   queryOptions({
     queryKey: ["project", project, "configmaps"],

@@ -27,7 +27,8 @@ type Plan = Pick<Schemas.PlanResponse, "objects" | "impact" | "warnings"> & {
 const workloadKinds = new Set(["Deployment", "StatefulSet", "DaemonSet", "Job", "CronJob"])
 
 /** A workload the plan creates starts its replicas; it replaces none. */
-const created = (o: Plan["objects"][number]) => o.write.type === "create"
+const created = (o: Plan["objects"][number]) =>
+  o.write.type === "create" || (o.write.type === "apply" && o.before == null)
 
 export function replaced(plan: Plan): WorkloadRef[] {
   return plan.objects

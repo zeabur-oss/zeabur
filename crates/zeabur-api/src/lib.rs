@@ -47,6 +47,7 @@ pub mod account;
 pub mod alerts;
 mod cache;
 pub mod cluster;
+mod conflicts;
 mod error;
 pub mod extract;
 pub mod gaps;
@@ -259,6 +260,7 @@ macro_rules! handlers {
             timeline::project,
             projects::writes::plan,
             projects::writes::apply,
+            projects::templates::deployed,
             projects::writes::certificates::get,
             projects::backups::get,
             notifications::project_get,

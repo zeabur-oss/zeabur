@@ -9,6 +9,12 @@ pub const DOMAIN: &str = "zeabur.com";
 /// records Zeabur as the one that changed those fields.
 pub const FIELD_MANAGER: &str = "zeabur";
 
+/// The field manager of a Zeabur Catalog template's objects: their creation and every upgrade.
+///
+/// A field that another manager owns, such as [`FIELD_MANAGER`] after an edit in Zeabur or
+/// `kubectl`, is the person's, and an upgrade asks before it writes that field.
+pub const CATALOG_FIELD_MANAGER: &str = "zeabur-catalog";
+
 /// Label on a namespace that makes it an Zeabur project. Adopting a namespace adds only this
 /// label; removing it (or Zeabur) leaves the namespace as it was.
 pub const LABEL_PROJECT: &str = "zeabur.com/project";

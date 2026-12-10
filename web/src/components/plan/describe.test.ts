@@ -689,6 +689,9 @@ group("restartRuleApplies", () => {
     })
     expect(replaced(plan({ objects: [created] }))).toStrictEqual([])
     expect(restartRuleApplies(plan({ objects: [created] }))).toBe(false)
+    // A template's objects are created by an apply.
+    const applied = { ...created, write: { type: "apply" as const, body: {} } }
+    expect(replaced(plan({ objects: [applied] }))).toStrictEqual([])
   })
 })
 

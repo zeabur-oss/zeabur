@@ -48,7 +48,7 @@ description: 从 Zeabur Catalog 的模板中选择应用，填写域名和必要
 
 ### 检查并应用
 
-点击**检查变更**，确认要创建的内容后应用。**会启动的服务**会列出模板的服务、数据库和域名，下方显示峰值所需的 CPU 和内存。如果项目中已经部署过同一模板，页面会列出已存在的内容，需要先删除，或改为部署到其他项目。所有内容都创建在这个项目中。
+点击**检查变更**，确认要创建的内容后应用。**会启动的服务**会列出模板的服务、数据库和域名，下方显示峰值所需的 CPU 和内存。如果模板已经部署在这个项目中，表单会改为更新它，见[更新模板](#更新模板)。所有内容都创建在这个项目中。
 
 ![部署 Miniflux 的检查页面，列出将创建的机密变量、服务、数据库和域名](../images/shots/template-review.avif)
 
@@ -59,9 +59,18 @@ description: 从 Zeabur Catalog 的模板中选择应用，填写域名和必要
 
 应用变更后，模板的服务和数据库会出现在项目中。打开各服务的**概览**，等待副本就绪，再打开模板的公开域名，确认能看到应用页面。
 
+## 更新模板
+
+新版本的 Zeabur 开源版可能带来更新的模板。要更新时，在项目中打开**新建** → **应用模板**，列表会在已经部署的模板下方显示**已部署在这个项目**。选择这个模板，表单会带入部署时填写的值，然后点击**检查变更**。
+
+检查变更会列出**和模板不同的字段**，通常是部署后有人改过的字段，例如服务的 CPU 和内存。每个字段都会保留当前的值。想改用模板的值，就点击字段旁的**改用模板的值**，页面会重新检查一次。新版本模板不再设置的字段会被移除，有人改过的除外。
+
+- 旧版 Zeabur 开源版部署的模板，第一次更新时会列出所有和新版本模板不同的字段。
+- 新版本模板不再包含的对象会留在项目中，不需要的话自行删除。
+
 ## 遇到问题
 
-- 名称已存在：模板使用固定的名称。如果同一项目中已经部署过相同模板，或存在同名的机密变量，检查变更时会列出冲突。改为在其他项目中部署。
+- 名称已存在：模板使用固定的名称。如果项目中有不是模板创建、但名称相同的对象，例如机密变量，检查变更时会列出冲突。删除或重命名它，或改为在其他项目中部署。
 - 字段格式不符：字段下方会说明要求的格式，按要求修改后重新检查。
 - 检查变更提示集群不支持某种对象：模板需要的组件尚未安装完成，或仍在启动。到**组件**页面确认状态。
 
@@ -77,7 +86,7 @@ Claude Code 或 Codex 这类 Coding Agent 可以用 `zeaburctl templates export`
 只部署 `zeaburctl templates export <模板> --project <项目>` 输出的内容。不要自己选择版本或值，也不要自己写 manifest、Compose 文件或 Helm 命令。
 模板需要的每个字段都要问我，再各用 --set <名称>=<值> 传入：domain、clusterIssuer，以及 zeaburctl 说必填的每个字段。把这次的输出保存为一个文件，模板只用这个文件部署。
 如果 zeaburctl 提示集群缺少组件，先问我集群适合 helmchart、flux 还是 argocd 哪种 --format，把 `zeaburctl components export <组件> --format <格式>` 输出的内容另存为一个文件，先装好组件。
-每次写入集群前，先给我看 `kubectl diff --server-side --field-manager zeabur -f <文件>` 的结果，等我同意后，再对同一个文件运行 `kubectl apply --server-side --field-manager zeabur -f <文件>`。
+每次写入集群前，先给我看 `kubectl diff --server-side --field-manager zeabur-catalog -f <文件>` 的结果，等我同意后，再对同一个文件运行 `kubectl apply --server-side --field-manager zeabur-catalog -f <文件>`。
 完成后运行 `zeaburctl doctor --output json`，告诉我结果。
 ```
 
@@ -93,11 +102,11 @@ Agent 需要 zeaburctl、kubectl，以及能连接集群的 kubeconfig。Agent �
 umask 077
 zeaburctl templates export miniflux --project shop \
   --set domain=miniflux.example.com --set clusterIssuer=letsencrypt > miniflux.yaml
-kubectl diff --server-side --field-manager zeabur -f miniflux.yaml
-kubectl apply --server-side --field-manager zeabur -f miniflux.yaml
+kubectl diff --server-side --field-manager zeabur-catalog -f miniflux.yaml
+kubectl apply --server-side --field-manager zeabur-catalog -f miniflux.yaml
 ```
 
-- `--field-manager zeabur` 让写入的字段与 Zeabur 开源版自己写的一样，之后在 Zeabur 开源版修改或移除这个模板，不会遇到字段冲突。
+- `--field-manager zeabur-catalog` 让字段按 Zeabur 开源版写入模板的方式写入。之后在 Zeabur 开源版更新模板时，你手动改过的字段会保留，其他字段按新版本更新。
 - 输出最前面是存放模板密码和密钥的机密变量。每次运行都会生成新值，因此只导出一次，应用那一份文件。之后再导出一次并应用，会替换运行中应用的密码。不要将这份文件纳入版本控制。
 - 模板需要填写的字段用 `--set <名称>=<值>` 传入，例如 `--set adminEmail=me@example.com`。字段名称位于模板 `template.yaml` 的 `inputs` 中。模板需要公开域名时，域名用 `domain` 传入；集群管理员为 Zeabur 开源版设置的签发者（`domains.clusterIssuer`）用 `clusterIssuer` 传入。缺少必填字段时，命令不会输出任何对象，并指出是哪个字段。
 - 集群缺少模板需要的组件时，命令会指出来，并给出安装这些组件的 `zeaburctl components export` 命令。详见 [zeaburctl](../reference/zeaburctl.mdx#templates-export)。
@@ -112,7 +121,7 @@ kubectl -n shop delete all,ingress,pvc,secret,configmap,networkpolicy -l app.kub
 
 ### 确认部署
 
-模板中的每个对象，以及存放生成密码的 Secret，都带有三个标签：`app.kubernetes.io/instance` 和 `templates.zeabur.com/template` 是模板 ID，`app.kubernetes.io/version` 是应用版本。列出本次部署的对象：
+模板中的每个对象，以及存放生成密码的 Secret，都带有三个标签：`app.kubernetes.io/instance` 和 `templates.zeabur.com/template` 是模板 ID，`app.kubernetes.io/version` 是应用版本。对象还带有注解 `templates.zeabur.com/revision`（模板版本）和 `templates.zeabur.com/inputs`（部署时填写的值），更新模板时从这里开始。列出本次部署的对象：
 
 ```sh
 kubectl -n shop get deploy,statefulset,svc,ingress,pvc,secret -l app.kubernetes.io/instance=miniflux

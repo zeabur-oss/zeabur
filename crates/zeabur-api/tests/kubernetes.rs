@@ -47,6 +47,9 @@ mod pod_security;
 #[path = "kubernetes/project_deletion.rs"]
 mod project_deletion;
 #[cfg(test)]
+#[path = "kubernetes/templates.rs"]
+mod templates;
+#[cfg(test)]
 #[path = "kubernetes/terminal.rs"]
 mod terminal;
 

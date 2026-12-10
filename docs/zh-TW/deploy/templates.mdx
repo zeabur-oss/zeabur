@@ -48,7 +48,7 @@ description: 從 Zeabur Catalog 的範本挑一個應用程式，填好網域和
 
 ### 檢查並套用
 
-按**檢查變更**，確認要建立的項目後套用。**會啟動的服務**會列出範本的服務、資料庫和網域，下方寫出尖峰時要用多少 CPU 和記憶體。同一個範本在這個專案已經部署過時，畫面會寫出已經存在的項目，要先刪除，或改部署到別的專案。所有項目都建立在這個專案裡。
+按**檢查變更**，確認要建立的項目後套用。**會啟動的服務**會列出範本的服務、資料庫和網域，下方寫出尖峰時要用多少 CPU 和記憶體。範本已經部署在這個專案時，表單會改成更新它，見[更新範本](#更新範本)。所有項目都建立在這個專案裡。
 
 ![部署 Miniflux 的檢查畫面，列出會建立的機密變數、服務、資料庫和網域](../images/shots/template-review.avif)
 
@@ -59,9 +59,18 @@ description: 從 Zeabur Catalog 的範本挑一個應用程式，填好網域和
 
 套用後，範本的服務和資料庫會出現在專案裡。打開各服務的**概覽**，等副本就緒，再打開範本的公開網域，確認看到應用程式的頁面。
 
+## 更新範本
+
+新版的 Zeabur 開源版可能帶來較新的範本。要更新時，在專案打開**新增** → **應用程式範本**，清單會在已經部署的範本下方寫**已部署在這個專案**。選這個範本，表單會帶入部署時填的值，再按**檢查變更**。
+
+檢查變更會列出**和範本不同的欄位**，通常是部署後有人改過的欄位，例如服務的 CPU 和記憶體。每個欄位都會保留目前的值。想改用範本的值，就按欄位旁的**改用範本的值**，畫面會重新檢查一次。新版範本不再設定的欄位會移除，有人改過的除外。
+
+- 舊版 Zeabur 開源版部署的範本，第一次更新時會列出所有和新版範本不同的欄位。
+- 新版範本不再有的物件會留在專案裡，用不到就自己刪掉。
+
 ## 遇到問題
 
-- 名稱已存在：範本使用固定的名稱。同一個專案已經部署過同一個範本，或有同名的機密變數時，檢查變更會列出衝突。改在另一個專案部署。
+- 名稱已存在：範本使用固定的名稱。專案裡有不是範本建立、但名稱相同的物件，例如機密變數時，檢查變更會列出衝突。把它刪掉或改名，或改在另一個專案部署。
 - 欄位格式不符：欄位下方會寫出需要的格式，照格式修改後再檢查。
 - 檢查變更說叢集不支援某種物件：範本需要的元件還沒裝好，或還在啟動。到**元件**頁面確認狀態。
 
@@ -77,7 +86,7 @@ Claude Code 或 Codex 這類 Coding Agent 可以用 `zeaburctl templates export`
 只部署 `zeaburctl templates export <範本> --project <專案>` 印出的內容。不要自己挑版本或值，也不要自己寫 manifest、Compose 檔或 Helm 指令。
 範本需要的每個欄位都要問我，再各用 --set <名稱>=<值> 傳入：domain、clusterIssuer，以及 zeaburctl 說必填的每個欄位。把這次的輸出存成一個檔案，範本只用這個檔案部署。
 如果 zeaburctl 說叢集缺少元件，先問我叢集適合 helmchart、flux 還是 argocd 哪種 --format，把 `zeaburctl components export <元件> --format <格式>` 印出的內容另存一個檔案，先裝好元件。
-每次寫入叢集前，先給我看 `kubectl diff --server-side --field-manager zeabur -f <檔案>` 的結果，等我同意後，再對同一個檔案執行 `kubectl apply --server-side --field-manager zeabur -f <檔案>`。
+每次寫入叢集前，先給我看 `kubectl diff --server-side --field-manager zeabur-catalog -f <檔案>` 的結果，等我同意後，再對同一個檔案執行 `kubectl apply --server-side --field-manager zeabur-catalog -f <檔案>`。
 做完後執行 `zeaburctl doctor --output json`，告訴我結果。
 ```
 
@@ -93,11 +102,11 @@ Agent 需要 zeaburctl、kubectl，以及能連到叢集的 kubeconfig。Agent �
 umask 077
 zeaburctl templates export miniflux --project shop \
   --set domain=miniflux.example.com --set clusterIssuer=letsencrypt > miniflux.yaml
-kubectl diff --server-side --field-manager zeabur -f miniflux.yaml
-kubectl apply --server-side --field-manager zeabur -f miniflux.yaml
+kubectl diff --server-side --field-manager zeabur-catalog -f miniflux.yaml
+kubectl apply --server-side --field-manager zeabur-catalog -f miniflux.yaml
 ```
 
-- `--field-manager zeabur` 讓寫入的欄位跟 Zeabur 開源版自己寫的一樣，之後在 Zeabur 開源版修改或移除這個範本，不會遇到欄位衝突。
+- `--field-manager zeabur-catalog` 讓欄位用 Zeabur 開源版寫入範本的方式寫入。之後在 Zeabur 開源版更新範本時，你手動改過的欄位會保留，其他欄位照新版更新。
 - 輸出最前面是存放範本密碼和金鑰的機密變數。每次執行都會產生新的值，所以只匯出一次，套用那一份檔案。之後再匯出一次並套用，會換掉運作中應用程式的密碼。這份檔案不要放進版本控制。
 - 範本要你填的欄位用 `--set <名稱>=<值>` 傳入，例如 `--set adminEmail=me@example.com`。欄位名稱在範本 `template.yaml` 的 `inputs`。範本需要公開網域時，網域用 `domain` 傳入；叢集管理員替 Zeabur 開源版設定的簽發者（`domains.clusterIssuer`）用 `clusterIssuer` 傳入。少了必填欄位時，指令不會印出任何物件，並說出是哪個欄位。
 - 叢集缺少範本需要的元件時，指令會說出來，並寫出安裝這些元件的 `zeaburctl components export` 指令。詳見 [zeaburctl](../reference/zeaburctl.mdx#templates-export)。
@@ -112,7 +121,7 @@ kubectl -n shop delete all,ingress,pvc,secret,configmap,networkpolicy -l app.kub
 
 ### 確認部署
 
-範本的每個物件，以及存放產生密碼的 Secret，都帶有三個標籤：`app.kubernetes.io/instance` 和 `templates.zeabur.com/template` 是範本 ID，`app.kubernetes.io/version` 是應用程式版本。列出這次部署的物件：
+範本的每個物件，以及存放產生密碼的 Secret，都帶有三個標籤：`app.kubernetes.io/instance` 和 `templates.zeabur.com/template` 是範本 ID，`app.kubernetes.io/version` 是應用程式版本。物件也帶有註解 `templates.zeabur.com/revision`（範本版本）和 `templates.zeabur.com/inputs`（部署時填的值），更新範本時從這裡開始。列出這次部署的物件：
 
 ```sh
 kubectl -n shop get deploy,statefulset,svc,ingress,pvc,secret -l app.kubernetes.io/instance=miniflux
