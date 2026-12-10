@@ -1,0 +1,65 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: api
+  namespace: demo
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: api
+  template:
+    metadata:
+      labels:
+        app: api
+    spec:
+      containers:
+        - name: app
+          image: app:1
+          envFrom:
+            - secretRef:
+                name: mailer
+          env:
+            - name: TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: api-keys
+                  key: token
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: worker
+  namespace: demo
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: worker
+  template:
+    metadata:
+      labels:
+        app: worker
+    spec:
+      containers:
+        - name: app
+          image: app:1
+          envFrom:
+            - secretRef:
+                name: mailer
+            - secretRef:
+                name: api-keys
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: mailer
+  namespace: demo
+type: Opaque
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: api-keys
+  namespace: demo
+type: Opaque

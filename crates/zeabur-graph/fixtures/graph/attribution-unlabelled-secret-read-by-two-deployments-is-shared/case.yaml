@@ -1,0 +1,4 @@
+description: A Secret with no Zeabur label that two Deployments read through envFrom is shared by both, as is a Secret one Deployment reads one key of through valueFrom and another reads in whole.
+operation: graph.attribution
+params:
+  namespace: demo

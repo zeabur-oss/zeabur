@@ -11,7 +11,7 @@ use k8s_openapi::apimachinery::pkg::api::resource::Quantity;
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use k8s_openapi::apimachinery::pkg::util::intstr::IntOrString;
 use zeabur_model::adapters::provenance::{detect_tool, managed_by};
-use zeabur_model::adapters::{Conventions, LABEL_SHARED_VARIABLES, error_pages, traefik};
+use zeabur_model::adapters::{Conventions, error_pages, traefik};
 use zeabur_model::http_route::{
     HttpRoute, HttpRouteRules, HttpRouteRulesBackendRefs, PathMatchType,
 };
@@ -730,11 +730,6 @@ fn resources(snapshot: &Snapshot, attribution: &NamespaceAttribution) -> Vec<Res
             attribution: owners.clone(),
             provenance: provenance(meta),
             key_count: keys,
-            shared_variables: meta
-                .labels
-                .as_ref()
-                .and_then(|l| l.get(LABEL_SHARED_VARIABLES))
-                .is_some_and(|v| v == "true"),
             origin: ObjectReference::object(kind.as_str(), name),
         });
     };

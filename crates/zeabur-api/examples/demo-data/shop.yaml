@@ -922,8 +922,6 @@ data:
   APP_URL: https://shop.example.com
   TZ: Asia/Taipei
 metadata:
-  labels:
-    zeabur.com/shared-variables: "true"
   name: shared-config
   namespace: shop
 ---
@@ -1134,8 +1132,6 @@ data:
 apiVersion: v1
 kind: Secret
 metadata:
-  labels:
-    zeabur.com/shared-variables: "true"
   name: shared-keys
   namespace: shop
 type: Opaque

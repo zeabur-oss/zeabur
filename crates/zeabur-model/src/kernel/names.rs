@@ -19,10 +19,6 @@ pub const LABEL_GROUP: &str = "zeabur.com/group";
 /// Label on a scheduled task's CronJob that names the service it was made from.
 pub const LABEL_TASK_OF: &str = "zeabur.com/task-of";
 
-/// Label, `"true"`, on a ConfigMap or Secret that holds variables several services of a project
-/// share.
-pub const LABEL_SHARED_VARIABLES: &str = "zeabur.com/shared-variables";
-
 /// Label on every object made for a database, with the database's name.
 pub const LABEL_DATABASE: &str = "zeabur.com/database";
 
