@@ -1,13 +1,16 @@
 // A toast's "Review again" uses the page's dialog while the page is mounted, else the shell's
 // (`PlanFallback` in fallback.tsx).
 import { lazy, Suspense, useEffect, useRef, useState } from "react"
+import { toast } from "sonner"
 
-import type { Problem, Schemas } from "@/api/client"
+import { toProblem, type Problem, type Schemas } from "@/api/client"
 import { useDraft } from "@/components/plan/draft"
 import { fallback, next, type Open } from "@/components/plan/fallback"
 import { PlanDialogPending, PlanStepPending, usePreloadPlan } from "@/components/plan/pending"
 import type { Reviewed } from "@/components/plan/replan"
+import { useI18n, useT } from "@/i18n"
 import type { Skipped } from "@/model/managed"
+import { problemText } from "@/model/problem"
 
 const PlanDialog = lazy(() =>
   import("@/components/plan/plan-dialog").then((m) => ({ default: m.PlanDialog })),
@@ -97,6 +100,22 @@ export function usePlanner(
     </Suspense>
   ) : null
   return { plan, dialog, fields: refusal?.fields ?? [], refusal }
+}
+
+/** Plans the changes a draft endpoint builds. A refused draft shows as a toast. */
+export function useDraftPlanner(project: string, onApplied?: () => void) {
+  const t = useT()
+  const { locale } = useI18n()
+  const planner = usePlanner(project, onApplied)
+  const ask = (request: Promise<Schemas.Draft>, plan: Omit<PlanAsk, "changes">) => {
+    void request
+      .then(({ changes }) => planner.plan({ ...plan, changes }))
+      .catch((error: unknown) => {
+        const text = problemText(t, locale, toProblem(error))
+        toast.error(text.headline, { description: text.why ?? text.fix })
+      })
+  }
+  return { ...planner, ask }
 }
 
 /** A plan shown as a drawer's second step (`PlanDrawer`), not a dialog over it. Once the apply

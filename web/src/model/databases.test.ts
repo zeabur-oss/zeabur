@@ -1,6 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test"
 
-import { DEFAULT_TIME } from "@/lib/backup-time"
 import type { Schemas } from "@/api/client"
 import { actionOf, describe as describePlan } from "@/components/plan/describe"
 import { databaseLink } from "@/lib/place"
@@ -8,28 +7,19 @@ import { databaseNodes } from "@/model/database-parts"
 import { engineTemplates, postgresTemplate } from "@/test/fixtures"
 
 import {
-  backUpNow,
   backUpNowSummary,
   backupKeys,
-  backupName,
+  backupsForm,
   backupFieldsUnknown,
-  backupsNotes,
   backupsSummary,
-  currentTarget,
   isStalled,
-  removeBackup,
-  turnOffBackups,
-  turnOffSummary,
-  canBackUpNow,
   commands,
   connectionUri,
   createDatabase,
   databaseAddress,
   DATABASE_LABEL,
   deleteDatabase,
-  addPerThreadCaches,
   eventsOf,
-  writeBackups,
   nameProblem,
   newBackupTarget,
   newDatabase,
@@ -38,7 +28,7 @@ import {
   dragonflyArgs,
   dragonflyLeastMemory,
   amountsOf,
-  reshapeDatabase,
+  shapeForm,
   startingResources,
   missingTemplate,
   memberOptions,
@@ -72,19 +62,6 @@ const templates = [postgresTemplate(), ...engineTemplates()]
 const created = (change: Schemas.Change | undefined): unknown => {
   if (change?.op !== "create" || !change.object) throw new Error("expected a create change")
   return change.object
-}
-
-const isMap = (v: unknown): v is Record<string, unknown> =>
-  v !== null && typeof v === "object" && !Array.isArray(v)
-
-/** `live` with `patch` merged in as a JSON merge patch, as the server merges a spec-only edit. */
-function merged(live: unknown, patch: unknown): Record<string, unknown> {
-  const out: Record<string, unknown> = isMap(live) ? structuredClone(live) : {}
-  for (const [key, value] of Object.entries(patch as Record<string, unknown>)) {
-    if (value === null) delete out[key]
-    else out[key] = isMap(value) ? merged(out[key], value) : value
-  }
-  return out
 }
 
 const postgres: Database = {
@@ -335,37 +312,8 @@ describe("MongoDB 8 memory setting", () => {
     expect(mongodEnv(seven)).toBeUndefined()
   })
 
-  const eight = { ...mongo, version: "8.0.32-14" }
-
-  test("an existing MongoDB 8 without the setting gets a fix that adds it", () => {
-    expect(rseqNote(eight)).toBe("missing")
-    expect(rseqNote({ ...mongo, version: "7.0.43-23" })).toBeUndefined()
-    const [change] = addPerThreadCaches(eight) as { yaml: string }[]
-    const patch = JSON.parse(change?.yaml ?? "{}").spec
-    const spec = merged((eight.object as { spec: unknown }).spec, patch)
-    const fixed = { ...eight, object: { spec } }
-    expect(rseqNote(fixed)).toBe("set")
-  })
-
   test("a MongoDB 8 that Zeabur did not create gets no note", () => {
     expect(rseqNote(community)).toBeUndefined()
-  })
-
-  test("the fix keeps other glibc tunables", () => {
-    const tuned = structuredClone(eight)
-    const spec = at(tuned.object, "spec")
-    const replsets = list(at(spec, "replsets"))
-    const first = replsets[0]
-    if (!isMap(first)) throw new Error("expected a replica set")
-    replsets[0] = {
-      ...first,
-      env: [{ name: "GLIBC_TUNABLES", value: "glibc.malloc.arena_max=2:glibc.pthread.rseq=0" }],
-    }
-    const [change] = addPerThreadCaches(tuned) as { yaml: string }[]
-    const env = JSON.parse(change?.yaml ?? "{}").spec.replsets[0].env
-    expect(env).toEqual([
-      { name: "GLIBC_TUNABLES", value: "glibc.malloc.arena_max=2:glibc.pthread.rseq=1" },
-    ])
   })
 })
 
@@ -374,128 +322,6 @@ describe("backups", () => {
     expect(targetProblems(newBackupTarget())).toEqual(["endpoint", "bucket", "keys"])
     expect(targetProblems(target)).toEqual([])
     expect(targetProblems({ ...target, keepDays: 0 })).toEqual(["keep"])
-  })
-
-  test("PostgreSQL: keys, an ObjectStore, the plugin added to the cluster, then the schedule", () => {
-    const changes = writeBackups(postgres, { ...target, path: "/shop/", region: "garage" })
-    expect(changes.map((c) => c.op)).toEqual(["create", "create", "edit", "create"])
-    const secret = created(changes[0])
-    const store = created(changes[1])
-    const edit = changes[2]
-    const schedule = created(changes[3])
-    if (edit?.op !== "edit") throw new Error("expected an edit")
-    expect(secret).toMatchObject({
-      kind: "Secret",
-      metadata: { name: "pg-backups-s3" },
-      stringData: { ACCESS_KEY_ID: "id", ACCESS_SECRET_KEY: "secret", REGION: "garage" },
-    })
-    expect(at(store, "spec")).toMatchObject({
-      retentionPolicy: "7d",
-      configuration: {
-        destinationPath: "s3://backups/shop",
-        endpointURL: "http://s3.test:8333",
-        s3Credentials: { region: { name: "pg-backups-s3", key: "REGION" } },
-      },
-    })
-    expect(edit.resource).toEqual({
-      group: "postgresql.cnpg.io",
-      version: "v1",
-      resource: "clusters",
-    })
-    const edited = JSON.parse(edit.yaml)
-    expect(edited.metadata).toEqual({ name: "pg" })
-    expect(edited.spec.plugins).toEqual([
-      { name: "other" },
-      {
-        name: "barman-cloud.cloudnative-pg.io",
-        isWALArchiver: true,
-        parameters: { barmanObjectName: "pg-backups" },
-      },
-    ])
-    expect(at(schedule, "spec")).toMatchObject({
-      schedule: "0 0 3 * * *",
-      cluster: { name: "pg" },
-      method: "plugin",
-    })
-    expect(at(postgres.object, "spec", "plugins")).toEqual([{ name: "other" }])
-  })
-
-  test("PostgreSQL: a backup's sidecar has a CPU limit and compresses with snappy", () => {
-    const store = created(writeBackups(postgres, target)[1])
-    const resources = at(store, "spec", "instanceSidecarConfiguration", "resources")
-    expect(at(resources, "requests", "cpu")).toBeString()
-    expect(at(resources, "requests", "memory")).toBeString()
-    expect(at(resources, "limits", "cpu")).toBeString()
-    expect(at(resources, "limits", "memory")).toBeString()
-    expect(at(store, "spec", "configuration")).toMatchObject({
-      wal: { compression: "snappy" },
-      data: { compression: "snappy" },
-    })
-  })
-
-  test("MongoDB: keys, and the storage and a weekly task in the cluster's own spec", () => {
-    const changes = writeBackups(mongo, {
-      ...target,
-      time: { ...DEFAULT_TIME, weekly: true },
-      keepDays: 30,
-    })
-    expect(changes.map((c) => c.op)).toEqual(["create", "edit"])
-    const patch = JSON.parse((changes[1] as { yaml: string }).yaml).spec
-    const edited = merged((mongo.object as { spec: unknown }).spec, patch)
-    expect(edited.backup).toEqual({
-      enabled: true,
-      image: "pbm:1",
-      storages: {
-        backups: {
-          type: "s3",
-          s3: {
-            bucket: "backups",
-            prefix: "mongo",
-            endpointUrl: "http://s3.test:8333",
-            region: "us-east-1",
-            credentialsSecret: "mongo-backups-s3",
-            forcePathStyle: true,
-          },
-        },
-      },
-      tasks: [
-        {
-          name: "scheduled",
-          enabled: true,
-          schedule: "0 3 * * 0",
-          storageName: "backups",
-          type: "logical",
-          retention: { type: "count", count: 5, deleteFromStorage: true },
-        },
-      ],
-    })
-    expect(edited.replsets).toEqual([{ name: "rs0", size: 1 }])
-  })
-
-  test("back up now names the cluster and the plugin or the storage", () => {
-    const now = new Date("2026-10-22T08:09:10.123Z")
-    expect(backupName("pg", now)).toBe("pg-20261022-080910")
-    expect(backUpNow(postgres, now)).toEqual([
-      {
-        op: "create",
-        object: {
-          apiVersion: "postgresql.cnpg.io/v1",
-          kind: "Backup",
-          metadata: { name: "pg-20261022-080910", labels: { "zeabur.com/database": "pg" } },
-          spec: {
-            cluster: { name: "pg" },
-            method: "plugin",
-            pluginConfiguration: { name: "barman-cloud.cloudnative-pg.io" },
-          },
-        },
-      },
-    ])
-    const [mongoBackup] = backUpNow(mongo, now)
-    expect(at(created(mongoBackup), "spec")).toEqual({
-      clusterName: "mongo",
-      storageName: "backups",
-      type: "logical",
-    })
   })
 })
 
@@ -682,41 +508,14 @@ describe("reshaping", () => {
     expect(storageProblem(null, "1Gi")).toBeUndefined()
   })
 
-  test("PostgreSQL's instances, resources and storage are the Cluster's spec", () => {
-    const resources = {
-      requests: { cpu: "500m", memory: "1Gi" },
-      limits: { cpu: "2", memory: "1Gi" },
-    }
-    const [edit] = reshapeDatabase(postgres, { members: 3, resources, storage: "10Gi" })
-    expect(edit).toMatchObject({
-      op: "edit",
-      resource: { group: "postgresql.cnpg.io", version: "v1", resource: "clusters" },
-      name: "pg",
+  test("the form sends the members, the resources and the storage", () => {
+    const resources = { requests: { cpu: "500m" }, limits: { memory: "1Gi" } }
+    expect(shapeForm({ members: 3, resources, storage: " 20Gi " })).toEqual({
+      members: 3,
+      resources,
+      storage: "20Gi",
     })
-    const spec = JSON.parse((edit as { yaml: string }).yaml).spec
-    expect(spec.instances).toBe(3)
-    expect(spec.resources).toEqual(resources)
-    expect(spec.storage).toEqual({ size: "10Gi" })
-    expect(spec).not.toHaveProperty("plugins")
-  })
-
-  test("MongoDB's are the first replica set's, with the flags the operator asks for", () => {
-    const grown = structuredClone({ ...mongo, storage: "2Gi" })
-    const live = (grown.object as { spec: Record<string, unknown> }).spec
-    live.unsafeFlags = { replsetSize: true }
-    const [edit] = reshapeDatabase(grown, { members: 3, storage: "4Gi" })
-    const spec = merged(live, JSON.parse((edit as { yaml: string }).yaml).spec)
-    expect(list(spec.replsets)[0]).toMatchObject({
-      name: "rs0",
-      size: 3,
-      volumeSpec: { persistentVolumeClaim: { resources: { requests: { storage: "4Gi" } } } },
-    })
-    expect(spec.enableVolumeExpansion).toBe(true)
-    expect(spec.unsafeFlags).toBeUndefined()
-    const [one] = reshapeDatabase({ ...mongo, storage: "2Gi" }, { members: 1, storage: "2Gi" })
-    const single = JSON.parse((one as { yaml: string }).yaml).spec
-    expect(single.unsafeFlags).toEqual({ replsetSize: true })
-    expect(single.enableVolumeExpansion).toBeUndefined()
+    expect(shapeForm({ members: 1, storage: "10Gi" }).resources).toBeUndefined()
   })
 
   test("deleting removes the operator's object", () => {
@@ -739,19 +538,6 @@ describe("reshaping", () => {
       )
     const mysql = createDatabase({ ...newDatabase("mysql", 1, templates), name: "shop" }, templates)
     expect(labels(mysql).every((l) => l === "shop")).toBe(true)
-    const target = {
-      ...newBackupTarget(),
-      endpoint: "https://s3.test",
-      bucket: "b",
-      accessKey: "a",
-      secretKey: "s",
-    }
-    for (const changes of [writeBackups(postgres, target), backUpNow(postgres, new Date())])
-      expect(
-        labels(changes)
-          .filter((l) => l !== "edit")
-          .every((l) => l === "pg"),
-      ).toBe(true)
   })
 })
 
@@ -843,84 +629,6 @@ describe("MySQL, MariaDB and Dragonfly", () => {
       object: { kind, metadata: { name: "db" }, spec },
     }) satisfies Database
 
-  test("MySQL backs up through a BackupPolicy the cluster names, with its keys as AWS variables", () => {
-    const changes = writeBackups(as("mysql", "MySQLCluster", "mysqlclusters"), target)
-    const [, keys, policy, edit] = changes
-    expect(keys?.op === "create" && keys.object?.stringData).toMatchObject({
-      AWS_ACCESS_KEY_ID: "id",
-      AWS_REGION: "us-east-1",
-    })
-    expect(policy?.op === "create" && policy.object?.spec).toMatchObject({
-      schedule: "0 3 * * *",
-      jobConfig: {
-        serviceAccountName: "db-backup",
-        bucketConfig: { bucketName: "backups", endpointURL: "http://s3.test:8333" },
-        envFrom: [{ secretRef: { name: "db-backups-s3" } }],
-        threads: 2,
-        cpu: "500m",
-        memory: "1Gi",
-      },
-    })
-    expect(edit?.op === "edit" && JSON.parse(edit.yaml).spec.backupPolicyName).toBe("db-backups")
-    expect(canBackUpNow("mysql")).toBe(false)
-  })
-
-  test("MOCO's jobs run as a ServiceAccount of their own, whose token MOCO's Role needs", () => {
-    const [account, , policy] = writeBackups(as("mysql", "MySQLCluster", "mysqlclusters"), target)
-    const made = (change: unknown) => (change as { object: Record<string, never> }).object
-    expect(made(account)).toMatchObject({
-      kind: "ServiceAccount",
-      metadata: { name: "db-backup" },
-    })
-    expect(made(account)).not.toHaveProperty("automountServiceAccountToken")
-    expect(made(policy)).toMatchObject({ spec: { jobConfig: { serviceAccountName: "db-backup" } } })
-  })
-
-  test("MariaDB backs up through a scheduled Backup, and on demand to the same bucket", () => {
-    const maria = as("mariadb", "MariaDB", "mariadbs", {
-      podMetadata: { labels: { "templates.zeabur.com/template": "wordpress" } },
-    })
-    const backupPods = {
-      podMetadata: {
-        labels: {
-          "app.kubernetes.io/component": "backup",
-          "templates.zeabur.com/template": "wordpress",
-        },
-      },
-    }
-    const [, backup] = writeBackups(maria, { ...target, keepDays: 3 })
-    expect(backup?.op === "create" && backup.object?.spec).toMatchObject({
-      schedule: { cron: "0 3 * * *" },
-      maxRetention: "72h",
-      storage: {
-        s3: { bucket: "backups", prefix: "db", endpoint: "s3.test:8333", tls: { enabled: false } },
-      },
-      ...backupPods,
-    })
-    const now = backUpNow(
-      {
-        ...maria,
-        backups: {
-          ...maria.backups,
-          store: {
-            name: "db-scheduled",
-            destination: "s3://backups/db",
-            endpoint: "https://s3.test",
-            region: "eu",
-            secretName: "db-backups-s3",
-            inUse: true,
-          },
-        },
-      },
-      new Date("2026-10-23T01:02:03Z"),
-    )
-    expect(now[0]?.op === "create" && now[0].object?.spec).toMatchObject({
-      mariaDbRef: { name: "db" },
-      storage: { s3: { bucket: "backups", prefix: "db", region: "eu", tls: { enabled: true } } },
-      ...backupPods,
-    })
-  })
-
   test("a new Dragonfly gets threads and maxmemory that fit its limits", () => {
     {
       const form = newDatabase("dragonfly", 1, templates)
@@ -960,44 +668,6 @@ describe("MySQL, MariaDB and Dragonfly", () => {
     expect(dragonflyArgs({ memory: "300Mi" })).toContain("--proactor_threads=1")
   })
 
-  test("resizing a Dragonfly recomputes its threads and keeps other flags", () => {
-    const cache = as("dragonfly", "Dragonfly", "dragonflies", {
-      args: ["--proactor_threads=1", "--maxmemory=256mb", "--cluster_mode=emulated"],
-    })
-    const [edit] = reshapeDatabase(cache, {
-      members: 1,
-      resources: {
-        requests: { cpu: "1", memory: "512Mi" },
-        limits: { cpu: "4", memory: "1280Mi" },
-      },
-      storage: "2Gi",
-    })
-    const spec = edit?.op === "edit" ? JSON.parse(edit.yaml).spec : {}
-    expect(spec.args).toEqual([
-      "--cluster_mode=emulated",
-      "--proactor_threads=4",
-      "--maxmemory=1024mb",
-      "--version_check=false",
-    ])
-  })
-
-  test("reshaping MySQL changes mysqld's resources and the data claim template", () => {
-    const mysql = as("mysql", "MySQLCluster", "mysqlclusters", {
-      replicas: 1,
-      podTemplate: { spec: { containers: [{ name: "mysqld", image: "m" }] } },
-      volumeClaimTemplates: [{ metadata: { name: "mysql-data" }, spec: { resources: {} } }],
-    })
-    const resources = { requests: { cpu: "500m", memory: "1Gi" }, limits: { memory: "2Gi" } }
-    const [edit] = reshapeDatabase(mysql, { members: 3, resources, storage: "8Gi" })
-    const spec = edit?.op === "edit" ? JSON.parse(edit.yaml).spec : {}
-    expect(spec.replicas).toBe(3)
-    expect(spec.podTemplate.spec.containers[0]).toMatchObject({
-      image: "m",
-      resources,
-    })
-    expect(spec.volumeClaimTemplates[0].spec.resources.requests.storage).toBe("8Gi")
-  })
-
   test("Dragonfly's terminal signs in with the password the operator gives the server", () => {
     const cache = as("dragonfly", "Dragonfly", "dragonflies")
     expect(commands("shop", { ...cache, primary: "db-1" }).shell).toBe(
@@ -1019,7 +689,14 @@ describe("the review of a backup form", () => {
 
   test("says the schedule in both zones, the bucket, the keys and the restart instead of the objects", () => {
     const ask = {
-      changes: writeBackups(postgres, target),
+      changes: [
+        {
+          op: "edit" as const,
+          resource: { group: "postgresql.cnpg.io", version: "v1", resource: "clusters" },
+          name: "pg",
+          yaml: "{}",
+        },
+      ],
       summary: backupsSummary(t, postgres, target),
     }
     expect(describePlan(t, ask, empty, () => undefined).lines).toEqual([
@@ -1057,20 +734,9 @@ describe("a stalled backup", () => {
     expect(isStalled(postgres, { ...run, outcome: "succeeded" }, at(600))).toBe(false)
     expect(isStalled({ ...postgres, engine: "mongodb" }, run, at(600))).toBe(false)
   })
-
-  test("removing it deletes its Backup object and nothing else", () => {
-    expect(removeBackup(run)).toEqual([
-      {
-        op: "delete",
-        resource: { group: "postgresql.cnpg.io", version: "v1", resource: "backups" },
-        name: "pg-1",
-      },
-    ])
-  })
 })
 
 describe("changing backups", () => {
-  const t = echoT
   const store = (name: string, more = {}) => ({
     name,
     secretName: "db-backups-s3",
@@ -1097,10 +763,6 @@ describe("changing backups", () => {
       object: { metadata: { name: "db", namespace: "shop" }, spec },
     }) satisfies Database
   const kept = { ...target, accessKey: "", secretKey: "" }
-  const edits = (changes: ReturnType<typeof writeBackups>) =>
-    Object.fromEntries(
-      changes.flatMap((c) => (c.op === "edit" ? [[c.name, JSON.parse(c.yaml)]] : [])),
-    )
 
   const pg = on(
     "postgresql",
@@ -1120,317 +782,6 @@ describe("changing backups", () => {
     },
   )
 
-  test("the form starts as the backups are, without the keys", () => {
-    expect(currentTarget(pg)).toMatchObject({
-      endpoint: "http://s3.test:8333",
-      bucket: "backups",
-      path: "db",
-      time: DEFAULT_TIME,
-      keepDays: 7,
-      accessKey: "",
-      secretKey: "",
-    })
-    expect(writeBackups(pg, currentTarget(pg), true)).toEqual([])
-  })
-
-  test("PostgreSQL: a new schedule and retention edit the ObjectStore and the schedule only", () => {
-    const changed = edits(
-      writeBackups(pg, { ...kept, time: { ...DEFAULT_TIME, weekly: true }, keepDays: 30 }, true),
-    )
-    expect(changed["db-backups"].spec.retentionPolicy).toBe("30d")
-    expect(changed["db-scheduled"].spec.schedule).toBe("0 0 3 * * 0")
-    expect(changed).not.toHaveProperty("db")
-    expect(changed).not.toHaveProperty("db-backups-s3")
-  })
-
-  test("PostgreSQL: new keys are set in the Secret, which keeps its region", () => {
-    const changes = writeBackups(pg, { ...kept, accessKey: "new", secretKey: "s" }, true)
-    expect(changes).toEqual([
-      {
-        op: "data",
-        kind: "Secret",
-        name: "db-backups-s3",
-        changes: [
-          { op: "set", key: "ACCESS_KEY_ID", value: "new" },
-          { op: "set", key: "ACCESS_SECRET_KEY", value: "s" },
-        ],
-      },
-    ])
-    expect(
-      backupsSummary(t, pg, { ...kept, accessKey: "new", secretKey: "s" }, true).lines,
-    ).toContain("db.backup.saidNewKeys(db-backups-s3)")
-  })
-
-  test("an edit sends only the spec it changes, so an operator's metadata stays", () => {
-    const operated = {
-      ...pg,
-      object: {
-        metadata: {
-          name: "db",
-          namespace: "shop",
-          finalizers: ["cnpg.io/cluster"],
-          annotations: { "cnpg.io/operatorVersion": "1.27" },
-        },
-        spec: { plugins: [] },
-      },
-    } satisfies Database
-    const changes = writeBackups(
-      operated,
-      { ...kept, time: { ...DEFAULT_TIME, weekly: true } },
-      true,
-    )
-    const db = changes.find((c) => c.op === "edit" && c.name === "db")
-    expect(db).toMatchObject({ specOnly: true })
-    expect(db?.op === "edit" && JSON.parse(db.yaml).metadata).toEqual({ name: "db" })
-    for (const change of changes) if (change.op === "edit") expect(change.specOnly).toBe(true)
-    for (const change of turnOffBackups(pg))
-      if (change.op === "edit") expect(change.specOnly).toBe(true)
-  })
-
-  test("PostgreSQL: a new setup without a region gets us-east-1", () => {
-    const changes = writeBackups(postgres, { ...target, region: "" })
-    expect(created(changes[0])).toMatchObject({ stringData: { REGION: "us-east-1" } })
-    expect(at(created(changes[1]), "spec", "configuration", "s3Credentials")).toMatchObject({
-      region: { name: "pg-backups-s3", key: "REGION" },
-    })
-  })
-
-  test("PostgreSQL: a v0.1.1 setup without a region keeps the ObjectStore off REGION", () => {
-    const changes = writeBackups(pg, { ...kept, keepDays: 30 }, true, false)
-    const store = edits(changes)["db-backups"].spec
-    expect(store).toEqual({ retentionPolicy: "30d" })
-    expect(changes.filter((c) => c.op === "data")).toEqual([])
-    const typed = writeBackups(pg, { ...kept, region: "eu" }, true, false)
-    expect(edits(typed)["db-backups"].spec.configuration.s3Credentials.region).toEqual({
-      name: "db-backups-s3",
-      key: "REGION",
-    })
-  })
-
-  test("PostgreSQL: a typed region is set in the Secret that stays", () => {
-    const [region] = writeBackups(pg, { ...kept, region: "eu" }, true)
-    expect(region).toEqual({
-      op: "data",
-      kind: "Secret",
-      name: "db-backups-s3",
-      changes: [{ op: "set", key: "REGION", value: "eu" }],
-    })
-  })
-
-  test("PostgreSQL: another bucket says where earlier backups stay", () => {
-    const moved = { ...kept, bucket: "other" }
-    expect(
-      edits(writeBackups(pg, moved, true))["db-backups"].spec.configuration.destinationPath,
-    ).toBe("s3://other/db")
-    expect(backupsNotes(t, pg, moved)).toEqual([
-      "db.backup.moved(s3://backups/db (http://s3.test:8333))",
-      "db.backup.movedPitr",
-    ])
-  })
-
-  test("PostgreSQL: turning off disables the plugin and pauses the schedule", () => {
-    const changed = edits(turnOffBackups(pg))
-    expect(changed.db.spec.plugins).toEqual([
-      {
-        name: "barman-cloud.cloudnative-pg.io",
-        enabled: false,
-        isWALArchiver: true,
-        parameters: { barmanObjectName: "db-backups" },
-      },
-    ])
-    expect(changed["db-scheduled"].spec.suspend).toBe(true)
-    expect(turnOffSummary(t, pg).lines).toEqual([
-      "db.backup.saidOff(db, s3://backups/db (http://s3.test:8333))",
-      "db.backup.saidOffKept(db-backups-s3)",
-      "db.backup.saidOffRestart(db)",
-    ])
-  })
-
-  test("PostgreSQL: turning on again adds the plugin and resumes the schedule", () => {
-    const off = on(
-      "postgresql",
-      "clusters",
-      { plugins: [] },
-      {
-        store: store("db-backups", { retention: "7d", inUse: false }),
-        schedules: [schedule("db-scheduled", "0 0 3 * * *", true)],
-      },
-    )
-    const changes = writeBackups(off, kept, true)
-    expect(changes.some((c) => c.op === "create")).toBe(false)
-    const changed = edits(changes)
-    expect(changed.db.spec.plugins[0].parameters.barmanObjectName).toBe("db-backups")
-    expect(changed["db-scheduled"].spec).toEqual({ suspend: null })
-  })
-
-  test("PostgreSQL: an edit keeps the plugin's other parameters, such as the archive's server name", () => {
-    const named = {
-      ...pg,
-      object: {
-        ...pg.object,
-        spec: {
-          plugins: [
-            {
-              name: "barman-cloud.cloudnative-pg.io",
-              enabled: true,
-              isWALArchiver: true,
-              parameters: { barmanObjectName: "db-backups", serverName: "db-v2" },
-            },
-          ],
-        },
-      },
-    } as Database
-    expect(edits(writeBackups(named, { ...kept, keepDays: 30 }, true))).not.toHaveProperty("db")
-    const old = {
-      ...named,
-      object: {
-        ...named.object,
-        spec: {
-          plugins: [
-            {
-              name: "barman-cloud.cloudnative-pg.io",
-              parameters: { barmanObjectName: "elsewhere", serverName: "db-v2" },
-            },
-          ],
-        },
-      },
-    } as Database
-    expect(edits(writeBackups(old, kept, true)).db.spec.plugins).toEqual([
-      {
-        name: "barman-cloud.cloudnative-pg.io",
-        isWALArchiver: true,
-        parameters: { barmanObjectName: "db-backups", serverName: "db-v2" },
-      },
-    ])
-  })
-
-  test("PostgreSQL: turning off and on again keeps the archive's server name", () => {
-    const entry = {
-      name: "barman-cloud.cloudnative-pg.io",
-      isWALArchiver: true,
-      parameters: { barmanObjectName: "db-backups", serverName: "db-v2" },
-    }
-    const named = { ...pg, object: { ...pg.object, spec: { plugins: [entry] } } } as Database
-    const offSpec = edits(turnOffBackups(named)).db.spec
-    expect(offSpec.plugins).toEqual([{ ...entry, enabled: false }])
-    const off = {
-      ...named,
-      object: { ...named.object, spec: offSpec },
-      backups: { ...named.backups, store: store("db-backups", { retention: "7d", inUse: false }) },
-    } as Database
-    expect(edits(writeBackups(off, kept, true)).db.spec.plugins).toEqual([
-      { ...entry, enabled: true },
-    ])
-  })
-
-  test("MongoDB: the form reads and writes the scheduled task only, not an earlier one", () => {
-    const backup = {
-      enabled: true,
-      image: "pbm:1",
-      storages: {
-        backups: { type: "s3", s3: { bucket: "backups", prefix: "db", region: "us-east-1" } },
-      },
-      tasks: [
-        { name: "mine", storageName: "backups", retention: { type: "count", count: 2 } },
-        {
-          name: "scheduled",
-          schedule: "0 3 * * *",
-          storageName: "backups",
-          retention: { type: "count", count: 90, deleteFromStorage: true },
-        },
-      ],
-    }
-    const mongoOn = on(
-      "mongodb",
-      "perconaservermongodbs",
-      { backup },
-      {
-        store: store("backups", { retention: "2", region: "us-east-1" }),
-        schedules: [schedule("db/scheduled", "0 3 * * *")],
-      },
-    )
-    expect(currentTarget(mongoOn).keepDays).toBe(90)
-    const moved = edits(writeBackups(mongoOn, { ...currentTarget(mongoOn), bucket: "other" }, true))
-    const after = merged((mongoOn.object as { spec: unknown }).spec, moved.db.spec).backup
-    expect((after as typeof backup).tasks).toEqual(backup.tasks)
-  })
-
-  test("turning off and on again changes only whether a custom schedule is paused", () => {
-    const hourly = {
-      ...pg,
-      backups: { ...pg.backups, schedules: [schedule("db-scheduled", "0 0 * * * *")] },
-    } as Database
-    expect(edits(turnOffBackups(hourly))["db-scheduled"].spec).toEqual({ suspend: true })
-    const off = {
-      ...hourly,
-      backups: { ...hourly.backups, schedules: [schedule("db-scheduled", "0 0 * * * *", true)] },
-    } as Database
-    expect(edits(writeBackups(off, currentTarget(off), true))["db-scheduled"].spec).toEqual({
-      suspend: null,
-    })
-    const maria = on(
-      "mariadb",
-      "mariadbs",
-      {},
-      {
-        store: store("db-scheduled", { retention: "168h", region: "us-east-1" }),
-        schedules: [schedule("db-scheduled", "*/30 * * * *")],
-      },
-    )
-    expect(edits(turnOffBackups(maria))["db-scheduled"].spec).toEqual({
-      schedule: { suspend: true },
-    })
-  })
-
-  test("MongoDB: backups whose scheduled task is gone get the whole task again", () => {
-    const backup = {
-      enabled: true,
-      image: "pbm:1",
-      storages: { backups: { type: "s3", s3: { bucket: "backups", prefix: "db" } } },
-      tasks: [{ name: "mine" }],
-    }
-    const mongoOn = on(
-      "mongodb",
-      "perconaservermongodbs",
-      { backup },
-      { store: store("backups", { region: "us-east-1" }), schedules: [] },
-    )
-    const patch = edits(writeBackups(mongoOn, currentTarget(mongoOn), true)).db.spec
-    const after = merged((mongoOn.object as { spec: unknown }).spec, patch).backup as {
-      tasks: Record<string, unknown>[]
-    }
-    expect(after.tasks).toEqual([
-      { name: "mine" },
-      {
-        name: "scheduled",
-        enabled: true,
-        schedule: "0 3 * * *",
-        storageName: "backups",
-        type: "logical",
-        retention: { type: "count", count: 7, deleteFromStorage: true },
-      },
-    ])
-  })
-
-  test("MongoDB: weekly backups kept 365 days open in the form as 365 days", () => {
-    const fresh = on("mongodb", "perconaservermongodbs", {}, {})
-    const year = { ...kept, time: { ...DEFAULT_TIME, weekly: true }, keepDays: 365 }
-    const backup = edits(writeBackups(fresh, year, true)).db.spec.backup
-    const count = String(backup.tasks[0].retention.count)
-    const mongoOn = on(
-      "mongodb",
-      "perconaservermongodbs",
-      { backup },
-      {
-        store: store("backups", { retention: count, region: "us-east-1" }),
-        schedules: [schedule("db/scheduled", "0 3 * * 0")],
-      },
-    )
-    expect(currentTarget(mongoOn).keepDays).toBe(365)
-    expect(targetProblems(currentTarget(mongoOn), true)).toEqual([])
-    expect(edits(writeBackups(mongoOn, currentTarget(mongoOn), true))).not.toHaveProperty("db")
-  })
-
   test("the keys Secret exists when it is listed, though its values cannot be read", () => {
     const listed = (...names: string[]) =>
       objectList({
@@ -1447,174 +798,23 @@ describe("changing backups", () => {
     expect(backupKeys(pg, noRegion)).toEqual({ keysExist: true, regionSaved: false })
   })
 
-  test("MongoDB: an edit changes the storage and the task in place, and turning off keeps both", () => {
-    const backup = {
-      enabled: true,
-      image: "pbm:1",
-      storages: {
-        backups: { type: "s3", s3: { bucket: "backups", prefix: "db", region: "us-east-1" } },
-      },
-      tasks: [
-        {
-          name: "scheduled",
-          schedule: "0 3 * * 0",
-          retention: { type: "count", count: 90, deleteFromStorage: true },
-        },
-        { name: "mine" },
-      ],
-    }
-    const mongoOn = on(
-      "mongodb",
-      "perconaservermongodbs",
-      { backup },
-      {
-        store: store("backups", { retention: "7", region: "us-east-1" }),
-        schedules: [schedule("db/scheduled", "0 3 * * *")],
-      },
-    )
-    const live = (mongoOn.object as { spec: unknown }).spec
-    const edited = merged(
-      live,
-      edits(writeBackups(mongoOn, { ...kept, bucket: "other" }, true)).db.spec,
-    ).backup as typeof backup
-    expect(edited.storages.backups.s3).toEqual({ ...backup.storages.backups.s3, bucket: "other" })
-    expect(edited.tasks.map((task: { name: string }) => task.name)).toEqual(["scheduled", "mine"])
-    expect(merged(live, edits(turnOffBackups(mongoOn)).db.spec).backup).toEqual({
-      ...backup,
-      enabled: false,
+  test("the form goes to the server as typed; empty keys keep the Secret's", () => {
+    expect(backupsForm({ ...target, path: " /nightly/ " }, true)).toMatchObject({
+      endpoint: "http://s3.test:8333",
+      bucket: "backups",
+      path: "/nightly/",
+      keys: { type: "typed", accessKey: "id", secretKey: "secret" },
+      keepDays: target.keepDays,
     })
-  })
-
-  test("MySQL: an edit changes the BackupPolicy, and turning off only unnames it", () => {
-    const mysqlOn = on(
-      "mysql",
-      "mysqlclusters",
-      { backupPolicyName: "db-backups" },
-      {
-        store: store("db-backups", { destination: "s3://backups/moco/shop/db" }),
-        schedules: [schedule("db-backups", "0 3 * * *")],
-      },
-    )
-    const changed = edits(
-      writeBackups(mysqlOn, { ...kept, time: { ...DEFAULT_TIME, weekly: true } }, true),
-    )
-    expect(changed["db-backups"].spec.schedule).toBe("0 3 * * 0")
-    expect(changed).not.toHaveProperty("db")
-    const off = turnOffBackups(mysqlOn)
-    expect(edits(off).db.spec).toEqual({ backupPolicyName: null })
-    expect(off.filter((c) => c.op !== "edit")).toEqual([])
-    expect(Object.keys(edits(off))).toEqual(["db"])
-  })
-
-  test("MySQL: a schedule edit leaves the rest of a BackupPolicy as it is", () => {
-    const mysqlOn = on(
-      "mysql",
-      "mysqlclusters",
-      { backupPolicyName: "db-backups" },
-      {
-        store: store("db-backups", { destination: "s3://backups/moco/shop/db" }),
-        schedules: [schedule("db-backups", "0 3 * * *")],
-      },
-    )
-    const live = {
-      schedule: "0 3 * * *",
-      concurrencyPolicy: "Forbid",
-      jobConfig: { memory: "4Gi", cpu: "2", threads: 4, bucketConfig: { bucketName: "backups" } },
-    }
-    const patch = edits(
-      writeBackups(mysqlOn, { ...kept, time: { ...DEFAULT_TIME, weekly: true } }, true),
-    )["db-backups"]
-    expect(merged(live, patch.spec)).toEqual({ ...live, schedule: "0 3 * * 0" })
-  })
-
-  test("MySQL: setting up again reuses the kept BackupPolicy and updates it from the form", () => {
-    const mysqlOff = on(
-      "mysql",
-      "mysqlclusters",
-      {},
-      {
-        store: store("db-backups", { destination: "s3://backups/moco/shop/db", inUse: false }),
-        schedules: [schedule("db-backups", "0 3 * * *", true)],
-      },
-    )
-    expect(currentTarget(mysqlOff).time).toEqual(DEFAULT_TIME)
-    const changes = writeBackups(
-      mysqlOff,
-      { ...kept, time: { ...DEFAULT_TIME, weekly: true } },
-      true,
-    )
-    expect(changes.filter((c) => c.op === "create")).toEqual([])
-    const changed = edits(changes)
-    expect(changed["db-backups"].spec.schedule).toBe("0 3 * * 0")
-    expect(changed.db.spec.backupPolicyName).toBe("db-backups")
-  })
-
-  test("MariaDB: turning off pauses the scheduled Backup, and an edit resumes it", () => {
-    const mariaOn = on(
-      "mariadb",
-      "mariadbs",
-      {},
-      {
-        store: store("db-scheduled", { retention: "168h", region: "us-east-1" }),
-        schedules: [schedule("db-scheduled", "0 3 * * *")],
-      },
-    )
-    expect(edits(turnOffBackups(mariaOn))["db-scheduled"].spec).toEqual({
-      schedule: { suspend: true },
+    expect(backupsForm(kept, true).keys).toBeUndefined()
+    expect(backupsForm({ ...kept, destination: "r2" }, true).keys).toEqual({
+      type: "destination",
+      name: "r2",
     })
-    const paused = {
-      ...mariaOn,
-      backups: {
-        ...mariaOn.backups,
-        store: { ...mariaOn.backups.store, inUse: false },
-        schedules: [schedule("db-scheduled", "0 3 * * *", true)],
-      },
-    } as Database
-    const resumed = edits(writeBackups(paused, { ...kept, keepDays: 3 }, true))["db-scheduled"].spec
-    expect(resumed.schedule).toEqual({ suspend: null })
-    expect(resumed.maxRetention).toBe("72h")
   })
 })
 
 describe("backup fields that do not read", () => {
-  test("no backup change is written while the backup fields are unknown", () => {
-    const unknown = {
-      ...postgres,
-      object: { ...postgres.object, spec: { instances: 1, plugins: "oops" } },
-      backups: {
-        ...postgres.backups,
-        errors: [
-          {
-            code: 422,
-            reason: "Invalid",
-            message: "invalid",
-            details: {
-              kind: "Cluster",
-              name: "pg",
-              causes: [
-                { reason: "FieldValueInvalid", field: "spec.plugins", message: "invalid type" },
-              ],
-            },
-          },
-        ],
-      },
-    } as Database
-    expect(writeBackups(unknown, newBackupTarget())).toEqual([])
-    expect(turnOffBackups(unknown)).toEqual([])
-  })
-
-  test("a cluster whose plugins is null still gets the backup plugin", () => {
-    const odd = {
-      ...postgres,
-      object: { ...postgres.object, spec: { instances: 1, plugins: null } },
-    } as Database
-    const edit = writeBackups(odd, { ...target, path: "/shop/", region: "garage" }).find(
-      (c) => c.op === "edit",
-    )
-    if (edit?.op !== "edit") throw new Error("expected an edit")
-    expect(JSON.parse(edit.yaml).spec.plugins[0].name).toBe("barman-cloud.cloudnative-pg.io")
-  })
-
   test("a run that does not read does not stop a change to the backups", () => {
     const odd = {
       ...postgres,
@@ -1629,6 +829,5 @@ describe("backup fields that do not read", () => {
       },
     } as Database
     expect(backupFieldsUnknown(odd)).toBe(false)
-    expect(writeBackups(odd, newBackupTarget()).length).toBeGreaterThan(0)
   })
 })

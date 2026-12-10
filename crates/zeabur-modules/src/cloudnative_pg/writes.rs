@@ -1,0 +1,310 @@
+//! What Zeabur writes for a CloudNativePG `Cluster`: the Barman Cloud plugin's `ObjectStore`, the
+//! `ScheduledBackup`, a `Backup` now, and edits of the cluster's spec.
+
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
+
+use super::crd::{
+    Backup, BackupSpec, Compression, Configuration, LocalObjectReference, ObjectStore,
+    ObjectStoreSpec, PluginConfiguration, Resources, S3Credentials, ScheduledBackup,
+    ScheduledBackupSpec, SecretKeySelector, SidecarConfiguration,
+};
+use crate::database_backups::{Names, Target};
+use crate::merge_patch::{Json, Object, SizeEdit};
+
+/// The Barman Cloud plugin.
+pub const PLUGIN: &str = "barman-cloud.cloudnative-pg.io";
+
+/// Snappy is the fastest compression in the plugin's benchmark; gzip takes about 14 times as
+/// long. <https://github.com/cloudnative-pg/plugin-barman-cloud/blob/v0.15.1/web/docs/compression.md>
+const COMPRESSION: &str = "snappy";
+
+fn quantities(pairs: [(&str, &str); 2]) -> BTreeMap<String, String> {
+    pairs
+        .into_iter()
+        .map(|(k, v)| (k.to_owned(), v.to_owned()))
+        .collect()
+}
+
+/// Where the backups of the cluster `name` go. `region` names the keys Secret's `REGION`.
+///
+/// The sidecar in each instance runs the backups and the archive, so its CPU limit keeps a backup
+/// from taking the node's CPU.
+#[must_use]
+pub fn object_store(name: &str, target: &Target, region: bool) -> ObjectStore {
+    let names = Names::of(name);
+    let key = |key: &str| SecretKeySelector {
+        name: names.secret.clone(),
+        key: key.to_owned(),
+    };
+    let compression = || {
+        Some(Compression {
+            compression: Some(COMPRESSION.to_owned()),
+        })
+    };
+    ObjectStore::new(
+        &names.store,
+        ObjectStoreSpec {
+            configuration: Configuration {
+                destination_path: format!("s3://{}/{}", target.bucket.trim(), target.folder(name)),
+                endpoint_url: Some(target.endpoint.trim().to_owned()),
+                s3_credentials: Some(S3Credentials {
+                    access_key_id: Some(key("ACCESS_KEY_ID")),
+                    secret_access_key: Some(key("ACCESS_SECRET_KEY")),
+                    region: region.then(|| key("REGION")),
+                }),
+                wal: compression(),
+                data: compression(),
+            },
+            retention_policy: Some(format!("{}d", target.keep_days)),
+            instance_sidecar_configuration: Some(SidecarConfiguration {
+                resources: Some(Resources {
+                    requests: quantities([("cpu", "50m"), ("memory", "128Mi")]),
+                    limits: quantities([("cpu", "500m"), ("memory", "512Mi")]),
+                }),
+            }),
+        },
+    )
+}
+
+fn plugin() -> PluginConfiguration {
+    PluginConfiguration {
+        name: PLUGIN.to_owned(),
+    }
+}
+
+/// The schedule of the cluster `name`'s backups, paused when `suspend`.
+#[must_use]
+pub fn scheduled_backup(name: &str, target: &Target, suspend: bool) -> ScheduledBackup {
+    ScheduledBackup::new(
+        &Names::of(name).schedule,
+        ScheduledBackupSpec {
+            schedule: target.time.cron(true),
+            cluster: LocalObjectReference {
+                name: name.to_owned(),
+            },
+            suspend: suspend.then_some(true),
+            backup_owner_reference: Some("self".to_owned()),
+            method: Some("plugin".to_owned()),
+            plugin_configuration: Some(plugin()),
+        },
+    )
+}
+
+/// One backup of the cluster `cluster` now, named `name`.
+#[must_use]
+pub fn backup(cluster: &str, name: &str) -> Backup {
+    Backup::new(
+        name,
+        BackupSpec {
+            cluster: LocalObjectReference {
+                name: cluster.to_owned(),
+            },
+            method: Some("plugin".to_owned()),
+            plugin_configuration: Some(plugin()),
+        },
+    )
+}
+
+/// The fields of a `Cluster`'s spec Zeabur edits; the others stay as they are.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ClusterEdit {
+    /// How many instances it runs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub instances: Option<i64>,
+    /// What each instance asks for and may use.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resources: Option<Json>,
+    /// Each instance's volume.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub storage: Option<SizeEdit>,
+    /// The plugins.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plugins: Option<Vec<PluginEdit>>,
+    /// The other fields.
+    #[serde(flatten)]
+    pub rest: Object,
+}
+
+/// An entry of `plugins`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PluginEdit {
+    /// The plugin's name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// Whether it is on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub enabled: Option<bool>,
+    /// Whether it archives the write-ahead log.
+    #[serde(
+        default,
+        rename = "isWALArchiver",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub is_wal_archiver: Option<bool>,
+    /// Its settings.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parameters: Option<Object>,
+    /// The other fields.
+    #[serde(flatten)]
+    pub rest: Object,
+}
+
+/// The cluster archives to `store` through the Barman plugin.
+///
+/// The plugin entry keeps its other fields. Without `store`, the entry is disabled, not removed:
+/// its parameters, such as the archive's server name, are what restoring and turning backups on
+/// again read.
+pub fn with_plugin(spec: &mut ClusterEdit, store: Option<&str>) {
+    let mut plugins = spec.plugins.clone().unwrap_or_default();
+    let own = plugins
+        .iter()
+        .position(|p| p.name.as_deref() == Some(PLUGIN));
+    let entry = match (store, own.and_then(|i| plugins.get(i))) {
+        (Some(store), own) => {
+            let mut entry = own.cloned().unwrap_or_default();
+            entry.name = Some(PLUGIN.to_owned());
+            if entry.enabled.is_some() {
+                entry.enabled = Some(true);
+            }
+            entry.is_wal_archiver = Some(true);
+            entry.parameters.get_or_insert_default().insert(
+                "barmanObjectName".to_owned(),
+                Json::String(store.to_owned()),
+            );
+            entry
+        }
+        (None, Some(own)) => PluginEdit {
+            enabled: Some(false),
+            ..own.clone()
+        },
+        (None, None) => return,
+    };
+    match own.and_then(|i| plugins.get_mut(i)) {
+        Some(slot) => *slot = entry,
+        None => plugins.push(entry),
+    }
+    spec.plugins = Some(plugins);
+}
+
+/// The cluster with `members` instances, `resources` when given, and volumes of `storage`.
+pub fn reshape(spec: &mut ClusterEdit, members: i64, resources: Option<Json>, storage: &str) {
+    spec.instances = Some(members);
+    if resources.is_some() {
+        spec.resources = resources;
+    }
+    spec.storage.get_or_insert_default().size = Some(storage.to_owned());
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::{from_value, json, to_value};
+
+    use super::*;
+    use crate::database_backups::DEFAULT_TIME;
+
+    fn target() -> Target {
+        Target {
+            endpoint: "http://s3.test:8333".to_owned(),
+            bucket: "backups".to_owned(),
+            path: "/shop/".to_owned(),
+            region: "garage".to_owned(),
+            access_key: "id".to_owned(),
+            secret_key: "secret".to_owned(),
+            destination: None,
+            time: DEFAULT_TIME,
+            keep_days: 7,
+        }
+    }
+
+    #[test]
+    fn the_store_names_the_keys_and_compresses_with_snappy() {
+        let store = to_value(object_store("pg", &target(), true)).unwrap();
+        assert_eq!(store["metadata"]["name"], "pg-backups");
+        let spec = &store["spec"];
+        assert_eq!(spec["retentionPolicy"], "7d");
+        assert_eq!(
+            spec["configuration"]["destinationPath"],
+            "s3://backups/shop"
+        );
+        assert_eq!(
+            spec["configuration"]["s3Credentials"]["region"],
+            json!({"name": "pg-backups-s3", "key": "REGION"})
+        );
+        assert_eq!(spec["configuration"]["wal"]["compression"], "snappy");
+        assert_eq!(spec["configuration"]["data"]["compression"], "snappy");
+        let resources = &spec["instanceSidecarConfiguration"]["resources"];
+        assert_eq!(resources["limits"]["cpu"], "500m");
+        assert!(resources["requests"]["memory"].is_string());
+    }
+
+    #[test]
+    fn the_schedule_and_a_backup_go_through_the_plugin() {
+        let schedule = to_value(scheduled_backup("pg", &target(), false)).unwrap();
+        assert_eq!(schedule["spec"]["schedule"], "0 0 3 * * *");
+        assert_eq!(schedule["spec"]["method"], "plugin");
+        assert!(schedule["spec"].get("suspend").is_none());
+        let now = to_value(backup("pg", "pg-20261022-080910")).unwrap();
+        assert_eq!(
+            now,
+            json!({
+                "apiVersion": "postgresql.cnpg.io/v1",
+                "kind": "Backup",
+                "metadata": {"name": "pg-20261022-080910"},
+                "spec": {
+                    "cluster": {"name": "pg"},
+                    "method": "plugin",
+                    "pluginConfiguration": {"name": PLUGIN},
+                },
+            })
+        );
+    }
+
+    fn plugins(spec: &ClusterEdit) -> Json {
+        to_value(&spec.plugins).unwrap()
+    }
+
+    #[test]
+    fn backups_add_the_plugin_after_the_others() {
+        let mut spec: ClusterEdit =
+            from_value(json!({"instances": 1, "plugins": [{"name": "other"}]})).unwrap();
+        with_plugin(&mut spec, Some("pg-backups"));
+        assert_eq!(
+            plugins(&spec),
+            json!([
+                {"name": "other"},
+                {"name": PLUGIN, "isWALArchiver": true, "parameters": {"barmanObjectName": "pg-backups"}},
+            ])
+        );
+        let mut null: ClusterEdit = from_value(json!({"plugins": null})).unwrap();
+        with_plugin(&mut null, Some("pg-backups"));
+        assert_eq!(plugins(&null)[0]["name"], PLUGIN);
+    }
+
+    #[test]
+    fn turning_off_and_on_keeps_the_archive_server_name() {
+        let entry = json!({
+            "name": PLUGIN,
+            "isWALArchiver": true,
+            "parameters": {"barmanObjectName": "db-backups", "serverName": "db-v2"},
+        });
+        let mut spec: ClusterEdit = from_value(json!({"plugins": [entry]})).unwrap();
+        with_plugin(&mut spec, None);
+        let mut off = entry.clone();
+        off["enabled"] = json!(false);
+        assert_eq!(plugins(&spec), json!([off]));
+        with_plugin(&mut spec, Some("db-backups"));
+        let mut on = entry;
+        on["enabled"] = json!(true);
+        assert_eq!(plugins(&spec), json!([on]));
+    }
+
+    #[test]
+    fn turning_off_without_the_plugin_changes_nothing() {
+        let mut spec = ClusterEdit::default();
+        with_plugin(&mut spec, None);
+        assert_eq!(spec, ClusterEdit::default());
+    }
+}

@@ -98,6 +98,9 @@ pub struct ClaimMeta {
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ClaimSpec {
+    /// How it is mounted, such as `ReadWriteOnce`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub access_modes: Vec<String>,
     /// Its `StorageClass`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub storage_class_name: Option<String>,
@@ -201,6 +204,9 @@ pub struct BackupStatus {
 pub struct BackupPolicySpec {
     /// A cron expression.
     pub schedule: String,
+    /// What happens when a backup is due while one runs: `Forbid` skips it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub concurrency_policy: Option<String>,
     /// The backup Job's settings.
     pub job_config: JobConfig,
 }
@@ -209,11 +215,51 @@ pub struct BackupPolicySpec {
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct JobConfig {
+    /// The ServiceAccount the Job runs as.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub service_account_name: Option<String>,
     /// The bucket.
     pub bucket_config: BucketConfig,
     /// Where the Job's environment comes from; the first Secret holds the S3 keys.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub env_from: Vec<EnvFromSource>,
+    /// The threads the backup uses.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub threads: Option<i64>,
+    /// The CPU the Job asks for.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cpu: Option<String>,
+    /// The memory the Job asks for.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub memory: Option<String>,
+    /// The Job's scratch volume.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub work_volume: Option<WorkVolume>,
+}
+
+/// A backup Job's scratch volume.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+pub struct WorkVolume {
+    /// A claim that lives as long as the Job's pod.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ephemeral: Option<Ephemeral>,
+}
+
+/// An ephemeral volume.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct Ephemeral {
+    /// Its claim.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub volume_claim_template: Option<EphemeralClaim>,
+}
+
+/// An ephemeral volume's claim.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+pub struct EphemeralClaim {
+    /// Its spec.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spec: Option<ClaimSpec>,
 }
 
 /// The bucket of a backup Job.
@@ -229,6 +275,13 @@ pub struct BucketConfig {
         skip_serializing_if = "Option::is_none"
     )]
     pub endpoint_url: Option<String>,
+    /// Whether the bucket is in the path rather than the host name.
+    #[serde(
+        rename = "usePathStyle",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub use_path_style: Option<bool>,
 }
 
 /// A source of a backup Job's environment.

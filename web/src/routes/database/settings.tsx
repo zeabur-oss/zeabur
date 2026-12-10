@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from "react"
 
+import * as zeabur from "@/api/zeabur"
 import { PartNav } from "@/components/part-nav"
 import { CopyText } from "@/components/copy-text"
 import { AmountInput } from "@/components/amount-input"
@@ -7,7 +8,7 @@ import { FormField } from "@/components/form-field"
 import { ObjectYaml } from "@/components/store-detail"
 import { GateNote, GateTip, useGate } from "@/components/gate"
 import { kindWord, useGrowth } from "@/components/storage-class"
-import { usePlanner } from "@/components/plan/planner"
+import { useDraftPlanner } from "@/components/plan/planner"
 import { useT, type Translate } from "@/i18n"
 import { plainAmount } from "@/lib/quantity"
 import { aboveLimit, isAmount } from "@/lib/amount"
@@ -18,7 +19,7 @@ import {
   dragonflyLeastMemory,
   memberChoices,
   engineName,
-  reshapeDatabase,
+  shapeForm,
   resourcesOf,
   storageFixed,
   storageProblem,
@@ -119,7 +120,7 @@ const shapeKey = (d: Database) => `${d.members}/${d.storage}/${JSON.stringify(d.
 function Shape({ project, database }: { project: string; database: Database }) {
   const t = useT()
   const gate = useGate(project, "changeDatabases")
-  const planner = usePlanner(project)
+  const planner = useDraftPlanner(project)
   const asked = amountsOf(database)
   const [members, setMembers] = useState(database.members)
   const [amounts, setAmounts] = useState(asked)
@@ -138,14 +139,15 @@ function Shape({ project, database }: { project: string; database: Database }) {
   const review = () => {
     setTried(true)
     if (problem || Object.values(amountProblems).some(Boolean)) return
-    planner.plan({
-      title: t("db.reshape", database.name),
-      changes: reshapeDatabase(database, {
-        members,
-        resources: resized ? resourcesOf(amounts) : undefined,
-        storage,
-      }),
-    })
+    planner.ask(
+      zeabur.planDatabaseShape(
+        project,
+        database.engine,
+        database.name,
+        shapeForm({ members, resources: resized ? resourcesOf(amounts) : undefined, storage }),
+      ),
+      { title: t("db.reshape", database.name) },
+    )
   }
   const footer = (
     <div className="flex justify-end">

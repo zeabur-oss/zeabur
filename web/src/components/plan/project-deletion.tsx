@@ -16,7 +16,7 @@ import type { PlanAsk } from "@/components/plan/planner"
 import { Problem } from "@/components/problem"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import { useT, type Translate } from "@/i18n"
-import { backUpNow, backUpNowSummary, canBackUpNow } from "@/model/databases"
+import { backUpNowSummary, canBackUpNow } from "@/model/databases"
 import {
   backupFates,
   dataFate,
@@ -144,7 +144,6 @@ function Deletion({
   const t = useT()
   const backups = useBackups(project).data
   const databases = useQuery(databasesQuery(project)).data?.items ?? []
-  const now = new Date()
   const { staying } = backupFates(deletion.backups)
   const [failure, setFailure] = useState<unknown>(undefined)
   const backUpButton = (onClick: () => void) => (
@@ -153,15 +152,22 @@ function Deletion({
       {t("deletion.backUpFirst")}
     </Button>
   )
-  const backUp = (ask: PlanAsk) => backUpButton(() => reopen(ask))
   const databaseAction = (name: string, coverage: Coverage): ReactNode => {
     const database = databases.find((d) => d.name === name)
     if (recentBackup(lastOf(coverage)) || !database) return null
     if (!canBackUpNow(database.engine) || !database.backups.ready) return null
-    return backUp({
-      title: t("db.backup.planNow", database.name),
-      changes: backUpNow(database, now),
-      summary: backUpNowSummary(t, database),
+    return backUpButton(() => {
+      setFailure(undefined)
+      void zeabur
+        .planDatabaseBackupNow(project, database.engine, database.name)
+        .then(({ changes }) =>
+          reopen({
+            title: t("db.backup.planNow", database.name),
+            changes,
+            summary: backUpNowSummary(t, database),
+          }),
+        )
+        .catch(setFailure)
     })
   }
   const volumeAction = (claim: string, coverage: Coverage): ReactNode => {

@@ -1,15 +1,16 @@
 import { useState } from "react"
 
+import * as zeabur from "@/api/zeabur"
 import { AmountInput } from "@/components/amount-input"
 import { FormField } from "@/components/form-field"
 import { GateNote, GateTip, useGate } from "@/components/gate"
-import { usePlanner } from "@/components/plan/planner"
+import { useDraftPlanner } from "@/components/plan/planner"
 import { kindWord, useGrowth } from "@/components/storage-class"
 import { ObjectYaml } from "@/components/store-detail"
 import { useT } from "@/i18n"
 import { useQuantityFormat } from "@/lib/quantity"
 import { storageProblem } from "@/model/databases"
-import { growObjectStorage, storeAddress, type ObjectStorage } from "@/model/object-storage"
+import { storeAddress, type ObjectStorage } from "@/model/object-storage"
 import type { ServiceMode } from "@/routes/search"
 import { ModeSwitch } from "@/routes/service/views"
 import { Button } from "@zeabur-oss/design-system/components/button"
@@ -43,7 +44,7 @@ function Storage({ project, store }: { project: string; store: ObjectStorage }) 
   const t = useT()
   const { amount } = useQuantityFormat()
   const gate = useGate(project, "changeObjectStorage")
-  const planner = usePlanner(project)
+  const planner = useDraftPlanner(project)
   const [storage, setStorage] = useState(store.storage ?? "")
   const [tried, setTried] = useState(false)
   const { storageClass, fixed, description } = useGrowth(project, store.storageClass)
@@ -52,9 +53,8 @@ function Storage({ project, store }: { project: string; store: ObjectStorage }) 
   const review = () => {
     setTried(true)
     if (problem) return
-    planner.plan({
+    planner.ask(zeabur.planStoreStorage(project, store.name, { storage: storage.trim() }), {
       title: t("s3.grow", store.name),
-      changes: growObjectStorage(store, storage),
       summary: {
         lines: [
           t(

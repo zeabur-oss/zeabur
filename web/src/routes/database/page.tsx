@@ -16,6 +16,7 @@ import WarningIcon from "~icons/ph/warning"
 
 import type { Schemas } from "@/api/client"
 import { databasesQuery, objectQuery, objectsQuery, projectQuery } from "@/api/queries"
+import * as zeabur from "@/api/zeabur"
 import { Ago, More } from "@/components/bits"
 import { ConnectServices } from "@/components/connect"
 import { InstallAlert } from "@/components/install-alert"
@@ -36,7 +37,7 @@ import {
 import { Diagnoses } from "@/components/diagnoses"
 import { FormField, NumberInput } from "@/components/form-field"
 import { GatedMenuItem, GateTip, useGate } from "@/components/gate"
-import { usePlanner } from "@/components/plan/planner"
+import { useDraftPlanner, usePlanner } from "@/components/plan/planner"
 import { useNow } from "@/lib/page-visible"
 import { Column } from "@/components/page"
 import { Problem } from "@/components/problem"
@@ -49,8 +50,7 @@ import { openDatabaseShell } from "@/lib/dock"
 import type { Icon } from "@/lib/icon"
 import { workloadsOf } from "@/model/database-parts"
 import {
-  addPerThreadCaches,
-  backUpNow,
+  backupsForm,
   backupsOn,
   canBackUpNow,
   connectionUri,
@@ -63,9 +63,7 @@ import {
   currentTarget,
   ownBackups,
   regionInSecret,
-  turnOffBackups,
   turnOffSummary,
-  writeBackups,
   backupKeys,
   daysOf,
   engineName,
@@ -80,7 +78,6 @@ import {
   rseqNote,
   isStalled,
   lastRun,
-  removeBackup,
   removeBackupSummary,
   newBackupTarget,
   amountsOf,
@@ -366,7 +363,7 @@ function ExportItem({ project, database }: { project: string; database: Database
 
 function BackUpNow({ project, database }: { project: string; database: Database }) {
   const t = useT()
-  const planner = usePlanner(project)
+  const planner = useDraftPlanner(project)
   const gate = useGate(project, "backUpDatabases")
   const starting = !database.backups.ready
   const reason = database.backups.archiveFailure
@@ -376,9 +373,8 @@ function BackUpNow({ project, database }: { project: string; database: Database 
       : undefined
   if (!canBackUpNow(database.engine)) return null
   const plan = () =>
-    planner.plan({
+    planner.ask(zeabur.planDatabaseBackupNow(project, database.engine, database.name), {
       title: t("db.backup.planNow", database.name),
-      changes: backUpNow(database, new Date()),
       summary: backUpNowSummary(t, database),
     })
   return (
@@ -597,7 +593,7 @@ function Cautions({ project, database }: { project: string; database: Database }
 function RseqNote({ project, database }: { project: string; database: Database }) {
   const t = useT()
   const gate = useGate(project, "changeDatabases")
-  const planner = usePlanner(project)
+  const planner = useDraftPlanner(project)
   const note = rseqNote(database)
   if (!note) return null
   if (note === "set")
@@ -618,9 +614,8 @@ function RseqNote({ project, database }: { project: string; database: Database }
               variant="outline"
               size="sm"
               onClick={() =>
-                planner.plan({
+                planner.ask(zeabur.planPerThreadCaches(project, database.engine, database.name), {
                   title: t("db.rseq.plan", database.name),
-                  changes: addPerThreadCaches(database),
                   summary: {
                     lines: [t("db.rseq.said", database.name)],
                     action: t("db.rseq.fix"),
@@ -815,14 +810,13 @@ function useRetention(database: Database) {
 function Target({ project, database }: { project: string; database: Database }) {
   const t = useT()
   const [editing, setEditing] = useState(false)
-  const planner = usePlanner(project)
+  const planner = useDraftPlanner(project)
   const gate = useGate(project, "changeDatabases")
   const store = database.backups.store
   if (!store) return null
   const turnOff = () =>
-    planner.plan({
+    planner.ask(zeabur.planStopDatabaseBackups(project, database.engine, database.name), {
       title: t("db.backup.planOff", database.name),
-      changes: turnOffBackups(database),
       summary: turnOffSummary(t, database),
     })
   return (
@@ -922,7 +916,7 @@ function KeysFrom({ project, secret }: { project: string; secret: string }) {
 /** The database's state and its own backups, as a volume's card shows its own. */
 function Runs({ project, database }: { project: string; database: Database }) {
   const t = useT()
-  const planner = usePlanner(project)
+  const planner = useDraftPlanner(project)
   const gate = useGate(project, "backUpDatabases")
   const now = useNow(60_000)
   const coverage = useBackups(project).data?.coverage.find(
@@ -951,11 +945,18 @@ function Runs({ project, database }: { project: string; database: Database }) {
                 variant="outline"
                 size="sm"
                 onClick={() =>
-                  planner.plan({
-                    title: t("db.backup.removeTitle", r.name),
-                    changes: removeBackup(r),
-                    summary: removeBackupSummary(t, r),
-                  })
+                  planner.ask(
+                    zeabur.planRemoveDatabaseBackup(
+                      project,
+                      database.engine,
+                      database.name,
+                      r.name,
+                    ),
+                    {
+                      title: t("db.backup.removeTitle", r.name),
+                      summary: removeBackupSummary(t, r),
+                    },
+                  )
                 }
               >
                 {t("db.backup.remove")}
@@ -1010,7 +1011,7 @@ function BackupForm({
     ownBackups(database) ? currentTarget(database) : newBackupTarget(),
   )
   const [tried, setTried] = useState(false)
-  const planner = usePlanner(project, onCancel)
+  const planner = useDraftPlanner(project, onCancel)
   const gate = useGate(project, "changeDatabases")
   const secret = backupNames(database.name).secret
   const saved = useQuery({
@@ -1028,12 +1029,19 @@ function BackupForm({
   const review = () => {
     setTried(true)
     if (problems.length > 0) return
-    planner.plan({
-      title: t(backupsOn(database) ? "db.backup.planEdit" : "db.backup.plan", database.name),
-      changes: writeBackups(database, target, keysExist, regionSaved),
-      summary: backupsSummary(t, database, target, keysExist),
-      notes: backupsNotes(t, database, target),
-    })
+    planner.ask(
+      zeabur.planDatabaseBackups(
+        project,
+        database.engine,
+        database.name,
+        backupsForm(target, keysExist),
+      ),
+      {
+        title: t(backupsOn(database) ? "db.backup.planEdit" : "db.backup.plan", database.name),
+        summary: backupsSummary(t, database, target, keysExist),
+        notes: backupsNotes(t, database, target),
+      },
+    )
   }
   const set = (patch: Partial<BackupTarget>) => setTarget((v) => ({ ...v, ...patch }))
   const error = (problem: (typeof problems)[number]) =>

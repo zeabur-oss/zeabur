@@ -28,6 +28,7 @@
 //! [psmdb-backups]: https://docs.percona.com/percona-operator-for-mongodb/backups.html
 
 pub mod crd;
+pub mod writes;
 
 #[expect(
     clippy::disallowed_types,

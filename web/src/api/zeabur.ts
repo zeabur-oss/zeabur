@@ -6481,6 +6481,32 @@ export type Database = {
 }
 
 /**
+ * Backups of a database to an S3 bucket, on a schedule.
+ */
+export type DatabaseBackupsForm = {
+  /** The bucket. */
+  bucket: string
+  /** The bucket's endpoint: an `http` or `https` URL. */
+  endpoint: string
+  /**
+   * How many days of backups to keep.
+   * @minimum 1
+   * @maximum 365
+   */
+  keepDays: number
+  keys?: BackupKeys | null
+  /**
+   * The folder in the bucket; the database's name when empty. MySQL ignores it: MOCO writes to
+   * `moco/<namespace>/<name>`.
+   */
+  path?: string
+  /** The bucket's region; `us-east-1` when empty, or the region the keys Secret holds. */
+  region?: string
+  /** When the backups run. */
+  time: BackupTime
+}
+
+/**
  * A database's name, as the label zeabur.com/database of its objects carries it.
  * @maxLength 30
  * @pattern ^[a-z]([-a-z0-9]*[a-z0-9])?$
@@ -6505,6 +6531,40 @@ export type DatabaseOperator = {
    * restore or export them.
    */
   unmanaged?: boolean
+}
+
+/**
+ * The most each member may use.
+ */
+export type MemberResourcesLimits = { [key: string]: string }
+
+/**
+ * What each member reserves.
+ */
+export type MemberResourcesRequests = { [key: string]: string }
+
+/**
+ * A member's CPU and memory, by resource (`cpu`, `memory`); one left out is not set.
+ */
+export type MemberResources = {
+  /** The most each member may use. */
+  limits?: MemberResourcesLimits
+  /** What each member reserves. */
+  requests?: MemberResourcesRequests
+}
+
+/**
+ * The members of a database, what each asks for, and its storage.
+ */
+export type DatabaseShapeForm = {
+  /**
+   * How many members it runs.
+   * @minimum 1
+   */
+  members: number
+  resources?: MemberResources | null
+  /** Each member's storage, a quantity such as `10Gi`; it only grows. Dragonfly keeps its own. */
+  storage: string
 }
 
 /**
@@ -9130,6 +9190,14 @@ export type NetworkPolicyReachability = {
   projectPolicy: boolean
   /** Every service, in the order given. */
   services: NetworkPolicyService[]
+}
+
+/**
+ * A new bucket of a store.
+ */
+export type NewBucketForm = {
+  /** The bucket's S3 name. */
+  bucket: string
 }
 
 /**
@@ -12268,6 +12336,14 @@ export type StoreFencePlan = {
 }
 
 /**
+ * The size of a store's disks.
+ */
+export type StoreStorageForm = {
+  /** Each volume server's disk, a quantity such as `20Gi`; it only grows. */
+  storage: string
+}
+
+/**
  * A Plan, reduced to what an upgrade overview needs.
  */
 export type SystemUpgradeControllerPlan = {
@@ -14953,6 +15029,100 @@ export const getProjectDatabases = async (
   })
 }
 
+export const getPlanDatabaseBackupNowUrl = (project: ProjectName, engine: string, name: string) => {
+  return `/api/v1/projects/${encodeURIComponent(String(project))}/databases/${encodeURIComponent(String(engine))}/${encodeURIComponent(String(name))}/backups/now/plan`
+}
+
+/**
+ * @summary The change that backs the database up once now, to where its backups go, read as the person.
+ */
+export const planDatabaseBackupNow = async (
+  project: ProjectName,
+  engine: string,
+  name: string,
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<Draft> => {
+  return zeaburFetch<Draft>(getPlanDatabaseBackupNowUrl(project, engine, name), {
+    ...options,
+    method: "POST",
+  })
+}
+
+export const getPlanDatabaseBackupsUrl = (project: ProjectName, engine: string, name: string) => {
+  return `/api/v1/projects/${encodeURIComponent(String(project))}/databases/${encodeURIComponent(String(engine))}/${encodeURIComponent(String(name))}/backups/plan`
+}
+
+/**
+ * @summary The changes that back the database of `form` up as it says, read as the person: the keys
+Secret, where the backups go, the schedule, and the database edited to use them.
+ */
+export const planDatabaseBackups = async (
+  project: ProjectName,
+  engine: string,
+  name: string,
+  databaseBackupsForm: DatabaseBackupsForm,
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<Draft> => {
+  return zeaburFetch<Draft>(getPlanDatabaseBackupsUrl(project, engine, name), {
+    ...options,
+    method: "POST",
+    headers: getHeaders({ "Content-Type": "application/json" }, options?.headers),
+    body: JSON.stringify(databaseBackupsForm),
+  })
+}
+
+export const getPlanStopDatabaseBackupsUrl = (
+  project: ProjectName,
+  engine: string,
+  name: string,
+) => {
+  return `/api/v1/projects/${encodeURIComponent(String(project))}/databases/${encodeURIComponent(String(engine))}/${encodeURIComponent(String(name))}/backups/stop/plan`
+}
+
+/**
+ * @summary The changes that turn the database's backups off, read as the person. Where the operator can
+pause, the schedule pauses: CloudNativePG's plugin entry is disabled and its schedule paused,
+MariaDB's schedule paused. MongoDB keeps its storage and tasks for turning backups on again.
+MOCO deletes the backup CronJob once the cluster names no policy; the policy stays.
+ */
+export const planStopDatabaseBackups = async (
+  project: ProjectName,
+  engine: string,
+  name: string,
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<Draft> => {
+  return zeaburFetch<Draft>(getPlanStopDatabaseBackupsUrl(project, engine, name), {
+    ...options,
+    method: "POST",
+  })
+}
+
+export const getPlanRemoveDatabaseBackupUrl = (
+  project: ProjectName,
+  engine: string,
+  name: string,
+  backup: string,
+) => {
+  return `/api/v1/projects/${encodeURIComponent(String(project))}/databases/${encodeURIComponent(String(engine))}/${encodeURIComponent(String(name))}/backups/${encodeURIComponent(String(backup))}/remove/plan`
+}
+
+/**
+ * @summary The delete of the CloudNativePG `Backup` `backup` of the database, which frees it for the next
+backup.
+ */
+export const planRemoveDatabaseBackup = async (
+  project: ProjectName,
+  engine: string,
+  name: string,
+  backup: string,
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<Draft> => {
+  return zeaburFetch<Draft>(getPlanRemoveDatabaseBackupUrl(project, engine, name, backup), {
+    ...options,
+    method: "POST",
+  })
+}
+
 export const getExportDatabaseUrl = (project: ProjectName, engine: string, name: string) => {
   return `/api/v1/projects/${encodeURIComponent(String(project))}/databases/${encodeURIComponent(String(engine))}/${encodeURIComponent(String(name))}/export`
 }
@@ -14969,6 +15139,49 @@ export const exportDatabase = async (
   return zeaburFetch<Blob>(getExportDatabaseUrl(project, engine, name), {
     ...options,
     method: "GET",
+  })
+}
+
+export const getPlanPerThreadCachesUrl = (project: ProjectName, engine: string, name: string) => {
+  return `/api/v1/projects/${encodeURIComponent(String(project))}/databases/${encodeURIComponent(String(engine))}/${encodeURIComponent(String(name))}/per-thread-caches/plan`
+}
+
+/**
+ * @summary The edit that gives each replica set of a MongoDB 8 per-thread caches, read as the person;
+none for an earlier MongoDB or one that has them.
+ */
+export const planPerThreadCaches = async (
+  project: ProjectName,
+  engine: string,
+  name: string,
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<Draft> => {
+  return zeaburFetch<Draft>(getPlanPerThreadCachesUrl(project, engine, name), {
+    ...options,
+    method: "POST",
+  })
+}
+
+export const getPlanDatabaseShapeUrl = (project: ProjectName, engine: string, name: string) => {
+  return `/api/v1/projects/${encodeURIComponent(String(project))}/databases/${encodeURIComponent(String(engine))}/${encodeURIComponent(String(name))}/shape/plan`
+}
+
+/**
+ * @summary The edit that gives the database of `form` its members, their resources and storage, read as
+the person. A Dragonfly's storage stays: the operator keeps its claim template.
+ */
+export const planDatabaseShape = async (
+  project: ProjectName,
+  engine: string,
+  name: string,
+  databaseShapeForm: DatabaseShapeForm,
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<Draft> => {
+  return zeaburFetch<Draft>(getPlanDatabaseShapeUrl(project, engine, name), {
+    ...options,
+    method: "POST",
+    headers: getHeaders({ "Content-Type": "application/json" }, options?.headers),
+    body: JSON.stringify(databaseShapeForm),
   })
 }
 
@@ -15385,6 +15598,47 @@ export const getProjectObjectStorage = async (
   })
 }
 
+export const getPlanNewBucketUrl = (project: ProjectName, store: string) => {
+  return `/api/v1/projects/${encodeURIComponent(String(project))}/object-storage/${encodeURIComponent(String(store))}/buckets/plan`
+}
+
+/**
+ * @summary The `create` of the bucket of `form` in the store `store`, which the store's user reads and
+writes. Nothing is written.
+ */
+export const planNewBucket = async (
+  project: ProjectName,
+  store: string,
+  newBucketForm: NewBucketForm,
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<Draft> => {
+  return zeaburFetch<Draft>(getPlanNewBucketUrl(project, store), {
+    ...options,
+    method: "POST",
+    headers: getHeaders({ "Content-Type": "application/json" }, options?.headers),
+    body: JSON.stringify(newBucketForm),
+  })
+}
+
+export const getPlanDeleteBucketUrl = (project: ProjectName, store: string, bucket: string) => {
+  return `/api/v1/projects/${encodeURIComponent(String(project))}/object-storage/${encodeURIComponent(String(store))}/buckets/${encodeURIComponent(String(bucket))}/delete/plan`
+}
+
+/**
+ * @summary The delete of the bucket `bucket` of the store `store`, with its contents. Nothing is written.
+ */
+export const planDeleteBucket = async (
+  project: ProjectName,
+  store: string,
+  bucket: string,
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<Draft> => {
+  return zeaburFetch<Draft>(getPlanDeleteBucketUrl(project, store, bucket), {
+    ...options,
+    method: "POST",
+  })
+}
+
 export const getMakeBucketFolderUrl = (project: ProjectName, store: string, bucket: string) => {
   return `/api/v1/projects/${encodeURIComponent(String(project))}/object-storage/${encodeURIComponent(String(store))}/buckets/${encodeURIComponent(String(bucket))}/folders`
 }
@@ -15652,6 +15906,29 @@ export const countBucketObjects = async (
   return zeaburFetch<BucketCount>(getCountBucketObjectsUrl(project, store, bucket, params), {
     ...options,
     method: "GET",
+  })
+}
+
+export const getPlanStoreStorageUrl = (project: ProjectName, store: string) => {
+  return `/api/v1/projects/${encodeURIComponent(String(project))}/object-storage/${encodeURIComponent(String(store))}/storage/plan`
+}
+
+/**
+ * @summary The edit that grows the volume servers' disks of the store `store` to the size of `form`, and
+the volumes to fill them, read as the person; the operator grows each claim in place. Nothing
+is written.
+ */
+export const planStoreStorage = async (
+  project: ProjectName,
+  store: string,
+  storeStorageForm: StoreStorageForm,
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<Draft> => {
+  return zeaburFetch<Draft>(getPlanStoreStorageUrl(project, store), {
+    ...options,
+    method: "POST",
+    headers: getHeaders({ "Content-Type": "application/json" }, options?.headers),
+    body: JSON.stringify(storeStorageForm),
   })
 }
 

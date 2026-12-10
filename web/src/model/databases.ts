@@ -29,15 +29,9 @@ import { parseQuantity } from "@/lib/amount"
 import { getExportDatabaseUrl } from "@/api/zeabur"
 import { inputProblem, type AppTemplate } from "@/model/app-templates"
 import type { Translate } from "@/i18n"
-import {
-  type BackupTime,
-  backupCron,
-  backupTimeOf,
-  DEFAULT_TIME,
-  timeWords,
-} from "@/lib/backup-time"
+import { type BackupTime, backupTimeOf, DEFAULT_TIME, timeWords } from "@/lib/backup-time"
 import { fits, textProblem } from "@/model/rules"
-import { AWS_KEYS, keysSecret, needsKeys, type S3Target } from "@/model/s3-destinations"
+import { AWS_KEYS, needsKeys, type S3Target } from "@/model/s3-destinations"
 import type { Event } from "@/model/service"
 import { unreadAsWhole } from "@/lib/status"
 
@@ -202,26 +196,6 @@ export function dragonflyLeastMemory(limits: Resources["limits"]): string {
   return `${Math.max(1, Math.ceil(cpu)) * 320}Mi`
 }
 
-const DRAGONFLY_OWN = ["--proactor_threads=", "--maxmemory=", "--version_check="]
-
-/** `args` with the flags Zeabur sets from the size replaced and the others kept. */
-function withDragonflyArgs(args: unknown, limits: Resources["limits"]): string[] {
-  return [
-    ...((args as string[] | undefined) ?? []).filter(
-      (arg) => !DRAGONFLY_OWN.some((own) => arg.startsWith(own)),
-    ),
-    ...dragonflyArgs(limits),
-  ]
-}
-
-/** JSON with object keys in order: the API may return them in another. */
-const sorted = (value: unknown): string =>
-  JSON.stringify(value, (_, v: unknown) =>
-    v && typeof v === "object" && !Array.isArray(v)
-      ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => a.localeCompare(b)))
-      : v,
-  )
-
 export interface NewDatabase {
   engine: Engine
   name: string
@@ -279,10 +253,6 @@ export function rseqNote(database: Database): "set" | "missing" | undefined {
   const replsets = (spec.replsets as Manifest[] | undefined) ?? []
   return replsets.every(hasPerThreadCaches) ? "set" : "missing"
 }
-
-/** The edit that gives an existing MongoDB 8 per-thread caches. */
-export const addPerThreadCaches = (database: Database): Change[] =>
-  editObject(database, (spec) => perThreadCaches(spec, database.version ?? database.image))
 
 /** Defaults for the form: one member on a single node, else three. The disk is the template's. */
 const defaults: Record<Engine, { name: string; quorum: boolean }> = {
@@ -665,8 +635,6 @@ export const backupNames = (name: string) => ({
 const folder = (target: BackupTarget, name: string) =>
   target.path.trim().replace(/^\/+|\/+$/g, "") || name
 
-const PLUGIN = "barman-cloud.cloudnative-pg.io"
-
 /** The bucket and folder of `s3://bucket/folder`. */
 export function splitDestination(destination: string | null | undefined) {
   const [bucket = "", ...rest] = (destination ?? "").replace(/^s3:\/\//, "").split("/")
@@ -685,73 +653,6 @@ export const jobAccount = (name: string): Change =>
 /** What MOCO's backup and restore Jobs ask for. The upstream default, 4 CPUs and 4 GiB, leaves
  * the Jobs Pending on a small node. */
 export const MOCO_JOB_RESOURCES = { threads: 2, cpu: "500m", memory: "1Gi" } as const
-
-/** MOCO's backup and restore Jobs: the bucket, the keys from `secretName` as AWS variables, and a
- * scratch volume as big as the data. They run as the ServiceAccount `account`.
- * https://cybozu-go.github.io/moco/backup.html */
-function mocoJobConfig(
-  database: Pick<Database, "storage" | "storageClass">,
-  bucket: string,
-  endpoint: string | null | undefined,
-  secretName: string,
-  account: string,
-) {
-  return {
-    serviceAccountName: account,
-    bucketConfig: {
-      bucketName: bucket,
-      ...(endpoint ? { endpointURL: endpoint } : {}),
-      usePathStyle: true,
-    },
-    envFrom: [{ secretRef: { name: secretName } }],
-    ...MOCO_JOB_RESOURCES,
-    workVolume: {
-      ephemeral: {
-        volumeClaimTemplate: {
-          spec: claimSpec(database.storage ?? "10Gi", database.storageClass ?? undefined),
-        },
-      },
-    },
-  }
-}
-
-/** mariadb-operator's S3 storage: the endpoint without its scheme, TLS from it. */
-function mariaStorage(
-  bucket: string,
-  prefix: string,
-  endpoint: string,
-  region: string,
-  secretName: string,
-) {
-  return {
-    s3: {
-      bucket,
-      prefix,
-      endpoint: endpoint.replace(/^https?:\/\//, "").replace(/\/+$/, ""),
-      region: region || "us-east-1",
-      accessKeyIdSecretKeyRef: { name: secretName, key: "AWS_ACCESS_KEY_ID" },
-      secretAccessKeySecretKeyRef: { name: secretName, key: "AWS_SECRET_ACCESS_KEY" },
-      tls: { enabled: endpoint.startsWith("https://") },
-    },
-  }
-}
-
-const TEMPLATE_LABEL = "templates.zeabur.com/template"
-
-/** The labels of a MariaDB Backup's Pods: `app.kubernetes.io/component: backup`, and the template
- * label of the database's Pods, so that a catalogue template's NetworkPolicies let them reach the
- * database and the backup store. */
-function mariaBackupPods(database: Database) {
-  const spec = (database.object as { spec?: { podMetadata?: { labels?: Record<string, string> } } })
-    .spec
-  const template = spec?.podMetadata?.labels?.[TEMPLATE_LABEL]
-  return {
-    labels: {
-      "app.kubernetes.io/component": "backup",
-      ...(template ? { [TEMPLATE_LABEL]: template } : {}),
-    },
-  }
-}
 
 /** The engines Zeabur backs up to S3. */
 export type BackupEngine = Exclude<Engine, "dragonfly">
@@ -874,16 +775,6 @@ const keepsKeys = (target: BackupTarget, keysExist: boolean) =>
   target.accessKey.trim() === "" &&
   target.secretKey.trim() === ""
 
-interface Writing {
-  database: Database
-  target: BackupTarget
-  /** What the objects say now, when they exist. */
-  current?: BackupTarget
-  keysExist: boolean
-  /** The kept keys Secret holds the region. Backups set up by v0.1.1 without a region have none. */
-  regionSaved: boolean
-}
-
 /** The keys Secret, by its `keys`, holds the region. */
 const holdsRegion = (database: Database, keys: string[]) => {
   const key = SECRET_KEYS[backupEngine(database)].region
@@ -907,232 +798,6 @@ export function backupKeys(
   return { keysExist, regionSaved: keysExist }
 }
 
-/** The region key and value the keys Secret gets, unless a kept Secret keeps its own. */
-function regionEntry(database: Database, target: BackupTarget, keysExist: boolean) {
-  const key = SECRET_KEYS[backupEngine(database)].region
-  const region = target.region.trim()
-  if (!key || (keysExist && regionInSecret(database.engine) && region === "")) return {}
-  return { [key]: region || "us-east-1" }
-}
-
-/** The Secret's writes: none when it stays, else typed keys, or the keys of a destination. Where
- * the Secret holds the region, an empty region keeps the one it has. */
-function keyWrites({ database, target, keysExist }: Writing): Change[] {
-  const name = backupNames(database.name).secret
-  const { region: _, ...keys } = SECRET_KEYS[backupEngine(database)]
-  const more: Record<string, string> = regionEntry(database, target, keysExist)
-  if (!keysExist || target.destination !== undefined) return [keysSecret(name, target, keys, more)]
-  const typed = keepsKeys(target, keysExist)
-    ? {}
-    : {
-        [keys.accessKeyId]: target.accessKey.trim(),
-        [keys.secretAccessKey]: target.secretKey.trim(),
-      }
-  const set = { ...typed, ...(regionInSecret(database.engine) ? more : {}) }
-  const changes = Object.entries(set).map(([key, value]) => ({ op: "set", key, value }))
-  return changes.length > 0 ? [{ op: "data", kind: "Secret", name, changes }] : []
-}
-
-const isMap = (value: unknown): value is Manifest =>
-  value !== null && typeof value === "object" && !Array.isArray(value)
-
-/** What `after` changes in `before`, as a JSON merge patch (RFC 7386): the changed fields, maps
- * field by field, and a removed field as null. Empty when nothing changes. */
-function mergePatch(after: Manifest, before: Manifest): Manifest {
-  const patch: Manifest = {}
-  for (const key of new Set([...Object.keys(before), ...Object.keys(after)])) {
-    const [a, b] = [after[key], before[key]]
-    if (a === undefined) patch[key] = null
-    else if (isMap(a) && isMap(b)) {
-      const inner = mergePatch(a, b)
-      if (Object.keys(inner).length > 0) patch[key] = inner
-    } else if (sorted(a) !== sorted(b)) patch[key] = a
-  }
-  return patch
-}
-
-/** `live` with what changes from `before` to `after`, so that what the form does not set stays;
- * `after` itself when there is no `live`. */
-function patched(live: unknown, after: Manifest, before: Manifest = {}): Manifest {
-  if (!isMap(live)) return structuredClone(after)
-  const merged = structuredClone(live)
-  const apply = (target: Manifest, patch: Manifest) => {
-    for (const [key, value] of Object.entries(patch)) {
-      const at = target[key]
-      if (value === null) delete target[key]
-      else if (isMap(value) && isMap(at)) apply(at, value)
-      else target[key] = structuredClone(value)
-    }
-  }
-  apply(merged, mergePatch(after, before))
-  return merged
-}
-
-/** An edit that merges `spec` into the object's spec; the rest of the object stays. */
-function specEdit(
-  address: Omit<ObjectAddress, "name">,
-  kind: string,
-  name: string,
-  spec: Manifest,
-): Change[] {
-  if (Object.keys(spec).length === 0) return []
-  const { group, version, resource } = address
-  const apiVersion = group ? `${group}/${version}` : version
-  const yaml = JSON.stringify({ apiVersion, kind, metadata: { name }, spec })
-  return [{ op: "edit", resource: { group, version, resource }, name, yaml, specOnly: true }]
-}
-
-/** `after`, of the plural `resource`, created, or, when the object exists as the form last wrote
- * it, `before`, edited where the form changes it. */
-function write(database: Database, resource: string, after: Manifest, before?: Manifest): Change[] {
-  if (!before) return [create(labelled(database.name, after))]
-  const name = String((after.metadata as Manifest).name)
-  const spec = mergePatch(after.spec as Manifest, before.spec as Manifest)
-  const [group = "", version = ""] = String(after.apiVersion).split("/")
-  return specEdit({ group, version, resource }, String(after.kind), name, spec)
-}
-
-/** The database's object edited by `change`, if that changes it: the one way Zeabur edits a
- * database's object, as a merge patch with a null for each field `change` removes. */
-function editObject(database: Database, change: (spec: Manifest) => void): Change[] {
-  const before = ((database.object as { spec?: Manifest }).spec ?? {}) as Manifest
-  const after = structuredClone(before)
-  change(after)
-  const spec = mergePatch(after, before)
-  return specEdit(databaseAddress(database), database.kind, database.name, spec)
-}
-
-/** What the Barman Cloud sidecar in each PostgreSQL Pod asks for. It runs the backups and the WAL
- * archiving, so the CPU limit keeps a backup from taking the node's CPU. Snappy is the fastest
- * compression in the plugin's benchmark; gzip takes about 14 times as long.
- * https://github.com/cloudnative-pg/plugin-barman-cloud/blob/v0.15.1/web/docs/compression.md */
-const BARMAN_SIDECAR_RESOURCES = {
-  requests: { cpu: "50m", memory: "128Mi" },
-  limits: { cpu: "500m", memory: "512Mi" },
-}
-const BARMAN_COMPRESSION = "snappy"
-
-function postgresStore(database: Database, target: BackupTarget, region: boolean): Manifest {
-  const names = backupNames(database.name)
-  const key = (key: string) => ({ name: names.secret, key })
-  return {
-    apiVersion: "barmancloud.cnpg.io/v1",
-    kind: "ObjectStore",
-    metadata: { name: names.store },
-    spec: {
-      retentionPolicy: `${target.keepDays}d`,
-      configuration: {
-        destinationPath: `s3://${target.bucket.trim()}/${folder(target, database.name)}`,
-        endpointURL: target.endpoint.trim(),
-        s3Credentials: {
-          accessKeyId: key("ACCESS_KEY_ID"),
-          secretAccessKey: key("ACCESS_SECRET_KEY"),
-          ...(region ? { region: key("REGION") } : {}),
-        },
-        wal: { compression: BARMAN_COMPRESSION },
-        data: { compression: BARMAN_COMPRESSION },
-      },
-      instanceSidecarConfiguration: { resources: BARMAN_SIDECAR_RESOURCES },
-    },
-  }
-}
-
-function postgresSchedule(database: Database, target: BackupTarget, suspend: boolean): Manifest {
-  return {
-    apiVersion: "postgresql.cnpg.io/v1",
-    kind: "ScheduledBackup",
-    metadata: { name: backupNames(database.name).schedule },
-    spec: {
-      schedule: backupCron(target.time, true),
-      backupOwnerReference: "self",
-      cluster: { name: database.name },
-      method: "plugin",
-      pluginConfiguration: { name: PLUGIN },
-      ...(suspend ? { suspend: true } : {}),
-    },
-  }
-}
-
-const paused = (database: Database) => ownSchedule(database)?.paused === true
-const scheduled = (database: Database) => ownSchedule(database) !== undefined
-
-/** The cluster's plugin entries; none when it has none, and nothing when `plugins` is not a list,
- * which is a gap the writers do not edit over. */
-const pluginList = (spec: Manifest): Manifest[] | undefined =>
-  spec.plugins === undefined || spec.plugins === null
-    ? []
-    : Array.isArray(spec.plugins)
-      ? (spec.plugins as Manifest[])
-      : undefined
-
-/** The cluster archives WAL to `store` through the Barman plugin, the plugin entry keeping its
- * other fields. Without `store`, the entry is disabled, not removed: its parameters, such as the
- * archive's server name, are what restoring and turning backups on again read. */
-function withPlugin(spec: Manifest, store?: string) {
-  const plugins = pluginList(spec)
-  if (!plugins) return
-  const own = plugins.find((p) => p.name === PLUGIN)
-  const entry = store
-    ? {
-        ...own,
-        name: PLUGIN,
-        ...(own && "enabled" in own ? { enabled: true } : {}),
-        isWALArchiver: true,
-        parameters: { ...(own?.parameters as Manifest | undefined), barmanObjectName: store },
-      }
-    : own && { ...own, enabled: false }
-  if (!entry) return
-  spec.plugins = own ? plugins.map((p) => (p === own ? entry : p)) : [...plugins, entry]
-}
-
-function postgresBackups(w: Writing): Change[] {
-  const { database, target, current, keysExist, regionSaved } = w
-  // The ObjectStore names REGION only when the Secret will hold it.
-  const region = regionSaved || Object.keys(regionEntry(database, target, keysExist)).length > 0
-  return [
-    ...keyWrites(w),
-    ...write(
-      database,
-      "objectstores",
-      postgresStore(database, target, region),
-      current && postgresStore(database, current, regionSaved),
-    ),
-    ...editObject(database, (spec) => withPlugin(spec, backupNames(database.name).store)),
-    ...write(
-      database,
-      "scheduledbackups",
-      postgresSchedule(database, target, false),
-      current && scheduled(database)
-        ? postgresSchedule(database, current, paused(database))
-        : undefined,
-    ),
-  ]
-}
-
-const mongoStorage = (database: Database, target: BackupTarget): Manifest => ({
-  type: "s3",
-  s3: {
-    bucket: target.bucket.trim(),
-    prefix: folder(target, database.name),
-    endpointUrl: target.endpoint.trim(),
-    region: target.region.trim() || "us-east-1",
-    credentialsSecret: backupNames(database.name).secret,
-    forcePathStyle: true,
-  },
-})
-
-function mongoTask(target: BackupTarget): Manifest {
-  const runs = target.time.weekly ? Math.ceil(target.keepDays / 7) : target.keepDays
-  return {
-    name: "scheduled",
-    enabled: true,
-    schedule: backupCron(target.time),
-    storageName: "backups",
-    type: "logical",
-    retention: { type: "count", count: runs, deleteFromStorage: true },
-  }
-}
-
 /** The task Zeabur schedules MongoDB's backups with. */
 const scheduledTask = (backup: Manifest | undefined) =>
   ((backup?.tasks as Manifest[] | undefined) ?? []).find((t) => t.name === "scheduled")
@@ -1140,178 +805,27 @@ const scheduledTask = (backup: Manifest | undefined) =>
 const mongoBackup = (database: Database) =>
   (database.object as { spec?: { backup?: Manifest } }).spec?.backup
 
-function mongoBackups(w: Writing): Change[] {
-  const { database, target, current } = w
-  return [
-    ...keyWrites(w),
-    ...editObject(database, (spec) => {
-      const backup = (spec.backup ?? {}) as Manifest
-      const storages = (backup.storages ?? {}) as Manifest
-      const tasks = (backup.tasks as Manifest[] | undefined) ?? []
-      const own = scheduledTask(backup)
-      const task = patched(own, mongoTask(target), current && mongoTask(current))
-      spec.backup = {
-        ...backup,
-        enabled: true,
-        image: backup.image ?? PBM_IMAGE,
-        storages: {
-          ...storages,
-          backups: patched(
-            storages.backups,
-            mongoStorage(database, target),
-            current && mongoStorage(database, current),
-          ),
-        },
-        tasks: own ? tasks.map((t) => (t === own ? task : t)) : [...tasks, task],
-      }
-    }),
-  ]
+/** The keys the form sends: a destination's, typed ones, or none to keep the keys Secret's. */
+function formKeys(target: BackupTarget, keysExist: boolean): Schemas.BackupKeys | undefined {
+  if (target.destination !== undefined) return { type: "destination", name: target.destination }
+  if (keepsKeys(target, keysExist)) return undefined
+  return { type: "typed", accessKey: target.accessKey.trim(), secretKey: target.secretKey.trim() }
 }
 
-function mysqlPolicy(database: Database, target: BackupTarget): Manifest {
-  const names = backupNames(database.name)
-  return {
-    apiVersion: "moco.cybozu.com/v1beta2",
-    kind: "BackupPolicy",
-    metadata: { name: names.store },
-    spec: {
-      schedule: backupCron(target.time),
-      concurrencyPolicy: "Forbid",
-      jobConfig: mocoJobConfig(
-        database,
-        target.bucket.trim(),
-        target.endpoint.trim(),
-        names.secret,
-        names.account,
-      ),
-    },
-  }
-}
-
-function mysqlBackups(w: Writing): Change[] {
-  const { database, target, current } = w
-  const names = backupNames(database.name)
-  return [
-    ...(current ? [] : madeFor(database.name, [jobAccount(names.account)])),
-    ...keyWrites(w),
-    ...write(
-      database,
-      "backuppolicies",
-      mysqlPolicy(database, target),
-      current && mysqlPolicy(database, current),
-    ),
-    ...editObject(database, (spec) => {
-      spec.backupPolicyName = names.store
-    }),
-  ]
-}
-
-function mariaBackup(database: Database, target: BackupTarget, suspend: boolean): Manifest {
-  const names = backupNames(database.name)
-  return {
-    apiVersion: "k8s.mariadb.com/v1alpha1",
-    kind: "Backup",
-    metadata: { name: names.schedule },
-    spec: {
-      mariaDbRef: { name: database.name },
-      schedule: { cron: backupCron(target.time), ...(suspend ? { suspend: true } : {}) },
-      maxRetention: `${target.keepDays * 24}h`,
-      compression: "gzip",
-      storage: mariaStorage(
-        target.bucket.trim(),
-        folder(target, database.name),
-        target.endpoint.trim(),
-        target.region.trim(),
-        names.secret,
-      ),
-      podMetadata: mariaBackupPods(database),
-      podSecurityContext: restrictedPod(999),
-      securityContext: restricted,
-    },
-  }
-}
-
-function mariaBackups(w: Writing): Change[] {
-  const { database, target, current } = w
-  return [
-    ...keyWrites(w),
-    ...write(
-      database,
-      "backups",
-      mariaBackup(database, target, false),
-      current && mariaBackup(database, current, paused(database)),
-    ),
-  ]
-}
-
-const BACKUPS: Record<BackupEngine, (w: Writing) => Change[]> = {
-  postgresql: postgresBackups,
-  mongodb: mongoBackups,
-  mysql: mysqlBackups,
-  mariadb: mariaBackups,
-}
-
-/**
- * The writes that back a database up as `target` says: the keys as a Secret, where backups go,
- * the schedule, and the database edited to use them (`object` is the database as written,
- * `Database.object`). Zeabur edits what it set up before only where it changes: backups that
- * are on, or were turned off. `keysExist` says the keys Secret exists. `regionSaved` says it
- * holds the region.
- */
-export function writeBackups(
-  database: Database,
+/** The form that backs the database up as `target` says. `keysExist` says the keys Secret
+ * exists, so empty keys keep its keys. */
+export const backupsForm = (
   target: BackupTarget,
   keysExist = false,
-  regionSaved = keysExist,
-): Change[] {
-  if (backupFieldsUnknown(database)) return []
-  const current = ownBackups(database) ? currentTarget(database) : undefined
-  return madeFor(
-    database.name,
-    BACKUPS[backupEngine(database)]({ database, target, current, keysExist, regionSaved }),
-  )
-}
-
-const TURN_OFF: Record<BackupEngine, (database: Database, current: BackupTarget) => Change[]> = {
-  postgresql: (database, current) => [
-    ...editObject(database, (spec) => withPlugin(spec)),
-    ...(scheduled(database)
-      ? write(
-          database,
-          "scheduledbackups",
-          postgresSchedule(database, current, true),
-          postgresSchedule(database, current, paused(database)),
-        )
-      : []),
-  ],
-  mongodb: (database) =>
-    editObject(database, (spec) => {
-      const backup = (spec.backup as Manifest | undefined) ?? {}
-      spec.backup = { ...backup, enabled: false }
-    }),
-  // MOCO deletes the backup CronJob once the cluster names no policy; the policy stays.
-  mysql: (database) =>
-    editObject(database, (spec) => {
-      delete spec.backupPolicyName
-    }),
-  mariadb: (database, current) =>
-    write(
-      database,
-      "backups",
-      mariaBackup(database, current, true),
-      mariaBackup(database, current, paused(database)),
-    ),
-}
-
-/** Turns backups off: the schedule goes and the database stops using the backup target. The keys
- * Secret and the backups in the bucket stay, and so do the objects that a restore reads.
- * Where the operator can pause, the object pauses instead of going. CloudNativePG's plugin entry
- * is disabled and its schedule paused. MariaDB's schedule is paused. MongoDB's storage and tasks
- * stay, with the schedule and retention for turning backups on again. MOCO's BackupPolicy stays. */
-export const turnOffBackups = (database: Database): Change[] =>
-  backupFieldsUnknown(database)
-    ? []
-    : TURN_OFF[backupEngine(database)](database, currentTarget(database))
+): Schemas.DatabaseBackupsForm => ({
+  endpoint: target.endpoint.trim(),
+  bucket: target.bucket.trim(),
+  path: target.path.trim(),
+  region: target.region.trim(),
+  keys: formKeys(target, keysExist),
+  time: target.time,
+  keepDays: target.keepDays,
+})
 
 /** Engines whose database restarts once its backups are turned on or off: a sidecar or new
  * arguments. */
@@ -1347,7 +861,7 @@ function keysLine(t: Translate, database: Database, target: BackupTarget, keysEx
   return keepsKeys(target, keysExist) ? [] : [t("db.backup.saidNewKeys", secret)]
 }
 
-/** What `writeBackups` does, in the form's words. */
+/** What `backupsForm` does, in the form's words. */
 export function backupsSummary(
   t: Translate,
   database: Database,
@@ -1369,7 +883,7 @@ export function backupsSummary(
   }
 }
 
-/** What `writeBackups` costs that its lines do not say. */
+/** What `backupsForm` costs that its lines do not say. */
 export function backupsNotes(t: Translate, database: Database, target: BackupTarget) {
   const current = ownBackups(database) ? currentTarget(database) : undefined
   if (!current || !moves(database, target, current)) return []
@@ -1379,7 +893,7 @@ export function backupsNotes(t: Translate, database: Database, target: BackupTar
   ]
 }
 
-/** What `turnOffBackups` does, in the form's words. */
+/** What turning backups off does, in the form's words. */
 export function turnOffSummary(t: Translate, database: Database) {
   const current = currentTarget(database)
   return {
@@ -1394,7 +908,7 @@ export function turnOffSummary(t: Translate, database: Database) {
   }
 }
 
-/** What `backUpNow` does, in the form's words. */
+/** What a backup now does, in the form's words. */
 export function backUpNowSummary(t: Translate, database: Database) {
   const destination = database.backups.store?.destination
   return {
@@ -1407,75 +921,9 @@ export function backUpNowSummary(t: Translate, database: Database) {
   }
 }
 
-/** A name for an on-demand backup: the database's, and the time to the second. */
-export function backupName(database: string, now: Date) {
-  const stamp = now
-    .toISOString()
-    .replace(/[-:]/g, "")
-    .replace(/\.\d+Z$/, "")
-    .replace("T", "-")
-    .toLowerCase()
-  return `${database}-${stamp}`
-}
-
 /** Engines that take a backup on demand: MOCO only backs up on its schedule. */
 export const canBackUpNow = (engine: Engine) =>
   engine === "postgresql" || engine === "mongodb" || engine === "mariadb"
-
-/** One backup, now, to where the database's backups go. */
-export function backUpNow(database: Database, now: Date): Change[] {
-  const name = backupName(database.name, now)
-  const store = database.backups.store
-  if (database.engine === "postgresql")
-    return madeFor(database.name, [
-      create({
-        apiVersion: "postgresql.cnpg.io/v1",
-        kind: "Backup",
-        metadata: { name },
-        spec: {
-          cluster: { name: database.name },
-          method: "plugin",
-          pluginConfiguration: { name: PLUGIN },
-        },
-      }),
-    ])
-  if (database.engine === "mariadb") {
-    const { bucket, folder: prefix } = splitDestination(store?.destination)
-    return madeFor(database.name, [
-      create({
-        apiVersion: "k8s.mariadb.com/v1alpha1",
-        kind: "Backup",
-        metadata: { name },
-        spec: {
-          mariaDbRef: { name: database.name },
-          compression: "gzip",
-          storage: mariaStorage(
-            bucket,
-            prefix,
-            store?.endpoint ?? "",
-            store?.region ?? "",
-            store?.secretName ?? backupNames(database.name).secret,
-          ),
-          podMetadata: mariaBackupPods(database),
-          podSecurityContext: restrictedPod(999),
-          securityContext: restricted,
-        },
-      }),
-    ])
-  }
-  return madeFor(database.name, [
-    create({
-      apiVersion: "psmdb.percona.com/v1",
-      kind: "PerconaServerMongoDBBackup",
-      metadata: { name },
-      spec: {
-        clusterName: database.name,
-        storageName: store?.name ?? "backups",
-        type: "logical",
-      },
-    }),
-  ])
-}
 
 /** A PostgreSQL backup still running after this long is shown as stalled. */
 const STALLED_AFTER_MS = 60 * 60 * 1000
@@ -1488,18 +936,7 @@ export const isStalled = (database: Database, run: Schemas.BackupRun, now: numbe
   !!run.startedAt &&
   now - Date.parse(run.startedAt) > STALLED_AFTER_MS
 
-/** Remove one backup record, which frees the cluster for the next backup. */
-export function removeBackup(run: Schemas.BackupRun): Change[] {
-  return [
-    {
-      op: "delete",
-      resource: { group: "postgresql.cnpg.io", version: "v1", resource: "backups" },
-      name: run.name,
-    },
-  ]
-}
-
-/** What `removeBackup` does, in the form's words. */
+/** What removing a backup record does, in the form's words. */
 export function removeBackupSummary(t: Translate, run: Schemas.BackupRun) {
   return {
     lines: [t("db.backup.saidRemove", run.name)],
@@ -1777,108 +1214,12 @@ export function storageProblem(current: string | null | undefined, next: string)
  * a StatefulSet's claim template, which Kubernetes does not change. */
 export const storageFixed = (engine: Engine) => engine === "dragonfly"
 
-/** Patch `container` in `containers` by name, adding it when absent. */
-function withContainer(containers: Manifest[] | undefined, name: string, patch: Manifest) {
-  const list = containers ?? []
-  return list.some((c) => c.name === name)
-    ? list.map((c) => (c.name === name ? { ...c, ...patch } : c))
-    : [...list, { name, ...patch }]
-}
-
-interface Reshaping {
-  spec: Manifest
-  members: number
-  resources?: Resources
-  storage: string
-  database: Database
-}
-
-const field = (spec: Manifest, key: string) => (spec[key] as Manifest | undefined) ?? {}
-
-function reshapeMongodb({ spec, members, resources, storage, database }: Reshaping) {
-  const [first = {}, ...rest] = (spec.replsets as Manifest[] | undefined) ?? []
-  const volume = field(first, "volumeSpec")
-  const claim = field(volume, "persistentVolumeClaim")
-  spec.replsets = [
-    {
-      ...first,
-      size: members,
-      ...(resources ? { resources } : {}),
-      volumeSpec: { ...volume, persistentVolumeClaim: withStorage(claim, storage) },
-    },
-    ...rest,
-  ]
-  if (storage !== database.storage) spec.enableVolumeExpansion = true
-  const { replsetSize: _, ...flags } = field(spec, "unsafeFlags")
-  const kept = members < 3 ? { ...flags, replsetSize: true } : flags
-  if (Object.keys(kept).length > 0) spec.unsafeFlags = kept
-  else delete spec.unsafeFlags
-}
-
-function reshapeMysql({ spec, members, resources, storage }: Reshaping) {
-  spec.replicas = members
-  const template = field(spec, "podTemplate")
-  const pod = field(template, "spec")
-  if (resources) {
-    const containers = withContainer(pod.containers as Manifest[] | undefined, "mysqld", {
-      resources,
-    })
-    spec.podTemplate = { ...template, spec: { ...pod, containers } }
-  }
-  const templates = (spec.volumeClaimTemplates as Manifest[] | undefined) ?? []
-  spec.volumeClaimTemplates = templates.map((t) =>
-    field(t, "metadata").name === "mysql-data"
-      ? { ...t, spec: withStorage(field(t, "spec"), storage) }
-      : t,
-  )
-}
-
-const RESHAPE: Record<Engine, (shaping: Reshaping) => void> = {
-  postgresql: ({ spec, members, resources, storage }) => {
-    spec.instances = members
-    if (resources) spec.resources = resources
-    spec.storage = { ...field(spec, "storage"), size: storage }
-  },
-  mongodb: reshapeMongodb,
-  mysql: reshapeMysql,
-  mariadb: ({ spec, members, resources, storage }) => {
-    spec.replicas = members
-    if (members > 1) spec.replication = { ...field(spec, "replication"), enabled: true }
-    if (resources) spec.resources = resources
-    spec.storage = { ...field(spec, "storage"), size: storage }
-  },
-  dragonfly: ({ spec, members, resources }) => {
-    spec.replicas = members
-    if (resources) {
-      spec.resources = resources
-      spec.args = withDragonflyArgs(spec.args, resources.limits)
-    }
-  },
-}
-
-/** The edit that gives the database `shape`: instances, the size of each, and its storage. A
- * MongoDB volume grows only with `enableVolumeExpansion`, and fewer than three members needs
- * `unsafeFlags.replsetSize`; a MariaDB of more than one member replicates.
- * https://docs.percona.com/percona-operator-for-mongodb/scaling.html */
-export const reshapeDatabase = (database: Database, shape: DatabaseShape): Change[] =>
-  editObject(database, (spec) =>
-    RESHAPE[database.engine]({
-      spec,
-      members: shape.members,
-      resources: shape.resources && structuredClone(shape.resources),
-      storage: shape.storage.trim(),
-      database,
-    }),
-  )
-
-/** A claim spec asking for `storage`. */
-function withStorage(claim: Manifest, storage: string): Manifest {
-  const asked = (claim.resources as Manifest | undefined) ?? {}
-  return {
-    ...claim,
-    resources: { ...asked, requests: { ...(asked.requests as Manifest | undefined), storage } },
-  }
-}
+/** The form that gives the database `shape`: instances, the size of each, and its storage. */
+export const shapeForm = (shape: DatabaseShape): Schemas.DatabaseShapeForm => ({
+  members: shape.members,
+  resources: shape.resources,
+  storage: shape.storage.trim(),
+})
 
 /** Deleting the database: its object, with what it owns and what Zeabur made for it, which the
  * plan lists. Backups already in object storage stay. */

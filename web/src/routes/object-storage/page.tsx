@@ -16,13 +16,14 @@ import TrashIcon from "~icons/ph/trash"
 import WarningIcon from "~icons/ph/warning"
 
 import { objectStorageQuery } from "@/api/queries"
+import * as zeabur from "@/api/zeabur"
 import { ConnectServices } from "@/components/connect"
 import { CopyText } from "@/components/copy-text"
 import { FormField, NameField } from "@/components/form-field"
 import { GateTip, useGate } from "@/components/gate"
 import { ObjectStorageState } from "@/components/object-storage"
 import { PlanDrawer, ReviewFooter, ReviewForm } from "@/components/plan/plan-drawer"
-import { usePlanner, usePlanStep } from "@/components/plan/planner"
+import { useDraftPlanner, usePlanner, usePlanStep } from "@/components/plan/planner"
 import { Column } from "@/components/page"
 import { Problem } from "@/components/problem"
 import { RefusedKinds, Unusable } from "@/components/refused"
@@ -43,9 +44,7 @@ import { dbWord } from "@/model/databases"
 import {
   bucketProblem,
   connectable,
-  createBucket,
   createKey,
-  deleteBucket,
   deleteObjectStorage,
   keyGrants,
   keyProblem,
@@ -359,13 +358,12 @@ function Buckets({
 }) {
   const t = useT()
   const gate = useGate(project, "changeObjectStorage")
-  const planner = usePlanner(project)
+  const planner = useDraftPlanner(project)
   const { memory } = useQuantityFormat()
   const [adding, setAdding] = useState(false)
   const remove = (bucket: Bucket) =>
-    planner.plan({
+    planner.ask(zeabur.planDeleteBucket(project, store.name, bucket.s3Name), {
       title: t("s3.deleteBucket", bucket.s3Name),
-      changes: deleteBucket(bucket),
       notes:
         bucket.deletesContents == null
           ? []
@@ -454,6 +452,7 @@ function NewBucketDrawer({
   const t = useT()
   const [name, setName] = useState("")
   const [tried, setTried] = useState(false)
+  const [failure, setFailure] = useState<unknown>(undefined)
   const step = usePlanStep(project, onClose)
   const problem = bucketProblem(
     name,
@@ -462,10 +461,11 @@ function NewBucketDrawer({
   const review = () => {
     setTried(true)
     if (problem) return
-    step.plan({
-      title: t("s3.planBucket", name, store.name),
-      changes: createBucket(store.name, name),
-    })
+    setFailure(undefined)
+    void zeabur
+      .planNewBucket(project, store.name, { bucket: name })
+      .then(({ changes }) => step.plan({ title: t("s3.planBucket", name, store.name), changes }))
+      .catch(setFailure)
   }
   return (
     <PlanDrawer
@@ -482,6 +482,7 @@ function NewBucketDrawer({
           value={name}
           onChange={setName}
         />
+        {failure ? <Problem error={failure} /> : null}
       </ReviewForm>
     </PlanDrawer>
   )

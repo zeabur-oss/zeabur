@@ -18,6 +18,7 @@
 //! [kstatus-generic]: https://github.com/kubernetes-sigs/cli-utils/blob/v0.37.2/pkg/kstatus/status/generic.go
 
 pub mod crd;
+pub mod writes;
 
 use std::collections::BTreeMap;
 
