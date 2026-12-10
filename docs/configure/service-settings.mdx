@@ -55,13 +55,7 @@ If the busiest replica uses more than the reserved CPU or memory, a warning appe
 
 ![Compute resources in service settings, showing the replica count, reserved and maximum CPU and memory, and the largest node's resources below](../images/shots/service-compute.avif)
 
-The **Size** you choose when creating a service from an image or Git sets the initial values for these fields:
-
-| Size | CPU reserved | Memory reserved | Memory maximum |
-| --- | --- | --- | --- |
-| Small | 0.1 cores | 128 MiB | 256 MiB |
-| Medium | 0.25 cores | 256 MiB | 512 MiB |
-| Large | 0.5 cores | 512 MiB | 1 GiB |
+A service created from an image or Git starts by reserving 0.02 cores and 128 MiB of memory, with a memory maximum of 256 MiB. Once it has run for a while, set these fields from its real use.
 
 </Step>
 <Step>
