@@ -79,12 +79,6 @@ export function ProjectSettings({ namespace }: { namespace: Schemas.ProjectNames
     ?.networkPolicy
   const backups = useQuery({ ...backupsQuery(project), enabled: namespace.adopted }).data?.cluster
   const parts = projectPartsOf(namespace, { network: !!reach, backups: !!backups })
-  const shown = (part: ProjectPart) => parts.includes(part)
-  const part = (id: ProjectPart, children: ReactNode) => (
-    <Part id={id} label={t(`projectPart.${id}`)} description={t(`projectPart.${id}.about`)}>
-      {children}
-    </Part>
-  )
   return (
     <div className="flex flex-col gap-8 lg:flex-row lg:items-start lg:gap-10">
       {parts.length > 1 ? (
@@ -96,16 +90,47 @@ export function ProjectSettings({ namespace }: { namespace: Schemas.ProjectNames
         />
       ) : null}
       <div className="flex min-w-0 flex-1 flex-col gap-12">
-        {part("project", <ProjectDetails namespace={namespace} />)}
-        {shown("builds") ? part("builds", <BuildLimits namespace={namespace} />) : null}
-        {shown("connections") ? part("connections", <NetworkSettings project={project} />) : null}
-        {backups ? part("backups", <ClusterBackups coverage={backups} />) : null}
-        {shown("notifications") ? part("notifications", <Notifications project={project} />) : null}
-        {shown("services") ? part("services", <ServicesPart project={project} />) : null}
-        {shown("danger") ? part("danger", <DangerZone project={project} />) : null}
+        {parts.map((id) => (
+          <Part
+            key={id}
+            id={id}
+            label={t(`projectPart.${id}`)}
+            description={t(`projectPart.${id}.about`)}
+          >
+            <PartBody id={id} namespace={namespace} backups={backups} />
+          </Part>
+        ))}
       </div>
     </div>
   )
+}
+
+function PartBody({
+  id,
+  namespace,
+  backups,
+}: {
+  id: ProjectPart
+  namespace: Schemas.ProjectNamespace
+  backups?: ClusterCoverage
+}) {
+  const project = namespace.name
+  switch (id) {
+    case "project":
+      return <ProjectDetails namespace={namespace} />
+    case "builds":
+      return <BuildLimits namespace={namespace} />
+    case "connections":
+      return <NetworkSettings project={project} />
+    case "backups":
+      return backups ? <ClusterBackups coverage={backups} /> : null
+    case "notifications":
+      return <Notifications project={project} />
+    case "services":
+      return <ServicesPart project={project} />
+    case "danger":
+      return <DangerZone project={project} />
+  }
 }
 
 /** The project's details and who may use it, then the Kubernetes namespace behind it. */
