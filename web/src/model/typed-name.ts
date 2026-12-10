@@ -3,6 +3,20 @@ import type { Schemas } from "@/api/client"
 
 type Change = Schemas.Change
 
+/** The object a change deletes, by name: a `delete`, or a form the server opens into one. */
+function deletedName(change: Change): string | undefined {
+  switch (change.op) {
+    case "delete":
+      return change.name
+    case "disallowNamespace":
+      return change.policy
+    case "stopVolumeBackups":
+      return `${change.claim}-backup`
+    default:
+      return undefined
+  }
+}
+
 /** The name a person types to confirm a plan that deletes something: the project's when it
  * deletes `project`, else the first object it deletes; `undefined` when there is none. */
 export function typedName(changes: readonly Change[], project?: string): string | undefined {
@@ -12,7 +26,8 @@ export function typedName(changes: readonly Change[], project?: string): string 
       project !== undefined
     )
       return project
-    if (change.op === "delete") return change.name
+    const name = deletedName(change)
+    if (name !== undefined) return name
   }
   return undefined
 }
