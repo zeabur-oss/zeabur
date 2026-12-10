@@ -368,8 +368,7 @@ fn running(detection: &Detection, facts: &ClusterFacts) -> Vec<String> {
     found
 }
 
-/// The API schema of [`zeabur_catalog_engine::install::Unsupported`]: what a component uses that
-/// Zeabur cannot install yet.
+/// What a component uses that Zeabur cannot install yet.
 #[derive(ToSchema)]
 #[schema(as = Unsupported)]
 #[serde(rename_all = "camelCase")]

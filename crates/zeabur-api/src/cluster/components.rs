@@ -487,8 +487,8 @@ pub struct ComponentPlan {
     /// Every step and check is ready.
     pub done: bool,
 }
-/// The schema of [`zeabur_catalog_engine::inputs::Settings`]: what a person sets for one
-/// component.
+/// What a person sets for one component: the person's layer of each release, and the value of
+/// each Secret key.
 #[derive(ToSchema)]
 #[schema(as = Settings)]
 #[serde(rename_all = "camelCase")]
@@ -498,13 +498,15 @@ struct SettingsSchema {
     /// that helm-controller merges over the catalog's; for an inline release, the value of each
     /// input by name. A release given here replaces the layer on the cluster; a release left out
     /// keeps it.
+    #[serde(default)]
     #[schema(value_type = BTreeMap<String, Object>)]
     releases: (),
     /// The value of each Secret key, by `namespace/name/key`. An empty text is no value.
+    #[serde(default)]
     secrets: BTreeMap<String, String>,
 }
 
-/// The schema of [`InputState`]: where the value of a Secret key comes from.
+/// Where the value of a Secret key comes from.
 #[derive(ToSchema)]
 #[schema(as = InputState)]
 #[serde(rename_all = "camelCase")]

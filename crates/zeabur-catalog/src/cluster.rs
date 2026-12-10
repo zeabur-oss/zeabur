@@ -69,20 +69,20 @@ impl PersonCluster<'_> {
         let name = object.metadata.name.as_deref().ok_or_else(|| {
             ClusterError::Decode(format!("{} has no metadata.name", resource.kind))
         })?;
-        let body = WriteBody::ApplyAs {
-            field_manager,
-            object: serde_json::to_value(object)
-                .map_err(|e| ClusterError::Decode(e.to_string()))?,
-            force,
+        let namespace = object.metadata.namespace.as_deref();
+        let object =
+            serde_json::to_value(object).map_err(|e| ClusterError::Decode(e.to_string()))?;
+        // Zeabur's client applies as `zeabur` by default.
+        let body = if field_manager == FIELD_MANAGER && !force {
+            WriteBody::Apply(object)
+        } else {
+            WriteBody::ApplyAs {
+                field_manager,
+                object,
+                force,
+            }
         };
-        self.send(
-            resource,
-            object.metadata.namespace.as_deref(),
-            name,
-            body,
-            dry_run,
-        )
-        .await
+        self.send(resource, namespace, name, body, dry_run).await
     }
 }
 

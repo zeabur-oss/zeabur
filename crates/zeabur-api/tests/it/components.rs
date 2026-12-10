@@ -17,6 +17,7 @@
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeMap;
     use std::sync::Arc;
 
     use axum::Router;
@@ -277,9 +278,93 @@ mod tests {
                     false,
                 ),
             ],
-            dynamic: vec![serde_json::from_value(config_crd(true)).unwrap()],
+            dynamic: [
+                config_crd(true),
+                json!({
+                    "apiVersion": "helm.cattle.io/v1", "kind": "HelmChart",
+                    "metadata": {"name": "traefik", "namespace": "kube-system"},
+                    "spec": {"chart": "traefik"},
+                }),
+                json!({
+                    "apiVersion": "networking.k8s.io/v1", "kind": "IngressClass",
+                    "metadata": {"name": "traefik"},
+                    "spec": {"controller": "traefik.io/ingress-controller"},
+                }),
+            ]
+            .into_iter()
+            .map(|o| serde_json::from_value(o).unwrap())
+            .collect(),
             ..State::default()
         })
+    }
+
+    /// A CRD the cluster has. These helpers set both what Zeabur's cluster page reads, its
+    /// facts, and the objects the catalog engine reads.
+    fn has_crd(cluster: &MemoryCluster, name: &str) {
+        cluster.update(|s| {
+            s.facts.crds.insert(name.to_owned());
+        });
+        if dynamic(cluster, "CustomResourceDefinition", name).is_none() {
+            put(
+                cluster,
+                json!({
+                    "apiVersion": "apiextensions.k8s.io/v1", "kind": "CustomResourceDefinition",
+                    "metadata": {"name": name},
+                }),
+            );
+        }
+    }
+
+    /// A Helm release's record, as Helm stores it.
+    fn helm_release(cluster: &MemoryCluster, namespace: &str, name: &str) {
+        cluster.update(|s| {
+            s.facts.helm_releases.insert(format!("{namespace}/{name}"));
+        });
+        put(
+            cluster,
+            json!({
+                "apiVersion": "v1", "kind": "Secret",
+                "metadata": {
+                    "name": format!("sh.helm.release.v1.{name}.v1"), "namespace": namespace,
+                    "labels": {"owner": "helm", "name": name},
+                },
+            }),
+        );
+    }
+
+    /// A Deployment that Helm installed from `chart`, at `namespace/name`.
+    fn workload(cluster: &MemoryCluster, at: &str, chart: &str) {
+        let (namespace, name) = at.split_once('/').unwrap();
+        let labels = BTreeMap::from([("helm.sh/chart".to_owned(), chart.to_owned())]);
+        cluster.update(|s| {
+            s.facts
+                .workload_labels
+                .push((at.to_owned(), labels.clone()));
+        });
+        put(
+            cluster,
+            json!({
+                "apiVersion": "apps/v1", "kind": "Deployment",
+                "metadata": {"name": name, "namespace": namespace, "labels": labels},
+            }),
+        );
+    }
+
+    /// A `HelmChart` in `kube-system` that K3s packages.
+    fn packaged_chart(cluster: &MemoryCluster, name: &str, chart: &str) {
+        cluster.update(|s| {
+            s.facts
+                .k3s_helm_charts
+                .insert(format!("kube-system/{name}"), chart.to_owned());
+        });
+        put(
+            cluster,
+            json!({
+                "apiVersion": "helm.cattle.io/v1", "kind": "HelmChart",
+                "metadata": {"name": name, "namespace": "kube-system"},
+                "spec": {"chart": chart},
+            }),
+        );
     }
 
     fn app(cluster: &MemoryCluster, down: bool) -> Router {
@@ -1133,11 +1218,7 @@ mod tests {
     #[tokio::test]
     async fn a_release_someone_else_installed_is_not_taken_over() {
         let cluster = cluster();
-        cluster.update(|s| {
-            s.facts
-                .helm_releases
-                .insert("cert-manager/cert-manager".to_owned());
-        });
+        helm_release(&cluster, "cert-manager", "cert-manager");
         let (status, problem) = call(&app(&cluster, false), "plan", "install", "").await;
         assert_eq!(status, StatusCode::CONFLICT, "{problem}");
         assert!(
@@ -1160,11 +1241,7 @@ mod tests {
     #[tokio::test]
     async fn a_component_whose_crds_outlived_its_removal_installs_again() {
         let cluster = cluster();
-        cluster.update(|s| {
-            s.facts
-                .crds
-                .insert("certificates.cert-manager.io".to_owned());
-        });
+        has_crd(&cluster, "certificates.cert-manager.io");
         let (status, plan) = call(&app(&cluster, false), "plan", "install", "").await;
         assert_eq!(status, StatusCode::OK, "{plan}");
     }
@@ -1172,11 +1249,7 @@ mod tests {
     #[tokio::test]
     async fn crds_a_removal_left_do_not_stand_in_for_a_needed_component() {
         let cluster = cluster();
-        cluster.update(|s| {
-            s.facts
-                .crds
-                .insert("certificates.cert-manager.io".to_owned());
-        });
+        has_crd(&cluster, "certificates.cert-manager.io");
         let (status, plan) = send(
             &app(&cluster, false),
             "POST",
@@ -1194,16 +1267,7 @@ mod tests {
     #[tokio::test]
     async fn a_component_helm_installed_is_not_installed_again() {
         let cluster = cluster();
-        cluster.update(|s| {
-            s.facts.workload_labels.push((
-                "tools/cert-manager".to_owned(),
-                [(
-                    "helm.sh/chart".to_owned(),
-                    "cert-manager-v1.20.0".to_owned(),
-                )]
-                .into(),
-            ));
-        });
+        workload(&cluster, "tools/cert-manager", "cert-manager-v1.20.0");
         let (status, problem) = call(&app(&cluster, false), "plan", "install", "").await;
         assert_eq!(status, StatusCode::CONFLICT, "{problem}");
         assert!(
@@ -1443,24 +1507,15 @@ mod tests {
         let app = app(&cluster, false);
         call(&app, "apply", "install", &catalog_version()).await;
         chart_installed(&cluster);
-        cluster.update(|s| {
-            s.facts
-                .crds
-                .insert("clusters.postgresql.cnpg.io".to_owned());
-        });
+        has_crd(&cluster, "clusters.postgresql.cnpg.io");
         let (status, plan) = call(&app, "plan", "remove", "").await;
         assert_eq!(status, StatusCode::OK, "{plan}");
 
-        cluster.update(|s| {
-            s.facts.workload_labels.push((
-                "cnpg-system/cloudnative-pg".to_owned(),
-                [(
-                    "helm.sh/chart".to_owned(),
-                    "cloudnative-pg-0.26.0".to_owned(),
-                )]
-                .into(),
-            ));
-        });
+        workload(
+            &cluster,
+            "cnpg-system/cloudnative-pg",
+            "cloudnative-pg-0.26.0",
+        );
         let (status, problem) = call(&app, "plan", "remove", "").await;
         assert_eq!(status, StatusCode::CONFLICT, "{problem}");
         assert!(
@@ -1738,12 +1793,11 @@ mod tests {
     /// The cluster with Traefik that K3s packages, and an app whose cert-manager adds values to it.
     fn packaged(version: &str) -> (MemoryCluster, Router) {
         let cluster = cluster_with_crds();
-        cluster.update(|s| {
-            s.facts.k3s_helm_charts.insert(
-                "kube-system/traefik".to_owned(),
-                format!("https://%{{KUBERNETES_API}}%/static/charts/traefik-{version}.tgz"),
-            );
-        });
+        packaged_chart(
+            &cluster,
+            "traefik",
+            &format!("https://%{{KUBERNETES_API}}%/static/charts/traefik-{version}.tgz"),
+        );
         let app = TestApi::new(&cluster)
             .signed_in(TOKEN)
             .with_catalog(Arc::new(Api {
@@ -1765,16 +1819,9 @@ mod tests {
 
     /// helm-controller installs the packaged Traefik with its config, after Zeabur's writes.
     fn traefik_installed(cluster: &MemoryCluster) {
-        put(
-            cluster,
-            json!({
-                "apiVersion": "helm.cattle.io/v1",
-                "kind": "HelmChart",
-                "metadata": {"name": "traefik", "namespace": "kube-system"},
-                "spec": {"chart": "traefik"},
-                "status": {"jobName": "helm-install-traefik"},
-            }),
-        );
+        let mut chart = dynamic(cluster, "HelmChart", "traefik").unwrap();
+        chart["status"] = json!({"jobName": "helm-install-traefik"});
+        put(cluster, chart);
         cluster.update(|s| {
             let job = json!({
                 "apiVersion": "batch/v1",
@@ -2237,18 +2284,25 @@ mod tests {
 
     /// A HelmChart Zeabur wrote for `release` of cloudnative-pg.
     fn cnpg_chart(cluster: &MemoryCluster, name: &str, release: &str) {
+        let labels = [
+            ("app.kubernetes.io/managed-by", "zeabur"),
+            ("catalog.zeabur.com/component", "cloudnative-pg"),
+            ("catalog.zeabur.com/release", release),
+        ]
+        .map(|(k, v)| (k.to_owned(), v.to_owned()));
         cluster.update(|s| {
-            s.facts.k3s_helm_chart_labels.insert(
-                format!("kube-system/{name}"),
-                [
-                    ("app.kubernetes.io/managed-by", "zeabur"),
-                    ("catalog.zeabur.com/component", "cloudnative-pg"),
-                    ("catalog.zeabur.com/release", release),
-                ]
-                .map(|(k, v)| (k.to_owned(), v.to_owned()))
-                .into(),
-            );
+            s.facts
+                .k3s_helm_chart_labels
+                .insert(format!("kube-system/{name}"), labels.clone().into());
         });
+        put(
+            cluster,
+            json!({
+                "apiVersion": "helm.cattle.io/v1", "kind": "HelmChart",
+                "metadata": {"name": name, "namespace": "kube-system", "labels": BTreeMap::from(labels)},
+                "spec": {"chart": "cloudnative-pg"},
+            }),
+        );
     }
 
     async fn cnpg_installation(app: &Router) -> Value {
@@ -2268,11 +2322,7 @@ mod tests {
     async fn a_component_with_a_step_not_started_is_not_installed() {
         let cluster = cluster();
         let app = app(&cluster, false);
-        cluster.update(|s| {
-            s.facts
-                .crds
-                .insert("clusters.postgresql.cnpg.io".to_owned());
-        });
+        has_crd(&cluster, "clusters.postgresql.cnpg.io");
         cnpg_chart(&cluster, "cnpg", "cloudnative-pg");
         let installation = cnpg_installation(&app).await;
         assert_eq!(installation["source"], "zeabur");
@@ -2348,10 +2398,8 @@ mod tests {
     async fn an_inline_release_keeps_its_inputs_in_an_annotation() {
         let cluster = cluster();
         let app = app(&cluster, false);
+        has_crd(&cluster, "vlsingles.operator.victoriametrics.com");
         cluster.update(|s| {
-            s.facts
-                .crds
-                .insert("vlsingles.operator.victoriametrics.com".to_owned());
             s.served.push(served(
                 "operator.victoriametrics.com",
                 "vlsingles",
@@ -2392,10 +2440,8 @@ mod tests {
     async fn zeaburs_objects_from_another_zeabur_version_are_an_update_the_plan_writes() {
         let cluster = cluster();
         let app = app(&cluster, false);
+        has_crd(&cluster, "vmsingles.operator.victoriametrics.com");
         cluster.update(|s| {
-            s.facts
-                .crds
-                .insert("vmsingles.operator.victoriametrics.com".to_owned());
             s.served.push(ServedResource {
                 version: "v1beta1".to_owned(),
                 ..served("operator.victoriametrics.com", "vmrules", "VMRule", true)
