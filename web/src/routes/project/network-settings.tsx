@@ -10,7 +10,7 @@ import { usePlanner } from "@/components/plan/planner"
 import { useT } from "@/i18n"
 import type { Gate } from "@/components/gate"
 import { Button } from "@zeabur-oss/design-system/components/button"
-import { Card, CardRow, SectionLabel } from "@zeabur-oss/design-system/components/card"
+import { Card, CardRow } from "@zeabur-oss/design-system/components/card"
 import { Select } from "@zeabur-oss/design-system/components/select"
 
 type Ask = (title: string, changes: Promise<Schemas.Draft>) => void
@@ -31,7 +31,6 @@ export function NetworkSettings({ project }: { project: string }) {
   if (!reach) return null
   return (
     <section>
-      <SectionLabel>{t("network.title")}</SectionLabel>
       <Card variant="list">
         <CardRow
           label={t("network.isolation")}

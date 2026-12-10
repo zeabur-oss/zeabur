@@ -80,48 +80,41 @@ export function ProjectSettings({ namespace }: { namespace: Schemas.ProjectNames
   const backups = useQuery({ ...backupsQuery(project), enabled: namespace.adopted }).data?.cluster
   const parts = projectPartsOf(namespace, { network: !!reach, backups: !!backups })
   const shown = (part: ProjectPart) => parts.includes(part)
+  const part = (id: ProjectPart, children: ReactNode) => (
+    <Part id={id} label={t(`projectPart.${id}`)} description={t(`projectPart.${id}.about`)}>
+      {children}
+    </Part>
+  )
   return (
-    <>
-      <PartNav
-        label={t("projectSettings.sections")}
-        parts={parts}
-        name={(part) => t(`projectPart.${part}`)}
-      />
-      <NamespacePart namespace={namespace} />
-      {shown("services") ? <ServicesPart namespace={namespace} /> : null}
-      {shown("network") ? (
-        <Part id="network" label={t("projectPart.network")}>
-          <NetworkSettings project={project} />
-        </Part>
+    <div className="flex flex-col gap-8 lg:flex-row lg:items-start lg:gap-10">
+      {parts.length > 1 ? (
+        <PartNav
+          label={t("projectSettings.sections")}
+          parts={parts}
+          name={(id) => t(`projectPart.${id}`)}
+          contents={{ title: t("projectSettings.contents"), jump: t("projectSettings.jump") }}
+        />
       ) : null}
-      {backups ? (
-        <Part id="backups" label={t("projectPart.backups")}>
-          <ClusterBackups coverage={backups} />
-        </Part>
-      ) : null}
-      {shown("notifications") ? (
-        <Part id="notifications" label={t("projectPart.notifications")}>
-          <Group label={t("notify.title")}>
-            <Notifications project={project} />
-          </Group>
-        </Part>
-      ) : null}
-      {shown("danger") ? (
-        <Part id="danger" label={t("projectPart.danger")}>
-          <DangerZone project={project} />
-        </Part>
-      ) : null}
-    </>
+      <div className="flex min-w-0 flex-1 flex-col gap-12">
+        {part("project", <ProjectDetails namespace={namespace} />)}
+        {shown("builds") ? part("builds", <BuildLimits namespace={namespace} />) : null}
+        {shown("connections") ? part("connections", <NetworkSettings project={project} />) : null}
+        {backups ? part("backups", <ClusterBackups coverage={backups} />) : null}
+        {shown("notifications") ? part("notifications", <Notifications project={project} />) : null}
+        {shown("services") ? part("services", <ServicesPart project={project} />) : null}
+        {shown("danger") ? part("danger", <DangerZone project={project} />) : null}
+      </div>
+    </div>
   )
 }
 
-/** The project's details, its Kubernetes namespace and who may use it. */
-function NamespacePart({ namespace }: { namespace: Schemas.ProjectNamespace }) {
+/** The project's details and who may use it, then the Kubernetes namespace behind it. */
+function ProjectDetails({ namespace }: { namespace: Schemas.ProjectNamespace }) {
   const t = useT()
   const [help, setHelp] = useState(false)
   const readOnly = !mayChange(namespace)
   return (
-    <Part id="namespace" label={t("projectPart.namespace")}>
+    <>
       <div className="flex flex-col gap-8">
         {namespace.adopted ? (
           <Group label={t("projectSettings.basic")}>
@@ -141,8 +134,8 @@ function NamespacePart({ namespace }: { namespace: Schemas.ProjectNamespace }) {
             />
           </Group>
         ) : null}
-        <NamespaceGroup namespace={namespace} />
         <ProjectMembers namespace={namespace} />
+        <NamespaceGroup namespace={namespace} />
       </div>
       {help ? (
         <AccessDialog
@@ -153,27 +146,20 @@ function NamespacePart({ namespace }: { namespace: Schemas.ProjectNamespace }) {
           onClose={() => setHelp(false)}
         />
       ) : null}
-    </Part>
+    </>
   )
 }
 
-/** What applies to every service of the project: shared variables, build limits, batch actions. */
-function ServicesPart({ namespace }: { namespace: Schemas.ProjectNamespace }) {
+/** What applies to every service of the project: shared variables, pause and restart. */
+function ServicesPart({ project }: { project: string }) {
   const t = useT()
   return (
-    <Part id="services" label={t("projectPart.services")}>
-      <div className="flex flex-col gap-8">
-        <Suspense fallback={<LoadingRows label={t("common.loading")} rows={2} />}>
-          <SharedVariables project={namespace.name} />
-        </Suspense>
-        <BuildLimits
-          // A new form when the saved limits change, so it starts from them.
-          key={JSON.stringify([namespace.buildMemory, namespace.buildCpu])}
-          namespace={namespace}
-        />
-        <BatchActions project={namespace.name} />
-      </div>
-    </Part>
+    <div className="flex flex-col gap-8">
+      <Suspense fallback={<LoadingRows label={t("common.loading")} rows={2} />}>
+        <SharedVariables project={project} />
+      </Suspense>
+      <BatchActions project={project} />
+    </div>
   )
 }
 
@@ -210,21 +196,19 @@ function NamespaceGroup({ namespace }: { namespace: Schemas.ProjectNamespace }) 
 function DangerZone({ project }: { project: string }) {
   const t = useT()
   return (
-    <Group label={t("projectSettings.danger")}>
-      <Card variant="list">
-        <CardRow label={t("projectSettings.remove")} description={t("projectSettings.removeHint")}>
-          <AdoptButton
-            namespace={project}
-            adopted
-            variant="destructive"
-            label={t("projectSettings.removeAction")}
-          />
-        </CardRow>
-        <CardRow label={t("projectSettings.delete")} description={t("projectSettings.deleteHint")}>
-          <DeleteProjectButton project={project} />
-        </CardRow>
-      </Card>
-    </Group>
+    <Card variant="list">
+      <CardRow label={t("projectSettings.remove")} description={t("projectSettings.removeHint")}>
+        <AdoptButton
+          namespace={project}
+          adopted
+          variant="destructive"
+          label={t("projectSettings.removeAction")}
+        />
+      </CardRow>
+      <CardRow label={t("projectSettings.delete")} description={t("projectSettings.deleteHint")}>
+        <DeleteProjectButton project={project} />
+      </CardRow>
+    </Card>
   )
 }
 
@@ -544,17 +528,12 @@ function ClusterBackups({ coverage }: { coverage: ClusterCoverage }) {
     }
   })()
   return (
-    <Group label={t("backups.title")}>
-      <Card variant="list">
-        <CardRow label={t("clusterBackups.project.label")} description={line}>
-          <Link
-            to="/cluster/backups"
-            className={buttonVariants({ variant: "outline", size: "sm" })}
-          >
-            {t("clusterBackups.project.open")}
-          </Link>
-        </CardRow>
-      </Card>
-    </Group>
+    <Card variant="list">
+      <CardRow label={t("clusterBackups.project.label")} description={line}>
+        <Link to="/cluster/backups" className={buttonVariants({ variant: "outline", size: "sm" })}>
+          {t("clusterBackups.project.open")}
+        </Link>
+      </CardRow>
+    </Card>
   )
 }

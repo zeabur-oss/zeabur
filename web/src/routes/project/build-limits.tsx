@@ -12,7 +12,7 @@ import {
   type BuildLimit,
 } from "@/model/project"
 import { Button } from "@zeabur-oss/design-system/components/button"
-import { Card, CardFooter, CardRow, SectionLabel } from "@zeabur-oss/design-system/components/card"
+import { Card, CardFooter, CardRow } from "@zeabur-oss/design-system/components/card"
 import { Input } from "@zeabur-oss/design-system/components/input"
 
 /** The memory and CPU one build of the project may use; empty uses Builder's default. */
@@ -65,8 +65,7 @@ function LimitsForm({ namespace }: { namespace: Schemas.ProjectNamespace }) {
     },
   ]
   return (
-    <section id="builds" className="scroll-mt-20">
-      <SectionLabel>{t("projectSettings.builds")}</SectionLabel>
+    <section>
       <form
         onSubmit={(event) => {
           event.preventDefault()
