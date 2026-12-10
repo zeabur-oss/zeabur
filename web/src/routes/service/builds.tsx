@@ -871,7 +871,18 @@ function RunStepsBody({ project, run }: { project: string; run: BuildRun }) {
           {raw ? <PodLogs project={project} pod={run.pod} containers={run.containers} /> : null}
         </>
       ) : finished ? (
-        <p className="text-sm text-secondary">{t("builds.logsGone")}</p>
+        <>
+          {run.message && !steps.data?.steps.some((step) => step.message) ? (
+            <p
+              className="font-mono text-xs break-words whitespace-pre-wrap text-secondary"
+              lang="en"
+              translate="no"
+            >
+              {run.message}
+            </p>
+          ) : null}
+          <p className="text-sm text-secondary">{t("builds.logsGone")}</p>
+        </>
       ) : null}
     </div>
   )

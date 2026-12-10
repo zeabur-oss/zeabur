@@ -70,6 +70,20 @@ function StepRow({ step, finished }: { step: BuildStep; finished: boolean }) {
   )
 }
 
+/** buildctl's own lines that name no step, such as its final `error:`. */
+function Messages({ messages }: { messages: string[] }) {
+  if (messages.length === 0) return null
+  return (
+    <pre
+      className="max-h-96 overflow-auto rounded-lg border border-main bg-muted p-3 font-mono text-xs leading-5 break-words whitespace-pre-wrap text-main"
+      lang="en"
+      translate="no"
+    >
+      {messages.join("\n")}
+    </pre>
+  )
+}
+
 /** The steps of a run, in the order they started; the failed one opens with its error. */
 export function StepList({ steps, finished }: { steps: BuildSteps; finished: boolean }) {
   const t = useT()
@@ -79,15 +93,7 @@ export function StepList({ steps, finished }: { steps: BuildSteps; finished: boo
         <p className="text-sm text-secondary">
           {t(finished ? "builds.noSteps" : "builds.noStepsYet")}
         </p>
-        {steps.messages.length > 0 ? (
-          <pre
-            className="max-h-96 overflow-auto rounded-lg border border-main bg-muted p-3 font-mono text-xs leading-5 break-words whitespace-pre-wrap text-main"
-            lang="en"
-            translate="no"
-          >
-            {steps.messages.join("\n")}
-          </pre>
-        ) : null}
+        <Messages messages={steps.messages} />
       </div>
     )
   return (
@@ -101,6 +107,7 @@ export function StepList({ steps, finished }: { steps: BuildSteps; finished: boo
           <StepRow key={`${i}-${step.name}`} step={step} finished={finished} />
         ))}
       </Card>
+      <Messages messages={steps.messages} />
     </div>
   )
 }
