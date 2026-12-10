@@ -17,7 +17,7 @@
 //! 8. remove `b-<i>`, then 9. remove `c-<i>`, the last.
 //!
 //! A Gateway API route cannot take a password or an address limit, so steps 5 to 7 are refused
-//! there at the plan (`feature_unsupported`) and only the plan is timed.
+//! there at the plan (`422`, the planner's `feature_unsupported`) and only the plan is timed.
 //!
 //! # What it reports for each step
 //!
@@ -458,9 +458,10 @@ mod tests {
             .await;
             measured.plans.push(planning.elapsed());
             if step.middleware && backend == Backend::GatewayApi {
-                assert!(
-                    status != StatusCode::OK && planned.to_string().contains("feature_unsupported"),
-                    "{}: {status} {planned}",
+                assert_eq!(
+                    status,
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    "{}: {planned}",
                     step.name
                 );
                 measured.refused += 1;

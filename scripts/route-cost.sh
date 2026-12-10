@@ -2,7 +2,7 @@
 # What route writes cost on each route backend (docs/internal/route-cost.md). Run inside
 # `nix develop` on Linux, on the bare dev cluster:
 #   nix run .#dev-cluster -- up --profile bare && scripts/route-cost.sh
-# It turns on Traefik's Gateway API provider, then prints one markdown table.
+# It turns on Traefik's Gateway API provider, then the test prints one markdown table.
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -32,4 +32,4 @@ address="$(kubectl -n kube-system get service traefik \
   -o jsonpath='{.status.loadBalancer.ingress[0].ip}')"
 export ROUTE_COST_TRAEFIK="$address:80"
 
-cargo test -p zeabur-api --release --test route_cost -- --ignored --nocapture 2>&1 | grep '^|'
+cargo test -p zeabur-api --test route_cost -- --ignored --nocapture
