@@ -186,17 +186,26 @@ mod tests {
             .inspect(|s| {
                 s.writes
                     .iter()
-                    .filter_map(|w| {
-                        // A template's objects are created as its own field manager.
-                        if let WriteBody::CreateAs {
+                    .filter_map(|w| match &w.body {
+                        // A template's objects are applied as its own field manager; a generated
+                        // Secret is created as it.
+                        WriteBody::ApplyAs {
                             object,
                             field_manager: "zeabur-catalog",
-                        } = &w.body
-                        {
-                            Some(object.clone())
-                        } else {
-                            None
-                        }
+                            force: false,
+                        } if object["kind"] != "Secret" => Some(object.clone()),
+                        WriteBody::CreateAs {
+                            object,
+                            field_manager: "zeabur-catalog",
+                        } if object["kind"] == "Secret" => Some(object.clone()),
+                        WriteBody::Create(_)
+                        | WriteBody::CreateAs { .. }
+                        | WriteBody::JsonPatch(_)
+                        | WriteBody::MergePatch(_)
+                        | WriteBody::Apply(_)
+                        | WriteBody::ApplyAs { .. }
+                        | WriteBody::EphemeralContainers(_)
+                        | WriteBody::Delete(_) => None,
                     })
                     .collect()
             })

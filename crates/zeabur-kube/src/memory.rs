@@ -1797,19 +1797,22 @@ impl Cluster for MemoryCluster {
                 object = folded(object)?;
             }
             if let WriteBody::Apply(body) = &request.body {
-                own(&mut object, crate::port::FIELD_MANAGER, body);
+                own(&mut object, crate::port::FIELD_MANAGER, "Apply", body);
             }
             if let WriteBody::ApplyAs {
                 field_manager,
                 object: body,
                 ..
+            } = &request.body
+            {
+                own(&mut object, field_manager, "Apply", body);
             }
-            | WriteBody::CreateAs {
+            if let WriteBody::CreateAs {
                 field_manager,
                 object: body,
             } = &request.body
             {
-                own(&mut object, field_manager, body);
+                own(&mut object, field_manager, "Update", body);
             }
             if request.dry_run {
                 state.dry_runs += 1;
@@ -2307,9 +2310,9 @@ fn apply_conflict(taken: &[OwnedField]) -> ClusterError {
     )
 }
 
-/// Records in `object`'s `metadata.managedFields` that `manager` applied `body`: an apply's
-/// manager owns the fields it sets, and no others [k8s-ssa-managers]. Only the fields of mappings
-/// (`f:`) are recorded; a list is one field.
+/// Records in `object`'s `metadata.managedFields` that `manager` wrote `body` with `operation`
+/// (`Apply`, or `Update` for a create): the manager owns the fields it sets, and no others
+/// [k8s-ssa-managers]. Only the fields of mappings (`f:`) are recorded; a list is one field.
 ///
 /// [k8s-ssa-managers]: https://kubernetes.io/docs/reference/using-api/server-side-apply/#field-management
 #[expect(
@@ -2317,7 +2320,7 @@ fn apply_conflict(taken: &[OwnedField]) -> ClusterError {
     clippy::disallowed_methods,
     reason = "fieldsV1 is a trie of field paths with no schema, over an object of any kind"
 )]
-fn own(object: &mut Value, manager: &str, body: &Value) {
+fn own(object: &mut Value, manager: &str, operation: &str, body: &Value) {
     /// The fields of `value`; a mapping is its fields, and an empty one has none.
     fn fields(value: &Value) -> Value {
         let map = value.as_object().into_iter().flatten();
@@ -2346,7 +2349,7 @@ fn own(object: &mut Value, manager: &str, body: &Value) {
     }
     let entry = json!({
         "manager": manager,
-        "operation": "Apply",
+        "operation": operation,
         "fieldsType": "FieldsV1",
         "fieldsV1": fields(&set),
     });
@@ -2359,7 +2362,7 @@ fn own(object: &mut Value, manager: &str, body: &Value) {
     if let Some(entries) = entries.as_array_mut() {
         entries.retain(|e| {
             e.get("manager").and_then(Value::as_str) != Some(manager)
-                || e.get("operation").and_then(Value::as_str) != Some("Apply")
+                || e.get("operation").and_then(Value::as_str) != Some(operation)
         });
         entries.push(entry);
     }

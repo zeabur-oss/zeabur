@@ -72,8 +72,8 @@ use zeabur_kube::k8s_openapi::api::storage::v1::StorageClass;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_kube::{Cluster, ClusterExt as _, ObjectTarget, WriteRequest};
 use zeabur_plan::{
-    Change, ChangeReads, ClusterFacts, ErrorKind, Fill, Input, Plan, PlanClass, PlanError,
-    PlanRequest, PlanSettings, Random, RandomEncoding, Reads, Target, Write, class_of,
+    Change, ChangeReads, ClusterFacts, ErrorKind, FieldManager, Fill, Input, Plan, PlanClass,
+    PlanError, PlanRequest, PlanSettings, Random, RandomEncoding, Reads, Target, Write, class_of,
 };
 
 use crate::cluster::s3_destinations;
@@ -479,6 +479,21 @@ pub(crate) async fn plan(
         PlanClass::Objects | PlanClass::Namespace | PlanClass::UpgradeTemplate
     ) {
         creations::dry_run(cluster.as_ref(), &project, &mut plan).await?;
+    }
+    // A template's objects are applied as `zeabur-catalog`, so an upgrade's apply owns what the
+    // install wrote. A generated Secret stays a create, so a second apply is refused instead of
+    // giving it other values.
+    for object in &mut plan.objects {
+        if let Write::Create { body } = &object.write
+            && object.fills.is_empty()
+            && crate::writes::of_template(body)
+        {
+            object.write = Write::Apply {
+                body: body.clone(),
+                field_manager: FieldManager::Catalog,
+                take: Vec::new(),
+            };
+        }
     }
     for (index, warnings) in pods::dry_run(cluster.as_ref(), &project, &opened, &plan).await? {
         if let Some(object) = plan.objects.get_mut(index) {

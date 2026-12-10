@@ -180,7 +180,7 @@ pub fn yaml(object: &Value) -> Option<String> {
     clippy::disallowed_types,
     reason = "a plan write carries the raw object of any kind"
 )]
-fn of_template(object: &Value) -> bool {
+pub(crate) fn of_template(object: &Value) -> bool {
     object
         .pointer("/metadata/labels")
         .and_then(|labels| labels.get(zeabur_catalog::templates::TEMPLATE_LABEL))
@@ -188,8 +188,7 @@ fn of_template(object: &Value) -> bool {
 }
 
 /// What `write` sends. A new object of a Zeabur Catalog template, which carries the template's
-/// label, is created as the field manager `zeabur-catalog`, so a later upgrade's apply owns its
-/// fields.
+/// label, is created as the field manager `zeabur-catalog`.
 #[must_use]
 pub(crate) fn body(write: &Write) -> WriteBody {
     match write {
