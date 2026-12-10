@@ -135,7 +135,7 @@ mod tests {
             json!({"kind": self.backend.kind(), "name": self.routes[hostname]})
         }
 
-        fn add(&self, i: usize, hostname: String) -> Value {
+        fn add(&self, i: usize, hostname: &str) -> Value {
             let workload = json!({"kind": "Deployment", "name": format!("web-{i}")});
             match self.backend {
                 Backend::TraefikIngress => {
@@ -156,13 +156,13 @@ mod tests {
     const STEPS: [Step; 9] = [
         Step {
             name: "add a domain",
-            change: |p, i| p.add(i, host("a", i)),
+            change: |p, i| p.add(i, &host("a", i)),
             answers: &[("a", Answer::Ok)],
             middleware: false,
         },
         Step {
             name: "add a second domain",
-            change: |p, i| p.add(i, host("b", i)),
+            change: |p, i| p.add(i, &host("b", i)),
             answers: &[("b", Answer::Ok)],
             middleware: false,
         },
