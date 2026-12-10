@@ -450,7 +450,7 @@ fn docs_build() -> [DynamicObject; 2] {
                 "completionTime": "2026-10-23T08:00:41Z",
                 "message": "[4/6] RUN npm ci: process \"/bin/sh -c npm ci\" did not complete successfully: exit code: 1"})
         } else {
-            json!({"phase": "Building", "startTime": "2026-10-23T08:00:05Z"})
+            json!({"phase": "Building", "startTime": minutes_ago(1)})
         }
     });
     [
@@ -3342,7 +3342,8 @@ fn answer_uploads(s: &mut State, registry: &str) {
     finish_builds(s, now);
 }
 
-/// A run that has been building for eight seconds succeeds, and its `Build` has an image.
+/// A run of an uploaded folder that has been building for eight seconds succeeds, and its `Build`
+/// has an image. Runs of a Git commit keep building.
 fn finish_builds(s: &mut State, now: Timestamp) {
     let mut images = Vec::new();
     for run in s
@@ -3355,8 +3356,13 @@ fn finish_builds(s: &mut State, now: Timestamp) {
             .pointer("/status/startTime")
             .and_then(Value::as_str)
             .and_then(|t| t.parse::<Timestamp>().ok());
-        let building =
-            run.data.pointer("/status/phase").and_then(Value::as_str) == Some("Building");
+        let building = run.data.pointer("/status/phase").and_then(Value::as_str)
+            == Some("Building")
+            && run
+                .data
+                .pointer("/spec/revision")
+                .and_then(Value::as_str)
+                .is_some_and(|r| r.starts_with("sha256:"));
         let late = started.is_some_and(|t| now.duration_since(t) >= SignedDuration::from_secs(8));
         if building && late {
             let digest = run
