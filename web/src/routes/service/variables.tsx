@@ -290,6 +290,14 @@ export function VariablesTab({
     literal.length +
     referenced.length +
     imported.reduce((n, i) => n + (i.imported.keyCount ?? 0), 0)
+  /** In the editor: the entries that hold a value or read a key; not a database's. */
+  const editable = containers.flatMap((c) =>
+    c.env
+      .filter((e) => e.source.kind === "Literal" || (keyRefOf(e) && !databaseOf(c.name, e)))
+      .map((e) => ({ container: c.name, env: e })),
+  )
+  const inEditor = (env: Schemas.EnvVar) =>
+    editing !== undefined && editable.some((e) => e.env === env)
   const [query, setQuery] = useState("")
   const long = isLongList(literal.length + referenced.length + imported.length)
   const needle = long ? query.trim().toLowerCase() : ""
@@ -311,14 +319,6 @@ export function VariablesTab({
     },
   ].filter((also) => also.count > 0)
 
-  /** In the editor: the entries that hold a value or read a key; not a database's. */
-  const editable = containers.flatMap((c) =>
-    c.env
-      .filter((e) => e.source.kind === "Literal" || (keyRefOf(e) && !databaseOf(c.name, e)))
-      .map((e) => ({ container: c.name, env: e })),
-  )
-  const inEditor = (env: Schemas.EnvVar) =>
-    editing !== undefined && editable.some((e) => e.env === env)
   const startEditing = (add: boolean) => {
     const rows = startRows({
       entries: editable,
@@ -418,7 +418,7 @@ export function VariablesTab({
           changes: [...held, ...heldKeys],
           blocked,
           editing: true,
-          scope: { ops: ["env"], workload, keys: keysOf(effective) },
+          scope: { ops: ["env"], workload, keys: keysOf(keyEditsOf(effective)) },
           notes: notes.length > 0 ? notes : undefined,
         }
       : undefined,
@@ -860,11 +860,9 @@ export function VariablesTab({
                       }
                       source={
                         row.from ? (
-                          <SourceLink
-                            source={row.from}
-                            variable={row.name}
-                            onOpen={(kind, name) => setEditor({ kind, name, key: row.from?.key })}
-                          />
+                          <span className="truncate text-xs text-secondary" translate="no">
+                            {sourceWords(t, row.from)}
+                          </span>
                         ) : null
                       }
                       reveal={row.from?.kind === "Secret" ? secretToggle(row.from.name) : null}

@@ -1,7 +1,7 @@
 // Where the editor's variables live: in `env`, or in a Secret or ConfigMap key that `env`
 // references. The editor moves a variable between the two without changing its place in `env`.
 import type { Schemas } from "@/api/client"
-import { sameRef, type EnvRow, type KeyRef } from "@/model/env-edit"
+import { sameRef, type EnvRow, type keyEditsOf, type KeyRef } from "@/model/env-edit"
 
 /** The key an `env` entry references, when it is a Secret's or ConfigMap's. */
 export function keyRefOf(env: Schemas.EnvVar): KeyRef | undefined {
@@ -47,10 +47,10 @@ export function keyChanges(
   })
 }
 
-/** `kind/name/key` of each key the rows read, the keys the editor stands in for in the draft. */
-export const keysOf = (rows: readonly EnvRow[]) => [
-  ...new Set(rows.flatMap((row) => (row.from ? [refId(row.from)] : []))),
-]
+/** `kind/name/key` of each key the editor writes, the keys it stands in for in the draft. Edits
+ * staged elsewhere to the other keys its rows read are kept. */
+export const keysOf = (edits: ReturnType<typeof keyEditsOf>) =>
+  edits.flatMap(({ kind, name, changes }) => changes.map(({ key }) => refId({ kind, name, key })))
 
 const refId = (ref: KeyRef) => `${ref.kind}/${ref.name}/${ref.key}`
 

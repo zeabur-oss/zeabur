@@ -144,10 +144,13 @@ test("an env entry that overrides a key another source gives is valid until it c
   })
 })
 
-test("the editor stands in for the keys its rows read", () => {
-  expect(
-    keysOf([env("PORT", "80"), ref("TOKEN", token), ref("B", { ...token, key: "B" })]),
-  ).toEqual(["Secret/web-env/TOKEN", "Secret/web-env/B"])
+test("the editor stands in only for the keys it writes", () => {
+  const rows = [
+    env("PORT", "80"),
+    ref("TOKEN", token),
+    { ...ref("B", { ...token, key: "B" }), value: "b", hidden: false },
+  ]
+  expect(keysOf(keyEditsOf(rows))).toEqual(["Secret/web-env/B"])
 })
 
 describe("the editor's first rows", () => {
