@@ -1,0 +1,228 @@
+//! What Zeabur writes for a MOCO `MySQLCluster`: the `BackupPolicy` the cluster names, and edits of
+//! the cluster's spec.
+
+use std::collections::BTreeMap;
+
+use k8s_openapi::apimachinery::pkg::util::intstr::IntOrString;
+use serde::{Deserialize, Serialize};
+
+use super::crd::{
+    BackupPolicy, BackupPolicySpec, BucketConfig, ClaimResources, ClaimSpec, EnvFromSource,
+    Ephemeral, EphemeralClaim, JobConfig, SecretRef, WorkVolume,
+};
+use crate::database_backups::{Names, Target};
+use crate::merge_patch::{ClaimEdit, Json, Object};
+
+/// The claim template of the data volume.
+const DATA: &str = "mysql-data";
+
+/// The `BackupPolicy` of the cluster `name`, whose data volume is `storage`.
+///
+/// It names the bucket, the keys Secret as AWS variables, and a scratch volume as big as the
+/// data. The Jobs run as the ServiceAccount Zeabur makes for them and ask for
+/// less than the upstream default, 4 CPUs and 4 GiB, which leaves them Pending on a small node.
+/// <https://cybozu-go.github.io/moco/backup.html>
+#[must_use]
+pub fn policy(
+    name: &str,
+    storage: Option<&str>,
+    storage_class: Option<&str>,
+    target: &Target,
+) -> BackupPolicy {
+    let names = Names::of(name);
+    let endpoint = target.endpoint.trim();
+    let storage = storage.unwrap_or("10Gi");
+    BackupPolicy::new(
+        &names.store,
+        BackupPolicySpec {
+            schedule: target.time.cron(false),
+            concurrency_policy: Some("Forbid".to_owned()),
+            job_config: JobConfig {
+                service_account_name: Some(names.account),
+                bucket_config: BucketConfig {
+                    bucket_name: target.bucket.trim().to_owned(),
+                    endpoint_url: (!endpoint.is_empty()).then(|| endpoint.to_owned()),
+                    use_path_style: Some(true),
+                },
+                env_from: vec![EnvFromSource {
+                    secret_ref: Some(SecretRef {
+                        name: Some(names.secret),
+                    }),
+                }],
+                threads: Some(2),
+                cpu: Some("500m".to_owned()),
+                memory: Some("1Gi".to_owned()),
+                work_volume: Some(WorkVolume {
+                    ephemeral: Some(Ephemeral {
+                        volume_claim_template: Some(EphemeralClaim {
+                            spec: Some(ClaimSpec {
+                                access_modes: vec!["ReadWriteOnce".to_owned()],
+                                storage_class_name: storage_class
+                                    .filter(|c| !c.is_empty())
+                                    .map(str::to_owned),
+                                resources: Some(ClaimResources {
+                                    requests: BTreeMap::from([(
+                                        "storage".to_owned(),
+                                        IntOrString::String(storage.to_owned()),
+                                    )]),
+                                }),
+                            }),
+                        }),
+                    }),
+                }),
+            },
+        },
+    )
+}
+
+/// The fields of a `MySQLCluster`'s spec Zeabur edits; the others stay as they are.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ClusterEdit {
+    /// How many members it runs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub replicas: Option<i64>,
+    /// The `BackupPolicy` that backs it up.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub backup_policy_name: Option<String>,
+    /// Each member's pod.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pod_template: Option<PodTemplateEdit>,
+    /// Each member's claims.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub volume_claim_templates: Option<Vec<ClaimTemplateEdit>>,
+    /// The other fields.
+    #[serde(flatten)]
+    pub rest: Object,
+}
+
+/// A member's pod.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PodTemplateEdit {
+    /// Its spec.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spec: Option<PodSpecEdit>,
+    /// The other fields.
+    #[serde(flatten)]
+    pub rest: Object,
+}
+
+/// A member's pod spec.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PodSpecEdit {
+    /// Its containers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub containers: Option<Vec<ContainerEdit>>,
+    /// The other fields.
+    #[serde(flatten)]
+    pub rest: Object,
+}
+
+/// A container.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ContainerEdit {
+    /// Its name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// What it asks for and may use.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resources: Option<Json>,
+    /// The other fields.
+    #[serde(flatten)]
+    pub rest: Object,
+}
+
+/// A member's claim.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ClaimTemplateEdit {
+    /// Its name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub metadata: Option<NameEdit>,
+    /// Its spec.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spec: Option<ClaimEdit>,
+    /// The other fields.
+    #[serde(flatten)]
+    pub rest: Object,
+}
+
+/// A name in metadata.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NameEdit {
+    /// The name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// The other fields.
+    #[serde(flatten)]
+    pub rest: Object,
+}
+
+/// The cluster with `members`, `resources` for `mysqld` when given, and a data claim of `storage`.
+pub fn reshape(spec: &mut ClusterEdit, members: i64, resources: Option<Json>, storage: &str) {
+    spec.replicas = Some(members);
+    if let Some(resources) = resources {
+        let mut containers = spec
+            .pod_template
+            .as_ref()
+            .and_then(|t| t.spec.as_ref())
+            .and_then(|s| s.containers.clone())
+            .unwrap_or_default();
+        let mysqld = Some("mysqld");
+        if containers.iter().any(|c| c.name.as_deref() == mysqld) {
+            for container in containers
+                .iter_mut()
+                .filter(|c| c.name.as_deref() == mysqld)
+            {
+                container.resources = Some(resources.clone());
+            }
+        } else {
+            containers.push(ContainerEdit {
+                name: mysqld.map(str::to_owned),
+                resources: Some(resources),
+                rest: Object::new(),
+            });
+        }
+        spec.pod_template
+            .get_or_insert_default()
+            .spec
+            .get_or_insert_default()
+            .containers = Some(containers);
+    }
+    let mut templates = spec.volume_claim_templates.take().unwrap_or_default();
+    for template in templates
+        .iter_mut()
+        .filter(|t| t.metadata.as_ref().and_then(|m| m.name.as_deref()) == Some(DATA))
+    {
+        template.spec.get_or_insert_default().ask_for(storage);
+    }
+    spec.volume_claim_templates = Some(templates);
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::{from_value, json, to_value};
+
+    use super::*;
+
+    #[test]
+    fn reshaping_sets_mysqld_and_the_data_claim() {
+        let mut spec: ClusterEdit = from_value(json!({
+            "replicas": 1,
+            "podTemplate": {"spec": {"containers": [{"name": "mysqld", "image": "m"}]}},
+            "volumeClaimTemplates": [{"metadata": {"name": "mysql-data"}, "spec": {"resources": {}}}],
+        }))
+        .unwrap();
+        let resources = json!({"requests": {"cpu": "500m"}, "limits": {"memory": "1Gi"}});
+        reshape(&mut spec, 3, Some(resources.clone()), "8Gi");
+        let shaped = to_value(&spec).unwrap();
+        assert_eq!(shaped["replicas"], 3);
+        assert_eq!(
+            shaped["podTemplate"]["spec"]["containers"][0],
+            json!({"name": "mysqld", "image": "m", "resources": resources})
+        );
+        assert_eq!(
+            shaped["volumeClaimTemplates"][0]["spec"]["resources"]["requests"]["storage"],
+            "8Gi"
+        );
+    }
+}

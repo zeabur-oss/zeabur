@@ -17,6 +17,7 @@
 //! [df-api]: https://github.com/dragonflydb/dragonfly-operator/blob/v1.7.1/api/v1alpha1/dragonfly_types.go
 
 pub mod crd;
+pub mod writes;
 
 #[expect(
     clippy::disallowed_types,

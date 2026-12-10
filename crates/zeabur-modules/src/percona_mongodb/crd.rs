@@ -138,19 +138,32 @@ pub struct Task {
     /// How many backups it keeps, in the operator's older field.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub keep: Option<i64>,
+    /// `logical` or `physical`.
+    #[serde(default, rename = "type", skip_serializing_if = "Option::is_none")]
+    pub type_: Option<String>,
 }
 
 /// How many backups a task keeps.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
 pub struct Retention {
     /// The number of backups.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub count: Option<i64>,
+    /// What it counts: `count`.
+    #[serde(default, rename = "type", skip_serializing_if = "Option::is_none")]
+    pub type_: Option<String>,
+    /// Whether a backup past the count goes from the storage too.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub delete_from_storage: Option<bool>,
 }
 
 /// One place backups go.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize, Serialize, JsonSchema)]
 pub struct Storage {
+    /// The kind of storage: `s3`.
+    #[serde(default, rename = "type", skip_serializing_if = "Option::is_none")]
+    pub type_: Option<String>,
     /// An S3-compatible bucket.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub s3: Option<S3>,
@@ -175,6 +188,9 @@ pub struct S3 {
     /// The region.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub region: Option<String>,
+    /// Whether the bucket is in the path rather than the host name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub force_path_style: Option<bool>,
 }
 
 /// A user the operator makes.
@@ -295,6 +311,9 @@ pub struct BackupSpec {
     /// The storage it goes to.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub storage_name: Option<String>,
+    /// `logical` or `physical`.
+    #[serde(default, rename = "type", skip_serializing_if = "Option::is_none")]
+    pub type_: Option<String>,
 }
 
 /// A backup's status.
