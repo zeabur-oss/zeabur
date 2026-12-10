@@ -3423,7 +3423,7 @@ export const en = {
   "s3.keyHide": "Hide",
   "s3.revokeKey": (name: string) => `Revoke access key ${name}`,
   "s3.keyOutside":
-    "Managed outside Zeabur, so its access isn't shown here and you can't revoke it here.",
+    "This key wasn't made in Zeabur, so its access isn't shown here and you can't revoke it here.",
   "s3.revokeNote":
     "Apps that use this key lose access at once. A revoked key can't come back; make a new one instead.",
   "s3.planKey": (key: string, store: string) => `Create access key ${key} in ${store}`,
