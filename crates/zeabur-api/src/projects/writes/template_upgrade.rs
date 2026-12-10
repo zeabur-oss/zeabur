@@ -93,11 +93,7 @@ pub(super) async fn compute(
         } else {
             vec![Fill::Random { values: missing }]
         };
-        planned.push(if found.is_some() {
-            patched_secret(target, found, body, fills)
-        } else {
-            plan_object(cluster, upgrade, target, found, body, fills).await?
-        });
+        planned.push(generated_write(target, found, body, fills));
     }
     for body in objects {
         let target = target_of(
@@ -192,17 +188,19 @@ async fn plan_object(
     })
 }
 
-/// The merge patch of a generated Secret that exists. Its create recorded the generated values
-/// as `zeabur-catalog`'s, so an apply that leaves them out would remove them; the patch sets the
-/// labels, the annotations and the missing keys, and removes nothing. A patch that fills in keys
-/// names the `resourceVersion` read, so a second apply of it, or one after another write, is
-/// refused instead of giving a key another value.
-fn patched_secret(
+/// The write of a generated Secret. A missing one is created, so a second apply, or one after
+/// another writer created it, is refused instead of giving it other values. One that exists gets
+/// a merge patch: its create recorded the generated values as `zeabur-catalog`'s, so an apply
+/// that leaves them out would remove them; the patch sets the labels, the annotations and the
+/// missing keys, and removes nothing. A patch that fills in keys names the `resourceVersion`
+/// read, so a second apply of it, or one after another write, is refused the same way.
+fn generated_write(
     target: ObjectTarget,
     found: Option<DynamicObject>,
     mut body: Value,
     fills: Vec<Fill>,
 ) -> PlannedObject {
+    let exists = found.is_some();
     let resource_version = found.and_then(|f| f.metadata.resource_version);
     if !fills.is_empty()
         && let Some(version) = &resource_version
@@ -224,13 +222,17 @@ fn patched_secret(
         changes: Vec::new(),
         owners: Vec::new(),
         resource_version,
-        write: Write::MergePatch { body: body.clone() },
+        write: if exists {
+            Write::MergePatch { body: body.clone() }
+        } else {
+            Write::Create { body: body.clone() }
+        },
         change: None,
         warnings: Vec::new(),
         raw_before: None,
         raw_after: body,
         fills,
-        after_from_dry_run: true,
+        after_from_dry_run: exists,
         conflicts: Vec::new(),
     }
 }

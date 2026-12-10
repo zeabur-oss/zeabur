@@ -13,8 +13,8 @@ mod tests {
     use zeabur_kube::k8s_openapi::api::core::v1::Namespace;
     use zeabur_kube::memory::{MemoryCluster, State};
     use zeabur_kube::{
-        Cluster as _, ClusterExt as _, Identity, NamespaceObjects, ObjectTarget, ServedResource,
-        WriteBody, WriteRequest,
+        Cluster as _, ClusterExt as _, Identity, NamespaceObjects, ObjectTarget, Preconditions,
+        ServedResource, WriteBody, WriteRequest,
     };
 
     use crate::common::{apply_body, send};
@@ -623,6 +623,49 @@ mod tests {
         .await;
         assert_eq!(status, StatusCode::CONFLICT, "{problem}");
         assert_eq!(password(), filled);
+    }
+
+    /// A generated Secret that was deleted is created again once: a second apply of the same
+    /// upgrade is refused and keeps the values the first one made.
+    #[tokio::test]
+    async fn an_upgrade_creates_a_deleted_generated_secret_once() {
+        let cluster = cluster();
+        serve_cloudnative_pg(&cluster);
+        let app = TestApi::new(&cluster).with_settings(settings()).router();
+        plan_and_apply(&app, &miniflux()).await;
+        cluster
+            .write(&WriteRequest {
+                target: ObjectTarget {
+                    api_version: "v1".to_owned(),
+                    kind: "Secret".to_owned(),
+                    plural: "secrets".to_owned(),
+                    namespace: "shop".to_owned(),
+                    name: "miniflux-secrets".to_owned(),
+                },
+                body: WriteBody::Delete(Preconditions::default()),
+                dry_run: false,
+            })
+            .await
+            .unwrap();
+        let values = || {
+            cluster
+                .inspect(|s| s.secret_values.get("shop/miniflux-secrets").cloned())
+                .unwrap()
+        };
+        assert_eq!(values(), None);
+        let request = upgrade(&[]);
+        let planned = plan_and_apply(&app, &request).await;
+        let created = values();
+        assert!(created.is_some());
+        let (status, problem) = send(
+            &app,
+            "POST",
+            "/api/v1/projects/shop/apply",
+            Some(&apply_body(&request["changes"], &planned)),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CONFLICT, "{problem}");
+        assert_eq!(values(), created);
     }
 
     /// A field the person changed after the install is theirs: the upgrade names it, keeps it,

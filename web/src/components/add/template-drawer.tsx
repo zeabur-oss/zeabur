@@ -59,32 +59,19 @@ export function TemplateDrawer({ project, onClose }: { project: string; onClose:
   const list = useQuery(templatesQuery).data
   const [pickedId, setPickedId] = useState<string>()
   const picked = list?.items.find((item) => item.id === pickedId)
-  // The form starts from the install's values, so it waits for the list of installs.
-  const deployedQuery = useQuery(deployedTemplatesQuery(project))
-  const deployed = deployedQuery.data?.items ?? []
-  const installed = deployed.find((d) => d.template === pickedId)
-  const deployedIds = new Set(deployed.map((d) => d.template))
+  // The form starts from the install's values, so it waits for the list of installs; when the
+  // list fails to load, it deploys.
+  const installs = useQuery(deployedTemplatesQuery(project))
+  const deployed = installs.isError ? [] : installs.data?.items
+  const installed = deployed?.find((d) => d.template === pickedId)
   const formId = useId()
   const planner = usePlanStep(project, onClose)
   const footer = (
-    <div className="flex w-full flex-wrap items-center gap-2">
-      {picked ? (
-        <Button variant="ghost" size="sm" className="-ml-3" onClick={() => setPickedId(undefined)}>
-          <ArrowLeftIcon aria-hidden="true" data-icon="inline-start" />
-          {t("add.templateBack")}
-        </Button>
-      ) : null}
-      <div className="ml-auto flex gap-2">
-        <Button variant="ghost" size="sm" onClick={onClose}>
-          {t("edit.cancel")}
-        </Button>
-        {picked ? (
-          <Button size="sm" type="submit" form={formId}>
-            {t("edit.review")}
-          </Button>
-        ) : null}
-      </div>
-    </div>
+    <DrawerFooter
+      formId={picked ? formId : undefined}
+      onBack={() => setPickedId(undefined)}
+      onClose={onClose}
+    />
   )
   return (
     <PlanDrawer
@@ -94,21 +81,57 @@ export function TemplateDrawer({ project, onClose }: { project: string; onClose:
       description={picked ? taglineWords(picked, locale) : t("add.templatesBody", project)}
       footer={footer}
     >
-      {picked ? (
-        deployedQuery.isPending ? null : (
-          <DeployForm
-            key={picked.id}
-            id={formId}
-            project={project}
-            template={picked}
-            installed={installed}
-            planner={planner}
-          />
-        )
-      ) : list ? (
-        <TemplateList items={listed(list.items)} deployed={deployedIds} onPick={setPickedId} />
+      {picked && deployed ? (
+        <DeployForm
+          key={picked.id}
+          id={formId}
+          project={project}
+          template={picked}
+          installed={deployed.find((d) => d.template === picked.id)}
+          planner={planner}
+        />
+      ) : null}
+      {!picked && list ? (
+        <TemplateList
+          items={listed(list.items)}
+          deployed={new Set(deployed?.map((d) => d.template))}
+          onPick={setPickedId}
+        />
       ) : null}
     </PlanDrawer>
+  )
+}
+
+/** Cancel, and Back and Review when the form `formId` is open. */
+function DrawerFooter({
+  formId,
+  onBack,
+  onClose,
+}: {
+  formId?: string
+  onBack: () => void
+  onClose: () => void
+}) {
+  const t = useT()
+  return (
+    <div className="flex w-full flex-wrap items-center gap-2">
+      {formId ? (
+        <Button variant="ghost" size="sm" className="-ml-3" onClick={onBack}>
+          <ArrowLeftIcon aria-hidden="true" data-icon="inline-start" />
+          {t("add.templateBack")}
+        </Button>
+      ) : null}
+      <div className="ml-auto flex gap-2">
+        <Button variant="ghost" size="sm" onClick={onClose}>
+          {t("edit.cancel")}
+        </Button>
+        {formId ? (
+          <Button size="sm" type="submit" form={formId}>
+            {t("edit.review")}
+          </Button>
+        ) : null}
+      </div>
+    </div>
   )
 }
 
