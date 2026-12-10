@@ -1269,7 +1269,9 @@ fn state() -> State {
                     "uid": "20000000-0000-0000-0000-000000000001", "resourceVersion": "1",
                     "creationTimestamp": created("orders")},
                 "spec": {"instances": 1, "imageName": "ghcr.io/cloudnative-pg/postgresql:17-standard-trixie",
-                    "storage": {"size": "5Gi"}},
+                    "storage": {"size": "5Gi"},
+                    "resources": {"requests": {"cpu": "100m", "memory": "512Mi"},
+                        "limits": {"cpu": "1", "memory": "512Mi"}}},
                 "status": {"phase": "Cluster in healthy state", "readyInstances": 1,
                     "currentPrimary": "orders-1", "writeService": "orders-rw"}
             })),
