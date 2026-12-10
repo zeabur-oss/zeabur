@@ -36,9 +36,6 @@ pub(crate) const PAGE_SERVER_TEMPLATE: &str = "error-pages";
 #[derive(Debug)]
 pub(crate) struct Opened {
     pub(crate) request: PlanRequest,
-    /// The changes of `request` that create a template's objects, which the template's field
-    /// manager applies.
-    pub(crate) from_templates: BTreeSet<usize>,
     /// Each template that runs on some architectures only.
     pub(crate) placements: Vec<Placement>,
 }
@@ -113,15 +110,12 @@ pub(crate) fn open(
     {
         return Ok(Opened {
             request,
-            from_templates: BTreeSet::new(),
             placements: Vec::new(),
         });
     }
     let mut changes = Vec::with_capacity(request.changes.len());
     let mut placements = Vec::new();
-    let mut from_templates = BTreeSet::new();
     for (index, change) in request.changes.into_iter().enumerate() {
-        let first = changes.len();
         let objects = if let Change::Template(template) = &change {
             let offered = catalog
                 .template(&template.template)
@@ -181,13 +175,9 @@ pub(crate) fn open(
                 generate: BTreeMap::new(),
             });
         }
-        if matches!(change, Change::Template(_)) {
-            from_templates.extend(first..changes.len());
-        }
     }
     Ok(Opened {
         request: PlanRequest { changes },
-        from_templates,
         placements,
     })
 }

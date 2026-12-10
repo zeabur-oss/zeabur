@@ -59,7 +59,9 @@ export function TemplateDrawer({ project, onClose }: { project: string; onClose:
   const list = useQuery(templatesQuery).data
   const [pickedId, setPickedId] = useState<string>()
   const picked = list?.items.find((item) => item.id === pickedId)
-  const deployed = useQuery(deployedTemplatesQuery(project)).data?.items ?? []
+  // The form starts from the install's values, so it waits for the list of installs.
+  const deployedQuery = useQuery(deployedTemplatesQuery(project))
+  const deployed = deployedQuery.data?.items ?? []
   const installed = deployed.find((d) => d.template === pickedId)
   const deployedIds = new Set(deployed.map((d) => d.template))
   const formId = useId()
@@ -93,14 +95,16 @@ export function TemplateDrawer({ project, onClose }: { project: string; onClose:
       footer={footer}
     >
       {picked ? (
-        <DeployForm
-          key={picked.id}
-          id={formId}
-          project={project}
-          template={picked}
-          installed={installed}
-          planner={planner}
-        />
+        deployedQuery.isPending ? null : (
+          <DeployForm
+            key={picked.id}
+            id={formId}
+            project={project}
+            template={picked}
+            installed={installed}
+            planner={planner}
+          />
+        )
       ) : list ? (
         <TemplateList items={listed(list.items)} deployed={deployedIds} onPick={setPickedId} />
       ) : null}

@@ -34,10 +34,11 @@ use crate::port::{ClusterError, FIELD_MANAGER, Preconditions};
 pub(crate) fn create(
     path: &str,
     object: &serde_json::Value,
+    field_manager: &str,
     dry_run: bool,
 ) -> Result<http::Request<Vec<u8>>, ClusterError> {
     let body = serde_json::to_vec(object).map_err(|e| ClusterError::Decode(e.to_string()))?;
-    http::Request::post(format!("{path}?{}", query(dry_run)))
+    http::Request::post(format!("{path}?{}", query(field_manager, dry_run)))
         .header(http::header::CONTENT_TYPE, "application/json")
         .header(http::header::ACCEPT, "application/json")
         .body(body)
@@ -45,9 +46,9 @@ pub(crate) fn create(
 }
 
 /// The query string of a creation.
-fn query(dry_run: bool) -> String {
+fn query(field_manager: &str, dry_run: bool) -> String {
     let mut parts = vec![
-        format!("fieldManager={FIELD_MANAGER}"),
+        format!("fieldManager={field_manager}"),
         "fieldValidation=Strict".to_owned(),
     ];
     if dry_run {
@@ -185,10 +186,13 @@ mod tests {
     #[test]
     fn every_write_names_the_manager_and_asks_for_strict_validation() {
         assert_eq!(
-            query(true),
+            query(FIELD_MANAGER, true),
             "fieldManager=zeabur&fieldValidation=Strict&dryRun=All"
         );
-        assert_eq!(query(false), "fieldManager=zeabur&fieldValidation=Strict");
+        assert_eq!(
+            query(FIELD_MANAGER, false),
+            "fieldManager=zeabur&fieldValidation=Strict"
+        );
         let params = patch_params(true);
         assert_eq!(params.field_manager.as_deref(), Some("zeabur"));
         assert_eq!(
@@ -203,12 +207,13 @@ mod tests {
         let created = create(
             "/api/v1/namespaces/shop/configmaps",
             &serde_json::json!({}),
+            "zeabur-catalog",
             true,
         )
         .unwrap();
         assert_eq!(
             created.uri(),
-            "/api/v1/namespaces/shop/configmaps?fieldManager=zeabur&fieldValidation=Strict&dryRun=All"
+            "/api/v1/namespaces/shop/configmaps?fieldManager=zeabur-catalog&fieldValidation=Strict&dryRun=All"
         );
     }
 

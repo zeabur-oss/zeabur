@@ -93,7 +93,11 @@ pub(super) async fn compute(
         } else {
             vec![Fill::Random { values: missing }]
         };
-        planned.push(plan_object(cluster, upgrade, target, found, body, fills).await?);
+        planned.push(if found.is_some() {
+            patched_secret(target, found, body, fills)
+        } else {
+            plan_object(cluster, upgrade, target, found, body, fills).await?
+        });
     }
     for body in objects {
         let target = target_of(
@@ -188,7 +192,41 @@ async fn plan_object(
     })
 }
 
-/// The apply of a generated Secret: its labels and annotations, and a stand-in for each key of
+/// The merge patch of a generated Secret that exists. Its create recorded the generated values
+/// as `zeabur-catalog`'s, so an apply that leaves them out would remove them; the patch sets the
+/// labels, the annotations and the missing keys, and removes nothing.
+fn patched_secret(
+    target: ObjectTarget,
+    found: Option<DynamicObject>,
+    body: Value,
+    fills: Vec<Fill>,
+) -> PlannedObject {
+    PlannedObject {
+        target: Target {
+            api_version: target.api_version,
+            kind: target.kind,
+            plural: target.plural,
+            name: target.name,
+        },
+        before: None,
+        after: None,
+        before_yaml: None,
+        after_yaml: None,
+        changes: Vec::new(),
+        owners: Vec::new(),
+        resource_version: found.and_then(|f| f.metadata.resource_version),
+        write: Write::MergePatch { body: body.clone() },
+        change: None,
+        warnings: Vec::new(),
+        raw_before: None,
+        raw_after: body,
+        fills,
+        after_from_dry_run: true,
+        conflicts: Vec::new(),
+    }
+}
+
+/// The body of a generated Secret: its labels and annotations, and a stand-in for each key of
 /// `missing`, which the apply fills in.
 fn generated_secret(
     template: &Template,

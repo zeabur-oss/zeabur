@@ -140,7 +140,7 @@ mod tests {
         let password = cluster
             .inspect(|s| {
                 s.writes.iter().find_map(|w| {
-                    let WriteBody::ApplyAs { object: body, .. } = &w.body else {
+                    let WriteBody::CreateAs { object: body, .. } = &w.body else {
                         return None;
                     };
                     if body["metadata"]["name"] != "miniflux-secrets" {
@@ -187,11 +187,10 @@ mod tests {
                 s.writes
                     .iter()
                     .filter_map(|w| {
-                        // A template's objects are applied as its own field manager.
-                        if let WriteBody::ApplyAs {
+                        // A template's objects are created as its own field manager.
+                        if let WriteBody::CreateAs {
                             object,
                             field_manager: "zeabur-catalog",
-                            force: false,
                         } = &w.body
                         {
                             Some(object.clone())
@@ -272,6 +271,27 @@ mod tests {
         ] {
             assert!(objects.contains(object), "{problem}");
         }
+    }
+
+    /// A template's objects are created: an apply of the same reviewed install again is refused
+    /// and keeps the generated values.
+    #[tokio::test]
+    async fn applying_an_install_again_is_refused_and_keeps_the_objects() {
+        let cluster = cluster();
+        serve_cloudnative_pg(&cluster);
+        let app = TestApi::new(&cluster).with_settings(settings()).router();
+        let planned = plan_and_apply(&app, &miniflux()).await;
+        let secrets = || cluster.inspect(|s| s.secret_values.clone()).unwrap();
+        let generated = secrets();
+        let (status, problem) = send(
+            &app,
+            "POST",
+            "/api/v1/projects/shop/apply",
+            Some(&apply_body(&miniflux()["changes"], &planned)),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CONFLICT, "{problem}");
+        assert_eq!(secrets(), generated);
     }
 
     #[tokio::test]

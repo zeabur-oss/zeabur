@@ -174,10 +174,29 @@ pub fn yaml(object: &Value) -> Option<String> {
     zeabur_graph::manifest::to_yaml(&zeabur_graph::manifest::clean(object)).ok()
 }
 
-/// What `write` sends.
+/// Whether `object` carries a Zeabur Catalog template's label.
+#[expect(
+    clippy::disallowed_methods,
+    clippy::disallowed_types,
+    reason = "a plan write carries the raw object of any kind"
+)]
+fn of_template(object: &Value) -> bool {
+    object
+        .pointer("/metadata/labels")
+        .and_then(|labels| labels.get(zeabur_catalog::templates::TEMPLATE_LABEL))
+        .is_some()
+}
+
+/// What `write` sends. A new object of a Zeabur Catalog template, which carries the template's
+/// label, is created as the field manager `zeabur-catalog`, so a later upgrade's apply owns its
+/// fields.
 #[must_use]
 pub(crate) fn body(write: &Write) -> WriteBody {
     match write {
+        Write::Create { body } if of_template(body) => WriteBody::CreateAs {
+            field_manager: FieldManager::Catalog.name(),
+            object: body.clone(),
+        },
         Write::Create { body } => WriteBody::Create(body.clone()),
         Write::Patch { operations } => WriteBody::JsonPatch(Value::Array(operations.clone())),
         Write::MergePatch { body } => WriteBody::MergePatch(body.clone()),
@@ -311,7 +330,7 @@ async fn write_once(
 /// The verb kube-apiserver checks for `body`.
 const fn verb(body: &WriteBody) -> &'static str {
     match body {
-        WriteBody::Create(_) => "create",
+        WriteBody::Create(_) | WriteBody::CreateAs { .. } => "create",
         WriteBody::Delete(_) => "delete",
         WriteBody::JsonPatch(_)
         | WriteBody::MergePatch(_)

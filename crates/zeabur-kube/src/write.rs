@@ -6,7 +6,8 @@
 //!   its `test` operations make it all-or-nothing against what the plan read.
 //! - **A debug container** is the same `PATCH` of a Pod's `ephemeralcontainers` subresource
 //!   [k8s-ephemeral], the only way to add one.
-//! - **A new object** is a `POST` to its collection.
+//! - **A new object** is a `POST` to its collection. One created as another field manager then has
+//!   that manager's `managedFields` entry turned from `Update` into `Apply` ([`claim`]).
 //! - **An applied object** is a server-side apply `PATCH` [k8s-ssa] (kube's `Patch::Apply`), never
 //!   forced.
 //! - **A deletion** is a `DELETE` with `DeleteOptions` in its body [k8s-delete-options]:
@@ -116,53 +117,20 @@ pub(crate) async fn write(
 ) -> Result<Written, ClusterError> {
     checked(
         &request.target,
-        !matches!(request.body, WriteBody::Create(_)),
+        !matches!(
+            request.body,
+            WriteBody::Create(_) | WriteBody::CreateAs { .. }
+        ),
     )?;
-    let path = Request::new(collection_path(&request.target));
-    let name = request.target.name.as_str();
-    let patch_params = request::patch_params(request.dry_run);
-    let built = match &request.body {
-        WriteBody::Create(object) => {
-            request::create(&collection_path(&request.target), object, request.dry_run)
-        }
-        WriteBody::JsonPatch(operations) => path
-            .patch(name, &patch_params, &json_patch(operations)?)
-            .map_err(|e| built_wrong(&e)),
-        WriteBody::MergePatch(body) => path
-            .patch(name, &patch_params, &Patch::Merge(body))
-            .map_err(|e| built_wrong(&e)),
-        WriteBody::Apply(object) => path
-            .patch(name, &patch_params, &Patch::Apply(object))
-            .map_err(|e| built_wrong(&e)),
-        WriteBody::ApplyAs {
-            field_manager,
-            object,
-            force,
-        } => {
-            let params = PatchParams {
-                field_manager: Some((*field_manager).to_owned()),
-                force: *force,
-                ..patch_params.clone()
-            };
-            path.patch(name, &params, &Patch::Apply(object))
-                .map_err(|e| built_wrong(&e))
-        }
-        WriteBody::EphemeralContainers(operations) => path
-            .patch_subresource(
-                "ephemeralcontainers",
-                name,
-                &patch_params,
-                &json_patch(operations)?,
-            )
-            .map_err(|e| built_wrong(&e)),
-        WriteBody::Delete(preconditions) => path
-            .delete(
-                name,
-                &request::delete_params(preconditions, request.dry_run),
-            )
-            .map_err(|e| built_wrong(&e)),
-    }?;
-    let (body, warnings) = request::send(client, built).await?;
+    let built = built(request)?;
+    let (mut body, mut warnings) = request::send(client, built).await?;
+    if let WriteBody::CreateAs { field_manager, .. } = &request.body
+        && !request.dry_run
+    {
+        let (claimed, more) = claim(client, request, field_manager, &body).await?;
+        body = claimed;
+        warnings.extend(more);
+    }
     let decoded = if is_secret(&request.target) {
         secrets::one(&body)
     } else {
@@ -202,6 +170,127 @@ fn is_secret(target: &ObjectTarget) -> bool {
 
 fn built_wrong(error: &kube::core::request::Error) -> ClusterError {
     ClusterError::Transport(error.to_string())
+}
+
+/// The HTTP request of `request`.
+fn built(request: &WriteRequest) -> Result<http::Request<Vec<u8>>, ClusterError> {
+    let path = Request::new(collection_path(&request.target));
+    let name = request.target.name.as_str();
+    let patch_params = request::patch_params(request.dry_run);
+    match &request.body {
+        WriteBody::Create(object) => request::create(
+            &collection_path(&request.target),
+            object,
+            crate::port::FIELD_MANAGER,
+            request.dry_run,
+        ),
+        WriteBody::CreateAs {
+            field_manager,
+            object,
+        } => request::create(
+            &collection_path(&request.target),
+            object,
+            field_manager,
+            request.dry_run,
+        ),
+        WriteBody::JsonPatch(operations) => path
+            .patch(name, &patch_params, &json_patch(operations)?)
+            .map_err(|e| built_wrong(&e)),
+        WriteBody::MergePatch(body) => path
+            .patch(name, &patch_params, &Patch::Merge(body))
+            .map_err(|e| built_wrong(&e)),
+        WriteBody::Apply(object) => path
+            .patch(name, &patch_params, &Patch::Apply(object))
+            .map_err(|e| built_wrong(&e)),
+        WriteBody::ApplyAs {
+            field_manager,
+            object,
+            force,
+        } => {
+            let params = PatchParams {
+                field_manager: Some((*field_manager).to_owned()),
+                force: *force,
+                ..patch_params
+            };
+            path.patch(name, &params, &Patch::Apply(object))
+                .map_err(|e| built_wrong(&e))
+        }
+        WriteBody::EphemeralContainers(operations) => path
+            .patch_subresource(
+                "ephemeralcontainers",
+                name,
+                &patch_params,
+                &json_patch(operations)?,
+            )
+            .map_err(|e| built_wrong(&e)),
+        WriteBody::Delete(preconditions) => path
+            .delete(
+                name,
+                &request::delete_params(preconditions, request.dry_run),
+            )
+            .map_err(|e| built_wrong(&e)),
+    }
+}
+
+/// Turns `field_manager`'s `Update` entry in the `managedFields` of the object just created
+/// (`created`, the answer to its `POST`) into an `Apply` entry. A JSON Patch can overwrite
+/// `managedFields` [k8s-clearing-managed-fields]; this one changes no other field. It tests the
+/// entry's manager and operation at its index; when another write moved the entry in between,
+/// it reads the object again and tries once more.
+///
+/// [k8s-clearing-managed-fields]: https://kubernetes.io/docs/reference/using-api/server-side-apply/#clearing-managedfields
+async fn claim(
+    client: &kube::Client,
+    request: &WriteRequest,
+    field_manager: &str,
+    created: &[u8],
+) -> Result<(Vec<u8>, Vec<String>), ClusterError> {
+    #[derive(serde::Deserialize)]
+    struct Answer {
+        metadata: kube::api::ObjectMeta,
+    }
+    let path = Request::new(collection_path(&request.target));
+    let name = request.target.name.as_str();
+    let params = PatchParams {
+        field_manager: Some(field_manager.to_owned()),
+        ..request::patch_params(false)
+    };
+    let mut current = created.to_vec();
+    let mut tried = false;
+    loop {
+        let answer: Answer =
+            serde_json::from_slice(&current).map_err(|e| ClusterError::Decode(e.to_string()))?;
+        let Some(index) = answer
+            .metadata
+            .managed_fields
+            .iter()
+            .flatten()
+            .position(|entry| {
+                entry.manager.as_deref() == Some(field_manager)
+                    && entry.operation.as_deref() == Some("Update")
+                    && entry.subresource.as_deref().unwrap_or_default().is_empty()
+            })
+        else {
+            return Ok((current, Vec::new()));
+        };
+        let at = format!("/metadata/managedFields/{index}");
+        let operations = serde_json::json!([
+            {"op": "test", "path": format!("{at}/manager"), "value": field_manager},
+            {"op": "test", "path": format!("{at}/operation"), "value": "Update"},
+            {"op": "replace", "path": format!("{at}/operation"), "value": "Apply"},
+        ]);
+        let built = path
+            .patch(name, &params, &json_patch(&operations)?)
+            .map_err(|e| built_wrong(&e))?;
+        match request::send(client, built).await {
+            Err(_moved) if !tried => tried = true,
+            sent => return sent,
+        }
+        let read = path
+            .get(name, &kube::api::GetParams::default())
+            .map_err(|e| built_wrong(&e))?;
+        current = request::send(client, read).await?.0;
+    }
 }
 
 /// The operations of a plan as kube's JSON Patch.

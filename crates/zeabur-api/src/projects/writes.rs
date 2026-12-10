@@ -72,8 +72,8 @@ use zeabur_kube::k8s_openapi::api::storage::v1::StorageClass;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_kube::{Cluster, ClusterExt as _, ObjectTarget, WriteRequest};
 use zeabur_plan::{
-    Change, ChangeReads, ClusterFacts, ErrorKind, FieldManager, Fill, Input, Plan, PlanClass,
-    PlanError, PlanRequest, PlanSettings, Random, RandomEncoding, Reads, Target, Write, class_of,
+    Change, ChangeReads, ClusterFacts, ErrorKind, Fill, Input, Plan, PlanClass, PlanError,
+    PlanRequest, PlanSettings, Random, RandomEncoding, Reads, Target, Write, class_of,
 };
 
 use crate::cluster::s3_destinations;
@@ -447,7 +447,6 @@ pub(crate) async fn plan(
     s3_destinations::check_copies(cluster.as_ref(), &request).await?;
     let templates::Opened {
         request: opened,
-        from_templates,
         placements,
     } = templates::open(
         &catalog,
@@ -480,19 +479,6 @@ pub(crate) async fn plan(
         PlanClass::Objects | PlanClass::Namespace | PlanClass::UpgradeTemplate
     ) {
         creations::dry_run(cluster.as_ref(), &project, &mut plan).await?;
-    }
-    // A template's objects are created, so a name that is taken is refused, and then applied as
-    // the template's field manager: an upgrade's apply owns what the install wrote.
-    for object in &mut plan.objects {
-        if let Write::Create { body } = &object.write
-            && object.change.is_some_and(|c| from_templates.contains(&c))
-        {
-            object.write = Write::Apply {
-                body: body.clone(),
-                field_manager: FieldManager::Catalog,
-                take: Vec::new(),
-            };
-        }
     }
     for (index, warnings) in pods::dry_run(cluster.as_ref(), &project, &opened, &plan).await? {
         if let Some(object) = plan.objects.get_mut(index) {
@@ -604,7 +590,7 @@ async fn apply_writes(
     if class == PlanClass::DeleteProject {
         return project_deletion::apply(&planner, cluster.as_ref(), project, &writes).await;
     }
-    check_takes(cluster.as_ref(), project, &writes).await?;
+    check_takes(cluster.as_ref(), project, &mut writes).await?;
     fill(cluster.as_ref(), project, &mut writes).await?;
     let applied = write_plan(cluster.as_ref(), project, &writes).await?;
     report_used(state, cluster.as_ref(), &changes.changes, request.via).await;
@@ -710,33 +696,49 @@ fn out_of_scope(
 }
 
 /// Refuses a forced apply whose object has a conflict that its `take` does not list: another
-/// manager changed that field after the plan, and the force would overwrite it unseen.
+/// manager changed that field after the plan, and the force would overwrite it unseen. The
+/// apply then names the `resourceVersion` this check read, so kube-apiserver refuses it with
+/// `409 Conflict` when the object changed after the check [k8s-concurrency].
+///
+/// [k8s-concurrency]: https://kubernetes.io/docs/reference/using-api/api-concepts/#resource-versions
 ///
 /// # Errors
 ///
-/// `409` naming the fields; what kube-apiserver answers the dry run.
+/// `409` naming the fields; what kube-apiserver answers the read and the dry run.
 #[expect(
+    clippy::disallowed_methods,
     clippy::disallowed_types,
     reason = "a reviewed apply holds an object of any kind"
 )]
 async fn check_takes(
     cluster: &dyn Cluster,
     project: &str,
-    writes: &[ReviewedWrite],
+    writes: &mut [ReviewedWrite],
 ) -> Result<(), ApiError> {
     for reviewed in writes {
+        let target = write_request(project, &reviewed.target, &reviewed.write).target;
         let Write::Apply {
             body,
             field_manager,
             take,
-        } = &reviewed.write
+        } = &mut reviewed.write
         else {
             continue;
         };
         if take.is_empty() {
             continue;
         }
-        let target = write_request(project, &reviewed.target, &reviewed.write).target;
+        let found = cluster
+            .find_object(&target.resource(), target.namespace(), &target.name)
+            .await
+            .map_err(|e| {
+                ApiError::from(e.into_problem(&format!("{} {}", target.kind, target.name)))
+            })?;
+        if let Some(version) = found.and_then(|f| f.metadata.resource_version)
+            && let Some(metadata) = body.get_mut("metadata").and_then(Value::as_object_mut)
+        {
+            metadata.insert("resourceVersion".to_owned(), Value::String(version));
+        }
         let object: zeabur_kube::DynamicObject = serde_json::from_value(body.clone())
             .map_err(|e| ApiError::from(Problem::new(Kind::BadRequest, e.to_string())))?;
         let conflicts =

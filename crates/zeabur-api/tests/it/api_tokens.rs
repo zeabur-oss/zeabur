@@ -129,7 +129,7 @@ mod tests {
         let mut out = Vec::new();
         for write in cluster.inspect(|s| s.writes.clone()).unwrap() {
             let verb = match write.body {
-                WriteBody::Create(_) => "create",
+                WriteBody::Create(_) | WriteBody::CreateAs { .. } => "create",
                 WriteBody::Delete(_) => "delete",
                 WriteBody::JsonPatch(_)
                 | WriteBody::MergePatch(_)
