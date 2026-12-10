@@ -112,7 +112,7 @@ function PartBody({
 }: {
   id: ProjectPart
   namespace: Schemas.ProjectNamespace
-  backups?: ClusterCoverage
+  backups?: ClusterCoverage | null
 }) {
   const project = namespace.name
   switch (id) {
