@@ -23,6 +23,7 @@ const kinds = [
   "plan-expired",
   "system-namespace",
   "invalid",
+  "refused",
   "too-many-requests",
   "unavailable",
   "internal",
@@ -35,6 +36,7 @@ const known = new Set<string>(kinds)
 const detailExplains = new Set<string>([
   "bad-request",
   "invalid",
+  "refused",
   "conflict",
   "managed",
   "internal",

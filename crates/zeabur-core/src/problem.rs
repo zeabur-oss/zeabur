@@ -149,6 +149,11 @@ pub enum Kind {
     SystemNamespace,
     /// kube-apiserver or an admission webhook rejected the content.
     Invalid,
+    /// Zeabur's planner refused the change before the cluster was asked: what was asked cannot be
+    /// done this way, such as basic auth on an `HTTPRoute`. Zeabur's own refinement of
+    /// [`Kind::Invalid`], with the same `422`; [`Problem::code`] says which refusal, and `detail`
+    /// what to do instead.
+    Refused,
     /// The cluster is asking clients to slow down.
     TooManyRequests,
     /// kube-apiserver cannot be reached or did not answer in time.
@@ -171,7 +176,7 @@ pub enum Kind {
 
 impl Kind {
     /// Every kind, in the order they were added.
-    pub const ALL: [Self; 20] = [
+    pub const ALL: [Self; 21] = [
         Self::BadRequest,
         Self::Unauthenticated,
         Self::Forbidden,
@@ -192,6 +197,7 @@ impl Kind {
         Self::Expired,
         Self::Changed,
         Self::ClusterError,
+        Self::Refused,
     ];
 
     /// The HTTP status code for this kind.
@@ -204,7 +210,7 @@ impl Kind {
             Self::NotFound | Self::LogUnavailable => 404,
             Self::Conflict | Self::Managed | Self::AlreadyExists | Self::Changed => 409,
             Self::Expired => 410,
-            Self::Invalid | Self::SystemNamespace => 422,
+            Self::Invalid | Self::SystemNamespace | Self::Refused => 422,
             Self::TooManyRequests => 429,
             Self::Unavailable => 503,
             Self::Internal | Self::ClusterError | Self::Unknown => 500,
@@ -239,6 +245,7 @@ impl Kind {
             Self::PlanExpired => "/problems/plan-expired",
             Self::SystemNamespace => "/problems/system-namespace",
             Self::Invalid => "/problems/invalid",
+            Self::Refused => "/problems/refused",
             Self::TooManyRequests => "/problems/too-many-requests",
             Self::Unavailable => "/problems/unavailable",
             Self::Internal => "/problems/internal",
@@ -267,6 +274,7 @@ impl Kind {
             Self::PlanExpired => "The plan expired",
             Self::SystemNamespace => "Kubernetes keeps this namespace for itself",
             Self::Invalid => "The cluster rejected the change",
+            Self::Refused => "Zeabur cannot make this change",
             Self::TooManyRequests => "The cluster is busy",
             Self::Unavailable => "The cluster cannot be reached",
             Self::Internal => "Something went wrong in Zeabur",
@@ -304,6 +312,7 @@ impl Kind {
             Self::PlanExpired => "Make the plan again.",
             Self::SystemNamespace => "Adopt a namespace of your own instead.",
             Self::Invalid => "Correct the fields the cluster names in the details, then try again.",
+            Self::Refused => "Change what the details name, then try again.",
             Self::TooManyRequests => "Wait a moment and try again.",
             Self::Unavailable => {
                 "Check that the cluster is running and that this machine can reach it."
@@ -355,7 +364,7 @@ impl Kind {
 }
 
 /// An RFC 9457 problem, with Zeabur's extension members `kind`, `summary`, `why`, `fix`,
-/// `evidence`, `fields`, `kubernetes`, `managedBy`, `denied`, `at` and `applied`.
+/// `code`, `evidence`, `fields`, `kubernetes`, `managedBy`, `denied`, `at` and `applied`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct Problem {
@@ -379,6 +388,10 @@ pub struct Problem {
     pub why: Option<Message>,
     /// What to do about it.
     pub fix: String,
+    /// Zeabur's stable `snake_case` code for a refusal of its own, such as `feature_unsupported`,
+    /// so a client tells refusals apart without reading `detail`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub code: Option<String>,
     /// The fix as a sentence a client words in its own language, where Zeabur wrote `fix` for
     /// this occasion rather than for the kind (the quota to raise, the rule to ask for); absent
     /// when `fix` is the kind's own, which a client words from `kind`.
@@ -533,6 +546,7 @@ impl Problem {
             summary: Message::new(&format!("problem.summary.{}", kind.name())),
             why: None,
             fix: kind.fix().to_owned(),
+            code: None,
             fix_key: None,
             evidence: Vec::new(),
             fields: Vec::new(),
@@ -601,6 +615,7 @@ impl Problem {
             Kind::BadRequest
             | Kind::PlanExpired
             | Kind::SystemNamespace
+            | Kind::Refused
             | Kind::LogUnavailable
             | Kind::Internal
             | Kind::Unknown => {
@@ -661,6 +676,7 @@ impl Problem {
         Self {
             summary,
             why: self.why,
+            code: self.code,
             evidence: self.evidence,
             fields: self.fields,
             kubernetes: self.kubernetes,
@@ -848,6 +864,7 @@ mod tests {
             Kind::Expired => 17,
             Kind::Changed => 18,
             Kind::ClusterError => 19,
+            Kind::Refused => 20,
             // Read only, never sent, so not in `Kind::ALL`.
             Kind::Unknown => usize::MAX,
         }
@@ -869,7 +886,7 @@ mod tests {
             let expected = match kind {
                 Kind::Managed | Kind::AlreadyExists | Kind::Changed => Kind::Conflict,
                 Kind::PlanExpired => Kind::BadRequest,
-                Kind::SystemNamespace => Kind::Invalid,
+                Kind::SystemNamespace | Kind::Refused => Kind::Invalid,
                 Kind::SignedOut => Kind::Unauthenticated,
                 Kind::QuotaExceeded | Kind::PolicyDenied => Kind::Forbidden,
                 Kind::LogUnavailable | Kind::Expired => Kind::NotFound,

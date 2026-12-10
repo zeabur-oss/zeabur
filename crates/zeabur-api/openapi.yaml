@@ -14113,6 +14113,7 @@ components:
       - plan-expired
       - system-namespace
       - invalid
+      - refused
       - too-many-requests
       - unavailable
       - internal
@@ -18379,7 +18380,7 @@ components:
       type: object
       description: |-
         An RFC 9457 problem, with Zeabur's extension members `kind`, `summary`, `why`, `fix`,
-        `evidence`, `fields`, `kubernetes`, `managedBy`, `denied`, `at` and `applied`.
+        `code`, `evidence`, `fields`, `kubernetes`, `managedBy`, `denied`, `at` and `applied`.
       required:
       - type
       - title
@@ -18403,6 +18404,13 @@ components:
               Where in the request it lies, for a request of several changes or one written as YAML:
               the change, and the line of its YAML or the field.
           - type: "null"
+        code:
+          type:
+          - string
+          - "null"
+          description: |-
+            Zeabur's stable `snake_case` code for a refusal of its own, such as `feature_unsupported`,
+            so a client tells refusals apart without reading `detail`.
         denied:
           oneOf:
           - $ref: "#/components/schemas/Denied"

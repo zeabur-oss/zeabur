@@ -117,6 +117,32 @@ describe("problem text", () => {
     expect(bare.why).toBe("You do not have permission to read the cluster's nodes.")
   })
 
+  test("Zeabur's own refusal does not say the cluster refused it", () => {
+    const detail =
+      "An HTTPRoute cannot take basic auth: Gateway API has no basic auth filter. Add basic auth to a domain on an Ingress."
+    const problem: Problem = {
+      ...refused({ denied: undefined }),
+      type: "/problems/refused",
+      kind: "refused",
+      status: 422,
+      code: "feature_unsupported",
+      detail,
+      fix: en["problem.fix.refused"],
+      summary: { key: "problem.summary.refused" },
+    }
+    for (const [locale, catalogue] of [
+      ["en", en],
+      ["zh-TW", zhTW],
+      ["zh-CN", zhCN],
+    ] as const) {
+      const text = problemText(translator(catalogue), locale, problem)
+      expect(text.why).toBe(detail)
+      expect(`${text.headline} ${text.fix}`).not.toMatch(
+        /cluster (refused|rejected)|叢集拒絕|集群拒绝/,
+      )
+    }
+  })
+
   test("a policy's own words are quoted, not translated", () => {
     const text = problemText(translator(zhTW), "zh-TW", {
       ...quota,

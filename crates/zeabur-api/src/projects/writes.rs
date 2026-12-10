@@ -195,7 +195,7 @@ pub(crate) fn plan_problem(error: PlanError) -> ApiError {
         ErrorKind::BadRequest => Kind::BadRequest,
         ErrorKind::NotFound => Kind::NotFound,
         ErrorKind::Conflict => Kind::Conflict,
-        ErrorKind::Invalid => Kind::Invalid,
+        ErrorKind::Invalid => Kind::Refused,
         ErrorKind::SystemNamespace => Kind::SystemNamespace,
         ErrorKind::Unavailable => Kind::Unavailable,
     };
@@ -205,6 +205,7 @@ pub(crate) fn plan_problem(error: PlanError) -> ApiError {
         field: error.field,
     });
     let mut problem = Problem {
+        code: Some(error.code),
         managed_by: error.managed_by,
         at,
         ..Problem::new(kind, error.detail)

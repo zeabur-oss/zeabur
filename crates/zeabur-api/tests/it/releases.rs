@@ -303,7 +303,7 @@ mod tests {
         .await;
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
         assert_eq!(problem["status"], 422, "{problem}");
-        assert_eq!(problem["kind"], "invalid", "{problem}");
+        assert_eq!(problem["kind"], "refused", "{problem}");
         assert!(
             problem["type"].is_string() && problem["detail"].is_string(),
             "{problem}"

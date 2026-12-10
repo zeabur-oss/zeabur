@@ -99,6 +99,7 @@ export const en = {
   "problem.title.plan-expired": "These changes expired",
   "problem.title.system-namespace": "Kubernetes keeps this name for itself",
   "problem.title.invalid": "The cluster rejected the change",
+  "problem.title.refused": "Zeabur cannot make this change",
   "problem.title.too-many-requests": "The cluster is busy",
   "problem.title.unavailable": "The cluster cannot be reached",
   "problem.title.internal": "Something went wrong in Zeabur",
@@ -122,6 +123,7 @@ export const en = {
   "problem.fix.plan-expired": "Review the changes again.",
   "problem.fix.system-namespace": "Choose a name that doesn't start with kube-.",
   "problem.fix.invalid": "Correct the fields the cluster names in the details, then try again.",
+  "problem.fix.refused": "Change what the details name, then try again.",
   "problem.fix.too-many-requests": "Wait a moment and try again.",
   "problem.fix.unavailable":
     "Check that the cluster is running and that this machine can reach it.",
@@ -167,6 +169,8 @@ export const en = {
     "Kubernetes keeps names starting with kube- (kube-system, kube-public, kube-node-lease) for its own components. They cannot become projects.",
   "problemPage.rule.invalid":
     "The cluster checks each object against its schema and rules before it stores it. It refused this one, and named the fields that are not valid.",
+  "problemPage.rule.refused":
+    "Zeabur checks each change before it sends it to the cluster. This one can't be done the way it was asked, so Zeabur didn't send it. The details say why and what to do instead.",
   "problemPage.rule.too-many-requests":
     "The cluster limits how many requests it serves at once, so it stays responsive. It turned this one away for now; nothing was changed.",
   "problemPage.rule.unavailable":
@@ -4220,6 +4224,7 @@ export const en = {
     `${p.name ?? "This name"} belongs to Kubernetes itself.`,
   "sentence.problem.summary.invalid": (p: P) =>
     p.name ? `The cluster refused the change to ${p.name}.` : "The cluster refused the change.",
+  "sentence.problem.summary.refused": () => "Zeabur didn't send this change to the cluster.",
   "sentence.problem.summary.too-many-requests": () => "The cluster is busy.",
   "sentence.problem.summary.github": (p: P) => `GitHub didn't answer as expected: ${p.detail}`,
   "sentence.problem.github.fix": () =>

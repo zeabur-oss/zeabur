@@ -623,6 +623,39 @@ mod tests {
         assert_eq!(cluster.inspect(|s| s.writes.len()), Some(0));
     }
 
+    /// Basic auth on an `HTTPRoute` is refused by Zeabur's planner, not by the cluster: the
+    /// problem says so and carries the planner's code, and nothing reaches the cluster.
+    #[tokio::test]
+    async fn a_planner_refusal_does_not_say_the_cluster_refused_it() {
+        let cluster = cluster();
+        cluster.update(|s| {
+            s.objects.get_mut("shop").unwrap().http_routes.push(
+                serde_json::from_value(json!({
+                    "apiVersion": "gateway.networking.k8s.io/v1", "kind": "HTTPRoute",
+                    "metadata": {"name": "web", "namespace": "shop", "resourceVersion": "5"},
+                    "spec": {"parentRefs": [{"name": "public", "namespace": "gateway"}],
+                        "hostnames": ["www.shop.example.test"],
+                        "rules": [{"backendRefs": [{"name": "web", "port": 8080}]}]}
+                }))
+                .unwrap(),
+            );
+        });
+        let request = json!({"changes": [{"op": "basicAuth",
+            "route": {"kind": "HTTPRoute", "name": "web"},
+            "user": {"username": "ops", "password": "correct horse"}}]});
+        let (status, problem) = post(app(&cluster), "/api/v1/projects/shop/plan", &request).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
+        assert_eq!(problem["kind"], "refused", "{problem}");
+        assert_eq!(problem["type"], "/problems/refused", "{problem}");
+        assert_eq!(problem["code"], "feature_unsupported", "{problem}");
+        assert_eq!(problem["summary"]["key"], "problem.summary.refused");
+        for member in ["title", "fix"] {
+            let text = problem[member].as_str().unwrap();
+            assert!(!text.contains("cluster"), "{member}: {text}");
+        }
+        assert_eq!(cluster.inspect(|s| s.dry_runs), Some(0));
+    }
+
     /// One key for every router, as on a server that reads it from a file, so a plan made
     /// through one applies through another.
     fn keyed(cluster: &MemoryCluster) -> Router {
