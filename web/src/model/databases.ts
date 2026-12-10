@@ -195,11 +195,11 @@ export function dragonflyArgs(limits: Resources["limits"]): string[] {
   ]
 }
 
-/** The least memory limit that holds Dragonfly's `maxmemory` when a CPU limit sets its threads,
- * as a quantity; undefined when the CPU limit does not set them. */
-export function dragonflyLeastMemory(limits: Resources["limits"]): string | undefined {
+/** The least memory limit that holds Dragonfly's `maxmemory`: 320 MiB for each thread, which is
+ * one per core of the CPU limit, and at least one. */
+export function dragonflyLeastMemory(limits: Resources["limits"]): string {
   const cpu = limits.cpu ? cores(limits.cpu) : 0
-  return cpu > 0 ? `${Math.ceil(cpu) * 320}Mi` : undefined
+  return `${Math.max(1, Math.ceil(cpu)) * 320}Mi`
 }
 
 const DRAGONFLY_OWN = ["--proactor_threads=", "--maxmemory=", "--version_check="]

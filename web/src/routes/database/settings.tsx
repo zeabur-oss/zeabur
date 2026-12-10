@@ -109,7 +109,7 @@ function dragonflyShort(amounts: Amounts, engine: Database["engine"], t: Transla
   if (engine !== "dragonfly" || !amounts.memoryLimit.trim() || !isAmount(amounts.cpuLimit, "cpu"))
     return undefined
   const least = dragonflyLeastMemory({ cpu: amounts.cpuLimit.trim() || undefined })
-  return least && aboveLimit(least, amounts.memoryLimit, "bytes")
+  return aboveLimit(least, amounts.memoryLimit, "bytes")
     ? t("db.dragonflyMemory", least)
     : undefined
 }

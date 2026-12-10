@@ -935,10 +935,10 @@ describe("MySQL, MariaDB and Dragonfly", () => {
     }
   })
 
-  test("a CPU limit sets Dragonfly's threads, so its memory limit must hold 320 MiB for each", () => {
+  test("Dragonfly's memory limit must hold 320 MiB for each thread, and it runs at least one", () => {
     expect(dragonflyLeastMemory({ cpu: "4" })).toBe("1280Mi")
     expect(dragonflyLeastMemory({ cpu: "1500m" })).toBe("640Mi")
-    expect(dragonflyLeastMemory({ memory: "1Gi" })).toBeUndefined()
+    expect(dragonflyLeastMemory({ memory: "1Gi" })).toBe("320Mi")
   })
 
   test("amounts read a quantity the object holds as a number", () => {
