@@ -1510,6 +1510,54 @@ pub struct PlannedObject {
 }
 
 impl PlannedObject {
+    /// This patch as a replace, for a change kube-apiserver refuses to make in place: the deletion
+    /// of the object as `read` (refused unless it still has that `uid` and `resourceVersion`,
+    /// foreground so what it owns goes first), then the creation of the object as the patch would
+    /// leave it, without the server's bookkeeping and `status`. `None` for anything but a patch of
+    /// an object with a `uid` and `resourceVersion`, and for a Secret, whose creation would carry
+    /// its values.
+    #[must_use]
+    pub fn replaced(&self, read: &RawObject) -> Option<[Self; 2]> {
+        if !matches!(self.write, Write::Patch { .. }) || self.target.kind == "Secret" {
+            return None;
+        }
+        let meta = crate::json::meta_of(read);
+        let (uid, resource_version) = (meta.uid?, meta.resource_version?);
+        let deletion = Self {
+            target: self.target.clone(),
+            before: self.before.clone(),
+            after: None,
+            before_yaml: self.before_yaml.clone(),
+            after_yaml: None,
+            changes: Vec::new(),
+            owners: Vec::new(),
+            resource_version: Some(resource_version.clone()),
+            write: Write::Delete {
+                uid: Some(uid),
+                resource_version: Some(resource_version),
+                foreground: true,
+            },
+            change: self.change,
+            warnings: Vec::new(),
+            raw_before: Some(read.clone()),
+            raw_after: Value::Null,
+            fills: Vec::new(),
+            after_from_dry_run: false,
+        };
+        let creation = Self {
+            before: None,
+            before_yaml: None,
+            owners: Vec::new(),
+            resource_version: None,
+            write: Write::Create {
+                body: zeabur_graph::manifest::trim(&self.raw_after),
+            },
+            raw_before: None,
+            ..self.clone()
+        };
+        Some([deletion, creation])
+    }
+
     /// The `apiVersion`s of the `managedFields` entries of `read` that are gone from `answer`
     /// ([`crate::fields::gone_versions`]): ask discovery which of them it still serves.
     #[must_use]
@@ -2215,4 +2263,80 @@ fn managed_fields(
         .map(crate::json::meta_of)
         .and_then(|m| m.managed_fields)
         .unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use k8s_openapi::api::apps::v1::StatefulSet;
+    use k8s_openapi::api::core::v1::Secret;
+    use serde_json::json;
+
+    use super::*;
+
+    fn patch(target: Target, read: &Value) -> PlannedObject {
+        let mut after = read.clone();
+        after["spec"] = json!({"selector": {"matchLabels": {"app": "store"}}});
+        PlannedObject {
+            target,
+            before: None,
+            after: None,
+            before_yaml: None,
+            after_yaml: None,
+            changes: Vec::new(),
+            owners: Vec::new(),
+            resource_version: Some("7".to_owned()),
+            write: Write::Patch {
+                operations: Vec::new(),
+            },
+            change: Some(0),
+            warnings: Vec::new(),
+            raw_before: None,
+            raw_after: after,
+            fills: Vec::new(),
+            after_from_dry_run: false,
+        }
+    }
+
+    fn read() -> Value {
+        json!({"apiVersion": "apps/v1", "kind": "StatefulSet",
+            "metadata": {"name": "db", "uid": "u-1", "resourceVersion": "7",
+                "creationTimestamp": "2026-01-01T00:00:00Z"},
+            "spec": {"selector": {"matchLabels": {"app": "db"}}},
+            "status": {"replicas": 0}})
+    }
+
+    #[test]
+    fn a_replace_deletes_the_object_read_and_creates_it_without_server_fields() {
+        let read = read();
+        let [deletion, creation] = patch(Target::of::<StatefulSet>("db"), &read)
+            .replaced(&read)
+            .unwrap();
+        assert_eq!(
+            deletion.write,
+            Write::Delete {
+                uid: Some("u-1".to_owned()),
+                resource_version: Some("7".to_owned()),
+                foreground: true,
+            }
+        );
+        let Write::Create { body } = creation.write else {
+            panic!("{:?}", creation.write);
+        };
+        assert_eq!(
+            body,
+            json!({"apiVersion": "apps/v1", "kind": "StatefulSet", "metadata": {"name": "db"},
+                "spec": {"selector": {"matchLabels": {"app": "store"}}}})
+        );
+        assert_eq!(creation.change, Some(0));
+    }
+
+    #[test]
+    fn a_secret_is_not_replaced() {
+        let read = read();
+        assert!(
+            patch(Target::of::<Secret>("db"), &read)
+                .replaced(&read)
+                .is_none()
+        );
+    }
 }

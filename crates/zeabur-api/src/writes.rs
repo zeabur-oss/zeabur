@@ -221,8 +221,15 @@ pub(crate) struct Refused {
     pub(crate) written: Vec<Written>,
 }
 
+/// How long the creation of an object deleted earlier in the same apply waits for the deletion
+/// to finish: a foreground deletion waits for what the object owns.
+const REPLACE_WAIT: std::time::Duration = std::time::Duration::from_secs(120);
+
 /// Dry-runs every write of `requests`, then writes them in order, so a refusal in the dry run
 /// stops the apply before it changes anything.
+///
+/// An object deleted and created again waits, before its creation, until the deletion is done or
+/// [`REPLACE_WAIT`] has passed; a creation sent too early is refused `409` and stops the apply.
 ///
 /// kube-apiserver makes the `default` ServiceAccount of a new namespace on its own, and may be
 /// first; a creation of it that meets one is sent again as the patch that switches its token off.
@@ -257,6 +264,13 @@ pub(crate) async fn send(
     }
     let mut written = Vec::new();
     for (index, request) in requests.iter().enumerate() {
+        let target = &request.target;
+        let deleted = requests.iter().take(index).any(|earlier| {
+            &earlier.target == target && matches!(earlier.body, WriteBody::Delete(_))
+        });
+        if deleted && matches!(request.body, WriteBody::Create(_)) {
+            gone(cluster, target).await;
+        }
         match write_once(cluster, request).await {
             Ok(answer) => written.push(answer),
             Err(error) => {
@@ -270,6 +284,17 @@ pub(crate) async fn send(
         }
     }
     Ok(written)
+}
+
+/// Waits until `target` does not exist, or [`REPLACE_WAIT`] has passed. A failed watch ends the
+/// wait.
+async fn gone(cluster: &dyn Cluster, target: &ObjectTarget) {
+    use futures_util::StreamExt as _;
+    let resource = target.resource();
+    let mut states =
+        cluster.watch_object(&resource, target.namespace(), &target.name, REPLACE_WAIT);
+    let wait = async { while let Some(Ok(Some(_))) = states.next().await {} };
+    let _elapsed = tokio::time::timeout(REPLACE_WAIT, wait).await;
 }
 
 async fn write_once(

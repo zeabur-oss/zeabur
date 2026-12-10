@@ -102,6 +102,10 @@ pub(super) fn already_exist(objects: &str, project: &str) -> Problem {
 /// or Flux, as the `managedFields` of the answer show, is refused. Discovery is read once, when an
 /// entry of `managedFields` is gone from an answer: an entry of a version no longer served is
 /// dropped, not taken.
+///
+/// A patch refused with `422` for a field kube-apiserver does not change in place becomes a
+/// replace ([`replacement`]). The creation of an object deleted earlier in the plan is not tried:
+/// its name is still taken until the deletion is real.
 pub(super) async fn dry_run(
     cluster: &dyn Cluster,
     project: &str,
@@ -109,10 +113,15 @@ pub(super) async fn dry_run(
 ) -> Result<(), ApiError> {
     let values = secret_values(plan);
     let mut served: Option<Vec<ServedResource>> = None;
-    for i in 0..plan.objects.len() {
-        let Some(object) = plan.objects.get(i) else {
-            break;
-        };
+    let mut i = 0;
+    while let Some(object) = plan.objects.get(i) {
+        let deleted_before = plan.objects.iter().take(i).any(|earlier| {
+            earlier.target == object.target && matches!(earlier.write, Write::Delete { .. })
+        });
+        if deleted_before && matches!(object.write, Write::Create { .. }) {
+            i += 1;
+            continue;
+        }
         let read = if object.after_from_dry_run {
             Some(read(cluster, project, &object.target).await?)
         } else {
@@ -151,6 +160,12 @@ pub(super) async fn dry_run(
                 }
             }
             Err(error) => {
+                if let Some(replace) =
+                    replacement(cluster, project, object, read.as_ref(), &error).await
+                {
+                    plan.objects.splice(i..=i, replace);
+                    continue;
+                }
                 let mut problem = refused(cluster, project, &object.target, &write, error).await;
                 if problem.kind == Kind::AlreadyExists {
                     problem = every_taken(cluster, project, plan, i, problem).await;
@@ -165,8 +180,46 @@ pub(super) async fn dry_run(
                 return Err(ApiError::from(scrubbed(problem, values)));
             }
         }
+        i += 1;
     }
     Ok(())
+}
+
+/// The deletion and creation that replace `object`, a patch kube-apiserver refused with `error`,
+/// when the refusal is a `422` that names a field and a dry run of the creation is refused only
+/// because the name is taken: the new object is valid, the field just cannot change in place.
+/// `None` otherwise, so the `422` stands.
+#[expect(
+    clippy::disallowed_types,
+    reason = "a plan write carries the raw object of any kind"
+)]
+async fn replacement(
+    cluster: &dyn Cluster,
+    project: &str,
+    object: &PlannedObject,
+    read: Option<&Value>,
+    error: &ClusterError,
+) -> Option<[PlannedObject; 2]> {
+    let ClusterError::Status(status) = error else {
+        return None;
+    };
+    if status.code != 422 || !status.names_invalid_field() {
+        return None;
+    }
+    let replace = object.replaced(read?)?;
+    let [_, creation] = &replace;
+    let create = WriteRequest {
+        dry_run: true,
+        ..super::write_request(project, &creation.target, &creation.write)
+    };
+    match cluster.write(&create).await {
+        Err(ClusterError::Status(answer))
+            if answer.code == 409 && answer.reason == "AlreadyExists" =>
+        {
+            Some(replace)
+        }
+        Ok(_) | Err(_) => None,
+    }
 }
 
 /// `problem`, the `409` to the create at `first`, naming every later create of `plan` whose name

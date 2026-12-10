@@ -1131,6 +1131,63 @@ mod tests {
         );
     }
 
+    /// A change kube-apiserver does not make in place is planned as a replace: a StatefulSet's
+    /// new selector is a deletion at the uid and `resourceVersion` read, then a creation, and
+    /// after apply the StatefulSet has a new uid and the new selector. An edit the creation would
+    /// also refuse keeps its `422`.
+    #[tokio::test]
+    #[ignore = "needs a disposable cluster"]
+    async fn a_change_refused_in_place_is_planned_as_a_replace() {
+        let (sandbox, app) = project_as(
+            "zeabur-replace",
+            json!([{"apiGroups": ["apps"], "resources": ["statefulsets"],
+                    "verbs": ["get", "list", "watch", "create", "patch", "delete"]}]),
+        )
+        .await;
+        let (ns, admin) = (sandbox.namespace().to_owned(), sandbox.admin().clone());
+        let sets = objects(&admin, &ns, "apps", "StatefulSet");
+        let template = |app: &str| {
+            json!({"apiVersion": "apps/v1", "kind": "StatefulSet",
+                "metadata": {"name": "db", "namespace": ns},
+                "spec": {"replicas": 0, "serviceName": "db",
+                    "selector": {"matchLabels": {"app": app}},
+                    "template": {"metadata": {"labels": {"app": app}},
+                        "spec": {"containers": [{"name": "db", "image": "busybox:1.37"}]}}}})
+        };
+        create(&sets, template("db")).await;
+        let old = serde_json::to_value(sets.get("db").await.unwrap()).unwrap();
+        let edit = |object: &Value| {
+            json!([{"op": "edit", "name": "db", "yaml": object.to_string(),
+                "resource": {"group": "apps", "version": "v1", "resource": "statefulsets"}}])
+        };
+
+        let mut invalid = template("db");
+        invalid["spec"]["template"]["metadata"]["labels"]["app"] = json!("other");
+        let (status, problem) = post(
+            &app,
+            &format!("/api/v1/projects/{ns}/plan"),
+            &json!({"changes": edit(&invalid)}),
+        )
+        .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
+
+        let plan = planned_and_applied(&app, &ns, edit(&template("store"))).await;
+        let writes: Vec<&str> = plan["objects"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|o| o["write"]["type"].as_str().unwrap_or_default())
+            .collect();
+        assert_eq!(writes, ["delete", "create"], "{plan}");
+        assert_eq!(plan["objects"][0]["write"]["uid"], old["metadata"]["uid"]);
+        let new = serde_json::to_value(sets.get("db").await.unwrap()).unwrap();
+        assert_ne!(new["metadata"]["uid"], old["metadata"]["uid"]);
+        assert_eq!(
+            new.pointer("/spec/selector/matchLabels/app"),
+            Some(&json!("store"))
+        );
+    }
+
     /// Deletions as the person: a ready-made NetworkPolicy created and then undone at the
     /// `resourceVersion` its creation returned is gone; a deletion planned before someone else
     /// changed the object is refused with `409` by its precondition; a deletion the person's role
