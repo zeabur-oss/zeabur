@@ -119,6 +119,38 @@ fn a_certificate_that_is_not_ready_and_a_port_the_service_lacks_fail_their_hops(
 }
 
 #[test]
+fn private_addresses_can_target_a_restartable_sidecar_port() {
+    let mut snapshot = snapshot();
+    snapshot.ingresses.clear();
+    let workload = snapshot.deployments[0].spec.as_mut().unwrap();
+    workload.template.spec.as_mut().unwrap().init_containers = Some(typed(json!([
+        {"name": "setup", "ports": [{"name": "setup", "containerPort": 8081}]},
+        {"name": "proxy", "restartPolicy": "Always", "ports": [{"name": "smtp", "containerPort": 2525}]}
+    ])));
+    let resolved = BTreeMap::new();
+    for (target, expected) in [
+        (json!("smtp"), HopStatus::Ok),
+        (json!(2525), HopStatus::Ok),
+        (json!("setup"), HopStatus::Failed),
+    ] {
+        let endpoint = snapshot.services[0].spec.as_mut().unwrap();
+        endpoint.ports.as_mut().unwrap()[0].target_port = Some(typed(target.clone()));
+        let project = zeabur_graph::project(&snapshot);
+        let service = &project.services[0];
+        let input = input(&snapshot, &[], Certificates::Listed(&[]), &resolved);
+        let traces = trace(&input, service);
+        assert!(
+            statuses(&traces[0]).contains(&(HopStep::TargetPort, expected)),
+            "{target}"
+        );
+        let mismatch = crate::diagnose(service, &snapshot, &[], &[])
+            .iter()
+            .any(|d| d.cause.key == "diagnosis.unreachable.cause.targetPort");
+        assert_eq!(mismatch, expected == HopStatus::Failed, "{target}");
+    }
+}
+
+#[test]
 fn an_http_route_a_gateway_refused_fails_its_route_hop() {
     let snapshot = snapshot();
     let project = zeabur_graph::project(&snapshot);

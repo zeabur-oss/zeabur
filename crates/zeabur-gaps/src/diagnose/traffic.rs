@@ -215,7 +215,14 @@ pub(crate) fn declared(workload: Workload<'_>) -> Vec<(String, Option<String>, i
     workload
         .pod_spec()
         .into_iter()
-        .flat_map(|spec| &spec.containers)
+        .flat_map(|spec| {
+            let sidecars = spec
+                .init_containers
+                .iter()
+                .flatten()
+                .filter(|container| container.restart_policy.as_deref() == Some("Always"));
+            spec.containers.iter().chain(sidecars)
+        })
         .flat_map(|container| {
             container.ports.iter().flatten().map(|port| {
                 (
