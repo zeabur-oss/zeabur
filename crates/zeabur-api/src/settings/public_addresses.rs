@@ -90,9 +90,7 @@ pub fn parse_record(record: &DnsRecord) -> Result<DnsRecord, String> {
             "AAAA" => "an IPv6 address such as 2001:db8::10",
             _ => "a host name such as lb.example.com",
         };
-        return Err(format!(
-            "{value:?} is not {wanted}, which a {kind} record needs."
-        ));
+        return Err(format!("The {kind} record needs {wanted}, not {value:?}."));
     }
     Ok(DnsRecord::new(&kind, value))
 }
