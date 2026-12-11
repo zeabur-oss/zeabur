@@ -5,7 +5,6 @@ import { useId, useState } from "react"
 import { toast } from "sonner"
 import PencilSimpleIcon from "~icons/ph/pencil-simple"
 import PlusIcon from "~icons/ph/plus"
-import XIcon from "~icons/ph/x"
 
 import { type Schemas } from "@/api/client"
 import * as zeabur from "@/api/zeabur"
@@ -15,7 +14,7 @@ import { GateTip, gateOf } from "@/components/gate"
 import { Problem } from "@/components/problem"
 import { useT } from "@/i18n"
 import { nextRowId } from "@/lib/row-id"
-import { Section } from "@/routes/cluster/section"
+import { RemoveRowButton, Section } from "@/routes/cluster/section"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import { Input } from "@zeabur-oss/design-system/components/input"
 
@@ -148,13 +147,13 @@ function Editor({
   const isSet = (setting.records ?? []).length > 0 || Boolean(setting.apiServer)
   return (
     <form
-      className="flex flex-col gap-4 rounded-xl border border-main bg-card p-5"
+      className="flex flex-col divide-y divide-main rounded-lg border border-main bg-card"
       onSubmit={(event) => {
         event.preventDefault()
         onSave(change())
       }}
     >
-      <div className="flex flex-col gap-2">
+      <div className="flex min-w-0 flex-col gap-2 px-4 py-2.5">
         <p className="font-medium">{t("publicAddresses.records")}</p>
         <p className="type-meta text-muted-foreground">{t("publicAddresses.recordsLead")}</p>
         <ul className="flex flex-col gap-2">
@@ -183,16 +182,11 @@ function Editor({
                 className="min-w-0 flex-1"
                 onChange={(event) => set(index, "value", event.target.value)}
               />
-              <Button
-                type="button"
-                size="icon-xs"
-                variant="muted"
-                aria-label={t("publicAddresses.remove", value || String(index + 1))}
-                title={t("publicAddresses.remove", value || String(index + 1))}
-                onClick={() => setRows((list) => list.filter((_, i) => i !== index))}
-              >
-                <XIcon aria-hidden="true" />
-              </Button>
+              <RemoveRowButton
+                label={t("publicAddresses.remove", value || String(index + 1))}
+                index={index}
+                setRows={setRows}
+              />
             </li>
           ))}
         </ul>
@@ -208,7 +202,7 @@ function Editor({
           </Button>
         </div>
       </div>
-      <div className="flex flex-col gap-2">
+      <div className="flex min-w-0 flex-col gap-2 px-4 py-2.5">
         <label htmlFor={apiId} className="font-medium">
           {t("publicAddresses.apiServer")}
         </label>
@@ -224,7 +218,7 @@ function Editor({
           onChange={(event) => setApiServer(event.target.value)}
         />
       </div>
-      <div className="flex flex-wrap justify-end gap-2">
+      <div className="flex flex-wrap justify-end gap-2 px-4 py-2.5">
         {isSet ? (
           <Button
             size="sm"

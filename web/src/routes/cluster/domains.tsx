@@ -5,7 +5,6 @@ import { useState } from "react"
 import { toast } from "sonner"
 import PencilSimpleIcon from "~icons/ph/pencil-simple"
 import PlusIcon from "~icons/ph/plus"
-import XIcon from "~icons/ph/x"
 
 import { type Schemas } from "@/api/client"
 import * as zeabur from "@/api/zeabur"
@@ -17,7 +16,7 @@ import { StatusPill } from "@/components/status"
 import { useT } from "@/i18n"
 import { nextRowId } from "@/lib/row-id"
 import { recordsFor } from "@/model/domains"
-import { Section } from "@/routes/cluster/section"
+import { RemoveRowButton, Section } from "@/routes/cluster/section"
 import { Badge } from "@zeabur-oss/design-system/components/badge"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import { Input } from "@zeabur-oss/design-system/components/input"
@@ -249,16 +248,11 @@ function Editor({
             >
               {t("domains.default")}
             </Badge>
-            <Button
-              type="button"
-              size="icon-xs"
-              variant="muted"
-              aria-label={t("domains.remove", row || String(index + 1))}
-              title={t("domains.remove", row || String(index + 1))}
-              onClick={() => setRows((list) => list.filter((_, i) => i !== index))}
-            >
-              <XIcon aria-hidden="true" />
-            </Button>
+            <RemoveRowButton
+              label={t("domains.remove", row || String(index + 1))}
+              index={index}
+              setRows={setRows}
+            />
           </li>
         ))}
       </ul>
