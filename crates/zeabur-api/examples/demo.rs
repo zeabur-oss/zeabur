@@ -431,13 +431,19 @@ fn docs_build() -> [DynamicObject; 2] {
             "trigger": "poll"},
         "status": if agent.as_deref() == Some("stopped") {
             json!({"phase": "Failed", "reason": "PlanFailed",
-                "message": "the agent found no app to build",
+                "message": "No app found in site. Set the root directory to the folder that holds the app.",
+                "steps": [{"name": "plan", "state": "Failed", "startTime": "2026-10-23T08:00:07Z",
+                    "completionTime": "2026-10-23T08:00:29Z", "message": "No app found in site."}],
+                "failedStep": {"name": "plan", "state": "Failed", "startTime": "2026-10-23T08:00:07Z",
+                    "completionTime": "2026-10-23T08:00:29Z", "message": "No app found in site."},
                 "plan": {"stopped": "NoAppFound", "modelCalled": true,
                     "detail": "No app found in site. Set the root directory to the folder that holds the app.",
                     "inputTokens": 18_204, "outputTokens": 412}})
         } else if agent.is_some() {
             json!({"phase": "Succeeded", "startTime": "2026-10-23T08:00:05Z",
                 "completionTime": "2026-10-23T08:02:41Z", "steps": docs_status_steps(),
+                "planSource": "generated", "cacheStats": {"total": 10, "cached": 3},
+                "phaseDurations": {"fetch": "2.0s", "plan": "24.0s", "build": "127.0s"},
                 "plan": {"dockerfile": "agent", "modelCalled": true, "port": 4321,
                     "language": "Node.js", "version": "24.9",
                     "buildVariables": ["NPM_TOKEN"], "runtimeVariables": [],
@@ -447,7 +453,9 @@ fn docs_build() -> [DynamicObject; 2] {
                 "message": "buildkitd was killed for its memory. Set the annotation builder.zeabur.com/build-memory on the namespace to raise the limit."})
         } else if failed {
             json!({"phase": "Failed", "reason": "BuildFailed", "startTime": "2026-10-23T08:00:05Z",
-                "completionTime": "2026-10-23T08:00:41Z",
+                "completionTime": "2026-10-23T08:00:41Z", "planSource": "generated",
+                "phaseDurations": {"fetch": "2.0s", "plan": "6.0s", "build": "11.0s"},
+                "cacheStats": {"total": 7, "cached": 3},
                 "message": "[4/6] RUN npm ci: process \"/bin/sh -c npm ci\" did not complete successfully: exit code: 1"})
         } else {
             json!({"phase": "Building", "startTime": minutes_ago(1)})
@@ -601,9 +609,16 @@ fn docs_build_pod(s: &mut State) {
         return;
     };
     let state = if failed {
-        json!({"terminated": {"exitCode": 1, "reason": "Error"}})
+        json!({"terminated": {"exitCode": 1, "reason": "Error",
+            "startedAt": "2026-10-23T08:00:30Z", "finishedAt": "2026-10-23T08:00:41Z"}})
     } else {
-        json!({"running": {}})
+        json!({"running": {"startedAt": "2026-10-23T08:00:30Z"}})
+    };
+    let init = |name: &str, from: &str, to: &str| {
+        json!({"name": name, "ready": false, "restartCount": 0, "image": "example",
+            "imageID": "", "state": {"terminated": {"exitCode": 0, "reason": "Completed",
+                "startedAt": format!("2026-10-23T08:00:{from}Z"),
+                "finishedAt": format!("2026-10-23T08:00:{to}Z")}}})
     };
     blog.pods.push(from(json!({
         "metadata": {"name": name, "namespace": "blog",
@@ -615,11 +630,40 @@ fn docs_build_pod(s: &mut State) {
             "initContainers": [{"name": "fetch", "image": "example"}, {"name": "plan", "image": "example"}],
             "containers": [{"name": "build", "image": "example"}]},
         "status": {"phase": if failed { "Failed" } else { "Running" },
+            "initContainerStatuses": [init("fetch", "22", "24"), init("plan", "24", "30")],
             "containerStatuses": [{"name": "build", "ready": !failed, "restartCount": 0,
                 "image": "example", "imageID": "", "state": state}]}
     })));
+    let fetch = "Fetching 3f9a1c2b7d4e5f60718293a4b5c6d7e8f9012345 from https://github.com/example/docs.git";
+    let plan = [
+        "",
+        "  Railpack 0.15.1",
+        "  ",
+        "  ↳ Detected Node",
+        "  ↳ Using npm package manager",
+        "  ",
+        "  Packages",
+        "  ──────────",
+        "  node  │  24.9.0  │  package.json > engines > node (>=24)",
+        "  ",
+        "  Steps",
+        "  ──────────",
+        "  ▸ install",
+        "    $ npm ci",
+        "  ",
+        "  ▸ build",
+        "    $ npm run build",
+        "  ",
+        "  Deploy",
+        "  ──────────",
+        "    $ npm run start",
+    ]
+    .join("\n");
     s.logs
-        .insert(format!("blog/{name}"), docs_build_log(failed));
+        .insert(format!("blog/{name}/fetch"), fetch.to_owned());
+    s.logs.insert(format!("blog/{name}/plan"), plan);
+    s.logs
+        .insert(format!("blog/{name}/build"), docs_build_log(failed));
 }
 
 /// The `agent` builder, ready, signing in with the key in each project's Secret `model`.

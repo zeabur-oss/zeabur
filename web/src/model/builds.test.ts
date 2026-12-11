@@ -7,12 +7,15 @@ import {
   builtContainers,
   durationOf,
   failureText,
+  focusPhase,
+  foldCached,
   notReadyMessage,
+  phaseWeights,
   reasonKey,
   repositoryOf,
   runsLatest,
   shortSha,
-  stepHealth,
+  stepKind,
   takesNewBuilds,
   type Build,
   type BuildRun,
@@ -194,11 +197,66 @@ test("the build switch is on only when Keel takes every new build", () => {
   expect(takesNewBuilds(updating(null))).toBe(false)
 })
 
-test("a step still running when its run ended reads as stopped, not in progress", () => {
-  const step = (state: Schemas.BuildStepState) =>
-    ({ name: "RUN x", state, cached: false, lines: [], omittedLines: 0 }) as Schemas.BuildStep
-  expect(stepHealth(step("running"), false)).toBe("progress")
-  expect(stepHealth(step("running"), true)).toBe("idle")
-  expect(stepHealth(step("failed"), true)).toBe("fail")
-  expect(stepHealth(step("succeeded"), true)).toBe("ok")
+const step = (name: string, cached = false) =>
+  ({ name, state: "succeeded", cached, lines: [], omittedLines: 0 }) as Schemas.BuildStep
+
+const phase = (name: Schemas.PhaseName, state: Schemas.PhaseState, seconds?: number) =>
+  ({
+    name,
+    state,
+    seconds,
+    lines: [],
+    omittedLines: 0,
+    steps: [],
+    omittedSteps: 0,
+  }) as Schemas.BuildPhase
+
+test("runs of cached steps fold into one entry, a lone cached step stays a step", () => {
+  const folded = foldCached([
+    step("a", true),
+    step("b", true),
+    step("c"),
+    step("d", true),
+    step("e"),
+  ])
+  expect(folded.map((e) => ("cached" in e ? e.cached.map((s) => s.name) : e.step.name))).toEqual([
+    ["a", "b"],
+    "c",
+    "d",
+    "e",
+  ])
+})
+
+test("the failed phase comes first, then the one under way", () => {
+  const running = [phase("fetch", "succeeded", 2), phase("plan", "running")]
+  expect(focusPhase(running)?.name).toBe("plan")
+  expect(focusPhase([...running, phase("build", "failed")])?.name).toBe("build")
+  expect(focusPhase([phase("fetch", "succeeded")])).toBeUndefined()
+})
+
+test("a short or waiting phase still gets a visible share of the bar", () => {
+  const [fetch, plan, build, push] = phaseWeights([
+    phase("fetch", "succeeded", 0.1),
+    phase("plan", "skipped"),
+    phase("build", "succeeded", 100),
+    phase("push", "waiting"),
+  ])
+  expect(build).toBe(100)
+  expect(fetch).toBeGreaterThan(0.1)
+  expect(plan).toBe(push)
+  expect(plan).toBeGreaterThan(fetch ?? Infinity)
+})
+
+test("BuildKit's step names read as what they do", () => {
+  expect(stepKind("[1/6] FROM docker.io/library/node:24-slim")).toEqual({
+    kind: "from",
+    detail: "node:24-slim",
+  })
+  expect(stepKind("[4/6] RUN npm ci")).toEqual({ kind: "run", command: "npm ci" })
+  expect(stepKind("[internal] load metadata for docker.io/library/node:24")).toEqual({
+    kind: "metadata",
+    detail: "node:24",
+  })
+  expect(stepKind("exporting to image")).toEqual({ kind: "export" })
+  expect(stepKind("resolve image config")).toEqual({ kind: "other", name: "resolve image config" })
 })

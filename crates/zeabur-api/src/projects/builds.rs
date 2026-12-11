@@ -15,7 +15,9 @@ use zeabur_kube::k8s_openapi::jiff::{SignedDuration, Timestamp};
 use zeabur_kube::{Cluster, ClusterError, ClusterExt as _, LogOptions, ResourceRef};
 use zeabur_model::{Health, ObjectReference};
 use zeabur_modules::Reading;
-use zeabur_modules::zeabur_builder::steps::{self, BUILD_CONTAINER, BuildRun, BuildSteps};
+use zeabur_modules::zeabur_builder::phases::{
+    self, BUILD_CONTAINER, BuildPhase, BuildRun, FETCH_CONTAINER, Logs, PLAN_CONTAINER,
+};
 use zeabur_modules::zeabur_builder::{
     self, BUILD_RUNS, BUILDS, CLUSTER_BUILDERS, RUN_LABEL, ZeaburBuilderBuild, ZeaburBuilderRun,
 };
@@ -25,7 +27,7 @@ use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Person};
 
 /// A run and the pod that ran it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ProjectBuildRun {
     /// The run.
@@ -37,6 +39,9 @@ pub struct ProjectBuildRun {
     pub containers: Vec<String>,
     /// `ok` when it succeeded, `fail` when it failed, `progress` while it runs, else `idle`.
     pub health: Health,
+    /// Its fetch, plan, build and push, without their output and steps
+    /// (`GET /projects/{p}/build-runs/{run}/phases` has them).
+    pub phases: Vec<BuildPhase>,
 }
 
 /// A `Build`, and what its problem and its newest run say.
@@ -158,7 +163,7 @@ fn building(builds: &[ProjectBuild], runs: &[ProjectBuildRun], now: Timestamp) -
 }
 
 /// A project's builds.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ProjectBuilds {
     /// Why the `Build`s could not be read: `404 NotFound` when Zeabur Builder is not installed,
@@ -244,32 +249,31 @@ pub(crate) async fn built_images(
     }
 }
 
-/// The last lines of a build container's log that [`steps::from_log`] reads.
-const STEP_LOG_LINES: i64 = 5_000;
+/// The last lines of a container's log a run's phases read.
+const PHASE_LOG_LINES: i64 = 5_000;
 
-/// A run's steps, with where they were read.
+/// A run's phases, with their output.
 #[derive(Debug, Clone, PartialEq, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
-pub struct ProjectBuildSteps {
+pub struct ProjectBuildPhases {
     /// The `BuildRun`.
     pub origin: ObjectReference,
-    /// Its steps.
-    #[serde(flatten)]
-    pub steps: BuildSteps,
+    /// Its fetch, plan, build and push.
+    pub phases: Vec<BuildPhase>,
 }
 
-/// A run's build steps, read as the person: from its build container's log while the pod is
-/// there and its log can be read, with each step's output, else from `status.steps`, which the
-/// run writes when it finishes.
-#[utoipa::path(get, path = "/api/v1/projects/{project}/build-runs/{run}/steps", tag = "projects",
-    operation_id = "getBuildRunSteps",
+/// A run's fetch, plan, build and push: their state and time from the run's
+/// status and its pod's containers, and their output from the containers' logs while the pod is
+/// there; else the build steps the run's status keeps.
+#[utoipa::path(get, path = "/api/v1/projects/{project}/build-runs/{run}/phases", tag = "projects",
+    operation_id = "getBuildRunPhases",
     params(("project" = crate::rules::ProjectName, Path, description = "The project's namespace"),
         ("run" = String, Path, description = "The `BuildRun`")),
-    responses((status = 200, body = ProjectBuildSteps), Problems<403>, Problems<404>))]
-pub(crate) async fn run_steps(
+    responses((status = 200, body = ProjectBuildPhases), Problems<403>, Problems<404>))]
+pub(crate) async fn run_phases(
     Person(cluster): Person,
     Path((project, run)): Path<(String, String)>,
-) -> Result<Json<ProjectBuildSteps>, ApiError> {
+) -> Result<Json<ProjectBuildPhases>, ApiError> {
     let what = format!("build run {run}");
     let object = cluster
         .find_object(&BUILD_RUNS.resource(), Some(&project), &run)
@@ -283,40 +287,95 @@ pub(crate) async fn run_steps(
         })?;
     let build_run: BuildRun = zeabur_modules::try_parsed(&object)
         .map_err(|e| ApiError::from(ClusterError::from(e).into_problem(&what)))?;
-    let steps = logged_steps(cluster.as_ref(), &project, &run)
-        .await
-        .unwrap_or_else(|| steps::from_status(&build_run));
-    Ok(Json(ProjectBuildSteps {
+    let pod = run_pod(cluster.as_ref(), &project, &run).await;
+    let log = |container: &'static str| {
+        let cluster = cluster.as_ref();
+        let (project, pod) = (&project, &pod);
+        async move {
+            let pod = pod.as_ref()?.metadata.name.as_deref()?;
+            let options = LogOptions {
+                container: Some(container.to_owned()),
+                tail_lines: Some(PHASE_LOG_LINES),
+                ..LogOptions::default()
+            };
+            cluster.pod_logs(project, pod, &options).await.ok()
+        }
+    };
+    let (fetch, plan, build) = futures_util::join!(
+        log(FETCH_CONTAINER),
+        log(PLAN_CONTAINER),
+        log(BUILD_CONTAINER)
+    );
+    let logs = Logs {
+        fetch: fetch.as_deref(),
+        plan: plan.as_deref(),
+        build: build.as_deref(),
+    };
+    Ok(Json(ProjectBuildPhases {
         origin: ObjectReference::complete(
             &BUILD_RUNS.resource().api_version(),
             BUILD_RUNS.kind,
             Some(&project),
             &run,
         ),
-        steps,
+        phases: phases::phases(&build_run, pod.as_ref(), logs),
     }))
 }
 
-/// The steps the build container of `run`'s newest pod logged; `None` when there is no pod, or
-/// its log cannot be read or is empty.
-async fn logged_steps(cluster: &dyn Cluster, project: &str, run: &str) -> Option<BuildSteps> {
+/// The newest pod of `run`; `None` when there is none or it cannot be read.
+async fn run_pod(cluster: &dyn Cluster, project: &str, run: &str) -> Option<Pod> {
     let pods = cluster
         .list_labelled(&ResourceRef::of::<Pod>(), Some(project), RUN_LABEL, run)
         .await
         .ok()?;
-    let pod = pods
+    let name = pods
         .iter()
         .max_by(|a, b| a.creation_timestamp.cmp(&b.creation_timestamp))?
         .name
         .clone()?;
-    let options = LogOptions {
-        container: Some(BUILD_CONTAINER.to_owned()),
-        tail_lines: Some(STEP_LOG_LINES),
-        ..LogOptions::default()
-    };
-    let log = cluster.pod_logs(project, &pod, &options).await.ok()?;
-    let steps = steps::from_log(&log);
-    (!steps.steps.is_empty() || !steps.messages.is_empty()).then_some(steps)
+    cluster.find::<Pod>(Some(project), &name).await.ok()?
+}
+
+/// `run` with its newest pod among `pods` and its phases, which `objects` holds.
+fn with_pod(run: ZeaburBuilderRun, objects: &[BuildRun], pods: &[Pod]) -> ProjectBuildRun {
+    let pod = pods
+        .iter()
+        .filter(|p| {
+            p.metadata
+                .labels
+                .as_ref()
+                .and_then(|l| l.get(RUN_LABEL))
+                .is_some_and(|name| *name == run.name)
+        })
+        .max_by(|a, b| {
+            a.metadata
+                .creation_timestamp
+                .cmp(&b.metadata.creation_timestamp)
+        });
+    let containers = pod.and_then(|p| p.spec.as_ref()).map_or_default(|spec| {
+        spec.init_containers
+            .iter()
+            .flatten()
+            .chain(&spec.containers)
+            .map(|c| c.name.clone())
+            .collect()
+    });
+    let phases = objects
+        .iter()
+        .find(|o| o.metadata.name.as_deref() == Some(&run.name))
+        .map_or_default(|object| {
+            phases::phases(object, pod, Logs::default())
+                .into_iter()
+                .map(BuildPhase::summary)
+                .collect()
+        });
+    ProjectBuildRun {
+        health: run_health(&run),
+        run,
+        pod: pod.and_then(|p| p.metadata.name.clone()),
+        containers,
+        phases,
+    }
 }
 
 async fn read(
@@ -362,38 +421,10 @@ async fn read(
             Vec::new()
         }
     };
-    let runs = zeabur_builder::runs(&zeabur_modules::try_parsed_all(&runs)?)
+    let objects: Vec<BuildRun> = zeabur_modules::try_parsed_all(&runs)?;
+    let runs = zeabur_builder::runs(&objects)
         .into_iter()
-        .map(|run| {
-            let pod = pods
-                .iter()
-                .filter(|p| {
-                    p.metadata
-                        .labels
-                        .as_ref()
-                        .and_then(|l| l.get(RUN_LABEL))
-                        .is_some_and(|name| *name == run.name)
-                })
-                .max_by(|a, b| {
-                    a.metadata
-                        .creation_timestamp
-                        .cmp(&b.metadata.creation_timestamp)
-                });
-            let containers = pod.and_then(|p| p.spec.as_ref()).map_or_default(|spec| {
-                spec.init_containers
-                    .iter()
-                    .flatten()
-                    .chain(&spec.containers)
-                    .map(|c| c.name.clone())
-                    .collect()
-            });
-            ProjectBuildRun {
-                health: run_health(&run),
-                run,
-                pod: pod.and_then(|p| p.metadata.name.clone()),
-                containers,
-            }
-        })
+        .map(|run| with_pod(run, &objects, &pods))
         .collect::<Vec<_>>();
     let builds: Vec<ProjectBuild> =
         zeabur_builder::builds(&zeabur_modules::try_parsed_all(&builds)?, Some(now))
@@ -449,6 +480,7 @@ mod tests {
             run,
             pod: None,
             containers: Vec::new(),
+            phases: Vec::new(),
         }
     }
 

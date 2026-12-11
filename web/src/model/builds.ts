@@ -5,7 +5,8 @@ export type Build = Schemas.ProjectBuild
 export type BuildRun = Schemas.ProjectBuildRun
 export type Builds = Schemas.ProjectBuilds
 export type BuildStep = Schemas.BuildStep
-export type BuildSteps = Schemas.ProjectBuildSteps
+export type BuildPhase = Schemas.BuildPhase
+export type PhaseState = Schemas.PhaseState
 
 /**
  * An image's repository as a registry names it: no tag or digest, Docker Hub's host and
@@ -108,12 +109,76 @@ export function durationOf(run: BuildRun, now: number): number | undefined {
 export const runFinished = (run: BuildRun) =>
   run.phase === "Succeeded" || run.phase === "Failed" || run.phase === "Cancelled"
 
-/** A step's dot: a step still running in a run that ended was stopped, so it is idle. */
-export function stepHealth(step: BuildStep, finished: boolean): Schemas.Health {
-  if (step.state === "succeeded") return "ok"
-  if (step.state === "failed") return "fail"
-  if (step.state === "running" && !finished) return "progress"
-  return "idle"
+/** The phase to show first: the failed one, else the one under way. */
+export const focusPhase = (phases: readonly BuildPhase[]) =>
+  phases.find((p) => p.state === "failed") ?? phases.find((p) => p.state === "running")
+
+/** Each phase's share of the progress bar: its time, with a floor so a short phase, or one not
+ * timed yet, stays visible. */
+export function phaseWeights(phases: readonly BuildPhase[]): number[] {
+  const total = phases.reduce((sum, p) => sum + (p.seconds ?? 0), 0)
+  const floor = Math.max(total * 0.06, 1)
+  const pending = Math.max(total * 0.12, 1)
+  return phases.map((p) =>
+    p.state === "waiting" || p.state === "skipped" ? pending : Math.max(p.seconds ?? 0, floor),
+  )
+}
+
+/** A step, or a run of cached steps folded into one entry. */
+export type StepEntry = { step: BuildStep } | { cached: BuildStep[] }
+
+/** Steps in order, each run of two or more cached steps folded into one entry. */
+export function foldCached(steps: readonly BuildStep[]): StepEntry[] {
+  const out: StepEntry[] = []
+  for (const step of steps) {
+    const last = out.at(-1)
+    if (step.cached && last && "cached" in last) last.cached.push(step)
+    else out.push(step.cached ? { cached: [step] } : { step })
+  }
+  return out.map((entry) => {
+    const [only, ...more] = "cached" in entry ? entry.cached : []
+    return only && more.length === 0 ? { step: only } : entry
+  })
+}
+
+/** Which kind of `BuildKit` step `name` is, with the part that names what it works on. */
+export type StepKind =
+  | { kind: "from" | "copy" | "workdir" | "metadata"; detail: string }
+  | { kind: "dockerfile" | "context" | "export" }
+  | { kind: "run"; command: string }
+  | { kind: "other"; name: string }
+
+const library = (image: string) => image.replace(/^docker\.io\/library\//, "")
+
+const NUMBERED: Record<string, (rest: string) => StepKind> = {
+  FROM: (rest) => ({ kind: "from", detail: library(rest) }),
+  RUN: (rest) => ({ kind: "run", command: rest }),
+  COPY: (rest) => ({ kind: "copy", detail: `COPY ${rest}` }),
+  WORKDIR: (rest) => ({ kind: "workdir", detail: `WORKDIR ${rest}` }),
+}
+
+const PLAIN: [RegExp, (match: RegExpExecArray) => StepKind][] = [
+  [/^\[internal\] load build definition/, () => ({ kind: "dockerfile" })],
+  [
+    /^\[internal\] load metadata for (.*)$/,
+    (m) => ({ kind: "metadata", detail: library(m[1] ?? "") }),
+  ],
+  [/^\[internal\] load build context/, () => ({ kind: "context" })],
+  [/^exporting to image/, () => ({ kind: "export" })],
+]
+
+/** A `BuildKit` step's name, such as `[2/6] RUN npm ci`, read into what it does. */
+export function stepKind(name: string): StepKind {
+  const numbered = /^\[\d+\/\d+\]\s+(\S+)\s*(.*)$/.exec(name)
+  if (numbered) {
+    const [, verb = "", rest = ""] = numbered
+    return NUMBERED[verb]?.(rest) ?? { kind: "other", name: `${verb} ${rest}`.trim() }
+  }
+  for (const [pattern, kind] of PLAIN) {
+    const match = pattern.exec(name)
+    if (match) return kind(match)
+  }
+  return { kind: "other", name }
 }
 
 /** The update of the "Auto-deploy new builds" switch, on or off. */

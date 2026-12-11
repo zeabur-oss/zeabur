@@ -12,9 +12,9 @@ import UploadSimpleIcon from "~icons/ph/upload-simple"
 import { toProblem } from "@/api/client"
 import { cn } from "@/lib/utils"
 import * as zeabur from "@/api/zeabur"
-import { buildStepsQuery, buildsQuery, capabilitiesQuery, logsQuery } from "@/api/queries"
+import { buildsQuery, capabilitiesQuery, logsQuery } from "@/api/queries"
 import { useGitRepository } from "@/components/add/git-repository"
-import { StepList } from "@/components/build-steps"
+import { RunPhases } from "@/components/build-phases"
 import { Ago, CopyButton, Segmented } from "@/components/bits"
 import { InstallAlert } from "@/components/install-alert"
 import { LoadingRows } from "@/components/page"
@@ -178,7 +178,7 @@ function BuildView({
           plan={plan}
         />
       )}
-      <History project={project} runs={runs} />
+      <History project={project} runs={runs} build={build} />
     </>
   )
 }
@@ -779,7 +779,7 @@ const triggers = {
   manual: "builds.trigger.manual",
 } as const
 
-function History({ project, runs }: { project: string; runs: BuildRun[] }) {
+function History({ project, runs, build }: { project: string; runs: BuildRun[]; build: Build }) {
   const t = useT()
   const [now] = useState(() => Date.now())
   if (runs.length === 0) return null
@@ -815,7 +815,7 @@ function History({ project, runs }: { project: string; runs: BuildRun[] }) {
                   .join(t("common.sep")) || undefined
               }
             >
-              <RunSteps project={project} run={run} newest={i === 0} />
+              <RunRecord project={project} run={run} build={build} newest={i === 0} />
             </TimelineItem>
           )
         })}
@@ -824,46 +824,25 @@ function History({ project, runs }: { project: string; runs: BuildRun[] }) {
   )
 }
 
-/** A run's steps, open at first for the newest run while it builds or when it failed, with the raw
- * log one click away while the pod is there. */
-function RunSteps({ project, run, newest }: { project: string; run: BuildRun; newest: boolean }) {
-  const t = useT()
-  const [open, setOpen] = useState(newest && (!runFinished(run) || run.phase === "Failed"))
-  return (
-    <Collapsible open={open} onOpenChange={setOpen}>
-      <CollapsibleTrigger render={<Button variant="ghost" size="xs" className="-ml-2" />}>
-        {t(open ? "builds.hideSteps" : "builds.steps")}
-      </CollapsibleTrigger>
-      <CollapsibleContent>
-        {open ? <RunStepsBody project={project} run={run} /> : null}
-      </CollapsibleContent>
-    </Collapsible>
-  )
-}
-
-function RunStepsBody({ project, run }: { project: string; run: BuildRun }) {
-  const finished = runFinished(run)
-  const steps = useQuery({
-    ...buildStepsQuery(project, run.name, run.phase),
-    refetchInterval: finished ? false : 3_000,
-  })
-  const stepError = steps.data?.steps.some((step) => step.message) ?? false
-  return (
-    <div className="mt-2 flex min-w-0 flex-col gap-2">
-      {steps.isPending ? (
-        <Skeleton variant="card" className="h-24 w-full" />
-      ) : steps.isError ? (
-        <Problem error={steps.error} />
-      ) : (
-        <StepList steps={steps.data} finished={finished} />
-      )}
-      {run.pod ? (
-        <RawLog project={project} pod={run.pod} containers={run.containers} />
-      ) : finished ? (
-        <LogsGone message={stepError ? undefined : run.message} />
-      ) : null}
-    </div>
-  )
+/** A run's phases, with the raw log one click away while the pod is there. */
+function RunRecord({
+  project,
+  run,
+  build,
+  newest,
+}: {
+  project: string
+  run: BuildRun
+  build: Build
+  newest: boolean
+}) {
+  const failedPhase = run.phases.find((p) => p.state === "failed")
+  const rawLog = run.pod ? (
+    <RawLog project={project} pod={run.pod} containers={run.containers} />
+  ) : runFinished(run) ? (
+    <LogsGone message={failedPhase ? undefined : run.message} />
+  ) : null
+  return <RunPhases project={project} run={run} build={build} newest={newest} rawLog={rawLog} />
 }
 
 function RawLog({

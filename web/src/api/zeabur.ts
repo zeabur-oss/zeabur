@@ -3103,18 +3103,29 @@ export type BuildOptionsForm = {
 }
 
 /**
- * Where a service deployed from Git keeps its images, as an administrator installed Zeabur (the
- * chart's `builds`).
+ * A phase of a run, in the order they run.
  */
-export type BuildSettings = {
-  /**
-   * The registry Zeabur Builder pushes to and nodes pull from, such as `zot.zot.svc:5000`; a
-   * new service's images are `<registry>/<project>/<service>`. `None`: services are not
-   * deployed from Git.
-   * @nullable
-   */
-  registry?: string | null
-}
+export type PhaseName = (typeof PhaseName)[keyof typeof PhaseName]
+
+export const PhaseName = {
+  fetch: "fetch",
+  plan: "plan",
+  build: "build",
+  push: "push",
+} as const
+
+/**
+ * Where a phase got to.
+ */
+export type PhaseState = (typeof PhaseState)[keyof typeof PhaseState]
+
+export const PhaseState = {
+  waiting: "waiting",
+  running: "running",
+  succeeded: "succeeded",
+  failed: "failed",
+  skipped: "skipped",
+} as const
 
 /**
  * Where a step got to.
@@ -3129,12 +3140,12 @@ export const BuildStepState = {
 } as const
 
 /**
- * One step of a build: a `BuildKit` vertex, or `fetch` or `plan` when the run stopped there.
+ * One `BuildKit` step of the build or push phase.
  */
 export type BuildStep = {
   /** It came from the cache. */
   cached: boolean
-  /** Its last output lines, at most [`MAX_STEP_LINES`]; none when read from the run's status. */
+  /** Its last output lines, at most [`MAX_LINES`]; none when read from the run's status. */
   lines: string[]
   /**
    * Its error.
@@ -3163,30 +3174,70 @@ export type BuildStep = {
 }
 
 /**
- * Where a run's steps were read.
+ * One phase of a run.
  */
-export type StepsSource = (typeof StepsSource)[keyof typeof StepsSource]
-
-export const StepsSource = {
-  log: "log",
-  status: "status",
-} as const
-
-/**
- * A run's steps, in the order they started.
- */
-export type BuildSteps = {
-  /** buildctl's own lines, such as its last `error:`, at most [`MAX_MESSAGES`]. */
-  messages: string[]
+export type BuildPhase = {
+  /** The last output lines of its container (fetch and plan), at most [`MAX_LINES`]. */
+  lines: string[]
+  /**
+   * Why it failed, when none of its steps says.
+   * @nullable
+   */
+  message?: string | null
+  /** Which. */
+  name: PhaseName
+  /**
+   * How many earlier output lines `lines` leaves out.
+   * @minimum 0
+   */
+  omittedLines: number
   /**
    * How many earlier steps `steps` leaves out.
    * @minimum 0
    */
   omittedSteps: number
-  /** Where they were read. */
-  source: StepsSource
-  /** The steps. */
+  /**
+   * How long it took, once it finished.
+   * @nullable
+   */
+  seconds?: number | null
+  /** Where it got to. */
+  state: PhaseState
+  /**
+   * Its steps (build and push): from the build container's log while the pod is there, else
+   * the last ones `status.steps` keeps, without output.
+   */
   steps: BuildStep[]
+}
+
+/**
+ * Where a service deployed from Git keeps its images, as an administrator installed Zeabur (the
+ * chart's `builds`).
+ */
+export type BuildSettings = {
+  /**
+   * The registry Zeabur Builder pushes to and nodes pull from, such as `zot.zot.svc:5000`; a
+   * new service's images are `<registry>/<project>/<service>`. `None`: services are not
+   * deployed from Git.
+   * @nullable
+   */
+  registry?: string | null
+}
+
+/**
+ * A finished run's build steps (`status.cacheStats`).
+ */
+export type CacheStats = {
+  /**
+   * Steps answered from the cache.
+   * @minimum 0
+   */
+  cached: number
+  /**
+   * Distinct steps.
+   * @minimum 0
+   */
+  total: number
 }
 
 /**
@@ -11048,11 +11099,22 @@ export type ProjectBuildLimits = {
 }
 
 /**
+ * A run's phases, with their output.
+ */
+export type ProjectBuildPhases = {
+  /** The `BuildRun`. */
+  origin: ObjectReference
+  /** Its fetch, plan, build and push. */
+  phases: BuildPhase[]
+}
+
+/**
  * A `BuildRun`.
  */
 export type ZeaburBuilderRun = {
   /** The `Build`. */
   build: string
+  cacheStats?: CacheStats | null
   /**
    * When it was created.
    * @nullable
@@ -11119,18 +11181,15 @@ export type ProjectBuildRun = ZeaburBuilderRun & {
   /** `ok` when it succeeded, `fail` when it failed, `progress` while it runs, else `idle`. */
   health: Health
   /**
+   * Its fetch, plan, build and push, without their output and steps
+   * (`GET /projects/{p}/build-runs/{run}/phases` has them).
+   */
+  phases: BuildPhase[]
+  /**
    * Its pod, while it is there.
    * @nullable
    */
   pod?: string | null
-}
-
-/**
- * A run's steps, with where they were read.
- */
-export type ProjectBuildSteps = BuildSteps & {
-  /** The `BuildRun`. */
-  origin: ObjectReference
 }
 
 /**
@@ -14908,21 +14967,21 @@ export const getProjectBackups = async (
   })
 }
 
-export const getGetBuildRunStepsUrl = (project: ProjectName, run: string) => {
-  return `/api/v1/projects/${encodeURIComponent(String(project))}/build-runs/${encodeURIComponent(String(run))}/steps`
+export const getGetBuildRunPhasesUrl = (project: ProjectName, run: string) => {
+  return `/api/v1/projects/${encodeURIComponent(String(project))}/build-runs/${encodeURIComponent(String(run))}/phases`
 }
 
 /**
- * @summary A run's build steps, read as the person: from its build container's log while the pod is
-there and its log can be read, with each step's output, else from `status.steps`, which the
-run writes when it finishes.
+ * @summary A run's fetch, plan, build and push: their state and time from the run's
+status and its pod's containers, and their output from the containers' logs while the pod is
+there; else the build steps the run's status keeps.
  */
-export const getBuildRunSteps = async (
+export const getBuildRunPhases = async (
   project: ProjectName,
   run: string,
   options?: Parameters<typeof zeaburFetch>[1],
-): Promise<ProjectBuildSteps> => {
-  return zeaburFetch<ProjectBuildSteps>(getGetBuildRunStepsUrl(project, run), {
+): Promise<ProjectBuildPhases> => {
+  return zeaburFetch<ProjectBuildPhases>(getGetBuildRunPhasesUrl(project, run), {
     ...options,
     method: "GET",
   })

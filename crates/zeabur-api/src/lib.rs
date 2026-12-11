@@ -293,7 +293,7 @@ macro_rules! handlers {
             projects::volume_restores::get,
             projects::volume_restores::draft,
             projects::builds::get,
-            projects::builds::run_steps,
+            projects::builds::run_phases,
             projects::build_options::options,
             projects::source_upload::upload,
             projects::deploy_keys::host_keys,
