@@ -1,0 +1,203 @@
+---
+title: Move from Railway, Render, Heroku, or Fly.io to your own server
+description: Move your services and data from Railway, Render, Heroku, or Fly.io to Zeabur OSS on your own server. Hand it to a coding agent, or follow the steps yourself.
+---
+
+Your services run on Railway, Render, Heroku, or Fly.io, and you want them on your own server? This page shows how to move services, variables, and data to Zeabur OSS, and what to watch for when you switch over.
+
+<Figure label="Services, variables, and data move to your own server, managed by Zeabur OSS">
+<FigFlow>
+<FigCard title="Your current platform" note="Railway, Render, Heroku, or Fly.io" />
+<FigArrow label="Services, variables, data" />
+<FigCard accent title="Zeabur OSS" note="Runs on your own server, which you look after" />
+</FigFlow>
+</Figure>
+
+## Hand the move to a coding agent
+
+A coding agent such as Claude Code or Codex can set up a server, install Zeabur OSS, and move your services over. It asks you first before anything that costs money or changes something.
+
+### Paste this
+
+Paste this into Claude Code or Codex, with Railway replaced by your platform:
+
+```text
+Read https://oss.zeabur.com/docs/zeabur/get-started/from-other-platforms.md and move my services from Railway to my own server, managed by Zeabur OSS.
+```
+
+The URL points to [the Markdown version of this page](https://oss.zeabur.com/docs/zeabur/get-started/from-other-platforms.md). Run the agent on your own computer. It must be able to reach the new server over SSH and to sign in to your platform's CLI.
+
+### What the agent does
+
+1. Lists the services, variables, databases, disks, and domains on your platform, and exports the data.
+2. Suggests a server, with its plan, region, and monthly price.
+3. Installs Kubernetes and Zeabur OSS on the new server.
+4. Recreates each service in Zeabur OSS, restores the data, and tests each one on an `sslip.io` address.
+5. Switches over when you agree: it stops the old services and syncs the data one last time, then you change DNS.
+6. Gives you the Zeabur OSS address and explains how to deploy and back up from now on.
+
+### What you do yourself
+
+The agent stops and waits for you to:
+
+- Sign in to your platform's CLI.
+- Supply secret values it cannot read, such as Fly.io secrets.
+- Agree to the server's plan and price, and pay on the provider's own site.
+- Review each change before it is written to the new cluster.
+- Open the admin link and create a passkey on your own device. Only you can create it; the agent does not open the link.
+- Agree to a time to switch over, and change your domain's DNS records.
+- Delete the services on your old platform, once you are sure you no longer need them.
+
+Until you delete the old services, they stay in place and you can switch back.
+
+## Move it step by step
+
+A coding agent follows the steps below, and you can follow them yourself too. When you do it yourself, skip the parts where the steps say to ask the user.
+
+Setting up the server and installing Kubernetes and Zeabur OSS work the same as in [the guide for moving from Zeabur](from-zeabur-com.mdx), and this page refers to those steps.
+
+### Rules for the agent
+
+Read this page again each time you start work; it changes between versions. Talk to the user in their language.
+
+- Read the old platform only through its official CLI, API, or MCP server. The platform's current docs decide the exact commands and flags.
+- Never print secrets. Save variables, exported settings, and database dumps as files with mode `600`. At handover, delete your working copies, keep the backups the user wants, and tell them where those are.
+- Ask the user and wait for a clear yes before you: buy a server, write to the new cluster, change anything on the old platform (including opening public access to a database for a while), switch over, or delete anything on the old platform. The user changes DNS themselves.
+- Never open, forward, or use the admin setup link. Only hand it to the user.
+- When the docs and what you see disagree, trust what you see and tell the user.
+
+### Known limits
+
+- **Built images.** Only Fly.io lets you pull the image it built: run `fly auth docker`, then `docker pull registry.fly.io/<app>:<tag>`. Rebuild services from Railway, Render, and Heroku from the same Git repository.
+- **Fly.io secrets.** `fly secrets list` shows names only, not values. Ask the user for the values, or get them from wherever they were set.
+- **Render variables.** The Render CLI has no command that lists variables. Read them through the Render API, `GET https://api.render.com/v1/services/<service-id>/env-vars`, with the user's API key.
+- **Railway databases.** Railway backups cannot be downloaded, and a database is private by default. After asking the user, turn on public access under the database's **Settings** → **Networking**, and run `pg_dump --format=custom` against `DATABASE_PUBLIC_URL`. Traffic through public access is billed, so ask the user to turn it off after the move.
+- **Heroku Redis.** Heroku Key-Value Store has no export command. Ask the user whether it holds only a cache. If so, start the new Redis empty; if not, tell the user and decide together how to move it.
+- **Disks at switch-over.** The final copy of a disk needs a way in after the app stops taking writes:
+  - Render reads a disk only while the service runs. For a web service with a disk, turn on **Maintenance Mode** in its **Settings** instead of suspending it: public requests get a 503, and the service stays reachable over SSH. Background workers have no maintenance mode.
+  - Railway's docs do not say whether `railway volume files download` works while a service has 0 replicas. Try it after scaling down; if it fails, scale back to 1 replica and handle it like the case below.
+  - Fly.io: `fly ssh sftp get` reads files only from a running machine, and while DNS points at Fly.io, a running machine takes requests.
+
+  When a platform gives no way in, tell the user before the final copy, so they can pick a quiet time or put the app in its own maintenance mode.
+- **SQLite.** Never copy a SQLite file the app has open. Make a logical copy with `sqlite3 app.db .dump > app.sql`, and restore it with `sqlite3 new.db < app.sql`.
+- **Memory.** A service created from an image starts at the Small size, with a 256 MiB memory limit. A service that used more on the old platform is stopped as `OOMKilled`. Base the limit on the old plan's memory, add some room, and write it into `resources.limits.memory` in each service's YAML.
+
+### 1. Take stock of the old platform
+
+Ask the user to sign in to the platform's CLI, then make a list with one row for each service in each environment. Railway and Render projects can hold several environments, such as production and staging, each with its own copy of every service:
+
+- Source: Git repository and branch, Dockerfile or image, or the database's kind and version.
+- Build settings and start command.
+- Variables, and internal addresses that point at other services.
+- Disk mount paths and sizes.
+- The platform's own domains and custom domains.
+- The old plan's memory.
+
+Read them from these places on each platform:
+
+| Platform | CLI | List services | Export variables | Build settings |
+| --- | --- | --- | --- | --- |
+| Railway | `railway` | `railway list`, then `railway link` to pick a project | `railway variable list --kv -s <service> -e <environment>` | `railway.toml` or `railway.json` |
+| Render | `render` | `render services -o json` | Render API, see [Known limits](#known-limits) | `render.yaml` |
+| Heroku | `heroku` | `heroku apps --json` | `heroku config -a <app> --shell` | `Procfile`, `app.json`, or `heroku.yml` |
+| Fly.io | `fly` | `fly apps list --json` | Plain variables are in `[env]` in `fly.toml`; for secrets see [Known limits](#known-limits) | `fly.toml` |
+
+### 2. Set up the server and install Zeabur OSS
+
+Follow steps 2 to 5 of [the guide for moving from Zeabur](from-zeabur-com.mdx): set up the server, install Kubernetes with Zeatend, install Zeabur OSS with one `helm install`, and install the components your services need. Size the memory from the old plan.
+
+Services from your old platform need these components:
+
+| On the old platform | Component |
+| --- | --- |
+| Services built from Git | `zeabur-builder`, `keel` |
+| PostgreSQL | `cloudnative-pg` |
+| MySQL | `moco` |
+| Redis or Key Value | `dragonfly-operator`. Check first that the app works with Dragonfly; if not, run Redis from an image |
+| Disks | `velero`, `k8up` |
+
+### 3. Recreate projects and services
+
+Each environment of a project, or each app on Heroku and Fly.io, becomes one Zeabur OSS project. Production keeps the project's name; other environments are `<project>-<environment>`. Internal addresses point at services in the same project. Write each service as YAML using the table below; each linked page shows how to write the object in its "Do the same with kubectl" section:
+
+| Old platform | Zeabur OSS |
+| --- | --- |
+| A service with a Dockerfile | A Build from the same repository, with `dockerfile`. See [Build and deploy a service from Git](../deploy/git.mdx) |
+| A service built with Railpack, Nixpacks, buildpacks, or a native runtime | A Build from the same repository, with `railpack`. Keep the old root directory, build command, and start command |
+| A prebuilt image | The same image, pinned by digest. See [Deploy a container image](../deploy/image.mdx) |
+| Each process type in a Heroku `Procfile` | One service. `web` is public; background processes such as `worker` get no domain |
+| Scheduled jobs, such as a Render Cron Job or Heroku Scheduler | A scheduled job, see [Run service commands on a schedule](../deploy/cron-jobs.mdx) |
+| Databases | Zeabur OSS databases, see [Create, back up, and restore databases](../deploy/databases.mdx) |
+| Variables and internal addresses | The exported values, with internal addresses changed to Zeabur OSS service names. See [Configure environment variables](../configure/variables.mdx) |
+| Disks or volumes | New disks, see [Store files and back up volumes](../configure/volumes.mdx) |
+| The platform's own domains | `<service>-<project>.<IP>.sslip.io` |
+| Custom domains | Domains with HTTP-01 certificates, see [Add public domains and HTTPS](../configure/domains.mdx). Add them at switch-over |
+
+Create the project's Namespace first, then the other objects. Show the user the diff before each write, and apply only after they agree:
+
+```sh
+sudo k3s kubectl diff --server-side --field-manager zeabur -f shop/
+sudo k3s kubectl apply --server-side --field-manager zeabur -f shop/
+```
+
+Put secret variables in a Secret, never in a ConfigMap or a Deployment's `env`.
+
+### 4. Export and restore data
+
+In Zeabur OSS, create a database of the same kind and major version as the old one. When it is ready, restore with tools of the same major version you exported with, such as `pg_restore --no-acl --no-owner`. To connect, see "Connect from outside the cluster" on the databases page.
+
+At switch-over the database already holds the first copy, and a plain restore adds to it. Replace it instead: for PostgreSQL, use `pg_restore --clean --if-exists --no-acl --no-owner --exit-on-error`; for other databases, restore into a new, empty database. Check that the restore exits without errors before you start the services.
+
+Export from each platform like this. Run `pg_dump` with `--format=custom`, so `pg_restore` can read the file. A plain SQL file, such as a platform export that turns out to be one, is restored with `psql -f <file>` into a new, empty database:
+
+| Platform | PostgreSQL | Disks |
+| --- | --- | --- |
+| Railway | Turn on public access, then run `pg_dump --format=custom` against `DATABASE_PUBLIC_URL` | `railway volume files download <path> <local path>` |
+| Render | Create an export on the database's **Recovery** page, then download it. Free plans have no exports; run `pg_dump --format=custom` against the external connection URL | Copy with `scp` once SSH is set up |
+| Heroku | `heroku pg:backups:capture -a <app>`, then `heroku pg:backups:download -a <app>` | No disks, nothing to move |
+| Fly.io | `fly mpg proxy <cluster-id>`, then run `pg_dump --format=custom` against the local port | While the machine runs, `fly ssh sftp get <path> <local path> -a <app> -R` |
+
+Copy disk files to the server first. Start a temporary Pod named `copy-data` from a small image such as `busybox`, with the new disk mounted at `/data`. When the Pod is ready, send the files in with tar, then delete the Pod:
+
+```sh
+tar czf - -C /path/to/old/data . | sudo k3s kubectl -n shop exec -i copy-data -- tar xzf - -C /data
+```
+
+tar only adds and overwrites files; it never deletes files that are missing from the archive. So for the final copy at switch-over, download into a new, empty local folder, and empty the disk before you send the files in:
+
+```sh
+sudo k3s kubectl -n shop exec copy-data -- find /data -mindepth 1 -delete
+```
+
+Test each service: open web services on their `sslip.io` address and walk through the main actions; check that background services and databases run and accept connections. Then ask the user to check too. Do not switch over until the services work.
+
+### 5. Switch over
+
+1. Ask the user when to switch over, and wait for them to agree.
+2. Stop the app services on the old platform, and keep the databases running:
+
+   | Platform | Stop the services |
+   | --- | --- |
+   | Railway | `railway scale <region>=0 -s <service>` |
+   | Render | Suspend the service from its **Settings**. For a web service with a disk, turn on **Maintenance Mode** there instead, and suspend it after the final disk copy |
+   | Heroku | `heroku ps:scale web=0 -a <app>`, and the same for other processes |
+   | Fly.io | Find the machines with `fly machine list -a <app>`. For each one, turn off autostart with `fly machine update <machine-id> --autostart=false -a <app>`, then `fly machine stop <machine-id> -a <app>`. Otherwise the next request starts it again. Run `fly machine list` again to check that they stay stopped. For an app with a volume, keep one machine running until the final disk copy, then stop it the same way |
+
+   Scheduled jobs keep running after the services stop, so stop them too, and wait until no job is running before the final export:
+
+   - Heroku Scheduler runs jobs on one-off dynos: write the jobs down so you can switch back, remove them in the Scheduler dashboard, then check with `heroku ps -a <app>` that no `scheduler` dyno is left.
+   - Render: suspend each Cron Job from its **Settings**.
+   - Railway: remove the cron schedule from the service's settings.
+   - Fly.io: a stopped machine still starts on its schedule, and Fly.io documents no way to pause a schedule. Save each scheduled machine's config with `fly machine status <machine-id> --display-config -a <app> > <machine-id>.json`, then, after the user agrees, remove it with `fly machine destroy <machine-id> -a <app>`. To switch back, create it again with `fly machine run <image> --schedule <interval> -a <app>`, using the image and settings from the saved file.
+
+3. Stop the Zeabur OSS services and their scheduled jobs too, export the data once more and restore it to Zeabur OSS (databases replaced and disks emptied first, as in step 4), then start the services again.
+4. Add the custom domains to the services in Zeabur OSS.
+5. Ask the user to point the domain's DNS records at the new server's IP and delete the records that point at the old platform. On Render, delete the AAAA records too.
+6. Wait for the certificates with `sudo k3s kubectl wait --for=condition=Ready certificate --all -n <project> --timeout=10m`, then open the domain to check it.
+7. Once the user confirms, remove the custom domains from the old platform, for example with `heroku domains:remove` or `fly certs remove <domain>`. Do it only after DNS no longer points at the old platform; while it still does, removing them lets someone else take the domain.
+
+To switch back, ask the user to change DNS back to the old records, then start the old services again. On Fly.io, turn autostart back on with `fly machine update <machine-id> --autostart=true -a <app>`. Data written to the new server after the switch is not on the old platform, so copy it back before switching back.
+
+### 6. Hand over
+
+Follow "Hand over" in [the guide for moving from Zeabur](from-zeabur-com.mdx): give the user the addresses and how to deploy and back up, then delete the secret files and working copies on your computer. Delete or turn off the services, databases, and public access on the old platform only after the user clearly agrees.

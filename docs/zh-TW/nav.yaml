@@ -2,6 +2,7 @@
   label: 開始使用
   pages:
     from-zeabur-com: 從 Zeabur 搬家到自己的主機
+    from-other-platforms: 從 Railway、Render、Heroku 或 Fly.io 搬家到自己的主機
     first-project: 部署第一個服務
     how-it-works: Zeabur 開源版如何管理服務
 - group: install

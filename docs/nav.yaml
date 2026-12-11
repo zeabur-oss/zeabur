@@ -3,7 +3,7 @@
 # translations' nav.yaml refers to it, and it is part of each page's URL.
 - group: get-started
   label: Get started
-  pages: [from-zeabur-com, first-project, how-it-works]
+  pages: [from-zeabur-com, from-other-platforms, first-project, how-it-works]
 - group: install
   label: Ways to install
   pages: [agent, one-command, existing-cluster, desktop]
