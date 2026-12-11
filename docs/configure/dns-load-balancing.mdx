@@ -1,0 +1,97 @@
+---
+title: Spread traffic across servers with Bunny DNS
+description: When several servers in the cluster take traffic, point the wildcard record at each of them, and stop answering with a server's address when it doesn't respond.
+---
+
+When several servers in the cluster take HTTP and HTTPS traffic, the application domain's wildcard record can point to all of them. Each DNS answer gives some of their addresses, so traffic spreads across the servers. With health checks on, a server that doesn't respond is dropped from the answers on its own.
+
+This page uses [Bunny DNS](https://bunny.net/docs/dns-overview) as the example. Its weights and health checks come with DNS hosting at no extra cost. With only one server, add one record as described in [Configure DNS records](./dns.mdx).
+
+## Before you start
+
+- **The addresses to point to.** On the **Cluster** page, the **Domains** section lists the records for the application domain, one for each server that takes traffic. `kubectl get ingress -A` shows the same addresses in its `ADDRESS` column.
+- **Bunny DNS hosts the domain.** Add a DNS zone in Bunny, then change the domain's nameservers at your registrar to `kiki.bunny.net` and `coco.bunny.net`. This usually takes a few hours and at most 48. See [Bunny's nameserver guide](https://bunny.net/docs/dns/nameservers).
+
+## Add the records
+
+The steps use the application domain `apps.example.com` and three servers: `203.0.113.10`, `203.0.113.11` and `203.0.113.12`.
+
+<Steps>
+<Step>
+
+#### Open the DNS zone
+
+In the bunny.net dashboard, go to **DNS**, select `example.com` and click **Add Record**.
+
+</Step>
+<Step>
+
+#### Add the first server
+
+| Field | Value |
+| --- | --- |
+| Hostname | `*.apps`, or `*` when the application domain is the domain itself |
+| Type | `A` |
+| TTL | Short, such as `1m`, so clients move to the other servers sooner when one fails |
+| Value | The first server's IPv4 address, such as `203.0.113.10` |
+
+Open **Advanced Settings**:
+
+| Field | Value |
+| --- | --- |
+| Routing Weight | `100`. The same value on every server splits traffic evenly |
+| Monitoring | `HTTP` |
+| Smart Record Type | `None` |
+| Record Enabled | On |
+
+Click **Add Record**.
+
+</Step>
+<Step>
+
+#### Add one record for each server
+
+Add `203.0.113.11` and `203.0.113.12` with the same Hostname and settings. Records with the same name and type form a record set, and weights and health checks work on the set. If the servers have IPv6 addresses, add `AAAA` records with the same Hostname too.
+
+</Step>
+<Step>
+
+#### Check in Zeabur OSS
+
+In the **Domains** section, click **Check again**. When one of the addresses in the DNS answer is an address of the cluster's ingress, the domain shows **Points to this cluster**.
+
+</Step>
+</Steps>
+
+Use `A` and `AAAA` records, not CNAME. Bunny DNS applies weights only to `A` and `AAAA` record sets. For other types it answers with every record in the set. See [Bunny's record set guide](https://bunny.net/docs/dns/records#record-sets).
+
+## How the health check decides
+
+Every 30 seconds, Bunny DNS checks each address from 3 regions around the world:
+
+| Monitoring | Healthy when |
+| --- | --- |
+| `HTTP` | A request to port 80 on the address gets a response within 10 seconds, and it isn't a 5xx |
+| `Ping` | At least 1 of 4 ICMP packets comes back within 2.5 seconds |
+
+Use `HTTP`. `Ping` only shows that the machine is on, so a server whose ingress has stopped still counts as healthy.
+
+An address that fails is dropped from the answers and comes back when it passes again. If every address in the set fails, Bunny DNS answers with all of them. Bunny DNS doesn't alert you when an address fails. See [Bunny's health monitoring guide](https://bunny.net/docs/dns/records#health-monitoring).
+
+## Take a server out for maintenance
+
+Before you restart or upgrade a server, open the **...** menu on its record, click **Edit**, turn off **Record Enabled** and save. Wait for the TTL to pass so new connections stop arriving, then work on the server. Turn the record back on when you're done.
+
+To send less traffic to one server, lower its **Routing Weight**. With two servers at `100` and `50`, about two thirds of the answers give the first one.
+
+## Check the result
+
+Query a few times from your own computer:
+
+```sh
+dig +short anything.apps.example.com
+```
+
+The addresses in the answer change between the servers. When all weights are the same, Bunny DNS answers with up to 3 random addresses.
+
+DNS-level balancing only affects new queries. A client keeps its answer until the TTL ends, so for a short time after a server fails, some connections still go to it.

@@ -38,6 +38,7 @@
     variables: 設定環境變數
     domains: 加上公開網域與 HTTPS
     dns: 設定 DNS 紀錄
+    dns-load-balancing: 用 Bunny DNS 把流量分給多台伺服器
     networking: 服務之間的連線與對外連接埠
     ip-limits: 限制能連入和連出的 IP
     maintenance: 顯示維護與錯誤頁面

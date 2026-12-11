@@ -5,6 +5,8 @@ description: Point all generated addresses to the cluster with one wildcard reco
 
 The application domain is the domain shared by generated addresses. Set up a wildcard record once, and every new service address resolves to the cluster. For example, if the application domain is `apps.example.com`, add an A record for `*.apps.example.com` that points to the server's IPv4 address. If the server has an IPv6 address, add an AAAA record too. New addresses such as `web-shop.apps.example.com` don't need records of their own.
 
+If several servers in the cluster take traffic, see [Spread traffic across servers with Bunny DNS](./dns-load-balancing.mdx).
+
 Let's Encrypt issues a separate HTTPS certificate for each address using HTTP-01 validation, so the server's TCP port 80 must be reachable from the internet. Zeabur OSS doesn't change DNS records for you. Add them at your DNS provider.
 
 ## Choose an application domain

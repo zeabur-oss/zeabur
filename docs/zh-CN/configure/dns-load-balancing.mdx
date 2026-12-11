@@ -1,0 +1,97 @@
+---
+title: 用 Bunny DNS 把流量分到多台服务器
+description: 集群有多台服务器对外提供服务时，让通配符记录同时指向每一台，并在服务器没有响应时自动停止返回它的地址。
+---
+
+集群有多台服务器都在接收 HTTP 和 HTTPS 流量时，应用域名的通配符记录可以同时指向每一台。DNS 每次返回其中几台的地址，流量就会分散到各台服务器。开启健康检查后，没有响应的服务器会自动从返回结果中移除。
+
+本页以 [Bunny DNS](https://bunny.net/docs/dns-overview) 为例。它的权重和健康检查都包含在 DNS 托管中，不额外收费。只有一台服务器时，按[配置 DNS 记录](./dns.mdx)添加一条记录即可。
+
+## 开始之前
+
+- **要指向的地址。** 在**集群**页的**域名**区块查看应用域名需要添加的记录，每台对外提供服务的服务器各一条。也可以用 `kubectl get ingress -A` 查看 `ADDRESS` 列。
+- **域名改由 Bunny DNS 托管。** 在 Bunny 添加 DNS zone 后，到域名注册商把 nameserver 改为 `kiki.bunny.net` 和 `coco.bunny.net`，通常几小时内生效，最长 48 小时，见 [Bunny 的 nameserver 说明](https://bunny.net/docs/dns/nameservers)。
+
+## 添加记录
+
+下面以应用域名 `apps.example.com`、三台服务器 `203.0.113.10`、`203.0.113.11`、`203.0.113.12` 为例。
+
+<Steps>
+<Step>
+
+#### 打开 DNS zone
+
+在 bunny.net 控制台进入 **DNS**，选择 `example.com`，点击 **Add Record**。
+
+</Step>
+<Step>
+
+#### 填写第一台服务器
+
+| 字段 | 填写 |
+| --- | --- |
+| Hostname | `*.apps`，应用域名就是域名本身时填 `*` |
+| Type | `A` |
+| TTL | 短一些，例如 `1m`，服务器宕机时，用户能更快切到其他服务器 |
+| Value | 第一台服务器的 IPv4 地址，例如 `203.0.113.10` |
+
+展开 **Advanced Settings**：
+
+| 字段 | 填写 |
+| --- | --- |
+| Routing Weight | `100`，每台填相同的值就是平均分配 |
+| Monitoring | `HTTP` |
+| Smart Record Type | `None` |
+| Record Enabled | 开启 |
+
+点击 **Add Record** 保存。
+
+</Step>
+<Step>
+
+#### 每台服务器各添加一条
+
+用相同的 Hostname 和设置，再添加 `203.0.113.11` 和 `203.0.113.12`。名称和类型相同的记录组成一个记录集，权重和健康检查都按记录集生效。服务器有 IPv6 地址时，用相同的 Hostname 再添加 `AAAA` 记录。
+
+</Step>
+<Step>
+
+#### 回到 Zeabur 开源版检查
+
+在**域名**区块点击**重新检查**。DNS 返回的地址中只要有一个是集群入口的地址，就会显示**已指向此集群**。
+
+</Step>
+</Steps>
+
+请用 `A` 和 `AAAA` 记录，不要用 CNAME。Bunny DNS 的权重只对 `A` 和 `AAAA` 记录集生效，其他类型的记录集会一次返回全部记录，见 [Bunny 的记录集说明](https://bunny.net/docs/dns/records#record-sets)。
+
+## 健康检查如何判断
+
+Bunny DNS 每 30 秒从全球 3 个地区检查一次每个地址：
+
+| Monitoring | 视为正常的条件 |
+| --- | --- |
+| `HTTP` | 访问该地址的 80 端口，10 秒内有响应，且不是 5xx |
+| `Ping` | 发送 4 个 ICMP 包，2.5 秒内至少收到一个 |
+
+请用 `HTTP`。`Ping` 只能确认机器开着，入口停了也仍算正常。
+
+检查失败的地址会从返回结果中移除，恢复后再加回来。记录集中所有地址都失败时，Bunny DNS 会照常返回全部地址。Bunny DNS 目前不会在地址失败时发送通知。详见 [Bunny 的健康检查说明](https://bunny.net/docs/dns/records#health-monitoring)。
+
+## 维护前先移除一台
+
+要重启或升级某台服务器时，先在那条记录的 **...** 菜单中点击 **Edit**，关闭 **Record Enabled** 后保存。等 TTL 过去，新连接就不会再进来，这时再操作那台服务器。完成后再开启。
+
+要让某台服务器少接一些流量，就调低它的 **Routing Weight**。例如两台分别为 `100` 和 `50`，大约三分之二的返回结果是第一台。
+
+## 确认结果
+
+在自己的电脑上多查询几次：
+
+```sh
+dig +short anything.apps.example.com
+```
+
+每次返回的地址会在各台服务器之间轮换。权重都相同时，Bunny DNS 每次最多随机返回 3 个地址。
+
+DNS 只能影响之后的查询。用户电脑上已有的结果，要等 TTL 到期才会更新，所以服务器刚宕机的那一小段时间里，仍有部分连接会连到它。
