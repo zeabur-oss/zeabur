@@ -751,7 +751,7 @@ function PhaseLogD({ phase, finished }: { phase: Phase; finished: boolean }) {
   return (
     <div
       ref={frame}
-      className="max-h-120 min-w-0 overflow-auto rounded-xl border border-main bg-card py-1 text-xs leading-5"
+      className="max-h-120 min-w-0 overflow-auto rounded-xl border border-main bg-card text-xs leading-5"
     >
       {rows.map((row, i) => {
         if (row.kind === "step") {
@@ -760,7 +760,10 @@ function PhaseLogD({ phase, finished }: { phase: Phase; finished: boolean }) {
           return (
             <div
               key={i}
-              className="flex min-w-0 items-center gap-2 border-t border-main px-4 pt-2 pb-1 first:border-t-0"
+              className={cn(
+                "flex min-w-0 items-center gap-2 border-t border-main px-4 pt-2 pb-1 first:border-t-0",
+                failed && "bg-fail-soft/40",
+              )}
             >
               <PhaseIcon
                 state={
@@ -803,7 +806,7 @@ function PhaseLogD({ phase, finished }: { phase: Phase; finished: boolean }) {
             <div
               key={i}
               data-error
-              className="bg-fail-soft px-4 py-1 font-mono break-words whitespace-pre-wrap text-fail-strong"
+              className="bg-fail-soft px-4 pt-1 pb-2 font-mono break-words whitespace-pre-wrap text-fail-strong"
               lang="en"
               translate="no"
             >
@@ -812,7 +815,7 @@ function PhaseLogD({ phase, finished }: { phase: Phase; finished: boolean }) {
           )
         if (row.kind === "note")
           return (
-            <div key={i} className="flex items-center gap-1 px-4 text-tertiary">
+            <div key={i} className="flex items-center gap-1 px-4 text-tertiary last:pb-1.5">
               {row.running ? <LoadingDots /> : null}
               {row.text}
             </div>
@@ -821,7 +824,7 @@ function PhaseLogD({ phase, finished }: { phase: Phase; finished: boolean }) {
           <div
             key={i}
             className={cn(
-              "px-4 font-mono whitespace-pre-wrap text-main",
+              "px-4 font-mono whitespace-pre-wrap text-main last:pb-1.5",
               row.failed && "bg-fail-soft/40",
             )}
             translate="no"
