@@ -2835,6 +2835,7 @@ export const zhTW: Messages = {
   "add.installFirst": (names) => `需要先安裝 ${names}`,
   "add.templateDeploy": (name) => `部署 ${name}`,
   "add.templateUpgrade": (name) => `更新 ${name}`,
+  "add.templateCopy": "要更新哪一個",
   "add.templateDeployed": "已部署在這個專案",
   "add.templateUpgradeBody":
     "Zeabur 會用這些值部署範本的最新版本。和範本不同的欄位會保留目前的值，除非你在下一步選擇範本的值。",
@@ -2845,7 +2846,7 @@ export const zhTW: Messages = {
     `Zeabur 無法確認 ${names} 是否已安裝。若未安裝，檢查變更時會提醒你。`,
   "add.templateNoIssuer":
     "此應用程式需要 HTTPS，但 Zeabur 尚未指定憑證簽發者。管理員可以在啟動 Zeabur 時用 --cluster-issuer 指定。",
-  "add.templateGenerated": (secrets) => `套用時 Zeabur 會產生密碼和金鑰，存進機密變數 ${secrets}。`,
+  "plan.generated": (secrets) => `套用時 Zeabur 會產生密碼和金鑰，存進機密變數 ${secrets}。`,
   "add.templateInputEmpty": "此欄必填。",
   "add.templateInputInvalid": (pattern) => `格式不符（${pattern}）。`,
   "add.templateInputChoice": "請從選項中選一個。",

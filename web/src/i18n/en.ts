@@ -3097,6 +3097,7 @@ export const en = {
   "add.installFirst": (names: string) => `Install ${names} first`,
   "add.templateDeploy": (name: string) => `Deploy ${name}`,
   "add.templateUpgrade": (name: string) => `Upgrade ${name}`,
+  "add.templateCopy": "Which one to upgrade",
   "add.templateDeployed": "Deployed in this project",
   "add.templateUpgradeBody":
     "Zeabur deploys the template's latest version with these values. A field that differs from the template keeps its current value unless you choose the template's in the next step.",
@@ -3107,7 +3108,7 @@ export const en = {
     `Zeabur can't tell whether ${names} is installed. If it isn't, the review says so.`,
   "add.templateNoIssuer":
     "This app needs HTTPS, but Zeabur has no certificate issuer set. An administrator can set one with --cluster-issuer when starting Zeabur.",
-  "add.templateGenerated": (secrets: string) =>
+  "plan.generated": (secrets: string) =>
     `Zeabur generates passwords and keys when you apply and keeps them in secret ${secrets}.`,
   "add.templateInputEmpty": "Fill this in.",
   "add.templateInputInvalid": (pattern: string) =>
