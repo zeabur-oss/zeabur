@@ -46,7 +46,7 @@ description: 叢集有多台伺服器對外服務時，讓萬用字元紀錄同�
 
 按 **Add Record** 儲存。
 
-![Bunny DNS 的新增紀錄視窗：Hostname 填 *.apps，類型 A，TTL 1m，IPv4 位址 203.0.113.10，Routing Weight 100，Monitoring 選 HTTP，Record Enabled 開啟](../images/shots/dns-lb-add-record.avif)
+![Bunny DNS 的新增紀錄視窗：Hostname 填 *.apps，類型 A，TTL 1m，IPv4 位址 203.0.113.10，Routing Weight 100，Monitoring 選 HTTP，Record Enabled 開啟](../images/bunny/dns-lb-add-record.avif)
 
 </Step>
 <Step>
@@ -55,7 +55,7 @@ description: 叢集有多台伺服器對外服務時，讓萬用字元紀錄同�
 
 用同樣的 Hostname 和設定，再新增 `203.0.113.11` 和 `203.0.113.12`。名稱和類型相同的紀錄會組成一個紀錄集合，權重和健康檢查都以集合為單位運作。伺服器有 IPv6 位址時，用同樣的 Hostname 再新增 `AAAA` 紀錄。
 
-![Bunny DNS 裡 *.apps 的紀錄集合，有 203.0.113.10 到 203.0.113.12 三筆 A 紀錄，權重都是 100](../images/shots/dns-lb-record-set.avif)
+![Bunny DNS 裡 *.apps 的紀錄集合，有 203.0.113.10 到 203.0.113.12 三筆 A 紀錄，權重都是 100](../images/bunny/dns-lb-record-set.avif)
 
 </Step>
 <Step>
@@ -88,7 +88,7 @@ Bunny DNS 每 30 秒從世界上 3 個地區檢查一次每個位址：
 
 要重開或升級某台伺服器時，先關掉那筆紀錄開頭的開關。紀錄還會留在列表上，只是不再回應查詢。等 TTL 過了，新連線就不會再進來，這時再動那台伺服器。做完後再開回來。
 
-![Bunny DNS 裡 *.apps 的紀錄集合，203.0.113.12 的開關已關掉](../images/shots/dns-lb-record-disabled.avif)
+![Bunny DNS 裡 *.apps 的紀錄集合，203.0.113.12 的開關已關掉](../images/bunny/dns-lb-record-disabled.avif)
 
 要讓某台少接一點流量，就調低它的 **Routing Weight**。例如兩台分別是 `100` 和 `50`，大約三分之二的查詢會拿到第一台。
 
