@@ -1701,7 +1701,8 @@ metadata:
         for object in &objects {
             assert_eq!(
                 object["metadata"]["labels"]["app.kubernetes.io/instance"], "cache",
-                "{object}"
+                "{} {}",
+                object["kind"], object["metadata"]["name"]
             );
         }
         let [secret] = secrets_of(&export(&[])).try_into().unwrap();
