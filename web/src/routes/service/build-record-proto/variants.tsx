@@ -671,7 +671,7 @@ function ProgressD({ phases, finished }: { phases: Phase[]; finished: boolean })
   const doneCount = phases.filter((p) => p.state === "done").length
   return (
     <div className="flex min-w-0 flex-col gap-2">
-      <div className="flex h-2.5 min-w-0 gap-0.5 overflow-hidden rounded-full">
+      <div className="flex h-1 min-w-0 gap-0.5 overflow-hidden rounded-full">
         {phases.map((p) => (
           <span
             key={p.key}
