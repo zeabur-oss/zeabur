@@ -2,6 +2,14 @@
 
 All notable changes to Zeabur. Versions follow [Semantic Versioning](https://semver.org/); before 1.0.0, a minor or patch release may break the API. Each section comes from the change files in `.changeset/` (CONTRIBUTING.md, "Releases").
 
+## 0.3.11 (2026-12-11)
+
+### Fixes
+
+#### Windows builds of zeaburctl and Zeabur Desktop are signed again
+
+The Windows runner image no longer has `unzip`, so the v0.3.10 run could not sign the Windows files and v0.3.10 was not published. This release carries every change listed under 0.3.10.
+
 ## 0.3.10 (2026-12-11)
 
 ### Fixes
