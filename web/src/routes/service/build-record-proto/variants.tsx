@@ -728,7 +728,11 @@ function rowsD(phase: Phase, finished: boolean): RowD[] {
     rows.push({ kind: "step", step })
     if (step.omittedLines > 0) rows.push({ kind: "note", text: `前面還有 ${step.omittedLines} 行` })
     for (const text of step.lines)
-      rows.push({ kind: "line", text, failed: step.state === "failed" })
+      rows.push({
+        kind: "line",
+        text,
+        failed: step.state === "failed",
+      })
     if (step.message) rows.push({ kind: "error", text: step.message })
     if (step.state === "running" && !finished)
       rows.push({ kind: "note", text: "進行中", running: true })
@@ -767,7 +771,10 @@ function PhaseLogD({ phase, finished }: { phase: Phase; finished: boolean }) {
             return (
               <div
                 key={i}
-                className="flex min-w-0 items-center gap-2 border-t border-main px-4 pt-2 pb-1 first:border-t-0"
+                className={cn(
+                  "flex min-w-0 items-center gap-2 border-t border-main px-4 pt-2 pb-1 first:border-t-0",
+                  failed && "bg-fail-soft",
+                )}
               >
                 <PhaseIcon
                   state={
@@ -813,7 +820,7 @@ function PhaseLogD({ phase, finished }: { phase: Phase; finished: boolean }) {
               <div
                 key={i}
                 data-error
-                className="bg-fail-soft px-4 py-2 text-sm break-words text-fail-strong"
+                className="bg-fail-soft px-4 pb-2 font-mono break-words whitespace-pre-wrap text-fail-strong"
                 lang="en"
                 translate="no"
               >
@@ -832,7 +839,7 @@ function PhaseLogD({ phase, finished }: { phase: Phase; finished: boolean }) {
               key={i}
               className={cn(
                 "px-4 font-mono whitespace-pre-wrap text-main last:pb-2",
-                row.failed && "bg-fail-soft/40",
+                row.failed && "bg-fail-soft",
               )}
               translate="no"
             >
