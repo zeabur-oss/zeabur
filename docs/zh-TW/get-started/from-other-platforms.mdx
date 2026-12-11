@@ -183,7 +183,14 @@ sudo k3s kubectl -n shop exec copy-data -- find /data -mindepth 1 -delete
    | Heroku | `heroku ps:scale web=0 -a <app>`，其他 process 也一樣 |
    | Fly.io | 用 `fly machine list -a <app>` 找出機器。每台先用 `fly machine update <machine-id> --autostart=false -a <app>` 關掉自動啟動，再 `fly machine stop <machine-id> -a <app>`，否則下一個請求會讓它重新啟動。再執行一次 `fly machine list`，確認機器都停著。有 volume 的應用程式，留一台機器執行到最後一次複製磁碟，再用同樣的方式停掉 |
 
-3. 也停掉 Zeabur 開源版的服務，再匯出一次資料、還原到 Zeabur 開源版（資料庫和磁碟都照第 4 步先取代或清空），然後重新啟動服務。
+   服務停掉後，排程工作還會繼續跑，所以也要停掉，並等到沒有工作在執行，再做最後一次匯出：
+
+   - Heroku Scheduler 用一次性的 dyno 執行工作：先記下工作內容以便切回去，再在 Scheduler 的頁面刪掉工作，再用 `heroku ps -a <app>` 確認沒有 `scheduler` dyno。
+   - Render：每個 Cron Job 都在它的 **Settings** 暫停。
+   - Railway：在服務的設定移除 cron 排程。
+   - Fly.io：有排程的機器也會出現在 `fly machine list`，跟其他機器一起停掉。
+
+3. 也停掉 Zeabur 開源版的服務和排程工作，再匯出一次資料、還原到 Zeabur 開源版（資料庫和磁碟都照第 4 步先取代或清空），然後重新啟動服務。
 4. 在 Zeabur 開源版為服務加上自訂網域。
 5. 請使用者把網域的 DNS 紀錄指到新伺服器的 IP，並刪掉指向原本平台的紀錄。Render 要一併刪掉 AAAA 紀錄。
 6. 用 `sudo k3s kubectl wait --for=condition=Ready certificate --all -n <專案> --timeout=10m` 等憑證就緒，再開啟網域確認。

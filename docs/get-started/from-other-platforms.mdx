@@ -183,7 +183,14 @@ Test each service: open web services on their `sslip.io` address and walk throug
    | Heroku | `heroku ps:scale web=0 -a <app>`, and the same for other processes |
    | Fly.io | Find the machines with `fly machine list -a <app>`. For each one, turn off autostart with `fly machine update <machine-id> --autostart=false -a <app>`, then `fly machine stop <machine-id> -a <app>`. Otherwise the next request starts it again. Run `fly machine list` again to check that they stay stopped. For an app with a volume, keep one machine running until the final disk copy, then stop it the same way |
 
-3. Stop the Zeabur OSS services too, export the data once more and restore it to Zeabur OSS (databases replaced and disks emptied first, as in step 4), then start the services again.
+   Scheduled jobs keep running after the services stop, so stop them too, and wait until no job is running before the final export:
+
+   - Heroku Scheduler runs jobs on one-off dynos: write the jobs down so you can switch back, remove them in the Scheduler dashboard, then check with `heroku ps -a <app>` that no `scheduler` dyno is left.
+   - Render: suspend each Cron Job from its **Settings**.
+   - Railway: remove the cron schedule from the service's settings.
+   - Fly.io: scheduled machines appear in `fly machine list`; stop them with the rest.
+
+3. Stop the Zeabur OSS services and their scheduled jobs too, export the data once more and restore it to Zeabur OSS (databases replaced and disks emptied first, as in step 4), then start the services again.
 4. Add the custom domains to the services in Zeabur OSS.
 5. Ask the user to point the domain's DNS records at the new server's IP and delete the records that point at the old platform. On Render, delete the AAAA records too.
 6. Wait for the certificates with `sudo k3s kubectl wait --for=condition=Ready certificate --all -n <project> --timeout=10m`, then open the domain to check it.
