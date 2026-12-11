@@ -58,7 +58,7 @@ Add `203.0.113.11` and `203.0.113.12` with the same Hostname and settings. Recor
 
 #### Check in Zeabur OSS
 
-In the **Domains** section, click **Check again**. When one of the addresses in the DNS answer is an address of the cluster's ingress, the domain shows **Points to this cluster**.
+On the **Cluster** page, click **Check again** in the **Domains** section. When one of the addresses in the DNS answer is an address of the cluster's ingress, the domain shows **Points to this cluster**.
 
 </Step>
 </Steps>
@@ -92,6 +92,6 @@ Query a few times from your own computer:
 dig +short anything.apps.example.com
 ```
 
-The addresses in the answer change between the servers. When all weights are the same, Bunny DNS answers with up to 3 random addresses.
+The addresses may differ from one query to the next. When all weights are the same, Bunny DNS answers with up to 3 random addresses.
 
 DNS-level balancing only affects new queries. A client keeps its answer until the TTL ends, so for a short time after a server fails, some connections still go to it.
