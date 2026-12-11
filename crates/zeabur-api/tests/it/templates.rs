@@ -91,6 +91,115 @@ mod tests {
             .unwrap()
     }
 
+    /// What the browser sends for Hermes Agent with a new Secret for its provider's API key: a
+    /// create of the Secret, then the template with the Secret's name.
+    fn hermes_agent(secret: &str) -> Value {
+        json!({"changes": [
+            {"op": "create", "object": {"apiVersion": "v1", "kind": "Secret",
+                "metadata": {"name": secret,
+                    "labels": {"app.kubernetes.io/instance": "hermes-agent"}},
+                "type": "Opaque", "stringData": {"api-key": "sk-typed-value"}}},
+            {"op": "template", "template": "hermes-agent",
+                "revision": revision("hermes-agent"), "domain": "hermes.example.com",
+                "inputs": {"providerSecret": secret, "model": "openrouter/auto",
+                    "adminDomain": "admin.hermes.example.com"}},
+        ]})
+    }
+
+    #[tokio::test]
+    async fn a_new_secret_is_written_with_the_typed_values_and_the_input_keeps_only_its_name() {
+        let cluster = cluster();
+        let app = TestApi::new(&cluster).with_settings(settings()).router();
+        let request = hermes_agent("hermes-agent-provider");
+        let (status, planned) =
+            send(&app, "POST", "/api/v1/projects/shop/plan", Some(&request)).await;
+        assert_eq!(status, StatusCode::OK, "{planned}");
+        let shown = serde_json::to_string(&json!({
+            "diff": planned["diff"],
+            "objects": planned["objects"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|o| json!({"before": o["before"], "after": o["after"]}))
+                .collect::<Vec<_>>(),
+        }))
+        .unwrap();
+        assert!(!shown.contains("sk-typed-value"), "{shown}");
+        let (status, applied) = send(
+            &app,
+            "POST",
+            "/api/v1/projects/shop/apply",
+            Some(&apply_body(&request["changes"], &planned)),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{applied}");
+        let value = cluster
+            .inspect(|s| s.secret_values.get("shop/hermes-agent-provider").cloned())
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            value
+                .get("api-key")
+                .map(|v| String::from_utf8_lossy(v).into_owned()),
+            Some("sk-typed-value".to_owned())
+        );
+        let (status, deployed) = send(&app, "GET", "/api/v1/projects/shop/templates", None).await;
+        assert_eq!(status, StatusCode::OK, "{deployed}");
+        let hermes = deployed["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|t| t["template"] == "hermes-agent")
+            .unwrap();
+        assert_eq!(hermes["inputs"]["providerSecret"], "hermes-agent-provider");
+        let annotations = cluster
+            .inspect(|s| {
+                s.writes
+                    .iter()
+                    .filter_map(|w| {
+                        let WriteBody::ApplyAs { object, .. } = &w.body else {
+                            return None;
+                        };
+                        Some(object["metadata"]["annotations"].to_string())
+                    })
+                    .collect::<Vec<_>>()
+            })
+            .unwrap();
+        assert_ne!(annotations, Vec::<String>::new());
+        assert!(
+            annotations.iter().all(|a| !a.contains("sk-typed-value")),
+            "{annotations:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_new_secret_cannot_take_the_name_of_one_the_project_holds() {
+        let cluster = cluster();
+        let app = TestApi::new(&cluster).with_settings(settings()).router();
+        let request = hermes_agent("hermes-agent-provider");
+        let (_, planned) = send(&app, "POST", "/api/v1/projects/shop/plan", Some(&request)).await;
+        let (status, applied) = send(
+            &app,
+            "POST",
+            "/api/v1/projects/shop/apply",
+            Some(&apply_body(&request["changes"], &planned)),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{applied}");
+        let again = json!({"changes": [request["changes"][0].clone()]});
+        let (status, body) = send(&app, "POST", "/api/v1/projects/shop/plan", Some(&again)).await;
+        assert_eq!(status, StatusCode::CONFLICT, "{body}");
+        assert_eq!(body["at"]["change"], 0, "{body}");
+        assert!(
+            body["detail"]
+                .as_str()
+                .unwrap()
+                .contains("hermes-agent-provider"),
+            "{body}"
+        );
+        assert!(!body.to_string().contains("sk-typed-value"), "{body}");
+    }
+
     #[tokio::test]
     async fn a_template_from_a_stale_form_is_refused() {
         let mut stale = miniflux();
