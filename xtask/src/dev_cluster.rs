@@ -158,9 +158,19 @@ impl DevCluster {
     }
 
     /// Prints what a failed wait in `namespace` leaves no other trace of, since the cluster is
-    /// deleted when a CI job ends: the pods, the events, and the description and log tail of
-    /// each pod that is not Ready.
+    /// deleted when a CI job ends: the pods, the events, the description and log tail of each
+    /// pod that is not Ready, and the node's k3s and containerd logs with the host's memory and
+    /// disk, for a pod sandbox that never starts.
     fn diagnose(&self, namespace: &str) {
+        self.cmd("docker")
+            .args(["logs", "--tail=200", cluster::NODE])
+            .report();
+        self.cmd("docker")
+            .args(["exec", cluster::NODE, "tail", "-n", "200"])
+            .arg("/var/lib/rancher/k3s/agent/containerd/containerd.log")
+            .report();
+        self.cmd("free").arg("-m").report();
+        self.cmd("df").args(["-h", "/"]).report();
         self.kubectl()
             .args(["-n", namespace, "get", "pods", "-o", "wide"])
             .report();
