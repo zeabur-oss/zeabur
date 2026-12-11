@@ -1,0 +1,846 @@
+//! A run's four phases: fetch, plan, build and push.
+//!
+//! A run's pod fetches the source in the init container `fetch`, plans in the init container
+//! `plan` (absent when the builder needs no plan) and builds and pushes in the container `build`.
+//! While the pod is there, its container states say where the run is, and the containers' logs
+//! hold each phase's output. When the run finishes, its status keeps the time per phase
+//! (`phaseDurations`), its last steps and the step that failed ([`BuildRunStatus`]).
+//!
+//! The build container prints one JSON object per line ([renderer]): `started`, `cached`,
+//! `done`, `error` and `log` events of a step, which `vertex` numbers in the order the steps first
+//! appear over the whole build. Every step event carries the step's name, so the last lines of a
+//! log still name their steps, and the steps before them are counted from the first number.
+//! `BuildKit` pushes the image in its `exporting …` steps, which make the push phase.
+//!
+//! [renderer]: https://github.com/zeabur-oss/builder/blob/v0.3.4/crates/zeabur-builder-job/src/progress.rs
+
+use std::cmp::Ordering;
+use std::collections::BTreeMap;
+
+use k8s_openapi::api::core::v1::Pod;
+use k8s_openapi::jiff::Timestamp;
+use serde::{Deserialize, Serialize};
+use utoipa::ToSchema;
+pub use zeabur_builder_api::build_run::BuildRun;
+use zeabur_builder_api::build_run::{BuildRunStatus, Phase, PlanSource, Reason, Step, StepState};
+
+/// The init container that fetches the source.
+pub const FETCH_CONTAINER: &str = "fetch";
+
+/// The init container that plans the build.
+pub const PLAN_CONTAINER: &str = "plan";
+
+/// The container that builds and pushes the image and prints the step events.
+pub const BUILD_CONTAINER: &str = "build";
+
+/// The most output lines kept for a step or a phase: its last ones.
+pub const MAX_LINES: usize = 200;
+
+/// A phase of a run, in the order they run.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum PhaseName {
+    /// Clone the commit, or download the uploaded folder.
+    Fetch,
+    /// Find out how to build it.
+    Plan,
+    /// Build the image.
+    Build,
+    /// Push the image to the registry.
+    Push,
+}
+
+impl PhaseName {
+    const ALL: [Self; 4] = [Self::Fetch, Self::Plan, Self::Build, Self::Push];
+
+    /// Its key in `status.phaseDurations`.
+    const fn key(self) -> &'static str {
+        match self {
+            Self::Fetch => "fetch",
+            Self::Plan => "plan",
+            Self::Build => "build",
+            Self::Push => "push",
+        }
+    }
+}
+
+/// Where a phase got to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum PhaseState {
+    /// Not started.
+    Waiting,
+    /// Under way.
+    Running,
+    /// Finished.
+    Succeeded,
+    /// Failed: the run stopped here.
+    Failed,
+    /// Not needed (a builder without a plan), or not reached by a cancelled run.
+    Skipped,
+}
+
+/// Where a step got to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum BuildStepState {
+    /// Started, and not reported finished.
+    Running,
+    /// Finished, or answered from the cache.
+    Succeeded,
+    /// Finished with an error.
+    Failed,
+    /// A state this version of Zeabur does not know.
+    Unknown,
+}
+
+/// One `BuildKit` step of the build or push phase.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct BuildStep {
+    /// Such as `[2/3] RUN npm ci`.
+    pub name: String,
+    /// Where it got to.
+    pub state: BuildStepState,
+    /// It came from the cache.
+    pub cached: bool,
+    /// When it started.
+    pub started_at: Option<Timestamp>,
+    /// How long it took, once it finished.
+    pub seconds: Option<f64>,
+    /// Its error.
+    pub message: Option<String>,
+    /// Its last output lines, at most [`MAX_LINES`]; none when read from the run's status.
+    pub lines: Vec<String>,
+    /// How many earlier output lines `lines` leaves out.
+    pub omitted_lines: u32,
+}
+
+impl BuildStep {
+    const fn new(name: String) -> Self {
+        Self {
+            name,
+            state: BuildStepState::Running,
+            cached: false,
+            started_at: None,
+            seconds: None,
+            message: None,
+            lines: Vec::new(),
+            omitted_lines: 0,
+        }
+    }
+}
+
+/// One phase of a run.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct BuildPhase {
+    /// Which.
+    pub name: PhaseName,
+    /// Where it got to.
+    pub state: PhaseState,
+    /// How long it took, once it finished.
+    pub seconds: Option<f64>,
+    /// Why it failed, when none of its steps says.
+    pub message: Option<String>,
+    /// The last output lines of its container (fetch and plan), at most [`MAX_LINES`].
+    pub lines: Vec<String>,
+    /// How many earlier output lines `lines` leaves out.
+    pub omitted_lines: u32,
+    /// Its steps (build and push): from the build container's log while the pod is there, else
+    /// the last ones `status.steps` keeps, without output.
+    pub steps: Vec<BuildStep>,
+    /// How many earlier steps `steps` leaves out.
+    pub omitted_steps: u32,
+}
+
+impl BuildPhase {
+    /// The phase without its output and steps, for a list of runs.
+    #[must_use]
+    pub fn summary(self) -> Self {
+        Self {
+            lines: Vec::new(),
+            omitted_lines: 0,
+            steps: Vec::new(),
+            omitted_steps: 0,
+            ..self
+        }
+    }
+}
+
+/// The logs of a run's pod's containers, when they could be read.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Logs<'a> {
+    /// The `fetch` container's.
+    pub fetch: Option<&'a str>,
+    /// The `plan` container's.
+    pub plan: Option<&'a str>,
+    /// The `build` container's.
+    pub build: Option<&'a str>,
+}
+
+/// One line of the build container's log.
+#[derive(Debug, Deserialize)]
+struct Event {
+    /// The step's number; none for buildctl's own lines.
+    vertex: Option<u32>,
+    #[serde(default)]
+    name: String,
+    #[serde(rename = "event")]
+    kind: EventKind,
+    /// When the step started, RFC 3339.
+    time: Option<String>,
+    /// A line of output.
+    text: Option<String>,
+    seconds: Option<f64>,
+    /// The step's error.
+    message: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+enum EventKind {
+    Started,
+    Cached,
+    Done,
+    Error,
+    Log,
+    #[serde(other)]
+    Other,
+}
+
+/// Steps, and how many earlier ones they leave out.
+type Steps = (Vec<BuildStep>, u32);
+
+fn keep_last(lines: &mut Vec<String>, line: String) -> bool {
+    let full = lines.len() >= MAX_LINES;
+    if full {
+        lines.remove(0);
+    }
+    lines.push(line);
+    full
+}
+
+/// The steps the build container's `log` tells, from its last lines or all of them.
+fn from_log(log: &str) -> Steps {
+    let mut steps: BTreeMap<u32, BuildStep> = BTreeMap::new();
+    for line in log.lines() {
+        let Ok(event) = serde_json::from_str::<Event>(line) else {
+            continue;
+        };
+        let Some(vertex) = event.vertex else {
+            continue;
+        };
+        let step = steps
+            .entry(vertex)
+            .or_insert_with(|| BuildStep::new(event.name.clone()));
+        if !event.name.is_empty() {
+            step.name = event.name;
+        }
+        match event.kind {
+            EventKind::Started => {
+                step.started_at = event.time.and_then(|t| t.parse().ok());
+            }
+            EventKind::Cached => {
+                step.state = BuildStepState::Succeeded;
+                step.cached = true;
+            }
+            EventKind::Done => {
+                step.state = BuildStepState::Succeeded;
+                step.seconds = event.seconds;
+            }
+            EventKind::Error => {
+                step.state = BuildStepState::Failed;
+                step.seconds = event.seconds;
+                step.message = event.message;
+            }
+            EventKind::Log => {
+                if keep_last(&mut step.lines, event.text.unwrap_or_default()) {
+                    step.omitted_lines = step.omitted_lines.saturating_add(1);
+                }
+            }
+            EventKind::Other => {}
+        }
+    }
+    let omitted = steps
+        .keys()
+        .next()
+        .map_or(0, |first| first.saturating_sub(1));
+    (steps.into_values().collect(), omitted)
+}
+
+/// Whether `step` is the init container's step `fetch` or `plan`, which a run that stopped there
+/// records.
+fn init_step(step: &Step) -> bool {
+    step.name == FETCH_CONTAINER || step.name == PLAN_CONTAINER
+}
+
+fn status_step(step: &Step) -> BuildStep {
+    BuildStep {
+        state: match step.state {
+            StepState::Running => BuildStepState::Running,
+            StepState::Succeeded => BuildStepState::Succeeded,
+            StepState::Failed => BuildStepState::Failed,
+            StepState::Unknown => BuildStepState::Unknown,
+        },
+        cached: step.cached,
+        started_at: step.start_time,
+        seconds: step_seconds(step),
+        message: Some(step.message.clone()).filter(|m| !m.is_empty()),
+        ..BuildStep::new(step.name.clone())
+    }
+}
+
+fn step_seconds(step: &Step) -> Option<f64> {
+    step.start_time
+        .zip(step.completion_time)
+        .map(|(start, end)| end.duration_since(start).as_secs_f64())
+}
+
+/// The build steps `status` recorded when the run finished. The failed step comes first when
+/// `status.steps` leaves it out.
+fn from_status(status: &BuildRunStatus) -> Steps {
+    let mut steps: Vec<BuildStep> = status
+        .steps
+        .iter()
+        .filter(|s| !init_step(s))
+        .map(status_step)
+        .collect();
+    if let Some(failed) = status
+        .failed_step
+        .as_ref()
+        .filter(|f| !init_step(f) && !status.steps.contains(f))
+    {
+        steps.insert(0, status_step(failed));
+    }
+    let omitted = status
+        .omitted_steps
+        .and_then(|n| u32::try_from(n).ok())
+        .unwrap_or_default();
+    (steps, omitted)
+}
+
+/// The last [`MAX_LINES`] lines of `log`, and how many it leaves out.
+fn tail(log: Option<&str>) -> (Vec<String>, u32) {
+    let lines: Vec<&str> = log.unwrap_or_default().lines().collect();
+    let skip = lines.len().saturating_sub(MAX_LINES);
+    (
+        lines.iter().skip(skip).map(|&l| l.to_owned()).collect(),
+        u32::try_from(skip).unwrap_or(u32::MAX),
+    )
+}
+
+/// Whether `BuildKit`'s step `name` pushes: `exporting to image`, `exporting cache …`.
+fn pushes(name: &str) -> bool {
+    name.starts_with("exporting ") || name.starts_with("pushing ")
+}
+
+/// What a container's state says about its phase.
+#[derive(Debug, Clone, Copy)]
+struct Observed {
+    state: PhaseState,
+    seconds: Option<f64>,
+}
+
+/// The state of the container `name` of `pod`.
+fn observed(pod: Option<&Pod>, name: &str) -> Option<Observed> {
+    let status = pod?.status.as_ref()?;
+    let state = status
+        .init_container_statuses
+        .iter()
+        .flatten()
+        .chain(status.container_statuses.iter().flatten())
+        .find(|s| s.name == name)?
+        .state
+        .as_ref()?;
+    if let Some(ended) = &state.terminated {
+        return Some(Observed {
+            state: if ended.exit_code == 0 {
+                PhaseState::Succeeded
+            } else {
+                PhaseState::Failed
+            },
+            seconds: ended
+                .started_at
+                .as_ref()
+                .zip(ended.finished_at.as_ref())
+                .map(|(start, end)| end.0.duration_since(start.0).as_secs_f64()),
+        });
+    }
+    Some(Observed {
+        state: if state.running.is_some() {
+            PhaseState::Running
+        } else {
+            PhaseState::Waiting
+        },
+        seconds: None,
+    })
+}
+
+/// Whether `pod` has the container `name`.
+fn has_container(pod: &Pod, name: &str) -> bool {
+    pod.spec.as_ref().is_some_and(|spec| {
+        spec.init_containers
+            .iter()
+            .flatten()
+            .chain(&spec.containers)
+            .any(|c| c.name == name)
+    })
+}
+
+/// `status.phaseDurations[phase]`, written as `82.0s`.
+fn duration(status: &BuildRunStatus, phase: PhaseName) -> Option<f64> {
+    status
+        .phase_durations
+        .get(phase.key())?
+        .strip_suffix('s')?
+        .parse()
+        .ok()
+}
+
+fn failed_steps(steps: &[BuildStep]) -> bool {
+    steps.iter().any(|s| s.state == BuildStepState::Failed)
+}
+
+fn sum_seconds(steps: &[BuildStep]) -> Option<f64> {
+    steps.iter().filter_map(|s| s.seconds).reduce(|a, b| a + b)
+}
+
+/// What a run knows about its phases, before they are told apart.
+struct Facts<'a> {
+    status: &'a BuildRunStatus,
+    pod: Option<&'a Pod>,
+    no_plan: bool,
+    build: Vec<BuildStep>,
+    push: Vec<BuildStep>,
+}
+
+impl Facts<'_> {
+    fn observed(&self, phase: PhaseName) -> Option<Observed> {
+        match phase {
+            PhaseName::Fetch => observed(self.pod, FETCH_CONTAINER),
+            PhaseName::Plan => observed(self.pod, PLAN_CONTAINER),
+            PhaseName::Build | PhaseName::Push => observed(self.pod, BUILD_CONTAINER),
+        }
+    }
+
+    /// The phase a failed run stopped in: by its reason, else the first container that did not
+    /// finish, else the build or the push by the step that failed.
+    fn failed_in(&self) -> Option<PhaseName> {
+        if self.status.phase != Some(Phase::Failed) {
+            return None;
+        }
+        if self.status.reason == Some(Reason::SourceFailed) {
+            return Some(PhaseName::Fetch);
+        }
+        if self.status.reason == Some(Reason::PlanFailed) {
+            return Some(PhaseName::Plan);
+        }
+        let unfinished = |phase| {
+            self.observed(phase)
+                .is_some_and(|o| o.state != PhaseState::Succeeded)
+        };
+        Some(if unfinished(PhaseName::Fetch) {
+            PhaseName::Fetch
+        } else if !self.no_plan && unfinished(PhaseName::Plan) {
+            PhaseName::Plan
+        } else if failed_steps(&self.push) && !failed_steps(&self.build) {
+            PhaseName::Push
+        } else {
+            PhaseName::Build
+        })
+    }
+
+    /// Where `phase` of a run under way is.
+    fn live(&self, phase: PhaseName) -> PhaseState {
+        let by_container = self.observed(phase).map(|o| o.state);
+        let run = self.status.phase;
+        let pushing = !self.push.is_empty();
+        match phase {
+            PhaseName::Fetch => by_container.unwrap_or_else(|| {
+                if run == Some(Phase::Planning) {
+                    PhaseState::Running
+                } else if run == Some(Phase::Building) {
+                    PhaseState::Succeeded
+                } else {
+                    PhaseState::Waiting
+                }
+            }),
+            PhaseName::Plan if self.no_plan => PhaseState::Skipped,
+            PhaseName::Plan => by_container.unwrap_or_else(|| {
+                if run == Some(Phase::Building) {
+                    PhaseState::Succeeded
+                } else {
+                    PhaseState::Waiting
+                }
+            }),
+            PhaseName::Build if pushing => PhaseState::Succeeded,
+            PhaseName::Build => by_container.unwrap_or_else(|| {
+                if run == Some(Phase::Building) {
+                    PhaseState::Running
+                } else {
+                    PhaseState::Waiting
+                }
+            }),
+            PhaseName::Push if pushing => by_container
+                .filter(|s| *s == PhaseState::Failed)
+                .unwrap_or(PhaseState::Running),
+            PhaseName::Push => PhaseState::Waiting,
+        }
+    }
+
+    /// Where `phase` of a finished run ended.
+    fn ended(&self, phase: PhaseName, failed: Option<PhaseName>) -> PhaseState {
+        if phase == PhaseName::Plan && self.no_plan {
+            return PhaseState::Skipped;
+        }
+        if let Some(at) = failed {
+            return match phase.cmp(&at) {
+                Ordering::Less => PhaseState::Succeeded,
+                Ordering::Equal => PhaseState::Failed,
+                Ordering::Greater => PhaseState::Waiting,
+            };
+        }
+        // A cancelled run: what finished before it.
+        let finished = self.status.phase == Some(Phase::Succeeded)
+            || duration(self.status, phase).is_some()
+            || self
+                .observed(phase)
+                .is_some_and(|o| o.state == PhaseState::Succeeded);
+        if finished {
+            PhaseState::Succeeded
+        } else {
+            PhaseState::Skipped
+        }
+    }
+
+    /// How long a finished `phase` took.
+    fn seconds(&self, phase: PhaseName) -> Option<f64> {
+        let push = duration(self.status, PhaseName::Push).or_else(|| sum_seconds(&self.push));
+        let failed_init = || {
+            self.status
+                .failed_step
+                .as_ref()
+                .filter(|s| s.name == phase.key())
+                .and_then(step_seconds)
+        };
+        let container = || self.observed(phase).and_then(|o| o.seconds);
+        match phase {
+            PhaseName::Fetch | PhaseName::Plan => duration(self.status, phase)
+                .or_else(failed_init)
+                .or_else(container),
+            // Before Zeabur Builder times the push, the build's time includes it.
+            PhaseName::Build => duration(self.status, phase).or_else(container).map(|all| {
+                if self.status.phase_durations.contains_key("push") {
+                    all
+                } else {
+                    (all - push.unwrap_or_default()).max(0.0)
+                }
+            }),
+            PhaseName::Push => push,
+        }
+    }
+}
+
+/// The four phases of `run`, from its status, its pod's container states and the logs read.
+/// Without a build log the steps are the ones `status.steps` keeps.
+#[must_use]
+pub fn phases(run: &BuildRun, pod: Option<&Pod>, logs: Logs<'_>) -> Vec<BuildPhase> {
+    let empty = BuildRunStatus::default();
+    let status = run.status.as_ref().unwrap_or(&empty);
+    let (steps, omitted_steps) = logs
+        .build
+        .map(from_log)
+        .filter(|(steps, _)| !steps.is_empty())
+        .unwrap_or_else(|| from_status(status));
+    let (push, build): (Vec<_>, Vec<_>) = steps.into_iter().partition(|s| pushes(&s.name));
+    let facts = Facts {
+        status,
+        pod,
+        no_plan: status.plan_source == Some(PlanSource::None)
+            || pod.is_some_and(|p| !has_container(p, PLAN_CONTAINER)),
+        build,
+        push,
+    };
+    let finished = matches!(
+        status.phase,
+        Some(Phase::Succeeded | Phase::Failed | Phase::Cancelled)
+    );
+    let failed = facts.failed_in();
+    PhaseName::ALL
+        .into_iter()
+        .map(|name| {
+            let state = if finished {
+                facts.ended(name, failed)
+            } else {
+                facts.live(name)
+            };
+            let done = matches!(state, PhaseState::Succeeded | PhaseState::Failed);
+            let (lines, omitted_lines) = match name {
+                PhaseName::Fetch => tail(logs.fetch),
+                PhaseName::Plan => tail(logs.plan),
+                PhaseName::Build | PhaseName::Push => (Vec::new(), 0),
+            };
+            let steps = match name {
+                PhaseName::Build => facts.build.clone(),
+                PhaseName::Push => facts.push.clone(),
+                PhaseName::Fetch | PhaseName::Plan => Vec::new(),
+            };
+            let message = status
+                .message
+                .clone()
+                .filter(|_| state == PhaseState::Failed)
+                .filter(|_| !steps.iter().any(|s| s.message.is_some()));
+            BuildPhase {
+                name,
+                state,
+                seconds: if done { facts.seconds(name) } else { None },
+                message,
+                lines,
+                omitted_lines,
+                omitted_steps: if name == PhaseName::Build {
+                    omitted_steps
+                } else {
+                    0
+                },
+                steps,
+            }
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::{Value, json};
+
+    use super::*;
+
+    fn run(status: &Value) -> BuildRun {
+        serde_json::from_value(json!({
+            "apiVersion": "builder.zeabur.com/v1alpha1", "kind": "BuildRun",
+            "metadata": {"name": "web-1"},
+            "spec": {"buildRef": "web", "revision": "abc"},
+            "status": status,
+        }))
+        .unwrap()
+    }
+
+    fn pod(init: &Value, build: &Value) -> Pod {
+        serde_json::from_value(json!({
+            "metadata": {"name": "web-1-x"},
+            "spec": {
+                "initContainers": [{"name": "fetch"}, {"name": "plan"}],
+                "containers": [{"name": "build"}],
+            },
+            "status": {
+                "initContainerStatuses": init,
+                "containerStatuses": [{"name": "build", "ready": false, "restartCount": 0,
+                    "image": "", "imageID": "", "state": build}],
+            },
+        }))
+        .unwrap()
+    }
+
+    fn ended(name: &str, code: i32, from: &str, to: &str) -> Value {
+        json!({"name": name, "ready": false, "restartCount": 0, "image": "", "imageID": "",
+            "state": {"terminated": {"exitCode": code,
+                "startedAt": format!("2026-10-22T00:00:{from}Z"),
+                "finishedAt": format!("2026-10-22T00:00:{to}Z")}}})
+    }
+
+    fn states(phases: &[BuildPhase]) -> Vec<(PhaseName, PhaseState)> {
+        phases.iter().map(|p| (p.name, p.state)).collect()
+    }
+
+    fn get(phases: &[BuildPhase], name: PhaseName) -> &BuildPhase {
+        phases.iter().find(|p| p.name == name).unwrap()
+    }
+
+    fn log(events: &[Value]) -> String {
+        events
+            .iter()
+            .map(Value::to_string)
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
+    #[test]
+    fn a_run_that_failed_in_fetch_shows_git_and_stops_there() {
+        let failed = json!({"name": "fetch", "state": "Failed",
+            "startTime": "2026-10-22T00:00:00Z", "completionTime": "2026-10-22T00:00:02Z",
+            "message": "fatal: couldn't find remote ref"});
+        let run = run(&json!({"phase": "Failed", "reason": "SourceFailed",
+            "message": "fatal: couldn't find remote ref main",
+            "steps": [failed], "failedStep": failed}));
+        let fetch_log = "fatal: couldn't find remote ref main";
+        let read = phases(
+            &run,
+            None,
+            Logs {
+                fetch: Some(fetch_log),
+                ..Logs::default()
+            },
+        );
+        assert_eq!(
+            states(&read),
+            [
+                (PhaseName::Fetch, PhaseState::Failed),
+                (PhaseName::Plan, PhaseState::Waiting),
+                (PhaseName::Build, PhaseState::Waiting),
+                (PhaseName::Push, PhaseState::Waiting),
+            ]
+        );
+        let fetch = get(&read, PhaseName::Fetch);
+        assert_eq!(fetch.seconds, Some(2.0));
+        assert_eq!(fetch.lines, [fetch_log]);
+        assert_eq!(
+            fetch.message.as_deref(),
+            Some("fatal: couldn't find remote ref main")
+        );
+        assert_eq!(get(&read, PhaseName::Build).steps, []);
+    }
+
+    #[test]
+    fn a_run_that_failed_in_plan_keeps_the_planner_output_and_the_fetch_time() {
+        let run = run(&json!({"phase": "Failed", "reason": "PlanFailed",
+            "message": "No app found in site.",
+            "failedStep": {"name": "plan", "state": "Failed", "message": "No app found"}}));
+        let pod = pod(
+            &json!([ended("fetch", 0, "00", "03"), ended("plan", 2, "03", "05")]),
+            &json!({"waiting": {"reason": "PodInitializing"}}),
+        );
+        let read = phases(
+            &run,
+            Some(&pod),
+            Logs {
+                plan: Some("Detected Node\nno start command"),
+                ..Logs::default()
+            },
+        );
+        assert_eq!(
+            states(&read),
+            [
+                (PhaseName::Fetch, PhaseState::Succeeded),
+                (PhaseName::Plan, PhaseState::Failed),
+                (PhaseName::Build, PhaseState::Waiting),
+                (PhaseName::Push, PhaseState::Waiting),
+            ]
+        );
+        assert_eq!(get(&read, PhaseName::Fetch).seconds, Some(3.0));
+        let plan = get(&read, PhaseName::Plan);
+        assert_eq!(plan.seconds, Some(2.0));
+        assert_eq!(plan.lines, ["Detected Node", "no start command"]);
+        assert_eq!(plan.message.as_deref(), Some("No app found in site."));
+    }
+
+    #[test]
+    fn a_run_that_failed_in_build_points_at_the_failed_step() {
+        let run = run(&json!({"phase": "Failed", "reason": "BuildFailed",
+            "message": "[2/3] RUN npm ci: exit code: 1",
+            "phaseDurations": {"fetch": "2.0s", "plan": "1.0s", "build": "8.5s"}}));
+        let build_log = log(&[
+            json!({"vertex": 1, "name": "[1/3] FROM node", "event": "cached"}),
+            json!({"vertex": 2, "name": "[2/3] RUN npm ci", "event": "started", "time": "2026-10-22T00:00:01Z"}),
+            json!({"vertex": 2, "name": "[2/3] RUN npm ci", "event": "log", "text": "npm error ERESOLVE"}),
+            json!({"vertex": 2, "name": "[2/3] RUN npm ci", "event": "error", "seconds": 8.0, "message": "exit code: 1"}),
+            json!({"event": "message", "text": "error: failed to solve: exit code: 1"}),
+        ]);
+        let read = phases(
+            &run,
+            None,
+            Logs {
+                build: Some(&build_log),
+                ..Logs::default()
+            },
+        );
+        assert_eq!(
+            states(&read),
+            [
+                (PhaseName::Fetch, PhaseState::Succeeded),
+                (PhaseName::Plan, PhaseState::Succeeded),
+                (PhaseName::Build, PhaseState::Failed),
+                (PhaseName::Push, PhaseState::Waiting),
+            ]
+        );
+        let build = get(&read, PhaseName::Build);
+        assert_eq!(build.seconds, Some(8.5));
+        assert_eq!(build.message, None, "the failed step says why");
+        let npm = build
+            .steps
+            .iter()
+            .find(|s| s.state == BuildStepState::Failed)
+            .unwrap();
+        assert_eq!(npm.name, "[2/3] RUN npm ci");
+        assert_eq!(npm.lines, ["npm error ERESOLVE"]);
+        assert_eq!(npm.message.as_deref(), Some("exit code: 1"));
+    }
+
+    #[test]
+    fn a_succeeded_run_whose_pod_is_gone_splits_the_push_from_the_build() {
+        let step = |name: &str, from: &str, to: &str| {
+            json!({"name": name, "state": "Succeeded",
+                "startTime": format!("2026-10-22T00:00:{from}Z"),
+                "completionTime": format!("2026-10-22T00:00:{to}Z")})
+        };
+        let run = run(&json!({"phase": "Succeeded", "planSource": "none",
+            "phaseDurations": {"fetch": "3.0s", "build": "20.0s"},
+            "steps": [step("[1/2] FROM node", "00", "01"), step("[2/2] RUN make", "01", "14"),
+                step("exporting to image", "14", "20")]}));
+        let read = phases(&run, None, Logs::default());
+        assert_eq!(
+            states(&read),
+            [
+                (PhaseName::Fetch, PhaseState::Succeeded),
+                (PhaseName::Plan, PhaseState::Skipped),
+                (PhaseName::Build, PhaseState::Succeeded),
+                (PhaseName::Push, PhaseState::Succeeded),
+            ]
+        );
+        let seconds: Vec<_> = read.iter().map(|p| p.seconds).collect();
+        assert_eq!(seconds, [Some(3.0), None, Some(14.0), Some(6.0)]);
+        assert_eq!(
+            get(&read, PhaseName::Push).steps[0].name,
+            "exporting to image"
+        );
+    }
+
+    #[test]
+    fn a_run_under_way_follows_its_containers() {
+        let run = run(&json!({"phase": "Building"}));
+        let pod = pod(
+            &json!([ended("fetch", 0, "00", "02"), ended("plan", 0, "02", "04")]),
+            &json!({"running": {"startedAt": "2026-10-22T00:00:04Z"}}),
+        );
+        let read = phases(&run, Some(&pod), Logs::default());
+        assert_eq!(
+            states(&read),
+            [
+                (PhaseName::Fetch, PhaseState::Succeeded),
+                (PhaseName::Plan, PhaseState::Succeeded),
+                (PhaseName::Build, PhaseState::Running),
+                (PhaseName::Push, PhaseState::Waiting),
+            ]
+        );
+        assert_eq!(get(&read, PhaseName::Build).seconds, None);
+    }
+
+    #[test]
+    fn the_tail_of_a_log_counts_the_steps_before_it() {
+        let (steps, omitted) = from_log(
+            &json!({"vertex": 7, "name": "[7/9] RUN make", "event": "log", "text": "cc"})
+                .to_string(),
+        );
+        assert_eq!(omitted, 6);
+        assert_eq!(steps[0].name, "[7/9] RUN make");
+    }
+
+    #[test]
+    fn a_step_keeps_its_last_lines() {
+        let events: Vec<Value> = (0..=MAX_LINES)
+            .map(|i| json!({"vertex": 1, "name": "RUN x", "event": "log", "text": i.to_string()}))
+            .collect();
+        let (steps, _) = from_log(&log(&events));
+        assert_eq!(steps[0].lines.first().map(String::as_str), Some("1"));
+        assert_eq!(steps[0].omitted_lines, 1);
+    }
+}

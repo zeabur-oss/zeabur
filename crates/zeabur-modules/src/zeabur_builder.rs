@@ -23,7 +23,7 @@ use zeabur_model::{Health, placement};
 
 use crate::{Module, Read, filled};
 
-pub mod steps;
+pub mod phases;
 
 /// The module.
 pub static MODULE: Module = Module {
@@ -250,6 +250,19 @@ pub struct ZeaburBuilderRun {
     /// What the `agent` builder's planner reported (`status.plan`); none for another builder.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub plan: Option<PlanReport>,
+    /// How many build steps it ran and how many of them came from the cache, once it finished.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cache_stats: Option<CacheStats>,
+}
+
+/// A finished run's build steps (`status.cacheStats`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct CacheStats {
+    /// Distinct steps.
+    pub total: u32,
+    /// Steps answered from the cache.
+    pub cached: u32,
 }
 
 /// What the `agent` builder's planner reported for a run: where the Dockerfile came from, or why
@@ -573,6 +586,10 @@ pub fn runs(objects: &[BuildRun]) -> Vec<ZeaburBuilderRun> {
                 tags: status.tags,
                 digest: filled(status.image_digest.as_ref()),
                 plan: status.plan.map(PlanReport::from),
+                cache_stats: status.cache_stats.map(|c| CacheStats {
+                    total: u32::try_from(c.total).unwrap_or_default(),
+                    cached: u32::try_from(c.cached).unwrap_or_default(),
+                }),
             })
         })
         .collect();
