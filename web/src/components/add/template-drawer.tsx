@@ -1,12 +1,14 @@
-import { useQuery } from "@tanstack/react-query"
+import { useQueries, useQuery } from "@tanstack/react-query"
 import { useId, useState, type ReactNode } from "react"
 import ArrowLeftIcon from "~icons/ph/arrow-left"
 import ArrowSquareOutIcon from "~icons/ph/arrow-square-out"
 import CaretRightIcon from "~icons/ph/caret-right"
 
+import * as zeabur from "@/api/zeabur"
 import {
   clusterQuery,
   deployedTemplatesQuery,
+  projectQuery,
   templateReadmeQuery,
   templatesQuery,
 } from "@/api/queries"
@@ -20,6 +22,13 @@ import { useQuantityFormat } from "@/lib/quantity"
 import {
   deployProblems,
   deployedValues,
+  emptySecret,
+  heldSecrets,
+  newSecretProblem,
+  startSecrets,
+  suggestedSecretName,
+  type NewSecrets,
+  type ProjectSecret,
   filterTemplates,
   generatedSecrets,
   listed,
@@ -249,10 +258,19 @@ function DeployForm({
   const domains = useQuery(clusterQuery).data?.domains ?? {}
   const readme = useQuery(templateReadmeQuery(template.id, locale))
   const [values, setValues] = useState(() => firstValues(template, installed))
+  const [fresh, setFresh] = useState<NewSecrets>(() => (installed ? {} : startSecrets(template)))
   const [typedHost, setTypedHost] = useState(() => installed?.domain ?? undefined)
   const [tried, setTried] = useState(false)
+  const secrets = useProjectSecrets(project, template)
   const host = typedHost ?? suggestedHost(template.id, project, domains.suffixes?.[0])
-  const problems = deployProblems(template, values, host, domains.clusterIssuer)
+  const problems = deployProblems(
+    template,
+    values,
+    host,
+    domains.clusterIssuer,
+    fresh,
+    secrets.map((s) => s.name),
+  )
   const shown = tried ? problems : undefined
 
   const review = () => {
@@ -260,7 +278,7 @@ function DeployForm({
     if (problems.blocked) return
     planner.plan({
       title: formTitle(t, template, installed),
-      changes: (installed ? upgradeChanges : templateChanges)(template, values, host.trim()),
+      changes: (installed ? upgradeChanges : templateChanges)(template, values, host.trim(), fresh),
       notes: formNotes(t, template, installed),
     })
   }
@@ -288,15 +306,36 @@ function DeployForm({
         />
       ) : null}
       {inputBlocks(template).map((block, _, blocks) => {
-        const fields = block.inputs.map((input) => (
-          <InputField
-            key={input.name}
-            input={input}
-            value={values[input.name] ?? ""}
-            problem={shown?.inputs[input.name]}
-            onChange={(value) => setValues((v) => ({ ...v, [input.name]: value }))}
-          />
-        ))
+        const fields = block.inputs.map((input) => {
+          const setValue = (value: string) => setValues((v) => ({ ...v, [input.name]: value }))
+          return input.namesSecret ? (
+            <SecretField
+              key={input.name}
+              template={template}
+              input={input}
+              value={values[input.name] ?? ""}
+              fresh={fresh[input.name]}
+              secrets={secrets}
+              problem={shown?.inputs[input.name]}
+              emptyKeys={shown?.emptyKeys[input.name] ?? []}
+              onChange={(value, keys) => {
+                setValue(value)
+                setFresh((f) => ({
+                  ...Object.fromEntries(Object.entries(f).filter(([name]) => name !== input.name)),
+                  ...(keys ? { [input.name]: keys } : {}),
+                }))
+              }}
+            />
+          ) : (
+            <InputField
+              key={input.name}
+              input={input}
+              value={values[input.name] ?? ""}
+              problem={shown?.inputs[input.name]}
+              onChange={setValue}
+            />
+          )
+        })
         return block.group && blocks.length > 1 ? (
           <InputGroup key={block.group.name} group={block.group}>
             {fields}
@@ -546,7 +585,7 @@ function InputField({
 }: {
   input: TemplateInput
   value: string
-  problem?: "empty" | "invalid"
+  problem?: InputProblem
   onChange: (value: string) => void
 }) {
   const t = useT()
@@ -593,6 +632,140 @@ function InputField({
   )
 }
 
+type InputProblem = ReturnType<typeof newSecretProblem>
+
+const NEW = "\u0000new"
+
+/** The project's Secrets, with their keys, when the template has an input that names one. Only
+ * the keys of a Secret are kept: its values are dropped as soon as they are read. */
+function useProjectSecrets(project: string, template: AppTemplate): ProjectSecret[] {
+  const wanted = template.inputs.filter((i) => i.namesSecret)
+  const fewest = Math.min(...wanted.map((i) => i.secretKeys?.length ?? 0))
+  const resources = useQuery({ ...projectQuery(project), enabled: wanted.length > 0 }).data
+    ?.resources
+  const names = (resources ?? [])
+    .filter(
+      (r) =>
+        r.kind === "Secret" &&
+        !r.name.startsWith("sh.helm.release.") &&
+        (r.keyCount ?? fewest) >= fewest,
+    )
+    .map((r) => r.name)
+    .sort()
+  const keys = useQueries({
+    queries: names.map((name) => ({
+      queryKey: ["secret-keys", project, name],
+      queryFn: async () =>
+        Object.keys((await zeabur.revealSecret(project, name, { cache: "no-store" })).values),
+      gcTime: 0,
+      staleTime: 0,
+      retry: false,
+    })),
+  })
+  const all = (resources ?? []).filter((r) => r.kind === "Secret").map((r) => r.name)
+  return all.map((name) => ({ name, keys: keys[names.indexOf(name)]?.data }))
+}
+
+/** An input that names a Secret: the project's Secrets that hold its keys, or a new one. */
+function SecretField({
+  template,
+  input,
+  value,
+  fresh,
+  secrets,
+  problem,
+  emptyKeys,
+  onChange,
+}: {
+  template: AppTemplate
+  input: TemplateInput
+  value: string
+  /** The new Secret's values by key, when the person makes one. */
+  fresh?: Record<string, string>
+  secrets: readonly ProjectSecret[]
+  problem?: InputProblem
+  emptyKeys: readonly string[]
+  onChange: (value: string, fresh?: Record<string, string>) => void
+}) {
+  const t = useT()
+  const { locale } = useI18n()
+  const words = inputWords(input, locale)
+  const keys = input.secretKeys ?? []
+  const held = heldSecrets(input, secrets)
+  const offered = value && !fresh && !held.includes(value) ? [value, ...held] : held
+  const keysOf = (name: string) => secrets.find((s) => s.name === name)?.keys ?? keys
+  const items = [
+    ...(input.required ? [] : [{ value: "", label: t("add.templateInputUnset") }]),
+    ...offered.map((name) => ({ value: name, label: `${name} (${keysOf(name).join(", ")})` })),
+    ...(keys.length > 0 ? [{ value: NEW, label: t("vars.moveNew") }] : []),
+  ]
+  const nameErrors =
+    problem === "empty"
+      ? [t("add.templateInputEmpty")]
+      : problem === "invalid"
+        ? [t("vars.badSecretName")]
+        : problem === "taken"
+          ? [t("vars.secretExists")]
+          : []
+  return (
+    <div className="flex flex-col gap-3">
+      <FormField
+        label={
+          <span className="flex items-center gap-2">
+            <span>{words.label}</span>
+            {input.required ? null : (
+              <span className="font-normal text-muted-foreground">{t("add.templateOptional")}</span>
+            )}
+          </span>
+        }
+        hint={t("add.templateSecretHint")}
+        errors={fresh ? [] : nameErrors}
+      >
+        <Select
+          size="sm"
+          value={fresh ? NEW : value}
+          onValueChange={(choice) =>
+            choice === NEW
+              ? onChange(suggestedSecretName(template, input), emptySecret(input))
+              : onChange(choice)
+          }
+          items={items}
+        />
+      </FormField>
+      {fresh ? (
+        <div className="flex flex-col gap-3 border-l border-border pl-3">
+          <FormField label={t("vars.moveNewName")} errors={nameErrors}>
+            <TrimmedInput
+              size="sm"
+              mono
+              value={value}
+              autoComplete="off"
+              spellCheck={false}
+              onValue={(name) => onChange(name, fresh)}
+            />
+          </FormField>
+          {keys.map((key) => (
+            <FormField
+              key={key}
+              label={t("add.templateSecretValue")}
+              hint={<span className="font-mono">{key}</span>}
+              errors={emptyKeys.includes(key) ? [t("add.templateInputEmpty")] : []}
+            >
+              <Input
+                size="sm"
+                type="password"
+                autoComplete="new-password"
+                value={fresh[key] ?? ""}
+                onChange={(event) => onChange(value, { ...fresh, [key]: event.target.value })}
+              />
+            </FormField>
+          ))}
+        </div>
+      ) : null}
+    </div>
+  )
+}
+
 /** The select's items for an input with choices; an optional one without a default can be unset. */
 function inputChoices(input: TemplateInput, fallback: string | undefined, t: Translate) {
   const choices = input.schema.enum ?? (input.schema.type === "boolean" ? [true, false] : undefined)
@@ -602,12 +775,7 @@ function inputChoices(input: TemplateInput, fallback: string | undefined, t: Tra
   return [{ value: "", label: t("add.templateInputUnset") }, ...items]
 }
 
-function inputErrors(
-  input: TemplateInput,
-  value: string,
-  problem: "empty" | "invalid" | undefined,
-  t: Translate,
-) {
+function inputErrors(input: TemplateInput, value: string, problem: InputProblem, t: Translate) {
   if (problem === "empty") return [t("add.templateInputEmpty")]
   if (problem === "invalid") return [expected(input, value, t)]
   return []

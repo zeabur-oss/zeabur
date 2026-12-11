@@ -3125,6 +3125,9 @@ export const en = {
   "add.templateInputUnset": "Not set",
   "add.templateInputDefault": (value: string) => `Left empty, it becomes ${value}.`,
   "add.templateOptional": "Optional",
+  "add.templateSecretHint":
+    "Your key is saved as a secret in this project. Pick one or create it here.",
+  "add.templateSecretValue": "Value",
   "add.templateRisks": (n: number) => `Before you deploy: ${plural(n, "thing", "things")} to know`,
   "add.templateRisksBody": "The template's author wrote these notes.",
   "add.templateRiskFix": "What to do",

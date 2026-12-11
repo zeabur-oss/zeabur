@@ -2849,6 +2849,8 @@ export const zhCN: Messages = {
   "add.templateInputUnset": "不指定",
   "add.templateInputDefault": (value) => `留空时使用 ${value}。`,
   "add.templateOptional": "选填",
+  "add.templateSecretHint": "你的密钥会保存为这个项目的机密变量。可以选现有的，或在这里新建。",
+  "add.templateSecretValue": "值",
   "add.templateRisks": (n) => `注意事项（${n}）`,
   "add.templateRisksBody": "这些说明由模板作者撰写。",
   "add.templateRiskFix": "处理方式",
