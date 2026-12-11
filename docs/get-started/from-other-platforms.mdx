@@ -73,6 +73,7 @@ Read this page again each time you start work; it changes between versions. Talk
 - **Render variables.** The Render CLI has no command that lists variables. Read them through the Render API, `GET https://api.render.com/v1/services/<service-id>/env-vars`, with the user's API key.
 - **Railway databases.** Railway backups cannot be downloaded, and a database is private by default. After asking the user, turn on public access under the database's **Settings** → **Networking**, and run `pg_dump` against `DATABASE_PUBLIC_URL`. Traffic through public access is billed, so ask the user to turn it off after the move.
 - **Heroku Redis.** Heroku Key-Value Store has no export command. Ask the user whether it holds only a cache. If so, start the new Redis empty; if not, tell the user and decide together how to move it.
+- **Fly.io volumes.** `fly ssh sftp get` reads files only from a running machine, and while DNS points at Fly.io, a running machine takes requests. Tell the user before the final copy of a volume, so they can pick a quiet time or put the app in its own maintenance mode.
 - **SQLite.** Never copy a SQLite file the app has open. Make a logical copy with `sqlite3 app.db .dump > app.sql`, and restore it with `sqlite3 new.db < app.sql`.
 - **Memory.** A service created from an image starts at the Small size, with a 256 MiB memory limit. A service that used more on the old platform is stopped as `OOMKilled`. Base the limit on the old plan's memory, add some room, and write it into `resources.limits.memory` in each service's YAML.
 
@@ -167,7 +168,7 @@ Test each service: open web services on their `sslip.io` address and walk throug
    | Railway | `railway scale <region>=0 -s <service>` |
    | Render | Suspend the service from its **Settings** |
    | Heroku | `heroku ps:scale web=0 -a <app>`, and the same for other processes |
-   | Fly.io | Find the machines with `fly machine list -a <app>`, then `fly machine stop <machine-id> -a <app>` |
+   | Fly.io | Find the machines with `fly machine list -a <app>`. For each one, turn off autostart with `fly machine update <machine-id> --autostart=false -a <app>`, then `fly machine stop <machine-id> -a <app>`. Otherwise the next request starts it again. Run `fly machine list` again to check that they stay stopped |
 
 3. Stop the Zeabur OSS services too, export the data once more and restore it to Zeabur OSS, then start the services again.
 4. Add the custom domains to the services in Zeabur OSS.
@@ -175,7 +176,7 @@ Test each service: open web services on their `sslip.io` address and walk throug
 6. Wait for the certificates with `sudo k3s kubectl wait --for=condition=Ready certificate --all -n <project> --timeout=10m`, then open the domain to check it.
 7. Once the user confirms, remove the custom domains from the old platform, for example with `heroku domains:remove` or `fly certs remove <domain>`. Do it only after DNS no longer points at the old platform; while it still does, removing them lets someone else take the domain.
 
-To switch back, ask the user to change DNS back to the old records, then start the old services again. Data written to the new server after the switch is not on the old platform, so copy it back before switching back.
+To switch back, ask the user to change DNS back to the old records, then start the old services again. On Fly.io, turn autostart back on with `fly machine update <machine-id> --autostart=true -a <app>`. Data written to the new server after the switch is not on the old platform, so copy it back before switching back.
 
 ### 6. Hand over
 
