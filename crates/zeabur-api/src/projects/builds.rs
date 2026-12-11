@@ -262,7 +262,7 @@ pub struct ProjectBuildPhases {
     pub phases: Vec<BuildPhase>,
 }
 
-/// A run's fetch, plan, build and push, read as the person: their state and time from the run's
+/// A run's fetch, plan, build and push: their state and time from the run's
 /// status and its pod's containers, and their output from the containers' logs while the pod is
 /// there; else the build steps the run's status keeps.
 #[utoipa::path(get, path = "/api/v1/projects/{project}/build-runs/{run}/phases", tag = "projects",

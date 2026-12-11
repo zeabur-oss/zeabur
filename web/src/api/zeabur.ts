@@ -14972,7 +14972,7 @@ export const getGetBuildRunPhasesUrl = (project: ProjectName, run: string) => {
 }
 
 /**
- * @summary A run's fetch, plan, build and push, read as the person: their state and time from the run's
+ * @summary A run's fetch, plan, build and push: their state and time from the run's
 status and its pod's containers, and their output from the containers' logs while the pod is
 there; else the build steps the run's status keeps.
  */
