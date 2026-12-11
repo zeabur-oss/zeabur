@@ -46,6 +46,8 @@ Open **Advanced Settings**:
 
 Click **Add Record**.
 
+![The Add DNS record dialog in Bunny DNS: Hostname *.apps, type A, TTL 1m, IPv4 address 203.0.113.10, Routing Weight 100, Monitoring HTTP, Record Enabled on](../images/shots/dns-lb-add-record.avif)
+
 </Step>
 <Step>
 
@@ -53,12 +55,16 @@ Click **Add Record**.
 
 Add `203.0.113.11` and `203.0.113.12` with the same Hostname and settings. Records with the same name and type form a record set, and weights and health checks work on the set. If the servers have IPv6 addresses, add `AAAA` records with the same Hostname too.
 
+![The *.apps record set in Bunny DNS with 3 A records, 203.0.113.10 to 203.0.113.12, each with weight 100](../images/shots/dns-lb-record-set.avif)
+
 </Step>
 <Step>
 
 #### Check in Zeabur OSS
 
 On the **Cluster** page, click **Check again** in the **Domains** section. When one of the addresses in the DNS answer is an address of the cluster's ingress, the domain shows **Points to this cluster**.
+
+![The Domains section on the Cluster page lists the application domain apps.example.com as pointing to this cluster, with Check again and Edit buttons](../images/shots/cluster-domains.avif)
 
 </Step>
 </Steps>
@@ -80,7 +86,9 @@ An address that fails is dropped from the answers and comes back when it passes 
 
 ## Take a server out for maintenance
 
-Before you restart or upgrade a server, open the **...** menu on its record, click **Edit**, turn off **Record Enabled** and save. Wait for the TTL to pass so new connections stop arriving, then work on the server. Turn the record back on when you're done.
+Before you restart or upgrade a server, turn off the switch at the start of its record. The record stays in the list but no longer answers queries. Wait for the TTL to pass so new connections stop arriving, then work on the server. Turn the record back on when you're done.
+
+![The *.apps record set in Bunny DNS with the switch of 203.0.113.12 turned off](../images/shots/dns-lb-record-disabled.avif)
 
 To send less traffic to one server, lower its **Routing Weight**. With two servers at `100` and `50`, about two thirds of the answers give the first one.
 
