@@ -119,6 +119,73 @@ fn a_certificate_that_is_not_ready_and_a_port_the_service_lacks_fail_their_hops(
 }
 
 #[test]
+fn private_addresses_recognize_native_sidecar_ports() {
+    for (app_declares_ports, target, protocol, expected) in [
+        (true, json!("http"), None, HopStatus::Ok),
+        (true, json!("http"), Some("UDP"), HopStatus::Ok),
+        (true, json!("http"), Some("SCTP"), HopStatus::Ok),
+        (true, json!("smtp"), None, HopStatus::Ok),
+        (true, json!("smtp"), Some("UDP"), HopStatus::Failed),
+        (false, json!("dns"), Some("UDP"), HopStatus::Ok),
+        (false, json!("dns"), Some("SCTP"), HopStatus::Failed),
+        (false, json!("setup"), None, HopStatus::Failed),
+        (true, json!(2525), None, HopStatus::Failed),
+        (false, json!(3000), None, HopStatus::Unknown),
+        (false, json!(null), None, HopStatus::Unknown),
+    ] {
+        let mut snapshot = snapshot();
+        snapshot.ingresses.clear();
+        let workload = snapshot.deployments[0].spec.as_mut().unwrap();
+        let spec = workload.template.spec.as_mut().unwrap();
+        if !app_declares_ports {
+            spec.containers[0].ports = None;
+        }
+        spec.init_containers = Some(typed(json!([
+            {"name": "setup", "ports": [{"name": "setup", "containerPort": 8081}]},
+            {"name": "proxy", "restartPolicy": "Always", "ports": [{"name": "smtp", "containerPort": 2525},
+                {"name": "dns", "containerPort": 53, "protocol": "UDP"}, {"name": "http", "containerPort": 8082}]},
+            {"name": "udp-proxy", "restartPolicy": "Always", "ports": [{"name": "http", "containerPort": 8083, "protocol": "UDP"}]}
+        ])));
+        snapshot.services[0].spec.as_mut().unwrap().ports = Some(typed(json!([
+            {"name": "relay", "port": 25, "targetPort": "smtp"},
+            {"name": "http", "port": 80, "targetPort": target, "protocol": protocol}
+        ])));
+        let service = &zeabur_graph::project(&snapshot).services[0];
+        let resolved = BTreeMap::new();
+        let input = input(&snapshot, &[], Certificates::Listed(&[]), &resolved);
+        let routes = trace(&input, service);
+        let hop = routes[0]
+            .hops
+            .iter()
+            .find(|h| h.step == HopStep::TargetPort)
+            .unwrap();
+        assert_eq!(hop.status, expected, "{target}/{protocol:?}");
+        if target == "http" {
+            let ports = if protocol == Some("UDP") {
+                "http (8080), smtp (2525), http (8083)"
+            } else {
+                "http (8080), smtp (2525)"
+            };
+            assert_eq!(hop.expected.as_deref(), Some(ports));
+        }
+        let evidence = (expected == HopStatus::Failed).then(|| {
+            vec![
+                zeabur_graph::ports(&snapshot.services[0])[1]
+                    .origin
+                    .clone()
+                    .into(),
+            ]
+        });
+        assert_eq!(hop.evidence, evidence.as_deref().unwrap_or_default());
+        let findings = crate::diagnose(service, &snapshot, &[], &[]);
+        let mismatch = findings
+            .iter()
+            .find(|d| d.cause.key == "diagnosis.unreachable.cause.targetPort");
+        assert_eq!(mismatch.map(|d| &d.evidence), evidence.as_ref());
+    }
+}
+
+#[test]
 fn an_http_route_a_gateway_refused_fails_its_route_hop() {
     let snapshot = snapshot();
     let project = zeabur_graph::project(&snapshot);
