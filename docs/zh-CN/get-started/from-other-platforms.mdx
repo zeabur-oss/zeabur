@@ -1,0 +1,182 @@
+---
+title: 从 Railway、Render、Heroku 或 Fly.io 迁到自己的服务器
+description: 把 Railway、Render、Heroku 或 Fly.io 上的服务和数据，迁到你自己服务器上的 Zeabur 开源版。可以交给 Coding Agent，也可以自己按步骤操作。
+---
+
+服务放在 Railway、Render、Heroku 或 Fly.io，想改放到自己的服务器上？读完这一页，你会知道怎么把服务、变量和数据迁到 Zeabur 开源版，以及切换时要注意什么。
+
+<Figure label="服务、变量和数据迁到你自己的服务器，由 Zeabur 开源版管理">
+<FigFlow>
+<FigCard title="原来的平台" note="Railway、Render、Heroku 或 Fly.io" />
+<FigArrow label="服务、变量、数据" />
+<FigCard accent title="Zeabur 开源版" note="运行在你自己的服务器上，由你维护" />
+</FigFlow>
+</Figure>
+
+## 交给 Coding Agent 迁移
+
+Claude Code 或 Codex 这类 Coding Agent 可以准备服务器、装好 Zeabur 开源版，再把你的服务迁过来。要花钱或改动的地方，都会先问你。
+
+### 粘贴这句话
+
+在 Claude Code 或 Codex 粘贴下面这句话，把 Railway 换成你用的平台：
+
+```text
+读 https://oss.zeabur.com/zh-CN/docs/zeabur/get-started/from-other-platforms.md，把我在 Railway 的服务迁到我自己的服务器上，用 Zeabur 开源版管理。
+```
+
+这个网址指向[本页的 Markdown 版](https://oss.zeabur.com/zh-CN/docs/zeabur/get-started/from-other-platforms.md)。在你自己的电脑上运行 Agent。电脑要能用 SSH 连到新服务器，也要能登录原来平台的 CLI。
+
+### Agent 会做什么
+
+1. 列出原来平台上的服务、变量、数据库、磁盘和域名，并导出数据。
+2. 推荐一台服务器，写出套餐、地域和每月价格。
+3. 在新服务器装好 Kubernetes 和 Zeabur 开源版。
+4. 在 Zeabur 开源版重新创建每个服务，恢复数据，再用 `sslip.io` 的网址逐个测试。
+5. 你同意后切换：停掉原来的服务、最后同步一次数据，你再改 DNS。
+6. 把 Zeabur 开源版的网址交给你，说明之后怎么部署和备份。
+
+### 你要自己做的事
+
+Agent 会在这些地方停下来等你：
+
+- 登录原来平台的 CLI。
+- 提供读不出来的密钥变量，比如 Fly.io 的 secrets。
+- 确认服务器的套餐和价格，并在服务商自己的页面付款。
+- 每次写入新集群之前，看过要改的内容再同意。
+- 打开管理员链接，在自己的设备上创建通行密钥。只有你能创建，Agent 不会打开这个链接。
+- 同意切换的时间，并修改域名的 DNS 记录。
+- 确定不再需要后，才删除原来平台上的服务。
+
+在你删除原来的服务之前，它们都还在，可以切回去。
+
+## 一步一步迁移
+
+Coding Agent 会按下面的步骤操作，你也可以自己照着做。自己迁移时，步骤里要问用户的地方可以跳过。
+
+准备服务器、安装 Kubernetes 和 Zeabur 开源版的步骤，和[从 Zeabur 迁移的指南](from-zeabur-com.mdx)相同，这一页直接引用。
+
+### 给 Agent 的规则
+
+每次开始工作时重新读一遍这一页，内容会随版本更新。用用户的语言和对方沟通。
+
+- 只用原来平台官方的 CLI、API 或 MCP 服务器读取数据。命令和参数以平台当前的文档为准。
+- 不要打印密钥。变量、导出的配置和数据库备份都存成权限 `600` 的文件。交接时删掉工作用的副本，保留用户要的备份，并告诉对方放在哪里。
+- 下面这些事要先问过用户，等对方明确同意：购买服务器、每次写入新集群、在原来平台上做任何改动（包括临时开启数据库的公网访问）、切换、删除原来平台上的任何东西。DNS 由用户自己修改。
+- 不要打开、转发或代为使用管理员的设置链接。只把链接交给用户。
+- 文档和你看到的情况不一致时，以你看到的为准，并告诉用户。
+
+### 已知限制
+
+- **构建好的镜像**。只有 Fly.io 能拉取平台构建好的镜像：先运行 `fly auth docker`，再 `docker pull registry.fly.io/<app>:<tag>`。Railway、Render 和 Heroku 的服务，从同一个 Git 仓库重新构建。
+- **Fly.io 的 secrets**。`fly secrets list` 只列出名称，读不到值。请用户提供这些值，或从当初设置它们的地方获取。
+- **Render 的变量**。Render CLI 没有列出变量的命令。用 Render API 读取：`GET https://api.render.com/v1/services/<service-id>/env-vars`，带上用户的 API 密钥。
+- **Railway 的数据库**。Railway 的备份不能下载，数据库默认也不能从外部访问。问过用户后，在数据库的 **Settings** → **Networking** 开启公网访问，用 `DATABASE_PUBLIC_URL` 运行 `pg_dump`。公网访问的流量会计费，迁完请用户关掉。
+- **Heroku 的 Redis**。Heroku Key-Value Store 没有导出命令。问用户里面是不是只有缓存。只有缓存就让新的 Redis 从空开始；不是的话，告诉用户，一起决定怎么迁。
+- **SQLite**。不要复制应用正打开着的 SQLite 文件。用 `sqlite3 app.db .dump > app.sql` 做逻辑复制，再用 `sqlite3 new.db < app.sql` 恢复。
+- **内存**。用镜像创建的服务默认是 Small 规格，内存上限 256 MiB。在原来平台用得比这多的服务，会因 `OOMKilled` 被停掉。按原来套餐的内存留些余量，写进每个服务 YAML 的 `resources.limits.memory`。
+
+### 1. 盘点原来的平台
+
+先请用户登录原来平台的 CLI，再整理一份清单，每个服务一行：
+
+- 来源：Git 仓库和分支、Dockerfile 或镜像，或数据库的类型和版本。
+- 构建配置和启动命令。
+- 变量，以及指向其他服务的内部地址。
+- 磁盘的挂载路径和大小。
+- 平台分配的域名和自定义域名。
+- 原来套餐的内存。
+
+各平台从这些地方读取：
+
+| 平台 | CLI | 列出服务 | 导出变量 | 构建配置 |
+| --- | --- | --- | --- | --- |
+| Railway | `railway` | `railway list`，再用 `railway link` 选择项目 | `railway variable list --kv -s <service> -e <environment>` | `railway.toml` 或 `railway.json` |
+| Render | `render` | `render services -o json` | Render API，见[已知限制](#已知限制) | `render.yaml` |
+| Heroku | `heroku` | `heroku apps --json` | `heroku config -a <app> --shell` | `Procfile`、`app.json` 或 `heroku.yml` |
+| Fly.io | `fly` | `fly apps list --json` | 普通变量在 `fly.toml` 的 `[env]`；secrets 见[已知限制](#已知限制) | `fly.toml` |
+
+### 2. 准备服务器并装好 Zeabur 开源版
+
+按[从 Zeabur 迁移的指南](from-zeabur-com.mdx)的第 2 到第 5 步操作：准备服务器、用 Zeatend 装好 Kubernetes、用一个 `helm install` 装好 Zeabur 开源版，再安装服务需要的组件。内存按原来套餐的大小估算。
+
+原来平台的服务需要这些组件：
+
+| 原来平台上有 | 组件 |
+| --- | --- |
+| 从 Git 构建的服务 | `zeabur-builder`、`keel` |
+| PostgreSQL | `cloudnative-pg` |
+| MySQL | `moco` |
+| Redis 或 Key Value | `dragonfly-operator`。先确认应用能配合 Dragonfly 使用，不行的话改用镜像运行 Redis |
+| 磁盘 | `velero`、`k8up` |
+
+### 3. 重新创建项目和服务
+
+原来平台上的每个项目或应用，对应一个 Zeabur 开源版项目。按下表把每个服务写成 YAML，每种对象怎么写，见对应页面的“用 kubectl 做同样的事”：
+
+| 原来平台 | Zeabur 开源版 |
+| --- | --- |
+| 有 Dockerfile 的服务 | 同一个仓库的 Build，用 `dockerfile`。见[从 Git 构建并部署服务](../deploy/git.mdx) |
+| 用 Railpack、Nixpacks、buildpacks 或原生运行环境构建的服务 | 同一个仓库的 Build，用 `railpack`。沿用原来的根目录、构建命令和启动命令 |
+| 预先构建的镜像 | 同一个镜像，用 digest 固定。见[部署容器镜像](../deploy/image.mdx) |
+| Heroku `Procfile` 里的每一种 process | 一个服务。`web` 对外开放，`worker` 这类后台程序不加域名 |
+| 定时任务，比如 Render Cron Job 或 Heroku Scheduler | 定时任务，见[按定时运行服务命令](../deploy/cron-jobs.mdx) |
+| 数据库 | Zeabur 开源版的数据库，见[创建、备份与还原数据库](../deploy/databases.mdx) |
+| 变量和内部地址 | 导出的值，内部地址换成 Zeabur 开源版的服务名称。见[配置环境变量](../configure/variables.mdx) |
+| 磁盘或 Volume | 新的磁盘，见[存储文件与备份卷](../configure/volumes.mdx) |
+| 平台分配的域名 | `<服务>-<项目>.<IP>.sslip.io` |
+| 自定义域名 | 使用 HTTP-01 证书的域名，见[添加公开域名与 HTTPS](../configure/domains.mdx)。切换时才添加 |
+
+先创建项目的 Namespace，再处理其他对象。每次写入前先给用户看差异，对方同意后才应用：
+
+```sh
+sudo k3s kubectl diff --server-side --field-manager zeabur -f shop/
+sudo k3s kubectl apply --server-side --field-manager zeabur -f shop/
+```
+
+密钥变量放进 Secret，不要写进 ConfigMap 或 Deployment 的 `env`。
+
+### 4. 导出并恢复数据
+
+在 Zeabur 开源版创建类型和主版本都与原来相同的数据库。就绪后，用导出时同一个主版本的工具恢复，比如 `pg_restore --no-acl --no-owner`。连接方式见数据库页面的“从集群外连接”。
+
+各平台这样导出：
+
+| 平台 | PostgreSQL | 磁盘 |
+| --- | --- | --- |
+| Railway | 开启公网访问后，用 `DATABASE_PUBLIC_URL` 运行 `pg_dump` | `railway volume files download <路径> <本地路径>` |
+| Render | 在数据库的 **Recovery** 页面创建导出，再下载。免费套餐没有导出，用外部连接地址运行 `pg_dump` | 配置好 SSH 后用 `scp` 复制 |
+| Heroku | `heroku pg:backups:capture -a <app>`，再 `heroku pg:backups:download -a <app>` | 没有磁盘，不用迁 |
+| Fly.io | `fly mpg proxy <cluster-id>`，再对本地端口运行 `pg_dump` | 机器运行时，用 `fly ssh sftp get <路径> <本地路径> -a <app> -R` |
+
+磁盘的文件先复制到服务器。用 `busybox` 这类小镜像启动一个叫 `copy-data` 的临时 Pod，把新磁盘挂在 `/data`，等 Pod 就绪后用 tar 把文件传进去，传完删掉这个 Pod：
+
+```sh
+tar czf - -C /path/to/old/data . | sudo k3s kubectl -n shop exec -i copy-data -- tar xzf - -C /data
+```
+
+逐个测试每个服务：网页服务打开 `sslip.io` 网址，走一遍主要操作；后台服务和数据库确认在运行、连得上。再请用户自己确认。服务正常之前不要切换。
+
+### 5. 切换
+
+1. 问用户什么时候切换，等对方同意。
+2. 停掉原来平台上的应用服务，数据库保持运行：
+
+   | 平台 | 停掉服务 |
+   | --- | --- |
+   | Railway | `railway scale <region>=0 -s <service>` |
+   | Render | 在服务的 **Settings** 暂停服务 |
+   | Heroku | `heroku ps:scale web=0 -a <app>`，其他 process 也一样 |
+   | Fly.io | 用 `fly machine list -a <app>` 找出机器，再 `fly machine stop <machine-id> -a <app>` |
+
+3. 也停掉 Zeabur 开源版的服务，再导出一次数据、恢复到 Zeabur 开源版，然后重新启动服务。
+4. 在 Zeabur 开源版为服务添加自定义域名。
+5. 请用户把域名的 DNS 记录指向新服务器的 IP，并删掉指向原来平台的记录。Render 还要删掉 AAAA 记录。
+6. 用 `sudo k3s kubectl wait --for=condition=Ready certificate --all -n <项目> --timeout=10m` 等证书就绪，再打开域名确认。
+7. 用户确认后，从原来平台移除自定义域名，比如 `heroku domains:remove` 或 `fly certs remove <域名>`。DNS 还指向原来平台时就移除，域名可能被别人接管。
+
+要切回去时，请用户把 DNS 改回原来的记录，再重新启动原来的服务。切换后写进新服务器的数据不在原来平台上，切回去之前要先复制回去。
+
+### 6. 交接
+
+按[从 Zeabur 迁移的指南](from-zeabur-com.mdx)的“交接”操作：把网址、部署和备份的方法交给用户，再删掉电脑上的密钥文件和工作副本。原来平台上的服务、数据库和公网访问，要等用户明确同意才删除或关闭。
