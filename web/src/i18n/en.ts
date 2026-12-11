@@ -1376,8 +1376,9 @@ export const en = {
   "settings.terminal": "Connect from a terminal",
   "settings.terminalLead":
     "A kubeconfig that signs in with Zeabur Identity lets you run kubectl, zeaburctl ui and zeaburctl up as yourself. To have a coding agent such as Claude Code or Codex write it, copy this prompt into the agent:",
-  "settings.terminalPrompt": (origin: string, page: string) =>
-    `Write a kubeconfig that signs me in to my Zeabur OSS cluster with my own account by following the section "Sign in with kubectl" of ${page}.\nZeabur OSS is at ${origin}.\nFind the CA certificate, the API address, and the issuer as the page says. If you read them with an admin kubeconfig or on the server, copy only these values into the new kubeconfig, never the admin credentials.\nThen run kubectl auth whoami with the new kubeconfig. If it asks me to sign in in my browser, wait until I do, then show me the command output.`,
+  "settings.terminalPrompt": (origin: string, page: string, apiServer?: string) =>
+    `Write a kubeconfig that signs me in to my Zeabur OSS cluster with my own account by following the section "Sign in with kubectl" of ${page}.\nZeabur OSS is at ${origin}.${apiServer ? `\nThe Kubernetes API is at ${apiServer}.` : ""}\nFind the CA certificate, the API address, and the issuer as the page says. If you read them with an admin kubeconfig or on the server, copy only these values into the new kubeconfig, never the admin credentials.\nThen run kubectl auth whoami with the new kubeconfig. If it asks me to sign in in my browser, wait until I do, then show me the command output.`,
+  "settings.terminalApiServer": "The Kubernetes API address your administrator set:",
   "settings.terminalSteps": "Set up terminal access manually",
   "shell.catalog": "Zeabur Catalog",
   "settings.components": "Components",
@@ -3991,6 +3992,7 @@ export const en = {
   "gate.action.changeBackups": "change backups",
   "gate.action.restoreBackups": "restore from backups",
   "gate.action.changeDomainSuffixes": "change the suggested domains",
+  "gate.action.changePublicAddresses": "change the public addresses",
   "gate.action.changeNotifications": "change notifications",
   "gate.action.testNotifications": "send test notifications",
   "gate.action.changeS3Destinations": "change S3 destinations",
@@ -4571,6 +4573,26 @@ export const en = {
   "domains.moved": (from: string, to: string) =>
     `The server's address changed from ${from} to ${to}. This domain still points to ${from}, and so do URLs made under it.`,
   "domains.useNew": (suffix: string) => `Use ${suffix} for new URLs`,
+  "publicAddresses.title": "Public addresses",
+  "publicAddresses.lead":
+    "Set these when people reach the cluster through NAT, a CDN or a load balancer the cluster doesn't know about. Domain pages and kubeconfigs then use them.",
+  "publicAddresses.edit": "Edit",
+  "publicAddresses.records": "DNS records",
+  "publicAddresses.recordsUnset":
+    "Not set. Domain pages use the address the cluster's ingress reports.",
+  "publicAddresses.recordsLead":
+    "The records a domain should have, shown as you write them and in this order. Zeabur checks that A is an IPv4 address, AAAA an IPv6 address and CNAME a host name. Other types are kept as written.",
+  "publicAddresses.recordType": (n: number) => `Type of record ${n}`,
+  "publicAddresses.recordValue": (n: number) => `Value of record ${n}`,
+  "publicAddresses.remove": (name: string) => `Remove ${name}`,
+  "publicAddresses.add": "Add a record",
+  "publicAddresses.apiServer": "Kubernetes API address",
+  "publicAddresses.apiServerUnset": "Not set. People fill it in their kubeconfig themselves.",
+  "publicAddresses.apiServerLead":
+    "The https address people reach the Kubernetes API on. Kubeconfigs of new API tokens use it.",
+  "publicAddresses.clear": "Clear both",
+  "publicAddresses.save": "Save",
+  "publicAddresses.saved": "Public addresses saved",
   "issuers.title": "Certificates",
   "issuers.wildcardsBy": (issuer: string) =>
     `Wildcard domains can get certificates from ${issuer}.`,

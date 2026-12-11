@@ -42,7 +42,7 @@ type Seen = { domain: string; as: Reach["as"]; browser: boolean; record: boolean
 function seenOf(route: Route, checks: (address: string) => BrowserCheck | undefined): Seen {
   const domain = route.address
   const check = route.domain ?? undefined
-  const record = Boolean(check && check.dns !== "pointsHere" && check.target.length > 0)
+  const record = Boolean(check && check.dns !== "pointsHere" && check.records.length > 0)
   const said = (as: Reach["as"], browser = false): Seen => ({ domain, as, browser, record })
   if (route.status === "ok") return said("reachable")
   const setup = check?.setup

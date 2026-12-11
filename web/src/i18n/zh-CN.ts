@@ -1264,8 +1264,9 @@ export const zhCN: Messages = {
   "settings.terminal": "从终端连接集群",
   "settings.terminalLead":
     "有了通过 Zeabur Identity 登录的 kubeconfig，就能以你自己的身份运行 kubectl、zeaburctl ui 和 zeaburctl up。想让 Claude Code 或 Codex 这类 Coding Agent 帮你写，把这段提示词复制给它：",
-  "settings.terminalPrompt": (origin, page) =>
-    `按照 ${page} 中的“用 kubectl 登录”，帮我写一个用我自己的账号登录 Zeabur 开源版集群的 kubeconfig。\nZeabur 开源版在 ${origin}。\n按照页面所说找到 CA 证书、API 地址和签发者。如果是用管理员的 kubeconfig 或在服务器上读取的，只把这些值复制到新的 kubeconfig 中，不要复制管理员的凭据。\n最后用新的 kubeconfig 运行 kubectl auth whoami。如果需要我在浏览器中登录，就等我登录，再显示命令输出。`,
+  "settings.terminalPrompt": (origin, page, apiServer) =>
+    `按照 ${page} 中的“用 kubectl 登录”，帮我写一个用我自己的账号登录 Zeabur 开源版集群的 kubeconfig。\nZeabur 开源版在 ${origin}。${apiServer ? `\nKubernetes API 在 ${apiServer}。` : ""}\n按照页面所说找到 CA 证书、API 地址和签发者。如果是用管理员的 kubeconfig 或在服务器上读取的，只把这些值复制到新的 kubeconfig 中，不要复制管理员的凭据。\n最后用新的 kubeconfig 运行 kubectl auth whoami。如果需要我在浏览器中登录，就等我登录，再显示命令输出。`,
+  "settings.terminalApiServer": "管理员设置的 Kubernetes API 地址：",
   "settings.terminalSteps": "手动配置终端访问",
   "shell.catalog": "Zeabur Catalog",
   "settings.components": "组件",
@@ -3632,6 +3633,7 @@ export const zhCN: Messages = {
   "gate.action.changeBackups": "变更备份",
   "gate.action.restoreBackups": "从备份还原",
   "gate.action.changeDomainSuffixes": "变更建议的域名",
+  "gate.action.changePublicAddresses": "变更对外地址",
   "gate.action.changeNotifications": "变更通知",
   "gate.action.testNotifications": "发送测试通知",
   "gate.action.changeS3Destinations": "变更 S3 目的地",
@@ -4150,6 +4152,25 @@ export const zhCN: Messages = {
   "domains.moved": (from, to) =>
     `服务器的地址已从 ${from} 变更为 ${to}，但此域名和域名下的网址仍指向 ${from}。`,
   "domains.useNew": (suffix) => `新网址改用 ${suffix}`,
+  "publicAddresses.title": "对外地址",
+  "publicAddresses.lead":
+    "如果大家是通过 NAT、CDN 或集群不知道的负载均衡器访问集群，请在这里填写对外地址，域名页面和 kubeconfig 会改用这些地址。",
+  "publicAddresses.edit": "编辑",
+  "publicAddresses.records": "DNS 记录",
+  "publicAddresses.recordsUnset": "未设置，域名页面会使用集群入口报告的地址。",
+  "publicAddresses.recordsLead":
+    "域名应设置的记录，会按你写的内容和顺序显示。Zeabur 会检查 A 是 IPv4 地址、AAAA 是 IPv6 地址、CNAME 是主机名，其他类型按原样保留。",
+  "publicAddresses.recordType": (n) => `第 ${n} 条记录的类型`,
+  "publicAddresses.recordValue": (n) => `第 ${n} 条记录的值`,
+  "publicAddresses.remove": (name) => `移除 ${name}`,
+  "publicAddresses.add": "添加记录",
+  "publicAddresses.apiServer": "Kubernetes API 地址",
+  "publicAddresses.apiServerUnset": "未设置，大家需要自己填入 kubeconfig。",
+  "publicAddresses.apiServerLead":
+    "大家访问 Kubernetes API 的 https 地址。新 API 令牌的 kubeconfig 会使用这个地址。",
+  "publicAddresses.clear": "全部清除",
+  "publicAddresses.save": "保存",
+  "publicAddresses.saved": "对外地址已保存",
   "issuers.title": "证书",
   "issuers.wildcardsBy": (issuer) => `通配符域名可以由 ${issuer} 签发证书。`,
   "issuers.noWildcards":

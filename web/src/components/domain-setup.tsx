@@ -192,18 +192,18 @@ export function CheckAgain({ checking, onCheck }: { checking?: boolean; onCheck:
 /** Under the field that adds a domain: what its DNS will need. */
 export function DnsHint({
   host,
-  addresses,
+  records: given,
   suffixes,
 }: {
   host: string
-  addresses: string[]
+  records: Schemas.DnsRecord[]
   suffixes?: readonly string[]
 }) {
   const t = useT()
   if (isSslip(host)) return null
   const wildcard = wildcardFor(host, suffixes)
   if (wildcard) return <p className="type-meta text-secondary">{t("domain.wildcard", wildcard)}</p>
-  const records = recordsFor(host, addresses)
+  const records = recordsFor(host, given)
   if (records.length === 0)
     return <p className="type-meta text-secondary">{t("domain.askAdmin")}</p>
   return (

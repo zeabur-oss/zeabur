@@ -134,7 +134,7 @@ function Row({
 }) {
   const t = useT()
   const wildcard = `*.${suffix.name}`
-  const records = recordsFor(wildcard, setting.target)
+  const records = recordsFor(wildcard, setting.records)
   const moved = suffix.movedTo
   const label =
     suffix.dns === "pointsHere" && suffix.sslip
@@ -154,7 +154,7 @@ function Row({
       {moved ? (
         <div className="flex flex-col items-start gap-2 text-sm">
           <p className="text-secondary">
-            {t("domains.moved", suffix.sslip ?? "", setting.target[0] ?? "")}
+            {t("domains.moved", suffix.sslip ?? "", firstAddress(setting.records))}
           </p>
           {onMove ? (
             <Button size="xs" variant="outline" onClick={() => onMove(moved)}>
@@ -186,6 +186,10 @@ function Row({
     </li>
   )
 }
+
+/** The address the new sslip.io suffix carries: the first A or AAAA value. */
+const firstAddress = (records: Schemas.DnsRecord[]) =>
+  records.find((r) => r.type === "A" || r.type === "AAAA")?.value ?? ""
 
 const hostName =
   /^(\*\.)?([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.?$/

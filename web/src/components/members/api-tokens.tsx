@@ -1,3 +1,4 @@
+import { useQuery } from "@tanstack/react-query"
 import { useState } from "react"
 import { toast } from "sonner"
 import DotsThreeIcon from "~icons/ph/dots-three"
@@ -5,6 +6,7 @@ import KeyIcon from "~icons/ph/key"
 import UserGearIcon from "~icons/ph/user-gear"
 
 import type { Schemas } from "@/api/client"
+import { publicAddressesQuery } from "@/api/queries"
 import { Command } from "@/components/bits"
 import { DocsLink } from "@/components/docs-link"
 import { FormField, TrimmedInput } from "@/components/form-field"
@@ -444,10 +446,12 @@ function RenewDialog({
   )
 }
 
-/** The token, once: copy it now, with the CA and a kubeconfig that only needs the address. */
+/** The token, once: copy it now, with the CA and a kubeconfig that has the address when the
+ * cluster's admin set it, else needs it. */
 function TokenShown({ issued, onClose }: { issued: Issued; onClose: () => void }) {
   const t = useT()
   const { locale } = useI18n()
+  const apiServer = useQuery(publicAddressesQuery).data?.apiServer
   return (
     <Frame
       title={t("apiTokens.shownTitle", issued.name)}
@@ -469,7 +473,9 @@ function TokenShown({ issued, onClose }: { issued: Issued; onClose: () => void }
       </p>
       <DocsLink page={DOCS}>{t("apiTokens.docs")}</DocsLink>
       <h3 className="mt-2 text-sm font-medium">{t("apiTokens.shown.kubeconfig")}</h3>
-      <p className="text-muted-foreground">{t("apiTokens.shown.kubeconfigHint")}</p>
+      {apiServer ? null : (
+        <p className="text-muted-foreground">{t("apiTokens.shown.kubeconfigHint")}</p>
+      )}
       <YamlBlock yaml={issued.kubeconfig} label={t("apiTokens.shown.kubeconfig")} />
       {issued.ca ? (
         <>

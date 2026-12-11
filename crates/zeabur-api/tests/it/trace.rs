@@ -269,9 +269,16 @@ mod tests {
         let app = app(&cluster, &[("shop.example.test", "198.51.100.7")]);
         let (status, trace) = send(&app, "GET", TRACE, None).await;
         assert_eq!(status, StatusCode::OK, "{trace}");
-        assert_eq!(trace["ingressAddresses"], json!(["203.0.113.10"]));
+        assert_eq!(
+            trace["ingressRecords"],
+            json!([{"type": "A", "value": "203.0.113.10"}])
+        );
         let domain = &trace["routes"][0]["domain"];
-        assert_eq!(domain["target"], json!(["203.0.113.10"]), "{trace}");
+        assert_eq!(
+            domain["records"],
+            json!([{"type": "A", "value": "203.0.113.10"}]),
+            "{trace}"
+        );
         assert_eq!(domain["dns"], "elsewhere");
         assert_eq!(domain["resolved"], json!(["198.51.100.7"]));
         assert_eq!(domain["certificate"]["health"], "progress");

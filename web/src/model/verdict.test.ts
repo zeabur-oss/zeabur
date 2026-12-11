@@ -26,7 +26,7 @@ const withDomain = (r: Route, domain: DomainCheck): Route => ({ ...r, domain })
 
 const issuing: DomainCheck = {
   dns: "pointsHere",
-  target: ["203.0.113.10"],
+  records: [{ type: "A", value: "203.0.113.10" }],
   certificate: { health: "progress", name: "shop-tls", conditions: [] },
   setup: "pending",
 }
@@ -154,7 +154,11 @@ describe("verdictOf", () => {
   })
 
   test("a domain without its DNS record says so, as Networking does, with the record to add", () => {
-    const missing: DomainCheck = { dns: "missing", target: ["203.0.113.10"], setup: "invalid" }
+    const missing: DomainCheck = {
+      dns: "missing",
+      records: [{ type: "A", value: "203.0.113.10" }],
+      setup: "invalid",
+    }
     const routes = [
       withDomain(route("shop.example.com", "unknown"), missing),
       route("www.example.com", "ok"),
@@ -168,7 +172,7 @@ describe("verdictOf", () => {
   })
 
   test("a domain the cluster fails to reach names its setup when that is the trouble", () => {
-    const missing: DomainCheck = { dns: "missing", target: [], setup: "invalid" }
+    const missing: DomainCheck = { dns: "missing", records: [], setup: "invalid" }
     const verdict = verdictOf({
       verdict: running,
       said: said(),
@@ -185,7 +189,7 @@ describe("verdictOf", () => {
   test("a domain pointing elsewhere is said so unless the browser reaches it", () => {
     const elsewhere: DomainCheck = {
       dns: "elsewhere",
-      target: ["203.0.113.10"],
+      records: [{ type: "A", value: "203.0.113.10" }],
       resolved: ["198.51.100.7"],
       setup: "elsewhere",
     }
@@ -211,10 +215,14 @@ describe("verdictOf", () => {
   })
 
   test("a running service is never fine next to a domain that is not", () => {
-    const missing: DomainCheck = { dns: "missing", target: ["203.0.113.10"], setup: "invalid" }
+    const missing: DomainCheck = {
+      dns: "missing",
+      records: [{ type: "A", value: "203.0.113.10" }],
+      setup: "invalid",
+    }
     const elsewhere: DomainCheck = {
       dns: "elsewhere",
-      target: ["203.0.113.10"],
+      records: [{ type: "A", value: "203.0.113.10" }],
       resolved: ["198.51.100.7"],
       setup: "elsewhere",
     }
@@ -235,7 +243,11 @@ describe("verdictOf", () => {
   })
 
   test("the addresses list the worst domain first and private addresses last", () => {
-    const missing: DomainCheck = { dns: "missing", target: ["203.0.113.10"], setup: "invalid" }
+    const missing: DomainCheck = {
+      dns: "missing",
+      records: [{ type: "A", value: "203.0.113.10" }],
+      setup: "invalid",
+    }
     const routes = [
       route("web.shop.svc.cluster.local", "ok", "private"),
       route("shop.example.com", "ok"),
