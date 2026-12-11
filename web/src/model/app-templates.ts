@@ -155,9 +155,15 @@ export function deployProblems(
   return { domain, inputs, blocked }
 }
 
-/** The names of the Secrets the generated values go in. */
-export const generatedSecrets = (template: AppTemplate) => [
-  ...new Set(template.inputs.flatMap((i) => (i.generate && i.secret ? [i.secret.name] : []))),
+/** The names of the Secrets a plan generates values in, as the server rendered them. */
+export const generatedSecrets = (objects: readonly Schemas.PlannedObject[]) => [
+  ...new Set(
+    objects.flatMap((o) =>
+      o.target.kind === "Secret" && o.fills?.some((f) => f.type === "random")
+        ? [o.target.name]
+        : [],
+    ),
+  ),
 ]
 
 /** The template change. Empty optional values are left out, as the catalogue renders a missing

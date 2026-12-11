@@ -21,7 +21,6 @@ import {
   deployProblems,
   deployedValues,
   filterTemplates,
-  generatedSecrets,
   listed,
   missing,
   groupWords,
@@ -314,7 +313,6 @@ function DeployForm({
     planner.plan({
       title: formTitle(t, template, installed),
       changes: (installed ? upgradeChanges : templateChanges)(template, values, host.trim()),
-      notes: formNotes(t, template, installed),
     })
   }
 
@@ -358,11 +356,6 @@ function DeployForm({
           fields
         )
       })}
-      {formNotes(t, template, installed).map((note) => (
-        <p key={note} className="type-meta text-muted-foreground">
-          {note}
-        </p>
-      ))}
     </form>
   )
 }
@@ -374,21 +367,11 @@ const formTitle = (t: Translate, template: AppTemplate, installed?: DeployedTemp
 const firstValues = (template: AppTemplate, installed?: DeployedTemplate) =>
   installed ? deployedValues(template, installed) : startValues(template)
 
-/** An upgrade keeps the generated values, so only a deploy says where they go. */
-const formNotes = (t: Translate, template: AppTemplate, installed?: DeployedTemplate) =>
-  installed ? [] : generatedNote(t, template)
-
 function UpgradeBody({ installed }: { installed?: DeployedTemplate }) {
   const t = useT()
   return installed ? (
     <p className="type-body text-secondary">{t("add.templateUpgradeBody")}</p>
   ) : null
-}
-
-/** Where the generated values go, when the template has any. */
-function generatedNote(t: Translate, template: AppTemplate) {
-  const secrets = generatedSecrets(template)
-  return secrets.length > 0 ? [t("add.templateGenerated", t("common.list", secrets))] : []
 }
 
 /** The components the cluster lacks, a missing issuer, and the components Zeabur cannot see. */

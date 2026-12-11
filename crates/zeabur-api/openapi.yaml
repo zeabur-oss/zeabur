@@ -5434,9 +5434,9 @@ paths:
     get:
       tags:
       - projects
-      summary: >-
-        The templates deployed in a project, read from the annotations of their
-        workloads.
+      summary: |-
+        The templates deployed in a project, read from the labels and annotations of their workloads
+        and generated Secrets. Each instance of a template is one install.
       operationId: getDeployedTemplates
       parameters:
       - name: project
