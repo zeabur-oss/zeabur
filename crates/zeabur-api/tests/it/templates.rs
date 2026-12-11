@@ -610,9 +610,9 @@ mod tests {
         planned
     }
 
-    /// Dragonfly named `name`, as the form sends it.
-    fn dragonfly(op: &str, name: &str) -> Value {
-        json!({"changes": [{"op": op, "template": "dragonfly", "revision": revision("dragonfly"),
+    /// MySQL named `name`, as the form sends it.
+    fn mysql(op: &str, name: &str) -> Value {
+        json!({"changes": [{"op": op, "template": "mysql", "revision": revision("mysql"),
             "inputs": {"name": name}}]})
     }
 
@@ -627,17 +627,17 @@ mod tests {
                     .map(str::to_owned)
                     .to_vec(),
                 ..ServedResource::readable(
-                    "dragonflydb.io",
-                    "v1alpha1",
-                    "dragonflies",
-                    "Dragonfly",
+                    "moco.cybozu.com",
+                    "v1beta2",
+                    "mysqlclusters",
+                    "MySQLCluster",
                     true,
                 )
             });
         });
         let app = TestApi::new(&cluster).with_settings(settings()).router();
-        plan_and_apply(&app, &dragonfly("template", "a")).await;
-        plan_and_apply(&app, &dragonfly("template", "b")).await;
+        plan_and_apply(&app, &mysql("template", "a")).await;
+        plan_and_apply(&app, &mysql("template", "b")).await;
 
         let (status, deployed) = send(&app, "GET", "/api/v1/projects/shop/templates", None).await;
         assert_eq!(status, StatusCode::OK, "{deployed}");
@@ -657,7 +657,7 @@ mod tests {
             &app,
             "POST",
             "/api/v1/projects/shop/plan",
-            Some(&dragonfly("upgradeTemplate", "b")),
+            Some(&mysql("upgradeTemplate", "b")),
         )
         .await;
         assert_eq!(status, StatusCode::OK, "{planned}");
@@ -669,7 +669,7 @@ mod tests {
             .collect();
         assert!(!names.is_empty(), "{planned}");
         assert!(
-            names.iter().all(|n| *n == "b" || *n == "b-auth"),
+            names.iter().all(|n| *n == "b" || n.starts_with("b-")),
             "{names:?}"
         );
     }

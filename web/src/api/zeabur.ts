@@ -16959,8 +16959,7 @@ export const getGetDeployedTemplatesUrl = (project: ProjectName) => {
 }
 
 /**
- * @summary The templates deployed in a project, read from the labels and annotations of their workloads
-and generated Secrets. Each instance of a template is one install.
+ * @summary The templates deployed in a project, read from their workloads' labels and annotations.
  */
 export const getDeployedTemplates = async (
   project: ProjectName,
