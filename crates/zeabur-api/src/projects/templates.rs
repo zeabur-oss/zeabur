@@ -21,11 +21,12 @@ use zeabur_catalog::templates::{
 };
 use zeabur_catalog::{Catalog, Encoding, RenderError, RenderOptions, Rendered, Template};
 use zeabur_core::problem::{Kind, Problem, ProblemAt};
+use zeabur_kube::ResourceRef;
 use zeabur_kube::k8s_openapi::api::core::v1::{ConfigMap, Secret};
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_plan::{Change, ErrorPageHtml, PlanRequest, Random, RandomEncoding, Warning};
 
-use crate::error::{ApiError, Problems, project_read, read_problem};
+use crate::error::{ApiError, Problems, list_read, project_read, read_problem};
 use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Person};
 
@@ -396,10 +397,21 @@ pub(crate) async fn deployed(
         .await
         .map_err(|e| read_problem(e, &format!("project {project}"), project_read(&project)))?;
     let (snapshot, _) = super::snapshot(objects, (state.clock)());
+    let secrets = cluster
+        .list_metadata(&ResourceRef::of::<Secret>(), Some(&project))
+        .await
+        .map_err(|e| {
+            read_problem(
+                e,
+                &format!("project {project}"),
+                list_read("", "secrets", Some(&project)),
+            )
+        })?
+        .unwrap_or_default();
     let metas = zeabur_graph::workloads(&snapshot)
         .into_iter()
         .map(zeabur_graph::Workload::meta)
-        .chain(snapshot.secrets.iter().map(|s| &s.metadata));
+        .chain(&secrets);
     let mut items = BTreeMap::new();
     for meta in metas {
         let label = |key: &str| meta.labels.as_ref().and_then(|l| l.get(key));
