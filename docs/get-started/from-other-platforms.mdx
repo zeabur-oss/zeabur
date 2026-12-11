@@ -84,7 +84,7 @@ Read this page again each time you start work; it changes between versions. Talk
 
 ### 1. Take stock of the old platform
 
-Ask the user to sign in to the platform's CLI, then make a list with one row per service:
+Ask the user to sign in to the platform's CLI, then make a list with one row for each service in each environment. Railway and Render projects can hold several environments, such as production and staging, each with its own copy of every service:
 
 - Source: Git repository and branch, Dockerfile or image, or the database's kind and version.
 - Build settings and start command.
@@ -118,7 +118,7 @@ Services from your old platform need these components:
 
 ### 3. Recreate projects and services
 
-Each project or app on the old platform becomes one Zeabur OSS project. Write each service as YAML using the table below; each linked page shows how to write the object in its "Do the same with kubectl" section:
+Each environment of a project, or each app on Heroku and Fly.io, becomes one Zeabur OSS project. Production keeps the project's name; other environments are `<project>-<environment>`. Internal addresses point at services in the same project. Write each service as YAML using the table below; each linked page shows how to write the object in its "Do the same with kubectl" section:
 
 | Old platform | Zeabur OSS |
 | --- | --- |
