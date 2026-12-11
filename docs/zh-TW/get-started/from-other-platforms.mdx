@@ -72,7 +72,7 @@ Coding Agent 會照著下面的步驟做，你也可以自己照著做。自己�
 - **Fly.io 的 secrets**。`fly secrets list` 只列出名稱，讀不到值。請使用者提供這些值，或從當初設定它們的地方取得。
 - **Render 的變數**。Render CLI 沒有列出變數的指令。用 Render API 讀取：`GET https://api.render.com/v1/services/<service-id>/env-vars`，帶上使用者的 API 金鑰。
 - **Railway 的資料庫**。Railway 的備份不能下載，資料庫預設也連不到外面。問過使用者後，在資料庫的 **Settings** → **Networking** 開啟公開連線，用 `DATABASE_PUBLIC_URL` 執行 `pg_dump`。公開連線的流量會計費，搬完請使用者關掉。
-- **Heroku 的 Redis**。Heroku Key-Value Store 沒有匯出指令。問使用者裡面是不是只有快取。只有快取就在新的 Redis 從空的開始；不是的話，告訴使用者，一起決定怎麼搬。
+- **Heroku 的 Redis**。Heroku Key-Value Store 沒有匯出指令。問使用者裡面是不是只有快取。只有快取的話，新的 Redis 不用搬資料；不是的話，告訴使用者，一起決定怎麼搬。
 - **SQLite**。不要複製應用程式正開著的 SQLite 檔案。用 `sqlite3 app.db .dump > app.sql` 做邏輯複製，再用 `sqlite3 new.db < app.sql` 還原。
 - **記憶體**。用映像檔建立的服務預設是 Small 大小，記憶體上限是 256 MiB。在原本平台用得比這多的服務，會被以 `OOMKilled` 停掉。依原本方案的記憶體留一些餘裕，寫進每個服務 YAML 的 `resources.limits.memory`。
 

@@ -72,7 +72,7 @@ Coding Agent 会按下面的步骤操作，你也可以自己照着做。自己�
 - **Fly.io 的 secrets**。`fly secrets list` 只列出名称，读不到值。请用户提供这些值，或从当初设置它们的地方获取。
 - **Render 的变量**。Render CLI 没有列出变量的命令。用 Render API 读取：`GET https://api.render.com/v1/services/<service-id>/env-vars`，带上用户的 API 密钥。
 - **Railway 的数据库**。Railway 的备份不能下载，数据库默认也不能从外部访问。问过用户后，在数据库的 **Settings** → **Networking** 开启公网访问，用 `DATABASE_PUBLIC_URL` 运行 `pg_dump`。公网访问的流量会计费，迁完请用户关掉。
-- **Heroku 的 Redis**。Heroku Key-Value Store 没有导出命令。问用户里面是不是只有缓存。只有缓存就让新的 Redis 从空开始；不是的话，告诉用户，一起决定怎么迁。
+- **Heroku 的 Redis**。Heroku Key-Value Store 没有导出命令。问用户里面是不是只有缓存。只有缓存的话，新的 Redis 不用迁数据；不是的话，告诉用户，一起决定怎么迁。
 - **SQLite**。不要复制应用正打开着的 SQLite 文件。用 `sqlite3 app.db .dump > app.sql` 做逻辑复制，再用 `sqlite3 new.db < app.sql` 恢复。
 - **内存**。用镜像创建的服务默认是 Small 规格，内存上限 256 MiB。在原来平台用得比这多的服务，会因 `OOMKilled` 被停掉。按原来套餐的内存留些余量，写进每个服务 YAML 的 `resources.limits.memory`。
 
