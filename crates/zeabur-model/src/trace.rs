@@ -195,9 +195,10 @@ impl DomainSetup {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct DomainCheck {
-    /// The addresses the domain's DNS should point to: the route's `status.loadBalancer`, or
-    /// another route's of the same class while it has none. Empty when none is known.
-    pub target: Vec<String>,
+    /// The records the domain's DNS should have: the ones the cluster's admin set, else made from
+    /// the route's `status.loadBalancer`, or another route's of the same class while it has none.
+    /// Empty when none is known.
+    pub records: Vec<DnsRecord>,
     /// Whether it points there.
     pub dns: DnsState,
     /// The addresses it resolved to.
@@ -215,6 +216,70 @@ pub struct DomainCheck {
     /// part of the address.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub read_as_address: bool,
+}
+
+/// A DNS record a domain should have, for the name the page shows it with.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct DnsRecord {
+    /// The record type, such as `A`, `AAAA` or `CNAME`.
+    #[serde(rename = "type")]
+    pub kind: String,
+    /// The value, as written.
+    pub value: String,
+}
+
+impl DnsRecord {
+    /// A record of `kind` with `value`.
+    #[must_use]
+    pub fn new(kind: &str, value: &str) -> Self {
+        Self {
+            kind: kind.to_owned(),
+            value: value.to_owned(),
+        }
+    }
+
+    /// The records that send a name to `addresses`: an A or AAAA record per IP address, else one
+    /// CNAME to the first host name, since a name with a CNAME can have no other record.
+    #[must_use]
+    pub fn for_addresses(addresses: &[String]) -> Vec<Self> {
+        let ips: Vec<Self> = addresses
+            .iter()
+            .filter_map(|a| {
+                let kind = match a.parse::<std::net::IpAddr>().ok()? {
+                    std::net::IpAddr::V4(_) => "A",
+                    std::net::IpAddr::V6(_) => "AAAA",
+                };
+                Some(Self::new(kind, a))
+            })
+            .collect();
+        if !ips.is_empty() {
+            return ips;
+        }
+        addresses
+            .first()
+            .map(|host| Self::new("CNAME", host))
+            .into_iter()
+            .collect()
+    }
+
+    /// The value as an IP address, written the way a resolver writes it.
+    #[must_use]
+    pub fn address(&self) -> Option<String> {
+        self.value
+            .trim()
+            .parse::<std::net::IpAddr>()
+            .ok()
+            .map(|ip| ip.to_string())
+    }
+
+    /// The value as a host name to look up, when it is one.
+    #[must_use]
+    pub fn host(&self) -> Option<String> {
+        let host = self.value.trim().trim_end_matches('.').to_ascii_lowercase();
+        (self.address().is_none() && host.contains('.') && crate::kernel::dns::is_hostname(&host))
+            .then_some(host)
+    }
 }
 
 /// Whether `host` is an sslip.io or nip.io name.

@@ -10,9 +10,12 @@
 //! settings ConfigMap under [`DOMAIN_SUFFIXES_KEY`].
 //!
 //! The check looks up a name no one uses, `zeabur-check-<random>.<suffix>`, from where Zeabur
-//! runs: only a wildcard record answers it. It points here when one of the addresses is one the
-//! cluster's Ingresses are served on (`status.loadBalancer`).
+//! runs: only a wildcard record answers it. It points here when one of the addresses is the
+//! cluster's: an A or AAAA value of the records the admin set ([`super::public_addresses`]), or,
+//! without them, an address the cluster's Ingresses are served on (`status.loadBalancer`). A host
+//! name among them is looked up too, and its addresses count; CNAME targets are not compared.
 
+use std::collections::BTreeSet;
 use std::net::{Ipv4Addr, Ipv6Addr};
 
 use axum::extract::State;
@@ -21,10 +24,11 @@ use utoipa::ToSchema;
 use zeabur_core::problem::{Kind, Problem, Status};
 use zeabur_kube::k8s_openapi::api::networking::v1::Ingress;
 use zeabur_kube::{Cluster, ClusterExt as _};
-use zeabur_model::{AccessReview, DnsState, ObjectReference};
+use zeabur_model::{AccessReview, DnsRecord, DnsState, ObjectReference};
 
 use super::{
-    CONFIG_MAP, DOMAIN_SUFFIXES_KEY, SettingSource, Settings, can_change, read_stored, write_key,
+    CONFIG_MAP, DOMAIN_SUFFIXES_KEY, PUBLIC_ADDRESSES_KEY, SettingSource, Settings, can_change,
+    read_stored, write_key,
 };
 use crate::error::{ApiError, Problems};
 use crate::extract::Json;
@@ -162,7 +166,7 @@ pub struct SuffixCheck {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sslip: Option<String>,
     /// For an sslip.io or nip.io suffix whose address is no longer the ingress's, the sslip.io
-    /// suffix that carries the ingress's first address.
+    /// suffix that carries the first address of the records.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub moved_to: Option<String>,
 }
@@ -179,9 +183,9 @@ pub struct DomainsSetting {
     pub source: SettingSource,
     /// The suffixes Zeabur was installed with (`ZEABUR_DOMAIN_SUFFIXES`).
     pub default: Vec<String>,
-    /// The addresses the cluster's Ingresses are served on: what a wildcard record points to.
-    /// Empty when none could be read.
-    pub target: Vec<String>,
+    /// The records a suffix's wildcard should have: the ones the cluster's admin set, else made
+    /// from the addresses the cluster's Ingresses are served on. Empty when none could be read.
+    pub records: Vec<DnsRecord>,
     /// The `ClusterIssuer` a new URL's certificate comes from; absent: new URLs are HTTP only.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cluster_issuer: Option<String>,
@@ -241,7 +245,13 @@ async fn target(
     load_balancers(&objects)
 }
 
-fn check(name: &str, probe: String, answer: Option<&Resolved>, target: &[String]) -> SuffixCheck {
+fn check(
+    name: &str,
+    probe: String,
+    answer: Option<&Resolved>,
+    records: &[DnsRecord],
+    target: &BTreeSet<String>,
+) -> SuffixCheck {
     let (dns, resolved) = match answer {
         Some(Resolved::Addresses(found)) if !found.is_empty() => {
             let state = if target.is_empty() {
@@ -259,9 +269,9 @@ fn check(name: &str, probe: String, answer: Option<&Resolved>, target: &[String]
     let sslip = sslip_address(name);
     let moved_to = sslip
         .as_ref()
-        .filter(|address| !target.contains(address))
-        .and_then(|_| target.first())
-        .and_then(|first| sslip_suffix(first));
+        .filter(|address| !target.contains(*address))
+        .and_then(|_| records.iter().find_map(DnsRecord::address))
+        .and_then(|first| sslip_suffix(&first));
     SuffixCheck {
         name: name.to_owned(),
         probe,
@@ -277,7 +287,12 @@ async fn view(state: &AppState, cluster: &dyn Cluster) -> DomainsSetting {
     let (suffixes, source, stored) = effective(cluster, settings).await;
     let mut unreadable: Vec<Status> = stored.errors.clone().into_iter().collect();
     let can_change = can_change(cluster, settings, stored.object.is_some()).await;
-    let target = target(cluster, settings, &mut unreadable).await;
+    let public = super::public_addresses::from_stored(stored.get(PUBLIC_ADDRESSES_KEY)).records;
+    let records = if public.is_empty() {
+        DnsRecord::for_addresses(&target(cluster, settings, &mut unreadable).await)
+    } else {
+        public
+    };
     let label = zeabur_core::crypto::random::<4>().map_or_else(
         |_| "0".to_owned(),
         |bytes| u32::from_be_bytes(bytes).to_string(),
@@ -286,7 +301,13 @@ async fn view(state: &AppState, cluster: &dyn Cluster) -> DomainsSetting {
         .iter()
         .map(|s| format!("zeabur-check-{label}.{s}"))
         .collect();
-    let answers = crate::resolve::all(state.resolver.as_ref(), probes.clone()).await;
+    let hosts: BTreeSet<String> = records.iter().filter_map(DnsRecord::host).collect();
+    let answers = crate::resolve::all(
+        state.resolver.as_ref(),
+        probes.iter().cloned().chain(hosts).collect(),
+    )
+    .await;
+    let target = zeabur_gaps::public_addresses(&records, &answers);
     DomainsSetting {
         id: "settings/domains".to_owned(),
         suffixes: suffixes
@@ -294,12 +315,12 @@ async fn view(state: &AppState, cluster: &dyn Cluster) -> DomainsSetting {
             .zip(probes)
             .map(|(name, probe)| {
                 let answer = answers.get(&probe);
-                check(name, probe, answer, &target)
+                check(name, probe, answer, &records, &target)
             })
             .collect(),
         source,
         default: settings.domains.suffixes.clone(),
-        target,
+        records,
         cluster_issuer: settings.domains.cluster_issuer.clone(),
         stored_in: settings.namespace.as_deref().map(|namespace| {
             ObjectReference::complete("v1", "ConfigMap", Some(namespace), CONFIG_MAP)
@@ -365,6 +386,8 @@ pub(crate) async fn set(
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeMap;
+
     use serde_json::json;
 
     use super::*;
@@ -421,17 +444,41 @@ mod tests {
         assert_eq!(dashed_suffix("apps.example.com"), "apps.example.com");
     }
 
+    fn addresses(list: &[&str]) -> BTreeSet<String> {
+        list.iter().map(|a| (*a).to_owned()).collect()
+    }
+
     #[test]
     fn a_sslip_suffix_names_where_to_move_when_its_address_is_no_longer_the_ingress() {
-        let target = vec!["198.51.100.1".to_owned()];
-        let moved = check("203-0-113-7.sslip.io", String::new(), None, &target);
+        let records = DnsRecord::for_addresses(&["198.51.100.1".to_owned()]);
+        let target = addresses(&["198.51.100.1"]);
+        let moved = check(
+            "203-0-113-7.sslip.io",
+            String::new(),
+            None,
+            &records,
+            &target,
+        );
         assert_eq!(moved.moved_to.as_deref(), Some("198-51-100-1.sslip.io"));
-        let here = check("198-51-100-1.sslip.io", String::new(), None, &target);
+        let here = check(
+            "198-51-100-1.sslip.io",
+            String::new(),
+            None,
+            &records,
+            &target,
+        );
         assert_eq!(here.moved_to, None);
-        let plain = check("apps.example.com", String::new(), None, &target);
+        let plain = check("apps.example.com", String::new(), None, &records, &target);
         assert_eq!(plain.moved_to, None);
         assert_eq!(
-            check("203-0-113-7.sslip.io", String::new(), None, &[]).moved_to,
+            check(
+                "203-0-113-7.sslip.io",
+                String::new(),
+                None,
+                &[],
+                &BTreeSet::new()
+            )
+            .moved_to,
             None
         );
     }
@@ -440,33 +487,48 @@ mod tests {
     fn a_suffix_points_here_when_an_address_is_the_ingress() {
         let ingress =
             |value: serde_json::Value| -> Ingress { serde_json::from_value(value).unwrap() };
-        let target = load_balancers(&[
+        let lb = load_balancers(&[
             ingress(json!({"status": {"loadBalancer": {"ingress": [{"ip": "203.0.113.7"}]}}})),
             ingress(
                 json!({"status": {"loadBalancer": {"ingress": [{"ip": "203.0.113.7"}, {"hostname": "lb.example.net"}]}}}),
             ),
             ingress(json!({"status": {}})),
         ]);
-        assert_eq!(target, ["203.0.113.7", "lb.example.net"]);
+        assert_eq!(lb, ["203.0.113.7", "lb.example.net"]);
+        let records = DnsRecord::for_addresses(&lb);
+        let target = zeabur_gaps::public_addresses(&records, &BTreeMap::new());
         let here = Resolved::Addresses(vec!["203.0.113.7".to_owned()]);
         let away = Resolved::Addresses(vec!["198.51.100.1".to_owned()]);
         let none = Resolved::NotFound("no such host".to_owned());
         let probe = || "zeabur-check-1.apps.example.com".to_owned();
+        let dns = |answer: &Resolved, target: &BTreeSet<String>| {
+            check("apps.example.com", probe(), Some(answer), &records, target).dns
+        };
+        assert_eq!(dns(&here, &target), DnsState::PointsHere);
+        assert_eq!(dns(&away, &target), DnsState::Elsewhere);
+        assert_eq!(dns(&none, &target), DnsState::Missing);
+        assert_eq!(dns(&here, &BTreeSet::new()), DnsState::Unknown);
+    }
+
+    #[test]
+    fn a_host_name_target_counts_by_the_addresses_it_resolves_to() {
+        let records = DnsRecord::for_addresses(&["lb.example.net".to_owned()]);
+        let resolved = BTreeMap::from([(
+            "lb.example.net".to_owned(),
+            Resolved::Addresses(vec!["192.0.2.5".to_owned()]),
+        )]);
+        let target = zeabur_gaps::public_addresses(&records, &resolved);
+        let answer = Resolved::Addresses(vec!["192.0.2.5".to_owned()]);
         assert_eq!(
-            check("apps.example.com", probe(), Some(&here), &target).dns,
+            check(
+                "apps.example.com",
+                String::new(),
+                Some(&answer),
+                &records,
+                &target
+            )
+            .dns,
             DnsState::PointsHere
-        );
-        assert_eq!(
-            check("apps.example.com", probe(), Some(&away), &target).dns,
-            DnsState::Elsewhere
-        );
-        assert_eq!(
-            check("apps.example.com", probe(), Some(&none), &target).dns,
-            DnsState::Missing
-        );
-        assert_eq!(
-            check("apps.example.com", probe(), Some(&here), &[]).dns,
-            DnsState::Unknown
         );
     }
 }

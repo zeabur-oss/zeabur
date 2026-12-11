@@ -321,6 +321,8 @@ macro_rules! handlers {
             settings::cluster_name::set,
             settings::domains::get_setting,
             settings::domains::set,
+            settings::public_addresses::get_setting,
+            settings::public_addresses::set,
             settings::sign_in::get_setting,
             settings::sign_in::set,
             account::get,

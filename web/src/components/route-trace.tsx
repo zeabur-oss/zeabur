@@ -143,7 +143,7 @@ function LeadLine({
   const t = useT()
   if (lead.kind === "browser") return <BrowserCheckLine address={route.address} tls={lead.tls} />
   if (lead.kind === "verdict") return <Verdict said={said} />
-  const record = lead.check.dns !== "pointsHere" && lead.check.target.length > 0
+  const record = lead.check.dns !== "pointsHere" && lead.check.records.length > 0
   return (
     <span className="flex flex-wrap items-center gap-x-2">
       <DomainState check={lead.check} size="text-sm" />

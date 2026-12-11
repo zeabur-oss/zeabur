@@ -5,7 +5,6 @@ import { useState } from "react"
 import { toast } from "sonner"
 import PencilSimpleIcon from "~icons/ph/pencil-simple"
 import PlusIcon from "~icons/ph/plus"
-import XIcon from "~icons/ph/x"
 
 import { type Schemas } from "@/api/client"
 import * as zeabur from "@/api/zeabur"
@@ -17,7 +16,7 @@ import { StatusPill } from "@/components/status"
 import { useT } from "@/i18n"
 import { nextRowId } from "@/lib/row-id"
 import { recordsFor } from "@/model/domains"
-import { Section } from "@/routes/cluster/section"
+import { RemoveRowButton, Section } from "@/routes/cluster/section"
 import { Badge } from "@zeabur-oss/design-system/components/badge"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import { Input } from "@zeabur-oss/design-system/components/input"
@@ -134,7 +133,7 @@ function Row({
 }) {
   const t = useT()
   const wildcard = `*.${suffix.name}`
-  const records = recordsFor(wildcard, setting.target)
+  const records = recordsFor(wildcard, setting.records)
   const moved = suffix.movedTo
   const label =
     suffix.dns === "pointsHere" && suffix.sslip
@@ -154,7 +153,7 @@ function Row({
       {moved ? (
         <div className="flex flex-col items-start gap-2 text-sm">
           <p className="text-secondary">
-            {t("domains.moved", suffix.sslip ?? "", setting.target[0] ?? "")}
+            {t("domains.moved", suffix.sslip ?? "", firstAddress(setting.records))}
           </p>
           {onMove ? (
             <Button size="xs" variant="outline" onClick={() => onMove(moved)}>
@@ -186,6 +185,10 @@ function Row({
     </li>
   )
 }
+
+/** The address the new sslip.io suffix carries: the first A or AAAA value. */
+const firstAddress = (records: Schemas.DnsRecord[]) =>
+  records.find((r) => r.type === "A" || r.type === "AAAA")?.value ?? ""
 
 const hostName =
   /^(\*\.)?([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.?$/
@@ -245,16 +248,11 @@ function Editor({
             >
               {t("domains.default")}
             </Badge>
-            <Button
-              type="button"
-              size="icon-xs"
-              variant="muted"
-              aria-label={t("domains.remove", row || String(index + 1))}
-              title={t("domains.remove", row || String(index + 1))}
-              onClick={() => setRows((list) => list.filter((_, i) => i !== index))}
-            >
-              <XIcon aria-hidden="true" />
-            </Button>
+            <RemoveRowButton
+              label={t("domains.remove", row || String(index + 1))}
+              index={index}
+              setRows={setRows}
+            />
           </li>
         ))}
       </ul>

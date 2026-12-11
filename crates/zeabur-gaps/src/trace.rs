@@ -7,8 +7,10 @@
 //!    there is unknown, not failed: split-horizon DNS and resolvers that cannot reach the public
 //!    internet answer differently from the browsers that use the domain.
 //! 2. **Address.** One of those addresses is the route's: an Ingress's `status.loadBalancer`, where
-//!    its controller writes the address it serves on [k8s-ingress]. Other addresses are not a
-//!    failure: a CDN or proxy in front of the cluster answers with its own, so that is unknown.
+//!    its controller writes the address it serves on [k8s-ingress], or, when the cluster's admin
+//!    set the records a domain should have, one of theirs (an A or AAAA value, or an address a host
+//!    name value resolves to). Other addresses are not a failure: a CDN or proxy in front of the
+//!    cluster answers with its own, so that is unknown.
 //! 3. **Controller.** The controller of the Ingress's class has a ready replica (see
 //!    [`crate::incidents`]); an `ingressClassName` no IngressClass has fails.
 //! 4. **Certificate.** For a host listed under `spec.tls`: cert-manager's `Certificate` for its
@@ -48,9 +50,9 @@ use zeabur_graph::Snapshot;
 use zeabur_model::http_route::{ConditionStatus, HttpRoute};
 use zeabur_model::readiness::{self, Condition, GenericStatus};
 use zeabur_model::{
-    AddressKind, CertificateCheck, Diagnosis, DiagnosisGroup, DiagnosisKind, DnsState, DomainCheck,
-    DomainSetup, Evidence, Health, Hop, HopStatus, HopStep, HttpRouteExt, Message, ObjectReference,
-    RouteTrace, Service, is_sslip, reads_as_address,
+    AddressKind, CertificateCheck, Diagnosis, DiagnosisGroup, DiagnosisKind, DnsRecord, DnsState,
+    DomainCheck, DomainSetup, Evidence, Health, Hop, HopStatus, HopStep, HttpRouteExt, Message,
+    ObjectReference, RouteTrace, Service, is_sslip, reads_as_address,
 };
 
 use crate::diagnose::fault::{consequence, fault, remedy};
@@ -96,18 +98,25 @@ pub struct TraceInput<'a> {
     pub challenges: &'a [Challenge],
     /// The names looked up, by name.
     pub resolved: &'a BTreeMap<String, Resolved>,
+    /// The records the cluster's admin set for every domain; empty: they come from the Ingresses'
+    /// status.
+    pub public_records: &'a [DnsRecord],
     /// Whether the Services could be listed.
     pub services_readable: bool,
     /// Whether the Secrets could be listed.
     pub secrets_readable: bool,
 }
 
-/// The names a trace of `service` looks up: its domains, and the hostnames its Ingresses' status
-/// names as their address.
+/// The names a trace of `service` looks up: its domains, and the host names its records point
+/// to (the admin's, else its Ingresses' status).
 #[must_use]
 pub fn names_to_resolve(input: &TraceInput<'_>, service: &Service) -> Vec<String> {
     let targets = targets(service);
-    let mut out = BTreeSet::new();
+    let mut out: BTreeSet<String> = input
+        .public_records
+        .iter()
+        .filter_map(DnsRecord::host)
+        .collect();
     for ingress in &input.snapshot.ingresses {
         let routes = ingress_routes(ingress, &targets);
         if routes.is_empty() {
@@ -119,11 +128,13 @@ pub fn names_to_resolve(input: &TraceInput<'_>, service: &Service) -> Vec<String
                 .filter_map(|r| r.host)
                 .filter(|h| !h.contains('*')),
         );
-        out.extend(
-            entry(input, ingress)
-                .into_iter()
-                .filter(|a| a.parse::<std::net::IpAddr>().is_err()),
-        );
+        if input.public_records.is_empty() {
+            out.extend(
+                entry(input, ingress)
+                    .into_iter()
+                    .filter(|a| a.parse::<std::net::IpAddr>().is_err()),
+            );
+        }
     }
     for route in input.http_routes {
         if route.local_services().any(|s| targets.contains(s)) {
@@ -242,16 +253,57 @@ fn entry(input: &TraceInput<'_>, ingress: &Ingress) -> Vec<String> {
     out.into_iter().collect()
 }
 
-/// The addresses the namespace's Ingresses are served on, for a domain not added yet.
+/// The records a domain not added yet should have: `public` when the cluster's admin set them,
+/// else made from the addresses the namespace's Ingresses are served on.
 #[must_use]
-pub fn ingress_addresses(snapshot: &Snapshot) -> Vec<String> {
-    snapshot
+pub fn ingress_records(snapshot: &Snapshot, public: &[DnsRecord]) -> Vec<DnsRecord> {
+    if !public.is_empty() {
+        return public.to_vec();
+    }
+    let addresses: Vec<String> = snapshot
         .ingresses
         .iter()
         .flat_map(load_balancer)
         .collect::<BTreeSet<_>>()
         .into_iter()
-        .collect()
+        .collect();
+    DnsRecord::for_addresses(&addresses)
+}
+
+/// The addresses that are the cluster's for a domain of `ingress`, and the values they come
+/// from: the admin's records when set, else the Ingress's status ([`entry`]).
+fn expected(input: &TraceInput<'_>, ingress: &Ingress) -> (BTreeSet<String>, Vec<String>) {
+    if input.public_records.is_empty() {
+        let values = entry(input, ingress);
+        (wanted(input, &values), values)
+    } else {
+        let values: Vec<String> = input
+            .public_records
+            .iter()
+            .map(|r| r.value.clone())
+            .collect();
+        (
+            public_addresses(input.public_records, input.resolved),
+            values,
+        )
+    }
+}
+
+/// The addresses of `records`: their A and AAAA values, and the addresses their host name
+/// values resolved to.
+#[must_use]
+pub fn public_addresses(
+    records: &[DnsRecord],
+    resolved: &BTreeMap<String, Resolved>,
+) -> BTreeSet<String> {
+    let mut out = BTreeSet::new();
+    for record in records {
+        out.extend(record.address());
+        if let Some(Resolved::Addresses(more)) = record.host().and_then(|h| resolved.get(&h)) {
+            out.extend(more.iter().cloned());
+        }
+    }
+    out
 }
 
 /// `target` and the addresses its hostnames resolved to: any of them is the cluster's.
@@ -276,10 +328,15 @@ fn domain_check(
     if host.contains('*') {
         return None;
     }
-    let target = entry(input, ingress);
-    let (dns, resolved) = dns_state(input, host, &target);
+    let records = if input.public_records.is_empty() {
+        DnsRecord::for_addresses(&entry(input, ingress))
+    } else {
+        input.public_records.to_vec()
+    };
+    let (wanted, _) = expected(input, ingress);
+    let (dns, resolved) = dns_state(input, host, &wanted);
     Some(DomainCheck {
-        target,
+        records,
         dns,
         resolved,
         certificate: certificate.cloned(),
@@ -289,10 +346,13 @@ fn domain_check(
     })
 }
 
-fn dns_state(input: &TraceInput<'_>, host: &str, target: &[String]) -> (DnsState, Vec<String>) {
+fn dns_state(
+    input: &TraceInput<'_>,
+    host: &str,
+    wanted: &BTreeSet<String>,
+) -> (DnsState, Vec<String>) {
     match input.resolved.get(host) {
         Some(Resolved::Addresses(addresses)) if !addresses.is_empty() => {
-            let wanted = wanted(input, target);
             let state = if wanted.is_empty() {
                 DnsState::Unknown
             } else if addresses.iter().any(|a| wanted.contains(a)) {
@@ -500,7 +560,12 @@ fn dns(input: &TraceInput<'_>, host: &str, hops: &mut Vec<Hop>) -> Option<Vec<St
 
 fn address(input: &TraceInput<'_>, ingress: &Ingress, resolved: Option<&[String]>) -> Hop {
     let name = ingress.metadata.name.as_deref().unwrap_or_default();
-    let lb = load_balancer(ingress);
+    let (wanted, lb) = if input.public_records.is_empty() {
+        let lb = load_balancer(ingress);
+        (wanted(input, &lb), lb)
+    } else {
+        expected(input, ingress)
+    };
     let evidence =
         ObjectReference::field("Ingress", name, "status.loadBalancer.ingress".to_owned());
     if lb.is_empty() {
@@ -514,7 +579,6 @@ fn address(input: &TraceInput<'_>, ingress: &Ingress, resolved: Option<&[String]
             .expected(lb.join(", "))
             .evidence(evidence);
     };
-    let wanted = wanted(input, &lb);
     let base = |status, variant| {
         hop(HopStep::Address, status, variant)
             .with("route", name)

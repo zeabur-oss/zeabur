@@ -1270,8 +1270,9 @@ export const zhTW: Messages = {
   "settings.terminal": "從終端機連線到叢集",
   "settings.terminalLead":
     "有了用 Zeabur Identity 登入的 kubeconfig，就能以你自己的身分執行 kubectl、zeaburctl ui 和 zeaburctl up。想讓 Claude Code 或 Codex 這類 Coding Agent 幫你寫，把這段提示複製給它：",
-  "settings.terminalPrompt": (origin, page) =>
-    `照著 ${page} 的「用 kubectl 登入」，幫我寫一個用我自己的帳號登入 Zeabur 開源版叢集的 kubeconfig。\nZeabur 開源版在 ${origin}。\n照頁面說的找出 CA 憑證、API 位址和簽發者。如果是用管理員的 kubeconfig 或在伺服器上讀到的，只把這些值複製進新的 kubeconfig，不要複製管理員的憑證。\n最後用新的 kubeconfig 執行 kubectl auth whoami。如果要我在瀏覽器登入，就等我登入，再顯示指令輸出。`,
+  "settings.terminalPrompt": (origin, page, apiServer) =>
+    `照著 ${page} 的「用 kubectl 登入」，幫我寫一個用我自己的帳號登入 Zeabur 開源版叢集的 kubeconfig。\nZeabur 開源版在 ${origin}。${apiServer ? `\nKubernetes API 在 ${apiServer}。` : ""}\n照頁面說的找出 CA 憑證、API 位址和簽發者。如果是用管理員的 kubeconfig 或在伺服器上讀到的，只把這些值複製進新的 kubeconfig，不要複製管理員的憑證。\n最後用新的 kubeconfig 執行 kubectl auth whoami。如果要我在瀏覽器登入，就等我登入，再顯示指令輸出。`,
+  "settings.terminalApiServer": "管理員設定的 Kubernetes API 位址：",
   "settings.terminalSteps": "手動設定終端機連線",
   "shell.catalog": "Zeabur Catalog",
   "settings.components": "元件",
@@ -3649,6 +3650,7 @@ export const zhTW: Messages = {
   "gate.action.changeBackups": "變更備份",
   "gate.action.restoreBackups": "從備份還原",
   "gate.action.changeDomainSuffixes": "變更建議的網域",
+  "gate.action.changePublicAddresses": "變更對外位址",
   "gate.action.changeNotifications": "變更通知",
   "gate.action.testNotifications": "傳送測試通知",
   "gate.action.changeS3Destinations": "變更 S3 目的地",
@@ -4171,6 +4173,25 @@ export const zhTW: Messages = {
   "domains.moved": (from, to) =>
     `伺服器的位址已從 ${from} 變更為 ${to}，但此網域和網域下的網址仍指向 ${from}。`,
   "domains.useNew": (suffix) => `新網址改用 ${suffix}`,
+  "publicAddresses.title": "對外位址",
+  "publicAddresses.lead":
+    "如果大家是透過 NAT、CDN 或叢集不知道的負載平衡器連到叢集，請在這裡填上對外位址，網域頁面和 kubeconfig 會改用這些位址。",
+  "publicAddresses.edit": "編輯",
+  "publicAddresses.records": "DNS 紀錄",
+  "publicAddresses.recordsUnset": "未設定，網域頁面會使用叢集入口回報的位址。",
+  "publicAddresses.recordsLead":
+    "網域該設定的紀錄，會照你寫的內容和順序顯示。Zeabur 會檢查 A 是 IPv4 位址、AAAA 是 IPv6 位址、CNAME 是主機名稱，其他類型照原樣保留。",
+  "publicAddresses.recordType": (n) => `第 ${n} 筆紀錄的類型`,
+  "publicAddresses.recordValue": (n) => `第 ${n} 筆紀錄的值`,
+  "publicAddresses.remove": (name) => `移除 ${name}`,
+  "publicAddresses.add": "新增紀錄",
+  "publicAddresses.apiServer": "Kubernetes API 位址",
+  "publicAddresses.apiServerUnset": "未設定，大家要自己填進 kubeconfig。",
+  "publicAddresses.apiServerLead":
+    "大家連到 Kubernetes API 的 https 位址。新 API 權杖的 kubeconfig 會使用這個位址。",
+  "publicAddresses.clear": "全部清除",
+  "publicAddresses.save": "儲存",
+  "publicAddresses.saved": "對外位址已儲存",
   "issuers.title": "憑證",
   "issuers.wildcardsBy": (issuer) => `萬用字元網域可以由 ${issuer} 簽發憑證。`,
   "issuers.noWildcards":

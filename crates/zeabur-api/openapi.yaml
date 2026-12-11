@@ -6030,6 +6030,61 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
+  /api/v1/settings/public-addresses:
+    get:
+      tags:
+      - settings
+      summary: |-
+        The DNS records a domain should have and kube-apiserver's address, as the cluster's admin set
+        them, and whether you may change them. Readable by everyone signed in.
+      operationId: getPublicAddresses
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PublicAddressesSetting"
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+    put:
+      tags:
+      - settings
+      summary: |-
+        Sets the DNS records a domain should have and kube-apiserver's address, replacing both; no
+        records and no address go back to the records the Ingresses' status gives. Writes the settings
+        ConfigMap as you. Who may: whoever may update (and create) the ConfigMap `zeabur-settings` in
+        Zeabur's namespace.
+      operationId: setPublicAddresses
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PublicAddresses"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PublicAddressesSetting"
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "409":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
   /api/v1/settings/sign-in:
     get:
       tags:
@@ -12026,6 +12081,19 @@ components:
           format: int64
           description: In use.
           minimum: 0
+    DnsRecord:
+      type: object
+      description: A DNS record a domain should have, for the name the page shows it with.
+      required:
+      - type
+      - value
+      properties:
+        type:
+          type: string
+          description: The record type, such as `A`, `AAAA` or `CNAME`.
+        value:
+          type: string
+          description: The value, as written.
     DnsState:
       type: string
       description: >-
@@ -12040,7 +12108,7 @@ components:
       type: object
       description: What setting up a domain needs and how far it is.
       required:
-      - target
+      - records
       - dns
       - setup
       properties:
@@ -12057,6 +12125,14 @@ components:
           description: |-
             A name whose last label ends in a digit right before the dotted address, which reads as
             part of the address.
+        records:
+          type: array
+          items:
+            $ref: "#/components/schemas/DnsRecord"
+          description: |-
+            The records the domain's DNS should have: the ones the cluster's admin set, else made from
+            the route's `status.loadBalancer`, or another route's of the same class while it has none.
+            Empty when none is known.
         resolved:
           type: array
           items:
@@ -12070,13 +12146,6 @@ components:
           description: >-
             An sslip.io or nip.io name, which resolves to the address it carries and needs
             no record.
-        target:
-          type: array
-          items:
-            type: string
-          description: |-
-            The addresses the domain's DNS should point to: the route's `status.loadBalancer`, or
-            another route's of the same class while it has none. Empty when none is known.
     DomainSettings:
       type: object
       description: |-
@@ -12130,7 +12199,7 @@ components:
       - suffixes
       - source
       - default
-      - target
+      - records
       - canChange
       - errors
       properties:
@@ -12155,6 +12224,13 @@ components:
         id:
           type: string
           description: "`settings/domains`."
+        records:
+          type: array
+          items:
+            $ref: "#/components/schemas/DnsRecord"
+          description: |-
+            The records a suffix's wildcard should have: the ones the cluster's admin set, else made
+            from the addresses the cluster's Ingresses are served on. Empty when none could be read.
         source:
           $ref: "#/components/schemas/SettingSource"
           description: Whether they were chosen on the cluster page or come from the install.
@@ -12168,13 +12244,6 @@ components:
           items:
             $ref: "#/components/schemas/SuffixCheck"
           description: The suffixes in use, the default first, each with its check.
-        target:
-          type: array
-          items:
-            type: string
-          description: |-
-            The addresses the cluster's Ingresses are served on: what a wildcard record points to.
-            Empty when none could be read.
     Draft:
       type: object
       description: Changes to plan, with notes.
@@ -14650,8 +14719,9 @@ components:
         kubeconfig:
           type: string
           description: |-
-            A kubeconfig that uses the token. `server` is empty: Zeabur knows kube-apiserver only by
-            its in-cluster address, so the person fills in the one they reach it on.
+            A kubeconfig that uses the token. `server` is kube-apiserver's address the cluster's admin
+            set; else empty, since Zeabur knows kube-apiserver only by its in-cluster address, and the
+            person fills in the one they reach it on.
         name:
           type: string
           description: The token's name.
@@ -20237,6 +20307,47 @@ components:
         warnBeforeEdit:
           type: boolean
           description: A direct edit is likely to be reverted, so a client warns before making one.
+    PublicAddresses:
+      type: object
+      description: The addresses people reach the cluster on.
+      properties:
+        apiServer:
+          type:
+          - string
+          - "null"
+          description: "kube-apiserver's `https` URL; absent: not known."
+        records:
+          type: array
+          items:
+            $ref: "#/components/schemas/DnsRecord"
+          description: "The DNS records a domain should have, in order; empty: made from the Ingresses' status."
+    PublicAddressesSetting:
+      allOf:
+      - $ref: "#/components/schemas/PublicAddresses"
+        description: The addresses.
+      - type: object
+        required:
+        - id
+        - canChange
+        - errors
+        properties:
+          canChange:
+            $ref: "#/components/schemas/AccessReview"
+            description: Whether the person may change them.
+          errors:
+            type: array
+            items:
+              $ref: "#/components/schemas/Status"
+            description: The settings ConfigMap, when it could not be read.
+          id:
+            type: string
+            description: "`settings/public-addresses`."
+          storedIn:
+            oneOf:
+            - $ref: "#/components/schemas/ObjectReference"
+              description: The ConfigMap a change is kept in; absent where Zeabur keeps no settings.
+            - type: "null"
+      description: The addresses people reach the cluster on.
     PublicPortChange:
       type: object
       description: A [`Change::PublicPort`].
@@ -22456,7 +22567,7 @@ components:
       - routes
       - diagnoses
       - errors
-      - ingressAddresses
+      - ingressRecords
       properties:
         diagnoses:
           type: array
@@ -22471,13 +22582,13 @@ components:
         id:
           type: string
           description: "`projects/<project>/services/<kind>/<name>/trace`."
-        ingressAddresses:
+        ingressRecords:
           type: array
           items:
-            type: string
+            $ref: "#/components/schemas/DnsRecord"
           description: |-
-            The addresses the project's Ingresses are served on: where a new domain's DNS should
-            point. Empty when no Ingress has an address in its status.
+            The records a new domain's DNS should have: the ones the cluster's admin set, else made
+            from the addresses the project's Ingresses are served on. Empty when neither gives one.
         routes:
           type: array
           items:
@@ -22949,7 +23060,7 @@ components:
           - "null"
           description: |-
             For an sslip.io or nip.io suffix whose address is no longer the ingress's, the sslip.io
-            suffix that carries the ingress's first address.
+            suffix that carries the first address of the records.
         name:
           type: string
           description: The suffix, such as `apps.example.com`.

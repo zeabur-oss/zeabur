@@ -811,6 +811,11 @@ export const domainsQuery = queryOptions({
   queryFn: async ({ signal }) => await zeabur.getDomains({ signal }),
 })
 
+export const publicAddressesQuery = queryOptions({
+  queryKey: ["settings", "public-addresses"],
+  queryFn: async ({ signal }) => await zeabur.getPublicAddresses({ signal }),
+})
+
 export const signInSettingQuery = queryOptions({
   queryKey: ["settings", "sign-in"],
   queryFn: async ({ signal }) => await zeabur.getSignInSetting({ signal }),

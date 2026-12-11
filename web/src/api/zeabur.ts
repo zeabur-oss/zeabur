@@ -7114,6 +7114,16 @@ export type DiskUsage = {
 }
 
 /**
+ * A DNS record a domain should have, for the name the page shows it with.
+ */
+export type DnsRecord = {
+  /** The record type, such as `A`, `AAAA` or `CNAME`. */
+  type: string
+  /** The value, as written. */
+  value: string
+}
+
+/**
  * Whether a domain's DNS sends it to the cluster, as looked up from where Zeabur runs.
  */
 export type DnsState = (typeof DnsState)[keyof typeof DnsState]
@@ -7150,17 +7160,18 @@ export type DomainCheck = {
    * part of the address.
    */
   readAsAddress?: boolean
+  /**
+   * The records the domain's DNS should have: the ones the cluster's admin set, else made from
+   * the route's `status.loadBalancer`, or another route's of the same class while it has none.
+   * Empty when none is known.
+   */
+  records: DnsRecord[]
   /** The addresses it resolved to. */
   resolved?: string[]
   /** How far its setup is, from `dns` and `certificate`. */
   setup: DomainSetup
   /** An sslip.io or nip.io name, which resolves to the address it carries and needs no record. */
   shared?: boolean
-  /**
-   * The addresses the domain's DNS should point to: the route's `status.loadBalancer`, or
-   * another route's of the same class while it has none. Empty when none is known.
-   */
-  target: string[]
 }
 
 /**
@@ -7192,7 +7203,7 @@ export type SuffixCheck = {
   dns: DnsState
   /**
    * For an sslip.io or nip.io suffix whose address is no longer the ingress's, the sslip.io
-   * suffix that carries the ingress's first address.
+   * suffix that carries the first address of the records.
    * @nullable
    */
   movedTo?: string | null
@@ -7226,16 +7237,16 @@ export type DomainsSetting = {
   errors: Status[]
   /** `settings/domains`. */
   id: string
+  /**
+   * The records a suffix's wildcard should have: the ones the cluster's admin set, else made
+   * from the addresses the cluster's Ingresses are served on. Empty when none could be read.
+   */
+  records: DnsRecord[]
   /** Whether they were chosen on the cluster page or come from the install. */
   source: SettingSource
   storedIn?: ObjectReference | null
   /** The suffixes in use, the default first, each with its check. */
   suffixes: SuffixCheck[]
-  /**
-   * The addresses the cluster's Ingresses are served on: what a wildcard record points to.
-   * Empty when none could be read.
-   */
-  target: string[]
 }
 
 /**
@@ -8512,8 +8523,9 @@ export type IssuedTokenView = {
   /** When it expires, as kube-apiserver answered. */
   expiresAt: string
   /**
-   * A kubeconfig that uses the token. `server` is empty: Zeabur knows kube-apiserver only by
-   * its in-cluster address, so the person fills in the one they reach it on.
+   * A kubeconfig that uses the token. `server` is kube-apiserver's address the cluster's admin
+   * set; else empty, since Zeabur knows kube-apiserver only by its in-cluster address, and the
+   * person fills in the one they reach it on.
    */
   kubeconfig: string
   /** The token's name. */
@@ -11840,6 +11852,32 @@ export type PrometheusRestart = {
 }
 
 /**
+ * The addresses people reach the cluster on.
+ */
+export type PublicAddresses = {
+  /**
+   * kube-apiserver's `https` URL; absent: not known.
+   * @nullable
+   */
+  apiServer?: string | null
+  /** The DNS records a domain should have, in order; empty: made from the Ingresses' status. */
+  records?: DnsRecord[]
+}
+
+/**
+ * The addresses people reach the cluster on.
+ */
+export type PublicAddressesSetting = PublicAddresses & {
+  /** Whether the person may change them. */
+  canChange: AccessReview
+  /** The settings ConfigMap, when it could not be read. */
+  errors: Status[]
+  /** `settings/public-addresses`. */
+  id: string
+  storedIn?: ObjectReference | null
+}
+
+/**
  * Text inside a block.
  */
 export type ReadmeInline =
@@ -12385,10 +12423,10 @@ export type ServiceTrace = {
   /** `projects/<project>/services/<kind>/<name>/trace`. */
   id: string
   /**
-   * The addresses the project's Ingresses are served on: where a new domain's DNS should
-   * point. Empty when no Ingress has an address in its status.
+   * The records a new domain's DNS should have: the ones the cluster's admin set, else made
+   * from the addresses the project's Ingresses are served on. Empty when neither gives one.
    */
-  ingressAddresses: string[]
+  ingressRecords: DnsRecord[]
   /** Its domains, by route and host, then its private addresses. */
   routes: RouteTraceView[]
 }
@@ -17303,6 +17341,45 @@ export const setMetricsStore = async (
     method: "PUT",
     headers: getHeaders({ "Content-Type": "application/json" }, options?.headers),
     body: JSON.stringify(metricsStoreChange),
+  })
+}
+
+export const getGetPublicAddressesUrl = () => {
+  return `/api/v1/settings/public-addresses`
+}
+
+/**
+ * @summary The DNS records a domain should have and kube-apiserver's address, as the cluster's admin set
+them, and whether you may change them. Readable by everyone signed in.
+ */
+export const getPublicAddresses = async (
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<PublicAddressesSetting> => {
+  return zeaburFetch<PublicAddressesSetting>(getGetPublicAddressesUrl(), {
+    ...options,
+    method: "GET",
+  })
+}
+
+export const getSetPublicAddressesUrl = () => {
+  return `/api/v1/settings/public-addresses`
+}
+
+/**
+ * @summary Sets the DNS records a domain should have and kube-apiserver's address, replacing both; no
+records and no address go back to the records the Ingresses' status gives. Writes the settings
+ConfigMap as you. Who may: whoever may update (and create) the ConfigMap `zeabur-settings` in
+Zeabur's namespace.
+ */
+export const setPublicAddresses = async (
+  publicAddresses: PublicAddresses,
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<PublicAddressesSetting> => {
+  return zeaburFetch<PublicAddressesSetting>(getSetPublicAddressesUrl(), {
+    ...options,
+    method: "PUT",
+    headers: getHeaders({ "Content-Type": "application/json" }, options?.headers),
+    body: JSON.stringify(publicAddresses),
   })
 }
 

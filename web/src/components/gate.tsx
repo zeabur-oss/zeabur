@@ -46,6 +46,7 @@ export type Action =
   | "changeBackups"
   | "restoreBackups"
   | "changeDomainSuffixes"
+  | "changePublicAddresses"
   | "changeNotifications"
   | "testNotifications"
   | "changeS3Destinations"

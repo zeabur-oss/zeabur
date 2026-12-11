@@ -21,6 +21,7 @@ import { ClusterFrame } from "@/routes/cluster/frame"
 import { Forbidden } from "@/routes/cluster/forbidden"
 import { AttentionRow, useAttention } from "@/routes/cluster/attention"
 import { DomainsSection } from "@/routes/cluster/domains"
+import { PublicAddressesSection } from "@/routes/cluster/public-addresses"
 import { HealthSection } from "@/routes/cluster/health"
 import { IssuersSection } from "@/routes/cluster/issuers"
 import { NodesSection } from "@/routes/cluster/nodes"
@@ -37,6 +38,7 @@ export function ClusterPage() {
       <UsageSection />
       <WarningsSection />
       <DomainsSection />
+      <PublicAddressesSection />
       <IssuersSection />
       <NodeAlerts />
     </ClusterFrame>

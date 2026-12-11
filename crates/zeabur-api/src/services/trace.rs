@@ -14,7 +14,9 @@ use zeabur_core::problem::Status;
 use zeabur_gaps::{Certificate, Certificates, Challenge, TraceInput};
 use zeabur_kube::ResourceRef;
 use zeabur_kube::k8s_openapi::apimachinery::pkg::util::intstr::IntOrString;
-use zeabur_model::{Diagnosis, HopStatus, HopStep, RouteTrace, Service, WorkloadKind, id};
+use zeabur_model::{
+    Diagnosis, DnsRecord, HopStatus, HopStep, RouteTrace, Service, WorkloadKind, id,
+};
 use zeabur_plan::{Change, PlanRequest};
 
 use crate::error::{ApiError, Problems};
@@ -47,9 +49,9 @@ pub struct ServiceTrace {
     pub diagnoses: Vec<Diagnosis>,
     /// Reads the person was refused; hops that needed them are unknown.
     pub errors: Vec<Status>,
-    /// The addresses the project's Ingresses are served on: where a new domain's DNS should
-    /// point. Empty when no Ingress has an address in its status.
-    pub ingress_addresses: Vec<String>,
+    /// The records a new domain's DNS should have: the ones the cluster's admin set, else made
+    /// from the addresses the project's Ingresses are served on. Empty when neither gives one.
+    pub ingress_records: Vec<DnsRecord>,
 }
 
 fn certificates() -> ResourceRef {
@@ -163,6 +165,9 @@ pub(crate) async fn of_service(
             .iter()
             .any(|u| u.resource() == resource)
     };
+    let public = crate::settings::public_addresses::read(cluster, &state.settings)
+        .await
+        .records;
     let mut input = TraceInput {
         snapshot: &read.snapshot,
         http_routes: &read.http_routes,
@@ -171,6 +176,7 @@ pub(crate) async fn of_service(
         certificates,
         challenges: &challenge_values,
         resolved: &std::collections::BTreeMap::new(),
+        public_records: &public,
         services_readable: readable("services"),
         secrets_readable: readable("secrets"),
     };
@@ -194,7 +200,7 @@ pub(crate) async fn of_service(
         routes,
         diagnoses,
         errors: unreadable,
-        ingress_addresses: zeabur_gaps::ingress_addresses(&read.snapshot),
+        ingress_records: zeabur_gaps::ingress_records(&read.snapshot, &public),
     })
 }
 

@@ -26,23 +26,13 @@ export function filterRoutes(routes: PublicRoute[], query: string): PublicRoute[
 
 type DomainCheck = Schemas.DomainCheck
 
-export interface DnsRecord {
-  type: "A" | "AAAA" | "CNAME"
+export interface DnsRecord extends Schemas.DnsRecord {
   name: string
-  value: string
 }
 
-const isIp = (address: string) => /^\d{1,3}(\.\d{1,3}){3}$/.test(address) || address.includes(":")
-
-/** The records that send `name` to `target`: an A or AAAA record per address, or one CNAME to
- * the first host name, since a name with a CNAME can have no other record. */
-export function recordsFor(name: string, target: readonly string[]): DnsRecord[] {
-  const ips = target.filter(isIp)
-  if (ips.length > 0)
-    return ips.map((value) => ({ type: value.includes(":") ? "AAAA" : "A", name, value }))
-  const host = target[0]
-  return host ? [{ type: "CNAME", name, value: host }] : []
-}
+/** The records the server says a domain should have, for `name`, in their order. */
+export const recordsFor = (name: string, records: readonly Schemas.DnsRecord[]): DnsRecord[] =>
+  records.map((record) => ({ ...record, name }))
 
 /** The wildcard of a suffix that covers `host`: one label under it, as a DNS wildcard matches. */
 export function wildcardFor(host: string, suffixes: readonly string[] = []): string | undefined {
@@ -68,7 +58,7 @@ export function dnsSetup(host: string, check: DomainCheck, suffixes?: readonly s
   if (check.dns === "pointsHere") return { as: "valid" }
   if (check.readAsAddress && check.dns === "elsewhere")
     return { as: "name", resolved: check.resolved ?? [] }
-  const records = recordsFor(wildcardFor(host, suffixes) ?? host, check.target)
+  const records = recordsFor(wildcardFor(host, suffixes) ?? host, check.records)
   if (check.dns === "missing") return { as: "missing", records }
   if (check.dns === "elsewhere") return { as: "elsewhere", records, resolved: check.resolved ?? [] }
   return { as: "unknown", records }

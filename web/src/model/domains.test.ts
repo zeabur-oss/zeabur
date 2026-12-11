@@ -77,25 +77,25 @@ describe("filterRoutes", () => {
 })
 
 const check = (more: Partial<Schemas.DomainCheck> = {}): Schemas.DomainCheck => ({
-  target: ["203.0.113.10"],
+  records: [{ type: "A", value: "203.0.113.10" }],
   dns: "missing",
   setup: "invalid",
   ...more,
 })
 
 describe("recordsFor", () => {
-  test("an A record per IPv4 address and AAAA per IPv6", () => {
-    expect(recordsFor("shop.example.com", ["203.0.113.10", "2001:db8::1"])).toEqual([
+  test("the server's records for the name, in their order and with their types", () => {
+    expect(
+      recordsFor("shop.example.com", [
+        { type: "ALIAS", value: "edge.example.net" },
+        { type: "A", value: "203.0.113.10" },
+      ]),
+    ).toEqual([
+      { type: "ALIAS", name: "shop.example.com", value: "edge.example.net" },
       { type: "A", name: "shop.example.com", value: "203.0.113.10" },
-      { type: "AAAA", name: "shop.example.com", value: "2001:db8::1" },
     ])
   })
-  test("one CNAME to a load balancer's host name", () => {
-    expect(
-      recordsFor("shop.example.com", ["lb-1.elb.example.net", "lb-2.elb.example.net"]),
-    ).toEqual([{ type: "CNAME", name: "shop.example.com", value: "lb-1.elb.example.net" }])
-  })
-  test("nothing when no address is known", () => {
+  test("nothing when no record is known", () => {
     expect(recordsFor("shop.example.com", [])).toEqual([])
   })
 })

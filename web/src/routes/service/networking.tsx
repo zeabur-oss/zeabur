@@ -181,7 +181,7 @@ export function NetworkingTab({
         undefined)
       : undefined
   const hint = (host: string) => (
-    <DnsHint host={host} addresses={trace.data?.ingressAddresses ?? []} suffixes={suffixes} />
+    <DnsHint host={host} records={trace.data?.ingressRecords ?? []} suffixes={suffixes} />
   )
 
   const scheduled = service.kind === "CronJob" || service.kind === "Job"
