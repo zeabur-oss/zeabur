@@ -71,7 +71,7 @@ Coding Agent 会按下面的步骤操作，你也可以自己照着做。自己�
 - **构建好的镜像**。只有 Fly.io 能拉取平台构建好的镜像：先运行 `fly auth docker`，再 `docker pull registry.fly.io/<app>:<tag>`。Railway、Render 和 Heroku 的服务，从同一个 Git 仓库重新构建。
 - **Fly.io 的 secrets**。`fly secrets list` 只列出名称，读不到值。请用户提供这些值，或从当初设置它们的地方获取。
 - **Render 的变量**。Render CLI 没有列出变量的命令。用 Render API 读取：`GET https://api.render.com/v1/services/<service-id>/env-vars`，带上用户的 API 密钥。
-- **Railway 的数据库**。Railway 的备份不能下载，数据库默认也不能从外部访问。问过用户后，在数据库的 **Settings** → **Networking** 开启公网访问，用 `DATABASE_PUBLIC_URL` 运行 `pg_dump`。公网访问的流量会计费，迁完请用户关掉。
+- **Railway 的数据库**。Railway 的备份不能下载，数据库默认也不能从外部访问。问过用户后，在数据库的 **Settings** → **Networking** 开启公网访问，用 `DATABASE_PUBLIC_URL` 运行 `pg_dump --format=custom`。公网访问的流量会计费，迁完请用户关掉。
 - **Heroku 的 Redis**。Heroku Key-Value Store 没有导出命令。问用户里面是不是只有缓存。只有缓存的话，新的 Redis 不用迁数据；不是的话，告诉用户，一起决定怎么迁。
 - **切换时的磁盘**。最后一次复制磁盘时，应用要已经停止写入，又要还能读到文件：
   - Render 只有服务在运行时才能读磁盘。有磁盘的 Web 服务，在 **Settings** 开启 **Maintenance Mode**，不要暂停：公网请求会收到 503，服务仍然能用 SSH 连进去。后台服务没有维护模式。
@@ -148,14 +148,14 @@ sudo k3s kubectl apply --server-side --field-manager zeabur -f shop/
 
 切换时数据库里已经有第一次的数据，直接恢复会叠加上去。要改成替换：PostgreSQL 用 `pg_restore --clean --if-exists --no-acl --no-owner --exit-on-error`；其他数据库恢复到一个新的空数据库。确认恢复没有报错，再启动服务。
 
-各平台这样导出：
+各平台这样导出。运行 `pg_dump` 时加上 `--format=custom`，`pg_restore` 才能读取。如果拿到的是纯 SQL 文件，比如平台导出的文件正好是这种格式，就用 `psql -f <文件>` 恢复到一个新的空数据库：
 
 | 平台 | PostgreSQL | 磁盘 |
 | --- | --- | --- |
-| Railway | 开启公网访问后，用 `DATABASE_PUBLIC_URL` 运行 `pg_dump` | `railway volume files download <路径> <本地路径>` |
-| Render | 在数据库的 **Recovery** 页面创建导出，再下载。免费套餐没有导出，用外部连接地址运行 `pg_dump` | 配置好 SSH 后用 `scp` 复制 |
+| Railway | 开启公网访问后，用 `DATABASE_PUBLIC_URL` 运行 `pg_dump --format=custom` | `railway volume files download <路径> <本地路径>` |
+| Render | 在数据库的 **Recovery** 页面创建导出，再下载。免费套餐没有导出，用外部连接地址运行 `pg_dump --format=custom` | 配置好 SSH 后用 `scp` 复制 |
 | Heroku | `heroku pg:backups:capture -a <app>`，再 `heroku pg:backups:download -a <app>` | 没有磁盘，不用迁 |
-| Fly.io | `fly mpg proxy <cluster-id>`，再对本地端口运行 `pg_dump` | 机器运行时，用 `fly ssh sftp get <路径> <本地路径> -a <app> -R` |
+| Fly.io | `fly mpg proxy <cluster-id>`，再对本地端口运行 `pg_dump --format=custom` | 机器运行时，用 `fly ssh sftp get <路径> <本地路径> -a <app> -R` |
 
 磁盘的文件先复制到服务器。用 `busybox` 这类小镜像启动一个叫 `copy-data` 的临时 Pod，把新磁盘挂在 `/data`，等 Pod 就绪后用 tar 把文件传进去，传完删掉这个 Pod：
 

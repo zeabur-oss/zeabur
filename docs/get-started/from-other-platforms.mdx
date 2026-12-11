@@ -71,7 +71,7 @@ Read this page again each time you start work; it changes between versions. Talk
 - **Built images.** Only Fly.io lets you pull the image it built: run `fly auth docker`, then `docker pull registry.fly.io/<app>:<tag>`. Rebuild services from Railway, Render, and Heroku from the same Git repository.
 - **Fly.io secrets.** `fly secrets list` shows names only, not values. Ask the user for the values, or get them from wherever they were set.
 - **Render variables.** The Render CLI has no command that lists variables. Read them through the Render API, `GET https://api.render.com/v1/services/<service-id>/env-vars`, with the user's API key.
-- **Railway databases.** Railway backups cannot be downloaded, and a database is private by default. After asking the user, turn on public access under the database's **Settings** → **Networking**, and run `pg_dump` against `DATABASE_PUBLIC_URL`. Traffic through public access is billed, so ask the user to turn it off after the move.
+- **Railway databases.** Railway backups cannot be downloaded, and a database is private by default. After asking the user, turn on public access under the database's **Settings** → **Networking**, and run `pg_dump --format=custom` against `DATABASE_PUBLIC_URL`. Traffic through public access is billed, so ask the user to turn it off after the move.
 - **Heroku Redis.** Heroku Key-Value Store has no export command. Ask the user whether it holds only a cache. If so, start the new Redis empty; if not, tell the user and decide together how to move it.
 - **Disks at switch-over.** The final copy of a disk needs a way in after the app stops taking writes:
   - Render reads a disk only while the service runs. For a web service with a disk, turn on **Maintenance Mode** in its **Settings** instead of suspending it: public requests get a 503, and the service stays reachable over SSH. Background workers have no maintenance mode.
@@ -148,14 +148,14 @@ In Zeabur OSS, create a database of the same kind and major version as the old o
 
 At switch-over the database already holds the first copy, and a plain restore adds to it. Replace it instead: for PostgreSQL, use `pg_restore --clean --if-exists --no-acl --no-owner --exit-on-error`; for other databases, restore into a new, empty database. Check that the restore exits without errors before you start the services.
 
-Export from each platform like this:
+Export from each platform like this. Run `pg_dump` with `--format=custom`, so `pg_restore` can read the file. A plain SQL file, such as a platform export that turns out to be one, is restored with `psql -f <file>` into a new, empty database:
 
 | Platform | PostgreSQL | Disks |
 | --- | --- | --- |
-| Railway | Turn on public access, then run `pg_dump` against `DATABASE_PUBLIC_URL` | `railway volume files download <path> <local path>` |
-| Render | Create an export on the database's **Recovery** page, then download it. Free plans have no exports; run `pg_dump` against the external connection URL | Copy with `scp` once SSH is set up |
+| Railway | Turn on public access, then run `pg_dump --format=custom` against `DATABASE_PUBLIC_URL` | `railway volume files download <path> <local path>` |
+| Render | Create an export on the database's **Recovery** page, then download it. Free plans have no exports; run `pg_dump --format=custom` against the external connection URL | Copy with `scp` once SSH is set up |
 | Heroku | `heroku pg:backups:capture -a <app>`, then `heroku pg:backups:download -a <app>` | No disks, nothing to move |
-| Fly.io | `fly mpg proxy <cluster-id>`, then run `pg_dump` against the local port | While the machine runs, `fly ssh sftp get <path> <local path> -a <app> -R` |
+| Fly.io | `fly mpg proxy <cluster-id>`, then run `pg_dump --format=custom` against the local port | While the machine runs, `fly ssh sftp get <path> <local path> -a <app> -R` |
 
 Copy disk files to the server first. Start a temporary Pod named `copy-data` from a small image such as `busybox`, with the new disk mounted at `/data`. When the Pod is ready, send the files in with tar, then delete the Pod:
 
