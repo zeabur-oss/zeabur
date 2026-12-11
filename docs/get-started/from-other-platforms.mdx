@@ -156,6 +156,12 @@ Copy disk files to the server first. Start a temporary Pod named `copy-data` fro
 tar czf - -C /path/to/old/data . | sudo k3s kubectl -n shop exec -i copy-data -- tar xzf - -C /data
 ```
 
+tar only adds and overwrites files; it never deletes files that are missing from the archive. So for the final copy at switch-over, download into a new, empty local folder, and empty the disk before you send the files in:
+
+```sh
+sudo k3s kubectl -n shop exec copy-data -- find /data -mindepth 1 -delete
+```
+
 Test each service: open web services on their `sslip.io` address and walk through the main actions; check that background services and databases run and accept connections. Then ask the user to check too. Do not switch over until the services work.
 
 ### 5. Switch over
@@ -170,7 +176,7 @@ Test each service: open web services on their `sslip.io` address and walk throug
    | Heroku | `heroku ps:scale web=0 -a <app>`, and the same for other processes |
    | Fly.io | Find the machines with `fly machine list -a <app>`. For each one, turn off autostart with `fly machine update <machine-id> --autostart=false -a <app>`, then `fly machine stop <machine-id> -a <app>`. Otherwise the next request starts it again. Run `fly machine list` again to check that they stay stopped |
 
-3. Stop the Zeabur OSS services too, export the data once more and restore it to Zeabur OSS, then start the services again.
+3. Stop the Zeabur OSS services too, export the data once more and restore it to Zeabur OSS (disks into an empty disk, as in step 4), then start the services again.
 4. Add the custom domains to the services in Zeabur OSS.
 5. Ask the user to point the domain's DNS records at the new server's IP and delete the records that point at the old platform. On Render, delete the AAAA records too.
 6. Wait for the certificates with `sudo k3s kubectl wait --for=condition=Ready certificate --all -n <project> --timeout=10m`, then open the domain to check it.

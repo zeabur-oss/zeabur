@@ -156,6 +156,12 @@ sudo k3s kubectl apply --server-side --field-manager zeabur -f shop/
 tar czf - -C /path/to/old/data . | sudo k3s kubectl -n shop exec -i copy-data -- tar xzf - -C /data
 ```
 
+tar 只会新增和覆盖文件，不会删掉归档里没有的文件。所以切换时最后一次复制，要下载到一个新的空文件夹，并在传文件之前先清空磁盘：
+
+```sh
+sudo k3s kubectl -n shop exec copy-data -- find /data -mindepth 1 -delete
+```
+
 逐个测试每个服务：网页服务打开 `sslip.io` 网址，走一遍主要操作；后台服务和数据库确认在运行、连得上。再请用户自己确认。服务正常之前不要切换。
 
 ### 5. 切换
@@ -170,7 +176,7 @@ tar czf - -C /path/to/old/data . | sudo k3s kubectl -n shop exec -i copy-data --
    | Heroku | `heroku ps:scale web=0 -a <app>`，其他 process 也一样 |
    | Fly.io | 用 `fly machine list -a <app>` 找出机器。每台先用 `fly machine update <machine-id> --autostart=false -a <app>` 关掉自动启动，再 `fly machine stop <machine-id> -a <app>`，否则下一个请求会让它重新启动。再运行一次 `fly machine list`，确认机器都已停止 |
 
-3. 也停掉 Zeabur 开源版的服务，再导出一次数据、恢复到 Zeabur 开源版，然后重新启动服务。
+3. 也停掉 Zeabur 开源版的服务，再导出一次数据、恢复到 Zeabur 开源版（磁盘按第 4 步先清空再复制），然后重新启动服务。
 4. 在 Zeabur 开源版为服务添加自定义域名。
 5. 请用户把域名的 DNS 记录指向新服务器的 IP，并删掉指向原来平台的记录。Render 还要删掉 AAAA 记录。
 6. 用 `sudo k3s kubectl wait --for=condition=Ready certificate --all -n <项目> --timeout=10m` 等证书就绪，再打开域名确认。
