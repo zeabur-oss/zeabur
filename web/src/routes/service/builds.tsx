@@ -20,6 +20,7 @@ import {
   VariantA,
   VariantB,
   VariantC,
+  VariantD,
   variants,
 } from "@/routes/service/build-record-proto/variants"
 import { Ago, CopyButton, Segmented } from "@/components/bits"
@@ -862,6 +863,7 @@ function RunRecord({
   const props = { project, run, build, newest, rawLog }
   if (variant === "B") return <VariantB {...props} />
   if (variant === "C") return <VariantC {...props} />
+  if (variant === "D") return <VariantD {...props} />
   if (variant === "A") return <VariantA {...props} />
   return <RunSteps project={project} run={run} newest={newest} />
 }

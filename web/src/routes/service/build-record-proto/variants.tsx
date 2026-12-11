@@ -32,6 +32,7 @@ export const variants = [
   { key: "A", name: "階段時間軸" },
   { key: "B", name: "階段摘要和耗時" },
   { key: "C", name: "日誌為主" },
+  { key: "D", name: "A 加大進度條和 C 的日誌" },
 ] as const
 export type VariantKey = (typeof variants)[number]["key"]
 
@@ -640,6 +641,277 @@ export function VariantC({ project, run, build, newest, rawLog }: RecordProps) {
       {open ? (
         <>
           <LogC phases={phases} finished={finished} />
+          {rawLog}
+        </>
+      ) : null}
+    </div>
+  )
+}
+
+/* ------------------------------------------------------------------------------------------- */
+/* D: A's borderless timeline under one progress bar for the whole build; a phase opens into     */
+/* C's log, its steps marked in the log.                                                         */
+
+const barTone: Record<PhaseState, string> = {
+  done: "bg-ok",
+  running: "bg-progress animate-pulse",
+  failed: "bg-fail",
+  waiting: "bg-muted",
+  skipped: "bg-muted",
+}
+
+function ProgressD({ phases, finished }: { phases: Phase[]; finished: boolean }) {
+  const total = phases.reduce((t, p) => t + (p.seconds ?? 0), 0)
+  const floor = Math.max(total * 0.06, 1)
+  const weight = (p: Phase) =>
+    p.state === "waiting" || p.state === "skipped"
+      ? Math.max(total * 0.12, 1)
+      : Math.max(p.seconds ?? 0, floor)
+  const focus = focusOf(phases)
+  const doneCount = phases.filter((p) => p.state === "done").length
+  return (
+    <div className="flex min-w-0 flex-col gap-2">
+      <div className="flex h-2.5 min-w-0 gap-0.5 overflow-hidden rounded-full">
+        {phases.map((p) => (
+          <span
+            key={p.key}
+            title={`${p.title} ${seconds(p.seconds)}`}
+            className={cn("h-full first:rounded-l-full last:rounded-r-full", barTone[p.state])}
+            style={{ flexGrow: weight(p), flexBasis: 0 }}
+          />
+        ))}
+      </div>
+      <div className="flex min-w-0 items-baseline gap-3 text-sm">
+        <span
+          className={cn(
+            "min-w-0 truncate",
+            focus?.state === "failed" ? "text-fail-strong" : "text-main",
+          )}
+        >
+          {focus
+            ? focus.state === "failed"
+              ? `${focus.title}失敗`
+              : focus.state === "running"
+                ? `正在${focus.title}`
+                : focus.title
+            : finished
+              ? "全部完成"
+              : "等待開始"}
+        </span>
+        <span className="text-secondary tabular-nums">
+          {doneCount} / {phases.length} 個階段
+        </span>
+        <span className="ml-auto shrink-0 text-secondary tabular-nums">
+          {total > 0 ? `共 ${seconds(total)}` : ""}
+        </span>
+      </div>
+    </div>
+  )
+}
+
+type RowD =
+  | { kind: "step"; step: BuildStep }
+  | { kind: "cached"; steps: BuildStep[] }
+  | { kind: "line"; text: string; failed?: boolean }
+  | { kind: "error"; text: string }
+  | { kind: "note"; text: string; running?: boolean }
+
+function rowsD(phase: Phase, finished: boolean): RowD[] {
+  const rows: RowD[] = []
+  for (const text of phase.lines) rows.push({ kind: "line", text })
+  if (phase.error) rows.push({ kind: "error", text: phase.error })
+  for (const entry of foldCached(phase.steps)) {
+    if ("cached" in entry && Array.isArray(entry.cached)) {
+      rows.push({ kind: "cached", steps: entry.cached })
+      continue
+    }
+    const step = entry as BuildStep
+    rows.push({ kind: "step", step })
+    if (step.omittedLines > 0) rows.push({ kind: "note", text: `前面還有 ${step.omittedLines} 行` })
+    for (const text of step.lines)
+      rows.push({ kind: "line", text, failed: step.state === "failed" })
+    if (step.message) rows.push({ kind: "error", text: step.message })
+    if (step.state === "running" && !finished)
+      rows.push({ kind: "note", text: "進行中", running: true })
+  }
+  return rows
+}
+
+function PhaseLogD({ phase, finished }: { phase: Phase; finished: boolean }) {
+  const frame = useRef<HTMLDivElement>(null)
+  const rows = rowsD(phase, finished)
+  useEffect(() => {
+    const el = frame.current
+    if (!el) return
+    const target = el.querySelector<HTMLElement>("[data-error]")
+    if (target) el.scrollTop = target.offsetTop - el.clientHeight / 2
+    else if (!finished) el.scrollTop = el.scrollHeight
+  }, [rows.length, finished])
+  if (rows.length === 0) return <p className="text-sm text-secondary">這個階段沒有輸出。</p>
+  return (
+    <div
+      ref={frame}
+      className="max-h-120 min-w-0 overflow-auto rounded-xl border border-main bg-card py-1 text-xs leading-5"
+    >
+      {rows.map((row, i) => {
+        if (row.kind === "step") {
+          const label = stepLabel(row.step.name)
+          const failed = row.step.state === "failed"
+          return (
+            <div
+              key={i}
+              className="flex min-w-0 items-center gap-2 border-t border-main px-4 pt-2 pb-1 first:border-t-0"
+            >
+              <PhaseIcon
+                state={
+                  failed
+                    ? "failed"
+                    : row.step.state === "running" && !finished
+                      ? "running"
+                      : row.step.state === "succeeded"
+                        ? "done"
+                        : "waiting"
+                }
+                className="size-3.5"
+              />
+              <span className={cn("truncate text-sm", failed ? "text-fail-strong" : "text-main")}>
+                {label.title}
+              </span>
+              {label.detail ? (
+                <span className="hidden truncate font-mono text-tertiary sm:inline" translate="no">
+                  {label.detail}
+                </span>
+              ) : null}
+              <span className="ml-auto shrink-0 text-secondary tabular-nums">
+                {stepFact(row.step, finished)}
+              </span>
+            </div>
+          )
+        }
+        if (row.kind === "cached")
+          return (
+            <div key={i} className="flex min-w-0 items-center gap-2 px-4 py-1.5 text-tertiary">
+              <MinusCircleIcon aria-hidden="true" className="size-3.5" />
+              {row.steps.length} 個步驟沿用上次的結果：
+              <span className="truncate">
+                {row.steps.map((s) => stepLabel(s.name).title).join("、")}
+              </span>
+            </div>
+          )
+        if (row.kind === "error")
+          return (
+            <div
+              key={i}
+              data-error
+              className="bg-fail-soft px-4 py-1 font-mono break-words whitespace-pre-wrap text-fail-strong"
+              lang="en"
+              translate="no"
+            >
+              {row.text}
+            </div>
+          )
+        if (row.kind === "note")
+          return (
+            <div key={i} className="flex items-center gap-1 px-4 text-tertiary">
+              {row.running ? <LoadingDots /> : null}
+              {row.text}
+            </div>
+          )
+        return (
+          <div
+            key={i}
+            className={cn(
+              "px-4 font-mono whitespace-pre-wrap text-main",
+              row.failed && "bg-fail-soft/40",
+            )}
+            translate="no"
+          >
+            {row.text}
+          </div>
+        )
+      })}
+    </div>
+  )
+}
+
+function PhaseRowD({ phase, finished, last }: { phase: Phase; finished: boolean; last: boolean }) {
+  const has = phase.steps.length > 0 || phase.lines.length > 0 || !!phase.error
+  const [open, setOpen] = useState(phase.state === "failed" || phase.state === "running")
+  const dim = phase.state === "waiting" || phase.state === "skipped"
+  return (
+    <li className="relative flex min-w-0 gap-3 pb-4 last:pb-0">
+      {last ? null : (
+        <span aria-hidden="true" className="absolute top-6 bottom-1 left-2 border-l border-main" />
+      )}
+      <span className="mt-0.5 flex w-4 shrink-0 justify-center">
+        <PhaseIcon state={phase.state} />
+      </span>
+      <div className="flex min-w-0 flex-1 flex-col gap-2">
+        <button
+          type="button"
+          disabled={!has}
+          onClick={() => setOpen(!open)}
+          className="flex min-w-0 items-baseline gap-3 text-left disabled:cursor-default"
+        >
+          <span
+            className={cn("shrink-0 text-sm font-medium", dim ? "text-secondary" : "text-main")}
+          >
+            {phase.title}
+          </span>
+          <span
+            className={cn(
+              "min-w-0 truncate text-sm",
+              phase.state === "failed" ? "text-fail-strong" : "text-secondary",
+            )}
+          >
+            {phase.summary}
+          </span>
+          <span className="ml-auto flex shrink-0 items-center gap-1 text-xs text-secondary tabular-nums">
+            {seconds(phase.seconds)}
+            {has ? (
+              open ? (
+                <CaretDownIcon aria-hidden="true" className="size-3" />
+              ) : (
+                <CaretRightIcon aria-hidden="true" className="size-3" />
+              )
+            ) : null}
+          </span>
+        </button>
+        {open && has ? <PhaseLogD phase={phase} finished={finished} /> : null}
+      </div>
+    </li>
+  )
+}
+
+export function VariantD({ project, run, build, newest, rawLog }: RecordProps) {
+  const { steps, phases, finished } = usePhases(project, run, build)
+  const [open, setOpen] = useState(newest && (!finished || run.phase === "Failed"))
+  if (steps.isPending || steps.isError) return <Loading error={steps.error} />
+  return (
+    <div className="mt-2 flex min-w-0 flex-col gap-3">
+      <button type="button" onClick={() => setOpen(!open)} className="min-w-0 text-left">
+        <ProgressD phases={phases} finished={finished} />
+      </button>
+      <Button
+        variant="ghost"
+        size="xs"
+        className="-mt-1 -ml-2 self-start"
+        onClick={() => setOpen(!open)}
+      >
+        {open ? "收起細項" : "展開細項"}
+        {open ? (
+          <CaretDownIcon aria-hidden="true" className="size-3" />
+        ) : (
+          <CaretRightIcon aria-hidden="true" className="size-3" />
+        )}
+      </Button>
+      {open ? (
+        <>
+          <ol className="flex min-w-0 flex-col">
+            {phases.map((p, i) => (
+              <PhaseRowD key={p.key} phase={p} finished={finished} last={i === phases.length - 1} />
+            ))}
+          </ol>
           {rawLog}
         </>
       ) : null}
