@@ -212,6 +212,14 @@ enum EventKind {
 /// Steps, and how many earlier ones they leave out.
 type Steps = (Vec<BuildStep>, u32);
 
+/// What the build container's log tells: its steps, and buildctl's own lines outside any step.
+#[derive(Debug, Default)]
+struct BuildLog {
+    steps: Steps,
+    lines: Vec<String>,
+    omitted_lines: u32,
+}
+
 fn keep_last(lines: &mut Vec<String>, line: String) -> bool {
     let full = lines.len() >= MAX_LINES;
     if full {
@@ -221,14 +229,28 @@ fn keep_last(lines: &mut Vec<String>, line: String) -> bool {
     full
 }
 
-/// The steps the build container's `log` tells, from its last lines or all of them.
-fn from_log(log: &str) -> Steps {
+impl BuildLog {
+    fn note(&mut self, text: Option<String>) {
+        if let Some(text) = text.filter(|t| !t.trim().is_empty())
+            && keep_last(&mut self.lines, text)
+        {
+            self.omitted_lines = self.omitted_lines.saturating_add(1);
+        }
+    }
+}
+
+/// The steps the build container's `log` tells, from its last lines or all of them, and the
+/// lines outside any step: buildctl's `message` events and lines that are not JSON.
+fn from_log(log: &str) -> BuildLog {
     let mut steps: BTreeMap<u32, BuildStep> = BTreeMap::new();
+    let mut out = BuildLog::default();
     for line in log.lines() {
         let Ok(event) = serde_json::from_str::<Event>(line) else {
+            out.note(Some(line.to_owned()));
             continue;
         };
         let Some(vertex) = event.vertex else {
+            out.note(event.text.or(event.message));
             continue;
         };
         let step = steps
@@ -266,7 +288,8 @@ fn from_log(log: &str) -> Steps {
         .keys()
         .next()
         .map_or(0, |first| first.saturating_sub(1));
-    (steps.into_values().collect(), omitted)
+    out.steps = (steps.into_values().collect(), omitted);
+    out
 }
 
 /// Whether `step` is the init container's step `fetch` or `plan`, which a run that stopped there
@@ -548,11 +571,21 @@ impl Facts<'_> {
 pub fn phases(run: &BuildRun, pod: Option<&Pod>, logs: Logs<'_>) -> Vec<BuildPhase> {
     let empty = BuildRunStatus::default();
     let status = run.status.as_ref().unwrap_or(&empty);
-    let (steps, omitted_steps) = logs
-        .build
-        .map(from_log)
+    let BuildLog {
+        steps: logged,
+        lines: build_lines,
+        omitted_lines: build_omitted,
+    } = logs.build.map_or_default(from_log);
+    let (steps, omitted_steps) = Some(logged)
         .filter(|(steps, _)| !steps.is_empty())
         .unwrap_or_else(|| from_status(status));
+    // A failed step's message says what went wrong; else buildctl's own lines are the clue.
+    let step_failed = steps.iter().any(|s| s.state == BuildStepState::Failed);
+    let build_lines = if step_failed {
+        (Vec::new(), 0)
+    } else {
+        (build_lines, build_omitted)
+    };
     let (push, build): (Vec<_>, Vec<_>) = steps.into_iter().partition(|s| pushes(&s.name));
     let facts = Facts {
         status,
@@ -579,7 +612,8 @@ pub fn phases(run: &BuildRun, pod: Option<&Pod>, logs: Logs<'_>) -> Vec<BuildPha
             let (lines, omitted_lines) = match name {
                 PhaseName::Fetch => tail(logs.fetch),
                 PhaseName::Plan => tail(logs.plan),
-                PhaseName::Build | PhaseName::Push => (Vec::new(), 0),
+                PhaseName::Build => build_lines.clone(),
+                PhaseName::Push => (Vec::new(), 0),
             };
             let steps = match name {
                 PhaseName::Build => facts.build.clone(),
@@ -765,6 +799,11 @@ mod tests {
         let build = get(&read, PhaseName::Build);
         assert_eq!(build.seconds, Some(8.5));
         assert_eq!(build.message, None, "the failed step says why");
+        assert_eq!(
+            build.lines,
+            Vec::<String>::new(),
+            "so buildctl's own lines would repeat it"
+        );
         let npm = build
             .steps
             .iter()
@@ -773,6 +812,35 @@ mod tests {
         assert_eq!(npm.name, "[2/3] RUN npm ci");
         assert_eq!(npm.lines, ["npm error ERESOLVE"]);
         assert_eq!(npm.message.as_deref(), Some("exit code: 1"));
+    }
+
+    #[test]
+    fn a_build_that_failed_outside_any_step_keeps_buildctls_lines() {
+        let run = run(&json!({"phase": "Failed", "reason": "BuildFailed",
+            "phaseDurations": {"fetch": "2.0s", "plan": "1.0s", "build": "0.5s"}}));
+        let build_log = [
+            json!({"event": "message", "text": "error: listing workers: connection refused"})
+                .to_string(),
+            "buildctl: exit status 1".to_owned(),
+        ]
+        .join("\n");
+        let read = phases(
+            &run,
+            None,
+            Logs {
+                build: Some(&build_log),
+                ..Logs::default()
+            },
+        );
+        let build = get(&read, PhaseName::Build);
+        assert_eq!(build.state, PhaseState::Failed);
+        assert_eq!(
+            build.lines,
+            [
+                "error: listing workers: connection refused",
+                "buildctl: exit status 1"
+            ]
+        );
     }
 
     #[test]
@@ -826,7 +894,10 @@ mod tests {
 
     #[test]
     fn the_tail_of_a_log_counts_the_steps_before_it() {
-        let (steps, omitted) = from_log(
+        let BuildLog {
+            steps: (steps, omitted),
+            ..
+        } = from_log(
             &json!({"vertex": 7, "name": "[7/9] RUN make", "event": "log", "text": "cc"})
                 .to_string(),
         );
@@ -839,7 +910,9 @@ mod tests {
         let events: Vec<Value> = (0..=MAX_LINES)
             .map(|i| json!({"vertex": 1, "name": "RUN x", "event": "log", "text": i.to_string()}))
             .collect();
-        let (steps, _) = from_log(&log(&events));
+        let BuildLog {
+            steps: (steps, _), ..
+        } = from_log(&log(&events));
         assert_eq!(steps[0].lines.first().map(String::as_str), Some("1"));
         assert_eq!(steps[0].omitted_lines, 1);
     }

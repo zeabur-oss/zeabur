@@ -476,9 +476,10 @@ export function RunPhases({
     enabled: open,
     refetchInterval: finished ? false : 3_000,
   })
+  // Closed details stop polling, so the list's summary is the newer one then.
   return (
     <div className="mt-2 flex min-w-0 flex-col gap-3">
-      <Progress phases={detail.data?.phases ?? run.phases} run={run} />
+      <Progress phases={open ? (detail.data?.phases ?? run.phases) : run.phases} run={run} />
       <Button
         variant="ghost"
         size="xs"
