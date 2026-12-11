@@ -369,14 +369,14 @@ test("project-new-review", async ({ page, shot }) => {
 // (variables.mdx).
 test("project-details", async ({ page, shot }) => {
   await page.goto("/projects/shop/settings", { waitUntil: "networkidle" })
-  const details = "#namespace section:has(> form)"
+  const details = "#project form"
   await expect(page.locator(details)).toBeVisible()
   await shot({ clip: details })
 })
 test("project-network", async ({ page, shot }) => {
   await page.goto("/projects/shop/settings", { waitUntil: "networkidle" })
-  await expect(page.locator("#network")).toBeVisible()
-  await shot({ clip: "#network" })
+  await expect(page.locator("#connections")).toBeVisible()
+  await shot({ clip: "#connections" })
 })
 test("shared-variables-use", async ({ page, shot }) => {
   await page.goto("/projects/shop/services/Deployment/web?tab=variables", {
