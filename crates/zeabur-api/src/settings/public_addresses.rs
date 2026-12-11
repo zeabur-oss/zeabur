@@ -18,7 +18,6 @@ use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use zeabur_core::problem::{Kind, Problem, Status};
 use zeabur_kube::Cluster;
-use zeabur_model::kernel::dns::is_hostname;
 use zeabur_model::{AccessReview, DnsRecord, ObjectReference};
 
 use super::{CONFIG_MAP, PUBLIC_ADDRESSES_KEY, Settings, can_change, read_stored, write_key};
@@ -51,7 +50,7 @@ pub struct PublicAddresses {
 }
 
 impl PublicAddresses {
-    fn is_empty(&self) -> bool {
+    const fn is_empty(&self) -> bool {
         self.records.is_empty() && self.api_server.is_none()
     }
 }
@@ -77,11 +76,10 @@ pub fn parse_record(record: &DnsRecord) -> Result<DnsRecord, String> {
             "Give the {kind} record a value of at most {VALUE_MAX} characters on one line."
         ));
     }
-    let host = value.trim_end_matches('.').to_ascii_lowercase();
     let valid = match kind.as_str() {
         "A" => value.parse::<Ipv4Addr>().is_ok(),
         "AAAA" => value.parse::<Ipv6Addr>().is_ok(),
-        "CNAME" => host.contains('.') && is_hostname(&host),
+        "CNAME" => DnsRecord::new(&kind, value).host().is_some(),
         _ => true,
     };
     if !valid {
@@ -110,7 +108,7 @@ pub fn parse_api_server(text: &str) -> Result<String, String> {
             "Give an address of at most {API_SERVER_MAX} characters."
         ));
     }
-    let url = url::Url::parse(text).map_err(|_| wrong())?;
+    let url = url::Url::parse(text).map_err(|_not_a_url| wrong())?;
     if url.scheme() != "https"
         || url.host_str().is_none_or(str::is_empty)
         || !url.username().is_empty()
