@@ -27,7 +27,7 @@
 - **由你维护**：升级 Zeabur 开源版、备份数据和维护服务器，都由你或你的团队负责。
 - **运行在 Kubernetes 上**：Kubernetes 是在一台或多台服务器上运行容器的开源系统，Zeabur 开源版就装在它上面。全新的服务器先用 [Zeatend](https://oss.zeabur.com/zh-CN/docs/zeabur/install/one-command/) 装好 Kubernetes。
 
-[从 Zeabur 过来](https://oss.zeabur.com/zh-CN/docs/zeabur/get-started/from-zeabur-com/)列出这些功能在文档的哪一页，以及从哪里开始。文档的每一步都附有截图。
+[从 Zeabur 迁移到自己的服务器](https://oss.zeabur.com/zh-CN/docs/zeabur/get-started/from-zeabur-com/)列出这些功能在文档的哪一页，以及从哪里开始。文档的每一步都附有截图。
 
 ## 能帮你做什么
 
@@ -55,7 +55,7 @@
 - 想让 Claude Code 或 Codex 代劳：[交给 Agent 安装或迁移](https://oss.zeabur.com/zh-CN/docs/zeabur/install/agent/)
 - 有一台全新的 Linux 服务器：[用 Zeatend 安装](https://oss.zeabur.com/zh-CN/docs/zeabur/install/one-command/)
 - 已经在运行 Kubernetes 集群：[将 Zeabur 开源版安装到已有集群](https://oss.zeabur.com/zh-CN/docs/zeabur/install/existing-cluster/)
-- 正在用 Zeabur，想把服务迁移过来：[从 Zeabur 过来](https://oss.zeabur.com/zh-CN/docs/zeabur/get-started/from-zeabur-com/)
+- 正在用 Zeabur，想把服务迁移过来：[从 Zeabur 迁移到自己的服务器](https://oss.zeabur.com/zh-CN/docs/zeabur/get-started/from-zeabur-com/)
 
 只想在自己的电脑上看看集群？`zeaburctl ui` 会用你的 kubeconfig（`kubectl` 连接集群用的配置文件）在浏览器里打开 Zeabur 开源版，见 [zeaburctl](https://oss.zeabur.com/zh-CN/docs/zeabur/reference/zeaburctl/)。
 

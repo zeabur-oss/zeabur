@@ -1,6 +1,6 @@
 ---
-title: 从 Zeabur 过来
-description: 哪些用起来和 Zeabur 一样，哪些不一样，以及怎么自己或交给 Coding Agent 把服务迁过来。
+title: 从 Zeabur 迁移到自己的服务器
+description: Zeabur 在 2026 年 12 月 31 日停止运营，Zeabur 开源版是用起来一样的替代方案。哪些一样、哪些不一样，以及怎么自己或交给 Coding Agent 把服务迁过来。
 ---
 
 用过 Zeabur，现在想把服务放到自己的服务器上？Zeabur 会在 2026 年 12 月 31 日停止运行。读完这一页，你会知道 Zeabur 开源版哪些用起来和 Zeabur 一样，哪些需要自己负责，以及怎么把服务迁过来。
@@ -134,7 +134,7 @@ Coding Agent 会按下面的步骤做，你也可以自己按着做。自己迁�
 
 - Linux，有 systemd，x86-64 或 ARM64。
 - 有公网 IP，端口 80 和 443 对互联网开放，Let's Encrypt 会从 80 端口连进来验证。
-- 内存要满足服务在 Zeabur 上的用量，另外 K3s 约需 1900 MiB，也要给 Zeabur 开源版和组件留出余量。磁盘至少空出 30 GiB，再加上要迁移的数据大小，并留些余量。
+- 内存要满足服务在 Zeabur 上的用量，再给 K3s、Zeabur 开源版和组件留出余量。整台至少 2 GiB，要从 Git 构建至少 4 GiB，见[用 Zeatend 安装](../install/one-command.mdx)的“开始之前”。磁盘至少空出 30 GiB，再加上要迁移的数据大小，并留些余量。
 
 只通过服务商自己的 MCP 服务器或 CLI 创建服务器，例如 Hetzner（`hcloud`）、DigitalOcean（`doctl`）、Vultr（`vultr-cli`）、阿里云（`aliyun`）、腾讯云（`tccli`）、Linode（`linode-cli`）、AWS（`aws`）或 Google Cloud（`gcloud`）。账号和付款方式由用户在服务商自己的网站设置。创建服务器就会开始计费，所以先写明套餐、地区和每月价格，等用户同意。
 
