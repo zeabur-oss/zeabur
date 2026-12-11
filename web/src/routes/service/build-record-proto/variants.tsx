@@ -719,7 +719,6 @@ type RowD =
 function rowsD(phase: Phase, finished: boolean): RowD[] {
   const rows: RowD[] = []
   for (const text of phase.lines) rows.push({ kind: "line", text })
-  if (phase.error) rows.push({ kind: "error", text: phase.error })
   for (const entry of foldCached(phase.steps)) {
     if ("cached" in entry && Array.isArray(entry.cached)) {
       rows.push({ kind: "cached", steps: entry.cached })
@@ -747,89 +746,101 @@ function PhaseLogD({ phase, finished }: { phase: Phase; finished: boolean }) {
     if (target) el.scrollTop = target.offsetTop - el.clientHeight / 2
     else if (!finished) el.scrollTop = el.scrollHeight
   }, [rows.length, finished])
-  if (rows.length === 0) return <p className="text-sm text-secondary">這個階段沒有輸出。</p>
+  const error = phase.error ? (
+    <p className="text-sm break-words text-fail-strong" lang="en" translate="no">
+      {phase.error}
+    </p>
+  ) : null
+  if (rows.length === 0)
+    return error ?? <p className="text-sm text-secondary">這個階段沒有輸出。</p>
   return (
-    <div
-      ref={frame}
-      className="max-h-120 min-w-0 overflow-auto rounded-xl border border-main bg-card py-1 text-xs leading-5"
-    >
-      {rows.map((row, i) => {
-        if (row.kind === "step") {
-          const label = stepLabel(row.step.name)
-          const failed = row.step.state === "failed"
-          return (
-            <div
-              key={i}
-              className="flex min-w-0 items-center gap-2 border-t border-main px-4 pt-2 pb-1 first:border-t-0"
-            >
-              <PhaseIcon
-                state={
-                  failed
-                    ? "failed"
-                    : row.step.state === "running" && !finished
-                      ? "running"
-                      : row.step.state === "succeeded"
-                        ? "done"
-                        : "waiting"
-                }
-                className="size-3.5"
-              />
-              <span className={cn("truncate text-sm", failed ? "text-fail-strong" : "text-main")}>
-                {label.title}
-              </span>
-              {label.detail ? (
-                <span className="hidden truncate font-mono text-tertiary sm:inline" translate="no">
-                  {label.detail}
+    <div className="flex min-w-0 flex-col gap-2">
+      {error}
+      <div
+        ref={frame}
+        className="max-h-120 min-w-0 overflow-auto rounded-xl border border-main bg-card text-xs leading-5"
+      >
+        {rows.map((row, i) => {
+          if (row.kind === "step") {
+            const label = stepLabel(row.step.name)
+            const failed = row.step.state === "failed"
+            return (
+              <div
+                key={i}
+                className="flex min-w-0 items-center gap-2 border-t border-main px-4 pt-2 pb-1 first:border-t-0"
+              >
+                <PhaseIcon
+                  state={
+                    failed
+                      ? "failed"
+                      : row.step.state === "running" && !finished
+                        ? "running"
+                        : row.step.state === "succeeded"
+                          ? "done"
+                          : "waiting"
+                  }
+                  className="size-3.5"
+                />
+                <span className={cn("truncate text-sm", failed ? "text-fail-strong" : "text-main")}>
+                  {label.title}
                 </span>
-              ) : null}
-              <span className="ml-auto shrink-0 text-secondary tabular-nums">
-                {stepFact(row.step, finished)}
-              </span>
-            </div>
-          )
-        }
-        if (row.kind === "cached")
-          return (
-            <div key={i} className="flex min-w-0 items-center gap-2 px-4 py-1.5 text-tertiary">
-              <MinusCircleIcon aria-hidden="true" className="size-3.5" />
-              {row.steps.length} 個步驟沿用上次的結果：
-              <span className="truncate">
-                {row.steps.map((s) => stepLabel(s.name).title).join("、")}
-              </span>
-            </div>
-          )
-        if (row.kind === "error")
+                {label.detail ? (
+                  <span
+                    className="hidden truncate font-mono text-tertiary sm:inline"
+                    translate="no"
+                  >
+                    {label.detail}
+                  </span>
+                ) : null}
+                <span className="ml-auto shrink-0 text-secondary tabular-nums">
+                  {stepFact(row.step, finished)}
+                </span>
+              </div>
+            )
+          }
+          if (row.kind === "cached")
+            return (
+              <div key={i} className="flex min-w-0 items-center gap-2 px-4 py-1.5 text-tertiary">
+                <MinusCircleIcon aria-hidden="true" className="size-3.5" />
+                {row.steps.length} 個步驟沿用上次的結果：
+                <span className="truncate">
+                  {row.steps.map((s) => stepLabel(s.name).title).join("、")}
+                </span>
+              </div>
+            )
+          if (row.kind === "error")
+            return (
+              <div
+                key={i}
+                data-error
+                className="bg-fail-soft px-4 py-2 text-sm break-words text-fail-strong"
+                lang="en"
+                translate="no"
+              >
+                {row.text}
+              </div>
+            )
+          if (row.kind === "note")
+            return (
+              <div key={i} className="flex items-center gap-1 px-4 text-tertiary">
+                {row.running ? <LoadingDots /> : null}
+                {row.text}
+              </div>
+            )
           return (
             <div
               key={i}
-              data-error
-              className="bg-fail-soft px-4 py-1 font-mono break-words whitespace-pre-wrap text-fail-strong"
-              lang="en"
+              className={cn(
+                "px-4 font-mono whitespace-pre-wrap text-main last:pb-2",
+                row.failed && "bg-fail-soft/40",
+              )}
               translate="no"
             >
               {row.text}
             </div>
           )
-        if (row.kind === "note")
-          return (
-            <div key={i} className="flex items-center gap-1 px-4 text-tertiary">
-              {row.running ? <LoadingDots /> : null}
-              {row.text}
-            </div>
-          )
-        return (
-          <div
-            key={i}
-            className={cn(
-              "px-4 font-mono whitespace-pre-wrap text-main",
-              row.failed && "bg-fail-soft/40",
-            )}
-            translate="no"
-          >
-            {row.text}
-          </div>
-        )
-      })}
+        })}
+      </div>
     </div>
   )
 }
