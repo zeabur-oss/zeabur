@@ -28,7 +28,7 @@
 use std::collections::BTreeMap;
 
 use serde_json::{Value, json};
-use zeabur_catalog::{Catalog, Template};
+use zeabur_catalog::Catalog;
 use zeabur_core::message::Message;
 use zeabur_core::problem::{Kind, Problem};
 use zeabur_kube::k8s_openapi::Resource as _;
@@ -69,7 +69,7 @@ pub(super) async fn compute(
     let template = catalog
         .template(&upgrade.template)
         .map_err(|e| templates::problem(&e, 0, &upgrade.template))?;
-    let (objects, annotations) = templates::render(
+    let (rendered, annotations) = templates::render(
         catalog,
         &template,
         project,
@@ -85,7 +85,7 @@ pub(super) async fn compute(
             template: upgrade.template.clone(),
             architectures: template.architectures.clone(),
             selected: zeabur_catalog_engine::install::selects_architecture(&Value::Array(
-                objects.clone(),
+                rendered.objects.clone(),
             )),
         };
         templates::place(&[placement], &super::node_architectures(cluster).await)?
@@ -98,15 +98,15 @@ pub(super) async fn compute(
         .map(served_kind)
         .collect();
     let mut planned = Vec::new();
-    for (name, keys) in template.generated_inputs() {
+    for (name, keys) in &rendered.secrets {
         let target = target_of(&served, project, "v1", Secret::KIND, name)?;
         let found = read(cluster, &target).await?;
         let missing: BTreeMap<String, Random> = keys
-            .into_iter()
+            .iter()
             .filter(|(key, _)| !holds_key(found.as_ref(), key))
-            .map(|(key, how)| (key.to_owned(), random(how)))
+            .map(|(key, how)| (key.clone(), random(*how)))
             .collect();
-        let body = generated_secret(&template, &annotations, project, name, &missing);
+        let body = generated_secret(&rendered.labels, &annotations, project, name, &missing);
         let fills = if missing.is_empty() {
             Vec::new()
         } else {
@@ -114,7 +114,7 @@ pub(super) async fn compute(
         };
         planned.push(generated_write(target, found, body, fills));
     }
-    for body in objects {
+    for body in rendered.objects {
         let target = target_of(
             &served,
             project,
@@ -259,7 +259,7 @@ fn generated_write(
 /// The body of a generated Secret: its labels and annotations, and a stand-in for each key of
 /// `missing`, which the apply fills in.
 fn generated_secret(
-    template: &Template,
+    labels: &BTreeMap<String, String>,
     annotations: &BTreeMap<String, String>,
     project: &str,
     name: &str,
@@ -268,7 +268,7 @@ fn generated_secret(
     let mut body = json!({
         "apiVersion": "v1",
         "kind": Secret::KIND,
-        "metadata": {"name": name, "namespace": project, "labels": template.labels},
+        "metadata": {"name": name, "namespace": project, "labels": labels},
         "type": "Opaque",
     });
     zeabur_catalog::templates::annotate(&mut body, annotations);

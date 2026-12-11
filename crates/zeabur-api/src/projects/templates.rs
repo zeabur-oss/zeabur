@@ -19,7 +19,7 @@ use zeabur_catalog::templates::{
     CLUSTER_ISSUER_INPUT, DOMAIN_INPUT, INPUTS_ANNOTATION, REVISION_ANNOTATION, TEMPLATE_LABEL,
     annotate,
 };
-use zeabur_catalog::{Catalog, Encoding, RenderError, RenderOptions, Template};
+use zeabur_catalog::{Catalog, Encoding, RenderError, RenderOptions, Rendered, Template};
 use zeabur_core::problem::{Kind, Problem, ProblemAt};
 use zeabur_kube::k8s_openapi::api::core::v1::{ConfigMap, Secret};
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
@@ -120,7 +120,7 @@ pub(crate) fn open(
             let offered = catalog
                 .template(&template.template)
                 .map_err(|e| problem(&e, index, &template.template))?;
-            let (objects, annotations) = render(
+            let (rendered, annotations) = render(
                 catalog,
                 &offered,
                 namespace,
@@ -129,7 +129,8 @@ pub(crate) fn open(
                 &template.inputs,
             )
             .map_err(|e| problem(&e, index, &template.template))?;
-            changes.extend(generated_secrets(&offered, &annotations)?);
+            changes.extend(generated_secrets(&rendered, &annotations)?);
+            let objects = rendered.objects;
             if !offered.architectures.is_empty() {
                 placements.push(Placement {
                     template: template.template.clone(),
@@ -152,7 +153,8 @@ pub(crate) fn open(
                         inputs: &inputs,
                     },
                 )
-                .map_err(failed)?;
+                .map_err(failed)?
+                .objects;
             for object in &mut objects {
                 write_pages(object, pages);
             }
@@ -207,20 +209,20 @@ pub(crate) fn check_forms(catalog: &Catalog, request: &PlanRequest) -> Result<()
     Ok(())
 }
 
-/// A create of a Secret for each name the generated inputs of `template` share, with the
-/// template's labels and the install's `annotations`. The apply makes the values.
+/// A create of a Secret for each name the generated inputs of `rendered` share, with the
+/// install's labels and `annotations`. The apply makes the values.
 fn generated_secrets(
-    template: &Template,
+    rendered: &Rendered,
     annotations: &BTreeMap<String, String>,
 ) -> Result<Vec<Change>, ApiError> {
-    template
-        .generated_inputs()
-        .into_iter()
+    rendered
+        .secrets
+        .iter()
         .map(|(name, keys)| {
             let secret = Secret {
                 metadata: ObjectMeta {
-                    name: Some(name.to_owned()),
-                    labels: Some(template.labels.clone()),
+                    name: Some(name.clone()),
+                    labels: Some(rendered.labels.clone()),
                     annotations: Some(annotations.clone()),
                     ..ObjectMeta::default()
                 },
@@ -234,7 +236,7 @@ fn generated_secrets(
                 ))
             })?;
             let generate = keys
-                .into_iter()
+                .iter()
                 .map(|(key, how)| {
                     let encoding = match how.encoding {
                         Encoding::Base64url => RandomEncoding::Base64url,
@@ -244,7 +246,7 @@ fn generated_secrets(
                         bytes: how.bytes,
                         encoding,
                     };
-                    (key.to_owned(), random)
+                    (key.clone(), random)
                 })
                 .collect();
             Ok(Change::Create {
@@ -267,12 +269,8 @@ fn at(change: usize, problem: Problem) -> ApiError {
     })
 }
 
-/// The objects of `template` for [`given`] inputs, each with the install's annotations, and those
-/// annotations. The catalog renders any kind, so its objects stay raw `Value`s.
-#[expect(
-    clippy::disallowed_types,
-    reason = "templates render objects of any kind"
-)]
+/// What `template` renders for [`given`] inputs, each object with the install's annotations, and
+/// those annotations.
 pub(crate) fn render(
     catalog: &Catalog,
     template: &Template,
@@ -280,9 +278,9 @@ pub(crate) fn render(
     cluster_issuer: Option<&str>,
     domain: Option<&str>,
     inputs: &BTreeMap<String, String>,
-) -> Result<(Vec<Value>, BTreeMap<String, String>), RenderError> {
+) -> Result<(Rendered, BTreeMap<String, String>), RenderError> {
     let inputs = given(template, cluster_issuer, domain, inputs);
-    let mut objects = catalog.render(
+    let mut rendered = catalog.render(
         &template.id,
         &RenderOptions {
             namespace,
@@ -290,10 +288,10 @@ pub(crate) fn render(
         },
     )?;
     let annotations = template.annotations(&inputs);
-    for object in &mut objects {
+    for object in &mut rendered.objects {
         annotate(object, &annotations);
     }
-    Ok((objects, annotations))
+    Ok((rendered, annotations))
 }
 
 /// `inputs` with `domain` and Zeabur's `cluster_issuer` as the inputs of those names, when
