@@ -12646,11 +12646,22 @@ export type TemplateInput = {
   locales?: TemplateInputLocales
   /** Its name (`adminEmail`). */
   name: string
+  /**
+   * The value is the name of a Secret in the project that the objects read: a patch replaces
+   * a `secretKeyRef` name or a secret volume's `secretName` with it. A form offers the
+   * project's Secrets that hold its `secretKeys`, or makes a new one.
+   */
+  namesSecret?: boolean
   /** A deploy must give it. */
   required: boolean
   /** What a value is. */
   schema: InputSchema
   secret?: SecretKey | null
+  /**
+   * For an input that names a Secret: the keys the objects read from it, sorted. Empty when
+   * they read the whole Secret, as a volume without `items` does.
+   */
+  secretKeys?: string[]
 }
 
 /**

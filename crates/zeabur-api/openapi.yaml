@@ -23444,6 +23444,12 @@ components:
         name:
           type: string
           description: Its name (`adminEmail`).
+        namesSecret:
+          type: boolean
+          description: |-
+            The value is the name of a Secret in the project that the objects read: a patch replaces
+            a `secretKeyRef` name or a secret volume's `secretName` with it. A form offers the
+            project's Secrets that hold its `secretKeys`, or makes a new one.
         required:
           type: boolean
           description: A deploy must give it.
@@ -23455,6 +23461,13 @@ components:
           - $ref: "#/components/schemas/SecretKey"
             description: The Secret key that holds a generated value.
           - type: "null"
+        secretKeys:
+          type: array
+          items:
+            type: string
+          description: |-
+            For an input that names a Secret: the keys the objects read from it, sorted. Empty when
+            they read the whole Secret, as a volume without `items` does.
     TemplateList:
       type: object
       description: The templates Zeabur offers.
