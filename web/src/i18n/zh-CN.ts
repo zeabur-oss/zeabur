@@ -857,7 +857,7 @@ export const zhCN: Messages = {
   "builds.summary.pushWaits": "构建完成后推送到镜像仓库",
   "builds.stepName.from": "基础镜像",
   "builds.stepName.copy": "复制文件",
-  "builds.stepName.workdir": "切换工作目录",
+  "builds.stepName.workdir": "设置工作目录",
   "builds.stepName.metadata": "查询基础镜像",
   "builds.stepName.dockerfile": "读取 Dockerfile",
   "builds.stepName.context": "将代码发送给构建器",

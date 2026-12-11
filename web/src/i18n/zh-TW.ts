@@ -860,7 +860,7 @@ export const zhTW: Messages = {
   "builds.summary.pushWaits": "建置完成後推送到映像檔倉庫",
   "builds.stepName.from": "基礎映像檔",
   "builds.stepName.copy": "複製檔案",
-  "builds.stepName.workdir": "切換工作目錄",
+  "builds.stepName.workdir": "設定工作目錄",
   "builds.stepName.metadata": "查詢基礎映像檔",
   "builds.stepName.dockerfile": "讀取 Dockerfile",
   "builds.stepName.context": "傳送程式碼給建置器",
