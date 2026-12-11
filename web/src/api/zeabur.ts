@@ -12331,6 +12331,24 @@ export type SecretKey = {
 }
 
 /**
+ * The keys of one Secret, without its values.
+ */
+export type SecretKeys = {
+  /** The keys of its `data` and `stringData`, sorted. */
+  keys: string[]
+  /** The Secret's name. */
+  name: string
+}
+
+/**
+ * The Secrets of a project by name and keys, never their values.
+ */
+export type SecretKeysList = {
+  /** Sorted by name. Helm release Secrets and service account tokens are left out. */
+  items: SecretKeys[]
+}
+
+/**
  * A control frame to the browser.
  */
 export type ServerFrame =
@@ -16651,6 +16669,25 @@ export const getProjectRecommendations = async (
   options?: Parameters<typeof zeaburFetch>[1],
 ): Promise<ProjectRecommendations> => {
   return zeaburFetch<ProjectRecommendations>(getGetProjectRecommendationsUrl(project), {
+    ...options,
+    method: "GET",
+  })
+}
+
+export const getListSecretKeysUrl = (project: ProjectName) => {
+  return `/api/v1/projects/${encodeURIComponent(String(project))}/secrets`
+}
+
+/**
+ * @summary The Secrets of a project by name and key names, sorted, as the person lists them. The values
+are dropped as soon as the list is read and never leave the server. Helm release Secrets and
+service account tokens are left out: no form offers them.
+ */
+export const listSecretKeys = async (
+  project: ProjectName,
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<SecretKeysList> => {
+  return zeaburFetch<SecretKeysList>(getListSecretKeysUrl(project), {
     ...options,
     method: "GET",
   })

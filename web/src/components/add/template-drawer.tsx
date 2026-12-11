@@ -1,4 +1,4 @@
-import { useQueries, useQuery } from "@tanstack/react-query"
+import { useQuery } from "@tanstack/react-query"
 import { useId, useState, type ReactNode } from "react"
 import ArrowLeftIcon from "~icons/ph/arrow-left"
 import ArrowSquareOutIcon from "~icons/ph/arrow-square-out"
@@ -8,7 +8,6 @@ import * as zeabur from "@/api/zeabur"
 import {
   clusterQuery,
   deployedTemplatesQuery,
-  projectQuery,
   templateReadmeQuery,
   templatesQuery,
 } from "@/api/queries"
@@ -636,34 +635,15 @@ type InputProblem = ReturnType<typeof newSecretProblem>
 
 const NEW = "\u0000new"
 
-/** The project's Secrets, with their keys, when the template has an input that names one. Only
- * the keys of a Secret are kept: its values are dropped as soon as they are read. */
-function useProjectSecrets(project: string, template: AppTemplate): ProjectSecret[] {
-  const wanted = template.inputs.filter((i) => i.namesSecret)
-  const fewest = Math.min(...wanted.map((i) => i.secretKeys?.length ?? 0))
-  const resources = useQuery({ ...projectQuery(project), enabled: wanted.length > 0 }).data
-    ?.resources
-  const names = (resources ?? [])
-    .filter(
-      (r) =>
-        r.kind === "Secret" &&
-        !r.name.startsWith("sh.helm.release.") &&
-        (r.keyCount ?? fewest) >= fewest,
-    )
-    .map((r) => r.name)
-    .sort()
-  const keys = useQueries({
-    queries: names.map((name) => ({
-      queryKey: ["secret-keys", project, name],
-      queryFn: async () =>
-        Object.keys((await zeabur.revealSecret(project, name, { cache: "no-store" })).values),
-      gcTime: 0,
-      staleTime: 0,
-      retry: false,
-    })),
+/** The project's Secrets by name and keys, when the template has an input that names one. The
+ * list never holds a value. */
+function useProjectSecrets(project: string, template: AppTemplate): readonly ProjectSecret[] {
+  const query = useQuery({
+    queryKey: ["project", project, "secret-keys"],
+    queryFn: async ({ signal }) => await zeabur.listSecretKeys(project, { signal }),
+    enabled: template.inputs.some((i) => i.namesSecret),
   })
-  const all = (resources ?? []).filter((r) => r.kind === "Secret").map((r) => r.name)
-  return all.map((name) => ({ name, keys: keys[names.indexOf(name)]?.data }))
+  return query.data?.items ?? []
 }
 
 /** An input that names a Secret: the project's Secrets that hold its keys, or a new one. */

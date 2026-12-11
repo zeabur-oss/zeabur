@@ -245,7 +245,6 @@ describe("app templates", () => {
     const secrets = [
       { name: "s3", keys: ["access-key", "region", "secret-key"] },
       { name: "half", keys: ["access-key"] },
-      { name: "unread" },
     ]
     expect(heldSecrets(storage, secrets)).toEqual(["s3"])
   })

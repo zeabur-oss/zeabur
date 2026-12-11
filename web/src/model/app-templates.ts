@@ -73,8 +73,8 @@ export const startValues = (template: AppTemplate) =>
     ]),
   )
 
-/** A Secret of the project: its name, and its keys once read. */
-export type ProjectSecret = { name: string; keys?: readonly string[] }
+/** A Secret of the project: its name and keys, never its values. */
+export type ProjectSecret = Schemas.SecretKeys
 
 /** The values of the new Secrets the form makes, by key, by the input that names each. */
 export type NewSecrets = Record<string, Record<string, string>>
@@ -104,13 +104,10 @@ export function suggestedSecretName(template: AppTemplate, input: TemplateInput)
     .replace(/-$/, "")
 }
 
-/** The Secrets of the project `input` can name: those that hold each of its keys. A Secret whose
- * keys are not read yet is left out. */
+/** The Secrets of the project `input` can name: those that hold each of its keys. */
 export const heldSecrets = (input: TemplateInput, secrets: readonly ProjectSecret[]) =>
   secrets
-    .filter(
-      (s) => s.keys !== undefined && (input.secretKeys ?? []).every((k) => s.keys?.includes(k)),
-    )
+    .filter((s) => (input.secretKeys ?? []).every((k) => s.keys.includes(k)))
     .map((s) => s.name)
 
 /** The input's label and description in `locale`, else in English. */
