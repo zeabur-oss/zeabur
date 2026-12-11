@@ -55,6 +55,7 @@ fn input<'a>(
         certificates,
         challenges: &[],
         resolved,
+        public_records: &[],
         services_readable: true,
         secrets_readable: true,
     }
@@ -309,7 +310,7 @@ fn a_domain_says_where_its_dns_should_point_and_whether_it_does() {
         domain_of(&trace(&input, service)).clone()
     };
     let here = check(Some(Resolved::Addresses(vec!["203.0.113.10".to_owned()])));
-    assert_eq!(here.target, ["203.0.113.10"]);
+    assert_eq!(here.records, [DnsRecord::new("A", "203.0.113.10")]);
     assert_eq!(here.dns, DnsState::PointsHere);
     let elsewhere = check(Some(Resolved::Addresses(vec!["198.51.100.7".to_owned()])));
     assert_eq!(elsewhere.dns, DnsState::Elsewhere);
@@ -348,9 +349,45 @@ fn a_new_ingress_without_status_borrows_the_address_of_one_of_its_class() {
         ["lb.example.net", "shop.example.test"]
     );
     let domain = domain_of(&trace(&input, service)).clone();
-    assert_eq!(domain.target, ["lb.example.net"]);
+    assert_eq!(domain.records, [DnsRecord::new("CNAME", "lb.example.net")]);
     assert_eq!(domain.dns, DnsState::PointsHere);
-    assert_eq!(ingress_addresses(&snapshot), ["lb.example.net"]);
+    assert_eq!(
+        ingress_records(&snapshot, &[]),
+        [DnsRecord::new("CNAME", "lb.example.net")]
+    );
+}
+
+#[test]
+fn records_the_admin_set_replace_the_ingress_status_and_their_host_names_are_looked_up() {
+    let snapshot = with_status(snapshot(), &json!({"ip": "10.0.0.5"}));
+    let project = zeabur_graph::project(&snapshot);
+    let service = &project.services[0];
+    let public = [
+        DnsRecord::new("A", "203.0.113.10"),
+        DnsRecord::new("ALIAS", "edge.example.net"),
+    ];
+    let check = |answer: &str| {
+        let resolved = BTreeMap::from([
+            (
+                "shop.example.test".to_owned(),
+                Resolved::Addresses(vec![answer.to_owned()]),
+            ),
+            (
+                "edge.example.net".to_owned(),
+                Resolved::Addresses(vec!["198.51.100.7".to_owned()]),
+            ),
+        ]);
+        let mut input = input(&snapshot, &[], Certificates::NotInstalled, &resolved);
+        input.public_records = &public;
+        assert!(names_to_resolve(&input, service).contains(&"edge.example.net".to_owned()));
+        domain_of(&trace(&input, service)).clone()
+    };
+    let by_value = check("203.0.113.10");
+    assert_eq!(by_value.records, public);
+    assert_eq!(by_value.dns, DnsState::PointsHere);
+    assert_eq!(check("198.51.100.7").dns, DnsState::PointsHere);
+    assert_eq!(check("10.0.0.5").dns, DnsState::Elsewhere);
+    assert_eq!(ingress_records(&snapshot, &public), public);
 }
 
 #[test]

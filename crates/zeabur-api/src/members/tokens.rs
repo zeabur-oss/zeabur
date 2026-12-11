@@ -58,8 +58,9 @@ pub struct IssuedTokenView {
     pub ca: Option<String>,
     /// Whether the expiry was recorded on the ServiceAccount for the token list.
     pub recorded: bool,
-    /// A kubeconfig that uses the token. `server` is empty: Zeabur knows kube-apiserver only by
-    /// its in-cluster address, so the person fills in the one they reach it on.
+    /// A kubeconfig that uses the token. `server` is kube-apiserver's address the cluster's admin
+    /// set; else empty, since Zeabur knows kube-apiserver only by its in-cluster address, and the
+    /// person fills in the one they reach it on.
     pub kubeconfig: String,
 }
 
@@ -86,6 +87,7 @@ pub(crate) fn kubeconfig(
     token: &str,
     ca: Option<&str>,
     namespace: Option<&str>,
+    server: Option<&str>,
 ) -> Result<String, ApiError> {
     let config = Kubeconfig {
         api_version: Some("v1".to_owned()),
@@ -93,7 +95,7 @@ pub(crate) fn kubeconfig(
         clusters: vec![NamedCluster {
             name: "zeabur".to_owned(),
             cluster: Some(kube::config::Cluster {
-                server: Some(String::new()),
+                server: Some(server.unwrap_or_default().to_owned()),
                 certificate_authority_data: ca.map(|pem| STANDARD.encode(pem)),
                 ..kube::config::Cluster::default()
             }),

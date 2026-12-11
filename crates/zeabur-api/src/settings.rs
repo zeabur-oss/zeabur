@@ -35,9 +35,15 @@
 //!
 //! What the interface calls the cluster (see [`cluster_name`]). The chart's `clusterName`
 //! (`ZEABUR_CLUSTER_NAME`) is the default; a name chosen in the settings replaces it.
+//!
+//! # Public addresses
+//!
+//! The DNS records a domain should have and kube-apiserver's address, where the cluster's own
+//! objects do not say them (see [`public_addresses`]).
 
 pub mod cluster_name;
 pub mod domains;
+pub mod public_addresses;
 pub mod sign_in;
 
 use zeabur_kube::ServicePort;
@@ -53,6 +59,10 @@ pub const CLUSTER_NAME_KEY: &str = "cluster-name";
 
 /// The ConfigMap's key for the domains new URLs are suggested under, one per line.
 pub const DOMAIN_SUFFIXES_KEY: &str = "domain-suffixes";
+
+/// The ConfigMap's key for the addresses people reach the cluster on, as JSON (see
+/// [`public_addresses`]).
+pub const PUBLIC_ADDRESSES_KEY: &str = "public-addresses";
 
 /// Zeabur's settings as the server was started: the defaults, and where people's choices are
 /// kept.

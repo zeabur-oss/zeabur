@@ -98,7 +98,15 @@ mod tests {
 
     /// Plans `change` and applies the plan: the answer of the step that stopped, and the plan.
     async fn change(cluster: &MemoryCluster, change: Value) -> (StatusCode, Value, Value) {
-        let app = TestApi::new(cluster).with_settings(settings()).router();
+        change_in(cluster, settings(), change).await
+    }
+
+    async fn change_in(
+        cluster: &MemoryCluster,
+        settings: Settings,
+        change: Value,
+    ) -> (StatusCode, Value, Value) {
+        let app = TestApi::new(cluster).with_settings(settings).router();
         let (status, plan) = send(&app, "POST", "/api/v1/members/plan", Some(&change)).await;
         if status != StatusCode::OK {
             return (status, plan, Value::Null);
@@ -495,6 +503,39 @@ mod tests {
             item(&tokens(&cluster).await, "ci").unwrap()["expiresAt"],
             "2026-11-06T02:30:00Z"
         );
+    }
+
+    #[tokio::test]
+    async fn the_kubeconfig_of_a_token_has_the_api_server_the_admin_set() {
+        let cluster = signed_in("zeabur:ada");
+        let server = |applied: &Value| {
+            let config: Value =
+                serde_saphyr::from_str(applied["issued"]["kubeconfig"].as_str().unwrap()).unwrap();
+            config["clusters"][0]["cluster"]["server"].clone()
+        };
+        let (status, applied, _) = change(&cluster, create("ci", &json!([]), 3600)).await;
+        assert_eq!(status, StatusCode::OK, "{applied}");
+        assert_eq!(server(&applied), "");
+        cluster.update(|s| {
+            s.dynamic.push(object(json!({
+                "apiVersion": "v1", "kind": "ConfigMap",
+                "metadata": {"name": "zeabur-settings", "namespace": "zeabur", "uid": "uid-s",
+                             "resourceVersion": "1"},
+                "data": {"public-addresses": r#"{"apiServer":"https://k8s.example.com:6443"}"#},
+            })));
+        });
+        let in_cluster = Settings {
+            namespace: Some("zeabur".to_owned()),
+            ..settings()
+        };
+        let (status, applied, _) = change_in(
+            &cluster,
+            in_cluster,
+            json!({"op": "renewToken", "name": "ci", "expirationSeconds": 3600}),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{applied}");
+        assert_eq!(server(&applied), "https://k8s.example.com:6443");
     }
 
     #[tokio::test]

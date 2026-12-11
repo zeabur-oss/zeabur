@@ -31,6 +31,6 @@ pub use rules::{
 };
 pub use trace::{
     Certificate, Certificates, Challenge, Resolved, TraceInput, diagnoses as trace_diagnoses,
-    ingress_addresses, names_to_resolve, trace,
+    ingress_records, names_to_resolve, public_addresses, trace,
 };
 pub use zeabur_model::kernel::names::GatewayRef;

@@ -1166,7 +1166,12 @@ pub(crate) async fn apply(
         used(zeabur_telemetry::Feature::MemberInvited);
     }
     let issued = match requested {
-        Some((name, seconds)) => Some(issue_token(cluster, name, seconds).await?),
+        Some((name, seconds)) => {
+            let server = crate::settings::public_addresses::read(cluster, &state.settings)
+                .await
+                .api_server;
+            Some(issue_token(cluster, name, seconds, server.as_deref()).await?)
+        }
         None => None,
     };
     Ok(Json(MemberApplied { issued }))
@@ -1247,6 +1252,7 @@ async fn issue_token(
     cluster: &dyn Cluster,
     name: &str,
     seconds: i64,
+    server: Option<&str>,
 ) -> Result<IssuedTokenView, ApiError> {
     let namespace = api_token::NAMESPACE;
     api_token_account(cluster, name).await?;
@@ -1279,7 +1285,13 @@ async fn issue_token(
         .and_then(|bindings| tokens::start_namespace(&access::grants_of(&bindings, &holder)));
     let ca = tokens::root_ca(cluster).await;
     Ok(IssuedTokenView {
-        kubeconfig: tokens::kubeconfig(name, &token.token, ca.as_deref(), start.as_deref())?,
+        kubeconfig: tokens::kubeconfig(
+            name,
+            &token.token,
+            ca.as_deref(),
+            start.as_deref(),
+            server,
+        )?,
         ca,
         name: name.to_owned(),
         namespace: namespace.to_owned(),
