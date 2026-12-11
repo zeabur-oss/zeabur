@@ -73,7 +73,12 @@ Coding Agent 会按下面的步骤操作，你也可以自己照着做。自己�
 - **Render 的变量**。Render CLI 没有列出变量的命令。用 Render API 读取：`GET https://api.render.com/v1/services/<service-id>/env-vars`，带上用户的 API 密钥。
 - **Railway 的数据库**。Railway 的备份不能下载，数据库默认也不能从外部访问。问过用户后，在数据库的 **Settings** → **Networking** 开启公网访问，用 `DATABASE_PUBLIC_URL` 运行 `pg_dump`。公网访问的流量会计费，迁完请用户关掉。
 - **Heroku 的 Redis**。Heroku Key-Value Store 没有导出命令。问用户里面是不是只有缓存。只有缓存的话，新的 Redis 不用迁数据；不是的话，告诉用户，一起决定怎么迁。
-- **Fly.io 的 volume**。`fly ssh sftp get` 只能从运行中的机器读文件，而 DNS 还指向 Fly.io 时，运行中的机器会收到请求。最后一次复制 volume 之前先告诉用户，让对方挑流量少的时间，或用应用自己的维护模式。
+- **切换时的磁盘**。最后一次复制磁盘时，应用要已经停止写入，又要还能读到文件：
+  - Render 只有服务在运行时才能读磁盘。有磁盘的 Web 服务，在 **Settings** 开启 **Maintenance Mode**，不要暂停：公网请求会收到 503，服务仍然能用 SSH 连进去。后台服务没有维护模式。
+  - Railway 的文档没写服务缩到 0 个副本后，`railway volume files download` 还能不能用。缩容后先试一下；不能用的话，扩回 1 个副本，按下面的情况处理。
+  - Fly.io 的 `fly ssh sftp get` 只能从运行中的机器读文件，而 DNS 还指向 Fly.io 时，运行中的机器会收到请求。
+
+  平台没有办法读到文件时，最后一次复制之前先告诉用户，让对方挑流量少的时间，或用应用自己的维护模式。
 - **SQLite**。不要复制应用正打开着的 SQLite 文件。用 `sqlite3 app.db .dump > app.sql` 做逻辑复制，再用 `sqlite3 new.db < app.sql` 恢复。
 - **内存**。用镜像创建的服务默认是 Small 规格，内存上限 256 MiB。在原来平台用得比这多的服务，会因 `OOMKilled` 被停掉。按原来套餐的内存留些余量，写进每个服务 YAML 的 `resources.limits.memory`。
 
@@ -172,9 +177,9 @@ sudo k3s kubectl -n shop exec copy-data -- find /data -mindepth 1 -delete
    | 平台 | 停掉服务 |
    | --- | --- |
    | Railway | `railway scale <region>=0 -s <service>` |
-   | Render | 在服务的 **Settings** 暂停服务 |
+   | Render | 在服务的 **Settings** 暂停服务。有磁盘的 Web 服务改为在同一页开启 **Maintenance Mode**，最后一次复制磁盘后再暂停 |
    | Heroku | `heroku ps:scale web=0 -a <app>`，其他 process 也一样 |
-   | Fly.io | 用 `fly machine list -a <app>` 找出机器。每台先用 `fly machine update <machine-id> --autostart=false -a <app>` 关掉自动启动，再 `fly machine stop <machine-id> -a <app>`，否则下一个请求会让它重新启动。再运行一次 `fly machine list`，确认机器都已停止 |
+   | Fly.io | 用 `fly machine list -a <app>` 找出机器。每台先用 `fly machine update <machine-id> --autostart=false -a <app>` 关掉自动启动，再 `fly machine stop <machine-id> -a <app>`，否则下一个请求会让它重新启动。再运行一次 `fly machine list`，确认机器都已停止。有 volume 的应用，留一台机器运行到最后一次复制磁盘，再用同样的方式停掉 |
 
 3. 也停掉 Zeabur 开源版的服务，再导出一次数据、恢复到 Zeabur 开源版（磁盘按第 4 步先清空再复制），然后重新启动服务。
 4. 在 Zeabur 开源版为服务添加自定义域名。

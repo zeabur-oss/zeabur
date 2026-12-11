@@ -73,7 +73,12 @@ Read this page again each time you start work; it changes between versions. Talk
 - **Render variables.** The Render CLI has no command that lists variables. Read them through the Render API, `GET https://api.render.com/v1/services/<service-id>/env-vars`, with the user's API key.
 - **Railway databases.** Railway backups cannot be downloaded, and a database is private by default. After asking the user, turn on public access under the database's **Settings** → **Networking**, and run `pg_dump` against `DATABASE_PUBLIC_URL`. Traffic through public access is billed, so ask the user to turn it off after the move.
 - **Heroku Redis.** Heroku Key-Value Store has no export command. Ask the user whether it holds only a cache. If so, start the new Redis empty; if not, tell the user and decide together how to move it.
-- **Fly.io volumes.** `fly ssh sftp get` reads files only from a running machine, and while DNS points at Fly.io, a running machine takes requests. Tell the user before the final copy of a volume, so they can pick a quiet time or put the app in its own maintenance mode.
+- **Disks at switch-over.** The final copy of a disk needs a way in after the app stops taking writes:
+  - Render reads a disk only while the service runs. For a web service with a disk, turn on **Maintenance Mode** in its **Settings** instead of suspending it: public requests get a 503, and the service stays reachable over SSH. Background workers have no maintenance mode.
+  - Railway's docs do not say whether `railway volume files download` works while a service has 0 replicas. Try it after scaling down; if it fails, scale back to 1 replica and handle it like the case below.
+  - Fly.io: `fly ssh sftp get` reads files only from a running machine, and while DNS points at Fly.io, a running machine takes requests.
+
+  When a platform gives no way in, tell the user before the final copy, so they can pick a quiet time or put the app in its own maintenance mode.
 - **SQLite.** Never copy a SQLite file the app has open. Make a logical copy with `sqlite3 app.db .dump > app.sql`, and restore it with `sqlite3 new.db < app.sql`.
 - **Memory.** A service created from an image starts at the Small size, with a 256 MiB memory limit. A service that used more on the old platform is stopped as `OOMKilled`. Base the limit on the old plan's memory, add some room, and write it into `resources.limits.memory` in each service's YAML.
 
@@ -172,9 +177,9 @@ Test each service: open web services on their `sslip.io` address and walk throug
    | Platform | Stop the services |
    | --- | --- |
    | Railway | `railway scale <region>=0 -s <service>` |
-   | Render | Suspend the service from its **Settings** |
+   | Render | Suspend the service from its **Settings**. For a web service with a disk, turn on **Maintenance Mode** there instead, and suspend it after the final disk copy |
    | Heroku | `heroku ps:scale web=0 -a <app>`, and the same for other processes |
-   | Fly.io | Find the machines with `fly machine list -a <app>`. For each one, turn off autostart with `fly machine update <machine-id> --autostart=false -a <app>`, then `fly machine stop <machine-id> -a <app>`. Otherwise the next request starts it again. Run `fly machine list` again to check that they stay stopped |
+   | Fly.io | Find the machines with `fly machine list -a <app>`. For each one, turn off autostart with `fly machine update <machine-id> --autostart=false -a <app>`, then `fly machine stop <machine-id> -a <app>`. Otherwise the next request starts it again. Run `fly machine list` again to check that they stay stopped. For an app with a volume, keep one machine running until the final disk copy, then stop it the same way |
 
 3. Stop the Zeabur OSS services too, export the data once more and restore it to Zeabur OSS (disks into an empty disk, as in step 4), then start the services again.
 4. Add the custom domains to the services in Zeabur OSS.

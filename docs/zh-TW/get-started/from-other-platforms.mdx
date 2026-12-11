@@ -73,7 +73,12 @@ Coding Agent 會照著下面的步驟做，你也可以自己照著做。自己�
 - **Render 的變數**。Render CLI 沒有列出變數的指令。用 Render API 讀取：`GET https://api.render.com/v1/services/<service-id>/env-vars`，帶上使用者的 API 金鑰。
 - **Railway 的資料庫**。Railway 的備份不能下載，資料庫預設也連不到外面。問過使用者後，在資料庫的 **Settings** → **Networking** 開啟公開連線，用 `DATABASE_PUBLIC_URL` 執行 `pg_dump`。公開連線的流量會計費，搬完請使用者關掉。
 - **Heroku 的 Redis**。Heroku Key-Value Store 沒有匯出指令。問使用者裡面是不是只有快取。只有快取的話，新的 Redis 不用搬資料；不是的話，告訴使用者，一起決定怎麼搬。
-- **Fly.io 的 volume**。`fly ssh sftp get` 只能從執行中的機器讀檔案，而 DNS 還指著 Fly.io 時，執行中的機器會接到請求。最後一次複製 volume 之前先告訴使用者，讓對方挑流量少的時間，或用應用程式自己的維護模式。
+- **切換時的磁碟**。最後一次複製磁碟時，應用程式要已經停止寫入，又要還能讀到檔案：
+  - Render 只有服務在執行時才能讀磁碟。有磁碟的網頁服務，在 **Settings** 開啟 **Maintenance Mode**，不要暫停：公開請求會收到 503，服務仍然能用 SSH 連進去。背景服務沒有維護模式。
+  - Railway 的文件沒寫服務縮到 0 個副本後，`railway volume files download` 還能不能用。縮減後先試試看；不能用的話，縮回 1 個副本，照下面的情況處理。
+  - Fly.io 的 `fly ssh sftp get` 只能從執行中的機器讀檔案，而 DNS 還指著 Fly.io 時，執行中的機器會接到請求。
+
+  平台沒有辦法讀到檔案時，最後一次複製之前先告訴使用者，讓對方挑流量少的時間，或用應用程式自己的維護模式。
 - **SQLite**。不要複製應用程式正開著的 SQLite 檔案。用 `sqlite3 app.db .dump > app.sql` 做邏輯複製，再用 `sqlite3 new.db < app.sql` 還原。
 - **記憶體**。用映像檔建立的服務預設是 Small 大小，記憶體上限是 256 MiB。在原本平台用得比這多的服務，會被以 `OOMKilled` 停掉。依原本方案的記憶體留一些餘裕，寫進每個服務 YAML 的 `resources.limits.memory`。
 
@@ -172,9 +177,9 @@ sudo k3s kubectl -n shop exec copy-data -- find /data -mindepth 1 -delete
    | 平台 | 停掉服務 |
    | --- | --- |
    | Railway | `railway scale <region>=0 -s <service>` |
-   | Render | 在服務的 **Settings** 暫停服務 |
+   | Render | 在服務的 **Settings** 暫停服務。有磁碟的網頁服務改為在同一頁開啟 **Maintenance Mode**，最後一次複製磁碟後再暫停 |
    | Heroku | `heroku ps:scale web=0 -a <app>`，其他 process 也一樣 |
-   | Fly.io | 用 `fly machine list -a <app>` 找出機器。每台先用 `fly machine update <machine-id> --autostart=false -a <app>` 關掉自動啟動，再 `fly machine stop <machine-id> -a <app>`，否則下一個請求會讓它重新啟動。再執行一次 `fly machine list`，確認機器都停著 |
+   | Fly.io | 用 `fly machine list -a <app>` 找出機器。每台先用 `fly machine update <machine-id> --autostart=false -a <app>` 關掉自動啟動，再 `fly machine stop <machine-id> -a <app>`，否則下一個請求會讓它重新啟動。再執行一次 `fly machine list`，確認機器都停著。有 volume 的應用程式，留一台機器執行到最後一次複製磁碟，再用同樣的方式停掉 |
 
 3. 也停掉 Zeabur 開源版的服務，再匯出一次資料、還原到 Zeabur 開源版（磁碟照第 4 步先清空再複製），然後重新啟動服務。
 4. 在 Zeabur 開源版為服務加上自訂網域。
