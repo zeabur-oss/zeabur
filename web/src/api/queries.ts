@@ -673,11 +673,11 @@ export const buildsQuery = (project: string) =>
     refetchIntervalInBackground: false,
   })
 
-/** `phase` is in the key, so a run that finishes between two polls reads its final steps once. */
-export const buildStepsQuery = (project: string, run: string, phase: string | null | undefined) =>
+/** `phase` is in the key, so a run that finishes between two polls reads its final phases once. */
+export const buildPhasesQuery = (project: string, run: string, phase: string | null | undefined) =>
   queryOptions({
-    queryKey: ["project", project, "builds", run, "steps", phase],
-    queryFn: async ({ signal }) => await zeabur.getBuildRunSteps(project, run, { signal }),
+    queryKey: ["project", project, "builds", run, "phases", phase],
+    queryFn: async ({ signal }) => await zeabur.getBuildRunPhases(project, run, { signal }),
     refetchIntervalInBackground: false,
   })
 
