@@ -188,7 +188,7 @@ Test each service: open web services on their `sslip.io` address and walk throug
    - Heroku Scheduler runs jobs on one-off dynos: write the jobs down so you can switch back, remove them in the Scheduler dashboard, then check with `heroku ps -a <app>` that no `scheduler` dyno is left.
    - Render: suspend each Cron Job from its **Settings**.
    - Railway: remove the cron schedule from the service's settings.
-   - Fly.io: scheduled machines appear in `fly machine list`; stop them with the rest.
+   - Fly.io: a stopped machine still starts on its schedule, and Fly.io documents no way to pause a schedule. Save each scheduled machine's config with `fly machine status <machine-id> --display-config -a <app> > <machine-id>.json`, then, after the user agrees, remove it with `fly machine destroy <machine-id> -a <app>`. To switch back, create it again with `fly machine run <image> --schedule <interval> -a <app>`, using the image and settings from the saved file.
 
 3. Stop the Zeabur OSS services and their scheduled jobs too, export the data once more and restore it to Zeabur OSS (databases replaced and disks emptied first, as in step 4), then start the services again.
 4. Add the custom domains to the services in Zeabur OSS.

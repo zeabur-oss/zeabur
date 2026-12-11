@@ -188,7 +188,7 @@ sudo k3s kubectl -n shop exec copy-data -- find /data -mindepth 1 -delete
    - Heroku Scheduler 用一次性的 dyno 執行工作：先記下工作內容以便切回去，再在 Scheduler 的頁面刪掉工作，再用 `heroku ps -a <app>` 確認沒有 `scheduler` dyno。
    - Render：每個 Cron Job 都在它的 **Settings** 暫停。
    - Railway：在服務的設定移除 cron 排程。
-   - Fly.io：有排程的機器也會出現在 `fly machine list`，跟其他機器一起停掉。
+   - Fly.io：停掉的機器到了排程時間還是會啟動，而 Fly.io 沒有提供暫停排程的方法。先用 `fly machine status <machine-id> --display-config -a <app> > <machine-id>.json` 存下每台排程機器的設定，使用者同意後再用 `fly machine destroy <machine-id> -a <app>` 刪掉。要切回去時，照存下的映像檔和設定，用 `fly machine run <image> --schedule <週期> -a <app>` 重新建立。
 
 3. 也停掉 Zeabur 開源版的服務和排程工作，再匯出一次資料、還原到 Zeabur 開源版（資料庫和磁碟都照第 4 步先取代或清空），然後重新啟動服務。
 4. 在 Zeabur 開源版為服務加上自訂網域。
