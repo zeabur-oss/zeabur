@@ -275,6 +275,7 @@ describe("app templates", () => {
     const miniflux = template({ inputs: [input({ name: "adminEmail" })] })
     const values = deployedValues(miniflux, {
       template: "miniflux",
+      instance: "miniflux",
       revision: "r0",
       inputs: { adminEmail: "me@example.com" },
     })

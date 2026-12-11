@@ -610,6 +610,70 @@ mod tests {
         planned
     }
 
+    /// Dragonfly named `name`, as the form sends it.
+    fn dragonfly(op: &str, name: &str) -> Value {
+        json!({"changes": [{"op": op, "template": "dragonfly", "revision": revision("dragonfly"),
+            "inputs": {"name": name}}]})
+    }
+
+    /// Two installs of one template with different names are two installs: each is listed with
+    /// its own inputs, and the upgrade of one plans only its objects.
+    #[tokio::test]
+    async fn each_named_install_of_a_template_is_listed_and_upgraded_on_its_own() {
+        let cluster = cluster();
+        cluster.update(|s| {
+            s.served.push(ServedResource {
+                verbs: ["create", "get", "list", "patch"]
+                    .map(str::to_owned)
+                    .to_vec(),
+                ..ServedResource::readable(
+                    "dragonflydb.io",
+                    "v1alpha1",
+                    "dragonflies",
+                    "Dragonfly",
+                    true,
+                )
+            });
+        });
+        let app = TestApi::new(&cluster).with_settings(settings()).router();
+        plan_and_apply(&app, &dragonfly("template", "a")).await;
+        plan_and_apply(&app, &dragonfly("template", "b")).await;
+
+        let (status, deployed) = send(&app, "GET", "/api/v1/projects/shop/templates", None).await;
+        assert_eq!(status, StatusCode::OK, "{deployed}");
+        let installs: Vec<(&Value, &Value)> = deployed["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|i| (&i["instance"], &i["inputs"]["name"]))
+            .collect();
+        assert_eq!(
+            installs,
+            [(&json!("a"), &json!("a")), (&json!("b"), &json!("b"))],
+            "{deployed}"
+        );
+
+        let (status, planned) = send(
+            &app,
+            "POST",
+            "/api/v1/projects/shop/plan",
+            Some(&dragonfly("upgradeTemplate", "b")),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{planned}");
+        let names: Vec<&str> = planned["objects"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|o| o["target"]["name"].as_str().unwrap())
+            .collect();
+        assert!(!names.is_empty(), "{planned}");
+        assert!(
+            names.iter().all(|n| *n == "b" || *n == "b-auth"),
+            "{names:?}"
+        );
+    }
+
     /// An upgrade gives a generated key the Secret lacks a value once: a second apply of the
     /// same reviewed upgrade is refused and keeps the value.
     #[tokio::test]

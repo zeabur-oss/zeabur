@@ -29,8 +29,8 @@ pub const DOMAIN_INPUT: &str = "domain";
 /// The input that holds the cert-manager `ClusterIssuer`. Zeabur gives its own.
 pub const CLUSTER_ISSUER_INPUT: &str = "clusterIssuer";
 
-/// The label on every object of an install with the template's id.
-pub use zeabur_catalog_engine::template::TEMPLATE_LABEL;
+/// The labels on every object of an install: its instance and the template's id.
+pub use zeabur_catalog_engine::template::{INSTANCE_LABEL, TEMPLATE_LABEL};
 
 /// The annotation on every object of an install with the template's `revision` it was rendered
 /// from.

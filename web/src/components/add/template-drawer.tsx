@@ -58,18 +58,24 @@ export function TemplateDrawer({ project, onClose }: { project: string; onClose:
   const { locale } = useI18n()
   const list = useQuery(templatesQuery).data
   const [pickedId, setPickedId] = useState<string>()
+  const [instance, setInstance] = useState<string>()
   const picked = list?.items.find((item) => item.id === pickedId)
   // The form starts from the install's values, so it waits for the list of installs; when the
   // list fails to load, it deploys.
   const installs = useQuery(deployedTemplatesQuery(project))
   const deployed = installs.isError ? [] : installs.data?.items
-  const installed = deployed?.find((d) => d.template === pickedId)
+  const copies = deployed?.filter((d) => d.template === pickedId) ?? []
+  const installed = copies.find((d) => d.instance === instance) ?? copies[0]
+  const pick = (id?: string) => {
+    setPickedId(id)
+    setInstance(undefined)
+  }
   const formId = useId()
   const planner = usePlanStep(project, onClose)
   const footer = (
     <DrawerFooter
       formId={picked ? formId : undefined}
-      onBack={() => setPickedId(undefined)}
+      onBack={() => pick(undefined)}
       onClose={onClose}
     />
   )
@@ -81,13 +87,16 @@ export function TemplateDrawer({ project, onClose }: { project: string; onClose:
       description={picked ? taglineWords(picked, locale) : t("add.templatesBody", project)}
       footer={footer}
     >
+      {picked && copies.length > 1 && installed ? (
+        <CopyPicker copies={copies} value={installed.instance} onChange={setInstance} />
+      ) : null}
       {picked && deployed ? (
         <DeployForm
-          key={picked.id}
+          key={`${picked.id}/${installed?.instance ?? ""}`}
           id={formId}
           project={project}
           template={picked}
-          installed={deployed.find((d) => d.template === picked.id)}
+          installed={installed}
           planner={planner}
         />
       ) : null}
@@ -95,10 +104,36 @@ export function TemplateDrawer({ project, onClose }: { project: string; onClose:
         <TemplateList
           items={listed(list.items)}
           deployed={new Set(deployed?.map((d) => d.template))}
-          onPick={setPickedId}
+          onPick={pick}
         />
       ) : null}
     </PlanDrawer>
+  )
+}
+
+/** Which of a template's installs the form upgrades, by the name of each. */
+function CopyPicker({
+  copies,
+  value,
+  onChange,
+}: {
+  copies: DeployedTemplate[]
+  value: string
+  onChange: (instance: string) => void
+}) {
+  const t = useT()
+  return (
+    <div className="mb-4">
+      <FormField label={t("add.templateCopy")}>
+        <Select
+          size="sm"
+          value={value}
+          translate="no"
+          onValueChange={onChange}
+          items={copies.map((c) => ({ value: c.instance, label: c.instance }))}
+        />
+      </FormField>
+    </div>
   )
 }
 

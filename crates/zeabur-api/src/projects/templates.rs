@@ -16,8 +16,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use utoipa::ToSchema;
 use zeabur_catalog::templates::{
-    CLUSTER_ISSUER_INPUT, DOMAIN_INPUT, INPUTS_ANNOTATION, REVISION_ANNOTATION, TEMPLATE_LABEL,
-    annotate,
+    CLUSTER_ISSUER_INPUT, DOMAIN_INPUT, INPUTS_ANNOTATION, INSTANCE_LABEL, REVISION_ANNOTATION,
+    TEMPLATE_LABEL, annotate,
 };
 use zeabur_catalog::{Catalog, Encoding, RenderError, RenderOptions, Rendered, Template};
 use zeabur_core::problem::{Kind, Problem, ProblemAt};
@@ -355,7 +355,7 @@ pub(crate) fn problem(error: &RenderError, change: usize, template: &str) -> Api
 #[derive(Debug, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct DeployedTemplates {
-    /// By template id.
+    /// By template id, then by instance.
     pub items: Vec<DeployedTemplate>,
 }
 
@@ -366,6 +366,9 @@ pub(crate) struct DeployedTemplates {
 pub(crate) struct DeployedTemplate {
     /// The template's id (`miniflux`).
     pub template: String,
+    /// Its `app.kubernetes.io/instance` label: the input `name` when it was given, and the
+    /// template's id otherwise.
+    pub instance: String,
     /// The template's `revision` it was rendered from; absent for an install that does not
     /// record it.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -377,7 +380,8 @@ pub(crate) struct DeployedTemplate {
     pub inputs: BTreeMap<String, String>,
 }
 
-/// The templates deployed in a project, read from the annotations of their workloads.
+/// The templates deployed in a project, read from the labels and annotations of their workloads
+/// and generated Secrets. Each instance of a template is one install.
 #[utoipa::path(get, path = "/api/v1/projects/{project}/templates", tag = "projects",
     operation_id = "getDeployedTemplates",
     params(("project" = crate::rules::ProjectName, Path, description = "The project's namespace")),
@@ -392,20 +396,26 @@ pub(crate) async fn deployed(
         .await
         .map_err(|e| read_problem(e, &format!("project {project}"), project_read(&project)))?;
     let (snapshot, _) = super::snapshot(objects, (state.clock)());
+    let metas = zeabur_graph::workloads(&snapshot)
+        .into_iter()
+        .map(zeabur_graph::Workload::meta)
+        .chain(snapshot.secrets.iter().map(|s| &s.metadata));
     let mut items = BTreeMap::new();
-    for workload in zeabur_graph::workloads(&snapshot) {
-        let meta = workload.meta();
-        let Some(template) = meta.labels.as_ref().and_then(|l| l.get(TEMPLATE_LABEL)) else {
+    for meta in metas {
+        let label = |key: &str| meta.labels.as_ref().and_then(|l| l.get(key));
+        let Some(template) = label(TEMPLATE_LABEL) else {
             continue;
         };
+        let instance = label(INSTANCE_LABEL).unwrap_or(template);
         let annotation = |key: &str| meta.annotations.as_ref().and_then(|a| a.get(key));
         let mut inputs: BTreeMap<String, String> = annotation(INPUTS_ANNOTATION)
             .and_then(|i| serde_json::from_str(i).ok())
             .unwrap_or_default();
         items
-            .entry(template.clone())
+            .entry((template.clone(), instance.clone()))
             .or_insert_with(|| DeployedTemplate {
                 template: template.clone(),
+                instance: instance.clone(),
                 revision: annotation(REVISION_ANNOTATION).cloned(),
                 domain: inputs.remove(DOMAIN_INPUT),
                 inputs,
