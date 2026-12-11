@@ -1,0 +1,105 @@
+---
+title: 用 Bunny DNS 把流量分給多台伺服器
+description: 叢集有多台伺服器對外服務時，讓萬用字元紀錄同時指向每一台，並在伺服器沒有回應時自動停止回傳它的位址。
+---
+
+叢集有多台伺服器都在接收 HTTP 和 HTTPS 流量時，應用程式網域的萬用字元紀錄可以同時指向每一台。DNS 每次回傳其中幾台的位址，流量就會分散到各台伺服器。開啟健康檢查後，伺服器沒有回應時，DNS 就不再回傳它的位址。
+
+這一頁以 [Bunny DNS](https://bunny.net/docs/dns-overview) 為例。它的權重和健康檢查都包含在 DNS 代管裡，不另外收費。只有一台伺服器時，照[設定 DNS 紀錄](./dns.mdx)新增一筆紀錄就好。
+
+## 開始之前
+
+- **要指向的位址。** 到**叢集**頁的**網域**區塊，看應用程式網域要新增的紀錄，每台對外服務的伺服器各一筆。也可以用 `kubectl get ingress -A` 看 `ADDRESS` 欄。
+- **網域改由 Bunny DNS 代管。** 在 Bunny 新增 DNS zone 後，到網域註冊商把 nameserver 換成 `kiki.bunny.net` 和 `coco.bunny.net`，通常幾小時內生效，最久 48 小時，見 [Bunny 的 nameserver 說明](https://bunny.net/docs/dns/nameservers)。
+
+## 新增紀錄
+
+以下用應用程式網域 `apps.example.com`、三台伺服器 `203.0.113.10`、`203.0.113.11`、`203.0.113.12` 舉例。
+
+<Steps>
+<Step>
+
+#### 開啟 DNS zone
+
+在 bunny.net 主控台進入 **DNS**，選 `example.com`，按 **Add Record**。
+
+</Step>
+<Step>
+
+#### 填入第一台伺服器
+
+| 欄位 | 填法 |
+| --- | --- |
+| Hostname | `*.apps`，應用程式網域就是網域本身時填 `*` |
+| Type | `A` |
+| TTL | 短一點，例如 `1m`，伺服器掛掉時，使用者比較快換到其他台 |
+| Value | 第一台伺服器的 IPv4 位址，例如 `203.0.113.10` |
+
+展開 **Advanced Settings**：
+
+| 欄位 | 填法 |
+| --- | --- |
+| Routing Weight | `100`，每台填一樣的值就是平均分配 |
+| Monitoring | `HTTP` |
+| Smart Record Type | `None` |
+| Record Enabled | 開啟 |
+
+按 **Add Record** 儲存。
+
+![Bunny DNS 的新增紀錄視窗：Hostname 填 *.apps，類型 A，TTL 1m，IPv4 位址 203.0.113.10，Routing Weight 100，Monitoring 選 HTTP，Record Enabled 開啟](../images/shots/dns-lb-add-record.avif)
+
+</Step>
+<Step>
+
+#### 每台伺服器各新增一筆
+
+用同樣的 Hostname 和設定，再新增 `203.0.113.11` 和 `203.0.113.12`。名稱和類型相同的紀錄會組成一個紀錄集合，權重和健康檢查都以集合為單位運作。伺服器有 IPv6 位址時，用同樣的 Hostname 再新增 `AAAA` 紀錄。
+
+![Bunny DNS 裡 *.apps 的紀錄集合，有 203.0.113.10 到 203.0.113.12 三筆 A 紀錄，權重都是 100](../images/shots/dns-lb-record-set.avif)
+
+</Step>
+<Step>
+
+#### 回到 Zeabur 開源版檢查
+
+到**叢集**頁的**網域**區塊按**重新檢查**。DNS 回傳的位址中有一個是叢集的入口位址，就會顯示**已指向此叢集**。
+
+![叢集頁的網域區塊，列出應用程式網域 apps.example.com，標示已指向這個叢集，並有重新檢查和編輯按鈕](../images/shots/cluster-domains.avif)
+
+</Step>
+</Steps>
+
+用 `A` 和 `AAAA` 紀錄，不要用 CNAME。Bunny DNS 的權重只對 `A` 和 `AAAA` 紀錄集合有作用，其他類型的集合會把所有紀錄一起回傳，見 [Bunny 的紀錄集合說明](https://bunny.net/docs/dns/records#record-sets)。
+
+## 健康檢查怎麼判斷
+
+Bunny DNS 每 30 秒從世界上 3 個地區檢查一次每個位址：
+
+| Monitoring | 怎麼算正常 |
+| --- | --- |
+| `HTTP` | 連到該位址的 80 連接埠，10 秒內回應，而且不是 5xx |
+| `Ping` | 送出 4 個 ICMP 封包，2.5 秒內至少回來一個 |
+
+用 `HTTP`。`Ping` 只能確認機器開著，入口停了也還是算正常。
+
+檢查失敗的位址，DNS 會先停止回傳，恢復後再放回來。集合裡所有位址都失敗時，Bunny DNS 會照常回傳全部位址。Bunny DNS 不會在位址失敗時通知你。細節見 [Bunny 的健康檢查說明](https://bunny.net/docs/dns/records#health-monitoring)。
+
+## 維護時先拿掉一台
+
+要重開或升級某台伺服器時，先關掉那筆紀錄開頭的開關。紀錄還會留在列表上，只是不再回應查詢。等 TTL 過了，新連線就不會再進來，這時再動那台伺服器。做完後再開回來。
+
+![Bunny DNS 裡 *.apps 的紀錄集合，203.0.113.12 的開關已關掉](../images/shots/dns-lb-record-disabled.avif)
+
+要讓某台少接一點流量，就調低它的 **Routing Weight**。例如兩台分別是 `100` 和 `50`，大約三分之二的查詢會拿到第一台。
+
+## 確認結果
+
+在自己的電腦上多查幾次：
+
+```sh
+dig +short anything.apps.example.com
+```
+
+每次查到的位址可能不同。權重都一樣時，Bunny DNS 每次最多隨機回傳 3 個位址。
+
+DNS 只能影響之後的查詢。使用者的電腦已經拿到的答案，要等 TTL 到期才會更新，所以伺服器剛掛掉的那一小段時間，部分連線還是會連到它。
