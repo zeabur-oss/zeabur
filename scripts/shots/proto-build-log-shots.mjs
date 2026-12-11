@@ -13,7 +13,7 @@ for (const width of widths) {
   const ctx = await browser.newContext({
     locale: "zh-TW",
     viewport: { width, height: 900 },
-    deviceScaleFactor: 1,
+    deviceScaleFactor: Number(process.env.SCALE ?? 2),
   })
   const page = await ctx.newPage()
   for (const [state, port] of states) {
