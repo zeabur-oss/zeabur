@@ -146,6 +146,8 @@ sudo k3s kubectl apply --server-side --field-manager zeabur -f shop/
 
 在 Zeabur 开源版创建类型和主版本都与原来相同的数据库。就绪后，用导出时同一个主版本的工具恢复，比如 `pg_restore --no-acl --no-owner`。连接方式见数据库页面的“从集群外连接”。
 
+切换时数据库里已经有第一次的数据，直接恢复会叠加上去。要改成替换：PostgreSQL 用 `pg_restore --clean --if-exists --no-acl --no-owner --exit-on-error`；其他数据库恢复到一个新的空数据库。确认恢复没有报错，再启动服务。
+
 各平台这样导出：
 
 | 平台 | PostgreSQL | 磁盘 |
@@ -181,7 +183,7 @@ sudo k3s kubectl -n shop exec copy-data -- find /data -mindepth 1 -delete
    | Heroku | `heroku ps:scale web=0 -a <app>`，其他 process 也一样 |
    | Fly.io | 用 `fly machine list -a <app>` 找出机器。每台先用 `fly machine update <machine-id> --autostart=false -a <app>` 关掉自动启动，再 `fly machine stop <machine-id> -a <app>`，否则下一个请求会让它重新启动。再运行一次 `fly machine list`，确认机器都已停止。有 volume 的应用，留一台机器运行到最后一次复制磁盘，再用同样的方式停掉 |
 
-3. 也停掉 Zeabur 开源版的服务，再导出一次数据、恢复到 Zeabur 开源版（磁盘按第 4 步先清空再复制），然后重新启动服务。
+3. 也停掉 Zeabur 开源版的服务，再导出一次数据、恢复到 Zeabur 开源版（数据库和磁盘都按第 4 步先替换或清空），然后重新启动服务。
 4. 在 Zeabur 开源版为服务添加自定义域名。
 5. 请用户把域名的 DNS 记录指向新服务器的 IP，并删掉指向原来平台的记录。Render 还要删掉 AAAA 记录。
 6. 用 `sudo k3s kubectl wait --for=condition=Ready certificate --all -n <项目> --timeout=10m` 等证书就绪，再打开域名确认。

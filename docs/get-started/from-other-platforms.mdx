@@ -146,6 +146,8 @@ Put secret variables in a Secret, never in a ConfigMap or a Deployment's `env`.
 
 In Zeabur OSS, create a database of the same kind and major version as the old one. When it is ready, restore with tools of the same major version you exported with, such as `pg_restore --no-acl --no-owner`. To connect, see "Connect from outside the cluster" on the databases page.
 
+At switch-over the database already holds the first copy, and a plain restore adds to it. Replace it instead: for PostgreSQL, use `pg_restore --clean --if-exists --no-acl --no-owner --exit-on-error`; for other databases, restore into a new, empty database. Check that the restore exits without errors before you start the services.
+
 Export from each platform like this:
 
 | Platform | PostgreSQL | Disks |
@@ -181,7 +183,7 @@ Test each service: open web services on their `sslip.io` address and walk throug
    | Heroku | `heroku ps:scale web=0 -a <app>`, and the same for other processes |
    | Fly.io | Find the machines with `fly machine list -a <app>`. For each one, turn off autostart with `fly machine update <machine-id> --autostart=false -a <app>`, then `fly machine stop <machine-id> -a <app>`. Otherwise the next request starts it again. Run `fly machine list` again to check that they stay stopped. For an app with a volume, keep one machine running until the final disk copy, then stop it the same way |
 
-3. Stop the Zeabur OSS services too, export the data once more and restore it to Zeabur OSS (disks into an empty disk, as in step 4), then start the services again.
+3. Stop the Zeabur OSS services too, export the data once more and restore it to Zeabur OSS (databases replaced and disks emptied first, as in step 4), then start the services again.
 4. Add the custom domains to the services in Zeabur OSS.
 5. Ask the user to point the domain's DNS records at the new server's IP and delete the records that point at the old platform. On Render, delete the AAAA records too.
 6. Wait for the certificates with `sudo k3s kubectl wait --for=condition=Ready certificate --all -n <project> --timeout=10m`, then open the domain to check it.
