@@ -1684,7 +1684,7 @@ metadata:
 
     #[test]
     fn a_name_renames_the_generated_secret_and_the_instance() {
-        let export = |inputs: &[(&str, &str)]| {
+        let render = |inputs: &[(&str, &str)]| {
             let inputs = inputs
                 .iter()
                 .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
@@ -1693,20 +1693,23 @@ metadata:
                 namespace: "shop",
                 inputs: &inputs,
             };
-            catalog().export("dragonfly", &options).unwrap()
+            catalog().render("dragonfly", &options).unwrap()
         };
-        let objects = export(&[("name", "cache")]);
-        let [secret] = secrets_of(&objects).try_into().unwrap();
-        assert_eq!(secret["metadata"]["name"], "cache-auth");
-        for object in &objects {
+        let named = render(&[("name", "cache")]);
+        assert_eq!(named.secrets.keys().collect::<Vec<_>>(), ["cache-auth"]);
+        assert_eq!(named.labels["app.kubernetes.io/instance"], "cache");
+        for object in &named.objects {
             assert_eq!(
                 object["metadata"]["labels"]["app.kubernetes.io/instance"], "cache",
-                "{} {}",
-                object["kind"], object["metadata"]["name"]
+                "{object}"
             );
         }
-        let [secret] = secrets_of(&export(&[])).try_into().unwrap();
-        assert_eq!(secret["metadata"]["name"], "dragonfly-auth");
+        let unnamed = render(&[]);
+        assert_eq!(
+            unnamed.secrets.keys().collect::<Vec<_>>(),
+            ["dragonfly-auth"]
+        );
+        assert_eq!(unnamed.labels["app.kubernetes.io/instance"], "dragonfly");
     }
 
     #[test]
