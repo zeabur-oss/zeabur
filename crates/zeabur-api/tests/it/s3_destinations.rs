@@ -11,6 +11,7 @@ mod tests {
     use axum::http::StatusCode;
     use base64::Engine as _;
     use serde_json::{Value, json};
+    use zeabur_core::problem::Status;
     use zeabur_kube::k8s_openapi::api::core::v1::Namespace;
     use zeabur_kube::memory::{MemoryCluster, State};
     use zeabur_kube::{NamespaceObjects, ServedResource, WriteBody};
@@ -81,10 +82,14 @@ mod tests {
             .collect()
     }
 
-    async fn register(app: &Router) {
-        let request = json!({"op": "save", "name": "r2", "endpoint": "https://r2.example.com/",
+    fn destination() -> Value {
+        json!({"op": "save", "name": "r2", "endpoint": "https://r2.example.com/",
             "bucket": "backups", "region": "auto", "prefix": "/prod/",
-            "accessKeyId": "AKIA1", "secretAccessKey": SECRET_KEY});
+            "accessKeyId": "AKIA1", "secretAccessKey": SECRET_KEY})
+    }
+
+    async fn register(app: &Router) {
+        let request = destination();
         let (planned, done) = applied(app, BASE, &request).await;
         assert!(!shown(&planned).contains(SECRET_KEY), "{planned}");
         assert_eq!(
@@ -158,6 +163,59 @@ mod tests {
                 ("Secret".to_owned(), NAMESPACE.to_owned()),
             ]
         );
+    }
+
+    #[tokio::test]
+    async fn a_refused_first_destination_names_every_object_already_written() {
+        let namespace = format!("Namespace {NAMESPACE}");
+        for (resource, written) in [
+            ("configmaps", vec![namespace.as_str()]),
+            ("secrets", vec![namespace.as_str(), "ConfigMap r2"]),
+        ] {
+            let cluster = cluster();
+            let app = app(&cluster);
+            let request = destination();
+            let (status, planned) =
+                send(&app, "POST", &format!("{BASE}/plan"), Some(&request)).await;
+            assert_eq!(status, StatusCode::OK, "{planned}");
+            cluster.update(|s| {
+                let refusal = Status::new(403, "Forbidden", "exceeded quota: count");
+                if resource == "configmaps" {
+                    s.admission_refusals
+                        .insert("ConfigMap/r2".to_owned(), refusal);
+                } else {
+                    s.write_refusals.insert("Secret/r2".to_owned(), refusal);
+                }
+            });
+            let (status, problem) = send(
+                &app,
+                "POST",
+                &format!("{BASE}/apply"),
+                Some(&json!({"request": request, "writes": planned["writes"]})),
+            )
+            .await;
+            assert_eq!(status, StatusCode::FORBIDDEN, "{problem}");
+            assert_eq!(problem["denied"]["resource"], resource, "{problem}");
+            assert!(!problem.to_string().contains(SECRET_KEY));
+            let done = cluster
+                .inspect(|s| {
+                    s.writes
+                        .iter()
+                        .map(|w| format!("{} {}", w.target.kind, w.target.name))
+                        .collect::<Vec<_>>()
+                })
+                .unwrap();
+            assert_eq!(done, written);
+            let detail = problem["detail"].as_str().unwrap();
+            let expected = format!("{}.", written.join(", "));
+            assert_eq!(
+                detail
+                    .split_once("Already written: ")
+                    .map(|(_, names)| names),
+                Some(expected.as_str()),
+                "{problem}"
+            );
+        }
     }
 
     #[tokio::test]
