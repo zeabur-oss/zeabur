@@ -354,6 +354,7 @@ pub fn database(
             .and_then(databases::tag)
             .map(str::to_owned)
             .or_else(|| status.and_then(|s| filled(s.default_version.as_ref()))),
+        patch_version: None,
         image,
         storage: spec
             .storage

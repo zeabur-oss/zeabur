@@ -366,6 +366,7 @@ pub fn database(
         ready,
         primary: None,
         version,
+        patch_version: None,
         image,
         storage: claim
             .and_then(|c| c.resources.as_ref())

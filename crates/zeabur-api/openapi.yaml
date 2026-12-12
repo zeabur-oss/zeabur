@@ -2739,6 +2739,58 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
+  "/api/v1/projects/{project}/databases/{engine}/{name}/update/plan":
+    post:
+      tags:
+      - projects
+      summary: Change only the database server image to the catalog's patch release.
+      operationId: planDatabaseUpdate
+      parameters:
+      - name: project
+        in: path
+        description: The project's namespace
+        required: true
+        schema:
+          $ref: "#/components/schemas/ProjectName"
+      - name: engine
+        in: path
+        description: "`mysql` or `mariadb`"
+        required: true
+        schema:
+          type: string
+      - name: name
+        in: path
+        description: The database
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DatabaseUpdateForm"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Draft"
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
   "/api/v1/projects/{project}/deploy-keys/host-keys":
     post:
       tags:
@@ -11356,6 +11408,11 @@ components:
         origin:
           $ref: "#/components/schemas/ObjectReference"
           description: The object it is read from.
+        patchVersion:
+          type:
+          - string
+          - "null"
+          description: A newer patch release of this line available from the catalog, on request.
         phase:
           type:
           - string
@@ -11786,6 +11843,15 @@ components:
         name:
           type: string
           description: The object's name.
+    DatabaseUpdateForm:
+      type: object
+      description: The version the person saw in settings.
+      required:
+      - version
+      properties:
+        version:
+          type: string
+          description: The requested patch version.
     DebugContainerStatus:
       type: object
       description: A debug container of Zeabur's.

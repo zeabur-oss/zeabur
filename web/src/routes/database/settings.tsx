@@ -64,8 +64,50 @@ export function DatabaseSettings({
           <Commands project={project} database={database} />
         </div>
       ) : (
-        <Shape key={shapeKey(database)} project={project} database={database} />
+        <>
+          {database.patchVersion ? (
+            <PatchUpdate project={project} database={database} version={database.patchVersion} />
+          ) : null}
+          <Shape key={shapeKey(database)} project={project} database={database} />
+        </>
       )}
+    </div>
+  )
+}
+
+function PatchUpdate({
+  project,
+  database,
+  version,
+}: {
+  project: string
+  database: Database
+  version: string
+}) {
+  const t = useT()
+  const planner = useDraftPlanner(project)
+  const gate = useGate(project, "changeDatabases")
+  const label = t("components.updateTo", version)
+  const review = () =>
+    planner.ask(zeabur.planDatabaseUpdate(project, database.engine, database.name, { version }), {
+      title: label,
+    })
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-v2-border bg-card p-5">
+      <div className="flex min-w-0 flex-1 flex-col gap-1 text-sm">
+        <p>
+          {engineName(database.engine)} {database.version}
+        </p>
+        {database.members === 1 ? (
+          <p className="text-muted-foreground">{t("db.updateSingle")}</p>
+        ) : null}
+      </div>
+      <GateTip gate={gate}>
+        <Button size="sm" type="button" onClick={review}>
+          {label}
+        </Button>
+      </GateTip>
+      {planner.dialog}
     </div>
   )
 }
