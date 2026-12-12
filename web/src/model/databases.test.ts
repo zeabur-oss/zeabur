@@ -536,8 +536,11 @@ describe("reshaping", () => {
           ? at(created(c), "metadata", "labels", DATABASE_LABEL)
           : "edit",
       )
-    const mysql = createDatabase({ ...newDatabase("mysql", 1, templates), name: "shop" }, templates)
-    expect(labels(mysql).every((l) => l === "shop")).toBe(true)
+    const mongo = createDatabase(
+      { ...newDatabase("mongodb", 1, templates), name: "shop" },
+      templates,
+    )
+    expect(labels(mongo).every((l) => l === "shop")).toBe(true)
   })
 })
 
@@ -545,39 +548,21 @@ const objects = (changes: ReturnType<typeof createDatabase>) =>
   changes.map((c): unknown => (c.op === "create" ? c.object : {}))
 
 describe("MySQL, MariaDB and Dragonfly", () => {
-  test("MySQL is a MOCO cluster whose every container passes the restricted standard", () => {
-    const form = { ...newDatabase("mysql", 3, templates), storageClass: "fast" }
-    expect(form.members).toBe(3)
-    const [, cluster] = objects(createDatabase(form, templates))
-    expect(at(cluster, "kind")).toBe("MySQLCluster")
-    const pod = at(cluster, "spec", "podTemplate", "spec")
-    expect(at(pod, "securityContext")).toMatchObject({ runAsNonRoot: true, runAsUser: 10000 })
-    expect(at(pod, "containers", 0)).toMatchObject({
-      name: "mysqld",
-      securityContext: { allowPrivilegeEscalation: false, capabilities: { drop: ["ALL"] } },
-    })
-    expect(
-      list(at(cluster, "spec", "podTemplate", "overwriteContainers")).map((c) => at(c, "name")),
-    ).toEqual(["agent", "moco-init", "slow-log"])
-    expect(at(cluster, "spec", "volumeClaimTemplates", 0, "spec", "storageClassName")).toBe("fast")
-  })
-
-  test("MySQL gets an app database and user from a Job that reads the passwords from Secrets", () => {
-    const changes = objects(createDatabase(newDatabase("mysql", 1, templates), templates))
-    expect(
-      changes.map((o) => `${String(at(o, "kind"))}/${String(at(o, "metadata", "name"))}`),
-    ).toEqual(["Secret/mysql-app", "MySQLCluster/mysql", "Job/mysql-app-setup"])
-    expect(at(changes[1], "metadata", "annotations")).toEqual({
-      "zeabur.com/app-database": "app",
-      "zeabur.com/app-secret": "mysql-app",
-    })
-    const setup = at(changes[2], "spec", "template", "spec", "containers", 0)
-    expect(list(at(setup, "env")).map((e) => at(e, "name"))).toEqual([
-      "HOST",
-      "WRITABLE_PASSWORD",
-      "APP_PASSWORD",
+  test("MySQL uses the catalog image and lets the server render the Secret and setup Job", () => {
+    const offered = templates.map((t) => (t.id === "mysql" ? { ...t, version: "8.4.13.1" } : t))
+    const form = { ...newDatabase("mysql", 3, offered), name: "shop", storageClass: "fast" }
+    expect(form.version).toBe("8.4.13.1")
+    expect(versionChoices("mysql", offered)).toEqual(["8.4.13.1"])
+    expect(memberOptions("mysql", offered)).toEqual([1, 3, 5])
+    expect(createDatabase(form, offered)).toEqual([
+      {
+        op: "template",
+        template: "mysql",
+        revision: "r1",
+        inputs: { name: "shop", members: "3", storage: "10Gi", storageClass: "fast" },
+      },
     ])
-    expect(at(setup, "securityContext")).toMatchObject({ allowPrivilegeEscalation: false })
+    expect(() => createDatabase(form, [])).toThrow()
   })
 
   test("MariaDB and Dragonfly get their passwords in Secrets Zeabur makes first", () => {
