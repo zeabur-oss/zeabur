@@ -523,6 +523,11 @@ fn changed(base: &Value, edited: &Value) -> Option<Value> {
         if let Some(map) = edited.as_object() {
             let mut result = serde_json::Map::new();
             for (key, value) in map {
+                // The removal annotation preserves cleared fields across upgrades.
+                // A second apply cannot share ownership of an absent value.
+                if value.is_null() {
+                    continue;
+                }
                 let old = &base[key];
                 if pod_path == Some(&[])
                     && matches!(key.as_str(), "containers" | "initContainers")

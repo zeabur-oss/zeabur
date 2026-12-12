@@ -29,6 +29,10 @@ fn difference(base: &Value, edited: &Value) -> Option<Removal> {
     if base == edited {
         return None;
     }
+    // YAML retains the key when a user clears its value with an explicit null.
+    if edited.is_null() {
+        return Some(Removal::Field);
+    }
     if let (Some(before), Some(after)) = (base.as_object(), edited.as_object()) {
         let mut keys = BTreeMap::new();
         for (key, old) in before {
@@ -175,6 +179,29 @@ mod tests {
                 {"name":"app","resources":{"limits":{"memory":"2Gi"}}}
             ])
         );
+    }
+
+    #[test]
+    fn yaml_null_and_a_missing_key_both_clear_limits_on_upgrade() {
+        let base =
+            json!({"metadata": {}, "resources": {"limits":{"cpu":"1"}, "requests":{"cpu":"500m"}}});
+        for yaml in [
+            "metadata: {}\nresources:\n  limits: null\n  requests: {cpu: 500m}",
+            "metadata: {}\nresources:\n  requests: {cpu: 500m}",
+        ] {
+            let mut edited: Value = serde_saphyr::from_str(yaml).unwrap();
+            assert_eq!(super::super::changed(&base, &edited), None);
+            record(&base, &mut edited).unwrap();
+            let mut next = base.clone();
+            replay(
+                &mut next,
+                edited["metadata"]["annotations"][ANNOTATION]
+                    .as_str()
+                    .unwrap(),
+            )
+            .unwrap();
+            assert_eq!(next["resources"], json!({"requests":{"cpu":"500m"}}));
+        }
     }
 
     #[test]
