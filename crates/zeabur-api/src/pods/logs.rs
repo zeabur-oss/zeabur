@@ -1,10 +1,5 @@
 //! A container's log, as a snapshot or as it is written.
 
-#![expect(
-    unused_qualifications,
-    reason = "utoipa's `path` macro expands `params(LogQuery)` to a qualified path"
-)]
-
 use std::convert::Infallible;
 
 use axum::extract::{RawQuery, State};

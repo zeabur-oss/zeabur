@@ -22,11 +22,6 @@
 //! [s3-copy]: https://docs.aws.amazon.com/AmazonS3/latest/API/API_CopyObject.html
 //! [s3-multipart]: https://docs.aws.amazon.com/AmazonS3/latest/userguide/mpuoverview.html
 
-#![expect(
-    unused_qualifications,
-    reason = "utoipa's `path` macro expands `params(…)` to a qualified path"
-)]
-
 use std::sync::Arc;
 
 use axum::body::{Body, Bytes};
