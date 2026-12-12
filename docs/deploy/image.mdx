@@ -61,7 +61,7 @@ A service with a mounted volume runs only one replica. During an update, the old
 
 Select **Review changes**. Check the image, name, port, and public domain. If you're adding a volume, also check its capacity and mount path. Applying the changes opens the new service.
 
-![Review screen before deploying web, listing the Deployment, Service, and Ingress to create](../images/shots/image-review.avif)
+![Deploy web starts one replica and serves the suggested public domain](../images/shots/image-review.avif)
 
 If you need container fields that aren't in the form, select **Edit as YAML**. The form carries the current settings over to the creation page. After editing the YAML, select **Review changes** again, check all documents, and create the objects.
 
@@ -72,7 +72,7 @@ If you need container fields that aren't in the form, select **Edit as YAML**. T
 
 In the service's **Overview**, check that the replica is ready, then check **Logs** to confirm the app has started. If you entered a port, Zeabur OSS adds a TCP traffic check. The replica starts receiving traffic only after it can accept connections.
 
-![Service overview showing replica status and the public address](../images/shots/service-overview.avif)
+![Example overview for talker with one ready replica and a reachable private address](../images/shots/service-connectivity.avif)
 
 If the service has a public domain, open its address from **Networking** and check that the app responds. For a private service, connect from another service in the cluster using the address under **Private network**.
 

@@ -11,7 +11,7 @@ description: 服務停擺或叢集出狀況時，去哪裡看原因，以及每�
 
 **首頁**的**需要你處理**列出目前有問題的服務。同一個原因造成的問題會合成一組，例如 25 個服務都卡在同一個映像檔拉不下來。
 
-![首頁的需要你處理，依原因分成節點、叢集外部、設定、應用程式出錯等幾組，每項附日誌或事件按鈕](../images/shots/home-problems.avif)
+![首頁依原因列出問題，附上事件或日誌連結](../images/shots/home-problems.avif)
 
 如果原因在叢集這一側，畫面會標成**叢集**，寫出**起因**和**影響**的服務、網域和專案數。修好這個原因，這些服務就會一起恢復。Zeabur 開源版會把下面幾種情況當成叢集的問題：
 
@@ -37,7 +37,7 @@ kubectl get deploy -A -l k8s-app=kube-dns
 
 服務有問題時，**概覽**最上方會出現**出了什麼問題**：一句話說原因，一句話說**怎麼處理**，旁邊有**開啟日誌**、**調整記憶體**、**健康檢查**這類按鈕直接帶你去改。展開**依據**可以看到判斷用到的值，展開**原始錯誤**可以看到是哪個**副本**、**結束碼**、重新啟動次數和容器的訊息。回報問題時，按**複製診斷**把全文貼上。
 
-![服務概覽的出了什麼問題，說明 worker 反覆崩潰，並附怎麼處理和開啟日誌、終端機按鈕](../images/shots/service-problem.avif)
+![worker 反覆崩潰，服務概覽提供日誌、終端機和複製診斷的按鈕](../images/shots/service-problem.avif)
 
 Zeabur 開源版讀的是 kubelet 回報的容器狀態、副本的排程狀態、工作負載的狀況和事件，會判斷這些情況：
 
@@ -138,7 +138,7 @@ kubectl get clusterpolicyreport falco-cluster-policy-report -o yaml
 
 每一行只寫一個結論。網域的 DNS 紀錄或憑證還沒設好時，這一行會列出要新增的紀錄。叢集無法確認的網域，改寫你的瀏覽器連不連得到，叢集的結果收進**顯示連線檢查**。
 
-![服務概覽的網路卡片，私有位址可連線](../images/shots/service-connectivity.avif)
+![web 服務指出 www.shop.example.com 設定有誤，可展開查看要新增的 DNS 紀錄](../images/shots/service-overview.avif)
 
 ## 連線規則
 

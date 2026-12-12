@@ -98,7 +98,7 @@ Compose 的 `ports` 不會直接開放節點的主機連接埠。在需要對外
 
 到應用程式的**環境變數**檢查匯入後的連線來源，再實際執行一次資料庫讀寫或檔案上傳。網頁能開啟後，也要確認網頁讀到的是搬移後的資料。
 
-![專案頁列出匯入後的各個服務](../images/shots/project-services.avif)
+![shop 專案列出各服務的狀態和副本數](../images/shots/project-services.avif)
 
 用 kubectl 確認時，一般服務的物件帶有 `app.kubernetes.io/name: <服務名稱>`，換成 operator 管理的資料庫，Zeabur 開源版寫的資料庫物件和機密變數帶有 `zeabur.com/database: <名稱>`。下面的 `db` 換成了 PostgreSQL：
 

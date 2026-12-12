@@ -38,13 +38,13 @@ Zeabur 開源版讀出 `nginx-unprivileged` 以使用者 101 執行，會自動�
 
 ## 檢查變更，再套用
 
-按**檢查變更**，Zeabur 開源版會列出三個要建立的物件：
+按**檢查變更**，確認副本數和網域。套用後會建立三個物件：
 
 - `web` Deployment，執行剛才的映像檔，1 個副本
 - `web` Service，把 `8080` 轉給容器
 - `web` Ingress，把你的網域導向 `web` Service
 
-![部署 web 前的確認畫面，列出要建立的 Deployment、Service 和 Ingress](../images/shots/image-review.avif)
+![部署 web 的確認畫面顯示將啟動一個副本，並啟用公開網域](../images/shots/image-review.avif)
 
 這時候叢集裡還沒有任何新東西。發現網域填錯，就回到表單改。確認無誤再按**建立**，Zeabur 開源版會帶你到服務頁。
 
@@ -56,9 +56,9 @@ Zeabur 開源版讀出 `nginx-unprivileged` 以使用者 101 執行，會自動�
 
 回到**日誌**，可以看到剛才那次開啟網頁留下的存取紀錄。
 
-服務頁的**概覽**長這樣，上方分頁可以切換到**日誌**、**網路**、**變數**和**設定**：
+下圖以另一個服務 `talker` 的**概覽**為例，上方分頁可以切換到**日誌**、**網路**、**變數**和**設定**：
 
-![web 服務的概覽頁，顯示副本、映像檔與分頁](../images/shots/service-overview.avif)
+![以 talker 為例，服務概覽顯示一個副本已就緒，私有位址可連線](../images/shots/service-connectivity.avif)
 
 ## 確認結果
 
