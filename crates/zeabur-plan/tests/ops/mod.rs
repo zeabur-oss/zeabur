@@ -17,7 +17,7 @@ use zeabur_plan::checks::{
 use zeabur_plan::made::MadeReads;
 use zeabur_plan::rules::{EnvEdit, diff, route_name, validate_env, validate_hostname};
 use zeabur_plan::{
-    Attachable, CheckedCertificate, ClusterFacts, Fetched, Input, IssuerRead, PlanRequest,
+    Attachable, CheckedCertificate, ClusterInputs, Fetched, Input, IssuerRead, PlanRequest,
     PlanSettings, Reads, Release, ServedKind, StorageClassInfo, plan,
 };
 use zeabur_test_support::fixtures::{Fixture, FixtureOp, NoParams, Strict, run_op};
@@ -562,7 +562,7 @@ impl FixtureOp for Plan {
                     made: Some(&made),
                     ..Reads::default()
                 },
-                cluster: ClusterFacts {
+                cluster: ClusterInputs {
                     gateways: gateways.as_deref(),
                     storage_classes: storage_classes.as_deref(),
                     reloader: params.reloader,

@@ -14,7 +14,6 @@ mod tests {
     use http_body_util::BodyExt as _;
     use serde_json::{Value, json};
     use tower::ServiceExt as _;
-    use zeabur_core::problem::Status;
     use zeabur_kube::k8s_openapi::api::apps::v1::Deployment;
     use zeabur_kube::k8s_openapi::api::core::v1::{ConfigMap, Namespace, Node, Pod, Secret};
     use zeabur_kube::k8s_openapi::api::events::v1::Event;
@@ -1732,8 +1731,7 @@ mod tests {
         let cluster = cluster();
         cluster.update(|s| {
             s.name = "k3d-zeabur".to_owned();
-            s.facts.version = "v1.36.5+k3s1".to_owned();
-            s.facts.nodes = Some(1);
+            s.version = "v1.36.5+k3s1".to_owned();
         });
         let about = get(&cluster, "/api/v1/cluster").await;
         assert_eq!(
@@ -1758,10 +1756,15 @@ mod tests {
         assert!(capabilities.get("recommended").is_none(), "{capabilities}");
 
         cluster.update(|s| {
-            s.facts.unreadable.push(zeabur_kube::Unreadable {
-                resource: "customresourcedefinitions.apiextensions.k8s.io".to_owned(),
-                status: Status::new(403, "Forbidden", "forbidden"),
-            });
+            s.served.push(ServedResource::readable(
+                "apiextensions.k8s.io",
+                "v1",
+                "customresourcedefinitions",
+                "CustomResourceDefinition",
+                false,
+            ));
+            s.forbidden_resources
+                .insert("customresourcedefinitions.apiextensions.k8s.io".to_owned());
         });
         let (status, _, body) = call(app(&cluster), "GET", "/api/v1/cluster/capabilities").await;
         assert_eq!(status, StatusCode::FORBIDDEN);
@@ -1789,7 +1792,7 @@ mod tests {
     fn with_nodes() -> MemoryCluster {
         let cluster = cluster();
         cluster.update(|s| {
-            s.facts.version = "v1.34.10+k3s1".to_owned();
+            s.version = "v1.34.10+k3s1".to_owned();
             s.nodes = vec![node("vps-1", "v1.34.10+k3s1", false)];
             if let Some(shop) = s.objects.get_mut("shop") {
                 let mut pod = serde_json::to_value(&shop.pods[0]).unwrap();
@@ -2198,14 +2201,8 @@ mod tests {
     async fn installed_components_carry_versions_and_upgrades() {
         let cluster = cluster();
         cluster.update(|s| {
-            s.facts.version = "v1.36.5+k3s1".to_owned();
-            s.facts.workload_labels.push((
-                "Deployment".to_owned(),
-                BTreeMap::from([(
-                    "helm.sh/chart".to_owned(),
-                    "cert-manager-v1.19.1".to_owned(),
-                )]),
-            ));
+            s.version = "v1.36.5+k3s1".to_owned();
+            s.dynamic.push(serde_json::from_value(json!({"apiVersion":"apps/v1","kind":"Deployment","metadata":{"name":"cert-manager","namespace":"cert-manager","labels":{"helm.sh/chart":"cert-manager-v1.19.1"}}})).unwrap());
         });
         let certificates = |list: &Value| {
             list["items"]

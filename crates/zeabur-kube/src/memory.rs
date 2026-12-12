@@ -36,10 +36,10 @@ pub use files::{MemoryFiles, MemoryNode};
 
 use crate::objects::{AccessRule, AccessRules, ResourceRef, ServedResource, hide_metadata};
 use crate::port::{
-    Answer, Cluster, ClusterError, ClusterEvents, ClusterFacts, ClusterPods, ExecRequest,
-    ExecSession, ExecStream, ExitStatus, Identity, IssuedToken, LogLines, LogOptions,
-    NamespaceObjects, ObjectStates, ObjectTarget, Preconditions, RawList, SecretSummary,
-    ServicePort, TerminalSize, Unreadable, WriteBody, WriteRequest, Written,
+    Answer, Cluster, ClusterError, ClusterEvents, ClusterPods, ExecRequest, ExecSession,
+    ExecStream, ExitStatus, Identity, IssuedToken, LogLines, LogOptions, NamespaceObjects,
+    ObjectStates, ObjectTarget, Preconditions, RawList, SecretSummary, ServicePort, TerminalSize,
+    Unreadable, WriteBody, WriteRequest, Written,
 };
 
 /// What the in-memory cluster holds.
@@ -71,8 +71,8 @@ pub struct State {
     pub previous_logs: BTreeMap<String, String>,
     /// Secret values per `namespace/name`.
     pub secret_values: BTreeMap<String, BTreeMap<String, Vec<u8>>>,
-    /// Cluster-wide facts.
-    pub facts: ClusterFacts,
+    /// Kubernetes server version.
+    pub version: String,
     /// The body of `/readyz?verbose`; empty answers three passing checks. Refused with `403`
     /// when `forbidden_resources` holds `/readyz`.
     pub readyz: String,
@@ -1009,7 +1009,7 @@ impl Cluster for MemoryCluster {
     }
 
     fn version(&self) -> Answer<'_, String> {
-        Box::pin(async move { Ok(self.lock()?.facts.version.clone()) })
+        Box::pin(async move { Ok(self.lock()?.version.clone()) })
     }
 
     fn readyz(&self) -> Answer<'_, String> {
@@ -1339,10 +1339,6 @@ impl Cluster for MemoryCluster {
                 .cloned()
                 .ok_or_else(|| not_found(&key))
         })
-    }
-
-    fn cluster_facts(&self) -> Answer<'_, ClusterFacts> {
-        Box::pin(async move { Ok(self.allowed(None)?.facts.clone()) })
     }
 
     fn cluster_pods(&self, limit: usize) -> Answer<'_, ClusterPods> {

@@ -343,17 +343,9 @@ mod tests {
         // VictoriaMetrics installed with Helm, by hand; the rules from this page, by an older
         // Zeabur.
         cluster.update(|s| {
-            s.facts
-                .crds
-                .insert("vmsingles.operator.victoriametrics.com".to_owned());
-            s.facts.workload_labels.push((
-                "Deployment".to_owned(),
-                [(
-                    "helm.sh/chart".to_owned(),
-                    "victoria-metrics-k8s-stack-0.96.0".to_owned(),
-                )]
-                .into(),
-            ));
+            s.served.push(ServedResource::readable("apiextensions.k8s.io","v1","customresourcedefinitions","CustomResourceDefinition",false));
+            s.dynamic.push(serde_json::from_value(json!({"apiVersion":"apiextensions.k8s.io/v1","kind":"CustomResourceDefinition","metadata":{"name":"vmsingles.operator.victoriametrics.com"}})).unwrap());
+            s.dynamic.push(serde_json::from_value(json!({"apiVersion":"apps/v1","kind":"Deployment","metadata":{"name":"vm","namespace":"metrics","labels":{"helm.sh/chart":"victoria-metrics-k8s-stack-0.96.0"}}})).unwrap());
         });
         applied(&app, CLUSTER, &json!({"op": "rules"})).await;
         cluster.update(|s| {
@@ -372,17 +364,9 @@ mod tests {
 
         // The same rules with VictoriaMetrics from a HelmChart Zeabur wrote.
         cluster.update(|s| {
-            s.facts.workload_labels.clear();
-            s.facts.k3s_helm_chart_labels.insert(
-                "kube-system/vm".to_owned(),
-                [
-                    ("app.kubernetes.io/managed-by", "zeabur"),
-                    ("catalog.zeabur.com/component", "victoria-metrics"),
-                    ("catalog.zeabur.com/release", "k8s-stack"),
-                ]
-                .map(|(k, v)| (k.to_owned(), v.to_owned()))
-                .into(),
-            );
+            s.dynamic.retain(|o| o.metadata.name.as_deref()!=Some("vm"));
+            s.served.push(ServedResource::readable("helm.cattle.io","v1","helmcharts","HelmChart",true));
+            s.dynamic.push(serde_json::from_value(json!({"apiVersion":"helm.cattle.io/v1","kind":"HelmChart","metadata":{"name":"vm","namespace":"kube-system","labels":{"app.kubernetes.io/managed-by":"zeabur","catalog.zeabur.com/component":"victoria-metrics","catalog.zeabur.com/release":"k8s-stack"}},"spec":{"chart":"victoria-metrics-k8s-stack"}})).unwrap());
         });
         assert_eq!(outdated(&app).await, Some(json!(true)));
     }

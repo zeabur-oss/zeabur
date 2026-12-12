@@ -19,7 +19,7 @@ description: 重启服务、回到之前的版本，或一次暂停、重启整�
 
 进入服务，点击页面顶部的**重启**。检查页面的标题是**重启 web**，会说明服务是否会中断。
 
-![重启 web 的检查页面，说明 2 个副本会逐一替换、服务不会中断，且资源充足](../images/shots/restart-review.avif)
+![重启 web 时逐一替换两个副本，服务不中断](../images/shots/restart-review.avif)
 
 </Step>
 <Step>
@@ -46,18 +46,18 @@ Job 和定时任务没有**重启**操作。要再次运行定时任务，使用
 
 到服务的**部署记录**，在要回到的版本上点击**比较**，查看这个版本与当前版本的 Pod template 有哪些差异。显示**两个模板相同**，表示回滚不会改变任何内容。
 
-![部署记录中修订版本 #2 的比较结果，以红绿对照显示镜像从 1.4.1 更换为 1.4.2](../images/shots/release-compare.avif)
+![部署记录中修订版本 #1 的比较结果，以红绿对照显示镜像从 1.3.9 更换为 1.4.2](../images/shots/release-compare.avif)
 
 </Step>
 <Step>
 
 ### 回滚
 
-点击该版本的**回滚**。检查页面的标题是**将 web 回滚到 #2**，确认后应用。
+点击该版本的**回滚**。检查页面的标题是**将 web 回滚到 #1**，确认后应用。
 
 回滚只还原 Pod template，也就是镜像、环境变量、资源和健康检查等配置。容器读取的 ConfigMap 和 Secret 内容不会随之还原为旧值，检查页面也会提醒这一点。
 
-![将 web 回滚到 #2 的检查页面，提醒回滚不会修改配置文件和机密变量的内容](../images/shots/rollback-review.avif)
+![将 web 回滚到 #1 的检查页面，提醒回滚不会修改配置文件和机密变量的内容](../images/shots/rollback-review.avif)
 
 </Step>
 <Step>
@@ -97,7 +97,7 @@ Job 和定时任务没有**重启**操作。要再次运行定时任务，使用
 | Zeabur 开源版的操作 | kubectl |
 | --- | --- |
 | **重启** | `kubectl -n demo rollout restart deployment/web` |
-| **回滚**到 `#2` | `kubectl -n demo rollout undo deployment/web --to-revision=2` |
+| **回滚**到 `#1` | `kubectl -n demo rollout undo deployment/web --to-revision=1` |
 | **暂停所有服务** | `kubectl -n demo scale deployment,statefulset --all --replicas=0` |
 | **重启所有服务** | `kubectl -n demo rollout restart deployment,statefulset,daemonset` |
 | 开启**新构建完成后自动部署** | `kubectl -n demo annotate deployment web keel.sh/policy=force` |

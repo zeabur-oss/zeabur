@@ -38,13 +38,13 @@ After you enter the image, the form reads its declared ports and usually fills i
 
 ## Review changes, then apply
 
-Click **Review changes**. Zeabur OSS lists three objects to create:
+Click **Review changes**. Check the replica count and domain. Applying this change creates three objects:
 
 - A `web` Deployment that runs the image with 1 replica
 - A `web` Service that forwards `8080` to the container
 - A `web` Ingress that routes the domain to the `web` Service
 
-![Review screen for deploying web, listing the Deployment, Service, and Ingress to create](../images/shots/image-review.avif)
+![Deploy web starts one replica and serves the suggested public domain](../images/shots/image-review.avif)
 
 Nothing has been added to the cluster yet. If the domain is wrong, go back to the form and fix it. Once everything looks right, click **Create**. Zeabur OSS takes you to the service page.
 
@@ -56,9 +56,9 @@ If **This address only supports HTTP** appears below the domain, the cluster isn
 
 Go to **Logs** to see the access log from opening the page.
 
-The service's **Overview** tab looks like this. Use the tabs at the top to switch to **Logs**, **Networking**, **Variables**, and **Settings**:
+The screenshot uses another service, `talker`, to show the **Overview** tab. Use the tabs at the top to switch to **Logs**, **Networking**, **Variables**, and **Settings**:
 
-![Overview tab for the web service, showing replicas, the image, and navigation tabs](../images/shots/service-overview.avif)
+![Example overview for talker with one ready replica and a reachable private address](../images/shots/service-connectivity.avif)
 
 ## Verify the result
 

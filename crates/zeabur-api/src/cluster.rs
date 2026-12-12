@@ -232,13 +232,31 @@ pub(crate) async fn capabilities(
     State(state): State<AppState>,
     Person(cluster): Person,
 ) -> Result<Json<CapabilityList>, ApiError> {
-    let facts = cluster
-        .cluster_facts()
-        .await
-        .map_err(|e| ApiError::from(e.into_problem("the cluster's installed components")))?;
+    let read = zeabur_catalog_engine::facts::facts(&zeabur_catalog::cluster::PersonCluster(
+        cluster.as_ref(),
+    ))
+    .await
+    .map_err(|e| {
+        let mut problem = zeabur_catalog::cluster::to_zeabur(e)
+            .into_problem("the cluster's installed components");
+        // The engine records refused list probes in unreadable. It also reads
+        // the HelmChartConfig CRD directly to check support for spec.values.
+        if problem.kind == Kind::Forbidden {
+            problem.deny(crate::error::get_read(
+                "apiextensions.k8s.io",
+                "customresourcedefinitions",
+                None,
+                "helmchartconfigs.helm.cattle.io",
+            ));
+        }
+        ApiError::from(problem)
+    })?;
+    let facts = &read.cluster;
     if let Some(refused) = facts.unreadable.first() {
         let mut problem = Problem {
-            kubernetes: Some(refused.status.clone()),
+            kubernetes: Some(zeabur_catalog::cluster::zeabur_status(
+                refused.status.clone(),
+            )),
             ..Problem::new(
                 Kind::Forbidden,
                 "Managing the cluster's components needs cluster administrator rights: Zeabur \
@@ -249,7 +267,9 @@ pub(crate) async fn capabilities(
         return Err(ApiError::from(problem));
     }
     let current = catalog::current(&state).await;
-    let mut capabilities = zeabur_catalog::detect(&current.components, &facts);
+    let mut capabilities = current.snapshot.as_ref().map_or_else(Vec::new, |snapshot| {
+        zeabur_catalog::detect(snapshot, &current.components, facts)
+    });
     capabilities.sort_by(|a, b| a.name.cmp(&b.name));
     let catalogue_commit = current
         .snapshot
@@ -264,21 +284,14 @@ pub(crate) async fn capabilities(
             if installation.source == zeabur_catalog::InstallSource::Zeabur
                 && let Some(file) = snapshot.components.get(&installation.component)
             {
-                installation.unstarted = zeabur_catalog_engine::installed::unstarted(
-                    &file.id,
-                    &file.declaration,
-                    &zeabur_catalog::cluster::cluster_facts(&facts),
-                );
+                installation.unstarted =
+                    zeabur_catalog_engine::installed::unstarted(&file.id, &file.declaration, facts);
                 installation
                     .unstarted
-                    .extend(components::inline_unstarted(cluster.as_ref(), file, &facts).await?);
+                    .extend(components::inline_unstarted(cluster.as_ref(), file, &read).await?);
             }
-            installation.outdated = components::zeaburs_outdated(
-                cluster.as_ref(),
-                installation,
-                &components::zeabur_namespace(&state),
-            )
-            .await?;
+            installation.outdated =
+                components::zeaburs_outdated(cluster.as_ref(), installation).await?;
         }
     }
     let installed = capabilities.iter().filter(|c| c.existing).count();

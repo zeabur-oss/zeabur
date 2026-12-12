@@ -92,7 +92,7 @@ use zeabur_kube::k8s_openapi::Resource as _;
 use zeabur_kube::k8s_openapi::api::core::v1::Secret;
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
-use zeabur_kube::{Cluster, ClusterExt, ClusterFacts, DynamicObject, FIELD_MANAGER, ObjectTarget};
+use zeabur_kube::{Cluster, ClusterExt, DynamicObject, FIELD_MANAGER, ObjectTarget};
 use zeabur_model::PodSecurityLevel;
 use zeabur_modules::cloudnative_pg::crd::ClusterImageCatalog;
 use zeabur_modules::cloudnative_pg::{CLUSTER_IMAGE_CATALOGS, CLUSTERS, Rollout, rollouts};
@@ -590,15 +590,6 @@ pub(crate) async fn apply(
     Ok(Json(ComponentApplied { plan, written }))
 }
 
-/// The namespace Zeabur runs in.
-pub(crate) fn zeabur_namespace(state: &AppState) -> String {
-    state
-        .settings
-        .namespace
-        .clone()
-        .unwrap_or_else(|| "zeabur".to_owned())
-}
-
 /// Whether Zeabur plans a component installed as `source`: one it installed, or one that no tool
 /// it knows manages. It refuses the others.
 pub(crate) const fn plans(source: InstallSource) -> bool {
@@ -612,7 +603,7 @@ pub(crate) const fn plans(source: InstallSource) -> bool {
 pub(crate) async fn inline_unstarted(
     cluster: &dyn Cluster,
     file: &ComponentFile,
-    facts: &ClusterFacts,
+    facts: &Facts,
 ) -> Result<Vec<String>, ApiError> {
     let releases = file
         .declaration
@@ -624,7 +615,10 @@ pub(crate) async fn inline_unstarted(
         })
         .filter(|r| {
             r.skip_if_present.is_empty()
-                || !r.skip_if_present.iter().all(|crd| facts.crds.contains(crd))
+                || !r
+                    .skip_if_present
+                    .iter()
+                    .all(|crd| facts.cluster.crds.contains(crd))
         })
         .map(|r| {
             serde_saphyr::from_multiple::<Option<DynamicObject>>(&r.manifests)
@@ -635,10 +629,6 @@ pub(crate) async fn inline_unstarted(
     if releases.is_empty() {
         return Ok(Vec::new());
     }
-    let served = cluster
-        .served_resources()
-        .await
-        .map_err(|e| ApiError::from(e.into_problem("the cluster's resources")))?;
     let mut unstarted = Vec::new();
     for (release, objects) in releases {
         let mut started = false;
@@ -647,7 +637,8 @@ pub(crate) async fn inline_unstarted(
                 continue;
             };
             let group = types.api_version.rsplit_once('/').map_or("", |(g, _)| g);
-            let Some(resource) = served
+            let Some(resource) = facts
+                .served
                 .iter()
                 .find(|r| r.group == group && r.kind == types.kind)
             else {
@@ -662,7 +653,16 @@ pub(crate) async fn inline_unstarted(
             });
             let what = format!("{} {name}", types.kind);
             if cluster
-                .find_object(&resource.as_ref(), namespace, name)
+                .find_object(
+                    &zeabur_kube::ResourceRef::new(
+                        &resource.group,
+                        &resource.version,
+                        &resource.resource,
+                        &resource.kind,
+                    ),
+                    namespace,
+                    name,
+                )
                 .await
                 .map_err(|e| ApiError::from(e.into_problem(&what)))?
                 .is_some()
@@ -685,14 +685,13 @@ pub(crate) async fn inline_unstarted(
 pub(crate) async fn zeaburs_outdated(
     cluster: &dyn Cluster,
     installation: &Installation,
-    zeabur_namespace: &str,
 ) -> Result<bool, ApiError> {
     if !plans(installation.source) {
         return Ok(false);
     }
     let component = installation.component.as_str();
-    let objects = zeabur::objects(component, zeabur_namespace)
-        .map_err(|e| ApiError::from(Problem::new(Kind::Internal, e)))?;
+    let objects =
+        zeabur::objects(component).map_err(|e| ApiError::from(Problem::new(Kind::Internal, e)))?;
     let mut written = false;
     let mut stale = false;
     for desired in &objects {
@@ -772,7 +771,7 @@ impl World {
                  component with `zeaburctl components export <id> --format helm|flux|argocd`.",
             )));
         }
-        let extra = zeabur::extra(&snapshot, &zeabur_namespace(state))
+        let extra = zeabur::extra(&snapshot)
             .map_err(|e| ApiError::from(Problem::new(Kind::Internal, e)))?;
         Ok(Self {
             snapshot,

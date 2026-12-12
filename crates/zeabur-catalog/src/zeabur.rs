@@ -9,20 +9,12 @@ use std::collections::BTreeMap;
 use sha2::{Digest as _, Sha256};
 use zeabur_catalog_engine::objects::{FIELD_MANAGER, SOURCE_DIGEST};
 use zeabur_catalog_engine::snapshot::Snapshot;
-use zeabur_catalog_engine::steps::{Desired, Step, dynamic, label_release};
-use zeabur_kube::k8s_openapi::Resource as _;
-use zeabur_kube::k8s_openapi::api::networking::v1::NetworkPolicy;
+use zeabur_catalog_engine::steps::{Desired, Step, label_release};
 use zeabur_kube::{DynamicObject, ResourceRef};
 use zeabur_model::kernel::isolation::PLATFORM_LABEL;
 
 /// The release name of the step with Zeabur's objects.
 pub const RELEASE: &str = "zeabur";
-
-/// The namespace the files name as Zeabur's; [`objects`] puts the real one in its place.
-const FILE_NAMESPACE: &str = "zeabur";
-
-/// The label a namespace selector matches a namespace's name with.
-const NAMESPACE_NAME: &str = "kubernetes.io/metadata.name";
 
 /// Each component with Zeabur's objects, and the file that holds them.
 const FILES: [(&str, &str); 1] = [(
@@ -57,8 +49,8 @@ pub fn namespace_labels() -> BTreeMap<String, String> {
 /// # Errors
 ///
 /// The file of its objects does not read.
-pub fn step(component: &str, zeabur_namespace: &str) -> Result<Option<Step>, String> {
-    let objects = objects(component, zeabur_namespace)?;
+pub fn step(component: &str) -> Result<Option<Step>, String> {
+    let objects = objects(component)?;
     Ok((!objects.is_empty()).then(|| Step {
         component: component.to_owned(),
         release: RELEASE.to_owned(),
@@ -79,15 +71,12 @@ pub fn step(component: &str, zeabur_namespace: &str) -> Result<Option<Step>, Str
 /// # Errors
 ///
 /// The file of a component's objects does not read.
-pub fn extra(
-    snapshot: &Snapshot,
-    zeabur_namespace: &str,
-) -> Result<BTreeMap<String, Vec<Step>>, String> {
+pub fn extra(snapshot: &Snapshot) -> Result<BTreeMap<String, Vec<Step>>, String> {
     snapshot
         .components
         .keys()
         .filter_map(|id| {
-            step(id, zeabur_namespace)
+            step(id)
                 .transpose()
                 .map(|s| s.map(|s| (id.clone(), vec![s])))
         })
@@ -111,7 +100,6 @@ pub fn fill_random(buffer: &mut [u8]) -> Result<(), String> {
 )]
 pub fn resource(object: &DynamicObject) -> Option<ResourceRef> {
     match object.types.as_ref()?.kind.as_str() {
-        NetworkPolicy::KIND => Some(ResourceRef::of::<NetworkPolicy>()),
         "VMRule" => Some(ResourceRef::new(
             "operator.victoriametrics.com",
             "v1beta1",
@@ -122,11 +110,7 @@ pub fn resource(object: &DynamicObject) -> Option<ResourceRef> {
     }
 }
 
-/// The objects Zeabur adds to `component`, labelled as the component's [`RELEASE`] step, for a
-/// Zeabur that runs in `zeabur_namespace`; empty when it adds none.
-///
-/// A [`DynamicObject`] is the plan's working object. The `NetworkPolicy` is read as its typed kind
-/// to put the namespace in its selectors; the `VMRule` is passed on as the file has it.
+/// The objects Zeabur adds to `component`, labelled as its [`RELEASE`] step.
 ///
 /// # Errors
 ///
@@ -135,7 +119,7 @@ pub fn resource(object: &DynamicObject) -> Option<ResourceRef> {
     clippy::disallowed_types,
     reason = "the objects Zeabur adds to a component are of any kind"
 )]
-pub fn objects(component: &str, zeabur_namespace: &str) -> Result<Vec<DynamicObject>, String> {
+pub fn objects(component: &str) -> Result<Vec<DynamicObject>, String> {
     let Some(text) = file(component) else {
         return Ok(Vec::new());
     };
@@ -144,13 +128,6 @@ pub fn objects(component: &str, zeabur_namespace: &str) -> Result<Vec<DynamicObj
         .map_err(|e| e.to_string())?
         .into_iter()
         .map(|mut object| {
-            if object
-                .types
-                .as_ref()
-                .is_some_and(|t| t.kind == NetworkPolicy::KIND)
-            {
-                object = in_namespace(&object, zeabur_namespace)?;
-            }
             label_release(&mut object.metadata, component, RELEASE);
             object
                 .metadata
@@ -167,40 +144,15 @@ pub fn objects(component: &str, zeabur_namespace: &str) -> Result<Vec<DynamicObj
 /// # Errors
 ///
 /// A file does not read, which a test rules out.
-pub fn yaml(component: &str, zeabur_namespace: &str) -> Result<String, String> {
+pub fn yaml(component: &str) -> Result<String, String> {
     let mut out = String::new();
-    for object in objects(component, zeabur_namespace)? {
+    for object in objects(component)? {
         if !out.is_empty() {
             out.push_str("---\n");
         }
         out.push_str(&serde_saphyr::to_string(&object).map_err(|e| e.to_string())?);
     }
     Ok(out)
-}
-
-/// `policy` with `namespace` in each ingress namespace selector that names [`FILE_NAMESPACE`].
-#[expect(
-    clippy::disallowed_types,
-    reason = "the objects Zeabur adds to a component are of any kind"
-)]
-fn in_namespace(policy: &DynamicObject, namespace: &str) -> Result<DynamicObject, String> {
-    let mut typed: NetworkPolicy = policy.clone().try_parse().map_err(|e| e.to_string())?;
-    let peers = typed
-        .spec
-        .iter_mut()
-        .flat_map(|spec| spec.ingress.iter_mut().flatten())
-        .flat_map(|rule| rule.from.iter_mut().flatten());
-    for selector in peers.filter_map(|peer| peer.namespace_selector.as_mut()) {
-        let name = selector
-            .match_labels
-            .as_mut()
-            .and_then(|labels| labels.get_mut(NAMESPACE_NAME))
-            .filter(|name| *name == FILE_NAMESPACE);
-        if let Some(name) = name {
-            namespace.clone_into(name);
-        }
-    }
-    dynamic(&typed)
 }
 
 #[cfg(test)]
@@ -210,7 +162,7 @@ mod tests {
     #[test]
     fn every_file_reads() {
         for (component, _) in FILES {
-            let objects = objects(component, "zeabur").unwrap();
+            let objects = objects(component).unwrap();
             assert!(!objects.is_empty(), "{component}");
             for object in &objects {
                 let resource = resource(object).unwrap();
@@ -225,7 +177,7 @@ mod tests {
     #[test]
     fn an_object_from_another_zeabur_version_is_written_again() {
         for (component, _) in FILES {
-            for desired in objects(component, "zeabur").unwrap() {
+            for desired in objects(component).unwrap() {
                 assert!(
                     zeabur_catalog_engine::plan::holds(&desired, &desired),
                     "{component}"
@@ -246,7 +198,7 @@ mod tests {
 
     #[test]
     fn objects_are_labelled_as_the_components_step() {
-        let objects = objects("victoria-metrics", "zeabur").unwrap();
+        let objects = objects("victoria-metrics").unwrap();
         let metadata = &objects[0].metadata;
         let labels = metadata.labels.as_ref().unwrap();
         assert_eq!(
@@ -263,7 +215,7 @@ mod tests {
     /// vmalert-tool, from the dev shell, evaluates the rules as vmalert does.
     #[test]
     fn the_notification_rules_fire_on_the_events() {
-        let rules = objects("victoria-metrics", "zeabur").unwrap();
+        let rules = objects("victoria-metrics").unwrap();
         let spec = serde_json::to_value(&rules[0]).unwrap()["spec"].clone();
         let dir = std::env::temp_dir().join(format!("zeabur-rules-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
@@ -298,7 +250,7 @@ mod tests {
 
     #[test]
     fn other_components_get_nothing() {
-        assert_eq!(objects("cert-manager", "zeabur").unwrap(), Vec::new());
+        assert_eq!(objects("cert-manager").unwrap(), Vec::new());
         assert!(digest("cert-manager").is_none());
     }
 }

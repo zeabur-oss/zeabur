@@ -125,7 +125,7 @@ use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::Time;
 use zeabur_kube::k8s_openapi::jiff::{SignedDuration, Timestamp};
 use zeabur_kube::memory::{MemoryCluster, PrinterColumn, State};
 use zeabur_kube::{
-    Cluster, ClusterFacts, DynamicObject, Identity, NamespaceObjects, SecretSummary, ServedResource,
+    Cluster, DynamicObject, Identity, NamespaceObjects, SecretSummary, ServedResource,
 };
 use zeabur_modules::alertmanager as am;
 use zeabur_test_support::scene::Scene;
@@ -855,6 +855,30 @@ fn scenes() -> Vec<String> {
         .collect()
 }
 
+fn demo_components() -> Vec<DynamicObject> {
+    let mut components: Vec<DynamicObject> = vec![
+        from(
+            json!({"apiVersion":"networking.k8s.io/v1","kind":"IngressClass","metadata":{"name":"traefik"},"spec":{"controller":"traefik.io/ingress-controller"}}),
+        ),
+        from(
+            json!({"apiVersion":"helm.cattle.io/v1","kind":"HelmChart","metadata":{"name":"traefik","namespace":"kube-system"},"spec":{"chart":"https://%{KUBERNETES_API}%/static/charts/traefik-41.6.101+up41.6.1.tgz"}}),
+        ),
+        from(
+            json!({"apiVersion":"apiregistration.k8s.io/v1","kind":"APIService","metadata":{"name":"v1beta1.metrics.k8s.io"}}),
+        ),
+        from(
+            json!({"apiVersion":"apiextensions.k8s.io/v1","kind":"CustomResourceDefinition","metadata":{"name":"certificates.cert-manager.io"}}),
+        ),
+        from(
+            json!({"apiVersion":"apps/v1","kind":"Deployment","metadata":{"name":"cert-manager","namespace":"cert-manager","labels":{"app.kubernetes.io/name":"cert-manager","helm.sh/chart":"cert-manager-v1.19.1"}}}),
+        ),
+    ];
+    if std::env::var_os("ZEABUR_DEMO_KEEL").is_some() {
+        components.push(from(json!({"apiVersion":"apps/v1","kind":"Deployment","metadata":{"name":"keel","namespace":"keel","labels":{"app":"keel","helm.sh/chart":"keel-1.0.5"}}})));
+    }
+    components
+}
+
 fn state() -> State {
     let namespace = |name: &str, adopted: bool| -> Namespace {
         let labels = if adopted {
@@ -864,44 +888,6 @@ fn state() -> State {
         };
         from(json!({"metadata": {"name": name, "labels": labels}}))
     };
-    let mut facts = ClusterFacts {
-        version: VERSION.to_owned(),
-        nodes: Some(3),
-        ..ClusterFacts::default()
-    };
-    facts
-        .ingress_controllers
-        .insert("traefik.io/ingress-controller".to_owned());
-    facts.k3s_helm_charts.insert(
-        "kube-system/traefik".to_owned(),
-        "https://%{KUBERNETES_API}%/static/charts/traefik-41.6.101+up41.6.1.tgz".to_owned(),
-    );
-    facts
-        .api_services
-        .insert("v1beta1.metrics.k8s.io".to_owned());
-    facts.crds.insert("certificates.cert-manager.io".to_owned());
-    facts.workload_labels.push((
-        "Deployment".to_owned(),
-        BTreeMap::from([
-            (
-                "app.kubernetes.io/name".to_owned(),
-                "cert-manager".to_owned(),
-            ),
-            (
-                "helm.sh/chart".to_owned(),
-                "cert-manager-v1.19.1".to_owned(),
-            ),
-        ]),
-    ));
-    if std::env::var_os("ZEABUR_DEMO_KEEL").is_some() {
-        facts.workload_labels.push((
-            "Deployment".to_owned(),
-            BTreeMap::from([
-                ("app".to_owned(), "keel".to_owned()),
-                ("helm.sh/chart".to_owned(), "keel-1.0.5".to_owned()),
-            ]),
-        ));
-    }
     let data = demo_data();
     let mut objects = BTreeMap::new();
     for mut project in data.objects {
@@ -1180,6 +1166,7 @@ fn state() -> State {
             ServedResource::readable("", "v1", "serviceaccounts", "ServiceAccount", true),
         ]
         .into_iter()
+        .chain([ServedResource::readable("apiregistration.k8s.io","v1","apiservices","APIService",false)])
         .chain(velero_served())
         .chain(k8up_served())
         .chain(alerting_served())
@@ -1195,7 +1182,7 @@ fn state() -> State {
         }])
         .filter(|r| identity_installed() || r.group != "identity.zeabur.com")
         .collect(),
-        dynamic: [
+        dynamic: vec![
             // The Gateway of the shop's HTTPRoute, which accepts routes from every namespace.
             from(json!({
                 "apiVersion": "gateway.networking.k8s.io/v1", "kind": "Gateway",
@@ -1526,6 +1513,7 @@ fn state() -> State {
             })),
         ]
         .into_iter()
+        .chain(demo_components())
         .chain(live)
         .chain(docs_build())
         .chain(cdn_key())
@@ -1616,7 +1604,7 @@ fn state() -> State {
                 ]),
             ),
         ]),
-        facts,
+        version: VERSION.to_owned(),
         now: clock().as_second(),
         write_warnings: write_warnings(),
         ..State::default()
@@ -1736,7 +1724,7 @@ fn alerting() -> Vec<DynamicObject> {
             &[E::NodeNotReady, E::RuntimeSecurity, E::BackupFailed],
             operational,
         ),
-        zeabur_catalog::zeabur::objects("victoria-metrics", "zeabur")
+        zeabur_catalog::zeabur::objects("victoria-metrics")
             .expect("Zeabur's alert rules")
             .remove(0),
     ]
@@ -2893,7 +2881,7 @@ fn leftover_shell(s: &mut State) {
 fn rke2(s: &mut State) {
     leftover_shell(s);
     let rke2 = |v: &str| v.replace("+k3s1", "+rke2r1").replace("-k3s1", "");
-    s.facts.version = rke2(&s.facts.version);
+    s.version = rke2(&s.version);
     for (i, node) in s.nodes.iter_mut().enumerate() {
         let status = node.status.get_or_insert_with(Default::default);
         if let Some(info) = status.node_info.as_mut() {

@@ -13,7 +13,7 @@ mod tests {
     use zeabur_graph::Snapshot;
     use zeabur_model::{PodSecurityLevel, starting};
     use zeabur_plan::{
-        Change, ClusterFacts, EnvValueFrom, HostPort, ImageServiceChange, Input, Plan, PlanError,
+        Change, ClusterInputs, EnvValueFrom, HostPort, ImageServiceChange, Input, Plan, PlanError,
         PlanRequest, PlanSettings, RegistryLogin, ServedKind, ServiceVariable, ServiceVolume,
         WaitFor, Write, plan,
     };
@@ -60,9 +60,9 @@ mod tests {
         ];
         plan(
             Input {
-                cluster: ClusterFacts {
+                cluster: ClusterInputs {
                     kinds: &kinds,
-                    ..ClusterFacts::default()
+                    ..ClusterInputs::default()
                 },
                 settings: PlanSettings {
                     cluster_issuer: issuer,

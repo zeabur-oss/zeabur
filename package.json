@@ -19,7 +19,7 @@
       "@types/node": "26.6.11",
       "@types/react": "19.3.3",
       "@types/react-dom": "19.3.0",
-      "@vitejs/plugin-react": "6.1.2",
+      "@vitejs/plugin-react": "6.3.1",
       "@zeabur-oss/design-system": "0.1.6",
       "class-variance-authority": "0.7.1",
       "cn": "0.5.2",
@@ -37,7 +37,7 @@
     }
   },
   "dependencies": {
-    "@zeabur-oss/release": "github:zeabur-oss/.github#d0a0da9d56dee86beba7b02f933b47f80def9555"
+    "@zeabur-oss/release": "github:zeabur-oss/.github#ec95bf3a8bea0839b4d90d03aafc8c1023e9fee8"
   },
   "devDependencies": {
     "@types/bun": "catalog:"

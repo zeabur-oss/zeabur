@@ -7,7 +7,7 @@
 //!
 //! [k8s-table]: https://kubernetes.io/docs/reference/using-api/api-concepts/#receiving-resources-as-tables
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use futures_util::{AsyncBufReadExt as _, TryStreamExt as _};
 use k8s_openapi::api::apps::v1::{DaemonSet, Deployment, StatefulSet};
@@ -15,27 +15,23 @@ use k8s_openapi::api::authentication::v1::{SelfSubjectReview, TokenRequest, Toke
 use k8s_openapi::api::autoscaling::v2::HorizontalPodAutoscaler;
 use k8s_openapi::api::batch::v1::{CronJob, Job};
 use k8s_openapi::api::core::v1::{
-    ConfigMap, Namespace, Node, PersistentVolumeClaim, Pod, Secret, Service, ServiceAccount,
+    ConfigMap, Namespace, PersistentVolumeClaim, Pod, Secret, Service, ServiceAccount,
 };
-use k8s_openapi::api::networking::v1::{Ingress, IngressClass};
+use k8s_openapi::api::networking::v1::Ingress;
 use k8s_openapi::api::policy::v1::PodDisruptionBudget;
-use k8s_openapi::apiextensions_apiserver::pkg::apis::apiextensions::v1::CustomResourceDefinition;
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::{ObjectMeta, Status as MetaStatus};
-use k8s_openapi::kube_aggregator::pkg::apis::apiregistration::v1::APIService;
 use kube::api::{Api, AttachParams, DynamicObject, ListParams, LogParams, PostParams};
 use serde::de::DeserializeOwned;
 use zeabur_core::problem::{Denied, Status, StatusCause, StatusDetails};
 use zeabur_model::http_route::HttpRoute;
 use zeabur_model::table::Table;
 
-use crate::gateway_class::GatewayClass;
-use crate::helm_controller::helmcharts::HelmChart;
 use crate::objects::{self, AccessRules, ResourceRef, ServedResource};
 use crate::port::{
-    Answer, Cluster, ClusterError, ClusterEvents, ClusterFacts, ClusterPods, ExecRequest,
-    ExecSession, ExecStream, ExitStatus, Identity, IssuedToken, LogLines, LogOptions,
-    NamespaceObjects, ObjectStates, RawList, SecretSummary, ServicePort, TerminalSize, Unreadable,
-    WriteRequest, Written,
+    Answer, Cluster, ClusterError, ClusterEvents, ClusterPods, ExecRequest, ExecSession,
+    ExecStream, ExitStatus, Identity, IssuedToken, LogLines, LogOptions, NamespaceObjects,
+    ObjectStates, RawList, SecretSummary, ServicePort, TerminalSize, Unreadable, WriteRequest,
+    Written,
 };
 use crate::{UserClient, names, wide};
 
@@ -128,19 +124,6 @@ fn read_routes(list: &RawList) -> Result<Vec<HttpRoute>, ClusterError> {
             HttpRoute::from_value(value).map_err(|e| ClusterError::Decode(e.to_string()))
         })
         .collect()
-}
-
-/// Lists only the metadata of one kind, for counting and labels.
-async fn list_metadata<T>(api: Api<T>, resource: &str) -> Result<Listed<ObjectMeta>, ClusterError>
-where
-    T: kube::Resource + Clone + DeserializeOwned + std::fmt::Debug,
-{
-    match api.list_metadata(&ListParams::default()).await {
-        Ok(list) => Ok(Listed::Items(
-            list.items.into_iter().map(|o| o.metadata).collect(),
-        )),
-        Err(error) => refusal(error, resource),
-    }
 }
 
 fn refusal<T>(error: kube::Error, resource: &str) -> Result<Listed<T>, ClusterError> {
@@ -756,82 +739,6 @@ impl Cluster for UserClient {
         })
     }
 
-    fn cluster_facts(&self) -> Answer<'_, ClusterFacts> {
-        bounded(self.deadline, async move {
-            let client = self.kube();
-            let c = || client.clone();
-            let (version, nodes, crds, api_services, ingress_classes, gateways, k3s_charts) = futures_util::join!(
-                client.apiserver_version(),
-                list_metadata(Api::<Node>::all(c()), "nodes"),
-                list_metadata(
-                    Api::<CustomResourceDefinition>::all(c()),
-                    "customresourcedefinitions.apiextensions.k8s.io"
-                ),
-                list_metadata(
-                    Api::<APIService>::all(c()),
-                    "apiservices.apiregistration.k8s.io"
-                ),
-                list_kind(
-                    Api::<IngressClass>::all(c()),
-                    "ingressclasses.networking.k8s.io"
-                ),
-                list_kind(
-                    Api::<GatewayClass>::all(c()),
-                    "gatewayclasses.gateway.networking.k8s.io"
-                ),
-                list_kind(Api::<HelmChart>::all(c()), "helmcharts.helm.cattle.io"),
-            );
-
-            let mut facts = ClusterFacts {
-                version: version.map(|v| v.git_version).map_err(ClusterError::from)?,
-                ..ClusterFacts::default()
-            };
-            let mut metas = Vec::new();
-            if take(nodes?, &mut metas, &mut facts.unreadable) == 1 {
-                facts.nodes = Some(metas.len());
-            }
-            let names = |metas: Vec<ObjectMeta>| -> BTreeSet<String> {
-                metas.into_iter().filter_map(|m| m.name).collect()
-            };
-            let mut metas = Vec::new();
-            take(crds?, &mut metas, &mut facts.unreadable);
-            facts.crds = names(metas);
-            let mut metas = Vec::new();
-            take(api_services?, &mut metas, &mut facts.unreadable);
-            facts.api_services = names(metas);
-            let mut classes = Vec::new();
-            take(ingress_classes?, &mut classes, &mut facts.unreadable);
-            facts.ingress_controllers = classes
-                .into_iter()
-                .filter_map(|c| c.spec.and_then(|s| s.controller))
-                .collect();
-            let mut classes = Vec::new();
-            take(gateways?, &mut classes, &mut facts.unreadable);
-            facts.gateway_controllers = classes
-                .into_iter()
-                .map(|c| c.spec.controller_name)
-                .collect();
-            let mut charts = Vec::new();
-            take(k3s_charts?, &mut charts, &mut facts.unreadable);
-            facts.k3s_helm_chart_versions = chart_versions(&charts);
-            facts.k3s_helm_chart_labels = chart_labels(&charts);
-            facts.rke2_packaged_charts = rke2_packaged(&charts);
-            facts.k3s_helm_charts = charts
-                .into_iter()
-                .filter_map(|c| {
-                    let key = format!(
-                        "{}/{}",
-                        c.metadata.namespace.as_deref().unwrap_or_default(),
-                        c.metadata.name.as_deref().unwrap_or_default()
-                    );
-                    Some((key, c.spec.chart?))
-                })
-                .collect();
-            releases_and_workloads(client, &mut facts).await?;
-            Ok(facts)
-        })
-    }
-
     fn cluster_pods(&self, limit: usize) -> Answer<'_, ClusterPods> {
         Box::pin(async move { wide::cluster_pods(self.kube(), limit, self.deadline).await })
     }
@@ -1036,115 +943,6 @@ fn proxy_path(service: &ServicePort, path_and_query: &str) -> Result<String, Clu
     ))
 }
 
-/// The `spec.version` of k3s `HelmChart` objects that name one, by `namespace/name`.
-/// The `HelmChart` objects RKE2 deploys from its own charts, as `namespace/name` → chart URL.
-fn rke2_packaged(charts: &[HelmChart]) -> BTreeMap<String, String> {
-    charts
-        .iter()
-        .filter_map(|c| {
-            let annotations = c.metadata.annotations.as_ref()?;
-            if annotations
-                .get("rke2.cattle.io/inject-cluster-config")
-                .map(String::as_str)
-                != Some("true")
-            {
-                return None;
-            }
-            Some((
-                format!(
-                    "{}/{}",
-                    c.metadata.namespace.as_deref().unwrap_or_default(),
-                    c.metadata.name.as_deref().unwrap_or_default()
-                ),
-                annotations
-                    .get("helm.cattle.io/chart-url")
-                    .cloned()
-                    .unwrap_or_default(),
-            ))
-        })
-        .collect()
-}
-
-/// The labels of each `HelmChart`, by `namespace/name`.
-fn chart_labels(charts: &[HelmChart]) -> BTreeMap<String, BTreeMap<String, String>> {
-    charts
-        .iter()
-        .map(|c| {
-            let key = format!(
-                "{}/{}",
-                c.metadata.namespace.as_deref().unwrap_or_default(),
-                c.metadata.name.as_deref().unwrap_or_default()
-            );
-            (key, c.metadata.labels.clone().unwrap_or_default())
-        })
-        .collect()
-}
-
-fn chart_versions(charts: &[HelmChart]) -> BTreeMap<String, String> {
-    charts
-        .iter()
-        .filter_map(|c| {
-            let version = c.spec.version.as_deref()?;
-            Some((
-                format!(
-                    "{}/{}",
-                    c.metadata.namespace.as_deref().unwrap_or_default(),
-                    c.metadata.name.as_deref().unwrap_or_default()
-                ),
-                version.to_owned(),
-            ))
-        })
-        .filter(|(_, version)| !version.is_empty())
-        .collect()
-}
-
-/// Helm releases (from release Secrets' labels, never decoded) and workload labels, for
-/// capability detection.
-async fn releases_and_workloads(
-    client: &kube::Client,
-    facts: &mut ClusterFacts,
-) -> Result<(), ClusterError> {
-    let c = || client.clone();
-    let helm_label = ListParams::default().labels("owner=helm");
-    let (helm_secrets, deployments, stateful_sets, daemon_sets) = futures_util::join!(
-        async {
-            match Api::<Secret>::all(c()).list_metadata(&helm_label).await {
-                Ok(list) => Ok(Listed::Items(
-                    list.items.into_iter().map(|o| o.metadata).collect(),
-                )),
-                Err(error) => refusal(error, "secrets"),
-            }
-        },
-        list_metadata(Api::<Deployment>::all(c()), "deployments.apps"),
-        list_metadata(Api::<StatefulSet>::all(c()), "statefulsets.apps"),
-        list_metadata(Api::<DaemonSet>::all(c()), "daemonsets.apps"),
-    );
-    let mut metas = Vec::new();
-    take(helm_secrets?, &mut metas, &mut facts.unreadable);
-    // The `name` label is the release's name; the chart is only in the encoded record.
-    facts.helm_releases = metas
-        .into_iter()
-        .filter_map(|m| {
-            let name = m.labels?.remove("name")?;
-            Some(format!("{}/{name}", m.namespace.unwrap_or_default()))
-        })
-        .collect();
-    for (kind, listed) in [
-        ("Deployment", deployments?),
-        ("StatefulSet", stateful_sets?),
-        ("DaemonSet", daemon_sets?),
-    ] {
-        let mut metas = Vec::new();
-        take(listed, &mut metas, &mut facts.unreadable);
-        facts.workload_labels.extend(
-            metas
-                .into_iter()
-                .map(|m| (kind.to_owned(), m.labels.unwrap_or_default())),
-        );
-    }
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1192,65 +990,6 @@ mod tests {
         assert_eq!(routes[2].errors[0].causes()[0].field, "spec");
     }
 
-    #[test]
-    fn a_chart_keeps_its_version_and_a_gateway_class_its_controller() {
-        let charts: Vec<HelmChart> = serde_json::from_value(serde_json::json!([
-            {"apiVersion": "helm.cattle.io/v1", "kind": "HelmChart",
-             "metadata": {"name": "traefik", "namespace": "kube-system"},
-             "spec": {"chart": "traefik", "version": "34.2.0"}},
-            {"apiVersion": "helm.cattle.io/v1", "kind": "HelmChart",
-             "metadata": {"name": "bare", "namespace": "kube-system"},
-             "spec": {"chartContent": "H4sI"}}
-        ]))
-        .unwrap();
-        let versions = chart_versions(&charts);
-        assert_eq!(
-            versions.get("kube-system/traefik").map(String::as_str),
-            Some("34.2.0")
-        );
-        assert!(!versions.contains_key("kube-system/bare"));
-        let class: GatewayClass = serde_json::from_value(serde_json::json!({
-            "apiVersion": "gateway.networking.k8s.io/v1", "kind": "GatewayClass",
-            "metadata": {"name": "traefik"},
-            "spec": {"controllerName": "traefik.io/gateway-controller"}
-        }))
-        .unwrap();
-        assert_eq!(class.spec.controller_name, "traefik.io/gateway-controller");
-    }
-
-    #[test]
-    fn only_charts_rke2_marks_as_its_own_count_as_rke2_packaged() {
-        let chart = |name: &str, annotations: serde_json::Value| -> HelmChart {
-            serde_json::from_value(serde_json::json!({
-                "apiVersion": "helm.cattle.io/v1", "kind": "HelmChart",
-                "metadata": {"name": name, "namespace": "kube-system", "annotations": annotations},
-                "spec": {"chartContent": "H4sI"}
-            }))
-            .unwrap()
-        };
-        let charts = [
-            chart(
-                "rke2-metrics-server",
-                serde_json::json!({
-                    "rke2.cattle.io/inject-cluster-config": "true",
-                    "helm.cattle.io/chart-url": "https://rke2-charts.rancher.io/assets/rke2-metrics-server/rke2-metrics-server-3.12.200.tgz"
-                }),
-            ),
-            chart("rke2-traefik", serde_json::json!({})),
-        ];
-        let packaged = rke2_packaged(&charts);
-        assert_eq!(
-            packaged
-                .get("kube-system/rke2-metrics-server")
-                .map(String::as_str),
-            Some(
-                "https://rke2-charts.rancher.io/assets/rke2-metrics-server/rke2-metrics-server-3.12.200.tgz"
-            )
-        );
-        assert!(!packaged.contains_key("kube-system/rke2-traefik"));
-    }
-
-    /// How an exec ends when the kubelet sends this status.
     fn ended(json: serde_json::Value) -> ExitStatus {
         exit_status(Some(serde_json::from_value(json).unwrap()))
     }

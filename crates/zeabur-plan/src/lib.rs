@@ -71,7 +71,7 @@ pub use image_service::{
 pub use ip_limits::egress_limit_name;
 pub use owned::{Owned, owned, workload_of};
 pub use plan::{
-    ClusterFacts, ErrorKind, Fetched, Input, NodeCapacity, PlanError, PlanSettings, RESTARTED_AT,
+    ClusterInputs, ErrorKind, Fetched, Input, NodeCapacity, PlanError, PlanSettings, RESTARTED_AT,
     Reads, StorageClassInfo, Words, class_of, plan, plan_with,
 };
 pub use project::{DEFAULT_ACCOUNT, project_namespace};

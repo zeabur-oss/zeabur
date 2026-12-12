@@ -11,7 +11,7 @@ The sections below say where each screen is, what it reads, and how to query the
 
 **What needs you** on **Home** lists the services that currently have a problem. Problems with the same cause are grouped together, for example 25 services all stuck because the same image can't be pulled.
 
-![Needs you on Home, grouped by cause into node, outside the cluster, settings, errors in the app, and similar groups, with a logs or events button on each item](../images/shots/home-problems.avif)
+![Home groups problems by cause, with links to events or logs](../images/shots/home-problems.avif)
 
 If the cause is on the cluster side, the screen labels it **Cluster** and shows **Caused by** and **Affects**: how many services, domains, and projects are affected. Fix that cause and those services recover together. Zeabur OSS treats these situations as cluster problems:
 
@@ -37,7 +37,7 @@ Zeabur OSS works out which services are affected by matching Ingresses, nodes, a
 
 When a service has a problem, **What's wrong** appears at the top of **Overview**: one sentence for the cause, one sentence for **What to do**, and buttons such as **Open logs**, **Change memory**, and **Health checks** that take you straight to the change. Expand **Evidence** to see the values behind the decision. Expand **Raw error** to see the **Replica**, the **Exit code**, the restart count, and the container's message. When you report a problem, choose **Copy diagnosis** and paste the full text.
 
-![What's wrong on the service Overview, explaining that worker keeps crashing, with What to do and Open logs and Terminal buttons](../images/shots/service-problem.avif)
+![The worker service keeps crashing. Its overview offers logs, a terminal and Copy diagnosis](../images/shots/service-problem.avif)
 
 Zeabur OSS reads the container status kubelet reports, the replica's scheduling status, and the workload's conditions and events. It recognizes these cases:
 
@@ -140,7 +140,7 @@ A private address `<service>.<project>.svc.cluster.local` checks only the last t
 
 Each row shows one conclusion. When a domain's DNS record or certificate isn't set up, the row shows the record to add. When the cluster can't verify a domain, the row shows whether your browser reaches it, and the cluster's result moves under **Show connection checks**.
 
-![The Networking card on the service Overview, with the private address reachable](../images/shots/service-connectivity.avif)
+![The web service flags www.shop.example.com as misconfigured and offers to show the DNS record to add](../images/shots/service-overview.avif)
 
 ## Connection rules
 

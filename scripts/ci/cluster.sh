@@ -53,7 +53,22 @@ if [[ -z "${ZEABUR_CI_KEEP:-}" ]]; then
   trap './scripts/dev-cluster.sh down' EXIT
 fi
 # Bare: the cluster tests' people are no admins, whom Zeabur's admission policy would stop.
-./scripts/dev-cluster.sh up --profile bare
+# Compare sandbox timings on passing and failing runners before the node is removed (#1681).
+sandbox_log() {
+  [[ ${GITHUB_ACTIONS:-} == true ]] || return 0
+  echo "::group::k3s sandbox startup (${RUNNER_ARCH:-unknown}, ${ImageOS:-unknown} ${ImageVersion:-unknown})"
+  docker exec k3d-zeabur-dev-server-0 tail -n 2000 /var/lib/rancher/k3s/agent/containerd/containerd.log \
+    | grep -E 'RunPodSandbox|StopPodSandbox|RemovePodSandbox|failed to reserve sandbox name' \
+    | tail -n 100 || echo 'No sandbox trace available'
+  echo "::endgroup::"
+}
+
+./scripts/dev-cluster.sh up --profile bare || {
+  status=$?
+  sandbox_log
+  exit "$status"
+}
+sandbox_log
 export KUBECONFIG="$PWD/target/dev-cluster/kubeconfig"
 cargo nextest run --locked --run-ignored only -E 'binary(kubernetes)'
 check_doctor

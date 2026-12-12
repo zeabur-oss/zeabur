@@ -30,7 +30,7 @@ mod tests {
     use zeabur_core::problem::Status;
     use zeabur_kube::k8s_openapi::api::core::v1::Node;
     use zeabur_kube::memory::{MemoryCluster, State};
-    use zeabur_kube::{ClusterFacts, DynamicObject, Identity, ServedResource, WriteBody};
+    use zeabur_kube::{DynamicObject, Identity, ServedResource, WriteBody};
     use zeabur_telemetry::Feature;
 
     use crate::common::send;
@@ -258,13 +258,7 @@ mod tests {
                 groups: vec!["system:masters".to_owned()],
                 ..Identity::default()
             },
-            facts: ClusterFacts {
-                version: "v1.37.2+k3s1".to_owned(),
-                nodes: Some(1),
-                ingress_controllers: ["traefik.io/ingress-controller".to_owned()].into(),
-                k3s_helm_charts: [("kube-system/traefik".to_owned(), "traefik".to_owned())].into(),
-                ..ClusterFacts::default()
-            },
+            version: "v1.37.2+k3s1".to_owned(),
             nodes: vec![node],
             served: vec![
                 served("helm.cattle.io", "helmcharts", "HelmChart", true),
@@ -301,12 +295,8 @@ mod tests {
         })
     }
 
-    /// A CRD the cluster has. These helpers set both what Zeabur's cluster page reads, its
-    /// facts, and the objects the catalog engine reads.
+    /// A CRD the cluster has.
     fn has_crd(cluster: &MemoryCluster, name: &str) {
-        cluster.update(|s| {
-            s.facts.crds.insert(name.to_owned());
-        });
         if dynamic(cluster, "CustomResourceDefinition", name).is_none() {
             put(
                 cluster,
@@ -320,9 +310,6 @@ mod tests {
 
     /// A Helm release's record, as Helm stores it.
     fn helm_release(cluster: &MemoryCluster, namespace: &str, name: &str) {
-        cluster.update(|s| {
-            s.facts.helm_releases.insert(format!("{namespace}/{name}"));
-        });
         put(
             cluster,
             json!({
@@ -339,11 +326,6 @@ mod tests {
     fn workload(cluster: &MemoryCluster, at: &str, chart: &str) {
         let (namespace, name) = at.split_once('/').unwrap();
         let labels = BTreeMap::from([("helm.sh/chart".to_owned(), chart.to_owned())]);
-        cluster.update(|s| {
-            s.facts
-                .workload_labels
-                .push((at.to_owned(), labels.clone()));
-        });
         put(
             cluster,
             json!({
@@ -355,11 +337,6 @@ mod tests {
 
     /// A `HelmChart` in `kube-system` that K3s packages.
     fn packaged_chart(cluster: &MemoryCluster, name: &str, chart: &str) {
-        cluster.update(|s| {
-            s.facts
-                .k3s_helm_charts
-                .insert(format!("kube-system/{name}"), chart.to_owned());
-        });
         put(
             cluster,
             json!({
@@ -1294,8 +1271,6 @@ mod tests {
         cluster.update(|s| {
             s.dynamic
                 .retain(|o| o.metadata.name.as_deref() != Some("traefik"));
-            s.facts.k3s_helm_charts.clear();
-            s.facts.ingress_controllers.clear();
         });
         put(
             &cluster,
@@ -2348,11 +2323,6 @@ mod tests {
             ("catalog.zeabur.com/release", release),
         ]
         .map(|(k, v)| (k.to_owned(), v.to_owned()));
-        cluster.update(|s| {
-            s.facts
-                .k3s_helm_chart_labels
-                .insert(format!("kube-system/{name}"), labels.clone().into());
-        });
         put(
             cluster,
             json!({
@@ -2413,7 +2383,7 @@ mod tests {
 
     /// Zeabur's alert rules for VictoriaMetrics as this Zeabur writes them, or with another digest.
     fn rules(digest: Option<&str>) -> Value {
-        let objects = zeabur_catalog::zeabur::objects("victoria-metrics", "zeabur").unwrap();
+        let objects = zeabur_catalog::zeabur::objects("victoria-metrics").unwrap();
         let mut policy = serde_json::to_value(&objects[0]).unwrap();
         if let Some(digest) = digest {
             policy["metadata"]["annotations"]["catalog.zeabur.com/source-digest"] = json!(digest);
