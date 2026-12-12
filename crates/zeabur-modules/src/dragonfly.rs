@@ -127,6 +127,7 @@ pub fn database(namespace: &str, store: &DynamicObject) -> Result<Database, NotR
             .as_deref()
             .and_then(databases::tag)
             .map(|t| t.trim_start_matches('v').to_owned()),
+        patch_version: None,
         image,
         storage,
         storage_class,

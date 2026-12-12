@@ -16,11 +16,14 @@
 //! |---|---|
 //! | `GET /api/v1/cluster/catalog` | the catalog release Zeabur reads, when it was read, and why the last read failed |
 
+mod database;
+
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use axum::extract::State;
+pub use database::Patch as DatabasePatch;
 use futures_util::future::BoxFuture;
 use serde::Serialize;
 use utoipa::ToSchema;
@@ -34,6 +37,7 @@ use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_kube::k8s_openapi::{ByteString, Resource as _};
 use zeabur_kube::{Cluster, ObjectTarget, ResourceRef, WriteBody, WriteRequest};
+use zeabur_modules::databases::Engine;
 
 use crate::error::{ApiError, Problems};
 use crate::extract::Json;
@@ -206,6 +210,7 @@ struct Kept {
     snapshot: Option<Arc<Snapshot>>,
     components: Arc<Vec<Component>>,
     templates: Arc<Templates>,
+    database_patches: Arc<BTreeMap<Engine, DatabasePatch>>,
     etag: Option<String>,
     next: Option<Instant>,
     error: Option<String>,
@@ -222,6 +227,8 @@ pub struct Current {
     pub components: Arc<Vec<Component>>,
     /// Its templates that Zeabur offers; none before a snapshot is read.
     pub templates: Arc<Templates>,
+    /// The pinned database images available for manual patch updates.
+    pub database_patches: Arc<BTreeMap<Engine, DatabasePatch>>,
     /// Why the last read failed.
     pub error: Option<String>,
     /// Why the last snapshot read is not kept in the cluster, only in memory.
@@ -236,6 +243,12 @@ impl Kept {
             tracing::warn!(template = %dropped.id, reason = %dropped.reason, "a Zeabur Catalog template is not offered");
         }
         self.components = Arc::new(zeabur_catalog::catalogue(&snapshot));
+        self.database_patches = Arc::new(
+            [Engine::Mysql, Engine::Mariadb]
+                .into_iter()
+                .filter_map(|engine| Some((engine, DatabasePatch::latest(&templates, engine)?)))
+                .collect(),
+        );
         self.templates = Arc::new(templates);
         self.snapshot = Some(Arc::new(snapshot));
     }
@@ -443,6 +456,7 @@ impl Catalog {
             snapshot: kept.snapshot.clone(),
             components: Arc::clone(&kept.components),
             templates: Arc::clone(&kept.templates),
+            database_patches: Arc::clone(&kept.database_patches),
             error: kept.error.clone(),
             cache_error: kept.cache_error.clone(),
         }

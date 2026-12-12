@@ -311,8 +311,7 @@ pub(super) async fn prepare(
     let offered = catalog
         .template(template)
         .map_err(|e| templates::problem(&e, 0, template))?;
-    let (rendered, _) = templates::render(catalog, &offered, project, issuer, domain, inputs)
-        .map_err(|e| templates::problem(&e, 0, template))?;
+    let (rendered, _) = templates::render(catalog, &offered, project, issuer, domain, inputs, 0)?;
     let id = Identity {
         project: project.to_owned(),
         template: template.clone(),

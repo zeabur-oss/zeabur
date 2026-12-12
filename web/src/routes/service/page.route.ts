@@ -1,5 +1,5 @@
 import { createRoute, lazyRouteComponent, redirect } from "@tanstack/react-router"
-import { clusterQuery, rolloutQuery } from "@/api/queries"
+import { clusterQuery, rolloutQuery, traceQuery } from "@/api/queries"
 import { canonicalKind, isTask } from "@/model/service"
 import { ensure, load, loadProject } from "@/routes/load"
 import { serviceSearch } from "@/routes/search"
@@ -22,14 +22,20 @@ export const route = createRoute({
       })
   },
   // The rollout and the cluster's name are in the status at the top, so they are read first.
-  loader: ({ params }) =>
-    load(
+  loaderDeps: ({ search }) => ({ overview: !search.tab }),
+  loader: ({ params, deps, preload }) => {
+    // Start the trace alongside the project and rollout. DNS must never hold up navigation.
+    if (deps.overview && !preload) {
+      void load(ensure(traceQuery(params.project, params.kind, params.name)))
+    }
+    return load(
       loadProject(params.project),
       ensure(clusterQuery),
       ...(isTask(params.kind)
         ? []
         : [ensure(rolloutQuery(params.project, params.kind, params.name))]),
-    ),
+    )
+  },
   remountDeps: ({ params }) => `${params.project}/${params.kind}/${params.name}`,
   component: lazyRouteComponent(() => import("@/routes/service/page"), "ServicePage"),
 })

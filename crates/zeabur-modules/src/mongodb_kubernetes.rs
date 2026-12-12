@@ -202,6 +202,7 @@ pub fn database(namespace: &str, cluster: &DynamicObject) -> Result<Database, No
         version: status
             .and_then(|s| filled(s.version.as_ref()))
             .or_else(|| filled(spec.version.as_ref())),
+        patch_version: None,
         image: None,
         storage: Some(
             claim

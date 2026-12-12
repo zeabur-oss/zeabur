@@ -3143,6 +3143,7 @@ export const zhTW: Messages = {
   "db.name.invalid": "只能用小寫字母、數字和連字號，並以字母開頭。",
   "db.name.long": "最多 30 個字元。",
   "db.name.taken": "已經有同名的資料庫。",
+  "db.updateSingle": "這個資料庫只有一個成員。更新時會重新啟動，期間無法連線。",
   "db.noRedundancy": (backedUp: boolean) =>
     `只有一個副本：故障時沒有其他副本接手，資料也只在一個磁碟區上。${backedUp ? "" : "請設定備份。"}`,
   "db.replicaSetHint": "有三個副本時，即使一個故障也能繼續運作。",

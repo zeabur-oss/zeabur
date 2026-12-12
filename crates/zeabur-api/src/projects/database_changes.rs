@@ -21,6 +21,7 @@
 //!   and the backups stay.
 //! - `POST …/backups/now/plan`: the operator's backup object, once.
 //! - `POST …/backups/{backup}/remove/plan`: the delete of a CloudNativePG `Backup`.
+//! - `POST …/update/plan`: a newer patch release of the same line from the catalog.
 //! - `POST …/shape/plan`: the members, their resources and their storage.
 //! - `POST …/per-thread-caches/plan`: `GLIBC_TUNABLES` for a MongoDB 8 of the Percona Operator.
 
@@ -821,6 +822,66 @@ pub(crate) async fn shape(
         }
     }?;
     Ok(Json(Draft::of(edit.into_iter().collect())))
+}
+
+/// The version the person saw in settings.
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct DatabaseUpdateForm {
+    /// The requested patch version.
+    pub version: String,
+}
+
+/// Change only the database server image to the catalog's patch release.
+#[utoipa::path(post, path = "/api/v1/projects/{project}/databases/{engine}/{name}/update/plan", tag = "projects",
+    operation_id = "planDatabaseUpdate",
+    params(("project" = crate::rules::ProjectName, Path, description = "The project's namespace"),
+           ("engine" = String, Path, description = "`mysql` or `mariadb`"),
+           ("name" = String, Path, description = "The database")),
+    request_body = DatabaseUpdateForm,
+    responses((status = 200, body = Draft), Problems<403>, Problems<404>, Problems<422>))]
+pub(crate) async fn update(
+    State(state): State<AppState>,
+    Person(cluster): Person,
+    Path((project, engine, name)): Path<(String, Engine, String)>,
+    Json(form): Json<DatabaseUpdateForm>,
+) -> Result<Json<Draft>, ApiError> {
+    let database = find(cluster.as_ref(), &project, engine, &name).await?;
+    let catalog = crate::cluster::catalog::current(&state).await;
+    let unavailable = || {
+        refused(format!(
+            "Version {} is not available for {name}. Reload the database settings.",
+            form.version
+        ))
+    };
+    let patch = catalog
+        .database_patches
+        .get(&engine)
+        .filter(|p| p.version == form.version && p.applies(database.image.as_deref()))
+        .ok_or_else(unavailable)?;
+    let edit = match engine {
+        Engine::Mysql => edit_object(&database, |spec: &mut moco::writes::ClusterEdit| {
+            if let Some(server) = spec
+                .pod_template
+                .as_mut()
+                .and_then(|p| p.spec.as_mut())
+                .and_then(|s| s.containers.as_mut())
+                .and_then(|cs| cs.iter_mut().find(|c| c.name.as_deref() == Some("mysqld")))
+            {
+                server.image = Some(patch.image.clone());
+            }
+            Ok(())
+        }),
+        Engine::Mariadb => edit_object(
+            &database,
+            |spec: &mut mariadb_operator::writes::ClusterEdit| {
+                spec.image = Some(patch.image.clone());
+                Ok(())
+            },
+        ),
+        Engine::Postgresql | Engine::Mongodb | Engine::Dragonfly => return Err(unavailable()),
+    }?
+    .ok_or_else(unavailable)?;
+    Ok(Json(Draft::of(vec![edit])))
 }
 
 /// The edit that gives each replica set of a MongoDB 8 per-thread caches, read as the person;

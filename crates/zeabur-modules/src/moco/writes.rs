@@ -124,6 +124,9 @@ pub struct ContainerEdit {
     /// Its name.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
+    /// Its image, including the digest if pinned.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub image: Option<String>,
     /// What it asks for and may use.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub resources: Option<Json>,
@@ -178,6 +181,7 @@ pub fn reshape(spec: &mut ClusterEdit, members: i64, resources: Option<Json>, st
         } else {
             containers.push(ContainerEdit {
                 name: mysqld.map(str::to_owned),
+                image: None,
                 resources: Some(resources),
                 rest: Object::new(),
             });

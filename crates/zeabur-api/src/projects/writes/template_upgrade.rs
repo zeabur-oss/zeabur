@@ -77,8 +77,8 @@ pub(super) async fn compute(
         cluster_issuer,
         upgrade.domain.as_deref(),
         &upgrade.inputs,
-    )
-    .map_err(|e| templates::problem(&e, 0, &upgrade.template))?;
+        0,
+    )?;
     if let Some(candidate) = candidate {
         candidate.apply_to(&mut rendered)?;
         candidate.restore_annotations(&mut annotations);

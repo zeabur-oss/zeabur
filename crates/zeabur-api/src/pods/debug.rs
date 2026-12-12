@@ -5,11 +5,6 @@
 //! (`…/exec?container=zeabur-debug-…`). Between the two, its image is pulled and it starts; this
 //! says when it runs, and in plain words why it does not.
 
-#![expect(
-    unused_qualifications,
-    reason = "utoipa's `path` macro expands `params(DebugParams)` to a qualified path"
-)]
-
 use axum::extract::RawQuery;
 use serde::Serialize;
 use utoipa::{IntoParams, ToSchema};

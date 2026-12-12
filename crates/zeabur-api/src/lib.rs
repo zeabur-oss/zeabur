@@ -288,6 +288,7 @@ macro_rules! handlers {
             projects::database_changes::now,
             projects::database_changes::remove,
             projects::database_changes::shape,
+            projects::database_changes::update,
             projects::database_changes::per_thread_caches,
             projects::object_storage_changes::create_bucket,
             projects::object_storage_changes::delete_bucket,
@@ -581,6 +582,7 @@ pub fn router_with(access: Arc<dyn ClusterAccess>, options: Options) -> Router {
     ));
     let trusted_ca = settings.trusted_ca.clone();
     let state = AppState {
+        project_reads: Arc::default(),
         access,
         catalog,
         plan_key,

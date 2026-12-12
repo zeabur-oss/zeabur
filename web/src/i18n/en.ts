@@ -3438,6 +3438,8 @@ export const en = {
   "db.name.invalid": "Lowercase letters, digits and hyphens, starting with a letter.",
   "db.name.long": "At most 30 characters.",
   "db.name.taken": "A database of this name exists.",
+  "db.updateSingle":
+    "This database has one member. It will be unavailable while the update restarts it.",
   "db.noRedundancy": (backedUp: boolean) =>
     `One replica: nothing takes over if it fails, and its data is on one volume.${backedUp ? "" : " Set up backups."}`,
   "db.replicaSetHint": "With three replicas, a replica set keeps running when one fails.",

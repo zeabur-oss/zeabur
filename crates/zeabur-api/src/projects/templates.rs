@@ -5,6 +5,9 @@
 //! pages. Each object goes as one YAML document, as a person's own YAML does, so the plan checks
 //! its kind with discovery and sends every write as a dry run first.
 
+mod database;
+mod mariadb;
+
 use std::collections::{BTreeMap, BTreeSet};
 
 use axum::extract::State;
@@ -144,8 +147,8 @@ pub(super) fn open_release(
                 cluster_issuer,
                 template.domain.as_deref(),
                 &template.inputs,
-            )
-            .map_err(|e| problem(&e, index, &template.template))?;
+                index,
+            )?;
             changes.extend(generated_secrets(&rendered, &annotations)?);
             if let Some(candidate) = candidate {
                 candidate.apply_to(&mut rendered)?;
@@ -308,16 +311,25 @@ pub(crate) fn render(
     cluster_issuer: Option<&str>,
     domain: Option<&str>,
     inputs: &BTreeMap<String, String>,
-) -> Result<(Rendered, BTreeMap<String, String>), RenderError> {
-    let inputs = given(template, cluster_issuer, domain, inputs);
-    let mut rendered = catalog.render(
-        &template.id,
-        &RenderOptions {
-            namespace,
-            inputs: &inputs,
-        },
-    )?;
+    index: usize,
+) -> Result<(Rendered, BTreeMap<String, String>), ApiError> {
+    let mut inputs = given(template, cluster_issuer, domain, inputs);
     let annotations = template.annotations(&inputs);
+    let database = database::Options::take(&template.id, &mut inputs);
+    let mut rendered = catalog
+        .render(
+            &template.id,
+            &RenderOptions {
+                namespace,
+                inputs: &inputs,
+            },
+        )
+        .map_err(|e| problem(&e, index, &template.id))?;
+    if let Some(database) = database {
+        database
+            .configure(&mut rendered)
+            .map_err(|detail| at(index, Problem::new(Kind::Invalid, detail)))?;
+    }
     for object in &mut rendered.objects {
         annotate(object, &annotations);
     }
@@ -713,8 +725,8 @@ pub(crate) async fn preview(
         state.settings.domains.cluster_issuer.as_deref(),
         change.domain.as_deref(),
         &change.inputs,
-    )
-    .map_err(failed)?;
+        0,
+    )?;
     let objects = rendered
         .objects
         .iter()
@@ -749,6 +761,13 @@ pub(crate) async fn deployed(
         let Some(template) = label(TEMPLATE_LABEL) else {
             continue;
         };
+        // Databases have their own image-only update plan. Replaying the whole
+        // template here could reset storage or run MySQL's setup Job again.
+        if matches!(template.as_str(), "mysql" | "mariadb")
+            && label(zeabur_model::kernel::names::LABEL_DATABASE).is_some()
+        {
+            continue;
+        }
         let instance = label(INSTANCE_LABEL).unwrap_or(template);
         let annotation = |key: &str| meta.annotations.as_ref().and_then(|a| a.get(key));
         let mut inputs: BTreeMap<String, String> = annotation(INPUTS_ANNOTATION)
