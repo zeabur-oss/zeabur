@@ -24,6 +24,7 @@ import {
   taglineWords,
   takingFields,
   templateChanges,
+  templateReview,
   upgradeChanges,
   type AppTemplate,
   type TemplateInput,
@@ -312,15 +313,30 @@ describe("app templates", () => {
         stringData: { "api-key": "sk-1" },
       },
     }
+    const both = { ...values, storageCASecret: "storage-ca" }
+    const other = { storageCASecret: { "ca.crt": "demo" } }
+    const first = templateReview(hermes, both, "", { ...fresh, ...other }, true)
+    expect(first.secret).toBe("providerSecret")
+    expect<unknown>(first.changes).toEqual([create])
+    const second = templateReview(hermes, both, "", other, true)
+    expect(second.secret).toBe("storageCASecret")
+    expect(second.changes.map((c) => c.op)).toEqual(["create"])
     const inputs = { providerSecret: "hermes-agent-provider" }
     expect<unknown>(templateChanges(hermes, values, undefined, fresh)).toEqual([
       create,
       { op: "template", template: "hermes-agent", revision: "r1", inputs },
     ])
-    expect<unknown>(upgradeChanges(hermes, values, undefined, fresh)).toEqual([
-      create,
-      { op: "upgradeTemplate", template: "hermes-agent", revision: "r1", inputs },
-    ])
+    expect<unknown>(templateReview(hermes, values, "", fresh, true)).toEqual({
+      secret: "providerSecret",
+      changes: [create],
+    })
+    expect<unknown>(templateReview(hermes, values, "", {}, true)).toEqual({
+      secret: "",
+      changes: [{ op: "upgradeTemplate", template: "hermes-agent", revision: "r1", inputs }],
+    })
+    expect(templateReview(hermes, values, "", fresh, false).changes).toEqual(
+      templateChanges(hermes, values, undefined, fresh),
+    )
     expect<unknown>(templateChanges(hermes, values)).toEqual([
       { op: "template", template: "hermes-agent", revision: "r1", inputs },
     ])

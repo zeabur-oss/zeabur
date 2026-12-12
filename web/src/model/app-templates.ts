@@ -245,10 +245,31 @@ export function templateChanges(
   domain?: string,
   fresh: NewSecrets = {},
 ): Change[] {
+  return [
+    ...secretCreations(template, values, fresh),
+    { op: "template", ...templateArgs(template, values, domain) },
+  ]
+}
+
+function templateArgs(template: AppTemplate, values: Record<string, string>, domain?: string) {
   const inputs = Object.fromEntries(
     shownInputs(template).flatMap((i) => (values[i.name] ? [[i.name, values[i.name]]] : [])),
   )
-  const creates: Change[] = shownInputs(template).flatMap((i) => {
+  return {
+    template: template.id,
+    revision: template.revision,
+    inputs,
+    ...(template.needsDomain && domain ? { domain } : {}),
+  }
+}
+
+/** Secret creation can share a deployment plan, but must precede an upgrade in its own plan. */
+function secretCreations(
+  template: AppTemplate,
+  values: Record<string, string>,
+  fresh: NewSecrets,
+): Change[] {
+  return shownInputs(template).flatMap((i) => {
     const stringData = fresh[i.name]
     const name = values[i.name]
     if (!i.namesSecret || !stringData || !name) return []
@@ -265,31 +286,15 @@ export function templateChanges(
       },
     ]
   })
-  return [
-    ...creates,
-    {
-      op: "template",
-      template: template.id,
-      revision: template.revision,
-      inputs,
-      ...(template.needsDomain && domain ? { domain } : {}),
-    },
-  ]
 }
 
-/** The upgrade of a deployed template to the catalogue's revision. Every field a person changed
- * keeps its value. */
+/** The planner accepts exactly one change when upgrading an installation. */
 export function upgradeChanges(
   template: AppTemplate,
   values: Record<string, string>,
   domain?: string,
-  fresh: NewSecrets = {},
 ): Change[] {
-  return templateChanges(template, values, domain, fresh).map((change) => {
-    if (change.op !== "template") return change
-    const { op: _, ...given } = change
-    return { ...given, op: "upgradeTemplate" as const }
-  })
+  return [{ op: "upgradeTemplate", ...templateArgs(template, values, domain) }]
 }
 
 /** Values to start an upgrade's form with: what the install was given. */
@@ -375,4 +380,20 @@ function licenseName(id: string): string {
         .replace(/-or-later$/, " or later")
         .replace(/-(?=\d)/g, " ")
   return [name, ...exception].join(" with ")
+}
+
+/** Review one new Secret at a time before an upgrade so a partial failure cannot
+ * leave the form retrying a creation that already succeeded. */
+export function templateReview(
+  template: AppTemplate,
+  values: Record<string, string>,
+  domain: string,
+  fresh: NewSecrets,
+  upgrading: boolean,
+) {
+  if (!upgrading) return { secret: "", changes: templateChanges(template, values, domain, fresh) }
+  const secret = shownInputs(template).find((i) => i.namesSecret && fresh[i.name])?.name
+  if (secret)
+    return { secret, changes: secretCreations(template, values, { [secret]: fresh[secret] }) }
+  return { secret: "", changes: upgradeChanges(template, values, domain) }
 }
