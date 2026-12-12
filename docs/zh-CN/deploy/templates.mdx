@@ -39,11 +39,13 @@ description: 从 Zeabur Catalog 的模板中选择应用，填写域名和必要
 - **使用说明**：模板的说明文档，随界面语言显示，模板没有翻译时显示英文，默认折叠。部署后怎么登录、配置和排查问题都写在里面。
 - 其他字段：名称和说明会随界面语言显示。标有**选填**的字段可以留空。
 
-密码和密钥会在你的浏览器中生成，并存入模板指定的机密变量，例如 Miniflux 的 `miniflux-secrets`。部署后，可以在使用这些值的服务的**变量**中显示这些值。
+自动生成的密码和密钥会在应用时创建，并存入模板指定的机密变量，例如 Miniflux 的 `miniflux-secrets`。部署后，可以在使用这些值的服务的**变量**中显示这些值。
 
 有些模板会调用你自己的服务，例如 Hermes Agent 要用 OpenRouter 的 API 密钥。你的密钥会保存为这个项目的机密变量。字段会列出项目中存有模板所需密钥的机密变量，也可以选**新的机密变量**，沿用或修改建议的名称，再粘贴密钥。选填的字段可以保持**不指定**。更新模板时，字段会沿用你选的机密变量，检查变更时也不会显示密钥。
 
 请先创建新的机密变量，再检查模板更新。取消更新后，已创建的机密变量仍会保留在项目中。
+
+如果模板有名称字段，请选择**新建部署**并输入不同的名称，即可在同一个项目中再次部署此模板。
 
 ![部署 Miniflux 的表单，包含公开域名字段，下方说明密码会存入机密变量 miniflux-secrets](../images/shots/template-form.avif)
 
@@ -125,7 +127,7 @@ kubectl -n shop delete all,ingress,pvc,secret,configmap,networkpolicy -l app.kub
 
 ### 确认部署
 
-模板中的每个对象，以及存放生成密码的 Secret，都带有三个标签：`app.kubernetes.io/instance` 和 `templates.zeabur.com/template` 是模板 ID，`app.kubernetes.io/version` 是应用版本。对象还带有注解 `templates.zeabur.com/revision`（模板版本）和 `templates.zeabur.com/inputs`（部署时填写的值），更新模板时从这里开始。列出本次部署的对象：
+模板中的每个对象，以及存放生成密码的 Secret，都带有三个标签：`app.kubernetes.io/instance` 是部署名称（默认为模板 ID），`templates.zeabur.com/template` 是模板 ID，`app.kubernetes.io/version` 是应用版本。对象还带有注解 `templates.zeabur.com/revision`（模板版本）和 `templates.zeabur.com/inputs`（部署时填写的值），更新模板时从这里开始。列出本次部署的对象：
 
 ```sh
 kubectl -n shop get deploy,statefulset,svc,ingress,pvc,secret -l app.kubernetes.io/instance=miniflux

@@ -110,6 +110,14 @@ const shownWords = (c: WordsCase) => {
 }
 
 describe("app templates", () => {
+  test("a second copy needs an unused name even when the first deployment had a default", () => {
+    const app = template({ inputs: [input({ name: "name" })] })
+    const check = (name: string) => deployProblems(app, { name }, "", null, {}, [], ["mysql-blog"])
+    expect(check("").inputs.name).toBe("empty")
+    expect(check("mysql-blog").inputs.name).toBe("taken")
+    expect(check("mysql-shop").blocked).toBe(false)
+    expect(deployProblems(app, { name: "mysql-blog" }, "").blocked).toBe(false)
+  })
   test("a value is checked against its schema, and an empty one only when required", () => {
     const cidr = input({
       name: "storageCidr",

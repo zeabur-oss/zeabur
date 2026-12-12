@@ -3097,7 +3097,15 @@ export const en = {
   "add.installFirst": (names: string) => `Install ${names} first`,
   "add.templateDeploy": (name: string) => `Deploy ${name}`,
   "add.templateUpgrade": (name: string) => `Upgrade ${name}`,
-  "add.templateCopy": "Which one to upgrade",
+  "add.templateCopy": "Deployment",
+  "add.copyAction": "Deployment action",
+  "add.updateCopy": "Update existing",
+  "add.updateTarget": (name: string) => `Updating ${name}.`,
+  "add.copyHint": "Enter a unique deployment name.",
+  "add.copyTaken": "This name is already in use. Choose another name.",
+  "confirm.namedTemplate": (template: string, name: string) =>
+    `Create ${name} from the ${template} template.`,
+  "add.newCopy": "Create deployment",
   "add.templateDeployed": "Deployed in this project",
   "add.templateUpgradeBody":
     "Zeabur deploys the template's latest version with these values. A field that differs from the template keeps its current value unless you choose the template's in the next step.",
