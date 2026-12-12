@@ -89,14 +89,26 @@ mod tests {
             )]),
             ..State::default()
         });
-        let app = app(&cluster);
-        let (status, body) = send(
-            &app,
-            "GET",
-            "/api/v1/projects/shop/services/deployment/web/rollout",
-            None,
-        )
-        .await;
+        let recorded = zeabur_kube::recording::Recording::new(cluster);
+        let app = app(&recorded);
+        let ((status, body), (project, _), (trace, _)) = tokio::join!(
+            send(
+                &app,
+                "GET",
+                "/api/v1/projects/shop/services/deployment/web/rollout",
+                None
+            ),
+            send(&app, "GET", "/api/v1/projects/shop", None),
+            send(
+                &app,
+                "GET",
+                "/api/v1/projects/shop/services/deployment/web/trace",
+                None
+            ),
+        );
+        assert_eq!(project, StatusCode::OK);
+        assert_eq!(trace, StatusCode::OK);
+        assert_eq!(recorded.tally()["namespace_objects shop"], 1);
         assert_eq!(status, StatusCode::OK, "{body}");
         assert_eq!(body["status"], "stuck", "{body}");
         assert_eq!(body["reason"], "crashLoop");

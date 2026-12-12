@@ -285,8 +285,11 @@ pub(crate) async fn rollout(
             "A Job or CronJob has no rollout: each run starts new pods.",
         )));
     }
+    let read = state
+        .project_reads
+        .get(&cluster, &project, state.clock)
+        .await?;
     let cluster = cluster.as_ref();
-    let read = crate::projects::read(cluster, &project, (state.clock)()).await?;
     let workload = zeabur_graph::workloads(&read.snapshot)
         .into_iter()
         .find(|w| w.kind() == workload_kind && w.name() == name)
