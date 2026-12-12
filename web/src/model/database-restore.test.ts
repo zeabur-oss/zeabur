@@ -406,6 +406,34 @@ describe("the copy's own Secrets", () => {
     expect(cluster?.metadata.annotations).toMatchObject({ "zeabur.com/app-secret": "copy-app" })
   })
 
+  test("restoring a catalog MariaDB makes a restricted workload account for the copy", () => {
+    const maria = base({
+      engine: "mariadb",
+      apiVersion: "k8s.mariadb.com/v1alpha1",
+      kind: "MariaDB",
+      backups: { schedules: [], runs: [], ready: true, store: { name: "s", inUse: true } },
+      object: {
+        spec: {
+          serviceAccountName: "shop-workload",
+          rootPasswordSecretKeyRef: { name: "shop-root", key: "password", generate: true },
+          passwordSecretKeyRef: { name: "shop-app", key: "password", generate: true },
+        },
+      },
+    })
+    const changes = bodies(restoreChanges(maria, point, "copy", "demo", values))
+    expect(changes.find((b) => b?.kind === "ServiceAccount")).toMatchObject({
+      metadata: { name: "copy-workload", labels: { "zeabur.com/database": "copy" } },
+      automountServiceAccountToken: false,
+    })
+    const server = changes.find((b) => b?.kind === "MariaDB")
+    expect(server?.spec).toMatchObject({
+      serviceAccountName: "copy-workload",
+      rootPasswordSecretKeyRef: { name: "copy-root", generate: false },
+      passwordSecretKeyRef: { name: "copy-app", generate: false },
+    })
+    expect(at(maria.object, "spec", "serviceAccountName")).toBe("shop-workload")
+  })
+
   test("MariaDB's copy gets a root Secret of its own with the original's password", () => {
     const maria = base({
       engine: "mariadb",

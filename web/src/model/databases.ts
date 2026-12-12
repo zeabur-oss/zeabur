@@ -75,7 +75,7 @@ const TEMPLATES: Record<Engine, string> = {
 }
 
 /** The engines whose new databases the template creates; the others are built here. */
-const FROM_TEMPLATE: ReadonlySet<Engine> = new Set(["postgresql", "mysql"])
+const FROM_TEMPLATE: ReadonlySet<Engine> = new Set(["postgresql", "mysql", "mariadb"])
 
 /** The template of `engine`, among `templates`. */
 const templateOf = (engine: Engine, templates: readonly AppTemplate[]) =>
@@ -86,10 +86,6 @@ const versions: Partial<Record<Engine, { label: string; image: string }[]>> = {
   mongodb: [
     { label: "8.0", image: "percona/percona-server-mongodb:8.0.32-14" },
     { label: "7.0", image: "percona/percona-server-mongodb:7.0.43-23" },
-  ],
-  mariadb: [
-    { label: "12.3", image: "mariadb:12.3.3" },
-    { label: "11.8", image: "mariadb:11.8.3" },
   ],
   dragonfly: [{ label: "1.34", image: "docker.dragonflydb.io/dragonflydb/dragonfly:v1.34.1" }],
 }
@@ -368,7 +364,7 @@ export const passwordSecret = (name: string): Change => ({
 type Build = (form: NewDatabase, image: string, resources: Resources) => Manifest
 
 /** The object the form creates, by engine. */
-const BUILD: Record<Exclude<Engine, "postgresql" | "mysql">, Build> = {
+const BUILD: Record<Exclude<Engine, "postgresql" | "mysql" | "mariadb">, Build> = {
   mongodb: (form, image, resources) => {
     const object = {
       apiVersion: "psmdb.percona.com/v1",
@@ -406,29 +402,6 @@ const BUILD: Record<Exclude<Engine, "postgresql" | "mysql">, Build> = {
     perThreadCaches(object.spec)
     return object
   },
-  mariadb: (form, image, resources) => {
-    return {
-      apiVersion: "k8s.mariadb.com/v1alpha1",
-      kind: "MariaDB",
-      metadata: { name: form.name },
-      spec: {
-        image,
-        replicas: form.members,
-        ...(form.members > 1 ? { replication: { enabled: true } } : {}),
-        rootPasswordSecretKeyRef: { name: `${form.name}-root`, key: "password", generate: false },
-        database: "app",
-        username: "app",
-        passwordSecretKeyRef: { name: `${form.name}-app`, key: "password", generate: false },
-        storage: {
-          size: form.storage,
-          ...(form.storageClass ? { storageClassName: form.storageClass } : {}),
-        },
-        resources,
-        podSecurityContext: restrictedPod(999),
-        securityContext: restricted,
-      },
-    }
-  },
   dragonfly: (form, image, resources) => {
     return {
       apiVersion: "dragonflydb.io/v1alpha1",
@@ -453,7 +426,7 @@ const BUILD: Record<Exclude<Engine, "postgresql" | "mysql">, Build> = {
 }
 
 const databaseObject = (
-  form: NewDatabase & { engine: Exclude<Engine, "postgresql" | "mysql"> },
+  form: NewDatabase & { engine: Exclude<Engine, "postgresql" | "mysql" | "mariadb"> },
   templates: readonly AppTemplate[],
 ): Manifest =>
   BUILD[form.engine](
@@ -480,27 +453,19 @@ function fromTemplate(form: NewDatabase, template: AppTemplate): Change {
   return { op: "template", template: template.id, revision: template.revision, inputs }
 }
 
-/** The Secrets Zeabur makes for a database: the app passwords, MariaDB's root, Dragonfly's. */
-function passwordSecrets(form: NewDatabase): Change[] {
-  if (form.engine === "mariadb")
-    return [passwordSecret(`${form.name}-root`), passwordSecret(`${form.name}-app`)]
-  if (form.engine === "dragonfly") return [passwordSecret(`${form.name}-auth`)]
-  return []
-}
-
 export const APP_DATABASE = "zeabur.com/app-database"
 export const APP_SECRET = "zeabur.com/app-secret"
 
 /** The changes that create the database; an engine made from a template needs it in
  * `templates`. */
 export function createDatabase(form: NewDatabase, templates: readonly AppTemplate[]): Change[] {
-  if (form.engine === "postgresql" || form.engine === "mysql") {
+  if (form.engine === "postgresql" || form.engine === "mysql" || form.engine === "mariadb") {
     const template = templateOf(form.engine, templates)
     if (!template) throw new Error(`Zeabur offers no ${TEMPLATES[form.engine]} template`)
     return [fromTemplate(form, template)]
   }
   return madeFor(form.name, [
-    ...passwordSecrets(form),
+    ...(form.engine === "dragonfly" ? [passwordSecret(`${form.name}-auth`)] : []),
     create(databaseObject({ ...form, engine: form.engine }, templates)),
   ])
 }

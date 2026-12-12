@@ -220,10 +220,23 @@ function restoreMysql({ source, point, name, project, spec, store, object, copie
 }
 
 // The dump holds the original's root password: the copy's root Secret has the same values.
-function restoreMariadb({ point, name, spec, store, object, secret, copied }: Restoring) {
+function restoreMariadb({ source, point, name, spec, store, object, secret, copied }: Restoring) {
   delete spec.suspend
   const root = (spec.rootPasswordSecretKeyRef as Manifest | undefined) ?? {}
   const kept = copied ? [secretOf(`${name}-root`, copied)] : []
+  // A database made from the catalog owns its workload account. The copy still needs
+  // an account after the original is deleted. Leave custom accounts alone.
+  if (spec.serviceAccountName === `${source.name}-workload`) {
+    spec.serviceAccountName = `${name}-workload`
+    kept.push(
+      create({
+        apiVersion: "v1",
+        kind: "ServiceAccount",
+        metadata: { name: spec.serviceAccountName },
+        automountServiceAccountToken: false,
+      }),
+    )
+  }
   if (copied) spec.rootPasswordSecretKeyRef = { ...root, name: `${name}-root`, generate: false }
   spec.bootstrapFrom = {
     backupRef: { name: store?.name },

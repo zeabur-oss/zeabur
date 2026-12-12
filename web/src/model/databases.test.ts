@@ -281,10 +281,10 @@ describe("a new database", () => {
       limits: { cpu: "1", memory: "1Gi" },
     })
     expect(newDatabase("mariadb", 1, templates).storage).toBe("10Gi")
-    const maria = objects(createDatabase(newDatabase("mariadb", 1, templates), templates)).find(
-      (o) => at(o, "kind") === "MariaDB",
-    )
-    expect(at(maria, "spec", "resources")).toEqual(startingResources("mariadb", templates))
+    expect(startingResources("mariadb", templates)).toEqual({
+      requests: { cpu: "100m", memory: "512Mi" },
+      limits: { cpu: "1", memory: "512Mi" },
+    })
   })
 
   test("without the engine's template the form has no starting values to offer", () => {
@@ -565,18 +565,28 @@ describe("MySQL, MariaDB and Dragonfly", () => {
     expect(() => createDatabase(form, [])).toThrow()
   })
 
-  test("MariaDB and Dragonfly get their passwords in Secrets Zeabur makes first", () => {
-    const maria = objects(
-      createDatabase({ ...newDatabase("mariadb", 3, templates), members: 2 }, templates),
-    )
-    expect(
-      maria.map((o) => `${String(at(o, "kind"))}/${String(at(o, "metadata", "name"))}`),
-    ).toEqual(["Secret/mariadb-root", "Secret/mariadb-app", "MariaDB/mariadb"])
-    expect(at(maria[2], "spec")).toMatchObject({
-      replication: { enabled: true },
-      passwordSecretKeyRef: { name: "mariadb-app", key: "password", generate: false },
-      podSecurityContext: { runAsNonRoot: true },
-    })
+  test("MariaDB sends the form inputs and leaves the pinned image to the catalog", () => {
+    const form = {
+      ...newDatabase("mariadb", 3, templates),
+      name: "shop",
+      members: 2,
+      storageClass: "fast",
+    }
+    expect(form.version).toBe("12.3.3")
+    expect(versionChoices("mariadb", templates)).toEqual(["12.3.3"])
+    expect(memberOptions("mariadb", templates)).toEqual([1, 2, 3])
+    expect(createDatabase(form, templates)).toEqual([
+      {
+        op: "template",
+        template: "mariadb",
+        revision: "r1",
+        inputs: { name: "shop", members: "2", storage: "10Gi", storageClass: "fast" },
+      },
+    ])
+    expect(() => createDatabase(form, [])).toThrow()
+  })
+
+  test("Dragonfly gets its password in a Secret Zeabur makes first", () => {
     const cache = objects(createDatabase(newDatabase("dragonfly", 1, templates), templates))
     expect(at(cache[0], "stringData")).toBeUndefined()
     expect(at(cache[1], "spec", "authentication", "passwordFromSecret", "name")).toBe(

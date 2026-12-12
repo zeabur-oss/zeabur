@@ -404,12 +404,17 @@ export const engineTemplates = (): Schemas.TemplateView[] => [
     templateInput("memoryRequest", text("512Mi")),
     templateInput("memoryLimit", text("1Gi")),
   ]),
-  catalogTemplate("mariadb", [
-    templateInput("storage", text("10Gi")),
-    templateInput("cpuRequest", text("100m")),
-    templateInput("cpuLimit", text("1")),
-    templateInput("memory", text("512Mi")),
-  ]),
+  catalogTemplate(
+    "mariadb",
+    [
+      templateInput("version", text(`docker.io/mariadb:12.3.3@sha256:${"a".repeat(64)}`)),
+      templateInput("storage", text("10Gi")),
+      templateInput("cpuRequest", text("100m")),
+      templateInput("cpuLimit", text("1")),
+      templateInput("memory", text("512Mi")),
+    ],
+    { version: "12.3.3" },
+  ),
   catalogTemplate("dragonfly", [
     templateInput("storage", text("2Gi")),
     templateInput("cpuRequest", text("100m")),
