@@ -100,11 +100,23 @@ pub(crate) fn place(
 /// `422` when a template's domain or inputs fail the catalogue's checks, or the template needs a
 /// `ClusterIssuer` and Zeabur has none; `404` for a template Zeabur does not offer; `500` when a
 /// template it offers does not render.
-pub(crate) fn open(
+#[cfg(test)]
+fn open(
     catalog: &Catalog,
     namespace: &str,
     cluster_issuer: Option<&str>,
     request: PlanRequest,
+) -> Result<Opened, ApiError> {
+    open_release(catalog, namespace, cluster_issuer, request, None)
+}
+
+/// Expand template changes into their rendered objects before planning.
+pub(super) fn open_release(
+    catalog: &Catalog,
+    namespace: &str,
+    cluster_issuer: Option<&str>,
+    request: PlanRequest,
+    candidate: Option<&super::writes::release_store::Candidate>,
 ) -> Result<Opened, ApiError> {
     if !request
         .changes
@@ -125,7 +137,7 @@ pub(crate) fn open(
             let offered = catalog
                 .template(&template.template)
                 .map_err(|e| problem(&e, index, &template.template))?;
-            let (rendered, annotations) = render(
+            let (mut rendered, annotations) = render(
                 catalog,
                 &offered,
                 namespace,
@@ -135,8 +147,11 @@ pub(crate) fn open(
             )
             .map_err(|e| problem(&e, index, &template.template))?;
             changes.extend(generated_secrets(&rendered, &annotations)?);
+            if let Some(candidate) = candidate {
+                candidate.apply_to(&mut rendered)?;
+            }
             let mut objects = rendered.objects;
-            if !template.edits.is_empty() {
+            if candidate.is_none() && !template.edits.is_empty() {
                 edit(
                     &mut objects,
                     template.edits.clone(),
@@ -379,6 +394,18 @@ pub(crate) struct DeployedTemplates {
 #[derive(Debug, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct DeployedTemplate {
+    /// Current release revision, when the project keeps release records.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub release_revision: Option<u32>,
+    /// Last allocated attempt, including an interrupted or failed deployment.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub release_latest: Option<u32>,
+    /// A write is underway or was interrupted.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub release_pending: bool,
+    /// Older successful revisions available for review.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub release_history: Vec<u32>,
     /// The template's id (`miniflux`).
     pub template: String,
     /// Its `app.kubernetes.io/instance` label: the input `name` when it was given, and the
@@ -400,11 +427,31 @@ pub(crate) mod removals;
 #[expect(
     clippy::disallowed_types,
     clippy::disallowed_methods,
-    reason = "compare protected paths in arbitrary rendered objects"
+    reason = "verify stable installation identity across catalog versions"
 )]
-fn same_identity(object: &Value, edited: &Value) -> bool {
+pub(super) fn same_install(a: &Value, b: &Value) -> bool {
     [
         "/apiVersion",
+        "/kind",
+        "/metadata/name",
+        "/metadata/namespace",
+        "/metadata/labels/templates.zeabur.com~1template",
+        "/metadata/labels/app.kubernetes.io~1instance",
+    ]
+    .iter()
+    .all(|p| a.pointer(p) == b.pointer(p))
+}
+
+#[expect(
+    clippy::disallowed_types,
+    clippy::disallowed_methods,
+    reason = "compare protected paths in arbitrary rendered objects"
+)]
+pub(super) fn same_identity(object: &Value, edited: &Value) -> bool {
+    [
+        "/apiVersion",
+        "/metadata/annotations/templates.zeabur.com~1release",
+        "/metadata/annotations/templates.zeabur.com~1release-digest",
         "/metadata/annotations/templates.zeabur.com~1removed-fields",
         "/kind",
         "/metadata/name",
@@ -418,82 +465,7 @@ fn same_identity(object: &Value, edited: &Value) -> bool {
     .all(|path| object.pointer(path) == edited.pointer(path))
 }
 
-/// Accept [JSON Patch] documents alongside full YAML. Only the rendered object is
-/// available to the patch. Never open a path, resolve a URL or execute a plugin.
-///
-/// [JSON Patch]: https://www.rfc-editor.org/rfc/rfc6902
-#[expect(
-    clippy::disallowed_types,
-    clippy::disallowed_methods,
-    reason = "rendered object and JSON Patch values"
-)]
-fn compose(base: &Value, input: Value) -> Result<(Value, Value), String> {
-    if !input.is_array() {
-        return Ok((base.clone(), input));
-    }
-    let operations = json_patch::Patch::deserialize(&input)
-        .map_err(|_error| "Invalid JSON Patch.".to_owned())?;
-    let mut edited = base.clone();
-    let mut comparison = base.clone();
-    let mut guards = BTreeMap::new();
-    if operations.0.len() > 1024 {
-        return Err("Split this patch into fewer than 1025 operations.".to_owned());
-    }
-    for (index, operation) in operations.0.iter().enumerate() {
-        use json_patch::PatchOperation;
-        let path = operation.path().as_str();
-        if path.is_empty() || path.matches('/').count() > 128 {
-            return Err("Choose a field within the rendered object.".to_owned());
-        }
-        // A numeric position is not an identity. Require a successful test of
-        // the name on the same item and verify it again after preceding edits.
-        if !matches!(operation, PatchOperation::Test(_)) {
-            for (offset, _) in path.match_indices('/') {
-                let (parent, rest) = path.split_at(offset);
-                if edited.pointer(parent).is_some_and(Value::is_array) {
-                    let Some((position, _)) = rest.trim_start_matches('/').split_once('/') else {
-                        return Err(
-                            "Replace the list as a whole to change its membership.".to_owned()
-                        );
-                    };
-                    let name = format!("{parent}/{position}/name");
-                    if !guards
-                        .get(&name)
-                        .is_some_and(|expected| edited.pointer(&name) == Some(expected))
-                    {
-                        return Err("Test the name before editing an item by index.".to_owned());
-                    }
-                }
-            }
-        }
-        match operation {
-            PatchOperation::Test(test) => {
-                if test.value.is_string() && path.ends_with("/name") {
-                    guards.insert(path.to_owned(), test.value.clone());
-                }
-            }
-            PatchOperation::Add(_) | PatchOperation::Remove(_) => {}
-            PatchOperation::Replace(replace) => {
-                // Explicitly replacing a scalar with the current value pins that
-                // value. Retain the real base for identity and removal checks.
-                let path = replace.path.as_str();
-                if let Some(previous) = comparison.pointer_mut(path)
-                    && !previous.is_object()
-                    && !previous.is_array()
-                    && *previous == replace.value
-                {
-                    *previous = Value::Null;
-                }
-            }
-            PatchOperation::Move(_) | PatchOperation::Copy(_) => {
-                return Err("Use add, replace, remove or test in template patches.".to_owned());
-            }
-        }
-        json_patch::patch(&mut edited, std::slice::from_ref(operation))
-            .map_err(|_error| format!("Template patch operation {} failed.", index + 1))?;
-    }
-    Ok((comparison, edited))
-}
+use zeabur_release::compose;
 
 #[expect(
     clippy::disallowed_types,
@@ -785,12 +757,42 @@ pub(crate) async fn deployed(
         items
             .entry((template.clone(), instance.clone()))
             .or_insert_with(|| DeployedTemplate {
+                release_revision: annotation(super::writes::release_store::REV)
+                    .and_then(|s| s.parse().ok()),
+                release_history: Vec::new(),
+                release_latest: None,
+                release_pending: false,
                 template: template.clone(),
                 instance: instance.clone(),
                 revision: annotation(REVISION_ANNOTATION).cloned(),
                 domain: inputs.remove(DOMAIN_INPUT),
                 inputs,
             });
+    }
+    for item in items
+        .values_mut()
+        .filter(|item| item.release_revision.is_some())
+    {
+        let id = zeabur_release::Identity {
+            template: item.template.clone(),
+            project: project.clone(),
+            instance: item.instance.clone(),
+        };
+        let Ok((index, Some(_))) =
+            super::writes::release_store::current(cluster.as_ref(), &id).await
+        else {
+            item.release_pending = true;
+            continue;
+        };
+        item.release_latest = Some(index.latest);
+        item.release_revision = Some(index.active);
+        item.release_pending = index.pending.is_some();
+        item.release_history = index
+            .history
+            .into_keys()
+            .filter(|n| *n != index.active)
+            .rev()
+            .collect();
     }
     Ok(Json(DeployedTemplates {
         items: items.into_values().collect(),
@@ -992,6 +994,7 @@ mod tests {
     fn a_wrong_input_points_at_its_field() {
         let request = PlanRequest {
             changes: vec![Change::Template(TemplateChange {
+                record_release: false,
                 edits: BTreeMap::new(),
                 template: "wordpress".to_owned(),
                 revision: String::new(),
@@ -1068,6 +1071,7 @@ mod tests {
             .unwrap();
         let request = PlanRequest {
             changes: vec![Change::Template(TemplateChange {
+                record_release: false,
                 edits: BTreeMap::new(),
                 template: "wordpress".to_owned(),
                 revision: catalog.template("wordpress").unwrap().revision,

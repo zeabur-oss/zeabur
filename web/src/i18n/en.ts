@@ -2153,6 +2153,9 @@ export const en = {
   "confirm.errorPageHtml": "Write the project's error pages to the page server's config file.",
   "confirm.pageServer": "Deploy the Error pages template as the page server, with these pages.",
   "confirm.template": (template: string) => `Deploy the ${template} template.`,
+  "confirm.restoreTemplate": (name: string, n: string) =>
+    `Restore settings for ${name} from v${n}.`,
+  "action.restoreTemplate": "Restore settings",
   "confirm.upgradeTemplate": (template: string) =>
     `Upgrade the ${template} template to its latest version.`,
   "confirm.errorPages": (route: string) =>
@@ -3129,6 +3132,18 @@ export const en = {
   "add.objectFields": "Edit fields",
   "add.resetObject": "Reset object",
   "add.templateDeploy": (name: string) => `Deploy ${name}`,
+  "add.recordRelease": "Save deployment history",
+  "add.recordNote":
+    "Save template settings and YAML edits in Secrets in this project. A ConfigMap lists the versions you can restore.",
+  "add.releaseVersion": (n: string) => `Current deployment: v${n}`,
+  "add.releaseAction": "Deployment action",
+  "add.replayNote":
+    "Zeabur reads the saved Secret and reapplies your YAML edits to the latest template.",
+  "add.restoreTitle": (n: string) => `Restore settings from v${n}`,
+  "add.restoreNote":
+    "Zeabur reads the saved Secret and deploys those settings as a new version. This does not restore volume data or generated passwords.",
+  "add.releaseBlocked": "Deployment is unfinished. Check the project resources before continuing.",
+  "add.releaseFailed": "The last deployment failed. Check the resources before retrying.",
   "add.templateUpgrade": (name: string) => `Upgrade ${name}`,
   "add.templateCopy": "Deployment",
   "add.copyAction": "Deployment action",

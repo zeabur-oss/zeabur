@@ -18,6 +18,8 @@ import {
   useObjectDraft,
   type SettingsPage,
 } from "./template-settings"
+import { ReleaseSettings, releaseBlocked } from "./template-history"
+import { releaseChanges, restorePlan } from "@/model/template-release"
 import { Segmented } from "@/components/bits"
 import { Readme } from "@/components/add/template-readme"
 import { FormField, TrimmedInput } from "@/components/form-field"
@@ -109,6 +111,7 @@ export function TemplateDrawer({ project, onClose }: { project: string; onClose:
   const footer = (
     <DrawerFooter
       page={page}
+      blocked={releaseBlocked(installed)}
       formId={picked ? formId : undefined}
       onBack={() => pick(undefined)}
       onClose={onClose}
@@ -275,12 +278,14 @@ function CopyPicker({
 
 /** Cancel, and Back and Review when the form `formId` is open. */
 function DrawerFooter({
+  blocked,
   page,
   formId,
   onBack,
   onClose,
 }: {
   page: SettingsPage
+  blocked: boolean
   formId?: string
   onBack: () => void
   onClose: () => void
@@ -300,7 +305,7 @@ function DrawerFooter({
           {t("edit.cancel")}
         </Button>
         {formId ? (
-          <Button size="sm" type="submit" form={formId} disabled={page.waiting}>
+          <Button size="sm" type="submit" form={formId} disabled={page.waiting || blocked}>
             {t("edit.review")}
           </Button>
         ) : null}
@@ -404,6 +409,61 @@ function TemplateRow({
   )
 }
 
+function useReleaseForm(
+  id: string,
+  template: AppTemplate,
+  installed: DeployedTemplate | undefined,
+  planner: PlanStepState,
+) {
+  const t = useT()
+  const [record, setRecord] = useState(true)
+  const [restore, setRestore] = useState(0)
+  const controls = (
+    <ReleaseSettings
+      installed={installed}
+      record={record}
+      onRecord={setRecord}
+      restore={restore}
+      onRestore={setRestore}
+    />
+  )
+  if (releaseBlocked(installed)) return { override: controls }
+  if (restore && installed)
+    return {
+      override: (
+        <form
+          className="mb-5 flex flex-col gap-4"
+          id={id}
+          onSubmit={(event) => {
+            event.preventDefault()
+            planner.plan(restorePlan(t, installed, template.revision, restore))
+          }}
+        >
+          {controls}
+        </form>
+      ),
+    }
+  return { record, controls }
+}
+
+function useDeploymentSettings(
+  id: string,
+  project: string,
+  template: AppTemplate,
+  installed: DeployedTemplate | undefined,
+  form: ReturnType<typeof useDeployInputs>,
+  page: SettingsPage,
+) {
+  const { values, host, problems } = form
+  const change = previewInput(template, values, host, !!installed || problems.blocked)
+  const state = useObjectDraft(project, change, page)
+  const settings = change ? (
+    <ObjectSettings template={template} project={project} state={state} id={id} page={page} />
+  ) : null
+
+  return { settings, state }
+}
+
 function DeployForm({
   id,
   project,
@@ -427,26 +487,15 @@ function DeployForm({
   const t = useT()
   const { locale } = useI18n()
   const readme = useQuery(templateReadmeQuery(template.id, locale))
-  const {
-    values,
-    setValues,
-    fresh,
-    setFresh,
-    host,
-    setTypedHost,
-    secrets,
-    problems,
-    shown,
-    setTried,
-    domains,
-  } = useDeployInputs(project, template, existing, installed)
-  const change = previewInput(template, values, host, !!installed || problems.blocked)
-  const state = useObjectDraft(project, change, page)
-  const settings = change ? (
-    <ObjectSettings template={template} project={project} state={state} id={id} page={page} />
-  ) : null
-
+  const form = useDeployInputs(project, template, existing, installed)
+  const { values, fresh, setFresh, host, problems, setTried, domains } = form
+  const { settings, state } = useDeploymentSettings(id, project, template, installed, form, page)
+  const release = useReleaseForm(id, template, installed, planner)
+  if (release.override) return release.override
+  const { record, controls } = release
   const review = () => {
+    setTried(true)
+    if (problems.blocked || state.blocked) return
     const request = templateReview(template, values, host.trim(), fresh, !!installed)
     if (request.secret)
       return reviewSecrets(request.changes, () =>
@@ -455,7 +504,12 @@ function DeployForm({
     planner.plan({
       title: formTitle(t, template, installed),
       notes: Object.values(state.draft?.notes ?? {}).flat(),
-      changes: withObjectEdits(request.changes, state.draft?.patches ?? {}),
+      changes: releaseChanges(
+        request.changes,
+        state.draft?.patches ?? {},
+        record,
+        installed?.releaseRevision,
+      ),
     })
   }
 
@@ -466,69 +520,80 @@ function DeployForm({
         className={page.target ? "hidden" : "mb-5 flex flex-col gap-4"}
         onSubmit={(event) => {
           event.preventDefault()
-          setTried(true)
-          if (!problems.blocked && !state.blocked) review()
+          review()
         }}
       >
         <About template={template} guideLink={readme.isError} />
+        {controls}
         <UpgradeBody installed={installed} fresh={fresh} />
         <Requirements template={template} issuer={domains.clusterIssuer} />
         <Risks template={template} />
         {readme.data ? <Guide readme={readme.data} /> : null}
-        <fieldset className="flex min-w-0 flex-col gap-4">
-          {template.needsDomain ? (
-            <DomainField
-              host={host}
-              domains={domains}
-              problem={shown?.domain}
-              onChange={setTypedHost}
-            />
-          ) : null}
-          {inputBlocks(template).map((block, _, blocks) => {
-            const fields = block.inputs.map((input) => {
-              const setValue = (value: string) => setValues((v) => ({ ...v, [input.name]: value }))
-              return input.namesSecret ? (
-                <SecretField
-                  key={input.name}
-                  template={template}
-                  input={input}
-                  value={values[input.name] ?? ""}
-                  fresh={fresh[input.name]}
-                  secrets={secrets}
-                  problem={shown?.inputs[input.name]}
-                  emptyKeys={shown?.emptyKeys[input.name] ?? []}
-                  onChange={(value, keys) => {
-                    setValue(value)
-                    setFresh((f) => ({
-                      ...Object.fromEntries(
-                        Object.entries(f).filter(([name]) => name !== input.name),
-                      ),
-                      ...(keys ? { [input.name]: keys } : {}),
-                    }))
-                  }}
-                />
-              ) : (
-                <InputField
-                  key={input.name}
-                  input={input}
-                  value={values[input.name] ?? ""}
-                  problem={shown?.inputs[input.name]}
-                  onChange={setValue}
-                />
-              )
-            })
-            return block.group && blocks.length > 1 ? (
-              <InputGroup key={block.group.name} group={block.group}>
-                {fields}
-              </InputGroup>
-            ) : (
-              fields
-            )
-          })}
-        </fieldset>
+        <DeploymentFields template={template} form={form} />
       </form>
       {settings}
     </>
+  )
+}
+
+function DeploymentFields({
+  template,
+  form,
+}: {
+  template: AppTemplate
+  form: ReturnType<typeof useDeployInputs>
+}) {
+  const { values, setValues, fresh, setFresh, host, setTypedHost, secrets, shown, domains } = form
+  return (
+    <fieldset className="flex min-w-0 flex-col gap-4">
+      {template.needsDomain ? (
+        <DomainField
+          host={host}
+          domains={domains}
+          problem={shown?.domain}
+          onChange={setTypedHost}
+        />
+      ) : null}
+      {inputBlocks(template).map((block, _, blocks) => {
+        const fields = block.inputs.map((input) => {
+          const setValue = (value: string) => setValues((v) => ({ ...v, [input.name]: value }))
+          return input.namesSecret ? (
+            <SecretField
+              key={input.name}
+              template={template}
+              input={input}
+              value={values[input.name] ?? ""}
+              fresh={fresh[input.name]}
+              secrets={secrets}
+              problem={shown?.inputs[input.name]}
+              emptyKeys={shown?.emptyKeys[input.name] ?? []}
+              onChange={(value, keys) => {
+                setValue(value)
+                setFresh((f) => ({
+                  ...Object.fromEntries(Object.entries(f).filter(([name]) => name !== input.name)),
+                  ...(keys ? { [input.name]: keys } : {}),
+                }))
+              }}
+            />
+          ) : (
+            <InputField
+              key={input.name}
+              input={input}
+              value={values[input.name] ?? ""}
+              problem={shown?.inputs[input.name]}
+              onChange={setValue}
+            />
+          )
+        })
+        return block.group && blocks.length > 1 ? (
+          <InputGroup key={block.group.name} group={block.group}>
+            {fields}
+          </InputGroup>
+        ) : (
+          fields
+        )
+      })}
+    </fieldset>
   )
 }
 
@@ -587,13 +652,8 @@ function previewInput(
   return templateChanges(template, values, host.trim()).find((c) => c.op === "template")
 }
 
-function withObjectEdits(changes: zeabur.Change[], edits: Record<string, string>) {
-  if (!Object.keys(edits).length) return changes
-  return changes.map((change) => (change.op === "template" ? { ...change, edits } : change))
-}
-
 const formKey = (template: AppTemplate, installed?: DeployedTemplate) =>
-  `${template.id}/${installed?.instance ?? ""}`
+  `${template.id}/${installed?.instance ?? ""}/${installed?.releaseRevision ?? ""}`
 
 const formTitle = (t: Translate, template: AppTemplate, installed?: DeployedTemplate) =>
   t(installed ? "add.templateUpgrade" : "add.templateDeploy", template.name)

@@ -81,8 +81,11 @@ export const networkOps: OpsOf<
     action: (t) => t("action.deploy"),
   },
   upgradeTemplate: {
-    sentence: (t, c) => t("confirm.upgradeTemplate", c.template),
-    action: (t) => t("action.upgrade"),
+    sentence: (t, c) =>
+      c.restoreRevision
+        ? t("confirm.restoreTemplate", c.template, String(c.restoreRevision))
+        : t("confirm.upgradeTemplate", c.template),
+    action: (t, c) => (c.restoreRevision ? t("action.restoreTemplate") : t("action.upgrade")),
   },
   errorPages: {
     sentence: (t, c) =>

@@ -11992,6 +11992,30 @@ components:
           description: |-
             Its `app.kubernetes.io/instance` label: the input `name` when it was given, and the
             template's id otherwise.
+        releaseHistory:
+          type: array
+          items:
+            type: integer
+            format: int32
+            minimum: 0
+          description: Older successful revisions available for review.
+        releaseLatest:
+          type:
+          - integer
+          - "null"
+          format: int32
+          description: Last allocated attempt, including an interrupted or failed deployment.
+          minimum: 0
+        releasePending:
+          type: boolean
+          description: A write is underway or was interrupted.
+        releaseRevision:
+          type:
+          - integer
+          - "null"
+          format: int32
+          description: Current release revision, when the project keeps release records.
+          minimum: 0
         revision:
           type:
           - string
@@ -23480,6 +23504,9 @@ components:
             type: string
           propertyNames:
             type: string
+        recordRelease:
+          type: boolean
+          description: Save the rendered base and patches as a versioned installation.
         revision:
           type: string
           description: The template's `revision` in the list the form was built from.
@@ -23674,6 +23701,20 @@ components:
             type: string
           propertyNames:
             type: string
+        releaseRevision:
+          type:
+          - integer
+          - "null"
+          format: int32
+          description: The active installation revision whose saved settings the person asks to read.
+          minimum: 0
+        restoreRevision:
+          type:
+          - integer
+          - "null"
+          format: int32
+          description: Reapply this successful revision as a new version instead of upgrading.
+          minimum: 0
         revision:
           type: string
           description: The template's `revision` in the list the form was built from.

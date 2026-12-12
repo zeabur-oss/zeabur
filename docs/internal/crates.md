@@ -21,7 +21,7 @@ The code is split into small crates in one flat `crates/` directory:
   Only the composing crates (`zeabur-api`, the binaries) may depend on a module
   crate (`[workspace.metadata.modules]`, also checked by `zeabur-oss-levels`), so the core
   never knows which integrations exist.
-- **The rules are pure crates**: `zeabur-model`, `zeabur-graph`, `zeabur-gaps` and `zeabur-plan`
+- **The rules are pure crates**: `zeabur-model`, `zeabur-graph`, `zeabur-gaps`, `zeabur-plan` and `zeabur-release`
   perform no I/O and hold no key and depend only on each other (`[workspace.metadata.pure]`, also
   checked by `zeabur-oss-levels`).
 
@@ -36,8 +36,9 @@ flowchart BT
   modules[zeabur-modules] --> kube & model
   gaps[zeabur-gaps] --> graph
   plan[zeabur-plan] --> graph
+  release[zeabur-release]
   recommend[zeabur-catalog] --> kube
-  api[zeabur-api] --> kube & gaps & plan & recommend & modules
+  api[zeabur-api] --> kube & gaps & plan & release & recommend & modules
   zeabur([zeabur]) --> api & ui & auth
   local[zeabur-local] --> api & ui
   zeaburctl([zeaburctl]) --> local
@@ -58,6 +59,7 @@ Arrows point from a crate to what it may depend on (transitive edges omitted).
 | 2 | [`zeabur-graph`](../../crates/zeabur-graph) | the projection rules (pure functions, tested with `fixtures/`) |
 | 3 | [`zeabur-modules`](../../crates/zeabur-modules) | each installed component's resources and what Zeabur OSS makes of them (one module per provider) |
 | 3 | [`zeabur-gaps`](../../crates/zeabur-gaps) | gap rules and plain-language diagnostics |
+| 3 | [`zeabur-release`](../../crates/zeabur-release) | template snapshots, overlays and revision history |
 | 3 | [`zeabur-plan`](../../crates/zeabur-plan) | change plans, minimal apply bodies, impact |
 | 3 | [`zeabur-catalog`](../../crates/zeabur-catalog) | capability detection, install guides and templates from the Zeabur Catalog API |
 | 4 | [`zeabur-api`](../../crates/zeabur-api) | the HTTP API and its OpenAPI document |

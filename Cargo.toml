@@ -30,6 +30,7 @@ zeabur-graph = 2
 zeabur-modules = 3
 zeabur-gaps = 3
 zeabur-plan = 3
+zeabur-release = 3
 zeabur-catalog = 3
 zeabur-api = 4
 zeabur = 5
@@ -58,6 +59,7 @@ crates = [
   "zeabur-graph",
   "zeabur-gaps",
   "zeabur-plan",
+  "zeabur-release",
 ]
 
 [workspace.dependencies]
@@ -70,6 +72,7 @@ zeabur-graph = { path = "crates/zeabur-graph" }
 zeabur-gaps = { path = "crates/zeabur-gaps" }
 zeabur-catalog = { path = "crates/zeabur-catalog" }
 zeabur-modules = { path = "crates/zeabur-modules" }
+zeabur-release = { path = "crates/zeabur-release" }
 zeabur-plan = { path = "crates/zeabur-plan" }
 zeabur-api = { path = "crates/zeabur-api" }
 zeabur-local = { path = "crates/zeabur-local" }

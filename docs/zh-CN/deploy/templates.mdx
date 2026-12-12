@@ -57,6 +57,10 @@ description: 从 Zeabur Catalog 的模板中选择应用，填写域名和必要
 
 ![部署 Miniflux 的表单，包含公开域名字段，下方说明密码会存入机密变量 miniflux-secrets](../images/shots/template-form.avif)
 
+开启“保存部署记录”后，Zeabur 会将各版本的设置和 YAML 更改存入项目的 Secret，并用 ConfigMap 记录部署成功的版本。更新时，Zeabur 会将更改应用到最新版模板。如果更改已不适用，Zeabur 会在部署前停止。
+
+如需还原设置，请打开已部署的模板，在“部署操作”中选择旧版，检查更改后再应用。Zeabur 会创建新版本，保留卷数据和自动生成的密码。只有对象和自动生成的密钥列表相同的版本才能还原。
+
 </Step>
 <Step>
 

@@ -832,6 +832,8 @@ export type TemplateChange = {
   edits?: TemplateChangeEdits
   /** The values of the inputs that are not generated, by name. */
   inputs?: TemplateChangeInputs
+  /** Save the rendered base and patches as a versioned installation. */
+  recordRelease?: boolean
   /** The template's `revision` in the list the form was built from. */
   revision: string
   /** The template's id (`miniflux`). */
@@ -875,6 +877,18 @@ export type TemplateUpgrade = {
   domain?: string | null
   /** The values of the inputs that are not generated, by name. */
   inputs?: TemplateUpgradeInputs
+  /**
+   * The active installation revision whose saved settings the person asks to read.
+   * @minimum 0
+   * @nullable
+   */
+  releaseRevision?: number | null
+  /**
+   * Reapply this successful revision as a new version instead of upgrading.
+   * @minimum 0
+   * @nullable
+   */
+  restoreRevision?: number | null
   /** The template's `revision` in the list the form was built from. */
   revision: string
   /** The fields that take the template's value, by object. */
@@ -6942,6 +6956,25 @@ export type DeployedTemplate = {
    * template's id otherwise.
    */
   instance: string
+  /**
+   * Older successful revisions available for review.
+   * @items.minimum 0
+   */
+  releaseHistory?: number[]
+  /**
+   * Last allocated attempt, including an interrupted or failed deployment.
+   * @minimum 0
+   * @nullable
+   */
+  releaseLatest?: number | null
+  /** A write is underway or was interrupted. */
+  releasePending?: boolean
+  /**
+   * Current release revision, when the project keeps release records.
+   * @minimum 0
+   * @nullable
+   */
+  releaseRevision?: number | null
   /**
    * The template's `revision` it was rendered from; absent for an install that does not
    * record it.

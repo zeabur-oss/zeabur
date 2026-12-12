@@ -18,6 +18,7 @@ zeabur-graph.workspace = true
 zeabur-kube.workspace = true
 zeabur-model = { workspace = true, features = ["openapi"] }
 zeabur-modules.workspace = true
+zeabur-release.workspace = true
 zeabur-plan = { workspace = true, features = ["openapi"] }
 zeabur-catalog.workspace = true
 # Plans and applies components (`cluster::components`).
