@@ -45,7 +45,7 @@ description: 從 Zeabur Catalog 的範本挑一個應用程式，填好網域和
 
 範本有名稱欄位時，可以選**再部署一份**，填入不同的名稱，在同一個專案裡部署多份。
 
-新部署可以在檢查變更前選**編輯部署物件**，調整資源、節點和儲存設定。以 WordPress 為例，分別在 `wordpress-data` 磁碟和 `mariadb` 資料庫設定 `storageClassName`。其他欄位可以選**以 YAML 編輯**。返回輸入欄位會捨棄物件變更。
+新增部署時，在檢查變更前選擇**調整儲存空間與資源**。以 WordPress 為例，分別為 `wordpress-data` 磁碟區和 `mariadb` 資料庫選擇儲存類別。展開**運算資源**可調整副本數、CPU 或記憶體，展開**進階**可設定排程或編輯 YAML。返回輸入欄位會捨棄這些變更。
 
 ![部署 Miniflux 的表單，有公開網域欄位，下方說明密碼會存進機密變數 miniflux-secrets](../images/shots/template-form.avif)
 

@@ -377,7 +377,7 @@ function DeployForm({
     setTried,
     domains,
   } = useDeployInputs(project, template, existing, installed)
-  const { edits, editing, preview, objectEditor } = useObjectEditor(project)
+  const { edits, editing, preview, objectEditor, notes, invalid } = useObjectEditor(project)
   const openObjects = () => {
     setTried(true)
     if (problems.blocked) return
@@ -387,9 +387,10 @@ function DeployForm({
 
   const review = () => {
     setTried(true)
-    if (problems.blocked) return
+    if (problems.blocked || invalid || preview.isPending) return
     planner.plan({
       title: formTitle(t, template, installed),
+      notes,
       changes: withObjectEdits(
         (installed ? upgradeChanges : templateChanges)(template, values, host.trim(), fresh),
         edits,
@@ -512,7 +513,14 @@ function withObjectEdits(changes: zeabur.Change[], edits: Record<string, string>
 
 function useObjectEditor(project: string) {
   const t = useT()
-  const [edits, setEdits] = useState<Record<string, string>>({})
+  const [changes, setChanges] = useState<
+    Record<string, { text: string; notes: string[]; invalid: boolean }>
+  >({})
+  const edits = Object.fromEntries(
+    Object.entries(changes).map(([key, change]) => [key, change.text]),
+  )
+  const invalid = Object.values(changes).some((c) => c.invalid)
+  const notes = Object.values(changes).flatMap((change) => change.notes)
   const preview = useMutation({
     mutationFn: (change: zeabur.TemplateChange) => zeabur.previewTemplate(project, change),
     retry: false,
@@ -520,28 +528,25 @@ function useObjectEditor(project: string) {
   const editing = preview.isPending || !!preview.data
   const objectEditor = (openObjects: () => void) =>
     preview.data ? (
-      <>
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          onClick={() => {
+      <Suspense>
+        <TemplateObjects
+          project={project}
+          objects={preview.data.objects}
+          edits={edits}
+          onBack={() => {
             preview.reset()
-            setEdits({})
+            setChanges({})
           }}
-        >
-          {t("add.resetObjects")}
-        </Button>
-        <Suspense>
-          <TemplateObjects
-            objects={preview.data.objects}
-            edits={edits}
-            onEdit={(key, text) =>
-              setEdits((previous) => updateEdit(previous, key, text, preview.data?.objects[key]))
-            }
-          />
-        </Suspense>
-      </>
+          onEdit={(key, text, messages, invalid) =>
+            setChanges((previous) => {
+              const next = { ...previous }
+              if (text === preview.data?.objects[key]) delete next[key]
+              else next[key] = { text, notes: messages, invalid }
+              return next
+            })
+          }
+        />
+      </Suspense>
     ) : (
       <>
         <Button
@@ -556,19 +561,7 @@ function useObjectEditor(project: string) {
         {preview.isError && <Problem error={preview.error} />}
       </>
     )
-  return { edits, editing, preview, objectEditor }
-}
-
-function updateEdit(
-  previous: Record<string, string>,
-  key: string,
-  text: string,
-  original: string | undefined,
-) {
-  const next = { ...previous }
-  if (text === original) delete next[key]
-  else next[key] = text
-  return next
+  return { edits, editing, preview, objectEditor, notes, invalid }
 }
 
 const formTitle = (t: Translate, template: AppTemplate, installed?: DeployedTemplate) =>
