@@ -2836,10 +2836,10 @@ export const zhCN: Messages = {
   "add.copyAction": "部署方式",
   "add.updateCopy": "更新现有部署",
   "add.updateTarget": (name) => `本次将更新 ${name}。`,
-  "add.copyHint": "请为新部署取不同的名称。",
-  "add.copyTaken": "该名称已被使用，请换一个名称。",
+  "add.copyHint": "请输入与现有部署不同的名称。",
+  "add.copyTaken": "此部署名称已被使用。请输入其他名称。",
   "confirm.namedTemplate": (template, name) => `使用 ${template} 模板新建 ${name}。`,
-  "add.newCopy": "再部署一份",
+  "add.newCopy": "新建部署",
   "add.templateDeployed": "已部署在这个项目",
   "add.templateUpgradeBody":
     "Zeabur 会用这些值部署模板的最新版本。和模板不同的字段会保留当前的值，除非你在下一步选择模板的值。",
