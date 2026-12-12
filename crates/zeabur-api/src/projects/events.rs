@@ -1,10 +1,5 @@
 //! A project's events.
 
-#![expect(
-    unused_qualifications,
-    reason = "utoipa's `path` macro expands `params(EventParams)` to a qualified path"
-)]
-
 use std::cmp::Ordering;
 
 use axum::extract::RawQuery;

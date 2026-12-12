@@ -25,11 +25,6 @@
 //! The limits are [`MAX_ENTRIES`], [`MAX_TRANSFER`] and [`MAX_PREVIEW`]; the answer to
 //! `GET …/files` carries them so the interface says the same.
 
-#![expect(
-    unused_qualifications,
-    reason = "utoipa's `path` macro expands `params(…)` to a qualified path"
-)]
-
 use std::sync::Arc;
 
 use axum::body::Body;

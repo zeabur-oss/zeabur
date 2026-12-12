@@ -70,11 +70,6 @@
 //! [kubelet]: https://kubernetes.io/docs/reference/command-line-tools-reference/kubelet/
 //! [fetch-metadata]: https://www.w3.org/TR/fetch-metadata/
 
-#![expect(
-    unused_qualifications,
-    reason = "utoipa's `path` macro expands `params(ExecParams)` to a qualified path"
-)]
-
 use std::future::Future;
 use std::sync::Arc;
 use std::time::Duration;
