@@ -196,11 +196,56 @@ const noMiddleDot = {
   },
 }
 
+// A sentence's key is for display. Use the server's typed fields for decisions.
+const KEY_NAMES = new Set(["key", "translationKey", "sentenceKey", "messageKey"])
+
+function memberName(node) {
+  if (node.type === "ChainExpression") return memberName(node.expression)
+  if (node.type !== "MemberExpression") return undefined
+  return node.computed ? node.property.value : node.property.name
+}
+
+// Follow local aliases too, as in `const cause = diagnosis.cause.key`.
+function isKey(context, node) {
+  if (node.type !== "Identifier") return KEY_NAMES.has(memberName(node))
+  if (KEY_NAMES.has(node.name)) return true
+  const init = definitionOf(context, node)
+  return init && KEY_NAMES.has(memberName(init))
+}
+
+function dottedSuffix(suffix = {}) {
+  const first = suffix.type === "TemplateLiteral" ? suffix.quasis[0] : suffix
+  return isText(first) && textOf(first).startsWith(".")
+}
+
+const noTranslationKeySuffix = {
+  meta: {
+    type: "problem",
+    docs: { description: "Disallow branching on the suffix of a translation key." },
+  },
+  create(context) {
+    return {
+      CallExpression(node) {
+        const { callee } = node
+        if (memberName(callee) !== "endsWith" || !dottedSuffix(node.arguments[0])) return
+        if (isKey(context, callee.object)) {
+          context.report({
+            node,
+            message:
+              "Use a typed field such as remedy instead of matching a translation key by suffix.",
+          })
+        }
+      },
+    }
+  },
+}
+
 export default {
   meta: { name: "ui" },
   rules: {
     "no-banned-class": noBannedClass,
     "no-kube-heading": noKubeHeading,
     "no-middle-dot": noMiddleDot,
+    "no-translation-key-suffix": noTranslationKeySuffix,
   },
 }
