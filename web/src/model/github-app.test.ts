@@ -60,6 +60,7 @@ const installation = (
   everyNamespace = false,
 ): Schemas.GitHubInstallation => ({
   id,
+  missing: false,
   account: `account-${id}`,
   accountType: "Organization",
   repositorySelection: "all",
@@ -153,4 +154,36 @@ describe("a typed GitHub URL of a granted repository", () => {
     expect(grantedRepository(repos, { host: "github.com", path: "acme/api" })).toBeUndefined()
     expect(grantedRepository(repos, undefined)).toBeUndefined()
   })
+})
+
+test("a reinstall keeps the freshest snapshot for the picker and pasted URLs", () => {
+  const old = {
+    id: 8,
+    account: "acme",
+    refreshedAt: "2026-01-01T00:00:00Z",
+    repositories: [{ fullName: "acme/Web", defaultBranch: "old", private: false }],
+  }
+  const current = {
+    ...old,
+    id: 2,
+    refreshedAt: "2026-01-02T00:00:00Z",
+    repositories: [{ fullName: "Acme/web", defaultBranch: "main", private: true }],
+  }
+  for (const installations of [
+    [old, current],
+    [current, old],
+  ]) {
+    const repos = repositoriesOf({ installations })
+    expect(repos).toHaveLength(1)
+    expect(grantedRepository(repos, { host: "github.com", path: "acme/web" })).toEqual({
+      installationId: 2,
+      account: "acme",
+      ...current.repositories[0],
+    })
+  }
+})
+
+test("a missing installation is never offered for a new grant", () => {
+  const missing = { ...installation(42, ["shop"]), missing: true }
+  expect(connectStep(cluster({ installations: [missing] }), "blog")?.step).toBe("install")
 })

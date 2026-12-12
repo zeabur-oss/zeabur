@@ -7990,6 +7990,8 @@ export type GitHubInstallation = {
   everyNamespace: boolean
   /** Its ID. */
   id: number
+  /** GitHub no longer lists this installation. Only its ID and grants are known. */
+  missing: boolean
   /** The namespaces that may use it. */
   namespaces: string[]
   /** `all` or `selected` repositories. */
@@ -14143,7 +14145,7 @@ export const getPlanGitHubAppUrl = () => {
 
 /**
  * @summary Plans granting an installation to projects: Builder's grant, and the repositories it can read
-in each project; writes nothing. The repositories are read from GitHub now.
+in each project; writes nothing. Only additions and refreshes need GitHub.
  */
 export const planGitHubApp = async (
   gitHubGrantRequest: GitHubGrantRequest,

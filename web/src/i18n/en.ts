@@ -3627,6 +3627,9 @@ export const en = {
   "githubApp.selection.selected": "Selected repositories",
   "githubApp.everyProject": "Every project",
   "githubApp.noProject": "No project can use it yet",
+  "githubApp.missingInstallation": (id: number) => `GitHub no longer lists installation #${id}`,
+  "githubApp.revoke": "Revoke access",
+  "githubApp.revokeInstallation": (id: number) => `Revoke access to installation #${id}`,
   "githubApp.choose": "Choose projects",
   "githubApp.grantHint":
     "Members of these projects can deploy the repositories the App can read on this account.",

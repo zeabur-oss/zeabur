@@ -41,6 +41,7 @@ mod tests {
         pem: String,
         public: Vec<u8>,
         converted: AtomicBool,
+        uninstalled: AtomicBool,
     }
 
     fn signed_by_the_app(fake: &Fake, headers: &HeaderMap) -> bool {
@@ -71,6 +72,22 @@ mod tests {
                "html_url": "https://github.com/organizations/acme/settings/installations/4242"})
     }
 
+    async fn list_installations(
+        Shared(fake): Shared<Arc<Fake>>,
+        headers: HeaderMap,
+    ) -> (StatusCode, Json<Value>) {
+        if !signed_by_the_app(&fake, &headers) {
+            return (
+                StatusCode::UNAUTHORIZED,
+                Json(json!({"message": "Bad JWT"})),
+            );
+        }
+        if fake.uninstalled.load(Ordering::SeqCst) {
+            return (StatusCode::OK, Json(json!([])));
+        }
+        (StatusCode::OK, Json(json!([installation()])))
+    }
+
     /// GitHub's REST API as far as Zeabur uses it, at `http://127.0.0.1:<port>`.
     async fn github() -> (String, Arc<Fake>) {
         let key = KeyPair::generate(KeySize::Rsa2048).unwrap();
@@ -79,6 +96,7 @@ mod tests {
             pem: format!("-----BEGIN PRIVATE KEY-----\n{der}\n-----END PRIVATE KEY-----\n"),
             public: key.public_key().as_ref().to_vec(),
             converted: AtomicBool::new(false),
+            uninstalled: AtomicBool::new(false),
         });
         let router = Router::new()
             .route(
@@ -100,20 +118,7 @@ mod tests {
                     },
                 ),
             )
-            .route(
-                "/app/installations",
-                get(
-                    async |Shared(fake): Shared<Arc<Fake>>, headers: HeaderMap| {
-                        if !signed_by_the_app(&fake, &headers) {
-                            return (
-                                StatusCode::UNAUTHORIZED,
-                                Json(json!({"message": "Bad JWT"})),
-                            );
-                        }
-                        (StatusCode::OK, Json(json!([installation()])))
-                    },
-                ),
-            )
+            .route("/app/installations", get(list_installations))
             .route(
                 "/app/installations/{id}",
                 get(
@@ -123,6 +128,9 @@ mod tests {
                                 StatusCode::UNAUTHORIZED,
                                 Json(json!({"message": "Bad JWT"})),
                             );
+                        }
+                        if fake.uninstalled.load(Ordering::SeqCst) {
+                            return (StatusCode::NOT_FOUND, Json(json!({"message":"Not Found"})));
                         }
                         (StatusCode::OK, Json(installation()))
                     },
@@ -456,6 +464,41 @@ mod tests {
             panic!("{grants:?}")
         };
         assert_eq!(ops[1]["value"], json!({"4242": "blog"}), "{ops}");
+    }
+
+    #[tokio::test]
+    async fn an_uninstalled_app_can_lose_projects_but_cannot_gain_them() {
+        let (_, app, fake) = setup().await;
+        made(&app, &fake).await;
+        let plan = async |namespaces: Value| {
+            let body = json!({"installationId": INSTALLATION, "namespaces": namespaces});
+            send(&app, "POST", &format!("{BASE}/plan"), Some(&body)).await
+        };
+        let (_, initial) = plan(json!(["shop", "blog"])).await;
+        apply(&app, &initial).await;
+        fake.uninstalled.store(true, Ordering::SeqCst);
+        let (_, found) = send(&app, "GET", BASE, None).await;
+        let missing = &found["installations"][0];
+        assert_eq!(missing["id"], INSTALLATION);
+        assert_eq!(missing["missing"], true);
+        assert_eq!(missing["namespaces"], json!(["blog", "shop"]));
+
+        let (status, partial) = plan(json!(["shop"])).await;
+        assert_eq!(status, StatusCode::OK, "{partial}");
+        apply(&app, &partial).await;
+        let (_, blog) = send(&app, "GET", "/api/v1/projects/blog/github-app", None).await;
+        assert_eq!(blog["installations"], json!([]));
+        let (_, shop) = send(&app, "GET", "/api/v1/projects/shop/github-app", None).await;
+        assert_eq!(shop["installations"][0]["id"], INSTALLATION);
+        assert_ne!(plan(json!(["blog", "shop"])).await.0, StatusCode::OK);
+
+        let (status, revoke) = plan(json!([])).await;
+        assert_eq!(status, StatusCode::OK, "{revoke}");
+        apply(&app, &revoke).await;
+        let (_, found) = send(&app, "GET", BASE, None).await;
+        assert_eq!(found["installations"], json!([]));
+        let (_, shop) = send(&app, "GET", "/api/v1/projects/shop/github-app", None).await;
+        assert_eq!(shop["installations"], json!([]));
     }
 
     #[tokio::test]

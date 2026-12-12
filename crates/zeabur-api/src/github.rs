@@ -24,7 +24,7 @@ use zeabur_http::Https;
 
 /// The most a GitHub answer may be.
 const LIMIT: usize = 4 * 1024 * 1024;
-/// The most pages of 100 repositories read for one installation.
+/// The most pages of 100 installations or repositories per request.
 const PAGES: u32 = 10;
 /// The REST API version these requests follow [gh-versions].
 ///
@@ -190,14 +190,25 @@ impl GitHub<'_> {
 
     /// The App's installations, by its `jwt`.
     pub(crate) async fn installations(&self, jwt: &str) -> Result<Vec<Installation>, String> {
-        self.expect(
-            http::Method::GET,
-            "/app/installations?per_page=100",
-            Some(jwt),
-            None,
-            200,
-        )
-        .await
+        // Only a complete list can tell us which grants have lost their installation.
+        let mut found = Vec::new();
+        for page in 1..=PAGES {
+            let batch: Vec<Installation> = self
+                .expect(
+                    http::Method::GET,
+                    &format!("/app/installations?per_page=100&page={page}"),
+                    Some(jwt),
+                    None,
+                    200,
+                )
+                .await?;
+            let last = batch.len() < 100;
+            found.extend(batch);
+            if last {
+                return Ok(found);
+            }
+        }
+        Err("GitHub returned too many installations to verify the grants.".to_owned())
     }
 
     /// One installation of the App, by its `jwt`.

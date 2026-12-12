@@ -115,6 +115,8 @@ pub struct GitHubAppView {
 pub struct GitHubInstallation {
     /// Its ID.
     pub id: i64,
+    /// GitHub no longer lists this installation. Only its ID and grants are known.
+    pub missing: bool,
     /// The user or organization it is installed on.
     pub account: String,
     /// `User` or `Organization`.
@@ -530,14 +532,15 @@ async fn listed(
         .installations(&jwt)
         .await
         .map_err(|e| github_problem(&e))?;
-    let grants = data_of(grants);
-    Ok(found
+    let mut grants = data_of(grants);
+    let mut installations: Vec<_> = found
         .into_iter()
         .map(|i| {
-            let grant = grants.get(&i.id.to_string()).map_or("", String::as_str);
-            let (namespaces, every_namespace) = grant_of(grant);
+            let grant = grants.remove(&i.id.to_string()).unwrap_or_default();
+            let (namespaces, every_namespace) = grant_of(&grant);
             GitHubInstallation {
                 id: i.id,
+                missing: false,
                 account: i.account.login,
                 account_type: i.account.kind,
                 repository_selection: i.repository_selection,
@@ -546,7 +549,25 @@ async fn listed(
                 every_namespace,
             }
         })
-        .collect())
+        .collect();
+    for (key, grant) in grants {
+        let Ok(id) = key.parse::<i64>() else { continue };
+        if id <= 0 || key != id.to_string() {
+            continue;
+        }
+        let (namespaces, every_namespace) = grant_of(&grant);
+        installations.push(GitHubInstallation {
+            id,
+            missing: true,
+            account: String::new(),
+            account_type: String::new(),
+            repository_selection: String::new(),
+            settings_url: String::new(),
+            namespaces,
+            every_namespace,
+        });
+    }
+    Ok(installations)
 }
 
 /// The `state` GitHub sent back is expired, altered, or from another server.
@@ -788,7 +809,7 @@ pub(crate) async fn conversion(
 }
 
 /// Plans granting an installation to projects: Builder's grant, and the repositories it can read
-/// in each project; writes nothing. The repositories are read from GitHub now.
+/// in each project; writes nothing. Only additions and refreshes need GitHub.
 #[utoipa::path(post, path = "/api/v1/cluster/github-app/plan", tag = "cluster",
     operation_id = "planGitHubApp", request_body = GitHubGrantRequest,
     responses((status = 200, body = GitHubAppPlan),
@@ -814,19 +835,38 @@ pub(crate) async fn plan(
             "Choose an installation and projects by their names.",
         ));
     }
-    let (issuer, key, api) = credentials(cluster.as_ref(), &state.settings.github.api_url).await?;
+    let namespaces: Vec<String> = namespaces.into_iter().collect();
+    let (writes, warnings) = grant(
+        &state,
+        cluster.as_ref(),
+        request.installation_id,
+        &namespaces,
+    )
+    .await?;
+    Ok(Json(GitHubAppPlan {
+        writes,
+        expires_at: None,
+        warnings,
+    }))
+}
+
+async fn snapshot(
+    state: &AppState,
+    (issuer, key, api): (String, String, String),
+    id: i64,
+) -> Result<String, ApiError> {
     let now = (state.clock)();
     let jwt = github::jwt(&issuer, &key, now.as_second()).map_err(|e| problem(Kind::Invalid, e))?;
     let github = GitHub {
-        http: client(&state)?,
+        http: client(state)?,
         api: &api,
     };
     let found = github
-        .installation(&jwt, request.installation_id)
+        .installation(&jwt, id)
         .await
         .map_err(|e| github_problem(&e))?;
     let repositories = github
-        .repositories(&jwt, request.installation_id)
+        .repositories(&jwt, id)
         .await
         .map_err(|e| github_problem(&e))?;
     let installation = ProjectInstallation {
@@ -842,13 +882,7 @@ pub(crate) async fn plan(
             .collect(),
         refreshed_at: now,
     };
-    let namespaces: Vec<String> = namespaces.into_iter().collect();
-    let (writes, warnings) = grant(cluster.as_ref(), &installation, &namespaces).await?;
-    Ok(Json(GitHubAppPlan {
-        writes,
-        expires_at: None,
-        warnings,
-    }))
+    Ok(to_json(&installation)?.to_string())
 }
 
 #[expect(
@@ -980,11 +1014,13 @@ async fn save(
 }
 
 async fn grant(
+    state: &AppState,
     cluster: &dyn Cluster,
-    installation: &ProjectInstallation,
+    id: i64,
     namespaces: &[String],
 ) -> Result<(Vec<ClusterWrite>, Vec<GitHubAppWarning>), ApiError> {
-    let key = installation.id.to_string();
+    let app = credentials(cluster, &state.settings.github.api_url).await?;
+    let key = id.to_string();
     let grants = find(cluster, &config_maps(), NAMESPACE, GRANTS).await?;
     let mut data = data_of(grants.as_ref());
     let (old, every) = grant_of(data.get(&key).map_or("", String::as_str));
@@ -1018,15 +1054,19 @@ async fn grant(
             Vec::new(),
         )?);
     }
-    let snapshot = serde_json::to_string(installation).unwrap_or_default();
-    for namespace in namespaces
-        .iter()
-        .map(String::as_str)
-        .chain(removed.iter().copied())
-    {
+    // Revoking a grant must still work after uninstall. Leave retained snapshots alone.
+    let removing_only = namespaces.is_empty()
+        || (!removed.is_empty() && namespaces.iter().all(|n| old.contains(n)));
+    let snapshot = if removing_only {
+        None
+    } else {
+        Some(snapshot(state, app, id).await?)
+    };
+    let refresh = if removing_only { &[][..] } else { namespaces };
+    for namespace in refresh.iter().map(String::as_str).chain(removed) {
         let before = find(cluster, &config_maps(), namespace, PROJECT_CONFIG_MAP).await?;
         let mut data = data_of(before.as_ref());
-        if chosen.contains(namespace) {
+        if let Some(snapshot) = snapshot.as_ref().filter(|_| chosen.contains(namespace)) {
             data.insert(key.clone(), snapshot.clone());
         } else if data.remove(&key).is_none() {
             continue;

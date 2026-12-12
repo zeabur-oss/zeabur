@@ -31,11 +31,20 @@ export interface GitHubRepository {
   private: boolean
 }
 
-/** Every repository a project may build, by name. */
-export const repositoriesOf = (data: Schemas.ProjectGitHubApp | undefined): GitHubRepository[] =>
-  (data?.installations ?? [])
-    .flatMap((i) => i.repositories.map((r) => ({ installationId: i.id, account: i.account, ...r })))
-    .sort((a, b) => a.fullName.localeCompare(b.fullName))
+/** After a reinstall the newest snapshot wins, including for pasted Git URLs. */
+export function repositoriesOf(data: Schemas.ProjectGitHubApp | undefined): GitHubRepository[] {
+  const byName = new Map<string, GitHubRepository>()
+  const installations = [...(data?.installations ?? [])].sort(
+    (a, b) => Date.parse(b.refreshedAt) - Date.parse(a.refreshedAt) || b.id - a.id,
+  )
+  for (const { id, account, repositories } of installations) {
+    for (const repo of repositories) {
+      const key = repo.fullName.toLowerCase()
+      if (!byName.has(key)) byName.set(key, { installationId: id, account, ...repo })
+    }
+  }
+  return [...byName.values()].sort((a, b) => a.fullName.localeCompare(b.fullName))
+}
 
 /** The projects to offer for a grant: every project, and what the grant names already. */
 export const grantChoices = (projects: readonly string[], granted: readonly string[]): string[] =>
@@ -62,7 +71,7 @@ export function connectStep(
   if (!data.installations) return { step: "problem" }
   // A `*` grant already covers the project; narrowing it to a list would take it from the rest.
   const grantable = data.installations.filter(
-    (i) => !i.everyNamespace && !i.namespaces.includes(project),
+    (i) => !i.missing && !i.everyNamespace && !i.namespaces.includes(project),
   )
   if (grantable.length > 0) return { step: "grant", installations: grantable }
   return { step: "install", installUrl: data.app.installUrl }

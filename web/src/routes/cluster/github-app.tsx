@@ -226,7 +226,7 @@ function AppDetails({ data, gate }: { data: Schemas.GitHubApp; gate: Gate }) {
               key={i.id}
               installation={i}
               gate={gate}
-              granting={granting === i.id}
+              granting={!i.missing && granting === i.id}
               onGrant={(on) => setGranting(on ? i.id : undefined)}
               onReview={(namespaces) => {
                 setGranting(undefined)
@@ -238,7 +238,11 @@ function AppDetails({ data, gate }: { data: Schemas.GitHubApp; gate: Gate }) {
       ) : null}
       {grant ? (
         <GitHubAppPlanDialog
-          title={t("githubApp.plan.grant", grant.installation.account)}
+          title={
+            grant.installation.missing
+              ? t("githubApp.revokeInstallation", grant.installation.id)
+              : t("githubApp.plan.grant", grant.installation.account)
+          }
           action={t("plan.apply")}
           plan={grantPlanQuery({
             installationId: grant.installation.id,
@@ -307,18 +311,26 @@ function InstallationRow({
       <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1">
         <div className="flex min-w-0 flex-1 flex-col">
           <span className="truncate type-body font-medium" translate="no">
-            {i.account}
+            {i.missing ? t("githubApp.missingInstallation", i.id) : i.account}
           </span>
           <span className="truncate type-meta text-muted-foreground">
-            {t(`githubApp.selection.${i.repositorySelection === "all" ? "all" : "selected"}`)}
-            {t("common.sep")}
+            {i.missing ? null : (
+              <>
+                {t(`githubApp.selection.${i.repositorySelection === "all" ? "all" : "selected"}`)}
+                {t("common.sep")}
+              </>
+            )}
             {grantedTo(t, i)}
           </span>
         </div>
         {granting ? null : (
           <GateTip gate={gate}>
-            <Button size="xs" variant="ghost" onClick={() => onGrant(true)}>
-              {t("githubApp.choose")}
+            <Button
+              size="xs"
+              variant="ghost"
+              onClick={() => (i.missing ? onReview([]) : onGrant(true))}
+            >
+              {i.missing ? t("githubApp.revoke") : t("githubApp.choose")}
             </Button>
           </GateTip>
         )}

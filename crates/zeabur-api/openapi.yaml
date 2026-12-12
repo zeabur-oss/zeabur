@@ -706,7 +706,7 @@ paths:
       - cluster
       summary: |-
         Plans granting an installation to projects: Builder's grant, and the repositories it can read
-        in each project; writes nothing. The repositories are read from GitHub now.
+        in each project; writes nothing. Only additions and refreshes need GitHub.
       operationId: planGitHubApp
       requestBody:
         content:
@@ -13856,6 +13856,7 @@ components:
       description: One installation of the App, and the projects it is granted to.
       required:
       - id
+      - missing
       - account
       - accountType
       - repositorySelection
@@ -13876,6 +13877,9 @@ components:
           type: integer
           format: int64
           description: Its ID.
+        missing:
+          type: boolean
+          description: GitHub no longer lists this installation. Only its ID and grants are known.
         namespaces:
           type: array
           items:
