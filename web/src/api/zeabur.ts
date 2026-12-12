@@ -6527,6 +6527,11 @@ export type Database = {
   /** The object it is read from. */
   origin: ObjectReference
   /**
+   * A newer patch release of this line available from the catalog, on request.
+   * @nullable
+   */
+  patchVersion?: string | null
+  /**
    * The operator's own words for it (`Cluster in healthy state`, `ready`).
    * @nullable
    */
@@ -6676,6 +6681,14 @@ export type DatabaseStart = {
   instances: number
   /** The object's name. */
   name: string
+}
+
+/**
+ * The version the person saw in settings.
+ */
+export type DatabaseUpdateForm = {
+  /** The requested patch version. */
+  version: string
 }
 
 /**
@@ -15401,6 +15414,28 @@ export const planDatabaseShape = async (
     method: "POST",
     headers: getHeaders({ "Content-Type": "application/json" }, options?.headers),
     body: JSON.stringify(databaseShapeForm),
+  })
+}
+
+export const getPlanDatabaseUpdateUrl = (project: ProjectName, engine: string, name: string) => {
+  return `/api/v1/projects/${encodeURIComponent(String(project))}/databases/${encodeURIComponent(String(engine))}/${encodeURIComponent(String(name))}/update/plan`
+}
+
+/**
+ * @summary Change only the database server image to the catalog's patch release.
+ */
+export const planDatabaseUpdate = async (
+  project: ProjectName,
+  engine: string,
+  name: string,
+  databaseUpdateForm: DatabaseUpdateForm,
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<Draft> => {
+  return zeaburFetch<Draft>(getPlanDatabaseUpdateUrl(project, engine, name), {
+    ...options,
+    method: "POST",
+    headers: getHeaders({ "Content-Type": "application/json" }, options?.headers),
+    body: JSON.stringify(databaseUpdateForm),
   })
 }
 

@@ -529,6 +529,76 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn catalog_updates_plan_only_the_server_image_and_keep_the_moco_sidecar() {
+        let mut objects = databases();
+        let sidecar = json!({"name":"metrics","image":"metrics:v1"});
+        let mysql = objects
+            .iter_mut()
+            .find(|o| o.metadata.name.as_deref() == Some("mysql"))
+            .unwrap();
+        mysql.data["spec"]["podTemplate"]["spec"]["containers"] = json!([
+            sidecar, {"name":"mysqld","image":"ghcr.io/cybozu-go/moco/mysql:8.4.9","args":["--foo"]}]);
+        let maria = objects
+            .iter_mut()
+            .find(|o| o.metadata.name.as_deref() == Some("maria"))
+            .unwrap();
+        maria.data["spec"]["image"] = json!("mariadb:12.3.1");
+        let cluster = cluster_with(objects);
+        let (status, answer) = send(
+            &app(&cluster),
+            "GET",
+            "/api/v1/projects/shop/databases",
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{answer}");
+        let templates = crate::support::fixture_templates();
+        for (engine, kind, name) in [
+            ("mysql", "MySQLCluster", "mysql"),
+            ("mariadb", "MariaDB", "maria"),
+        ] {
+            let version = templates.template(engine).unwrap().version;
+            let row = answer["items"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|d| d["name"] == name)
+                .unwrap();
+            assert_eq!(row["patchVersion"], version, "{row}");
+            let path = format!("databases/{engine}/{name}/update/plan");
+            refused(
+                &cluster,
+                &path,
+                &json!({"version":"0.0.0"}),
+                StatusCode::UNPROCESSABLE_ENTITY,
+            )
+            .await;
+            let plan = planned(&cluster, &path, &json!({"version": version})).await;
+            assert_eq!(writes(&plan).len(), 1);
+            let edit = patched(&plan, kind, name);
+            let path = if engine == "mysql" {
+                "/spec/podTemplate/spec/containers/1/image"
+            } else {
+                "/spec/image"
+            };
+            assert_eq!(
+                edit.keys()
+                    .filter(|k| k.starts_with("/spec/"))
+                    .collect::<Vec<_>>(),
+                [path],
+                "{edit:?}"
+            );
+            let field = &edit[path];
+            assert!(
+                field
+                    .as_str()
+                    .unwrap()
+                    .contains(&format!(":{version}@sha256:"))
+            );
+        }
+    }
+
+    #[tokio::test]
     async fn reshaping_edits_the_database_and_refuses_a_shrink() {
         let cluster = cluster();
         let shape = |storage: &str| json!({"members": 3, "resources": {"limits": {"memory": "1Gi"}}, "storage": storage});

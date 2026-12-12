@@ -3086,6 +3086,7 @@ export const zhCN: Messages = {
   "db.name.invalid": "只能用小写字母、数字和连字符，并以字母开头。",
   "db.name.long": "最多 30 个字符。",
   "db.name.taken": "已经有同名的数据库。",
+  "db.updateSingle": "这个数据库只有一个成员。更新时会重启，期间无法连接。",
   "db.noRedundancy": (backedUp: boolean) =>
     `只有一个副本：故障时没有其他副本接手，数据也只在一个卷上。${backedUp ? "" : "请设置备份。"}`,
   "db.replicaSetHint": "有三个副本时，即使一个故障也能继续运行。",

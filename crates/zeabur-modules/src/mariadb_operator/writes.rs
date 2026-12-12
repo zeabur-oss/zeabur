@@ -171,6 +171,9 @@ pub fn backup(database: &str, object: &Json, store: Option<&Store>, name: &str) 
 /// The fields of a `MariaDB`'s spec Zeabur edits; the others stay as they are.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ClusterEdit {
+    /// Its image, including the digest if pinned.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub image: Option<String>,
     /// How many members it runs.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub replicas: Option<i64>,

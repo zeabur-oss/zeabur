@@ -536,6 +536,9 @@ pub struct Database {
     /// The server version, as reported, else from the image tag.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub version: Option<String>,
+    /// A newer patch release of this line available from the catalog, on request.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub patch_version: Option<String>,
     /// The server image.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub image: Option<String>,
@@ -631,6 +634,7 @@ impl Database {
             ready: 0,
             primary: None,
             version: None,
+            patch_version: None,
             image: None,
             storage: None,
             storage_class: None,
@@ -802,12 +806,10 @@ pub(crate) fn written(object: &DynamicObject) -> serde_json::Value {
     value
 }
 
-/// The tag of an image reference, when it has one and no digest.
+/// The tag of an image reference, before any digest.
 pub(crate) fn tag(image: &str) -> Option<&str> {
-    let last = image.rsplit('/').next()?;
-    if last.contains('@') {
-        return None;
-    }
+    let named = image.split('@').next()?;
+    let last = named.rsplit('/').next()?;
     last.split_once(':').map(|(_, tag)| tag)
 }
 
@@ -846,6 +848,10 @@ mod tests {
         );
         assert_eq!(tag("registry:5000/pg"), None);
         assert_eq!(tag("pg@sha256:abc"), None);
+        assert_eq!(
+            tag("registry:5000/mysql:8.4.13.1@sha256:abc"),
+            Some("8.4.13.1")
+        );
     }
 
     #[test]

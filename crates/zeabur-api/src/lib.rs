@@ -287,6 +287,7 @@ macro_rules! handlers {
             projects::database_changes::now,
             projects::database_changes::remove,
             projects::database_changes::shape,
+            projects::database_changes::update,
             projects::database_changes::per_thread_caches,
             projects::object_storage_changes::create_bucket,
             projects::object_storage_changes::delete_bucket,

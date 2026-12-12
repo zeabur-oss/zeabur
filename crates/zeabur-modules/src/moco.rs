@@ -431,6 +431,7 @@ pub fn database(
             .flatten()
             .map(|index| format!("moco-{name}-{index}")),
         version: image.as_deref().and_then(databases::tag).map(str::to_owned),
+        patch_version: None,
         image,
         storage: claim
             .and_then(|c| c.resources.as_ref())

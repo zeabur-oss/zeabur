@@ -584,6 +584,7 @@ pub fn database(
         ready,
         primary,
         version,
+        patch_version: None,
         image,
         storage: storage.and_then(|s| filled(s.size.as_ref())),
         storage_class: storage.and_then(|s| filled(s.storage_class.as_ref())),

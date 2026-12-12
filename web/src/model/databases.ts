@@ -75,7 +75,7 @@ const TEMPLATES: Record<Engine, string> = {
 }
 
 /** The engines whose new databases the template creates; the others are built here. */
-const FROM_TEMPLATE: ReadonlySet<Engine> = new Set(["postgresql"])
+const FROM_TEMPLATE: ReadonlySet<Engine> = new Set(["postgresql", "mysql", "mariadb"])
 
 /** The template of `engine`, among `templates`. */
 const templateOf = (engine: Engine, templates: readonly AppTemplate[]) =>
@@ -86,11 +86,6 @@ const versions: Partial<Record<Engine, { label: string; image: string }[]>> = {
   mongodb: [
     { label: "8.0", image: "percona/percona-server-mongodb:8.0.32-14" },
     { label: "7.0", image: "percona/percona-server-mongodb:7.0.43-23" },
-  ],
-  mysql: [{ label: "8.4", image: "ghcr.io/cybozu-go/moco/mysql:8.4.10" }],
-  mariadb: [
-    { label: "12.3", image: "mariadb:12.3.3" },
-    { label: "11.8", image: "mariadb:11.8.3" },
   ],
   dragonfly: [{ label: "1.34", image: "docker.dragonflydb.io/dragonflydb/dragonfly:v1.34.1" }],
 }
@@ -125,7 +120,10 @@ export function storageBad(form: NewDatabase, templates: readonly AppTemplate[])
 /** The versions the form offers, newest first: the template's choices, or the images here. */
 export function versionChoices(engine: Engine, templates: readonly AppTemplate[]): string[] {
   if (!FROM_TEMPLATE.has(engine)) return (versions[engine] ?? []).map((v) => v.label)
-  const choices = templateInput(templateOf(engine, templates), "version")?.schema.enum ?? []
+  const template = templateOf(engine, templates)
+  // MOCO fixes the image in the manifest. MariaDB's version input is a pinned image.
+  if (engine === "mysql" || engine === "mariadb") return template ? [template.version] : []
+  const choices = templateInput(template, "version")?.schema.enum ?? []
   return choices
     .map(Number)
     .toSorted((a, b) => b - a)
@@ -269,11 +267,12 @@ export function newDatabase(
   templates: readonly AppTemplate[] = [],
 ): NewDatabase {
   const d = defaults[engine]
-  const version = templateInput(templateOf(engine, templates), "version")?.schema.default
+  const version =
+    engine === "postgresql" ? inputDefault(templateOf(engine, templates), "version") : undefined
   return {
     engine,
     name: d.name,
-    version: version != null ? String(version) : (versionChoices(engine, templates)[0] ?? ""),
+    version: version ?? versionChoices(engine, templates)[0] ?? "",
     members: d.quorum && nodes > 1 ? 3 : 1,
     storage: inputDefault(templateOf(engine, templates), "storage") ?? "",
   }
@@ -362,13 +361,10 @@ export const passwordSecret = (name: string): Change => ({
   generate: { password: { bytes: 18, encoding: "base64url" } },
 })
 
-/** MOCO's containers besides `mysqld`, which run as the pod's user. */
-const MOCO_CONTAINERS = ["agent", "moco-init", "slow-log"]
-
 type Build = (form: NewDatabase, image: string, resources: Resources) => Manifest
 
 /** The object the form creates, by engine. */
-const BUILD: Record<Exclude<Engine, "postgresql">, Build> = {
+const BUILD: Record<Exclude<Engine, "postgresql" | "mysql" | "mariadb">, Build> = {
   mongodb: (form, image, resources) => {
     const object = {
       apiVersion: "psmdb.percona.com/v1",
@@ -406,60 +402,6 @@ const BUILD: Record<Exclude<Engine, "postgresql">, Build> = {
     perThreadCaches(object.spec)
     return object
   },
-  mysql: (form, image, resources) => {
-    // MOCO's images run as 10000. The annotations name the database and Secret that the
-    // setup Job makes for services.
-    return {
-      apiVersion: "moco.cybozu.com/v1beta2",
-      kind: "MySQLCluster",
-      metadata: {
-        name: form.name,
-        annotations: { [APP_DATABASE]: "app", [APP_SECRET]: `${form.name}-app` },
-      },
-      spec: {
-        replicas: form.members,
-        podTemplate: {
-          spec: {
-            securityContext: restrictedPod(10000),
-            containers: [{ name: "mysqld", image, resources, securityContext: restricted }],
-          },
-          overwriteContainers: MOCO_CONTAINERS.map((name) => ({
-            name,
-            securityContext: restricted,
-          })),
-        },
-        volumeClaimTemplates: [
-          {
-            metadata: { name: "mysql-data" },
-            spec: claimSpec(form.storage, form.storageClass),
-          },
-        ],
-      },
-    }
-  },
-  mariadb: (form, image, resources) => {
-    return {
-      apiVersion: "k8s.mariadb.com/v1alpha1",
-      kind: "MariaDB",
-      metadata: { name: form.name },
-      spec: {
-        image,
-        replicas: form.members,
-        ...(form.members > 1 ? { replication: { enabled: true } } : {}),
-        rootPasswordSecretKeyRef: { name: `${form.name}-root`, key: "password", generate: false },
-        database: "app",
-        username: "app",
-        passwordSecretKeyRef: { name: `${form.name}-app`, key: "password", generate: false },
-        storage: {
-          size: form.storage,
-          ...(form.storageClass ? { storageClassName: form.storageClass } : {}),
-        },
-        resources,
-        podSecurityContext: restrictedPod(999),
-        securityContext: restricted,
-      },
-    }
-  },
   dragonfly: (form, image, resources) => {
     return {
       apiVersion: "dragonflydb.io/v1alpha1",
@@ -484,7 +426,7 @@ const BUILD: Record<Exclude<Engine, "postgresql">, Build> = {
 }
 
 const databaseObject = (
-  form: NewDatabase & { engine: Exclude<Engine, "postgresql"> },
+  form: NewDatabase & { engine: Exclude<Engine, "postgresql" | "mysql" | "mariadb"> },
   templates: readonly AppTemplate[],
 ): Manifest =>
   BUILD[form.engine](
@@ -497,91 +439,34 @@ const databaseObject = (
  * template's own defaults give its CPU and memory. */
 function fromTemplate(form: NewDatabase, template: AppTemplate): Change {
   const values: Record<string, string | undefined> = {
-    name: form.name,
-    version: form.version,
+    [form.engine === "postgresql" ? "name" : "databaseName"]: form.name,
+    version: form.engine === "postgresql" ? form.version : undefined,
     members: String(form.members),
     storage: form.storage,
     storageClass: form.storageClass,
   }
-  const inputs = Object.fromEntries(
-    template.inputs.flatMap((i) => {
-      const value = values[i.name]
-      return value ? [[i.name, value]] : []
-    }),
-  )
+  const inputs: Record<string, string> = {}
+  for (const [name, value] of Object.entries(values)) {
+    if (value && (form.engine !== "postgresql" || templateInput(template, name)))
+      inputs[name] = value
+  }
   return { op: "template", template: template.id, revision: template.revision, inputs }
-}
-
-/** The Secrets Zeabur makes for a database: the app passwords, MariaDB's root, Dragonfly's. */
-function passwordSecrets(form: NewDatabase): Change[] {
-  if (form.engine === "mysql") return [passwordSecret(`${form.name}-app`)]
-  if (form.engine === "mariadb")
-    return [passwordSecret(`${form.name}-root`), passwordSecret(`${form.name}-app`)]
-  if (form.engine === "dragonfly") return [passwordSecret(`${form.name}-auth`)]
-  return []
 }
 
 export const APP_DATABASE = "zeabur.com/app-database"
 export const APP_SECRET = "zeabur.com/app-secret"
 
-// Waits for the primary, then makes the database and its user as `moco-writable`. The passwords
-// go in through a file descriptor and standard input, so no process's arguments hold them.
-const APP_SETUP = `set -eu
-sql() { mysql --defaults-extra-file=<(printf '[client]\\npassword=%s\\n' "$WRITABLE_PASSWORD") -h "$HOST" -u moco-writable "$@"; }
-for _ in $(seq 120); do sql -e 'SELECT 1' >/dev/null 2>&1 && break; sleep 5; done
-sql <<SQL
-CREATE DATABASE IF NOT EXISTS app;
-CREATE USER IF NOT EXISTS 'app'@'%' IDENTIFIED BY '$APP_PASSWORD';
-GRANT ALL ON app.* TO 'app'@'%';
-SQL`
-
-/** MOCO makes no database: this Job makes `app` and its user, as the person who creates it. */
-function appSetup(form: NewDatabase, image: string): Manifest {
-  const from = (name: string, key: string) => ({ secretKeyRef: { name, key } })
-  return {
-    apiVersion: "batch/v1",
-    kind: "Job",
-    metadata: { name: `${form.name}-app-setup` },
-    spec: {
-      backoffLimit: 6,
-      template: {
-        spec: {
-          restartPolicy: "OnFailure",
-          securityContext: restrictedPod(10000),
-          containers: [
-            {
-              name: "setup",
-              image,
-              command: ["bash", "-c", APP_SETUP],
-              env: [
-                { name: "HOST", value: `moco-${form.name}-primary` },
-                {
-                  name: "WRITABLE_PASSWORD",
-                  valueFrom: from(`moco-${form.name}`, "WRITABLE_PASSWORD"),
-                },
-                { name: "APP_PASSWORD", valueFrom: from(`${form.name}-app`, "password") },
-              ],
-              securityContext: restricted,
-            },
-          ],
-        },
-      },
-    },
-  }
-}
-
 /** The changes that create the database; an engine made from a template needs it in
  * `templates`. */
 export function createDatabase(form: NewDatabase, templates: readonly AppTemplate[]): Change[] {
-  if (form.engine === "postgresql") {
+  if (form.engine === "postgresql" || form.engine === "mysql" || form.engine === "mariadb") {
     const template = templateOf(form.engine, templates)
     if (!template) throw new Error(`Zeabur offers no ${TEMPLATES[form.engine]} template`)
     return [fromTemplate(form, template)]
   }
   return madeFor(form.name, [
-    ...passwordSecrets(form),
+    ...(form.engine === "dragonfly" ? [passwordSecret(`${form.name}-auth`)] : []),
     create(databaseObject({ ...form, engine: form.engine }, templates)),
-    ...(form.engine === "mysql" ? [create(appSetup(form, imageOf("mysql", form.version)))] : []),
   ])
 }
 

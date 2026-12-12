@@ -94,14 +94,23 @@ pub(crate) async fn get(
     Person(cluster): Person,
     Path(project): Path<String>,
 ) -> Result<Json<ProjectDatabases>, ApiError> {
-    read(
+    let catalog = crate::cluster::catalog::current(&state).await;
+    let mut result = read(
         cluster.as_ref(),
-        &crate::cluster::catalog::current(&state).await.components,
+        &catalog.components,
         &project,
         (state.clock)(),
     )
-    .await
-    .map(Json)
+    .await?;
+    for database in &mut result.items {
+        if !database.unmanaged
+            && let Some(patch) = catalog.database_patches.get(&database.engine)
+            && patch.applies(database.image.as_deref())
+        {
+            database.patch_version = Some(patch.version.clone());
+        }
+    }
+    Ok(Json(result))
 }
 
 pub(crate) async fn read(
