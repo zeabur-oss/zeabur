@@ -636,8 +636,9 @@ fn claim_edits(plan: &mut Plan, mut ownership: std::collections::BTreeMap<String
             field_manager: FieldManager::Catalog,
             ..
         } = &object.write
-            && let Some(fields) = ownership.remove(&templates::object_key(body))
+            && let Some(mut fields) = ownership.remove(&templates::object_key(body))
         {
+            templates::complete_atomic_maps(&mut fields, body, &object.raw_after);
             let mut claim = object.clone();
             claim.write = Write::Apply {
                 body: fields,

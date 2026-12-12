@@ -576,6 +576,61 @@ fn changed(base: &Value, edited: &Value) -> Option<Value> {
     diff(base, edited, pod_path)
 }
 
+/// A map owned as a single [FieldsV1] leaf must match the complete catalog value.
+/// Follow the catalog create dry run's field set, using only submitted values for
+/// the claim so it cannot pick up defaults or fields injected by webhooks.
+///
+/// [FieldsV1]: https://kubernetes.io/docs/reference/using-api/server-side-apply/#field-management
+#[expect(
+    clippy::disallowed_types,
+    clippy::disallowed_methods,
+    reason = "inspect the field set of an arbitrary rendered Kubernetes object"
+)]
+pub(crate) fn complete_atomic_maps(claim: &mut Value, body: &Value, answer: &Value) {
+    fn expand(claim: &mut Value, body: &Value, fields: &Value) {
+        if let Some(map) = claim.as_object_mut() {
+            for (key, partial) in map {
+                let Some(child) = fields.get(format!("f:{key}")) else {
+                    continue;
+                };
+                let Some(full) = body.get(key) else { continue };
+                if full.is_object() && child.as_object().is_some_and(serde_json::Map::is_empty) {
+                    partial.clone_from(full);
+                } else {
+                    expand(partial, full, child);
+                }
+            }
+        } else if let (Some(items), Some(full)) = (claim.as_array_mut(), body.as_array()) {
+            // Only PodSpec containers have sparse list claims. Never match by index.
+            for item in items {
+                let Some(name) = item.get("name").and_then(Value::as_str) else {
+                    continue;
+                };
+                let selector = format!(r#"k:{{"name":"{name}"}}"#);
+                if let Some(child) = fields.get(selector)
+                    && let Some(original) = full.iter().find(|v| v.get("name") == item.get("name"))
+                {
+                    expand(item, original, child);
+                }
+            }
+        }
+    }
+
+    for entry in answer
+        .pointer("/metadata/managedFields")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+    {
+        if entry.get("manager").and_then(Value::as_str)
+            == Some(zeabur_plan::FieldManager::Catalog.name())
+            && let Some(fields) = entry.get("fieldsV1")
+        {
+            expand(claim, body, fields);
+        }
+    }
+}
+
 /// Render a deploy form before the person edits it. No object is written.
 #[utoipa::path(post, path = "/api/v1/projects/{project}/templates/preview", tag = "projects",
     operation_id = "previewTemplate",
@@ -747,6 +802,33 @@ mod tests {
                 Some(json!({"spec": edited["spec"]}))
             );
         }
+    }
+
+    #[test]
+    fn mariadb_claim_uses_the_complete_atomic_reference_but_only_changed_granular_fields() {
+        let base = json!({"apiVersion":"k8s.mariadb.com/v1alpha1","kind":"MariaDB","spec":{
+            "rootPasswordSecretKeyRef":{"name":"old","key":"password"},
+            "storage":{"size":"1Gi","storageClassName":"fast"}
+        }});
+        let mut body = base.clone();
+        body["spec"]["rootPasswordSecretKeyRef"]["name"] = json!("new");
+        body["spec"]["storage"]["size"] = json!("2Gi");
+        let answer = json!({"metadata":{"managedFields":[
+            {"manager":"webhook","fieldsV1":{"f:spec":{"f:storage":{}}}},
+            {"manager":"zeabur-catalog","fieldsV1":{"f:spec":{
+                "f:rootPasswordSecretKeyRef":{},
+                "f:storage":{".":{},"f:size":{},"f:storageClassName":{}}
+            }}}
+        ]}});
+        let mut claim = changed(&base, &body).unwrap();
+        complete_atomic_maps(&mut claim, &body, &answer);
+        assert_eq!(
+            claim,
+            json!({"spec":{
+                "rootPasswordSecretKeyRef":{"name":"new","key":"password"},
+                "storage":{"size":"2Gi"}
+            }})
+        );
     }
 
     fn fixture() -> Catalog {
