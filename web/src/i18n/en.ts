@@ -3143,6 +3143,9 @@ export const en = {
   "add.templateInputUnset": "Not set",
   "add.templateInputDefault": (value: string) => `Left empty, it becomes ${value}.`,
   "add.templateOptional": "Optional",
+  "add.createTemplateSecrets": "Create template secrets",
+  "add.secretBeforeUpgrade":
+    "Create the new secrets first, then review the upgrade. The secrets remain in the project if you cancel the upgrade.",
   "add.templateSecretHint":
     "Your key is saved as a secret in this project. Pick one or create it here.",
   "add.templateSecretValue": "Value",
