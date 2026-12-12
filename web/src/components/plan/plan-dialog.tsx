@@ -52,6 +52,7 @@ import { useI18n, useT, writeSentence, type Translate } from "@/i18n"
 import { kindName } from "@/i18n/kind-name"
 import { cn } from "@/lib/utils"
 import { toolNotes, type Skipped, type ToolNote } from "@/model/managed"
+import { generatedSecrets } from "@/model/app-templates"
 import { destinationOf } from "@/model/destination"
 import { aroundName, awaitsName, typedName } from "@/model/typed-name"
 import { undoOf, type PodsOf } from "@/model/undo"
@@ -471,6 +472,12 @@ const sentenced = new Set<Schemas.PlanWarning["type"]>([
   "toolsPodReused",
 ])
 
+/** Where the values the apply generates go, when the plan generates any. */
+function generatedNote(t: Translate, plan: Schemas.PlanResponse) {
+  const secrets = generatedSecrets(plan.objects)
+  return secrets.length > 0 ? [t("plan.generated", t("common.list", secrets))] : []
+}
+
 /** A database open to the internet is worse than the other high risks. */
 function alertVariant(warnings: Schemas.PlanWarning[]): "destructive" | "warn" {
   return warnings.some((w) => w.type === "publicPort" && w.dataStore) ? "destructive" : "warn"
@@ -523,7 +530,7 @@ function PlanBody({
           className="text-sm text-muted-foreground"
         />
       ))}
-      {notes.map((note) => (
+      {[...notes, ...generatedNote(t, plan)].map((note) => (
         <p key={note} className="text-sm text-muted-foreground">
           {note}
         </p>

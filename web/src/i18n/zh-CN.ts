@@ -2823,6 +2823,7 @@ export const zhCN: Messages = {
   "add.installFirst": (names) => `需要先安装 ${names}`,
   "add.templateDeploy": (name) => `部署 ${name}`,
   "add.templateUpgrade": (name) => `更新 ${name}`,
+  "add.templateCopy": "要更新哪一个",
   "add.templateDeployed": "已部署在这个项目",
   "add.templateUpgradeBody":
     "Zeabur 会用这些值部署模板的最新版本。和模板不同的字段会保留当前的值，除非你在下一步选择模板的值。",
@@ -2833,7 +2834,7 @@ export const zhCN: Messages = {
     `Zeabur 无法确认 ${names} 是否已安装。若未安装，检查变更时会提醒你。`,
   "add.templateNoIssuer":
     "此应用需要 HTTPS，但 Zeabur 尚未指定证书签发者。管理员可以在启动 Zeabur 时用 --cluster-issuer 指定。",
-  "add.templateGenerated": (secrets) => `应用时 Zeabur 会生成密码和密钥，存进机密变量 ${secrets}。`,
+  "plan.generated": (secrets) => `应用时 Zeabur 会生成密码和密钥，存进机密变量 ${secrets}。`,
   "add.templateInputEmpty": "此栏必填。",
   "add.templateInputInvalid": (pattern) => `格式不符（${pattern}）。`,
   "add.templateInputChoice": "请从选项中选一个。",

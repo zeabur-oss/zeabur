@@ -46,7 +46,7 @@ description: 集群有多台服务器对外提供服务时，让通配符记录�
 
 点击 **Add Record** 保存。
 
-![Bunny DNS 的添加记录窗口：Hostname 填 *.apps，类型 A，TTL 1m，IPv4 地址 203.0.113.10，Routing Weight 100，Monitoring 选 HTTP，Record Enabled 开启](../images/shots/dns-lb-add-record.avif)
+![Bunny DNS 的添加记录窗口：Hostname 填 *.apps，类型 A，TTL 1m，IPv4 地址 203.0.113.10，Routing Weight 100，Monitoring 选 HTTP，Record Enabled 开启](../images/bunny/dns-lb-add-record.avif)
 
 </Step>
 <Step>
@@ -55,7 +55,7 @@ description: 集群有多台服务器对外提供服务时，让通配符记录�
 
 用相同的 Hostname 和设置，再添加 `203.0.113.11` 和 `203.0.113.12`。名称和类型相同的记录组成一个记录集，权重和健康检查都按记录集生效。服务器有 IPv6 地址时，用相同的 Hostname 再添加 `AAAA` 记录。
 
-![Bunny DNS 中 *.apps 的记录集，有 203.0.113.10 到 203.0.113.12 三条 A 记录，权重都是 100](../images/shots/dns-lb-record-set.avif)
+![Bunny DNS 中 *.apps 的记录集，有 203.0.113.10 到 203.0.113.12 三条 A 记录，权重都是 100](../images/bunny/dns-lb-record-set.avif)
 
 </Step>
 <Step>
@@ -88,7 +88,7 @@ Bunny DNS 每 30 秒从全球 3 个地区检查一次每个地址：
 
 要重启或升级某台服务器时，先关闭那条记录开头的开关。记录仍留在列表中，只是不再响应查询。等 TTL 过去，新连接就不会再进来，这时再操作那台服务器。完成后再开启。
 
-![Bunny DNS 中 *.apps 的记录集，203.0.113.12 的开关已关闭](../images/shots/dns-lb-record-disabled.avif)
+![Bunny DNS 中 *.apps 的记录集，203.0.113.12 的开关已关闭](../images/bunny/dns-lb-record-disabled.avif)
 
 要让某台服务器少接一些流量，就调低它的 **Routing Weight**。例如两台分别为 `100` 和 `50`，大约三分之二的返回结果是第一台。
 

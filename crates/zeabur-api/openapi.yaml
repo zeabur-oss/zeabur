@@ -5461,8 +5461,8 @@ paths:
       tags:
       - projects
       summary: >-
-        The templates deployed in a project, read from the annotations of their
-        workloads.
+        The templates deployed in a project, read from their workloads' labels and
+        annotations.
       operationId: getDeployedTemplates
       parameters:
       - name: project
@@ -11932,6 +11932,7 @@ components:
         starts with these values.
       required:
       - template
+      - instance
       - inputs
       properties:
         domain:
@@ -11946,6 +11947,11 @@ components:
             type: string
           propertyNames:
             type: string
+        instance:
+          type: string
+          description: |-
+            Its `app.kubernetes.io/instance` label: the input `name` when it was given, and the
+            template's id otherwise.
         revision:
           type:
           - string
@@ -11966,7 +11972,7 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/DeployedTemplate"
-          description: By template id.
+          description: By template id, then by instance.
     Diagnosis:
       type: object
       description: One explained failure of a service's container.

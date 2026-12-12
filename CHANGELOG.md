@@ -2,6 +2,84 @@
 
 All notable changes to Zeabur. Versions follow [Semantic Versioning](https://semver.org/); before 1.0.0, a minor or patch release may break the API. Each section comes from the change files in `.changeset/` (CONTRIBUTING.md, "Releases").
 
+## 0.3.11 (2026-12-11)
+
+### Fixes
+
+#### Windows builds of zeaburctl and Zeabur Desktop are signed again
+
+The Windows runner image no longer has `unzip`, so the v0.3.10 run could not sign the Windows files and v0.3.10 was not published. This release carries every change listed under 0.3.10.
+
+## 0.3.10 (2026-12-11)
+
+### Fixes
+
+- Connection checks recognize named ports on native sidecars when the transport matches
+
+#### The Builds tab shows each build in four phases
+
+Each build in the Builds tab shows a thin progress bar over its four phases: get the source, analyze the project, build the image and push the image. The line under the bar says which phase runs or failed, how many are done and the total time. Under it, each phase has its own time, a short summary and its own output: the source and analysis output, and the build's steps with their output and errors, with cached steps folded into one line. The newest build opens its phases while it runs or when it failed. After the build's replica is deleted, the phases and their times stay without the output.
+
+#### Zeabur Catalog v0.7.11
+
+The MySQL and Dragonfly templates have a name input. It names the template's objects and its generated Secret, so they no longer take fixed names such as `dragonfly-auth`.
+
+When you deploy one of these templates with a name such as `cache`, Zeabur keeps its generated password in the Secret `cache-auth` and labels each of its objects with `app.kubernetes.io/instance: cache`. Two copies with different names can then run in one project.
+
+#### Components install through Zeabur Catalog's engine
+
+Zeabur plans and applies cluster components with the engine that Zeabur Catalog releases, so a component installs the same way from Zeabur and from `zeabur-catalog install`. An install that needs a newer CRD than one another tool installed, such as Gateway API's, now says which CRD and which versions, and how to fix it. The plan of a removal lists the namespaces it leaves. A cert-manager install finishes once its ACME issuers have registered their accounts.
+
+#### The server builds changes to running databases and object storage
+
+Setting up, changing or turning off a database's backups, backing up now, removing a stalled backup, resizing a database, the MongoDB 8 memory setting, and adding or deleting a bucket or growing an object storage each have a draft endpoint. The server reads the database or the store and returns the writes for its operator, and the web plans them as before. A form the server refuses, such as a bucket name that is taken, shows why.
+
+#### Diagnoses name their fix
+
+Each diagnosis of a service now says what fixes it, such as reading the logs, raising the memory limit or changing the health checks, so the button under a problem no longer depends on how its sentence is worded. A Service that has no ready replica because none starts is marked as following from that failure.
+
+#### The sign-in pages have the Zeabur favicon and a title per page
+
+Zeabur now installs Zeabur Identity v0.3.10. Its sign-in pages show the Zeabur favicon, and each page has its own title in the browser tab. Run `helm upgrade` to move Zeabur Identity to it.
+
+#### New services and databases start from values with a source, not a size
+
+The Small, Medium and Large sizes are gone. A service made from an image or Git starts with 20m CPU, 128 MiB of memory and a 256 MiB memory maximum; change them in **Settings** → **Compute**, where the Vertical Pod Autoscaler's suggestions show once it has measured the service. A new database or object storage starts from the CPU, memory and disk of its Zeabur Catalog template, and its settings take CPU and memory amounts instead of a size. The plan API ignores the `size` field of image and Git services, and `GET /api/v1/service-sizes` is gone.
+
+#### Access keys limited to some buckets
+
+An object storage's **Overview** has an **Access keys** section. **New access key** makes a key that can only read, or read and write, the buckets you choose, for a CDN, a backup tool or another outside service. The key is the SeaweedFS Operator's own user, key and S3 policy, so the S3 gateway refuses the key on other buckets, and refuses uploads and deletes from a read-only key. Each key shows its buckets and access and its credentials, and revoking it stops it at once.
+
+#### Zeabur's own refusals no longer blame the cluster
+
+When Zeabur refuses a change before it reaches the cluster, such as basic auth on an HTTPRoute, the message now says Zeabur refused it and points at the details, instead of saying the cluster rejected it. The API answers these with the problem kind `refused` and the refusal's code, such as `feature_unsupported`.
+
+#### Project settings sections are named by what they do
+
+Project settings now has the sections Project, Builds, Connections, Backups, Notifications, All services and Danger zone, each with a line that says what it is for. Build limits sit in Builds, and pausing or restarting every service moves to All services. The page is one long list of plain rows under the title "Project settings".
+
+#### Set the public DNS records and Kubernetes API address
+
+Cluster admins can set **Public addresses** on the cluster page, for a cluster people reach through NAT, a CDN or a load balancer the cluster doesn't know about. The DNS records you write (A, AAAA, CNAME or another type such as ALIAS) are shown on the domain pages as written and in order, and the DNS check counts a domain as pointed when it resolves to an A or AAAA value or to an address a host name value resolves to. The Kubernetes API address becomes the `server` of the kubeconfig of each new API token and shows in the kubectl guide. With neither set, domain pages use the address the ingress reports, as before; a host name in that address is now looked up too.
+
+#### Secret variables on the service page
+
+The **Variables** tab shows two sections. **Environment variables** lists the values set on the service and the variables it reads from config files. **Secret variables** lists the variables it reads from secrets, with their values hidden.
+
+In **Edit**, the lock at the end of a row moves the variable's value into a secret: one of the project's secrets, or a new one you name. The variable keeps its place in the service and reads the value from that key, so it still takes effect over the same name in sources read in whole. Saving plans the key's value with the other edits, and creates the secret when it doesn't exist yet. Click the lock again to move the value back. A row that reads a key of a config file or secret has no value field: it shows that source under its value, with a link to edit the value in that source's editor. A secret's value stays hidden until you show it. The `.env` view holds only the variables kept on the service.
+
+A config file or secret that a service reads in whole now shows each variable it gives: a line names the source, then one row per key, with the value for a config file. A secret's values stay hidden until you show them.
+
+When the same name comes from more than one source, the variables that don't take effect are crossed out, with the source that wins.
+
+#### A config file or secret is shared when several services read it
+
+Project settings no longer has a **Shared variables** section, and Zeabur no longer uses the `zeabur.com/shared-variables` label. A config file or secret that two or more services read is shared, whatever made it, and its editor lists every service that reads it. On a service's **Variables** tab, **Read a config file or secret** lists every config file and secret of the project and says which other services already read the one you choose. A config file or secret that no service reads shows as **Unused** under **Other objects**, where you can delete it. A label left on an existing object changes nothing, so there is nothing to do when you upgrade.
+
+#### Upgrade a deployed template
+
+Open **Add** → **App template** and choose a template already in the project to upgrade it. Template objects are now written with the field manager `zeabur-catalog`, so an upgrade keeps the fields someone changed after the deploy and lists them. For each field you keep the current value or take the template's. To deploy a template with kubectl, apply the export with `--field-manager zeabur-catalog`.
+
 ## 0.3.9 (2026-12-09)
 
 ### Security

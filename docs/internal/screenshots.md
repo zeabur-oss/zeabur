@@ -15,6 +15,10 @@ All of them are kept in git. Run the script after changing a page a shot covers,
 images. For each release, knope's `prepare-release` takes the `docs` set again, so the release pull
 request's commit carries the images that changed. Look at them in its diff.
 
+The `docs` set empties `images/shots` before it writes, so an image no spec takes, such as a
+screenshot of another product's dashboard, goes in its own folder beside it, like
+`docs/[<locale>/]images/bunny/`.
+
 Each locale's screenshots sit in its docs folder: `docs/images/shots` for English,
 `docs/zh-TW/images/shots` for Traditional Chinese. A page shows them by a relative path, which
 GitHub and the website both follow; from `docs/zh-TW/deploy/databases.mdx`:

@@ -29,11 +29,8 @@ pub const DOMAIN_INPUT: &str = "domain";
 /// The input that holds the cert-manager `ClusterIssuer`. Zeabur gives its own.
 pub const CLUSTER_ISSUER_INPUT: &str = "clusterIssuer";
 
-/// The labels the catalogue's renderer adds to every object of an install.
-const INSTANCE_LABEL: &str = "app.kubernetes.io/instance";
-/// The label on every object of an install with the template's id.
-pub const TEMPLATE_LABEL: &str = "templates.zeabur.com/template";
-const VERSION_LABEL: &str = "app.kubernetes.io/version";
+/// The labels on every object of an install: its instance and the template's id.
+pub use zeabur_catalog_engine::template::{INSTANCE_LABEL, TEMPLATE_LABEL};
 
 /// The annotation on every object of an install with the template's `revision` it was rendered
 /// from.
@@ -55,9 +52,9 @@ pub struct Template {
     /// Zeabur Catalog's `sourceDigest` of its directory (`h1:…`). A `template` change names the
     /// revision its form was built from.
     pub revision: String,
-    /// The labels of every object of an install, and of the Secrets of its generated inputs:
-    /// `app.kubernetes.io/instance` and `templates.zeabur.com/template` (its id) and
-    /// `app.kubernetes.io/version`.
+    /// The labels of an install without a `name` input: `app.kubernetes.io/instance` and
+    /// `templates.zeabur.com/template` (its id) and `app.kubernetes.io/version`. An install's own
+    /// labels are in [`Rendered::labels`].
     pub labels: BTreeMap<String, String>,
     /// What the application is, in one sentence, in English: the catalogue's `summary`.
     pub tagline: String,
@@ -304,21 +301,6 @@ impl Template {
             ),
         ])
     }
-
-    /// The generated inputs, by the name of the Secret that holds them and then by key.
-    #[must_use]
-    pub fn generated_inputs(&self) -> BTreeMap<&str, BTreeMap<&str, Generated>> {
-        let mut secrets: BTreeMap<&str, BTreeMap<&str, Generated>> = BTreeMap::new();
-        for input in &self.inputs {
-            if let (Some(generate), Some(secret)) = (input.generate, &input.secret) {
-                secrets
-                    .entry(secret.name.as_str())
-                    .or_default()
-                    .insert(secret.key.as_str(), generate);
-            }
-        }
-        secrets
-    }
 }
 
 impl Generated {
@@ -363,6 +345,23 @@ pub struct RenderOptions<'a> {
     /// The values of the inputs that are not generated, as a form or a command line writes
     /// them, `domain` and `clusterIssuer` included. An empty value is no value.
     pub inputs: &'a BTreeMap<String, String>,
+}
+
+/// What a template renders for one install.
+#[expect(
+    clippy::disallowed_types,
+    reason = "templates render objects of any kind"
+)]
+#[derive(Debug)]
+pub struct Rendered {
+    /// The objects, in the order of the template's `manifests.yaml`. They are the template
+    /// author's YAML of any kind, so they stay untyped, an edge.
+    pub objects: Vec<Value>,
+    /// The labels of every object and of each generated Secret. `app.kubernetes.io/instance` is
+    /// the input `name` when it is given.
+    pub labels: BTreeMap<String, String>,
+    /// The generated inputs, by the name their Secret has once the inputs apply, then by key.
+    pub secrets: BTreeMap<String, BTreeMap<String, Generated>>,
 }
 
 /// Why a template does not render.
@@ -576,18 +575,13 @@ impl Catalog {
         self.find(id)?.read(id)
     }
 
-    /// The objects of the template `id` for `options`, in the order of its `manifests.yaml`. They
-    /// are the template author's YAML of any kind, so they stay untyped, an edge.
+    /// What the template `id` renders for `options`.
     ///
     /// # Errors
     ///
     /// When the catalogue does not have the template, when `options` fail the catalogue's
     /// checks, or when the template does not read.
-    #[expect(
-        clippy::disallowed_types,
-        reason = "templates render objects of any kind"
-    )]
-    pub fn render(&self, id: &str, options: &RenderOptions<'_>) -> Result<Vec<Value>, RenderError> {
+    pub fn render(&self, id: &str, options: &RenderOptions<'_>) -> Result<Rendered, RenderError> {
         render_source(id, self.find(id)?, options)
     }
 
@@ -604,10 +598,10 @@ impl Catalog {
         reason = "templates render objects of any kind"
     )]
     pub fn export(&self, id: &str, options: &RenderOptions<'_>) -> Result<Vec<Value>, RenderError> {
-        let objects = self.render(id, options)?;
+        let rendered = self.render(id, options)?;
         let template = self.template(id)?;
-        let mut secrets = generated_secrets(&template, options.namespace)?;
-        secrets.extend(objects);
+        let mut secrets = generated_secrets(id, &rendered, options.namespace)?;
+        secrets.extend(rendered.objects);
         let annotations = template.annotations(options.inputs);
         for object in &mut secrets {
             annotate(object, &annotations);
@@ -684,6 +678,7 @@ fn read(
             )));
         }
     }
+    let labels = zeabur_catalog_engine::template::labels(id, &file, &BTreeMap::new());
     let inputs = file
         .inputs
         .into_iter()
@@ -731,14 +726,6 @@ fn read(
             })
         })
         .collect::<Result<Vec<_>, _>>()?;
-    let labels = [
-        (INSTANCE_LABEL, id),
-        (TEMPLATE_LABEL, id),
-        (VERSION_LABEL, file.metadata.version.as_str()),
-    ]
-    .into_iter()
-    .map(|(k, v)| (k.to_owned(), v.to_owned()))
-    .collect();
     Ok(Template {
         id: id.to_owned(),
         name: file.metadata.name,
@@ -935,69 +922,66 @@ pub fn annotate(object: &mut Value, annotations: &BTreeMap<String, String>) {
     }
 }
 
-/// One Secret for each name the generated inputs share, with a new value for each, as the web
-/// interface creates them in the plan that deploys the template. Each is a typed `Secret`, written
-/// as the JSON object the caller gets with the rendered ones.
+/// One Secret for each name the generated inputs of `rendered` share, with a new value for each,
+/// as the web interface creates them in the plan that deploys the template `id`. Each is a typed
+/// `Secret`, written as the JSON object the caller gets with the rendered ones.
 #[expect(
     clippy::disallowed_types,
     reason = "templates render objects of any kind"
 )]
-fn generated_secrets(template: &Template, namespace: &str) -> Result<Vec<Value>, RenderError> {
-    template
-        .generated_inputs()
-        .into_iter()
+fn generated_secrets(
+    id: &str,
+    rendered: &Rendered,
+    namespace: &str,
+) -> Result<Vec<Value>, RenderError> {
+    let broken = |detail: String| RenderError::Broken {
+        template: id.to_owned(),
+        detail,
+    };
+    rendered
+        .secrets
+        .iter()
         .map(|(name, keys)| {
             let data = keys
-                .into_iter()
-                .map(|(key, generate)| Ok((key.to_owned(), generate.make()?)))
+                .iter()
+                .map(|(key, generate)| Ok((key.clone(), generate.make()?)))
                 .collect::<Result<BTreeMap<_, _>, String>>()
-                .map_err(|detail| RenderError::Broken {
-                    template: template.id.clone(),
-                    detail,
-                })?;
+                .map_err(broken)?;
             serde_json::to_value(Secret {
                 metadata: ObjectMeta {
-                    name: Some(name.to_owned()),
+                    name: Some(name.clone()),
                     namespace: Some(namespace.to_owned()),
-                    labels: Some(template.labels.clone()),
+                    labels: Some(rendered.labels.clone()),
                     ..ObjectMeta::default()
                 },
                 type_: Some("Opaque".to_owned()),
                 string_data: Some(data),
                 ..Secret::default()
             })
-            .map_err(|e| RenderError::Broken {
-                template: template.id.clone(),
-                detail: e.to_string(),
-            })
+            .map_err(|e| broken(e.to_string()))
         })
         .collect()
 }
 
-/// The objects of the template `id` read from `source`, for `options`.
-#[expect(
-    clippy::disallowed_types,
-    reason = "templates render objects of any kind"
-)]
+/// What the template `id` read from `source` renders for `options`.
 fn render_source(
     id: &str,
     source: &Source,
     options: &RenderOptions<'_>,
-) -> Result<Vec<Value>, RenderError> {
+) -> Result<Rendered, RenderError> {
     let template = source.read(id)?;
-    let inputs = &source
+    let file = &source
         .file
         .as_ref()
         .map_err(|detail| RenderError::Broken {
             template: id.to_owned(),
             detail: detail.clone(),
         })?
-        .template
-        .inputs;
-    let values = values(inputs, options.inputs)?;
+        .template;
+    let values = values(&file.inputs, options.inputs)?;
     render_values(
         &template,
-        inputs,
+        file,
         &source.manifests,
         options.namespace,
         &values,
@@ -1028,7 +1012,8 @@ fn values(
         .collect()
 }
 
-/// `template`'s objects in `namespace`, patched by `values`, with its labels.
+/// `template`'s objects in `namespace`, patched by `values`, with the install's labels, and its
+/// generated Secrets with the names `values` give them.
 #[expect(
     clippy::disallowed_methods,
     clippy::disallowed_types,
@@ -1036,11 +1021,11 @@ fn values(
 )]
 fn render_values(
     template: &Template,
-    inputs: &[Input],
+    file: &zeabur_catalog_format::Template,
     manifests: &str,
     namespace: &str,
     values: &BTreeMap<String, Scalar>,
-) -> Result<Vec<Value>, RenderError> {
+) -> Result<Rendered, RenderError> {
     let id = template.id.as_str();
     let broken = |detail: String| RenderError::Broken {
         template: id.to_owned(),
@@ -1050,7 +1035,9 @@ fn render_values(
         return Err(RenderError::Namespace(namespace.to_owned()));
     }
     let mut objects = objects(manifests).map_err(broken)?;
-    input::apply(&mut objects, inputs, values).map_err(|e| RenderError::of_apply(id, e))?;
+    let names = input::apply(&mut objects, &file.inputs, values)
+        .map_err(|e| RenderError::of_apply(id, e))?;
+    let labels = zeabur_catalog_engine::template::labels(id, file, values);
     for object in &mut objects {
         let metadata = object
             .as_object_mut()
@@ -1058,7 +1045,7 @@ fn render_values(
             .and_then(Value::as_object_mut)
             .ok_or_else(|| broken("an object that is not a mapping".to_owned()))?;
         metadata.insert("namespace".to_owned(), json!(namespace));
-        let Some(labels) = metadata
+        let Some(object_labels) = metadata
             .entry("labels")
             .or_insert_with(|| json!({}))
             .as_object_mut()
@@ -1067,11 +1054,25 @@ fn render_values(
                 "an object whose labels are not a mapping".to_owned(),
             ));
         };
-        for (k, v) in &template.labels {
-            labels.insert(k.clone(), Value::from(v.as_str()));
+        for (k, v) in &labels {
+            object_labels.insert(k.clone(), Value::from(v.as_str()));
         }
     }
-    Ok(objects)
+    let mut secrets: BTreeMap<String, BTreeMap<String, Generated>> = BTreeMap::new();
+    for input in &template.inputs {
+        if let (Some(generate), Some(secret)) = (input.generate, &input.secret) {
+            let name = names.get(&secret.name).unwrap_or(&secret.name);
+            secrets
+                .entry(name.clone())
+                .or_default()
+                .insert(secret.key.clone(), generate);
+        }
+    }
+    Ok(Rendered {
+        objects,
+        labels,
+        secrets,
+    })
 }
 
 #[cfg(test)]
@@ -1093,7 +1094,7 @@ mod tests {
     }
 
     fn render(id: &str, options: &RenderOptions<'_>) -> Result<Vec<Value>, RenderError> {
-        catalog().render(id, options)
+        catalog().render(id, options).map(|r| r.objects)
     }
 
     #[test]
@@ -1438,7 +1439,7 @@ mod tests {
             let options = &case["options"];
             let values: BTreeMap<String, Scalar> =
                 serde_json::from_value(options["inputs"].clone()).unwrap_or_default();
-            let inputs = file.template.inputs.clone();
+            let declared = file.template.clone();
             let source = Source {
                 file: Ok(file),
                 manifests: manifests.to_owned(),
@@ -1448,14 +1449,18 @@ mod tests {
             let got = source.read(id).and_then(|template| {
                 render_values(
                     &template,
-                    &inputs,
+                    &declared,
                     manifests,
                     options["namespace"].as_str().unwrap(),
                     &values,
                 )
             });
             let got = match got {
-                Ok(objects) => json!({"objects": objects}),
+                Ok(rendered) if case["want"].get("secrets").is_some() => {
+                    let secrets: Vec<&String> = rendered.secrets.keys().collect();
+                    json!({"objects": rendered.objects, "secrets": secrets})
+                }
+                Ok(rendered) => json!({"objects": rendered.objects}),
                 Err(error) => json!({"error": case_error(&error)}),
             };
             assert_eq!(got, case["want"], "{}", path.display());
@@ -1590,8 +1595,12 @@ metadata:
             inputs: &inputs,
         };
         assert_eq!(
-            render_source("miniflux", &fetched, &options).unwrap(),
-            render_source("miniflux", &written, &options).unwrap()
+            render_source("miniflux", &fetched, &options)
+                .unwrap()
+                .objects,
+            render_source("miniflux", &written, &options)
+                .unwrap()
+                .objects
         );
     }
 
@@ -1707,17 +1716,19 @@ metadata:
         }
     }
 
+    /// The generated Secrets among the objects of an export.
+    fn secrets_of(objects: &[Value]) -> Vec<Value> {
+        objects
+            .iter()
+            .filter(|o| o["kind"] == "Secret" && o["stringData"].is_object())
+            .cloned()
+            .collect()
+    }
+
     #[test]
     fn an_export_generates_the_secrets_of_generated_inputs() {
-        let secrets = |objects: &[Value]| -> Vec<Value> {
-            objects
-                .iter()
-                .filter(|o| o["kind"] == "Secret" && o["stringData"].is_object())
-                .cloned()
-                .collect()
-        };
         let first = export("miniflux", &[]).unwrap();
-        let [secret] = secrets(&first).try_into().unwrap();
+        let [secret] = secrets_of(&first).try_into().unwrap();
         assert_eq!(secret["metadata"]["name"], "miniflux-secrets");
         assert_eq!(secret["metadata"]["namespace"], "shop");
         assert_eq!(
@@ -1728,10 +1739,40 @@ metadata:
         assert_eq!(password.len(), 43, "32 bytes in unpadded base64url");
         let again = export("miniflux", &[]).unwrap();
         assert_ne!(
-            secrets(&again),
-            secrets(&first),
+            secrets_of(&again),
+            secrets_of(&first),
             "each export makes new values"
         );
+    }
+
+    #[test]
+    fn a_name_renames_the_generated_secret_and_the_instance() {
+        let render = |inputs: &[(&str, &str)]| {
+            let inputs = inputs
+                .iter()
+                .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+                .collect();
+            let options = RenderOptions {
+                namespace: "shop",
+                inputs: &inputs,
+            };
+            catalog().render("dragonfly", &options).unwrap()
+        };
+        let named = render(&[("name", "cache")]);
+        assert_eq!(named.secrets.keys().collect::<Vec<_>>(), ["cache-auth"]);
+        assert_eq!(named.labels["app.kubernetes.io/instance"], "cache");
+        for object in &named.objects {
+            assert_eq!(
+                object["metadata"]["labels"]["app.kubernetes.io/instance"], "cache",
+                "{object}"
+            );
+        }
+        let unnamed = render(&[]);
+        assert_eq!(
+            unnamed.secrets.keys().collect::<Vec<_>>(),
+            ["dragonfly-auth"]
+        );
+        assert_eq!(unnamed.labels["app.kubernetes.io/instance"], "dragonfly");
     }
 
     #[test]

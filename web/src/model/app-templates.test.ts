@@ -8,6 +8,7 @@ import {
   deployedValues,
   deployProblems,
   filterTemplates,
+  generatedSecrets,
   groupWords,
   heldSecrets,
   inputBlocks,
@@ -367,6 +368,7 @@ describe("app templates", () => {
     const miniflux = template({ inputs: [input({ name: "adminEmail" })] })
     const values = deployedValues(miniflux, {
       template: "miniflux",
+      instance: "miniflux",
       revision: "r0",
       inputs: { adminEmail: "me@example.com" },
     })
@@ -413,6 +415,30 @@ describe("app templates", () => {
     ]
     expect(listed(items).map((t) => t.id)).toEqual(["ghost", "umami"])
     expect(filterTemplates(listed(items), "ANALYTICS", "en").map((t) => t.id)).toEqual(["umami"])
+  })
+})
+
+describe("generatedSecrets", () => {
+  test("names the Secrets the plan generates values in, as the server named them", () => {
+    const planned = (kind: string, name: string, fills: Schemas.Fill[]) =>
+      ({
+        target: { apiVersion: "v1", kind, name, plural: `${kind.toLowerCase()}s` },
+        changes: [],
+        owners: [],
+        fills,
+        write: { type: "create", body: {} },
+      }) as Schemas.PlannedObject
+    const random: Schemas.Fill = {
+      type: "random",
+      values: { password: { bytes: 32, encoding: "base64url" } },
+    }
+    expect(
+      generatedSecrets([
+        planned("Secret", "cache-auth", [random]),
+        planned("Secret", "settings", []),
+        planned("Dragonfly", "cache", []),
+      ]),
+    ).toEqual(["cache-auth"])
   })
 })
 

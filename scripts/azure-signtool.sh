@@ -21,7 +21,10 @@ azure_signtool() {
   curl --fail --silent --show-error --location --retry 3 --output "$work/dlib.nupkg" \
     "https://api.nuget.org/v3-flatcontainer/microsoft.artifactsigning.client/$dlib_version/microsoft.artifactsigning.client.$dlib_version.nupkg"
   echo "$dlib_sha256  $work/dlib.nupkg" | sha256sum --check --status
-  unzip -q "$work/dlib.nupkg" -d "$work/dlib"
+  # A .nupkg is a zip. Windows' own tar reads zip files; the runner image does not promise unzip.
+  mkdir -p "$work/dlib"
+  /c/Windows/System32/tar.exe -xf "$(cygpath -w "$work/dlib.nupkg")" \
+    -C "$(cygpath -w "$work/dlib")"
   jq -n --arg endpoint "$AZURE_SIGNING_ENDPOINT" --arg account "$AZURE_SIGNING_ACCOUNT" \
     --arg profile "$AZURE_SIGNING_PROFILE" \
     '{Endpoint: $endpoint, CodeSigningAccountName: $account, CertificateProfileName: $profile}' \

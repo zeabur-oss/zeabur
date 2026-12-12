@@ -29,7 +29,6 @@ import {
   type NewSecrets,
   type ProjectSecret,
   filterTemplates,
-  generatedSecrets,
   listed,
   missing,
   groupWords,
@@ -66,18 +65,19 @@ export function TemplateDrawer({ project, onClose }: { project: string; onClose:
   const { locale } = useI18n()
   const list = useQuery(templatesQuery).data
   const [pickedId, setPickedId] = useState<string>()
+  const [instance, setInstance] = useState<string>()
   const picked = list?.items.find((item) => item.id === pickedId)
-  // The form starts from the install's values, so it waits for the list of installs; when the
-  // list fails to load, it deploys.
-  const installs = useQuery(deployedTemplatesQuery(project))
-  const deployed = installs.isError ? [] : installs.data?.items
-  const installed = deployed?.find((d) => d.template === pickedId)
+  const { deployed, copies, installed } = useInstalls(project, pickedId, instance)
+  const pick = (id?: string) => {
+    setPickedId(id)
+    setInstance(undefined)
+  }
   const formId = useId()
   const planner = usePlanStep(project, onClose)
   const footer = (
     <DrawerFooter
       formId={picked ? formId : undefined}
-      onBack={() => setPickedId(undefined)}
+      onBack={() => pick(undefined)}
       onClose={onClose}
     />
   )
@@ -85,17 +85,17 @@ export function TemplateDrawer({ project, onClose }: { project: string; onClose:
     <PlanDrawer
       step={planner}
       onClose={onClose}
-      title={picked ? formTitle(t, picked, installed) : t("add.templatesTitle")}
-      description={picked ? taglineWords(picked, locale) : t("add.templatesBody", project)}
+      {...heading(t, locale, project, picked, installed)}
       footer={footer}
     >
+      {picked ? <CopyPicker copies={copies} value={installed} onChange={setInstance} /> : null}
       {picked && deployed ? (
         <DeployForm
-          key={picked.id}
+          key={`${picked.id}/${installed?.instance ?? ""}`}
           id={formId}
           project={project}
           template={picked}
-          installed={deployed.find((d) => d.template === picked.id)}
+          installed={installed}
           planner={planner}
         />
       ) : null}
@@ -103,10 +103,62 @@ export function TemplateDrawer({ project, onClose }: { project: string; onClose:
         <TemplateList
           items={listed(list.items)}
           deployed={new Set(deployed?.map((d) => d.template))}
-          onPick={setPickedId}
+          onPick={pick}
         />
       ) : null}
     </PlanDrawer>
+  )
+}
+
+/** The drawer's title and description: the list's, or the picked template's. */
+const heading = (
+  t: Translate,
+  locale: string,
+  project: string,
+  picked?: AppTemplate,
+  installed?: DeployedTemplate,
+) =>
+  picked
+    ? { title: formTitle(t, picked, installed), description: taglineWords(picked, locale) }
+    : { title: t("add.templatesTitle"), description: t("add.templatesBody", project) }
+
+/**
+ * The installs of the template `id` in `project`, and the one the form upgrades: `instance`, or
+ * the first. The form starts from the install's values, so it waits for the list of installs;
+ * when the list fails to load, it deploys.
+ */
+function useInstalls(project: string, id: string | undefined, instance: string | undefined) {
+  const installs = useQuery(deployedTemplatesQuery(project))
+  const deployed = installs.isError ? [] : installs.data?.items
+  const copies = deployed?.filter((d) => d.template === id) ?? []
+  const installed = copies.find((d) => d.instance === instance) ?? copies[0]
+  return { deployed, copies, installed }
+}
+
+/** Which of a template's installs the form upgrades, by the name of each, when it has several. */
+function CopyPicker({
+  copies,
+  value,
+  onChange,
+}: {
+  copies: DeployedTemplate[]
+  value?: DeployedTemplate
+  onChange: (instance: string) => void
+}) {
+  const t = useT()
+  if (copies.length < 2 || !value) return null
+  return (
+    <div className="mb-4">
+      <FormField label={t("add.templateCopy")}>
+        <Select
+          size="sm"
+          value={value.instance}
+          translate="no"
+          onValueChange={onChange}
+          items={copies.map((c) => ({ value: c.instance, label: c.instance }))}
+        />
+      </FormField>
+    </div>
   )
 }
 
@@ -278,7 +330,6 @@ function DeployForm({
     planner.plan({
       title: formTitle(t, template, installed),
       changes: (installed ? upgradeChanges : templateChanges)(template, values, host.trim(), fresh),
-      notes: formNotes(t, template, installed),
     })
   }
 
@@ -343,11 +394,6 @@ function DeployForm({
           fields
         )
       })}
-      {formNotes(t, template, installed).map((note) => (
-        <p key={note} className="type-meta text-muted-foreground">
-          {note}
-        </p>
-      ))}
     </form>
   )
 }
@@ -359,21 +405,11 @@ const formTitle = (t: Translate, template: AppTemplate, installed?: DeployedTemp
 const firstValues = (template: AppTemplate, installed?: DeployedTemplate) =>
   installed ? deployedValues(template, installed) : startValues(template)
 
-/** An upgrade keeps the generated values, so only a deploy says where they go. */
-const formNotes = (t: Translate, template: AppTemplate, installed?: DeployedTemplate) =>
-  installed ? [] : generatedNote(t, template)
-
 function UpgradeBody({ installed }: { installed?: DeployedTemplate }) {
   const t = useT()
   return installed ? (
     <p className="type-body text-secondary">{t("add.templateUpgradeBody")}</p>
   ) : null
-}
-
-/** Where the generated values go, when the template has any. */
-function generatedNote(t: Translate, template: AppTemplate) {
-  const secrets = generatedSecrets(template)
-  return secrets.length > 0 ? [t("add.templateGenerated", t("common.list", secrets))] : []
 }
 
 /** The components the cluster lacks, a missing issuer, and the components Zeabur cannot see. */

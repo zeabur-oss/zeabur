@@ -6931,6 +6931,11 @@ export type DeployedTemplate = {
   /** The other inputs it was given that are not generated, by name. */
   inputs: DeployedTemplateInputs
   /**
+   * Its `app.kubernetes.io/instance` label: the input `name` when it was given, and the
+   * template's id otherwise.
+   */
+  instance: string
+  /**
    * The template's `revision` it was rendered from; absent for an install that does not
    * record it.
    * @nullable
@@ -6944,7 +6949,7 @@ export type DeployedTemplate = {
  * The templates of Zeabur Catalog deployed in a project.
  */
 export type DeployedTemplates = {
-  /** By template id. */
+  /** By template id, then by instance. */
   items: DeployedTemplate[]
 }
 
@@ -17002,7 +17007,7 @@ export const getGetDeployedTemplatesUrl = (project: ProjectName) => {
 }
 
 /**
- * @summary The templates deployed in a project, read from the annotations of their workloads.
+ * @summary The templates deployed in a project, read from their workloads' labels and annotations.
  */
 export const getDeployedTemplates = async (
   project: ProjectName,

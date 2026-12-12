@@ -32,7 +32,9 @@ pub mod zeabur;
 
 pub use installed::{ComponentUpgrade, InstallSource, Installation};
 pub use measured::{ComponentMemory, IdleUse, MeasuredPod, WorkUse, component_memory, idle};
-pub use templates::{Catalog, Dropped, Encoding, Generated, RenderError, RenderOptions, Template};
+pub use templates::{
+    Catalog, Dropped, Encoding, Generated, RenderError, RenderOptions, Rendered, Template,
+};
 /// The types of Zeabur Catalog's files.
 pub use zeabur_catalog_format as format;
 
