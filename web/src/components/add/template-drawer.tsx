@@ -669,6 +669,24 @@ function InputField({
 
 type InputProblem = ReturnType<typeof newSecretProblem>
 
+function secretChoices(
+  input: TemplateInput,
+  secrets: readonly ProjectSecret[],
+  value: string,
+  fresh: boolean,
+  t: Translate,
+) {
+  const keys = input.secretKeys ?? []
+  const held = heldSecrets(input, secrets)
+  const offered = value && !fresh && !held.includes(value) ? [value, ...held] : held
+  const keysOf = (name: string) => secrets.find((s) => s.name === name)?.keys ?? keys
+  return [
+    ...(input.required ? [] : [{ value: "", label: t("add.templateInputUnset") }]),
+    ...offered.map((name) => ({ value: name, label: `${name} (${keysOf(name).join(", ")})` })),
+    ...(keys.length > 0 ? [{ value: NEW, label: t("vars.moveNew") }] : []),
+  ]
+}
+
 function secretNameErrors(problem: InputProblem, t: Translate) {
   if (problem === "empty") return [t("add.templateInputEmpty")]
   if (problem === "invalid") return [t("vars.badSecretName")]
@@ -714,14 +732,7 @@ function SecretField({
   const { locale } = useI18n()
   const words = inputWords(input, locale)
   const keys = input.secretKeys ?? []
-  const held = heldSecrets(input, secrets)
-  const offered = value && !fresh && !held.includes(value) ? [value, ...held] : held
-  const keysOf = (name: string) => secrets.find((s) => s.name === name)?.keys ?? keys
-  const items = [
-    ...(input.required ? [] : [{ value: "", label: t("add.templateInputUnset") }]),
-    ...offered.map((name) => ({ value: name, label: `${name} (${keysOf(name).join(", ")})` })),
-    ...(keys.length > 0 ? [{ value: NEW, label: t("vars.moveNew") }] : []),
-  ]
+  const items = secretChoices(input, secrets, value, !!fresh, t)
   const nameErrors = secretNameErrors(problem, t)
   return (
     <div className="flex flex-col gap-3">
