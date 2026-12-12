@@ -72,7 +72,7 @@ use zeabur_kube::k8s_openapi::api::storage::v1::StorageClass;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_kube::{Cluster, ClusterExt as _, ObjectTarget, WriteRequest};
 use zeabur_plan::{
-    Change, ChangeReads, ClusterFacts, ErrorKind, FieldManager, Fill, Input, Plan, PlanClass,
+    Change, ChangeReads, ClusterInputs, ErrorKind, FieldManager, Fill, Input, Plan, PlanClass,
     PlanError, PlanRequest, PlanSettings, Random, RandomEncoding, Reads, Target, Write, class_of,
 };
 
@@ -299,7 +299,7 @@ async fn compute(
                 known_hosts: &deploy_keys::host_lines(request)?,
                 made: made.as_ref(),
             },
-            cluster: ClusterFacts {
+            cluster: ClusterInputs {
                 gateways: gateways.as_deref(),
                 storage_classes: storage_classes.as_deref(),
                 reloader,

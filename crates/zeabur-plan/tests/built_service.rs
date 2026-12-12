@@ -24,8 +24,8 @@ mod tests {
     use zeabur_plan::builds::builds;
     use zeabur_plan::{
         BuildInput, BuildMethod, BuildOptionsChange, BuildSource, BuiltServiceChange, Change,
-        ClusterFacts, FILLED_AT_APPLY, Fetched, Fill, GitAccess, Input, NameValue, Plan, PlanError,
-        PlanRequest, PlanSettings, Reads, ServedKind, SetBuildChange, Write, plan,
+        ClusterInputs, FILLED_AT_APPLY, Fetched, Fill, GitAccess, Input, NameValue, Plan,
+        PlanError, PlanRequest, PlanSettings, Reads, ServedKind, SetBuildChange, Write, plan,
     };
 
     /// The CRDs of the pinned Zeabur Builder, with the release they come from on the first line.
@@ -154,9 +154,9 @@ mod tests {
                     objects: &objects,
                     ..Reads::default()
                 },
-                cluster: ClusterFacts {
+                cluster: ClusterInputs {
                     kinds: &kinds,
-                    ..ClusterFacts::default()
+                    ..ClusterInputs::default()
                 },
                 ..Input::new(&snapshot, "2026-10-23T00:00:00Z")
             },
@@ -338,9 +338,9 @@ mod tests {
                     known_hosts: &known_hosts,
                     ..Reads::default()
                 },
-                cluster: ClusterFacts {
+                cluster: ClusterInputs {
                     kinds: &kinds,
-                    ..ClusterFacts::default()
+                    ..ClusterInputs::default()
                 },
                 settings: PlanSettings {
                     build_registry: registry,
@@ -917,9 +917,9 @@ mod tests {
                     known_hosts: &known_hosts,
                     ..Reads::default()
                 },
-                cluster: ClusterFacts {
+                cluster: ClusterInputs {
                     kinds: &kinds,
-                    ..ClusterFacts::default()
+                    ..ClusterInputs::default()
                 },
                 settings: PlanSettings {
                     build_registry: Some("zot:5000"),

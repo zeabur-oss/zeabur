@@ -15,7 +15,7 @@ mod tests {
     use zeabur_graph::Snapshot;
     use zeabur_model::{WorkloadKind, WorkloadRef};
     use zeabur_plan::{
-        Change, ClusterFacts, DataKind, EnvImportChange, Input, Plan, PlanError, PlanRequest,
+        Change, ClusterInputs, DataKind, EnvImportChange, Input, Plan, PlanError, PlanRequest,
         ServedKind, plan,
     };
 
@@ -76,9 +76,9 @@ mod tests {
         }];
         plan(
             Input {
-                cluster: ClusterFacts {
+                cluster: ClusterInputs {
                     kinds: &kinds,
-                    ..ClusterFacts::default()
+                    ..ClusterInputs::default()
                 },
                 ..Input::new(&snapshot, "2026-12-10T00:00:00Z")
             },

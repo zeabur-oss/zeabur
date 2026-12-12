@@ -34,7 +34,7 @@ mod tests {
     use zeabur_plan::json::apply_patch;
     use zeabur_plan::rules::EnvEdit;
     use zeabur_plan::{
-        Change, ClusterFacts, DataEdit, DataKind, Fetched, Input, Plan, PlanError, PlanRequest,
+        Change, ClusterInputs, DataEdit, DataKind, Fetched, Input, Plan, PlanError, PlanRequest,
         ProbeKind, Reads, Release, ReleasePods, RouteKind, RouteRef, Write, plan,
     };
 
@@ -553,9 +553,9 @@ mod tests {
                     objects: &fetched,
                     ..Reads::default()
                 },
-                cluster: ClusterFacts {
+                cluster: ClusterInputs {
                     storage_classes: None,
-                    ..ClusterFacts::default()
+                    ..ClusterInputs::default()
                 },
                 ..Input::new(&snapshot, NOW)
             },

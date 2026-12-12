@@ -16,7 +16,6 @@ use kube::core::params::Preconditions as EnginePreconditions;
 use kube::core::response::{Status as KubeStatus, StatusCause, StatusDetails, StatusSummary};
 use kube::core::{ApiResource, DynamicObject};
 use zeabur_catalog_engine::cluster::{Cluster, ClusterError, Written};
-use zeabur_catalog_engine::facts::{ClusterFacts, Unreadable};
 use zeabur_catalog_engine::objects::{FIELD_MANAGER, SETTINGS_FIELD_MANAGER, ServedResource};
 use zeabur_kube::k8s_openapi::api::core::v1::Secret;
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
@@ -321,7 +320,9 @@ fn kube_status(status: Status) -> KubeStatus {
     }
 }
 
-fn zeabur_status(status: KubeStatus) -> Status {
+/// Convert an engine probe failure to Zeabur's Kubernetes status.
+#[must_use]
+pub fn zeabur_status(status: KubeStatus) -> Status {
     let mut zeabur = Status::new(status.code, status.reason, status.message);
     zeabur.details = status.details.map(|d| {
         Box::new(status::StatusDetails {
@@ -341,41 +342,4 @@ fn zeabur_status(status: KubeStatus) -> Status {
         })
     });
     zeabur
-}
-
-/// The catalog engine's facts of a cluster, from those Zeabur's client read.
-#[must_use]
-pub fn cluster_facts(facts: &zeabur_kube::ClusterFacts) -> ClusterFacts {
-    let mut engine = ClusterFacts::default();
-    engine.version.clone_from(&facts.version);
-    engine.nodes = facts.nodes;
-    engine.crds.clone_from(&facts.crds);
-    engine.api_services.clone_from(&facts.api_services);
-    engine
-        .ingress_controllers
-        .clone_from(&facts.ingress_controllers);
-    engine
-        .gateway_controllers
-        .clone_from(&facts.gateway_controllers);
-    engine.helm_releases.clone_from(&facts.helm_releases);
-    engine.k3s_helm_charts.clone_from(&facts.k3s_helm_charts);
-    engine
-        .k3s_helm_chart_versions
-        .clone_from(&facts.k3s_helm_chart_versions);
-    engine
-        .k3s_helm_chart_labels
-        .clone_from(&facts.k3s_helm_chart_labels);
-    engine
-        .rke2_packaged_charts
-        .clone_from(&facts.rke2_packaged_charts);
-    engine.workload_labels.clone_from(&facts.workload_labels);
-    engine.unreadable = facts
-        .unreadable
-        .iter()
-        .map(|u| Unreadable {
-            resource: u.resource.clone(),
-            status: kube_status(u.status.clone()),
-        })
-        .collect();
-    engine
 }

@@ -12,10 +12,9 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
-use zeabur_catalog_format::common::{Distribution, WorkloadKind};
-use zeabur_catalog_format::component::Release;
+use zeabur_catalog_engine::facts::ClusterFacts;
+use zeabur_catalog_format::common::Distribution;
 pub use zeabur_catalog_format::component::{Addon, DetectedWorkload, Detection};
-use zeabur_kube::ClusterFacts;
 
 pub mod api;
 pub mod cluster;
@@ -81,32 +80,6 @@ pub struct Component {
     pub memory: Option<ComponentMemory>,
 }
 
-/// The version of the first chart release whose chart (its last path segment) is one the
-/// component is detected by.
-fn tested_version(releases: &[Release], detection: &Detection) -> Option<String> {
-    releases
-        .iter()
-        .filter_map(Release::helm)
-        .find_map(|release| {
-            let name = release.chart.rsplit('/').next().unwrap_or(&release.chart);
-            detection
-                .helm_charts
-                .iter()
-                .any(|c| c == name)
-                .then(|| release.version.clone())
-        })
-}
-
-/// The Kubernetes kind of a workload the catalogue detects a component by.
-const fn workload_kind(kind: WorkloadKind) -> Option<&'static str> {
-    match kind {
-        WorkloadKind::DaemonSet => Some("DaemonSet"),
-        WorkloadKind::Deployment => Some("Deployment"),
-        WorkloadKind::StatefulSet => Some("StatefulSet"),
-        WorkloadKind::Unknown => None,
-    }
-}
-
 /// The components of `snapshot` that provide a capability, sorted by capability and id.
 #[must_use]
 pub fn catalogue(snapshot: &api::Snapshot) -> Vec<Component> {
@@ -138,7 +111,7 @@ pub fn catalogue(snapshot: &api::Snapshot) -> Vec<Component> {
                     .map(|d| d.as_str().to_owned())
                     .collect(),
                 kube_version: declaration.kube_version.clone(),
-                tested_version: tested_version(&declaration.releases, &declaration.detection),
+                tested_version: zeabur_catalog_engine::installed::tested_version(declaration),
                 memory: idle(&file.measurements)
                     .map(|idle| component_memory(idle, declaration.resources.as_ref())),
                 detection: declaration.detection.clone(),
@@ -202,15 +175,7 @@ pub fn component_ref(catalogue: &[Component], id: &str) -> Option<ComponentRef> 
 /// The distribution, as the catalogue names it, from kube-apiserver's version (`v1.36.5+k3s1`).
 #[must_use]
 pub fn distribution(facts: &ClusterFacts) -> Option<&'static str> {
-    if facts.version.contains("+k3s") {
-        Some("k3s")
-    } else if facts.version.contains("+rke2") {
-        Some("rke2")
-    } else if facts.version.contains("+kubesolo") {
-        Some("kubesolo")
-    } else {
-        None
-    }
+    zeabur_catalog_engine::detect::distribution(facts).map(Distribution::as_str)
 }
 
 /// The component to install for a missing capability: the first in id order that runs here, on
@@ -235,139 +200,35 @@ fn install(components: &[Component], facts: &ClusterFacts) -> Option<ComponentRe
 /// the person may not run finds nothing, so [`ClusterFacts::unreadable`] tells the interface to say
 /// so.
 #[must_use]
-pub fn detect(components: &[Component], facts: &ClusterFacts) -> Vec<Capability> {
-    let mut capabilities: BTreeMap<String, Capability> = BTreeMap::new();
-    for component in components {
-        let capability = capabilities
-            .entry(component.capability.clone())
-            .or_insert_with(|| Capability {
-                name: component.capability.clone(),
-                existing: false,
-                evidence: Vec::new(),
-                components: Vec::new(),
-                installations: Vec::new(),
-                install: None,
-            });
-        let running = running(&component.detection, facts);
-        let mut evidence = crds(&component.detection, facts);
-        if !evidence.is_empty() || !running.is_empty() {
-            capability.existing = true;
-            capability.installations.push(Installation {
-                running: !running.is_empty(),
-                ..installed::installation(component, facts, distribution(facts))
-            });
-        }
-        evidence.extend(running);
-        capability.evidence.extend(
-            evidence
-                .into_iter()
-                .map(|e| format!("{}: {e}", component.display_name)),
-        );
-        capability.components.push(component.clone());
-    }
-    let mut capabilities: Vec<Capability> = capabilities.into_values().collect();
-    for capability in &mut capabilities {
-        if !capability.existing {
-            capability.install = install(&capability.components, facts);
-        }
-    }
-    capabilities
-}
-
-/// The CRDs in `facts` that `detection` names.
-fn crds(detection: &Detection, facts: &ClusterFacts) -> Vec<String> {
-    detection
-        .crds
-        .iter()
-        .filter(|c| facts.crds.contains(*c))
-        .map(|crd| format!("CustomResourceDefinition {crd}"))
-        .collect()
-}
-
-/// Everything else in `facts` that matches `detection`: what goes away with the component.
-fn running(detection: &Detection, facts: &ClusterFacts) -> Vec<String> {
-    let mut found: Vec<String> = detection
-        .api_services
-        .iter()
-        .filter(|s| facts.api_services.contains(*s))
-        .map(|service| format!("APIService {service}"))
-        .collect();
-    found.extend(
-        detection
-            .gateway_controllers
-            .iter()
-            .filter(|c| facts.gateway_controllers.contains(*c))
-            .map(|controller| format!("GatewayClass controller {controller}")),
-    );
-    found.extend(
-        detection
-            .ingress_controllers
-            .iter()
-            .filter(|c| facts.ingress_controllers.contains(*c))
-            .map(|controller| format!("IngressClass controller {controller}")),
-    );
-    for chart in &detection.helm_charts {
-        // Release Secrets are never decoded, so the chart behind a release is unknown. A chart
-        // is recognised by a release named after it (as `helm install <chart> <repo>/<chart>`
-        // names it), or by the `helm.sh/chart` label (`<chart>-<version>`, the version
-        // optionally prefixed with `v`) its workloads carry, which also finds releases named
-        // otherwise.
-        if let Some(release) = facts.helm_releases.iter().find(|r| {
-            r.rsplit_once('/')
-                .is_some_and(|(_, name)| name == chart.as_str())
-        }) {
-            found.push(format!("Helm release {release}"));
-        } else if facts.workload_labels.iter().any(|(_, labels)| {
-            labels
-                .get("helm.sh/chart")
-                .and_then(|label| label.strip_prefix(chart.as_str()))
-                .and_then(|rest| rest.strip_prefix('-'))
-                .map(|version| version.strip_prefix('v').unwrap_or(version))
-                .is_some_and(|version| version.starts_with(|c: char| c.is_ascii_digit()))
-        }) {
-            found.push(format!("Helm chart {chart}"));
-        }
-    }
-    found.extend(
-        detection
-            .addons_on(Distribution::K3s)
-            .filter(|addon| {
-                facts
-                    .k3s_helm_charts
-                    .contains_key(&format!("kube-system/{addon}"))
-            })
-            .map(|addon| format!("k3s add-on {addon}")),
-    );
-    found.extend(
-        detection
-            .addons_on(Distribution::Rke2)
-            .filter(|addon| {
-                facts
-                    .rke2_packaged_charts
-                    .contains_key(&format!("kube-system/{addon}"))
-            })
-            .map(|addon| format!("RKE2 add-on {addon}")),
-    );
-    for wanted in &detection.workloads {
-        let Some(wanted_kind) = workload_kind(wanted.kind) else {
-            continue;
-        };
-        if facts.workload_labels.iter().any(|(kind, labels)| {
-            kind == wanted_kind
-                && wanted
-                    .labels
-                    .iter()
-                    .all(|(k, v)| labels.get(k).is_some_and(|value| value == v))
-        }) {
-            let selector: Vec<String> = wanted
-                .labels
+pub fn detect(
+    snapshot: &api::Snapshot,
+    components: &[Component],
+    facts: &ClusterFacts,
+) -> Vec<Capability> {
+    let by_id: BTreeMap<_, _> = components.iter().map(|c| (&c.id, c)).collect();
+    zeabur_catalog_engine::detect::detect(&snapshot.components, facts)
+        .into_iter()
+        .map(|found| {
+            let components: Vec<_> = found
+                .components
                 .iter()
-                .map(|(k, v)| format!("{k}={v}"))
+                .filter_map(|id| by_id.get(id).copied().cloned())
                 .collect();
-            found.push(format!("{wanted_kind} with {}", selector.join(",")));
-        }
-    }
-    found
+            let install = if found.existing {
+                None
+            } else {
+                install(&components, facts)
+            };
+            Capability {
+                name: found.name,
+                existing: found.existing,
+                evidence: found.evidence,
+                components,
+                installations: found.installations.into_iter().map(Into::into).collect(),
+                install,
+            }
+        })
+        .collect()
 }
 
 /// What a component uses that Zeabur cannot install yet.
@@ -387,6 +248,8 @@ enum UnsupportedSchema {
 
 #[cfg(test)]
 mod tests {
+    use zeabur_catalog_engine::detect::running;
+
     use super::*;
 
     fn fixture() -> Vec<Component> {
@@ -435,11 +298,9 @@ mod tests {
     }
 
     fn k3s_defaults() -> ClusterFacts {
-        let mut facts = ClusterFacts {
-            version: "v1.36.5+k3s1".to_owned(),
-            nodes: Some(1),
-            ..ClusterFacts::default()
-        };
+        let mut facts = ClusterFacts::default();
+        facts.version = "v1.36.5+k3s1".to_owned();
+        facts.nodes = Some(1);
         facts
             .ingress_controllers
             .insert("traefik.io/ingress-controller".to_owned());
@@ -458,7 +319,7 @@ mod tests {
 
     #[test]
     fn a_fresh_k3s_has_ingress_but_no_certificates() {
-        let capabilities = detect(&fixture(), &k3s_defaults());
+        let capabilities = detect(&api::fixture().unwrap(), &fixture(), &k3s_defaults());
         let existing: Vec<&str> = capabilities
             .iter()
             .filter(|c| c.existing)
@@ -486,7 +347,7 @@ mod tests {
     }
 
     fn install_of(facts: &ClusterFacts, capability: &str) -> Option<String> {
-        detect(&fixture(), facts)
+        detect(&api::fixture().unwrap(), &fixture(), facts)
             .into_iter()
             .find(|c| c.name == capability)
             .and_then(|c| c.install)
@@ -495,11 +356,9 @@ mod tests {
 
     #[test]
     fn node_updates_are_unsupported_on_kubesolo() {
-        let mut facts = ClusterFacts {
-            version: "v1.35.7+kubesolo-v1.2.3".to_owned(),
-            nodes: Some(1),
-            ..ClusterFacts::default()
-        };
+        let mut facts = ClusterFacts::default();
+        facts.version = "v1.35.7+kubesolo-v1.2.3".to_owned();
+        facts.nodes = Some(1);
         assert_eq!(distribution(&facts), Some("kubesolo"));
         assert_eq!(install_of(&facts, "node-updates"), None);
         assert_eq!(
@@ -512,11 +371,9 @@ mod tests {
 
     #[test]
     fn a_distribution_the_catalogue_does_not_name_is_not_held_against_a_component() {
-        let facts = ClusterFacts {
-            version: "v1.36.2".to_owned(),
-            nodes: Some(3),
-            ..ClusterFacts::default()
-        };
+        let mut facts = ClusterFacts::default();
+        facts.version = "v1.36.2".to_owned();
+        facts.nodes = Some(3);
         assert_eq!(distribution(&facts), None);
         for capability in ["certificates", "node-updates"] {
             assert!(install_of(&facts, capability).is_some(), "{capability}");
@@ -542,11 +399,9 @@ mod tests {
 
     #[test]
     fn a_missing_capability_installs_the_first_component_by_id_that_runs_here() {
-        let facts = ClusterFacts {
-            version: "v1.36.5+k3s1".to_owned(),
-            nodes: Some(1),
-            ..ClusterFacts::default()
-        };
+        let mut facts = ClusterFacts::default();
+        facts.version = "v1.36.5+k3s1".to_owned();
+        facts.nodes = Some(1);
         let offered = |components: &[Component]| install(components, &facts).map(|c| c.id);
         let b = component("b", &["k3s"], ">=1.34.0-0");
         let a_too_new = component("a-too-new", &["k3s"], ">=1.37.0-0");

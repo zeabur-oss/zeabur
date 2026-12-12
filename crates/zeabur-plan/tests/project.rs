@@ -15,7 +15,7 @@ mod tests {
     use zeabur_model::{ProjectIcon, WorkloadKind, WorkloadRef};
     use zeabur_plan::json::apply_patch;
     use zeabur_plan::{
-        Change, ClusterFacts, Conventions, ErrorKind, Input, NodeCapacity, Plan, PlanError,
+        Change, ClusterInputs, Conventions, ErrorKind, Input, NodeCapacity, Plan, PlanError,
         PlanRequest, Reads, Warning, Write, plan, plan_with,
     };
 
@@ -50,9 +50,9 @@ mod tests {
                     namespace,
                     ..Reads::default()
                 },
-                cluster: ClusterFacts {
+                cluster: ClusterInputs {
                     storage_classes: None,
-                    ..ClusterFacts::default()
+                    ..ClusterInputs::default()
                 },
                 ..Input::new(&snapshot, "2026-10-15T00:00:00Z")
             },
@@ -382,9 +382,9 @@ mod tests {
                     namespace: Some(namespace),
                     ..Reads::default()
                 },
-                cluster: ClusterFacts {
+                cluster: ClusterInputs {
                     node_capacity: capacity,
-                    ..ClusterFacts::default()
+                    ..ClusterInputs::default()
                 },
                 ..Input::new(&snapshot, "2026-10-15T00:00:00Z")
             },
@@ -461,9 +461,9 @@ mod tests {
                 namespace: Some(&stored),
                 ..Reads::default()
             },
-            cluster: ClusterFacts {
+            cluster: ClusterInputs {
                 storage_classes: None,
-                ..ClusterFacts::default()
+                ..ClusterInputs::default()
             },
             ..Input::new(&snapshot, "2026-10-15T00:00:00Z")
         };
@@ -587,9 +587,9 @@ mod tests {
         };
         let plan = plan(
             Input {
-                cluster: ClusterFacts {
+                cluster: ClusterInputs {
                     platform_namespaces: true,
-                    ..ClusterFacts::default()
+                    ..ClusterInputs::default()
                 },
                 ..Input::new(&snapshot, "2026-10-26T00:00:00Z")
             },
