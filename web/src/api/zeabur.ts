@@ -12336,6 +12336,24 @@ export type SecretKey = {
 }
 
 /**
+ * The keys of one Secret, without its values.
+ */
+export type SecretKeys = {
+  /** The keys of its `data` and `stringData`, sorted. */
+  keys: string[]
+  /** The Secret's name. */
+  name: string
+}
+
+/**
+ * The Secrets of a project by name and keys, never their values.
+ */
+export type SecretKeysList = {
+  /** Sorted by name. Helm release Secrets and service account tokens are left out. */
+  items: SecretKeys[]
+}
+
+/**
  * A control frame to the browser.
  */
 export type ServerFrame =
@@ -12651,11 +12669,22 @@ export type TemplateInput = {
   locales?: TemplateInputLocales
   /** Its name (`adminEmail`). */
   name: string
+  /**
+   * The value is the name of a Secret in the project that the objects read: a patch replaces
+   * a `secretKeyRef` name or a secret volume's `secretName` with it. A form offers the
+   * project's Secrets that hold its `secretKeys`, or makes a new one.
+   */
+  namesSecret?: boolean
   /** A deploy must give it. */
   required: boolean
   /** What a value is. */
   schema: InputSchema
   secret?: SecretKey | null
+  /**
+   * For an input that names a Secret: the keys the objects read from it, sorted. Empty when
+   * they read the whole Secret, as a volume without `items` does.
+   */
+  secretKeys?: string[]
 }
 
 /**
@@ -16645,6 +16674,25 @@ export const getProjectRecommendations = async (
   options?: Parameters<typeof zeaburFetch>[1],
 ): Promise<ProjectRecommendations> => {
   return zeaburFetch<ProjectRecommendations>(getGetProjectRecommendationsUrl(project), {
+    ...options,
+    method: "GET",
+  })
+}
+
+export const getListSecretKeysUrl = (project: ProjectName) => {
+  return `/api/v1/projects/${encodeURIComponent(String(project))}/secrets`
+}
+
+/**
+ * @summary The Secrets of a project by name and key names, sorted, as the person lists them. The values
+are dropped as soon as the list is read and never leave the server. Helm release Secrets and
+service account tokens are left out: no form offers them.
+ */
+export const listSecretKeys = async (
+  project: ProjectName,
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<SecretKeysList> => {
+  return zeaburFetch<SecretKeysList>(getListSecretKeysUrl(project), {
     ...options,
     method: "GET",
   })

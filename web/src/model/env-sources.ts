@@ -98,7 +98,7 @@ function refOfEdit(edit: Schemas.EnvEdit): KeyRef | undefined {
 }
 
 /** An RFC 1123 subdomain, as kube-apiserver checks a Secret's name. */
-const secretName = /^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$/
+export const secretName = /^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$/
 /** A Secret or ConfigMap key. */
 const keyName = /^[-._a-zA-Z0-9]+$/
 

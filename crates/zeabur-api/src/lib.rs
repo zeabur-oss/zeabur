@@ -235,6 +235,7 @@ macro_rules! handlers {
             resources::creatable::list,
             resources::config::config_maps,
             resources::config::reveal_secret,
+            resources::config::secret_keys,
             projects::events::events,
             pods::logs::logs,
             pods::logs::follow_logs,

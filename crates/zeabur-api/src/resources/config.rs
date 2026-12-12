@@ -1,17 +1,19 @@
-//! A project's ConfigMaps, and a Secret's values on request.
+//! A project's ConfigMaps, its Secrets' keys, and a Secret's values on request.
 
 use std::collections::BTreeMap;
 
 use axum::response::{IntoResponse, Response};
 use base64::Engine as _;
 use zeabur_kube::ClusterExt as _;
-use zeabur_kube::k8s_openapi::api::core::v1::ConfigMap;
+use zeabur_kube::k8s_openapi::api::core::v1::{ConfigMap, Secret};
 use zeabur_model::{ObjectReference, ResourceKind, id};
 
 use crate::error::{ApiError, Problems, get_read, list_read, read_problem};
 use crate::extract::{Json, Path};
 use crate::handlers::Person;
-use crate::views::{ConfigMapList, ConfigMapView, RevealedSecret, SecretValue};
+use crate::views::{
+    ConfigMapList, ConfigMapView, RevealedSecret, SecretKeys, SecretKeysList, SecretValue,
+};
 
 /// The ConfigMaps of a project, in full, sorted by name. Lists ConfigMaps only.
 #[utoipa::path(get, path = "/api/v1/projects/{project}/configmaps", tag = "resources",
@@ -46,6 +48,46 @@ pub(crate) async fn config_maps(
         .collect();
     items.sort_by(|a, b| a.origin.name.cmp(&b.origin.name));
     Ok(Json(ConfigMapList { items }))
+}
+
+/// The Secrets of a project by name and key names, sorted, as the person lists them. The values
+/// are dropped as soon as the list is read and never leave the server. Helm release Secrets and
+/// service account tokens are left out: no form offers them.
+#[utoipa::path(get, path = "/api/v1/projects/{project}/secrets", tag = "resources",
+    operation_id = "listSecretKeys",
+    params(("project" = crate::rules::ProjectName, Path)),
+    responses((status = 200, body = SecretKeysList), Problems<403>))]
+pub(crate) async fn secret_keys(
+    Person(cluster): Person,
+    Path(project): Path<String>,
+) -> Result<Json<SecretKeysList>, ApiError> {
+    let secrets = cluster.list::<Secret>(Some(&project)).await.map_err(|e| {
+        read_problem(
+            e,
+            &format!("Secrets in project {project}"),
+            list_read("", "secrets", Some(&project)),
+        )
+    })?;
+    let mut items: Vec<SecretKeys> = secrets.into_iter().filter_map(keys_of).collect();
+    items.sort_by(|a, b| a.name.cmp(&b.name));
+    Ok(Json(SecretKeysList { items }))
+}
+
+/// `secret`'s name and sorted keys, its values dropped; `None` for a Helm release or a service
+/// account token.
+fn keys_of(secret: Secret) -> Option<SecretKeys> {
+    let name = secret.metadata.name?;
+    let token = secret.type_.as_deref() == Some("kubernetes.io/service-account-token");
+    if token || name.starts_with("sh.helm.release.") {
+        return None;
+    }
+    let data = secret.data.unwrap_or_default().into_keys();
+    let string_data = secret.string_data.unwrap_or_default().into_keys();
+    let keys: std::collections::BTreeSet<String> = data.chain(string_data).collect();
+    Some(SecretKeys {
+        name,
+        keys: keys.into_iter().collect(),
+    })
 }
 
 /// A Secret's values. A `POST`, so that it is always a deliberate action and never prefetched;
@@ -97,6 +139,42 @@ fn base64(bytes: &[u8]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn secret(name: &str, type_: &str, keys: &[&str]) -> Secret {
+        serde_json::from_value(serde_json::json!({
+            "metadata": {"name": name},
+            "type": type_,
+            "data": keys.iter().map(|k| (*k, "dmFsdWU=")).collect::<BTreeMap<_, _>>(),
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn a_secret_is_listed_by_its_sorted_keys_but_not_a_helm_release_or_a_token() {
+        assert_eq!(
+            keys_of(secret("s3", "Opaque", &["secret-key", "access-key"])),
+            Some(SecretKeys {
+                name: "s3".to_owned(),
+                keys: vec!["access-key".to_owned(), "secret-key".to_owned()],
+            })
+        );
+        assert_eq!(
+            keys_of(secret(
+                "sh.helm.release.v1.app.v1",
+                "helm.sh/release.v1",
+                &["release"]
+            )),
+            None
+        );
+        assert_eq!(
+            keys_of(secret(
+                "default-token",
+                "kubernetes.io/service-account-token",
+                &["token"]
+            )),
+            None
+        );
+    }
 
     #[test]
     fn base64_matches_rfc_4648_test_vectors() {

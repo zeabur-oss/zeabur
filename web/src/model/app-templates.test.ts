@@ -10,17 +10,21 @@ import {
   filterTemplates,
   generatedSecrets,
   groupWords,
+  heldSecrets,
   inputBlocks,
   inputProblem,
   inputWords,
   licenseNames,
   listed,
   riskWords,
+  startSecrets,
   startValues,
+  suggestedSecretName,
   summaryWords,
   taglineWords,
   takingFields,
   templateChanges,
+  templateReview,
   upgradeChanges,
   type AppTemplate,
   type TemplateInput,
@@ -232,6 +236,110 @@ describe("app templates", () => {
     })
     const blocks = inputBlocks(shown).map((b) => [b.group, b.inputs.map((i) => i.name)])
     expect(blocks).toEqual([[undefined, ["b", "a", "c"]]])
+  })
+
+  test("a Secret is offered for an input only when it holds every key the input reads", () => {
+    const storage = input({
+      name: "storageSecret",
+      namesSecret: true,
+      secretKeys: ["access-key", "secret-key"],
+    })
+    const secrets = [
+      { name: "s3", keys: ["access-key", "region", "secret-key"] },
+      { name: "half", keys: ["access-key"] },
+    ]
+    expect(heldSecrets(storage, secrets)).toEqual(["s3"])
+  })
+
+  test("a new Secret is named after the template and the input, without Secret", () => {
+    const hermes = template({ id: "hermes-agent" })
+    expect(suggestedSecretName(hermes, input({ name: "providerSecret" }))).toBe(
+      "hermes-agent-provider",
+    )
+    expect(suggestedSecretName(template({ id: "dify" }), input({ name: "storageCASecret" }))).toBe(
+      "dify-storage-ca",
+    )
+  })
+
+  test("a required Secret input starts as a new Secret, an optional one as none", () => {
+    const provider = input({
+      name: "providerSecret",
+      required: true,
+      namesSecret: true,
+      secretKeys: ["api-key"],
+    })
+    const ca = input({ name: "storageCASecret", namesSecret: true, secretKeys: ["ca.crt"] })
+    const dify = template({ id: "dify", inputs: [provider, ca] })
+    expect(startValues(dify)).toEqual({ providerSecret: "dify-provider", storageCASecret: "" })
+    expect(startSecrets(dify)).toEqual({ providerSecret: { "api-key": "" } })
+
+    const values = startValues(dify)
+    const fresh = startSecrets(dify)
+    const blank = deployProblems(dify, values, "", null, fresh, [])
+    expect(blank.blocked).toBe(true)
+    expect(blank.emptyKeys).toEqual({ providerSecret: ["api-key"] })
+    expect(blank.inputs.storageCASecret).toBeUndefined()
+
+    const filled = { providerSecret: { "api-key": "sk-1" } }
+    expect(deployProblems(dify, values, "", null, filled, []).blocked).toBe(false)
+    expect(deployProblems(dify, values, "", null, filled, ["dify-provider"]).inputs).toEqual({
+      providerSecret: "taken",
+      storageCASecret: undefined,
+    })
+    expect(
+      deployProblems(dify, { ...values, providerSecret: "Bad_Name" }, "", null, filled, []).inputs
+        .providerSecret,
+    ).toBe("invalid")
+  })
+
+  test("a deploy creates the new Secret with the template's labels, and the input names it", () => {
+    const provider = input({
+      name: "providerSecret",
+      required: true,
+      namesSecret: true,
+      secretKeys: ["api-key"],
+    })
+    const ca = input({ name: "storageCASecret", namesSecret: true, secretKeys: ["ca.crt"] })
+    const hermes = template({ id: "hermes-agent", inputs: [provider, ca] })
+    const values = { providerSecret: "hermes-agent-provider", storageCASecret: "" }
+    const fresh = { providerSecret: { "api-key": "sk-1" } }
+    const create = {
+      op: "create",
+      object: {
+        apiVersion: "v1",
+        kind: "Secret",
+        metadata: { name: "hermes-agent-provider", labels: hermes.labels },
+        type: "Opaque",
+        stringData: { "api-key": "sk-1" },
+      },
+    }
+    const both = { ...values, storageCASecret: "storage-ca" }
+    const other = { storageCASecret: { "ca.crt": "demo" } }
+    const first = templateReview(hermes, both, "", { ...fresh, ...other }, true)
+    expect(first.secret).toBe("providerSecret")
+    expect<unknown>(first.changes).toEqual([create])
+    const second = templateReview(hermes, both, "", other, true)
+    expect(second.secret).toBe("storageCASecret")
+    expect(second.changes.map((c) => c.op)).toEqual(["create"])
+    const inputs = { providerSecret: "hermes-agent-provider" }
+    expect<unknown>(templateChanges(hermes, values, undefined, fresh)).toEqual([
+      create,
+      { op: "template", template: "hermes-agent", revision: "r1", inputs },
+    ])
+    expect<unknown>(templateReview(hermes, values, "", fresh, true)).toEqual({
+      secret: "providerSecret",
+      changes: [create],
+    })
+    expect<unknown>(templateReview(hermes, values, "", {}, true)).toEqual({
+      secret: "",
+      changes: [{ op: "upgradeTemplate", template: "hermes-agent", revision: "r1", inputs }],
+    })
+    expect(templateReview(hermes, values, "", fresh, false).changes).toEqual(
+      templateChanges(hermes, values, undefined, fresh),
+    )
+    expect<unknown>(templateChanges(hermes, values)).toEqual([
+      { op: "template", template: "hermes-agent", revision: "r1", inputs },
+    ])
   })
 
   test("the form starts with every shown input empty", () => {

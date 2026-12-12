@@ -1597,6 +1597,34 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn the_secret_list_gives_names_and_keys_and_no_values() {
+        let cluster = cluster();
+        let (status, cache, body) =
+            call(app(&cluster), "GET", "/api/v1/projects/shop/secrets").await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(cache.as_deref(), Some("no-store"));
+        assert!(!body.contains(SECRET_VALUE), "{body}");
+        let list = json(&body);
+        let db = list["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|s| s["name"] == "db")
+            .unwrap();
+        assert_eq!(db, &json!({"name": "db", "keys": ["password"]}));
+
+        cluster.update(|s| {
+            s.forbidden_in_namespaces.insert("secrets".to_owned());
+        });
+        let (status, _, body) = call(app(&cluster), "GET", "/api/v1/projects/shop/secrets").await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+        assert_eq!(
+            json(&body)["denied"],
+            json!({"verb": "list", "group": "", "resource": "secrets", "namespace": "shop"})
+        );
+    }
+
+    #[tokio::test]
     async fn removing_the_right_denies_the_next_request_with_kubernetes_own_answer() {
         let cluster = cluster();
         let (status, ..) = call(app(&cluster), "GET", "/api/v1/projects/shop").await;

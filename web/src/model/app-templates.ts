@@ -2,6 +2,7 @@
 // from a `template` change; the browser creates the Secrets of the values the template marks
 // `generate: random` in the same plan, and Zeabur makes those values at apply.
 import type { Schemas } from "@/api/client"
+import { secretName } from "@/model/env-sources"
 import { hostProblem } from "@/model/image-service"
 
 type Change = Schemas.Change
@@ -62,9 +63,52 @@ export function groupWords(group: TemplateGroup, locale: string) {
   }
 }
 
-/** Values to start the form with: all empty. */
+/** Values to start the form with: all empty, but a required input that names a Secret starts
+ * with a new Secret of the suggested name. */
 export const startValues = (template: AppTemplate) =>
-  Object.fromEntries(shownInputs(template).map((i) => [i.name, ""]))
+  Object.fromEntries(
+    shownInputs(template).map((i) => [
+      i.name,
+      i.namesSecret && i.required ? suggestedSecretName(template, i) : "",
+    ]),
+  )
+
+/** A Secret of the project: its name and keys, never its values. */
+export type ProjectSecret = Schemas.SecretKeys
+
+/** The values of the new Secrets the form makes, by key, by the input that names each. */
+export type NewSecrets = Record<string, Record<string, string>>
+
+/** New Secrets to start the form with: one for each required input that names a Secret. */
+export const startSecrets = (template: AppTemplate): NewSecrets =>
+  Object.fromEntries(
+    shownInputs(template)
+      .filter((i) => i.namesSecret && i.required)
+      .map((i) => [i.name, emptySecret(i)]),
+  )
+
+/** A new Secret for `input`, with each of its keys empty. */
+export const emptySecret = (input: TemplateInput) =>
+  Object.fromEntries((input.secretKeys ?? []).map((key) => [key, ""]))
+
+/** The name offered for a new Secret of `input`: the template's id, then the input's name without
+ * a trailing `Secret`, in lowercase words joined by `-` (`hermes-agent-provider`). */
+export function suggestedSecretName(template: AppTemplate, input: TemplateInput) {
+  const words = input.name.replace(/Secret$/, "").replace(/([a-z0-9])([A-Z])/g, "$1-$2")
+  return `${template.id}-${words}`
+    .toLowerCase()
+    .replace(/[^a-z0-9-]+/g, "-")
+    .replace(/-+/g, "-")
+    .replace(/^-|-$/g, "")
+    .slice(0, 63)
+    .replace(/-$/, "")
+}
+
+/** The Secrets of the project `input` can name: those that hold each of its keys. */
+export const heldSecrets = (input: TemplateInput, secrets: readonly ProjectSecret[]) =>
+  secrets
+    .filter((s) => (input.secretKeys ?? []).every((k) => s.keys.includes(k)))
+    .map((s) => s.name)
 
 /** The input's label and description in `locale`, else in English. */
 export function inputWords(input: TemplateInput, locale: string) {
@@ -137,22 +181,48 @@ function stringRefused(schema: InputSchema, value: string) {
   return !pattern.test(value)
 }
 
+/** Why the name of a new Secret is refused: empty, not a name Kubernetes takes, or the name of a
+ * Secret the project holds. */
+export function newSecretProblem(
+  name: string,
+  secrets: readonly string[],
+): "empty" | "invalid" | "taken" | undefined {
+  if (name === "") return "empty"
+  if (!secretName.test(name) || name.length > 253) return "invalid"
+  return secrets.includes(name) ? "taken" : undefined
+}
+
 /** What stops the deploy: a component the cluster lacks, no issuer when the template needs one,
- * the domain, or an input. */
+ * the domain, an input, or a key of a new Secret left empty. `secrets` names the project's
+ * Secrets, which a new one must not take the name of. */
 export function deployProblems(
   template: AppTemplate,
   values: Record<string, string>,
   host: string,
   issuer?: string | null,
+  fresh: NewSecrets = {},
+  secrets: readonly string[] = [],
 ) {
   const domain = template.needsDomain ? hostProblem(host) : undefined
   const inputs = Object.fromEntries(
-    shownInputs(template).map((i) => [i.name, inputProblem(i, values[i.name] ?? "")]),
+    shownInputs(template).map((i) => {
+      const value = values[i.name] ?? ""
+      return [i.name, fresh[i.name] ? newSecretProblem(value, secrets) : inputProblem(i, value)]
+    }),
+  )
+  const emptyKeys = Object.fromEntries(
+    Object.entries(fresh).map(([name, keys]) => [
+      name,
+      Object.keys(keys).filter((key) => keys[key] === ""),
+    ]),
   )
   const requirements = missing(template).length > 0 || (template.needsClusterIssuer && !issuer)
   const blocked =
-    requirements || domain !== undefined || Object.values(inputs).some((p) => p !== undefined)
-  return { domain, inputs, blocked }
+    requirements ||
+    domain !== undefined ||
+    Object.values(inputs).some((p) => p !== undefined) ||
+    Object.values(emptyKeys).some((keys) => keys.length > 0)
+  return { domain, inputs, emptyKeys, blocked }
 }
 
 /** The names of the Secrets a plan generates values in, as the server rendered them. */
@@ -166,39 +236,65 @@ export const generatedSecrets = (objects: readonly Schemas.PlannedObject[]) => [
   ),
 ]
 
-/** The template change. Empty optional values are left out, as the catalogue renders a missing
+/** The template change, after a create of each new Secret, named by its input's value and with
+ * the template's labels. Empty optional values are left out, as the catalogue renders a missing
  * one as empty. Zeabur makes the generated values when the change is applied. */
 export function templateChanges(
   template: AppTemplate,
   values: Record<string, string>,
   domain?: string,
+  fresh: NewSecrets = {},
 ): Change[] {
-  const inputs = Object.fromEntries(
-    shownInputs(template).flatMap((i) => (values[i.name] ? [[i.name, values[i.name]]] : [])),
-  )
   return [
-    {
-      op: "template",
-      template: template.id,
-      revision: template.revision,
-      inputs,
-      ...(template.needsDomain && domain ? { domain } : {}),
-    },
+    ...secretCreations(template, values, fresh),
+    { op: "template", ...templateArgs(template, values, domain) },
   ]
 }
 
-/** The upgrade of a deployed template to the catalogue's revision. Every field a person changed
- * keeps its value. */
+function templateArgs(template: AppTemplate, values: Record<string, string>, domain?: string) {
+  const inputs = Object.fromEntries(
+    shownInputs(template).flatMap((i) => (values[i.name] ? [[i.name, values[i.name]]] : [])),
+  )
+  return {
+    template: template.id,
+    revision: template.revision,
+    inputs,
+    ...(template.needsDomain && domain ? { domain } : {}),
+  }
+}
+
+/** Secret creation can share a deployment plan, but must precede an upgrade in its own plan. */
+function secretCreations(
+  template: AppTemplate,
+  values: Record<string, string>,
+  fresh: NewSecrets,
+): Change[] {
+  return shownInputs(template).flatMap((i) => {
+    const stringData = fresh[i.name]
+    const name = values[i.name]
+    if (!i.namesSecret || !stringData || !name) return []
+    return [
+      {
+        op: "create" as const,
+        object: {
+          apiVersion: "v1",
+          kind: "Secret",
+          metadata: { name, labels: template.labels },
+          type: "Opaque",
+          stringData,
+        },
+      },
+    ]
+  })
+}
+
+/** The planner accepts exactly one change when upgrading an installation. */
 export function upgradeChanges(
   template: AppTemplate,
   values: Record<string, string>,
   domain?: string,
 ): Change[] {
-  return templateChanges(template, values, domain).flatMap((change) => {
-    if (change.op !== "template") return []
-    const { op: _, ...given } = change
-    return [{ ...given, op: "upgradeTemplate" as const }]
-  })
+  return [{ op: "upgradeTemplate", ...templateArgs(template, values, domain) }]
 }
 
 /** Values to start an upgrade's form with: what the install was given. */
@@ -284,4 +380,20 @@ function licenseName(id: string): string {
         .replace(/-or-later$/, " or later")
         .replace(/-(?=\d)/g, " ")
   return [name, ...exception].join(" with ")
+}
+
+/** Review one new Secret at a time before an upgrade so a partial failure cannot
+ * leave the form retrying a creation that already succeeded. */
+export function templateReview(
+  template: AppTemplate,
+  values: Record<string, string>,
+  domain: string,
+  fresh: NewSecrets,
+  upgrading: boolean,
+) {
+  if (!upgrading) return { secret: "", changes: templateChanges(template, values, domain, fresh) }
+  const secret = shownInputs(template).find((i) => i.namesSecret && fresh[i.name])?.name
+  if (secret)
+    return { secret, changes: secretCreations(template, values, { [secret]: fresh[secret] }) }
+  return { secret: "", changes: upgradeChanges(template, values, domain) }
 }

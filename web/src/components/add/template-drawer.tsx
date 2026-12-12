@@ -4,6 +4,7 @@ import ArrowLeftIcon from "~icons/ph/arrow-left"
 import ArrowSquareOutIcon from "~icons/ph/arrow-square-out"
 import CaretRightIcon from "~icons/ph/caret-right"
 
+import * as zeabur from "@/api/zeabur"
 import {
   clusterQuery,
   deployedTemplatesQuery,
@@ -20,6 +21,13 @@ import { useQuantityFormat } from "@/lib/quantity"
 import {
   deployProblems,
   deployedValues,
+  emptySecret,
+  heldSecrets,
+  newSecretProblem,
+  startSecrets,
+  suggestedSecretName,
+  type NewSecrets,
+  type ProjectSecret,
   filterTemplates,
   listed,
   missing,
@@ -30,8 +38,7 @@ import {
   riskWords,
   summaryWords,
   taglineWords,
-  templateChanges,
-  upgradeChanges,
+  templateReview,
   type AppTemplate,
   type TemplateGroup,
   type TemplateInput,
@@ -51,7 +58,37 @@ import {
 import { Input } from "@zeabur-oss/design-system/components/input"
 import { memoryOf, millicoresOf } from "@/lib/amount"
 
-/** "App template": the catalogue's templates, then the form of the one picked, in one plan. */
+/** Keep the upgrade form mounted while its Secrets are reviewed and created separately. */
+function useSecretStep(project: string, planner: PlanStepState, footer: ReactNode) {
+  const t = useT()
+  const [busy, setBusy] = useState(false)
+  const [finish, setFinish] = useState<() => void>()
+  const step = usePlanStep(
+    project,
+    () => setBusy(true),
+    () => {
+      setBusy(false)
+      finish?.()
+      setFinish(undefined)
+    },
+    () => setBusy(false),
+  )
+  function review(changes: zeabur.Change[], done: () => void) {
+    setFinish(() => done)
+    step.plan({
+      title: t("add.createTemplateSecrets"),
+      changes,
+      notes: [t("add.secretBeforeUpgrade")],
+    })
+  }
+  return {
+    step: step.asked ? step : planner,
+    footer: busy ? t("plan.applying") : footer,
+    busy,
+    review,
+  }
+}
+
 export function TemplateDrawer({ project, onClose }: { project: string; onClose: () => void }) {
   const t = useT()
   const { locale } = useI18n()
@@ -73,31 +110,38 @@ export function TemplateDrawer({ project, onClose }: { project: string; onClose:
       onClose={onClose}
     />
   )
+  const catalog =
+    !picked && list ? (
+      <TemplateList
+        items={listed(list.items)}
+        deployed={new Set(deployed?.map((d) => d.template))}
+        onPick={pick}
+      />
+    ) : null
+  const showForm = picked && deployed
+  const creation = useSecretStep(project, planner, footer)
   return (
     <PlanDrawer
-      step={planner}
+      step={creation.step}
       onClose={onClose}
       {...heading(t, locale, project, picked, installed)}
-      footer={footer}
+      footer={creation.footer}
     >
-      {picked ? <CopyPicker copies={copies} value={installed} onChange={setInstance} /> : null}
-      {picked && deployed ? (
-        <DeployForm
-          key={`${picked.id}/${installed?.instance ?? ""}`}
-          id={formId}
-          project={project}
-          template={picked}
-          installed={installed}
-          planner={planner}
-        />
-      ) : null}
-      {!picked && list ? (
-        <TemplateList
-          items={listed(list.items)}
-          deployed={new Set(deployed?.map((d) => d.template))}
-          onPick={pick}
-        />
-      ) : null}
+      <div inert={creation.busy} className="contents">
+        {picked ? <CopyPicker copies={copies} value={installed} onChange={setInstance} /> : null}
+        {showForm ? (
+          <DeployForm
+            key={formKey(picked, installed)}
+            id={formId}
+            project={project}
+            template={picked}
+            installed={installed}
+            planner={planner}
+            reviewSecrets={creation.review}
+          />
+        ) : null}
+        {catalog}
+      </div>
     </PlanDrawer>
   )
 }
@@ -288,6 +332,7 @@ function DeployForm({
   template,
   installed,
   planner,
+  reviewSecrets,
 }: {
   id: string
   project: string
@@ -295,25 +340,32 @@ function DeployForm({
   /** The install of the template in the project: the form upgrades it. */
   installed?: DeployedTemplate
   planner: PlanStepState
+  reviewSecrets: ReturnType<typeof useSecretStep>["review"]
 }) {
   const t = useT()
   const { locale } = useI18n()
-  const domains = useQuery(clusterQuery).data?.domains ?? {}
   const readme = useQuery(templateReadmeQuery(template.id, locale))
-  const [values, setValues] = useState(() => firstValues(template, installed))
-  const [typedHost, setTypedHost] = useState(() => installed?.domain ?? undefined)
-  const [tried, setTried] = useState(false)
-  const host = typedHost ?? suggestedHost(template.id, project, domains.suffixes?.[0])
-  const problems = deployProblems(template, values, host, domains.clusterIssuer)
-  const shown = tried ? problems : undefined
+  const {
+    values,
+    setValues,
+    fresh,
+    setFresh,
+    host,
+    setTypedHost,
+    secrets,
+    problems,
+    shown,
+    setTried,
+    domains,
+  } = useDeployInputs(project, template, installed)
 
   const review = () => {
-    setTried(true)
-    if (problems.blocked) return
-    planner.plan({
-      title: formTitle(t, template, installed),
-      changes: (installed ? upgradeChanges : templateChanges)(template, values, host.trim()),
-    })
+    const request = templateReview(template, values, host.trim(), fresh, !!installed)
+    if (request.secret)
+      return reviewSecrets(request.changes, () =>
+        setFresh((current) => withoutCreated(current, request.secret, fresh)),
+      )
+    planner.plan({ title: formTitle(t, template, installed), changes: request.changes })
   }
 
   return (
@@ -322,11 +374,12 @@ function DeployForm({
       className="flex flex-col gap-4"
       onSubmit={(event) => {
         event.preventDefault()
-        review()
+        setTried(true)
+        if (!problems.blocked) review()
       }}
     >
       <About template={template} guideLink={readme.isError} />
-      <UpgradeBody installed={installed} />
+      <UpgradeBody installed={installed} fresh={fresh} />
       <Requirements template={template} issuer={domains.clusterIssuer} />
       <Risks template={template} />
       {readme.data ? <Guide readme={readme.data} /> : null}
@@ -339,15 +392,36 @@ function DeployForm({
         />
       ) : null}
       {inputBlocks(template).map((block, _, blocks) => {
-        const fields = block.inputs.map((input) => (
-          <InputField
-            key={input.name}
-            input={input}
-            value={values[input.name] ?? ""}
-            problem={shown?.inputs[input.name]}
-            onChange={(value) => setValues((v) => ({ ...v, [input.name]: value }))}
-          />
-        ))
+        const fields = block.inputs.map((input) => {
+          const setValue = (value: string) => setValues((v) => ({ ...v, [input.name]: value }))
+          return input.namesSecret ? (
+            <SecretField
+              key={input.name}
+              template={template}
+              input={input}
+              value={values[input.name] ?? ""}
+              fresh={fresh[input.name]}
+              secrets={secrets}
+              problem={shown?.inputs[input.name]}
+              emptyKeys={shown?.emptyKeys[input.name] ?? []}
+              onChange={(value, keys) => {
+                setValue(value)
+                setFresh((f) => ({
+                  ...Object.fromEntries(Object.entries(f).filter(([name]) => name !== input.name)),
+                  ...(keys ? { [input.name]: keys } : {}),
+                }))
+              }}
+            />
+          ) : (
+            <InputField
+              key={input.name}
+              input={input}
+              value={values[input.name] ?? ""}
+              problem={shown?.inputs[input.name]}
+              onChange={setValue}
+            />
+          )
+        })
         return block.group && blocks.length > 1 ? (
           <InputGroup key={block.group.name} group={block.group}>
             {fields}
@@ -360,6 +434,48 @@ function DeployForm({
   )
 }
 
+function withoutCreated(current: NewSecrets, key: string, reviewed: NewSecrets) {
+  if (current[key] !== reviewed[key]) return current
+  const next = { ...current }
+  delete next[key]
+  return next
+}
+
+function useDeployInputs(project: string, template: AppTemplate, installed?: DeployedTemplate) {
+  const domains = useQuery(clusterQuery).data?.domains ?? {}
+  const [values, setValues] = useState(() => firstValues(template, installed))
+  const [fresh, setFresh] = useState<NewSecrets>(() => (installed ? {} : startSecrets(template)))
+  const [typedHost, setTypedHost] = useState(() => installed?.domain ?? undefined)
+  const [tried, setTried] = useState(false)
+  const secrets = useProjectSecrets(project, template)
+  const host = typedHost ?? suggestedHost(template.id, project, domains.suffixes?.[0])
+  const problems = deployProblems(
+    template,
+    values,
+    host,
+    domains.clusterIssuer,
+    fresh,
+    secrets.map((s) => s.name),
+  )
+  const shown = tried ? problems : undefined
+  return {
+    values,
+    setValues,
+    fresh,
+    setFresh,
+    host,
+    setTypedHost,
+    secrets,
+    problems,
+    shown,
+    setTried,
+    domains,
+  }
+}
+
+const formKey = (template: AppTemplate, installed?: DeployedTemplate) =>
+  `${template.id}/${installed?.instance ?? ""}`
+
 const formTitle = (t: Translate, template: AppTemplate, installed?: DeployedTemplate) =>
   t(installed ? "add.templateUpgrade" : "add.templateDeploy", template.name)
 
@@ -367,11 +483,17 @@ const formTitle = (t: Translate, template: AppTemplate, installed?: DeployedTemp
 const firstValues = (template: AppTemplate, installed?: DeployedTemplate) =>
   installed ? deployedValues(template, installed) : startValues(template)
 
-function UpgradeBody({ installed }: { installed?: DeployedTemplate }) {
+function UpgradeBody({ installed, fresh }: { installed?: DeployedTemplate; fresh: NewSecrets }) {
   const t = useT()
-  return installed ? (
-    <p className="type-body text-secondary">{t("add.templateUpgradeBody")}</p>
-  ) : null
+  if (!installed) return null
+  return (
+    <>
+      <p className="type-body text-secondary">{t("add.templateUpgradeBody")}</p>
+      {Object.keys(fresh).length > 0 ? (
+        <p className="type-body text-secondary">{t("add.secretBeforeUpgrade")}</p>
+      ) : null}
+    </>
+  )
 }
 
 /** The components the cluster lacks, a missing issuer, and the components Zeabur cannot see. */
@@ -582,7 +704,7 @@ function InputField({
 }: {
   input: TemplateInput
   value: string
-  problem?: "empty" | "invalid"
+  problem?: InputProblem
   onChange: (value: string) => void
 }) {
   const t = useT()
@@ -629,6 +751,132 @@ function InputField({
   )
 }
 
+type InputProblem = ReturnType<typeof newSecretProblem>
+
+function secretChoices(
+  input: TemplateInput,
+  secrets: readonly ProjectSecret[],
+  value: string,
+  fresh: boolean,
+  t: Translate,
+) {
+  const keys = input.secretKeys ?? []
+  const held = heldSecrets(input, secrets)
+  const offered = value && !fresh && !held.includes(value) ? [value, ...held] : held
+  const keysOf = (name: string) => secrets.find((s) => s.name === name)?.keys ?? keys
+  return [
+    ...(input.required ? [] : [{ value: "", label: t("add.templateInputUnset") }]),
+    ...offered.map((name) => ({ value: name, label: `${name} (${keysOf(name).join(", ")})` })),
+    ...(keys.length > 0 ? [{ value: NEW, label: t("vars.moveNew") }] : []),
+  ]
+}
+
+function secretNameErrors(problem: InputProblem, t: Translate) {
+  if (problem === "empty") return [t("add.templateInputEmpty")]
+  if (problem === "invalid") return [t("vars.badSecretName")]
+  if (problem === "taken") return [t("vars.secretExists")]
+  return []
+}
+
+const NEW = "\u0000new"
+
+/** The project's Secrets by name and keys, when the template has an input that names one. The
+ * list never holds a value. */
+function useProjectSecrets(project: string, template: AppTemplate): readonly ProjectSecret[] {
+  const query = useQuery({
+    queryKey: ["project", project, "secret-keys"],
+    queryFn: async ({ signal }) => await zeabur.listSecretKeys(project, { signal }),
+    enabled: template.inputs.some((i) => i.namesSecret),
+  })
+  return query.data?.items ?? []
+}
+
+/** An input that names a Secret: the project's Secrets that hold its keys, or a new one. */
+function SecretField({
+  template,
+  input,
+  value,
+  fresh,
+  secrets,
+  problem,
+  emptyKeys,
+  onChange,
+}: {
+  template: AppTemplate
+  input: TemplateInput
+  value: string
+  /** The new Secret's values by key, when the person makes one. */
+  fresh?: Record<string, string>
+  secrets: readonly ProjectSecret[]
+  problem?: InputProblem
+  emptyKeys: readonly string[]
+  onChange: (value: string, fresh?: Record<string, string>) => void
+}) {
+  const t = useT()
+  const { locale } = useI18n()
+  const words = inputWords(input, locale)
+  const keys = input.secretKeys ?? []
+  const items = secretChoices(input, secrets, value, !!fresh, t)
+  const nameErrors = secretNameErrors(problem, t)
+  return (
+    <div className="flex flex-col gap-3">
+      <FormField
+        label={
+          <span className="flex items-center gap-2">
+            <span>{words.label}</span>
+            {input.required ? null : (
+              <span className="font-normal text-muted-foreground">{t("add.templateOptional")}</span>
+            )}
+          </span>
+        }
+        hint={t("add.templateSecretHint")}
+        errors={fresh ? [] : nameErrors}
+      >
+        <Select
+          size="sm"
+          value={fresh ? NEW : value}
+          onValueChange={(choice) =>
+            choice === NEW
+              ? onChange(suggestedSecretName(template, input), emptySecret(input))
+              : onChange(choice)
+          }
+          items={items}
+        />
+      </FormField>
+      {fresh ? (
+        <div className="flex flex-col gap-3 border-l border-border pl-3">
+          <FormField label={t("vars.moveNewName")} errors={nameErrors}>
+            <TrimmedInput
+              size="sm"
+              mono
+              value={value}
+              autoComplete="off"
+              spellCheck={false}
+              onValue={(name) => onChange(name, fresh)}
+            />
+          </FormField>
+          {keys.map((key) => (
+            <FormField
+              key={key}
+              label={t("add.templateSecretValue")}
+              hint={<span className="font-mono">{key}</span>}
+              errors={emptyKeys.includes(key) ? [t("add.templateInputEmpty")] : []}
+            >
+              <Input
+                size="sm"
+                type="password"
+                autoComplete="new-password"
+                value={fresh[key] ?? ""}
+                onChange={(event) => onChange(value, { ...fresh, [key]: event.target.value })}
+              />
+            </FormField>
+          ))}
+        </div>
+      ) : null}
+    </div>
+  )
+}
+
 /** The select's items for an input with choices; an optional one without a default can be unset. */
 function inputChoices(input: TemplateInput, fallback: string | undefined, t: Translate) {
   const choices = input.schema.enum ?? (input.schema.type === "boolean" ? [true, false] : undefined)
@@ -638,12 +886,7 @@ function inputChoices(input: TemplateInput, fallback: string | undefined, t: Tra
   return [{ value: "", label: t("add.templateInputUnset") }, ...items]
 }
 
-function inputErrors(
-  input: TemplateInput,
-  value: string,
-  problem: "empty" | "invalid" | undefined,
-  t: Translate,
-) {
+function inputErrors(input: TemplateInput, value: string, problem: InputProblem, t: Translate) {
   if (problem === "empty") return [t("add.templateInputEmpty")]
   if (problem === "invalid") return [expected(input, value, t)]
   return []

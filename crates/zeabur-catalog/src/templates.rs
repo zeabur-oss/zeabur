@@ -158,6 +158,15 @@ pub struct TemplateInput {
     /// The Secret key that holds a generated value.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub secret: Option<SecretKey>,
+    /// The value is the name of a Secret in the project that the objects read: a patch replaces
+    /// a `secretKeyRef` name or a secret volume's `secretName` with it. A form offers the
+    /// project's Secrets that hold its `secretKeys`, or makes a new one.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub names_secret: bool,
+    /// For an input that names a Secret: the keys the objects read from it, sorted. Empty when
+    /// they read the whole Secret, as a volume without `items` does.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub secret_keys: Vec<String>,
 }
 
 /// The JSON Schema of an input's value, with the keywords the catalogue uses.
@@ -650,7 +659,8 @@ fn read(
         template: file,
         services,
     } = file.as_ref().map_err(|e| broken(e.clone()))?.clone();
-    let documentation = documentation(&objects(manifests).map_err(broken)?);
+    let manifest_objects = objects(manifests).map_err(broken)?;
+    let documentation = documentation(&manifest_objects);
     let needs = |name: &str| file.inputs.iter().any(|i| i.name == name);
     let (needs_domain, needs_cluster_issuer) = (needs(DOMAIN_INPUT), needs(CLUSTER_ISSUER_INPUT));
     let mut names = BTreeSet::new();
@@ -687,7 +697,10 @@ fn read(
                     return Err(RenderError::UnknownTemplate(id.to_owned()));
                 }
             };
+            let secret_keys = secret_keys(&input, &manifest_objects);
             Ok(TemplateInput {
+                names_secret: secret_keys.is_some(),
+                secret_keys: secret_keys.unwrap_or_default(),
                 name: input.name,
                 description: input.description.trim().to_owned(),
                 label: input.label,
@@ -803,6 +816,56 @@ fn read(
             .map(|a| a.as_str().to_owned())
             .collect(),
     })
+}
+
+/// For an input whose value names a Secret, the keys `objects` read from it, sorted; `None` for
+/// any other input. Its value names a Secret when a patch replaces, with exactly `$value`, a
+/// `valueFrom.secretKeyRef.name` (the key is the `key` next to it) or a volume's
+/// `secret.secretName` (the keys are those of its `items`).
+#[expect(
+    clippy::disallowed_types,
+    clippy::disallowed_methods,
+    reason = "templates render objects of any kind"
+)]
+fn secret_keys(input: &Input, objects: &[Value]) -> Option<Vec<String>> {
+    let mut named = false;
+    let mut keys = BTreeSet::new();
+    for patch in &input.patches {
+        let object = input::target(objects, &patch.target).and_then(|i| objects.get(i));
+        for operation in &patch.patch {
+            let input::Operation::Replace { path, value } = operation else {
+                continue;
+            };
+            if value.as_str() != Some(input::VALUE) {
+                continue;
+            }
+            let read = |pointer: String| object.and_then(|o| o.pointer(&pointer));
+            if let Some(reference) = path.strip_suffix("/valueFrom/secretKeyRef/name") {
+                named = true;
+                let key = read(format!("{reference}/valueFrom/secretKeyRef/key"));
+                keys.extend(key.and_then(Value::as_str).map(str::to_owned));
+            } else if let Some(volume) = secret_volume(path) {
+                named = true;
+                let items = read(format!("{volume}/secret/items"));
+                keys.extend(
+                    items
+                        .and_then(Value::as_array)
+                        .into_iter()
+                        .flatten()
+                        .filter_map(|item| item.get("key")?.as_str().map(str::to_owned)),
+                );
+            }
+        }
+    }
+    named.then(|| keys.into_iter().collect())
+}
+
+/// The volume of `path` when it is `<…>/volumes/<n>/secret/secretName`.
+fn secret_volume(path: &str) -> Option<&str> {
+    let volume = path.strip_suffix("/secret/secretName")?;
+    let (list, index) = volume.rsplit_once('/')?;
+    (list.ends_with("/volumes") && !index.is_empty() && index.bytes().all(|b| b.is_ascii_digit()))
+        .then_some(volume)
 }
 
 /// The first documentation URL among `objects`.
@@ -1728,6 +1791,81 @@ metadata:
         assert_eq!(
             export("miniflux", &[("adminPassword", "x")]),
             Err(RenderError::Generated("adminPassword".to_owned()))
+        );
+    }
+
+    fn secret_keys_of(id: &str, input: &str) -> (bool, Vec<String>) {
+        let template = template(id).unwrap();
+        let input = template.inputs.iter().find(|i| i.name == input).unwrap();
+        (input.names_secret, input.secret_keys.clone())
+    }
+
+    #[test]
+    fn an_input_whose_value_names_a_secret_carries_the_keys_the_objects_read() {
+        let keys = |keys: &[&str]| (true, keys.iter().map(|k| (*k).to_owned()).collect());
+        assert_eq!(
+            secret_keys_of("hermes-agent", "providerSecret"),
+            keys(&["api-key"])
+        );
+        assert_eq!(
+            secret_keys_of("dify", "storageSecret"),
+            keys(&["access-key", "secret-key"])
+        );
+        assert_eq!(
+            secret_keys_of("ghost", "smtpSecret"),
+            keys(&["password", "username"])
+        );
+        assert_eq!(secret_keys_of("hermes-agent", "model"), (false, Vec::new()));
+        let shown = serde_json::to_value(
+            template("hermes-agent")
+                .unwrap()
+                .inputs
+                .iter()
+                .find(|i| i.name == "providerSecret")
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(shown["namesSecret"], true);
+        assert_eq!(shown["secretKeys"], json!(["api-key"]));
+    }
+
+    #[test]
+    fn only_a_patch_that_puts_the_whole_value_in_a_secret_reference_names_a_secret() {
+        let file = |value: &str, path: &str| {
+            Ok(complete(json!({"inputs": [{
+                "name": "s", "label": "S", "required": true, "schema": {"type": "string"},
+                "patches": [{"target": {"kind": "Pod", "name": "app"},
+                    "patch": [{"op": "replace", "path": path, "value": value}]}],
+            }]})))
+        };
+        let manifests = "apiVersion: v1
+kind: Pod
+metadata: {name: app}
+spec:
+  containers:
+    - name: app
+      image: app
+      env:
+        - name: KEY
+          valueFrom: {secretKeyRef: {name: x, key: token}}
+  volumes:
+    - name: ca
+      secret:
+        secretName: x
+        items: [{key: ca.crt, path: ca.crt}]
+";
+        let env = "/spec/containers/0/env/0/valueFrom/secretKeyRef/name";
+        let volume = "/spec/volumes/0/secret/secretName";
+        let keys = |value: &str, path: &str| {
+            let input = &read("t", &file(value, path), manifests, "").unwrap().inputs[0];
+            (input.names_secret, input.secret_keys.clone())
+        };
+        assert_eq!(keys("$value", env), (true, vec!["token".to_owned()]));
+        assert_eq!(keys("$value", volume), (true, vec!["ca.crt".to_owned()]));
+        assert_eq!(keys("$value-app", env), (false, Vec::new()));
+        assert_eq!(
+            keys("$value", "/spec/containers/0/env/0/value"),
+            (false, Vec::new())
         );
     }
 }

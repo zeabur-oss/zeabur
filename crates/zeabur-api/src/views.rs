@@ -497,6 +497,24 @@ pub struct RevealedSecret {
     pub values: BTreeMap<String, SecretValue>,
 }
 
+/// The keys of one Secret, without its values.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct SecretKeys {
+    /// The Secret's name.
+    pub name: String,
+    /// The keys of its `data` and `stringData`, sorted.
+    pub keys: Vec<String>,
+}
+
+/// The Secrets of a project by name and keys, never their values.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct SecretKeysList {
+    /// Sorted by name. Helm release Secrets and service account tokens are left out.
+    pub items: Vec<SecretKeys>,
+}
+
 /// Which capabilities the cluster has.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]

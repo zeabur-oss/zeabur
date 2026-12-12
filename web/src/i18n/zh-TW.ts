@@ -2862,6 +2862,11 @@ export const zhTW: Messages = {
   "add.templateInputUnset": "不指定",
   "add.templateInputDefault": (value) => `留空時使用 ${value}。`,
   "add.templateOptional": "選填",
+  "add.createTemplateSecrets": "建立範本機密變數",
+  "add.secretBeforeUpgrade":
+    "請先建立新的機密變數，再檢查範本更新。取消更新後，已建立的機密變數仍會保留在專案中。",
+  "add.templateSecretHint": "你的金鑰會存成這個專案的機密變數。可以選現有的，或在這裡新增。",
+  "add.templateSecretValue": "值",
   "add.templateRisks": (n) => `注意事項（${n}）`,
   "add.templateRisksBody": "這些說明由範本作者撰寫。",
   "add.templateRiskFix": "處理方式",

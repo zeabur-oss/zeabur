@@ -41,6 +41,10 @@ If a required component isn't installed, every missing component is named above 
 
 Passwords and keys are generated in your browser and stored in the secret specified by the template, such as `miniflux-secrets` for Miniflux. After deployment, you can reveal them in **Variables** for a service that uses them.
 
+Some templates call a service you already pay for, such as Hermes Agent with an OpenRouter API key. Your key is kept as a secret in this project. The field lists the project's secrets that hold the key the template reads, or choose **New secret**, keep or change the offered name and paste the key. An optional field can be left as **Not set**. When you upgrade, the field keeps the secret you chose, and the review never shows the key.
+
+Create the new secrets first, then review the upgrade. The secrets remain in the project if you cancel the upgrade.
+
 ![Miniflux deployment form with a public domain field and a note that passwords are stored in the miniflux-secrets secret](../images/shots/template-form.avif)
 
 </Step>
