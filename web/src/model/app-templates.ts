@@ -202,11 +202,16 @@ export function deployProblems(
   issuer?: string | null,
   fresh: NewSecrets = {},
   secrets: readonly string[] = [],
+  existing: readonly string[] = [],
 ) {
   const domain = template.needsDomain ? hostProblem(host) : undefined
   const inputs = Object.fromEntries(
     shownInputs(template).map((i) => {
       const value = values[i.name] ?? ""
+      if (i.name === "name" && existing.length && !i.namesSecret) {
+        if (!value) return [i.name, "empty" as const]
+        if (existing.includes(value)) return [i.name, "taken" as const]
+      }
       return [i.name, fresh[i.name] ? newSecretProblem(value, secrets) : inputProblem(i, value)]
     }),
   )

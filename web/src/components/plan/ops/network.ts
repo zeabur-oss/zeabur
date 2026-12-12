@@ -74,7 +74,10 @@ export const networkOps: OpsOf<
     action: (t) => t("action.create"),
   },
   template: {
-    sentence: (t, c) => t("confirm.template", c.template),
+    sentence: (t, c) =>
+      c.inputs?.name
+        ? t("confirm.namedTemplate", c.template, c.inputs.name)
+        : t("confirm.template", c.template),
     action: (t) => t("action.deploy"),
   },
   upgradeTemplate: {

@@ -11,6 +11,7 @@ import {
   templateReadmeQuery,
   templatesQuery,
 } from "@/api/queries"
+import { Segmented } from "@/components/bits"
 import { Readme } from "@/components/add/template-readme"
 import { FormField, TrimmedInput } from "@/components/form-field"
 import { InstallAlert } from "@/components/install-alert"
@@ -59,8 +60,6 @@ import {
 import { Input } from "@zeabur-oss/design-system/components/input"
 import { memoryOf, millicoresOf } from "@/lib/amount"
 
-const NEW_COPY = "/new"
-
 /** "App template": the catalogue's templates, then the form of the one picked, in one plan. */
 export function TemplateDrawer({ project, onClose }: { project: string; onClose: () => void }) {
   const t = useT()
@@ -68,11 +67,18 @@ export function TemplateDrawer({ project, onClose }: { project: string; onClose:
   const list = useQuery(templatesQuery).data
   const [pickedId, setPickedId] = useState<string>()
   const [instance, setInstance] = useState<string>()
+  const [creating, setCreating] = useState(false)
   const picked = list?.items.find((item) => item.id === pickedId)
-  const { deployed, copies, installed } = useInstalls(project, pickedId, instance)
+  const { deployed, copies, installed, existing } = useInstalls(
+    project,
+    pickedId,
+    instance,
+    creating,
+  )
   const pick = (id?: string) => {
     setPickedId(id)
     setInstance(undefined)
+    setCreating(false)
   }
   const formId = useId()
   const planner = usePlanStep(project, onClose)
@@ -90,23 +96,25 @@ export function TemplateDrawer({ project, onClose }: { project: string; onClose:
       {...heading(t, locale, project, picked, installed)}
       footer={footer}
     >
-      {picked ? (
-        <CopyPicker
-          canAdd={picked.inputs.some((i) => i.name === "name")}
-          copies={copies}
-          value={installed}
-          onChange={setInstance}
-        />
-      ) : null}
       {picked && deployed ? (
-        <DeployForm
-          key={`${picked.id}/${installed?.instance ?? ""}`}
-          id={formId}
-          project={project}
-          template={picked}
-          installed={installed}
-          planner={planner}
-        />
+        <>
+          <CopyPicker
+            canAdd={picked.inputs.some(isCopyName)}
+            copies={copies}
+            value={installed}
+            onCreate={setCreating}
+            onChange={setInstance}
+          />
+          <DeployForm
+            key={`${picked.id}/${installed?.instance ?? ""}`}
+            id={formId}
+            project={project}
+            template={picked}
+            installed={installed}
+            existing={existing}
+            planner={planner}
+          />
+        </>
       ) : null}
       {!picked && list ? (
         <TemplateList
@@ -136,23 +144,36 @@ const heading = (
  * the first. The form starts from the install's values, so it waits for the list of installs;
  * when the list fails to load, it deploys.
  */
-function useInstalls(project: string, id: string | undefined, instance: string | undefined) {
+function useInstalls(
+  project: string,
+  id: string | undefined,
+  instance: string | undefined,
+  creating: boolean,
+) {
   const installs = useQuery(deployedTemplatesQuery(project))
   const deployed = installs.isError ? [] : installs.data?.items
   const copies = deployed?.filter((d) => d.template === id) ?? []
-  const installed =
-    instance === NEW_COPY ? undefined : (copies.find((d) => d.instance === instance) ?? copies[0])
-  return { deployed, copies, installed }
+  const selected = copies.find((d) => d.instance === instance) ?? copies[0]
+  return {
+    deployed,
+    copies,
+    installed: creating ? undefined : selected,
+    existing: creating ? copies.map((c) => c.instance) : [],
+  }
 }
+
+const isCopyName = (i: TemplateInput) => i.name === "name" && !i.generate && !i.namesSecret
 
 /** Which of a template's installs the form upgrades, by the name of each, when it has several. */
 function CopyPicker({
   canAdd,
+  onCreate,
   copies,
   value,
   onChange,
 }: {
   canAdd: boolean
+  onCreate: (create: boolean) => void
   copies: DeployedTemplate[]
   value?: DeployedTemplate
   onChange: (instance: string) => void
@@ -160,19 +181,33 @@ function CopyPicker({
   const t = useT()
   if (!copies.length || (!canAdd && copies.length < 2)) return null
   return (
-    <div className="mb-4">
-      <FormField label={t("add.templateCopy")}>
-        <Select
-          size="sm"
-          value={value?.instance ?? NEW_COPY}
-          translate="no"
-          onValueChange={onChange}
-          items={[
-            ...copies.map((c) => ({ value: c.instance, label: c.instance })),
-            ...(canAdd ? [{ value: NEW_COPY, label: t("add.newCopy") }] : []),
+    <div className="mb-4 flex flex-col items-start gap-3">
+      {canAdd && (
+        <Segmented
+          label={t("add.copyAction")}
+          value={value ? "update" : "create"}
+          options={[
+            { value: "update", label: t("add.updateCopy") },
+            { value: "create", label: t("add.newCopy") },
           ]}
+          onChange={(mode) => onCreate(mode === "create")}
         />
-      </FormField>
+      )}
+      {value && copies.length > 1 ? (
+        <FormField label={t("add.templateCopy")}>
+          <Select
+            size="sm"
+            value={value.instance}
+            translate="no"
+            onValueChange={onChange}
+            items={copies.map((c) => ({ value: c.instance, label: c.instance }))}
+          />
+        </FormField>
+      ) : (
+        <p className="type-meta text-secondary">
+          {value ? t("add.updateTarget", value.instance) : t("add.copyHint")}
+        </p>
+      )}
     </div>
   )
 }
@@ -310,6 +345,7 @@ function DeployForm({
   project,
   template,
   installed,
+  existing,
   planner,
 }: {
   id: string
@@ -317,27 +353,25 @@ function DeployForm({
   template: AppTemplate
   /** The install of the template in the project: the form upgrades it. */
   installed?: DeployedTemplate
+  existing: string[]
   planner: PlanStepState
 }) {
   const t = useT()
   const { locale } = useI18n()
-  const domains = useQuery(clusterQuery).data?.domains ?? {}
   const readme = useQuery(templateReadmeQuery(template.id, locale))
-  const [values, setValues] = useState(() => firstValues(template, installed))
-  const [fresh, setFresh] = useState<NewSecrets>(() => (installed ? {} : startSecrets(template)))
-  const [typedHost, setTypedHost] = useState(() => installed?.domain ?? undefined)
-  const [tried, setTried] = useState(false)
-  const secrets = useProjectSecrets(project, template)
-  const host = typedHost ?? suggestedHost(template.id, project, domains.suffixes?.[0])
-  const problems = deployProblems(
-    template,
+  const {
     values,
-    host,
-    domains.clusterIssuer,
+    setValues,
     fresh,
-    secrets.map((s) => s.name),
-  )
-  const shown = tried ? problems : undefined
+    setFresh,
+    host,
+    setTypedHost,
+    secrets,
+    problems,
+    shown,
+    setTried,
+    domains,
+  } = useDeployInputs(project, template, existing, installed)
 
   const review = () => {
     setTried(true)
@@ -411,6 +445,44 @@ function DeployForm({
       })}
     </form>
   )
+}
+
+function useDeployInputs(
+  project: string,
+  template: AppTemplate,
+  existing: string[],
+  installed?: DeployedTemplate,
+) {
+  const domains = useQuery(clusterQuery).data?.domains ?? {}
+  const [values, setValues] = useState(() => firstValues(template, installed))
+  const [fresh, setFresh] = useState<NewSecrets>(() => (installed ? {} : startSecrets(template)))
+  const [typedHost, setTypedHost] = useState(() => installed?.domain ?? undefined)
+  const [tried, setTried] = useState(false)
+  const secrets = useProjectSecrets(project, template)
+  const host = typedHost ?? suggestedHost(template.id, project, domains.suffixes?.[0])
+  const problems = deployProblems(
+    template,
+    values,
+    host,
+    domains.clusterIssuer,
+    fresh,
+    secrets.map((s) => s.name),
+    existing,
+  )
+  const shown = tried ? problems : undefined
+  return {
+    values,
+    setValues,
+    fresh,
+    setFresh,
+    host,
+    setTypedHost,
+    secrets,
+    problems,
+    shown,
+    setTried,
+    domains,
+  }
 }
 
 const formTitle = (t: Translate, template: AppTemplate, installed?: DeployedTemplate) =>
@@ -819,6 +891,7 @@ function inputChoices(input: TemplateInput, fallback: string | undefined, t: Tra
 
 function inputErrors(input: TemplateInput, value: string, problem: InputProblem, t: Translate) {
   if (problem === "empty") return [t("add.templateInputEmpty")]
+  if (problem === "taken") return [t("add.copyTaken")]
   if (problem === "invalid") return [expected(input, value, t)]
   return []
 }
