@@ -6,13 +6,11 @@
 //! hold each phase's output. When the run finishes, its status keeps the time per phase
 //! (`phaseDurations`), its last steps and the step that failed ([`BuildRunStatus`]).
 //!
-//! The build container prints one JSON object per line ([renderer]): `started`, `cached`,
+//! The build container prints one JSON object per line ([`ProgressEvent`]): `started`, `cached`,
 //! `done`, `error` and `log` events of a step, which `vertex` numbers in the order the steps first
 //! appear over the whole build. Every step event carries the step's name, so the last lines of a
 //! log still name their steps, and the steps before them are counted from the first number.
 //! `BuildKit` pushes the image in its `exporting …` steps, which make the push phase.
-//!
-//! [renderer]: https://github.com/zeabur-oss/builder/blob/v0.3.4/crates/zeabur-builder-job/src/progress.rs
 
 use std::cmp::Ordering;
 use std::collections::BTreeMap;
@@ -23,6 +21,7 @@ use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 pub use zeabur_builder_api::build_run::BuildRun;
 use zeabur_builder_api::build_run::{BuildRunStatus, Phase, PlanSource, Reason, Step, StepState};
+use zeabur_builder_api::progress::ProgressEvent;
 
 /// The init container that fetches the source.
 pub const FETCH_CONTAINER: &str = "fetch";
@@ -179,36 +178,6 @@ pub struct Logs<'a> {
     pub build: Option<&'a str>,
 }
 
-/// One line of the build container's log.
-#[derive(Debug, Deserialize)]
-struct Event {
-    /// The step's number; none for buildctl's own lines.
-    vertex: Option<u32>,
-    #[serde(default)]
-    name: String,
-    #[serde(rename = "event")]
-    kind: EventKind,
-    /// When the step started, RFC 3339.
-    time: Option<String>,
-    /// A line of output.
-    text: Option<String>,
-    seconds: Option<f64>,
-    /// The step's error.
-    message: Option<String>,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-enum EventKind {
-    Started,
-    Cached,
-    Done,
-    Error,
-    Log,
-    #[serde(other)]
-    Other,
-}
-
 /// Steps, and how many earlier ones they leave out.
 type Steps = (Vec<BuildStep>, u32);
 
@@ -239,55 +208,118 @@ impl BuildLog {
     }
 }
 
-/// The steps the build container's `log` tells, from its last lines or all of them, and the
-/// lines outside any step: buildctl's `message` events and lines that are not JSON.
+fn log_step(steps: &mut BTreeMap<usize, BuildStep>, vertex: usize, name: String) -> &mut BuildStep {
+    let step = steps
+        .entry(vertex)
+        .or_insert_with(|| BuildStep::new(String::new()));
+    if !name.is_empty() {
+        step.name = name;
+    }
+    step
+}
+
+/// A truncated or future record may not have a schema in this version of Builder.
+/// Retry missing names and streams, then keep only the step identity or buildctl note.
+#[expect(
+    clippy::disallowed_types,
+    reason = "only for lines rejected by the shared ProgressEvent schema"
+)]
+fn recover_line(
+    line: &str,
+    steps: &mut BTreeMap<usize, BuildStep>,
+    out: &mut BuildLog,
+) -> Option<ProgressEvent> {
+    use serde_json::Value;
+
+    let Ok(Value::Object(mut fields)) = serde_json::from_str(line) else {
+        out.note(Some(line.to_owned()));
+        return None;
+    };
+    if !fields.get("event").is_some_and(Value::is_string) {
+        out.note(Some(line.to_owned()));
+        return None;
+    }
+    let Some(id) = fields.get("vertex").filter(|id| !id.is_null()) else {
+        let note = fields
+            .get("text")
+            .and_then(Value::as_str)
+            .or_else(|| fields.get("message").and_then(Value::as_str));
+        out.note(note.map(str::to_owned));
+        return None;
+    };
+    let Some(vertex) = id.as_u64().and_then(|v| usize::try_from(v).ok()) else {
+        out.note(Some(line.to_owned()));
+        return None;
+    };
+    fields.entry("name").or_insert_with(|| "".into());
+    fields.entry("stream").or_insert_with(|| "".into());
+    let name = fields
+        .get("name")
+        .and_then(Value::as_str)
+        .map(str::to_owned);
+    if let Ok(event) = serde_json::from_value(Value::Object(fields)) {
+        return Some(event);
+    }
+    if let Some(name) = name {
+        log_step(steps, vertex, name);
+    } else {
+        out.note(Some(line.to_owned()));
+    }
+    None
+}
+
+/// The steps the build container's log tells, plus messages outside any step.
 fn from_log(log: &str) -> BuildLog {
-    let mut steps: BTreeMap<u32, BuildStep> = BTreeMap::new();
+    let mut steps = BTreeMap::new();
     let mut out = BuildLog::default();
     for line in log.lines() {
-        let Ok(event) = serde_json::from_str::<Event>(line) else {
-            out.note(Some(line.to_owned()));
-            continue;
-        };
-        let Some(vertex) = event.vertex else {
-            out.note(event.text.or(event.message));
-            continue;
-        };
-        let step = steps
-            .entry(vertex)
-            .or_insert_with(|| BuildStep::new(event.name.clone()));
-        if !event.name.is_empty() {
-            step.name = event.name;
-        }
-        match event.kind {
-            EventKind::Started => {
-                step.started_at = event.time.and_then(|t| t.parse().ok());
+        let event = serde_json::from_str::<ProgressEvent>(line)
+            .ok()
+            .or_else(|| recover_line(line, &mut steps, &mut out));
+        match event {
+            Some(ProgressEvent::Started { vertex, name, time }) => {
+                log_step(&mut steps, vertex, name).started_at = time.parse().ok();
             }
-            EventKind::Cached => {
+            Some(ProgressEvent::Cached { vertex, name }) => {
+                let step = log_step(&mut steps, vertex, name);
                 step.state = BuildStepState::Succeeded;
                 step.cached = true;
             }
-            EventKind::Done => {
+            Some(ProgressEvent::Done {
+                vertex,
+                name,
+                seconds,
+            }) => {
+                let step = log_step(&mut steps, vertex, name);
                 step.state = BuildStepState::Succeeded;
-                step.seconds = event.seconds;
+                step.seconds = seconds;
             }
-            EventKind::Error => {
+            Some(ProgressEvent::Error {
+                vertex,
+                name,
+                seconds,
+                message,
+            }) => {
+                let step = log_step(&mut steps, vertex, name);
                 step.state = BuildStepState::Failed;
-                step.seconds = event.seconds;
-                step.message = event.message;
+                step.seconds = seconds;
+                step.message = Some(message);
             }
-            EventKind::Log => {
-                if keep_last(&mut step.lines, event.text.unwrap_or_default()) {
+            Some(ProgressEvent::Log {
+                vertex, name, text, ..
+            }) => {
+                let step = log_step(&mut steps, vertex, name);
+                if keep_last(&mut step.lines, text) {
                     step.omitted_lines = step.omitted_lines.saturating_add(1);
                 }
             }
-            EventKind::Other => {}
+            Some(ProgressEvent::Message { text }) => out.note(Some(text)),
+            _ => {}
         }
     }
-    let omitted = steps
-        .keys()
-        .next()
-        .map_or(0, |first| first.saturating_sub(1));
+    let omitted = steps.keys().next().map_or(0, |first| {
+        u32::try_from(first.saturating_sub(1)).unwrap_or(u32::MAX)
+    });
     out.steps = (steps.into_values().collect(), omitted);
     out
 }
@@ -890,6 +922,88 @@ mod tests {
             ]
         );
         assert_eq!(get(&read, PhaseName::Build).seconds, None);
+    }
+
+    #[test]
+    fn reads_the_events_written_by_the_build_job() {
+        let time = "2026-10-22T00:00:01Z";
+        let events = [
+            ProgressEvent::Cached {
+                vertex: 1,
+                name: "FROM node",
+            },
+            ProgressEvent::Started {
+                vertex: 2,
+                name: "RUN make",
+                time,
+            },
+            ProgressEvent::Log {
+                vertex: 2,
+                name: "RUN make",
+                stream: "stdout",
+                text: "built",
+            },
+            ProgressEvent::Done {
+                vertex: 2,
+                name: "RUN make",
+                seconds: Some(1.25),
+            },
+            ProgressEvent::Error {
+                vertex: 3,
+                name: "RUN test",
+                seconds: Some(0.5),
+                message: "exit 1",
+            },
+            ProgressEvent::Message {
+                text: "failed to solve",
+            },
+        ];
+        let log = events
+            .iter()
+            .map(|event| serde_json::to_string(event).unwrap())
+            .collect::<Vec<_>>()
+            .join("\n");
+        let BuildLog {
+            steps: (steps, omitted),
+            lines,
+            ..
+        } = from_log(&log);
+        assert_eq!(omitted, 0);
+        assert_eq!(steps.len(), 3);
+        assert!(steps[0].cached);
+        assert_eq!(steps[0].state, BuildStepState::Succeeded);
+        assert_eq!(steps[1].started_at, Some(time.parse().unwrap()));
+        assert_eq!(steps[1].state, BuildStepState::Succeeded);
+        assert!(!steps[1].cached);
+        assert_eq!(steps[1].seconds, Some(1.25));
+        assert_eq!(steps[1].lines, ["built"]);
+        assert_eq!(steps[2].state, BuildStepState::Failed);
+        assert_eq!(steps[2].seconds, Some(0.5));
+        assert_eq!(steps[2].message.as_deref(), Some("exit 1"));
+        assert_eq!(lines, ["failed to solve"]);
+    }
+
+    #[test]
+    fn a_partial_line_and_unknown_events_do_not_hide_later_steps() {
+        let log = r#"truncated"}
+{"event":"future","vertex":7,"name":"RUN make"}
+{"event":"future","message":"a note"}
+{"event":"log","vertex":7,"name":"RUN make","text":"cc"}
+{"event":"done","vertex":7}
+{"event":"future","vertex":7,"name":""}
+{"event":"log""#;
+        let BuildLog {
+            steps: (steps, omitted),
+            lines,
+            ..
+        } = from_log(log);
+        assert_eq!(lines, [r#"truncated"}"#, "a note", r#"{"event":"log""#]);
+        assert_eq!(omitted, 6);
+        assert_eq!(steps.len(), 1);
+        assert_eq!(steps[0].name, "RUN make");
+        assert_eq!(steps[0].lines, ["cc"]);
+        assert_eq!(steps[0].state, BuildStepState::Succeeded);
+        assert_eq!(steps[0].seconds, None);
     }
 
     #[test]
