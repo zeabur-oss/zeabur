@@ -47,7 +47,9 @@ Create the new secrets first, then review the upgrade. The secrets remain in the
 
 If the template has a name field, select **Create deployment** and enter a unique name to install it again in the same project.
 
-Before reviewing a new deployment, choose **Storage and resources**. For WordPress, choose a storage class for both the `wordpress-data` volume and the `mariadb` database. Expand **Compute** to adjust replicas, CPU or memory, or **Advanced** to change scheduling or edit YAML. Returning to the inputs discards these changes.
+For a new deployment, enter the required values and choose **Review changes** to use the defaults. To adjust a service, choose **Settings** next to it. For WordPress, you can choose a storage class and volume size separately for WordPress and MariaDB. Choose **Done** to keep the changes in the form.
+
+Choose **Edit as YAML** in the service settings or expand **All objects** to edit another object. Keep the object's identity and template metadata. If another input changes the same field, compare your previous YAML with the new preview and resolve the conflict before reviewing.
 
 ![Miniflux deployment form with a public domain field and a note that passwords are stored in the miniflux-secrets secret](../images/shots/template-form.avif)
 

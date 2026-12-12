@@ -6,6 +6,7 @@ type Field = {
   prefix?: string
   kind:
     | "storage"
+    | "size"
     | "replicas"
     | "cpuRequest"
     | "memoryRequest"
@@ -13,17 +14,6 @@ type Field = {
     | "memoryLimit"
     | "nodeSelector"
     | "tolerations"
-}
-
-export function storageEdits(original: string, text: string) {
-  const before = parseDocument(original)
-  const after = parseDocument(text)
-  return editableFields(after).flatMap(({ path, kind, prefix }) => {
-    if (kind !== "storage") return []
-    const value = after.getIn(path)
-    if (typeof value !== "string" || !value || value === before.getIn(path)) return []
-    return [{ prefix, value }]
-  })
 }
 
 export function editableFields(doc: ReturnType<typeof parseDocument>): Field[] {
@@ -37,6 +27,11 @@ export function editableFields(doc: ReturnType<typeof parseDocument>): Field[] {
   }
   function storage(path: Path, prefix = "") {
     fields.push({ path: [...path, "storageClassName"], kind: "storage", prefix })
+    const size = [
+      ...path,
+      ...(kind === "MariaDB" ? ["size"] : ["resources", "requests", "storage"]),
+    ]
+    if (doc.hasIn(size)) fields.push({ path: size, kind: "size", prefix })
   }
   function resources(path: Path, prefix = "") {
     for (const [group, suffix] of [

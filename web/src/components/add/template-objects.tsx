@@ -1,3 +1,4 @@
+import CaretRightIcon from "~icons/ph/caret-right"
 import { lazy, Suspense, useState, type ReactNode } from "react"
 import { parseDocument } from "yaml"
 import { AmountInput } from "@/components/amount-input"
@@ -5,7 +6,14 @@ import { FormField } from "@/components/form-field"
 import { classesRefused, StorageClassField, useStorage } from "@/components/storage-class"
 import { useT, type Translate } from "@/i18n"
 import { classNamed, type ProjectStorage } from "@/model/storage"
-import { editableFields, storageEdits } from "@/model/template-objects"
+import {
+  fieldLabel,
+  yamlProblem,
+  type Target,
+  type Overrides,
+  type Rendered,
+} from "@/model/template-draft"
+import { editableFields } from "@/model/template-objects"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import {
   Collapsible,
@@ -19,10 +27,10 @@ const YamlEditor = lazy(() =>
 )
 
 type Field = ReturnType<typeof editableFields>[number]
-type Change = (key: string, text: string, notes: string[], invalid: boolean) => void
+type Change = (key: string, text: string) => void
 
 function sectionFor(field: Field) {
-  if (field.kind === "storage") return "storage"
+  if (field.kind === "storage" || field.kind === "size") return "storage"
   if (field.kind === "nodeSelector" || field.kind === "tolerations") return "advanced"
   return "compute"
 }
@@ -38,19 +46,7 @@ function editor(t: Translate, key: string, original: string, text: string, onEdi
       : kind === "MariaDB"
         ? t("add.databaseName", name)
         : name
-  const change = (next: string) => {
-    const notes = storageEdits(original, next).map(({ prefix, value }) =>
-      t("add.storageReview", [title, prefix?.trim()].filter(Boolean).join(" "), value),
-    )
-    onEdit(
-      key,
-      next,
-      notes.length
-        ? notes
-        : [t("add.objectReview", title === name ? [kind, name].join(" ") : title)],
-      parseDocument(next).errors.length > 0,
-    )
-  }
+  const change = (next: string) => onEdit(key, next)
   const write = (field: Field, next: string) => {
     if (!next) doc.deleteIn(field.path)
     else doc.setIn(field.path, fieldValue(field, next))
@@ -66,137 +62,196 @@ function fieldValue(field: Field, next: string) {
   return next
 }
 
-export function TemplateObjects({
-  project,
-  objects,
-  edits,
-  onEdit,
-  onBack,
-}: {
+type Props = {
+  id: string
   project: string
-  objects: Record<string, string>
-  edits: Record<string, string>
-  onEdit: Change
-  onBack: () => void
+  target: Target
+  draft: Rendered
+  overrides: Overrides
+  onDone: (next: Overrides) => void
+}
+
+export function TemplateObjects({ project, target, draft, overrides, id, onDone }: Props) {
+  const t = useT()
+  const [texts, setTexts] = useState(() =>
+    Object.fromEntries(target.keys.map((key) => [key, draft.edits[key] ?? draft.objects[key]])),
+  )
+  const [raw, setRaw] = useState(target.yaml ? target.keys[0] : undefined)
+  const change: Change = (key, text) => setTexts((previous) => ({ ...previous, [key]: text }))
+  const active = raw ? editor(t, raw, draft.objects[raw], texts[raw], change) : undefined
+  const problem = active ? yamlProblem(active.original, active.text, t) : undefined
+  const submit = () => {
+    if (problem) return
+    const next = { ...overrides }
+    for (const [key, text] of Object.entries(texts)) {
+      const base = draft.objects[key]
+      if (text === base && draft.conflicts.includes(key)) continue
+      if (text === base) delete next[key]
+      else next[key] = { base, text }
+    }
+    onDone(next)
+  }
+  return (
+    <form
+      id={id}
+      className="flex min-w-0 flex-col gap-4"
+      onSubmit={(event) => {
+        event.preventDefault()
+        submit()
+      }}
+    >
+      {active ? (
+        <>
+          {draft.conflicts.includes(active.key) && (
+            <details>
+              <summary>{t("add.previousYaml")}</summary>
+              <pre className="overflow-auto" translate="no">
+                {overrides[active.key].text}
+              </pre>
+            </details>
+          )}
+          {!target.yaml && (
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="type-meta break-all" translate="no">
+                {active.key}
+              </span>
+              <Button
+                size="sm"
+                type="button"
+                variant="ghost"
+                disabled={!!problem}
+                onClick={() => setRaw(undefined)}
+              >
+                {t("add.objectFields")}
+              </Button>
+            </div>
+          )}
+          <Suspense fallback={<p>{t("common.loading")}</p>}>
+            <YamlEditor
+              size="field"
+              initial={active.text}
+              label={active.key}
+              onChange={active.change}
+            />
+          </Suspense>
+          {problem && (
+            <p className="break-words text-fail-strong" role="alert">
+              {problem}
+            </p>
+          )}
+        </>
+      ) : (
+        <ServiceFields
+          project={project}
+          entries={target.keys.map((key) => editor(t, key, draft.objects[key], texts[key], change))}
+          open={setRaw}
+        />
+      )}
+    </form>
+  )
+}
+
+function ServiceFields({
+  entries,
+  project,
+  open,
+}: {
+  entries: Editor[]
+  project: string
+  open: (key: string) => void
 }) {
   const t = useT()
   const storage = useStorage(project)
-  const entries = Object.entries(objects).map(([key, original]) =>
-    editor(t, key, original, edits[key] ?? original, onEdit),
-  )
-  const [raw, setRaw] = useState<string>()
-  const active = entries.find((e) => e.key === raw)
-  if (active)
-    return (
-      <div className="flex flex-col gap-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <span translate="no" className="type-meta break-all">
-            {active.key}
-          </span>
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            disabled={!!active.doc.errors.length}
-            onClick={() => setRaw(undefined)}
-          >
-            {t("add.objectFields")}
-          </Button>
-        </div>
-        <Suspense>
-          <YamlEditor
-            size="field"
-            initial={active.text}
-            label={active.key}
-            onChange={active.change}
-          />
-        </Suspense>
-        {active.doc.errors[0] && (
-          <p role="alert" className="text-fail-strong">
-            {active.doc.errors[0].message}
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              onClick={() => {
-                active.change(active.original)
-                setRaw(undefined)
-              }}
-            >
-              {t("add.resetObject")}
-            </Button>
-          </p>
-        )}
-      </div>
-    )
-  const volumes = entries.flatMap((entry) =>
-    entry.fields
-      .filter((f) => f.kind === "storage")
-      .map((field) => (
-        <Volume
-          key={entry.key + field.path.join(".")}
-          entry={entry}
-          field={field}
-          storage={storage}
-        />
-      )),
-  )
+  const has = (section: string) =>
+    entries.some((entry) => entry.fields.some((field) => sectionFor(field) === section))
   return (
-    <div className="flex flex-col gap-4">
-      {volumes.length > 0 && (
-        <section className="flex flex-col gap-4">
+    <>
+      {has("storage") && (
+        <section className="flex flex-col gap-3">
           <h3 className="text-sm font-medium">{t("tab.storage")}</h3>
-          {volumes}
+          {entries.map((entry) => (
+            <Storage key={entry.key} entry={entry} storage={storage} open={open} />
+          ))}
         </section>
       )}
-      {entries.some((e) => e.fields.some((f) => sectionFor(f) === "compute")) && (
+      {has("compute") && (
         <SettingsGroup title={t("form.compute")}>
           {entries.map((entry) => (
             <Fields key={entry.key} entry={entry} section="compute" />
           ))}
         </SettingsGroup>
       )}
-      <SettingsGroup title={t("add.advanced")}>
-        {entries.map((entry) => (
-          <section key={entry.key} className="flex flex-col gap-2">
-            <div className="flex flex-wrap items-center gap-2">
-              <span translate="no" className="type-meta break-all">
-                {entry.key}
-              </span>
-              <Button type="button" size="sm" variant="ghost" onClick={() => setRaw(entry.key)}>
-                {t("add.editYaml")}
-              </Button>
-            </div>
-            <Fields entry={entry} section="advanced" />
-          </section>
-        ))}
-      </SettingsGroup>
+      {has("advanced") && (
+        <SettingsGroup title={t("add.advanced")}>
+          {entries.map((entry) => (
+            <Fields key={entry.key} entry={entry} section="advanced" />
+          ))}
+        </SettingsGroup>
+      )}
       {entries
-        .filter((e) => e.text !== e.original)
+        .filter((e) => !e.fields.some((f) => f.kind === "storage"))
         .map((entry) => (
-          <div key={entry.key} className="flex flex-wrap items-center justify-between gap-2">
-            <span className="type-meta break-all">{t("add.objectReview", entry.title)}</span>
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              onClick={() => entry.change(entry.original)}
-            >
-              {t("add.resetObject")}
-            </Button>
-          </div>
+          <ObjectActions key={entry.key} entry={entry} open={open} />
         ))}
-      <Button type="button" size="sm" variant="ghost" className="self-start" onClick={onBack}>
-        {Object.keys(edits).length ? t("add.resetObjects") : t("add.backInputs")}
-      </Button>
+    </>
+  )
+}
+
+function Storage({
+  entry,
+  storage,
+  open,
+}: {
+  entry: Editor
+  storage?: ProjectStorage
+  open: (key: string) => void
+}) {
+  const fields = entry.fields.filter((field) => sectionFor(field) === "storage")
+  if (!fields.length) return null
+  return (
+    <div className="flex flex-col gap-3">
+      {fields.map((field) =>
+        field.kind === "storage" ? (
+          <Volume key={field.path.join(".")} entry={entry} field={field} storage={storage} />
+        ) : (
+          <ObjectField key={field.path.join(".")} entry={entry} field={field} />
+        ),
+      )}
+      <ObjectActions entry={entry} open={open} />
     </div>
   )
 }
 
+function ObjectActions({ entry, open }: { entry: Editor; open: (key: string) => void }) {
+  const t = useT()
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <span className="type-meta break-all" translate="no">
+        {entry.key.split("/").slice(-2).join("/")}
+      </span>
+      <Button type="button" size="sm" variant="ghost" onClick={() => open(entry.key)}>
+        {t("add.editYaml")}
+      </Button>
+      {entry.text !== entry.original && (
+        <Button
+          type="button"
+          size="sm"
+          variant="ghost"
+          onClick={() => entry.change(entry.original)}
+        >
+          {t("add.resetObject")}
+        </Button>
+      )}
+    </div>
+  )
+}
 function SettingsGroup({ title, children }: { title: string; children: ReactNode }) {
   return (
     <Collapsible>
-      <CollapsibleTrigger variant="disclosure">{title}</CollapsibleTrigger>
+      <CollapsibleTrigger variant="disclosure">
+        <CaretRightIcon aria-hidden="true" />
+        {title}
+      </CollapsibleTrigger>
       <CollapsibleContent>
         <div className="flex flex-col gap-4 pt-3">{children}</div>
       </CollapsibleContent>
@@ -216,12 +271,18 @@ function Volume({
   const t = useT()
   const value = entry.doc.getIn(field.path)
   const selected = typeof value === "string" ? value : undefined
-  const label = [entry.title, field.prefix?.trim()].filter(Boolean).join(" ")
+  const label = [
+    entry.key.includes("/PersistentVolumeClaim/") ? entry.name : undefined,
+    t("storage.class"),
+    field.prefix?.trim(),
+  ]
+    .filter(Boolean)
+    .join(" ")
   const write = (next: string) => entry.write(field, next)
   if (classesRefused(storage) || (selected !== "" && classNamed(storage, selected)))
     return <StorageClassField label={label} storage={storage} value={selected} onChange={write} />
   return (
-    <FormField label={label} hint={t("storage.class")}>
+    <FormField label={label}>
       <Input size="sm" value={selected ?? ""} onChange={(e) => write(e.target.value)} />
     </FormField>
   )
@@ -256,7 +317,7 @@ function ObjectField({ entry, field }: { entry: Editor; field: Field }) {
   const value = current == null ? "" : String(current)
   if (kind === "storage") return null
   return (
-    <FormField label={(prefix ?? "") + t(`form.${kind}`)}>
+    <FormField label={(prefix ?? "") + fieldLabel(t, field)}>
       {kind === "replicas" ? (
         <Input
           size="sm"

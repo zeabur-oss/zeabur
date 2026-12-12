@@ -4,4 +4,4 @@ default: minor
 
 # Edit a template before deployment
 
-Choose **Storage and resources** to change storage classes, replicas, resources or scheduling before reviewing the plan. Expand **Advanced** to edit YAML.
+Choose **Settings** next to a service to adjust its storage, compute or scheduling before deployment. Expand **All objects** to edit YAML. The form keeps your edits when you change other inputs and flags conflicts before review.

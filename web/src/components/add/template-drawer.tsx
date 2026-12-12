@@ -1,5 +1,5 @@
-import { useMutation, useQuery } from "@tanstack/react-query"
-import { lazy, Suspense, useId, useState, type ReactNode } from "react"
+import { useQuery } from "@tanstack/react-query"
+import { useId, useState, type ReactNode } from "react"
 import ArrowLeftIcon from "~icons/ph/arrow-left"
 import ArrowSquareOutIcon from "~icons/ph/arrow-square-out"
 import CaretRightIcon from "~icons/ph/caret-right"
@@ -11,7 +11,13 @@ import {
   templateReadmeQuery,
   templatesQuery,
 } from "@/api/queries"
-import { Problem } from "@/components/problem"
+import {
+  ObjectSettings,
+  SettingsFooter,
+  useSettingsPage,
+  useObjectDraft,
+  type SettingsPage,
+} from "./template-settings"
 import { Segmented } from "@/components/bits"
 import { Readme } from "@/components/add/template-readme"
 import { FormField, TrimmedInput } from "@/components/form-field"
@@ -61,10 +67,6 @@ import {
 import { Input } from "@zeabur-oss/design-system/components/input"
 import { memoryOf, millicoresOf } from "@/lib/amount"
 
-const TemplateObjects = lazy(async () => ({
-  default: (await import("./template-objects")).TemplateObjects,
-}))
-
 /** Keep the upgrade form mounted while its Secrets are reviewed and created separately. */
 function useSecretStep(project: string, planner: PlanStepState, footer: ReactNode) {
   const t = useT()
@@ -99,26 +101,14 @@ function useSecretStep(project: string, planner: PlanStepState, footer: ReactNod
 export function TemplateDrawer({ project, onClose }: { project: string; onClose: () => void }) {
   const t = useT()
   const { locale } = useI18n()
-  const list = useQuery(templatesQuery).data
-  const [pickedId, setPickedId] = useState<string>()
-  const [instance, setInstance] = useState<string>()
-  const [creating, setCreating] = useState(false)
-  const picked = list?.items.find((item) => item.id === pickedId)
-  const { deployed, copies, installed, existing } = useInstalls(
-    project,
-    pickedId,
-    instance,
-    creating,
-  )
-  const pick = (id?: string) => {
-    setPickedId(id)
-    setInstance(undefined)
-    setCreating(false)
-  }
+  const { list, picked, installed, existing, copies, deployed, pick, setCreating, setInstance } =
+    useTemplateSelection(project)
   const formId = useId()
+  const page = useSettingsPage()
   const planner = usePlanStep(project, onClose)
   const footer = (
     <DrawerFooter
+      page={page}
       formId={picked ? formId : undefined}
       onBack={() => pick(undefined)}
       onClose={onClose}
@@ -138,19 +128,21 @@ export function TemplateDrawer({ project, onClose }: { project: string; onClose:
     <PlanDrawer
       step={creation.step}
       onClose={onClose}
-      {...heading(t, locale, project, picked, installed)}
+      {...heading(t, locale, project, page, picked, installed)}
       footer={creation.footer}
     >
       <div inert={creation.busy} className="contents">
         {showForm ? (
           <>
-            <CopyPicker
-              canAdd={picked.inputs.some(isCopyName)}
-              copies={copies}
-              value={installed}
-              onCreate={setCreating}
-              onChange={setInstance}
-            />
+            <div hidden={!!page.target}>
+              <CopyPicker
+                canAdd={picked.inputs.some(isCopyName)}
+                copies={copies}
+                value={installed}
+                onCreate={setCreating}
+                onChange={setInstance}
+              />
+            </div>
             <DeployForm
               key={formKey(picked, installed)}
               id={formId}
@@ -160,6 +152,7 @@ export function TemplateDrawer({ project, onClose }: { project: string; onClose:
               existing={existing}
               planner={planner}
               reviewSecrets={creation.review}
+              page={page}
             />
           </>
         ) : null}
@@ -169,17 +162,43 @@ export function TemplateDrawer({ project, onClose }: { project: string; onClose:
   )
 }
 
+function useTemplateSelection(project: string) {
+  const list = useQuery(templatesQuery).data
+  const [pickedId, setPickedId] = useState<string>()
+  const [instance, setInstance] = useState<string>()
+  const [creating, setCreating] = useState(false)
+  const picked = list?.items.find((item) => item.id === pickedId)
+  const { deployed, copies, installed, existing } = useInstalls(
+    project,
+    pickedId,
+    instance,
+    creating,
+  )
+  const pick = (id?: string) => {
+    setPickedId(id)
+    setInstance(undefined)
+    setCreating(false)
+  }
+  return { list, picked, installed, existing, copies, deployed, pick, setCreating, setInstance }
+}
+
 /** The drawer's title and description: the list's, or the picked template's. */
 const heading = (
   t: Translate,
   locale: string,
   project: string,
+  page: SettingsPage,
   picked?: AppTemplate,
   installed?: DeployedTemplate,
 ) =>
-  picked
-    ? { title: formTitle(t, picked, installed), description: taglineWords(picked, locale) }
-    : { title: t("add.templatesTitle"), description: t("add.templatesBody", project) }
+  page.target
+    ? {
+        title: page.target.label ?? page.target.title,
+        description: page.target.yaml ? page.target.title : picked?.name,
+      }
+    : picked
+      ? { title: formTitle(t, picked, installed), description: taglineWords(picked, locale) }
+      : { title: t("add.templatesTitle"), description: t("add.templatesBody", project) }
 
 /**
  * The installs of the template `id` in `project`, and the one the form upgrades: `instance`, or
@@ -256,15 +275,18 @@ function CopyPicker({
 
 /** Cancel, and Back and Review when the form `formId` is open. */
 function DrawerFooter({
+  page,
   formId,
   onBack,
   onClose,
 }: {
+  page: SettingsPage
   formId?: string
   onBack: () => void
   onClose: () => void
 }) {
   const t = useT()
+  if (page.target && formId) return <SettingsFooter id={formId} page={page} />
   return (
     <div className="flex w-full flex-wrap items-center gap-2">
       {formId ? (
@@ -278,7 +300,7 @@ function DrawerFooter({
           {t("edit.cancel")}
         </Button>
         {formId ? (
-          <Button size="sm" type="submit" form={formId}>
+          <Button size="sm" type="submit" form={formId} disabled={page.waiting}>
             {t("edit.review")}
           </Button>
         ) : null}
@@ -390,6 +412,7 @@ function DeployForm({
   existing,
   planner,
   reviewSecrets,
+  page,
 }: {
   id: string
   project: string
@@ -398,6 +421,7 @@ function DeployForm({
   installed?: DeployedTemplate
   existing: string[]
   planner: PlanStepState
+  page: SettingsPage
   reviewSecrets: ReturnType<typeof useSecretStep>["review"]
 }) {
   const t = useT()
@@ -416,13 +440,11 @@ function DeployForm({
     setTried,
     domains,
   } = useDeployInputs(project, template, existing, installed)
-  const { edits, editing, preview, objectEditor, notes, invalid } = useObjectEditor(project)
-  const openObjects = () => {
-    setTried(true)
-    if (problems.blocked) return
-    const change = templateChanges(template, values, host.trim()).find((c) => c.op === "template")
-    if (change) preview.mutate(change)
-  }
+  const change = previewInput(template, values, host, !!installed || problems.blocked)
+  const state = useObjectDraft(project, change, page)
+  const settings = change ? (
+    <ObjectSettings template={template} project={project} state={state} id={id} page={page} />
+  ) : null
 
   const review = () => {
     const request = templateReview(template, values, host.trim(), fresh, !!installed)
@@ -432,79 +454,81 @@ function DeployForm({
       )
     planner.plan({
       title: formTitle(t, template, installed),
-      notes,
-      changes: withObjectEdits(request.changes, edits),
+      notes: Object.values(state.draft?.notes ?? {}).flat(),
+      changes: withObjectEdits(request.changes, state.draft?.edits ?? {}),
     })
   }
 
   return (
-    <form
-      id={id}
-      className="flex flex-col gap-4"
-      onSubmit={(event) => {
-        event.preventDefault()
-        setTried(true)
-        if (!problems.blocked && !invalid && !preview.isPending) review()
-      }}
-    >
-      <About template={template} guideLink={readme.isError} />
-      <UpgradeBody installed={installed} fresh={fresh} />
-      <Requirements template={template} issuer={domains.clusterIssuer} />
-      <Risks template={template} />
-      {readme.data ? <Guide readme={readme.data} /> : null}
-      <fieldset className="flex min-w-0 flex-col gap-4" disabled={editing} inert={editing}>
-        {template.needsDomain ? (
-          <DomainField
-            host={host}
-            domains={domains}
-            problem={shown?.domain}
-            onChange={setTypedHost}
-          />
-        ) : null}
-        {inputBlocks(template).map((block, _, blocks) => {
-          const fields = block.inputs.map((input) => {
-            const setValue = (value: string) => setValues((v) => ({ ...v, [input.name]: value }))
-            return input.namesSecret ? (
-              <SecretField
-                key={input.name}
-                template={template}
-                input={input}
-                value={values[input.name] ?? ""}
-                fresh={fresh[input.name]}
-                secrets={secrets}
-                problem={shown?.inputs[input.name]}
-                emptyKeys={shown?.emptyKeys[input.name] ?? []}
-                onChange={(value, keys) => {
-                  setValue(value)
-                  setFresh((f) => ({
-                    ...Object.fromEntries(
-                      Object.entries(f).filter(([name]) => name !== input.name),
-                    ),
-                    ...(keys ? { [input.name]: keys } : {}),
-                  }))
-                }}
-              />
+    <>
+      <form
+        id={page.target ? undefined : id}
+        className={page.target ? "hidden" : "mb-5 flex flex-col gap-4"}
+        onSubmit={(event) => {
+          event.preventDefault()
+          setTried(true)
+          if (!problems.blocked && !state.blocked) review()
+        }}
+      >
+        <About template={template} guideLink={readme.isError} />
+        <UpgradeBody installed={installed} fresh={fresh} />
+        <Requirements template={template} issuer={domains.clusterIssuer} />
+        <Risks template={template} />
+        {readme.data ? <Guide readme={readme.data} /> : null}
+        <fieldset className="flex min-w-0 flex-col gap-4">
+          {template.needsDomain ? (
+            <DomainField
+              host={host}
+              domains={domains}
+              problem={shown?.domain}
+              onChange={setTypedHost}
+            />
+          ) : null}
+          {inputBlocks(template).map((block, _, blocks) => {
+            const fields = block.inputs.map((input) => {
+              const setValue = (value: string) => setValues((v) => ({ ...v, [input.name]: value }))
+              return input.namesSecret ? (
+                <SecretField
+                  key={input.name}
+                  template={template}
+                  input={input}
+                  value={values[input.name] ?? ""}
+                  fresh={fresh[input.name]}
+                  secrets={secrets}
+                  problem={shown?.inputs[input.name]}
+                  emptyKeys={shown?.emptyKeys[input.name] ?? []}
+                  onChange={(value, keys) => {
+                    setValue(value)
+                    setFresh((f) => ({
+                      ...Object.fromEntries(
+                        Object.entries(f).filter(([name]) => name !== input.name),
+                      ),
+                      ...(keys ? { [input.name]: keys } : {}),
+                    }))
+                  }}
+                />
+              ) : (
+                <InputField
+                  key={input.name}
+                  input={input}
+                  value={values[input.name] ?? ""}
+                  problem={shown?.inputs[input.name]}
+                  onChange={setValue}
+                />
+              )
+            })
+            return block.group && blocks.length > 1 ? (
+              <InputGroup key={block.group.name} group={block.group}>
+                {fields}
+              </InputGroup>
             ) : (
-              <InputField
-                key={input.name}
-                input={input}
-                value={values[input.name] ?? ""}
-                problem={shown?.inputs[input.name]}
-                onChange={setValue}
-              />
+              fields
             )
-          })
-          return block.group && blocks.length > 1 ? (
-            <InputGroup key={block.group.name} group={block.group}>
-              {fields}
-            </InputGroup>
-          ) : (
-            fields
-          )
-        })}
-      </fieldset>
-      {installed ? null : objectEditor(openObjects)}
-    </form>
+          })}
+        </fieldset>
+      </form>
+      {settings}
+    </>
   )
 }
 
@@ -553,62 +577,19 @@ function useDeployInputs(
   }
 }
 
+function previewInput(
+  template: AppTemplate,
+  values: Record<string, string>,
+  host: string,
+  blocked: boolean,
+) {
+  if (blocked) return undefined
+  return templateChanges(template, values, host.trim()).find((c) => c.op === "template")
+}
+
 function withObjectEdits(changes: zeabur.Change[], edits: Record<string, string>) {
   if (!Object.keys(edits).length) return changes
   return changes.map((change) => (change.op === "template" ? { ...change, edits } : change))
-}
-
-function useObjectEditor(project: string) {
-  const t = useT()
-  const [changes, setChanges] = useState<
-    Record<string, { text: string; notes: string[]; invalid: boolean }>
-  >({})
-  const edits = Object.fromEntries(
-    Object.entries(changes).map(([key, change]) => [key, change.text]),
-  )
-  const invalid = Object.values(changes).some((c) => c.invalid)
-  const notes = Object.values(changes).flatMap((change) => change.notes)
-  const preview = useMutation({
-    mutationFn: (change: zeabur.TemplateChange) => zeabur.previewTemplate(project, change),
-    retry: false,
-  })
-  const editing = preview.isPending || !!preview.data
-  const objectEditor = (openObjects: () => void) =>
-    preview.data ? (
-      <Suspense>
-        <TemplateObjects
-          project={project}
-          objects={preview.data.objects}
-          edits={edits}
-          onBack={() => {
-            preview.reset()
-            setChanges({})
-          }}
-          onEdit={(key, text, messages, invalid) =>
-            setChanges((previous) => {
-              const next = { ...previous }
-              if (text === preview.data?.objects[key]) delete next[key]
-              else next[key] = { text, notes: messages, invalid }
-              return next
-            })
-          }
-        />
-      </Suspense>
-    ) : (
-      <>
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          disabled={preview.isPending}
-          onClick={openObjects}
-        >
-          {t("add.editObjects")}
-        </Button>
-        {preview.isError && <Problem error={preview.error} />}
-      </>
-    )
-  return { edits, editing, preview, objectEditor, notes, invalid }
 }
 
 const formKey = (template: AppTemplate, installed?: DeployedTemplate) =>

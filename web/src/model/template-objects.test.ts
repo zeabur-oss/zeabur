@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 import { parseDocument } from "yaml"
-import { editableFields, storageEdits } from "./template-objects"
+import { editableFields } from "./template-objects"
 
 test("WordPress and MariaDB use their own storage paths", () => {
   const paths = (kind: string) =>
@@ -22,15 +22,6 @@ spec:
   expect(paths).toContain("spec.volumeClaimTemplates.1.spec.storageClassName")
   expect(paths).toContain("spec.template.spec.nodeSelector")
   expect(paths).toContain("spec.template.spec.tolerations")
-})
-
-test("the review only lists changed storage classes", () => {
-  const claim = "kind: PersistentVolumeClaim\nspec:\n  storageClassName: standard"
-  expect(storageEdits(claim, claim)).toEqual([])
-  expect(storageEdits(claim, claim.replace("standard", "local-path"))).toMatchObject([
-    { value: "local-path" },
-  ])
-  expect(storageEdits(claim, "kind: [")).toEqual([])
 })
 
 test("the resource editor distinguishes memory and CPU, requests and limits", () => {
