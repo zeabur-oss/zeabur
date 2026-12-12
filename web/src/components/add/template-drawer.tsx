@@ -669,6 +669,13 @@ function InputField({
 
 type InputProblem = ReturnType<typeof newSecretProblem>
 
+function secretNameErrors(problem: InputProblem, t: Translate) {
+  if (problem === "empty") return [t("add.templateInputEmpty")]
+  if (problem === "invalid") return [t("vars.badSecretName")]
+  if (problem === "taken") return [t("vars.secretExists")]
+  return []
+}
+
 const NEW = "\u0000new"
 
 /** The project's Secrets by name and keys, when the template has an input that names one. The
@@ -715,14 +722,7 @@ function SecretField({
     ...offered.map((name) => ({ value: name, label: `${name} (${keysOf(name).join(", ")})` })),
     ...(keys.length > 0 ? [{ value: NEW, label: t("vars.moveNew") }] : []),
   ]
-  const nameErrors =
-    problem === "empty"
-      ? [t("add.templateInputEmpty")]
-      : problem === "invalid"
-        ? [t("vars.badSecretName")]
-        : problem === "taken"
-          ? [t("vars.secretExists")]
-          : []
+  const nameErrors = secretNameErrors(problem, t)
   return (
     <div className="flex flex-col gap-3">
       <FormField
