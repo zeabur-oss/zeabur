@@ -27,7 +27,7 @@
     };
     # The base shell of every zeabur-oss repository (Bun, the release tools and the shared linters).
     oss = {
-      url = "github:zeabur-oss/.github/d0a0da9d56dee86beba7b02f933b47f80def9555";
+      url = "github:zeabur-oss/.github/ec95bf3a8bea0839b4d90d03aafc8c1023e9fee8";
       inputs.nixpkgs.follows = "nixpkgs";
     };
   };

@@ -39,7 +39,7 @@ jobs:
         with:
           ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
-      - uses: zeabur-oss/.github/actions/ci-setup@d0a0da9d56dee86beba7b02f933b47f80def9555 # main
+      - uses: zeabur-oss/.github/actions/ci-setup@ec95bf3a8bea0839b4d90d03aafc8c1023e9fee8 # main
       - name: Write the formula and the cask
         env:
           GH_TOKEN: ${{ github.token }}
