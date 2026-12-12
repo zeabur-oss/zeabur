@@ -1096,6 +1096,9 @@ pub struct ErrorPageHtml {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct TemplateChange {
+    /// Edited YAML by apiVersion/kind/name from the rendered preview.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub edits: BTreeMap<String, String>,
     /// The template's id (`miniflux`).
     pub template: String,
     /// The template's `revision` in the list the form was built from.

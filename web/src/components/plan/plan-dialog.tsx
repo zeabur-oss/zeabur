@@ -588,7 +588,25 @@ function TypeNameLabel({ name, onFill }: { name: string; onFill: () => void }) {
 }
 
 /** The YAML of each object, or nothing when the plan writes none. */
-function plannedObjects(objects: Schemas.PlannedObject[]) {
+function plannedObjects(writes: Schemas.PlannedObject[]) {
+  // The second apply shares ownership of fields already shown in the full template object.
+  const objects = writes.filter(
+    (o) =>
+      !(
+        o.write.type === "apply" &&
+        !o.write.fieldManager &&
+        o.beforeYaml != null &&
+        o.beforeYaml === o.afterYaml &&
+        writes.some(
+          (first) =>
+            first.write.type === "apply" &&
+            first.write.fieldManager === "zeabur-catalog" &&
+            first.target.apiVersion === o.target.apiVersion &&
+            first.target.kind === o.target.kind &&
+            first.target.name === o.target.name,
+        )
+      ),
+  )
   if (objects.length === 0) return undefined
   return (
     <div className="flex flex-col gap-4">

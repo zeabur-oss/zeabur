@@ -36,6 +36,9 @@ pub(crate) const PAGE_SERVER_TEMPLATE: &str = "error-pages";
 #[derive(Debug)]
 pub(crate) struct Opened {
     pub(crate) request: PlanRequest,
+    /// Sparse applies of the fields the person set, by rendered object.
+    #[expect(clippy::disallowed_types, reason = "arbitrary rendered objects")]
+    pub(crate) ownership: BTreeMap<String, Value>,
     /// Each template that runs on some architectures only.
     pub(crate) placements: Vec<Placement>,
 }
@@ -111,10 +114,12 @@ pub(crate) fn open(
         return Ok(Opened {
             request,
             placements: Vec::new(),
+            ownership: BTreeMap::new(),
         });
     }
     let mut changes = Vec::with_capacity(request.changes.len());
     let mut placements = Vec::new();
+    let mut ownership = BTreeMap::new();
     for (index, change) in request.changes.into_iter().enumerate() {
         let objects = if let Change::Template(template) = &change {
             let offered = catalog
@@ -130,7 +135,16 @@ pub(crate) fn open(
             )
             .map_err(|e| problem(&e, index, &template.template))?;
             changes.extend(generated_secrets(&rendered, &annotations)?);
-            let objects = rendered.objects;
+            let mut objects = rendered.objects;
+            if !template.edits.is_empty() {
+                edit(
+                    &mut objects,
+                    template.edits.clone(),
+                    index,
+                    namespace,
+                    &mut ownership,
+                )?;
+            }
             if !offered.architectures.is_empty() {
                 placements.push(Placement {
                     template: template.template.clone(),
@@ -180,6 +194,7 @@ pub(crate) fn open(
     }
     Ok(Opened {
         request: PlanRequest { changes },
+        ownership,
         placements,
     })
 }
@@ -380,6 +395,193 @@ pub(crate) struct DeployedTemplate {
     pub inputs: BTreeMap<String, String>,
 }
 
+#[expect(
+    clippy::disallowed_types,
+    clippy::disallowed_methods,
+    clippy::indexing_slicing,
+    reason = "rendered objects of arbitrary kinds, with identity checked before copying it"
+)]
+fn edit(
+    objects: &mut [Value],
+    mut edits: BTreeMap<String, String>,
+    index: usize,
+    namespace: &str,
+    ownership: &mut BTreeMap<String, Value>,
+) -> Result<(), ApiError> {
+    for object in objects {
+        let key = object_key(object);
+        if let Some(yaml) = edits.remove(&key) {
+            let invalid = |message: String| {
+                at(
+                    index,
+                    Problem::new(Kind::Invalid, format!("{key}: {message}")),
+                )
+            };
+            let edited: Value =
+                serde_saphyr::from_str(&yaml).map_err(|e| invalid(e.to_string()))?;
+            if [
+                "/apiVersion",
+                "/kind",
+                "/metadata/name",
+                "/metadata/namespace",
+                "/metadata/labels/templates.zeabur.com~1template",
+                "/metadata/labels/app.kubernetes.io~1instance",
+                "/metadata/annotations/templates.zeabur.com~1inputs",
+                "/metadata/annotations/templates.zeabur.com~1revision",
+            ]
+            .iter()
+            .any(|path| object.pointer(path) != edited.pointer(path))
+            {
+                return Err(invalid(
+                    "Keep the object's identity and template metadata.".to_owned(),
+                ));
+            }
+            if let Some(mut fields) = changed(object, &edited) {
+                let root = fields
+                    .as_object_mut()
+                    .ok_or_else(|| invalid("Expected an object.".to_owned()))?;
+                for field in ["apiVersion", "kind"] {
+                    root.insert(field.to_owned(), edited[field].clone());
+                }
+                let metadata = root
+                    .entry("metadata")
+                    .or_insert_with(|| Value::Object(serde_json::Map::new()))
+                    .as_object_mut()
+                    .ok_or_else(|| invalid("Expected metadata.".to_owned()))?;
+                metadata.insert("name".to_owned(), edited["metadata"]["name"].clone());
+                metadata.insert("namespace".to_owned(), Value::String(namespace.to_owned()));
+                ownership.insert(key, fields);
+            }
+            *object = edited;
+        }
+    }
+    if let Some(key) = edits.keys().next() {
+        return Err(at(
+            index,
+            Problem::new(
+                Kind::Invalid,
+                format!("The template no longer renders {key}."),
+            ),
+        ));
+    }
+    Ok(())
+}
+
+/// The rendered objects before admission, without generated Secret values.
+#[derive(Debug, Serialize, ToSchema)]
+pub(crate) struct TemplatePreview {
+    /// YAML by apiVersion/kind/name.
+    objects: BTreeMap<String, String>,
+}
+
+#[expect(
+    clippy::disallowed_types,
+    clippy::disallowed_methods,
+    reason = "a template renders any kind"
+)]
+pub(crate) fn object_key(object: &Value) -> String {
+    format!(
+        "{}/{}/{}",
+        object["apiVersion"].as_str().unwrap_or_default(),
+        object["kind"].as_str().unwrap_or_default(),
+        object
+            .get("metadata")
+            .and_then(|m| m.get("name"))
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+    )
+}
+
+/// Only fields a person supplied. Lists are atomic unless their entries are named containers.
+#[expect(
+    clippy::disallowed_types,
+    clippy::disallowed_methods,
+    reason = "an apply configuration for any template object"
+)]
+fn changed(base: &Value, edited: &Value) -> Option<Value> {
+    if base == edited {
+        return None;
+    }
+    if let Some(map) = edited.as_object() {
+        let mut result = serde_json::Map::new();
+        for (key, value) in map {
+            let old = &base[key];
+            if matches!(key.as_str(), "containers" | "initContainers")
+                && value.as_array().is_some_and(|items| {
+                    items
+                        .iter()
+                        .all(|item| item.get("name").is_some_and(Value::is_string))
+                })
+                && old.is_array()
+            {
+                let mut entries = Vec::new();
+                for item in value.as_array()? {
+                    let previous = old
+                        .as_array()?
+                        .iter()
+                        .find(|v| v["name"] == item["name"])
+                        .unwrap_or(&Value::Null);
+                    if let Some(mut fields) = changed(previous, item) {
+                        fields
+                            .as_object_mut()?
+                            .insert("name".to_owned(), item.get("name")?.clone());
+                        entries.push(fields);
+                    }
+                }
+                if !entries.is_empty() {
+                    result.insert(key.clone(), Value::Array(entries));
+                }
+            } else if let Some(fields) = changed(old, value) {
+                result.insert(key.clone(), fields);
+            }
+        }
+        return (!result.is_empty()).then_some(Value::Object(result));
+    }
+    Some(edited.clone())
+}
+
+/// Render a deploy form before the person edits it. No object is written.
+#[utoipa::path(post, path = "/api/v1/projects/{project}/templates/preview", tag = "projects",
+    operation_id = "previewTemplate",
+    params(("project" = crate::rules::ProjectName, Path, description = "The project's namespace")),
+    request_body = zeabur_plan::TemplateChange,
+    responses((status = 200, body = TemplatePreview), Problems<404>, Problems<409>, Problems<422>))]
+pub(crate) async fn preview(
+    State(state): State<AppState>,
+    Person(_cluster): Person,
+    Path(project): Path<String>,
+    Json(change): Json<zeabur_plan::TemplateChange>,
+) -> Result<Json<TemplatePreview>, ApiError> {
+    let catalog = crate::cluster::catalog::current(&state).await.templates;
+    check_forms(
+        &catalog,
+        &PlanRequest {
+            changes: vec![Change::Template(change.clone())],
+        },
+    )?;
+    let failed = |e: RenderError| problem(&e, 0, &change.template);
+    let template = catalog.template(&change.template).map_err(failed)?;
+    let (rendered, _) = render(
+        &catalog,
+        &template,
+        &project,
+        state.settings.domains.cluster_issuer.as_deref(),
+        change.domain.as_deref(),
+        &change.inputs,
+    )
+    .map_err(failed)?;
+    let objects = rendered
+        .objects
+        .iter()
+        .map(|o| {
+            serde_saphyr::to_string(o)
+                .map(|text| (object_key(o), text))
+                .map_err(|e| ApiError::from(Problem::new(Kind::Internal, e.to_string())))
+        })
+        .collect::<Result<_, _>>()?;
+    Ok(Json(TemplatePreview { objects }))
+}
+
 /// The templates deployed in a project, read from their workloads' labels and annotations.
 #[utoipa::path(get, path = "/api/v1/projects/{project}/templates", tag = "projects",
     operation_id = "getDeployedTemplates",
@@ -514,6 +716,7 @@ mod tests {
     fn a_wrong_input_points_at_its_field() {
         let request = PlanRequest {
             changes: vec![Change::Template(TemplateChange {
+                edits: BTreeMap::new(),
                 template: "wordpress".to_owned(),
                 revision: String::new(),
                 domain: Some("blog.example.com".to_owned()),
@@ -589,6 +792,7 @@ mod tests {
             .unwrap();
         let request = PlanRequest {
             changes: vec![Change::Template(TemplateChange {
+                edits: BTreeMap::new(),
                 template: "wordpress".to_owned(),
                 revision: catalog.template("wordpress").unwrap().revision,
                 domain: Some("blog.example.com".to_owned()),

@@ -45,6 +45,8 @@ description: 从 Zeabur Catalog 的模板中选择应用，填写域名和必要
 
 模板有名称字段时，可以选择**再部署一份**，输入不同的名称，在同一个项目中部署多份。
 
+新部署可以在检查更改前选择**编辑部署对象**，调整资源、节点和存储设置。例如部署 WordPress 时，分别为 `wordpress-data` 磁盘和 `mariadb` 数据库设置 `storageClassName`。其他字段可以选择**以 YAML 编辑**。返回输入字段会放弃对象更改。
+
 ![部署 Miniflux 的表单，包含公开域名字段，下方说明密码会存入机密变量 miniflux-secrets](../images/shots/template-form.avif)
 
 </Step>

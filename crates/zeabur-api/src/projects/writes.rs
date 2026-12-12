@@ -447,6 +447,7 @@ pub(crate) async fn plan(
     s3_destinations::check_copies(cluster.as_ref(), &request).await?;
     let templates::Opened {
         request: opened,
+        ownership,
         placements,
     } = templates::open(
         &catalog,
@@ -505,6 +506,9 @@ pub(crate) async fn plan(
         if let Some(object) = plan.objects.get_mut(index) {
             object.warnings.extend(warnings);
         }
+    }
+    if !ownership.is_empty() {
+        claim_edits(&mut plan, ownership);
     }
     plan.warnings.extend(placed);
     creations::warnings_without_secret_values(&mut plan);
@@ -616,6 +620,38 @@ async fn apply_writes(
     let applied = write_plan(cluster.as_ref(), project, &writes).await?;
     report_used(state, cluster.as_ref(), &changes.changes, request.via).await;
     Ok(applied)
+}
+
+#[expect(
+    clippy::disallowed_types,
+    reason = "sparse applies of rendered objects of any kind"
+)]
+fn claim_edits(plan: &mut Plan, mut ownership: std::collections::BTreeMap<String, Value>) {
+    // The catalog owns the complete desired object. Share just the edited fields with
+    // Zeabur so upgrades can distinguish them from defaults.
+    let mut claims = Vec::new();
+    for object in &plan.objects {
+        if let Write::Apply {
+            body,
+            field_manager: FieldManager::Catalog,
+            ..
+        } = &object.write
+            && let Some(fields) = ownership.remove(&templates::object_key(body))
+        {
+            let mut claim = object.clone();
+            claim.write = Write::Apply {
+                body: fields,
+                field_manager: FieldManager::Zeabur,
+                take: Vec::new(),
+            };
+            claim.changes.clear();
+            claim.warnings.clear();
+            claim.before.clone_from(&claim.after);
+            claim.before_yaml.clone_from(&claim.after_yaml);
+            claims.push(claim);
+        }
+    }
+    plan.objects.extend(claims);
 }
 
 /// The writes of `plan`, as `apply` takes them back.
@@ -879,7 +915,26 @@ fn steps(writes: &[ReviewedWrite]) -> Vec<Vec<&ReviewedWrite>> {
     let (namespaces, rest): (Vec<&ReviewedWrite>, Vec<&ReviewedWrite>) = writes
         .iter()
         .partition(|w| !w.target.namespaced() && matches!(w.write, Write::Create { .. }));
-    <[_; 2]>::from((namespaces, rest))
+    // A sparse apply cannot be dry-run until its full template object exists.
+    let (claims, objects): (Vec<_>, Vec<_>) = rest.into_iter().partition(|w| {
+        matches!(
+            w.write,
+            Write::Apply {
+                field_manager: FieldManager::Zeabur,
+                ..
+            }
+        ) && writes.iter().any(|first| {
+            first.target == w.target
+                && matches!(
+                    first.write,
+                    Write::Apply {
+                        field_manager: FieldManager::Catalog,
+                        ..
+                    }
+                )
+        })
+    });
+    [namespaces, objects, claims]
         .into_iter()
         .filter(|step| !step.is_empty())
         .collect()

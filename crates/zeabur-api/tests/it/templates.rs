@@ -1026,4 +1026,108 @@ mod tests {
         );
         assert_eq!(replicas(&cluster).await, json!(3));
     }
+
+    #[tokio::test]
+    async fn edited_template_keeps_the_persons_fields_and_checks_identity() {
+        let cluster = cluster();
+        serve_cloudnative_pg(&cluster);
+        let app = TestApi::new(&cluster).with_settings(settings()).router();
+        let mut request = miniflux();
+        let (status, preview) = send(
+            &app,
+            "POST",
+            "/api/v1/projects/shop/templates/preview",
+            Some(&request["changes"][0]),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{preview}");
+        let key = "apps/v1/Deployment/miniflux";
+        let mut object: Value =
+            serde_saphyr::from_str(preview["objects"][key].as_str().unwrap()).unwrap();
+        object["spec"]["replicas"] = json!(3);
+        request["changes"][0]["edits"][key] = json!(serde_saphyr::to_string(&object).unwrap());
+        let planned = plan_and_apply(&app, &request).await;
+        assert_eq!(replicas(&cluster).await, json!(3));
+        assert!(
+            planned["objects"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|o| o["write"]["body"]["spec"] == json!({"replicas":3})),
+            "{planned}"
+        );
+        object["metadata"]["name"] = json!("other");
+        request["changes"][0]["edits"][key] = json!(serde_saphyr::to_string(&object).unwrap());
+        let (status, _) = send(&app, "POST", "/api/v1/projects/shop/plan", Some(&request)).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    }
+
+    #[tokio::test]
+    async fn wordpress_edits_both_storage_classes_and_shows_admission_errors() {
+        let cluster = cluster();
+        cluster.update(|s| {
+            for (kind, plural) in [
+                ("MariaDB", "mariadbs"),
+                ("Database", "databases"),
+                ("User", "users"),
+                ("Grant", "grants"),
+            ] {
+                s.served.push(ServedResource {
+                    verbs: ["get", "create", "list", "patch"]
+                        .map(str::to_owned)
+                        .to_vec(),
+                    ..ServedResource::readable("k8s.mariadb.com", "v1alpha1", plural, kind, true)
+                });
+            }
+        });
+        let app = TestApi::new(&cluster).with_settings(settings()).router();
+        let mut form = json!({"op":"template","template":"wordpress","revision":revision("wordpress"),"domain":"blog.example.com","inputs":{"adminEmail":"admin@example.com"}});
+        let (status, preview) = send(
+            &app,
+            "POST",
+            "/api/v1/projects/shop/templates/preview",
+            Some(&form),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{preview}");
+        for (key, path) in [
+            ("v1/PersistentVolumeClaim/wordpress-data", "/spec"),
+            ("k8s.mariadb.com/v1alpha1/MariaDB/mariadb", "/spec/storage"),
+        ] {
+            let mut object: Value =
+                serde_saphyr::from_str(preview["objects"][key].as_str().unwrap()).unwrap();
+            object.pointer_mut(path).unwrap()["storageClassName"] = json!("local-path");
+            form["edits"][key] = json!(serde_saphyr::to_string(&object).unwrap());
+        }
+        let request = json!({"changes":[form]});
+        cluster.update(|s| {
+            s.admission_refusals.insert(
+                "MariaDB/mariadb".to_owned(),
+                Status::new(422, "Invalid", "This storage class is not allowed"),
+            );
+        });
+        let (status, problem) =
+            send(&app, "POST", "/api/v1/projects/shop/plan", Some(&request)).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
+        assert!(
+            problem
+                .to_string()
+                .contains("This storage class is not allowed"),
+            "{problem}"
+        );
+        cluster.update(|s| s.admission_refusals.clear());
+        let plan = plan_and_apply(&app, &request).await;
+        for (kind, path) in [
+            ("PersistentVolumeClaim", "/after/spec/storageClassName"),
+            ("MariaDB", "/after/spec/storage/storageClassName"),
+        ] {
+            let object = plan["objects"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|o| o["target"]["kind"] == kind)
+                .unwrap();
+            assert_eq!(object.pointer(path), Some(&json!("local-path")));
+        }
+    }
 }

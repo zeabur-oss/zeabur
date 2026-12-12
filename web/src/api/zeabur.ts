@@ -810,6 +810,11 @@ export type ErrorPageHtml = {
 }
 
 /**
+ * Edited YAML by apiVersion/kind/name from the rendered preview.
+ */
+export type TemplateChangeEdits = { [key: string]: string }
+
+/**
  * The values of the inputs that are not generated, by name.
  */
 export type TemplateChangeInputs = { [key: string]: string }
@@ -823,6 +828,8 @@ export type TemplateChange = {
    * @nullable
    */
   domain?: string | null
+  /** Edited YAML by apiVersion/kind/name from the rendered preview. */
+  edits?: TemplateChangeEdits
   /** The values of the inputs that are not generated, by name. */
   inputs?: TemplateChangeInputs
   /** The template's `revision` in the list the form was built from. */
@@ -12804,6 +12811,19 @@ export type TemplateList = {
 }
 
 /**
+ * YAML by apiVersion/kind/name.
+ */
+export type TemplatePreviewObjects = { [key: string]: string }
+
+/**
+ * The rendered objects before admission, without generated Secret values.
+ */
+export type TemplatePreview = {
+  /** YAML by apiVersion/kind/name. */
+  objects: TemplatePreviewObjects
+}
+
+/**
  * A template's README.
  */
 export type TemplateReadme = {
@@ -17016,6 +17036,26 @@ export const getDeployedTemplates = async (
   return zeaburFetch<DeployedTemplates>(getGetDeployedTemplatesUrl(project), {
     ...options,
     method: "GET",
+  })
+}
+
+export const getPreviewTemplateUrl = (project: ProjectName) => {
+  return `/api/v1/projects/${encodeURIComponent(String(project))}/templates/preview`
+}
+
+/**
+ * @summary Render a deploy form before the person edits it. No object is written.
+ */
+export const previewTemplate = async (
+  project: ProjectName,
+  templateChange: TemplateChange,
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<TemplatePreview> => {
+  return zeaburFetch<TemplatePreview>(getPreviewTemplateUrl(project), {
+    ...options,
+    method: "POST",
+    headers: getHeaders({ "Content-Type": "application/json" }, options?.headers),
+    body: JSON.stringify(templateChange),
   })
 }
 

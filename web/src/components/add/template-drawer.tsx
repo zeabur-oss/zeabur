@@ -1,5 +1,5 @@
-import { useQuery } from "@tanstack/react-query"
-import { useId, useState, type ReactNode } from "react"
+import { useMutation, useQuery } from "@tanstack/react-query"
+import { lazy, Suspense, useId, useState, type ReactNode } from "react"
 import ArrowLeftIcon from "~icons/ph/arrow-left"
 import ArrowSquareOutIcon from "~icons/ph/arrow-square-out"
 import CaretRightIcon from "~icons/ph/caret-right"
@@ -11,6 +11,7 @@ import {
   templateReadmeQuery,
   templatesQuery,
 } from "@/api/queries"
+import { Problem } from "@/components/problem"
 import { Readme } from "@/components/add/template-readme"
 import { FormField, TrimmedInput } from "@/components/form-field"
 import { InstallAlert } from "@/components/install-alert"
@@ -60,8 +61,10 @@ import { Input } from "@zeabur-oss/design-system/components/input"
 import { memoryOf, millicoresOf } from "@/lib/amount"
 
 const NEW_COPY = "/new"
+const TemplateObjects = lazy(async () => ({
+  default: (await import("./template-objects")).TemplateObjects,
+}))
 
-/** "App template": the catalogue's templates, then the form of the one picked, in one plan. */
 export function TemplateDrawer({ project, onClose }: { project: string; onClose: () => void }) {
   const t = useT()
   const { locale } = useI18n()
@@ -321,30 +324,37 @@ function DeployForm({
 }) {
   const t = useT()
   const { locale } = useI18n()
-  const domains = useQuery(clusterQuery).data?.domains ?? {}
   const readme = useQuery(templateReadmeQuery(template.id, locale))
-  const [values, setValues] = useState(() => firstValues(template, installed))
-  const [fresh, setFresh] = useState<NewSecrets>(() => (installed ? {} : startSecrets(template)))
-  const [typedHost, setTypedHost] = useState(() => installed?.domain ?? undefined)
-  const [tried, setTried] = useState(false)
-  const secrets = useProjectSecrets(project, template)
-  const host = typedHost ?? suggestedHost(template.id, project, domains.suffixes?.[0])
-  const problems = deployProblems(
-    template,
+  const {
     values,
-    host,
-    domains.clusterIssuer,
+    setValues,
     fresh,
-    secrets.map((s) => s.name),
-  )
-  const shown = tried ? problems : undefined
+    setFresh,
+    host,
+    setTypedHost,
+    secrets,
+    problems,
+    shown,
+    setTried,
+    domains,
+  } = useDeployInputs(project, template, installed)
+  const { edits, editing, preview, objectEditor } = useObjectEditor(project)
+  const openObjects = () => {
+    setTried(true)
+    if (problems.blocked) return
+    const change = templateChanges(template, values, host.trim()).find((c) => c.op === "template")
+    if (change) preview.mutate(change)
+  }
 
   const review = () => {
     setTried(true)
     if (problems.blocked) return
     planner.plan({
       title: formTitle(t, template, installed),
-      changes: (installed ? upgradeChanges : templateChanges)(template, values, host.trim(), fresh),
+      changes: withObjectEdits(
+        (installed ? upgradeChanges : templateChanges)(template, values, host.trim(), fresh),
+        edits,
+      ),
     })
   }
 
@@ -362,55 +372,158 @@ function DeployForm({
       <Requirements template={template} issuer={domains.clusterIssuer} />
       <Risks template={template} />
       {readme.data ? <Guide readme={readme.data} /> : null}
-      {template.needsDomain ? (
-        <DomainField
-          host={host}
-          domains={domains}
-          problem={shown?.domain}
-          onChange={setTypedHost}
-        />
-      ) : null}
-      {inputBlocks(template).map((block, _, blocks) => {
-        const fields = block.inputs.map((input) => {
-          const setValue = (value: string) => setValues((v) => ({ ...v, [input.name]: value }))
-          return input.namesSecret ? (
-            <SecretField
-              key={input.name}
-              template={template}
-              input={input}
-              value={values[input.name] ?? ""}
-              fresh={fresh[input.name]}
-              secrets={secrets}
-              problem={shown?.inputs[input.name]}
-              emptyKeys={shown?.emptyKeys[input.name] ?? []}
-              onChange={(value, keys) => {
-                setValue(value)
-                setFresh((f) => ({
-                  ...Object.fromEntries(Object.entries(f).filter(([name]) => name !== input.name)),
-                  ...(keys ? { [input.name]: keys } : {}),
-                }))
-              }}
-            />
+      <fieldset className="flex min-w-0 flex-col gap-4" disabled={editing} inert={editing}>
+        {template.needsDomain ? (
+          <DomainField
+            host={host}
+            domains={domains}
+            problem={shown?.domain}
+            onChange={setTypedHost}
+          />
+        ) : null}
+        {inputBlocks(template).map((block, _, blocks) => {
+          const fields = block.inputs.map((input) => {
+            const setValue = (value: string) => setValues((v) => ({ ...v, [input.name]: value }))
+            return input.namesSecret ? (
+              <SecretField
+                key={input.name}
+                template={template}
+                input={input}
+                value={values[input.name] ?? ""}
+                fresh={fresh[input.name]}
+                secrets={secrets}
+                problem={shown?.inputs[input.name]}
+                emptyKeys={shown?.emptyKeys[input.name] ?? []}
+                onChange={(value, keys) => {
+                  setValue(value)
+                  setFresh((f) => ({
+                    ...Object.fromEntries(
+                      Object.entries(f).filter(([name]) => name !== input.name),
+                    ),
+                    ...(keys ? { [input.name]: keys } : {}),
+                  }))
+                }}
+              />
+            ) : (
+              <InputField
+                key={input.name}
+                input={input}
+                value={values[input.name] ?? ""}
+                problem={shown?.inputs[input.name]}
+                onChange={setValue}
+              />
+            )
+          })
+          return block.group && blocks.length > 1 ? (
+            <InputGroup key={block.group.name} group={block.group}>
+              {fields}
+            </InputGroup>
           ) : (
-            <InputField
-              key={input.name}
-              input={input}
-              value={values[input.name] ?? ""}
-              problem={shown?.inputs[input.name]}
-              onChange={setValue}
-            />
+            fields
           )
-        })
-        return block.group && blocks.length > 1 ? (
-          <InputGroup key={block.group.name} group={block.group}>
-            {fields}
-          </InputGroup>
-        ) : (
-          fields
-        )
-      })}
+        })}
+      </fieldset>
+      {installed ? null : objectEditor(openObjects)}
     </form>
   )
+}
+
+function useDeployInputs(project: string, template: AppTemplate, installed?: DeployedTemplate) {
+  const domains = useQuery(clusterQuery).data?.domains ?? {}
+  const [values, setValues] = useState(() => firstValues(template, installed))
+  const [fresh, setFresh] = useState<NewSecrets>(() => (installed ? {} : startSecrets(template)))
+  const [typedHost, setTypedHost] = useState(() => installed?.domain ?? undefined)
+  const [tried, setTried] = useState(false)
+  const secrets = useProjectSecrets(project, template)
+  const host = typedHost ?? suggestedHost(template.id, project, domains.suffixes?.[0])
+  const problems = deployProblems(
+    template,
+    values,
+    host,
+    domains.clusterIssuer,
+    fresh,
+    secrets.map((s) => s.name),
+  )
+  const shown = tried ? problems : undefined
+  return {
+    values,
+    setValues,
+    fresh,
+    setFresh,
+    host,
+    setTypedHost,
+    secrets,
+    problems,
+    shown,
+    setTried,
+    domains,
+  }
+}
+
+function withObjectEdits(changes: zeabur.Change[], edits: Record<string, string>) {
+  if (!Object.keys(edits).length) return changes
+  return changes.map((change) => (change.op === "template" ? { ...change, edits } : change))
+}
+
+function useObjectEditor(project: string) {
+  const t = useT()
+  const [edits, setEdits] = useState<Record<string, string>>({})
+  const preview = useMutation({
+    mutationFn: (change: zeabur.TemplateChange) => zeabur.previewTemplate(project, change),
+    retry: false,
+  })
+  const editing = preview.isPending || !!preview.data
+  const objectEditor = (openObjects: () => void) =>
+    preview.data ? (
+      <>
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          onClick={() => {
+            preview.reset()
+            setEdits({})
+          }}
+        >
+          {t("add.resetObjects")}
+        </Button>
+        <Suspense>
+          <TemplateObjects
+            objects={preview.data.objects}
+            edits={edits}
+            onEdit={(key, text) =>
+              setEdits((previous) => updateEdit(previous, key, text, preview.data?.objects[key]))
+            }
+          />
+        </Suspense>
+      </>
+    ) : (
+      <>
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          disabled={preview.isPending}
+          onClick={openObjects}
+        >
+          {t("add.editObjects")}
+        </Button>
+        {preview.isError && <Problem error={preview.error} />}
+      </>
+    )
+  return { edits, editing, preview, objectEditor }
+}
+
+function updateEdit(
+  previous: Record<string, string>,
+  key: string,
+  text: string,
+  original: string | undefined,
+) {
+  const next = { ...previous }
+  if (text === original) delete next[key]
+  else next[key] = text
+  return next
 }
 
 const formTitle = (t: Translate, template: AppTemplate, installed?: DeployedTemplate) =>

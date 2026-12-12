@@ -45,6 +45,8 @@ Some templates call a service you already pay for, such as Hermes Agent with an 
 
 If the template has a name field, select **Deploy another copy** and enter a unique name to install it again in the same project.
 
+Before reviewing a new deployment, choose **Edit rendered objects** to adjust resources, placement or storage. For WordPress, set `storageClassName` on both the `wordpress-data` claim and the `mariadb` database. To edit another field, choose **Edit as YAML**. Returning to the inputs discards object edits.
+
 ![Miniflux deployment form with a public domain field and a note that passwords are stored in the miniflux-secrets secret](../images/shots/template-form.avif)
 
 </Step>
