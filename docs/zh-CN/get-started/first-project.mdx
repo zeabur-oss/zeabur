@@ -38,13 +38,13 @@ Zeabur 开源版检测到 `nginx-unprivileged` 以用户 101 运行，会自动�
 
 ## 检查变更，再应用
 
-点击**检查变更**，Zeabur 开源版会列出要创建的三个对象：
+点击**检查变更**，确认副本数和域名。应用后会创建三个对象：
 
 - `web` Deployment，运行刚才的镜像，1 个副本
 - `web` Service，将 `8080` 转发到容器
 - `web` Ingress，将你的域名指向 `web` Service
 
-![部署 web 前的确认页面，列出要创建的 Deployment、Service 和 Ingress](../images/shots/image-review.avif)
+![部署 web 的确认页面显示将启动一个副本，并启用公开域名](../images/shots/image-review.avif)
 
 此时集群中还没有创建任何新对象。如果发现域名填错了，返回表单修改。确认无误后再点击**创建**，Zeabur 开源版会打开服务页面。
 
@@ -56,9 +56,9 @@ Zeabur 开源版检测到 `nginx-unprivileged` 以用户 101 运行，会自动�
 
 返回**日志**，可以看到刚才打开网页时留下的访问记录。
 
-服务的**概览**页面如下，顶部标签页可切换到**日志**、**网络**、**环境变量**和**设置**：
+下图以另一个服务 `talker` 的**概览**为例，顶部标签页可切换到**日志**、**网络**、**环境变量**和**设置**：
 
-![web 服务的概览页，显示副本、镜像和标签页](../images/shots/service-overview.avif)
+![以 talker 为例，服务概览显示一个副本已就绪，私有地址可连接](../images/shots/service-connectivity.avif)
 
 ## 确认结果
 

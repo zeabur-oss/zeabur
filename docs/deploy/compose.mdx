@@ -98,7 +98,7 @@ Return to the project and confirm that all expected services appear. Open each s
 
 Check the application's **Variables** to see where its connections point after import, then perform a database read and write or a file upload. Once the web page loads, also confirm that it's reading the migrated data.
 
-![Project page listing the imported services](../images/shots/project-services.avif)
+![The shop project lists each service’s status and replica count](../images/shots/project-services.avif)
 
 When checking with kubectl, regular service objects have the label `app.kubernetes.io/name: <service-name>`. For operator-managed databases, the database objects and secrets Zeabur OSS creates have the label `zeabur.com/database: <name>`. In the example below, `db` was replaced with PostgreSQL:
 
