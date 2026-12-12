@@ -18,10 +18,7 @@ mod tests {
                 groups: vec![],
                 ..Identity::default()
             },
-            facts: zeabur_kube::ClusterFacts {
-                version: "v1.36.5+k3s1".to_owned(),
-                ..zeabur_kube::ClusterFacts::default()
-            },
+            version: "v1.36.5+k3s1".to_owned(),
             ..State::default()
         })
     }

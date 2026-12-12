@@ -1343,7 +1343,7 @@ mod tests {
             else {
                 continue;
             };
-            let mut facts = zeabur_kube::ClusterFacts::default();
+            let mut facts = zeabur_catalog_engine::facts::ClusterFacts::default();
             for release in charts {
                 let chart = release.chart.rsplit('/').next().unwrap_or(&release.chart);
                 let version = &release.version;
@@ -1355,7 +1355,7 @@ mod tests {
                     )]),
                 ));
             }
-            let found = crate::detect(&components, &facts);
+            let found = crate::detect(&snapshot(), &components, &facts);
             assert!(
                 found
                     .iter()

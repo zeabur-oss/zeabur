@@ -75,7 +75,7 @@ pub struct Input<'a> {
     /// What the API read or checked for the request's changes.
     pub reads: Reads<'a>,
     /// What the API knows of the cluster.
-    pub cluster: ClusterFacts<'a>,
+    pub cluster: ClusterInputs<'a>,
     /// Zeabur's settings a plan writes into objects.
     pub settings: PlanSettings<'a>,
 }
@@ -142,7 +142,7 @@ impl Default for Reads<'_> {
 
 /// What the API knows of the cluster.
 #[derive(Debug, Clone, Copy)]
-pub struct ClusterFacts<'a> {
+pub struct ClusterInputs<'a> {
     /// The Gateways with listeners that accept an `HTTPRoute` from the project's namespace;
     /// `None` when they could not be read.
     pub gateways: Option<&'a [Attachable]>,
@@ -161,7 +161,7 @@ pub struct ClusterFacts<'a> {
     pub node_capacity: Option<NodeCapacity>,
 }
 
-impl Default for ClusterFacts<'_> {
+impl Default for ClusterInputs<'_> {
     /// No Gateways or `StorageClasses`, no served kinds, and nothing else known.
     fn default() -> Self {
         Self {
@@ -208,7 +208,7 @@ impl<'a> Input<'a> {
             http_routes: &[],
             now,
             reads: Reads::default(),
-            cluster: ClusterFacts::default(),
+            cluster: ClusterInputs::default(),
             settings: PlanSettings::default(),
         }
     }

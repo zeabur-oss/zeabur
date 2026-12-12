@@ -769,7 +769,7 @@ mod tests {
     use zeabur_kube::k8s_openapi::api::core::v1::Namespace;
     use zeabur_kube::k8s_openapi::jiff::Timestamp;
     use zeabur_kube::memory::{MemoryCluster, State};
-    use zeabur_kube::{DynamicObject, Identity, ServedResource, Unreadable};
+    use zeabur_kube::{DynamicObject, Identity, ServedResource};
 
     use super::*;
 
@@ -841,10 +841,7 @@ mod tests {
                 "audiences": ["kubernetes"],
                 "secretHash": format!("sha256:{}", "0".repeat(64)),
             }))],
-            facts: zeabur_kube::ClusterFacts {
-                version: version.to_owned(),
-                ..zeabur_kube::ClusterFacts::default()
-            },
+            version: version.to_owned(),
             ..State::default()
         })
     }
@@ -871,10 +868,15 @@ mod tests {
 
     fn refuse_capabilities(cluster: &MemoryCluster) {
         cluster.update(|s| {
-            s.facts.unreadable.push(Unreadable {
-                resource: "customresourcedefinitions.apiextensions.k8s.io".to_owned(),
-                status: zeabur_core::problem::Status::new(403, "Forbidden", "forbidden"),
-            });
+            s.served.push(ServedResource::readable(
+                "apiextensions.k8s.io",
+                "v1",
+                "customresourcedefinitions",
+                "CustomResourceDefinition",
+                false,
+            ));
+            s.forbidden_resources
+                .insert("customresourcedefinitions.apiextensions.k8s.io".to_owned());
         });
     }
 
@@ -1036,7 +1038,9 @@ mod tests {
         assert_eq!(components.status, Status::Skipped);
         assert_eq!(
             components.findings,
-            ["skipped: needs list customresourcedefinitions.apiextensions.k8s.io"]
+            [
+                "skipped: needs get customresourcedefinitions.apiextensions.k8s.io/helmchartconfigs.helm.cattle.io"
+            ]
         );
         let client = check(&report, "zeabur-identity-client");
         assert_eq!(client.status, Status::Skipped);
