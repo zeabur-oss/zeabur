@@ -228,13 +228,17 @@ function StepTitle({ step, finished }: { step: BuildStep; finished: boolean }) {
     >
       <PhaseIcon state={stepState(step, finished)} className="size-3.5" />
       <span
-        className={cn("truncate text-sm", failed ? "text-fail-strong" : "text-main")}
+        className={cn("min-w-0 text-sm wrap-anywhere", failed ? "text-fail-strong" : "text-main")}
         title={step.name}
       >
         {label.title}
       </span>
       {label.detail ? (
-        <span className="hidden truncate font-mono text-tertiary sm:inline" translate="no">
+        <span
+          className="hidden min-w-0 flex-1 truncate font-mono text-tertiary sm:block"
+          title={label.detail}
+          translate="no"
+        >
           {label.detail}
         </span>
       ) : null}
