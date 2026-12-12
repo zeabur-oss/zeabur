@@ -395,6 +395,29 @@ pub(crate) struct DeployedTemplate {
     pub inputs: BTreeMap<String, String>,
 }
 
+pub(crate) mod removals;
+
+#[expect(
+    clippy::disallowed_types,
+    clippy::disallowed_methods,
+    reason = "compare protected paths in arbitrary rendered objects"
+)]
+fn same_identity(object: &Value, edited: &Value) -> bool {
+    [
+        "/apiVersion",
+        "/metadata/annotations/templates.zeabur.com~1removed-fields",
+        "/kind",
+        "/metadata/name",
+        "/metadata/namespace",
+        "/metadata/labels/templates.zeabur.com~1template",
+        "/metadata/labels/app.kubernetes.io~1instance",
+        "/metadata/annotations/templates.zeabur.com~1inputs",
+        "/metadata/annotations/templates.zeabur.com~1revision",
+    ]
+    .iter()
+    .all(|path| object.pointer(path) == edited.pointer(path))
+}
+
 #[expect(
     clippy::disallowed_types,
     clippy::disallowed_methods,
@@ -417,21 +440,9 @@ fn edit(
                     Problem::new(Kind::Invalid, format!("{key}: {message}")),
                 )
             };
-            let edited: Value =
+            let mut edited: Value =
                 serde_saphyr::from_str(&yaml).map_err(|e| invalid(e.to_string()))?;
-            if [
-                "/apiVersion",
-                "/kind",
-                "/metadata/name",
-                "/metadata/namespace",
-                "/metadata/labels/templates.zeabur.com~1template",
-                "/metadata/labels/app.kubernetes.io~1instance",
-                "/metadata/annotations/templates.zeabur.com~1inputs",
-                "/metadata/annotations/templates.zeabur.com~1revision",
-            ]
-            .iter()
-            .any(|path| object.pointer(path) != edited.pointer(path))
-            {
+            if !same_identity(object, &edited) {
                 return Err(invalid(
                     "Keep the object's identity and template metadata.".to_owned(),
                 ));
@@ -450,8 +461,9 @@ fn edit(
                     .ok_or_else(|| invalid("Expected metadata.".to_owned()))?;
                 metadata.insert("name".to_owned(), edited["metadata"]["name"].clone());
                 metadata.insert("namespace".to_owned(), Value::String(namespace.to_owned()));
-                ownership.insert(key, fields);
+                ownership.insert(key.clone(), fields);
             }
+            removals::record(object, &mut edited).map_err(|e| invalid(e.to_string()))?;
             *object = edited;
         }
     }

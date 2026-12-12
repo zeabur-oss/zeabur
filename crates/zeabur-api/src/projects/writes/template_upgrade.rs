@@ -143,6 +143,14 @@ async fn plan_object(
     mut body: Value,
     fills: Vec<Fill>,
 ) -> Result<PlannedObject, ApiError> {
+    if let Some(saved) = found
+        .as_ref()
+        .and_then(|object| object.metadata.annotations.as_ref())
+        .and_then(|annotations| annotations.get(templates::removals::ANNOTATION))
+    {
+        templates::removals::replay(&mut body, saved)
+            .map_err(|message| ApiError::from(Problem::new(Kind::Invalid, message)))?;
+    }
     let conflicts = if found.is_some() {
         let object: DynamicObject =
             serde_json::from_value(body.clone()).map_err(|e| internal(&e))?;

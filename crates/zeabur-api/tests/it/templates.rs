@@ -1028,6 +1028,48 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn upgrades_do_not_restore_removed_template_defaults() {
+        let cluster = cluster();
+        serve_cloudnative_pg(&cluster);
+        let app = TestApi::new(&cluster).with_settings(settings()).router();
+        let mut request = miniflux();
+        let (status, preview) = send(
+            &app,
+            "POST",
+            "/api/v1/projects/shop/templates/preview",
+            Some(&request["changes"][0]),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{preview}");
+        let key = "apps/v1/Deployment/miniflux";
+        let mut object: Value =
+            serde_saphyr::from_str(preview["objects"][key].as_str().unwrap()).unwrap();
+        assert!(
+            object["spec"]
+                .as_object_mut()
+                .unwrap()
+                .remove("replicas")
+                .is_some()
+        );
+        request["changes"][0]["edits"][key] = json!(serde_saphyr::to_string(&object).unwrap());
+        plan_and_apply(&app, &request).await;
+        for _ in 0..2 {
+            let planned = plan_and_apply(&app, &upgrade(&[])).await;
+            let deployment = planned["objects"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|o| o["target"]["kind"] == "Deployment")
+                .unwrap();
+            let body = &deployment["write"]["body"];
+            assert!(body["spec"].get("replicas").is_none(), "{body}");
+            assert!(
+                body["metadata"]["annotations"]["templates.zeabur.com/removed-fields"].is_string()
+            );
+        }
+    }
+
+    #[tokio::test]
     async fn edited_template_keeps_the_persons_fields_and_checks_identity() {
         let cluster = cluster();
         serve_cloudnative_pg(&cluster);
