@@ -418,6 +418,83 @@ fn same_identity(object: &Value, edited: &Value) -> bool {
     .all(|path| object.pointer(path) == edited.pointer(path))
 }
 
+/// Accept [JSON Patch] documents alongside full YAML. Only the rendered object is
+/// available to the patch. Never open a path, resolve a URL or execute a plugin.
+///
+/// [JSON Patch]: https://www.rfc-editor.org/rfc/rfc6902
+#[expect(
+    clippy::disallowed_types,
+    clippy::disallowed_methods,
+    reason = "rendered object and JSON Patch values"
+)]
+fn compose(base: &Value, input: Value) -> Result<(Value, Value), String> {
+    if !input.is_array() {
+        return Ok((base.clone(), input));
+    }
+    let operations = json_patch::Patch::deserialize(&input)
+        .map_err(|_error| "Invalid JSON Patch.".to_owned())?;
+    let mut edited = base.clone();
+    let mut comparison = base.clone();
+    let mut guards = BTreeMap::new();
+    if operations.0.len() > 1024 {
+        return Err("Split this patch into fewer than 1025 operations.".to_owned());
+    }
+    for (index, operation) in operations.0.iter().enumerate() {
+        use json_patch::PatchOperation;
+        let path = operation.path().as_str();
+        if path.is_empty() || path.matches('/').count() > 128 {
+            return Err("Choose a field within the rendered object.".to_owned());
+        }
+        // A numeric position is not an identity. Require a successful test of
+        // the name on the same item and verify it again after preceding edits.
+        if !matches!(operation, PatchOperation::Test(_)) {
+            for (offset, _) in path.match_indices('/') {
+                let (parent, rest) = path.split_at(offset);
+                if edited.pointer(parent).is_some_and(Value::is_array) {
+                    let Some((position, _)) = rest.trim_start_matches('/').split_once('/') else {
+                        return Err(
+                            "Replace the list as a whole to change its membership.".to_owned()
+                        );
+                    };
+                    let name = format!("{parent}/{position}/name");
+                    if !guards
+                        .get(&name)
+                        .is_some_and(|expected| edited.pointer(&name) == Some(expected))
+                    {
+                        return Err("Test the name before editing an item by index.".to_owned());
+                    }
+                }
+            }
+        }
+        match operation {
+            PatchOperation::Test(test) => {
+                if test.value.is_string() && path.ends_with("/name") {
+                    guards.insert(path.to_owned(), test.value.clone());
+                }
+            }
+            PatchOperation::Add(_) | PatchOperation::Remove(_) => {}
+            PatchOperation::Replace(replace) => {
+                // Explicitly replacing a scalar with the current value pins that
+                // value. Retain the real base for identity and removal checks.
+                let path = replace.path.as_str();
+                if let Some(previous) = comparison.pointer_mut(path)
+                    && !previous.is_object()
+                    && !previous.is_array()
+                    && *previous == replace.value
+                {
+                    *previous = Value::Null;
+                }
+            }
+            PatchOperation::Move(_) | PatchOperation::Copy(_) => {
+                return Err("Use add, replace, remove or test in template patches.".to_owned());
+            }
+        }
+        json_patch::patch(&mut edited, std::slice::from_ref(operation))
+            .map_err(|_error| format!("Template patch operation {} failed.", index + 1))?;
+    }
+    Ok((comparison, edited))
+}
+
 #[expect(
     clippy::disallowed_types,
     clippy::disallowed_methods,
@@ -440,14 +517,14 @@ fn edit(
                     Problem::new(Kind::Invalid, format!("{key}: {message}")),
                 )
             };
-            let mut edited: Value =
-                serde_saphyr::from_str(&yaml).map_err(|e| invalid(e.to_string()))?;
+            let input: Value = serde_saphyr::from_str(&yaml).map_err(|e| invalid(e.to_string()))?;
+            let (comparison, mut edited) = compose(object, input).map_err(invalid)?;
             if !same_identity(object, &edited) {
                 return Err(invalid(
                     "Keep the object's identity and template metadata.".to_owned(),
                 ));
             }
-            if let Some(mut fields) = changed(object, &edited) {
+            if let Some(mut fields) = changed(&comparison, &edited) {
                 let root = fields
                     .as_object_mut()
                     .ok_or_else(|| invalid("Expected an object.".to_owned()))?;
@@ -834,6 +911,28 @@ mod tests {
                 "storage":{"size":"2Gi"}
             }})
         );
+    }
+
+    #[test]
+    fn explicit_replace_pins_the_same_scalar_and_test_blocks_a_renamed_container() {
+        let base = json!({"spec":{"containers":[{"name":"app","cpu":"1","memory":"1Gi"}]}});
+        let patch = json!([
+            {"op":"test","path":"/spec/containers/0/name","value":"app"},
+            {"op":"replace","path":"/spec/containers/0/cpu","value":"1"}
+        ]);
+        let (comparison, edited) = compose(&base, patch.clone()).unwrap();
+        assert_eq!(edited, base);
+        assert!(changed(&comparison, &edited).is_some());
+        assert!(
+            compose(
+                &base,
+                json!([{"op":"replace","path":"/spec/containers/0/cpu","value":"2"}])
+            )
+            .is_err()
+        );
+        let mut renamed = base;
+        renamed["spec"]["containers"][0]["name"] = json!("web");
+        assert!(compose(&renamed, patch).is_err());
     }
 
     fn fixture() -> Catalog {

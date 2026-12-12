@@ -23468,7 +23468,7 @@ components:
           description: The domain, for a template that routes one.
         edits:
           type: object
-          description: Edited YAML by apiVersion/kind/name from the rendered preview.
+          description: Edited YAML or JSON Patch by apiVersion/kind/name from the rendered preview.
           additionalProperties:
             type: string
           propertyNames:

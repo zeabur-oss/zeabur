@@ -1,13 +1,15 @@
 import { isMap, isSeq, isScalar, parseDocument } from "yaml"
 import type { Translate } from "@/i18n"
+import { operations, applyOperations } from "./template-patch"
 import { editableFields } from "./template-objects"
 
 type Objects = Record<string, string>
 type Doc = ReturnType<typeof parseDocument>
 export type Target = { label?: string; title: string; keys: string[]; yaml?: boolean }
-export type Overrides = Record<string, { base: string; text: string }>
+export type Overrides = Record<string, { base: string; text: string; pins?: string[] }>
 export type Rendered = {
   objects: Objects
+  patches: Objects
   edits: Objects
   conflicts: string[]
   notes: Record<string, string[]>
@@ -82,6 +84,11 @@ export function yamlProblem(base: string, text: string, t: Translate) {
   const original = parseDocument(base)
   if (protectedPaths.some((path) => original.getIn(path) !== doc.getIn(path)))
     return t("add.identityError")
+  try {
+    operations(base, text)
+  } catch {
+    return t("add.patchError")
+  }
   return undefined
 }
 
@@ -162,18 +169,41 @@ function summary(t: Translate, key: string, base: string, text: string) {
 
 export function renderDraft(objects: Objects, overrides: Overrides, t: Translate): Rendered {
   const edits: Objects = {},
+    patches: Objects = {},
     notes: Record<string, string[]> = {},
     conflicts: string[] = []
-  for (const [key, { base, text }] of Object.entries(overrides)) {
+  for (const [key, { base, text, pins }] of Object.entries(overrides)) {
     const original = objects[key]
-    const merged = rebaseObject(base, text, original)
+    let merged = rebaseObject(base, text, original)
     if (merged === undefined) {
       conflicts.push(key)
       continue
     }
-    if (merged === original) continue
+    // Revalidate explicit pins, including their enclosing container names,
+    // before accepting a refreshed preview. Never pin a different array item.
+    if (pins?.length && base !== original) {
+      try {
+        const pinned = operations(text, text, pins)
+        if (pinned.filter((op) => op.op === "replace").length !== pins.length)
+          throw new Error("pin")
+        merged = applyOperations(merged, JSON.stringify(pinned)).text
+      } catch {
+        conflicts.push(key)
+        continue
+      }
+    }
+    const patch = operations(original, merged, pins)
+    if (!patch.length) continue
+    patches[key] = JSON.stringify(patch)
     edits[key] = merged
     notes[key] = summary(t, key, original, merged)
   }
-  return { objects, edits, notes, conflicts, services: serviceTargets({ ...objects, ...edits }) }
+  return {
+    objects,
+    edits,
+    patches,
+    notes,
+    conflicts,
+    services: serviceTargets({ ...objects, ...edits }),
+  }
 }

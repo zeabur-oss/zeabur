@@ -455,7 +455,7 @@ function DeployForm({
     planner.plan({
       title: formTitle(t, template, installed),
       notes: Object.values(state.draft?.notes ?? {}).flat(),
-      changes: withObjectEdits(request.changes, state.draft?.edits ?? {}),
+      changes: withObjectEdits(request.changes, state.draft?.patches ?? {}),
     })
   }
 

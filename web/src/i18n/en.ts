@@ -3063,6 +3063,18 @@ export const en = {
   "add.noSecrets":
     "Your role can't create secrets in this project: variables go in the Deployment, and private registries aren't offered.",
   "add.noVolume": "Your role can't add volumes in this project.",
+  "add.fullYaml": "Full YAML",
+  "add.patchHint":
+    "Edit the generated operations in order. Keep name tests before list edits. Remove an override to use the template default.",
+  "add.patchError": "Check the patch paths, operation order and tests.",
+  "add.pinValue": "Pin current value",
+  "add.followTemplate": "Restore template default",
+  "add.exportKustomize": "Export Kustomize project",
+  "add.exportSecret": "Export is unavailable because the template contains a Secret.",
+  "add.exportNotice":
+    "Includes inputs and edited manifests, which may contain sensitive data. Generated Secrets are excluded. Run kubectl kustomize overlay after extracting.",
+  "add.exportZip": "Download ZIP",
+  "add.exportFailed": "Could not export this project.",
   "add.editYaml": "Edit as YAML",
   "add.planImage": (name: string) => `Deploy ${name}`,
   "add.viewer": (project: string) =>

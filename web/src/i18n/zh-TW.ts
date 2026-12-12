@@ -2803,6 +2803,17 @@ export const zhTW: Messages = {
   "add.noSecrets":
     "你的角色不能在此專案建立機密變數，所以環境變數會直接寫在 Deployment，也無法使用私有 registry。",
   "add.noVolume": "你的角色不能在此專案新增磁碟區。",
+  "add.fullYaml": "完整 YAML",
+  "add.patchHint": "依序編輯變更。修改清單前請保留名稱檢查。移除覆寫可還原範本預設值。",
+  "add.patchError": "請檢查修補路徑、操作順序與 test 條件。",
+  "add.pinValue": "固定目前值",
+  "add.followTemplate": "還原範本預設值",
+  "add.exportKustomize": "匯出 Kustomize 專案",
+  "add.exportSecret": "範本包含 Secret，無法匯出。",
+  "add.exportNotice":
+    "包含輸入值與編輯後的設定，可能含有敏感資料。另行產生的 Secret 不會匯出。解壓縮後執行 kubectl kustomize overlay。",
+  "add.exportZip": "下載 ZIP",
+  "add.exportFailed": "無法匯出此專案。",
   "add.editYaml": "以 YAML 編輯",
   "add.planImage": (name) => `部署 ${name}`,
   "add.viewer": (project) => `你在 ${project} 只能檢視，不能新增服務。需要開發者或管理員角色。`,

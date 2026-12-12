@@ -51,6 +51,10 @@ For a new deployment, enter the required values and choose **Review changes** to
 
 Choose **Edit as YAML** in the service settings or expand **All objects** to edit another object. Keep the object's identity and template metadata. If another input changes the same field, compare your previous YAML with the new preview and resolve the conflict before reviewing.
 
+Switch from **Full YAML** to **JSON Patch** to inspect or edit the generated operations. Keep the name test before an edit to a named list item. Use **Pin current value** to keep a setting even when it matches the preview, or **Restore template default** to follow the template again.
+
+Expand **Export Kustomize project** to download the rendered base and its patches. Extract the ZIP and run `kubectl kustomize overlay` to inspect the result. The archive can contain sensitive inputs. Export is unavailable for manifests of kind Secret. Secrets generated separately during deployment are absent from the archive.
+
 ![Miniflux deployment form with a public domain field and a note that passwords are stored in the miniflux-secrets secret](../images/shots/template-form.avif)
 
 </Step>

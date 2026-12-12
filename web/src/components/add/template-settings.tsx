@@ -167,6 +167,7 @@ export function ObjectSettings({
       {draft && <Conflicts draft={draft} state={state} page={page} />}
       {state.pending ? <Loading /> : <Services draft={draft} page={page} template={template} />}
       <AllObjects draft={draft} page={page} state={state} />
+      {draft && !state.blocked && <ExportOverlay draft={draft} />}
     </section>
   )
 }
@@ -331,4 +332,38 @@ function Conflicts({ draft, page, state }: { draft: Rendered } & Props) {
       </section>
     )
   })
+}
+
+function ExportOverlay({ draft }: { draft: Rendered }) {
+  const t = useT()
+  const [failed, setFailed] = useState(false)
+  if (Object.keys(draft.objects).some((k) => k.split("/").at(-2) === "Secret"))
+    return <p className="type-meta text-secondary">{t("add.exportSecret")}</p>
+  return (
+    <details>
+      <summary className="cursor-pointer text-sm">{t("add.exportKustomize")}</summary>
+      <p className="type-meta text-secondary my-2">{t("add.exportNotice")}</p>
+      <Button
+        type="button"
+        size="sm"
+        variant="outline"
+        onClick={async () => {
+          try {
+            const { downloadOverlay } = await import("@/model/template-export")
+            downloadOverlay(draft)
+            setFailed(false)
+          } catch {
+            setFailed(true)
+          }
+        }}
+      >
+        {t("add.exportZip")}
+      </Button>
+      {failed && (
+        <p role="alert" className="text-fail-strong">
+          {t("add.exportFailed")}
+        </p>
+      )}
+    </details>
+  )
 }

@@ -1070,6 +1070,29 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn template_json_patch_is_checked_before_writes() {
+        let cluster = cluster();
+        serve_cloudnative_pg(&cluster);
+        let app = TestApi::new(&cluster).with_settings(settings()).router();
+        let mut request = miniflux();
+        let key = "apps/v1/Deployment/miniflux";
+        for patch in [
+            json!([{"op":"replace","path":"/metadata/name","value":"another"}]),
+            json!([{"op":"test","path":"/metadata/name","value":"another"}]),
+            json!([{"op":"remove","path":"/spec/absent"}]),
+        ] {
+            request["changes"][0]["edits"][key] = json!(patch.to_string());
+            let (status, _) =
+                send(&app, "POST", "/api/v1/projects/shop/plan", Some(&request)).await;
+            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+        }
+        request["changes"][0]["edits"][key] =
+            json!(r#"[{"op":"replace","path":"/spec/replicas","value":3}]"#);
+        plan_and_apply(&app, &request).await;
+        assert_eq!(replicas(&cluster).await, json!(3));
+    }
+
+    #[tokio::test]
     async fn edited_template_keeps_the_persons_fields_and_checks_identity() {
         let cluster = cluster();
         serve_cloudnative_pg(&cluster);

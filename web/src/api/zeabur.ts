@@ -810,7 +810,7 @@ export type ErrorPageHtml = {
 }
 
 /**
- * Edited YAML by apiVersion/kind/name from the rendered preview.
+ * Edited YAML or JSON Patch by apiVersion/kind/name from the rendered preview.
  */
 export type TemplateChangeEdits = { [key: string]: string }
 
@@ -828,7 +828,7 @@ export type TemplateChange = {
    * @nullable
    */
   domain?: string | null
-  /** Edited YAML by apiVersion/kind/name from the rendered preview. */
+  /** Edited YAML or JSON Patch by apiVersion/kind/name from the rendered preview. */
   edits?: TemplateChangeEdits
   /** The values of the inputs that are not generated, by name. */
   inputs?: TemplateChangeInputs

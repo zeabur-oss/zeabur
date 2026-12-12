@@ -1,6 +1,8 @@
 import CaretRightIcon from "~icons/ph/caret-right"
 import { lazy, Suspense, useState, type ReactNode } from "react"
-import { parseDocument } from "yaml"
+import { applyOperations, operations, fieldPointer } from "@/model/template-patch"
+import { parseDocument, stringify } from "yaml"
+import { Segmented } from "@/components/bits"
 import { AmountInput } from "@/components/amount-input"
 import { FormField } from "@/components/form-field"
 import { classesRefused, StorageClassField, useStorage } from "@/components/storage-class"
@@ -35,7 +37,15 @@ function sectionFor(field: Field) {
   return "compute"
 }
 
-function editor(t: Translate, key: string, original: string, text: string, onEdit: Change) {
+function editor(
+  t: Translate,
+  key: string,
+  original: string,
+  text: string,
+  onEdit: Change,
+  pins: string[],
+  pin: (path: string, keep: boolean) => void,
+) {
   const doc = parseDocument(text)
   const fields = editableFields(doc)
   const name = key.split("/").at(-1) ?? key
@@ -52,7 +62,20 @@ function editor(t: Translate, key: string, original: string, text: string, onEdi
     else doc.setIn(field.path, fieldValue(field, next))
     change(String(doc))
   }
-  return { key, name, title, doc, fields, write, change, text, original }
+  return {
+    key,
+    name,
+    title,
+    doc,
+    fields,
+    write,
+    change,
+    text,
+    original,
+    baseDoc: parseDocument(original),
+    pins,
+    pin,
+  }
 }
 type Editor = ReturnType<typeof editor>
 
@@ -73,23 +96,17 @@ type Props = {
 
 export function TemplateObjects({ project, target, draft, overrides, id, onDone }: Props) {
   const t = useT()
-  const [texts, setTexts] = useState(() =>
-    Object.fromEntries(target.keys.map((key) => [key, draft.edits[key] ?? draft.objects[key]])),
+  const { raw, setRaw, change, pins, setPins, patch, setPatch, entry, texts } = useEditors(
+    t,
+    target,
+    draft,
+    overrides,
   )
-  const [raw, setRaw] = useState(target.yaml ? target.keys[0] : undefined)
-  const change: Change = (key, text) => setTexts((previous) => ({ ...previous, [key]: text }))
-  const active = raw ? editor(t, raw, draft.objects[raw], texts[raw], change) : undefined
-  const problem = active ? yamlProblem(active.original, active.text, t) : undefined
+  const active = raw ? entry(raw) : undefined
+  const { composed, problem } = checkEditor(active, patch, t)
   const submit = () => {
     if (problem) return
-    const next = { ...overrides }
-    for (const [key, text] of Object.entries(texts)) {
-      const base = draft.objects[key]
-      if (text === base && draft.conflicts.includes(key)) continue
-      if (text === base) delete next[key]
-      else next[key] = { base, text }
-    }
-    onDone(next)
+    onDone(saveChanges({ overrides, draft, texts, pins, raw, composed }))
   }
   return (
     <form
@@ -110,7 +127,19 @@ export function TemplateObjects({ project, target, draft, overrides, id, onDone 
               </pre>
             </details>
           )}
-          {!target.yaml && (
+          <PatchMode
+            active={active}
+            patch={patch}
+            setPatch={setPatch}
+            problem={problem}
+            onYaml={() => {
+              if (!composed) return
+              change(active.key, composed.text)
+              setPins({ ...pins, [active.key]: composed.pins })
+              setPatch(undefined)
+            }}
+          />
+          {!target.yaml && patch === undefined && (
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="type-meta break-all" translate="no">
                 {active.key}
@@ -126,26 +155,10 @@ export function TemplateObjects({ project, target, draft, overrides, id, onDone 
               </Button>
             </div>
           )}
-          <Suspense fallback={<p>{t("common.loading")}</p>}>
-            <YamlEditor
-              size="field"
-              initial={active.text}
-              label={active.key}
-              onChange={active.change}
-            />
-          </Suspense>
-          {problem && (
-            <p className="break-words text-fail-strong" role="alert">
-              {problem}
-            </p>
-          )}
+          <ObjectSource active={active} patch={patch} setPatch={setPatch} problem={problem} />
         </>
       ) : (
-        <ServiceFields
-          project={project}
-          entries={target.keys.map((key) => editor(t, key, draft.objects[key], texts[key], change))}
-          open={setRaw}
-        />
+        <ServiceFields project={project} entries={target.keys.map(entry)} open={setRaw} />
       )}
     </form>
   )
@@ -232,12 +245,15 @@ function ObjectActions({ entry, open }: { entry: Editor; open: (key: string) => 
       <Button type="button" size="sm" variant="ghost" onClick={() => open(entry.key)}>
         {t("add.editYaml")}
       </Button>
-      {entry.text !== entry.original && (
+      {(entry.text !== entry.original || entry.pins.length > 0) && (
         <Button
           type="button"
           size="sm"
           variant="ghost"
-          onClick={() => entry.change(entry.original)}
+          onClick={() => {
+            entry.change(entry.original)
+            for (const path of entry.pins) entry.pin(path, false)
+          }}
         >
           {t("add.resetObject")}
         </Button>
@@ -317,23 +333,46 @@ function ObjectField({ entry, field }: { entry: Editor; field: Field }) {
   const value = current == null ? "" : String(current)
   if (kind === "storage") return null
   return (
-    <FormField label={(prefix ?? "") + fieldLabel(t, field)}>
-      {kind === "replicas" ? (
-        <Input
-          size="sm"
-          type="number"
-          min={0}
-          value={value}
-          onChange={(e) => write(e.target.value)}
-        />
-      ) : (
-        <AmountInput
-          value={value}
-          dimension={kind.startsWith("cpu") ? "cpu" : "bytes"}
-          onChange={write}
-        />
-      )}
-    </FormField>
+    <div className="flex flex-col gap-1">
+      <FormField label={(prefix ?? "") + fieldLabel(t, field)}>
+        {kind === "replicas" ? (
+          <Input
+            size="sm"
+            type="number"
+            min={0}
+            value={value}
+            onChange={(e) => write(e.target.value)}
+          />
+        ) : (
+          <AmountInput
+            value={value}
+            dimension={kind.startsWith("cpu") ? "cpu" : "bytes"}
+            onChange={write}
+          />
+        )}
+      </FormField>
+      <PinSetting entry={entry} field={field} />
+    </div>
+  )
+}
+function PinSetting({ entry, field }: { entry: Editor; field: Field }) {
+  const t = useT()
+  const current = entry.doc.getIn(field.path)
+  const path = fieldPointer(field.path)
+  const original = entry.baseDoc.getIn(field.path)
+  const fixed = entry.pins.includes(path) || current !== original
+  if (!fixed && current == null) return null
+  return (
+    <button
+      type="button"
+      className="type-meta self-start text-secondary hover:underline"
+      onClick={() => {
+        entry.pin(path, !fixed)
+        if (fixed) entry.write(field, original == null ? "" : String(original))
+      }}
+    >
+      {fixed ? t("add.followTemplate") : t("add.pinValue")}
+    </button>
   )
 }
 function StructuredInput({ value, write }: { value: string; write: (s: string) => void }) {
@@ -355,5 +394,141 @@ function StructuredInput({ value, write }: { value: string; write: (s: string) =
         }
       }}
     />
+  )
+}
+
+function readPatch(base: string, text: string) {
+  try {
+    return applyOperations(base, text)
+  } catch {
+    return undefined
+  }
+}
+
+function PatchMode({
+  active,
+  patch,
+  setPatch,
+  problem,
+  onYaml,
+}: {
+  active: Editor
+  patch?: string
+  setPatch: (text?: string) => void
+  problem?: string
+  onYaml: () => void
+}) {
+  const t = useT()
+  return (
+    <>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <Segmented
+          label={active.key}
+          value={patch === undefined ? "yaml" : "patch"}
+          options={[
+            { value: "yaml", label: t("add.fullYaml") },
+            { value: "patch", label: "JSON Patch" },
+          ]}
+          onChange={(value) => {
+            if (problem) return
+            if (value === "patch") {
+              setPatch(stringify(operations(active.original, active.text, active.pins)))
+            } else onYaml()
+          }}
+        />
+        {patch !== undefined && problem && (
+          <Button type="button" size="sm" variant="ghost" onClick={() => setPatch(undefined)}>
+            {t("edit.cancel")}
+          </Button>
+        )}
+      </div>
+      {patch !== undefined && <p className="type-meta text-secondary">{t("add.patchHint")}</p>}
+    </>
+  )
+}
+function checkEditor(active: Editor | undefined, patch: string | undefined, t: Translate) {
+  if (!active) return {}
+  const composed = patch === undefined ? undefined : readPatch(active.original, patch)
+  if (patch !== undefined && !composed) return { problem: t("add.patchError") }
+  return { composed, problem: yamlProblem(active.original, composed?.text ?? active.text, t) }
+}
+function saveChanges({
+  overrides,
+  draft,
+  texts,
+  pins,
+  raw,
+  composed,
+}: {
+  overrides: Overrides
+  draft: Rendered
+  texts: Record<string, string>
+  pins: Record<string, string[]>
+  raw?: string
+  composed?: ReturnType<typeof readPatch>
+}) {
+  const next = { ...overrides }
+  for (const [key, value] of Object.entries(texts)) {
+    const { text, pins: fixed } =
+      key === raw && composed ? composed : { text: value, pins: pins[key] }
+    const base = draft.objects[key]
+    if (text === base && draft.conflicts.includes(key)) continue
+    if (!operations(base, text, fixed).length) delete next[key]
+    else next[key] = { base, text, pins: fixed }
+  }
+
+  return next
+}
+
+function useEditors(t: Translate, target: Target, draft: Rendered, overrides: Overrides) {
+  const [texts, setTexts] = useState(() =>
+    Object.fromEntries(target.keys.map((key) => [key, draft.edits[key] ?? draft.objects[key]])),
+  )
+  const [raw, setRaw] = useState(target.yaml ? target.keys[0] : undefined)
+  const change: Change = (key, text) => setTexts((previous) => ({ ...previous, [key]: text }))
+  const [pins, setPins] = useState<Record<string, string[]>>(() =>
+    Object.fromEntries(target.keys.map((k) => [k, overrides[k]?.pins ?? []])),
+  )
+  const [patch, setPatch] = useState<string>()
+  const entry = (k: string) =>
+    editor(t, k, draft.objects[k], texts[k], change, pins[k], (path, keep) =>
+      setPins((prev) => ({
+        ...prev,
+        [k]: keep ? [...new Set([...prev[k], path])] : prev[k].filter((v) => v !== path),
+      })),
+    )
+
+  return { raw, setRaw, change, pins, setPins, patch, setPatch, entry, texts }
+}
+
+function ObjectSource({
+  active,
+  patch,
+  setPatch,
+  problem,
+}: {
+  active: Editor
+  patch?: string
+  setPatch: (text: string) => void
+  problem?: string
+}) {
+  const t = useT()
+  return (
+    <>
+      <Suspense fallback={<p>{t("common.loading")}</p>}>
+        <YamlEditor
+          size="field"
+          key={patch === undefined ? "object" : "patch"}
+          initial={patch ?? active.text}
+          label={patch === undefined ? active.key : "JSON Patch"}
+          onChange={patch === undefined ? active.change : setPatch}
+        />
+      </Suspense>
+      {problem && (
+        <p className="break-words text-fail-strong" role="alert">
+          {problem}
+        </p>
+      )}
+    </>
   )
 }

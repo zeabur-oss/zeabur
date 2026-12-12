@@ -2791,6 +2791,17 @@ export const zhCN: Messages = {
   "add.noSecrets":
     "你的角色不能在此项目创建机密变量，所以环境变量会直接写在 Deployment，也无法使用私有 registry。",
   "add.noVolume": "你的角色不能在此项目新建卷。",
+  "add.fullYaml": "完整 YAML",
+  "add.patchHint": "按顺序编辑更改。修改列表前请保留名称检查。移除覆盖项可还原模板默认值。",
+  "add.patchError": "请检查补丁路径、操作顺序和 test 条件。",
+  "add.pinValue": "固定当前值",
+  "add.followTemplate": "还原模板默认值",
+  "add.exportKustomize": "导出 Kustomize 项目",
+  "add.exportSecret": "模板包含 Secret，无法导出。",
+  "add.exportNotice":
+    "包含输入值和编辑后的配置，可能含有敏感数据。单独生成的 Secret 不会导出。解压后运行 kubectl kustomize overlay。",
+  "add.exportZip": "下载 ZIP",
+  "add.exportFailed": "无法导出此项目。",
   "add.editYaml": "以 YAML 编辑",
   "add.planImage": (name) => `部署 ${name}`,
   "add.viewer": (project) => `你在 ${project} 只能查看，不能新建服务。需要开发者或管理员角色。`,
