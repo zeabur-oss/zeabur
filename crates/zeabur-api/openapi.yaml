@@ -5534,6 +5534,46 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
+  "/api/v1/projects/{project}/templates/preview":
+    post:
+      tags:
+      - projects
+      summary: Render a deploy form before the person edits it. No object is written.
+      operationId: previewTemplate
+      parameters:
+      - name: project
+        in: path
+        description: The project's namespace
+        required: true
+        schema:
+          $ref: "#/components/schemas/ProjectName"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TemplateChange"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TemplatePreview"
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "409":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
   "/api/v1/projects/{project}/terminal-access":
     get:
       tags:
@@ -12018,6 +12058,30 @@ components:
           description: |-
             Its `app.kubernetes.io/instance` label: the input `name` when it was given, and the
             template's id otherwise.
+        releaseHistory:
+          type: array
+          items:
+            type: integer
+            format: int32
+            minimum: 0
+          description: Older successful revisions available for review.
+        releaseLatest:
+          type:
+          - integer
+          - "null"
+          format: int32
+          description: Last allocated attempt, including an interrupted or failed deployment.
+          minimum: 0
+        releasePending:
+          type: boolean
+          description: A write is underway or was interrupted.
+        releaseRevision:
+          type:
+          - integer
+          - "null"
+          format: int32
+          description: Current release revision, when the project keeps release records.
+          minimum: 0
         revision:
           type:
           - string
@@ -23492,6 +23556,13 @@ components:
           - string
           - "null"
           description: The domain, for a template that routes one.
+        edits:
+          type: object
+          description: Edited YAML or JSON Patch by apiVersion/kind/name from the rendered preview.
+          additionalProperties:
+            type: string
+          propertyNames:
+            type: string
         inputs:
           type: object
           description: The values of the inputs that are not generated, by name.
@@ -23499,6 +23570,9 @@ components:
             type: string
           propertyNames:
             type: string
+        recordRelease:
+          type: boolean
+          description: Save the rendered base and patches as a versioned installation.
         revision:
           type: string
           description: The template's `revision` in the list the form was built from.
@@ -23603,6 +23677,19 @@ components:
           items:
             $ref: "#/components/schemas/TemplateView"
           description: Every template, by id.
+    TemplatePreview:
+      type: object
+      description: The rendered objects before admission, without generated Secret values.
+      required:
+      - objects
+      properties:
+        objects:
+          type: object
+          description: YAML by apiVersion/kind/name.
+          additionalProperties:
+            type: string
+          propertyNames:
+            type: string
     TemplateReadme:
       type: object
       description: A template's README.
@@ -23680,6 +23767,20 @@ components:
             type: string
           propertyNames:
             type: string
+        releaseRevision:
+          type:
+          - integer
+          - "null"
+          format: int32
+          description: The active installation revision whose saved settings the person asks to read.
+          minimum: 0
+        restoreRevision:
+          type:
+          - integer
+          - "null"
+          format: int32
+          description: Reapply this successful revision as a new version instead of upgrading.
+          minimum: 0
         revision:
           type: string
           description: The template's `revision` in the list the form was built from.

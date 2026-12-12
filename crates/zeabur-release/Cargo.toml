@@ -1,0 +1,22 @@
+[package]
+name = "zeabur-release"
+description = "zeabur: versioned template snapshots and JSON Patch overlays"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+repository.workspace = true
+readme = "README.md"
+
+[lints]
+workspace = true
+
+[dependencies]
+flate2.workspace = true
+hex.workspace = true
+json-patch.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+thiserror.workspace = true

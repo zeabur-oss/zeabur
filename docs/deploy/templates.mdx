@@ -47,7 +47,19 @@ Create the new secrets first, then review the upgrade. The secrets remain in the
 
 If the template has a name field, select **Create deployment** and enter a unique name to install it again in the same project.
 
+For a new deployment, enter the required values and choose **Review changes** to use the defaults. To adjust a service, choose **Settings** next to it. For WordPress, you can choose a storage class and volume size separately for WordPress and MariaDB. Choose **Done** to keep the changes in the form.
+
+Choose **Edit as YAML** in the service settings or expand **All objects** to edit another object. Keep the object's identity and template metadata. If another input changes the same field, compare your previous YAML with the new preview and resolve the conflict before reviewing.
+
+Switch from **Full YAML** to **JSON Patch** to inspect or edit the generated operations. Keep the name test before an edit to a named list item. Use **Pin current value** to keep a setting even when it matches the preview, or **Restore template default** to follow the template again.
+
+Expand **Export Kustomize project** to download the rendered base and its patches. Extract the ZIP and run `kubectl kustomize overlay` to inspect the result. The archive can contain sensitive inputs. Export is unavailable for manifests of kind Secret. Secrets generated separately during deployment are absent from the archive.
+
 ![Miniflux deployment form with a public domain field and a note that passwords are stored in the miniflux-secrets secret](../images/shots/template-form.avif)
+
+Leave **Save deployment history** on to store each version's settings and YAML edits in a Secret in this project. A ConfigMap tracks successful versions. Upgrades reapply your edits to the latest template. If a patch no longer matches, Zeabur stops before applying changes.
+
+To restore settings, open the installed template and choose an earlier version under **Deployment action**. Review the changes before applying them. This creates a new version and leaves volume data and generated passwords in place. You can only restore versions with the same set of objects and generated keys.
 
 </Step>
 <Step>

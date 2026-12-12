@@ -39,6 +39,9 @@ pub(crate) const PAGE_SERVER_TEMPLATE: &str = "error-pages";
 #[derive(Debug)]
 pub(crate) struct Opened {
     pub(crate) request: PlanRequest,
+    /// Sparse applies of the fields the person set, by rendered object.
+    #[expect(clippy::disallowed_types, reason = "arbitrary rendered objects")]
+    pub(crate) ownership: BTreeMap<String, Value>,
     /// Each template that runs on some architectures only.
     pub(crate) placements: Vec<Placement>,
 }
@@ -100,11 +103,23 @@ pub(crate) fn place(
 /// `422` when a template's domain or inputs fail the catalogue's checks, or the template needs a
 /// `ClusterIssuer` and Zeabur has none; `404` for a template Zeabur does not offer; `500` when a
 /// template it offers does not render.
-pub(crate) fn open(
+#[cfg(test)]
+fn open(
     catalog: &Catalog,
     namespace: &str,
     cluster_issuer: Option<&str>,
     request: PlanRequest,
+) -> Result<Opened, ApiError> {
+    open_release(catalog, namespace, cluster_issuer, request, None)
+}
+
+/// Expand template changes into their rendered objects before planning.
+pub(super) fn open_release(
+    catalog: &Catalog,
+    namespace: &str,
+    cluster_issuer: Option<&str>,
+    request: PlanRequest,
+    candidate: Option<&super::writes::release_store::Candidate>,
 ) -> Result<Opened, ApiError> {
     if !request
         .changes
@@ -114,16 +129,18 @@ pub(crate) fn open(
         return Ok(Opened {
             request,
             placements: Vec::new(),
+            ownership: BTreeMap::new(),
         });
     }
     let mut changes = Vec::with_capacity(request.changes.len());
     let mut placements = Vec::new();
+    let mut ownership = BTreeMap::new();
     for (index, change) in request.changes.into_iter().enumerate() {
         let objects = if let Change::Template(template) = &change {
             let offered = catalog
                 .template(&template.template)
                 .map_err(|e| problem(&e, index, &template.template))?;
-            let (rendered, annotations) = render(
+            let (mut rendered, annotations) = render(
                 catalog,
                 &offered,
                 namespace,
@@ -133,7 +150,19 @@ pub(crate) fn open(
                 index,
             )?;
             changes.extend(generated_secrets(&rendered, &annotations)?);
-            let objects = rendered.objects;
+            if let Some(candidate) = candidate {
+                candidate.apply_to(&mut rendered)?;
+            }
+            let mut objects = rendered.objects;
+            if candidate.is_none() && !template.edits.is_empty() {
+                edit(
+                    &mut objects,
+                    template.edits.clone(),
+                    index,
+                    namespace,
+                    &mut ownership,
+                )?;
+            }
             if !offered.architectures.is_empty() {
                 placements.push(Placement {
                     template: template.template.clone(),
@@ -183,6 +212,7 @@ pub(crate) fn open(
     }
     Ok(Opened {
         request: PlanRequest { changes },
+        ownership,
         placements,
     })
 }
@@ -376,6 +406,18 @@ pub(crate) struct DeployedTemplates {
 #[derive(Debug, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct DeployedTemplate {
+    /// Current release revision, when the project keeps release records.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub release_revision: Option<u32>,
+    /// Last allocated attempt, including an interrupted or failed deployment.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub release_latest: Option<u32>,
+    /// A write is underway or was interrupted.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub release_pending: bool,
+    /// Older successful revisions available for review.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub release_history: Vec<u32>,
     /// The template's id (`miniflux`).
     pub template: String,
     /// Its `app.kubernetes.io/instance` label: the input `name` when it was given, and the
@@ -390,6 +432,311 @@ pub(crate) struct DeployedTemplate {
     pub domain: Option<String>,
     /// The other inputs it was given that are not generated, by name.
     pub inputs: BTreeMap<String, String>,
+}
+
+pub(crate) mod removals;
+
+#[expect(
+    clippy::disallowed_types,
+    clippy::disallowed_methods,
+    reason = "verify stable installation identity across catalog versions"
+)]
+pub(super) fn same_install(a: &Value, b: &Value) -> bool {
+    [
+        "/apiVersion",
+        "/kind",
+        "/metadata/name",
+        "/metadata/namespace",
+        "/metadata/labels/templates.zeabur.com~1template",
+        "/metadata/labels/app.kubernetes.io~1instance",
+    ]
+    .iter()
+    .all(|p| a.pointer(p) == b.pointer(p))
+}
+
+#[expect(
+    clippy::disallowed_types,
+    clippy::disallowed_methods,
+    reason = "compare protected paths in arbitrary rendered objects"
+)]
+pub(super) fn same_identity(object: &Value, edited: &Value) -> bool {
+    [
+        "/apiVersion",
+        "/metadata/annotations/templates.zeabur.com~1release",
+        "/metadata/annotations/templates.zeabur.com~1release-digest",
+        "/metadata/annotations/templates.zeabur.com~1removed-fields",
+        "/kind",
+        "/metadata/name",
+        "/metadata/namespace",
+        "/metadata/labels/templates.zeabur.com~1template",
+        "/metadata/labels/app.kubernetes.io~1instance",
+        "/metadata/annotations/templates.zeabur.com~1inputs",
+        "/metadata/annotations/templates.zeabur.com~1revision",
+    ]
+    .iter()
+    .all(|path| object.pointer(path) == edited.pointer(path))
+}
+
+use zeabur_release::compose;
+
+#[expect(
+    clippy::disallowed_types,
+    clippy::disallowed_methods,
+    clippy::indexing_slicing,
+    reason = "rendered objects of arbitrary kinds, with identity checked before copying it"
+)]
+fn edit(
+    objects: &mut [Value],
+    mut edits: BTreeMap<String, String>,
+    index: usize,
+    namespace: &str,
+    ownership: &mut BTreeMap<String, Value>,
+) -> Result<(), ApiError> {
+    for object in objects {
+        let key = object_key(object);
+        if let Some(yaml) = edits.remove(&key) {
+            let invalid = |message: String| {
+                at(
+                    index,
+                    Problem::new(Kind::Invalid, format!("{key}: {message}")),
+                )
+            };
+            let input: Value = serde_saphyr::from_str(&yaml).map_err(|e| invalid(e.to_string()))?;
+            let (comparison, mut edited) = compose(object, input).map_err(invalid)?;
+            if !same_identity(object, &edited) {
+                return Err(invalid(
+                    "Keep the object's identity and template metadata.".to_owned(),
+                ));
+            }
+            if let Some(mut fields) = changed(&comparison, &edited) {
+                let root = fields
+                    .as_object_mut()
+                    .ok_or_else(|| invalid("Expected an object.".to_owned()))?;
+                for field in ["apiVersion", "kind"] {
+                    root.insert(field.to_owned(), edited[field].clone());
+                }
+                let metadata = root
+                    .entry("metadata")
+                    .or_insert_with(|| Value::Object(serde_json::Map::new()))
+                    .as_object_mut()
+                    .ok_or_else(|| invalid("Expected metadata.".to_owned()))?;
+                metadata.insert("name".to_owned(), edited["metadata"]["name"].clone());
+                metadata.insert("namespace".to_owned(), Value::String(namespace.to_owned()));
+                ownership.insert(key.clone(), fields);
+            }
+            removals::record(object, &mut edited).map_err(|e| invalid(e.to_string()))?;
+            *object = edited;
+        }
+    }
+    if let Some(key) = edits.keys().next() {
+        return Err(at(
+            index,
+            Problem::new(
+                Kind::Invalid,
+                format!("The template no longer renders {key}."),
+            ),
+        ));
+    }
+    Ok(())
+}
+
+/// The rendered objects before admission, without generated Secret values.
+#[derive(Debug, Serialize, ToSchema)]
+pub(crate) struct TemplatePreview {
+    /// YAML by apiVersion/kind/name.
+    objects: BTreeMap<String, String>,
+}
+
+#[expect(
+    clippy::disallowed_types,
+    clippy::disallowed_methods,
+    reason = "a template renders any kind"
+)]
+pub(crate) fn object_key(object: &Value) -> String {
+    format!(
+        "{}/{}/{}",
+        object["apiVersion"].as_str().unwrap_or_default(),
+        object["kind"].as_str().unwrap_or_default(),
+        object
+            .get("metadata")
+            .and_then(|m| m.get("name"))
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+    )
+}
+
+/// Claim only fields a person supplied. Only known [PodSpec] paths merge containers by name.
+/// [Server-side apply] treats unannotated CRD lists (including MOCO's containers)
+/// as atomic, so a shared claim must match the entire list applied by the catalog.
+///
+/// [PodSpec]: https://kubernetes.io/docs/reference/kubernetes-api/workload-resources/pod-v1/#containers
+/// [Server-side apply]: https://kubernetes.io/docs/reference/using-api/server-side-apply/#merge-strategy
+#[expect(
+    clippy::disallowed_types,
+    clippy::disallowed_methods,
+    reason = "an apply configuration for any template object"
+)]
+fn changed(base: &Value, edited: &Value) -> Option<Value> {
+    fn diff(base: &Value, edited: &Value, pod_path: Option<&[&str]>) -> Option<Value> {
+        if base == edited {
+            return None;
+        }
+        if let Some(map) = edited.as_object() {
+            let mut result = serde_json::Map::new();
+            for (key, value) in map {
+                // The removal annotation preserves cleared fields across upgrades.
+                // A second apply cannot share ownership of an absent value.
+                if value.is_null() {
+                    continue;
+                }
+                let old = &base[key];
+                if pod_path == Some(&[])
+                    && matches!(key.as_str(), "containers" | "initContainers")
+                    && value.as_array().is_some_and(|items| {
+                        items
+                            .iter()
+                            .all(|item| item.get("name").is_some_and(Value::is_string))
+                    })
+                    && old.is_array()
+                {
+                    let mut entries = Vec::new();
+                    for item in value.as_array()? {
+                        let previous = old
+                            .as_array()?
+                            .iter()
+                            .find(|v| v["name"] == item["name"])
+                            .unwrap_or(&Value::Null);
+                        if let Some(mut fields) = diff(previous, item, None) {
+                            fields
+                                .as_object_mut()?
+                                .insert("name".to_owned(), item.get("name")?.clone());
+                            entries.push(fields);
+                        }
+                    }
+                    if !entries.is_empty() {
+                        result.insert(key.clone(), Value::Array(entries));
+                    }
+                } else {
+                    let child = pod_path.and_then(|path| path.strip_prefix(&[key.as_str()]));
+                    if let Some(fields) = diff(old, value, child) {
+                        result.insert(key.clone(), fields);
+                    }
+                }
+            }
+            return (!result.is_empty()).then_some(Value::Object(result));
+        }
+        Some(edited.clone())
+    }
+
+    let pod_path: Option<&[&str]> = match (edited["apiVersion"].as_str(), edited["kind"].as_str()) {
+        (Some("v1"), Some("Pod")) => Some(&["spec"]),
+        (Some("v1"), Some("PodTemplate")) => Some(&["template", "spec"]),
+        (Some("apps/v1"), Some("Deployment" | "StatefulSet" | "DaemonSet" | "ReplicaSet"))
+        | (Some("batch/v1"), Some("Job"))
+        | (Some("v1"), Some("ReplicationController")) => Some(&["spec", "template", "spec"]),
+        (Some("batch/v1"), Some("CronJob")) => {
+            Some(&["spec", "jobTemplate", "spec", "template", "spec"])
+        }
+        _ => None,
+    };
+    diff(base, edited, pod_path)
+}
+
+/// A map owned as a single [FieldsV1] leaf must match the complete catalog value.
+/// Follow the catalog create dry run's field set, using only submitted values for
+/// the claim so it cannot pick up defaults or fields injected by webhooks.
+///
+/// [FieldsV1]: https://kubernetes.io/docs/reference/using-api/server-side-apply/#field-management
+#[expect(
+    clippy::disallowed_types,
+    clippy::disallowed_methods,
+    reason = "inspect the field set of an arbitrary rendered Kubernetes object"
+)]
+pub(crate) fn complete_atomic_maps(claim: &mut Value, body: &Value, answer: &Value) {
+    fn expand(claim: &mut Value, body: &Value, fields: &Value) {
+        if let Some(map) = claim.as_object_mut() {
+            for (key, partial) in map {
+                let Some(child) = fields.get(format!("f:{key}")) else {
+                    continue;
+                };
+                let Some(full) = body.get(key) else { continue };
+                if full.is_object() && child.as_object().is_some_and(serde_json::Map::is_empty) {
+                    partial.clone_from(full);
+                } else {
+                    expand(partial, full, child);
+                }
+            }
+        } else if let (Some(items), Some(full)) = (claim.as_array_mut(), body.as_array()) {
+            // Only PodSpec containers have sparse list claims. Never match by index.
+            for item in items {
+                let Some(name) = item.get("name").and_then(Value::as_str) else {
+                    continue;
+                };
+                let selector = format!(r#"k:{{"name":"{name}"}}"#);
+                if let Some(child) = fields.get(selector)
+                    && let Some(original) = full.iter().find(|v| v.get("name") == item.get("name"))
+                {
+                    expand(item, original, child);
+                }
+            }
+        }
+    }
+
+    for entry in answer
+        .pointer("/metadata/managedFields")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+    {
+        if entry.get("manager").and_then(Value::as_str)
+            == Some(zeabur_plan::FieldManager::Catalog.name())
+            && let Some(fields) = entry.get("fieldsV1")
+        {
+            expand(claim, body, fields);
+        }
+    }
+}
+
+/// Render a deploy form before the person edits it. No object is written.
+#[utoipa::path(post, path = "/api/v1/projects/{project}/templates/preview", tag = "projects",
+    operation_id = "previewTemplate",
+    params(("project" = crate::rules::ProjectName, Path, description = "The project's namespace")),
+    request_body = zeabur_plan::TemplateChange,
+    responses((status = 200, body = TemplatePreview), Problems<404>, Problems<409>, Problems<422>))]
+pub(crate) async fn preview(
+    State(state): State<AppState>,
+    Person(_cluster): Person,
+    Path(project): Path<String>,
+    Json(change): Json<zeabur_plan::TemplateChange>,
+) -> Result<Json<TemplatePreview>, ApiError> {
+    let catalog = crate::cluster::catalog::current(&state).await.templates;
+    check_forms(
+        &catalog,
+        &PlanRequest {
+            changes: vec![Change::Template(change.clone())],
+        },
+    )?;
+    let failed = |e: RenderError| problem(&e, 0, &change.template);
+    let template = catalog.template(&change.template).map_err(failed)?;
+    let (rendered, _) = render(
+        &catalog,
+        &template,
+        &project,
+        state.settings.domains.cluster_issuer.as_deref(),
+        change.domain.as_deref(),
+        &change.inputs,
+        0,
+    )?;
+    let objects = rendered
+        .objects
+        .iter()
+        .map(|o| {
+            serde_saphyr::to_string(o)
+                .map(|text| (object_key(o), text))
+                .map_err(|e| ApiError::from(Problem::new(Kind::Internal, e.to_string())))
+        })
+        .collect::<Result<_, _>>()?;
+    Ok(Json(TemplatePreview { objects }))
 }
 
 /// The templates deployed in a project, read from their workloads' labels and annotations.
@@ -429,12 +776,42 @@ pub(crate) async fn deployed(
         items
             .entry((template.clone(), instance.clone()))
             .or_insert_with(|| DeployedTemplate {
+                release_revision: annotation(super::writes::release_store::REV)
+                    .and_then(|s| s.parse().ok()),
+                release_history: Vec::new(),
+                release_latest: None,
+                release_pending: false,
                 template: template.clone(),
                 instance: instance.clone(),
                 revision: annotation(REVISION_ANNOTATION).cloned(),
                 domain: inputs.remove(DOMAIN_INPUT),
                 inputs,
             });
+    }
+    for item in items
+        .values_mut()
+        .filter(|item| item.release_revision.is_some())
+    {
+        let id = zeabur_release::Identity {
+            template: item.template.clone(),
+            project: project.clone(),
+            instance: item.instance.clone(),
+        };
+        let Ok((index, Some(_))) =
+            super::writes::release_store::current(cluster.as_ref(), &id).await
+        else {
+            item.release_pending = true;
+            continue;
+        };
+        item.release_latest = Some(index.latest);
+        item.release_revision = Some(index.active);
+        item.release_pending = index.pending.is_some();
+        item.release_history = index
+            .history
+            .into_keys()
+            .filter(|n| *n != index.active)
+            .rev()
+            .collect();
     }
     Ok(Json(DeployedTemplates {
         items: items.into_values().collect(),
@@ -475,6 +852,109 @@ mod tests {
     use zeabur_plan::TemplateChange;
 
     use super::*;
+
+    #[test]
+    fn untyped_objects_still_claim_edited_fields() {
+        let edited = json!({"containers": [{"name": "app", "image": "new"}]});
+        assert_eq!(changed(&Value::Null, &edited), Some(edited.clone()));
+        let base = json!({"containers": [{"name": "app", "image": "old"}]});
+        assert_eq!(changed(&base, &edited), Some(edited));
+    }
+
+    #[test]
+    fn moco_claim_includes_the_whole_atomic_container_list() {
+        let base = json!({
+            "apiVersion": "moco.cybozu.com/v1beta2", "kind": "MySQLCluster",
+            "spec": {"podTemplate": {"spec": {"containers": [
+                {"name": "mysqld", "image": "mysql:8", "resources": {"requests": {"cpu": "1"}}},
+                {"name": "sidecar", "image": "helper"}
+            ]}}}
+        });
+        let mut edited = base.clone();
+        edited["spec"]["podTemplate"]["spec"]["containers"][0]["resources"]["requests"]["cpu"] =
+            json!("2");
+        assert_eq!(
+            changed(&base, &edited),
+            Some(json!({"spec": edited["spec"]}))
+        );
+    }
+
+    #[test]
+    fn only_builtin_pod_spec_lists_claim_individual_container_fields() {
+        for key in ["containers", "initContainers"] {
+            let mut base = json!({
+                "apiVersion": "apps/v1", "kind": "Deployment",
+                "spec": {"template": {"spec": {(key): [
+                    {"name": "app", "image": "old", "args": ["start"]},
+                    {"name": "sidecar", "image": "helper"}
+                ]}}}
+            });
+            let mut edited = base.clone();
+            edited["spec"]["template"]["spec"][key][0]["image"] = json!("new");
+            assert_eq!(
+                changed(&base, &edited),
+                Some(json!({
+                    "spec": {"template": {"spec": {(key): [{"name": "app", "image": "new"}]}}}
+                }))
+            );
+
+            base["apiVersion"] = json!("example.org/v1");
+            edited["apiVersion"] = json!("example.org/v1");
+            assert_eq!(
+                changed(&base, &edited),
+                Some(json!({"spec": edited["spec"]}))
+            );
+        }
+    }
+
+    #[test]
+    fn mariadb_claim_uses_the_complete_atomic_reference_but_only_changed_granular_fields() {
+        let base = json!({"apiVersion":"k8s.mariadb.com/v1alpha1","kind":"MariaDB","spec":{
+            "rootPasswordSecretKeyRef":{"name":"old","key":"password"},
+            "storage":{"size":"1Gi","storageClassName":"fast"}
+        }});
+        let mut body = base.clone();
+        body["spec"]["rootPasswordSecretKeyRef"]["name"] = json!("new");
+        body["spec"]["storage"]["size"] = json!("2Gi");
+        let answer = json!({"metadata":{"managedFields":[
+            {"manager":"webhook","fieldsV1":{"f:spec":{"f:storage":{}}}},
+            {"manager":"zeabur-catalog","fieldsV1":{"f:spec":{
+                "f:rootPasswordSecretKeyRef":{},
+                "f:storage":{".":{},"f:size":{},"f:storageClassName":{}}
+            }}}
+        ]}});
+        let mut claim = changed(&base, &body).unwrap();
+        complete_atomic_maps(&mut claim, &body, &answer);
+        assert_eq!(
+            claim,
+            json!({"spec":{
+                "rootPasswordSecretKeyRef":{"name":"new","key":"password"},
+                "storage":{"size":"2Gi"}
+            }})
+        );
+    }
+
+    #[test]
+    fn explicit_replace_pins_the_same_scalar_and_test_blocks_a_renamed_container() {
+        let base = json!({"spec":{"containers":[{"name":"app","cpu":"1","memory":"1Gi"}]}});
+        let patch = json!([
+            {"op":"test","path":"/spec/containers/0/name","value":"app"},
+            {"op":"replace","path":"/spec/containers/0/cpu","value":"1"}
+        ]);
+        let (comparison, edited) = compose(&base, patch.clone()).unwrap();
+        assert_eq!(edited, base);
+        assert!(changed(&comparison, &edited).is_some());
+        assert!(
+            compose(
+                &base,
+                json!([{"op":"replace","path":"/spec/containers/0/cpu","value":"2"}])
+            )
+            .is_err()
+        );
+        let mut renamed = base;
+        renamed["spec"]["containers"][0]["name"] = json!("web");
+        assert!(compose(&renamed, patch).is_err());
+    }
 
     fn fixture() -> Catalog {
         Catalog::new(&zeabur_catalog::api::fixture().unwrap()).0
@@ -533,6 +1013,8 @@ mod tests {
     fn a_wrong_input_points_at_its_field() {
         let request = PlanRequest {
             changes: vec![Change::Template(TemplateChange {
+                record_release: false,
+                edits: BTreeMap::new(),
                 template: "wordpress".to_owned(),
                 revision: String::new(),
                 domain: Some("blog.example.com".to_owned()),
@@ -608,6 +1090,8 @@ mod tests {
             .unwrap();
         let request = PlanRequest {
             changes: vec![Change::Template(TemplateChange {
+                record_release: false,
+                edits: BTreeMap::new(),
                 template: "wordpress".to_owned(),
                 revision: catalog.template("wordpress").unwrap().revision,
                 domain: Some("blog.example.com".to_owned()),

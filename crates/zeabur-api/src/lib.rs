@@ -262,6 +262,7 @@ macro_rules! handlers {
             projects::writes::plan,
             projects::writes::apply,
             projects::templates::deployed,
+            projects::templates::preview,
             projects::writes::certificates::get,
             projects::backups::get,
             notifications::project_get,

@@ -2153,6 +2153,9 @@ export const en = {
   "confirm.errorPageHtml": "Write the project's error pages to the page server's config file.",
   "confirm.pageServer": "Deploy the Error pages template as the page server, with these pages.",
   "confirm.template": (template: string) => `Deploy the ${template} template.`,
+  "confirm.restoreTemplate": (name: string, n: string) =>
+    `Restore settings for ${name} from v${n}.`,
+  "action.restoreTemplate": "Restore settings",
   "confirm.upgradeTemplate": (template: string) =>
     `Upgrade the ${template} template to its latest version.`,
   "confirm.errorPages": (route: string) =>
@@ -3063,6 +3066,18 @@ export const en = {
   "add.noSecrets":
     "Your role can't create secrets in this project: variables go in the Deployment, and private registries aren't offered.",
   "add.noVolume": "Your role can't add volumes in this project.",
+  "add.fullYaml": "Full YAML",
+  "add.patchHint":
+    "Edit the generated operations in order. Keep name tests before list edits. Remove an override to use the template default.",
+  "add.patchError": "Check the patch paths, operation order and tests.",
+  "add.pinValue": "Pin current value",
+  "add.followTemplate": "Restore template default",
+  "add.exportKustomize": "Export Kustomize project",
+  "add.exportSecret": "Export is unavailable because the template contains a Secret.",
+  "add.exportNotice":
+    "Includes inputs and edited manifests, which may contain sensitive data. Generated Secrets are excluded. Run kubectl kustomize overlay after extracting.",
+  "add.exportZip": "Download ZIP",
+  "add.exportFailed": "Could not export this project.",
   "add.editYaml": "Edit as YAML",
   "add.planImage": (name: string) => `Deploy ${name}`,
   "add.viewer": (project: string) =>
@@ -3095,7 +3110,40 @@ export const en = {
   "add.templateNoMatch": (query: string) => `No template matches “${query}”.`,
   "add.templateNeeds": (cpu: string, memory: string) => `Needs ${cpu} and ${memory} of memory`,
   "add.installFirst": (names: string) => `Install ${names} first`,
+  "add.deployServices": "Services to deploy",
+  "add.templateDefault": "Template defaults",
+  "add.configureService": (name: string) => `Configure ${name}`,
+  "add.browseObjects": "All objects",
+  "add.serviceChanged": "The service list changed. Cancel and choose a service again.",
+  "add.allObjects": (n: number) => `All objects (${n})`,
+  "add.identityError":
+    "Keep the object’s API version, kind, name, namespace and template metadata.",
+  "add.previousYaml": "Your previous YAML",
+  "add.needsReview": "Resolve the conflicting changes",
+  "add.changedObject":
+    "The template and your edits changed the same setting. Edit the new YAML or discard your previous edits.",
+  "add.removedObject":
+    "This object is no longer in the template. Restore your previous inputs or discard the edits to this object.",
+  "add.settingChange": (name: string, before: string, after: string) =>
+    `${name} ${before} → ${after}`,
+  "add.volumeName": (name: string) => `Volume ${name}`,
+  "add.databaseName": (name: string) => `MariaDB data ${name}`,
+  "add.objectReview": (name: string) => `Edited ${name}.`,
+  "add.objectFields": "Edit fields",
+  "add.resetObject": "Reset object",
   "add.templateDeploy": (name: string) => `Deploy ${name}`,
+  "add.recordRelease": "Save deployment history",
+  "add.recordNote":
+    "Save template settings and YAML edits in Secrets in this project. A ConfigMap lists the versions you can restore.",
+  "add.releaseVersion": (n: string) => `Current deployment: v${n}`,
+  "add.releaseAction": "Deployment action",
+  "add.replayNote":
+    "Zeabur reads the saved Secret and reapplies your YAML edits to the latest template.",
+  "add.restoreTitle": (n: string) => `Restore settings from v${n}`,
+  "add.restoreNote":
+    "Zeabur reads the saved Secret and deploys those settings as a new version. This does not restore volume data or generated passwords.",
+  "add.releaseBlocked": "Deployment is unfinished. Check the project resources before continuing.",
+  "add.releaseFailed": "The last deployment failed. Check the resources before retrying.",
   "add.templateUpgrade": (name: string) => `Upgrade ${name}`,
   "add.templateCopy": "Deployment",
   "add.copyAction": "Deployment action",

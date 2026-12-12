@@ -23,7 +23,7 @@ export const useStorage = (project: string) => useQuery(storageQuery(project)).d
 /** The size a new disk starts at, once the project's storage is read. */
 export const newDiskSize = (storage: ProjectStorage | undefined) => storage?.newDiskSize ?? ""
 
-const classesRefused = (storage: ProjectStorage | undefined) =>
+export const classesRefused = (storage: ProjectStorage | undefined) =>
   storage?.errors.some((e) => resourceOf(e) === CLASSES) ?? false
 
 export function kindWord(t: Translate, c: StorageClass): string {
@@ -84,6 +84,7 @@ export function reclaimWords(t: Translate, c: StorageClass): string | undefined 
 /** Where a new volume goes: the cluster's StorageClasses, the default first, each in plain words.
  * When they may not be listed, the volume goes on the default and the refusal says so. */
 export function StorageClassField({
+  label,
   storage,
   value,
   onChange,
@@ -92,6 +93,7 @@ export function StorageClassField({
   disabled,
 }: {
   storage: ProjectStorage | undefined
+  label?: string
   /** The chosen class; `undefined` for the default. */
   value: string | undefined
   onChange: (name: string) => void
@@ -102,25 +104,11 @@ export function StorageClassField({
   disabled?: boolean
 }) {
   const t = useT()
-  if (classesRefused(storage))
-    return (
-      <div className="flex flex-col gap-1.5">
-        <Refused
-          refusal="unreadable"
-          what={t("storage.choosing")}
-          missing={[permission("list", CLASSES)]}
-          line
-        />
-        <p className="type-meta text-secondary">
-          {growth
-            ? t("common.sentences", [t("storage.onDefault"), t("storage.growUnknown")])
-            : t("storage.onDefault")}
-        </p>
-      </div>
-    )
+  if (classesRefused(storage)) return <StorageRefusal growth={growth} />
   const classes = offeredClasses(storage)
   const chosen = classNamed(storage, value)
   if (classes.length === 0 || !chosen) return null
+  const fieldLabel = label ?? t("storage.class")
   const hint = t("common.sentences", [
     aboutWords(t, chosen),
     chosen.reclaimPolicy === "Delete" || chosen.reclaimPolicy === "Retain"
@@ -130,7 +118,7 @@ export function StorageClassField({
     engine && classes.length > 1 ? t("storage.selfReplicating", engine) : undefined,
   ])
   return (
-    <FormField label={t("storage.class")} hint={hint}>
+    <FormField label={fieldLabel} hint={hint}>
       <Select
         size="sm"
         value={chosen.name}
@@ -170,5 +158,24 @@ export function StorageSizeField({
     >
       <AmountInput dimension="bytes" value={value} onChange={onChange} />
     </FormField>
+  )
+}
+
+function StorageRefusal({ growth }: { growth: boolean }) {
+  const t = useT()
+  return (
+    <div className="flex flex-col gap-1.5">
+      <Refused
+        refusal="unreadable"
+        what={t("storage.choosing")}
+        missing={[permission("list", CLASSES)]}
+        line
+      />
+      <p className="type-meta text-secondary">
+        {growth
+          ? t("common.sentences", [t("storage.onDefault"), t("storage.growUnknown")])
+          : t("storage.onDefault")}
+      </p>
+    </div>
   )
 }

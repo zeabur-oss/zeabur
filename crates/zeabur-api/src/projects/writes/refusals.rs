@@ -127,7 +127,13 @@ pub(super) fn write_problem(
     }
     let changed = match &error {
         ClusterError::Status(status) => {
-            status.code == 409 || (status.code == 422 && !status.names_invalid_field())
+            status.code == 409
+                || (status.code == 422
+                    && matches!(
+                        write.body,
+                        WriteBody::JsonPatch(_) | WriteBody::EphemeralContainers(_)
+                    )
+                    && !status.names_invalid_field())
         }
         ClusterError::Transport(_) | ClusterError::Decode(_) | ClusterError::InvalidName(_) => {
             false

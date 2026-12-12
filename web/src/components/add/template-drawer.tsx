@@ -11,6 +11,15 @@ import {
   templateReadmeQuery,
   templatesQuery,
 } from "@/api/queries"
+import {
+  ObjectSettings,
+  SettingsFooter,
+  useSettingsPage,
+  useObjectDraft,
+  type SettingsPage,
+} from "./template-settings"
+import { ReleaseSettings, releaseBlocked } from "./template-history"
+import { releaseChanges, restorePlan } from "@/model/template-release"
 import { Segmented } from "@/components/bits"
 import { Readme } from "@/components/add/template-readme"
 import { FormField, TrimmedInput } from "@/components/form-field"
@@ -39,6 +48,7 @@ import {
   riskWords,
   summaryWords,
   taglineWords,
+  templateChanges,
   templateReview,
   type AppTemplate,
   type TemplateGroup,
@@ -93,26 +103,15 @@ function useSecretStep(project: string, planner: PlanStepState, footer: ReactNod
 export function TemplateDrawer({ project, onClose }: { project: string; onClose: () => void }) {
   const t = useT()
   const { locale } = useI18n()
-  const list = useQuery(templatesQuery).data
-  const [pickedId, setPickedId] = useState<string>()
-  const [instance, setInstance] = useState<string>()
-  const [creating, setCreating] = useState(false)
-  const picked = list?.items.find((item) => item.id === pickedId)
-  const { deployed, copies, installed, existing } = useInstalls(
-    project,
-    pickedId,
-    instance,
-    creating,
-  )
-  const pick = (id?: string) => {
-    setPickedId(id)
-    setInstance(undefined)
-    setCreating(false)
-  }
+  const { list, picked, installed, existing, copies, deployed, pick, setCreating, setInstance } =
+    useTemplateSelection(project)
   const formId = useId()
+  const page = useSettingsPage()
   const planner = usePlanStep(project, onClose)
   const footer = (
     <DrawerFooter
+      page={page}
+      blocked={releaseBlocked(installed)}
       formId={picked ? formId : undefined}
       onBack={() => pick(undefined)}
       onClose={onClose}
@@ -132,19 +131,21 @@ export function TemplateDrawer({ project, onClose }: { project: string; onClose:
     <PlanDrawer
       step={creation.step}
       onClose={onClose}
-      {...heading(t, locale, project, picked, installed)}
+      {...heading(t, locale, project, page, picked, installed)}
       footer={creation.footer}
     >
       <div inert={creation.busy} className="contents">
         {showForm ? (
           <>
-            <CopyPicker
-              canAdd={picked.inputs.some(isCopyName)}
-              copies={copies}
-              value={installed}
-              onCreate={setCreating}
-              onChange={setInstance}
-            />
+            <div hidden={!!page.target}>
+              <CopyPicker
+                canAdd={picked.inputs.some(isCopyName)}
+                copies={copies}
+                value={installed}
+                onCreate={setCreating}
+                onChange={setInstance}
+              />
+            </div>
             <DeployForm
               key={formKey(picked, installed)}
               id={formId}
@@ -154,6 +155,7 @@ export function TemplateDrawer({ project, onClose }: { project: string; onClose:
               existing={existing}
               planner={planner}
               reviewSecrets={creation.review}
+              page={page}
             />
           </>
         ) : null}
@@ -163,17 +165,43 @@ export function TemplateDrawer({ project, onClose }: { project: string; onClose:
   )
 }
 
+function useTemplateSelection(project: string) {
+  const list = useQuery(templatesQuery).data
+  const [pickedId, setPickedId] = useState<string>()
+  const [instance, setInstance] = useState<string>()
+  const [creating, setCreating] = useState(false)
+  const picked = list?.items.find((item) => item.id === pickedId)
+  const { deployed, copies, installed, existing } = useInstalls(
+    project,
+    pickedId,
+    instance,
+    creating,
+  )
+  const pick = (id?: string) => {
+    setPickedId(id)
+    setInstance(undefined)
+    setCreating(false)
+  }
+  return { list, picked, installed, existing, copies, deployed, pick, setCreating, setInstance }
+}
+
 /** The drawer's title and description: the list's, or the picked template's. */
 const heading = (
   t: Translate,
   locale: string,
   project: string,
+  page: SettingsPage,
   picked?: AppTemplate,
   installed?: DeployedTemplate,
 ) =>
-  picked
-    ? { title: formTitle(t, picked, installed), description: taglineWords(picked, locale) }
-    : { title: t("add.templatesTitle"), description: t("add.templatesBody", project) }
+  page.target
+    ? {
+        title: page.target.label ?? page.target.title,
+        description: page.target.yaml ? page.target.title : picked?.name,
+      }
+    : picked
+      ? { title: formTitle(t, picked, installed), description: taglineWords(picked, locale) }
+      : { title: t("add.templatesTitle"), description: t("add.templatesBody", project) }
 
 /**
  * The installs of the template `id` in `project`, and the one the form upgrades: `instance`, or
@@ -250,15 +278,20 @@ function CopyPicker({
 
 /** Cancel, and Back and Review when the form `formId` is open. */
 function DrawerFooter({
+  blocked,
+  page,
   formId,
   onBack,
   onClose,
 }: {
+  page: SettingsPage
+  blocked: boolean
   formId?: string
   onBack: () => void
   onClose: () => void
 }) {
   const t = useT()
+  if (page.target && formId) return <SettingsFooter id={formId} page={page} />
   return (
     <div className="flex w-full flex-wrap items-center gap-2">
       {formId ? (
@@ -272,7 +305,7 @@ function DrawerFooter({
           {t("edit.cancel")}
         </Button>
         {formId ? (
-          <Button size="sm" type="submit" form={formId}>
+          <Button size="sm" type="submit" form={formId} disabled={page.waiting || blocked}>
             {t("edit.review")}
           </Button>
         ) : null}
@@ -376,6 +409,61 @@ function TemplateRow({
   )
 }
 
+function useReleaseForm(
+  id: string,
+  template: AppTemplate,
+  installed: DeployedTemplate | undefined,
+  planner: PlanStepState,
+) {
+  const t = useT()
+  const [record, setRecord] = useState(true)
+  const [restore, setRestore] = useState(0)
+  const controls = (
+    <ReleaseSettings
+      installed={installed}
+      record={record}
+      onRecord={setRecord}
+      restore={restore}
+      onRestore={setRestore}
+    />
+  )
+  if (releaseBlocked(installed)) return { override: controls }
+  if (restore && installed)
+    return {
+      override: (
+        <form
+          className="mb-5 flex flex-col gap-4"
+          id={id}
+          onSubmit={(event) => {
+            event.preventDefault()
+            planner.plan(restorePlan(t, installed, template.revision, restore))
+          }}
+        >
+          {controls}
+        </form>
+      ),
+    }
+  return { record, controls }
+}
+
+function useDeploymentSettings(
+  id: string,
+  project: string,
+  template: AppTemplate,
+  installed: DeployedTemplate | undefined,
+  form: ReturnType<typeof useDeployInputs>,
+  page: SettingsPage,
+) {
+  const { values, host, problems } = form
+  const change = previewInput(template, values, host, !!installed || problems.blocked)
+  const state = useObjectDraft(project, change, page)
+  const settings = change ? (
+    <ObjectSettings template={template} project={project} state={state} id={id} page={page} />
+  ) : null
+
+  return { settings, state }
+}
+
 function DeployForm({
   id,
   project,
@@ -384,6 +472,7 @@ function DeployForm({
   existing,
   planner,
   reviewSecrets,
+  page,
 }: {
   id: string
   project: string
@@ -392,49 +481,71 @@ function DeployForm({
   installed?: DeployedTemplate
   existing: string[]
   planner: PlanStepState
+  page: SettingsPage
   reviewSecrets: ReturnType<typeof useSecretStep>["review"]
 }) {
   const t = useT()
   const { locale } = useI18n()
   const readme = useQuery(templateReadmeQuery(template.id, locale))
-  const {
-    values,
-    setValues,
-    fresh,
-    setFresh,
-    host,
-    setTypedHost,
-    secrets,
-    problems,
-    shown,
-    setTried,
-    domains,
-  } = useDeployInputs(project, template, existing, installed)
-
+  const form = useDeployInputs(project, template, existing, installed)
+  const { values, fresh, setFresh, host, problems, setTried, domains } = form
+  const { settings, state } = useDeploymentSettings(id, project, template, installed, form, page)
+  const release = useReleaseForm(id, template, installed, planner)
+  if (release.override) return release.override
+  const { record, controls } = release
   const review = () => {
+    setTried(true)
+    if (problems.blocked || state.blocked) return
     const request = templateReview(template, values, host.trim(), fresh, !!installed)
     if (request.secret)
       return reviewSecrets(request.changes, () =>
         setFresh((current) => withoutCreated(current, request.secret, fresh)),
       )
-    planner.plan({ title: formTitle(t, template, installed), changes: request.changes })
+    planner.plan({
+      title: formTitle(t, template, installed),
+      notes: Object.values(state.draft?.notes ?? {}).flat(),
+      changes: releaseChanges(
+        request.changes,
+        state.draft?.patches ?? {},
+        record,
+        installed?.releaseRevision,
+      ),
+    })
   }
 
   return (
-    <form
-      id={id}
-      className="flex flex-col gap-4"
-      onSubmit={(event) => {
-        event.preventDefault()
-        setTried(true)
-        if (!problems.blocked) review()
-      }}
-    >
-      <About template={template} guideLink={readme.isError} />
-      <UpgradeBody installed={installed} fresh={fresh} />
-      <Requirements template={template} issuer={domains.clusterIssuer} />
-      <Risks template={template} />
-      {readme.data ? <Guide readme={readme.data} /> : null}
+    <>
+      <form
+        id={page.target ? undefined : id}
+        className={page.target ? "hidden" : "mb-5 flex flex-col gap-4"}
+        onSubmit={(event) => {
+          event.preventDefault()
+          review()
+        }}
+      >
+        <About template={template} guideLink={readme.isError} />
+        {controls}
+        <UpgradeBody installed={installed} fresh={fresh} />
+        <Requirements template={template} issuer={domains.clusterIssuer} />
+        <Risks template={template} />
+        {readme.data ? <Guide readme={readme.data} /> : null}
+        <DeploymentFields template={template} form={form} />
+      </form>
+      {settings}
+    </>
+  )
+}
+
+function DeploymentFields({
+  template,
+  form,
+}: {
+  template: AppTemplate
+  form: ReturnType<typeof useDeployInputs>
+}) {
+  const { values, setValues, fresh, setFresh, host, setTypedHost, secrets, shown, domains } = form
+  return (
+    <fieldset className="flex min-w-0 flex-col gap-4">
       {template.needsDomain ? (
         <DomainField
           host={host}
@@ -482,7 +593,7 @@ function DeployForm({
           fields
         )
       })}
-    </form>
+    </fieldset>
   )
 }
 
@@ -531,8 +642,18 @@ function useDeployInputs(
   }
 }
 
+function previewInput(
+  template: AppTemplate,
+  values: Record<string, string>,
+  host: string,
+  blocked: boolean,
+) {
+  if (blocked) return undefined
+  return templateChanges(template, values, host.trim()).find((c) => c.op === "template")
+}
+
 const formKey = (template: AppTemplate, installed?: DeployedTemplate) =>
-  `${template.id}/${installed?.instance ?? ""}`
+  `${template.id}/${installed?.instance ?? ""}/${installed?.releaseRevision ?? ""}`
 
 const formTitle = (t: Translate, template: AppTemplate, installed?: DeployedTemplate) =>
   t(installed ? "add.templateUpgrade" : "add.templateDeploy", template.name)

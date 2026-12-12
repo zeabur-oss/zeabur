@@ -810,6 +810,11 @@ export type ErrorPageHtml = {
 }
 
 /**
+ * Edited YAML or JSON Patch by apiVersion/kind/name from the rendered preview.
+ */
+export type TemplateChangeEdits = { [key: string]: string }
+
+/**
  * The values of the inputs that are not generated, by name.
  */
 export type TemplateChangeInputs = { [key: string]: string }
@@ -823,8 +828,12 @@ export type TemplateChange = {
    * @nullable
    */
   domain?: string | null
+  /** Edited YAML or JSON Patch by apiVersion/kind/name from the rendered preview. */
+  edits?: TemplateChangeEdits
   /** The values of the inputs that are not generated, by name. */
   inputs?: TemplateChangeInputs
+  /** Save the rendered base and patches as a versioned installation. */
+  recordRelease?: boolean
   /** The template's `revision` in the list the form was built from. */
   revision: string
   /** The template's id (`miniflux`). */
@@ -868,6 +877,18 @@ export type TemplateUpgrade = {
   domain?: string | null
   /** The values of the inputs that are not generated, by name. */
   inputs?: TemplateUpgradeInputs
+  /**
+   * The active installation revision whose saved settings the person asks to read.
+   * @minimum 0
+   * @nullable
+   */
+  releaseRevision?: number | null
+  /**
+   * Reapply this successful revision as a new version instead of upgrading.
+   * @minimum 0
+   * @nullable
+   */
+  restoreRevision?: number | null
   /** The template's `revision` in the list the form was built from. */
   revision: string
   /** The fields that take the template's value, by object. */
@@ -6949,6 +6970,25 @@ export type DeployedTemplate = {
    */
   instance: string
   /**
+   * Older successful revisions available for review.
+   * @items.minimum 0
+   */
+  releaseHistory?: number[]
+  /**
+   * Last allocated attempt, including an interrupted or failed deployment.
+   * @minimum 0
+   * @nullable
+   */
+  releaseLatest?: number | null
+  /** A write is underway or was interrupted. */
+  releasePending?: boolean
+  /**
+   * Current release revision, when the project keeps release records.
+   * @minimum 0
+   * @nullable
+   */
+  releaseRevision?: number | null
+  /**
    * The template's `revision` it was rendered from; absent for an install that does not
    * record it.
    * @nullable
@@ -12817,6 +12857,19 @@ export type TemplateList = {
 }
 
 /**
+ * YAML by apiVersion/kind/name.
+ */
+export type TemplatePreviewObjects = { [key: string]: string }
+
+/**
+ * The rendered objects before admission, without generated Secret values.
+ */
+export type TemplatePreview = {
+  /** YAML by apiVersion/kind/name. */
+  objects: TemplatePreviewObjects
+}
+
+/**
  * A template's README.
  */
 export type TemplateReadme = {
@@ -17051,6 +17104,26 @@ export const getDeployedTemplates = async (
   return zeaburFetch<DeployedTemplates>(getGetDeployedTemplatesUrl(project), {
     ...options,
     method: "GET",
+  })
+}
+
+export const getPreviewTemplateUrl = (project: ProjectName) => {
+  return `/api/v1/projects/${encodeURIComponent(String(project))}/templates/preview`
+}
+
+/**
+ * @summary Render a deploy form before the person edits it. No object is written.
+ */
+export const previewTemplate = async (
+  project: ProjectName,
+  templateChange: TemplateChange,
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<TemplatePreview> => {
+  return zeaburFetch<TemplatePreview>(getPreviewTemplateUrl(project), {
+    ...options,
+    method: "POST",
+    headers: getHeaders({ "Content-Type": "application/json" }, options?.headers),
+    body: JSON.stringify(templateChange),
   })
 }
 

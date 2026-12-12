@@ -75,6 +75,122 @@ mod tests {
         ]})
     }
 
+    fn recording() -> Value {
+        let mut request = miniflux();
+        request["changes"][0]["recordRelease"] = json!(true);
+        request["changes"][0]["edits"]["apps/v1/Deployment/miniflux"] =
+            json!(r#"[{"op":"replace","path":"/spec/replicas","value":3}]"#);
+        request
+    }
+
+    fn next_release(n: u32) -> Value {
+        let mut request = upgrade(&[]);
+        request["changes"][0]["releaseRevision"] = json!(n);
+        request
+    }
+
+    #[tokio::test]
+    async fn release_install_upgrade_and_rollback_keep_patches_and_generated_credentials() {
+        let cluster = cluster();
+        serve_cloudnative_pg(&cluster);
+        let app = TestApi::new(&cluster).with_settings(settings()).router();
+        let first = plan_and_apply(&app, &recording()).await;
+        assert!(!first.to_string().contains("zeabur.com/release.v1"));
+        assert_eq!(replicas(&cluster).await, json!(3));
+        let saved = cluster.inspect(|s| s.secret_values.clone()).unwrap();
+        assert_eq!(
+            saved
+                .keys()
+                .filter(|name| name.contains("zb.release."))
+                .count(),
+            1
+        );
+        let mut second = next_release(1);
+        second["changes"][0]["domain"] = json!("new.example.com");
+        plan_and_apply(&app, &second).await;
+        assert_eq!(replicas(&cluster).await, json!(3));
+        let (status, _) = send(&app, "POST", "/api/v1/projects/shop/plan", Some(&second)).await;
+        assert_eq!(status, StatusCode::CONFLICT);
+        let mut rollback = next_release(2);
+        rollback["changes"][0]["restoreRevision"] = json!(1);
+        plan_and_apply(&app, &rollback).await;
+        let reads = cluster.inspect(|s| s.secret_reads).unwrap();
+        let (status, installed) = send(&app, "GET", "/api/v1/projects/shop/templates", None).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(installed["items"][0]["releaseRevision"], 3, "{installed}");
+        assert_eq!(installed["items"][0]["releaseHistory"], json!([2, 1]));
+        assert_eq!(installed["items"][0]["domain"], "rss.example.com");
+        assert_eq!(cluster.inspect(|s| s.secret_reads).unwrap(), reads);
+        let after = cluster.inspect(|s| s.secret_values.clone()).unwrap();
+        for (name, values) in saved {
+            assert_eq!(after.get(&name), Some(&values));
+        }
+        assert_eq!(
+            after
+                .keys()
+                .filter(|name| name.contains("zb.release."))
+                .count(),
+            3
+        );
+    }
+
+    #[tokio::test]
+    async fn release_requires_access_to_the_selected_secret() {
+        let cluster = cluster();
+        serve_cloudnative_pg(&cluster);
+        let app = TestApi::new(&cluster).with_settings(settings()).router();
+        plan_and_apply(&app, &recording()).await;
+        cluster.update(|s| {
+            s.forbidden_in_namespaces.insert("secrets".to_owned());
+        });
+        let (status, problem) = send(
+            &app,
+            "POST",
+            "/api/v1/projects/shop/plan",
+            Some(&next_release(1)),
+        )
+        .await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{problem}");
+        assert_eq!(replicas(&cluster).await, json!(3));
+    }
+
+    #[tokio::test]
+    async fn release_rejects_tampered_review_and_corrupt_storage() {
+        let cluster = cluster();
+        serve_cloudnative_pg(&cluster);
+        let app = TestApi::new(&cluster).with_settings(settings()).router();
+        let request = recording();
+        let (status, planned) =
+            send(&app, "POST", "/api/v1/projects/shop/plan", Some(&request)).await;
+        assert_eq!(status, StatusCode::OK, "{planned}");
+        let mut body = apply_body(&request["changes"], &planned);
+        let mut bypass = body.clone();
+        bypass["changes"][0]["recordRelease"] = json!(false);
+        let (status, _) = send(&app, "POST", "/api/v1/projects/shop/apply", Some(&bypass)).await;
+        assert_eq!(status, StatusCode::CONFLICT);
+        body["writes"].as_array_mut().unwrap().pop();
+        let (status, _) = send(&app, "POST", "/api/v1/projects/shop/apply", Some(&body)).await;
+        assert_eq!(status, StatusCode::CONFLICT);
+        assert!(cluster.inspect(|s| s.secret_values.is_empty()).unwrap());
+        plan_and_apply(&app, &request).await;
+        cluster.update(|s| {
+            let (_, v) = s
+                .secret_values
+                .iter_mut()
+                .find(|(k, _)| k.contains("zb.release."))
+                .unwrap();
+            v.insert("release".to_owned(), b"corrupt".to_vec());
+        });
+        let (status, problem) = send(
+            &app,
+            "POST",
+            "/api/v1/projects/shop/plan",
+            Some(&next_release(1)),
+        )
+        .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
+    }
+
     fn requirement<'a>(list: &'a Value, template: &str, component: &str) -> &'a Value {
         list["items"]
             .as_array()
@@ -1025,5 +1141,174 @@ mod tests {
             "{problem}"
         );
         assert_eq!(replicas(&cluster).await, json!(3));
+    }
+
+    #[tokio::test]
+    async fn upgrades_do_not_restore_removed_template_defaults() {
+        let cluster = cluster();
+        serve_cloudnative_pg(&cluster);
+        let app = TestApi::new(&cluster).with_settings(settings()).router();
+        let mut request = miniflux();
+        let (status, preview) = send(
+            &app,
+            "POST",
+            "/api/v1/projects/shop/templates/preview",
+            Some(&request["changes"][0]),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{preview}");
+        let key = "apps/v1/Deployment/miniflux";
+        let mut object: Value =
+            serde_saphyr::from_str(preview["objects"][key].as_str().unwrap()).unwrap();
+        assert!(
+            object["spec"]
+                .as_object_mut()
+                .unwrap()
+                .remove("replicas")
+                .is_some()
+        );
+        request["changes"][0]["edits"][key] = json!(serde_saphyr::to_string(&object).unwrap());
+        plan_and_apply(&app, &request).await;
+        for _ in 0..2 {
+            let planned = plan_and_apply(&app, &upgrade(&[])).await;
+            let deployment = planned["objects"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|o| o["target"]["kind"] == "Deployment")
+                .unwrap();
+            let body = &deployment["write"]["body"];
+            assert!(body["spec"].get("replicas").is_none(), "{body}");
+            assert!(
+                body["metadata"]["annotations"]["templates.zeabur.com/removed-fields"].is_string()
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn template_json_patch_is_checked_before_writes() {
+        let cluster = cluster();
+        serve_cloudnative_pg(&cluster);
+        let app = TestApi::new(&cluster).with_settings(settings()).router();
+        let mut request = miniflux();
+        let key = "apps/v1/Deployment/miniflux";
+        for patch in [
+            json!([{"op":"replace","path":"/metadata/name","value":"another"}]),
+            json!([{"op":"test","path":"/metadata/name","value":"another"}]),
+            json!([{"op":"remove","path":"/spec/absent"}]),
+        ] {
+            request["changes"][0]["edits"][key] = json!(patch.to_string());
+            let (status, _) =
+                send(&app, "POST", "/api/v1/projects/shop/plan", Some(&request)).await;
+            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+        }
+        request["changes"][0]["edits"][key] =
+            json!(r#"[{"op":"replace","path":"/spec/replicas","value":3}]"#);
+        plan_and_apply(&app, &request).await;
+        assert_eq!(replicas(&cluster).await, json!(3));
+    }
+
+    #[tokio::test]
+    async fn edited_template_keeps_the_persons_fields_and_checks_identity() {
+        let cluster = cluster();
+        serve_cloudnative_pg(&cluster);
+        let app = TestApi::new(&cluster).with_settings(settings()).router();
+        let mut request = miniflux();
+        let (status, preview) = send(
+            &app,
+            "POST",
+            "/api/v1/projects/shop/templates/preview",
+            Some(&request["changes"][0]),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{preview}");
+        let key = "apps/v1/Deployment/miniflux";
+        let mut object: Value =
+            serde_saphyr::from_str(preview["objects"][key].as_str().unwrap()).unwrap();
+        object["spec"]["replicas"] = json!(3);
+        request["changes"][0]["edits"][key] = json!(serde_saphyr::to_string(&object).unwrap());
+        let planned = plan_and_apply(&app, &request).await;
+        assert_eq!(replicas(&cluster).await, json!(3));
+        assert!(
+            planned["objects"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|o| o["write"]["body"]["spec"] == json!({"replicas":3})),
+            "{planned}"
+        );
+        object["metadata"]["name"] = json!("other");
+        request["changes"][0]["edits"][key] = json!(serde_saphyr::to_string(&object).unwrap());
+        let (status, _) = send(&app, "POST", "/api/v1/projects/shop/plan", Some(&request)).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    }
+
+    #[tokio::test]
+    async fn wordpress_edits_both_storage_classes_and_shows_admission_errors() {
+        let cluster = cluster();
+        cluster.update(|s| {
+            for (kind, plural) in [
+                ("MariaDB", "mariadbs"),
+                ("Database", "databases"),
+                ("User", "users"),
+                ("Grant", "grants"),
+            ] {
+                s.served.push(ServedResource {
+                    verbs: ["get", "create", "list", "patch"]
+                        .map(str::to_owned)
+                        .to_vec(),
+                    ..ServedResource::readable("k8s.mariadb.com", "v1alpha1", plural, kind, true)
+                });
+            }
+        });
+        let app = TestApi::new(&cluster).with_settings(settings()).router();
+        let mut form = json!({"op":"template","template":"wordpress","revision":revision("wordpress"),"domain":"blog.example.com","inputs":{"adminEmail":"admin@example.com"}});
+        let (status, preview) = send(
+            &app,
+            "POST",
+            "/api/v1/projects/shop/templates/preview",
+            Some(&form),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{preview}");
+        for (key, path) in [
+            ("v1/PersistentVolumeClaim/wordpress-data", "/spec"),
+            ("k8s.mariadb.com/v1alpha1/MariaDB/mariadb", "/spec/storage"),
+        ] {
+            let mut object: Value =
+                serde_saphyr::from_str(preview["objects"][key].as_str().unwrap()).unwrap();
+            object.pointer_mut(path).unwrap()["storageClassName"] = json!("local-path");
+            form["edits"][key] = json!(serde_saphyr::to_string(&object).unwrap());
+        }
+        let request = json!({"changes":[form]});
+        cluster.update(|s| {
+            s.admission_refusals.insert(
+                "MariaDB/mariadb".to_owned(),
+                Status::new(422, "Invalid", "This storage class is not allowed"),
+            );
+        });
+        let (status, problem) =
+            send(&app, "POST", "/api/v1/projects/shop/plan", Some(&request)).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
+        assert!(
+            problem
+                .to_string()
+                .contains("This storage class is not allowed"),
+            "{problem}"
+        );
+        cluster.update(|s| s.admission_refusals.clear());
+        let plan = plan_and_apply(&app, &request).await;
+        for (kind, path) in [
+            ("PersistentVolumeClaim", "/after/spec/storageClassName"),
+            ("MariaDB", "/after/spec/storage/storageClassName"),
+        ] {
+            let object = plan["objects"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|o| o["target"]["kind"] == kind)
+                .unwrap();
+            assert_eq!(object.pointer(path), Some(&json!("local-path")));
+        }
     }
 }

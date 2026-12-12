@@ -37,6 +37,7 @@ mod pods;
 pub(crate) mod preview;
 mod project_deletion;
 mod refusals;
+pub(super) mod release_store;
 pub(crate) mod releases;
 pub(crate) mod risk;
 mod secrets;
@@ -365,6 +366,7 @@ async fn compute_any(
     read_at: Timestamp,
     settings: &Settings,
     catalog: &zeabur_catalog::Catalog,
+    candidate: Option<&release_store::Candidate>,
 ) -> Result<(Plan, ReadyPods), ApiError> {
     let none = |plan| (plan, ReadyPods::new());
     made::refuse_unknown_restarts(request)?;
@@ -406,6 +408,7 @@ async fn compute_any(
             settings.domains.cluster_issuer.as_deref(),
             project,
             request,
+            candidate,
         )
         .await
         .map(none),
@@ -430,6 +433,17 @@ pub(crate) async fn plan(
     Path(project): Path<String>,
     Json(request): Json<PlanRequest>,
 ) -> Result<Json<PlanResponse>, ApiError> {
+    let (response, _) = build_plan(&state, cluster, handoff, &project, request).await?;
+    Ok(Json(response))
+}
+
+async fn build_plan(
+    state: &AppState,
+    cluster: Arc<dyn Cluster>,
+    handoff: Option<crate::access::Handoff>,
+    project: &str,
+    request: PlanRequest,
+) -> Result<(PlanResponse, Option<release_store::Candidate>), ApiError> {
     let identity = cluster
         .whoami()
         .await
@@ -442,17 +456,27 @@ pub(crate) async fn plan(
         handoff: handoff.as_ref(),
         zeabur: state.terminals.as_deref(),
     };
-    let catalog = crate::cluster::catalog::current(&state).await.templates;
+    let catalog = crate::cluster::catalog::current(state).await.templates;
     templates::check_forms(&catalog, &request)?;
     s3_destinations::check_copies(cluster.as_ref(), &request).await?;
+    let candidate = release_store::prepare(
+        cluster.as_ref(),
+        &catalog,
+        project,
+        state.settings.domains.cluster_issuer.as_deref(),
+        &request,
+    )
+    .await?;
     let templates::Opened {
         request: opened,
+        ownership,
         placements,
-    } = templates::open(
+    } = templates::open_release(
         &catalog,
-        &project,
+        project,
         state.settings.domains.cluster_issuer.as_deref(),
         request.clone(),
+        candidate.as_ref(),
     )?;
     let opened = with_plurals(cluster.as_ref(), opened).await?;
     let placed = if placements.is_empty() {
@@ -463,12 +487,13 @@ pub(crate) async fn plan(
     let (mut plan, ready) = compute_any(
         &planner,
         cluster.as_ref(),
-        &project,
+        project,
         &opened,
         &made_at,
         now,
         &state.settings,
         &catalog,
+        candidate.as_ref(),
     )
     .await?;
     // The plans of a project's objects and of its namespace. The writes of a new project go in a
@@ -479,13 +504,44 @@ pub(crate) async fn plan(
         class,
         PlanClass::Objects | PlanClass::Namespace | PlanClass::UpgradeTemplate
     ) {
-        let dry_run = creations::dry_run(cluster.as_ref(), &project, &mut plan).await;
+        let dry_run = creations::dry_run(cluster.as_ref(), project, &mut plan).await;
         if matches!(class, PlanClass::UpgradeTemplate) {
             dry_run.map_err(template_upgrade::refused)?;
         } else {
             dry_run?;
         }
     }
+    apply_template_creations(&mut plan);
+    for (index, warnings) in pods::dry_run(cluster.as_ref(), project, &opened, &plan).await? {
+        if let Some(object) = plan.objects.get_mut(index) {
+            object.warnings.extend(warnings);
+        }
+    }
+    if !ownership.is_empty() {
+        claim_edits(&mut plan, ownership);
+    }
+    plan.warnings.extend(placed);
+    creations::warnings_without_secret_values(&mut plan);
+    let from_yaml = creations::from_yaml(&opened);
+    let preview = preview::read(cluster.as_ref(), project, &plan, &opened).await?;
+    let risk = risk::weigh(&request.changes, &ready);
+    let gaps = if from_yaml {
+        creations::gaps(project, &plan)
+    } else {
+        Vec::new()
+    };
+    Ok((
+        PlanResponse {
+            plan,
+            preview,
+            risk,
+            gaps,
+        },
+        candidate,
+    ))
+}
+
+fn apply_template_creations(plan: &mut Plan) {
     // A template's objects are applied as `zeabur-catalog`, so an upgrade's apply owns what the
     // install wrote. A generated Secret stays a create, so a second apply is refused instead of
     // giving it other values.
@@ -501,27 +557,6 @@ pub(crate) async fn plan(
             };
         }
     }
-    for (index, warnings) in pods::dry_run(cluster.as_ref(), &project, &opened, &plan).await? {
-        if let Some(object) = plan.objects.get_mut(index) {
-            object.warnings.extend(warnings);
-        }
-    }
-    plan.warnings.extend(placed);
-    creations::warnings_without_secret_values(&mut plan);
-    let from_yaml = creations::from_yaml(&opened);
-    let preview = preview::read(cluster.as_ref(), &project, &plan, &opened).await?;
-    let risk = risk::weigh(&request.changes, &ready);
-    let gaps = if from_yaml {
-        creations::gaps(&project, &plan)
-    } else {
-        Vec::new()
-    };
-    Ok(Json(PlanResponse {
-        plan,
-        preview,
-        risk,
-        gaps,
-    }))
 }
 
 /// The `kubernetes.io/arch` labels of the cluster's nodes, read as the person; empty when the
@@ -606,6 +641,36 @@ async fn apply_writes(
         let (namespace, zeabur) = planner.tools_writer()?;
         return write_plan(zeabur, namespace, &reviewed(&plan)).await;
     }
+    let mut candidate = if release_store::requested(&changes) {
+        let (fresh, candidate) = Box::pin(build_plan(
+            state,
+            Arc::clone(&cluster),
+            None,
+            project,
+            changes.clone(),
+        ))
+        .await?;
+        let expected = reviewed(&fresh.plan);
+        if expected.len() != request.writes.len()
+            || expected
+                .iter()
+                .zip(&request.writes)
+                .any(|(a, b)| a.target != b.target || a.write != b.write || a.fills != b.fills)
+        {
+            return Err(ApiError::from(Problem::new(
+                Kind::Conflict,
+                "The release plan changed. Review it again.",
+            )));
+        }
+        candidate
+    } else if request.writes.iter().any(release_store::stamped) {
+        return Err(ApiError::from(Problem::new(
+            Kind::Conflict,
+            "Review the saved release before applying these writes.",
+        )));
+    } else {
+        None
+    };
     let mut writes = request.writes;
     in_scope(cluster.as_ref(), project, &writes).await?;
     if class == PlanClass::DeleteProject {
@@ -613,9 +678,55 @@ async fn apply_writes(
     }
     check_takes(cluster.as_ref(), project, &mut writes).await?;
     fill(cluster.as_ref(), project, &mut writes).await?;
-    let applied = write_plan(cluster.as_ref(), project, &writes).await?;
+    if let Some(record) = &mut candidate {
+        record.begin(cluster.as_ref()).await?;
+    }
+    let result = write_plan(cluster.as_ref(), project, &writes).await;
+    if let Some(record) = &mut candidate {
+        let published = record.finish(cluster.as_ref(), result.is_ok()).await;
+        if result.is_ok() && published.is_err() {
+            return Err(ApiError::from(Problem::new(
+                Kind::Conflict,
+                "The resources were written but the release index could not be confirmed. Inspect the project before retrying.",
+            )));
+        }
+    }
+    let applied = result?;
     report_used(state, cluster.as_ref(), &changes.changes, request.via).await;
     Ok(applied)
+}
+
+#[expect(
+    clippy::disallowed_types,
+    reason = "sparse applies of rendered objects of any kind"
+)]
+fn claim_edits(plan: &mut Plan, mut ownership: std::collections::BTreeMap<String, Value>) {
+    // The catalog owns the complete desired object. Share just the edited fields with
+    // Zeabur so upgrades can distinguish them from defaults.
+    let mut claims = Vec::new();
+    for object in &plan.objects {
+        if let Write::Apply {
+            body,
+            field_manager: FieldManager::Catalog,
+            ..
+        } = &object.write
+            && let Some(mut fields) = ownership.remove(&templates::object_key(body))
+        {
+            templates::complete_atomic_maps(&mut fields, body, &object.raw_after);
+            let mut claim = object.clone();
+            claim.write = Write::Apply {
+                body: fields,
+                field_manager: FieldManager::Zeabur,
+                take: Vec::new(),
+            };
+            claim.changes.clear();
+            claim.warnings.clear();
+            claim.before.clone_from(&claim.after);
+            claim.before_yaml.clone_from(&claim.after_yaml);
+            claims.push(claim);
+        }
+    }
+    plan.objects.extend(claims);
 }
 
 /// The writes of `plan`, as `apply` takes them back.
@@ -879,7 +990,26 @@ fn steps(writes: &[ReviewedWrite]) -> Vec<Vec<&ReviewedWrite>> {
     let (namespaces, rest): (Vec<&ReviewedWrite>, Vec<&ReviewedWrite>) = writes
         .iter()
         .partition(|w| !w.target.namespaced() && matches!(w.write, Write::Create { .. }));
-    <[_; 2]>::from((namespaces, rest))
+    // A sparse apply cannot be dry-run until its full template object exists.
+    let (claims, objects): (Vec<_>, Vec<_>) = rest.into_iter().partition(|w| {
+        matches!(
+            w.write,
+            Write::Apply {
+                field_manager: FieldManager::Zeabur,
+                ..
+            }
+        ) && writes.iter().any(|first| {
+            first.target == w.target
+                && matches!(
+                    first.write,
+                    Write::Apply {
+                        field_manager: FieldManager::Catalog,
+                        ..
+                    }
+                )
+        })
+    });
+    [namespaces, objects, claims]
         .into_iter()
         .filter(|step| !step.is_empty())
         .collect()

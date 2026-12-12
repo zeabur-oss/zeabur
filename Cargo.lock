@@ -3608,6 +3608,7 @@ dependencies = [
  "zeabur-model",
  "zeabur-modules",
  "zeabur-plan",
+ "zeabur-release",
  "zeabur-telemetry",
  "zeabur-test-support",
  "zeabur-ui",
@@ -3924,6 +3925,19 @@ dependencies = [
  "tower",
  "tracing",
  "tracing-subscriber",
+]
+
+[[package]]
+name = "zeabur-release"
+version = "0.3.11"
+dependencies = [
+ "flate2",
+ "hex",
+ "json-patch 5.0.0",
+ "serde",
+ "serde_json",
+ "sha2",
+ "thiserror",
 ]
 
 [[package]]
