@@ -19,6 +19,7 @@
     "ui/no-banned-class": "error",
     "ui/no-kube-heading": "error",
     "ui/no-middle-dot": "error",
+    "ui/no-translation-key-suffix": "error",
     "shadcn/no-restyle": [
       "error",
       {

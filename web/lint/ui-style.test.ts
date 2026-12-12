@@ -15,6 +15,7 @@ writeFileSync(
       "ui/no-banned-class": "error",
       "ui/no-kube-heading": "error",
       "ui/no-middle-dot": "error",
+      "ui/no-translation-key-suffix": "error",
     },
   }),
 )
@@ -108,5 +109,29 @@ describe("ui/no-middle-dot", () => {
 
   test("skips comments", async () => {
     expect(await lint(`// A ${dot} B\nexport const x = 1`)).not.toContain("middle dot")
+  })
+})
+
+describe("ui/no-translation-key-suffix", () => {
+  test.each([
+    'key.endsWith(".cpu")',
+    'translationKey.endsWith(".cpu")',
+    'diagnosis.fix.key.endsWith(".privileged")',
+    "diagnosis?.cause.key.endsWith(`.noReadyEndpoints`)",
+    '(() => { const cause = diagnosis.cause.key; return cause.endsWith(".memory") })()',
+  ])("refuses %s", async (source) => {
+    expect(await lint(`export const x = ${source}`)).toContain("translation key")
+  })
+
+  test("allows file, host and resource paths, storage prefixes and complete keys", async () => {
+    const out = await lint(`export const x = [
+      file.name.endsWith(".json"),
+      files[key].endsWith(".json"),
+      host.endsWith(".svc"),
+      field.path.endsWith(".cpu"),
+      object.key.endsWith("/"),
+      diagnosis.cause.key === "diagnosis.cause.cpu",
+    ]`)
+    expect(out).not.toContain("translation key")
   })
 })

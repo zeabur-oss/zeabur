@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query"
-import { Link, useNavigate } from "@tanstack/react-router"
+import { useNavigate } from "@tanstack/react-router"
 import {
   lazy,
   Suspense,
@@ -13,27 +13,21 @@ import ArrowCounterClockwiseIcon from "~icons/ph/arrow-counter-clockwise"
 import ArrowRightIcon from "~icons/ph/arrow-right"
 import BracketsCurlyIcon from "~icons/ph/brackets-curly"
 import ClockCounterClockwiseIcon from "~icons/ph/clock-counter-clockwise"
-import DotsThreeIcon from "~icons/ph/dots-three"
 import EyeIcon from "~icons/ph/eye"
 import EyeSlashIcon from "~icons/ph/eye-slash"
-import FileTextIcon from "~icons/ph/file-text"
 import KeyIcon from "~icons/ph/key"
 import ListBulletsIcon from "~icons/ph/list-bullets"
-import LockSimpleIcon from "~icons/ph/lock-simple"
 import PencilSimpleIcon from "~icons/ph/pencil-simple"
-import PlugsIcon from "~icons/ph/plugs"
-import PlugsConnectedIcon from "~icons/ph/plugs-connected"
 import PlusIcon from "~icons/ph/plus"
-import StackIcon from "~icons/ph/stack"
 import TrashIcon from "~icons/ph/trash"
 
-import { toProblem, type Problem as ProblemBody, type Schemas } from "@/api/client"
+import { toProblem, type Schemas } from "@/api/client"
 import * as zeabur from "@/api/zeabur"
 import { configMapsQuery, databasesQuery, projectQuery } from "@/api/queries"
 import { CopyButton, Hint, ManagedTip, Segmented } from "@/components/bits"
 import { ConnectDrawer, useTargets } from "@/components/connect"
 import { FilterField } from "@/components/filter-field"
-import { GatedMenuItem, GateTip, useGates } from "@/components/gate"
+import { GateTip, useGates } from "@/components/gate"
 import { useDraft, useHold } from "@/components/plan/draft"
 import { usePlanner } from "@/components/plan/planner"
 import { Problem } from "@/components/problem"
@@ -49,15 +43,12 @@ import {
   EmptyTitle,
 } from "@zeabur-oss/design-system/components/empty"
 import { Input } from "@zeabur-oss/design-system/components/input"
-import { Menu, MenuContent, MenuTrigger } from "@zeabur-oss/design-system/components/menu"
 import { SectionHeader } from "@zeabur-oss/design-system/components/section-header"
 import { Select } from "@zeabur-oss/design-system/components/select"
-import { Spinner } from "@zeabur-oss/design-system/components/spinner"
 import { Textarea } from "@zeabur-oss/design-system/components/textarea"
 import { Tooltip } from "@zeabur-oss/design-system/components/tooltip"
 import { useT, type Translate } from "@/i18n"
 import { createdKey, entrance } from "@/lib/created"
-import { databaseLink } from "@/lib/place"
 import { cn } from "@/lib/utils"
 import { databaseOfEnv, disconnectChange, disconnection } from "@/model/connect"
 import type { Database } from "@/model/databases"
@@ -77,10 +68,9 @@ import {
   removedFromEnv,
   toDotenv,
   type EnvRow,
-  type KeyRef,
   type RowProblem,
 } from "@/model/env-edit"
-import { importedKeys, overriddenBy, type ImportedKey } from "@/model/imported-keys"
+import { importedKeys, overriddenBy } from "@/model/imported-keys"
 import { isLongList } from "@/model/lists"
 import {
   keyChanges,
@@ -90,25 +80,35 @@ import {
   startRows,
   takenKeysOf,
 } from "@/model/env-sources"
-import type { Gate } from "@/components/gate"
 import { MoveButton } from "@/routes/service/move-to-secret"
-import { envSecretsOf, variableSourcesOf, type Service } from "@/model/service"
+import { envSecretsOf, type Service } from "@/model/service"
 import { resourceOf } from "@/lib/status"
+import {
+  ConnectButton,
+  StopImport,
+  StopReference,
+  UseSharedEntry,
+  DisconnectMenu,
+  FromDatabase,
+} from "@/routes/service/variable-connections"
+import { ValueCell, DotenvHint, RemovedRow, StateMark } from "@/routes/service/variable-edit"
+import {
+  type SecretState,
+  PendingMark,
+  Masked,
+  SourceLink,
+  sourceWords,
+  SecretToggle,
+  objectRows,
+  ImportedGroup,
+  existsIn,
+  keyValueOf,
+  RowSource,
+} from "@/routes/service/variable-sources"
 
-const UseShared = lazy(() => import("@/routes/service/use-shared"))
 const DataEditor = lazy(() =>
   import("@/components/data-editor").then((m) => ({ default: m.DataEditor })),
 )
-
-type Revealed = Record<string, Schemas.SecretValue>
-
-interface SecretState {
-  values?: Revealed
-  pending?: boolean
-  problem?: ProblemBody
-}
-
-type Source = Schemas.ValueSource
 
 export function VariablesTab({
   project,
@@ -1020,201 +1020,6 @@ export function VariablesTab({
   )
 }
 
-/** At phone width the label does not fit next to the other header actions. */
-function ConnectButton({ gate, onClick }: { gate: Gate; onClick: () => void }) {
-  const t = useT()
-  return (
-    <>
-      <GateTip gate={gate} className="max-sm:hidden">
-        <Button variant="outline" size="sm" className="max-sm:hidden" onClick={onClick}>
-          <PlugsConnectedIcon aria-hidden="true" data-icon="inline-start" />
-          {t("connect.addToService")}
-        </Button>
-      </GateTip>
-      <GateTip gate={gate} className="sm:hidden">
-        <Button
-          variant="outline"
-          size="icon-sm"
-          className="sm:hidden"
-          aria-label={t("connect.addToService")}
-          onClick={onClick}
-        >
-          <PlugsConnectedIcon aria-hidden="true" />
-        </Button>
-      </GateTip>
-    </>
-  )
-}
-
-function StopImport({
-  imported,
-  container,
-  multi,
-  editing,
-  managed,
-  gate,
-  planner,
-  workload,
-}: {
-  imported: Schemas.ImportedEnv
-  container: string
-  multi: boolean
-  editing: boolean
-  managed: string | undefined
-  gate: Gate
-  planner: ReturnType<typeof usePlanner>
-  workload: Schemas.WorkloadRef
-}) {
-  const t = useT()
-  const name = imported.source.name
-  if (editing || managed || imported.readOnly || !name) return null
-  const stop = () =>
-    planner.plan({
-      title: t("useShared.stop", name),
-      service: workload,
-      changes: [
-        {
-          op: "envImport",
-          workload,
-          container: multi ? container : undefined,
-          kind: imported.source.kind === "Secret" ? "Secret" : "ConfigMap",
-          name,
-          remove: true,
-        },
-      ],
-    })
-  return (
-    <GateTip gate={gate}>
-      <Button
-        variant="muted"
-        size="icon-xs"
-        aria-label={t("useShared.stop", name)}
-        title={t("useShared.stop", name)}
-        onClick={stop}
-      >
-        <TrashIcon aria-hidden="true" />
-      </Button>
-    </GateTip>
-  )
-}
-
-/** Removes a variable that reads one key of a config file or secret; the object stays. */
-function StopReference({
-  env,
-  container,
-  multi,
-  editing,
-  managed,
-  gate,
-  planner,
-  workload,
-}: {
-  env: Schemas.EnvVar
-  container: string
-  multi: boolean
-  editing: boolean
-  managed: string | undefined
-  gate: Gate
-  planner: ReturnType<typeof usePlanner>
-  workload: Schemas.WorkloadRef
-}) {
-  const t = useT()
-  const source = env.source.name
-  const shared = env.source.kind === "ConfigMap" || env.source.kind === "Secret"
-  if (editing || managed || !shared || !source) return null
-  const label = t("vars.removeReference", env.name, source)
-  const stop = () =>
-    planner.plan({
-      title: label,
-      service: workload,
-      changes: [
-        {
-          op: "env",
-          workload,
-          container: multi ? container : undefined,
-          changes: [{ op: "remove", name: env.name }],
-        },
-      ],
-      summary: {
-        lines: [
-          t("vars.removeReferenceSaid", workload.name, env.name),
-          t("vars.referenceKept", source),
-        ],
-        action: t("action.removeVariable"),
-      },
-    })
-  return (
-    <GateTip gate={gate}>
-      <Button variant="muted" size="icon-xs" aria-label={label} title={label} onClick={stop}>
-        <TrashIcon aria-hidden="true" />
-      </Button>
-    </GateTip>
-  )
-}
-
-function UseSharedEntry({
-  project,
-  service,
-  editing,
-  managed,
-  gate,
-}: {
-  project: string
-  service: Service
-  editing: boolean
-  managed: string | undefined
-  gate: Gate
-}) {
-  const t = useT()
-  const [open, setOpen] = useState(false)
-  const sources = variableSourcesOf(useQuery(projectQuery(project)).data?.resources ?? [])
-  if (editing || managed || sources.length === 0) return null
-  return (
-    <div>
-      <GateTip gate={gate}>
-        <Button variant="outline" size="sm" data-testid="use-shared" onClick={() => setOpen(true)}>
-          <StackIcon aria-hidden="true" data-icon="inline-start" />
-          {t("useShared.open")}
-        </Button>
-      </GateTip>
-      {open ? (
-        <Suspense fallback={null}>
-          <UseShared project={project} service={service} onClose={() => setOpen(false)} />
-        </Suspense>
-      ) : null}
-    </div>
-  )
-}
-
-function DisconnectMenu({
-  name,
-  gate,
-  onDisconnect,
-}: {
-  name: string
-  gate: Gate
-  onDisconnect: () => void
-}) {
-  const t = useT()
-  return (
-    <Menu>
-      <MenuTrigger
-        render={
-          <Button variant="muted" size="icon-xs" aria-label={t("connect.actionsFor", name)} />
-        }
-      >
-        <DotsThreeIcon aria-hidden="true" />
-      </MenuTrigger>
-      <MenuContent align="end">
-        <GatedMenuItem gate={gate} onClick={onDisconnect}>
-          <PlugsIcon aria-hidden="true" />
-          {t("connect.disconnect")}
-        </GatedMenuItem>
-      </MenuContent>
-    </Menu>
-  )
-}
-
 function EditRow({
   row,
   containers,
@@ -1316,18 +1121,6 @@ function problemText(t: Translate, problem: RowProblem): string {
   return t(`vars.problem.${problem}`)
 }
 
-function PendingMark({ pending }: { pending: Schemas.PendingRestart }) {
-  const t = useT()
-  return (
-    <Tooltip content={t("env.pendingRestartDetail", pending.pod)}>
-      <span className="flex items-center gap-1 text-xs text-warn-strong">
-        <ClockCounterClockwiseIcon className="size-3.5" aria-hidden="true" />
-        <span className="sr-only">{t("env.pendingRestart")}</span>
-      </span>
-    </Tooltip>
-  )
-}
-
 function VarGroup({
   id,
   label,
@@ -1357,179 +1150,6 @@ function VarGroup({
       </div>
       {children}
     </section>
-  )
-}
-
-/** A variable a database gives: its name, linking to it; the Secret and key behind it on hover. */
-function FromDatabase({
-  project,
-  database,
-  detail,
-}: {
-  project: string
-  database: Database
-  detail?: string
-}) {
-  const t = useT()
-  const link = (
-    <Link
-      {...databaseLink(project, database)}
-      className="inline-flex min-w-0 items-center gap-1 truncate type-meta text-secondary hover:underline"
-    >
-      <PlugsConnectedIcon className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
-      <span className="truncate">{t("vars.fromDatabase", database.name)}</span>
-    </Link>
-  )
-  return detail ? <Tooltip content={detail}>{link}</Tooltip> : link
-}
-
-function Masked() {
-  return (
-    // oxlint-disable-next-line ui/no-banned-class -- the bullets are spaced so their count reads at a glance
-    <span className="font-mono text-xs tracking-widest text-muted-foreground" translate="no">
-      ••••••••
-    </span>
-  )
-}
-
-/** Where a value comes from: for a config file or secret, its key and name, opening it to edit. */
-function SourceLink({
-  source,
-  variable,
-  whole = false,
-  onOpen,
-}: {
-  source: Source
-  /** The variable's own name; a key of the same name is not repeated. */
-  variable?: string
-  whole?: boolean
-  onOpen: (kind: "ConfigMap" | "Secret", name: string) => void
-}) {
-  const t = useT()
-  const words = sourceWords(t, source, whole)
-  const kind = source.kind
-  const name = source.name
-  if ((kind !== "ConfigMap" && kind !== "Secret") || !name)
-    return <span className="truncate text-xs text-secondary">{words}</span>
-  const key = !whole && source.key && source.key !== variable ? source.key : undefined
-  const Icon = kind === "Secret" ? KeyIcon : FileTextIcon
-  return (
-    <Tooltip
-      content={
-        <span className="flex flex-col">
-          <span className="break-all">{words}</span>
-          <span className="text-muted-foreground">{t("vars.editThere")}</span>
-        </span>
-      }
-    >
-      <Button
-        variant="link"
-        size="xs"
-        className="max-w-full min-w-0 shrink"
-        aria-label={words}
-        onClick={() => onOpen(kind, name)}
-      >
-        <Icon className="text-muted-foreground" aria-hidden="true" />
-        {key ? (
-          <span className="truncate font-mono text-secondary" translate="no">
-            {key}
-          </span>
-        ) : null}
-        <span className="min-w-8 truncate text-muted-foreground" translate="no">
-          {name}
-        </span>
-      </Button>
-    </Tooltip>
-  )
-}
-
-const fieldWords = {
-  "metadata.name": "vars.field.podName",
-  "metadata.namespace": "vars.field.namespace",
-  "status.podIP": "vars.field.podIP",
-  "status.hostIP": "vars.field.hostIP",
-  "spec.nodeName": "vars.field.nodeName",
-  "spec.serviceAccountName": "vars.field.serviceAccount",
-  "limits.cpu": "vars.field.cpuLimit",
-  "limits.memory": "vars.field.memoryLimit",
-  "requests.cpu": "vars.field.cpuRequest",
-  "requests.memory": "vars.field.memoryRequest",
-} as const
-
-type FieldKey = (typeof fieldWords)[keyof typeof fieldWords]
-
-function sourceWords(t: Translate, source: Source, whole = false): string {
-  const name = source.name ?? ""
-  switch (source.kind) {
-    case "Secret":
-      return whole || !source.key
-        ? t("vars.allOfSecret", name)
-        : t("vars.inSecret", name, source.key)
-    case "ConfigMap":
-      return whole || !source.key
-        ? t("vars.allOfConfig", name)
-        : t("vars.inConfig", name, source.key)
-    case "PodField":
-    case "ResourceField": {
-      const path = source.fieldPath ?? ""
-      const key = (fieldWords as Record<string, FieldKey | undefined>)[path]
-      return key ? t(key) : t("vars.field.other", path)
-    }
-    case "File":
-      return t("vars.fromFile", source.fieldPath ?? name)
-    case "Literal":
-      return ""
-  }
-}
-
-/** Shows or hides the values of one Secret; a lock when the person may not read Secrets. */
-function SecretToggle({
-  name,
-  state,
-  locked,
-  gate,
-  onReveal,
-  onHide,
-}: {
-  name: string
-  state: SecretState | undefined
-  locked: boolean
-  gate: Gate
-  onReveal: () => void
-  onHide: () => void
-}) {
-  const t = useT()
-  if (state?.values)
-    return (
-      <Button
-        variant="muted"
-        size="icon-xs"
-        aria-label={t("vars.hide", name)}
-        title={t("vars.hide", name)}
-        onClick={onHide}
-      >
-        <EyeSlashIcon aria-hidden="true" />
-      </Button>
-    )
-  if (locked)
-    return (
-      <span className="inline-flex size-control-xs shrink-0 items-center justify-center text-muted-foreground">
-        <LockSimpleIcon className="size-3.5" aria-hidden="true" />
-      </span>
-    )
-  return (
-    <GateTip gate={gate}>
-      <Button
-        variant="muted"
-        size="icon-xs"
-        aria-label={t("vars.reveal", name)}
-        title={t("vars.reveal", name)}
-        disabled={state?.pending}
-        onClick={onReveal}
-      >
-        {state?.pending ? <Spinner /> : <EyeIcon aria-hidden="true" />}
-      </Button>
-    </GateTip>
   )
 }
 
@@ -1570,247 +1190,3 @@ function RestartAlert({
 
 const settingsHref = (project: string, service: Service) =>
   `/projects/${encodeURIComponent(project)}/services/${service.kind}/${encodeURIComponent(service.name)}?tab=settings#compute`
-
-/** The variables a container reads from ConfigMaps or from Secrets, container by container. */
-function objectRows<
-  E extends { container: string; env: Schemas.EnvVar },
-  I extends { container: string; imported: Schemas.ImportedEnv },
->(containers: { name: string }[], objects: E[], imported: I[], kind: "ConfigMap" | "Secret") {
-  return containers.flatMap((c) => [
-    ...objects
-      .filter((o) => o.container === c.name && o.env.source.kind === kind)
-      .map((o) => ({ ...o, imported: undefined })),
-    ...imported
-      .filter((o) => o.container === c.name && o.imported.source.kind === kind)
-      .map((o) => ({ ...o, env: undefined })),
-  ])
-}
-
-/** One `envFrom` import: a line naming the source, then each variable it gives. */
-function ImportedGroup({
-  unused,
-  imported,
-  data,
-  revealed,
-  toggle,
-  onOpen,
-  stop,
-}: {
-  /** Why a variable it gives is not used, when another source sets that name. */
-  unused: (name: string) => string | undefined
-  imported: Schemas.ImportedEnv
-  data?: Record<string, string>
-  revealed?: Revealed
-  toggle: ReactNode
-  onOpen: (kind: "ConfigMap" | "Secret", name: string) => void
-  stop: ReactNode
-}) {
-  const t = useT()
-  const keys = importedKeys(imported, data, revealed)
-  const what = t(imported.source.kind === "Secret" ? "vars.everySecretKey" : "vars.everyConfigKey")
-  return (
-    <>
-      <li className="flex flex-wrap items-center gap-x-2 gap-y-1 pt-2 pb-1">
-        <SourceLink source={imported.source} whole onOpen={onOpen} />
-        <span className="text-xs text-tertiary">
-          {imported.prefix ? t("vars.everyKeyPrefixed", what, imported.prefix) : what}
-        </span>
-        <span className="ml-auto flex items-center gap-1">
-          {imported.pendingRestart ? <PendingMark pending={imported.pendingRestart} /> : null}
-          {toggle}
-          {stop}
-        </span>
-      </li>
-      {keys ? (
-        keys.map((k) => <ImportedKeyRow key={k.key} entry={k} unused={unused(k.name)} />)
-      ) : (
-        <li className="grid grid-cols-1 items-center gap-x-4 gap-y-1 py-2 sm:grid-cols-variable-actions">
-          <span className="text-xs text-muted-foreground">
-            {t("vars.keys", imported.keyCount ?? 0)}
-          </span>
-        </li>
-      )}
-    </>
-  )
-}
-
-function ImportedKeyRow({ entry, unused }: { entry: ImportedKey; unused?: string }) {
-  const t = useT()
-  return (
-    <li className="grid grid-cols-1 items-center gap-x-4 gap-y-1 py-2 sm:grid-cols-variable-actions">
-      <span
-        className={cn(
-          "min-w-0 break-all font-mono text-xs font-medium",
-          unused && "text-tertiary line-through",
-        )}
-        translate="no"
-      >
-        {entry.name}
-      </span>
-      <span className="flex min-w-0 items-center gap-1">
-        {entry.value !== undefined ? (
-          <>
-            <span className="truncate font-mono text-xs" translate="no">
-              {entry.value}
-            </span>
-            <CopyButton value={entry.value} />
-          </>
-        ) : entry.binary ? (
-          <span className="text-xs text-muted-foreground">{t("data.binary")}</span>
-        ) : (
-          <Masked />
-        )}
-      </span>
-      {unused ? <span className="text-xs text-tertiary sm:text-right">{unused}</span> : null}
-    </li>
-  )
-}
-
-/** A row's value, to edit. A row that reads a key shows the key's value, dots for a Secret's
- * until shown, and names the key below with a link to edit it there. */
-function ValueCell({
-  row,
-  label,
-  known,
-  move,
-  source,
-  reveal,
-  onChange,
-}: {
-  row: EnvRow
-  label: string
-  known?: string
-  move: ReactNode
-  source: ReactNode
-  reveal: ReactNode
-  onChange: (row: EnvRow) => void
-}) {
-  const t = useT()
-  const readOnly = row.from !== undefined && !row.moved
-  return (
-    <span className="col-span-2 -ml-2.25 flex min-w-0 flex-col gap-0.5 sm:col-span-1">
-      <span className="flex min-h-8 min-w-0 items-center gap-1">
-        {readOnly ? (
-          <span className="min-w-0 flex-1 truncate pl-2.25 font-mono text-xs" translate="no">
-            {known ?? "••••••••"}
-          </span>
-        ) : (
-          <Input
-            size="sm"
-            mono
-            className="min-w-0 flex-1"
-            aria-label={t("vars.valueOf", label || t("vars.name"))}
-            value={row.value}
-            onChange={(event) => onChange({ ...row, value: event.target.value })}
-          />
-        )}
-        {readOnly && known === undefined ? reveal : null}
-        {move}
-      </span>
-      {source ? <span className="flex min-w-0 pl-1">{source}</span> : null}
-    </span>
-  )
-}
-
-/** Whether a Secret or ConfigMap of the project exists. */
-const existsIn =
-  (secrets: ReadonlySet<string>, configMaps: ReadonlyMap<string, unknown>) =>
-  (kind: KeyRef["kind"], name: string) =>
-    kind === "Secret" ? secrets.has(name) : configMaps.has(name)
-
-/** A key's value, when known: a Secret's once it is shown. */
-const keyValueOf =
-  (
-    secrets: Readonly<Record<string, SecretState>>,
-    configMaps: ReadonlyMap<string, Readonly<Record<string, string>> | null | undefined>,
-  ) =>
-  (ref: KeyRef) =>
-    ref.kind === "Secret"
-      ? secrets[ref.name]?.values?.[ref.key]?.value
-      : configMaps.get(ref.name)?.[ref.key]
-
-/** The key a row reads, with a link to edit it in its Secret or ConfigMap. */
-function RowSource({
-  from,
-  moved,
-  onEdit,
-}: {
-  from: KeyRef
-  /** Moving into the key here: there is nothing to edit there yet. */
-  moved?: boolean
-  onEdit: () => void
-}) {
-  const t = useT()
-  return (
-    <span className="flex min-w-0 items-center gap-2">
-      <span className="truncate text-xs text-secondary" translate="no">
-        {sourceWords(t, from)}
-      </span>
-      {moved ? null : (
-        <Button variant="link" size="xs" onClick={onEdit}>
-          {t(from.kind === "Secret" ? "vars.editInSecret" : "vars.editInConfig")}
-        </Button>
-      )}
-    </span>
-  )
-}
-
-function DotenvHint({ rows }: { rows: readonly EnvRow[] }) {
-  const t = useT()
-  return (
-    <p className="text-xs text-secondary">
-      {t("vars.dotenvHint")}
-      {rows.some((r) => r.from) ? ` ${t("vars.dotenvRefs")}` : null}
-    </p>
-  )
-}
-
-function RemovedRow({ row, onUndo }: { row: EnvRow; onUndo: () => void }) {
-  const t = useT()
-  return (
-    <li className="grid grid-cols-2 items-center gap-x-4 gap-y-1 py-2 sm:grid-cols-variable-edit">
-      <span
-        className="col-span-2 truncate font-mono text-xs text-tertiary line-through sm:col-span-1"
-        translate="no"
-      >
-        {row.was?.name}
-      </span>
-      <span
-        className="col-span-2 truncate font-mono text-xs text-tertiary line-through sm:col-span-1"
-        translate="no"
-      >
-        {row.was?.from?.kind === "Secret" ? "••••••••" : row.was?.value}
-      </span>
-      <span className="type-meta text-fail-strong">{t("vars.state.removed")}</span>
-      <Button
-        variant="ghost"
-        size="xs"
-        className="justify-self-end sm:justify-self-auto"
-        onClick={onUndo}
-      >
-        <ArrowCounterClockwiseIcon aria-hidden="true" data-icon="inline-start" />
-        {t("vars.undo")}
-      </Button>
-    </li>
-  )
-}
-
-/** Whether a row is added or changed. */
-function StateMark({ row }: { row: EnvRow }) {
-  const t = useT()
-  const state = rowState(row)
-  return (
-    <span
-      className={cn(
-        "self-center type-meta sm:self-start sm:pt-1",
-        state === "added" ? "text-ok-strong" : state === "changed" ? "text-warn-strong" : "",
-      )}
-    >
-      {state === "added" && (row.name || row.value)
-        ? t("vars.state.added")
-        : state === "changed"
-          ? t("vars.state.changed")
-          : null}
-    </span>
-  )
-}
