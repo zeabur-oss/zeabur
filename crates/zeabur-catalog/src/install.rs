@@ -294,13 +294,13 @@ fn unknown(file: &Component) -> Option<String> {
 
 /// How to install the component of `file`.
 ///
-/// Each text ends with the objects Zeabur adds to the component ([`zeabur::objects`]) for a
-/// Zeabur that runs in `zeabur_namespace`. Apply them once the component is installed.
+/// Each text ends with the objects Zeabur adds to the component ([`zeabur::objects`]).
+/// Apply them once the component is installed.
 ///
 /// # Errors
 ///
 /// A component Zeabur cannot install.
-pub fn guide(file: &ComponentFile, zeabur_namespace: &str) -> Result<InstallGuide, InstallError> {
+pub fn guide(file: &ComponentFile) -> Result<InstallGuide, InstallError> {
     let component = file.id.as_str();
     let file = &file.declaration;
     let catalogue = |message: String| InstallError::Catalogue(component.to_owned(), message);
@@ -308,7 +308,7 @@ pub fn guide(file: &ComponentFile, zeabur_namespace: &str) -> Result<InstallGuid
         return Err(InstallError::Unknown(component.to_owned(), unknown));
     }
     let rendered = Rendered::new(component, file).map_err(catalogue)?;
-    let zeaburs = zeabur::yaml(component, zeabur_namespace).map_err(catalogue)?;
+    let zeaburs = zeabur::yaml(component).map_err(catalogue)?;
     Ok(InstallGuide {
         component: component.to_owned(),
         requires: file
@@ -1065,8 +1065,8 @@ mod tests {
         snapshot().components.remove(id).unwrap().declaration
     }
 
-    fn guide(component: &str, zeabur_namespace: &str) -> Result<InstallGuide, InstallError> {
-        super::guide(&snapshot().components[component], zeabur_namespace)
+    fn guide(component: &str) -> Result<InstallGuide, InstallError> {
+        super::guide(&snapshot().components[component])
     }
 
     /// The values written for a chart read back the same, whatever the strings look like.
@@ -1109,7 +1109,7 @@ mod tests {
     #[test]
     fn every_component_renders_in_every_form_as_valid_yaml() {
         for (component, _) in &files() {
-            let guide = guide(component, "zeabur").unwrap_or_else(|e| panic!("{component}: {e}"));
+            let guide = guide(component).unwrap_or_else(|e| panic!("{component}: {e}"));
             for text in &guide.formats {
                 assert!(
                     !text.text.trim().is_empty(),
@@ -1135,7 +1135,7 @@ mod tests {
     /// writes, without the annotations of the catalog release it installs from.
     #[test]
     fn a_generated_value_is_a_placeholder_and_a_setting_in_every_form() {
-        let guide = guide("zeabur-builder", "zeabur").unwrap();
+        let guide = guide("zeabur-builder").unwrap();
         let note = "zot: service.clusterIP: a free address of the cluster's Service CIDR, which \
                     Zeabur picks on install";
         assert!(
@@ -1198,7 +1198,7 @@ mod tests {
             })
             .filter(|o| o["kind"] == "HelmChart" || o["kind"] == "Namespace")
             .collect();
-            let k3s = guide(&id, "zeabur")
+            let k3s = guide(&id)
                 .unwrap()
                 .formats
                 .into_iter()
@@ -1225,7 +1225,7 @@ mod tests {
         let namespace = k3s.find("kind: Namespace").unwrap();
         assert!(namespace < k3s.find("kind: HelmChart").unwrap());
         for (id, _) in &files() {
-            let guide = guide(id, "zeabur").unwrap();
+            let guide = guide(id).unwrap();
             if guide.security.pod_security != "privileged" {
                 continue;
             }
@@ -1242,7 +1242,7 @@ mod tests {
 
     #[test]
     fn a_baseline_component_gets_a_baseline_namespace_in_every_form() {
-        let guide = guide("k8up", "zeabur").unwrap();
+        let guide = guide("k8up").unwrap();
         assert_eq!(guide.security.pod_security, "baseline");
         for text in &guide.formats {
             let label = if text.format == InstallFormat::Helm {
@@ -1256,7 +1256,7 @@ mod tests {
 
     /// The Flux form's objects of `component`, parsed.
     fn flux_documents(component: &str) -> Vec<Value> {
-        let text = guide(component, "zeabur")
+        let text = guide(component)
             .unwrap()
             .formats
             .into_iter()
@@ -1368,7 +1368,7 @@ mod tests {
     #[test]
     fn components_k3s_also_packages_say_to_disable_its_copy_first() {
         for (component, _) in &files() {
-            let guide = guide(component, "zeabur").unwrap();
+            let guide = guide(component).unwrap();
             let expected: &[&str] = match component.as_str() {
                 "traefik" => &["traefik"],
                 "metrics-server" => &["metrics-server"],
@@ -1405,7 +1405,7 @@ mod tests {
         let update = std::env::var_os("ZEABUR_UPDATE_GOLDEN").is_some();
         let mut stale = Vec::new();
         for component in GOLDEN {
-            for text in guide(component, "zeabur").unwrap().formats {
+            for text in guide(component).unwrap().formats {
                 let format = match text.format {
                     InstallFormat::Helm => "helm.sh",
                     InstallFormat::K3s => "k3s.yaml",

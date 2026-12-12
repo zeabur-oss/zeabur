@@ -1736,7 +1736,7 @@ fn alerting() -> Vec<DynamicObject> {
             &[E::NodeNotReady, E::RuntimeSecurity, E::BackupFailed],
             operational,
         ),
-        zeabur_catalog::zeabur::objects("victoria-metrics", "zeabur")
+        zeabur_catalog::zeabur::objects("victoria-metrics")
             .expect("Zeabur's alert rules")
             .remove(0),
     ]

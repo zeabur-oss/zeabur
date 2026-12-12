@@ -39,9 +39,6 @@ struct ExportArgs {
     /// `argocd`: Argo CD `Application` objects.
     #[arg(long, value_enum, default_value_t = Format::Helmchart)]
     format: Format,
-    /// The namespace Zeabur runs in, which Zeabur's objects admit.
-    #[arg(long, default_value = "zeabur")]
-    zeabur_namespace: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
@@ -93,7 +90,7 @@ fn text(args: &ExportArgs, snapshot: &Snapshot) -> Result<String, InstallError> 
             .components
             .get(component)
             .ok_or_else(|| InstallError::UnknownComponent(component.clone()))?;
-        let text = guide(file, &args.zeabur_namespace)?
+        let text = guide(file)?
             .formats
             .into_iter()
             .find(|f| f.format == format)
