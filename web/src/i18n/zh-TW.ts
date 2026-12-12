@@ -2835,7 +2835,8 @@ export const zhTW: Messages = {
   "add.installFirst": (names) => `需要先安裝 ${names}`,
   "add.templateDeploy": (name) => `部署 ${name}`,
   "add.templateUpgrade": (name) => `更新 ${name}`,
-  "add.templateCopy": "要更新哪一個",
+  "add.templateCopy": "部署項目",
+  "add.newCopy": "再部署一份",
   "add.templateDeployed": "已部署在這個專案",
   "add.templateUpgradeBody":
     "Zeabur 會用這些值部署範本的最新版本。和範本不同的欄位會保留目前的值，除非你在下一步選擇範本的值。",

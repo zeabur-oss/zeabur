@@ -2823,7 +2823,8 @@ export const zhCN: Messages = {
   "add.installFirst": (names) => `需要先安装 ${names}`,
   "add.templateDeploy": (name) => `部署 ${name}`,
   "add.templateUpgrade": (name) => `更新 ${name}`,
-  "add.templateCopy": "要更新哪一个",
+  "add.templateCopy": "部署项",
+  "add.newCopy": "再部署一份",
   "add.templateDeployed": "已部署在这个项目",
   "add.templateUpgradeBody":
     "Zeabur 会用这些值部署模板的最新版本。和模板不同的字段会保留当前的值，除非你在下一步选择模板的值。",

@@ -39,9 +39,11 @@ description: 從 Zeabur Catalog 的範本挑一個應用程式，填好網域和
 - **使用說明**：範本的說明文件，跟著介面語言顯示，範本沒有翻譯時顯示英文，預設收合。部署後怎麼登入、設定和排除問題都寫在裡面。
 - 其他欄位：名稱和說明會跟著介面語言顯示。標示**選填**的欄位可以留空。
 
-密碼和金鑰會在你的瀏覽器產生，存進範本指定的機密變數，例如 Miniflux 的 `miniflux-secrets`。部署後，在用到這些值的服務的**環境變數**裡可以顯示這些值。
+自動產生的密碼和金鑰會在套用時建立，存進範本指定的機密變數，例如 Miniflux 的 `miniflux-secrets`。部署後，在用到這些值的服務的**環境變數**裡可以顯示這些值。
 
 有些範本會呼叫你自己的服務，例如 Hermes Agent 要用 OpenRouter 的 API 金鑰。你的金鑰會存成這個專案的機密變數。欄位會列出專案裡存有範本所需金鑰的機密變數，也可以選**新的機密變數**，沿用或修改建議的名稱，再貼上金鑰。選填的欄位可以維持**不指定**。更新範本時，欄位會沿用你選的機密變數，檢查變更時也不會顯示金鑰。
+
+範本有名稱欄位時，可以選**再部署一份**，填入不同的名稱，在同一個專案裡部署多份。
 
 ![部署 Miniflux 的表單，有公開網域欄位，下方說明密碼會存進機密變數 miniflux-secrets](../images/shots/template-form.avif)
 
@@ -123,7 +125,7 @@ kubectl -n shop delete all,ingress,pvc,secret,configmap,networkpolicy -l app.kub
 
 ### 確認部署
 
-範本的每個物件，以及存放產生密碼的 Secret，都帶有三個標籤：`app.kubernetes.io/instance` 和 `templates.zeabur.com/template` 是範本 ID，`app.kubernetes.io/version` 是應用程式版本。物件也帶有註解 `templates.zeabur.com/revision`（範本版本）和 `templates.zeabur.com/inputs`（部署時填的值），更新範本時從這裡開始。列出這次部署的物件：
+範本的每個物件，以及存放產生密碼的 Secret，都帶有三個標籤：`app.kubernetes.io/instance` 是部署名稱（預設為範本 ID），`templates.zeabur.com/template` 是範本 ID，`app.kubernetes.io/version` 是應用程式版本。物件也帶有註解 `templates.zeabur.com/revision`（範本版本）和 `templates.zeabur.com/inputs`（部署時填的值），更新範本時從這裡開始。列出這次部署的物件：
 
 ```sh
 kubectl -n shop get deploy,statefulset,svc,ingress,pvc,secret -l app.kubernetes.io/instance=miniflux

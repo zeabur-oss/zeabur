@@ -258,7 +258,12 @@ export function templateChanges(
         object: {
           apiVersion: "v1",
           kind: "Secret",
-          metadata: { name, labels: template.labels },
+          metadata: {
+            name,
+            labels: inputs.name
+              ? { ...template.labels, "app.kubernetes.io/instance": inputs.name }
+              : template.labels,
+          },
           type: "Opaque",
           stringData,
         },

@@ -3097,7 +3097,8 @@ export const en = {
   "add.installFirst": (names: string) => `Install ${names} first`,
   "add.templateDeploy": (name: string) => `Deploy ${name}`,
   "add.templateUpgrade": (name: string) => `Upgrade ${name}`,
-  "add.templateCopy": "Which one to upgrade",
+  "add.templateCopy": "Deployment",
+  "add.newCopy": "Deploy another copy",
   "add.templateDeployed": "Deployed in this project",
   "add.templateUpgradeBody":
     "Zeabur deploys the template's latest version with these values. A field that differs from the template keeps its current value unless you choose the template's in the next step.",

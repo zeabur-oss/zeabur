@@ -234,3 +234,46 @@ async fn an_upgrade_that_brings_back_a_removed_reference_asks_for_a_change_by_ha
         "{problem}"
     );
 }
+
+/// Run with `ZEABUR_E2E_MOCO=1` on a disposable cluster with MOCO installed.
+#[tokio::test]
+#[ignore = "needs a disposable cluster and MOCO"]
+async fn two_mysql_instances_finish_their_setup_with_separate_secrets() {
+    if std::env::var_os("ZEABUR_E2E_MOCO").is_none() {
+        return;
+    }
+    let sandbox = Sandbox::new("zeabur-mysql", json!([
+        {"apiGroups":["","batch","moco.cybozu.com"],"resources":["secrets","jobs","mysqlclusters"],
+        "verbs":["get","list","create","patch","delete"]}
+    ])).await;
+    let app = app(&sandbox);
+    let catalog = zeabur_catalog::Catalog::new(&zeabur_catalog::api::fixture().unwrap()).0;
+    let revision = catalog.template("mysql").unwrap().revision;
+    let jobs = sandbox.admin_api::<zeabur_kube::k8s_openapi::api::batch::v1::Job>();
+    let secrets = sandbox.admin_api::<Secret>();
+    for name in ["orders", "inventory"] {
+        planned_and_applied(&app,sandbox.namespace(),json!([{"op":"template","template":"mysql","revision":revision,"inputs":{"name":name}}])).await;
+    }
+    let orders = secrets.get("orders-app").await.unwrap();
+    let inventory = secrets.get("inventory-app").await.unwrap();
+    assert!(orders.data.is_some() && inventory.data.is_some() && orders.data != inventory.data);
+    for name in ["orders", "inventory"] {
+        let setup = format!("{name}-app-setup");
+        tokio::time::timeout(std::time::Duration::from_secs(600), async {
+            loop {
+                let job = jobs.get(&setup).await.unwrap();
+                if job
+                    .status
+                    .and_then(|status| status.succeeded)
+                    .unwrap_or_default()
+                    > 0
+                {
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+            }
+        })
+        .await
+        .expect("the setup job connects to its own MySQL instance");
+    }
+}

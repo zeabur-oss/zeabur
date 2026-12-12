@@ -59,6 +59,8 @@ import {
 import { Input } from "@zeabur-oss/design-system/components/input"
 import { memoryOf, millicoresOf } from "@/lib/amount"
 
+const NEW_COPY = "/new"
+
 /** "App template": the catalogue's templates, then the form of the one picked, in one plan. */
 export function TemplateDrawer({ project, onClose }: { project: string; onClose: () => void }) {
   const t = useT()
@@ -88,7 +90,14 @@ export function TemplateDrawer({ project, onClose }: { project: string; onClose:
       {...heading(t, locale, project, picked, installed)}
       footer={footer}
     >
-      {picked ? <CopyPicker copies={copies} value={installed} onChange={setInstance} /> : null}
+      {picked ? (
+        <CopyPicker
+          canAdd={picked.inputs.some((i) => i.name === "name")}
+          copies={copies}
+          value={installed}
+          onChange={setInstance}
+        />
+      ) : null}
       {picked && deployed ? (
         <DeployForm
           key={`${picked.id}/${installed?.instance ?? ""}`}
@@ -131,31 +140,37 @@ function useInstalls(project: string, id: string | undefined, instance: string |
   const installs = useQuery(deployedTemplatesQuery(project))
   const deployed = installs.isError ? [] : installs.data?.items
   const copies = deployed?.filter((d) => d.template === id) ?? []
-  const installed = copies.find((d) => d.instance === instance) ?? copies[0]
+  const installed =
+    instance === NEW_COPY ? undefined : (copies.find((d) => d.instance === instance) ?? copies[0])
   return { deployed, copies, installed }
 }
 
 /** Which of a template's installs the form upgrades, by the name of each, when it has several. */
 function CopyPicker({
+  canAdd,
   copies,
   value,
   onChange,
 }: {
+  canAdd: boolean
   copies: DeployedTemplate[]
   value?: DeployedTemplate
   onChange: (instance: string) => void
 }) {
   const t = useT()
-  if (copies.length < 2 || !value) return null
+  if (!copies.length || (!canAdd && copies.length < 2)) return null
   return (
     <div className="mb-4">
       <FormField label={t("add.templateCopy")}>
         <Select
           size="sm"
-          value={value.instance}
+          value={value?.instance ?? NEW_COPY}
           translate="no"
           onValueChange={onChange}
-          items={copies.map((c) => ({ value: c.instance, label: c.instance }))}
+          items={[
+            ...copies.map((c) => ({ value: c.instance, label: c.instance })),
+            ...(canAdd ? [{ value: NEW_COPY, label: t("add.newCopy") }] : []),
+          ]}
         />
       </FormField>
     </div>

@@ -39,9 +39,11 @@ If a required component isn't installed, every missing component is named above 
 - **Setup guide**: The template's guide, in the interface language, or in English when the template has no translation. It is collapsed by default. It says how to sign in, configure the app and fix problems after you deploy.
 - Other fields: Names and descriptions match the interface language. Fields marked **Optional** can be left blank.
 
-Passwords and keys are generated in your browser and stored in the secret specified by the template, such as `miniflux-secrets` for Miniflux. After deployment, you can reveal them in **Variables** for a service that uses them.
+Generated passwords and keys are created at apply time and stored in the secret specified by the template, such as `miniflux-secrets` for Miniflux. After deployment, you can reveal them in **Variables** for a service that uses them.
 
 Some templates call a service you already pay for, such as Hermes Agent with an OpenRouter API key. Your key is kept as a secret in this project. The field lists the project's secrets that hold the key the template reads, or choose **New secret**, keep or change the offered name and paste the key. An optional field can be left as **Not set**. When you upgrade, the field keeps the secret you chose, and the review never shows the key.
+
+If the template has a name field, select **Deploy another copy** and enter a unique name to install it again in the same project.
 
 ![Miniflux deployment form with a public domain field and a note that passwords are stored in the miniflux-secrets secret](../images/shots/template-form.avif)
 
@@ -123,7 +125,7 @@ Operator objects, such as databases, have the same labels. Find them with `kubec
 
 ### Check the deployed objects
 
-Every template object, including the secrets that hold generated passwords, has three labels: `app.kubernetes.io/instance` and `templates.zeabur.com/template` contain the template ID, and `app.kubernetes.io/version` contains the application version. Each also has the annotations `templates.zeabur.com/revision`, the template revision, and `templates.zeabur.com/inputs`, the values it was given. An upgrade starts from them. List the objects from this deployment:
+Every template object, including the secrets that hold generated passwords, has three labels: `app.kubernetes.io/instance` contains the chosen name or defaults to the template ID, `templates.zeabur.com/template` contains the template ID, and `app.kubernetes.io/version` contains the application version. Each also has the annotations `templates.zeabur.com/revision`, the template revision, and `templates.zeabur.com/inputs`, the values it was given. An upgrade starts from them. List the objects from this deployment:
 
 ```sh
 kubectl -n shop get deploy,statefulset,svc,ingress,pvc,secret -l app.kubernetes.io/instance=miniflux
