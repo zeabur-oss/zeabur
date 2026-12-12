@@ -2840,6 +2840,12 @@ export const zhTW: Messages = {
   "add.templateDeploy": (name) => `部署 ${name}`,
   "add.templateUpgrade": (name) => `更新 ${name}`,
   "add.templateCopy": "部署項目",
+  "add.copyAction": "部署方式",
+  "add.updateCopy": "更新現有部署",
+  "add.updateTarget": (name) => `這次會更新 ${name}。`,
+  "add.copyHint": "請為新部署取一個不同的名稱。",
+  "add.copyTaken": "已有同名的部署，請換一個名稱。",
+  "confirm.namedTemplate": (template, name) => `使用 ${template} 範本新增 ${name}。`,
   "add.newCopy": "再部署一份",
   "add.templateDeployed": "已部署在這個專案",
   "add.templateUpgradeBody":

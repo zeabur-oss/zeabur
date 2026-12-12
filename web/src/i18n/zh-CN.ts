@@ -2828,6 +2828,12 @@ export const zhCN: Messages = {
   "add.templateDeploy": (name) => `部署 ${name}`,
   "add.templateUpgrade": (name) => `更新 ${name}`,
   "add.templateCopy": "部署项",
+  "add.copyAction": "部署方式",
+  "add.updateCopy": "更新现有部署",
+  "add.updateTarget": (name) => `本次将更新 ${name}。`,
+  "add.copyHint": "请为新部署取不同的名称。",
+  "add.copyTaken": "该名称已被使用，请换一个名称。",
+  "confirm.namedTemplate": (template, name) => `使用 ${template} 模板新建 ${name}。`,
   "add.newCopy": "再部署一份",
   "add.templateDeployed": "已部署在这个项目",
   "add.templateUpgradeBody":

@@ -3102,6 +3102,13 @@ export const en = {
   "add.templateDeploy": (name: string) => `Deploy ${name}`,
   "add.templateUpgrade": (name: string) => `Upgrade ${name}`,
   "add.templateCopy": "Deployment",
+  "add.copyAction": "Deployment action",
+  "add.updateCopy": "Update existing",
+  "add.updateTarget": (name: string) => `Updating ${name}.`,
+  "add.copyHint": "Choose a different name for the new copy.",
+  "add.copyTaken": "This name is already in use. Choose another name.",
+  "confirm.namedTemplate": (template: string, name: string) =>
+    `Create ${name} from the ${template} template.`,
   "add.newCopy": "Deploy another copy",
   "add.templateDeployed": "Deployed in this project",
   "add.templateUpgradeBody":
