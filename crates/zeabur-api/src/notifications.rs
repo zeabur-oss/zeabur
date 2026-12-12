@@ -409,7 +409,7 @@ fn rules_state(found: Option<&DynamicObject>) -> Result<RulesState, ApiError> {
     reason = "a plan write carries the raw object of any kind"
 )]
 fn rules_object() -> Result<DynamicObject, ApiError> {
-    let objects = zeabur::objects(RULES_COMPONENT, "")
+    let objects = zeabur::objects(RULES_COMPONENT)
         .map_err(|e| ApiError::from(Problem::new(Kind::Internal, e)))?;
     let rules = objects
         .iter()

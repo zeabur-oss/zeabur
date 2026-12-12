@@ -35,7 +35,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let bytes = std::fs::read(file).map_err(|e| format!("{file}: {e}"))?;
     let file: ComponentFile = serde_json::from_slice(&bytes).map_err(|e| format!("{file}: {e}"))?;
     let component = &file.id;
-    let mut text = guide(&file, "zeabur")?
+    let mut text = guide(&file)?
         .formats
         .into_iter()
         .find(|f| f.format == InstallFormat::Helm)
