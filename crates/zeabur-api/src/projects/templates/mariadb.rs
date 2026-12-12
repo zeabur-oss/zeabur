@@ -38,8 +38,8 @@ pub(super) fn configure(
                         "replicas": replicas,
                         "replication": (replicas > 1).then(|| json!({"enabled": true})),
                         "serviceAccountName": account,
-                        "rootPasswordSecretKeyRef": {"name": format!("{name}-root")},
-                        "passwordSecretKeyRef": {"name": format!("{name}-app")},
+                        "rootPasswordSecretKeyRef": {"name": format!("{name}-root"), "generate": false},
+                        "passwordSecretKeyRef": {"name": format!("{name}-app"), "generate": false},
                     }}),
                 );
                 name
@@ -108,7 +108,7 @@ mod tests {
                 assert_eq!(
                     spec[field],
                     json!({
-                        "name": format!("{name}-{suffix}"), "key": "password", "generate": true
+                        "name": format!("{name}-{suffix}"), "key": "password", "generate": false
                     })
                 );
             }

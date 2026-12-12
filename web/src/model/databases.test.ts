@@ -559,7 +559,7 @@ describe("MySQL, MariaDB and Dragonfly", () => {
         op: "template",
         template: "mysql",
         revision: "r1",
-        inputs: { name: "shop", members: "3", storage: "10Gi", storageClass: "fast" },
+        inputs: { databaseName: "shop", members: "3", storage: "10Gi", storageClass: "fast" },
       },
     ])
     expect(() => createDatabase(form, [])).toThrow()
@@ -580,7 +580,7 @@ describe("MySQL, MariaDB and Dragonfly", () => {
         op: "template",
         template: "mariadb",
         revision: "r1",
-        inputs: { name: "shop", members: "2", storage: "10Gi", storageClass: "fast" },
+        inputs: { databaseName: "shop", members: "2", storage: "10Gi", storageClass: "fast" },
       },
     ])
     expect(() => createDatabase(form, [])).toThrow()

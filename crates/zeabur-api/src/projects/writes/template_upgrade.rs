@@ -76,8 +76,8 @@ pub(super) async fn compute(
         cluster_issuer,
         upgrade.domain.as_deref(),
         &upgrade.inputs,
-    )
-    .map_err(|e| templates::problem(&e, 0, &upgrade.template))?;
+        0,
+    )?;
     let placed = if template.architectures.is_empty() {
         Vec::new()
     } else {

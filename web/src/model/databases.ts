@@ -439,7 +439,7 @@ const databaseObject = (
  * template's own defaults give its CPU and memory. */
 function fromTemplate(form: NewDatabase, template: AppTemplate): Change {
   const values: Record<string, string | undefined> = {
-    name: form.name,
+    [form.engine === "postgresql" ? "name" : "databaseName"]: form.name,
     version: form.engine === "postgresql" ? form.version : undefined,
     members: String(form.members),
     storage: form.storage,
