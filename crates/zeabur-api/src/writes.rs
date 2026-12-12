@@ -244,7 +244,7 @@ pub(crate) fn request(target: &ObjectTarget, write: &Write) -> WriteRequest {
 pub(crate) struct Refused {
     /// Which write, by its place in the list sent.
     pub(crate) index: usize,
-    /// Whether it was the dry run, so nothing was written.
+    /// Whether the refusal came from a dry run. Earlier steps may already have succeeded.
     pub(crate) dry_run: bool,
     /// What kube-apiserver answered.
     pub(crate) error: ClusterError,
@@ -762,14 +762,23 @@ pub(crate) async fn apply(
     let (namespaces, rest): (Vec<&ClusterWrite>, Vec<&ClusterWrite>) = writes
         .iter()
         .partition(|w| w.target.is("", "namespaces") && matches!(w.write, Write::Create { .. }));
-    for step in [&namespaces, &rest] {
-        let requests: Vec<WriteRequest> = step
-            .iter()
-            .map(|w| request(&w.target.object(), &w.write))
-            .collect();
-        if let Err(refused) = send(cluster, &requests).await {
-            return Err(problem(cluster, &requests, refused).await);
-        }
+    let split = namespaces.len();
+    let requests: Vec<_> = namespaces
+        .into_iter()
+        .chain(rest)
+        .map(|w| request(&w.target.object(), &w.write))
+        .collect();
+    let (first, second) = requests.split_at(split);
+    let mut written = match send(cluster, first).await {
+        Ok(written) => written,
+        Err(refused) => return Err(problem(cluster, first, refused).await),
+    };
+    if let Err(mut refused) = send(cluster, second).await {
+        // Report the refusal against the full list in send order, even on a second-step dry run.
+        refused.index += split;
+        written.append(&mut refused.written);
+        refused.written = written;
+        return Err(problem(cluster, &requests, refused).await);
     }
     Ok(writes
         .iter()
