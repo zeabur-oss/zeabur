@@ -184,7 +184,7 @@ impl Planner<'_> {
         Ok(())
     }
 
-    /// A Secret's key changes, as [`KeyChanges`]: the plan reads none of its values.
+    /// A Secret's key changes, as [`KeyChanges`](super::KeyChanges): the plan reads none of its values.
     fn secret_keys(
         &mut self,
         index: usize,
