@@ -39,8 +39,7 @@ import {
   riskWords,
   summaryWords,
   taglineWords,
-  templateChanges,
-  upgradeChanges,
+  templateReview,
   type AppTemplate,
   type TemplateGroup,
   type TemplateInput,
@@ -60,7 +59,37 @@ import {
 import { Input } from "@zeabur-oss/design-system/components/input"
 import { memoryOf, millicoresOf } from "@/lib/amount"
 
-/** "App template": the catalogue's templates, then the form of the one picked, in one plan. */
+/** Keep the upgrade form mounted while its Secrets are reviewed and created separately. */
+function useSecretStep(project: string, planner: PlanStepState, footer: ReactNode) {
+  const t = useT()
+  const [busy, setBusy] = useState(false)
+  const [finish, setFinish] = useState<() => void>()
+  const step = usePlanStep(
+    project,
+    () => setBusy(true),
+    () => {
+      setBusy(false)
+      finish?.()
+      setFinish(undefined)
+    },
+    () => setBusy(false),
+  )
+  function review(changes: zeabur.Change[], done: () => void) {
+    setFinish(() => done)
+    step.plan({
+      title: t("add.createTemplateSecrets"),
+      changes,
+      notes: [t("add.secretBeforeUpgrade")],
+    })
+  }
+  return {
+    step: step.asked ? step : planner,
+    footer: busy ? t("plan.applying") : footer,
+    busy,
+    review,
+  }
+}
+
 export function TemplateDrawer({ project, onClose }: { project: string; onClose: () => void }) {
   const t = useT()
   const { locale } = useI18n()
@@ -89,40 +118,47 @@ export function TemplateDrawer({ project, onClose }: { project: string; onClose:
       onClose={onClose}
     />
   )
+  const catalog =
+    !picked && list ? (
+      <TemplateList
+        items={listed(list.items)}
+        deployed={new Set(deployed?.map((d) => d.template))}
+        onPick={pick}
+      />
+    ) : null
+  const showForm = picked && deployed
+  const creation = useSecretStep(project, planner, footer)
   return (
     <PlanDrawer
-      step={planner}
+      step={creation.step}
       onClose={onClose}
       {...heading(t, locale, project, picked, installed)}
-      footer={footer}
+      footer={creation.footer}
     >
-      {picked && deployed ? (
-        <>
-          <CopyPicker
-            canAdd={picked.inputs.some(isCopyName)}
-            copies={copies}
-            value={installed}
-            onCreate={setCreating}
-            onChange={setInstance}
-          />
-          <DeployForm
-            key={`${picked.id}/${installed?.instance ?? ""}`}
-            id={formId}
-            project={project}
-            template={picked}
-            installed={installed}
-            existing={existing}
-            planner={planner}
-          />
-        </>
-      ) : null}
-      {!picked && list ? (
-        <TemplateList
-          items={listed(list.items)}
-          deployed={new Set(deployed?.map((d) => d.template))}
-          onPick={pick}
-        />
-      ) : null}
+      <div inert={creation.busy} className="contents">
+        {showForm ? (
+          <>
+            <CopyPicker
+              canAdd={picked.inputs.some(isCopyName)}
+              copies={copies}
+              value={installed}
+              onCreate={setCreating}
+              onChange={setInstance}
+            />
+            <DeployForm
+              key={formKey(picked, installed)}
+              id={formId}
+              project={project}
+              template={picked}
+              installed={installed}
+              existing={existing}
+              planner={planner}
+              reviewSecrets={creation.review}
+            />
+          </>
+        ) : null}
+        {catalog}
+      </div>
     </PlanDrawer>
   )
 }
@@ -347,6 +383,7 @@ function DeployForm({
   installed,
   existing,
   planner,
+  reviewSecrets,
 }: {
   id: string
   project: string
@@ -355,6 +392,7 @@ function DeployForm({
   installed?: DeployedTemplate
   existing: string[]
   planner: PlanStepState
+  reviewSecrets: ReturnType<typeof useSecretStep>["review"]
 }) {
   const t = useT()
   const { locale } = useI18n()
@@ -374,12 +412,12 @@ function DeployForm({
   } = useDeployInputs(project, template, existing, installed)
 
   const review = () => {
-    setTried(true)
-    if (problems.blocked) return
-    planner.plan({
-      title: formTitle(t, template, installed),
-      changes: (installed ? upgradeChanges : templateChanges)(template, values, host.trim(), fresh),
-    })
+    const request = templateReview(template, values, host.trim(), fresh, !!installed)
+    if (request.secret)
+      return reviewSecrets(request.changes, () =>
+        setFresh((current) => withoutCreated(current, request.secret, fresh)),
+      )
+    planner.plan({ title: formTitle(t, template, installed), changes: request.changes })
   }
 
   return (
@@ -388,11 +426,12 @@ function DeployForm({
       className="flex flex-col gap-4"
       onSubmit={(event) => {
         event.preventDefault()
-        review()
+        setTried(true)
+        if (!problems.blocked) review()
       }}
     >
       <About template={template} guideLink={readme.isError} />
-      <UpgradeBody installed={installed} />
+      <UpgradeBody installed={installed} fresh={fresh} />
       <Requirements template={template} issuer={domains.clusterIssuer} />
       <Risks template={template} />
       {readme.data ? <Guide readme={readme.data} /> : null}
@@ -447,6 +486,13 @@ function DeployForm({
   )
 }
 
+function withoutCreated(current: NewSecrets, key: string, reviewed: NewSecrets) {
+  if (current[key] !== reviewed[key]) return current
+  const next = { ...current }
+  delete next[key]
+  return next
+}
+
 function useDeployInputs(
   project: string,
   template: AppTemplate,
@@ -485,6 +531,9 @@ function useDeployInputs(
   }
 }
 
+const formKey = (template: AppTemplate, installed?: DeployedTemplate) =>
+  `${template.id}/${installed?.instance ?? ""}`
+
 const formTitle = (t: Translate, template: AppTemplate, installed?: DeployedTemplate) =>
   t(installed ? "add.templateUpgrade" : "add.templateDeploy", template.name)
 
@@ -492,11 +541,17 @@ const formTitle = (t: Translate, template: AppTemplate, installed?: DeployedTemp
 const firstValues = (template: AppTemplate, installed?: DeployedTemplate) =>
   installed ? deployedValues(template, installed) : startValues(template)
 
-function UpgradeBody({ installed }: { installed?: DeployedTemplate }) {
+function UpgradeBody({ installed, fresh }: { installed?: DeployedTemplate; fresh: NewSecrets }) {
   const t = useT()
-  return installed ? (
-    <p className="type-body text-secondary">{t("add.templateUpgradeBody")}</p>
-  ) : null
+  if (!installed) return null
+  return (
+    <>
+      <p className="type-body text-secondary">{t("add.templateUpgradeBody")}</p>
+      {Object.keys(fresh).length > 0 ? (
+        <p className="type-body text-secondary">{t("add.secretBeforeUpgrade")}</p>
+      ) : null}
+    </>
+  )
 }
 
 /** The components the cluster lacks, a missing issuer, and the components Zeabur cannot see. */

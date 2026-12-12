@@ -43,6 +43,8 @@ Generated passwords and keys are created at apply time and stored in the secret 
 
 Some templates call a service you already pay for, such as Hermes Agent with an OpenRouter API key. Your key is kept as a secret in this project. The field lists the project's secrets that hold the key the template reads, or choose **New secret**, keep or change the offered name and paste the key. An optional field can be left as **Not set**. When you upgrade, the field keeps the secret you chose, and the review never shows the key.
 
+Create the new secrets first, then review the upgrade. The secrets remain in the project if you cancel the upgrade.
+
 If the template has a name field, select **Create deployment** and enter a unique name to install it again in the same project.
 
 ![Miniflux deployment form with a public domain field and a note that passwords are stored in the miniflux-secrets secret](../images/shots/template-form.avif)
