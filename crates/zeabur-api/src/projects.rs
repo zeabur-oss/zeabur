@@ -39,6 +39,7 @@
 //! [k8s-concepts]: https://kubernetes.io/docs/reference/using-api/api-concepts/
 
 pub mod backups;
+pub mod batch;
 pub mod bucket_files;
 pub mod build_options;
 pub mod builds;
@@ -490,9 +491,14 @@ pub(crate) async fn get(
     Person(cluster): Person,
     Path(project): Path<String>,
 ) -> Result<Json<ProjectDocument>, ApiError> {
-    Ok(Json(
-        document_of(cluster.as_ref(), &project, (state.clock)()).await?,
-    ))
+    let read = state
+        .project_reads
+        .get(&cluster, &project, state.clock)
+        .await?;
+    Ok(Json(match Arc::try_unwrap(read) {
+        Ok(read) => read.document,
+        Err(shared) => shared.document.clone(),
+    }))
 }
 
 /// The `404` for a service or resource the project document does not have.

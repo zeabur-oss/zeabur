@@ -89,8 +89,11 @@ pub(crate) async fn trace(
     let Some(workload_kind) = WorkloadKind::parse(&kind) else {
         return Err(not_found(&project, &kind, &name));
     };
+    let read = state
+        .project_reads
+        .get(&cluster, &project, state.clock)
+        .await?;
     let cluster = cluster.as_ref();
-    let read = crate::projects::read(cluster, &project, (state.clock)()).await?;
     let service = read
         .document
         .project

@@ -17,6 +17,8 @@ use crate::error::ApiError;
 /// Shared state of the API.
 #[derive(Clone)]
 pub struct AppState {
+    /// Project and service reads waiting to start on the same connection.
+    pub project_reads: Arc<crate::projects::batch::Reads>,
     /// How each request reaches the cluster as its person.
     pub access: Arc<dyn ClusterAccess>,
     /// Zeabur Catalog from its API, with its components and templates (see

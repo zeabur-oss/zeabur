@@ -580,6 +580,7 @@ pub fn router_with(access: Arc<dyn ClusterAccess>, options: Options) -> Router {
     ));
     let trusted_ca = settings.trusted_ca.clone();
     let state = AppState {
+        project_reads: Arc::default(),
         access,
         catalog,
         plan_key,
