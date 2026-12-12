@@ -492,52 +492,76 @@ pub(crate) fn object_key(object: &Value) -> String {
     )
 }
 
-/// Only fields a person supplied. Lists are atomic unless their entries are named containers.
+/// Claim only fields a person supplied. Only known [PodSpec] paths merge containers by name.
+/// [Server-side apply] treats unannotated CRD lists (including MOCO's containers)
+/// as atomic, so a shared claim must match the entire list applied by the catalog.
+///
+/// [PodSpec]: https://kubernetes.io/docs/reference/kubernetes-api/workload-resources/pod-v1/#containers
+/// [Server-side apply]: https://kubernetes.io/docs/reference/using-api/server-side-apply/#merge-strategy
 #[expect(
     clippy::disallowed_types,
     clippy::disallowed_methods,
     reason = "an apply configuration for any template object"
 )]
 fn changed(base: &Value, edited: &Value) -> Option<Value> {
-    if base == edited {
-        return None;
-    }
-    if let Some(map) = edited.as_object() {
-        let mut result = serde_json::Map::new();
-        for (key, value) in map {
-            let old = &base[key];
-            if matches!(key.as_str(), "containers" | "initContainers")
-                && value.as_array().is_some_and(|items| {
-                    items
-                        .iter()
-                        .all(|item| item.get("name").is_some_and(Value::is_string))
-                })
-                && old.is_array()
-            {
-                let mut entries = Vec::new();
-                for item in value.as_array()? {
-                    let previous = old
-                        .as_array()?
-                        .iter()
-                        .find(|v| v["name"] == item["name"])
-                        .unwrap_or(&Value::Null);
-                    if let Some(mut fields) = changed(previous, item) {
-                        fields
-                            .as_object_mut()?
-                            .insert("name".to_owned(), item.get("name")?.clone());
-                        entries.push(fields);
+    fn diff(base: &Value, edited: &Value, pod_path: Option<&[&str]>) -> Option<Value> {
+        if base == edited {
+            return None;
+        }
+        if let Some(map) = edited.as_object() {
+            let mut result = serde_json::Map::new();
+            for (key, value) in map {
+                let old = &base[key];
+                if pod_path == Some(&[])
+                    && matches!(key.as_str(), "containers" | "initContainers")
+                    && value.as_array().is_some_and(|items| {
+                        items
+                            .iter()
+                            .all(|item| item.get("name").is_some_and(Value::is_string))
+                    })
+                    && old.is_array()
+                {
+                    let mut entries = Vec::new();
+                    for item in value.as_array()? {
+                        let previous = old
+                            .as_array()?
+                            .iter()
+                            .find(|v| v["name"] == item["name"])
+                            .unwrap_or(&Value::Null);
+                        if let Some(mut fields) = diff(previous, item, None) {
+                            fields
+                                .as_object_mut()?
+                                .insert("name".to_owned(), item.get("name")?.clone());
+                            entries.push(fields);
+                        }
+                    }
+                    if !entries.is_empty() {
+                        result.insert(key.clone(), Value::Array(entries));
+                    }
+                } else {
+                    let child = pod_path.and_then(|path| path.strip_prefix(&[key.as_str()]));
+                    if let Some(fields) = diff(old, value, child) {
+                        result.insert(key.clone(), fields);
                     }
                 }
-                if !entries.is_empty() {
-                    result.insert(key.clone(), Value::Array(entries));
-                }
-            } else if let Some(fields) = changed(old, value) {
-                result.insert(key.clone(), fields);
             }
+            return (!result.is_empty()).then_some(Value::Object(result));
         }
-        return (!result.is_empty()).then_some(Value::Object(result));
+        Some(edited.clone())
     }
-    Some(edited.clone())
+
+    let pod_path: Option<&[&str]> = match (edited["apiVersion"].as_str(), edited["kind"].as_str()) {
+        (Some("v1"), Some("Pod")) => Some(&["spec"]),
+        (Some("v1"), Some("PodTemplate")) => Some(&["template", "spec"]),
+        (Some("apps/v1"), Some("Deployment" | "StatefulSet" | "DaemonSet" | "ReplicaSet"))
+        | (Some("batch/v1"), Some("Job"))
+        | (Some("v1"), Some("ReplicationController")) => Some(&["spec", "template", "spec"]),
+        (Some("batch/v1"), Some("CronJob")) => {
+            Some(&["spec", "jobTemplate", "spec", "template", "spec"])
+        }
+        _ => None,
+    };
+    diff(base, edited, pod_path)
 }
 
 /// Render a deploy form before the person edits it. No object is written.
@@ -658,6 +682,60 @@ mod tests {
     use zeabur_plan::TemplateChange;
 
     use super::*;
+
+    #[test]
+    fn untyped_objects_still_claim_edited_fields() {
+        let edited = json!({"containers": [{"name": "app", "image": "new"}]});
+        assert_eq!(changed(&Value::Null, &edited), Some(edited.clone()));
+        let base = json!({"containers": [{"name": "app", "image": "old"}]});
+        assert_eq!(changed(&base, &edited), Some(edited));
+    }
+
+    #[test]
+    fn moco_claim_includes_the_whole_atomic_container_list() {
+        let base = json!({
+            "apiVersion": "moco.cybozu.com/v1beta2", "kind": "MySQLCluster",
+            "spec": {"podTemplate": {"spec": {"containers": [
+                {"name": "mysqld", "image": "mysql:8", "resources": {"requests": {"cpu": "1"}}},
+                {"name": "sidecar", "image": "helper"}
+            ]}}}
+        });
+        let mut edited = base.clone();
+        edited["spec"]["podTemplate"]["spec"]["containers"][0]["resources"]["requests"]["cpu"] =
+            json!("2");
+        assert_eq!(
+            changed(&base, &edited),
+            Some(json!({"spec": edited["spec"]}))
+        );
+    }
+
+    #[test]
+    fn only_builtin_pod_spec_lists_claim_individual_container_fields() {
+        for key in ["containers", "initContainers"] {
+            let mut base = json!({
+                "apiVersion": "apps/v1", "kind": "Deployment",
+                "spec": {"template": {"spec": {(key): [
+                    {"name": "app", "image": "old", "args": ["start"]},
+                    {"name": "sidecar", "image": "helper"}
+                ]}}}
+            });
+            let mut edited = base.clone();
+            edited["spec"]["template"]["spec"][key][0]["image"] = json!("new");
+            assert_eq!(
+                changed(&base, &edited),
+                Some(json!({
+                    "spec": {"template": {"spec": {(key): [{"name": "app", "image": "new"}]}}}
+                }))
+            );
+
+            base["apiVersion"] = json!("example.org/v1");
+            edited["apiVersion"] = json!("example.org/v1");
+            assert_eq!(
+                changed(&base, &edited),
+                Some(json!({"spec": edited["spec"]}))
+            );
+        }
+    }
 
     fn fixture() -> Catalog {
         Catalog::new(&zeabur_catalog::api::fixture().unwrap()).0
