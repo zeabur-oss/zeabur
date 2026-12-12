@@ -133,7 +133,7 @@ const barTone = {
   running: "bg-progress animate-pulse",
   failed: "bg-fail",
   waiting: "bg-muted",
-  skipped: "bg-muted",
+  skipped: "bg-muted-foreground",
 } as const
 
 function Progress({ phases, run }: { phases: BuildPhase[]; run: BuildRun }) {
