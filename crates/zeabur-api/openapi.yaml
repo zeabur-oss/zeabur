@@ -13485,7 +13485,7 @@ components:
       properties:
         id:
           type: string
-          description: The plan template or component.
+          description: The plan template, component or manual action.
         kind:
           $ref: "#/components/schemas/FixKind"
           description: How it is closed.
@@ -13512,6 +13512,7 @@ components:
       enum:
       - plan
       - install
+      - manual
     FixValues:
       oneOf:
       - type: object

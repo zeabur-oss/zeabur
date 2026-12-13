@@ -7877,6 +7877,7 @@ export type FixKind = (typeof FixKind)[keyof typeof FixKind]
 export const FixKind = {
   plan: "plan",
   install: "install",
+  manual: "manual",
 } as const
 
 /**
@@ -7915,7 +7916,7 @@ export type FixValues =
  * The fix of a gap.
  */
 export type Fix = {
-  /** The plan template or component. */
+  /** The plan template, component or manual action. */
   id: string
   /** How it is closed. */
   kind: FixKind

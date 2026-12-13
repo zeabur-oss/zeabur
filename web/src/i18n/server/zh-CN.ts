@@ -237,6 +237,8 @@ export const serverZhCn = {
     `${p.container ?? ""} 有存活检查，但没有就绪检查。`,
   "sentence.gap.ingressToHttpRoute.retired": (p: P) =>
     `Ingress ${p.ingress ?? ""} 使用 ${p.class ?? ""}，此类别的控制器已停止维护。`,
+  "sentence.gap.networkPolicyNotEnforced": (p: P) =>
+    `集群未执行 NetworkPolicy，项目 ${p.namespace ?? ""} 的网络隔离规则无法生效。请集群管理员启用连接规则。`,
   "sentence.gap.projectWithoutNetworkPolicy": (p: P) =>
     `项目 ${p.namespace ?? ""} 没有 NetworkPolicy ${p.policy ?? ""}，集群中任何副本都能连接到此项目的服务。`,
   "sentence.gap.podSecurityWarn": (p: P) =>

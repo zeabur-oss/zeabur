@@ -31,6 +31,8 @@ Kubernetes is open-source software that runs containers on one or more servers, 
 
 Kubernetes must be 1.30 or later because, by default, the chart creates project member roles and uses `ValidatingAdmissionPolicy` to limit which namespace fields Developers can change. That API is generally available starting in 1.30. A namespace is how Kubernetes groups things, and each Zeabur OSS project is one namespace.
 
+KubeSolo does not enforce NetworkPolicy. Zeabur warns that the project policy cannot isolate your services. On other clusters, if your network plugin ignores NetworkPolicy, set the annotation `zeabur.com/network-policy-enforcement: "disabled"` on the `kube-system` namespace to show the same warning. This annotation only reports the problem. Remove it after you enable enforcement and verify isolation.
+
 ## Install Zeabur OSS
 
 <Steps>

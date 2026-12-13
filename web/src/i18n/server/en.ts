@@ -250,6 +250,8 @@ export const serverEn = {
     `${p.container ?? ""} has a restart check but no traffic check.`,
   "sentence.gap.ingressToHttpRoute.retired": (p: P) =>
     `Ingress ${p.ingress ?? ""} uses ${p.class ?? ""}, whose controller is no longer maintained.`,
+  "sentence.gap.networkPolicyNotEnforced": (p: P) =>
+    `The cluster does not enforce NetworkPolicy, so the project policy cannot isolate ${p.namespace ?? ""}. Ask the cluster administrator to enable enforcement.`,
   "sentence.gap.projectWithoutNetworkPolicy": (p: P) =>
     `Project ${p.namespace ?? ""} has no NetworkPolicy ${p.policy ?? ""}, so any replica in the cluster can reach its services.`,
   "sentence.gap.podSecurityWarn": (p: P) =>

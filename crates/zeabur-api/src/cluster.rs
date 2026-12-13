@@ -109,7 +109,7 @@ use crate::views::{
 pub(crate) const WIDE_LIMIT: usize = 5_000;
 
 /// The distribution a kube-apiserver version names (`v1.36.5+k3s1`), as the API names it.
-fn distribution(version: &str) -> Option<String> {
+pub(crate) fn distribution(version: &str) -> Option<String> {
     if version.contains("+k3s") {
         Some("k3s".to_owned())
     } else if version.contains("+rke2") {

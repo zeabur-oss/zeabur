@@ -26,7 +26,7 @@ use zeabur_core::names::LABEL_PROJECT;
 use zeabur_core::problem::Status;
 use zeabur_gaps::{
     BUILTIN, ClusterTraits, GatewayRef, IngressClassFact, Input, NamespaceFact, OpenStore,
-    cluster_gaps, evaluate, pod_security_warn, retired_classes,
+    ProjectPolicy, cluster_gaps, evaluate, pod_security_warn, retired_classes,
 };
 use zeabur_kube::{Cluster, ClusterError, ClusterExt as _, ResourceRef};
 use zeabur_model::Gap;
@@ -344,11 +344,29 @@ async fn namespace_facts(
             })
             .collect()
     });
-    let (Some(found), Some(isolated)) = (found, isolated) else {
+    let Some(found) = found else {
         return Ok((Vec::new(), every));
     };
+    // Kubernetes exposes the policy objects even when the network plugin ignores them.
+    // Only trust a cluster administrator's declaration on kube-system.
+    let declared_off = found.iter().any(|meta| {
+        meta.name.as_deref() == Some("kube-system")
+            && meta
+                .annotations
+                .as_ref()
+                .and_then(|a| a.get("zeabur.com/network-policy-enforcement"))
+                .is_some_and(|value| value == "disabled")
+    });
+    let unenforced = declared_off
+        || cluster.version().await.is_ok_and(|version| {
+            crate::cluster::distribution(&version).as_deref() == Some("kubesolo")
+        });
+    if !unenforced && isolated.is_none() {
+        return Ok((Vec::new(), every));
+    }
     let isolated: BTreeSet<&str> = isolated
         .iter()
+        .flatten()
         .filter(|p| p.name.as_deref() == Some(PROJECT_POLICY))
         .filter_map(|p| p.namespace.as_deref())
         .collect();
@@ -361,7 +379,13 @@ async fn namespace_facts(
                 project: labels.is_some_and(|l| l.contains_key(LABEL_PROJECT)),
                 platform: labels
                     .is_some_and(|l| l.get(PLATFORM_LABEL).map(String::as_str) == Some("true")),
-                project_policy: isolated.contains(name.as_str()),
+                project_policy: if unenforced {
+                    ProjectPolicy::Unenforced
+                } else if isolated.contains(name.as_str()) {
+                    ProjectPolicy::Present
+                } else {
+                    ProjectPolicy::Missing
+                },
                 name,
             })
         })

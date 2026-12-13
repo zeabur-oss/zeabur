@@ -691,8 +691,19 @@ pub struct NamespaceFact {
     pub project: bool,
     /// It carries [`PLATFORM_LABEL`](zeabur_model::kernel::isolation::PLATFORM_LABEL).
     pub platform: bool,
-    /// It holds the policy [`PROJECT_POLICY`].
-    pub project_policy: bool,
+    /// What the cluster reports about the project policy.
+    pub project_policy: ProjectPolicy,
+}
+
+/// Presence alone cannot prove that the network plugin enforces a policy.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProjectPolicy {
+    /// The network plugin ignores policies even if one exists.
+    Unenforced,
+    /// No policy named [`PROJECT_POLICY`] was found.
+    Missing,
+    /// The object exists. Enforcement has not been tested.
+    Present,
 }
 
 /// The guidance behind the rule `project-without-network-policy`.
@@ -731,6 +742,7 @@ fn store_citations() -> Vec<Citation> {
 ///
 /// - An IngressClass served by a retired controller. Its fix is to install a maintained controller
 ///   from the catalogue.
+/// - A network plugin known to ignore policies. Only an administrator can enable enforcement.
 /// - A project namespace without [`PROJECT_POLICY`], when some namespace carries
 ///   [`PLATFORM_LABEL`](zeabur_model::kernel::isolation::PLATFORM_LABEL). Without that label
 ///   nothing tells which namespaces the platform runs in, and the policy would lock them out, so no
@@ -759,11 +771,26 @@ pub fn cluster_gaps(
             citations: rule.citations(),
         })
         .collect();
+    gaps.extend(
+        namespaces
+            .iter()
+            .filter(|n| n.project && !n.platform && n.project_policy == ProjectPolicy::Unenforced)
+            .map(|namespace| Gap {
+                rule: "network-policy-not-enforced".to_owned(),
+                severity: Severity::Warning,
+                subject: ObjectReference::object("Namespace", &namespace.name),
+                service: None,
+                message: Message::new("gap.networkPolicyNotEnforced")
+                    .with("namespace", &namespace.name),
+                fix: Fix::new(FixKind::Manual, "networkPolicy.enableEnforcement"),
+                citations: project_policy_citations(),
+            }),
+    );
     if namespaces.iter().any(|n| n.platform) {
         gaps.extend(
             namespaces
                 .iter()
-                .filter(|n| n.project && !n.platform && !n.project_policy)
+                .filter(|n| n.project && !n.platform && n.project_policy == ProjectPolicy::Missing)
                 .map(|namespace| Gap {
                     rule: "project-without-network-policy".to_owned(),
                     severity: Severity::Warning,
@@ -842,7 +869,11 @@ mod tests {
             name: name.to_owned(),
             project,
             platform,
-            project_policy,
+            project_policy: if project_policy {
+                ProjectPolicy::Present
+            } else {
+                ProjectPolicy::Missing
+            },
         }
     }
 
