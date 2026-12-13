@@ -252,20 +252,9 @@ fn check(
     records: &[DnsRecord],
     target: &BTreeSet<String>,
 ) -> SuffixCheck {
-    let (dns, resolved) = match answer {
-        Some(Resolved::Addresses(found)) if !found.is_empty() => {
-            let state = if target.is_empty() {
-                DnsState::Unknown
-            } else if found.iter().any(|a| target.contains(a)) {
-                DnsState::PointsHere
-            } else {
-                DnsState::Elsewhere
-            };
-            (state, found.clone())
-        }
-        Some(Resolved::NotFound(_)) => (DnsState::Missing, Vec::new()),
-        _ => (DnsState::Unknown, Vec::new()),
-    };
+    // A wildcard probe gives us an ordinary answer for this concrete name
+    // (RFC 4592 §3.3). Apply the same CNAME and IP rules as a service domain.
+    let (dns, resolved) = Resolved::check(answer, records, target);
     let sslip = sslip_address(name);
     let moved_to = sslip
         .as_ref()
@@ -305,6 +294,7 @@ async fn view(state: &AppState, cluster: &dyn Cluster) -> DomainsSetting {
     let answers = crate::resolve::all(
         state.resolver.as_ref(),
         probes.iter().cloned().chain(hosts).collect(),
+        &records,
     )
     .await;
     let target = zeabur_gaps::public_addresses(&records, &answers);
@@ -518,17 +508,24 @@ mod tests {
             Resolved::Addresses(vec!["192.0.2.5".to_owned()]),
         )]);
         let target = zeabur_gaps::public_addresses(&records, &resolved);
-        let answer = Resolved::Addresses(vec!["192.0.2.5".to_owned()]);
-        assert_eq!(
-            check(
-                "apps.example.com",
-                String::new(),
-                Some(&answer),
-                &records,
-                &target
-            )
-            .dns,
-            DnsState::PointsHere
-        );
+        for answer in [
+            Resolved::Addresses(vec!["192.0.2.5".to_owned()]),
+            Resolved::Aliased {
+                aliases: vec!["lb.example.net.".to_owned()],
+                addresses: vec!["192.0.2.99".to_owned()],
+            },
+        ] {
+            assert_eq!(
+                check(
+                    "apps.example.com",
+                    String::new(),
+                    Some(&answer),
+                    &records,
+                    &target
+                )
+                .dns,
+                DnsState::PointsHere
+            );
+        }
     }
 }

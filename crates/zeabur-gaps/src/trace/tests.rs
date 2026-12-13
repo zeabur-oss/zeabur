@@ -509,3 +509,59 @@ fn a_certificates_readiness_follows_its_ready_condition_and_its_conditions_are_s
         assert_eq!(certificate.conditions, written);
     }
 }
+
+#[test]
+fn a_matching_cname_survives_rotating_addresses_in_both_checks() {
+    let snapshot = with_status(snapshot(), &json!({"ip": "10.0.0.5"}));
+    let project = zeabur_graph::project(&snapshot);
+    let records = [DnsRecord::new("CNAME", "edge.example.net")];
+    for (alias, ip, dns, hop) in [
+        (
+            "other.example.net.",
+            "192.0.2.20",
+            DnsState::PointsHere,
+            HopStatus::Ok,
+        ),
+        (
+            "EDGE.example.net.",
+            "192.0.2.10",
+            DnsState::PointsHere,
+            HopStatus::Ok,
+        ),
+        (
+            "other.example.net.",
+            "192.0.2.10",
+            DnsState::Elsewhere,
+            HopStatus::Unknown,
+        ),
+    ] {
+        let resolved = BTreeMap::from([
+            (
+                "shop.example.test".to_owned(),
+                Resolved::Aliased {
+                    aliases: vec![
+                        "middle.example.net.".to_owned(),
+                        alias.to_owned(),
+                        "node.example.net.".to_owned(),
+                    ],
+                    addresses: vec![ip.to_owned()],
+                },
+            ),
+            (
+                "edge.example.net".to_owned(),
+                Resolved::Addresses(vec!["192.0.2.20".to_owned()]),
+            ),
+        ]);
+        let mut input = input(&snapshot, &[], Certificates::NotInstalled, &resolved);
+        input.public_records = &records;
+        let routes = trace(&input, &project.services[0]);
+        assert_eq!(domain_of(&routes).dns, dns);
+        assert_eq!(domain_of(&routes).resolved, [ip]);
+        assert!(
+            routes
+                .iter()
+                .flat_map(|r| &r.hops)
+                .any(|h| h.step == HopStep::Address && h.status == hop)
+        );
+    }
+}

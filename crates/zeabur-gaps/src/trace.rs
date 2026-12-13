@@ -6,11 +6,9 @@
 //! 1. **DNS.** The domain resolves, looked up from where Zeabur runs. A name that does not resolve
 //!    there is unknown, not failed: split-horizon DNS and resolvers that cannot reach the public
 //!    internet answer differently from the browsers that use the domain.
-//! 2. **Address.** One of those addresses is the route's: an Ingress's `status.loadBalancer`, where
-//!    its controller writes the address it serves on [k8s-ingress], or, when the cluster's admin
-//!    set the records a domain should have, one of theirs (an A or AAAA value, or an address a host
-//!    name value resolves to). Other addresses are not a failure: a CDN or proxy in front of the
-//!    cluster answers with its own, so that is unknown.
+//! 2. **Address.** A working alias chain contains the displayed CNAME target, or an address matches
+//!    one of the displayed records. The admin's records override the Ingress status [k8s-ingress].
+//!    A CDN can hide both, so a mismatch is inconclusive.
 //! 3. **Controller.** The controller of the Ingress's class has a ready replica (see
 //!    [`crate::incidents`]); an `ingressClassName` no IngressClass has fails.
 //! 4. **Certificate.** For a host listed under `spec.tls`: cert-manager's `Certificate` for its
@@ -64,10 +62,73 @@ use crate::{Component, ComponentKind, IngressClassFact};
 pub enum Resolved {
     /// Its addresses.
     Addresses(Vec<String>),
+    /// A working CNAME chain and its final addresses.
+    Aliased {
+        /// Intermediate and final CNAME targets.
+        aliases: Vec<String>,
+        /// Only IP addresses, for display.
+        addresses: Vec<String>,
+    },
     /// The lookup failed, with the resolver's words.
     NotFound(String),
     /// No answer in time, or the lookup was not made.
     Unknown,
+}
+
+impl Resolved {
+    const fn ips(&self) -> Option<&Vec<String>> {
+        match self {
+            Self::Addresses(ips) | Self::Aliased { addresses: ips, .. } if !ips.is_empty() => {
+                Some(ips)
+            }
+            Self::Addresses(_) | Self::Aliased { .. } | Self::NotFound(_) | Self::Unknown => None,
+        }
+    }
+
+    /// Compare a working answer with the configured records. Separate lookups of
+    /// the same load-balanced hostname need not return overlapping addresses.
+    #[must_use]
+    pub fn check(
+        answer: Option<&Self>,
+        records: &[DnsRecord],
+        wanted: &BTreeSet<String>,
+    ) -> (DnsState, Vec<String>) {
+        // These are application states, not DNS response codes. The system
+        // resolver may report a lookup error without exposing the wire RCODE
+        // (RFC 1035 §4.1.1), so Missing does not prove NXDOMAIN.
+        let Some(ips) = answer.and_then(Self::ips) else {
+            return (
+                if matches!(answer, Some(Self::NotFound(_))) {
+                    DnsState::Missing
+                } else {
+                    DnsState::Unknown
+                },
+                Vec::new(),
+            );
+        };
+        // RFC 1034 §§3.1, 3.6.2: compare the configured name with each
+        // target along the actual CNAME path. Normalize the optional root
+        // dot and ignore ASCII case per RFC 4343 §3. A suffix alone is
+        // insufficient: the entire target name must match.
+        let alias = matches!(answer, Some(Self::Aliased { aliases, .. }) if records.iter()
+            .filter(|r| r.kind.eq_ignore_ascii_case("CNAME"))
+            .filter_map(DnsRecord::host)
+            .any(|host| aliases.iter().any(|a| a.trim_end_matches('.').eq_ignore_ascii_case(&host))));
+        // RFC 7871 §1 describes why a name can yield different addresses.
+        // Zeabur accepts either a matching path or any shared IP, including
+        // different names on the same address. This is a routing hint, not
+        // an RFC definition of equivalence or proof of HTTP origin identity
+        // (RFC 9110 §4.3.3). Without either match or comparison addresses,
+        // we cannot conclude that the domain points elsewhere.
+        let state = if alias || ips.iter().any(|ip| wanted.contains(ip)) {
+            DnsState::PointsHere
+        } else if wanted.is_empty() {
+            DnsState::Unknown
+        } else {
+            DnsState::Elsewhere
+        };
+        (state, ips.clone())
+    }
 }
 
 /// cert-manager's `Certificates` of the namespace, as far as they were read.
@@ -112,11 +173,7 @@ pub struct TraceInput<'a> {
 #[must_use]
 pub fn names_to_resolve(input: &TraceInput<'_>, service: &Service) -> Vec<String> {
     let targets = targets(service);
-    let mut out: BTreeSet<String> = input
-        .public_records
-        .iter()
-        .filter_map(DnsRecord::host)
-        .collect();
+    let mut out = BTreeSet::new();
     for ingress in &input.snapshot.ingresses {
         let routes = ingress_routes(ingress, &targets);
         if routes.is_empty() {
@@ -128,13 +185,11 @@ pub fn names_to_resolve(input: &TraceInput<'_>, service: &Service) -> Vec<String
                 .filter_map(|r| r.host)
                 .filter(|h| !h.contains('*')),
         );
-        if input.public_records.is_empty() {
-            out.extend(
-                entry(input, ingress)
-                    .into_iter()
-                    .filter(|a| a.parse::<std::net::IpAddr>().is_err()),
-            );
-        }
+        out.extend(
+            records_for(input, ingress)
+                .iter()
+                .filter_map(DnsRecord::host),
+        );
     }
     for route in input.http_routes {
         if route.local_services().any(|s| targets.contains(s)) {
@@ -270,22 +325,14 @@ pub fn ingress_records(snapshot: &Snapshot, public: &[DnsRecord]) -> Vec<DnsReco
     DnsRecord::for_addresses(&addresses)
 }
 
-/// The addresses that are the cluster's for a domain of `ingress`, and the values they come
-/// from: the admin's records when set, else the Ingress's status ([`entry`]).
-fn expected(input: &TraceInput<'_>, ingress: &Ingress) -> (BTreeSet<String>, Vec<String>) {
+/// Zeabur policy: admin overrides replace the entire Ingress-derived set.
+/// The status check and UI must consume the same records. DNS RFCs define
+/// how to interpret them, not which Kubernetes configuration takes priority.
+fn records_for(input: &TraceInput<'_>, ingress: &Ingress) -> Vec<DnsRecord> {
     if input.public_records.is_empty() {
-        let values = entry(input, ingress);
-        (wanted(input, &values), values)
+        DnsRecord::for_addresses(&entry(input, ingress))
     } else {
-        let values: Vec<String> = input
-            .public_records
-            .iter()
-            .map(|r| r.value.clone())
-            .collect();
-        (
-            public_addresses(input.public_records, input.resolved),
-            values,
-        )
+        input.public_records.to_vec()
     }
 }
 
@@ -296,22 +343,17 @@ pub fn public_addresses(
     records: &[DnsRecord],
     resolved: &BTreeMap<String, Resolved>,
 ) -> BTreeSet<String> {
+    // RFC 1035 §3.4.1 and RFC 3596 §2.2 define the address values.
+    // Flatten direct addresses and resolved host targets into a set so
+    // answer order and duplicates cannot affect the overlap test.
     let mut out = BTreeSet::new();
     for record in records {
         out.extend(record.address());
-        if let Some(Resolved::Addresses(more)) = record.host().and_then(|h| resolved.get(&h)) {
-            out.extend(more.iter().cloned());
-        }
-    }
-    out
-}
-
-/// `target` and the addresses its hostnames resolved to: any of them is the cluster's.
-fn wanted(input: &TraceInput<'_>, target: &[String]) -> BTreeSet<String> {
-    let mut out = BTreeSet::new();
-    for address in target {
-        out.insert(address.clone());
-        if let Some(Resolved::Addresses(more)) = input.resolved.get(address) {
+        if let Some(more) = record
+            .host()
+            .and_then(|h| resolved.get(&h))
+            .and_then(Resolved::ips)
+        {
             out.extend(more.iter().cloned());
         }
     }
@@ -328,13 +370,9 @@ fn domain_check(
     if host.contains('*') {
         return None;
     }
-    let records = if input.public_records.is_empty() {
-        DnsRecord::for_addresses(&entry(input, ingress))
-    } else {
-        input.public_records.to_vec()
-    };
-    let (wanted, _) = expected(input, ingress);
-    let (dns, resolved) = dns_state(input, host, &wanted);
+    let records = records_for(input, ingress);
+    let wanted = public_addresses(&records, input.resolved);
+    let (dns, resolved) = Resolved::check(input.resolved.get(host), &records, &wanted);
     Some(DomainCheck {
         records,
         dns,
@@ -344,27 +382,6 @@ fn domain_check(
         shared: is_sslip(host),
         read_as_address: reads_as_address(host),
     })
-}
-
-fn dns_state(
-    input: &TraceInput<'_>,
-    host: &str,
-    wanted: &BTreeSet<String>,
-) -> (DnsState, Vec<String>) {
-    match input.resolved.get(host) {
-        Some(Resolved::Addresses(addresses)) if !addresses.is_empty() => {
-            let state = if wanted.is_empty() {
-                DnsState::Unknown
-            } else if addresses.iter().any(|a| wanted.contains(a)) {
-                DnsState::PointsHere
-            } else {
-                DnsState::Elsewhere
-            };
-            (state, addresses.clone())
-        }
-        Some(Resolved::NotFound(_)) => (DnsState::Missing, Vec::new()),
-        _ => (DnsState::Unknown, Vec::new()),
-    }
 }
 
 fn hop(step: HopStep, status: HopStatus, variant: &str) -> Hop {
@@ -427,13 +444,15 @@ pub fn trace(input: &TraceInput<'_>, service: &Service) -> Vec<RouteTrace> {
         for route in ingress_routes(ingress, &targets) {
             let host = route.host.clone();
             let mut hops = Vec::new();
-            let resolved = host.as_deref().and_then(|h| dns(input, h, &mut hops));
-            hops.push(address(input, ingress, resolved.as_deref()));
-            hops.push(controller(input, ingress));
+            if let Some(h) = host.as_deref() {
+                dns(input, h, &mut hops);
+            }
             let certified = host.as_deref().and_then(|h| certificate(input, ingress, h));
             let domain = host
                 .as_deref()
                 .and_then(|h| domain_check(input, ingress, h, certified.as_ref().map(|(_, c)| c)));
+            hops.push(address(ingress, domain.as_ref()));
+            hops.push(controller(input, ingress));
             hops.extend(certified.map(|(hop, _)| hop));
             let lb = load_balancer(ingress);
             hops.push(if lb.is_empty() {
@@ -531,41 +550,32 @@ fn finish(kind: AddressKind, address: String, via: ObjectReference, hops: Vec<Ho
     }
 }
 
-/// The DNS hop of `host`; its addresses when it resolved. A wildcard host has none.
-fn dns(input: &TraceInput<'_>, host: &str, hops: &mut Vec<Hop>) -> Option<Vec<String>> {
+/// The DNS hop of a non-wildcard host.
+fn dns(input: &TraceInput<'_>, host: &str, hops: &mut Vec<Hop>) {
     if host.contains('*') {
-        return None;
+        return;
     }
-    let (out, addresses) = match input.resolved.get(host) {
-        Some(Resolved::Addresses(addresses)) if !addresses.is_empty() => (
+    hops.push(match input.resolved.get(host) {
+        Some(answer) if let Some(addresses) = answer.ips() => {
             hop(HopStep::Dns, HopStatus::Ok, "ok")
                 .with("host", host)
-                .saw(addresses.join(", ")),
-            Some(addresses.clone()),
-        ),
-        Some(Resolved::NotFound(error)) => (
-            hop(HopStep::Dns, HopStatus::Unknown, "notFound")
-                .with("host", host)
-                .saw(error.clone()),
-            None,
-        ),
-        _ => (
-            hop(HopStep::Dns, HopStatus::Unknown, "unknown").with("host", host),
-            None,
-        ),
-    };
-    hops.push(out);
-    addresses
+                .saw(addresses.join(", "))
+        }
+        Some(Resolved::NotFound(error)) => hop(HopStep::Dns, HopStatus::Unknown, "notFound")
+            .with("host", host)
+            .saw(error.clone()),
+        _ => hop(HopStep::Dns, HopStatus::Unknown, "unknown").with("host", host),
+    });
 }
 
-fn address(input: &TraceInput<'_>, ingress: &Ingress, resolved: Option<&[String]>) -> Hop {
+// Reuse the domain verdict for the trace. Rechecking only the IPs here
+// would contradict a valid CNAME match when the edge rotates addresses.
+fn address(ingress: &Ingress, domain: Option<&DomainCheck>) -> Hop {
     let name = ingress.metadata.name.as_deref().unwrap_or_default();
-    let (wanted, lb) = if input.public_records.is_empty() {
-        let lb = load_balancer(ingress);
-        (wanted(input, &lb), lb)
-    } else {
-        expected(input, ingress)
-    };
+    let lb = domain.map_or_else(
+        || load_balancer(ingress),
+        |d| d.records.iter().map(|r| r.value.clone()).collect(),
+    );
     let evidence =
         ObjectReference::field("Ingress", name, "status.loadBalancer.ingress".to_owned());
     if lb.is_empty() {
@@ -573,20 +583,21 @@ fn address(input: &TraceInput<'_>, ingress: &Ingress, resolved: Option<&[String]
             .with("route", name)
             .evidence(evidence);
     }
-    let Some(resolved) = resolved else {
+    let Some(domain) = domain.filter(|d| !d.resolved.is_empty()) else {
         return hop(HopStep::Address, HopStatus::Unknown, "unresolved")
             .with("route", name)
             .expected(lb.join(", "))
             .evidence(evidence);
     };
+
     let base = |status, variant| {
         hop(HopStep::Address, status, variant)
             .with("route", name)
             .expected(lb.join(", "))
-            .saw(resolved.join(", "))
+            .saw(domain.resolved.join(", "))
             .evidence(evidence.clone())
     };
-    if resolved.iter().any(|a| wanted.contains(a)) {
+    if domain.dns == DnsState::PointsHere {
         base(HopStatus::Ok, "ok")
     } else {
         base(HopStatus::Unknown, "elsewhere")
