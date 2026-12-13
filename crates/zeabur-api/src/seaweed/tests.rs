@@ -266,3 +266,64 @@ async fn stalled_rollout_is_retryable() {
     assert!(error.0.detail.contains("operator rollout"));
     assert!(error.0.detail.contains("retry"));
 }
+
+#[tokio::test]
+async fn local_credentials_must_update_the_watch_and_check_readiness() {
+    use zeabur_kube::ServedResource;
+    use zeabur_kube::memory::{MemoryCluster, State};
+
+    let helm = |kind: &str, spec: Value| {
+        serde_json::from_value(json!({
+            "apiVersion": "helm.cattle.io/v1", "kind": kind,
+            "metadata": {
+                "namespace": SYSTEM, "name": ID, "resourceVersion": "1",
+                "labels": {"catalog.zeabur.com/component": ID, "app.kubernetes.io/managed-by": "zeabur"}
+            },
+            "spec": spec
+        })).unwrap()
+    };
+    let person = MemoryCluster::new(State {
+        namespaces: vec![
+            serde_json::from_value(json!({"metadata":{"name":"lake","uid":"project-uid"}}))
+                .unwrap(),
+        ],
+        served: vec![
+            ServedResource::readable("helm.cattle.io", "v1", "helmcharts", "HelmChart", true),
+            ServedResource::readable("helm.cattle.io", "v1", "helmchartconfigs", CONFIG, true),
+            ServedResource::readable("rbac.authorization.k8s.io", "v1", "roles", "Role", true),
+        ],
+        dynamic: vec![
+            helm("HelmChart", json!({"version":"0.2.1"})),
+            helm(
+                CONFIG,
+                json!({"values":{
+                    "rbac":{"create":true,"clusterWide":false},
+                    "watchNamespaces":[],"zeaburWatchUIDs":{}
+                }}),
+            ),
+        ],
+        forbidden_writes: [format!("{CONFIG}/{ID}")].into(),
+        ..State::default()
+    });
+    let writes = store_writes();
+    let denied = ensure(None, &person, "lake", &writes).await.unwrap_err();
+    assert_eq!(denied.0.kind, Kind::Forbidden);
+    let before = config(&person).await.unwrap().unwrap();
+    assert_eq!(before.data["spec"]["values"][WATCH], json!([]));
+
+    // Permit the patch, then stop at the first readiness read instead of waiting for Helm.
+    person.update(|state| {
+        state.forbidden_writes.clear();
+        state
+            .forbidden_in_namespaces
+            .insert("roles.rbac.authorization.k8s.io".into());
+    });
+    let waiting = ensure(None, &person, "lake", &writes).await.unwrap_err();
+    assert_eq!(waiting.0.kind, Kind::Forbidden);
+    let after = config(&person).await.unwrap().unwrap();
+    assert_eq!(after.data["spec"]["values"][WATCH], json!(["lake"]));
+    assert_eq!(
+        after.data["spec"]["values"][UIDS],
+        json!({"lake":"project-uid"})
+    );
+}

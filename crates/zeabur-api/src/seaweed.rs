@@ -455,14 +455,16 @@ pub(crate) async fn ensure(
     }) else {
         return Ok(());
     };
-    let Some(server) = server else { return Ok(()) };
-    let Some(chart) = get(server, "helm.cattle.io", "HelmChart", Some(SYSTEM), ID).await? else {
+    // Desktop and zeaburctl ui use the local kubeconfig for both component and
+    // project writes. Propagate any refusal before creating dependent resources.
+    let manager = server.unwrap_or(person);
+    let Some(chart) = get(manager, "helm.cattle.io", "HelmChart", Some(SYSTEM), ID).await? else {
         return Ok(());
     };
     if !managed(&chart) || !chart.data["spec"]["version"].as_str().is_some_and(scoped) {
         return Ok(());
     }
-    let uid = namespace(server, project)
+    let uid = namespace(manager, project)
         .await?
         .ok_or_else(|| conflict("The project no longer exists."))?;
     let access = Denied::new("create", GROUP, &write.target.plural, Some(project), None);
@@ -479,18 +481,18 @@ pub(crate) async fn ensure(
             cs.iter()
                 .any(|c| c["type"] == "Failed" && c["status"] == "True")
         });
-    let mut scope = reconcile(server, Some((project, &uid)), failed)
+    let mut scope = reconcile(manager, Some((project, &uid)), failed)
         .await?
         .ok_or_else(|| {
             conflict("Install the managed watch in Cluster → Components, then retry.")
         })?;
     let deadline = tokio::time::Instant::now() + Duration::from_secs(120);
     loop {
-        if namespace(server, project).await?.as_ref() != Some(&uid) {
+        if namespace(manager, project).await?.as_ref() != Some(&uid) {
             return Err(conflict("The project changed. Review it again."));
         }
-        let Some(reason) = pending(server, project, &scope).await? else {
-            if namespace(server, project).await?.as_ref() != Some(&uid) {
+        let Some(reason) = pending(manager, project, &scope).await? else {
+            if namespace(manager, project).await?.as_ref() != Some(&uid) {
                 return Err(conflict("The project changed. Review it again."));
             }
             return Ok(());
@@ -501,7 +503,7 @@ pub(crate) async fn ensure(
             )));
         }
         tokio::time::sleep(Duration::from_secs(2)).await;
-        let obj = config(server)
+        let obj = config(manager)
             .await?
             .ok_or_else(|| conflict("The watch was removed."))?;
         scope = tracked(&obj.data["spec"]["values"])?;
