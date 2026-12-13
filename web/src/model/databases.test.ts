@@ -25,7 +25,6 @@ import {
   newDatabase,
   passwordSecret,
   outside,
-  dragonflyArgs,
   dragonflyLeastMemory,
   amountsOf,
   shapeForm,
@@ -49,7 +48,6 @@ import {
   backupSchedule,
   echoT,
   eventView,
-  list,
   objectKind,
   objectList,
   objectSummary,
@@ -544,9 +542,6 @@ describe("reshaping", () => {
   })
 })
 
-const objects = (changes: ReturnType<typeof createDatabase>) =>
-  changes.map((c): unknown => (c.op === "create" ? c.object : {}))
-
 describe("MySQL, MariaDB and Dragonfly", () => {
   test("MySQL uses the catalog image and lets the server render the Secret and setup Job", () => {
     const offered = templates.map((t) => (t.id === "mysql" ? { ...t, version: "8.4.13.1" } : t))
@@ -586,23 +581,23 @@ describe("MySQL, MariaDB and Dragonfly", () => {
     expect(() => createDatabase(form, [])).toThrow()
   })
 
-  test("Dragonfly gets its password in a Secret Zeabur makes first", () => {
-    const cache = objects(createDatabase(newDatabase("dragonfly", 1, templates), templates))
-    expect(at(cache[0], "stringData")).toBeUndefined()
-    expect(at(cache[1], "spec", "authentication", "passwordFromSecret", "name")).toBe(
-      "dragonfly-auth",
-    )
-    expect(
-      at(
-        cache[1],
-        "spec",
-        "snapshot",
-        "persistentVolumeClaimSpec",
-        "resources",
-        "requests",
-        "storage",
-      ),
-    ).toBe("2Gi")
+  test("Dragonfly follows the operator image and names its own credentials", () => {
+    const form = {
+      ...newDatabase("dragonfly", 1, templates),
+      name: "cache",
+      members: 3,
+      storageClass: "fast",
+    }
+    expect(form.storage).toBe("2Gi")
+    expect(createDatabase(form, templates)).toEqual([
+      {
+        op: "template",
+        template: "dragonfly",
+        revision: "r1",
+        inputs: { databaseName: "cache", members: "3", storage: "2Gi", storageClass: "fast" },
+      },
+    ])
+    expect(() => createDatabase(form, [])).toThrow()
   })
 
   test("a password Secret holds no password: Zeabur makes it at apply", () => {
@@ -624,20 +619,6 @@ describe("MySQL, MariaDB and Dragonfly", () => {
       object: { kind, metadata: { name: "db" }, spec },
     }) satisfies Database
 
-  test("a new Dragonfly gets threads and maxmemory that fit its limits", () => {
-    {
-      const form = newDatabase("dragonfly", 1, templates)
-      const args = list(at(objects(createDatabase(form, templates))[1], "spec", "args")).filter(
-        (a) => typeof a === "string",
-      )
-      const threads = Number(args.find((a) => a.startsWith("--proactor_threads="))?.split("=")[1])
-      const maxmemory = Number(args.find((a) => a.startsWith("--maxmemory="))?.match(/\d+/)?.[0])
-      expect(maxmemory).toBe(threads * 256)
-      expect(args).toContain("--version_check=false")
-      expect(maxmemory).toBeLessThan(384)
-    }
-  })
-
   test("Dragonfly's memory limit must hold 320 MiB for each thread, and it runs at least one", () => {
     expect(dragonflyLeastMemory({ cpu: "4" })).toBe("1280Mi")
     expect(dragonflyLeastMemory({ cpu: "1500m" })).toBe("640Mi")
@@ -656,11 +637,6 @@ describe("MySQL, MariaDB and Dragonfly", () => {
       memoryRequest: "",
       memoryLimit: "384Mi",
     })
-  })
-
-  test("a Dragonfly without a CPU limit gets threads from its memory", () => {
-    expect(dragonflyArgs({ memory: "1Gi" })).toContain("--proactor_threads=3")
-    expect(dragonflyArgs({ memory: "300Mi" })).toContain("--proactor_threads=1")
   })
 
   test("Dragonfly's terminal signs in with the password the operator gives the server", () => {

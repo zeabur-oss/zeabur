@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test"
 
 import type { Schemas } from "@/api/client"
-import { at, postgresTemplate } from "@/test/fixtures"
+import { at, engineTemplates, postgresTemplate } from "@/test/fixtures"
 import {
   composeChanges,
   differences,
@@ -80,7 +80,7 @@ const context: ComposeContext = {
   domains: { suffixes: ["apps.example.com"] },
   options: { port: true, publicUrl: true, secrets: true, volume: true },
   nodes: 1,
-  templates: [postgresTemplate()],
+  templates: [postgresTemplate(), ...engineTemplates()],
 }
 
 type Object = { [key: string]: unknown }
@@ -105,13 +105,15 @@ const service = (list: Schemas.ImageServiceChange[], name: string) =>
 describe("composeChanges", () => {
   test("databases an operator makes get the connection variables of the database forms", () => {
     const choices = { managed: new Set(["db", "cache"]), published: new Map([["web", ""]]) }
-    const { objects: made, services } = objects(choices)
+    const { services } = objects(choices)
     const changes = composeChanges(conversion, choices, context)
-    expect(changes.find((c) => c.op === "template")).toMatchObject({
+    expect(changes.find((c) => c.op === "template" && c.template === "postgresql")).toMatchObject({
       template: "postgresql",
       inputs: { name: "db", version: "16" },
     })
-    expect(named(made, "Dragonfly", "cache")).toBeDefined()
+    expect(changes.find((c) => c.op === "template" && c.template === "dragonfly")).toMatchObject({
+      inputs: { databaseName: "cache" },
+    })
     expect(services.map((s) => s.name)).toEqual(["web"])
 
     const web = service(services, "web")
@@ -158,7 +160,7 @@ describe("differences", () => {
       differences(conversion, { ...db, image }, "postgresql", {
         project: "shop",
         nodes: 1,
-        templates: [postgresTemplate()],
+        templates: context.templates,
       }).map((d) => d.kind)
     expect(form("postgres:19")).not.toContain("version")
     expect(form("postgres:19.1")).not.toContain("version")
@@ -171,7 +173,7 @@ describe("differences", () => {
       differences(conversion, db, "postgresql", {
         project: "shop",
         nodes: 1,
-        templates: [postgresTemplate()],
+        templates: context.templates,
       }),
     ).toEqual([
       { kind: "volumes", paths: ["/var/lib/postgresql/data"], gib: 5 },
@@ -182,14 +184,14 @@ describe("differences", () => {
       differences(conversion, custom, "postgresql", {
         project: "shop",
         nodes: 3,
-        templates: [postgresTemplate()],
+        templates: context.templates,
       }).map((d) => d.kind),
     ).toEqual(["version", "command", "ports", "volumes", "variables"])
     expect(
       differences(conversion, cache, "dragonfly", {
         project: "shop",
         nodes: 1,
-        templates: [postgresTemplate()],
+        templates: context.templates,
       }),
     ).toEqual([{ kind: "version", image: "valkey/valkey:8", version: expect.any(String) }])
   })

@@ -58,12 +58,22 @@ mod tests {
 
     /// A running pod that `owner`, a database object (`apiVersion`, `kind`, `name`), controls.
     fn pod(name: &str, labels: &Value, (api_version, kind, owner): (&str, &str, &str)) -> Pod {
+        let containers = if kind == "Dragonfly" {
+            let image = if name == "cache-1" {
+                "dragonfly:v2.0.2@sha256:abc"
+            } else {
+                "dragonfly:v2.1.0"
+            };
+            json!([{"name":"metrics","image":"sidecar"}, {"name":"dragonfly","image":image}])
+        } else {
+            json!([{"name":"server","image":"x"}])
+        };
         serde_json::from_value(json!({
             "metadata": {"name": name, "namespace": "shop", "labels": labels,
                          "ownerReferences": [{"apiVersion": api_version, "kind": kind,
                                               "name": owner, "uid": format!("uid-{owner}"),
                                               "controller": true}]},
-            "spec": {"containers": [{"name": "server", "image": "x"}]},
+            "spec": {"containers": containers},
             "status": {"phase": "Running"}
         }))
         .unwrap()
@@ -364,6 +374,11 @@ mod tests {
             .collect();
         assert_eq!(maria, ["maria-0", "maria-proxy-6d-x"]);
         assert_eq!(named(&answer, "cache")["primary"], "cache-1");
+        assert_eq!(
+            named(&answer, "cache")["image"],
+            "dragonfly:v2.0.2@sha256:abc"
+        );
+        assert_eq!(named(&answer, "cache")["version"], "2.0.2");
         for database in answer["items"].as_array().unwrap() {
             assert_eq!(
                 format!(

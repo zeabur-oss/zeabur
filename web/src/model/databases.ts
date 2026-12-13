@@ -65,7 +65,7 @@ export const engineLicence: Partial<Record<Engine, string>> = {
 }
 
 /** The Zeabur Catalog template of each engine. It gives a new database its starting CPU, memory
- * and disk; the engines in `FROM_TEMPLATE` are also created from it. */
+ * and disk; the engines selected by `fromCatalog` are also created from it. */
 const TEMPLATES: Record<Engine, string> = {
   postgresql: "postgresql",
   mongodb: "mongodb",
@@ -75,7 +75,7 @@ const TEMPLATES: Record<Engine, string> = {
 }
 
 /** The engines whose new databases the template creates; the others are built here. */
-const FROM_TEMPLATE: ReadonlySet<Engine> = new Set(["postgresql", "mysql", "mariadb"])
+const fromCatalog = (engine: Engine) => engine !== "mongodb"
 
 /** The template of `engine`, among `templates`. */
 const templateOf = (engine: Engine, templates: readonly AppTemplate[]) =>
@@ -87,7 +87,6 @@ const versions: Partial<Record<Engine, { label: string; image: string }[]>> = {
     { label: "8.0", image: "percona/percona-server-mongodb:8.0.32-14" },
     { label: "7.0", image: "percona/percona-server-mongodb:7.0.43-23" },
   ],
-  dragonfly: [{ label: "1.34", image: "docker.dragonflydb.io/dragonflydb/dragonfly:v1.34.1" }],
 }
 
 const templateInput = (template: AppTemplate | undefined, name: string) =>
@@ -119,10 +118,10 @@ export function storageBad(form: NewDatabase, templates: readonly AppTemplate[])
 
 /** The versions the form offers, newest first: the template's choices, or the images here. */
 export function versionChoices(engine: Engine, templates: readonly AppTemplate[]): string[] {
-  if (!FROM_TEMPLATE.has(engine)) return (versions[engine] ?? []).map((v) => v.label)
+  if (!fromCatalog(engine)) return (versions[engine] ?? []).map((v) => v.label)
   const template = templateOf(engine, templates)
   // MOCO fixes the image in the manifest. MariaDB's version input is a pinned image.
-  if (engine === "mysql" || engine === "mariadb") return template ? [template.version] : []
+  if (engine !== "postgresql") return template ? [template.version] : []
   const choices = templateInput(template, "version")?.schema.enum ?? []
   return choices
     .map(Number)
@@ -133,7 +132,7 @@ export function versionChoices(engine: Engine, templates: readonly AppTemplate[]
 /** The member counts the form offers: the template's range, or the counts here. */
 export function memberOptions(engine: Engine, templates: readonly AppTemplate[]): number[] {
   const { minimum, maximum } = templateInput(templateOf(engine, templates), "members")?.schema ?? {}
-  if (!FROM_TEMPLATE.has(engine) || minimum == null || maximum == null) return memberChoices[engine]
+  if (!fromCatalog(engine) || minimum == null || maximum == null) return memberChoices[engine]
   return Array.from({ length: maximum - minimum + 1 }, (_, i) => minimum + i)
 }
 
@@ -164,28 +163,7 @@ export function startingResources(engine: Engine, templates: readonly AppTemplat
   }
 }
 
-const MIB = 1024 * 1024
-
-const bytes = (quantity: string): number => parseQuantity(quantity) ?? 0
-
 const cores = (quantity: string): number => (parseQuantity(quantity, -3) ?? 0) / 1000
-
-/** Dragonfly runs a thread per CPU of its limit, else per CPU of the node, and each thread needs
- * 256 MiB of `maxmemory`. The threads and `maxmemory` follow the limits, not the node. The CPU
- * limit sets the threads (the flag is ignored then). Otherwise the memory limit holds 80% of
- * 256 MiB for each thread. https://github.com/dragonflydb/dragonfly/blob/main/src/server/dfly_main.cc */
-export function dragonflyArgs(limits: Resources["limits"]): string[] {
-  const cpu = limits.cpu ? cores(limits.cpu) : 0
-  const threads =
-    cpu > 0
-      ? Math.ceil(cpu)
-      : Math.max(1, Math.floor((0.8 * bytes(limits.memory ?? "")) / (256 * MIB)))
-  return [
-    `--proactor_threads=${threads}`,
-    `--maxmemory=${threads * 256}mb`,
-    "--version_check=false",
-  ]
-}
 
 /** The least memory limit that holds Dragonfly's `maxmemory`: 320 MiB for each thread, which is
  * one per core of the CPU limit, and at least one. */
@@ -332,27 +310,6 @@ const imageOf = (engine: Engine, label: string) => {
   return offered.find((v) => v.label === label)?.image ?? offered[0]?.image ?? ""
 }
 
-const restricted = {
-  allowPrivilegeEscalation: false,
-  capabilities: { drop: ["ALL"] },
-}
-
-/** A pod that passes the restricted Pod Security Standard, as `uid`. */
-const restrictedPod = (uid: number) => ({
-  runAsNonRoot: true,
-  runAsUser: uid,
-  runAsGroup: uid,
-  fsGroup: uid,
-  fsGroupChangePolicy: "OnRootMismatch",
-  seccompProfile: { type: "RuntimeDefault" },
-})
-
-const claimSpec = (storage: string, storageClass?: string) => ({
-  accessModes: ["ReadWriteOnce"],
-  ...(storageClass ? { storageClassName: storageClass } : {}),
-  resources: { requests: { storage } },
-})
-
 /** A new Secret `name` whose key `password` Zeabur makes at apply: 24 base64url characters, safe
  * in a URL without escaping. */
 export const passwordSecret = (name: string): Change => ({
@@ -361,79 +318,45 @@ export const passwordSecret = (name: string): Change => ({
   generate: { password: { bytes: 18, encoding: "base64url" } },
 })
 
-type Build = (form: NewDatabase, image: string, resources: Resources) => Manifest
-
-/** The object the form creates, by engine. */
-const BUILD: Record<Exclude<Engine, "postgresql" | "mysql" | "mariadb">, Build> = {
-  mongodb: (form, image, resources) => {
-    const object = {
-      apiVersion: "psmdb.percona.com/v1",
-      kind: "PerconaServerMongoDB",
-      // The operator deletes the data claims with the cluster, as CloudNativePG does.
-      // https://docs.percona.com/percona-operator-for-mongodb/operator.html#metadata
-      metadata: { name: form.name, finalizers: ["percona.com/delete-psmdb-pvc"] },
-      spec: {
-        image,
-        // Fewer than three members is allowed only when asked for by name: it has no redundancy.
-        // https://docs.percona.com/percona-operator-for-mongodb/operator.html#unsafeflagsreplsetsize
-        ...(form.members < 3 ? { unsafeFlags: { replsetSize: true } } : {}),
-        replsets: [
-          {
-            name: "rs0",
-            size: form.members,
-            resources,
-            volumeSpec: {
-              persistentVolumeClaim: {
-                ...(form.storageClass ? { storageClassName: form.storageClass } : {}),
-                resources: { requests: { storage: form.storage } },
-              },
+function mongoDatabase(form: NewDatabase, templates: readonly AppTemplate[]): Manifest {
+  const image = imageOf("mongodb", form.version)
+  const resources = startingResources("mongodb", templates)
+  const object = {
+    apiVersion: "psmdb.percona.com/v1",
+    kind: "PerconaServerMongoDB",
+    // The operator deletes the data claims with the cluster, as CloudNativePG does.
+    // https://docs.percona.com/percona-operator-for-mongodb/operator.html#metadata
+    metadata: { name: form.name, finalizers: ["percona.com/delete-psmdb-pvc"] },
+    spec: {
+      image,
+      // Fewer than three members is allowed only when asked for by name: it has no redundancy.
+      // https://docs.percona.com/percona-operator-for-mongodb/operator.html#unsafeflagsreplsetsize
+      ...(form.members < 3 ? { unsafeFlags: { replsetSize: true } } : {}),
+      replsets: [
+        {
+          name: "rs0",
+          size: form.members,
+          resources,
+          volumeSpec: {
+            persistentVolumeClaim: {
+              ...(form.storageClass ? { storageClassName: form.storageClass } : {}),
+              resources: { requests: { storage: form.storage } },
             },
           },
-        ],
-        sharding: { enabled: false },
-        // Without a name the operator uses one shared by every cluster of the namespace.
-        secrets: { users: `${form.name}-secrets` },
-        // The user services connect as; the operator keeps its password in
-        // `<name>-custom-user-secret`, key `app`.
-        users: [{ name: "app", db: "app", roles: [{ name: "readWrite", db: "app" }] }],
-        backup: { enabled: false, image: PBM_IMAGE },
-      },
-    }
-    perThreadCaches(object.spec)
-    return object
-  },
-  dragonfly: (form, image, resources) => {
-    return {
-      apiVersion: "dragonflydb.io/v1alpha1",
-      kind: "Dragonfly",
-      metadata: { name: form.name },
-      spec: {
-        image,
-        replicas: form.members,
-        resources,
-        args: dragonflyArgs(resources.limits),
-        authentication: { passwordFromSecret: { name: `${form.name}-auth`, key: "password" } },
-        // Snapshots on a volume each hour; Dragonfly also saves one when it stops.
-        snapshot: {
-          cron: "0 * * * *",
-          persistentVolumeClaimSpec: claimSpec(form.storage, form.storageClass),
         },
-        podSecurityContext: restrictedPod(999),
-        containerSecurityContext: restricted,
-      },
-    }
-  },
+      ],
+      sharding: { enabled: false },
+      // Without a name the operator uses one shared by every cluster of the namespace.
+      secrets: { users: `${form.name}-secrets` },
+      // The user services connect as; the operator keeps its password in
+      // `<name>-custom-user-secret`, key `app`.
+      users: [{ name: "app", db: "app", roles: [{ name: "readWrite", db: "app" }] }],
+      backup: { enabled: false, image: PBM_IMAGE },
+    },
+  }
+  perThreadCaches(object.spec)
+  return object
 }
-
-const databaseObject = (
-  form: NewDatabase & { engine: Exclude<Engine, "postgresql" | "mysql" | "mariadb"> },
-  templates: readonly AppTemplate[],
-): Manifest =>
-  BUILD[form.engine](
-    form,
-    imageOf(form.engine, form.version),
-    startingResources(form.engine, templates),
-  )
 
 /** The template change that creates the database, with the form's values as its inputs. The
  * template's own defaults give its CPU and memory. */
@@ -459,15 +382,12 @@ export const APP_SECRET = "zeabur.com/app-secret"
 /** The changes that create the database; an engine made from a template needs it in
  * `templates`. */
 export function createDatabase(form: NewDatabase, templates: readonly AppTemplate[]): Change[] {
-  if (form.engine === "postgresql" || form.engine === "mysql" || form.engine === "mariadb") {
+  if (fromCatalog(form.engine)) {
     const template = templateOf(form.engine, templates)
     if (!template) throw new Error(`Zeabur offers no ${TEMPLATES[form.engine]} template`)
     return [fromTemplate(form, template)]
   }
-  return madeFor(form.name, [
-    ...(form.engine === "dragonfly" ? [passwordSecret(`${form.name}-auth`)] : []),
-    create(databaseObject({ ...form, engine: form.engine }, templates)),
-  ])
+  return madeFor(form.name, [create(mongoDatabase(form, templates))])
 }
 
 export interface BackupTarget extends S3Target {

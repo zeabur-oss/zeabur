@@ -123,10 +123,7 @@ pub fn database(namespace: &str, store: &DynamicObject) -> Result<Database, NotR
         members,
         ready: if state == State::Ready { members } else { 0 },
         primary: None,
-        version: image
-            .as_deref()
-            .and_then(databases::tag)
-            .map(|t| t.trim_start_matches('v').to_owned()),
+        version: image.as_deref().and_then(version),
         patch_version: None,
         image,
         storage,
@@ -158,6 +155,18 @@ pub fn database(namespace: &str, store: &DynamicObject) -> Result<Database, NotR
         errors: Vec::new(),
         name,
     })
+}
+
+fn version(image: &str) -> Option<String> {
+    databases::tag(image).map(|tag| tag.trim_start_matches('v').to_owned())
+}
+
+/// Show the running image for a store that follows the operator's default.
+pub fn running_image(database: &mut Database, image: &str) {
+    if database.image.is_none() {
+        database.version = version(image);
+        database.image = Some(image.to_owned());
+    }
 }
 
 #[cfg(test)]

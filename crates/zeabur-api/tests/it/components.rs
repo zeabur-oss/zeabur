@@ -40,6 +40,7 @@ mod tests {
     const FIXTURES: &[&str] = &[
         "cert-manager",
         "cloudnative-pg",
+        "dragonfly-operator",
         "falco",
         "system-upgrade-controller",
         "traefik",
@@ -2250,6 +2251,65 @@ mod tests {
         assert_eq!(config["spec"], theirs["spec"]);
         let (_, plan) = call(&app, "plan", "remove", "").await;
         assert_eq!(states(&plan), ["issuers pending", "cert-manager pending"]);
+    }
+
+    #[tokio::test]
+    async fn dragonfly_upgrade_lists_only_stores_following_the_operator() {
+        let cluster = cluster();
+        cluster.update(|s| {
+            let mut resource = served("dragonflydb.io", "dragonflies", "Dragonfly", true);
+            resource.version = "v1alpha1".to_owned();
+            s.served.push(resource);
+        });
+        put(
+            &cluster,
+            json!({
+                "apiVersion":"helm.cattle.io/v1","kind":"HelmChart",
+                "metadata":{"name":"dragonfly-operator","namespace":"kube-system","labels":{
+                    (MANAGED_BY):MANAGED_BY_ZEABUR,(COMPONENT):"dragonfly-operator",
+                    "catalog.zeabur.com/release":"dragonfly-operator"
+                }},
+                "spec":{"chart":"dragonfly-operator","valuesContent":"dragonflyImage: dragonfly:v1.0.0"}
+            }),
+        );
+        for (name, spec) in [
+            ("cache", json!({"replicas":1})),
+            ("other", json!({"replicas":3,"image":""})),
+            ("legacy", json!({"replicas":1,"image":"pinned:v1"})),
+        ] {
+            put(
+                &cluster,
+                json!({"apiVersion":"dragonflydb.io/v1alpha1","kind":"Dragonfly",
+                "metadata":{"namespace":"shop","name":name},"spec":spec}),
+            );
+        }
+        let app = app(&cluster, false);
+        let (status, plan) = call_for(&app, "dragonfly-operator", "plan", "install", "").await;
+        assert_eq!(status, StatusCode::OK, "{plan}");
+        assert!(
+            plan["warnings"].as_array().unwrap().contains(&json!({
+                "type":"restarts","component":"dragonfly-operator","databases":[
+                    {"namespace":"shop","name":"cache","members":1},
+                    {"namespace":"shop","name":"other","members":3}]
+            })),
+            "{plan}"
+        );
+
+        let image = &release_of(&plan, "dragonfly-operator")["catalog"]["dragonflyImage"];
+        assert!(image.is_string());
+        let mut chart = dynamic(&cluster, "HelmChart", "dragonfly-operator").unwrap();
+        chart["spec"]["valuesContent"] = json!(format!("dragonflyImage: {image}"));
+        put(&cluster, chart);
+        let (status, plan) = call_for(&app, "dragonfly-operator", "plan", "install", "").await;
+        assert_eq!(status, StatusCode::OK, "{plan}");
+        assert!(
+            !plan["warnings"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|warning| warning["type"] == "restarts"),
+            "{plan}"
+        );
     }
 
     #[tokio::test]

@@ -269,5 +269,18 @@ fn add_members(database: &mut Database, members: &Members) {
                     .is_some_and(|role| role == "master")
             })
             .map(|pod| pod.name.clone());
+        // Replicas roll first. Show the master's version until it switches.
+        let image = database
+            .primary
+            .iter()
+            .chain(database.pods.iter().map(|pod| &pod.name))
+            .filter_map(|name| members.pod(name))
+            .filter_map(|pod| pod.spec.as_ref())
+            .flat_map(|spec| &spec.containers)
+            .find(|container| container.name == "dragonfly")
+            .and_then(|container| container.image.as_deref());
+        if let Some(image) = image {
+            zeabur_modules::dragonfly::running_image(database, image);
+        }
     }
 }
