@@ -330,9 +330,6 @@ export function at(value: unknown, ...path: (string | number)[]): unknown {
   return found
 }
 
-/** `value` as a list, or an empty one. */
-export const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : [])
-
 const templateInput = (name: string, schema: Schemas.InputSchema): Schemas.TemplateInput => ({
   name,
   description: "",

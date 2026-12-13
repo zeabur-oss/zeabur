@@ -11,40 +11,50 @@ use zeabur_model::kernel::names::LABEL_DATABASE;
 
 pub(super) struct Options {
     name: String,
-    maria_members: Option<String>,
+    storage: Storage,
     class: Option<String>,
+}
+
+enum Storage {
+    Mysql,
+    Mariadb(String),
+    Dragonfly,
 }
 
 impl Options {
     pub(super) fn take(id: &str, inputs: &mut BTreeMap<String, String>) -> Option<Self> {
         // Only New → Database supplies databaseName. A plain template install may
         // include both name and members too, but keeps the catalog's own labels.
-        if !matches!(id, "mysql" | "mariadb")
+        if !matches!(id, "mysql" | "mariadb" | "dragonfly")
             || !inputs.contains_key("members")
             || inputs.contains_key("name")
         {
             return None;
         }
         let name = inputs.remove("databaseName")?;
-        let maria_members = if id == "mariadb" {
-            inputs.remove("members")
+        let storage = if id == "mariadb" {
+            Storage::Mariadb(inputs.remove("members")?)
         } else {
             inputs.insert("name".to_owned(), name.clone());
-            None
+            if id == "mysql" {
+                Storage::Mysql
+            } else {
+                Storage::Dragonfly
+            }
         };
         Some(Self {
             name,
-            maria_members,
+            storage,
             class: inputs.remove("storageClass"),
         })
     }
 
     #[expect(
         clippy::disallowed_methods,
-        reason = "the storage path differs between the two rendered catalog objects"
+        reason = "the storage path differs between the rendered catalog objects"
     )]
     pub(super) fn configure(self, rendered: &mut Rendered) -> Result<(), String> {
-        if let Some(members) = self.maria_members.as_deref() {
+        if let Storage::Mariadb(members) = &self.storage {
             super::mariadb::configure(&mut rendered.objects, Some(&self.name), Some(members))?;
             // The plan creates each password, refusing an existing Secret of that name.
             for suffix in ["root", "app"] {
@@ -64,10 +74,10 @@ impl Options {
             if !is_dns_subdomain(&class) {
                 return Err(format!("Invalid storage class name {class:?}."));
             }
-            let (kind, path) = if self.maria_members.is_some() {
-                ("MariaDB", "/spec/storage")
-            } else {
-                ("MySQLCluster", "/spec/volumeClaimTemplates/0/spec")
+            let (kind, path) = match self.storage {
+                Storage::Mariadb(_) => ("MariaDB", "/spec/storage"),
+                Storage::Mysql => ("MySQLCluster", "/spec/volumeClaimTemplates/0/spec"),
+                Storage::Dragonfly => ("Dragonfly", "/spec/snapshot/persistentVolumeClaimSpec"),
             };
             let storage = rendered
                 .objects
@@ -124,7 +134,7 @@ mod tests {
     #[test]
     fn named_databases_keep_storage_members_and_generated_passwords() {
         let catalog = Catalog::new(&zeabur_catalog::api::fixture().unwrap()).0;
-        for id in ["mysql", "mariadb"] {
+        for id in ["mysql", "mariadb", "dragonfly"] {
             let opened = open(&catalog, "shop", None, request(id, "ssd.fast")).unwrap();
             let mut secrets = Vec::new();
             let mut found = false;
@@ -141,7 +151,11 @@ mod tests {
                     || {
                         assert_eq!(
                             generate["password"].bytes,
-                            if id == "mysql" { 32 } else { 18 }
+                            match id {
+                                "mysql" => 32,
+                                "dragonfly" => 24,
+                                _ => 18,
+                            }
                         );
                         secrets.push(object["metadata"]["name"].as_str().unwrap().to_owned());
                         object
@@ -163,6 +177,16 @@ mod tests {
                         assert_eq!(volume["resources"]["requests"]["storage"], "31Gi");
                         assert_eq!(meta["annotations"]["zeabur.com/app-secret"], "billing-app");
                     }
+                    Some("Dragonfly") => {
+                        assert!(spec.get("image").is_none());
+                        let volume = &spec["snapshot"]["persistentVolumeClaimSpec"];
+                        assert_eq!(volume["storageClassName"], "ssd.fast");
+                        assert_eq!(volume["resources"]["requests"]["storage"], "31Gi");
+                        assert_eq!(
+                            spec["authentication"]["passwordFromSecret"]["name"],
+                            "billing-auth"
+                        );
+                    }
                     Some("MariaDB") => {
                         assert_eq!(spec["storage"]["storageClassName"], "ssd.fast");
                         assert_eq!(spec["storage"]["size"], "31Gi");
@@ -176,7 +200,11 @@ mod tests {
                 found = true;
             }
             assert!(found);
-            let mut expected = vec!["billing-app"];
+            let mut expected = vec![if id == "dragonfly" {
+                "billing-auth"
+            } else {
+                "billing-app"
+            }];
             if id == "mariadb" {
                 expected.push("billing-root");
             }

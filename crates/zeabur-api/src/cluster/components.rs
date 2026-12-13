@@ -898,9 +898,67 @@ async fn conflicts_of(cluster: &dyn Cluster, plan: &Plan) -> Result<Conflicts, A
     Ok(found)
 }
 
-/// The databases that restart because the plan changes an image they follow: each
-/// `ClusterImageCatalog` whose image of a major version changes restarts the PostgreSQL
-/// `Cluster`s that name it and that major.
+/// The operator uses this chart value for every store without an explicit image.
+fn dragonfly_image(chart: &HelmChart) -> Option<String> {
+    #[derive(Deserialize)]
+    struct Values {
+        #[serde(rename = "dragonflyImage")]
+        image: String,
+    }
+    let values: Values = serde_saphyr::from_str(chart.spec.values_content.as_deref()?).ok()?;
+    Some(values.image)
+}
+
+async fn dragonfly_restarts(
+    cluster: &dyn Cluster,
+    place: &Place,
+    write: &Write,
+) -> Result<Vec<RestartingDatabase>, ApiError> {
+    use zeabur_modules::dragonfly::STORES;
+    use zeabur_modules::dragonfly::crd::Dragonfly;
+    let Ok(next) = try_parsed::<HelmChart>(&write.object) else {
+        return Ok(Vec::new());
+    };
+    let target = target(&place.resource, place.namespace.as_deref(), &place.name);
+    let Some(found) = read(cluster, &target).await? else {
+        return Ok(Vec::new());
+    };
+    let Ok(now) = try_parsed::<HelmChart>(&found) else {
+        return Ok(Vec::new());
+    };
+    if dragonfly_image(&now) == dragonfly_image(&next) {
+        return Ok(Vec::new());
+    }
+    let stores = cluster
+        .list_objects(&STORES.resource(), None)
+        .await
+        .map_err(|e| ApiError::from(e.into_problem("Dragonfly databases")))?
+        .unwrap_or_default();
+    let mut databases: Vec<_> = stores
+        .iter()
+        .filter_map(|object| {
+            let store = try_parsed::<Dragonfly>(object).ok()?;
+            if store
+                .spec
+                .image
+                .as_deref()
+                .is_some_and(|image| !image.is_empty())
+            {
+                return None;
+            }
+            Some(RestartingDatabase {
+                namespace: store.metadata.namespace?,
+                name: store.metadata.name?,
+                members: store.spec.replicas,
+            })
+        })
+        .collect();
+    databases.sort_by(|a, b| (&a.namespace, &a.name).cmp(&(&b.namespace, &b.name)));
+    Ok(databases)
+}
+
+/// Changes to a Dragonfly operator default or a PostgreSQL image catalog roll the
+/// databases following that image. Databases with explicit images stay pinned.
 #[expect(clippy::disallowed_types, reason = "component objects of any kind")]
 async fn restarts(cluster: &dyn Cluster, plan: &Plan) -> Result<Vec<ComponentWarning>, ApiError> {
     let mut warnings = Vec::new();
@@ -910,9 +968,22 @@ async fn restarts(cluster: &dyn Cluster, plan: &Plan) -> Result<Vec<ComponentWar
             let Some(place) = &write.place else {
                 continue;
             };
-            if resource_ref(&place.resource) != CLUSTER_IMAGE_CATALOGS.resource()
-                || matches!(write.op, Op::Delete(_))
+            if matches!(write.op, Op::Delete(_)) {
+                continue;
+            }
+            if step.component == zeabur_modules::dragonfly::MODULE.id
+                && kind(&write.object) == HelmChart::KIND
             {
+                let databases = dragonfly_restarts(cluster, place, write).await?;
+                if !databases.is_empty() {
+                    warnings.push(ComponentWarning::Restarts {
+                        component: step.component.clone(),
+                        databases,
+                    });
+                }
+                continue;
+            }
+            if resource_ref(&place.resource) != CLUSTER_IMAGE_CATALOGS.resource() {
                 continue;
             }
             let Ok(next) = try_parsed::<ClusterImageCatalog>(&write.object) else {
