@@ -50,7 +50,7 @@
 //!
 //! A chart release whose catalog entry has `watch` keeps in the person's layer the namespaces its
 //! controller watches. The plan of an install completes that layer and refuses a list that would
-//! leave objects of the component unmanaged ([`watch`]).
+//! leave objects of the component unmanaged (the `watch` module).
 //!
 //! A component's namespaces get the Pod Security `enforce` level it declares, stricter or looser
 //! than the one they have. The plan dry-runs the new label first: when Pod Security admission

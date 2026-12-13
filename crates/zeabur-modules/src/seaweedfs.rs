@@ -807,7 +807,7 @@ fn iam_origins(
 const FIRST_STATUS: k8s_openapi::jiff::SignedDuration =
     k8s_openapi::jiff::SignedDuration::from_mins(1);
 
-/// Whether a `Seaweed` or `Bucket` has had no `status` for longer than [`FIRST_STATUS`].
+/// Whether a `Seaweed` or `Bucket` has had no `status` for over a minute.
 ///
 /// The operator writes `status` when it first reconciles an object, so such an object is in a
 /// namespace it does not watch. An object that does not read as its kind counts as handled.
