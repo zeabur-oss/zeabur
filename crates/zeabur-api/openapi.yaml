@@ -20176,6 +20176,7 @@ components:
       - module
       - items
       - errors
+      - unhandled
       properties:
         component:
           oneOf:
@@ -20202,6 +20203,11 @@ components:
         module:
           type: string
           description: The operator's module (`seaweedfs-operator`).
+        unhandled:
+          type: boolean
+          description: |-
+            A store or bucket has had no `status` for over a minute: the operator does not watch the
+            project, and an administrator adds it in the component's settings.
     ProjectPlacement:
       type: object
       description: The objects of a project, placed.

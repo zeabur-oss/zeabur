@@ -11823,6 +11823,11 @@ export type ProjectObjectStorage = {
   items: SeaweedObjectStorage[]
   /** The operator's module (`seaweedfs-operator`). */
   module: string
+  /**
+   * A store or bucket has had no `status` for over a minute: the operator does not watch the
+   * project, and an administrator adds it in the component's settings.
+   */
+  unhandled: boolean
 }
 
 /**

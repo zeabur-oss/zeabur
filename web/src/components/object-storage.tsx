@@ -82,6 +82,12 @@ export function ObjectStorageNotes({ data }: { data: Data }) {
         {t("s3.refused")}
       </p>
     )
+  if (data.unhandled)
+    return (
+      <p className="border-t border-rule py-2.5 type-meta text-muted-foreground">
+        {t("s3.unhandled")}
+      </p>
+    )
   if (!isNotInstalled(data.error)) return null
   return (
     <p className="border-t border-rule py-2.5 type-meta text-muted-foreground">

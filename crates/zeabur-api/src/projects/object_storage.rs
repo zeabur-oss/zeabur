@@ -39,6 +39,9 @@ pub struct ProjectObjectStorage {
     pub items: Vec<ObjectStorage>,
     /// What could not be read.
     pub errors: Vec<Status>,
+    /// A store or bucket has had no `status` for over a minute: the operator does not watch the
+    /// project, and an administrator adds it in the component's settings.
+    pub unhandled: bool,
 }
 
 /// The object storage of a project, read as the person.
@@ -86,9 +89,10 @@ async fn read(
     )
     .await
     .map_err(failed)?;
-    let (error, mut items) = match read {
+    let (error, unhandled, mut items) = match read {
         Ok([stores, buckets, credentials, identities, policies, bindings]) => (
             None,
+            seaweedfs::unhandled(&stores, &buckets, now),
             stores
                 .iter()
                 .map(|s| {
@@ -107,7 +111,7 @@ async fn read(
                 })
                 .collect(),
         ),
-        Err(error) => (Some(error), Vec::new()),
+        Err(error) => (Some(error), false, Vec::new()),
     };
     if !items.is_empty() {
         let members = Members::read(cluster, project, now).await.map_err(failed)?;
@@ -122,5 +126,6 @@ async fn read(
         component: crate::cluster::modules::component(catalogue, &seaweedfs::MODULE),
         items,
         errors: unreadable,
+        unhandled,
     })
 }

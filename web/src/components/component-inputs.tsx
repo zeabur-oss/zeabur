@@ -3,6 +3,7 @@
 import { lazy, Suspense } from "react"
 
 import type { Schemas } from "@/api/client"
+import { WatchPicker } from "@/components/component-watch"
 import { FormField } from "@/components/form-field"
 import { useT, type Translate } from "@/i18n"
 import { Skeleton } from "@zeabur-oss/design-system/components/skeleton"
@@ -84,28 +85,36 @@ export function InputsForm({
           {fields.releases
             .filter((r) => r.component === component)
             .map((release) => (
-              <FormField
-                key={`${release.component}/${release.release}`}
-                label={
-                  <span className="font-mono" translate="no">
-                    {release.release}
-                  </span>
-                }
-                hint={
-                  release.inline
-                    ? t("components.inputsHint", inputNames(release))
-                    : t("components.releaseHint")
-                }
-                errors={checked ? release.problems : []}
-              >
-                <Suspense fallback={<Skeleton variant="card" className="h-24 w-full" />}>
-                  <MapInput
-                    label={release.release}
-                    value={givenLayer(values, release) ?? release.layer}
-                    onValue={(layer) => onChange(withLayer(values, release, layer))}
+              <div key={`${release.component}/${release.release}`} className="flex flex-col gap-4">
+                {release.watch ? (
+                  <WatchPicker
+                    watch={release.watch}
+                    layer={givenLayer(values, release) ?? release.layer}
+                    onLayer={(layer) => onChange(withLayer(values, release, layer))}
                   />
-                </Suspense>
-              </FormField>
+                ) : null}
+                <FormField
+                  label={
+                    <span className="font-mono" translate="no">
+                      {release.release}
+                    </span>
+                  }
+                  hint={
+                    release.inline
+                      ? t("components.inputsHint", inputNames(release))
+                      : t("components.releaseHint")
+                  }
+                  errors={checked ? release.problems : []}
+                >
+                  <Suspense fallback={<Skeleton variant="card" className="h-24 w-full" />}>
+                    <MapInput
+                      label={release.release}
+                      value={givenLayer(values, release) ?? release.layer}
+                      onValue={(layer) => onChange(withLayer(values, release, layer))}
+                    />
+                  </Suspense>
+                </FormField>
+              </div>
             ))}
           {fields.secrets
             .filter((s) => s.component === component)

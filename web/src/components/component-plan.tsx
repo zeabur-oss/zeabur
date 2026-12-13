@@ -16,6 +16,7 @@ import {
   type Fields,
   type Values,
 } from "@/components/component-inputs"
+import { WatchReview } from "@/components/component-watch"
 import { Frame } from "@/components/members/frame"
 import { LoadingRows } from "@/components/page"
 import { KubeWarnings } from "@/components/plan/kube-warnings"
@@ -511,6 +512,7 @@ function PlanBody({
         </Alert>
       ) : null}
       <InputsReview secrets={plan.secrets} />
+      <WatchReview releases={plan.releases} />
       {plan.warnings.map((warning) => (
         <Alert key={`${warning.type}/${warning.component}`} variant="warn" role="note">
           <AlertDescription>

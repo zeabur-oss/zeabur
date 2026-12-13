@@ -128,6 +128,7 @@ export function ObjectStoragePage() {
     <Body
       project={project}
       store={store}
+      unhandled={query.data.unhandled}
       updatedAt={query.dataUpdatedAt}
       failed={query.isRefetchError}
     />
@@ -137,11 +138,13 @@ export function ObjectStoragePage() {
 function Body({
   project,
   store,
+  unhandled,
   updatedAt,
   failed,
 }: {
   project: string
   store: ObjectStorage
+  unhandled: boolean
   updatedAt: number
   failed: boolean
 }) {
@@ -176,6 +179,7 @@ function Body({
           <Overview
             project={project}
             store={store}
+            unhandled={unhandled}
             events={events}
             onEvents={() => setTab("events")}
             onFiles={openFiles}
@@ -235,12 +239,14 @@ function Body({
 function Overview({
   project,
   store,
+  unhandled,
   events,
   onEvents,
   onFiles,
 }: {
   project: string
   store: ObjectStorage
+  unhandled: boolean
   events: Event[]
   onEvents: () => void
   onFiles: (bucket: string) => void
@@ -276,6 +282,12 @@ function Overview({
           </SummaryCardAside>
         ) : null}
       </SummaryCard>
+      {unhandled ? (
+        <Alert variant="warn" role="status">
+          <WarningIcon aria-hidden="true" />
+          <AlertDescription>{t("s3.unhandled")}</AlertDescription>
+        </Alert>
+      ) : null}
       <Alert variant="warn">
         <WarningIcon aria-hidden="true" />
         <AlertDescription>{t("s3.oneCopy")}</AlertDescription>

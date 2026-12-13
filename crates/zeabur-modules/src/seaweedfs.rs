@@ -803,6 +803,38 @@ fn iam_origins(
     objects
 }
 
+/// How long the operator may take to write the first `status` of an object it watches.
+const FIRST_STATUS: k8s_openapi::jiff::SignedDuration =
+    k8s_openapi::jiff::SignedDuration::from_mins(1);
+
+/// Whether a `Seaweed` or `Bucket` has had no `status` for longer than [`FIRST_STATUS`].
+///
+/// The operator writes `status` when it first reconciles an object, so such an object is in a
+/// namespace it does not watch. An object that does not read as its kind counts as handled.
+///
+/// Edge: takes the generic lists ([`crate::Reading::Objects`]) and reads each object as its kind.
+#[expect(
+    clippy::disallowed_types,
+    reason = "takes the generic lists (`crate::Reading::Objects`) and reads each object as its kind"
+)]
+#[must_use]
+pub fn unhandled(seaweeds: &[DynamicObject], buckets: &[DynamicObject], now: Timestamp) -> bool {
+    let waiting = |object: &DynamicObject, has_status: bool| {
+        !has_status
+            && object
+                .metadata
+                .creation_timestamp
+                .as_ref()
+                .is_some_and(|t| t.0.saturating_add(FIRST_STATUS).is_ok_and(|due| due < now))
+    };
+    seaweeds
+        .iter()
+        .any(|o| try_parsed::<crd::Seaweed>(o).is_ok_and(|s| waiting(o, s.status.is_some())))
+        || buckets
+            .iter()
+            .any(|o| try_parsed::<crd::Bucket>(o).is_ok_and(|b| waiting(o, b.status.is_some())))
+}
+
 /// One `Seaweed` as an object store, with its buckets and the access key services use.
 ///
 /// A `Seaweed` with no `status` yet is progressing. A bucket, access key or IAM object that does
@@ -1606,5 +1638,45 @@ mod tests {
         ] {
             assert_eq!(bucket_health(phase), health, "{phase:?}");
         }
+    }
+
+    fn created(kind: &str, minutes_ago: i64, status: Option<Value>) -> DynamicObject {
+        let created = Timestamp::UNIX_EPOCH
+            .checked_add(k8s_openapi::jiff::SignedDuration::from_mins(
+                60 - minutes_ago,
+            ))
+            .unwrap();
+        let mut value = serde_json::json!({
+            "apiVersion": API_VERSION, "kind": kind,
+            "metadata": {"name": "files", "namespace": "shop", "creationTimestamp": created.to_string()},
+            "spec": {}
+        });
+        if kind == "Seaweed" {
+            value["spec"] = seaweed(&Value::Null).data["spec"].clone();
+        }
+        if let Some(status) = status {
+            value["status"] = status;
+        }
+        object(value)
+    }
+
+    #[test]
+    fn an_object_without_a_status_after_a_minute_is_unhandled() {
+        let now = Timestamp::UNIX_EPOCH
+            .checked_add(k8s_openapi::jiff::SignedDuration::from_mins(60))
+            .unwrap();
+        let fresh = created("Seaweed", 0, None);
+        let old = created("Seaweed", 5, None);
+        let handled = created("Seaweed", 5, Some(serde_json::json!({"master": 1})));
+        assert!(
+            !unhandled(&[fresh], &[], now),
+            "the operator may not have run yet"
+        );
+        assert!(unhandled(&[old], &[], now));
+        assert!(!unhandled(&[handled], &[], now));
+        let bucket = created("Bucket", 5, None);
+        assert!(unhandled(&[], &[bucket], now));
+        let bucket = created("Bucket", 5, Some(serde_json::json!({"phase": "Ready"})));
+        assert!(!unhandled(&[], &[bucket], now));
     }
 }

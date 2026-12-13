@@ -210,6 +210,7 @@ test("a folder whose files cannot be counted can still be left undeleted", async
   await answer(page, "getProjectObjectStorage", [namespace], {
     module: "seaweedfs-operator",
     errors: [],
+    unhandled: false,
     items: [
       {
         name: "files",
@@ -284,6 +285,7 @@ test("a store page names the list right it is missing", async ({ page }) => {
     items: [],
     error: refusal,
     errors: [refusal],
+    unhandled: false,
   })
   await page.goto(`${project}/object-storage/files?tab=files&bucket=uploads`)
   await expect(
