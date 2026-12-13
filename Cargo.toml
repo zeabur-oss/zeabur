@@ -83,8 +83,8 @@ zeabur-embed = { path = "crates/zeabur-embed" }
 zeabur-telemetry = { path = "crates/zeabur-telemetry" }
 # The types of Zeabur Catalog's files and the engine that plans and applies them, from the catalog
 # release tag that flake.nix's `catalog` input names.
-zeabur-catalog-format = { git = "https://github.com/zeabur-oss/catalog", tag = "v0.7.11" }
-zeabur-catalog-engine = { git = "https://github.com/zeabur-oss/catalog", tag = "v0.7.11" }
+zeabur-catalog-format = { git = "https://github.com/zeabur-oss/catalog", rev = "7ee38560d2a1873a6a56f8ddf82e8f88d7b0bbc9" }
+zeabur-catalog-engine = { git = "https://github.com/zeabur-oss/catalog", rev = "7ee38560d2a1873a6a56f8ddf82e8f88d7b0bbc9" }
 
 # Third-party crates.
 aws-lc-rs = { version = "1.18", default-features = false, features = ["aws-lc-sys", "alloc", "ring-io"] }
