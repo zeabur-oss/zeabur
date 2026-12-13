@@ -183,6 +183,23 @@ async fn nameserver() -> Option<IpAddr> {
         })
 }
 
+// A hosts-file mapping takes precedence over public aliases in the pod.
+// This is local resolver policy, outside DNS. Match both the canonical name
+// and aliases, normalizing the root dot and ASCII case (RFC 1034 §3.1,
+// RFC 4343 §3). If the file is unreadable, rely on the system lookup alone.
+fn can_probe(hosts: Option<&str>, name: &str) -> bool {
+    let Some(hosts) = hosts else { return false };
+    let name = name.trim_end_matches('.');
+    !hosts.lines().any(|line| {
+        let mut fields = line
+            .split_once('#')
+            .map_or(line, |(data, _)| data)
+            .split_ascii_whitespace();
+        fields.next().is_some_and(|ip| ip.parse::<IpAddr>().is_ok())
+            && fields.any(|host| host.trim_end_matches('.').eq_ignore_ascii_case(name))
+    })
+}
+
 /// Keep the system lookup as the source of addresses and errors. Only fetch
 /// alias evidence for clusters with a configured CNAME, within the same deadline.
 pub(crate) async fn all(
@@ -196,9 +213,18 @@ pub(crate) async fn all(
         } else {
             None
         };
+    // Read once per batch, so changes take effect on the next recheck.
+    let hosts = if server.is_some() {
+        tokio::fs::read_to_string("/etc/hosts").await.ok()
+    } else {
+        None
+    };
     let answers = futures_util::future::join_all(names.iter().map(|name| async {
         let evidence = async {
             let server = server?;
+            if !can_probe(hosts.as_deref(), name) {
+                return None;
+            }
             // Configured targets supply comparison IPs. We only need the
             // alias path of the domain being checked, not the target's path.
             if records
@@ -237,6 +263,17 @@ pub(crate) async fn all(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn public_aliases_cannot_override_hosts_file_entries() {
+        let hosts = Some("192.0.2.10 app.test alias.test # public.test\n::1 local.test.\n");
+        assert!(!can_probe(hosts, "APP.test."));
+        assert!(!can_probe(hosts, "alias.test"));
+        assert!(!can_probe(hosts, "local.test"));
+        assert!(can_probe(hosts, "public.test"));
+        assert!(can_probe(hosts, "sub.app.test"));
+        assert!(!can_probe(None, "app.test"));
+    }
 
     #[tokio::test]
     async fn the_system_resolver_finds_localhost_and_fixed_answers_only_what_they_know() {
