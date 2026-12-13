@@ -35,6 +35,7 @@ import {
   type ProjectEntry,
 } from "@/lib/place"
 import { useProjectSummary } from "@/lib/project-name"
+import { settingsNav } from "@/lib/project-settings-nav"
 import { remembered } from "@/lib/stores"
 import { withoutDatabases } from "@/model/database-parts"
 import { dbWord, type Database } from "@/model/databases"
@@ -84,6 +85,7 @@ export function ProjectSidebar({ project }: { project: string }) {
 
 function SettingsSidebar({ project }: { project: string }) {
   const t = useT()
+  const { parts, current } = settingsNav.useValue()
   return (
     <Sidebar aria-label={t("projectSettings.title")}>
       <SidebarItem
@@ -99,6 +101,20 @@ function SettingsSidebar({ project }: { project: string }) {
         {t("projectSettings.back")}
       </SidebarItem>
       <h2 className="shrink-0 truncate px-2 type-name">{t("projectSettings.title")}</h2>
+      <SidebarContent>
+        <SidebarGroup>
+          {parts.map((id) => (
+            <SidebarItem
+              key={id}
+              render={<a href={`#${id}`} />}
+              current={current === id}
+              aria-current={current === id ? "location" : undefined}
+            >
+              {t(`projectPart.${id}`)}
+            </SidebarItem>
+          ))}
+        </SidebarGroup>
+      </SidebarContent>
       <SidebarFooter>
         <DockToggle />
         <ContextMenu />

@@ -19,6 +19,7 @@ import { ProjectDeleting } from "@/components/project-deleting"
 import { Problem } from "@/components/problem"
 import { projectGlyphs } from "@/components/project-icon"
 import { useI18n, useT } from "@/i18n"
+import { watchSettings } from "@/lib/project-settings-nav"
 import { formatAgo } from "@/lib/format"
 import { BuildLimits } from "@/routes/project/build-limits"
 import { NetworkSettings } from "@/routes/project/network-settings"
@@ -76,7 +77,10 @@ export function ProjectSettings({ namespace }: { namespace: Schemas.ProjectNames
   const backups = useQuery({ ...backupsQuery(project), enabled: namespace.adopted }).data?.cluster
   const parts = projectPartsOf(namespace, { network: !!reach, backups: !!backups })
   return (
-    <div className="flex flex-col gap-12">
+    <div
+      ref={(node) => (node ? watchSettings(node, parts) : undefined)}
+      className="flex flex-col gap-12"
+    >
       {parts.map((id) => (
         <Part key={id} id={id} label={t(`projectPart.${id}`)}>
           <header className="mb-2 flex flex-col gap-1">
