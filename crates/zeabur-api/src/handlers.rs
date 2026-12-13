@@ -56,7 +56,7 @@ pub struct AppState {
     pub store: Arc<crate::cluster::object_store::Fetcher>,
     /// Reaches object stores' S3 gateways (see [`crate::cluster::s3`]).
     pub gateways: Arc<crate::cluster::s3::Gateways>,
-    /// Zeabur's own service account, which may use pods in the terminal namespace only (see
+    /// Server account for the catalog cache, the object storage watch and tools pods (see
     /// [`crate::tools`]); `None` where there is none (local mode).
     pub terminals: Option<Arc<dyn Cluster>>,
     /// Receives each feature a successful write used (see [`crate::used`]).

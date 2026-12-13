@@ -543,6 +543,11 @@ pub(crate) async fn apply(
 ) -> Result<Json<ComponentApplied>, ApiError> {
     require_admin(cluster.as_ref(), WHAT, WHY).await?;
     let world = World::read(&state, cluster.as_ref()).await?;
+    let _scope = if id == crate::seaweed::ID {
+        Some(crate::seaweed::LOCK.lock().await)
+    } else {
+        None
+    };
     let version = &world.snapshot.index.catalog.version;
     if request.catalog_version.as_deref() != Some(version.as_str()) {
         return Err(ApiError::from(Problem::new(
@@ -806,10 +811,25 @@ impl World {
         let downloads = world.downloads(action, id).map_err(plan_problem)?;
         let manifests = self.catalog.manifests(downloads).await?;
         let person = PersonCluster(cluster);
+        let mut given = request.values.clone();
+        let scope = if action == Action::Install
+            && id == crate::seaweed::ID
+            && self
+                .snapshot
+                .components
+                .get(id)
+                .and_then(|file| file.declaration.release(id))
+                .and_then(|release| release.helm())
+                .is_some_and(|chart| crate::seaweed::scoped(&chart.version))
+        {
+            Some(Box::pin(crate::seaweed::plan(cluster, &mut given)).await?)
+        } else {
+            None
+        };
         let mut asked = Request {
             action,
             component: id,
-            given: &request.values,
+            given: &given,
             manifests: &manifests,
             take_over: &[],
         };
@@ -818,6 +838,9 @@ impl World {
             .plan(&person, &asked, &mut random)
             .await
             .map_err(plan_problem)?;
+        if let Some(version) = &scope {
+            crate::seaweed::protect(&mut plan, version.as_ref());
+        }
         let conflicts = conflicts_of(cluster, &plan).await?;
         let taken: Vec<Place> = conflicts
             .iter()
@@ -830,6 +853,9 @@ impl World {
                 .plan(&person, &asked, &mut random)
                 .await
                 .map_err(plan_problem)?;
+            if let Some(version) = &scope {
+                crate::seaweed::protect(&mut plan, version.as_ref());
+            }
         }
         let mut warnings: Vec<ComponentWarning> = plan
             .warnings

@@ -1427,6 +1427,8 @@ export const en = {
     `Zeabur Catalog has not tested ${name} on a cluster like this one.`,
   "components.privileged": (name: string, level: string) =>
     `${name} runs pods that need the ${level} Pod Security level.`,
+  "components.seaweedWatch": (names: string) =>
+    `SeaweedFS can read and write every Secret in these namespaces: ${names}. Enabling S3 adds the project’s namespace to this list.`,
   "components.someNodes": (name: string, others: string, selected: boolean) =>
     selected
       ? `${name} doesn't run on this cluster's ${others} nodes. Its replicas run on the other nodes only.`

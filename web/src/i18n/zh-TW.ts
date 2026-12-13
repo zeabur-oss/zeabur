@@ -1317,6 +1317,8 @@ export const zhTW: Messages = {
   "components.removed": "已移除。",
   "components.untested": (name) => `Zeabur Catalog 尚未在這類叢集上測試 ${name}。`,
   "components.privileged": (name, level) => `${name} 的 Pod 需要 ${level} 等級的 Pod Security。`,
+  "components.seaweedWatch": (names: string) =>
+    `SeaweedFS 可以讀寫這些命名空間中的所有 Secret：${names}。專案啟用 S3 時，系統會將該專案的命名空間加入清單。`,
   "components.someNodes": (name, others, selected) =>
     selected
       ? `${name} 無法在此叢集的 ${others} 節點上執行，副本只會排程到其他節點。`

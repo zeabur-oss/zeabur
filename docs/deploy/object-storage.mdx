@@ -12,6 +12,8 @@ In a project, select **Add** → **Object storage**, enter the capacity and firs
 - The cluster has an available storage class and enough space.
 - You have an S3-compatible application or client ready to use. The endpoint configured by the creation form is for use inside the cluster.
 
+With SeaweedFS Operator chart 0.2.0 or later, the component plan lists the namespaces the operator watches. The operator can read and write **every Secret** in each of them. Creating the first store or bucket adds the project to the watch. The server waits for permissions, webhooks and the operator rollout before creating the objects. If the rollout stalls, an administrator can check the `seaweedfs-operator` HelmChart in `kube-system` before you retry.
+
 ## Create the storage service
 
 <Steps>

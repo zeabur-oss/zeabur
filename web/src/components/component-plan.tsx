@@ -511,6 +511,15 @@ function PlanBody({
         </Alert>
       ) : null}
       <InputsReview secrets={plan.secrets} />
+      {plan.releases.map(({ component, release, layer }) => {
+        if (component !== "seaweedfs-operator" || !Array.isArray(layer.watchNamespaces)) return null
+        const names = layer.watchNamespaces.length ? layer.watchNamespaces.join(", ") : component
+        return (
+          <Alert key={release} variant="warn" role="note">
+            <AlertDescription>{t("components.seaweedWatch", names)}</AlertDescription>
+          </Alert>
+        )
+      })}
       {plan.warnings.map((warning) => (
         <Alert key={`${warning.type}/${warning.component}`} variant="warn" role="note">
           <AlertDescription>

@@ -12,6 +12,8 @@ description: 创建 SeaweedFS 对象存储，让应用通过 S3 连接上传文�
 - 集群有可用的存储类和空间。
 - 准备使用兼容 S3 的应用或客户端。创建表单配置的端点供集群内使用。
 
+使用 SeaweedFS Operator Chart 0.2.0 及以上版本时，组件变更计划会列出监听的命名空间。Operator 能读写其中的**所有 Secret**。创建第一个对象存储或存储桶时，系统会自动加入项目，等权限、Webhook 和 Operator 都就绪后才创建资源。如果更新停滞，请管理员检查 `kube-system` 中的 `seaweedfs-operator` HelmChart，然后重试。
+
 ## 创建存储服务
 
 <Steps>

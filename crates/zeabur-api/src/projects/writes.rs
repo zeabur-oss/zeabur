@@ -678,6 +678,13 @@ async fn apply_writes(
     }
     check_takes(cluster.as_ref(), project, &mut writes).await?;
     fill(cluster.as_ref(), project, &mut writes).await?;
+    Box::pin(crate::seaweed::ensure(
+        state.terminals.as_deref(),
+        cluster.as_ref(),
+        project,
+        &writes,
+    ))
+    .await?;
     if let Some(record) = &mut candidate {
         record.begin(cluster.as_ref()).await?;
     }
