@@ -184,7 +184,8 @@ pub(crate) async fn of_service(
         secrets_readable: readable("secrets"),
     };
     let names = zeabur_gaps::names_to_resolve(&input, service);
-    let resolved = crate::resolve::all(state.resolver.as_ref(), names).await;
+    let ingress_records = zeabur_gaps::ingress_records(&read.snapshot, &public);
+    let resolved = crate::resolve::all(state.resolver.as_ref(), names, &ingress_records).await;
     input.resolved = &resolved;
     let traces = zeabur_gaps::trace(&input, service);
     let diagnoses = zeabur_gaps::trace_diagnoses(&traces, service);
@@ -203,7 +204,7 @@ pub(crate) async fn of_service(
         routes,
         diagnoses,
         errors: unreadable,
-        ingress_records: zeabur_gaps::ingress_records(&read.snapshot, &public),
+        ingress_records,
     })
 }
 

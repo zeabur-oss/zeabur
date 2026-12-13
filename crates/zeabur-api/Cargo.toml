@@ -31,6 +31,7 @@ bytes.workspace = true
 flate2.workspace = true
 form_urlencoded.workspace = true
 futures-util.workspace = true
+simple-dns.workspace = true
 hex.workspace = true
 http-body.workspace = true
 http-body-util.workspace = true
@@ -55,7 +56,7 @@ semver.workspace = true
 sha2.workspace = true
 tar.workspace = true
 thiserror.workspace = true
-tokio.workspace = true
+tokio = { workspace = true, features = ["fs"] }
 tower.workspace = true
 tower-http.workspace = true
 tracing.workspace = true

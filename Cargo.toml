@@ -99,6 +99,7 @@ clap = { version = "4", default-features = false, features = ["std", "derive", "
 flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
 form_urlencoded = "1"
 futures-util = { version = "0.3", default-features = false, features = ["std", "io", "async-await-macro"] }
+simple-dns = "0.13.1"
 hex = "0.4"
 http = "1"
 http-body = "1"
