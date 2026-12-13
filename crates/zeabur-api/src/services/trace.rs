@@ -184,6 +184,8 @@ pub(crate) async fn of_service(
         secrets_readable: readable("secrets"),
     };
     let names = zeabur_gaps::names_to_resolve(&input, service);
+    // Zeabur uses the displayed ingress records to decide whether to collect
+    // CNAME evidence. The trace compares each route with its own records.
     let ingress_records = zeabur_gaps::ingress_records(&read.snapshot, &public);
     let resolved = crate::resolve::all(state.resolver.as_ref(), names, &ingress_records).await;
     input.resolved = &resolved;

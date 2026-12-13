@@ -72,11 +72,18 @@ impl Resolve for Fixed {
     }
 }
 
-// Only follow records reachable from the question, and require an address
-// at the end. Additional unrelated aliases must never validate a domain.
+// RFC 1034 §3.6.2: a CNAME makes its owner an alias of its target. Start at
+// QNAME and follow only those links, even if the answer lists them out of order.
+// A record for an unrelated owner cannot establish that this name uses our edge.
 fn chain<'a>(mut name: Name<'a>, records: &[ResourceRecord<'a>]) -> Vec<String> {
     let mut aliases = Vec::new();
+    // RFC 1034 §§3.6.2, 5.2.2 require loop handling. In this single packet
+    // each useful step consumes a distinct record. The record count therefore
+    // bounds the walk without a visited set or additional recursive queries.
     for _ in 0..records.len() {
+        // Internet addresses are A (RFC 1035 §3.4.1) and AAAA (RFC 3596
+        // §§2.1–2.3). Zeabur requires one at the end of this chain before
+        // counting aliases. A dangling or incomplete chain gives no evidence.
         if records.iter().any(|r| {
             r.class == CLASS::IN
                 && r.name == name
@@ -84,6 +91,9 @@ fn chain<'a>(mut name: Name<'a>, records: &[ResourceRecord<'a>]) -> Vec<String> 
         }) {
             return aliases;
         }
+        // Resume at the canonical name, as in RFC 1034 §4.3.2 step 3a.
+        // Keep intermediate targets too: the configured edge can itself
+        // be an alias for a different backend on each lookup.
         let Some(next) = records.iter().find_map(|r| {
             if let RData::CNAME(target) = &r.rdata
                 && r.class == CLASS::IN
@@ -105,7 +115,13 @@ fn chain<'a>(mut name: Name<'a>, records: &[ResourceRecord<'a>]) -> Vec<String> 
 // A best-effort extra query to the pod's own recursive resolver. Keep
 // getaddrinfo authoritative for addresses, including hosts-file overrides.
 async fn aliases(server: IpAddr, name: &str, kind: TYPE) -> Option<Vec<String>> {
+    // RFC 1034 §3.1: the trailing dot denotes the root in presentation
+    // form. The packet encoder writes the root label (RFC 1035 §4.1.2).
     let name = Name::new(name.trim_end_matches('.')).ok()?;
+    // RFC 5452 §9.2 calls for an unpredictable transaction ID. RFC 1035
+    // §§4.1.1–4.1.2 define RD and the question. Ask for an IN address with
+    // recursion desired, since a CNAME query would stop at the alias itself
+    // (RFC 1034 §3.6.2) and would not establish a working address chain.
     let mut request = Packet::new_query(u16::from_be_bytes(zeabur_core::crypto::random().ok()?));
     request.set_flags(PacketFlag::RECURSION_DESIRED);
     request.questions.push(Question::new(
@@ -114,6 +130,11 @@ async fn aliases(server: IpAddr, name: &str, kind: TYPE) -> Option<Vec<String>> 
         CLASS::IN.into(),
         false,
     ));
+    // RFC 1035 §4.2.1 specifies UDP port 53. Let the OS pick the local
+    // port and connect to the selected resolver so the socket filters
+    // replies by peer. See RFC 5452 §§9.1–9.2 for endpoint matching and
+    // source port unpredictability. The address family here is the
+    // resolver transport, independent of the type of address requested.
     let socket = UdpSocket::bind(if server.is_ipv4() {
         "0.0.0.0:0"
     } else {
@@ -123,9 +144,14 @@ async fn aliases(server: IpAddr, name: &str, kind: TYPE) -> Option<Vec<String>> 
     .ok()?;
     socket.connect(SocketAddr::new(server, 53)).await.ok()?;
     socket.send(&request.build_bytes_vec().ok()?).await.ok()?;
+    // Local receive capacity only. This query advertises no EDNS size.
     let mut buf = [0; 4096];
     let len = socket.recv(&mut buf).await.ok()?;
     let response = Packet::parse(buf.get(..len)?).ok()?;
+    // RFC 5452 §9.1: match ID, name, class and type to the outstanding
+    // question. RFC 1035 §4.1.1 defines QR, RCODE and TC. Discard a
+    // truncated response (RFC 2181 §9). This optional probe leaves retries
+    // and address resolution to the system lookup instead of retrying TCP.
     if response.id() != request.id()
         || !response.has_flags(PacketFlag::RESPONSE)
         || response.rcode() != RCODE::NoError
@@ -134,10 +160,15 @@ async fn aliases(server: IpAddr, name: &str, kind: TYPE) -> Option<Vec<String>> 
     {
         return None;
     }
+    // RFC 1035 §4.1 distinguishes answers from authority and additional
+    // data. Only the answer section can supply evidence for this walk.
     let aliases = chain(name, &response.answers);
     (!aliases.is_empty()).then_some(aliases)
 }
 
+// Zeabur deployment convention, not a DNS protocol requirement. Use the
+// first usable nameserver in the pod's resolver configuration. Never send
+// private cluster names to a hard-coded public fallback.
 async fn nameserver() -> Option<IpAddr> {
     tokio::fs::read_to_string("/etc/resolv.conf")
         .await
@@ -168,6 +199,8 @@ pub(crate) async fn all(
     let answers = futures_util::future::join_all(names.iter().map(|name| async {
         let evidence = async {
             let server = server?;
+            // Configured targets supply comparison IPs. We only need the
+            // alias path of the domain being checked, not the target's path.
             if records
                 .iter()
                 .filter_map(DnsRecord::host)
@@ -175,6 +208,10 @@ pub(crate) async fn all(
             {
                 return None;
             }
+            // RFC 3596 §2.3 defines AAAA queries independently of A.
+            // Zeabur tries IPv4 first, then IPv6 for IPv6-only chains.
+            // Both share one local time budget (RFC 1034 §5.3.3 bounds
+            // resolver work but does not prescribe this order or timeout).
             tokio::time::timeout(TIMEOUT, async {
                 if let Some(chain) = aliases(server, name, TYPE::A).await {
                     return Some(chain);
@@ -184,6 +221,8 @@ pub(crate) async fn all(
             .await
             .ok()?
         };
+        // Zeabur policy: the probe can enrich a successful system answer
+        // but cannot turn a missing name or a timeout into a success.
         match tokio::join!(resolver.resolve(name), evidence) {
             (Resolved::Addresses(addresses), Some(aliases)) => {
                 Resolved::Aliased { addresses, aliases }

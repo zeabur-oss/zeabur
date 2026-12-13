@@ -252,6 +252,8 @@ fn check(
     records: &[DnsRecord],
     target: &BTreeSet<String>,
 ) -> SuffixCheck {
+    // A wildcard probe gives us an ordinary answer for this concrete name
+    // (RFC 4592 §3.3). Apply the same CNAME and IP rules as a service domain.
     let (dns, resolved) = Resolved::check(answer, records, target);
     let sslip = sslip_address(name);
     let moved_to = sslip

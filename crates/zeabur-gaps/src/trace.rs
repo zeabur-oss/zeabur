@@ -93,6 +93,9 @@ impl Resolved {
         records: &[DnsRecord],
         wanted: &BTreeSet<String>,
     ) -> (DnsState, Vec<String>) {
+        // These are application states, not DNS response codes. The system
+        // resolver may report a lookup error without exposing the wire RCODE
+        // (RFC 1035 §4.1.1), so Missing does not prove NXDOMAIN.
         let Some(ips) = answer.and_then(Self::ips) else {
             return (
                 if matches!(answer, Some(Self::NotFound(_))) {
@@ -103,10 +106,20 @@ impl Resolved {
                 Vec::new(),
             );
         };
+        // RFC 1034 §§3.1, 3.6.2: compare the configured name with each
+        // target along the actual CNAME path. Normalize the optional root
+        // dot and ignore ASCII case per RFC 4343 §3. A suffix alone is
+        // insufficient: the entire target name must match.
         let alias = matches!(answer, Some(Self::Aliased { aliases, .. }) if records.iter()
             .filter(|r| r.kind.eq_ignore_ascii_case("CNAME"))
             .filter_map(DnsRecord::host)
             .any(|host| aliases.iter().any(|a| a.trim_end_matches('.').eq_ignore_ascii_case(&host))));
+        // RFC 7871 §1 describes why a name can yield different addresses.
+        // Zeabur accepts either a matching path or any shared IP, including
+        // different names on the same address. This is a routing hint, not
+        // an RFC definition of equivalence or proof of HTTP origin identity
+        // (RFC 9110 §4.3.3). Without either match or comparison addresses,
+        // we cannot conclude that the domain points elsewhere.
         let state = if alias || ips.iter().any(|ip| wanted.contains(ip)) {
             DnsState::PointsHere
         } else if wanted.is_empty() {
@@ -312,7 +325,9 @@ pub fn ingress_records(snapshot: &Snapshot, public: &[DnsRecord]) -> Vec<DnsReco
     DnsRecord::for_addresses(&addresses)
 }
 
-/// Render once. The status check and the UI use the same records.
+/// Zeabur policy: admin overrides replace the entire Ingress-derived set.
+/// The status check and UI must consume the same records. DNS RFCs define
+/// how to interpret them, not which Kubernetes configuration takes priority.
 fn records_for(input: &TraceInput<'_>, ingress: &Ingress) -> Vec<DnsRecord> {
     if input.public_records.is_empty() {
         DnsRecord::for_addresses(&entry(input, ingress))
@@ -328,6 +343,9 @@ pub fn public_addresses(
     records: &[DnsRecord],
     resolved: &BTreeMap<String, Resolved>,
 ) -> BTreeSet<String> {
+    // RFC 1035 §3.4.1 and RFC 3596 §2.2 define the address values.
+    // Flatten direct addresses and resolved host targets into a set so
+    // answer order and duplicates cannot affect the overlap test.
     let mut out = BTreeSet::new();
     for record in records {
         out.extend(record.address());
@@ -550,6 +568,8 @@ fn dns(input: &TraceInput<'_>, host: &str, hops: &mut Vec<Hop>) {
     });
 }
 
+// Reuse the domain verdict for the trace. Rechecking only the IPs here
+// would contradict a valid CNAME match when the edge rotates addresses.
 fn address(ingress: &Ingress, domain: Option<&DomainCheck>) -> Hop {
     let name = ingress.metadata.name.as_deref().unwrap_or_default();
     let lb = domain.map_or_else(
