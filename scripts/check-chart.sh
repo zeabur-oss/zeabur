@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Checks the Helm chart without a cluster: `helm lint`, then what the chart promises in every
-# rendering (named access for the SeaweedFS watch, its token only at a
+# rendering (no rights for Zeabur itself beyond pods in the terminal namespace, its token only at a
 # path of its own, one replica, a locked-down container),
 # and that values.schema.json refuses values that would install a broken Zeabur.
 # Run inside `nix develop`.
@@ -50,16 +50,15 @@ for values in "$chart"/ci/*-values.yaml; do
   out=$(render -f "$values")
   terminals=$(yq '.terminal.namespace // "zeabur-terminals"' "$values")
 
-  # The watch reads named objects across projects. Only the named settings layer in
-  # kube-system can be patched. The other Roles
+  # Zeabur's own rights are pods in the terminal namespace only: one RoleBinding to its
+  # ServiceAccount, no ClusterRoleBinding, and its token only at a path of its own. The other Roles
   # let people read Zeabur's settings (`get` on the ConfigMap zeabur-settings) and the S3
   # destinations (the ConfigMaps of their namespace). The ClusterRoles are the member roles, which
   # Zeabur binds per member, the rule sets the project roles aggregate, and Zeabur Proxy's logs
   # and metrics readers.
-  expect "$name" "$out" 'select(.kind == "ClusterRoleBinding") | .roleRef.name + ">" + (.subjects[] | .namespace + "/" + .name)' 'zeabur-seaweed-watch>zeabur/zeabur'
-  expect "$name" "$out" 'select(.kind == "ClusterRole" and .metadata.name == "zeabur-seaweed-watch") | [.rules[].verbs[]] | unique | join(",")' get
+  expect "$name" "$out" '[select(.kind == "ClusterRoleBinding")] | length' 0
   expect "$name" "$out" '[select(.kind == "ClusterRole") | .metadata.name] | sort | join(",")' \
-    zeabur-gateway-routes-reader,zeabur-member,zeabur-project-builds-read,zeabur-project-builds-write,zeabur-project-developer,zeabur-project-developer-rules,zeabur-project-viewer,zeabur-project-viewer-rules,zeabur-proxy-logs-reader,zeabur-proxy-metrics-reader,zeabur-registry-client,zeabur-seaweed-watch
+    zeabur-gateway-routes-reader,zeabur-member,zeabur-project-builds-read,zeabur-project-builds-write,zeabur-project-developer,zeabur-project-developer-rules,zeabur-project-viewer,zeabur-project-viewer-rules,zeabur-proxy-logs-reader,zeabur-proxy-metrics-reader,zeabur-registry-client
   # A project role is exactly what its own label selects: nothing else of the chart's widens it.
   expect "$name" "$out" \
     '[select(.kind == "ClusterRole" and .aggregationRule) | .metadata.name + "=" + (.aggregationRule.clusterRoleSelectors[].matchLabels | keys | join("+")) + ((.rules // []) | length | tostring)] | join(",")' \
@@ -82,8 +81,8 @@ for values in "$chart"/ci/*-values.yaml; do
   roles='select(.kind == "ClusterRole") | .rules[]'
   # Every rule names its groups, resources and verbs.
   expect "$name" "$out" "[$roles | (.apiGroups + .resources + .verbs)[] | select(test(\"^[*]$\"))] | length" 0
-  # Only the watch reads RBAC objects, no kubelet, no widening of one's own rights, no namespace made or deleted.
-  expect "$name" "$out" "[$roles | select(.apiGroups[] == \"rbac.authorization.k8s.io\") | .resourceNames[]] | join(\",\")" seaweedfs-operator-manager-role,seaweedfs-operator-manager-rolebinding
+  # No RBAC objects, no kubelet, no widening of one's own rights, no namespace made or deleted.
+  expect "$name" "$out" "[$roles | select(.apiGroups[] == \"rbac.authorization.k8s.io\")] | length" 0
   expect "$name" "$out" "[$roles | select(.resources[] == \"nodes/proxy\")] | length" 0
   expect "$name" "$out" "[$roles | .verbs[] | select(. == \"escalate\" or . == \"bind\" or . == \"impersonate\")] | length" 0
   # The one namespace write is the Developer's patch of their project's Namespace, which the
@@ -114,10 +113,10 @@ for values in "$chart"/ci/*-values.yaml; do
     zeabur-project-developer-rules,zeabur-registry-client
   expect "$name" "$out" \
     "[select(.kind == \"RoleBinding\") | (.metadata.namespace + \"/\" + .metadata.name + \">\" + .roleRef.name) as \$b | .subjects[] | select(.kind == \"ServiceAccount\") | \$b + \">\" + .namespace + \"/\" + .name] | join(\",\")" \
-    "zeabur/zeabur-catalog>zeabur-catalog>zeabur/zeabur,kube-system/zeabur-seaweed-watch>zeabur-seaweed-watch>zeabur/zeabur,$terminals/zeabur-terminals>zeabur-terminals>zeabur/zeabur"
+    "zeabur/zeabur-catalog>zeabur-catalog>zeabur/zeabur,$terminals/zeabur-terminals>zeabur-terminals>zeabur/zeabur"
   expect "$name" "$out" \
     "[select(.kind == \"Role\" and .metadata.namespace != \"$terminals\") | .metadata.namespace + \"/\" + .metadata.name + \":\" + (.rules[] | [.apiGroups, .resources, .resourceNames // [], .verbs] | map(join(\",\")) | join(\"|\"))] | sort | join(\" \")" \
-    'kube-public/zeabur-info-reader:|configmaps|zeabur-info|get kube-system/zeabur-seaweed-watch:helm.cattle.io|helmchartconfigs|seaweedfs-operator|get,patch kube-system/zeabur-seaweed-watch:helm.cattle.io|helmcharts|seaweedfs-operator|get zeabur-s3-destinations/zeabur-s3-destinations-reader:|configmaps||get,list zeabur/zeabur-catalog:|configmaps|zeabur-catalog|get,patch zeabur/zeabur-settings-reader:|configmaps|zeabur-settings|get'
+    'kube-public/zeabur-info-reader:|configmaps|zeabur-info|get zeabur-s3-destinations/zeabur-s3-destinations-reader:|configmaps||get,list zeabur/zeabur-catalog:|configmaps|zeabur-catalog|get,patch zeabur/zeabur-settings-reader:|configmaps|zeabur-settings|get'
   expect "$name" "$out" \
     "[select(.kind == \"Role\" and .metadata.namespace == \"$terminals\") | .metadata.name + \":\" + (.rules[] | [.apiGroups, .resources, .resourceNames // [], .verbs] | map(join(\",\")) | join(\"|\"))] | join(\" \")" \
     'zeabur-terminals:|pods||create,get,list,delete zeabur-terminals:|pods/exec||create,get'
@@ -210,7 +209,7 @@ expect "everyoneReads=false" "$(render -f "$chart/ci/minimal-values.yaml" --set 
 
 # Without the member roles there is no ClusterRole, and Zeabur offers only admin or no rights.
 out=$(render -f "$chart/ci/minimal-values.yaml" --set memberRoles.enabled=false)
-expect "memberRoles=false" "$out" '[select((.kind == "ClusterRole" and .metadata.name != "zeabur-seaweed-watch") or .metadata.name == "zeabur-project-namespace")] | length' 0
+expect "memberRoles=false" "$out" '[select(.kind == "ClusterRole" or .metadata.name == "zeabur-project-namespace")] | length' 0
 expect "memberRoles=false" "$out" \
   'select(.kind == "Deployment" and .metadata.name == "zeabur") | .spec.template.spec.containers[0].env[] | select(.name == "ZEABUR_MEMBER_ROLES") | .value' false
 

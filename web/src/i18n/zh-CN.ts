@@ -1311,8 +1311,6 @@ export const zhCN: Messages = {
   "components.removed": "已移除。",
   "components.untested": (name) => `Zeabur Catalog 尚未在这类集群上测试 ${name}。`,
   "components.privileged": (name, level) => `${name} 的 Pod 需要 ${level} 级别的 Pod Security。`,
-  "components.seaweedWatch": (names: string) =>
-    `SeaweedFS 可以读写这些命名空间中的所有 Secret：${names}。项目启用 S3 时，系统会将该项目的命名空间加入列表。`,
   "components.someNodes": (name, others, selected) =>
     selected
       ? `${name} 无法在此集群的 ${others} 节点上运行，副本只会调度到其他节点。`

@@ -72,7 +72,6 @@ pub mod resources;
 mod role_yaml;
 pub mod rules;
 pub mod sealing;
-mod seaweed;
 pub mod services;
 pub mod settings;
 pub mod timeline;
@@ -476,7 +475,7 @@ pub struct Options {
     pub images: Option<Arc<images::Inspector>>,
     /// Which addresses registries, buckets and GitHub may be reached at.
     pub reach: zeabur_http::Reach,
-    /// Server account for tools pods, the catalog cache and the scoped object storage watch.
+    /// Zeabur's own service account in the terminal namespace (see [`tools`]).
     pub terminals: Option<Arc<dyn zeabur_kube::Cluster>>,
     /// Receives each feature a successful write used, for the experience program; `None` when
     /// the program is off, so nothing is classified.
@@ -610,9 +609,6 @@ pub fn router_with(access: Arc<dyn ClusterAccess>, options: Options) -> Router {
         used,
         changes,
     };
-    if let Some(server) = &state.terminals {
-        seaweed::cleanup(server);
-    }
     // The in-cluster server reads the catalog now, so the first request does not wait for it.
     if state.terminals.is_some() && state.settings.namespace.is_some() {
         let state = state.clone();

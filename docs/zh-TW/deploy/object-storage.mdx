@@ -12,8 +12,6 @@ description: 建立 SeaweedFS 物件儲存，讓應用程式透過 S3 連線上�
 - 叢集有可用的儲存類別與空間。
 - 準備使用相容 S3 的應用程式或用戶端。建立表單配置的端點供叢集內使用。
 
-使用 SeaweedFS Operator 圖表 0.2.0 以上版本時，元件變更計畫會列出監看的命名空間。Operator 能讀寫其中的**所有 Secret**。建立第一個物件儲存或儲存貯體時，系統會自動加入專案，等權限、Webhook 和 Operator 都就緒才建立資源。若更新停滯，請管理員檢查 `kube-system` 中的 `seaweedfs-operator` HelmChart，再重試。
-
 ## 建立儲存服務
 
 <Steps>

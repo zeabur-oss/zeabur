@@ -228,7 +228,7 @@ spec:
             items:
               - key: {{ .Values.planKey.key }}
                 path: {{ .Values.planKey.key }}
-        # Server token for tools pods, the catalog cache and the SeaweedFS watch.
+        # Zeabur's own token, for tools pods in the terminal namespace only (templates/terminals.yaml).
         # It is apart from the path in-cluster clients read, so nothing else uses it by default.
         # https://kubernetes.io/docs/concepts/storage/projected-volumes/#serviceaccounttoken
         - name: terminal-token
