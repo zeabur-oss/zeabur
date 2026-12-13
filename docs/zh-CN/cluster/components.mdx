@@ -66,6 +66,17 @@ helm-controller 会把 `spec.values` 叠加在 `HelmChart` 的设置值之上。
 
 不要直接修改组件的 `HelmChart`。下次安装或升级时，Zeabur OSS 会用 Zeabur Catalog 的设置值重新写入它。如果 kubectl 或其他工具改过 Zeabur OSS 要写入的字段，那一步会显示**失败**，对话框会列出每个字段、设置它的工具、当前的值，以及 Zeabur OSS 要写入的值。想保留的修改，请先移到 `HelmChartConfig`。然后点击**接管字段**再安装，Zeabur OSS 会写入自己的值。如果字段是 Flux 或 Argo CD 设置的，它同步时会再写回去，请修改它同步的仓库。
 
+### 选择组件要处理的项目
+
+有些 operator 只处理设置值里列出的 Namespace，例如 SeaweedFS Operator。这类组件点击**管理**后，**设置值**上方会出现**要处理的项目**：
+
+- **选择的项目**：勾选 operator 要处理的项目，operator 只会获得这些 Namespace 的权限。已有 operator 对象的 Namespace 会标为**使用中**。
+- **所有 Namespace**：operator 会处理每个 Namespace，也会获得所有 Namespace 的权限。
+
+Zeabur OSS 会以你登录的身份，把选择写入设置值，与其他设置值的修改在同一个计划里应用。设置值没有列出任何 Namespace 时，计划会列出已有 operator 对象的 Namespace。列表漏掉仍有这些对象的 Namespace 时，计划会停止，以免存储服务无人处理。列表中已不存在的 Namespace 会被移除，计划也会说明。
+
+新项目不会自动加入。项目成员创建对象存储前，请先在这里加入该项目。
+
 ## 用 zeaburctl 安装
 
 <Steps>

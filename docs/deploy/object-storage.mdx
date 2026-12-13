@@ -8,7 +8,7 @@ In a project, select **Add** → **Object storage**, enter the capacity and firs
 ## Before you begin
 
 - You have a project and permission to create object storage. Adding a connection to an application also requires permission to modify that service. Showing the secret access key requires permission to read secrets.
-- An administrator has installed SeaweedFS Operator. See [View and install cluster components](../cluster/components.mdx).
+- An administrator has installed SeaweedFS Operator and allowed this project in its settings. See [Choose the projects a component handles](../cluster/components.mdx#choose-the-projects-a-component-handles).
 - The cluster has an available storage class and enough space.
 - You have an S3-compatible application or client ready to use. The endpoint configured by the creation form is for use inside the cluster.
 
@@ -389,6 +389,7 @@ Delete buckets first, then the account, and finally Seaweed. This is the same or
 | Situation | What to do next |
 | --- | --- |
 | The **Add** menu requires a component to be installed first | Ask an administrator to install SeaweedFS Operator. |
+| The page says SeaweedFS isn't handling this project yet | The operator doesn't handle this project. Ask an administrator to allow it in the SeaweedFS component's settings. The store starts once it does. |
 | The status stays **Unknown** or components aren't ready | Check **Events**, **Logs**, and the operator's reports to confirm that volumes and related replicas can start. |
 | **Access key ID** is blank | Wait for the operator to create the credentials, then refresh. Check the credential objects and replica events. |
 | The secret access key can't be shown | Confirm that you have permission to read secrets in the project. |

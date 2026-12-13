@@ -2,6 +2,6 @@
 default: patch
 ---
 
-# Keep project object storage running with scoped SeaweedFS permissions
+# Choose the projects SeaweedFS Operator handles
 
-When you upgrade SeaweedFS Operator to chart 0.2.0 or later, review the namespaces in the component plan. The operator can read and write every Secret in those namespaces. Creating a store or bucket adds the project automatically. Deleting the namespace removes its access.
+In the SeaweedFS Operator component, **Manage** now shows **Projects it handles** above **Values**. Pick the projects, or all namespaces, and Zeabur OSS writes the choice with your sign-in in the component plan. When you upgrade to chart 0.2.0 or later, the plan lists the namespaces that already hold object storage, and stops if a list would leave one out. A new project isn't added by itself: add it before its members create object storage. Members see a note on the object storage page when SeaweedFS isn't handling their project yet.

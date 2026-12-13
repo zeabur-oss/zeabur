@@ -66,6 +66,17 @@ helm-controller merges `spec.values` over the `HelmChart`'s values. Zeabur OSS k
 
 Don't edit the component's `HelmChart`. Zeabur OSS writes it again with Zeabur Catalog's values on the next install or upgrade. If kubectl or another tool changed a field that Zeabur OSS writes, the step shows **Failed**, and the dialog lists each field with the tool that set it, its value now and the value Zeabur OSS writes. Move a change you want to keep into the `HelmChartConfig` first. Then click **Take over fields** and install, and Zeabur OSS writes its values. If Flux or Argo CD set the field, it writes the field back when it syncs, so change it in the repository it syncs from instead.
 
+### Choose the projects a component handles
+
+Some operators, such as SeaweedFS Operator, handle only the namespaces in their values. For such a component, **Manage** shows **Projects it handles** above **Values**:
+
+- **Selected projects**: tick the projects the operator handles. The operator gets rights only in those namespaces. A namespace that already holds the operator's objects is marked **In use**.
+- **All namespaces**: the operator handles every namespace and gets rights in all of them.
+
+Zeabur OSS writes the choice into the values with your sign-in, in the same plan as other value changes. When the values list no namespaces, the plan lists the namespaces that already hold the operator's objects. The plan stops when the list leaves out a namespace that still holds them, so no store is left without its operator. A listed namespace that no longer exists leaves the list, and the plan says so.
+
+A new project isn't added by itself. Add it here before its members create object storage.
+
 ## Install with zeaburctl
 
 <Steps>
