@@ -8,8 +8,7 @@ export function watchSettings(container: HTMLElement, parts: ProjectPart[]) {
   const main = container.closest("main")
   if (!main) return
   const sections = parts.map((id) => ({ id, node: document.getElementById(id) }))
-  function update() {
-    if (!main) return
+  const update = () => {
     const top = main.getBoundingClientRect().top
     const atEnd = main.scrollTop > 0 && main.scrollTop + main.clientHeight >= main.scrollHeight - 1
     // Several short sections can share the last scroll position. Prefer the requested one.

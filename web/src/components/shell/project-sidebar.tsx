@@ -35,7 +35,7 @@ import {
   type ProjectEntry,
 } from "@/lib/place"
 import { useProjectSummary } from "@/lib/project-name"
-import { settingsNav } from "@/lib/project-settings-nav"
+import { settingsNav } from "@/components/shell/project-settings-nav"
 import { remembered } from "@/lib/stores"
 import { withoutDatabases } from "@/model/database-parts"
 import { dbWord, type Database } from "@/model/databases"
