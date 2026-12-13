@@ -509,6 +509,10 @@ fn cluster_gaps(answer: &Result<GapList, Box<Problem>>) -> Check {
             format!("{finding} ({})", params.join(", "))
         });
         let how = match gap.fix.kind {
+            FixKind::Manual if gap.fix.id == "networkPolicy.enableEnforcement" => {
+                "ask the cluster administrator to enable NetworkPolicy enforcement".to_owned()
+            }
+            FixKind::Manual => format!("ask the cluster administrator to handle {}", gap.fix.id),
             FixKind::Install => format!("install {}", gap.fix.id),
             FixKind::Plan => format!("apply the {} plan in `zeaburctl ui`", gap.fix.id),
         };
@@ -987,6 +991,50 @@ mod tests {
             status(&report(&cluster).await, "zeabur-identity-installed"),
             Status::Warning
         );
+    }
+
+    #[tokio::test]
+    async fn a_policy_ignored_by_the_network_needs_an_administrator() {
+        for (version, namespace, warns) in [
+            ("v1.35.7+kubesolo-v1.2.3", "other", true),
+            ("v1.36.5+k3s1", "kube-system", true),
+            ("v1.36.5+k3s1", "other", false),
+        ] {
+            let cluster = cluster(version);
+            cluster.update(|s| {
+                s.namespaces.push(serde_json::from_value(json!({"metadata":{
+                    "name":"shop","labels":{"zeabur.com/project":"shop"}
+                }})).unwrap());
+                s.namespaces.push(serde_json::from_value(json!({"metadata":{
+                    "name":namespace,"annotations":{"zeabur.com/network-policy-enforcement":"disabled"}
+                }})).unwrap());
+                s.served.push(ServedResource::readable(
+                    "networking.k8s.io", "v1", "networkpolicies", "NetworkPolicy", true,
+                ));
+                s.dynamic.push(object(json!({
+                    "apiVersion":"networking.k8s.io/v1","kind":"NetworkPolicy",
+                    "metadata":{"name":"zeabur-project","namespace":"shop"}
+                })));
+            });
+            let result = report(&cluster).await;
+            let gaps = check(&result, "cluster-gaps");
+            assert_eq!(
+                gaps.findings
+                    .iter()
+                    .any(|f| f.starts_with("network-policy-not-enforced: Namespace shop")),
+                warns,
+                "{gaps:#?}"
+            );
+            if warns {
+                assert_eq!(gaps.status, Status::Warning);
+                assert!(
+                    gaps.fix
+                        .as_deref()
+                        .unwrap()
+                        .contains("enable NetworkPolicy enforcement")
+                );
+            }
+        }
     }
 
     #[tokio::test]

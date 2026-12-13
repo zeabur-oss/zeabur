@@ -41,6 +41,8 @@ pub enum FixKind {
     Plan,
     /// A component to install (`id` names the catalogue component).
     Install,
+    /// The cluster administrator must act outside Zeabur.
+    Manual,
 }
 
 /// The fix of a gap.
@@ -50,7 +52,7 @@ pub enum FixKind {
 pub struct Fix {
     /// How it is closed.
     pub kind: FixKind,
-    /// The plan template or component.
+    /// The plan template, component or manual action.
     pub id: String,
     /// What the template or component is filled in with.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]

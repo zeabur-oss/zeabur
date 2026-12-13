@@ -238,6 +238,8 @@ export const serverZhTw = {
     `${p.container ?? ""} 有存活檢查，但沒有就緒檢查。`,
   "sentence.gap.ingressToHttpRoute.retired": (p: P) =>
     `Ingress ${p.ingress ?? ""} 使用 ${p.class ?? ""}，此類別的控制器已停止維護。`,
+  "sentence.gap.networkPolicyNotEnforced": (p: P) =>
+    `叢集未執行 NetworkPolicy，專案 ${p.namespace ?? ""} 的網路隔離規則無法生效。請叢集管理員啟用連線規則。`,
   "sentence.gap.projectWithoutNetworkPolicy": (p: P) =>
     `專案 ${p.namespace ?? ""} 沒有 NetworkPolicy ${p.policy ?? ""}，叢集中任何副本都能連線到此專案的服務。`,
   "sentence.gap.podSecurityWarn": (p: P) =>

@@ -31,6 +31,8 @@ Kubernetes 是在一台或多台主機上執行容器的開源系統，Zeabur �
 
 Kubernetes 要 1.30 以上，是因為 chart 預設會建立專案成員的角色，並用 `ValidatingAdmissionPolicy` 限制開發者能改的 Namespace 欄位。這個 API 從 1.30 起正式提供。Namespace 是 Kubernetes 用來分組的單位，Zeabur 開源版的每個專案就是一個 Namespace。
 
+KubeSolo 不會執行 NetworkPolicy，Zeabur 會提醒你專案的網路隔離規則無法生效。其他叢集若使用不執行 NetworkPolicy 的網路外掛，請在 `kube-system` 命名空間加上註解 `zeabur.com/network-policy-enforcement: "disabled"`，讓 Zeabur 顯示相同警告。這個註解只會顯示警告。啟用連線規則並確認專案已隔離後，請移除註解。
+
 ## 安裝 Zeabur 開源版
 
 <Steps>
