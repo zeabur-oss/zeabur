@@ -80,7 +80,7 @@ spec:
   source:
     repoURL: ghcr.io/crowdsecurity/helm-charts
     chart: crowdsec
-    targetRevision: 0.24.2
+    targetRevision: 0.24.3
     helm:
       releaseName: crowdsec
       valuesObject:

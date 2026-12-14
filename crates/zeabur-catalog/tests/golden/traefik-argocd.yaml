@@ -43,7 +43,7 @@ spec:
   source:
     repoURL: ghcr.io/traefik/helm
     chart: traefik
-    targetRevision: 43.0.0
+    targetRevision: 43.3.0
     helm:
       releaseName: traefik
       valuesObject:

@@ -125,7 +125,7 @@ tls:
   enabled: true
 ZEABUR_VALUES
 helm upgrade --install crowdsec oci://ghcr.io/crowdsecurity/helm-charts/crowdsec \
-  --version 0.24.2 \
+  --version 0.24.3 \
   --namespace crowdsec --create-namespace \
   --values crowdsec-values.yaml
 

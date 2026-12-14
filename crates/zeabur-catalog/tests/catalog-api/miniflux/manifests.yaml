@@ -24,7 +24,7 @@ spec:
           type: RuntimeDefault
       containers:
       - name: miniflux
-        image: miniflux/miniflux:2.3.5@sha256:8fd6c3c434ecc3d4083306f83e03c0bb74c632e0f8378da5ead7e1773b0b89c9
+        image: miniflux/miniflux:2.3.6@sha256:80e9be0525e4aa9f73af94eeead7aa95bbbde719539ca0622ff9c344c6c7e4bf
         ports:
         - name: http
           containerPort: 8080
@@ -144,7 +144,11 @@ spec:
     labels:
       templates.zeabur.com/template: miniflux
   instances: 1
-  imageName: ghcr.io/cloudnative-pg/postgresql:18-minimal-trixie@sha256:0675340b02be838319b9b6f323c206693e519dcd62ec729d539be9f46bb7a2f9
+  imageCatalogRef:
+    apiGroup: postgresql.cnpg.io
+    kind: ClusterImageCatalog
+    name: postgresql-standard-trixie
+    major: 19
   enableSuperuserAccess: false
   enablePDB: true
   postgresUID: 26

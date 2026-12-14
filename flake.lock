@@ -12,16 +12,16 @@
         "rust-overlay": "rust-overlay"
       },
       "locked": {
-        "lastModified": 1796995002,
-        "narHash": "sha256-AWmHGmNaQRmYpnV/o9rZse7b5ZKGb83ZR5hMfQhHWq4=",
+        "lastModified": 1797277239,
+        "narHash": "sha256-fPIKg3W1ODJgtMqHAyo8Ze42DjGUQOH5J43LWj0wH7E=",
         "owner": "zeabur-oss",
         "repo": "catalog",
-        "rev": "63a18beefee5dde167549e2d21ba85825cc31244",
+        "rev": "183e76c7fc2c614c272b0e1fd1f7060fe63f670d",
         "type": "github"
       },
       "original": {
         "owner": "zeabur-oss",
-        "ref": "v0.7.11",
+        "ref": "v0.7.15",
         "repo": "catalog",
         "type": "github"
       }
@@ -29,25 +29,25 @@
     "catalog-api": {
       "flake": false,
       "locked": {
-        "narHash": "sha256-zpjzlZIiPzcPB6A99q5nwOIjd9/K/IeFVZvl7lG4tk8=",
+        "narHash": "sha256-3m+tfmSMxkCLi9QoGGyhCpiB8rvC4fRnwwbRxrQrRTE=",
         "type": "tarball",
-        "url": "https://github.com/zeabur-oss/catalog/releases/download/v0.7.11/api-v3.tar.gz"
+        "url": "https://github.com/zeabur-oss/catalog/releases/download/v0.7.15/api-v3.tar.gz"
       },
       "original": {
         "type": "tarball",
-        "url": "https://github.com/zeabur-oss/catalog/releases/download/v0.7.11/api-v3.tar.gz"
+        "url": "https://github.com/zeabur-oss/catalog/releases/download/v0.7.15/api-v3.tar.gz"
       }
     },
     "catalog-bundle": {
       "flake": false,
       "locked": {
-        "narHash": "sha256-m8DR0xsFjnA5nrVs/UkAxXpKsicVjzhEJCBMtYZa4VI=",
+        "narHash": "sha256-Rcf+WiAarfWqaeOFv2q+8J2fTg8NBqtmDpS9iWfk1QM=",
         "type": "tarball",
-        "url": "https://github.com/zeabur-oss/catalog/releases/download/v0.7.11/bundle.tar.gz"
+        "url": "https://github.com/zeabur-oss/catalog/releases/download/v0.7.15/bundle.tar.gz"
       },
       "original": {
         "type": "tarball",
-        "url": "https://github.com/zeabur-oss/catalog/releases/download/v0.7.11/bundle.tar.gz"
+        "url": "https://github.com/zeabur-oss/catalog/releases/download/v0.7.15/bundle.tar.gz"
       }
     },
     "flake-utils": {
@@ -145,11 +145,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1796551691,
-        "narHash": "sha256-6bXEjVZ9ZLtXiCQEyTBYIllCpCq3DokJT1bHLCYoWbw=",
+        "lastModified": 1797267994,
+        "narHash": "sha256-pE17kWMafXLEPPWqnKJI7JBbLxuxdnA8SSkUrhmpEcs=",
         "owner": "oxalica",
         "repo": "rust-overlay",
-        "rev": "3634862b2b099c01fad1fad1be7896458f22a279",
+        "rev": "4740c1e9f7ac4f135d7944780e1e891f5605a9cd",
         "type": "github"
       },
       "original": {

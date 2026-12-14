@@ -396,7 +396,7 @@ fn rules_state(found: Option<&DynamicObject>) -> Result<RulesState, ApiError> {
     let Some(found) = found else {
         return Ok(RulesState::Missing);
     };
-    Ok(if engine::plan::holds(&rules_object()?, found) {
+    Ok(if engine::plan::holds(&rules_object()?, found)? {
         RulesState::Current
     } else {
         RulesState::Outdated
