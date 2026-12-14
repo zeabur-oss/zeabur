@@ -250,7 +250,7 @@ mod tests {
             .insert("kube-system/traefik".to_owned(), "traefik".to_owned());
         facts
             .k3s_helm_chart_versions
-            .insert("kube-system/traefik".to_owned(), "43.0.0".to_owned());
+            .insert("kube-system/traefik".to_owned(), "43.3.0".to_owned());
         let found = installation("traefik", &facts, Distribution::K3s);
         assert_eq!(found.source, InstallSource::HelmChart);
         assert_eq!(found.upgrade, Some(ComponentUpgrade::Current));

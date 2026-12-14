@@ -148,7 +148,7 @@ spec:
           labels:
             app.kubernetes.io/part-of: crowdsec
       enabled: true
-  version: "0.24.2"
+  version: "0.24.3"
 ---
 # bouncer-middleware (namespace crowdsec)
 # Referenced from Traefik's entrypoints as crowdsec-bouncer@kubernetescrd.

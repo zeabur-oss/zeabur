@@ -71,6 +71,6 @@ service:
     externalTrafficPolicy: Local
 ZEABUR_VALUES
 helm upgrade --install traefik oci://ghcr.io/traefik/helm/traefik \
-  --version 43.0.0 \
+  --version 43.3.0 \
   --namespace traefik --create-namespace \
   --values traefik-values.yaml

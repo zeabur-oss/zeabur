@@ -720,7 +720,10 @@ pub(crate) async fn zeaburs_outdated(
             .await
             .map_err(|e| ApiError::from(e.into_problem(&what)))?;
         written |= found.is_some();
-        stale |= !found.is_some_and(|f| holds(desired, &f));
+        stale |= match found {
+            Some(found) => !holds(desired, &found)?,
+            None => true,
+        };
     }
     Ok(written && stale)
 }
@@ -1207,6 +1210,7 @@ fn plan_problem(error: PlanError) -> ApiError {
     let conflict = |message: String| ApiError::from(Problem::new(Kind::Conflict, message));
     match error {
         PlanError::Refused(r) => refusal(&r),
+        PlanError::Unreadable(error) => error.into(),
         PlanError::Cluster { what, error } => read_problem(error, &what),
         PlanError::InstalledElsewhere(id) => conflict(format!(
             "{id} is installed, and Zeabur did not install it. Zeabur does not change a \

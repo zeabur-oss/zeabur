@@ -30,8 +30,8 @@ spec:
   interval: 1h
   url: oci://ghcr.io/traefik/helm/traefik
   ref:
-    tag: 43.0.0
-    digest: sha256:304dd81e4a9b6a942ad64ea0171579f4caff61d93cf91a722a248291777be8d7
+    tag: 43.3.0
+    digest: sha256:ca730af0458d30a9a453eec0a75f6e344058652c755a05e95b59e4f3151206b6
   layerSelector:
     mediaType: application/vnd.cncf.helm.chart.content.v1.tar+gzip
     operation: copy

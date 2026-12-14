@@ -179,7 +179,7 @@ mod tests {
         for (component, _) in FILES {
             for desired in objects(component).unwrap() {
                 assert!(
-                    zeabur_catalog_engine::plan::holds(&desired, &desired),
+                    zeabur_catalog_engine::plan::holds(&desired, &desired).unwrap(),
                     "{component}"
                 );
                 let mut older = desired.clone();
@@ -189,7 +189,7 @@ mod tests {
                     .get_or_insert_default()
                     .insert(SOURCE_DIGEST.to_owned(), "0".repeat(64));
                 assert!(
-                    !zeabur_catalog_engine::plan::holds(&desired, &older),
+                    !zeabur_catalog_engine::plan::holds(&desired, &older).unwrap(),
                     "{component}"
                 );
             }

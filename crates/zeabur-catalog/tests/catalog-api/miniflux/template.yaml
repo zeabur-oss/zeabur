@@ -4,7 +4,7 @@ kind: Template
 metadata:
   name: Miniflux
   # renovate: depName=miniflux/miniflux
-  version: "2.3.5"
+  version: "2.3.6"
   summary: A feed reader, with PostgreSQL.
   locales:
     zh-TW:

@@ -85,4 +85,4 @@ spec:
     service:
       spec:
         externalTrafficPolicy: Local
-  version: "43.0.0"
+  version: "43.3.0"

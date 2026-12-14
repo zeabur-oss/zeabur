@@ -24,6 +24,21 @@ impl From<Problem> for ApiError {
     }
 }
 
+impl From<zeabur_catalog_engine::plan::HoldsError> for ApiError {
+    fn from(error: zeabur_catalog_engine::plan::HoldsError) -> Self {
+        use zeabur_catalog_engine::plan::HoldsError;
+        let detail = match error {
+            HoldsError::Spec { name, .. } => {
+                format!("Cannot read the spec of HelmChartConfig {name}.")
+            }
+            HoldsError::FieldsV1 { name, manager, .. } => {
+                format!("Cannot read the managed fields of {manager} in {name}.")
+            }
+        };
+        Problem::new(Kind::ClusterError, detail).into()
+    }
+}
+
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
         let status =
@@ -125,7 +140,18 @@ mod tests {
     use zeabur_core::problem::{Denied, Kind, Status};
     use zeabur_kube::ClusterError;
 
-    use super::{get_read, list_read, list_read_of_key, read_problem};
+    use super::{ApiError, get_read, list_read, list_read_of_key, read_problem};
+
+    #[test]
+    fn unreadable_chart_settings_name_the_object_without_echoing_the_value() {
+        let error = ApiError::from(zeabur_catalog_engine::plan::HoldsError::Spec {
+            name: "traefik".to_owned(),
+            message: "invalid value: private setting".to_owned(),
+        });
+        assert_eq!(error.0.kind, Kind::ClusterError);
+        assert!(error.0.detail.contains("traefik"));
+        assert!(!error.0.detail.contains("private setting"));
+    }
 
     fn forbidden() -> ClusterError {
         ClusterError::Status(Status::new(403, "Forbidden", "no"))
