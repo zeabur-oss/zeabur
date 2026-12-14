@@ -778,11 +778,6 @@ async fn in_scope(
 /// Why `write` is outside `project`, if it is: the cluster does not serve its group and plural as
 /// its kind, it is neither in the project's namespace nor the project's Namespace, or it
 /// creates a body that names another object.
-#[expect(
-    clippy::disallowed_methods,
-    clippy::disallowed_types,
-    reason = "a plan write carries the raw object of any kind"
-)]
 fn out_of_scope(
     served: &[zeabur_kube::ServedResource],
     project: &str,
@@ -812,19 +807,24 @@ fn out_of_scope(
     if resource.namespaced == namespace || (namespace && !the_namespace) {
         return Some("it is neither in the project's namespace nor the project's Namespace");
     }
-    if let Write::Create { body } | Write::Apply { body, .. } = &write.write {
-        let field = |pointer: &str| body.pointer(pointer).and_then(Value::as_str);
-        if field("/apiVersion") != Some(target.api_version.as_str())
-            || field("/kind") != Some(target.kind.as_str())
-            || field("/metadata/name") != Some(target.name.as_str())
+    let body = crate::writes::body_meta(
+        &write.write,
+        &target.api_version,
+        &target.kind,
+        &target.name,
+    )?;
+    match body {
+        Err(reason) => Some(reason),
+        Ok(meta)
+            if meta
+                .namespace
+                .as_deref()
+                .is_some_and(|n| namespace || n != project) =>
         {
-            return Some("its body names another object");
+            Some("its body names another namespace")
         }
-        if field("/metadata/namespace").is_some_and(|n| namespace || n != project) {
-            return Some("its body names another namespace");
-        }
+        Ok(_) => None,
     }
-    None
 }
 
 /// Refuses a forced apply whose object has a conflict that its `take` does not list: another
@@ -941,7 +941,7 @@ async fn fill(
         if values.is_empty() {
             continue;
         }
-        let string_data = reviewed.write.string_data_mut().ok_or_else(|| {
+        reviewed.write.set_string_data(values).ok_or_else(|| {
             ApiError::from(Problem::new(
                 Kind::BadRequest,
                 format!(
@@ -950,7 +950,6 @@ async fn fill(
                 ),
             ))
         })?;
-        string_data.extend(values.into_iter().map(|(k, v)| (k, Value::String(v))));
     }
     Ok(())
 }

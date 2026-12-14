@@ -1793,28 +1793,6 @@ pub struct S3Keys {
 pub const FILLED_AT_APPLY: &str = "(filled in at apply)";
 
 impl Write {
-    /// The `stringData` of a create, a merge patch, an apply or the `add` of `/stringData` in a
-    /// JSON Patch.
-    #[expect(
-        clippy::disallowed_methods,
-        clippy::disallowed_types,
-        reason = "a plan's working object is a Value edited by JSON Patch"
-    )]
-    #[must_use]
-    pub fn string_data(&self) -> Option<&serde_json::Map<String, Value>> {
-        match self {
-            Self::Create { body } | Self::MergePatch { body } | Self::Apply { body, .. } => {
-                body.get("stringData")?.as_object()
-            }
-            Self::Patch { operations } => operations
-                .iter()
-                .find(|op| op["op"] == "add" && op["path"] == "/stringData")?
-                .get("value")?
-                .as_object(),
-            Self::Delete { .. } | Self::EphemeralContainers { .. } => None,
-        }
-    }
-
     /// The keys of a Secret that the write sets, in `stringData` or in `data`.
     #[expect(
         clippy::disallowed_methods,
@@ -1862,25 +1840,30 @@ impl Write {
         keys
     }
 
-    /// The `stringData` of a create, a merge patch, an apply or the `add` of `/stringData` in a
-    /// JSON Patch, where the apply fills in values.
+    /// Sets `values` in the `stringData` of a create, a merge patch, an apply or the `add` of
+    /// `/stringData` in a JSON Patch, where the apply fills in values; none when the write has no
+    /// `stringData` map.
     #[expect(
         clippy::disallowed_methods,
-        clippy::disallowed_types,
-        reason = "a plan's working object is a Value edited by JSON Patch"
+        reason = "a plan's write body is a Value edited in place"
     )]
-    pub fn string_data_mut(&mut self) -> Option<&mut serde_json::Map<String, Value>> {
-        match self {
+    pub fn set_string_data(
+        &mut self,
+        values: impl IntoIterator<Item = (String, String)>,
+    ) -> Option<()> {
+        let map = match self {
             Self::Create { body } | Self::MergePatch { body } | Self::Apply { body, .. } => {
-                body.get_mut("stringData")?.as_object_mut()
+                body.get_mut("stringData")?.as_object_mut()?
             }
             Self::Patch { operations } => operations
                 .iter_mut()
                 .find(|op| op["op"] == "add" && op["path"] == "/stringData")?
                 .get_mut("value")?
-                .as_object_mut(),
-            Self::Delete { .. } | Self::EphemeralContainers { .. } => None,
-        }
+                .as_object_mut()?,
+            Self::Delete { .. } | Self::EphemeralContainers { .. } => return None,
+        };
+        map.extend(values.into_iter().map(|(key, value)| (key, value.into())));
+        Some(())
     }
 }
 

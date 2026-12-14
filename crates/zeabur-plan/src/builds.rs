@@ -30,8 +30,8 @@
 use serde_json::{Value, json};
 use zeabur_builder_api::annotations::{PLAN, PLAN_FRESH, REBUILD, UPLOAD_TOKEN_REQUEST};
 use zeabur_builder_api::build::{
-    Build, EnvVar, EnvVarSource, MAX_ENV, MAX_PATH, MAX_UPLOAD_REQUEST, NotifyTarget, NotifyType,
-    SourceKind,
+    ArchiveSource, Build, EnvVar, EnvVarSource, MAX_ENV, MAX_PATH, MAX_UPLOAD_REQUEST,
+    NotifyTarget, NotifyType, SourceKind,
 };
 use zeabur_builder_api::common::SecretKeyRef;
 use zeabur_model::{
@@ -193,18 +193,15 @@ impl Planner<'_> {
         ))
     }
 
-    #[expect(
-        clippy::disallowed_methods,
-        reason = "a plan's working object is a Value edited by JSON Patch"
-    )]
     pub(crate) fn rebuild(&mut self, name: &str) -> Result<(), PlanError> {
         let index = self.build(name)?;
+        let build = self.typed_build(index)?;
         let current = self.current(index);
         let path = pointer(&["metadata", "annotations", REBUILD]);
         let now = self.input.now;
-        let operations = current.pointer(&path).cloned().map_or_else(
+        let operations = annotation(&build, REBUILD).map_or_else(
             || set_key(&current, "annotations", REBUILD, now),
-            |before| vec![test(&path, before), replace(&path, json!(now))],
+            |before| vec![test(&path, json!(before)), replace(&path, json!(now))],
         );
         self.patch(index, operations)
     }
@@ -215,27 +212,21 @@ impl Planner<'_> {
             .map_err(|e| error(ErrorKind::Invalid, "unreadable_build", e.to_string()))
     }
 
-    /// The `Build` named `name` must take its source from an uploaded archive.
-    fn archive_build(&mut self, name: &str) -> Result<usize, PlanError> {
+    /// The `Build` named `name` and its archive; it must take its source from an uploaded
+    /// archive.
+    fn archive_build(&mut self, name: &str) -> Result<(usize, Build, ArchiveSource), PlanError> {
         let index = self.build(name)?;
-        if !matches!(
-            self.typed_build(index)?.spec.source.kind,
-            SourceKind::Archive { .. }
-        ) {
+        let build = self.typed_build(index)?;
+        let SourceKind::Archive { archive } = build.spec.source.kind.clone() else {
             return Err(error(
                 ErrorKind::BadRequest,
                 "not_an_upload",
                 format!("Build {name} does not build an uploaded folder."),
             ));
-        }
-        Ok(index)
+        };
+        Ok((index, build, archive))
     }
 
-    #[expect(
-        clippy::disallowed_methods,
-        clippy::disallowed_types,
-        reason = "a plan's working object is a Value edited by JSON Patch"
-    )]
     pub(crate) fn upload_token(&mut self, name: &str, request: &str) -> Result<(), PlanError> {
         if request.is_empty()
             || request.len() > MAX_UPLOAD_REQUEST
@@ -249,11 +240,11 @@ impl Planner<'_> {
                 "The upload request must be 1 to 63 letters, digits, dots, dashes or underscores.",
             ));
         }
-        let index = self.archive_build(name)?;
+        let (index, build, _) = self.archive_build(name)?;
         let path = pointer(&["metadata", "annotations", UPLOAD_TOKEN_REQUEST]);
         let current = self.current(index);
-        let before = current.pointer(&path).cloned();
-        if before.as_ref().and_then(Value::as_str) == Some(request) {
+        let before = annotation(&build, UPLOAD_TOKEN_REQUEST);
+        if before == Some(request) {
             return Err(error(
                 ErrorKind::BadRequest,
                 "unchanged",
@@ -262,16 +253,11 @@ impl Planner<'_> {
         }
         let operations = before.map_or_else(
             || set_key(&current, "annotations", UPLOAD_TOKEN_REQUEST, request),
-            |before| vec![test(&path, before), replace(&path, json!(request))],
+            |before| vec![test(&path, json!(before)), replace(&path, json!(request))],
         );
         self.patch(index, operations)
     }
 
-    #[expect(
-        clippy::disallowed_methods,
-        clippy::disallowed_types,
-        reason = "a plan's working object is a Value edited by JSON Patch"
-    )]
     pub(crate) fn archive_digest(&mut self, name: &str, digest: &str) -> Result<(), PlanError> {
         if !archive_digest_valid(digest) {
             return Err(error(
@@ -280,26 +266,19 @@ impl Planner<'_> {
                 "The digest must be sha256: and 64 lower-case hexadecimal digits.",
             ));
         }
-        let index = self.archive_build(name)?;
+        let (index, _, archive) = self.archive_build(name)?;
         let path = pointer(&["spec", "source", "archive", "digest"]);
-        let before = self.current(index).pointer(&path).cloned();
-        if before.as_ref().and_then(Value::as_str) == Some(digest) {
-            return Err(error(
-                ErrorKind::BadRequest,
-                "unchanged",
-                format!("Build {name} already builds this upload."),
-            ));
-        }
-        // `archive` is optional in the CRD: `{type: archive}` alone waits for an upload.
-        let operations = match before {
-            Some(before) => vec![test(&path, before), replace(&path, json!(digest))],
-            None if self
-                .current(index)
-                .pointer("/spec/source/archive")
-                .is_some() =>
-            {
-                vec![add(&path, json!(digest))]
+        // `archive` is optional in the CRD: `{type: archive}` alone waits for an upload. It holds
+        // only `digest`, so an `add` of the whole of it sets the digest whether it is there or not.
+        let operations = match archive.digest {
+            Some(before) if before == digest => {
+                return Err(error(
+                    ErrorKind::BadRequest,
+                    "unchanged",
+                    format!("Build {name} already builds this upload."),
+                ));
             }
+            Some(before) => vec![test(&path, json!(before)), replace(&path, json!(digest))],
             None => vec![add("/spec/source/archive", json!({ "digest": digest }))],
         };
         self.patch(index, operations)
@@ -484,8 +463,8 @@ impl Planner<'_> {
         let index = self.build(&change.build)?;
         let before = self.current(index);
         for (field, value) in [
-            ("contextDir", &change.context_dir),
-            ("dockerfile", &change.dockerfile),
+            (SourcePath::ContextDir, &change.context_dir),
+            (SourcePath::Dockerfile, &change.dockerfile),
         ] {
             if let Some(value) = value {
                 self.build_path_field(index, field, value.trim())?;
@@ -516,40 +495,39 @@ impl Planner<'_> {
 
     /// Sets [`PLAN`] to [`PLAN_FRESH`], which has every run of an `agent` `Build` ask the model
     /// for a new Dockerfile, or removes it.
-    #[expect(
-        clippy::disallowed_methods,
-        reason = "a plan's working object is a Value edited by JSON Patch"
-    )]
     fn fresh_plan(&mut self, index: usize, fresh: bool) -> Result<(), PlanError> {
         let path = pointer(&["metadata", "annotations", PLAN]);
+        let build = self.typed_build(index)?;
         let current = self.current(index);
-        let operations = match (current.pointer(&path).cloned(), fresh) {
-            (Some(before), true) if before.as_str() == Some(PLAN_FRESH) => return Ok(()),
-            (Some(before), true) => vec![test(&path, before), replace(&path, json!(PLAN_FRESH))],
+        let operations = match (annotation(&build, PLAN), fresh) {
+            (Some(PLAN_FRESH), true) | (None, false) => return Ok(()),
+            (Some(before), true) => vec![
+                test(&path, json!(before)),
+                replace(&path, json!(PLAN_FRESH)),
+            ],
             (None, true) => set_key(&current, "annotations", PLAN, PLAN_FRESH),
-            (Some(before), false) => vec![test(&path, before), remove(&path)],
-            (None, false) => return Ok(()),
+            (Some(before), false) => vec![test(&path, json!(before)), remove(&path)],
         };
         self.patch(index, operations)
     }
 
     /// Sets `spec.source.<field>` to `value`, or removes it when `value` is empty.
-    #[expect(
-        clippy::disallowed_methods,
-        reason = "a plan's working object is a Value edited by JSON Patch"
-    )]
     fn build_path_field(
         &mut self,
         index: usize,
-        field: &str,
+        field: SourcePath,
         value: &str,
     ) -> Result<(), PlanError> {
-        let path = pointer(&["spec", "source", field]);
-        let before = self.current(index).pointer(&path).cloned();
+        let source = self.typed_build(index)?.spec.source;
+        let (name, before) = match field {
+            SourcePath::ContextDir => ("contextDir", source.context_dir),
+            SourcePath::Dockerfile => ("dockerfile", source.dockerfile),
+        };
+        let path = pointer(&["spec", "source", name]);
         let operations = match before {
-            Some(before) if before.as_str() == Some(value) => return Ok(()),
-            Some(before) if value.is_empty() => vec![test(&path, before), remove(&path)],
-            Some(before) => vec![test(&path, before), replace(&path, json!(value))],
+            Some(before) if before == value => return Ok(()),
+            Some(before) if value.is_empty() => vec![test(&path, json!(before)), remove(&path)],
+            Some(before) => vec![test(&path, json!(before)), replace(&path, json!(value))],
             None if value.is_empty() => return Ok(()),
             None => vec![add(&path, json!(value))],
         };
@@ -609,6 +587,23 @@ fn build_variable(edit: &EnvEdit) -> EnvVar {
             .then(|| edit.value.clone().unwrap_or_default()),
         value_from: from,
     }
+}
+
+/// A path field of a `Build`'s `spec.source`.
+#[derive(Clone, Copy)]
+enum SourcePath {
+    ContextDir,
+    Dockerfile,
+}
+
+/// The annotation `key` of `build`.
+fn annotation<'a>(build: &'a Build, key: &str) -> Option<&'a str> {
+    build
+        .metadata
+        .annotations
+        .as_ref()?
+        .get(key)
+        .map(String::as_str)
 }
 
 #[cfg(test)]
