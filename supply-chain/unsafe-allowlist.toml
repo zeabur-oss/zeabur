@@ -1035,58 +1035,58 @@ approved = "2026-12-03"
 name = "bit-set"
 kind = "unsafe"
 reason = "Set operations on bit-vec storage for fancy-regex"
-approved = "pending"
+approved = "2026-12-15"
 
 [[crate]]
 name = "bit-vec"
 kind = "unsafe"
 reason = "Bit storage for the sets used by fancy-regex"
-approved = "pending"
+approved = "2026-12-15"
 
 [[crate]]
 name = "bytecount"
 kind = "unsafe"
 reason = "Byte counting for JSON Schema string lengths"
-approved = "pending"
+approved = "2026-12-15"
 
 [[crate]]
 name = "fancy-regex"
 kind = "unsafe"
 reason = "Pattern matching. The unsafe matches are in examples/compile_mem.rs only"
-approved = "pending"
+approved = "2026-12-15"
 
 [[crate]]
 name = "jsonschema-value"
 kind = "unsafe"
 reason = "JSON value access and cached type pointers for the validator"
-approved = "pending"
+approved = "2026-12-15"
 
 [[crate]]
 name = "micromap"
 kind = "unsafe"
 reason = "Fixed-capacity maps used by referencing"
-approved = "pending"
+approved = "2026-12-15"
 
 [[crate]]
 name = "num-bigint"
 kind = "unsafe"
 reason = "Arbitrary precision integer operations for number validation"
-approved = "pending"
+approved = "2026-12-15"
 
 [[crate]]
 name = "outref"
 kind = "unsafe"
 reason = "Output buffers for uuid-simd"
-approved = "pending"
+approved = "2026-12-15"
 
 [[crate]]
 name = "uuid-simd"
 kind = "unsafe"
 reason = "UUID parsing for format validation"
-approved = "pending"
+approved = "2026-12-15"
 
 [[crate]]
 name = "vsimd"
 kind = "unsafe"
 reason = "SIMD operations and instruction set selection for uuid-simd"
-approved = "pending"
+approved = "2026-12-15"
