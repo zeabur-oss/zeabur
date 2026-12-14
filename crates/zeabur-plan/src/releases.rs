@@ -26,7 +26,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use zeabur_model::{WorkloadKind, WorkloadRef};
 
-use crate::json::{meta_of, read_at};
+use crate::json::{ReadError, list_at, meta_of, read_at};
 
 #[expect(
     clippy::disallowed_types,
@@ -93,12 +93,11 @@ fn is_controlled_by(meta: &ObjectMeta, kind: &str, name: &str) -> bool {
     clippy::disallowed_types,
     reason = "a plan's working object is a Value edited by JSON Patch"
 )]
-fn images(template: &Value) -> Vec<String> {
-    read_at::<Vec<Container>>(template, "/spec/containers")
+fn images(template: &Value) -> Result<Vec<String>, ReadError> {
+    Ok(list_at::<Container>(template, "/spec/containers")?
         .into_iter()
-        .flatten()
         .filter_map(|c| c.image)
-        .collect()
+        .collect())
 }
 
 fn annotation(meta: &ObjectMeta, name: &str) -> Option<String> {
@@ -113,7 +112,10 @@ fn created(meta: &ObjectMeta) -> Option<Timestamp> {
 ///
 /// `object` is the workload as JSON; `replica_sets`, `revisions` and `pods` are those of its
 /// namespace (only the ones it controls are used). Jobs and CronJobs have no releases.
-#[must_use]
+///
+/// # Errors
+///
+/// When the workload or a template's containers do not read.
 #[expect(
     clippy::disallowed_types,
     reason = "a plan's working object is a Value edited by JSON Patch"
@@ -124,16 +126,16 @@ pub fn releases(
     replica_sets: &[ReplicaSet],
     revisions: &[ControllerRevision],
     pods: &[Pod],
-) -> Vec<Release> {
+) -> Result<Vec<Release>, ReadError> {
     let mut out = match workload.kind {
-        WorkloadKind::Deployment => deployment_releases(&workload.name, object, replica_sets),
+        WorkloadKind::Deployment => deployment_releases(&workload.name, object, replica_sets)?,
         WorkloadKind::StatefulSet | WorkloadKind::DaemonSet => {
-            revision_releases(workload, object, revisions, pods)
+            revision_releases(workload, object, revisions, pods)?
         }
         WorkloadKind::Job | WorkloadKind::CronJob => Vec::new(),
     };
     out.sort_by_key(|r| std::cmp::Reverse(r.revision));
-    out
+    Ok(out)
 }
 
 #[expect(
@@ -141,8 +143,12 @@ pub fn releases(
     clippy::disallowed_types,
     reason = "a plan's working object is a Value edited by JSON Patch"
 )]
-fn deployment_releases(name: &str, object: &Value, replica_sets: &[ReplicaSet]) -> Vec<Release> {
-    let current = annotation(&meta_of(object), REVISION).and_then(|r| r.parse::<i64>().ok());
+fn deployment_releases(
+    name: &str,
+    object: &Value,
+    replica_sets: &[ReplicaSet],
+) -> Result<Vec<Release>, ReadError> {
+    let current = annotation(&meta_of(object)?, REVISION).and_then(|r| r.parse::<i64>().ok());
     replica_sets
         .iter()
         .filter(|rs| is_controlled_by(&rs.metadata, "Deployment", name))
@@ -155,11 +161,15 @@ fn deployment_releases(name: &str, object: &Value, replica_sets: &[ReplicaSet]) 
             {
                 labels.remove(POD_TEMPLATE_HASH);
             }
+            let images = match images(&template) {
+                Ok(images) => images,
+                Err(e) => return Some(Err(e)),
+            };
             let status = rs.status.as_ref();
-            Some(Release {
+            Some(Ok(Release {
                 revision,
                 name: rs.metadata.name.clone().unwrap_or_default(),
-                images: images(&template),
+                images,
                 created_at: created(&rs.metadata),
                 change_cause: annotation(&rs.metadata, CHANGE_CAUSE),
                 current: current == Some(revision),
@@ -169,7 +179,7 @@ fn deployment_releases(name: &str, object: &Value, replica_sets: &[ReplicaSet]) 
                 },
                 template_yaml: zeabur_graph::manifest::to_yaml(&template).unwrap_or_default(),
                 template,
-            })
+            }))
         })
         .collect()
 }
@@ -184,14 +194,14 @@ fn revision_releases(
     object: &Value,
     revisions: &[ControllerRevision],
     pods: &[Pod],
-) -> Vec<Release> {
+) -> Result<Vec<Release>, ReadError> {
     let kind = workload.kind.as_str();
     let owned: Vec<&ControllerRevision> = revisions
         .iter()
         .filter(|r| is_controlled_by(&r.metadata, kind, &workload.name))
         .collect();
     let newest = owned.iter().map(|r| r.revision).max();
-    let update = read_at::<String>(object, "/status/updateRevision");
+    let update = read_at::<String>(object, "/status/updateRevision")?;
     let update = update.as_deref();
     owned
         .into_iter()
@@ -227,9 +237,13 @@ fn revision_releases(
                 })
                 .count();
             let current = update.map_or_else(|| newest == Some(r.revision), |u| u == name);
-            Some(Release {
+            let images = match images(&template) {
+                Ok(images) => images,
+                Err(e) => return Some(Err(e)),
+            };
+            Some(Ok(Release {
                 revision: r.revision,
-                images: images(&template),
+                images,
                 created_at: created(&r.metadata),
                 change_cause: annotation(&r.metadata, CHANGE_CAUSE),
                 current,
@@ -240,7 +254,7 @@ fn revision_releases(
                 name,
                 template_yaml: zeabur_graph::manifest::to_yaml(&template).unwrap_or_default(),
                 template,
-            })
+            }))
         })
         .collect()
 }
@@ -282,7 +296,8 @@ mod tests {
             &[rs(2, "web:2", 0), rs(3, "web:3", 2), other],
             &[],
             &[],
-        );
+        )
+        .unwrap();
         assert_eq!(list.iter().map(|r| r.revision).collect::<Vec<_>>(), [3, 2]);
         assert!(list[0].current && !list[1].current);
         assert_eq!(list[0].images, ["web:3"]);
@@ -330,7 +345,8 @@ mod tests {
                 pod("db-0", "db-bbb", "True"),
                 pod("db-1", "db-aaa", "False"),
             ],
-        );
+        )
+        .unwrap();
         assert_eq!(list[0].name, "db-bbb");
         assert!(list[0].current);
         assert_eq!(list[0].pods, ReleasePods { ready: 1, total: 1 });

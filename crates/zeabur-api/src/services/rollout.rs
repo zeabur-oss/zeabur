@@ -304,7 +304,7 @@ pub(crate) async fn rollout(
     let mut unreadable = read.document.errors.clone();
     let releases = history(cluster, &project, &mut unreadable)
         .await?
-        .of(workload, &read.snapshot.pods);
+        .of(workload, &read.snapshot.pods)?;
     let me = workload.reference();
     let current = releases.iter().find(|r| r.current);
     let new_pods = current.map_or_else(Vec::new, |r| {

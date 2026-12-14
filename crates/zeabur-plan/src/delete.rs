@@ -68,7 +68,7 @@ use zeabur_model::{GATEWAY_GROUP, SourceKind, WorkloadKind, WorkloadRef};
 
 use crate::change::{ObjectName, PlannedObject, Target, Warning, Write};
 use crate::checks::ResourceRef;
-use crate::json::{meta_of, read_at};
+use crate::json::{ReadError, list_at, meta_of, read, read_at};
 use crate::plan::{ErrorKind, PlanError, Planner, Working, error, shown, to_json, yaml};
 use crate::rules::{managed_code, tool_name};
 
@@ -98,8 +98,8 @@ pub const MONGODB_CLAIMS_FINALIZER: &str = "percona.com/delete-psmdb-pvc";
     clippy::disallowed_types,
     reason = "a plan's working object is a Value edited by JSON Patch"
 )]
-fn mongodb_data_claims(cluster: &Value, snapshot: &Snapshot) -> Vec<String> {
-    let cluster: MongoCluster = serde_json::from_value(cluster.clone()).unwrap_or_default();
+fn mongodb_data_claims(cluster: &Value, snapshot: &Snapshot) -> Result<Vec<String>, ReadError> {
+    let cluster: MongoCluster = read(cluster)?;
     let name = cluster.metadata.name.unwrap_or_default();
     let mut replsets: Vec<&str> = cluster
         .spec
@@ -117,7 +117,7 @@ fn mongodb_data_claims(cluster: &Value, snapshot: &Snapshot) -> Vec<String> {
                 .iter()
                 .any(|p| rest.strip_prefix(p).is_some_and(ordinal))
     };
-    snapshot
+    Ok(snapshot
         .persistent_volume_claims
         .iter()
         .filter(|c| zeabur_model::adapters::controller_of(&c.metadata).is_none())
@@ -129,7 +129,7 @@ fn mongodb_data_claims(cluster: &Value, snapshot: &Snapshot) -> Vec<String> {
                     .is_some_and(of_member)
             })
         })
-        .collect()
+        .collect())
 }
 
 /// The fields of a `PerconaServerMongoDB` that name its data claims.
@@ -170,8 +170,8 @@ struct MongoSharding {
     clippy::disallowed_types,
     reason = "a plan's working object is a Value edited by JSON Patch"
 )]
-fn seaweed_data_claims(store: &Value, snapshot: &Snapshot) -> Vec<String> {
-    let name = meta_of(store).name.unwrap_or_default();
+fn seaweed_data_claims(store: &Value, snapshot: &Snapshot) -> Result<Vec<String>, ReadError> {
+    let name = meta_of(store)?.name.unwrap_or_default();
     let name = name.as_str();
     let ordinal = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
     let volume = format!("-{name}-volume-");
@@ -179,7 +179,7 @@ fn seaweed_data_claims(store: &Value, snapshot: &Snapshot) -> Vec<String> {
         format!("{name}-master-{name}-master-"),
         format!("{name}-filer-{name}-filer-"),
     ];
-    snapshot
+    Ok(snapshot
         .persistent_volume_claims
         .iter()
         .filter(|c| zeabur_model::adapters::controller_of(&c.metadata).is_none())
@@ -194,20 +194,27 @@ fn seaweed_data_claims(store: &Value, snapshot: &Snapshot) -> Vec<String> {
                     .iter()
                     .any(|p| claim.strip_prefix(p.as_str()).is_some_and(ordinal))
         })
-        .collect()
+        .collect())
 }
 
 /// The data claims that go with deleting `object`, a `resource`, by name.
-#[must_use]
+///
+/// # Errors
+///
+/// When `object` does not read as its kind.
 #[expect(
     clippy::disallowed_types,
     reason = "a plan's working object is a Value edited by JSON Patch"
 )]
-pub fn data_claims(resource: &ResourceRef, object: &Value, snapshot: &Snapshot) -> Vec<String> {
+pub fn data_claims(
+    resource: &ResourceRef,
+    object: &Value,
+    snapshot: &Snapshot,
+) -> Result<Vec<String>, ReadError> {
     match (resource.group.as_str(), resource.resource.as_str()) {
         ("psmdb.percona.com", "perconaservermongodbs") => mongodb_data_claims(object, snapshot),
         ("seaweed.seaweedfs.com", "seaweeds") => seaweed_data_claims(object, snapshot),
-        _ => Vec::new(),
+        _ => Ok(Vec::new()),
     }
 }
 
@@ -232,7 +239,7 @@ impl Planner<'_> {
             ));
         }
         let object = self.deletable_object(resource, name)?;
-        let data_claims = data_claims(resource, &object, self.input.snapshot);
+        let data_claims = data_claims(resource, &object, self.input.snapshot)?;
         let meta: ObjectMeta = object
             .get("metadata")
             .cloned()
@@ -350,18 +357,21 @@ impl Planner<'_> {
             });
         }
         if kind == "PersistentVolumeClaim" {
-            self.claim_data_warning(&this);
+            self.claim_data_warning(&this)?;
         }
         if !operator_deletes_claims {
             for claim in &data_claims {
                 self.delete_data_claim(claim)?;
             }
         }
-        let users: Vec<WorkloadRef> = self
-            .users(&this)
-            .into_iter()
-            .filter(|w| !self.deletes(w.kind.as_str(), &w.name) && self.still_mounts(w, &this))
-            .collect();
+        let mut users: Vec<WorkloadRef> = Vec::new();
+        for workload in self.users(&this) {
+            if !self.deletes(workload.kind.as_str(), &workload.name)
+                && self.still_mounts(&workload, &this)?
+            {
+                users.push(workload);
+            }
+        }
         if !users.is_empty() {
             self.impact.extend(users.iter().cloned());
             self.warnings.push(Warning::StillUsed {
@@ -458,7 +468,7 @@ impl Planner<'_> {
         let Some(reads) = self.input.reads.made else {
             return Ok(());
         };
-        let made = crate::made::made(reads, resource, name);
+        let made = crate::made::made(reads, resource, name)?;
         let at = self.warnings.len();
         let mut objects = Vec::new();
         for (resource, object) in &made.deleted {
@@ -503,36 +513,39 @@ impl Planner<'_> {
 
     /// Whether `workload` still mounts claim `target` after the changes before this one. An
     /// earlier `removeVolume` in the plan stops the mount.
-    fn still_mounts(&self, workload: &WorkloadRef, target: &ObjectName) -> bool {
+    fn still_mounts(&self, workload: &WorkloadRef, target: &ObjectName) -> Result<bool, ReadError> {
         if target.kind != "PersistentVolumeClaim" {
-            return true;
+            return Ok(true);
         }
         let Some(working) = self
             .objects
             .iter()
             .find(|o| o.target.kind == workload.kind.as_str() && o.target.name == workload.name)
         else {
-            return true;
+            return Ok(true);
         };
-        read_at::<Vec<Volume>>(&working.current, "/spec/template/spec/volumes").is_some_and(
-            |volumes| {
-                volumes.iter().any(|v| {
+        Ok(
+            list_at::<Volume>(&working.current, "/spec/template/spec/volumes")?
+                .iter()
+                .any(|v| {
                     v.persistent_volume_claim
                         .as_ref()
                         .is_some_and(|c| c.claim_name == target.name)
-                })
-            },
+                }),
         )
     }
 
-    fn claim_data_warning(&mut self, claim: &ObjectName) {
-        let volume = self
+    fn claim_data_warning(&mut self, claim: &ObjectName) -> Result<(), PlanError> {
+        let read = self
             .input
             .snapshot
             .persistent_volume_claim(&claim.name)
             .and_then(|c| c.spec.as_ref())
-            .and_then(|s| s.volume_name.clone())
-            .or_else(|| claimed_volume(&self.objects, claim));
+            .and_then(|s| s.volume_name.clone());
+        let volume = match read {
+            Some(volume) => Some(volume),
+            None => claimed_volume(&self.objects, claim)?,
+        };
         let reclaim_policy = volume
             .as_ref()
             .and_then(|v| self.input.reads.reclaim_policies.get(v))
@@ -542,6 +555,7 @@ impl Planner<'_> {
             volume,
             reclaim_policy,
         });
+        Ok(())
     }
 
     /// Deletes claim `name` with the database whose data it holds; the database's pods are
@@ -575,8 +589,7 @@ impl Planner<'_> {
         self.claim_data_warning(&ObjectName {
             kind: "PersistentVolumeClaim".to_owned(),
             name: name.to_owned(),
-        });
-        Ok(())
+        })
     }
 
     /// The object to delete, as read; one the plan did not read alone (a ConfigMap or Secret
@@ -779,11 +792,11 @@ fn certificates_of(snapshot: &Snapshot, name: &str) -> Vec<ObjectName> {
 }
 
 /// The volume the working PersistentVolumeClaim `name` is bound to.
-fn claimed_volume(objects: &[Working], name: &ObjectName) -> Option<String> {
+fn claimed_volume(objects: &[Working], name: &ObjectName) -> Result<Option<String>, ReadError> {
     objects
         .iter()
         .find(|w| w.target.kind == name.kind && w.target.name == name.name)
-        .and_then(|w| read_at(&w.current, "/spec/volumeName"))
+        .map_or(Ok(None), |w| read_at(&w.current, "/spec/volumeName"))
 }
 
 /// Refuses deleting an object Helm, Argo CD or Flux manages.
@@ -824,7 +837,12 @@ pub(crate) fn deletion(working: Working) -> Result<PlannedObject, PlanError> {
             &working.target.name,
         ));
     }
-    let meta = working.original.as_ref().map_or_default(meta_of);
+    let meta = working
+        .original
+        .as_ref()
+        .map(meta_of)
+        .transpose()?
+        .unwrap_or_default();
     let uid = meta.uid;
     let resource_version = meta.resource_version.unwrap_or_default();
     let before = working.original.as_ref().map(shown);

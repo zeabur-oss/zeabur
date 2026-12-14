@@ -132,7 +132,7 @@ pub(super) async fn dry_run(
                     if let Some(answer) = written.object
                         && !matches!(object.write, Write::Delete { .. })
                     {
-                        let gone = PlannedObject::gone_versions(read.as_ref(), &answer);
+                        let gone = PlannedObject::gone_versions(read.as_ref(), &answer)?;
                         let unserved = if gone.is_empty() {
                             Vec::new()
                         } else {

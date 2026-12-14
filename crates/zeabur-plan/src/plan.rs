@@ -272,6 +272,32 @@ pub enum ErrorKind {
     Unavailable,
 }
 
+impl From<crate::json::ReadError> for PlanError {
+    /// A field that does not read refuses the plan as `unreadable_object`, naming the field.
+    fn from(read: crate::json::ReadError) -> Self {
+        let field = read
+            .pointer
+            .split('/')
+            .skip(1)
+            .map(|token| token.replace("~1", "/").replace("~0", "~"))
+            .fold(String::new(), |mut field, token| {
+                if token.parse::<usize>().is_ok() {
+                    field.push_str(&format!("[{token}]"));
+                } else {
+                    if !field.is_empty() {
+                        field.push('.');
+                    }
+                    field.push_str(&token);
+                }
+                field
+            });
+        PlanError {
+            field: (!field.is_empty()).then_some(field),
+            ..error(ErrorKind::Invalid, "unreadable_object", read.to_string())
+        }
+    }
+}
+
 pub(crate) fn error(kind: ErrorKind, code: &str, detail: impl Into<String>) -> PlanError {
     PlanError {
         code: code.to_owned(),
@@ -930,10 +956,10 @@ impl<'a> Planner<'a> {
                     ),
                 ));
             }
-            let resource_version = working
-                .original
-                .as_ref()
-                .and_then(|o| meta_of(o).resource_version);
+            let resource_version = match &working.original {
+                Some(original) => meta_of(original)?.resource_version,
+                None => None,
+            };
             if working.deleted {
                 objects.push(crate::delete::deletion(working)?);
                 continue;

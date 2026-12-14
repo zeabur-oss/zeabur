@@ -13,6 +13,7 @@ use zeabur_model::http_route::HttpRoute;
 
 use crate::change::{RouteKind, Target};
 use crate::checks::ResourceRef;
+use crate::json::ReadError;
 use crate::plan::{ErrorKind, PlanError, error, http_route_target, ingress_target};
 
 impl RouteKind {
@@ -55,7 +56,7 @@ impl RouteKind {
     )]
     pub(crate) fn hosts(self, object: &Value) -> Result<Vec<String>, PlanError> {
         match self {
-            Self::Ingress => Ok(ingress_hosts(object)),
+            Self::Ingress => Ok(ingress_hosts(object)?),
             Self::HttpRoute => Ok(read_http_route(object)?.spec.hostnames.unwrap_or_default()),
         }
     }
@@ -71,7 +72,7 @@ impl RouteKind {
     )]
     pub(crate) fn services(self, object: &Value) -> Result<BTreeSet<String>, PlanError> {
         match self {
-            Self::Ingress => Ok(ingress_services(object)),
+            Self::Ingress => Ok(ingress_services(object)?),
             Self::HttpRoute => Ok(read_http_route(object)?
                 .spec
                 .rules
@@ -89,8 +90,8 @@ impl RouteKind {
     clippy::disallowed_types,
     reason = "a plan's working object is a Value edited by JSON Patch"
 )]
-pub(crate) fn read_ingress(object: &Value) -> Ingress {
-    serde_json::from_value(object.clone()).unwrap_or_default()
+pub(crate) fn read_ingress(object: &Value) -> Result<Ingress, ReadError> {
+    crate::json::read(object)
 }
 
 /// The hostnames of Ingress `object`, in order.
@@ -98,13 +99,13 @@ pub(crate) fn read_ingress(object: &Value) -> Ingress {
     clippy::disallowed_types,
     reason = "a plan's working object is a Value edited by JSON Patch"
 )]
-pub(crate) fn ingress_hosts(object: &Value) -> Vec<String> {
-    read_ingress(object)
+pub(crate) fn ingress_hosts(object: &Value) -> Result<Vec<String>, ReadError> {
+    Ok(read_ingress(object)?
         .spec
         .into_iter()
         .flat_map(|s| s.rules.into_iter().flatten())
         .filter_map(|r| r.host)
-        .collect()
+        .collect())
 }
 
 /// The names of the Services Ingress `object` sends to.
@@ -112,14 +113,14 @@ pub(crate) fn ingress_hosts(object: &Value) -> Vec<String> {
     clippy::disallowed_types,
     reason = "a plan's working object is a Value edited by JSON Patch"
 )]
-pub(crate) fn ingress_services(object: &Value) -> BTreeSet<String> {
-    read_ingress(object)
+pub(crate) fn ingress_services(object: &Value) -> Result<BTreeSet<String>, ReadError> {
+    Ok(read_ingress(object)?
         .spec
         .into_iter()
         .flat_map(|s| s.rules.into_iter().flatten())
         .flat_map(|r| r.http.into_iter().flat_map(|h| h.paths))
         .filter_map(|p| p.backend.service.map(|s| s.name))
-        .collect()
+        .collect())
 }
 
 /// `object` as an `HTTPRoute`, through the fields Zeabur reads. The plan's working object is a

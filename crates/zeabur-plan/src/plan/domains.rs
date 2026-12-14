@@ -367,12 +367,12 @@ impl<'a> Planner<'a> {
         hostname: &str,
     ) -> Result<Vec<Value>, PlanError> {
         let current = self.current(index);
-        let annotations = meta_of(&current).annotations;
+        let annotations = meta_of(&current)?.annotations;
         let named = annotations
             .as_ref()
             .and_then(|a| a.get(CLUSTER_ISSUER).or_else(|| a.get(ISSUER)))
             .cloned();
-        let tls = tls_of(&current);
+        let tls = tls_of(&current)?;
         let mut operations = Vec::new();
         let unfit = named
             .as_deref()
@@ -482,7 +482,7 @@ impl<'a> Planner<'a> {
             )
         })?;
         let services = route.kind.services(&object)?;
-        let meta = meta_of(&object);
+        let meta = meta_of(&object)?;
         Ok((object, meta, services))
     }
 

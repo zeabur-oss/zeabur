@@ -38,7 +38,7 @@ use crate::change::{CertificateSource, ObjectName, RouteRef, Target, Warning};
 use crate::checks::ResourceRef;
 use crate::edit::LAST_APPLIED;
 use crate::error_pages::errors_spec;
-use crate::json::{add, meta_of, pointer, remove, replace, test};
+use crate::json::{ReadError, add, meta_of, pointer, remove, replace, test};
 use crate::plan::{ErrorKind, PlanError, Planner, Working, error, ingress_target, to_json};
 use crate::route::read_ingress;
 use crate::route_backend::{Feature, backend, unsupported};
@@ -134,12 +134,12 @@ fn certificates() -> ResourceRef {
     clippy::disallowed_types,
     reason = "a plan's working object is a Value edited by JSON Patch"
 )]
-pub(crate) fn tls_of(object: &Value) -> Vec<IngressTLS> {
-    read_ingress(object)
+pub(crate) fn tls_of(object: &Value) -> Result<Vec<IngressTLS>, ReadError> {
+    Ok(read_ingress(object)?
         .spec
         .unwrap_or_default()
         .tls
-        .unwrap_or_default()
+        .unwrap_or_default())
 }
 
 /// The `tls` entry that lists `hostname`.
@@ -182,12 +182,12 @@ fn with_own_entry(tls: &[IngressTLS], hostname: &str, secret: &str) -> Vec<Ingre
     clippy::disallowed_types,
     reason = "a plan's working object is a Value edited by JSON Patch"
 )]
-fn issuing_others(object: &Value, hostname: &str) -> bool {
-    let annotations = meta_of(object).annotations.unwrap_or_default();
+fn issuing_others(object: &Value, hostname: &str) -> Result<bool, ReadError> {
+    let annotations = meta_of(object)?.annotations.unwrap_or_default();
     let named = [CLUSTER_ISSUER, ISSUER]
         .iter()
         .any(|key| annotations.contains_key(*key));
-    named && rule_hosts(object).iter().any(|h| h != hostname)
+    Ok(named && rule_hosts(object)?.iter().any(|h| h != hostname))
 }
 
 /// Refuses to move `hostname` off Ingress `ingress` while the Ingress asks for a password or limits
@@ -234,8 +234,8 @@ fn moved_ingress(
     name: &str,
     hostname: &str,
     pages: Option<&str>,
-) -> Ingress {
-    let meta = meta_of(from);
+) -> Result<Ingress, ReadError> {
+    let meta = meta_of(from)?;
     let ingress = meta.name.as_deref().unwrap_or_default();
     let made = [
         traefik::reference(namespace, &traefik::error_pages_name(ingress)),
@@ -261,14 +261,14 @@ fn moved_ingress(
             middlewares.join(","),
         );
     }
-    let source = read_ingress(from).spec.unwrap_or_default();
+    let source = read_ingress(from)?.spec.unwrap_or_default();
     let rules: Vec<IngressRule> = source
         .rules
         .into_iter()
         .flatten()
         .filter(|r| r.host.as_deref() == Some(hostname))
         .collect();
-    Ingress {
+    Ok(Ingress {
         metadata: ObjectMeta {
             name: Some(name.to_owned()),
             namespace: Some(namespace.to_owned()),
@@ -282,7 +282,7 @@ fn moved_ingress(
             ..IngressSpec::default()
         }),
         ..Ingress::default()
-    }
+    })
 }
 
 /// The Secret the `tls` entry of `hostname` names.
@@ -290,15 +290,15 @@ fn moved_ingress(
     clippy::disallowed_types,
     reason = "a plan's working object is a Value edited by JSON Patch"
 )]
-fn listed_secret(object: &Value, hostname: &str) -> Option<String> {
-    listed(&tls_of(object), hostname).and_then(|t| t.secret_name.clone())
+fn listed_secret(object: &Value, hostname: &str) -> Result<Option<String>, ReadError> {
+    Ok(listed(&tls_of(object)?, hostname).and_then(|t| t.secret_name.clone()))
 }
 
 #[expect(
     clippy::disallowed_types,
     reason = "a plan's working object is a Value edited by JSON Patch"
 )]
-fn rule_hosts(object: &Value) -> Vec<String> {
+fn rule_hosts(object: &Value) -> Result<Vec<String>, ReadError> {
     crate::route::ingress_hosts(object)
 }
 
@@ -383,7 +383,7 @@ impl Planner<'_> {
         }
         let (object, meta, services) = self.route(route)?;
         Self::refuse_managed(&meta, "Ingress", &route.name)?;
-        if !rule_hosts(&object).contains(&hostname) {
+        if !rule_hosts(&object)?.contains(&hostname) {
             return Err(error(
                 ErrorKind::NotFound,
                 "unknown_host",
@@ -398,7 +398,7 @@ impl Planner<'_> {
                 self.check_chosen_issuer(name, &hostname)?;
                 self.use_issuer(index, &route.name, &hostname, name)
             }
-            CertificateSource::Own { .. } if issuing_others(&self.current(index), &hostname) => {
+            CertificateSource::Own { .. } if issuing_others(&self.current(index), &hostname)? => {
                 self.move_to_own(route, index, &hostname)
             }
             CertificateSource::Own { .. } => self.use_own(index, &route.name, &hostname),
@@ -414,11 +414,11 @@ impl Planner<'_> {
         hostname: &str,
     ) -> Result<(), PlanError> {
         let current = self.current(index);
-        let meta = meta_of(&current);
+        let meta = meta_of(&current)?;
         let ingress = route.name.as_str();
         let in_maintenance = self.maintenance_ingress(ingress, hostname).is_some();
         refuse_move(&meta, ingress, hostname, in_maintenance)?;
-        let services = read_ingress(&current)
+        let services = read_ingress(&current)?
             .spec
             .unwrap_or_default()
             .rules
@@ -437,11 +437,11 @@ impl Planner<'_> {
             self.created_middleware(pages, None, spec)?;
         }
         let namespace = self.input.snapshot.namespace.clone();
-        let body = moved_ingress(&current, &namespace, &name, hostname, pages.as_deref());
-        let issued = listed_secret(&current, hostname);
+        let body = moved_ingress(&current, &namespace, &name, hostname, pages.as_deref())?;
+        let issued = listed_secret(&current, hostname)?;
         self.remove_domain(route, hostname)?;
         if let Some(issued) = issued {
-            self.delete_issued(&issued, ingress);
+            self.delete_issued(&issued, ingress)?;
         }
         self.created(ingress_target(&name), &body)?;
         self.warnings.push(Warning::DomainMoved {
@@ -462,8 +462,8 @@ impl Planner<'_> {
         issuer: &str,
     ) -> Result<(), PlanError> {
         let current = self.current(index);
-        let annotations = meta_of(&current).annotations;
-        let tls = tls_of(&current);
+        let annotations = meta_of(&current)?.annotations;
+        let tls = tls_of(&current)?;
         let own = own_secret_name(ingress, hostname);
         let mut operations = Self::annotate(annotations.as_ref(), Some(issuer));
         let entry = listed(&tls, hostname);
@@ -507,11 +507,11 @@ impl Planner<'_> {
     ) -> Result<(), PlanError> {
         let checked = self.checked(hostname)?;
         let current = self.current(index);
-        let annotations = meta_of(&current).annotations;
+        let annotations = meta_of(&current)?.annotations;
         let named = annotations
             .as_ref()
             .is_some_and(|a| a.contains_key(CLUSTER_ISSUER) || a.contains_key(ISSUER));
-        let others: Vec<String> = rule_hosts(&current)
+        let others: Vec<String> = rule_hosts(&current)?
             .into_iter()
             .filter(|h| h != hostname)
             .collect();
@@ -526,7 +526,7 @@ impl Planner<'_> {
                 ),
             ));
         }
-        let tls = tls_of(&current);
+        let tls = tls_of(&current)?;
         let secret = own_secret_name(ingress, hostname);
         let previous = listed(&tls, hostname).and_then(|t| t.secret_name.clone());
         let mut operations = Self::annotate(annotations.as_ref(), None);
@@ -537,10 +537,10 @@ impl Planner<'_> {
             )?);
         }
         self.patch(index, operations)?;
-        let owner = owner_of(&meta_of(&current));
+        let owner = owner_of(&meta_of(&current)?);
         self.own_secret(&secret, owner.as_ref(), &checked)?;
         if let Some(previous) = previous.filter(|p| named && *p != secret) {
-            self.delete_issued(&previous, ingress);
+            self.delete_issued(&previous, ingress)?;
         }
         self.warnings.push(Warning::OwnCertificate {
             hostname: hostname.to_owned(),
@@ -649,19 +649,24 @@ impl Planner<'_> {
     /// it was read and the Ingress owns it.
     /// Deletes ingress-shim's Certificate for `secret`. The generic delete refuses it, as the
     /// Ingress owns it; the Ingress no longer names an issuer, so nothing makes it again.
-    fn delete_issued(&mut self, secret: &str, ingress: &str) {
+    fn delete_issued(&mut self, secret: &str, ingress: &str) -> Result<(), ReadError> {
         let resource = certificates();
-        let issued = self.input.reads.objects.iter().find(|f| {
-            f.resource == resource
+        let mut issued = None;
+        for f in self.input.reads.objects {
+            if f.resource == resource
                 && f.name == secret
-                && meta_of(&f.object)
+                && meta_of(&f.object)?
                     .owner_references
                     .iter()
                     .flatten()
                     .any(|o| o.kind == "Ingress" && o.name == ingress)
-        });
+            {
+                issued = Some(f);
+                break;
+            }
+        }
         let Some(issued) = issued else {
-            return;
+            return Ok(());
         };
         let target = Target {
             api_version: resource.api_version(),
@@ -677,5 +682,6 @@ impl Planner<'_> {
             deleted: true,
             foreground: false,
         });
+        Ok(())
     }
 }

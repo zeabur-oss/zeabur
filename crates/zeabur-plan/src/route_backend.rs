@@ -18,7 +18,7 @@ use zeabur_model::GATEWAY_GROUP;
 use crate::access::redirect_rule;
 use crate::change::{CertificateSource, GatewayParent, RouteKind};
 use crate::error_pages::shows_maintenance;
-use crate::json::{add, meta_of, remove, replace, test};
+use crate::json::{ReadError, add, meta_of, remove, replace, test};
 use crate::plan::{
     ErrorKind, PlanError, Planner, error, http_route_target, ingress_target, to_json,
 };
@@ -221,8 +221,8 @@ impl RouteBackend for TraefikIngress {
         object: Value,
         host: &NewHost<'_>,
     ) -> Result<(), PlanError> {
-        Planner::refuse_managed(&meta_of(&object), "Ingress", name)?;
-        let backend = read_ingress(&object)
+        Planner::refuse_managed(&meta_of(&object)?, "Ingress", name)?;
+        let backend = read_ingress(&object)?
             .spec
             .into_iter()
             .flat_map(|s| s.rules.into_iter().flatten())
@@ -308,7 +308,7 @@ impl RouteBackend for TraefikIngress {
         from: &str,
         to: &str,
     ) -> Result<(Vec<Value>, bool), PlanError> {
-        let rules = read_ingress(object).spec.into_iter();
+        let rules = read_ingress(object)?.spec.into_iter();
         let mut operations: Vec<Value> = rules
             .flat_map(|s| s.rules.into_iter().flatten())
             .enumerate()
@@ -318,7 +318,7 @@ impl RouteBackend for TraefikIngress {
                 [test(&path, json!(from)), replace(&path, json!(to))]
             })
             .collect();
-        let tls = tls_hosts(object, from);
+        let tls = tls_hosts(object, from)?;
         let tls_changed = !tls.is_empty();
         operations.extend(
             tls.into_iter()
@@ -332,7 +332,7 @@ impl RouteBackend for TraefikIngress {
         reason = "a plan's working object is a Value edited by JSON Patch"
     )]
     fn remove_host(&self, object: &Value, hostname: &str) -> Result<Vec<Value>, PlanError> {
-        let rules = read_ingress(object)
+        let rules = read_ingress(object)?
             .spec
             .unwrap_or_default()
             .rules
@@ -353,7 +353,7 @@ impl RouteBackend for TraefikIngress {
             return Ok(operations);
         }
         operations.extend(
-            tls_hosts(object, hostname)
+            tls_hosts(object, hostname)?
                 .into_iter()
                 .rev()
                 .map(|(at, h, alone)| {
@@ -373,7 +373,7 @@ impl RouteBackend for TraefikIngress {
         reason = "a plan's working object is a Value edited by JSON Patch"
     )]
     fn is_last_host(&self, object: &Value, hostname: &str) -> Result<bool, PlanError> {
-        let spec = read_ingress(object).spec.unwrap_or_default();
+        let spec = read_ingress(object)?.spec.unwrap_or_default();
         let rules = spec.rules.unwrap_or_default();
         Ok(!rules.is_empty()
             && rules.iter().all(|r| r.host.as_deref() == Some(hostname))
@@ -458,7 +458,7 @@ impl RouteBackend for GatewayApi {
         object: Value,
         host: &NewHost<'_>,
     ) -> Result<(), PlanError> {
-        Planner::refuse_managed(&meta_of(&object), "HTTPRoute", name)?;
+        Planner::refuse_managed(&meta_of(&object)?, "HTTPRoute", name)?;
         if read_http_route(&object)?
             .spec
             .hostnames
@@ -633,9 +633,10 @@ impl RouteBackend for GatewayApi {
     clippy::disallowed_types,
     reason = "a plan's working object is a Value edited by JSON Patch"
 )]
-fn tls_hosts(object: &Value, hostname: &str) -> Vec<(usize, usize, bool)> {
-    let tls = read_ingress(object).spec.unwrap_or_default().tls;
-    tls.iter()
+fn tls_hosts(object: &Value, hostname: &str) -> Result<Vec<(usize, usize, bool)>, ReadError> {
+    let tls = read_ingress(object)?.spec.unwrap_or_default().tls;
+    Ok(tls
+        .iter()
         .flatten()
         .enumerate()
         .filter_map(|(at, tls)| {
@@ -645,5 +646,5 @@ fn tls_hosts(object: &Value, hostname: &str) -> Vec<(usize, usize, bool)> {
                 .position(|v| v == hostname)
                 .map(|h| (at, h, hosts.len() == 1))
         })
-        .collect()
+        .collect())
 }

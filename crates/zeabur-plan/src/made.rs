@@ -9,6 +9,7 @@
 //! - **Not listed.** The resources that could not be listed are named in a warning, with the label
 //!   that finds what they hold.
 
+use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 #[expect(
     clippy::disallowed_types,
     reason = "a plan's working object is a Value edited by JSON Patch"
@@ -17,7 +18,7 @@ use serde_json::Value;
 
 use crate::change::{KeptReason, ObjectName, Warning};
 use crate::checks::ResourceRef;
-use crate::json::meta_of;
+use crate::json::{ReadError, meta_of};
 use crate::plan::Fetched;
 
 /// The label Zeabur puts on what it creates for a database.
@@ -43,15 +44,12 @@ pub(crate) struct Made {
     pub warnings: Vec<Warning>,
 }
 
-/// The database `object` was made for: its [`DATABASE_LABEL`].
-#[expect(
-    clippy::disallowed_types,
-    reason = "a plan's working object is a Value edited by JSON Patch"
-)]
-fn database_of(object: &Value) -> Option<String> {
-    meta_of(object)
-        .labels
-        .and_then(|l| l.get(DATABASE_LABEL).cloned())
+/// The database an object was made for: its [`DATABASE_LABEL`].
+fn database_of(meta: &ObjectMeta) -> Option<&str> {
+    meta.labels
+        .as_ref()?
+        .get(DATABASE_LABEL)
+        .map(String::as_str)
 }
 
 #[expect(
@@ -66,13 +64,9 @@ fn kind_of(object: &Value) -> &str {
         .unwrap_or_default()
 }
 
-#[expect(
-    clippy::disallowed_types,
-    reason = "a plan's working object is a Value edited by JSON Patch"
-)]
-fn owned(object: &Value) -> bool {
-    meta_of(object)
-        .owner_references
+fn owned(meta: &ObjectMeta) -> bool {
+    meta.owner_references
+        .as_ref()
         .is_some_and(|owners| !owners.is_empty())
 }
 
@@ -92,8 +86,21 @@ fn mentions(value: &Value, name: &str) -> bool {
 }
 
 /// What deleting root `name`, a `resource`, also deletes from `reads`.
-pub(crate) fn made(reads: &MadeReads, resource: &ResourceRef, name: &str) -> Made {
+///
+/// # Errors
+///
+/// When the `metadata` of an object read does not read.
+pub(crate) fn made(
+    reads: &MadeReads,
+    resource: &ResourceRef,
+    name: &str,
+) -> Result<Made, ReadError> {
     let mut out = Made::default();
+    let objects: Vec<(&Fetched, ObjectMeta)> = reads
+        .objects
+        .iter()
+        .map(|o| Ok((o, meta_of(&o.object)?)))
+        .collect::<Result<_, ReadError>>()?;
     let user = |secret: &str| -> Option<String> {
         let named_by_other = reads
             .databases
@@ -102,16 +109,15 @@ pub(crate) fn made(reads: &MadeReads, resource: &ResourceRef, name: &str) -> Mad
             .find(|d| mentions(&d.object, secret))
             .map(|d| d.name.clone());
         named_by_other.or_else(|| {
-            reads.objects.iter().find_map(|o| {
-                database_of(&o.object).filter(|d| d != name && mentions(&o.object, secret))
+            objects.iter().find_map(|(o, meta)| {
+                database_of(meta)
+                    .filter(|d| *d != name && mentions(&o.object, secret))
+                    .map(str::to_owned)
             })
         })
     };
-    for object in &reads.objects {
-        if database_of(&object.object).as_deref() != Some(name)
-            || owned(&object.object)
-            || object.resource == *resource
-        {
+    for (object, meta) in &objects {
+        if database_of(meta) != Some(name) || owned(meta) || object.resource == *resource {
             continue;
         }
         let is_secret = object.resource.group.is_empty() && object.resource.resource == "secrets";
@@ -146,5 +152,5 @@ pub(crate) fn made(reads: &MadeReads, resource: &ResourceRef, name: &str) -> Mad
                 .collect(),
         });
     }
-    out
+    Ok(out)
 }

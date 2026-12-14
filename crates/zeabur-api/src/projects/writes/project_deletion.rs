@@ -122,15 +122,15 @@ pub(super) async fn compute(
     )
     .map_err(plan_problem)?;
     let mut wanted = vec![Denied::new("delete", "", "namespaces", None, Some(project))];
-    wanted.extend(deletion.databases.iter().map(|d| {
-        Denied::new(
+    for database in &deletion.databases {
+        wanted.push(Denied::new(
             "delete",
-            &d.resource.group,
-            &d.resource.resource,
+            &database.resource.group,
+            &database.resource.resource,
             Some(project),
-            meta_of(&d.object).name.as_deref(),
-        )
-    }));
+            meta_of(&database.object)?.name.as_deref(),
+        ));
+    }
     let mut missing = terminal::denied(cluster, wanted).await;
     missing.extend(unreadable);
     if !missing.is_empty() {
@@ -473,7 +473,7 @@ async fn volume_reclaim(
     {
         match cluster.get_object(&resource, None, &volume).await {
             Ok(Some(found)) => {
-                if let Some(policy) = read_at::<PersistentVolumeSpec>(&found.data, "/spec")
+                if let Some(policy) = read_at::<PersistentVolumeSpec>(&found.data, "/spec")?
                     .and_then(|spec| spec.persistent_volume_reclaim_policy)
                 {
                     out.insert(volume, policy);
@@ -558,26 +558,33 @@ async fn refuse_unreviewed(
     project: &str,
     writes: &[ReviewedWrite],
 ) -> Result<(), ApiError> {
-    let reviewed = |database: &ProjectObject| {
-        let name = meta_of(&database.object).name.unwrap_or_default();
-        writes.iter().any(|w| {
+    let reviewed = |database: &ProjectObject| -> Result<bool, ApiError> {
+        let name = meta_of(&database.object)?.name.unwrap_or_default();
+        Ok(writes.iter().any(|w| {
             let group = w.target.api_version.rsplit_once('/').map_or("", |(g, _)| g);
             group == database.resource.group
                 && w.target.plural == database.resource.resource
                 && w.target.name == name
-        })
+        }))
     };
     let mut unreadable = Vec::new();
     let databases = databases(cluster, project, &mut unreadable).await?;
-    let Some(database) = databases.iter().find(|d| !reviewed(d)) else {
+    let mut unreviewed = None;
+    for database in &databases {
+        if !reviewed(database)? {
+            unreviewed = Some(database);
+            break;
+        }
+    }
+    let Some(database) = unreviewed else {
         return Ok(());
     };
     Err(ApiError::from(Problem::new(
         Kind::Changed,
         format!(
             "{} {} was made in project {project} after the plan, so the review does not show its loss. Plan the deletion again.",
-            read_at::<String>(&database.object, "/kind").unwrap_or_default(),
-            meta_of(&database.object).name.unwrap_or_default()
+            read_at::<String>(&database.object, "/kind")?.unwrap_or_default(),
+            meta_of(&database.object)?.name.unwrap_or_default()
         ),
     )))
 }
