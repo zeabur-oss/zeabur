@@ -12,7 +12,7 @@
     # Cargo.toml, for the tests that read its conformance cases and the chart corpus. Zeabur reads
     # the catalog only from its API.
     catalog = {
-      url = "github:zeabur-oss/catalog/v0.7.11";
+      url = "github:zeabur-oss/catalog/v0.7.14";
       inputs.nixpkgs.follows = "nixpkgs";
       inputs.oss.follows = "oss";
     };
