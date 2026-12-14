@@ -2966,6 +2966,8 @@ export const zhCN: Messages = {
     `卷 ${volume} 在 Compose 中由多个服务共用，导入后每个服务各有一个。`,
   "add.composeFinding.renamed": (from, to) =>
     `${from} 改名为 ${to}，因为名称只能使用小写字母、数字和连字符。用 ${from} 连接的服务需要改用新名称。`,
+  "add.composeFinding.unreadable": (field) =>
+    `跳过 ${field}：Zeabur 读不懂它的值，无法判断服务要什么权限。`,
   "add.gitTitle": "从 Git 部署",
   "add.gitBody": (project) => `构建 Git 仓库，在 ${project} 运行。创建前会先让你确认要新建的对象。`,
   "add.field.repository": "仓库",

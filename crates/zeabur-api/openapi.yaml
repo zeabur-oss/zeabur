@@ -13475,6 +13475,21 @@ components:
             type: string
             enum:
             - renamed
+      - type: object
+        description: |-
+          A field that needs rights on the node and whose value does not read, so Zeabur cannot
+          tell what it asks for; it is left out.
+        required:
+        - field
+        - type
+        properties:
+          field:
+            type: string
+            description: The field, such as `privileged`.
+          type:
+            type: string
+            enum:
+            - unreadable
       description: A field of a service that is left out, or a difference to know of.
     Fix:
       type: object

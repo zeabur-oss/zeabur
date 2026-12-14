@@ -5491,6 +5491,11 @@ export type Finding =
   | {
       type: "renamed"
     }
+  | {
+      /** The field, such as `privileged`. */
+      field: string
+      type: "unreadable"
+    }
 
 /**
  * What a variable that points at a database holds.

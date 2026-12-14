@@ -638,6 +638,7 @@ const FINDING: {
   udpPort: (t, f) => t("add.composeFinding.udpPort", String(f.port)),
   sharedVolume: (t, f) => t("add.composeFinding.sharedVolume", f.volume),
   renamed: (t, _, s) => t("add.composeFinding.renamed", s.composeName, s.name),
+  unreadable: (t, f) => t("add.composeFinding.unreadable", f.field),
 }
 
 const findingText = (t: Translate, finding: Finding, service: ComposeService) =>
