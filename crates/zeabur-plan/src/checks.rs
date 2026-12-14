@@ -427,8 +427,8 @@ pub fn resource_allowed(resource: &ResourceRef) -> Allowed {
 ///
 /// # Errors
 ///
-/// `missing_api_version_or_kind`, `api_version_mismatch`, `kind_mismatch`, `name_mismatch`,
-/// `namespace_mismatch`.
+/// `missing_api_version_or_kind`, `api_version_mismatch`, `kind_mismatch`,
+/// `unreadable_metadata`, `name_mismatch`, `namespace_mismatch`.
 #[expect(
     clippy::disallowed_methods,
     clippy::disallowed_types,
@@ -453,7 +453,9 @@ pub fn reconcile_identity(
     if !body_kind.eq_ignore_ascii_case(kind) {
         return Err(refusal("kind_mismatch"));
     }
-    let meta = meta_of(body);
+    let Ok(meta) = meta_of(body) else {
+        return Err(refusal("unreadable_metadata"));
+    };
     if meta.name.as_deref() != Some(name) {
         return Err(refusal("name_mismatch"));
     }

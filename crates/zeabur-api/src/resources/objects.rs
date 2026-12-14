@@ -48,8 +48,8 @@ use utoipa::ToSchema;
 use zeabur_core::problem::{Denied, Kind, Problem, Status};
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
-use zeabur_kube::{Cluster, ClusterError, ResourceRef, ServedResource};
-use zeabur_model::readiness::{self, GenericStatus, Readiness};
+use zeabur_kube::{Cluster, ClusterError, DynamicObject, ResourceRef, ServedResource};
+use zeabur_model::readiness::{self, Readiness};
 use zeabur_model::{AccessReview, ObjectReference, Provenance};
 
 use crate::error::{ApiError, Problems, get_read, read_problem};
@@ -200,8 +200,8 @@ pub struct ObjectDocument {
     /// The object as YAML, without the server's bookkeeping; a Secret with its `data` as the
     /// cluster stores it (base64).
     pub yaml: String,
-    /// The object's `status` as the cluster reports it; absent when it has none, and never for a
-    /// Secret.
+    /// The object's `status` as the cluster reports it; absent when it has none or it is empty,
+    /// and never for a Secret.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(value_type = Option<Object>)]
     pub status: Option<RawStatus>,
@@ -223,6 +223,46 @@ pub struct ObjectDocument {
     pub can_edit: AccessReview,
     /// Whether you may delete it: one `SelfSubjectAccessReview` of a `delete` on it.
     pub can_delete: AccessReview,
+    /// What of the object does not read: a `status` that does not read as conditions, which
+    /// leaves `readiness` absent.
+    pub errors: Vec<Status>,
+}
+
+/// The kstatus readiness of an object by the generic rule ([`readiness::generic`]) and the type
+/// of the condition that fails it, if one does; or, when its `status` does not read as
+/// conditions, an error that names it.
+#[expect(
+    clippy::disallowed_types,
+    reason = "an object of any kind, read by the kstatus generic rule"
+)]
+fn explain(
+    object: &DynamicObject,
+    reference: &ResourceRef,
+) -> (Option<Readiness>, Option<String>, Vec<Status>) {
+    match zeabur_modules::generic_status(object) {
+        Ok(status) => {
+            let explained = readiness::generic(&object.metadata, &status);
+            let failed = (explained.readiness.status == readiness::Status::Failed)
+                .then_some(explained.cause)
+                .flatten();
+            (
+                Some(explained.readiness),
+                failed.map(|c| c.condition.to_owned()),
+                Vec::new(),
+            )
+        }
+        Err(unread) => (
+            None,
+            None,
+            vec![Status::invalid_field(
+                &reference.api_version(),
+                &reference.kind,
+                object.metadata.name.as_deref().unwrap_or_default(),
+                "",
+                &unread.error,
+            )],
+        ),
+    }
 }
 
 const fn segment(group: &str) -> &str {
@@ -522,27 +562,21 @@ pub(crate) async fn get(
     } else {
         value
             .get("status")
-            .filter(|s| s.as_object().is_some_and(|m| !m.is_empty()))
+            .filter(|s| !s.is_null() && s.as_object().is_none_or(|m| !m.is_empty()))
             .cloned()
     };
-    let explained = status
-        .as_ref()
-        .and_then(|s| serde_json::from_value::<GenericStatus>(s.clone()).ok())
-        .map(|s| {
-            let explained = readiness::generic(&object.metadata, &s);
-            let failed = (explained.readiness.status == readiness::Status::Failed)
-                .then_some(explained.cause)
-                .flatten();
-            (explained.readiness, failed.map(|c| c.condition.to_owned()))
-        });
-    let (readiness, failed_condition) = explained.unzip();
+    let (readiness, failed_condition, errors) = if status.is_some() {
+        explain(&object, &reference)
+    } else {
+        (None, None, Vec::new())
+    };
     Ok(Json(ObjectDocument {
         id: object_id(&project, &reference, &name),
         resource: reference.resource.clone(),
         yaml,
         status,
         readiness,
-        failed_condition: failed_condition.flatten(),
+        failed_condition,
         secret_data,
         origin: ObjectReference::complete(
             &reference.api_version(),
@@ -553,6 +587,7 @@ pub(crate) async fn get(
         provenance,
         can_edit,
         can_delete,
+        errors,
     }))
 }
 

@@ -1634,9 +1634,18 @@ pub struct PlannedObject {
 impl PlannedObject {
     /// The `apiVersion`s of the `managedFields` entries of `read` that are gone from `answer`
     /// ([`crate::fields::gone_versions`]): ask discovery which of them it still serves.
-    #[must_use]
-    pub fn gone_versions(read: Option<&RawObject>, answer: &RawObject) -> Vec<String> {
-        crate::fields::gone_versions(&managed_fields(read), &managed_fields(Some(answer)))
+    ///
+    /// # Errors
+    ///
+    /// When the `metadata` of either does not read.
+    pub fn gone_versions(
+        read: Option<&RawObject>,
+        answer: &RawObject,
+    ) -> Result<Vec<String>, crate::json::ReadError> {
+        Ok(crate::fields::gone_versions(
+            &managed_fields(read)?,
+            &managed_fields(Some(answer))?,
+        ))
     }
 
     /// Takes the object before and after the write from kube-apiserver: `read` is the object as
@@ -1651,7 +1660,8 @@ impl PlannedObject {
     ///
     /// # Errors
     ///
-    /// `field_managed_by_tool` when the write takes a field from a tool that reapplies it.
+    /// `field_managed_by_tool` when the write takes a field from a tool that reapplies it, and
+    /// `unreadable_object` when the `metadata` of either does not read.
     #[expect(
         clippy::disallowed_methods,
         clippy::disallowed_types,
@@ -1664,8 +1674,8 @@ impl PlannedObject {
         unserved: &[String],
     ) -> Result<(), crate::PlanError> {
         let owners = crate::fields::taken(
-            &managed_fields(read),
-            &managed_fields(Some(&answer)),
+            &managed_fields(read)?,
+            &managed_fields(Some(&answer))?,
             unserved,
         );
         for owner in &owners {
@@ -2332,9 +2342,13 @@ pub enum HttpOnlyReason {
 /// The `managedFields` of `object`; none for `None`.
 fn managed_fields(
     object: Option<&RawObject>,
-) -> Vec<k8s_openapi::apimachinery::pkg::apis::meta::v1::ManagedFieldsEntry> {
-    object
+) -> Result<
+    Vec<k8s_openapi::apimachinery::pkg::apis::meta::v1::ManagedFieldsEntry>,
+    crate::json::ReadError,
+> {
+    Ok(object
         .map(crate::json::meta_of)
+        .transpose()?
         .and_then(|m| m.managed_fields)
-        .unwrap_or_default()
+        .unwrap_or_default())
 }

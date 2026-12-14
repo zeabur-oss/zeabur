@@ -191,6 +191,12 @@ pub struct ApplyResponse {
     pub applied: Vec<Applied>,
 }
 
+impl From<zeabur_plan::json::ReadError> for ApiError {
+    fn from(error: zeabur_plan::json::ReadError) -> Self {
+        plan_problem(error.into())
+    }
+}
+
 pub(crate) fn plan_problem(error: PlanError) -> ApiError {
     let kind = match error.kind {
         _ if error.managed_by.is_some() => Kind::Managed,

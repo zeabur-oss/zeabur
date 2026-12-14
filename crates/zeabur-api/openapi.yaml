@@ -17061,6 +17061,7 @@ components:
       - provenance
       - canEdit
       - canDelete
+      - errors
       properties:
         canDelete:
           $ref: "#/components/schemas/AccessReview"
@@ -17068,6 +17069,13 @@ components:
         canEdit:
           $ref: "#/components/schemas/AccessReview"
           description: "Whether you may change it: one `SelfSubjectAccessReview` of a `patch` on it."
+        errors:
+          type: array
+          items:
+            $ref: "#/components/schemas/Status"
+          description: |-
+            What of the object does not read: a `status` that does not read as conditions, which
+            leaves `readiness` absent.
         failedCondition:
           type:
           - string
@@ -17110,8 +17118,8 @@ components:
           - object
           - "null"
           description: |-
-            The object's `status` as the cluster reports it; absent when it has none, and never for a
-            Secret.
+            The object's `status` as the cluster reports it; absent when it has none or it is empty,
+            and never for a Secret.
         yaml:
           type: string
           description: |-

@@ -1395,6 +1395,32 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_status_that_does_not_read_is_an_error_not_no_readiness() {
+        let cluster = cluster();
+        cluster.update(|s| {
+            s.served.push(ServedResource::readable(
+                "k8up.io", "v1", "prunes", "Prune", true,
+            ));
+            s.dynamic.push(
+                serde_json::from_value(json!({
+                    "apiVersion": "k8up.io/v1", "kind": "Prune",
+                    "metadata": {"name": "weekly", "namespace": "shop"},
+                    "status": {"conditions": "Completed"}
+                }))
+                .unwrap(),
+            );
+        });
+        let object = get(
+            &cluster,
+            "/api/v1/projects/shop/objects/k8up.io/v1/prunes/weekly",
+        )
+        .await;
+        assert_eq!(object["readiness"], Value::Null);
+        assert_eq!(object["errors"][0]["code"], 422);
+        assert_eq!(object["errors"][0]["details"]["name"], "weekly");
+    }
+
+    #[tokio::test]
     async fn an_object_opens_by_its_kind_as_by_its_plural() {
         let cluster = cluster_with_a_certificate();
         let by_plural = get(

@@ -175,7 +175,7 @@ pub(super) async fn reclaim_policies(
             .iter()
             .find(|f| &f.resource == resource && f.name == name)
         {
-            claims.extend(zeabur_plan::data_claims(resource, &found.object, snapshot));
+            claims.extend(zeabur_plan::data_claims(resource, &found.object, snapshot)?);
         }
     }
     let mut out = BTreeMap::new();
@@ -189,7 +189,7 @@ pub(super) async fn reclaim_policies(
         };
         match cluster.get_object(&volumes, None, &volume).await {
             Ok(Some(found)) => {
-                if let Some(policy) = read_at::<PersistentVolumeSpec>(&found.data, "/spec")
+                if let Some(policy) = read_at::<PersistentVolumeSpec>(&found.data, "/spec")?
                     .and_then(|spec| spec.persistent_volume_reclaim_policy)
                 {
                     out.insert(volume, policy);

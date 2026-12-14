@@ -29,11 +29,14 @@ pub(super) async fn made_reads(
     let mut reads = MadeReads::default();
     for read in &MADE {
         if let Some(objects) = listed(cluster, project, read, &mut reads.unlisted).await? {
-            reads.objects.extend(objects.into_iter().filter(|f| {
-                meta_of(&f.object)
+            for object in objects {
+                if meta_of(&object.object)?
                     .labels
                     .is_some_and(|labels| labels.contains_key(DATABASE_LABEL))
-            }));
+                {
+                    reads.objects.push(object);
+                }
+            }
         }
     }
     for provider in &PROVIDERS {

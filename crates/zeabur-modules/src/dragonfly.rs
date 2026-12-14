@@ -117,7 +117,7 @@ pub fn database(namespace: &str, store: &DynamicObject) -> Result<Database, NotR
         resource: STORES.resource.to_owned(),
         state,
         readiness: None,
-        conditions: crate::conditions(store),
+        conditions: crate::conditions(store)?,
         phase: phase.and_then(wire_name),
         message: None,
         members,

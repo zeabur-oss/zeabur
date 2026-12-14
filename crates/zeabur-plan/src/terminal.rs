@@ -79,7 +79,7 @@ pub use zeabur_model::kernel::names::{
 };
 
 use crate::change::{Plan, PlannedObject, Target, Warning, Write};
-use crate::json::{meta_of, value_of};
+use crate::json::value_of;
 use crate::plan::{ErrorKind, PlanError, error, shown, yaml};
 use crate::rules::diff;
 
@@ -587,7 +587,7 @@ pub fn tools_pod_body(request: &ToolsPod<'_>) -> Value {
 )]
 pub fn tools_pod_body_with(request: &ToolsPod<'_>, conventions: &Conventions) -> Value {
     let key = person_key(request.person);
-    let generate_name = format!("{}{key}-", conventions.tools_prefix);
+    let generate_name = tools_pod_prefix(request, conventions);
     let home = TOOLS_HOME;
     let mut annotations = BTreeMap::from([(
         conventions.tools_person_annotation.to_string(),
@@ -745,6 +745,15 @@ fn drop_all() -> Capabilities {
     }
 }
 
+/// The `generateName` of the tools pod `request` describes.
+fn tools_pod_prefix(request: &ToolsPod<'_>, conventions: &Conventions) -> String {
+    format!(
+        "{}{}-",
+        conventions.tools_prefix,
+        person_key(request.person)
+    )
+}
+
 /// The plan that creates the tools pod `request` describes.
 #[must_use]
 pub fn tools_pod(request: &ToolsPod<'_>) -> Plan {
@@ -756,7 +765,7 @@ pub fn tools_pod(request: &ToolsPod<'_>) -> Plan {
 pub fn tools_pod_with(request: &ToolsPod<'_>, conventions: &Conventions) -> Plan {
     let body = tools_pod_body_with(request, conventions);
     // kube-apiserver adds the suffix that makes the name, so the plan names the prefix.
-    let name = meta_of(&body).generate_name.unwrap_or_default();
+    let name = tools_pod_prefix(request, conventions);
     let after = shown(&body);
     Plan {
         objects: vec![PlannedObject {

@@ -42,7 +42,7 @@ impl Planner<'_> {
             generate,
         } = copy;
         whole_secret(object)?;
-        let name = meta_of(object).name.unwrap_or_default();
+        let name = meta_of(object)?.name.unwrap_or_default();
         let name = name.as_str();
         let keys = [access_key_id.as_str(), secret_access_key.as_str()];
         let mut given = object.clone();
@@ -141,15 +141,19 @@ impl Planner<'_> {
 
     /// Drops the marks of a copy at `index` when `edited` sets or removes a copied key: those
     /// keys are the person's own from now on, so a later rotation leaves them.
+    ///
+    /// # Errors
+    ///
+    /// When its `metadata` does not read.
     pub(crate) fn detach_s3_keys<'k>(
         &mut self,
         index: usize,
         mut edited: impl Iterator<Item = &'k String>,
-    ) {
+    ) -> Result<(), PlanError> {
         let Some(working) = self.objects.get(index) else {
-            return;
+            return Ok(());
         };
-        let meta = meta_of(&working.current);
+        let meta = meta_of(&working.current)?;
         let copied = meta
             .annotations
             .as_ref()
@@ -160,11 +164,12 @@ impl Planner<'_> {
             .collect::<Vec<_>>();
         let marked = meta.labels.as_ref().is_some_and(|l| l.contains_key(LABEL));
         if !marked || !edited.any(|key| copied.contains(key)) {
-            return;
+            return Ok(());
         }
         let keys = self.keys.entry(index).or_default();
         keys.unmark(&["metadata", "labels", LABEL]);
         keys.unmark(&["metadata", "annotations", KEYS]);
+        Ok(())
     }
 }
 

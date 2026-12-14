@@ -377,7 +377,7 @@ impl Planner<'_> {
     reason = "a plan's working object is a Value edited by JSON Patch"
 )]
 fn check_database_label(object: &Value) -> Result<(), PlanError> {
-    let label = meta_of(object)
+    let label = meta_of(object)?
         .labels
         .and_then(|l| l.get("zeabur.com/database").cloned());
     let Some(database) = label

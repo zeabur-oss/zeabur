@@ -26,6 +26,7 @@ use utoipa::ToSchema;
 use zeabur_kube::k8s_openapi::api::networking::v1::NetworkPolicy;
 use zeabur_model::WorkloadRef;
 use zeabur_plan::Change;
+use zeabur_plan::json::{read, read_at};
 
 /// How much a change can hurt.
 #[derive(
@@ -235,20 +236,22 @@ fn weigh_one(change: &Change, ready: &ReadyPods) -> Weight {
 
 /// Whether `object` is a NetworkPolicy that shuts its pods off: it limits what they send
 /// (`Egress`), or it covers ingress and lets nothing in. A policy that only admits more is not:
-/// Kubernetes adds the rules of every policy that selects a pod [k8s-network-policies].
+/// Kubernetes adds the rules of every policy that selects a pod [k8s-network-policies]. An object
+/// whose kind, or whose NetworkPolicy, does not read may shut pods off, so it counts.
 ///
 /// [k8s-network-policies]: https://kubernetes.io/docs/concepts/services-networking/network-policies/
 #[expect(
-    clippy::disallowed_methods,
     clippy::disallowed_types,
     reason = "a plan write carries the raw object of any kind"
 )]
 fn isolates(object: &serde_json::Value) -> bool {
-    if object.get("kind").and_then(serde_json::Value::as_str) != Some("NetworkPolicy") {
-        return false;
+    match read_at::<String>(object, "/kind") {
+        Ok(Some(kind)) if kind == "NetworkPolicy" => {}
+        Ok(_) => return false,
+        Err(_) => return true,
     }
-    let Ok(policy) = serde_json::from_value::<NetworkPolicy>(object.clone()) else {
-        return false;
+    let Ok(policy) = read::<NetworkPolicy>(object) else {
+        return true;
     };
     let spec = policy.spec.unwrap_or_default();
     let types = spec.policy_types.as_deref();
@@ -404,6 +407,16 @@ mod tests {
             reasons(&weigh(&[create], &ReadyPods::new())),
             [RiskReason::Isolates]
         );
+    }
+
+    #[test]
+    fn a_policy_that_does_not_read_counts_as_isolating() {
+        assert!(isolates(&json!({"apiVersion": "networking.k8s.io/v1",
+            "kind": "NetworkPolicy", "spec": {"policyTypes": "Egress"}})));
+        assert!(isolates(
+            &json!({"apiVersion": "v1", "kind": ["NetworkPolicy"]})
+        ));
+        assert!(!isolates(&json!({"apiVersion": "v1", "kind": "ConfigMap"})));
     }
 
     #[test]
