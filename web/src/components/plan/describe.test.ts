@@ -13,7 +13,7 @@ import { translator, type Translate } from "@/i18n"
 import { en } from "@/i18n/en"
 import { zhTW } from "@/i18n/zh-TW"
 import type { Pods, PodsOf } from "@/model/undo"
-import { plannedObject } from "@/test/fixtures"
+import { kubeObject, plannedObject } from "@/test/fixtures"
 
 // Messages render as key and arguments (`confirm.scale(api, 2, 4)`), so copy edits change no test.
 const show = (value: unknown): string =>
@@ -39,7 +39,7 @@ const templated = (name: string) =>
   plannedObject({
     target: { apiVersion: "apps/v1", kind: "Deployment", plural: "deployments", name },
     changes: [{ path: "spec.template.metadata.annotations.restartedAt", after: "now" }],
-    after: {},
+    after: kubeObject({ metadata: { name } }),
     write: { type: "patch", operations: [] },
   })
 
@@ -349,6 +349,7 @@ group("describe", () => {
 
   test("an isolating policy states its consequence first, for the service it was asked from", () => {
     const policy = {
+      apiVersion: "networking.k8s.io/v1",
       kind: "NetworkPolicy",
       metadata: { name: "zeabur-isolate-api" },
       spec: { policyTypes: ["Ingress", "Egress"] },
@@ -684,13 +685,13 @@ group("restartRuleApplies", () => {
     const created = plannedObject({
       target: { apiVersion: "apps/v1", kind: "Deployment", plural: "deployments", name: "web" },
       changes: [{ path: "spec.template.spec.containers", after: "[]" }],
-      after: {},
-      write: { type: "create", body: {} },
+      after: kubeObject(),
+      write: { type: "create", body: kubeObject() },
     })
     expect(replaced(plan({ objects: [created] }))).toStrictEqual([])
     expect(restartRuleApplies(plan({ objects: [created] }))).toBe(false)
     // A template's objects are created by an apply.
-    const applied = { ...created, write: { type: "apply" as const, body: {} } }
+    const applied = { ...created, write: { type: "apply" as const, body: kubeObject() } }
     expect(replaced(plan({ objects: [applied] }))).toStrictEqual([])
   })
 })

@@ -280,7 +280,7 @@ export function nameProblem(name: string, taken: string[]): NameProblem | undefi
   return undefined
 }
 
-const create = (object: Manifest): Change => ({
+const create = (object: Schemas.KubeObject): Change => ({
   op: "create",
   object: { ...object },
 })
@@ -299,10 +299,9 @@ export function madeFor(database: string, changes: Change[]): Change[] {
   })
 }
 
-const labelled = (database: string, object: Manifest): Manifest => {
-  const metadata = (object.metadata as Manifest | undefined) ?? {}
-  const labels = { ...(metadata.labels as Manifest | undefined), [DATABASE_LABEL]: database }
-  return { ...object, metadata: { ...metadata, labels } }
+const labelled = (database: string, object: Schemas.KubeObject): Schemas.KubeObject => {
+  const labels = { ...object.metadata.labels, [DATABASE_LABEL]: database }
+  return { ...object, metadata: { ...object.metadata, labels } }
 }
 
 const imageOf = (engine: Engine, label: string) => {
@@ -318,7 +317,7 @@ export const passwordSecret = (name: string): Change => ({
   generate: { password: { bytes: 18, encoding: "base64url" } },
 })
 
-function mongoDatabase(form: NewDatabase, templates: readonly AppTemplate[]): Manifest {
+function mongoDatabase(form: NewDatabase, templates: readonly AppTemplate[]): Schemas.KubeObject {
   const image = imageOf("mongodb", form.version)
   const resources = startingResources("mongodb", templates)
   const object = {

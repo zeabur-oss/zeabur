@@ -1238,6 +1238,101 @@ export type Random = {
 }
 
 /**
+ * One of `metadata.ownerReferences` [k8s-object-meta].
+ *
+ * [k8s-object-meta]: https://kubernetes.io/docs/reference/kubernetes-api/common-definitions/object-meta/
+ */
+export type OwnerReference = {
+  /** The owner's `apiVersion`. */
+  apiVersion: string
+  /**
+   * The owner cannot be deleted from the key-value store until this reference is removed.
+   * @nullable
+   */
+  blockOwnerDeletion?: boolean | null
+  /**
+   * The owner is the managing controller.
+   * @nullable
+   */
+  controller?: boolean | null
+  /** The owner's kind. */
+  kind: string
+  /** The owner's name. */
+  name: string
+  /** The owner's `metadata.uid`. */
+  uid: string
+}
+
+/**
+ * `metadata.annotations`.
+ * @nullable
+ */
+export type ObjectMetaAnnotations = { [key: string]: string } | null
+
+/**
+ * `metadata.labels`.
+ * @nullable
+ */
+export type ObjectMetaLabels = { [key: string]: string } | null
+
+/**
+ * An object's `metadata` [k8s-object-meta]. The fields not named here are allowed as they are.
+ *
+ * [k8s-object-meta]: https://kubernetes.io/docs/reference/kubernetes-api/common-definitions/object-meta/
+ */
+export type ObjectMeta = {
+  /**
+   * `metadata.annotations`.
+   * @nullable
+   */
+  annotations?: ObjectMetaAnnotations
+  /**
+   * `metadata.creationTimestamp`, RFC 3339.
+   * @nullable
+   */
+  creationTimestamp?: string | null
+  /**
+   * `metadata.labels`.
+   * @nullable
+   */
+  labels?: ObjectMetaLabels
+  /**
+   * `metadata.name`.
+   * @nullable
+   */
+  name?: string | null
+  /**
+   * `metadata.namespace`.
+   * @nullable
+   */
+  namespace?: string | null
+  /**
+   * `metadata.ownerReferences`.
+   * @nullable
+   */
+  ownerReferences?: OwnerReference[] | null
+  /**
+   * `metadata.uid`.
+   * @nullable
+   */
+  uid?: string | null
+  [key: string]: unknown
+}
+
+/**
+ * A Kubernetes object: its `apiVersion`, `kind`, `metadata` and the other fields of its kind.
+ */
+export type KubeObject = {
+  /** Its `apiVersion` (`v1`, `apps/v1`). */
+  apiVersion: string
+  /** Its kind (`Secret`). */
+  kind: string
+  /** Its metadata. */
+  metadata: ObjectMeta
+  [key: string]: unknown
+}
+
+/**
  * A variable and its value.
  */
 export type NameValue = {
@@ -1527,12 +1622,6 @@ export type ImageServiceChange = {
 export type CopyS3KeysChangeGenerate = { [key: string]: Random }
 
 /**
- * The Secret: `metadata.name`, `metadata.labels`, `type` and `stringData` with its other
- * keys, nothing else.
- */
-export type CopyS3KeysChangeObject = { [key: string]: unknown }
-
-/**
  * The Secret of a [`Change::CopyS3Keys`].
  */
 export type CopyS3KeysChange = {
@@ -1549,7 +1638,7 @@ export type CopyS3KeysChange = {
    * The Secret: `metadata.name`, `metadata.labels`, `type` and `stringData` with its other
    * keys, nothing else.
    */
-  object: CopyS3KeysChangeObject
+  object: KubeObject
   /** The key the secret access key goes under. */
   secretAccessKey: string
 }
@@ -1907,12 +1996,7 @@ export type Change =
        * key. The plan shows a stand-in for each.
        */
       generate?: { [key: string]: Random }
-      /**
-       * The object: `apiVersion`, `kind`, `metadata.name`, and its fields. Left out when
-       * `yaml` gives it.
-       * @nullable
-       */
-      object?: { [key: string]: unknown } | null
+      object?: KubeObject | null
       op: "create"
       /**
        * The object as one YAML document, as a person wrote it; a problem with it names the
@@ -2191,7 +2275,7 @@ export const FieldManager = {
 export type PlannedWrite =
   | {
       /** The object, `apiVersion`, `kind` and `metadata` included. */
-      body: { [key: string]: unknown }
+      body: KubeObject
       type: "create"
     }
   | {
@@ -2230,7 +2314,7 @@ export type PlannedWrite =
     }
   | {
       /** The object, `apiVersion`, `kind` and `metadata` included. */
-      body: { [key: string]: unknown }
+      body: KubeObject
       /** The field manager; `zeabur` when left out. */
       fieldManager?: FieldManager
       /** The fields this write takes over from other managers, as a conflict names them. */
@@ -5037,6 +5121,21 @@ export type ComponentCheck = {
 }
 
 /**
+ * The schema of each value, by name.
+ */
+export type ValuesSchemaProperties = { [key: string]: { [key: string]: unknown } }
+
+/**
+ * The JSON Schema of a release's values: its `properties`, and its other keywords as the catalog
+ * wrote them.
+ */
+export type ValuesSchema = {
+  /** The schema of each value, by name. */
+  properties?: ValuesSchemaProperties
+  [key: string]: unknown
+}
+
+/**
  * The catalog's values, which the layer goes over.
  */
 export type ComponentReleaseCatalog = { [key: string]: unknown }
@@ -5046,12 +5145,6 @@ export type ComponentReleaseCatalog = { [key: string]: unknown }
  * generates.
  */
 export type ComponentReleaseLayer = { [key: string]: unknown }
-
-/**
- * The JSON Schema of the values a person may set: the catalog's `settings`, or for an
- * inline release one property per input.
- */
-export type ComponentReleaseSchema = { [key: string]: unknown }
 
 /**
  * A chart release of a component in the plan, with the person's layer the plan writes.
@@ -5081,7 +5174,7 @@ export type ComponentRelease = {
    * The JSON Schema of the values a person may set: the catalog's `settings`, or for an
    * inline release one property per input.
    */
-  schema: ComponentReleaseSchema
+  schema: ValuesSchema
   /** The plan writes the layer. */
   write: boolean
 }
@@ -9334,11 +9427,6 @@ export type NetworkPolicyPeer = {
 }
 
 /**
- * The NetworkPolicy to create.
- */
-export type NetworkPolicyPresetObject = { [key: string]: unknown }
-
-/**
  * A ready-made policy for a service, to plan as a new object.
  */
 export type NetworkPolicyPreset = {
@@ -9350,7 +9438,7 @@ export type NetworkPolicyPreset = {
   /** `isolate`, `allow-from-service` or `allow-from-ingress-controller`. */
   kind: string
   /** The NetworkPolicy to create. */
-  object: NetworkPolicyPresetObject
+  object: KubeObject
 }
 
 /**
@@ -10019,12 +10107,6 @@ export type OtherResource = {
 }
 
 /**
- * Its metadata as kube-apiserver returns it, without `managedFields`. For an owner the person
- * cannot read, only what its dependents' owner reference says: name and UID.
- */
-export type OwnerMetadata = { [key: string]: unknown }
-
-/**
  * A tab of a service, database or volume. Zeabur owns this list.
  */
 export type PlacementCapability = (typeof PlacementCapability)[keyof typeof PlacementCapability]
@@ -10057,7 +10139,7 @@ export type Owner = {
    * Its metadata as kube-apiserver returns it, without `managedFields`. For an owner the person
    * cannot read, only what its dependents' owner reference says: name and UID.
    */
-  metadata: OwnerMetadata
+  metadata: ObjectMeta
   readiness?: ObjectReadiness | null
   /**
    * The worst health of the owner and the objects below it. Of the children that run to
@@ -10209,38 +10291,16 @@ export type PlanFieldOwners = {
 }
 
 /**
- * The object as it will be, the same way; absent when the write deletes it.
- * @nullable
- */
-export type PlannedObjectAfter = { [key: string]: unknown } | null
-
-/**
- * The object as it is, without `managedFields` and with Secret values redacted; absent
- * when the write creates it.
- * @nullable
- */
-export type PlannedObjectBefore = { [key: string]: unknown } | null
-
-/**
  * One object a plan writes.
  */
 export type PlannedObject = {
-  /**
-   * The object as it will be, the same way; absent when the write deletes it.
-   * @nullable
-   */
-  after?: PlannedObjectAfter
+  after?: KubeObject | null
   /**
    * `after` as YAML, the same way.
    * @nullable
    */
   afterYaml?: string | null
-  /**
-   * The object as it is, without `managedFields` and with Secret values redacted; absent
-   * when the write creates it.
-   * @nullable
-   */
-  before?: PlannedObjectBefore
+  before?: KubeObject | null
   /**
    * `before` as YAML, written as the object's YAML view writes it.
    * @nullable
@@ -10772,8 +10832,6 @@ export type TaskSchedule = {
   timeZone?: string | null
 }
 
-export type WorkloadSummaryOwnerReferencesItem = { [key: string]: unknown }
-
 /**
  * A workload as lists show it.
  */
@@ -10805,7 +10863,7 @@ export type WorkloadSummary = Classification & {
   /** The workload object. */
   origin: ObjectReference
   /** Its `metadata.ownerReferences`. */
-  ownerReferences?: WorkloadSummaryOwnerReferencesItem[]
+  ownerReferences?: OwnerReference[]
   /** The tool that manages the workload, if any. */
   provenance: Provenance
   /** Whether it has reached the state its spec asks for, as kstatus computes it. */
@@ -11792,16 +11850,11 @@ export type ProjectObjectStorage = {
 }
 
 /**
- * The `VerticalPodAutoscaler` to create, for a `create` change.
- */
-export type UnmeasuredWorkloadAutoscaler = { [key: string]: unknown }
-
-/**
  * A workload with no autoscaler yet, and the one Zeabur would create for it.
  */
 export type UnmeasuredWorkload = {
   /** The `VerticalPodAutoscaler` to create, for a `create` change. */
-  autoscaler: UnmeasuredWorkloadAutoscaler
+  autoscaler: KubeObject
   /** The workload. */
   workload: WorkloadRef
 }
@@ -13113,6 +13166,8 @@ export type UploadedSource = {
   /** The tag it was pushed under. */
   tag: string
 }
+
+export type Value = unknown
 
 /**
  * A schedule of backups of one claim, to an S3 bucket.

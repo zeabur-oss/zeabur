@@ -391,7 +391,7 @@ pub enum Change {
         /// The object: `apiVersion`, `kind`, `metadata.name`, and its fields. Left out when
         /// `yaml` gives it.
         #[serde(default, skip_serializing_if = "RawObject::is_null")]
-        #[cfg_attr(feature = "openapi", schema(value_type = Option<Object>))]
+        #[cfg_attr(feature = "openapi", schema(value_type = Option<zeabur_model::object_schema::KubeObject>))]
         object: RawObject,
         /// The object as one YAML document, as a person wrote it; a problem with it names the
         /// line.
@@ -868,7 +868,7 @@ pub struct CopyS3KeysChange {
     pub destination: String,
     /// The Secret: `metadata.name`, `metadata.labels`, `type` and `stringData` with its other
     /// keys, nothing else.
-    #[cfg_attr(feature = "openapi", schema(value_type = Object))]
+    #[cfg_attr(feature = "openapi", schema(value_type = zeabur_model::object_schema::KubeObject))]
     pub object: RawObject,
     /// The key the access key ID goes under.
     pub access_key_id: String,
@@ -1486,7 +1486,7 @@ pub enum Write {
     #[serde(rename_all = "camelCase")]
     Create {
         /// The object, `apiVersion`, `kind` and `metadata` included.
-        #[cfg_attr(feature = "openapi", schema(value_type = Object))]
+        #[cfg_attr(feature = "openapi", schema(value_type = zeabur_model::object_schema::KubeObject))]
         body: RawObject,
     },
     /// An RFC 6902 JSON Patch whose first operation tests `metadata.generation` (or, for an
@@ -1534,7 +1534,7 @@ pub enum Write {
     #[serde(rename_all = "camelCase")]
     Apply {
         /// The object, `apiVersion`, `kind` and `metadata` included.
-        #[cfg_attr(feature = "openapi", schema(value_type = Object))]
+        #[cfg_attr(feature = "openapi", schema(value_type = zeabur_model::object_schema::KubeObject))]
         body: RawObject,
         /// The field manager; `zeabur` when left out.
         #[serde(default, skip_serializing_if = "FieldManager::is_zeabur")]
@@ -1577,11 +1577,11 @@ pub struct PlannedObject {
     /// The object as it is, without `managedFields` and with Secret values redacted; absent
     /// when the write creates it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(feature = "openapi", schema(value_type = Option<Object>))]
+    #[cfg_attr(feature = "openapi", schema(value_type = Option<zeabur_model::object_schema::KubeObject>))]
     pub before: Option<RawObject>,
     /// The object as it will be, the same way; absent when the write deletes it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(feature = "openapi", schema(value_type = Option<Object>))]
+    #[cfg_attr(feature = "openapi", schema(value_type = Option<zeabur_model::object_schema::KubeObject>))]
     pub after: Option<RawObject>,
     /// `before` as YAML, written as the object's YAML view writes it.
     #[serde(default, skip_serializing_if = "Option::is_none")]

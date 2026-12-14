@@ -30,11 +30,6 @@ function sorted<E extends { op: string }>(
 
 const listOf = (t: Translate, items: string[]) => (items.length > 0 ? t("common.list", items) : "")
 
-const secretName = (object: unknown): string => {
-  const meta = (object as { metadata?: { name?: unknown } }).metadata
-  return typeof meta?.name === "string" ? meta.name : ""
-}
-
 export const objectOps: OpsOf<
   "env" | "data" | "envImport" | "edit" | "create" | "delete" | "copyS3Keys"
 > = {
@@ -74,15 +69,9 @@ export const objectOps: OpsOf<
   },
   edit: fixed("confirm.yamlAsIs", "action.saveYaml"),
   create: {
-    sentence: (t, c) => {
-      const object = (c.object ?? {}) as { kind?: unknown; metadata?: { name?: unknown } }
-      const kind = typeof object.kind === "string" ? object.kind : ""
-      const name = typeof object.metadata?.name === "string" ? object.metadata.name : ""
-      return t("confirm.create", kind, name)
-    },
+    sentence: (t, c) => t("confirm.create", c.object?.kind ?? "", c.object?.metadata.name ?? ""),
     action: (t, c, _, risk) => {
-      if ((c.object as { kind?: unknown } | null)?.kind !== "NetworkPolicy" || !risk)
-        return t("action.create")
+      if (c.object?.kind !== "NetworkPolicy" || !risk) return t("action.create")
       return risk.reasons.some((r) => r.reason === "isolates")
         ? t("action.isolate")
         : t("action.allow")
@@ -96,7 +85,7 @@ export const objectOps: OpsOf<
     action: (t) => t("action.delete"),
   },
   copyS3Keys: {
-    sentence: (t, c) => t("confirm.copyS3Keys", secretName(c.object), c.destination),
+    sentence: (t, c) => t("confirm.copyS3Keys", c.object.metadata.name ?? "", c.destination),
     action: (t) => t("action.create"),
   },
 }

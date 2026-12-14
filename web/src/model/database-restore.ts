@@ -84,7 +84,7 @@ const PLUGIN = "barman-cloud.cloudnative-pg.io"
 type Spec = Manifest
 type Store = NonNullable<Database["backups"]["store"]>
 
-const create = (body: Manifest): Change => ({ op: "create", object: { ...body } })
+const create = (body: Schemas.KubeObject): Change => ({ op: "create", object: { ...body } })
 
 /** What one engine adds to the copy: it edits `spec` in place and returns the writes. */
 interface Restoring {
@@ -95,7 +95,7 @@ interface Restoring {
   spec: Spec
   store?: Store
   /** The copy's object, once `spec` is set. */
-  object: Manifest
+  object: Schemas.KubeObject
   /** A new Secret with a password Zeabur makes at apply, key `password`. */
   secret: (name: string) => Change
   /** The values of the original's Secret that `keptSecret` names, for the copy's own. */
@@ -214,8 +214,7 @@ function restoreMysql({ source, point, name, project, spec, store, object, copie
     },
   }
   if (!copied) return [jobAccount(account), create(object)]
-  const metadata = object.metadata as { annotations: Record<string, string> }
-  metadata.annotations[APP_SECRET] = `${name}-app`
+  object.metadata.annotations = { ...object.metadata.annotations, [APP_SECRET]: `${name}-app` }
   return [jobAccount(account), secretOf(`${name}-app`, copied), create(object)]
 }
 
@@ -232,7 +231,7 @@ function restoreMariadb({ source, point, name, spec, store, object, secret, copi
       create({
         apiVersion: "v1",
         kind: "ServiceAccount",
-        metadata: { name: spec.serviceAccountName },
+        metadata: { name: `${name}-workload` },
         automountServiceAccountToken: false,
       }),
     )
