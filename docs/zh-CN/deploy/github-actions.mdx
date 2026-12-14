@@ -9,7 +9,7 @@ description: 用 Zeabur Builder 将镜像发布到 GHCR，再用 digest 指定�
 
 启用 GitHub Actions，并允许仓库发布软件包。将以下内容保存为 `.github/workflows/publish.yml`，把 `main` 换成默认分支名称。如果只想手动运行，删除 `push` 和下一行的 `branches`。
 
-请将 `vX.Y.Z` 替换为 [Builder 发布页面](https://github.com/zeabur-oss/builder/releases/latest)上的完整标签，保留开头的 `v`。
+升级时，把 `@` 后面的版本换成更新的 [Builder 发布版本](https://github.com/zeabur-oss/builder/releases)。Renovate 和 Dependabot 也能自动更新。
 
 ```yaml
 name: Publish app
@@ -25,7 +25,7 @@ jobs:
     permissions:
       contents: read
       packages: write
-    uses: zeabur-oss/builder/.github/workflows/build-and-push.yml@vX.Y.Z
+    uses: zeabur-oss/builder/.github/workflows/build-and-push.yml@v0.3.7
 ```
 
 Builder 会使用根目录的 Dockerfile，找不到时改用 Railpack。默认构建目标为 Linux amd64。如果节点使用 ARM64，请在与 `uses` 相同的缩进层级添加 `with: { architecture: arm64 }`。同一仓库有多个服务，需要指定构建目录时，请参阅 [Builder 的三个 Action](https://oss.zeabur.com/zh-CN/docs/builder/builds/github-actions-build/)。

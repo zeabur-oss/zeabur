@@ -1,6 +1,6 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "description": "Cargo crates, the Bun workspace's packages and its catalog (bun.lock), action digests, the pins of zeabur-oss/.github (one pull request, no wait) and the Zeabur Identity release tag; the schedule, sign-off, no publish delay for zeabur-oss's own releases, and the github actions, cargo (non-major) and kubernetes crates groups come from the shared preset github>zeabur-oss/.github, and the k3s test version and documented release, which follow K3s's stable channel, from github>zeabur-oss/.github:k3s. Zeabur Catalog's release tag moves in flake.nix and in Cargo.toml (zeabur-catalog-format) in one pull request, Zeabur Builder's in xtask/pins/zeabur-builder and Cargo.toml (zeabur-builder-api), and Zeabur Identity's in the chart and Cargo.toml (zeabur-identity-api); lock file maintenance updates flake.lock; the Rust nightly date in rust-toolchain.toml moves with the rust-toolchain manager, after the preset's seven-day wait.",
+  "description": "Cargo crates, the Bun workspace's packages and its catalog (bun.lock), action digests, the pins of zeabur-oss/.github (one pull request, no wait) and the Zeabur Identity release tag; the schedule, sign-off, no publish delay for zeabur-oss's own releases, and the github actions, cargo (non-major) and kubernetes crates groups come from the shared preset github>zeabur-oss/.github, and the k3s test version and documented release, which follow K3s's stable channel, from github>zeabur-oss/.github:k3s. Zeabur Catalog's release tag moves in flake.nix and in Cargo.toml (zeabur-catalog-format) in one pull request, Zeabur Builder's in xtask/pins/zeabur-builder, Cargo.toml (zeabur-builder-api) and the GitHub Actions guide, and Zeabur Identity's in the chart and Cargo.toml (zeabur-identity-api); lock file maintenance updates flake.lock; the Rust nightly date in rust-toolchain.toml moves with the rust-toolchain manager, after the preset's seven-day wait.",
   "extends": [
     "github>zeabur-oss/.github",
     "github>zeabur-oss/.github:k3s"
@@ -49,7 +49,7 @@
       "groupName": "Zeabur Catalog"
     },
     {
-      "description": "Zeabur Builder's release tag: the API crate in Cargo.toml and xtask/pins/zeabur-builder move together, which the builder_api_matches_the_pin test checks.",
+      "description": "Zeabur Builder's release tag: the API crate in Cargo.toml and xtask/pins/zeabur-builder move together, which the builder_api_matches_the_pin test checks; the GitHub Actions guide moves with them.",
       "matchPackageNames": [
         "zeabur-oss/builder",
         "zeabur-builder-api"
@@ -102,6 +102,18 @@
       ],
       "depNameTemplate": "zeabur-oss/catalog",
       "datasourceTemplate": "github-tags"
+    },
+    {
+      "customType": "regex",
+      "description": "Zeabur Builder release that the GitHub Actions guide gives readers; only published releases.",
+      "managerFilePatterns": [
+        "/^docs/(?:zh-CN/|zh-TW/)?deploy/github-actions\\.mdx$/"
+      ],
+      "matchStrings": [
+        "zeabur-oss/builder/\\.github/workflows/build-and-push\\.yml@(?<currentValue>v[0-9]+\\.[0-9]+\\.[0-9]+)"
+      ],
+      "depNameTemplate": "zeabur-oss/builder",
+      "datasourceTemplate": "github-releases"
     }
   ]
 }

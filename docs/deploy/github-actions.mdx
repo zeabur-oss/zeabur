@@ -9,7 +9,7 @@ GitHub runs the build, so your server only needs to pull and run the image. You 
 
 Enable Actions and allow the repository to publish packages. Save this workflow as `.github/workflows/publish.yml`. Replace `main` with your default branch. For manual runs only, remove `push` and its `branches` line.
 
-Replace `vX.Y.Z` with the full tag from [Builder releases](https://github.com/zeabur-oss/builder/releases/latest), including the leading `v`.
+To upgrade, change the version after `@` to a newer [Builder release](https://github.com/zeabur-oss/builder/releases). Renovate and Dependabot can update it for you.
 
 ```yaml
 name: Publish app
@@ -25,7 +25,7 @@ jobs:
     permissions:
       contents: read
       packages: write
-    uses: zeabur-oss/builder/.github/workflows/build-and-push.yml@vX.Y.Z
+    uses: zeabur-oss/builder/.github/workflows/build-and-push.yml@v0.3.7
 ```
 
 Builder uses the root Dockerfile if present and Railpack otherwise. For ARM64 nodes, add `with: { architecture: arm64 }` at the same level as `uses`. The default is Linux amd64. For a monorepo with a different build context, see [the three Builder actions](https://oss.zeabur.com/docs/builder/builds/github-actions-build/).
