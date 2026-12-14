@@ -28,7 +28,7 @@
       "oxlint": "1.90.0",
       "react": "19.3.1",
       "react-dom": "19.3.1",
-      "recharts": "3.10.1",
+      "recharts": "3.11.3",
       "sonner": "2.0.8",
       "tailwindcss": "4.3.5",
       "typescript": "7.0.2",
