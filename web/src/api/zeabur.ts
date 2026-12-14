@@ -10526,6 +10526,17 @@ export type PodSample = {
   window: string
 }
 
+export type PodTemplatesItem = {
+  apiVersion: string
+  kind: string
+  path: string[]
+}
+
+/**
+ * The built-in kinds that hold a pod template, and the fields down to it.
+ */
+export type PodTemplates = PodTemplatesItem[]
+
 /**
  * What one pod uses, the sum of its containers.
  */

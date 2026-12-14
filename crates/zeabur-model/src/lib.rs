@@ -77,8 +77,9 @@ pub use trace::{
 };
 pub use verdict::{Headline, ServiceVerdict, Trouble};
 pub use workload::{
-    Classification, ContainerStatusSummary, ContainerTermination, ContainerWaiting, PodSummary,
-    Replicas, TaskConcurrency, TaskSchedule, WorkloadKind, WorkloadSummary,
+    Classification, ContainerStatusSummary, ContainerTermination, ContainerWaiting, POD_TEMPLATES,
+    PodSummary, PodTemplateAt, Replicas, TaskConcurrency, TaskSchedule, WorkloadKind,
+    WorkloadSummary, pod_template_path,
 };
 
 /// `skip_serializing_if` helper: a `false` flag is left out, so the wire form only names flags

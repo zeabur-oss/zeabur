@@ -10,7 +10,8 @@ test("WordPress and MariaDB use their own storage paths", () => {
 })
 
 test("a StatefulSet offers each container, claim and scheduling field", () => {
-  const doc = parseDocument(`kind: StatefulSet
+  const doc = parseDocument(`apiVersion: apps/v1
+kind: StatefulSet
 spec:
   template:
     spec:
@@ -22,6 +23,19 @@ spec:
   expect(paths).toContain("spec.volumeClaimTemplates.1.spec.storageClassName")
   expect(paths).toContain("spec.template.spec.nodeSelector")
   expect(paths).toContain("spec.template.spec.tolerations")
+})
+
+test("a CronJob offers the containers of its Job template", () => {
+  const doc = parseDocument(`apiVersion: batch/v1
+kind: CronJob
+spec:
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          containers: [{name: run}]`)
+  const paths = editableFields(doc).map((f) => f.path.join("."))
+  expect(paths).toContain("spec.jobTemplate.spec.template.spec.containers.0.resources.requests.cpu")
 })
 
 test("the resource editor distinguishes memory and CPU, requests and limits", () => {

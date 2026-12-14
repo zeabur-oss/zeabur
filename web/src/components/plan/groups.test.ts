@@ -21,7 +21,7 @@ type Plan = Pick<Schemas.PlanResponse, "objects" | "impact" | "warnings"> & {
 const api = { kind: "Deployment", name: "api" } as const
 
 const object = (
-  target: { kind: string; name: string },
+  target: { kind: string; name: string; apiVersion?: string },
   changes: Schemas.FieldChange[],
   over: Partial<Schemas.PlannedObject> = {},
 ) =>
@@ -96,6 +96,15 @@ group("editGroups", () => {
       t,
       plan({ objects: [object(api, [{ path: env("A", "value"), before: "1", after: "2" }])] }),
     )
+    expect(variables?.part).toBe("variables")
+    expect(variables?.rows).toStrictEqual([{ kind: "changed", name: "A", before: "1", after: "2" }])
+  })
+
+  test("a CronJob's variable is a row too, inside its Job template", () => {
+    const nightly = object({ kind: "CronJob", name: "nightly", apiVersion: "batch/v1" }, [
+      { path: `spec.jobTemplate.${env("A", "value")}`, before: "1", after: "2" },
+    ])
+    const [variables] = editGroups(t, plan({ objects: [nightly] }))
     expect(variables?.part).toBe("variables")
     expect(variables?.rows).toStrictEqual([{ kind: "changed", name: "A", before: "1", after: "2" }])
   })
