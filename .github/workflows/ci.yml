@@ -286,7 +286,7 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     steps:
-      - uses: zeabur-oss/website/.github/actions/docs-check@d976c935ad644a98c3f85e9c87f4f3b9bc662f40 # main
+      - uses: zeabur-oss/website/.github/actions/docs-check@f738d14f4cb94835c739bece69e8a80e31b1dd06 # main
 
   # The check rulesets require.
   ok:
