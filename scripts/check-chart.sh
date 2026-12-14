@@ -315,6 +315,11 @@ expect proxy "$(render -f "$chart/ci/minimal-values.yaml" --set proxy.enabled=tr
 expect proxy "$(render -f "$chart/ci/minimal-values.yaml" --set proxy.enabled=true --set proxy.metrics.enabled=false)" \
   '[select(.kind == "Deployment" and .metadata.name == "zeabur-proxy") | .spec.template.spec.containers[0].env[] | select(.name == "ZEABUR_PROXY_METRICS_URL")] | length' 0
 
+# Session overrides reach both the dashboard and the bundled issuer.
+out=$(render_all -f "$chart/ci/minimal-values.yaml" --set global.session.idle=30d,global.session.absolute=60d,sessionPersistent=true)
+expect sessions "$out" '[select(.kind == "Deployment" and .metadata.name == "zeabur") | .spec.template.spec.containers[0].env[] | select(.name | test("^ZEABUR_SESSION_")) | .value] | join(",")' '30d,60d,true'
+expect sessions "$out" '[select(.kind == "Deployment" and .metadata.name == "zeabur-identity") | .spec.template.spec.containers[0].env[] | select(.name | test("^ZEABUR_IDENTITY_REFRESH_")) | .value] | join(",")' '30d,60d'
+
 # Values that must be refused before anything is installed.
 refuse() { # $1 = why, $@ = helm arguments
   local why="$1"
@@ -323,6 +328,8 @@ refuse() { # $1 = why, $@ = helm arguments
     fail "accepted $why"
   fi
 }
+refuse "non-boolean cookie persistence" --set-string sessionPersistent=false
+refuse "an unknown session setting" --set global.session.timeout=30d
 refuse "a plain http public URL" --set publicUrl=http://zeabur.example.test
 refuse "a public URL with a path" --set publicUrl=https://zeabur.example.test/ui
 refuse "an issuer with a trailing slash" --set issuer.url=https://identity.example.test/

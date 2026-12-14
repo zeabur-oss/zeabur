@@ -137,7 +137,7 @@ zeabur-identityctl account-type alice admin     # 改回一般帳號：regular
 
 ## 登入能維持多久
 
-一般帳號閒置 1 小時就要重新登入。管理員帳號預設也是 1 小時，可以在設定頁改成 15 分鐘，開啟 AAL3 時一律是 15 分鐘。不管有沒有在用，登入 12 小時後都要重新登入。
+預設情況下，一般帳號閒置 1 小時就要重新登入。管理員帳號預設也是 1 小時，可以在設定頁改成 15 分鐘，開啟 AAL3 時一律是 15 分鐘。不管有沒有在用，登入 12 小時後都要重新登入。
 
 | 帳號 | 權杖有效時間 | 閒置多久後結束 | 最長 |
 |---|---|---|---|
@@ -145,7 +145,27 @@ zeabur-identityctl account-type alice admin     # 改回一般帳號：regular
 | 管理員帳號，預設 | 5 分鐘 | 1 小時 | 登入後 12 小時 |
 | 管理員帳號，改成 15 分鐘或開啟 AAL3 | 5 分鐘 | 15 分鐘 | 登入後 12 小時 |
 
-權杖到期時 Zeabur 開源版會自己換新的，不用再按通行密鑰。12 小時從用通行密鑰、GitHub 或 Google 登入那一刻算起，換權杖不會延長。Zeabur 開源版網頁的閒置上限是 1 小時，Zeabur Identity 給的時間比較短時，就照 Zeabur Identity 的時間。
+Dashboard 和身分提供者各自檢查登入時限，任一方逾時就需要重新登入。以下是 Dashboard 的 Helm 預設值。
+
+```yaml
+global:
+  session:
+    idle: 1h
+    absolute: 12h
+sessionPersistent: false
+```
+
+`ZEABUR_SESSION_IDLE` · `ZEABUR_SESSION_ABSOLUTE` · `ZEABUR_SESSION_PERSISTENT`
+
+請加上時間單位，例如 `1h` 或 `3600s`。時限最短 1 秒，最長 60 天，換算成秒後須為整數。閒置時限不得超過總時限。
+
+Dashboard 和隨附的 Identity 共用 `global.session` 設定。若使用外部身分提供者，請另外設定它的登入時限。
+
+<Callout type="warn">
+
+將 `sessionPersistent` 設為 `true` 後，所有使用者（包括管理員）的登入 Cookie 都會在瀏覽器重新啟動後保留。共用裝置上的其他人可能沿用先前的登入狀態。Dashboard 重新啟動後，所有人仍須重新登入。
+
+</Callout>
 
 開著頁面不操作不算在用。超過 60 秒沒有操作，頁面自動更新狀態的請求就不算活動，閒置時間照算。
 

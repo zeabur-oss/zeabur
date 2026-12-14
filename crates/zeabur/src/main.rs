@@ -168,6 +168,7 @@ async fn serve(args: &Args, config: Config) -> Result<(), String> {
         Arc::clone(&clock),
     ));
     let auth = Arc::new(Auth {
+        session_max_age: args.session_persistent.then_some(config.limits.absolute),
         public: config.public_url,
         oauth,
         sessions: Arc::clone(&sessions),

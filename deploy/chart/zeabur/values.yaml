@@ -19,6 +19,18 @@ global:
   # where <ip> is the first node's ExternalIP, else its InternalIP, which needs no DNS.
   domain: ""
 
+  # The dashboard and bundled Identity share these limits. Longer sessions also affect admins.
+  # Include a unit (3600s or 1h). Bare numbers prevent startup.
+  # Use whole seconds (1s to 60d), idle <= absolute. Identity also requires
+  # absolute >= its admin idle timeout (15m by default).
+  session:
+    idle: 1h
+    absolute: 12h
+
+# Keep the dashboard bearer cookie across browser restarts for everyone.
+# Avoid on shared devices. Server restarts and session limits still end access.
+sessionPersistent: false
+
 # Zeabur Identity, installed with Zeabur into the namespace zeabur-identity (its chart's values go
 # under `identity`, such as identity.admin.user). The chart registers Zeabur as a client there.
 # Off: bring your own issuer with issuer.url and issuer.clientSecret.existingSecret.

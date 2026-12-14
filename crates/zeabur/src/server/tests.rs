@@ -88,6 +88,13 @@ impl Rig {
     }
 
     async fn with(telemetry: crate::telemetry::Telemetry) -> Self {
+        Self::with_cookie(telemetry, None).await
+    }
+
+    async fn with_cookie(
+        telemetry: crate::telemetry::Telemetry,
+        session_max_age: Option<i64>,
+    ) -> Self {
         let issuer = FakeIssuer::start().await;
         let public = BaseUrl::parse_root(PUBLIC).unwrap();
         let oauth = Arc::new(
@@ -126,6 +133,7 @@ impl Rig {
             Arc::clone(&clock),
         ));
         let auth = Arc::new(Auth {
+            session_max_age,
             public,
             oauth,
             sessions,
@@ -500,6 +508,7 @@ async fn signing_in_sends_the_browser_to_the_issuer_with_a_sealed_flow_cookie() 
         .find(|c| c.starts_with("__Host-zeabur="))
         .unwrap()
         .to_owned();
+    assert!(!session.contains("Max-Age"));
     assert!(
         session.ends_with("; Path=/; Secure; HttpOnly; SameSite=Lax"),
         "{session}"
@@ -556,6 +565,27 @@ async fn an_ended_session_does_not_fall_back_to_a_bearer_token() {
         )
         .await;
     assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn persistent_cookie_keeps_the_session_protections() {
+    let rig = Rig::with_cookie(crate::telemetry::Telemetry::off(), Some(43200)).await;
+    let login = rig.send(Method::GET, "/auth/login", &[HOST]).await;
+    let flow = cookie_pair(&login, "__Host-zeabur-signin");
+    let answer = rig.issuer.approve(location(&login), "alice");
+    let back = rig
+        .send(
+            Method::GET,
+            &format!("/auth/callback?{answer}"),
+            &[HOST, ("cookie", &flow)],
+        )
+        .await;
+    assert!(
+        set_cookies(&back)
+            .iter()
+            .any(|c| c.starts_with("__Host-zeabur=")
+                && c.ends_with("; Max-Age=43200; Path=/; Secure; HttpOnly; SameSite=Lax"))
+    );
 }
 
 #[tokio::test]
