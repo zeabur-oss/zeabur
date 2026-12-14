@@ -35,11 +35,10 @@
 use std::collections::BTreeMap;
 
 use axum::extract::State;
-use serde::{Deserialize, Serialize};
-#[expect(clippy::disallowed_types, reason = "`FieldsV1` holds the trie as JSON")]
-use serde_json::Value;
+use serde::Serialize;
 use utoipa::ToSchema;
 use zeabur_core::problem::Status;
+use zeabur_graph::fields::{Fields, Step};
 use zeabur_graph::{Snapshot, Workload};
 use zeabur_kube::k8s_openapi::api::apps::v1::{ControllerRevision, ReplicaSet};
 use zeabur_kube::k8s_openapi::api::core::v1::Pod;
@@ -197,6 +196,13 @@ fn tool(entry: &ManagedFieldsEntry) -> ManagerTool {
     }
 }
 
+const fn workload_api_version(kind: WorkloadKind) -> &'static str {
+    match kind {
+        WorkloadKind::CronJob | WorkloadKind::Job => "batch/v1",
+        WorkloadKind::DaemonSet | WorkloadKind::Deployment | WorkloadKind::StatefulSet => "apps/v1",
+    }
+}
+
 const fn tool_key(tool: ManagerTool) -> &'static str {
     match tool {
         ManagerTool::Zeabur => "zeabur",
@@ -210,39 +216,17 @@ const fn tool_key(tool: ManagerTool) -> &'static str {
     }
 }
 
-/// A `fieldsV1` trie: each key is `f:<field>`, `k:<key>`, `v:<value>` or `.`, over the trie of
-/// what is under it.
-#[derive(Default, Deserialize)]
-struct FieldsTrie(BTreeMap<String, Self>);
-
-impl FieldsTrie {
-    /// The names of the `f:` keys under this node.
-    fn fields(&self) -> impl Iterator<Item = &str> {
-        self.0.keys().filter_map(|k| k.strip_prefix("f:"))
-    }
-
-    fn field(&self, name: &str) -> Option<&Self> {
-        self.0.get(&format!("f:{name}"))
-    }
-}
-
 /// The fields a `fieldsV1` trie owns, to two levels under `spec` and one under `metadata`.
-///
-/// The trie is a raw wire format and an edge: `FieldsV1` holds it as JSON.
-#[expect(clippy::disallowed_types, reason = "`FieldsV1` holds it as JSON")]
-fn owned_fields(fields: &Value) -> Vec<String> {
-    let Ok(trie) = FieldsTrie::deserialize(fields) else {
-        return Vec::new();
-    };
+fn owned_fields(trie: &Fields) -> Vec<String> {
     let mut out = Vec::new();
     for top in ["metadata", "spec"] {
-        let Some(node) = trie.field(top) else {
+        let Some(node) = trie.get(&Step::field(top)) else {
             continue;
         };
-        for key in node.fields() {
+        for key in node.names() {
             let deeper: Vec<&str> = node
-                .field(key)
-                .map(FieldsTrie::fields)
+                .get(&Step::field(key))
+                .map(Fields::names)
                 .into_iter()
                 .flatten()
                 .collect();
@@ -256,7 +240,9 @@ fn owned_fields(fields: &Value) -> Vec<String> {
     out
 }
 
-fn writes(workload: Workload<'_>) -> Vec<TimelineEntry> {
+/// Each field manager's last write to `workload`. An entry whose fields do not read is still a
+/// write, without fields, and its error goes to `unreadable`.
+fn writes(workload: Workload<'_>, unreadable: &mut Vec<Status>) -> Vec<TimelineEntry> {
     let me = workload.reference();
     workload
         .meta()
@@ -268,10 +254,19 @@ fn writes(workload: Workload<'_>) -> Vec<TimelineEntry> {
             let at = entry.time.as_ref()?.0;
             let manager = entry.manager.clone()?;
             let tool = tool(entry);
-            let fields = entry
-                .fields_v1
-                .as_ref()
-                .map_or_else(Vec::new, |f| owned_fields(&f.0));
+            let fields = match Fields::of(entry) {
+                Ok(trie) => owned_fields(&trie),
+                Err(error) => {
+                    unreadable.push(Status::invalid_field(
+                        workload_api_version(me.kind),
+                        me.kind.as_str(),
+                        &me.name,
+                        "metadata.managedFields",
+                        &error,
+                    ));
+                    Vec::new()
+                }
+            };
             Some(TimelineEntry {
                 at,
                 kind: EntryKind::Write,
@@ -561,8 +556,12 @@ pub(crate) struct Sources<'a> {
     pub(crate) history: &'a History,
 }
 
-/// The entries of `workload`, unsorted.
-pub(crate) fn of_workload(sources: &Sources<'_>, workload: Workload<'_>) -> Vec<TimelineEntry> {
+/// The entries of `workload`, unsorted. What does not read goes to `unreadable`.
+pub(crate) fn of_workload(
+    sources: &Sources<'_>,
+    workload: Workload<'_>,
+    unreadable: &mut Vec<Status>,
+) -> Vec<TimelineEntry> {
     let me = workload.reference();
     let held = if matches!(me.kind, WorkloadKind::Job | WorkloadKind::CronJob) {
         Vec::new()
@@ -580,7 +579,7 @@ pub(crate) fn of_workload(sources: &Sources<'_>, workload: Workload<'_>) -> Vec<
         })
         .collect();
     let mut out = releases(&me, &held);
-    out.extend(writes(workload));
+    out.extend(writes(workload, unreadable));
     out.extend(warnings(&me, &held, sources.events, &pods));
     out.extend(terminations(&me, &pods));
     out
@@ -635,7 +634,7 @@ pub(crate) async fn project(
     };
     let items = zeabur_graph::workloads(&read.snapshot)
         .into_iter()
-        .flat_map(|w| of_workload(&sources, w))
+        .flat_map(|w| of_workload(&sources, w, &mut unreadable))
         .collect();
     let (items, truncated) = newest(items);
     Ok(Json(Timeline {
@@ -675,7 +674,7 @@ pub(crate) async fn service(
         events: &read.events,
         history: &history,
     };
-    let (items, truncated) = newest(of_workload(&sources, workload));
+    let (items, truncated) = newest(of_workload(&sources, workload, &mut unreadable));
     Ok(Json(Timeline {
         id: format!("{}/timeline", id::service(&project, workload_kind, &name)),
         items,
@@ -747,7 +746,7 @@ mod tests {
             "f:spec": {"f:replicas": {}, "f:template": {"f:spec": {}},
                 "f:strategy": {"f:type": {}}}});
         assert_eq!(
-            owned_fields(&fields),
+            owned_fields(&Fields::read(&fields).unwrap()),
             [
                 "metadata.labels",
                 "spec.replicas",
@@ -755,6 +754,21 @@ mod tests {
                 "spec.template"
             ]
         );
+    }
+
+    /// A write whose fields do not read still shows, without fields, and its error is reported.
+    #[test]
+    fn a_write_whose_fields_do_not_read_is_reported() {
+        let deployment: zeabur_kube::k8s_openapi::api::apps::v1::Deployment =
+            serde_json::from_value(json!({"metadata": {"name": "web", "managedFields": [{
+                "manager": "helm", "operation": "Update", "time": "2026-10-01T00:00:00Z",
+                "fieldsV1": {"f:spec": {"k:{\"name\":": {}}}}]}}))
+            .unwrap();
+        let mut unreadable = Vec::new();
+        let entries = writes(Workload::Deployment(&deployment), &mut unreadable);
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].fields, Vec::<String>::new());
+        assert_eq!(unreadable.len(), 1);
     }
 
     fn warning(reason: &str, note: &str, count: i32) -> zeabur_gaps::Event {

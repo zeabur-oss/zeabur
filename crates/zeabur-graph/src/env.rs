@@ -8,7 +8,7 @@ use zeabur_model::adapters::provenance::detect_tool;
 use zeabur_model::adapters::{CATALOG_FIELD_MANAGER, FIELD_MANAGER};
 use zeabur_model::{EnvVar, ImportedEnv, ReadOnlyReason, Source, SourceKind};
 
-use crate::fields::{Step, reaches};
+use crate::fields::{Fields, Step, may_own};
 use crate::snapshot::{ByName, Snapshot};
 use crate::workload::{Workload, find_container};
 
@@ -223,26 +223,23 @@ fn config_map_keys(config_map: &ConfigMap) -> Vec<String> {
 
 /// A Secret's key names from the `data` and `stringData` fields its managers own
 /// [k8s-ssa-fields], without reading its values. `None` unless they are as many as `count`: a
-/// manager that wrote before field tracking, or a key one manager gave up, leaves them short.
+/// manager that wrote before field tracking, or a key one manager gave up, leaves them short. A
+/// manager whose fields do not read leaves them unknown.
 ///
 /// [k8s-ssa-fields]: https://kubernetes.io/docs/reference/using-api/server-side-apply/#field-management
 fn secret_keys(
     managed: Option<&[ManagedFieldsEntry]>,
     count: Option<usize>,
 ) -> Option<Vec<String>> {
-    let keys: BTreeSet<String> = managed
-        .unwrap_or_default()
-        .iter()
-        .filter_map(|entry| entry.fields_v1.as_ref()?.0.as_object())
-        .flat_map(|fields| {
-            fields
-                .iter()
-                .filter(|(token, _)| matches!(token.as_str(), "f:data" | "f:stringData"))
-                .filter_map(|(_, data)| data.as_object())
-                .flat_map(|data| data.keys())
-                .filter_map(|token| token.strip_prefix("f:").map(str::to_owned))
-        })
-        .collect();
+    let mut keys = BTreeSet::new();
+    for entry in managed.unwrap_or_default() {
+        let fields = Fields::of(entry).ok()?;
+        for map in ["data", "stringData"] {
+            if let Some(data) = fields.get(&Step::field(map)) {
+                keys.extend(data.names().map(str::to_owned));
+            }
+        }
+    }
     (Some(keys.len()) == count).then(|| keys.into_iter().collect())
 }
 
@@ -256,7 +253,8 @@ pub(crate) fn key_count(config_map: &ConfigMap) -> usize {
 /// `managedFields`.
 ///
 /// `managedFields` addresses an entry of a list merged by key with the key as a JSON object:
-/// the container `app` is `k:{"name":"app"}` under `f:containers`.
+/// the container `app` is `k:{"name":"app"}` under `f:containers`. A manager whose fields do not
+/// read may own it, so it counts.
 fn list_managers<'a>(workload: Workload<'a>, list: &str, container: &str) -> Vec<&'a str> {
     let mut path: Vec<Step> = workload
         .kind()
@@ -271,12 +269,7 @@ fn list_managers<'a>(workload: Workload<'a>, list: &str, container: &str) -> Vec
         .managed_fields
         .iter()
         .flatten()
-        .filter(|entry| {
-            entry
-                .fields_v1
-                .as_ref()
-                .is_some_and(|fields| reaches(&fields.0, &path))
-        })
+        .filter(|entry| may_own(entry, &path))
         .filter_map(|entry| entry.manager.as_deref())
         .collect()
 }

@@ -6,21 +6,17 @@ use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use k8s_openapi::jiff::Timestamp;
 use zeabur_model::{Container, PendingRestart, Source, SourceKind};
 
-use crate::fields::{Step, reaches};
+use crate::fields::{Step, may_own};
 use crate::snapshot::{ByName, Snapshot, name_of};
 use crate::workload::Workload;
 
-/// The last write to `meta` by a manager owning `path`, and that manager.
+/// The last write to `meta` by a manager owning `path`, and that manager. An entry whose fields
+/// do not read may own it, so it counts.
 fn last_write(meta: &ObjectMeta, path: &[Step]) -> Option<(Timestamp, String)> {
     meta.managed_fields
         .iter()
         .flatten()
-        .filter(|entry| {
-            entry
-                .fields_v1
-                .as_ref()
-                .is_some_and(|f| reaches(&f.0, path))
-        })
+        .filter(|entry| may_own(entry, path))
         .filter_map(|entry| Some((entry.time.as_ref()?.0, entry.manager.clone()?)))
         .max_by_key(|(time, _)| *time)
 }

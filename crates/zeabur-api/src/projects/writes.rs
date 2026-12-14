@@ -518,7 +518,7 @@ async fn build_plan(
         }
     }
     if !ownership.is_empty() {
-        claim_edits(&mut plan, ownership);
+        claim_edits(&mut plan, ownership).map_err(plan_problem)?;
     }
     plan.warnings.extend(placed);
     creations::warnings_without_secret_values(&mut plan);
@@ -700,7 +700,10 @@ async fn apply_writes(
     clippy::disallowed_types,
     reason = "sparse applies of rendered objects of any kind"
 )]
-fn claim_edits(plan: &mut Plan, mut ownership: std::collections::BTreeMap<String, Value>) {
+fn claim_edits(
+    plan: &mut Plan,
+    mut ownership: std::collections::BTreeMap<String, Value>,
+) -> Result<(), PlanError> {
     // The catalog owns the complete desired object. Share just the edited fields with
     // Zeabur so upgrades can distinguish them from defaults.
     let mut claims = Vec::new();
@@ -712,7 +715,7 @@ fn claim_edits(plan: &mut Plan, mut ownership: std::collections::BTreeMap<String
         } = &object.write
             && let Some(mut fields) = ownership.remove(&templates::object_key(body))
         {
-            templates::complete_atomic_maps(&mut fields, body, &object.raw_after);
+            templates::complete_atomic_maps(&mut fields, body, &object.raw_after)?;
             let mut claim = object.clone();
             claim.write = Write::Apply {
                 body: fields,
@@ -727,6 +730,7 @@ fn claim_edits(plan: &mut Plan, mut ownership: std::collections::BTreeMap<String
         }
     }
     plan.objects.extend(claims);
+    Ok(())
 }
 
 /// The writes of `plan`, as `apply` takes them back.

@@ -16,6 +16,7 @@ use std::collections::BTreeMap;
 
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::ManagedFieldsEntry;
 use serde::{Deserialize, Serialize};
+use zeabur_graph::fields::{Fields, FieldsError, shown};
 use zeabur_model::adapters::provenance::Tool;
 
 use crate::change::FieldOwners;
@@ -73,73 +74,25 @@ pub fn reapplying_tool(manager: &str) -> Option<Tool> {
     }
 }
 
-/// A `fieldsV1` trie: each token leads to the fields under it, and a leaf is `{}`.
-#[derive(Debug, Default, Deserialize)]
-struct Fields(BTreeMap<String, Self>);
-
-impl Fields {
-    fn of(entry: &ManagedFieldsEntry) -> Self {
-        entry
-            .fields_v1
-            .as_ref()
-            .and_then(|f| Self::deserialize(&f.0).ok())
-            .unwrap_or_default()
-    }
-
-    fn merge(&mut self, other: Self) {
-        for (token, child) in other.0 {
-            self.0.entry(token).or_default().merge(child);
+/// The fields of `owned` that `kept` does not have, dotted from `at`. A list entry or another node
+/// that is gone with its `.` counts once, not field by field.
+fn lost(owned: &Fields, kept: Option<&Fields>, at: &str, out: &mut Vec<String>) {
+    for (token, child) in owned.children() {
+        let next = kept.and_then(|k| k.child(token));
+        if token == "." {
+            if next.is_none() {
+                out.push(at.to_owned());
+            }
+            continue;
+        }
+        let here = shown(at, token);
+        match next {
+            None if child.is_leaf() || child.child(".").is_some() => out.push(here),
+            // A field the answer owns whole, as when its schema became atomic.
+            Some(now) if child.is_leaf() || now.is_leaf() => {}
+            _ => lost(child, next, &here, out),
         }
     }
-
-    /// The fields of `self` that `kept` does not have. A list entry or another node that is gone
-    /// with its `.` counts once, not field by field.
-    fn lost(&self, kept: Option<&Self>, at: &str, out: &mut Vec<String>) {
-        for (token, child) in &self.0 {
-            let next = kept.and_then(|k| k.0.get(token));
-            if token == "." {
-                if next.is_none() {
-                    out.push(at.to_owned());
-                }
-                continue;
-            }
-            let here = shown(at, token);
-            match next {
-                None if child.0.is_empty() || child.0.contains_key(".") => out.push(here),
-                // A field the answer owns whole, as when its schema became atomic.
-                Some(now) if child.0.is_empty() || now.0.is_empty() => {}
-                _ => child.lost(next, &here, out),
-            }
-        }
-    }
-}
-
-/// `at` and then `token`, dotted: `spec.template`, `containers[name=web]`.
-#[expect(clippy::disallowed_types, reason = "a `k:` token holds free-form JSON")]
-fn shown(at: &str, token: &str) -> String {
-    let step = match token.split_once(':') {
-        Some(("f", name)) if at.is_empty() => return name.to_owned(),
-        Some(("f", name)) => return format!("{at}.{name}"),
-        Some(("k", key)) => serde_json::from_str::<BTreeMap<String, serde_json::Value>>(key)
-            .map_or_else(
-                |_| key.to_owned(),
-                |fields| {
-                    fields
-                        .iter()
-                        .map(|(name, value)| {
-                            let value = value
-                                .as_str()
-                                .map_or_else(|| value.to_string(), str::to_owned);
-                            format!("{name}={value}")
-                        })
-                        .collect::<Vec<_>>()
-                        .join(",")
-                },
-            ),
-        Some(("v" | "i", value)) => value.to_owned(),
-        _ => return at.to_owned(),
-    };
-    format!("{at}[{step}]")
 }
 
 /// The manager kube-apiserver merges the oldest update entries into, one entry per `apiVersion`,
@@ -161,7 +114,7 @@ struct Entry<'a> {
 }
 
 /// The fields of `entries`, by entry.
-fn by_entry(entries: &[ManagedFieldsEntry]) -> BTreeMap<Entry<'_>, Fields> {
+fn by_entry(entries: &[ManagedFieldsEntry]) -> Result<BTreeMap<Entry<'_>, Fields>, FieldsError> {
     let mut out: BTreeMap<Entry<'_>, Fields> = BTreeMap::new();
     for entry in entries {
         if let Some(manager) = entry.manager.as_deref() {
@@ -171,25 +124,31 @@ fn by_entry(entries: &[ManagedFieldsEntry]) -> BTreeMap<Entry<'_>, Fields> {
                 subresource: entry.subresource.as_deref().unwrap_or_default(),
                 version: entry.api_version.as_deref().unwrap_or_default(),
             };
-            out.entry(id).or_default().merge(Fields::of(entry));
+            out.entry(id).or_default().merge(Fields::of(entry)?);
         }
     }
-    out
+    Ok(out)
 }
 
 /// The `apiVersion`s of the entries of `read` that are gone from `answer`: the versions to ask
 /// discovery about before [`taken`].
-#[must_use]
-pub fn gone_versions(read: &[ManagedFieldsEntry], answer: &[ManagedFieldsEntry]) -> Vec<String> {
-    let kept = by_entry(answer);
-    let mut versions: Vec<String> = by_entry(read)
+///
+/// # Errors
+///
+/// When the fields of an entry do not read.
+pub fn gone_versions(
+    read: &[ManagedFieldsEntry],
+    answer: &[ManagedFieldsEntry],
+) -> Result<Vec<String>, FieldsError> {
+    let kept = by_entry(answer)?;
+    let mut versions: Vec<String> = by_entry(read)?
         .into_keys()
         .filter(|id| !kept.contains_key(id))
         .map(|id| id.version.to_owned())
         .collect();
     versions.sort();
     versions.dedup();
-    versions
+    Ok(versions)
 }
 
 /// The fields a write takes from their managers, one entry per field.
@@ -209,15 +168,18 @@ pub fn gone_versions(read: &[ManagedFieldsEntry], answer: &[ManagedFieldsEntry])
 ///
 /// [smd-update]: https://github.com/kubernetes-sigs/structured-merge-diff/blob/master/merge/update.go
 /// [k8s-cap-managers]: https://github.com/kubernetes/kubernetes/blob/master/staging/src/k8s.io/apimachinery/pkg/util/managedfields/internal/capmanagers.go
-#[must_use]
+///
+/// # Errors
+///
+/// When the fields of an entry do not read.
 pub fn taken(
     read: &[ManagedFieldsEntry],
     answer: &[ManagedFieldsEntry],
     unserved: &[String],
-) -> Vec<FieldOwners> {
-    let kept = by_entry(answer);
+) -> Result<Vec<FieldOwners>, FieldsError> {
+    let kept = by_entry(answer)?;
     let mut fields: BTreeMap<String, Vec<String>> = BTreeMap::new();
-    for (id, owned) in by_entry(read) {
+    for (id, owned) in by_entry(read)? {
         let now = match kept.get(&id) {
             Some(now) => Some(now),
             None if unserved.iter().any(|v| v == id.version) => continue,
@@ -226,16 +188,16 @@ pub fn taken(
                 .find(|(k, _)| k.manager == ANCIENT_CHANGES && k.version == id.version)
                 .map(|(_, fields)| fields),
         };
-        let mut lost = Vec::new();
-        owned.lost(now, "", &mut lost);
-        for path in lost {
+        let mut gone = Vec::new();
+        lost(&owned, now, "", &mut gone);
+        for path in gone {
             let managers = fields.entry(path).or_default();
             if !managers.iter().any(|m| m == id.manager) {
                 managers.push(id.manager.to_owned());
             }
         }
     }
-    fields
+    Ok(fields
         .into_iter()
         .map(|(path, managers)| {
             let mut reappliers: Vec<_> = managers.iter().filter_map(|m| reapplier(m)).collect();
@@ -247,7 +209,7 @@ pub fn taken(
                 reappliers,
             }
         })
-        .collect()
+        .collect())
 }
 
 #[cfg(test)]
@@ -281,6 +243,16 @@ mod tests {
         assert_eq!(reapplier("kubectl-edit"), None);
     }
 
+    /// Given an entry whose list key does not parse, the fields it loses cannot be told, so
+    /// the write is an error rather than one that takes nothing.
+    #[test]
+    fn an_entry_whose_key_does_not_parse_is_an_error_not_nothing_taken() {
+        let read = [entry("helm", json!({"f:spec": {"k:{\"name\":": {}}}))];
+        let answer = [entry("zeabur", json!({"f:spec": {}}))];
+        let error = taken(&read, &answer, &[]).unwrap_err();
+        assert_eq!(error.token, r#"k:{"name":"#);
+    }
+
     /// Given a port Helm owns by its number and its defaulted protocol, when the answer moves
     /// its `name` to Zeabur, then Helm loses that field and keeps the rest.
     #[test]
@@ -300,7 +272,7 @@ mod tests {
                 json!({"f:spec": {"f:ports": {(port): {"f:name": {}}}}}),
             ),
         ];
-        let taken = taken(&read, &answer, &[]);
+        let taken = taken(&read, &answer, &[]).unwrap();
         assert_eq!(
             taken,
             [FieldOwners {
@@ -326,7 +298,7 @@ mod tests {
                 "f:env": {r#"k:{"name":"A"}"#: {".": {}, "f:name": {}, "f:value": {}}}}}),
             ),
         ];
-        let taken = taken(&read, &[], &[]);
+        let taken = taken(&read, &[], &[]).unwrap();
         let paths: Vec<_> = taken.iter().map(|t| t.path.as_str()).collect();
         assert_eq!(
             paths,
@@ -350,6 +322,7 @@ mod tests {
             entry("zeabur", json!({"f:spec": {"f:replicas": {}}})),
         ];
         let paths: Vec<_> = taken(&read, &answer, &[])
+            .unwrap()
             .into_iter()
             .map(|t| t.path)
             .collect();
@@ -379,7 +352,7 @@ mod tests {
                 json!({"f:metadata": {"f:labels": {"f:tier": {}}}}),
             ),
         ];
-        assert_eq!(taken(&read, &answer, &[]), []);
+        assert_eq!(taken(&read, &answer, &[]).unwrap(), []);
     }
 
     /// Given Argo CD's entry in a version discovery no longer serves, when the server drops it on
@@ -391,8 +364,11 @@ mod tests {
             ..entry("argocd-controller", json!({"f:spec": {"f:replicas": {}}}))
         }];
         let answer = [entry("zeabur", json!({"f:spec": {"f:paused": {}}}))];
-        assert_eq!(gone_versions(&old, &answer), ["apps/v1beta1"]);
-        assert_eq!(taken(&old, &answer, &["apps/v1beta1".to_owned()]), []);
+        assert_eq!(gone_versions(&old, &answer).unwrap(), ["apps/v1beta1"]);
+        assert_eq!(
+            taken(&old, &answer, &["apps/v1beta1".to_owned()]).unwrap(),
+            []
+        );
     }
 
     /// Given Argo CD's only entry in `v1beta1`, still served, owning only `spec.replicas`, when a
@@ -405,7 +381,7 @@ mod tests {
             ..entry("argocd-controller", json!({"f:spec": {"f:replicas": {}}}))
         }];
         let answer = [entry("zeabur", json!({"f:spec": {"f:replicas": {}}}))];
-        let taken = taken(&old, &answer, &[]);
+        let taken = taken(&old, &answer, &[]).unwrap();
         assert_eq!(taken.len(), 1);
         assert_eq!(taken[0].path, "spec.replicas");
         assert_eq!(taken[0].reappliers, [Reapplier::ArgoCd]);
@@ -420,7 +396,7 @@ mod tests {
             json!({"f:spec": {"f:selector": {"f:app": {}}}}),
         )];
         let answer = [entry("helm", json!({"f:spec": {"f:selector": {}}}))];
-        assert_eq!(taken(&read, &answer, &[]), []);
+        assert_eq!(taken(&read, &answer, &[]).unwrap(), []);
     }
 
     #[test]
@@ -430,6 +406,6 @@ mod tests {
             entry("helm", json!({"f:data": {"f:A": {}}})),
             entry("zeabur", json!({"f:data": {"f:B": {}}})),
         ];
-        assert_eq!(taken(&read, &answer, &[]), []);
+        assert_eq!(taken(&read, &answer, &[]).unwrap(), []);
     }
 }
