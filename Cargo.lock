@@ -1081,6 +1081,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "granit-parser"
+version = "3.0.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a5881e6505660c4aed7f51996c1de13aa09c1e9a61a09ab30132ed870bb26368"
+dependencies = [
+ "arraydeque",
+ "smallvec",
+]
+
+[[package]]
 name = "hashbrown"
 version = "0.16.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1667,7 +1677,7 @@ dependencies = [
  "rustls-platform-verifier",
  "secrecy",
  "serde",
- "serde-saphyr",
+ "serde-saphyr 2.2.0",
  "serde_json",
  "thiserror",
  "tokio",
@@ -2565,7 +2575,24 @@ dependencies = [
  "annotate-snippets",
  "base64 0.23.1",
  "encoding_rs_io",
- "granit-parser",
+ "granit-parser 2.2.0",
+ "nohash-hasher",
+ "num-traits",
+ "serde_core",
+ "smallvec",
+ "zmij",
+]
+
+[[package]]
+name = "serde-saphyr"
+version = "3.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "cc57e92db721674b093ae5f4381b58270e51703cb03c967c9b9cbb3a3195fe58"
+dependencies = [
+ "annotate-snippets",
+ "base64 0.23.1",
+ "encoding_rs_io",
+ "granit-parser 3.0.1",
  "nohash-hasher",
  "num-traits",
  "serde_core",
@@ -3494,7 +3521,7 @@ dependencies = [
  "clap",
  "k8s-openapi",
  "serde",
- "serde-saphyr",
+ "serde-saphyr 3.0.0",
  "serde_json",
  "sha2",
  "tempfile",
@@ -3590,7 +3617,7 @@ dependencies = [
  "secrecy",
  "semver",
  "serde",
- "serde-saphyr",
+ "serde-saphyr 3.0.0",
  "serde_json",
  "serde_path_to_error",
  "sha2",
@@ -3674,7 +3701,7 @@ dependencies = [
  "pulldown-cmark",
  "regex",
  "serde",
- "serde-saphyr",
+ "serde-saphyr 3.0.0",
  "serde_json",
  "sha2",
  "thiserror",
@@ -3696,7 +3723,7 @@ dependencies = [
  "regex",
  "regex-syntax",
  "serde",
- "serde-saphyr",
+ "serde-saphyr 2.2.0",
  "serde_json",
  "sha2",
  "thiserror",
@@ -3711,7 +3738,7 @@ dependencies = [
  "json-patch 4.2.0",
  "regex",
  "serde",
- "serde-saphyr",
+ "serde-saphyr 2.2.0",
  "serde_ignored",
  "serde_json",
  "thiserror",
@@ -3747,7 +3774,7 @@ dependencies = [
  "datatest-stable",
  "k8s-openapi",
  "serde",
- "serde-saphyr",
+ "serde-saphyr 3.0.0",
  "serde_json",
  "zeabur-graph",
  "zeabur-model",
@@ -3762,7 +3789,7 @@ dependencies = [
  "k8s-openapi",
  "proptest",
  "serde",
- "serde-saphyr",
+ "serde-saphyr 3.0.0",
  "serde_json",
  "zeabur-catalog-format",
  "zeabur-model",
@@ -3819,7 +3846,7 @@ dependencies = [
  "schemars",
  "secrecy",
  "serde",
- "serde-saphyr",
+ "serde-saphyr 3.0.0",
  "serde_json",
  "tar",
  "thiserror",
@@ -3840,7 +3867,7 @@ dependencies = [
  "axum",
  "kube",
  "serde",
- "serde-saphyr",
+ "serde-saphyr 3.0.0",
  "serde_json",
  "tempfile",
  "thiserror",
@@ -3860,7 +3887,7 @@ dependencies = [
  "regex",
  "schemars",
  "serde",
- "serde-saphyr",
+ "serde-saphyr 3.0.0",
  "serde_json",
  "sha2",
  "utoipa",
@@ -3875,7 +3902,7 @@ dependencies = [
  "kube",
  "schemars",
  "serde",
- "serde-saphyr",
+ "serde-saphyr 3.0.0",
  "serde_json",
  "utoipa",
  "zeabur-builder-api",
@@ -3897,7 +3924,7 @@ dependencies = [
  "proptest",
  "regex",
  "serde",
- "serde-saphyr",
+ "serde-saphyr 3.0.0",
  "serde_json",
  "sha2",
  "thiserror",
@@ -3973,7 +4000,7 @@ dependencies = [
  "rcgen",
  "rustls",
  "serde",
- "serde-saphyr",
+ "serde-saphyr 3.0.0",
  "serde_ignored",
  "serde_json",
  "thiserror",
@@ -4010,7 +4037,7 @@ dependencies = [
  "kube",
  "regex",
  "serde",
- "serde-saphyr",
+ "serde-saphyr 3.0.0",
  "serde_json",
  "tar",
  "tempfile",
