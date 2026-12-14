@@ -159,7 +159,7 @@ sessionPersistent: false
 
 Include a unit, such as `1h` or `3600s`. Use whole seconds from `1s` to `60d`. The idle timeout cannot exceed the maximum duration.
 
-To extend sessions, configure the issuer too. The bundled Identity chart 0.3.10 ignores `global.session`.
+The dashboard and bundled Identity use the same `global.session` values. If you use an external issuer, configure its timeouts separately.
 
 <Callout type="warn">
 

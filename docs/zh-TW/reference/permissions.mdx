@@ -159,7 +159,7 @@ sessionPersistent: false
 
 請加上時間單位，例如 `1h` 或 `3600s`。時限最短 1 秒，最長 60 天，換算成秒後須為整數。閒置時限不得超過總時限。
 
-要延長登入時間，請一併調整身分提供者的設定。隨附的 Identity chart 0.3.10 會忽略 `global.session`。
+Dashboard 和隨附的 Identity 共用 `global.session` 設定。若使用外部身分提供者，請另外設定它的登入時限。
 
 <Callout type="warn">
 

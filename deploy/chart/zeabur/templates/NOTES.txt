@@ -54,13 +54,6 @@ To leave:
   helm upgrade {{ .Release.Name }} oci://ghcr.io/zeabur-oss/charts/zeabur --namespace {{ .Release.Namespace }} --version {{ .Chart.Version }} --reset-then-reuse-values \
     --set telemetry.enabled=false
 {{- end }}
-{{- if and .Values.identity.enabled (or (ne .Values.global.session.idle "1h") (ne .Values.global.session.absolute "12h")) }}
-{{- if semverCompare "<0.3.12" .Subcharts.identity.Chart.Version }}
-
-The bundled Identity chart {{ .Subcharts.identity.Chart.Version }} ignores global.session.
-The dashboard enforces your settings, but Identity can still require sign-in sooner.
-{{- end }}
-{{- end }}
 {{- if .Values.sessionPersistent }}
 
 Session cookies survive browser restarts for everyone, including administrators.
