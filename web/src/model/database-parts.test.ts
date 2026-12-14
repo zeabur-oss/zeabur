@@ -59,7 +59,7 @@ const owner = (kind: string, name: string, engine?: string) =>
 const psmdb = owner("PerconaServerMongoDB", "mongo", "MongoDB")
 
 const ownedBy = (root: Schemas.Owner) => ({
-  ownerReferences: [{ uid: root.metadata.uid, controller: true }],
+  ownerReferences: [fx.ownerReference({ uid: root.metadata.uid ?? "" })],
 })
 
 const rs0 = service("mongo-rs0", {
@@ -120,7 +120,7 @@ describe("a database's own workloads", () => {
     }
     const job = service("nightly", {
       kind: "Job",
-      ownerReferences: [{ uid: "b", controller: true }],
+      ownerReferences: [fx.ownerReference({ uid: "b" })],
     })
     const plain = {
       ...project,

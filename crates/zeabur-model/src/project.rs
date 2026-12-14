@@ -57,7 +57,7 @@ pub struct Owner {
     pub kind: String,
     /// Its metadata as kube-apiserver returns it, without `managedFields`. For an owner the person
     /// cannot read, only what its dependents' owner reference says: name and UID.
-    #[cfg_attr(feature = "openapi", schema(value_type = Object))]
+    #[cfg_attr(feature = "openapi", schema(value_type = crate::object_schema::ObjectMeta))]
     pub metadata: ObjectMeta,
     /// Its kstatus readiness ([`crate::readiness::generic`]); absent when it was not read.
     #[serde(default, skip_serializing_if = "Option::is_none")]

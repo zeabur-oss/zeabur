@@ -18,10 +18,6 @@ export interface Pods {
 /** Looks up a workload's pods; `undefined` when the page does not know them. */
 export type PodsOf = (workload: WorkloadRef) => Pods | undefined
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value)
-}
-
 /** The changes that undo `changes`, or `undefined` when they cannot be taken back as a change of
  * their own: a plan of scale changes, to the pod counts known when it was planned, or of
  * creations, by deleting what `applied` says was created at the version it was created at. */
@@ -52,9 +48,10 @@ export function undoOf(
 /** The change that undoes one creation or scale. */
 function undoOne(change: Change, podsOf: PodsOf, applied: readonly Applied[]): Change | undefined {
   if (change.op === "create") {
-    const object: Record<string, unknown> = isRecord(change.object) ? change.object : {}
-    const name = isRecord(object.metadata) ? object.metadata.name : undefined
-    const created = applied.find((a) => a.target.kind === object.kind && a.target.name === name)
+    const object = change.object
+    const created = applied.find(
+      (a) => a.target.kind === object?.kind && a.target.name === object.metadata.name,
+    )
     return created
       ? deletionOf({ ...created.target, resourceVersion: created.resourceVersion })
       : undefined

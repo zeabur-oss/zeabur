@@ -193,7 +193,7 @@ pub fn database(namespace: &str, cluster: &DynamicObject) -> Result<Database, No
         resource: CLUSTERS.resource.to_owned(),
         state,
         readiness: None,
-        conditions: crate::conditions(cluster),
+        conditions: crate::conditions(cluster)?,
         phase: phase.and_then(wire_name),
         message: status.and_then(|s| filled(s.message.as_ref())),
         members,

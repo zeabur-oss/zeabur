@@ -27,6 +27,7 @@ use zeabur_core::problem::{Kind, Problem, ProblemAt};
 use zeabur_graph::fields::{Fields, FieldsError, Step};
 use zeabur_kube::k8s_openapi::api::core::v1::{ConfigMap, Secret};
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::{ManagedFieldsEntry, ObjectMeta};
+use zeabur_model::pod_template_path;
 use zeabur_plan::{Change, ErrorPageHtml, PlanRequest, Random, RandomEncoding, Warning};
 
 use crate::error::{ApiError, Problems, project_read, read_problem};
@@ -629,18 +630,14 @@ fn changed(base: &Value, edited: &Value) -> Option<Value> {
         Some(edited.clone())
     }
 
-    let pod_path: Option<&[&str]> = match (edited["apiVersion"].as_str(), edited["kind"].as_str()) {
-        (Some("v1"), Some("Pod")) => Some(&["spec"]),
-        (Some("v1"), Some("PodTemplate")) => Some(&["template", "spec"]),
-        (Some("apps/v1"), Some("Deployment" | "StatefulSet" | "DaemonSet" | "ReplicaSet"))
-        | (Some("batch/v1"), Some("Job"))
-        | (Some("v1"), Some("ReplicationController")) => Some(&["spec", "template", "spec"]),
-        (Some("batch/v1"), Some("CronJob")) => {
-            Some(&["spec", "jobTemplate", "spec", "template", "spec"])
-        }
-        _ => None,
+    let api_version = edited["apiVersion"].as_str().unwrap_or_default();
+    let kind = edited["kind"].as_str().unwrap_or_default();
+    let pod_path = if (api_version, kind) == ("v1", "Pod") {
+        Some(vec!["spec"])
+    } else {
+        pod_template_path(api_version, kind).map(|path| [path, &["spec"]].concat())
     };
-    diff(base, edited, pod_path)
+    diff(base, edited, pod_path.as_deref())
 }
 
 /// A map owned as a single [FieldsV1] leaf must match the complete catalog value.

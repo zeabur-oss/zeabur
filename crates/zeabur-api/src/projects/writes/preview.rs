@@ -65,7 +65,7 @@ use zeabur_kube::k8s_openapi::apimachinery::pkg::util::intstr::IntOrString;
 use zeabur_kube::{Cluster, DynamicObject, NamespaceObjects};
 use zeabur_model::{WorkloadKind, WorkloadRef};
 use zeabur_modules::databases::{DatabaseProvider, Engine, Objects};
-use zeabur_plan::json::{list_at, read_at};
+use zeabur_plan::json::{ReadError, list_at, read_at};
 use zeabur_plan::{Change, ObjectName, Plan, PlanRequest, PlannedObject, Warning, Write};
 
 use crate::error::ApiError;
@@ -213,8 +213,8 @@ fn after_of(object: &PlannedObject) -> Option<&Value> {
     clippy::disallowed_types,
     reason = "a plan write carries the raw object of any kind"
 )]
-fn replicas(object: Option<&Value>) -> Option<i32> {
-    read_at(object?, "/spec/replicas")
+fn replicas(object: Option<&Value>) -> Result<Option<i32>, ReadError> {
+    object.map_or(Ok(None), |object| read_at(object, "/spec/replicas"))
 }
 
 /// A count or a percentage of `replicas`, rounded up or down, as Kubernetes resolves `maxSurge`
@@ -245,14 +245,14 @@ fn resolve(value: Option<&IntOrString>, replicas: i32, up: bool) -> i32 {
     clippy::disallowed_types,
     reason = "a plan write carries the raw object of any kind"
 )]
-fn strategy(kind: WorkloadKind, object: &Value) -> (Option<String>, bool) {
-    let replicas = replicas(Some(object)).unwrap_or_default();
-    match kind {
+fn strategy(kind: WorkloadKind, object: &Value) -> Result<(Option<String>, bool), ReadError> {
+    let replicas = replicas(Some(object))?.unwrap_or_default();
+    Ok(match kind {
         WorkloadKind::Deployment => {
             let strategy: DeploymentStrategy =
-                read_at(object, "/spec/strategy").unwrap_or_default();
+                read_at(object, "/spec/strategy")?.unwrap_or_default();
             if strategy.type_.as_deref() == Some("Recreate") {
-                return (strategy.type_, replicas > 0);
+                return Ok((strategy.type_, replicas > 0));
             }
             let rolling = strategy.rolling_update.unwrap_or_default();
             let surge = resolve(rolling.max_surge.as_ref(), replicas, true);
@@ -264,13 +264,13 @@ fn strategy(kind: WorkloadKind, object: &Value) -> (Option<String>, bool) {
         }
         WorkloadKind::StatefulSet => {
             let strategy: StatefulSetUpdateStrategy =
-                read_at(object, "/spec/updateStrategy").unwrap_or_default();
+                read_at(object, "/spec/updateStrategy")?.unwrap_or_default();
             let down = strategy.type_.as_deref() != Some("OnDelete") && replicas == 1;
             (strategy.type_, down)
         }
         WorkloadKind::DaemonSet => {
             let strategy: DaemonSetUpdateStrategy =
-                read_at(object, "/spec/updateStrategy").unwrap_or_default();
+                read_at(object, "/spec/updateStrategy")?.unwrap_or_default();
             let surge = resolve(
                 strategy
                     .rolling_update
@@ -283,7 +283,7 @@ fn strategy(kind: WorkloadKind, object: &Value) -> (Option<String>, bool) {
             (strategy.type_, down)
         }
         WorkloadKind::Job | WorkloadKind::CronJob => (None, false),
-    }
+    })
 }
 
 fn template_fields(object: &PlannedObject) -> Vec<String> {
@@ -301,7 +301,7 @@ fn template_fields(object: &PlannedObject) -> Vec<String> {
     clippy::disallowed_methods,
     reason = "a plan write carries the raw object of any kind"
 )]
-fn rollouts(plan: &Plan) -> Vec<Rollout> {
+fn rollouts(plan: &Plan) -> Result<Vec<Rollout>, ReadError> {
     let mut out: BTreeMap<WorkloadRef, Rollout> = BTreeMap::new();
     for object in &plan.objects {
         let Some(workload) = workload_of(object) else {
@@ -313,7 +313,7 @@ fn rollouts(plan: &Plan) -> Vec<Rollout> {
             workload: workload.clone(),
             actions: Vec::new(),
             from_replicas: None,
-            replicas: replicas(after),
+            replicas: replicas(after)?,
             strategy: None,
             downtime: false,
             fields: Vec::new(),
@@ -326,10 +326,10 @@ fn rollouts(plan: &Plan) -> Vec<Rollout> {
             }
             (None, Some(_), _) => rollout.actions.push(RolloutAction::Start),
             (Some(before), Some(after), _) => {
-                let from = replicas(Some(before));
+                let from = replicas(Some(before))?;
                 // The template as written, compared whole: any change to it rolls the pods.
                 if before.pointer("/spec/template") != after.pointer("/spec/template") {
-                    let (kind, downtime) = strategy(workload.kind, after);
+                    let (kind, downtime) = strategy(workload.kind, after)?;
                     rollout.actions.push(RolloutAction::Roll);
                     rollout.downtime = downtime;
                     rollout.fields = template_fields(object);
@@ -364,7 +364,7 @@ fn rollouts(plan: &Plan) -> Vec<Rollout> {
             }
         }
     }
-    out.into_values().collect()
+    Ok(out.into_values().collect())
 }
 
 /// The databases `plan` creates, and the names of those it deletes.
@@ -425,39 +425,41 @@ fn serving(objects: &NamespaceObjects) -> BTreeSet<String> {
 /// The hosts of the Ingresses and `HTTPRoutes` `plan` creates that do not serve yet, sorted and
 /// without repeats: a second route for a host that serves (maintenance, a split route) starts
 /// nothing.
-fn domains(plan: &Plan, serving: &BTreeSet<String>) -> Vec<String> {
+fn domains(plan: &Plan, serving: &BTreeSet<String>) -> Result<Vec<String>, ReadError> {
     let mut out = BTreeSet::new();
     for object in plan.objects.iter().filter(|o| o.before.is_none()) {
         let Some(after) = after_of(object) else {
             continue;
         };
         let hosts: Vec<String> = match object.target.kind.as_str() {
-            "Ingress" => list_at::<IngressRule>(after, "/spec/rules")
+            "Ingress" => list_at::<IngressRule>(after, "/spec/rules")?
                 .into_iter()
                 .filter_map(|r| r.host)
                 .collect(),
-            "HTTPRoute" => list_at(after, "/spec/hostnames"),
+            "HTTPRoute" => list_at(after, "/spec/hostnames")?,
             _ => Vec::new(),
         };
         out.extend(hosts);
     }
-    out.into_iter().filter(|h| !serving.contains(h)).collect()
+    Ok(out.into_iter().filter(|h| !serving.contains(h)).collect())
 }
 
 #[expect(
     clippy::disallowed_types,
     reason = "a plan write carries the raw object of any kind"
 )]
-fn mounts(template: &Value, volume: &str) -> Vec<String> {
-    list_at::<Container>(template, "/spec/template/spec/containers")
-        .into_iter()
-        .flat_map(|c| c.volume_mounts.unwrap_or_default())
-        .filter(|m| m.name == volume)
-        .map(|m| m.mount_path)
-        .collect()
+fn mounts(template: &Value, volume: &str) -> Result<Vec<String>, ReadError> {
+    Ok(
+        list_at::<Container>(template, "/spec/template/spec/containers")?
+            .into_iter()
+            .flat_map(|c| c.volume_mounts.unwrap_or_default())
+            .filter(|m| m.name == volume)
+            .map(|m| m.mount_path)
+            .collect(),
+    )
 }
 
-fn data_loss(plan: &Plan, rollouts: &[Rollout]) -> Vec<DataLoss> {
+fn data_loss(plan: &Plan, rollouts: &[Rollout]) -> Result<Vec<DataLoss>, ReadError> {
     let mut out = Vec::new();
     for object in &plan.objects {
         if object.target.plural == "persistentvolumeclaims"
@@ -485,7 +487,7 @@ fn data_loss(plan: &Plan, rollouts: &[Rollout]) -> Vec<DataLoss> {
                 && r.strategy.as_deref() != Some("OnDelete")
         });
         if replaced {
-            for volume in list_at::<Volume>(before, "/spec/template/spec/volumes")
+            for volume in list_at::<Volume>(before, "/spec/template/spec/volumes")?
                 .into_iter()
                 .filter(|v| v.empty_dir.is_some())
             {
@@ -493,23 +495,23 @@ fn data_loss(plan: &Plan, rollouts: &[Rollout]) -> Vec<DataLoss> {
                     kind: DataLossKind::EmptyDir,
                     workload: Some(workload.clone()),
                     claim: None,
-                    mount_paths: mounts(before, &volume.name),
+                    mount_paths: mounts(before, &volume.name)?,
                     volume: Some(volume.name),
                 });
             }
         }
         if workload.kind == WorkloadKind::StatefulSet {
             let retention: StatefulSetPersistentVolumeClaimRetentionPolicy =
-                read_at(before, "/spec/persistentVolumeClaimRetentionPolicy").unwrap_or_default();
+                read_at(before, "/spec/persistentVolumeClaimRetentionPolicy")?.unwrap_or_default();
             let policy = |when: &Option<String>| when.as_deref() == Some("Delete");
             let deleted = matches!(object.write, Write::Delete { .. });
             let scaled_down =
-                replicas(Some(before)) > replicas(after_of(object)) && after_of(object).is_some();
+                replicas(Some(before))? > replicas(after_of(object))? && after_of(object).is_some();
             if (deleted && policy(&retention.when_deleted))
                 || (scaled_down && policy(&retention.when_scaled))
             {
                 for template in
-                    list_at::<PersistentVolumeClaim>(before, "/spec/volumeClaimTemplates")
+                    list_at::<PersistentVolumeClaim>(before, "/spec/volumeClaimTemplates")?
                 {
                     let name = template.metadata.name.unwrap_or_default();
                     out.push(DataLoss {
@@ -517,13 +519,13 @@ fn data_loss(plan: &Plan, rollouts: &[Rollout]) -> Vec<DataLoss> {
                         workload: Some(workload.clone()),
                         claim: Some(name.clone()),
                         volume: None,
-                        mount_paths: mounts(before, &name),
+                        mount_paths: mounts(before, &name)?,
                     });
                 }
             }
         }
     }
-    out
+    Ok(out)
 }
 
 fn removals(plan: &Plan, request: &PlanRequest) -> Vec<Removal> {
@@ -563,7 +565,13 @@ pub(crate) fn preview(
     request: &PlanRequest,
     serving: &BTreeSet<String>,
 ) -> Result<Preview, ApiError> {
-    let rollouts = rollouts(plan);
+    let unreadable = |error: ReadError| {
+        ApiError::from(Problem::new(
+            Kind::Invalid,
+            format!("The plan has a field that cannot be previewed: {error}"),
+        ))
+    };
+    let rollouts = rollouts(plan).map_err(unreadable)?;
     let (databases, deleted_databases) = databases(plan).map_err(|error| {
         ApiError::from(Problem::new(
             Kind::Invalid,
@@ -571,11 +579,11 @@ pub(crate) fn preview(
         ))
     })?;
     Ok(Preview {
-        data_loss: data_loss(plan, &rollouts),
+        data_loss: data_loss(plan, &rollouts).map_err(unreadable)?,
         removals: removals(plan, request),
         databases,
         deleted_databases,
-        domains: domains(plan, serving),
+        domains: domains(plan, serving).map_err(unreadable)?,
         rollouts,
     })
 }
@@ -724,6 +732,7 @@ mod tests {
                 WorkloadKind::Deployment,
                 &deployment(json!({"type": "Recreate"}), 2)
             )
+            .unwrap()
             .1
         );
         assert!(
@@ -731,6 +740,7 @@ mod tests {
                 WorkloadKind::Deployment,
                 &deployment(rolling(json!("25%"), json!("25%")), 1)
             )
+            .unwrap()
             .1
         );
         assert!(
@@ -738,20 +748,29 @@ mod tests {
                 WorkloadKind::Deployment,
                 &deployment(rolling(json!(0), json!("100%")), 2)
             )
+            .unwrap()
             .1
         );
         let stateful_set = |replicas: i32| {
             json!({"spec": {"replicas": replicas, "updateStrategy": {"type": "RollingUpdate",
                 "rollingUpdate": {"partition": 0}}}})
         };
-        assert!(strategy(WorkloadKind::StatefulSet, &stateful_set(1)).1);
-        assert!(!strategy(WorkloadKind::StatefulSet, &stateful_set(3)).1);
+        assert!(
+            strategy(WorkloadKind::StatefulSet, &stateful_set(1))
+                .unwrap()
+                .1
+        );
+        assert!(
+            !strategy(WorkloadKind::StatefulSet, &stateful_set(3))
+                .unwrap()
+                .1
+        );
         let daemon_set = |surge: i32| {
             json!({"spec": {"updateStrategy": {"type": "RollingUpdate",
                 "rollingUpdate": {"maxSurge": surge, "maxUnavailable": 1}}}})
         };
-        assert!(strategy(WorkloadKind::DaemonSet, &daemon_set(0)).1);
-        assert!(!strategy(WorkloadKind::DaemonSet, &daemon_set(1)).1);
+        assert!(strategy(WorkloadKind::DaemonSet, &daemon_set(0)).unwrap().1);
+        assert!(!strategy(WorkloadKind::DaemonSet, &daemon_set(1)).unwrap().1);
     }
 
     #[test]

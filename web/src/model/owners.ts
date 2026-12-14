@@ -3,22 +3,15 @@ import { serviceId, statusOf, type Health, type Role, type Service } from "@/mod
 
 export type Owner = Schemas.Owner
 
-interface Reference {
-  uid?: string
-  controller?: boolean
-}
+type References = readonly Schemas.OwnerReference[] | null | undefined
 
-type References = readonly Record<string, unknown>[] | null | undefined
+const controllerOf = (references: References) => references?.find((r) => r.controller === true)
 
-const controllerOf = (references: References) =>
-  (references as readonly Reference[] | null | undefined)?.find((r) => r.controller === true)
+const uidOf = (owner: Owner) => owner.metadata.uid ?? undefined
 
-const uidOf = (owner: Owner) => owner.metadata.uid as string | undefined
+export const ownerName = (owner: Owner) => owner.metadata.name ?? ""
 
-export const ownerName = (owner: Owner) => (owner.metadata.name as string | undefined) ?? ""
-
-export const ownerCreatedAt = (owner: Owner) =>
-  owner.metadata.creationTimestamp as string | undefined
+export const ownerCreatedAt = (owner: Owner) => owner.metadata.creationTimestamp ?? undefined
 
 /** `k8up.io` of `k8up.io/v1`; `core` for `v1`. */
 export const apiGroup = (owner: Owner) =>
@@ -36,7 +29,7 @@ function chains(owners: readonly Owner[]): Chain {
       const owner = byUid.get(next.uid)
       if (!owner || chain.includes(owner)) break
       chain.push(owner)
-      next = controllerOf(owner.metadata.ownerReferences as References)
+      next = controllerOf(owner.metadata.ownerReferences)
     }
     return chain
   }
@@ -48,7 +41,7 @@ export const ownerChain = (service: Service, owners: readonly Owner[]): Owner[] 
 /** The workloads that the owner with document id `id` controls, such as the Job a K8up
  * `Backup` runs; none when the document names no such owner. */
 export function controlledBy(services: Service[], owners: readonly Owner[], id: string): Service[] {
-  const uid = owners.find((owner) => owner.id === id)?.metadata.uid as string | undefined
+  const uid = owners.find((owner) => owner.id === id)?.metadata.uid
   if (!uid) return []
   return services.filter((service) => controllerOf(service.ownerReferences)?.uid === uid)
 }

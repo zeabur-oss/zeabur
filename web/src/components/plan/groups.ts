@@ -6,6 +6,7 @@ import { kindName } from "@/i18n/kind-name"
 import type { Dimension } from "@/lib/amount"
 import { plainAmount } from "@/lib/quantity"
 import { partOrder } from "@/model/draft"
+import { podTemplatePath } from "@/model/pod-templates"
 import type { PodsOf } from "@/model/undo"
 import type { DraftPart } from "@/routes/search"
 
@@ -91,17 +92,25 @@ function resourceSlot(
   return { part: "compute", container, label, amount: resource === "cpu" ? "cpu" : "bytes" }
 }
 
-function slotOf(t: Translate, kind: string, path: string): Slot | undefined {
+type Target = Pick<Schemas.PlanTarget, "apiVersion" | "kind">
+
+/** The fields of `path` below a workload's pod spec; `"restart"` for the annotation a restart
+ * sets on its pod template. */
+function podFields(target: Target, path: string): string[] | "restart" | undefined {
+  const template = podTemplatePath(target.apiVersion, target.kind)
+  if (!template) return undefined
+  const under = (field: string) => path.startsWith(`${[...template, field].join(".")}.`)
+  if (under("metadata.annotations") && path.endsWith("restartedAt")) return "restart"
+  return under("spec") ? segments(path).slice(template.length + 1) : undefined
+}
+
+function slotOf(t: Translate, target: Target, path: string): Slot | undefined {
+  const { kind } = target
   const segs = segments(path)
   if (workloadKinds.has(kind)) {
     if (path === "spec.replicas") return { part: "compute", label: t("form.replicas") }
-    if (path.startsWith("spec.template.metadata.annotations.") && path.endsWith("restartedAt"))
-      return undefined
-    const spec = path.startsWith("spec.template.spec.")
-      ? segs.slice(3)
-      : path.startsWith("spec.jobTemplate.spec.template.spec.")
-        ? segs.slice(5)
-        : undefined
+    const spec = podFields(target, path)
+    if (spec === "restart") return undefined
     if (spec) {
       const [first = "", ...rest] = spec
       if (first.startsWith("volumes[")) return entrySlot("storage", first, rest)
@@ -214,7 +223,7 @@ export function editGroups(t: Translate, plan: Pick<Plan, "objects">): EditGroup
     }
     const buckets = new Map<string, Bucket>()
     const placed = object.changes.flatMap((change) => {
-      const slot = slotOf(t, kind, change.path)
+      const slot = slotOf(t, object.target, change.path)
       return slot ? [{ slot, change }] : []
     })
     const containers = new Set(placed.map((p) => p.slot.container).filter(Boolean))

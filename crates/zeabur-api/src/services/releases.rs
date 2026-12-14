@@ -56,6 +56,6 @@ pub(crate) async fn releases(
     }
     let history = History::read(cluster.as_ref(), &project).await?;
     Ok(Json(ReleaseList {
-        items: history.of(workload, &snapshot.pods),
+        items: history.of(workload, &snapshot.pods)?,
     }))
 }

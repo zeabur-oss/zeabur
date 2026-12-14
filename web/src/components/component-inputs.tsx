@@ -149,7 +149,7 @@ export function InputsForm({
 
 /** The names of an inline release's inputs: the properties of its schema. */
 const inputNames = (release: Schemas.ComponentRelease) =>
-  Object.keys((release.schema.properties as Record<string, unknown> | undefined) ?? {}).join(", ")
+  Object.keys(release.schema.properties ?? {}).join(", ")
 
 /** The catalog's description, then where the value comes from when the field is empty. */
 function hintOf(t: Translate, secret: Schemas.ComponentSecret) {

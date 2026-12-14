@@ -169,7 +169,7 @@ impl Planner<'_> {
         }
         let object = self.checked_route(route, "")?;
         self.refuse_without_traefik(&object, &route.name)?;
-        let meta = meta_of(&object);
+        let meta = meta_of(&object)?;
         let ingress = route.name.as_str();
         let name = traefik::basic_auth_name(ingress);
         let listed = traefik::middlewares(&meta).contains(&name);
@@ -236,7 +236,7 @@ impl Planner<'_> {
         if !listed {
             self.list(index, &name, false)?;
         }
-        let tls: Vec<String> = list_at::<IngressTLS>(&object, "/spec/tls")
+        let tls: Vec<String> = list_at::<IngressTLS>(&object, "/spec/tls")?
             .into_iter()
             .flat_map(|t| t.hosts.unwrap_or_default())
             .collect();
@@ -293,11 +293,12 @@ impl Planner<'_> {
             .kinds
             .iter()
             .any(|k| k.group == TRAEFIK_GROUP && k.kind == "Middleware");
-        let class = read_at::<String>(ingress, "/spec/ingressClassName").or_else(|| {
-            meta_of(ingress)
+        let class = match read_at::<String>(ingress, "/spec/ingressClassName")? {
+            Some(class) => Some(class),
+            None => meta_of(ingress)?
                 .annotations
-                .and_then(|a| a.get("kubernetes.io/ingress.class").cloned())
-        });
+                .and_then(|a| a.get("kubernetes.io/ingress.class").cloned()),
+        };
         if served && class.is_none_or(|c| c.contains("traefik")) {
             return Ok(());
         }
@@ -329,7 +330,7 @@ impl Planner<'_> {
             permanent,
         }: &Redirect<'_>,
     ) -> Result<(), PlanError> {
-        let meta = meta_of(object);
+        let meta = meta_of(object)?;
         let name = traefik::redirect_name(ingress, hostname);
         let listed = traefik::middlewares(&meta).contains(&name);
         let middleware = self.fetched_middleware(&name);
@@ -382,7 +383,7 @@ impl Planner<'_> {
     ) -> Result<(), PlanError> {
         let route = read_http_route(object)?;
         // Edge: the rules as read, which a `test` operation pins and a copy carries over.
-        let rules = list_at::<Value>(object, "/spec/rules");
+        let rules = list_at::<Value>(object, "/spec/rules")?;
         let found = redirect_rule(&route);
         let index = self.working(http_route_target(name), object.clone());
         let Some(to) = to else {
@@ -481,7 +482,7 @@ impl Planner<'_> {
         }
         let services = RouteKind::HttpRoute.services(&object)?;
         let own = self.own_route_name(&services, name, hostname);
-        let meta = meta_of(&object);
+        let meta = meta_of(&object)?;
         let mut annotations = meta.annotations.unwrap_or_default();
         annotations.remove(LAST_APPLIED);
         let metadata = ObjectMeta {
@@ -594,7 +595,7 @@ impl Planner<'_> {
         edit: impl FnOnce(&mut Vec<String>),
     ) -> Result<(), PlanError> {
         let current = self.current(index);
-        let listed = meta_of(&current)
+        let listed = meta_of(&current)?
             .annotations
             .and_then(|a| a.get(MIDDLEWARES_ANNOTATION).cloned());
         let mut entries: Vec<String> = listed

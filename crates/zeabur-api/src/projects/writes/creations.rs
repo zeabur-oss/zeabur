@@ -3,6 +3,10 @@
 //! run's `409`. The same dry run gives the object after a write the plan does not compute, such
 //! as a Secret's key changes.
 
+use std::collections::BTreeMap;
+
+use json_patch::PatchOperation;
+use serde::Deserialize;
 #[expect(
     clippy::disallowed_types,
     reason = "a plan write carries the raw object of any kind"
@@ -320,12 +324,7 @@ fn secret_values(plan: &Plan) -> Vec<String> {
 }
 
 /// The values `write` puts in a Secret: in a body's `data` and `stringData`, and in the value of
-/// a patch operation on either.
-#[expect(
-    clippy::disallowed_methods,
-    clippy::disallowed_types,
-    reason = "a plan write carries the raw object of any kind"
-)]
+/// an `add`, `replace` or `test` operation on either.
 fn written_values(write: &Write, values: &mut Vec<String>) {
     match write {
         Write::Create { body } | Write::MergePatch { body } | Write::Apply { body, .. } => {
@@ -333,23 +332,24 @@ fn written_values(write: &Write, values: &mut Vec<String>) {
         }
         Write::Patch { operations } => {
             for operation in operations {
-                let Some(path) = operation.get("path").and_then(Value::as_str) else {
-                    continue;
-                };
-                let Some(value) = operation.get("value") else {
-                    continue;
+                let (path, value) = match PatchOperation::deserialize(operation) {
+                    Ok(PatchOperation::Add(op)) => (op.path, op.value),
+                    Ok(PatchOperation::Replace(op)) => (op.path, op.value),
+                    Ok(PatchOperation::Test(op)) => (op.path, op.value),
+                    Ok(_) | Err(_) => continue,
                 };
                 for key in ["data", "stringData"] {
-                    let Some(rest) = path.strip_prefix('/').and_then(|p| p.strip_prefix(key))
+                    let Some(rest) = path
+                        .as_str()
+                        .strip_prefix('/')
+                        .and_then(|p| p.strip_prefix(key))
                     else {
                         continue;
                     };
                     if rest.is_empty() {
-                        body_values(&serde_json::json!({ key: value }), values);
-                    } else if rest.starts_with('/')
-                        && let Some(text) = value.as_str()
-                    {
-                        push_value(key, text, values);
+                        map_values(key, &value, values);
+                    } else if rest.starts_with('/') {
+                        item_values(key, &value, values);
                     }
                 }
             }
@@ -361,21 +361,60 @@ fn written_values(write: &Write, values: &mut Vec<String>) {
 /// The values of `body`'s `data` and `stringData`. Edge: a body as the plan carries and sends
 /// it, any shape.
 #[expect(
-    clippy::disallowed_methods,
     clippy::disallowed_types,
     reason = "a body as the plan carries and sends it, any shape"
 )]
 fn body_values(body: &Value, values: &mut Vec<String>) {
-    for key in ["data", "stringData"] {
-        for value in body
-            .get(key)
-            .and_then(Value::as_object)
-            .into_iter()
-            .flat_map(|m| m.values())
-            .filter_map(Value::as_str)
-        {
-            push_value(key, value, values);
+    /// A Secret's `data` and `stringData` as a body holds them, any shape.
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct SecretMaps {
+        #[serde(default)]
+        data: Option<Value>,
+        #[serde(default)]
+        string_data: Option<Value>,
+    }
+    let Ok(maps) = SecretMaps::deserialize(body) else {
+        return;
+    };
+    if let Some(data) = &maps.data {
+        map_values("data", data, values);
+    }
+    if let Some(string_data) = &maps.string_data {
+        map_values("stringData", string_data, values);
+    }
+}
+
+/// The values of the `data` or `stringData` map `map`. A map that does not read as strings is
+/// hidden whole: kube-apiserver refuses it, and its answer may quote any of it.
+#[expect(
+    clippy::disallowed_types,
+    reason = "a body as the plan carries and sends it, any shape"
+)]
+fn map_values(key: &str, map: &Value, values: &mut Vec<String>) {
+    match BTreeMap::<String, String>::deserialize(map) {
+        Ok(read) => {
+            for value in read.values() {
+                push_value(key, value, values);
+            }
         }
+        Err(_) => item_values(key, map, values),
+    }
+}
+
+/// One value of `data` or `stringData`: a string as it is, and each string, number and boolean
+/// of another shape as its JSON text.
+#[expect(
+    clippy::disallowed_types,
+    reason = "a body as the plan carries and sends it, any shape"
+)]
+fn item_values(key: &str, value: &Value, values: &mut Vec<String>) {
+    match value {
+        Value::String(text) => push_value(key, text, values),
+        Value::Number(_) | Value::Bool(_) => push_value(key, &value.to_string(), values),
+        Value::Array(items) => items.iter().for_each(|v| item_values(key, v, values)),
+        Value::Object(map) => map.values().for_each(|v| item_values(key, v, values)),
+        Value::Null => {}
     }
 }
 
@@ -491,6 +530,34 @@ mod tests {
         assert_eq!(
             problem.detail,
             "TOKEN is (hidden) ((hidden)); B is (hidden); password is (hidden)"
+        );
+    }
+
+    /// kube-apiserver refuses a `stringData` value that is not a string, and may quote it.
+    #[test]
+    fn a_secret_value_that_is_not_a_string_is_hidden_too() {
+        let mut plan: Plan = serde_json::from_value(json!({
+            "objects": [{
+                "target": {"apiVersion": "v1", "kind": "Secret", "plural": "secrets",
+                           "name": "env"},
+                "changes": [], "owners": [],
+                "write": {"type": "patch", "operations": [
+                    {"op": "add", "path": "/stringData", "value": {"PIN": 982_451_653}},
+                    {"op": "add", "path": "/data/CODE", "value": {"nested": "c2VjcmV0LWM="}}
+                ]}
+            }],
+            "impact": [], "warnings": []
+        }))
+        .unwrap();
+        plan.objects[0].raw_after = json!({"stringData": {"PIN": 982_451_653}});
+        let problem = Problem::new(
+            Kind::Invalid,
+            "stringData.PIN: 982451653 is not a string; data.CODE: secret-c",
+        );
+        let problem = without_secret_values(problem, &plan);
+        assert_eq!(
+            problem.detail,
+            "stringData.PIN: (hidden) is not a string; data.CODE: (hidden)"
         );
     }
 

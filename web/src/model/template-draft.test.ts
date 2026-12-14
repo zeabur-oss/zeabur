@@ -8,7 +8,8 @@ const t = translator(en)
 const app = "apps/v1/Deployment/wordpress"
 const volume = "v1/PersistentVolumeClaim/wordpress-data"
 const db = "k8s.mariadb.com/v1alpha1/MariaDB/mariadb"
-const pod = `kind: Deployment
+const pod = `apiVersion: apps/v1
+kind: Deployment
 spec:
   template:
     spec:

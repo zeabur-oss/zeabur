@@ -37,7 +37,7 @@ pub(super) async fn releases_to_roll_back(
             .into_iter()
             .find(|w| w.kind() == workload.kind && w.name() == workload.name)
         {
-            out.insert(workload.clone(), history.of(found, &snapshot.pods));
+            out.insert(workload.clone(), history.of(found, &snapshot.pods)?);
         }
     }
     Ok(out)
@@ -84,11 +84,15 @@ impl History {
     }
 
     /// The releases of `workload`, newest first.
+    ///
+    /// # Errors
+    ///
+    /// When a template does not read.
     pub(crate) fn of(
         &self,
         workload: zeabur_graph::Workload<'_>,
         pods: &[zeabur_kube::k8s_openapi::api::core::v1::Pod],
-    ) -> Vec<Release> {
+    ) -> Result<Vec<Release>, ApiError> {
         let object = match workload {
             zeabur_graph::Workload::Deployment(o) => serde_json::to_value(o),
             zeabur_graph::Workload::StatefulSet(o) => serde_json::to_value(o),
@@ -104,5 +108,6 @@ impl History {
             &self.revisions,
             pods,
         )
+        .map_err(ApiError::from)
     }
 }

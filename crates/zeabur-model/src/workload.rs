@@ -144,17 +144,18 @@ impl WorkloadKind {
         Self::StatefulSet,
     ];
 
-    /// The fields from a workload of this kind down to its pod template: a CronJob's is inside
-    /// its Job template [k8s-cronjob].
-    ///
-    /// [k8s-cronjob]: https://kubernetes.io/docs/reference/kubernetes-api/workload-resources/cron-job-v1/
+    /// The fields from a workload of this kind down to its pod template; see [`POD_TEMPLATES`].
     #[must_use]
-    pub const fn pod_template_path(self) -> &'static [&'static str] {
+    pub fn pod_template_path(self) -> &'static [&'static str] {
+        pod_template_path(self.api_version(), self.as_str()).unwrap_or_default()
+    }
+
+    /// The kind's `apiVersion`.
+    #[must_use]
+    pub const fn api_version(self) -> &'static str {
         match self {
-            Self::CronJob => &["spec", "jobTemplate", "spec", "template"],
-            Self::DaemonSet | Self::Deployment | Self::Job | Self::StatefulSet => {
-                &["spec", "template"]
-            }
+            Self::CronJob | Self::Job => "batch/v1",
+            Self::DaemonSet | Self::Deployment | Self::StatefulSet => "apps/v1",
         }
     }
 
@@ -189,6 +190,61 @@ impl WorkloadKind {
             .into_iter()
             .find(|kind| kind.as_str().eq_ignore_ascii_case(text))
     }
+}
+
+/// Where a kind keeps its pod template.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PodTemplateAt {
+    /// The kind's `apiVersion`.
+    pub api_version: &'static str,
+    /// The kind.
+    pub kind: &'static str,
+    /// The fields from an object of the kind down to its pod template.
+    pub path: &'static [&'static str],
+}
+
+const TEMPLATE: &[&str] = &["spec", "template"];
+
+/// The built-in kinds that hold a pod template, and where. A CronJob's is inside its Job
+/// template [k8s-cronjob]; a `PodTemplate` holds it at the top [k8s-pod-template].
+///
+/// [k8s-cronjob]: https://kubernetes.io/docs/reference/kubernetes-api/workload-resources/cron-job-v1/
+/// [k8s-pod-template]: https://kubernetes.io/docs/reference/kubernetes-api/workload-resources/pod-template-v1/
+pub const POD_TEMPLATES: [PodTemplateAt; 8] = [
+    at("apps/v1", "DaemonSet", TEMPLATE),
+    at("apps/v1", "Deployment", TEMPLATE),
+    at("apps/v1", "ReplicaSet", TEMPLATE),
+    at("apps/v1", "StatefulSet", TEMPLATE),
+    at(
+        "batch/v1",
+        "CronJob",
+        &["spec", "jobTemplate", "spec", "template"],
+    ),
+    at("batch/v1", "Job", TEMPLATE),
+    at("v1", "PodTemplate", &["template"]),
+    at("v1", "ReplicationController", TEMPLATE),
+];
+
+const fn at(
+    api_version: &'static str,
+    kind: &'static str,
+    path: &'static [&'static str],
+) -> PodTemplateAt {
+    PodTemplateAt {
+        api_version,
+        kind,
+        path,
+    }
+}
+
+/// The fields from an object of `api_version` and `kind` down to its pod template; `None` for a
+/// kind [`POD_TEMPLATES`] does not list.
+#[must_use]
+pub fn pod_template_path(api_version: &str, kind: &str) -> Option<&'static [&'static str]> {
+    POD_TEMPLATES
+        .iter()
+        .find(|at| at.api_version == api_version && at.kind == kind)
+        .map(|at| at.path)
 }
 
 /// Where a workload is listed.
@@ -254,7 +310,10 @@ pub struct WorkloadSummary {
     pub origin: ObjectReference,
     /// Its `metadata.ownerReferences`.
     #[serde(default)]
-    #[cfg_attr(feature = "openapi", schema(value_type = Vec<Object>))]
+    #[cfg_attr(
+        feature = "openapi",
+        schema(value_type = Vec<crate::object_schema::OwnerReference>)
+    )]
     pub owner_references: Vec<OwnerReference>,
 }
 
@@ -339,5 +398,35 @@ impl TaskConcurrency {
             Some("Replace") => Self::Replace,
             _ => Self::Allow,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{WorkloadKind, pod_template_path};
+
+    #[test]
+    fn every_workload_kind_has_a_pod_template_and_a_cronjob_keeps_it_in_its_job_template() {
+        for kind in WorkloadKind::ALL {
+            assert_eq!(
+                kind.pod_template_path().last(),
+                Some(&"template"),
+                "{kind:?}"
+            );
+        }
+        assert_eq!(
+            WorkloadKind::CronJob.pod_template_path(),
+            ["spec", "jobTemplate", "spec", "template"]
+        );
+    }
+
+    #[test]
+    fn a_kind_is_found_only_under_its_own_api_version() {
+        assert_eq!(
+            pod_template_path("v1", "PodTemplate"),
+            Some(&["template"][..])
+        );
+        assert_eq!(pod_template_path("extensions/v1beta1", "Deployment"), None);
+        assert_eq!(pod_template_path("v1", "Pod"), None);
     }
 }

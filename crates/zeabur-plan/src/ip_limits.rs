@@ -257,7 +257,7 @@ impl Planner<'_> {
         self.refuse_without_traefik(&object, &route.name)?;
         let ingress = route.name.as_str();
         let name = traefik::ip_allow_name(ingress);
-        let meta = meta_of(&object);
+        let meta = meta_of(&object)?;
         let listed = traefik::middlewares(&meta).contains(&name);
         let middleware = self.fetched_middleware(&name);
         if !enabled {
@@ -327,7 +327,7 @@ impl Planner<'_> {
             .find(|f| f.resource == policy_resource() && f.name == name)
             .map(|f| f.object.clone());
         if let Some(object) = &existing {
-            Self::refuse_managed(&meta_of(object), "NetworkPolicy", &name)?;
+            Self::refuse_managed(&meta_of(object)?, "NetworkPolicy", &name)?;
         }
         self.impact.insert(reference.clone());
         if !change.enabled {

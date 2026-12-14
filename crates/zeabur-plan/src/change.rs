@@ -391,7 +391,7 @@ pub enum Change {
         /// The object: `apiVersion`, `kind`, `metadata.name`, and its fields. Left out when
         /// `yaml` gives it.
         #[serde(default, skip_serializing_if = "RawObject::is_null")]
-        #[cfg_attr(feature = "openapi", schema(value_type = Option<Object>))]
+        #[cfg_attr(feature = "openapi", schema(value_type = Option<zeabur_model::object_schema::KubeObject>))]
         object: RawObject,
         /// The object as one YAML document, as a person wrote it; a problem with it names the
         /// line.
@@ -868,7 +868,7 @@ pub struct CopyS3KeysChange {
     pub destination: String,
     /// The Secret: `metadata.name`, `metadata.labels`, `type` and `stringData` with its other
     /// keys, nothing else.
-    #[cfg_attr(feature = "openapi", schema(value_type = Object))]
+    #[cfg_attr(feature = "openapi", schema(value_type = zeabur_model::object_schema::KubeObject))]
     pub object: RawObject,
     /// The key the access key ID goes under.
     pub access_key_id: String,
@@ -1486,7 +1486,7 @@ pub enum Write {
     #[serde(rename_all = "camelCase")]
     Create {
         /// The object, `apiVersion`, `kind` and `metadata` included.
-        #[cfg_attr(feature = "openapi", schema(value_type = Object))]
+        #[cfg_attr(feature = "openapi", schema(value_type = zeabur_model::object_schema::KubeObject))]
         body: RawObject,
     },
     /// An RFC 6902 JSON Patch whose first operation tests `metadata.generation` (or, for an
@@ -1534,7 +1534,7 @@ pub enum Write {
     #[serde(rename_all = "camelCase")]
     Apply {
         /// The object, `apiVersion`, `kind` and `metadata` included.
-        #[cfg_attr(feature = "openapi", schema(value_type = Object))]
+        #[cfg_attr(feature = "openapi", schema(value_type = zeabur_model::object_schema::KubeObject))]
         body: RawObject,
         /// The field manager; `zeabur` when left out.
         #[serde(default, skip_serializing_if = "FieldManager::is_zeabur")]
@@ -1577,11 +1577,11 @@ pub struct PlannedObject {
     /// The object as it is, without `managedFields` and with Secret values redacted; absent
     /// when the write creates it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(feature = "openapi", schema(value_type = Option<Object>))]
+    #[cfg_attr(feature = "openapi", schema(value_type = Option<zeabur_model::object_schema::KubeObject>))]
     pub before: Option<RawObject>,
     /// The object as it will be, the same way; absent when the write deletes it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(feature = "openapi", schema(value_type = Option<Object>))]
+    #[cfg_attr(feature = "openapi", schema(value_type = Option<zeabur_model::object_schema::KubeObject>))]
     pub after: Option<RawObject>,
     /// `before` as YAML, written as the object's YAML view writes it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1637,13 +1637,15 @@ impl PlannedObject {
     ///
     /// # Errors
     ///
-    /// `unreadable_object` when the fields of an entry do not read.
+    /// `unreadable_object` when the `metadata` of either, or the fields of an entry, do not read.
     pub fn gone_versions(
         read: Option<&RawObject>,
         answer: &RawObject,
     ) -> Result<Vec<String>, crate::PlanError> {
-        crate::fields::gone_versions(&managed_fields(read), &managed_fields(Some(answer)))
-            .map_err(crate::PlanError::from)
+        Ok(crate::fields::gone_versions(
+            &managed_fields(read)?,
+            &managed_fields(Some(answer))?,
+        )?)
     }
 
     /// Takes the object before and after the write from kube-apiserver: `read` is the object as
@@ -1659,7 +1661,7 @@ impl PlannedObject {
     /// # Errors
     ///
     /// `field_managed_by_tool` when the write takes a field from a tool that reapplies it, and
-    /// `unreadable_object` when the fields of an entry do not read.
+    /// `unreadable_object` when the `metadata` of either, or the fields of an entry, do not read.
     #[expect(
         clippy::disallowed_methods,
         clippy::disallowed_types,
@@ -1672,8 +1674,8 @@ impl PlannedObject {
         unserved: &[String],
     ) -> Result<(), crate::PlanError> {
         let owners = crate::fields::taken(
-            &managed_fields(read),
-            &managed_fields(Some(&answer)),
+            &managed_fields(read)?,
+            &managed_fields(Some(&answer))?,
             unserved,
         )?;
         for owner in &owners {
@@ -1801,28 +1803,6 @@ pub struct S3Keys {
 pub const FILLED_AT_APPLY: &str = "(filled in at apply)";
 
 impl Write {
-    /// The `stringData` of a create, a merge patch, an apply or the `add` of `/stringData` in a
-    /// JSON Patch.
-    #[expect(
-        clippy::disallowed_methods,
-        clippy::disallowed_types,
-        reason = "a plan's working object is a Value edited by JSON Patch"
-    )]
-    #[must_use]
-    pub fn string_data(&self) -> Option<&serde_json::Map<String, Value>> {
-        match self {
-            Self::Create { body } | Self::MergePatch { body } | Self::Apply { body, .. } => {
-                body.get("stringData")?.as_object()
-            }
-            Self::Patch { operations } => operations
-                .iter()
-                .find(|op| op["op"] == "add" && op["path"] == "/stringData")?
-                .get("value")?
-                .as_object(),
-            Self::Delete { .. } | Self::EphemeralContainers { .. } => None,
-        }
-    }
-
     /// The keys of a Secret that the write sets, in `stringData` or in `data`.
     #[expect(
         clippy::disallowed_methods,
@@ -1870,25 +1850,30 @@ impl Write {
         keys
     }
 
-    /// The `stringData` of a create, a merge patch, an apply or the `add` of `/stringData` in a
-    /// JSON Patch, where the apply fills in values.
+    /// Sets `values` in the `stringData` of a create, a merge patch, an apply or the `add` of
+    /// `/stringData` in a JSON Patch, where the apply fills in values; none when the write has no
+    /// `stringData` map.
     #[expect(
         clippy::disallowed_methods,
-        clippy::disallowed_types,
-        reason = "a plan's working object is a Value edited by JSON Patch"
+        reason = "a plan's write body is a Value edited in place"
     )]
-    pub fn string_data_mut(&mut self) -> Option<&mut serde_json::Map<String, Value>> {
-        match self {
+    pub fn set_string_data(
+        &mut self,
+        values: impl IntoIterator<Item = (String, String)>,
+    ) -> Option<()> {
+        let map = match self {
             Self::Create { body } | Self::MergePatch { body } | Self::Apply { body, .. } => {
-                body.get_mut("stringData")?.as_object_mut()
+                body.get_mut("stringData")?.as_object_mut()?
             }
             Self::Patch { operations } => operations
                 .iter_mut()
                 .find(|op| op["op"] == "add" && op["path"] == "/stringData")?
                 .get_mut("value")?
-                .as_object_mut(),
-            Self::Delete { .. } | Self::EphemeralContainers { .. } => None,
-        }
+                .as_object_mut()?,
+            Self::Delete { .. } | Self::EphemeralContainers { .. } => return None,
+        };
+        map.extend(values.into_iter().map(|(key, value)| (key, value.into())));
+        Some(())
     }
 }
 
@@ -2340,9 +2325,13 @@ pub enum HttpOnlyReason {
 /// The `managedFields` of `object`; none for `None`.
 fn managed_fields(
     object: Option<&RawObject>,
-) -> Vec<k8s_openapi::apimachinery::pkg::apis::meta::v1::ManagedFieldsEntry> {
-    object
+) -> Result<
+    Vec<k8s_openapi::apimachinery::pkg::apis::meta::v1::ManagedFieldsEntry>,
+    crate::json::ReadError,
+> {
+    Ok(object
         .map(crate::json::meta_of)
+        .transpose()?
         .and_then(|m| m.managed_fields)
-        .unwrap_or_default()
+        .unwrap_or_default())
 }

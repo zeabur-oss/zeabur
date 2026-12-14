@@ -29,6 +29,7 @@ import {
   type AppTemplate,
   type TemplateInput,
 } from "@/model/app-templates"
+import { kubeObject } from "@/test/fixtures"
 
 /** The words cases of the catalog's `conformance/template/`; the Nix dev shell sets the directory. */
 const cases = resolve(process.env.ZEABUR_CATALOG ?? "", "conformance/template")
@@ -415,7 +416,7 @@ describe("app templates", () => {
         name: "miniflux",
         plural: "deployments",
       },
-      write: { type: "apply", body: {}, take: [".spec.replicas"] },
+      write: { type: "apply", body: kubeObject(), take: [".spec.replicas"] },
       changes: [],
       owners: [],
       conflicts: [conflict(".spec.replicas"), conflict(".spec.paused")],
@@ -450,7 +451,7 @@ describe("generatedSecrets", () => {
         changes: [],
         owners: [],
         fills,
-        write: { type: "create", body: {} },
+        write: { type: "create", body: kubeObject({ apiVersion: "v1", kind, metadata: { name } }) },
       }) as Schemas.PlannedObject
     const random: Schemas.Fill = {
       type: "random",

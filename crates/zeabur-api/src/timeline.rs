@@ -557,16 +557,20 @@ pub(crate) struct Sources<'a> {
 }
 
 /// The entries of `workload`, unsorted. What does not read goes to `unreadable`.
+///
+/// # Errors
+///
+/// When a release's template does not read.
 pub(crate) fn of_workload(
     sources: &Sources<'_>,
     workload: Workload<'_>,
     unreadable: &mut Vec<Status>,
-) -> Vec<TimelineEntry> {
+) -> Result<Vec<TimelineEntry>, ApiError> {
     let me = workload.reference();
     let held = if matches!(me.kind, WorkloadKind::Job | WorkloadKind::CronJob) {
         Vec::new()
     } else {
-        sources.history.of(workload, &sources.snapshot.pods)
+        sources.history.of(workload, &sources.snapshot.pods)?
     };
     let pods: Vec<&Pod> = sources
         .snapshot
@@ -582,7 +586,7 @@ pub(crate) fn of_workload(
     out.extend(writes(workload, unreadable));
     out.extend(warnings(&me, &held, sources.events, &pods));
     out.extend(terminations(&me, &pods));
-    out
+    Ok(out)
 }
 
 /// Newest first, then by kind, at most [`LIMIT`]; whether some were left out.
@@ -632,10 +636,10 @@ pub(crate) async fn project(
         events: &read.events,
         history: &history,
     };
-    let items = zeabur_graph::workloads(&read.snapshot)
-        .into_iter()
-        .flat_map(|w| of_workload(&sources, w, &mut unreadable))
-        .collect();
+    let mut items = Vec::new();
+    for workload in zeabur_graph::workloads(&read.snapshot) {
+        items.extend(of_workload(&sources, workload, &mut unreadable)?);
+    }
     let (items, truncated) = newest(items);
     Ok(Json(Timeline {
         id: format!("{}/timeline", id::project(&project)),
@@ -674,7 +678,7 @@ pub(crate) async fn service(
         events: &read.events,
         history: &history,
     };
-    let (items, truncated) = newest(of_workload(&sources, workload, &mut unreadable));
+    let (items, truncated) = newest(of_workload(&sources, workload, &mut unreadable)?);
     Ok(Json(Timeline {
         id: format!("{}/timeline", id::service(&project, workload_kind, &name)),
         items,

@@ -10,7 +10,7 @@
 
 use serde::Deserialize;
 use zeabur_kube::{DynamicObject, ResourceRef};
-use zeabur_model::readiness::{self, Condition, GenericStatus, Readiness};
+use zeabur_model::readiness::{Condition, GenericStatus};
 
 #[macro_use]
 mod plain_resource;
@@ -269,44 +269,45 @@ pub(crate) fn filled(value: Option<&String>) -> Option<String> {
     value.filter(|s| !s.is_empty()).cloned()
 }
 
-/// The `status.conditions` of a custom resource, as its controller writes them; none when its
-/// `status` does not read as conditions.
+/// The `status.conditions` of a custom resource, as its controller writes them.
 ///
-/// Edge: the kstatus generic rule reads the `status.conditions` of any custom resource.
-#[must_use]
+/// # Errors
+///
+/// When its `status` does not read as conditions ([`generic_status`]).
 #[expect(
     clippy::disallowed_types,
     reason = "the kstatus generic rule reads the `status.conditions` of any custom resource"
 )]
-pub fn conditions(object: &DynamicObject) -> Vec<Condition> {
-    generic_status(object).map_or_else(Vec::new, |status| status.conditions)
+pub fn conditions(object: &DynamicObject) -> Result<Vec<Condition>, NotReadable> {
+    Ok(generic_status(object)?.conditions)
 }
 
-/// The kstatus readiness of a custom resource by the generic rule ([`readiness::generic`]); none
-/// when its `status` does not read as conditions.
+/// The `status` of any object, as the kstatus generic rule reads it; empty when it has none or
+/// it is `null`.
 ///
-/// Edge: the kstatus generic rule reads the `status.conditions` of any custom resource.
-#[must_use]
-#[expect(
-    clippy::disallowed_types,
-    reason = "the kstatus generic rule reads the `status.conditions` of any custom resource"
-)]
-pub fn readiness(object: &DynamicObject) -> Option<Readiness> {
-    let status = generic_status(object)?;
-    Some(readiness::generic(&object.metadata, &status).readiness)
-}
-
 /// Edge: the kstatus generic rule reads the `status` of any custom resource.
+///
+/// # Errors
+///
+/// When `status` is there and does not read as conditions, named by [`NotReadable`].
 #[expect(
     clippy::disallowed_methods,
     clippy::disallowed_types,
     reason = "the kstatus generic rule reads the `status` of any custom resource"
 )]
-fn generic_status(object: &DynamicObject) -> Option<GenericStatus> {
-    object.data.get("status").map_or_else(
-        || Some(GenericStatus::default()),
-        |status| GenericStatus::deserialize(status).ok(),
-    )
+pub fn generic_status(object: &DynamicObject) -> Result<GenericStatus, NotReadable> {
+    let Some(status) = object.data.get("status").filter(|s| !s.is_null()) else {
+        return Ok(GenericStatus::default());
+    };
+    GenericStatus::deserialize(status).map_err(|e| {
+        let types = object.types.clone().unwrap_or_default();
+        NotReadable {
+            api_version: types.api_version,
+            kind: types.kind,
+            name: object.metadata.name.clone().unwrap_or_default(),
+            error: format!("status: {e}"),
+        }
+    })
 }
 
 /// A known reason, an unknown reason and no conditions, for each operator's tests.

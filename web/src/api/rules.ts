@@ -156,6 +156,50 @@ export const rules = {
   "PlanReport.version": {
     default: null,
   },
+  PodTemplates: {
+    default: [
+      {
+        apiVersion: "apps/v1",
+        kind: "DaemonSet",
+        path: ["spec", "template"],
+      },
+      {
+        apiVersion: "apps/v1",
+        kind: "Deployment",
+        path: ["spec", "template"],
+      },
+      {
+        apiVersion: "apps/v1",
+        kind: "ReplicaSet",
+        path: ["spec", "template"],
+      },
+      {
+        apiVersion: "apps/v1",
+        kind: "StatefulSet",
+        path: ["spec", "template"],
+      },
+      {
+        apiVersion: "batch/v1",
+        kind: "CronJob",
+        path: ["spec", "jobTemplate", "spec", "template"],
+      },
+      {
+        apiVersion: "batch/v1",
+        kind: "Job",
+        path: ["spec", "template"],
+      },
+      {
+        apiVersion: "v1",
+        kind: "PodTemplate",
+        path: ["template"],
+      },
+      {
+        apiVersion: "v1",
+        kind: "ReplicationController",
+        path: ["spec", "template"],
+      },
+    ],
+  },
   ProjectName: {
     maxLength: 63,
     pattern: "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$",

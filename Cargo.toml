@@ -160,7 +160,7 @@ secrecy = { version = "0.10", features = ["serde"] }
 # SemVer 2.0.0 precedence for the update check and the install record. Already in the graph.
 semver = { version = "1", default-features = false }
 serde = { version = "1", features = ["derive"] }
-serde-saphyr = { version = "2", default-features = false, features = ["deserialize"] }
+serde-saphyr = { version = "3", default-features = false, features = ["deserialize"] }
 # `raw_value`: a template of Zeabur Catalog's API keeps its `template.yaml` as JSON text, which
 # zeabur-catalog reads as YAML.
 serde_json = { version = "1", features = ["raw_value"] }

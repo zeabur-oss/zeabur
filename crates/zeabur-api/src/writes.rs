@@ -9,6 +9,7 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+use kube::api::TypeMeta;
 use serde::{Deserialize, Serialize};
 #[expect(
     clippy::disallowed_types,
@@ -17,6 +18,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use utoipa::ToSchema;
 use zeabur_core::problem::{Denied, Kind, Problem};
+use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_kube::{
     Cluster, ClusterError, Identity, ObjectTarget, Preconditions, ResourceRef, WriteBody,
@@ -481,27 +483,57 @@ pub(crate) fn in_scope(
     Ok(())
 }
 
-#[expect(
-    clippy::disallowed_methods,
-    clippy::disallowed_types,
-    reason = "a plan write carries the raw object of any kind"
-)]
 fn names_another(write: &ClusterWrite) -> Option<&'static str> {
-    let (Write::Create { body } | Write::Apply { body, .. }) = &write.write else {
-        return None;
-    };
     let target = &write.target;
-    let field = |pointer: &str| body.pointer(pointer).and_then(Value::as_str);
-    if field("/apiVersion") != Some(target.api_version.as_str())
-        || field("/kind") != Some(target.kind.as_str())
-        || field("/metadata/name") != Some(target.name.as_str())
-    {
-        return Some("its body names another object");
-    }
-    if field("/metadata/namespace").unwrap_or_default() != target.namespace {
+    let meta = match body_meta(
+        &write.write,
+        &target.api_version,
+        &target.kind,
+        &target.name,
+    )? {
+        Ok(meta) => meta,
+        Err(reason) => return Some(reason),
+    };
+    if meta.namespace.unwrap_or_default() != target.namespace {
         return Some("its body names another namespace");
     }
     None
+}
+
+/// The head of a create's or apply's body: what object it names.
+#[derive(Deserialize)]
+struct Head {
+    #[serde(flatten)]
+    types: TypeMeta,
+    #[serde(default)]
+    metadata: ObjectMeta,
+}
+
+/// The metadata of a create's or apply's body, when it names the object `name` of `kind` in
+/// `api_version`; none for another write.
+///
+/// # Errors
+///
+/// When the body names another object, or its head does not read.
+pub(crate) fn body_meta(
+    write: &Write,
+    api_version: &str,
+    kind: &str,
+    name: &str,
+) -> Option<Result<ObjectMeta, &'static str>> {
+    let (Write::Create { body } | Write::Apply { body, .. }) = write else {
+        return None;
+    };
+    let Ok(head) = Head::deserialize(body) else {
+        return Some(Err("its body does not read as an object"));
+    };
+    if head.types.api_version != api_version
+        || head.types.kind != kind
+        || head.metadata.name.as_deref() != Some(name)
+    {
+        return Some(Err("its body names another object"));
+    }
+    Some(Ok(head.metadata))
 }
 
 /// The prefix of sealed values, also their associated data.
@@ -588,7 +620,10 @@ impl Sealer {
                 "The system random number generator failed, so Zeabur could not seal the plan.",
             ))
         })?;
-        let string_data = write.write.string_data_mut().ok_or_else(|| {
+        let placeholders = keys
+            .iter()
+            .map(|key| (key.clone(), zeabur_plan::FILLED_AT_APPLY.to_owned()));
+        write.write.set_string_data(placeholders).ok_or_else(|| {
             ApiError::from(Problem::new(
                 Kind::Internal,
                 format!(
@@ -597,12 +632,6 @@ impl Sealer {
                 ),
             ))
         })?;
-        for key in &keys {
-            string_data.insert(
-                key.clone(),
-                Value::String(zeabur_plan::FILLED_AT_APPLY.to_owned()),
-            );
-        }
         write.fill = Some(Fill::Sealed { keys, sealed });
         Ok(())
     }
@@ -665,17 +694,10 @@ pub(crate) fn open_sealed(
         if let Some(reason) = reason {
             return Err(refuse_fill(&write.target, reason));
         }
-        let target = write.target.clone();
-        let string_data = write
+        write
             .write
-            .string_data_mut()
-            .ok_or_else(|| refuse_fill(&target, "its write has no stringData"))?;
-        string_data.extend(
-            opened
-                .values
-                .into_iter()
-                .map(|(key, value)| (key, Value::String(value))),
-        );
+            .set_string_data(opened.values)
+            .ok_or_else(|| refuse_fill(&write.target, "its write has no stringData"))?;
     }
     Ok(())
 }
@@ -718,12 +740,10 @@ async fn fill_copies(cluster: &dyn Cluster, writes: &mut [ClusterWrite]) -> Resu
                 )]
             }
         };
-        let target = write.target.clone();
-        let string_data = write
+        write
             .write
-            .string_data_mut()
-            .ok_or_else(|| refuse_fill(&target, "its write has no stringData"))?;
-        string_data.extend(values.into_iter().map(|(k, v)| (k, Value::String(v))));
+            .set_string_data(values)
+            .ok_or_else(|| refuse_fill(&write.target, "its write has no stringData"))?;
     }
     Ok(())
 }
@@ -857,9 +877,8 @@ mod tests {
         let mut write = secret("mine");
         write
             .write
-            .string_data_mut()
-            .unwrap()
-            .insert("private-key".to_owned(), json!(""));
+            .set_string_data([("private-key".to_owned(), String::new())])
+            .unwrap();
         write.fill = sealed.fill;
         let refused = opened(&key, "ada", 0, write).unwrap_err();
         assert!(refused.contains("another object"), "{refused}");

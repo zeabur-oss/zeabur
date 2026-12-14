@@ -411,6 +411,13 @@ mod tests {
                 json!("kube-system"),
                 "its body names another namespace",
             ),
+            (
+                &config,
+                &created,
+                "/writes/0/write/body/metadata/labels",
+                json!(["web"]),
+                "its body does not read as an object",
+            ),
         ];
         for (request, planned, pointer, value, reason) in cases {
             let mut body = apply_body(&request["changes"], planned);

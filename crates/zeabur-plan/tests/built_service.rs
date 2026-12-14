@@ -964,10 +964,20 @@ mod tests {
     }
 
     /// The `stringData` a key edit of the Secret `name` writes.
-    fn string_data<'a>(plan: &'a Plan, name: &str) -> &'a serde_json::Map<String, Value> {
-        write(plan, "Secret", name)
-            .and_then(Write::string_data)
-            .expect("the Secret's keys are set")
+    fn string_data<'a>(plan: &'a Plan, name: &str) -> &'a Value {
+        match write(plan, "Secret", name).expect("the Secret is written") {
+            Write::Create { body } | Write::MergePatch { body } | Write::Apply { body, .. } => {
+                &body["stringData"]
+            }
+            Write::Patch { operations } => operations
+                .iter()
+                .find(|op| op["op"] == "add" && op["path"] == "/stringData")
+                .map(|op| &op["value"])
+                .expect("the Secret's keys are set"),
+            other @ (Write::Delete { .. } | Write::EphemeralContainers { .. }) => {
+                panic!("{other:?}")
+            }
+        }
     }
 
     /// An image service gets a `Build` of the repository, and its container moves to what the
