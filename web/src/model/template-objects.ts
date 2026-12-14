@@ -1,5 +1,7 @@
 import { isSeq, parseDocument } from "yaml"
 
+import { podTemplatePath } from "@/model/pod-templates"
+
 type Path = (string | number)[]
 type Field = {
   path: Path
@@ -66,8 +68,8 @@ export function editableFields(doc: ReturnType<typeof parseDocument>): Field[] {
   fields.push(...replicaFields(doc))
   for (const claim of children(["spec", "volumeClaimTemplates"]))
     storage([...claim, "spec"], String(doc.getIn([...claim, "metadata", "name"])) + " ")
-  const pod = podSpecPath(kind)
-  if (!doc.hasIn([...pod, "containers"])) return fields
+  const pod = podSpecPath(doc.get("apiVersion"), kind)
+  if (!pod || !doc.hasIn([...pod, "containers"])) return fields
   scheduling(pod)
   const containers = [...children([...pod, "containers"]), ...children([...pod, "initContainers"])]
   for (const container of containers)
@@ -75,11 +77,11 @@ export function editableFields(doc: ReturnType<typeof parseDocument>): Field[] {
   return fields
 }
 
-function podSpecPath(kind: unknown): Path {
+function podSpecPath(apiVersion: unknown, kind: unknown): Path | undefined {
   if (kind === "Pod") return ["spec"]
-  if (kind === "CronJob") return ["spec", "jobTemplate", "spec", "template", "spec"]
   if (kind === "MySQLCluster") return ["spec", "podTemplate", "spec"]
-  return ["spec", "template", "spec"]
+  const template = podTemplatePath(apiVersion, kind)
+  return template && [...template, "spec"]
 }
 
 function replicaFields(doc: ReturnType<typeof parseDocument>): Field[] {

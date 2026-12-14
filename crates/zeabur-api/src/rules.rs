@@ -3,9 +3,11 @@
 
 use std::borrow::Cow;
 
+use serde_json::json;
 use utoipa::openapi::RefOr;
-use utoipa::openapi::schema::{ObjectBuilder, Schema, SchemaType, Type};
+use utoipa::openapi::schema::{ArrayBuilder, ObjectBuilder, Schema, SchemaType, Type};
 use utoipa::{PartialSchema, ToSchema};
+use zeabur_model::POD_TEMPLATES;
 use zeabur_model::kernel::dns::{DNS_LABEL_PATTERN, LABEL_MAX, RFC1035_LABEL_PATTERN};
 use zeabur_model::kernel::names::{DATABASE_NAME_MAX, TOOLS_LABEL};
 
@@ -99,5 +101,40 @@ impl PartialSchema for SslipName {
 impl ToSchema for SslipName {
     fn name() -> Cow<'static, str> {
         Cow::Borrowed("SslipName")
+    }
+}
+
+/// The built-in kinds that hold a pod template, and the fields down to it, from
+/// [`POD_TEMPLATES`].
+#[derive(Debug)]
+pub struct PodTemplates;
+
+impl PartialSchema for PodTemplates {
+    fn schema() -> RefOr<Schema> {
+        let text = || ObjectBuilder::new().schema_type(SchemaType::Type(Type::String));
+        let item = ObjectBuilder::new()
+            .property("apiVersion", text())
+            .property("kind", text())
+            .property("path", ArrayBuilder::new().items(text()))
+            .required("apiVersion")
+            .required("kind")
+            .required("path");
+        let table: Vec<_> = POD_TEMPLATES
+            .iter()
+            .map(|at| json!({"apiVersion": at.api_version, "kind": at.kind, "path": at.path}))
+            .collect();
+        ArrayBuilder::new()
+            .items(item)
+            .description(Some(
+                "The built-in kinds that hold a pod template, and the fields down to it.",
+            ))
+            .default(Some(table.into()))
+            .into()
+    }
+}
+
+impl ToSchema for PodTemplates {
+    fn name() -> Cow<'static, str> {
+        Cow::Borrowed("PodTemplates")
     }
 }

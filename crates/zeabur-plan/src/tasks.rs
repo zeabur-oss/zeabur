@@ -30,7 +30,7 @@ use zeabur_model::{WorkloadKind, WorkloadRef};
 use crate::TaskConcurrency;
 use crate::change::{Target, Warning};
 use crate::checks::ResourceRef;
-use crate::json::{add, remove, replace};
+use crate::json::{add, pointer, remove, replace};
 use crate::plan::{ErrorKind, PlanError, Planner, error, to_json};
 use crate::rules::SERVICE_LABEL;
 
@@ -286,7 +286,13 @@ impl<'a> Planner<'a> {
             self.patch(
                 index,
                 vec![replace(
-                    "/spec/jobTemplate/spec/template/spec/containers/0/command",
+                    &pointer(
+                        &[
+                            WorkloadKind::CronJob.pod_template_path(),
+                            &["spec", "containers", "0", "command"],
+                        ]
+                        .concat(),
+                    ),
                     json!(["/bin/sh", "-c", command.trim()]),
                 )],
             )?;

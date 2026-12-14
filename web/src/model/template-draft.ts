@@ -1,6 +1,7 @@
 import { isMap, isSeq, isScalar, parseDocument } from "yaml"
 import type { Translate } from "@/i18n"
 import { operations, applyOperations } from "./template-patch"
+import { podTemplatePath } from "./pod-templates"
 import { editableFields } from "./template-objects"
 
 type Objects = Record<string, string>
@@ -35,7 +36,9 @@ const workloads = new Set([
 
 /** Only an explicit claim reference establishes ownership. Shared claims stay independent. */
 function claimsOf(text: string) {
-  const volumes = parseDocument(text).getIn(["spec", "template", "spec", "volumes"], true)
+  const doc = parseDocument(text)
+  const template = podTemplatePath(doc.get("apiVersion"), doc.get("kind"))
+  const volumes = template && doc.getIn([...template, "spec", "volumes"], true)
   if (!isSeq(volumes)) return []
   return volumes.items.flatMap((volume) => {
     if (!isMap(volume)) return []

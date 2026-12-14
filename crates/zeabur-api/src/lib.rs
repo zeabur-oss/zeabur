@@ -143,6 +143,7 @@ promised a stable `/api/v1`.",
         pods::exec::ServerFrame,
         rules::DatabaseName,
         rules::DrainPodSelector,
+        rules::PodTemplates,
         rules::ProjectName,
         rules::SslipName
     ))
