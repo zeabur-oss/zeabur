@@ -3,7 +3,7 @@ import { QueryClient } from "@tanstack/react-query"
 
 import type { Schemas } from "@/api/client"
 import { ZEABUR_EVERY, projectQuery, withoutOwnedJobs, zeaburQuery } from "@/api/queries"
-import { fetching, service } from "@/test/fixtures"
+import { fetching, ownerReference, service } from "@/test/fixtures"
 
 afterEach(() => setSystemTime())
 
@@ -32,9 +32,11 @@ test("a Job another object controls is not a service of its own", () => {
     services: [
       job("migrate", []),
       job("nightly-29001", [
-        { apiVersion: "batch/v1", kind: "CronJob", name: "nightly", controller: true },
+        ownerReference({ apiVersion: "batch/v1", kind: "CronJob", name: "nightly" }),
       ]),
-      job("adopted", [{ apiVersion: "v1", kind: "ConfigMap", name: "x" }]),
+      job("adopted", [
+        ownerReference({ apiVersion: "v1", kind: "ConfigMap", name: "x", controller: undefined }),
+      ]),
     ],
   }
   expect(withoutOwnedJobs(document).services.map((s) => s.name)).toEqual(["migrate", "adopted"])

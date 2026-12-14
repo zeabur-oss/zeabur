@@ -88,13 +88,31 @@ export const projectUsage = (over: Partial<Schemas.ProjectUsage> = {}): Schemas.
   ...over,
 })
 
+export const kubeObject = (over: Partial<Schemas.KubeObject> = {}): Schemas.KubeObject => ({
+  apiVersion: "apps/v1",
+  kind: "Deployment",
+  metadata: { name: "web" },
+  ...over,
+})
+
+export const ownerReference = (
+  over: Partial<Schemas.OwnerReference> = {},
+): Schemas.OwnerReference => ({
+  apiVersion: "apps/v1",
+  kind: "ReplicaSet",
+  name: "owner",
+  uid: "owner-uid",
+  controller: true,
+  ...over,
+})
+
 export const plannedObject = (
   over: Partial<Schemas.PlannedObject> = {},
 ): Schemas.PlannedObject => ({
   changes: [],
   owners: [],
   target: { apiVersion: "apps/v1", kind: "Deployment", name: "web", plural: "deployments" },
-  write: { type: "create", body: {} },
+  write: { type: "create", body: kubeObject() },
   ...over,
 })
 

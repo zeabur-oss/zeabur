@@ -5,10 +5,6 @@ type Change = Schemas.Change
 type WorkloadRef = Schemas.WorkloadRef
 type Plan = Schemas.PlanResponse
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value)
-}
-
 /** The service page tab a change is seen on. */
 type Tab =
   | "variables"
@@ -33,8 +29,6 @@ const workloadTab: Partial<Record<Change["op"], Tab>> = {
   removeVolume: "settings#storage",
   swapClaim: "settings#storage",
 }
-
-const isNetworkPolicy = (object: unknown) => isRecord(object) && object.kind === "NetworkPolicy"
 
 /** The Objects page at the object the plan's first write addresses. */
 function objectLink(project: string, plan: Pick<Plan, "objects"> | undefined): string | undefined {
@@ -85,7 +79,9 @@ export function destinationOf(
     case "expandVolume":
       return tab(service, "settings#storage") ?? object()
     case "create":
-      return isNetworkPolicy(change.object) && service ? tab(service, "networking") : object()
+      return change.object?.kind === "NetworkPolicy" && service
+        ? tab(service, "networking")
+        : object()
     case "data":
     case "edit":
       return object()

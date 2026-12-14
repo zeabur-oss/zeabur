@@ -11,7 +11,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
-zeabur-model.workspace = true
+zeabur-model = { workspace = true, features = ["openapi"] }
 zeabur-kube.workspace = true
 # `schemars`: the JSON Schema of `LabelSelector` and `Time` in the K8up kinds.
 k8s-openapi = { workspace = true, features = ["schemars"] }

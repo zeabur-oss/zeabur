@@ -382,7 +382,7 @@ pub struct ComponentRelease {
     pub release: String,
     /// The JSON Schema of the values a person may set: the catalog's `settings`, or for an
     /// inline release one property per input.
-    #[schema(value_type = Object)]
+    #[schema(value_type = ValuesSchema)]
     pub schema: Map<String, ChartValue>,
     /// An inline release: its values are its inputs', which patch its objects, not Helm values.
     pub inline: bool,
@@ -465,6 +465,20 @@ struct SettingsSchema {
     /// The value of each Secret key, by `namespace/name/key`. An empty text is no value.
     #[serde(default)]
     secrets: BTreeMap<String, String>,
+}
+
+/// The JSON Schema of a release's values: its `properties`, and its other keywords as the catalog
+/// wrote them.
+#[derive(ToSchema)]
+#[expect(dead_code, reason = "only its schema is used")]
+struct ValuesSchema {
+    /// The schema of each value, by name.
+    #[serde(default)]
+    #[schema(value_type = BTreeMap<String, Object>)]
+    properties: (),
+    /// Its other keywords.
+    #[serde(flatten)]
+    keywords: BTreeMap<String, ChartValue>,
 }
 
 /// Where the value of a Secret key comes from.

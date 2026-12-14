@@ -9056,12 +9056,12 @@ components:
             propertyNames:
               type: string
           object:
-            type:
-            - object
-            - "null"
-            description: |-
-              The object: `apiVersion`, `kind`, `metadata.name`, and its fields. Left out when
-              `yaml` gives it.
+            oneOf:
+            - $ref: "#/components/schemas/KubeObject"
+              description: |-
+                The object: `apiVersion`, `kind`, `metadata.name`, and its fields. Left out when
+                `yaml` gives it.
+            - type: "null"
           op:
             type: string
             enum:
@@ -10389,7 +10389,7 @@ components:
           type: string
           description: The release, the key in `values.<component>.releases`.
         schema:
-          type: object
+          $ref: "#/components/schemas/ValuesSchema"
           description: |-
             The JSON Schema of the values a person may set: the catalog's `settings`, or for an
             inline release one property per input.
@@ -11203,7 +11203,7 @@ components:
           propertyNames:
             type: string
         object:
-          type: object
+          $ref: "#/components/schemas/KubeObject"
           description: |-
             The Secret: `metadata.name`, `metadata.labels`, `type` and `stringData` with its other
             keys, nothing else.
@@ -15018,6 +15018,25 @@ components:
         kind:
           type: string
           description: The kind.
+    KubeObject:
+      type: object
+      description: "A Kubernetes object: its `apiVersion`, `kind`, `metadata` and the other fields of its kind."
+      required:
+      - apiVersion
+      - kind
+      - metadata
+      properties:
+        apiVersion:
+          type: string
+          description: Its `apiVersion` (`v1`, `apps/v1`).
+        kind:
+          type: string
+          description: Its kind (`Secret`).
+        metadata:
+          $ref: "#/components/schemas/ObjectMeta"
+          description: Its metadata.
+      additionalProperties:
+        description: The fields of its kind, such as `spec` or `data`.
     LabelVolumeChange:
       type: object
       description: A [`Change::LabelVolume`]. A key the claim has already is set to the new value.
@@ -16194,7 +16213,7 @@ components:
           type: string
           description: "`isolate`, `allow-from-service` or `allow-from-ingress-controller`."
         object:
-          type: object
+          $ref: "#/components/schemas/KubeObject"
           description: The NetworkPolicy to create.
     NetworkPolicyReachability:
       type: object
@@ -17172,6 +17191,60 @@ components:
         scanned:
           type: boolean
           description: Every kind that controllers do not generate was read (`?all=true`).
+    ObjectMeta:
+      type: object
+      description: |-
+        An object's `metadata` [k8s-object-meta]. The fields not named here are allowed as they are.
+
+        [k8s-object-meta]: https://kubernetes.io/docs/reference/kubernetes-api/common-definitions/object-meta/
+      properties:
+        annotations:
+          type:
+          - object
+          - "null"
+          description: "`metadata.annotations`."
+          additionalProperties:
+            type: string
+          propertyNames:
+            type: string
+        creationTimestamp:
+          type:
+          - string
+          - "null"
+          description: "`metadata.creationTimestamp`, RFC 3339."
+        labels:
+          type:
+          - object
+          - "null"
+          description: "`metadata.labels`."
+          additionalProperties:
+            type: string
+          propertyNames:
+            type: string
+        name:
+          type:
+          - string
+          - "null"
+          description: "`metadata.name`."
+        namespace:
+          type:
+          - string
+          - "null"
+          description: "`metadata.namespace`."
+        ownerReferences:
+          type:
+          - array
+          - "null"
+          items:
+            $ref: "#/components/schemas/OwnerReference"
+          description: "`metadata.ownerReferences`."
+        uid:
+          type:
+          - string
+          - "null"
+          description: "`metadata.uid`."
+      additionalProperties:
+        description: The other metadata fields.
     ObjectName:
       type: object
       description: An object of the project, by kind and name.
@@ -17456,7 +17529,7 @@ components:
           type: string
           description: Its kind (`Prune`).
         metadata:
-          type: object
+          $ref: "#/components/schemas/ObjectMeta"
           description: |-
             Its metadata as kube-apiserver returns it, without `managedFields`. For an owner the person
             cannot read, only what its dependents' owner reference says: name and UID.
@@ -17472,6 +17545,42 @@ components:
           description: |-
             The worst health of the owner and the objects below it. Of the children that run to
             completion (Jobs, and owners with only such children), only the newest of each kind counts.
+    OwnerReference:
+      type: object
+      description: |-
+        One of `metadata.ownerReferences` [k8s-object-meta].
+
+        [k8s-object-meta]: https://kubernetes.io/docs/reference/kubernetes-api/common-definitions/object-meta/
+      required:
+      - apiVersion
+      - kind
+      - name
+      - uid
+      properties:
+        apiVersion:
+          type: string
+          description: The owner's `apiVersion`.
+        blockOwnerDeletion:
+          type:
+          - boolean
+          - "null"
+          description: >-
+            The owner cannot be deleted from the key-value store until this reference is
+            removed.
+        controller:
+          type:
+          - boolean
+          - "null"
+          description: The owner is the managing controller.
+        kind:
+          type: string
+          description: The owner's kind.
+        name:
+          type: string
+          description: The owner's name.
+        uid:
+          type: string
+          description: The owner's `metadata.uid`.
     Ownership:
       type: string
       description: How many workloads reference a resource, which decides where a client shows it.
@@ -18711,22 +18820,22 @@ components:
       - write
       properties:
         after:
-          type:
-          - object
-          - "null"
-          description: The object as it will be, the same way; absent when the write deletes it.
+          oneOf:
+          - $ref: "#/components/schemas/KubeObject"
+            description: The object as it will be, the same way; absent when the write deletes it.
+          - type: "null"
         afterYaml:
           type:
           - string
           - "null"
           description: "`after` as YAML, the same way."
         before:
-          type:
-          - object
-          - "null"
-          description: |-
-            The object as it is, without `managedFields` and with Secret values redacted; absent
-            when the write creates it.
+          oneOf:
+          - $ref: "#/components/schemas/KubeObject"
+            description: |-
+              The object as it is, without `managedFields` and with Secret values redacted; absent
+              when the write creates it.
+          - type: "null"
         beforeYaml:
           type:
           - string
@@ -18790,7 +18899,7 @@ components:
         - type
         properties:
           body:
-            type: object
+            $ref: "#/components/schemas/KubeObject"
             description: The object, `apiVersion`, `kind` and `metadata` included.
           type:
             type: string
@@ -18874,7 +18983,7 @@ components:
         - type
         properties:
           body:
-            type: object
+            $ref: "#/components/schemas/KubeObject"
             description: The object, `apiVersion`, `kind` and `metadata` included.
           fieldManager:
             $ref: "#/components/schemas/FieldManager"
@@ -24204,7 +24313,7 @@ components:
       - autoscaler
       properties:
         autoscaler:
-          type: object
+          $ref: "#/components/schemas/KubeObject"
           description: The `VerticalPodAutoscaler` to create, for a `create` change.
         workload:
           $ref: "#/components/schemas/WorkloadRef"
@@ -24504,6 +24613,7 @@ components:
           - $ref: "#/components/schemas/ResourceList"
             description: In use; absent unless `metrics` is `available`.
           - type: "null"
+    Value: {}
     ValueSource:
       type: object
       description: "The source of a value: its kind and, for references, the object and key it reads."
@@ -24533,6 +24643,22 @@ components:
         optional:
           type: boolean
           description: "The reference is marked optional: the container starts without it."
+    ValuesSchema:
+      type: object
+      description: |-
+        The JSON Schema of a release's values: its `properties`, and its other keywords as the catalog
+        wrote them.
+      properties:
+        properties:
+          type: object
+          description: The schema of each value, by name.
+          additionalProperties:
+            type: object
+          propertyNames:
+            type: string
+      additionalProperties:
+        $ref: "#/components/schemas/Value"
+        description: Its other keywords.
     VeleroBackup:
       type: object
       description: One backup.
@@ -25461,7 +25587,7 @@ components:
           ownerReferences:
             type: array
             items:
-              type: object
+              $ref: "#/components/schemas/OwnerReference"
             description: Its `metadata.ownerReferences`.
           provenance:
             $ref: "#/components/schemas/Provenance"
