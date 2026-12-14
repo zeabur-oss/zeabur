@@ -20,6 +20,7 @@ global:
   domain: ""
 
   # Identity chart 0.3.10 ignores these limits. Longer sessions also affect admins.
+  # Include a unit (3600s or 1h). Bare numbers prevent startup.
   # Use whole seconds (1s to 60d), idle <= absolute. Identity also requires
   # absolute >= its admin idle timeout (15m by default).
   session:

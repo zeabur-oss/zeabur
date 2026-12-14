@@ -145,7 +145,7 @@ By default, regular accounts must sign in again after 1 hour of inactivity. Admi
 | Admin account, default | 5 minutes | 1 hour | 12 hours after sign-in |
 | Admin account, set to 15 minutes or AAL3 enabled | 5 minutes | 15 minutes | 12 hours after sign-in |
 
-The dashboard uses the shorter idle timeout. Refreshing tokens never moves the absolute deadline. The bundled Identity chart 0.3.10 ignores these values. To extend sessions, use an Identity chart that supports global.session. Configure external issuers separately. Dashboard durations must be positive whole seconds up to 60 days. Idle cannot exceed the maximum.
+The dashboard uses the shorter idle timeout. Refreshing tokens never moves the absolute deadline. The bundled Identity chart 0.3.10 ignores these values. To extend sessions, use an Identity chart that supports global.session. Configure external issuers separately. Include a unit, such as `3600s` or `1h`. The dashboard rejects bare numbers like `3600`. Durations must be positive multiples of one second up to 60 days. Idle cannot exceed the maximum.
 
 ```yaml
 global:

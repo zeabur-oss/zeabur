@@ -145,7 +145,7 @@ zeabur-identityctl account-type alice admin     # 改回一般帳號：regular
 | 管理員帳號，預設 | 5 分鐘 | 1 小時 | 登入後 12 小時 |
 | 管理員帳號，改成 15 分鐘或開啟 AAL3 | 5 分鐘 | 15 分鐘 | 登入後 12 小時 |
 
-Dashboard 採用較短的閒置時限。更新權杖不會延長總時限。隨附的 Identity chart 0.3.10 會忽略以下設定。要延長登入時間，請搭配支援 global.session 的 Identity chart。若另行部署身分提供者，請一併設定。Dashboard 接受正整數秒，最長 60 天，閒置時限不得超過總時限。
+Dashboard 採用較短的閒置時限。更新權杖不會延長總時限。隨附的 Identity chart 0.3.10 會忽略以下設定。要延長登入時間，請搭配支援 global.session 的 Identity chart。若另行部署身分提供者，請一併設定。請標明時間單位，例如 `3600s` 或 `1h`。Dashboard 不接受 `3600` 這類沒有單位的數值。時間換算成秒後須為正整數，最長 60 天，閒置時限不得超過總時限。
 
 ```yaml
 global:
