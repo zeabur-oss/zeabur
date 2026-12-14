@@ -3,7 +3,7 @@
 import { lazy, Suspense } from "react"
 
 import type { Schemas } from "@/api/client"
-import { WatchPicker } from "@/components/component-watch"
+import { SettingsFields } from "@/components/component-settings"
 import { FormField } from "@/components/form-field"
 import { useT, type Translate } from "@/i18n"
 import { Skeleton } from "@zeabur-oss/design-system/components/skeleton"
@@ -86,13 +86,13 @@ export function InputsForm({
             .filter((r) => r.component === component)
             .map((release) => (
               <div key={`${release.component}/${release.release}`} className="flex flex-col gap-4">
-                {release.watch ? (
-                  <WatchPicker
-                    watch={release.watch}
+                {release.inline ? null : (
+                  <SettingsFields
+                    release={release}
                     layer={givenLayer(values, release) ?? release.layer}
                     onLayer={(layer) => onChange(withLayer(values, release, layer))}
                   />
-                ) : null}
+                )}
                 <FormField
                   label={
                     <span className="font-mono" translate="no">

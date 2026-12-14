@@ -16,7 +16,6 @@ import {
   type Fields,
   type Values,
 } from "@/components/component-inputs"
-import { WatchReview } from "@/components/component-watch"
 import { Frame } from "@/components/members/frame"
 import { LoadingRows } from "@/components/page"
 import { KubeWarnings } from "@/components/plan/kube-warnings"
@@ -512,11 +511,22 @@ function PlanBody({
         </Alert>
       ) : null}
       <InputsReview secrets={plan.secrets} />
-      <WatchReview releases={plan.releases} />
       {plan.warnings.map((warning) => (
         <Alert key={`${warning.type}/${warning.component}`} variant="warn" role="note">
           <AlertDescription>
             {warning.type === "untested" ? t("components.untested", warning.component) : null}
+            {warning.type === "namespacesLeftOut"
+              ? [
+                  warning.leftOut.length > 0
+                    ? t("components.leftOut", warning.component, warning.leftOut.join(", "))
+                    : "",
+                  warning.missing.length > 0
+                    ? t("components.missingNamespaces", warning.missing.join(", "))
+                    : "",
+                ]
+                  .filter(Boolean)
+                  .join(" ")
+              : null}
             {warning.type === "privileged"
               ? t("components.privileged", warning.component, warning.level)
               : null}

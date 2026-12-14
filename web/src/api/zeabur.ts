@@ -5037,40 +5037,6 @@ export type ComponentCheck = {
 }
 
 /**
- * The namespaces a chart release's controller watches, as the plan's layer sets them.
- */
-export type ReleaseWatch = {
-  /** The layer watches every namespace. */
-  all: boolean
-  /**
-   * JSON Pointer into the layer to the boolean that watches every namespace; absent when the
-   * chart has none.
-   * @nullable
-   */
-  allAt?: string | null
-  /** The namespaces the layer listed that no longer exist. The plan leaves them out. */
-  gone: string[]
-  /**
-   * The namespaces of `needed` the list leaves out while the layer does not watch every
-   * namespace. `apply` refuses while one is here.
-   */
-  leftOut: string[]
-  /** The namespaces the layer lists, sorted. */
-  namespaces: string[]
-  /** JSON Pointer into the layer to the list of namespace names. */
-  namespacesAt: string
-  /**
-   * The namespaces that hold objects of the component's CRDs, sorted. A layer that sets
-   * neither value lists these.
-   */
-  needed: string[]
-  /** The project namespaces (label `zeabur.com/project: "true"`), sorted. */
-  projects: string[]
-  /** What the component's RBAC lets it do, in English, from the catalog. */
-  summary: string
-}
-
-/**
  * The catalog's values, which the layer goes over.
  */
 export type ComponentReleaseCatalog = { [key: string]: unknown }
@@ -5105,6 +5071,11 @@ export type ComponentRelease = {
    */
   layer: ComponentReleaseLayer
   /**
+   * The namespaces that hold objects of the component's CRDs, sorted, for a release with a
+   * setting that lists namespaces (`format: namespace`).
+   */
+  namespaces?: string[]
+  /**
    * How the values fail the schema, as `<path>: <what is wrong>`. `apply` refuses while one
    * is here.
    */
@@ -5116,7 +5087,6 @@ export type ComponentRelease = {
    * inline release one property per input.
    */
   schema: ComponentReleaseSchema
-  watch?: ReleaseWatch | null
   /** The plan writes the layer. */
   write: boolean
 }
@@ -5296,6 +5266,19 @@ export type ComponentWarning =
        */
       selected: boolean
       type: "someNodes"
+    }
+  | {
+      /** The component. */
+      component: string
+      /** The namespaces that hold the component's objects and are not listed, sorted. */
+      leftOut: string[]
+      /** The listed namespaces that do not exist, sorted. */
+      missing: string[]
+      /** The release. */
+      release: string
+      /** JSON Pointer into the release's values to the list. */
+      setting: string
+      type: "namespacesLeftOut"
     }
   | {
       /** The component. */
