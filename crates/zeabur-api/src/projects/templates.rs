@@ -24,8 +24,9 @@ use zeabur_catalog::templates::{
 };
 use zeabur_catalog::{Catalog, Encoding, RenderError, RenderOptions, Rendered, Template};
 use zeabur_core::problem::{Kind, Problem, ProblemAt};
+use zeabur_graph::fields::{Fields, FieldsError, Step};
 use zeabur_kube::k8s_openapi::api::core::v1::{ConfigMap, Secret};
-use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
+use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::{ManagedFieldsEntry, ObjectMeta};
 use zeabur_model::pod_template_path;
 use zeabur_plan::{Change, ErrorPageHtml, PlanRequest, Random, RandomEncoding, Warning};
 
@@ -649,15 +650,19 @@ fn changed(base: &Value, edited: &Value) -> Option<Value> {
     clippy::disallowed_methods,
     reason = "inspect the field set of an arbitrary rendered Kubernetes object"
 )]
-pub(crate) fn complete_atomic_maps(claim: &mut Value, body: &Value, answer: &Value) {
-    fn expand(claim: &mut Value, body: &Value, fields: &Value) {
+pub(crate) fn complete_atomic_maps(
+    claim: &mut Value,
+    body: &Value,
+    answer: &Value,
+) -> Result<(), FieldsError> {
+    fn expand(claim: &mut Value, body: &Value, fields: &Fields) {
         if let Some(map) = claim.as_object_mut() {
             for (key, partial) in map {
-                let Some(child) = fields.get(format!("f:{key}")) else {
+                let Some(child) = fields.get(&Step::field(key)) else {
                     continue;
                 };
                 let Some(full) = body.get(key) else { continue };
-                if full.is_object() && child.as_object().is_some_and(serde_json::Map::is_empty) {
+                if full.is_object() && child.is_leaf() {
                     partial.clone_from(full);
                 } else {
                     expand(partial, full, child);
@@ -669,8 +674,7 @@ pub(crate) fn complete_atomic_maps(claim: &mut Value, body: &Value, answer: &Val
                 let Some(name) = item.get("name").and_then(Value::as_str) else {
                     continue;
                 };
-                let selector = format!(r#"k:{{"name":"{name}"}}"#);
-                if let Some(child) = fields.get(selector)
+                if let Some(child) = fields.get(&Step::named(name))
                     && let Some(original) = full.iter().find(|v| v.get("name") == item.get("name"))
                 {
                     expand(item, original, child);
@@ -679,19 +683,20 @@ pub(crate) fn complete_atomic_maps(claim: &mut Value, body: &Value, answer: &Val
         }
     }
 
-    for entry in answer
+    let entries: Vec<ManagedFieldsEntry> = answer
         .pointer("/metadata/managedFields")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-    {
-        if entry.get("manager").and_then(Value::as_str)
-            == Some(zeabur_plan::FieldManager::Catalog.name())
-            && let Some(fields) = entry.get("fieldsV1")
-        {
-            expand(claim, body, fields);
+        .map(Vec::<ManagedFieldsEntry>::deserialize)
+        .transpose()
+        .map_err(|e| FieldsError {
+            token: e.to_string(),
+        })?
+        .unwrap_or_default();
+    for entry in &entries {
+        if entry.manager.as_deref() == Some(zeabur_plan::FieldManager::Catalog.name()) {
+            expand(claim, body, &Fields::of(entry)?);
         }
     }
+    Ok(())
 }
 
 /// Render a deploy form before the person edits it. No object is written.
@@ -921,7 +926,7 @@ mod tests {
             }}}
         ]}});
         let mut claim = changed(&base, &body).unwrap();
-        complete_atomic_maps(&mut claim, &body, &answer);
+        complete_atomic_maps(&mut claim, &body, &answer).unwrap();
         assert_eq!(
             claim,
             json!({"spec":{
@@ -929,6 +934,18 @@ mod tests {
                 "storage":{"size":"2Gi"}
             }})
         );
+    }
+
+    /// An atomic map left partial would be applied as the whole map, so a catalog field set that
+    /// does not read is an error, not one that owns nothing.
+    #[test]
+    fn a_catalog_field_set_that_does_not_read_is_an_error() {
+        let body = json!({"spec": {"storage": {"size": "2Gi", "storageClassName": "fast"}}});
+        let answer = json!({"metadata": {"managedFields": [{"manager": "zeabur-catalog",
+            "fieldsV1": {"f:spec": {"f:storage": {}, "i:first": {}}}}]}});
+        let mut claim = json!({"spec": {"storage": {"size": "2Gi"}}});
+        let error = complete_atomic_maps(&mut claim, &body, &answer).unwrap_err();
+        assert_eq!(error.token, "i:first");
     }
 
     #[test]

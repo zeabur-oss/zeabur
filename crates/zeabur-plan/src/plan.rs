@@ -309,6 +309,12 @@ pub(crate) fn error(kind: ErrorKind, code: &str, detail: impl Into<String>) -> P
     }
 }
 
+impl From<zeabur_graph::fields::FieldsError> for PlanError {
+    fn from(unread: zeabur_graph::fields::FieldsError) -> Self {
+        error(ErrorKind::Invalid, "unreadable_object", unread.to_string())
+    }
+}
+
 /// One object being changed.
 ///
 /// Edge: `original`, `current` and `operations` stay `serde_json::Value`. The plan carries any

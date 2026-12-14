@@ -1637,15 +1637,15 @@ impl PlannedObject {
     ///
     /// # Errors
     ///
-    /// When the `metadata` of either does not read.
+    /// `unreadable_object` when the `metadata` of either, or the fields of an entry, do not read.
     pub fn gone_versions(
         read: Option<&RawObject>,
         answer: &RawObject,
-    ) -> Result<Vec<String>, crate::json::ReadError> {
+    ) -> Result<Vec<String>, crate::PlanError> {
         Ok(crate::fields::gone_versions(
             &managed_fields(read)?,
             &managed_fields(Some(answer))?,
-        ))
+        )?)
     }
 
     /// Takes the object before and after the write from kube-apiserver: `read` is the object as
@@ -1661,7 +1661,7 @@ impl PlannedObject {
     /// # Errors
     ///
     /// `field_managed_by_tool` when the write takes a field from a tool that reapplies it, and
-    /// `unreadable_object` when the `metadata` of either does not read.
+    /// `unreadable_object` when the `metadata` of either, or the fields of an entry, do not read.
     #[expect(
         clippy::disallowed_methods,
         clippy::disallowed_types,
@@ -1677,7 +1677,7 @@ impl PlannedObject {
             &managed_fields(read)?,
             &managed_fields(Some(&answer))?,
             unserved,
-        );
+        )?;
         for owner in &owners {
             if let Some((manager, tool)) = owner
                 .managers
