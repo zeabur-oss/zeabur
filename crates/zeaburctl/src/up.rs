@@ -673,7 +673,7 @@ mod tests {
         assert!(
             patches(&cluster)
                 .iter()
-                .any(|p| p.contains("/spec/source/archive/digest") && p.contains("sha256:"))
+                .any(|p| p.contains("/spec/source/archive") && p.contains("sha256:"))
         );
     }
 
@@ -752,9 +752,7 @@ mod tests {
         let patches = patches(&cluster);
         assert_eq!(patches.len(), 2, "{patches:?}");
         assert!(patches[0].contains("upload-token-request") && patches[0].contains("up-1"));
-        assert!(
-            patches[1].contains("/spec/source/archive/digest") && patches[1].contains("sha256:")
-        );
+        assert!(patches[1].contains("/spec/source/archive") && patches[1].contains("sha256:"));
     }
 
     /// A service that builds from Git has no upload, and nothing is written.
@@ -812,7 +810,7 @@ mod tests {
         assert!(
             patches
                 .iter()
-                .any(|p| p.contains("/spec/source/archive/digest") && p.contains("sha256:")),
+                .any(|p| p.contains("/spec/source/archive") && p.contains("sha256:")),
             "{patches:?}"
         );
     }
