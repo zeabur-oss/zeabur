@@ -1,0 +1,43 @@
+---
+title: Build with GitHub Actions
+description: Publish an image to GHCR with Zeabur Builder v0.3.7 and deploy it by digest in Zeabur OSS.
+---
+
+GitHub runs the build, so your server only needs to pull and run the image. You can skip installing Builder in the cluster and keep cluster credentials out of GitHub.
+
+## Publish from your app repository
+
+Enable Actions and allow the repository to publish packages. Save this workflow as `.github/workflows/publish.yml`. Replace `main` with your default branch. For manual runs only, remove `push` and its `branches` line.
+
+```yaml
+name: Publish app
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions: {}
+
+jobs:
+  publish:
+    permissions:
+      contents: read
+      packages: write
+    uses: zeabur-oss/builder/.github/workflows/build-and-push.yml@v0.3.7
+```
+
+Builder uses the root Dockerfile if present and Railpack otherwise. For ARM64 nodes, add `with: { architecture: arm64 }` at the same level as `uses`. The default is Linux amd64. For a monorepo with a different build context, see [the three Builder actions](https://github.com/zeabur-oss/builder/blob/v0.3.7/docs/builds/github-actions-build.mdx).
+
+Push to the default branch and open **Actions → Publish app**. Copy the full image reference from the run summary, including the digest, for example `ghcr.io/acme/web@sha256:…`.
+
+## Deploy and verify
+
+1. In your project, choose **Add → Docker image**. Paste the reference and enter the port your app listens on.
+2. For a private package, open **More settings → Private registry**. Enter `ghcr.io`, a GitHub username with package access and a classic personal access token with `read:packages` as the password. The workflow’s temporary `GITHUB_TOKEN` expires.
+3. Review and apply the changes. Check for a ready replica in **Overview** and test the app at its address. If the image pull fails, check [registry settings](./image.mdx) and package access.
+
+## Release another version
+
+Publishing to GHCR leaves the running service on its current digest. In the service’s [Settings → YAML](../configure/service-settings.mdx), edit the app container’s `image` in the Deployment, paste the new reference, review and apply. Verify the new replica and response. Keep the previous reference to switch back if needed.
+
+To deploy automatically, use `ghcr.io/acme/web:latest` instead of a digest when creating the service. With Keel installed, enable [automatic image updates](../configure/image-updates.mdx) and select **New image under the same tag**.

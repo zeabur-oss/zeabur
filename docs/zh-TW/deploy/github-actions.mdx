@@ -1,0 +1,43 @@
+---
+title: 用 GitHub Actions 建置映像檔
+description: 用 Zeabur Builder v0.3.7 將映像檔發布到 GHCR，再用 digest 指定要部署到 Zeabur 開源版的版本。
+---
+
+讓 GitHub 執行建置，主機只需下載並執行映像檔。叢集可以省去安裝 Builder 的步驟，也不必把叢集憑證交給 GitHub。
+
+## 從應用程式的儲存庫發布
+
+啟用 GitHub Actions，並允許儲存庫發布套件。將以下內容存成 `.github/workflows/publish.yml`，把 `main` 換成預設分支名稱。若只想手動執行，刪除 `push` 和下一行的 `branches`。
+
+```yaml
+name: Publish app
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions: {}
+
+jobs:
+  publish:
+    permissions:
+      contents: read
+      packages: write
+    uses: zeabur-oss/builder/.github/workflows/build-and-push.yml@v0.3.7
+```
+
+Builder 會使用根目錄的 Dockerfile，找不到時改用 Railpack。預設建置目標為 Linux amd64。若節點使用 ARM64，請在與 `uses` 相同的縮排層級加入 `with: { architecture: arm64 }`。同一個儲存庫有多個服務，需要指定建置目錄時，請參考 [Builder 的三個 Action](https://github.com/zeabur-oss/builder/blob/v0.3.7/docs/zh-TW/builds/github-actions-build.mdx)。
+
+推送到預設分支後，開啟 **Actions → Publish app**。從執行摘要複製含有完整 digest 的映像檔參照，格式如 `ghcr.io/acme/web@sha256:…`。
+
+## 部署並驗證服務
+
+1. 在專案選擇**新增 → Docker 映像檔**，貼上映像檔參照，填入應用程式實際監聽的連接埠。
+2. 私有套件請展開**更多設定 → 私有 registry**，填入 `ghcr.io` 和可讀取該套件的 GitHub 使用者名稱。密碼請使用具有 `read:packages` 權限的個人存取權杖（classic）。工作流程的 `GITHUB_TOKEN` 會過期。
+3. 檢查並套用變更。在**概覽**確認副本已就緒，再連線測試服務。若下載失敗，請檢查 [registry 設定](./image.mdx)和套件存取權限。
+
+## 更新線上版本
+
+發布到 GHCR 後，服務仍會執行原本的版本。前往服務的[設定 → YAML](../configure/service-settings.mdx)，編輯 Deployment，把應用程式容器的 `image` 換成新的完整參照，檢查後套用。確認新副本就緒且服務回應正常。保留舊參照，方便需要時切回前一版。
+
+若要自動部署，建立服務時請使用 `ghcr.io/acme/web:latest` 這類參照，省略 digest。叢集安裝 Keel 後，啟用[映像檔自動更新](../configure/image-updates.mdx)，選擇**同一個標籤的新映像檔**。
