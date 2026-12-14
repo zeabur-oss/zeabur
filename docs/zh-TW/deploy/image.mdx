@@ -5,7 +5,9 @@ description: 從公開或私有 registry 執行映像檔，設定連接埠、環
 
 在專案選擇**新增** → **Docker 映像檔**，填入映像檔與連接埠，完成**檢查變更**後套用，就能啟動服務。需要保留檔案、登入私有 registry 或調整資源時，展開**更多設定**。
 
-想在 GitHub Actions 建置映像檔、不佔用主機，請依照 Zeabur Builder 文件的[用 GitHub Actions 建置](https://oss.zeabur.com/zh-TW/docs/builder/builds/github-actions/)設定 CI，再照下面的步驟部署它發布的映像檔。
+<Callout type="info" title="不必另外買編譯用的主機">
+GitHub Actions 可以替你建置映像檔，不必為了編譯另外買一台主機。依照 Zeabur Builder 文件的[用 GitHub Actions 建置](https://oss.zeabur.com/zh-TW/docs/builder/builds/github-actions/)設定 CI，再照下面的步驟部署它發布的映像檔。
+</Callout>
 
 ## 開始前
 

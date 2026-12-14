@@ -5,7 +5,9 @@ description: 从公开或私有 registry 运行镜像，配置端口、环境变
 
 在项目中选择**新建** → **Docker 镜像**，填写镜像和端口，完成**检查变更**后应用，即可启动服务。需要保留文件、登录私有 registry 或调整资源时，展开**更多设置**。
 
-想在 GitHub Actions 构建镜像、不占用服务器，请按照 Zeabur Builder 文档的[用 GitHub Actions 构建](https://oss.zeabur.com/zh-CN/docs/builder/builds/github-actions/)配置 CI，再按下面的步骤部署它发布的镜像。
+<Callout type="info" title="不必另外买编译用的服务器">
+GitHub Actions 可以替你构建镜像，不必为了编译另外买一台服务器。按照 Zeabur Builder 文档的[用 GitHub Actions 构建](https://oss.zeabur.com/zh-CN/docs/builder/builds/github-actions/)配置 CI，再按下面的步骤部署它发布的镜像。
+</Callout>
 
 ## 开始前
 

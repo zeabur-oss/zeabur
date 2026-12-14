@@ -5,6 +5,10 @@ description: 連接 Git 儲存庫、完成第一次建置，並選擇新映像�
 
 在專案選擇**新增** → **從 Git 部署**，填入儲存庫與應用程式的連接埠，再**檢查變更**。套用後，Zeabur Builder 開始建置。第一個映像檔完成並部署後，服務才會啟動。
 
+<Callout type="info" title="主機太小，不夠編譯？">
+GitHub Actions 可以替你建置映像檔，不必升級主機或另外買編譯用的機器。依照 Zeabur Builder 文件的[用 GitHub Actions 建置](https://oss.zeabur.com/zh-TW/docs/builder/builds/github-actions/)設定 CI，再[部署它發布的映像檔](./image.mdx)。
+</Callout>
+
 ## 開始前
 
 - 已有專案，以及在專案建立服務、Kubernetes Service 和 Build 的權限。使用私有儲存庫或建置變數時，也需要建立機密變數的權限。

@@ -5,6 +5,10 @@ description: Connect a Git repository, complete the first build, and choose when
 
 In a project, select **Add** → **Deploy from Git**, enter the repository and the app's port, then select **Review changes**. After you apply the changes, Zeabur Builder starts the build. The service starts only after the first image is built and deployed.
 
+<Callout type="info" title="Server too small to build?">
+GitHub Actions can build the image for you, so you don't need a bigger server or a separate build machine. Set up CI with [Build with GitHub Actions](https://oss.zeabur.com/docs/builder/builds/github-actions/) in the Zeabur Builder docs, then [deploy the image](./image.mdx) it publishes.
+</Callout>
+
 ## Before you begin
 
 - You need a project and permission to create services, Kubernetes Services, and Builds in it. Private repositories and build variables also require permission to create secrets.
