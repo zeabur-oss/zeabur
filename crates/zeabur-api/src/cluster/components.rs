@@ -48,9 +48,9 @@
 //! refuses to write the layer when the cluster's `HelmChartConfig` has no `spec.values`:
 //! helm-controller has it from v0.16.27.
 //!
-//! A chart release whose catalog entry has `watch` keeps in the person's layer the namespaces its
-//! controller watches. The plan of an install completes that layer and refuses a list that would
-//! leave objects of the component unmanaged (the `watch` module).
+//! A release setting that lists namespaces (`format: namespace`) gets the namespaces that hold
+//! objects of the component's CRDs, and the plan warns when the list leaves one of them out or
+//! names one that does not exist (the `namespaces` module).
 //!
 //! A component's namespaces get the Pod Security `enforce` level it declares, stricter or looser
 //! than the one they have. The plan dry-runs the new label first: when Pod Security admission
@@ -109,9 +109,7 @@ use crate::error::{ApiError, Problems};
 use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Person};
 
-mod watch;
-
-pub use self::watch::ReleaseWatch;
+mod namespaces;
 
 #[expect(
     clippy::disallowed_types,
@@ -321,6 +319,22 @@ pub enum ComponentWarning {
         /// it does not run on.
         selected: bool,
     },
+    /// A release setting lists namespaces and leaves out namespaces that hold the component's
+    /// objects, whose objects its controller then stops managing, or names namespaces that do not
+    /// exist.
+    #[serde(rename_all = "camelCase")]
+    NamespacesLeftOut {
+        /// The component.
+        component: String,
+        /// The release.
+        release: String,
+        /// JSON Pointer into the release's values to the list.
+        setting: String,
+        /// The namespaces that hold the component's objects and are not listed, sorted.
+        left_out: Vec<String>,
+        /// The listed namespaces that do not exist, sorted.
+        missing: Vec<String>,
+    },
     /// The install moves databases to a new image, and their operator restarts their members one
     /// at a time.
     #[serde(rename_all = "camelCase")]
@@ -408,10 +422,10 @@ pub struct ComponentRelease {
     pub problems: Vec<String>,
     /// The plan writes the layer.
     pub write: bool,
-    /// The namespaces the release's controller watches, for a release whose catalog entry has
-    /// `watch`.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub watch: Option<ReleaseWatch>,
+    /// The namespaces that hold objects of the component's CRDs, sorted, for a release with a
+    /// setting that lists namespaces (`format: namespace`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub namespaces: Vec<String>,
 }
 
 /// A Secret key of a component in the plan. Its value stays on the server.
@@ -501,8 +515,6 @@ enum InputStateSchema {
 struct Planned {
     view: ComponentPlan,
     plan: Plan,
-    /// The namespaces each release with `watch` watches.
-    watches: watch::Watches,
 }
 
 /// What installing or removing component `id` writes, and how far each step has come; writes
@@ -527,7 +539,7 @@ pub(crate) async fn plan(
 ) -> Result<Json<ComponentPlan>, ApiError> {
     require_admin(cluster.as_ref(), WHAT, WHY).await?;
     let world = World::read(&state, cluster.as_ref()).await?;
-    let Planned { view, plan, .. } = world.plan(cluster.as_ref(), &id, &request).await?;
+    let Planned { view, plan } = world.plan(cluster.as_ref(), &id, &request).await?;
     if request.action == ComponentAction::Remove && !plan.ours {
         return Err(ApiError::from(Problem::new(
             Kind::Conflict,
@@ -564,16 +576,9 @@ pub(crate) async fn apply(
             format!("Zeabur now reads Zeabur Catalog {version}. Review the plan again."),
         )));
     }
-    let Planned {
-        view,
-        plan,
-        watches,
-    } = world.plan(cluster.as_ref(), &id, &request).await?;
+    let Planned { view, plan } = world.plan(cluster.as_ref(), &id, &request).await?;
     if let Some(missing) = &plan.missing {
         return Err(refusal(missing));
-    }
-    if let Some(refused) = watch::refusal(&watches) {
-        return Err(refused);
     }
     // A step fails in the view, and stays pending in the engine's plan, while other managers own
     // fields it writes that the request does not take over.
@@ -827,7 +832,6 @@ impl World {
         let downloads = world.downloads(action, id).map_err(plan_problem)?;
         let manifests = self.catalog.manifests(downloads).await?;
         let person = PersonCluster(cluster);
-        let mut given = request.values.clone();
         let mut asked = Request {
             action,
             component: id,
@@ -840,25 +844,6 @@ impl World {
             .plan(&person, &asked, &mut random)
             .await
             .map_err(plan_problem)?;
-        let mut watches = watch::Watches::new();
-        if action == Action::Install {
-            let changed;
-            (watches, changed) = Box::pin(watch::complete(
-                cluster,
-                &self.snapshot,
-                &self.facts,
-                &plan.settings,
-                &mut given,
-            ))
-            .await?;
-            if changed {
-                asked.given = &given;
-                plan = world
-                    .plan(&person, &asked, &mut random)
-                    .await
-                    .map_err(plan_problem)?;
-            }
-        }
         let conflicts = conflicts_of(cluster, &plan).await?;
         let taken: Vec<Place> = conflicts
             .iter()
@@ -878,8 +863,13 @@ impl World {
             .cloned()
             .map(ComponentWarning::from)
             .collect();
+        let mut holders = namespaces::Holders::new();
         if action == Action::Install {
             warnings.extend(restarts(cluster, &plan).await?);
+            let (held, left_out) =
+                namespaces::check(cluster, &self.snapshot, &self.facts, &plan.settings).await?;
+            holders = held;
+            warnings.extend(left_out);
         }
         let view = ComponentPlan {
             action: request.action,
@@ -895,17 +885,13 @@ impl World {
             releases: plan
                 .settings
                 .iter()
-                .map(|r| release_view(r, &watches))
+                .map(|r| release_view(r, &holders))
                 .collect(),
             secrets: plan.secrets.iter().map(secret_view).collect(),
             leftovers: plan.leftovers.clone(),
             done: plan.done,
         };
-        Ok(Planned {
-            view,
-            plan,
-            watches,
-        })
+        Ok(Planned { view, plan })
     }
 }
 
@@ -1087,20 +1073,8 @@ fn check_view(check: &Check) -> ComponentCheck {
     }
 }
 
-/// A chart release as the plan shows it, with the namespaces its controller watches. A list that
-/// leaves out namespaces holding its objects is one of its problems.
-fn release_view(r: &ReleaseSettings, watches: &watch::Watches) -> ComponentRelease {
-    let watch = watches
-        .get(&(r.component.clone(), r.release.clone()))
-        .cloned();
-    let mut problems: Vec<String> = r.problems.iter().map(ToString::to_string).collect();
-    if let Some(w) = watch.as_ref().filter(|w| !w.left_out.is_empty()) {
-        problems.push(format!(
-            "{}: {}",
-            w.namespaces_at,
-            watch::left_out(&r.component, &w.left_out)
-        ));
-    }
+/// A chart release as the plan shows it.
+fn release_view(r: &ReleaseSettings, holders: &namespaces::Holders) -> ComponentRelease {
     ComponentRelease {
         component: r.component.clone(),
         release: r.release.clone(),
@@ -1109,9 +1083,12 @@ fn release_view(r: &ReleaseSettings, watches: &watch::Watches) -> ComponentRelea
         catalog: r.catalog.clone(),
         layer: r.layer.clone(),
         generated: r.generated.clone(),
-        problems,
+        problems: r.problems.iter().map(ToString::to_string).collect(),
         write: r.write,
-        watch,
+        namespaces: holders
+            .get(&(r.component.clone(), r.release.clone()))
+            .cloned()
+            .unwrap_or_default(),
     }
 }
 

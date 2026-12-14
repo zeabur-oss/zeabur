@@ -116,8 +116,8 @@ mod tests {
         contributes: Option<Contributes>,
         /// A `generated` value of Velero's release besides its own.
         velero_generated: Option<Value>,
-        /// Velero's release says where its values choose the namespaces it watches.
-        velero_watch: bool,
+        /// Velero's settings have a list of namespaces, `watchNamespaces`.
+        velero_namespaces: bool,
     }
 
     /// A contribution the catalog files do not have.
@@ -200,14 +200,16 @@ mod tests {
                             "values": {"added": "cnpg"},
                         }]);
                     }
+                    if self.velero_namespaces && id == "velero" {
+                        file["declaration"]["releases"][0]["settings"]["properties"]["watchNamespaces"] = json!({
+                            "type": "array",
+                            "items": {"type": "string", "format": "namespace", "description": "A namespace."},
+                        });
+                    }
                     if let Some(generated) = &self.velero_generated
                         && id == "velero"
                     {
                         file["declaration"]["releases"][0]["generated"] = json!([generated]);
-                    }
-                    if self.velero_watch && id == "velero" {
-                        file["declaration"]["releases"][0]["watch"] =
-                            json!({"namespaces": "/watchNamespaces", "all": "/rbac/clusterWide"});
                     }
                     serde_json::to_vec(&file).unwrap()
                 };
@@ -2539,22 +2541,14 @@ mod tests {
         assert_eq!(taken(&seen), Vec::<Feature>::new());
     }
 
-    /// A cluster with the projects `shop` and `blog`, the namespace `ops`, and Velero `Backup`s
-    /// in `shop` and `ops`; and an app whose catalog says where Velero's values choose the
-    /// namespaces it watches.
-    fn watching() -> (MemoryCluster, Router) {
+    /// A cluster with the namespaces `shop` and `ops` that hold Velero `Backup`s and `blog`, and
+    /// a catalog whose Velero settings have a list of namespaces.
+    fn listing() -> (MemoryCluster, Router) {
         let cluster = cluster();
         cluster.update(|s| {
-            for (name, project) in [("shop", true), ("blog", true), ("ops", false)] {
-                let labels = if project {
-                    json!({"zeabur.com/project": "true"})
-                } else {
-                    json!({})
-                };
-                s.namespaces.push(
-                    serde_json::from_value(json!({"metadata": {"name": name, "labels": labels}}))
-                        .unwrap(),
-                );
+            for name in ["shop", "blog", "ops"] {
+                s.namespaces
+                    .push(serde_json::from_value(json!({"metadata": {"name": name}})).unwrap());
             }
             s.served
                 .push(served("velero.io", "backups", "Backup", true));
@@ -2572,97 +2566,70 @@ mod tests {
         let app = TestApi::new(&cluster)
             .signed_in(TOKEN)
             .with_catalog(Arc::new(Api {
-                velero_watch: true,
+                velero_namespaces: true,
                 ..Api::default()
             }))
             .router();
         (cluster, app)
     }
 
-    /// Velero's values with `watch` merged into its layer.
-    fn watched(watch: &Value) -> Value {
+    /// Velero's values with `watchNamespaces` in its layer, unless `list` is `None`.
+    fn listed(list: Option<Value>) -> Value {
         let mut values = velero_values(&json!("backups"), CLOUD);
-        let layer = &mut values["velero"]["releases"]["velero"];
-        for (key, value) in watch.as_object().unwrap() {
-            layer[key] = value.clone();
+        if let Some(list) = list {
+            values["velero"]["releases"]["velero"]["watchNamespaces"] = list;
         }
         values
     }
 
-    #[tokio::test]
-    async fn a_layer_that_sets_no_watch_lists_the_namespaces_that_hold_the_components_objects() {
-        let (_, app) = watching();
-        let (status, plan) = velero(&app, "plan", &watched(&json!({}))).await;
-        assert_eq!(status, StatusCode::OK, "{plan}");
-        let release = release_of(&plan, "velero");
-        assert_eq!(release["layer"]["watchNamespaces"], json!(["ops", "shop"]));
-        assert_eq!(release["write"], true);
-        assert_eq!(release["problems"], json!([]));
-        let watch = &release["watch"];
-        assert_eq!(watch["namespacesAt"], "/watchNamespaces");
-        assert_eq!(watch["allAt"], "/rbac/clusterWide");
-        assert_eq!(watch["all"], false);
-        assert_eq!(watch["needed"], json!(["ops", "shop"]));
-        assert_eq!(watch["projects"], json!(["blog", "shop"]));
-        assert!(
-            watch["summary"].as_str().unwrap().contains("cluster-admin"),
-            "{watch}"
-        );
+    fn left_out(plan: &Value) -> Option<&Value> {
+        plan["warnings"]
+            .as_array()?
+            .iter()
+            .find(|w| w["type"] == "namespacesLeftOut")
     }
 
     #[tokio::test]
-    async fn a_list_that_leaves_out_a_namespace_with_objects_is_refused() {
-        let (cluster, app) = watching();
-        let values = watched(&json!({"watchNamespaces": ["blog", "shop"]}));
-        let (status, plan) = velero(&app, "plan", &values).await;
+    async fn a_release_that_lists_namespaces_shows_those_that_hold_its_objects() {
+        let (_, app) = listing();
+        let (status, plan) = velero(&app, "plan", &listed(None)).await;
         assert_eq!(status, StatusCode::OK, "{plan}");
-        let release = release_of(&plan, "velero");
-        assert_eq!(release["watch"]["leftOut"], json!(["ops"]));
-        assert!(release["problems"].to_string().contains("ops"), "{release}");
-        let (status, refused) = velero(&app, "apply", &values).await;
-        assert_eq!(status, StatusCode::CONFLICT, "{refused}");
-        assert!(
-            refused["detail"].as_str().unwrap().contains("ops"),
-            "{refused}"
-        );
-        assert_eq!(cluster.inspect(|s| s.writes.len()), Some(0));
-
-        // Watching every namespace leaves none out.
-        let values = watched(&json!({"watchNamespaces": [], "rbac": {"clusterWide": true}}));
-        let (status, plan) = velero(&app, "plan", &values).await;
-        assert_eq!(status, StatusCode::OK, "{plan}");
-        let release = release_of(&plan, "velero");
-        assert_eq!(release["watch"]["all"], true);
-        assert_eq!(release["watch"]["leftOut"], json!([]));
-        assert_eq!(release["layer"]["watchNamespaces"], json!([]));
-        let (status, applied) = velero(&app, "apply", &values).await;
-        assert_eq!(status, StatusCode::OK, "{applied}");
-    }
-
-    #[tokio::test]
-    async fn a_listed_namespace_that_is_gone_leaves_the_list() {
-        let (cluster, app) = watching();
-        let values = watched(&json!({"watchNamespaces": ["shop", "closed", "ops"]}));
-        let (status, plan) = velero(&app, "plan", &values).await;
-        assert_eq!(status, StatusCode::OK, "{plan}");
-        let release = release_of(&plan, "velero");
-        assert_eq!(release["watch"]["gone"], json!(["closed"]));
-        assert_eq!(release["layer"]["watchNamespaces"], json!(["ops", "shop"]));
-
-        let (status, applied) = velero(&app, "apply", &values).await;
-        assert_eq!(status, StatusCode::OK, "{applied}");
-        let config = dynamic(&cluster, "HelmChartConfig", "velero").unwrap();
         assert_eq!(
-            config["spec"]["values"]["watchNamespaces"],
+            release_of(&plan, "velero")["namespaces"],
             json!(["ops", "shop"])
         );
+        assert_eq!(left_out(&plan), None, "{plan}");
     }
 
     #[tokio::test]
-    async fn a_crd_whose_kind_is_not_served_stops_the_plan() {
-        let (cluster, app) = watching();
+    async fn a_list_that_leaves_out_objects_or_names_a_missing_namespace_warns() {
+        let (_, app) = listing();
+        let values = listed(Some(json!(["shop", "closed"])));
+        let (status, plan) = velero(&app, "plan", &values).await;
+        assert_eq!(status, StatusCode::OK, "{plan}");
+        let warning = left_out(&plan).expect("a warning");
+        assert_eq!(warning["setting"], "/watchNamespaces");
+        assert_eq!(warning["leftOut"], json!(["ops"]));
+        assert_eq!(warning["missing"], json!(["closed"]));
+        // A warning, not a problem: the install goes ahead.
+        assert_eq!(release_of(&plan, "velero")["problems"], json!([]));
+        let (status, applied) = velero(&app, "apply", &values).await;
+        assert_eq!(status, StatusCode::OK, "{applied}");
+    }
+
+    #[tokio::test]
+    async fn a_list_of_every_namespace_with_objects_does_not_warn() {
+        let (_, app) = listing();
+        let (status, plan) = velero(&app, "plan", &listed(Some(json!(["ops", "shop"])))).await;
+        assert_eq!(status, StatusCode::OK, "{plan}");
+        assert_eq!(left_out(&plan), None, "{plan}");
+    }
+
+    #[tokio::test]
+    async fn a_crd_whose_kind_is_not_served_stops_the_plan_of_a_namespace_list() {
+        let (cluster, app) = listing();
         cluster.update(|s| s.served.retain(|r| r.group != "velero.io"));
-        let (status, refused) = velero(&app, "plan", &watched(&json!({}))).await;
+        let (status, refused) = velero(&app, "plan", &listed(None)).await;
         assert_eq!(status, StatusCode::CONFLICT, "{refused}");
         assert!(
             refused["detail"]

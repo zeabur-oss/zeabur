@@ -10378,6 +10378,13 @@ components:
           description: |-
             The person's layer: the given one, else the one on the cluster, with the values Zeabur
             generates.
+        namespaces:
+          type: array
+          items:
+            type: string
+          description: |-
+            The namespaces that hold objects of the component's CRDs, sorted, for a release with a
+            setting that lists namespaces (`format: namespace`).
         problems:
           type: array
           items:
@@ -10393,13 +10400,6 @@ components:
           description: |-
             The JSON Schema of the values a person may set: the catalog's `settings`, or for an
             inline release one property per input.
-        watch:
-          oneOf:
-          - $ref: "#/components/schemas/ReleaseWatch"
-            description: |-
-              The namespaces the release's controller watches, for a release whose catalog entry has
-              `watch`.
-          - type: "null"
         write:
           type: boolean
           description: The plan writes the layer.
@@ -10582,6 +10582,42 @@ components:
             type: string
             enum:
             - someNodes
+      - type: object
+        description: |-
+          A release setting lists namespaces and leaves out namespaces that hold the component's
+          objects, whose objects its controller then stops managing, or names namespaces that do not
+          exist.
+        required:
+        - component
+        - release
+        - setting
+        - leftOut
+        - missing
+        - type
+        properties:
+          component:
+            type: string
+            description: The component.
+          leftOut:
+            type: array
+            items:
+              type: string
+            description: The namespaces that hold the component's objects and are not listed, sorted.
+          missing:
+            type: array
+            items:
+              type: string
+            description: The listed namespaces that do not exist, sorted.
+          release:
+            type: string
+            description: The release.
+          setting:
+            type: string
+            description: JSON Pointer into the release's values to the list.
+          type:
+            type: string
+            enum:
+            - namespacesLeftOut
       - type: object
         description: |-
           The install moves databases to a new image, and their operator restarts their members one
@@ -20961,66 +20997,6 @@ components:
           type: integer
           format: int64
           description: Its number.
-    ReleaseWatch:
-      type: object
-      description: >-
-        The namespaces a chart release's controller watches, as the plan's layer sets
-        them.
-      required:
-      - namespacesAt
-      - all
-      - namespaces
-      - needed
-      - leftOut
-      - gone
-      - projects
-      - summary
-      properties:
-        all:
-          type: boolean
-          description: The layer watches every namespace.
-        allAt:
-          type:
-          - string
-          - "null"
-          description: |-
-            JSON Pointer into the layer to the boolean that watches every namespace; absent when the
-            chart has none.
-        gone:
-          type: array
-          items:
-            type: string
-          description: The namespaces the layer listed that no longer exist. The plan leaves them out.
-        leftOut:
-          type: array
-          items:
-            type: string
-          description: |-
-            The namespaces of `needed` the list leaves out while the layer does not watch every
-            namespace. `apply` refuses while one is here.
-        namespaces:
-          type: array
-          items:
-            type: string
-          description: The namespaces the layer lists, sorted.
-        namespacesAt:
-          type: string
-          description: JSON Pointer into the layer to the list of namespace names.
-        needed:
-          type: array
-          items:
-            type: string
-          description: |-
-            The namespaces that hold objects of the component's CRDs, sorted. A layer that sets
-            neither value lists these.
-        projects:
-          type: array
-          items:
-            type: string
-          description: "The project namespaces (label `zeabur.com/project: \"true\"`), sorted."
-        summary:
-          type: string
-          description: What the component's RBAC lets it do, in English, from the catalog.
     ReloaderDeployment:
       type: object
       description: One Deployment of Reloader.
