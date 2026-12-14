@@ -9,8 +9,8 @@ const controller = (owner: Owner) => [
   {
     apiVersion: owner.apiVersion,
     kind: owner.kind,
-    name: owner.metadata.name,
-    uid: owner.metadata.uid,
+    name: owner.metadata.name ?? "",
+    uid: owner.metadata.uid ?? "",
     controller: true,
   },
 ]

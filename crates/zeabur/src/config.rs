@@ -32,6 +32,15 @@ pub(crate) struct Args {
     /// Zeabur Identity's issuer URL, such as `https://identity.example.com`.
     #[arg(long, env = "ZEABUR_ISSUER_URL")]
     pub(crate) issuer_url: String,
+    /// Dashboard inactivity timeout. A shorter issuer timeout still applies.
+    #[arg(long, env = "ZEABUR_SESSION_IDLE", value_parser = session_seconds)]
+    session_idle: Option<i64>,
+    /// Maximum time since sign-in, up to 60 days.
+    #[arg(long, env = "ZEABUR_SESSION_ABSOLUTE", value_parser = session_seconds)]
+    session_absolute: Option<i64>,
+    /// Keep the bearer cookie across browser restarts, including for admins.
+    #[arg(long, env = "ZEABUR_SESSION_PERSISTENT")]
+    pub(crate) session_persistent: bool,
     /// The issuer's page where people manage how they sign in, linked from their account page.
     /// Empty: the `manage` URL of the issuer's `/.well-known/passkey-endpoints`, if it has one.
     #[arg(long, env = "ZEABUR_ACCOUNT_URL", default_value = "")]
@@ -165,7 +174,33 @@ pub(crate) struct Config {
     pub(crate) proxy: Option<crate::proxy::Proxy>,
 }
 
+fn session_seconds(text: &str) -> Result<i64, String> {
+    use zeabur_kube::k8s_openapi::jiff::{Span, SpanRelativeTo};
+
+    text.parse::<Span>()
+        .and_then(|span| span.to_duration(SpanRelativeTo::days_are_24_hours()))
+        .ok()
+        .filter(|d| d.subsec_nanos() == 0)
+        .map(|d| d.as_secs())
+        .filter(|seconds| (1..=60 * 86400).contains(seconds))
+        .ok_or_else(|| "expected a whole number of seconds from 1s to 60d".to_owned())
+}
+
 impl Args {
+    fn session_limits(&self) -> Result<Limits, String> {
+        let defaults = Limits::default();
+        let idle = self.session_idle.unwrap_or(defaults.idle);
+        let absolute = self.session_absolute.unwrap_or(defaults.absolute);
+        if idle > absolute {
+            return Err("--session-idle cannot exceed --session-absolute".to_owned());
+        }
+        Ok(Limits {
+            idle,
+            absolute,
+            ..defaults
+        })
+    }
+
     /// Checks every value and reads the files.
     pub(crate) fn check(&self) -> Result<Config, String> {
         let public_url =
@@ -260,7 +295,7 @@ impl Args {
             client_id: self.client_id.clone(),
             client_secret: SecretString::from(secret),
             plan_key,
-            limits: Limits::default(),
+            limits: self.session_limits()?,
             settings,
             proxy,
         })
@@ -517,6 +552,27 @@ mod tests {
         assert_eq!(config.limits.idle, 3600);
         assert_eq!(config.limits.absolute, 12 * 3600);
         assert!(!format!("{config:?}").contains("s3cret"));
+    }
+
+    #[test]
+    fn session_timeouts_are_finite_and_ordered() {
+        let files = Files::new("sessions");
+        let config = args(
+            &files,
+            &[
+                "--session-idle",
+                "30d",
+                "--session-absolute",
+                "60d",
+                "--session-persistent",
+            ],
+        )
+        .unwrap();
+        assert_eq!(config.limits.idle, 30 * 86400);
+        assert_eq!(config.limits.absolute, 60 * 86400);
+        for bad in ["0s", "-1h", "1.5s", "1 month", "61d", "13h"] {
+            assert!(args(&files, &["--session-idle", bad]).is_err(), "{bad}");
+        }
     }
 
     #[test]

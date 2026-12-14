@@ -1238,6 +1238,101 @@ export type Random = {
 }
 
 /**
+ * One of `metadata.ownerReferences` [k8s-object-meta].
+ *
+ * [k8s-object-meta]: https://kubernetes.io/docs/reference/kubernetes-api/common-definitions/object-meta/
+ */
+export type OwnerReference = {
+  /** The owner's `apiVersion`. */
+  apiVersion: string
+  /**
+   * The owner cannot be deleted from the key-value store until this reference is removed.
+   * @nullable
+   */
+  blockOwnerDeletion?: boolean | null
+  /**
+   * The owner is the managing controller.
+   * @nullable
+   */
+  controller?: boolean | null
+  /** The owner's kind. */
+  kind: string
+  /** The owner's name. */
+  name: string
+  /** The owner's `metadata.uid`. */
+  uid: string
+}
+
+/**
+ * `metadata.annotations`.
+ * @nullable
+ */
+export type ObjectMetaAnnotations = { [key: string]: string } | null
+
+/**
+ * `metadata.labels`.
+ * @nullable
+ */
+export type ObjectMetaLabels = { [key: string]: string } | null
+
+/**
+ * An object's `metadata` [k8s-object-meta]. The fields not named here are allowed as they are.
+ *
+ * [k8s-object-meta]: https://kubernetes.io/docs/reference/kubernetes-api/common-definitions/object-meta/
+ */
+export type ObjectMeta = {
+  /**
+   * `metadata.annotations`.
+   * @nullable
+   */
+  annotations?: ObjectMetaAnnotations
+  /**
+   * `metadata.creationTimestamp`, RFC 3339.
+   * @nullable
+   */
+  creationTimestamp?: string | null
+  /**
+   * `metadata.labels`.
+   * @nullable
+   */
+  labels?: ObjectMetaLabels
+  /**
+   * `metadata.name`.
+   * @nullable
+   */
+  name?: string | null
+  /**
+   * `metadata.namespace`.
+   * @nullable
+   */
+  namespace?: string | null
+  /**
+   * `metadata.ownerReferences`.
+   * @nullable
+   */
+  ownerReferences?: OwnerReference[] | null
+  /**
+   * `metadata.uid`.
+   * @nullable
+   */
+  uid?: string | null
+  [key: string]: unknown
+}
+
+/**
+ * A Kubernetes object: its `apiVersion`, `kind`, `metadata` and the other fields of its kind.
+ */
+export type KubeObject = {
+  /** Its `apiVersion` (`v1`, `apps/v1`). */
+  apiVersion: string
+  /** Its kind (`Secret`). */
+  kind: string
+  /** Its metadata. */
+  metadata: ObjectMeta
+  [key: string]: unknown
+}
+
+/**
  * A variable and its value.
  */
 export type NameValue = {
@@ -1527,12 +1622,6 @@ export type ImageServiceChange = {
 export type CopyS3KeysChangeGenerate = { [key: string]: Random }
 
 /**
- * The Secret: `metadata.name`, `metadata.labels`, `type` and `stringData` with its other
- * keys, nothing else.
- */
-export type CopyS3KeysChangeObject = { [key: string]: unknown }
-
-/**
  * The Secret of a [`Change::CopyS3Keys`].
  */
 export type CopyS3KeysChange = {
@@ -1549,7 +1638,7 @@ export type CopyS3KeysChange = {
    * The Secret: `metadata.name`, `metadata.labels`, `type` and `stringData` with its other
    * keys, nothing else.
    */
-  object: CopyS3KeysChangeObject
+  object: KubeObject
   /** The key the secret access key goes under. */
   secretAccessKey: string
 }
@@ -1907,12 +1996,7 @@ export type Change =
        * key. The plan shows a stand-in for each.
        */
       generate?: { [key: string]: Random }
-      /**
-       * The object: `apiVersion`, `kind`, `metadata.name`, and its fields. Left out when
-       * `yaml` gives it.
-       * @nullable
-       */
-      object?: { [key: string]: unknown } | null
+      object?: KubeObject | null
       op: "create"
       /**
        * The object as one YAML document, as a person wrote it; a problem with it names the
@@ -2191,7 +2275,7 @@ export const FieldManager = {
 export type PlannedWrite =
   | {
       /** The object, `apiVersion`, `kind` and `metadata` included. */
-      body: { [key: string]: unknown }
+      body: KubeObject
       type: "create"
     }
   | {
@@ -2230,7 +2314,7 @@ export type PlannedWrite =
     }
   | {
       /** The object, `apiVersion`, `kind` and `metadata` included. */
-      body: { [key: string]: unknown }
+      body: KubeObject
       /** The field manager; `zeabur` when left out. */
       fieldManager?: FieldManager
       /** The fields this write takes over from other managers, as a conflict names them. */
@@ -5037,6 +5121,21 @@ export type ComponentCheck = {
 }
 
 /**
+ * The schema of each value, by name.
+ */
+export type ValuesSchemaProperties = { [key: string]: { [key: string]: unknown } }
+
+/**
+ * The JSON Schema of a release's values: its `properties`, and its other keywords as the catalog
+ * wrote them.
+ */
+export type ValuesSchema = {
+  /** The schema of each value, by name. */
+  properties?: ValuesSchemaProperties
+  [key: string]: unknown
+}
+
+/**
  * The catalog's values, which the layer goes over.
  */
 export type ComponentReleaseCatalog = { [key: string]: unknown }
@@ -5046,12 +5145,6 @@ export type ComponentReleaseCatalog = { [key: string]: unknown }
  * generates.
  */
 export type ComponentReleaseLayer = { [key: string]: unknown }
-
-/**
- * The JSON Schema of the values a person may set: the catalog's `settings`, or for an
- * inline release one property per input.
- */
-export type ComponentReleaseSchema = { [key: string]: unknown }
 
 /**
  * A chart release of a component in the plan, with the person's layer the plan writes.
@@ -5081,7 +5174,7 @@ export type ComponentRelease = {
    * The JSON Schema of the values a person may set: the catalog's `settings`, or for an
    * inline release one property per input.
    */
-  schema: ComponentReleaseSchema
+  schema: ValuesSchema
   /** The plan writes the layer. */
   write: boolean
 }
@@ -9334,11 +9427,6 @@ export type NetworkPolicyPeer = {
 }
 
 /**
- * The NetworkPolicy to create.
- */
-export type NetworkPolicyPresetObject = { [key: string]: unknown }
-
-/**
  * A ready-made policy for a service, to plan as a new object.
  */
 export type NetworkPolicyPreset = {
@@ -9350,7 +9438,7 @@ export type NetworkPolicyPreset = {
   /** `isolate`, `allow-from-service` or `allow-from-ingress-controller`. */
   kind: string
   /** The NetworkPolicy to create. */
-  object: NetworkPolicyPresetObject
+  object: KubeObject
 }
 
 /**
@@ -10019,12 +10107,6 @@ export type OtherResource = {
 }
 
 /**
- * Its metadata as kube-apiserver returns it, without `managedFields`. For an owner the person
- * cannot read, only what its dependents' owner reference says: name and UID.
- */
-export type OwnerMetadata = { [key: string]: unknown }
-
-/**
  * A tab of a service, database or volume. Zeabur owns this list.
  */
 export type PlacementCapability = (typeof PlacementCapability)[keyof typeof PlacementCapability]
@@ -10057,7 +10139,7 @@ export type Owner = {
    * Its metadata as kube-apiserver returns it, without `managedFields`. For an owner the person
    * cannot read, only what its dependents' owner reference says: name and UID.
    */
-  metadata: OwnerMetadata
+  metadata: ObjectMeta
   readiness?: ObjectReadiness | null
   /**
    * The worst health of the owner and the objects below it. Of the children that run to
@@ -10209,38 +10291,16 @@ export type PlanFieldOwners = {
 }
 
 /**
- * The object as it will be, the same way; absent when the write deletes it.
- * @nullable
- */
-export type PlannedObjectAfter = { [key: string]: unknown } | null
-
-/**
- * The object as it is, without `managedFields` and with Secret values redacted; absent
- * when the write creates it.
- * @nullable
- */
-export type PlannedObjectBefore = { [key: string]: unknown } | null
-
-/**
  * One object a plan writes.
  */
 export type PlannedObject = {
-  /**
-   * The object as it will be, the same way; absent when the write deletes it.
-   * @nullable
-   */
-  after?: PlannedObjectAfter
+  after?: KubeObject | null
   /**
    * `after` as YAML, the same way.
    * @nullable
    */
   afterYaml?: string | null
-  /**
-   * The object as it is, without `managedFields` and with Secret values redacted; absent
-   * when the write creates it.
-   * @nullable
-   */
-  before?: PlannedObjectBefore
+  before?: KubeObject | null
   /**
    * `before` as YAML, written as the object's YAML view writes it.
    * @nullable
@@ -10783,8 +10843,6 @@ export type TaskSchedule = {
   timeZone?: string | null
 }
 
-export type WorkloadSummaryOwnerReferencesItem = { [key: string]: unknown }
-
 /**
  * A workload as lists show it.
  */
@@ -10816,7 +10874,7 @@ export type WorkloadSummary = Classification & {
   /** The workload object. */
   origin: ObjectReference
   /** Its `metadata.ownerReferences`. */
-  ownerReferences?: WorkloadSummaryOwnerReferencesItem[]
+  ownerReferences?: OwnerReference[]
   /** The tool that manages the workload, if any. */
   provenance: Provenance
   /** Whether it has reached the state its spec asks for, as kstatus computes it. */
@@ -11803,16 +11861,11 @@ export type ProjectObjectStorage = {
 }
 
 /**
- * The `VerticalPodAutoscaler` to create, for a `create` change.
- */
-export type UnmeasuredWorkloadAutoscaler = { [key: string]: unknown }
-
-/**
  * A workload with no autoscaler yet, and the one Zeabur would create for it.
  */
 export type UnmeasuredWorkload = {
   /** The `VerticalPodAutoscaler` to create, for a `create` change. */
-  autoscaler: UnmeasuredWorkloadAutoscaler
+  autoscaler: KubeObject
   /** The workload. */
   workload: WorkloadRef
 }
@@ -13125,6 +13178,8 @@ export type UploadedSource = {
   tag: string
 }
 
+export type Value = unknown
+
 /**
  * A schedule of backups of one claim, to an S3 bucket.
  */
@@ -13730,6 +13785,16 @@ const getHeaders = (
   >
 }
 
+const jsonRequestOptions = <Method extends string>(
+  method: Method,
+  body: unknown,
+  headers: globalThis.Parameters<typeof getHeaders>[number],
+) => ({
+  method,
+  headers: getHeaders({ "Content-Type": "application/json" }, headers),
+  body: JSON.stringify(body),
+})
+
 export const getGetAccountUrl = () => {
   return `/api/v1/account`
 }
@@ -13827,9 +13892,7 @@ export const applyClusterBackups = async (
 ): Promise<BackupsApplied> => {
   return zeaburFetch<BackupsApplied>(getApplyClusterBackupsUrl(), {
     ...options,
-    method: "POST",
-    headers: getHeaders({ "Content-Type": "application/json" }, options?.headers),
-    body: JSON.stringify(backupsApply),
+    ...jsonRequestOptions("POST", backupsApply, options?.headers),
   })
 }
 
@@ -13848,9 +13911,7 @@ export const planClusterBackups = async (
 ): Promise<BackupsPlan> => {
   return zeaburFetch<BackupsPlan>(getPlanClusterBackupsUrl(), {
     ...options,
-    method: "POST",
-    headers: getHeaders({ "Content-Type": "application/json" }, options?.headers),
-    body: JSON.stringify(backupsPlanRequest),
+    ...jsonRequestOptions("POST", backupsPlanRequest, options?.headers),
   })
 }
 
@@ -13978,9 +14039,7 @@ export const applyComponent = async (
 ): Promise<ComponentApplied> => {
   return zeaburFetch<ComponentApplied>(getApplyComponentUrl(id), {
     ...options,
-    method: "POST",
-    headers: getHeaders({ "Content-Type": "application/json" }, options?.headers),
-    body: JSON.stringify(componentRequest),
+    ...jsonRequestOptions("POST", componentRequest, options?.headers),
   })
 }
 
@@ -14003,9 +14062,7 @@ export const planComponent = async (
 ): Promise<ComponentPlan> => {
   return zeaburFetch<ComponentPlan>(getPlanComponentUrl(id), {
     ...options,
-    method: "POST",
-    headers: getHeaders({ "Content-Type": "application/json" }, options?.headers),
-    body: JSON.stringify(componentRequest),
+    ...jsonRequestOptions("POST", componentRequest, options?.headers),
   })
 }
 
@@ -14127,9 +14184,7 @@ export const applyGitHubApp = async (
 ): Promise<GitHubAppApplied> => {
   return zeaburFetch<GitHubAppApplied>(getApplyGitHubAppUrl(), {
     ...options,
-    method: "POST",
-    headers: getHeaders({ "Content-Type": "application/json" }, options?.headers),
-    body: JSON.stringify(gitHubAppApply),
+    ...jsonRequestOptions("POST", gitHubAppApply, options?.headers),
   })
 }
 
@@ -14147,9 +14202,7 @@ export const convertGitHubApp = async (
 ): Promise<GitHubAppPlan> => {
   return zeaburFetch<GitHubAppPlan>(getConvertGitHubAppUrl(), {
     ...options,
-    method: "POST",
-    headers: getHeaders({ "Content-Type": "application/json" }, options?.headers),
-    body: JSON.stringify(gitHubConversionRequest),
+    ...jsonRequestOptions("POST", gitHubConversionRequest, options?.headers),
   })
 }
 
@@ -14198,9 +14251,7 @@ export const startGitHubAppManifest = async (
 ): Promise<GitHubManifest> => {
   return zeaburFetch<GitHubManifest>(getStartGitHubAppManifestUrl(), {
     ...options,
-    method: "POST",
-    headers: getHeaders({ "Content-Type": "application/json" }, options?.headers),
-    body: JSON.stringify(gitHubManifestRequest),
+    ...jsonRequestOptions("POST", gitHubManifestRequest, options?.headers),
   })
 }
 
@@ -14218,9 +14269,7 @@ export const planGitHubApp = async (
 ): Promise<GitHubAppPlan> => {
   return zeaburFetch<GitHubAppPlan>(getPlanGitHubAppUrl(), {
     ...options,
-    method: "POST",
-    headers: getHeaders({ "Content-Type": "application/json" }, options?.headers),
-    body: JSON.stringify(gitHubGrantRequest),
+    ...jsonRequestOptions("POST", gitHubGrantRequest, options?.headers),
   })
 }
 
@@ -14307,9 +14356,7 @@ export const applyNodeShell = async (
 ): Promise<NodeShellApplied> => {
   return zeaburFetch<NodeShellApplied>(getApplyNodeShellUrl(), {
     ...options,
-    method: "POST",
-    headers: getHeaders({ "Content-Type": "application/json" }, options?.headers),
-    body: JSON.stringify(nodeShellApply),
+    ...jsonRequestOptions("POST", nodeShellApply, options?.headers),
   })
 }
 
@@ -14327,9 +14374,7 @@ export const planNodeShell = async (
 ): Promise<NodeShellPlan> => {
   return zeaburFetch<NodeShellPlan>(getPlanNodeShellUrl(), {
     ...options,
-    method: "POST",
-    headers: getHeaders({ "Content-Type": "application/json" }, options?.headers),
-    body: JSON.stringify(nodeShellPlanRequest),
+    ...jsonRequestOptions("POST", nodeShellPlanRequest, options?.headers),
   })
 }
 
@@ -14409,9 +14454,7 @@ export const applyNodeMaintenance = async (
 ): Promise<MaintenanceApplied> => {
   return zeaburFetch<MaintenanceApplied>(getApplyNodeMaintenanceUrl(node), {
     ...options,
-    method: "POST",
-    headers: getHeaders({ "Content-Type": "application/json" }, options?.headers),
-    body: JSON.stringify(maintenanceApply),
+    ...jsonRequestOptions("POST", maintenanceApply, options?.headers),
   })
 }
 
@@ -14430,9 +14473,7 @@ export const planNodeMaintenance = async (
 ): Promise<MaintenancePlan> => {
   return zeaburFetch<MaintenancePlan>(getPlanNodeMaintenanceUrl(node), {
     ...options,
-    method: "POST",
-    headers: getHeaders({ "Content-Type": "application/json" }, options?.headers),
-    body: JSON.stringify(maintenanceRequest),
+    ...jsonRequestOptions("POST", maintenanceRequest, options?.headers),
   })
 }
 
@@ -14481,9 +14522,7 @@ export const applyClusterNotifications = async (
 ): Promise<NotificationsApplied> => {
   return zeaburFetch<NotificationsApplied>(getApplyClusterNotificationsUrl(), {
     ...options,
-    method: "POST",
-    headers: getHeaders({ "Content-Type": "application/json" }, options?.headers),
-    body: JSON.stringify(notificationsApply),
+    ...jsonRequestOptions("POST", notificationsApply, options?.headers),
   })
 }
 
@@ -14501,9 +14540,7 @@ export const planClusterNotifications = async (
 ): Promise<NotificationsPlan> => {
   return zeaburFetch<NotificationsPlan>(getPlanClusterNotificationsUrl(), {
     ...options,
-    method: "POST",
-    headers: getHeaders({ "Content-Type": "application/json" }, options?.headers),
-    body: JSON.stringify(notificationsPlanRequest),
+    ...jsonRequestOptions("POST", notificationsPlanRequest, options?.headers),
   })
 }
 
@@ -14573,9 +14610,7 @@ export const applyS3Destinations = async (
 ): Promise<S3DestinationsApplied> => {
   return zeaburFetch<S3DestinationsApplied>(getApplyS3DestinationsUrl(), {
     ...options,
-    method: "POST",
-    headers: getHeaders({ "Content-Type": "application/json" }, options?.headers),
-    body: JSON.stringify(s3DestinationsApply),
+    ...jsonRequestOptions("POST", s3DestinationsApply, options?.headers),
   })
 }
 
@@ -14593,9 +14628,7 @@ export const planS3Destinations = async (
 ): Promise<S3DestinationsPlan> => {
   return zeaburFetch<S3DestinationsPlan>(getPlanS3DestinationsUrl(), {
     ...options,
-    method: "POST",
-    headers: getHeaders({ "Content-Type": "application/json" }, options?.headers),
-    body: JSON.stringify(s3DestinationsPlanRequest),
+    ...jsonRequestOptions("POST", s3DestinationsPlanRequest, options?.headers),
   })
 }
 
@@ -14613,9 +14646,7 @@ export const applyStoreFence = async (
 ): Promise<void> => {
   return zeaburFetch<void>(getApplyStoreFenceUrl(name), {
     ...options,
-    method: "POST",
-    headers: getHeaders({ "Content-Type": "application/json" }, options?.headers),
-    body: JSON.stringify(storeFenceApply),
+    ...jsonRequestOptions("POST", storeFenceApply, options?.headers),
   })
 }
 
@@ -14948,9 +14979,7 @@ export const applyMemberChange = async (
 ): Promise<MemberApplied> => {
   return zeaburFetch<MemberApplied>(getApplyMemberChangeUrl(), {
     ...options,
-    method: "POST",
-    headers: getHeaders({ "Content-Type": "application/json" }, options?.headers),
-    body: JSON.stringify(memberApply),
+    ...jsonRequestOptions("POST", memberApply, options?.headers),
   })
 }
 
@@ -14984,9 +15013,7 @@ export const planMemberChange = async (
 ): Promise<MemberPlan> => {
   return zeaburFetch<MemberPlan>(getPlanMemberChangeUrl(), {
     ...options,
-    method: "POST",
-    headers: getHeaders({ "Content-Type": "application/json" }, options?.headers),
-    body: JSON.stringify(memberChange),
+    ...jsonRequestOptions("POST", memberChange, options?.headers),
   })
 }
 
@@ -15023,9 +15050,7 @@ export const createSetupLink = async (
 ): Promise<SetupLinkView> => {
   return zeaburFetch<SetupLinkView>(getCreateSetupLinkUrl(username), {
     ...options,
-    method: "POST",
-    headers: getHeaders({ "Content-Type": "application/json" }, options?.headers),
-    body: JSON.stringify(setupLinkRequest),
+    ...jsonRequestOptions("POST", setupLinkRequest, options?.headers),
   })
 }
 
@@ -15093,9 +15118,7 @@ export const applyProject = async (
 ): Promise<ApplyResponse> => {
   return zeaburFetch<ApplyResponse>(getApplyProjectUrl(project), {
     ...options,
-    method: "POST",
-    headers: getHeaders({ "Content-Type": "application/json" }, options?.headers),
-    body: JSON.stringify(applyRequest),
+    ...jsonRequestOptions("POST", applyRequest, options?.headers),
   })
 }
 
@@ -15193,9 +15216,7 @@ export const previewBuildOptions = async (
 ): Promise<Draft> => {
   return zeaburFetch<Draft>(getPreviewBuildOptionsUrl(project, build), {
     ...options,
-    method: "POST",
-    headers: getHeaders({ "Content-Type": "application/json" }, options?.headers),
-    body: JSON.stringify(buildOptionsForm),
+    ...jsonRequestOptions("POST", buildOptionsForm, options?.headers),
   })
 }
 
@@ -15235,7 +15256,10 @@ export const uploadBuildSource = async (
     ...options,
     method: "POST",
     headers: getHeaders({ "Content-Type": "application/gzip" }, options?.headers),
-    body: JSON.stringify(uploadBuildSourceBody),
+    body:
+      typeof uploadBuildSourceBody === "string"
+        ? uploadBuildSourceBody
+        : JSON.stringify(uploadBuildSourceBody),
   })
 }
 
@@ -15268,9 +15292,7 @@ export const convertCompose = async (
 ): Promise<Conversion> => {
   return zeaburFetch<Conversion>(getConvertComposeUrl(project), {
     ...options,
-    method: "POST",
-    headers: getHeaders({ "Content-Type": "application/json" }, options?.headers),
-    body: JSON.stringify(composeRequest),
+    ...jsonRequestOptions("POST", composeRequest, options?.headers),
   })
 }
 
@@ -15364,9 +15386,7 @@ export const planDatabaseBackups = async (
 ): Promise<Draft> => {
   return zeaburFetch<Draft>(getPlanDatabaseBackupsUrl(project, engine, name), {
     ...options,
-    method: "POST",
-    headers: getHeaders({ "Content-Type": "application/json" }, options?.headers),
-    body: JSON.stringify(databaseBackupsForm),
+    ...jsonRequestOptions("POST", databaseBackupsForm, options?.headers),
   })
 }
 
@@ -15478,9 +15498,7 @@ export const planDatabaseShape = async (
 ): Promise<Draft> => {
   return zeaburFetch<Draft>(getPlanDatabaseShapeUrl(project, engine, name), {
     ...options,
-    method: "POST",
-    headers: getHeaders({ "Content-Type": "application/json" }, options?.headers),
-    body: JSON.stringify(databaseShapeForm),
+    ...jsonRequestOptions("POST", databaseShapeForm, options?.headers),
   })
 }
 
@@ -15500,9 +15518,7 @@ export const planDatabaseUpdate = async (
 ): Promise<Draft> => {
   return zeaburFetch<Draft>(getPlanDatabaseUpdateUrl(project, engine, name), {
     ...options,
-    method: "POST",
-    headers: getHeaders({ "Content-Type": "application/json" }, options?.headers),
-    body: JSON.stringify(databaseUpdateForm),
+    ...jsonRequestOptions("POST", databaseUpdateForm, options?.headers),
   })
 }
 
@@ -15521,9 +15537,7 @@ export const inspectDeployKeyHost = async (
 ): Promise<DeployKeyHost> => {
   return zeaburFetch<DeployKeyHost>(getInspectDeployKeyHostUrl(project), {
     ...options,
-    method: "POST",
-    headers: getHeaders({ "Content-Type": "application/json" }, options?.headers),
-    body: JSON.stringify(deployKeyRequest),
+    ...jsonRequestOptions("POST", deployKeyRequest, options?.headers),
   })
 }
 
@@ -15626,9 +15640,7 @@ export const previewImageService = async (
 ): Promise<Draft> => {
   return zeaburFetch<Draft>(getPreviewImageServiceUrl(project), {
     ...options,
-    method: "POST",
-    headers: getHeaders({ "Content-Type": "application/json" }, options?.headers),
-    body: JSON.stringify(imageServiceChange),
+    ...jsonRequestOptions("POST", imageServiceChange, options?.headers),
   })
 }
 
@@ -15648,9 +15660,7 @@ export const inspectImage = async (
 ): Promise<ImageInspection> => {
   return zeaburFetch<ImageInspection>(getInspectImageUrl(project), {
     ...options,
-    method: "POST",
-    headers: getHeaders({ "Content-Type": "application/json" }, options?.headers),
-    body: JSON.stringify(inspectRequest),
+    ...jsonRequestOptions("POST", inspectRequest, options?.headers),
   })
 }
 
@@ -15875,9 +15885,7 @@ export const applyProjectNotifications = async (
 ): Promise<NotificationsApplied> => {
   return zeaburFetch<NotificationsApplied>(getApplyProjectNotificationsUrl(project), {
     ...options,
-    method: "POST",
-    headers: getHeaders({ "Content-Type": "application/json" }, options?.headers),
-    body: JSON.stringify(notificationsApply),
+    ...jsonRequestOptions("POST", notificationsApply, options?.headers),
   })
 }
 
@@ -15896,9 +15904,7 @@ export const planProjectNotifications = async (
 ): Promise<NotificationsPlan> => {
   return zeaburFetch<NotificationsPlan>(getPlanProjectNotificationsUrl(project), {
     ...options,
-    method: "POST",
-    headers: getHeaders({ "Content-Type": "application/json" }, options?.headers),
-    body: JSON.stringify(notificationsPlanRequest),
+    ...jsonRequestOptions("POST", notificationsPlanRequest, options?.headers),
   })
 }
 
@@ -15935,9 +15941,7 @@ export const planNewBucket = async (
 ): Promise<Draft> => {
   return zeaburFetch<Draft>(getPlanNewBucketUrl(project, store), {
     ...options,
-    method: "POST",
-    headers: getHeaders({ "Content-Type": "application/json" }, options?.headers),
-    body: JSON.stringify(newBucketForm),
+    ...jsonRequestOptions("POST", newBucketForm, options?.headers),
   })
 }
 
@@ -15976,9 +15980,7 @@ export const makeBucketFolder = async (
 ): Promise<void> => {
   return zeaburFetch<void>(getMakeBucketFolderUrl(project, store, bucket), {
     ...options,
-    method: "POST",
-    headers: getHeaders({ "Content-Type": "application/json" }, options?.headers),
-    body: JSON.stringify(bucketNewFolder),
+    ...jsonRequestOptions("POST", bucketNewFolder, options?.headers),
   })
 }
 
@@ -15998,9 +16000,7 @@ export const renameBucketObject = async (
 ): Promise<void> => {
   return zeaburFetch<void>(getRenameBucketObjectUrl(project, store, bucket), {
     ...options,
-    method: "POST",
-    headers: getHeaders({ "Content-Type": "application/json" }, options?.headers),
-    body: JSON.stringify(bucketMove),
+    ...jsonRequestOptions("POST", bucketMove, options?.headers),
   })
 }
 
@@ -16247,9 +16247,7 @@ export const planStoreStorage = async (
 ): Promise<Draft> => {
   return zeaburFetch<Draft>(getPlanStoreStorageUrl(project, store), {
     ...options,
-    method: "POST",
-    headers: getHeaders({ "Content-Type": "application/json" }, options?.headers),
-    body: JSON.stringify(storeStorageForm),
+    ...jsonRequestOptions("POST", storeStorageForm, options?.headers),
   })
 }
 
@@ -16347,9 +16345,7 @@ export const planProject = async (
 ): Promise<PlanResponse> => {
   return zeaburFetch<PlanResponse>(getPlanProjectUrl(project), {
     ...options,
-    method: "POST",
-    headers: getHeaders({ "Content-Type": "application/json" }, options?.headers),
-    body: JSON.stringify(planRequest),
+    ...jsonRequestOptions("POST", planRequest, options?.headers),
   })
 }
 
@@ -16631,9 +16627,7 @@ export const makeFolder = async (
 ): Promise<void> => {
   return zeaburFetch<void>(getMakeFolderUrl(project, pod), {
     ...options,
-    method: "POST",
-    headers: getHeaders({ "Content-Type": "application/json" }, options?.headers),
-    body: JSON.stringify(fileNewFolder),
+    ...jsonRequestOptions("POST", fileNewFolder, options?.headers),
   })
 }
 
@@ -16652,9 +16646,7 @@ export const renameFile = async (
 ): Promise<void> => {
   return zeaburFetch<void>(getRenameFileUrl(project, pod), {
     ...options,
-    method: "POST",
-    headers: getHeaders({ "Content-Type": "application/json" }, options?.headers),
-    body: JSON.stringify(fileRename),
+    ...jsonRequestOptions("POST", fileRename, options?.headers),
   })
 }
 
@@ -16754,8 +16746,8 @@ export const followPodLogs = async (
   pod: string,
   params?: FollowPodLogsParams,
   options?: Parameters<typeof zeaburFetch>[1],
-): Promise<string> => {
-  return zeaburFetch<string>(getFollowPodLogsUrl(project, pod, params), {
+): Promise<unknown> => {
+  return zeaburFetch<unknown>(getFollowPodLogsUrl(project, pod, params), {
     ...options,
     method: "GET",
   })
@@ -17135,9 +17127,7 @@ export const previewTemplate = async (
 ): Promise<TemplatePreview> => {
   return zeaburFetch<TemplatePreview>(getPreviewTemplateUrl(project), {
     ...options,
-    method: "POST",
-    headers: getHeaders({ "Content-Type": "application/json" }, options?.headers),
-    body: JSON.stringify(templateChange),
+    ...jsonRequestOptions("POST", templateChange, options?.headers),
   })
 }
 
@@ -17316,9 +17306,7 @@ export const planVolumeBackups = async (
 ): Promise<Draft> => {
   return zeaburFetch<Draft>(getPlanVolumeBackupsUrl(project, claim), {
     ...options,
-    method: "POST",
-    headers: getHeaders({ "Content-Type": "application/json" }, options?.headers),
-    body: JSON.stringify(volumeBackupForm),
+    ...jsonRequestOptions("POST", volumeBackupForm, options?.headers),
   })
 }
 
@@ -17378,9 +17366,7 @@ export const planVolumeRestore = async (
 ): Promise<Draft> => {
   return zeaburFetch<Draft>(getPlanVolumeRestoreUrl(project, claim), {
     ...options,
-    method: "POST",
-    headers: getHeaders({ "Content-Type": "application/json" }, options?.headers),
-    body: JSON.stringify(restoreForm),
+    ...jsonRequestOptions("POST", restoreForm, options?.headers),
   })
 }
 
@@ -17433,9 +17419,7 @@ export const setClusterName = async (
 ): Promise<ClusterNameSetting> => {
   return zeaburFetch<ClusterNameSetting>(getSetClusterNameUrl(), {
     ...options,
-    method: "PUT",
-    headers: getHeaders({ "Content-Type": "application/json" }, options?.headers),
-    body: JSON.stringify(clusterNameChange),
+    ...jsonRequestOptions("PUT", clusterNameChange, options?.headers),
   })
 }
 
@@ -17473,9 +17457,7 @@ export const setDomains = async (
 ): Promise<DomainsSetting> => {
   return zeaburFetch<DomainsSetting>(getSetDomainsUrl(), {
     ...options,
-    method: "PUT",
-    headers: getHeaders({ "Content-Type": "application/json" }, options?.headers),
-    body: JSON.stringify(domainsChange),
+    ...jsonRequestOptions("PUT", domainsChange, options?.headers),
   })
 }
 
@@ -17513,9 +17495,7 @@ export const setMetricsStore = async (
 ): Promise<MetricsStoreSetting> => {
   return zeaburFetch<MetricsStoreSetting>(getSetMetricsStoreUrl(), {
     ...options,
-    method: "PUT",
-    headers: getHeaders({ "Content-Type": "application/json" }, options?.headers),
-    body: JSON.stringify(metricsStoreChange),
+    ...jsonRequestOptions("PUT", metricsStoreChange, options?.headers),
   })
 }
 
@@ -17552,9 +17532,7 @@ export const setPublicAddresses = async (
 ): Promise<PublicAddressesSetting> => {
   return zeaburFetch<PublicAddressesSetting>(getSetPublicAddressesUrl(), {
     ...options,
-    method: "PUT",
-    headers: getHeaders({ "Content-Type": "application/json" }, options?.headers),
-    body: JSON.stringify(publicAddresses),
+    ...jsonRequestOptions("PUT", publicAddresses, options?.headers),
   })
 }
 
@@ -17590,9 +17568,7 @@ export const setSignInSetting = async (
 ): Promise<SignInSetting> => {
   return zeaburFetch<SignInSetting>(getSetSignInSettingUrl(), {
     ...options,
-    method: "PUT",
-    headers: getHeaders({ "Content-Type": "application/json" }, options?.headers),
-    body: JSON.stringify(signInChange),
+    ...jsonRequestOptions("PUT", signInChange, options?.headers),
   })
 }
 

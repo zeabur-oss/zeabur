@@ -1288,7 +1288,7 @@ pub struct Preset {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub from: Option<String>,
     /// The NetworkPolicy to create.
-    #[schema(value_type = Object)]
+    #[schema(value_type = zeabur_model::object_schema::KubeObject)]
     pub object: NetworkPolicy,
 }
 

@@ -11,7 +11,7 @@ import {
   rowsOf,
 } from "@/model/service-rows"
 import { withoutDatabases } from "@/model/database-parts"
-import { database, owner, pod, project, service } from "@/test/fixtures"
+import { database, owner, ownerReference, pod, project, service } from "@/test/fixtures"
 
 const failing = (name: string, fields: Partial<Schemas.Service> = {}) =>
   service({ name, status: { ...service().status, health: "fail" }, ...fields })
@@ -39,7 +39,7 @@ test("a failing database's own workload is not counted a second time", () => {
   })
   const rs0 = failing("mongo-rs0", {
     kind: "StatefulSet",
-    ownerReferences: [{ uid: "m", controller: true }],
+    ownerReferences: [ownerReference({ uid: "m" })],
   })
   const shown = withoutDatabases(project({ owners: [psmdb], services: [service(), rs0] }))
   const health = projectHealth(shown.services, [
@@ -51,7 +51,7 @@ test("a failing database's own workload is not counted a second time", () => {
 test("a CronJob's run is not counted, as in the projects list", () => {
   const run = failing("nightly-1", {
     kind: "Job",
-    ownerReferences: [{ uid: "c", controller: true }],
+    ownerReferences: [ownerReference({ uid: "c" })],
   })
   expect(projectHealth([service(), run], []).worst).toBe("ok")
 })

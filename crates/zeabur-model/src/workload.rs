@@ -310,7 +310,10 @@ pub struct WorkloadSummary {
     pub origin: ObjectReference,
     /// Its `metadata.ownerReferences`.
     #[serde(default)]
-    #[cfg_attr(feature = "openapi", schema(value_type = Vec<Object>))]
+    #[cfg_attr(
+        feature = "openapi",
+        schema(value_type = Vec<crate::object_schema::OwnerReference>)
+    )]
     pub owner_references: Vec<OwnerReference>,
 }
 

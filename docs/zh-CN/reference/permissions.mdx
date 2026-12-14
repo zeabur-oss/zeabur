@@ -137,7 +137,7 @@ zeabur-identityctl account-type alice admin     # 改回普通账号：regular
 
 ## 登录有效期
 
-普通账号闲置 1 小时后需要重新登录。管理员账号默认也是 1 小时，可以在设置页改为 15 分钟，启用 AAL3 时一律为 15 分钟。无论是否持续使用，登录 12 小时后都需要重新登录。
+默认情况下，普通账号闲置 1 小时后需要重新登录。管理员账号默认也是 1 小时，可以在设置页改为 15 分钟，启用 AAL3 时一律为 15 分钟。无论是否持续使用，登录 12 小时后都需要重新登录。
 
 | 账号 | 令牌有效期 | 闲置多久后结束 | 最长有效期 |
 |---|---|---|---|
@@ -145,7 +145,27 @@ zeabur-identityctl account-type alice admin     # 改回普通账号：regular
 | 管理员账号，默认 | 5 分钟 | 1 小时 | 登录后 12 小时 |
 | 管理员账号，改为 15 分钟或启用 AAL3 | 5 分钟 | 15 分钟 | 登录后 12 小时 |
 
-令牌到期时，Zeabur 开源版会自动刷新，无需再次使用通行密钥验证。12 小时从通过通行密钥、GitHub 或 Google 登录的那一刻算起，刷新令牌不会延长有效期。Zeabur 开源版网页的闲置上限为 1 小时，如果 Zeabur Identity 设置的时间更短，则以 Zeabur Identity 为准。
+控制台和身份提供商各自检查登录时限，任一方超时就需要重新登录。以下是控制台的 Helm 默认值。
+
+```yaml
+global:
+  session:
+    idle: 1h
+    absolute: 12h
+sessionPersistent: false
+```
+
+`ZEABUR_SESSION_IDLE` · `ZEABUR_SESSION_ABSOLUTE` · `ZEABUR_SESSION_PERSISTENT`
+
+请注明时间单位，例如 `1h` 或 `3600s`。时限最短 1 秒，最长 60 天，换算成秒后必须是整数。空闲时限不得超过总时限。
+
+控制台和随附的 Identity 共用 `global.session` 配置。如果使用外部身份提供商，请单独设置其登录时限。
+
+<Callout type="warn">
+
+将 `sessionPersistent` 设为 `true` 后，所有用户（包括管理员）的登录 Cookie 都会在浏览器重启后保留。共享设备上的其他人可能沿用之前的登录状态。控制台重启后，所有人仍需重新登录。
+
+</Callout>
 
 打开页面但不操作不算活跃使用。超过 60 秒没有操作后，页面自动更新状态的请求不再计为活动，闲置时间会继续累计。
 

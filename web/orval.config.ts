@@ -12,6 +12,10 @@ export default defineConfig({
         mutator: { path: "src/api/client.ts", name: "zeaburFetch" },
         fetch: { includeHttpResponseReturnType: false },
         useTypeOverInterfaces: true,
+        // log-stream.ts uses EventSource with the generated URL. zeaburFetch decodes JSON.
+        operations: {
+          followPodLogs: { contentType: { exclude: ["text/event-stream"] } },
+        },
       },
     },
   },

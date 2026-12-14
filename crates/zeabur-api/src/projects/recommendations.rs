@@ -63,7 +63,7 @@ pub struct UnmeasuredWorkload {
     /// The workload.
     pub workload: WorkloadRef,
     /// The `VerticalPodAutoscaler` to create, for a `create` change.
-    #[schema(value_type = Object)]
+    #[schema(value_type = zeabur_model::object_schema::KubeObject)]
     pub autoscaler: RawObject,
 }
 

@@ -93,7 +93,7 @@ function volumeLimits(storage: string) {
   return { master: { volumeSizeLimitMB }, volume: { maxVolumeCounts } }
 }
 
-const create = (object: Record<string, unknown>): Change => ({
+const create = (object: Schemas.KubeObject): Change => ({
   op: "create",
   object: { ...object },
 })

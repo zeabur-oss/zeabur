@@ -54,3 +54,8 @@ To leave:
   helm upgrade {{ .Release.Name }} oci://ghcr.io/zeabur-oss/charts/zeabur --namespace {{ .Release.Namespace }} --version {{ .Chart.Version }} --reset-then-reuse-values \
     --set telemetry.enabled=false
 {{- end }}
+{{- if .Values.sessionPersistent }}
+
+Session cookies survive browser restarts for everyone, including administrators.
+Anyone with a copy can use the session until it ends. Avoid this on shared devices.
+{{- end }}

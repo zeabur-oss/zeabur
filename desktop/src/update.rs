@@ -92,7 +92,7 @@ impl From<UpdateError> for Failure {
 pub(crate) enum Install {
     /// The updater replaces the app: the macOS app, an installed Windows app, an `AppImage`.
     InPlace,
-    /// A `.deb` or `.rpm`, which the package manager updates.
+    /// A Linux package updated by the system package manager.
     Package,
     /// The portable Windows `.exe` or a build from source: the person downloads the new version.
     Download,
@@ -111,7 +111,7 @@ fn install_kind() -> Install {
             | BundleType::Nsis
             | BundleType::Msi,
         ) => Install::InPlace,
-        Some(BundleType::Deb | BundleType::Rpm) => Install::Package,
+        Some(BundleType::Deb | BundleType::Rpm | BundleType::Pacman) => Install::Package,
         None => Install::Download,
     }
 }
