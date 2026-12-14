@@ -671,7 +671,7 @@ impl Planner<'_> {
         let target = Target {
             api_version: resource.api_version(),
             kind: "Certificate".to_owned(),
-            plural: resource.resource.clone(),
+            plural: resource.resource,
             name: secret.to_owned(),
         };
         self.objects.push(Working {

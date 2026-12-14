@@ -28,7 +28,8 @@ use zeabur_gaps::{
     BUILTIN, ClusterTraits, GatewayRef, IngressClassFact, Input, NamespaceFact, OpenStore,
     ProjectPolicy, cluster_gaps, evaluate, pod_security_warn, retired_classes,
 };
-use zeabur_kube::{Cluster, ClusterError, ClusterExt as _, ResourceRef};
+use zeabur_kube::k8s_openapi::api::networking::v1::IngressClass;
+use zeabur_kube::{Cluster, ClusterError, ClusterExt as _, DynamicObject, ResourceRef};
 use zeabur_model::Gap;
 use zeabur_model::http_route::HttpRoute;
 
@@ -75,31 +76,13 @@ async fn facts(cluster: &dyn Cluster) -> Result<Facts, ApiError> {
 }
 
 /// The cluster's `IngressClasses`; a refusal is added to `unreadable` and gives none.
-#[expect(
-    clippy::disallowed_methods,
-    reason = "a module reads any kind through the generic list path"
-)]
 pub(crate) async fn ingress_class_facts(
     cluster: &dyn Cluster,
     unreadable: &mut Vec<Status>,
 ) -> Result<Vec<IngressClassFact>, ApiError> {
     let resource = ingress_classes();
     Ok(match cluster.list_objects(&resource, None).await {
-        Ok(objects) => objects
-            .unwrap_or_default()
-            .into_iter()
-            .filter_map(|object| {
-                Some(IngressClassFact {
-                    name: object.metadata.name.clone()?,
-                    controller: object
-                        .data
-                        .get("spec")?
-                        .get("controller")?
-                        .as_str()?
-                        .to_owned(),
-                })
-            })
-            .collect(),
+        Ok(objects) => class_facts(&objects.unwrap_or_default(), unreadable),
         Err(error) => {
             let refusal = error
                 .into_unreadable(&resource.key())
@@ -108,6 +91,36 @@ pub(crate) async fn ingress_class_facts(
             Vec::new()
         }
     })
+}
+
+/// The facts of `objects`, read as `IngressClasses`. One that does not read, or names no
+/// controller, is added to `unreadable` and gives none.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the generic list of IngressClasses, each read as its kind"
+)]
+fn class_facts(objects: &[DynamicObject], unreadable: &mut Vec<Status>) -> Vec<IngressClassFact> {
+    let mut out = Vec::new();
+    for object in objects {
+        let class = match zeabur_modules::try_parsed::<IngressClass>(object) {
+            Ok(class) => class,
+            Err(error) => {
+                unreadable.push(error.status());
+                continue;
+            }
+        };
+        let name = class.metadata.name.unwrap_or_default();
+        match class.spec.and_then(|s| s.controller) {
+            Some(controller) => out.push(IngressClassFact { name, controller }),
+            None => unreadable.push(Status::required_field(
+                "networking.k8s.io/v1",
+                "IngressClass",
+                &name,
+                "spec.controller",
+            )),
+        }
+    }
+    out
 }
 
 /// What a project is missing, by the built-in rules, each with its citations and fix.
@@ -452,4 +465,44 @@ pub(crate) async fn cluster(
         items: cluster_gaps(&facts.classes, &namespaces, &stores),
         errors: facts.unreadable,
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    fn class(name: &str, spec: &serde_json::Value) -> DynamicObject {
+        serde_json::from_value(json!({
+            "apiVersion": "networking.k8s.io/v1",
+            "kind": "IngressClass",
+            "metadata": {"name": name},
+            "spec": spec,
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn an_ingress_class_that_does_not_read_is_unreadable_not_dropped() {
+        let objects = [
+            class("nginx", &json!({"controller": "k8s.io/ingress-nginx"})),
+            class("odd", &json!({"controller": 7})),
+            class("bare", &json!({})),
+        ];
+        let mut unreadable = Vec::new();
+        let facts = class_facts(&objects, &mut unreadable);
+        assert_eq!(
+            facts,
+            [IngressClassFact {
+                name: "nginx".to_owned(),
+                controller: "k8s.io/ingress-nginx".to_owned(),
+            }]
+        );
+        let named: Vec<_> = unreadable
+            .iter()
+            .filter_map(|s| Some(s.details.as_ref()?.name.clone()))
+            .collect();
+        assert_eq!(named, ["odd", "bare"]);
+    }
 }

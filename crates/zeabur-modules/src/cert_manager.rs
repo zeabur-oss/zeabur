@@ -10,7 +10,7 @@ use utoipa::ToSchema;
     reason = "a module reads any kind through the generic list path"
 )]
 use zeabur_kube::DynamicObject;
-use zeabur_model::readiness::{Condition, Readiness};
+use zeabur_model::readiness::{self, Condition, Readiness};
 use zeabur_model::{Health, Status, placement};
 
 use self::crd::{Acme, ClusterIssuer, ClusterIssuerSpec};
@@ -150,15 +150,20 @@ pub fn issuer(object: &DynamicObject) -> IssuerView {
     };
     // A gap with a parsed issuer is in its `status`, so its conditions are not known.
     let status_reads = issuer.is_none() || gap.is_none();
-    let readiness = if status_reads {
-        crate::readiness(object)
+    let mut errors: Vec<Status> = gap.into_iter().collect();
+    let (readiness, conditions) = if status_reads {
+        match crate::generic_status(object) {
+            Ok(status) => (
+                Some(readiness::generic(&object.metadata, &status).readiness),
+                status.conditions,
+            ),
+            Err(unread) => {
+                errors.push(unread.status());
+                (None, Vec::new())
+            }
+        }
     } else {
-        None
-    };
-    let conditions = if status_reads {
-        crate::conditions(object)
-    } else {
-        Vec::new()
+        (None, Vec::new())
     };
     IssuerView {
         name: object.metadata.name.clone().unwrap_or_default(),
@@ -168,7 +173,7 @@ pub fn issuer(object: &DynamicObject) -> IssuerView {
         health: placement::health_once_ready(readiness),
         readiness,
         conditions,
-        errors: gap.into_iter().collect(),
+        errors,
     }
 }
 

@@ -888,7 +888,7 @@ pub fn object_storage(
         ),
         state,
         readiness: Some(readiness),
-        conditions: crate::conditions(seaweed),
+        conditions: crate::conditions(seaweed)?,
         message,
         members,
         ready,

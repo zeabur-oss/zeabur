@@ -143,3 +143,20 @@ pub(crate) fn read_http_route(object: &Value) -> Result<HttpRoute, PlanError> {
 pub(crate) fn unreadable_route(message: &str) -> PlanError {
     error(ErrorKind::Invalid, "unreadable_route", message.to_owned())
 }
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn an_ingress_whose_rules_do_not_read_is_an_error_not_no_hosts() {
+        let ingress = json!({"kind": "Ingress", "spec": {"rules": {"host": "shop.example.com"}}});
+        assert!(ingress_hosts(&ingress).is_err());
+        assert!(RouteKind::Ingress.services(&ingress).is_err());
+        let readable =
+            json!({"kind": "Ingress", "spec": {"rules": [{"host": "shop.example.com"}]}});
+        assert_eq!(ingress_hosts(&readable).unwrap(), ["shop.example.com"]);
+    }
+}

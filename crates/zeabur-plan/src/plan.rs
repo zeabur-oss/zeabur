@@ -275,23 +275,21 @@ pub enum ErrorKind {
 impl From<crate::json::ReadError> for PlanError {
     /// A field that does not read refuses the plan as `unreadable_object`, naming the field.
     fn from(read: crate::json::ReadError) -> Self {
-        let field = read
-            .pointer
-            .split('/')
-            .skip(1)
-            .map(|token| token.replace("~1", "/").replace("~0", "~"))
-            .fold(String::new(), |mut field, token| {
-                if token.parse::<usize>().is_ok() {
-                    field.push_str(&format!("[{token}]"));
-                } else {
-                    if !field.is_empty() {
-                        field.push('.');
-                    }
-                    field.push_str(&token);
+        let mut field = String::new();
+        for token in read.pointer.split('/').skip(1) {
+            let token = token.replace("~1", "/").replace("~0", "~");
+            if token.parse::<usize>().is_ok() {
+                field.push('[');
+                field.push_str(&token);
+                field.push(']');
+            } else {
+                if !field.is_empty() {
+                    field.push('.');
                 }
-                field
-            });
-        PlanError {
+                field.push_str(&token);
+            }
+        }
+        Self {
             field: (!field.is_empty()).then_some(field),
             ..error(ErrorKind::Invalid, "unreadable_object", read.to_string())
         }
@@ -1315,6 +1313,25 @@ mod class_tests {
             delete(resource("apps", "deployments"), false)
                 .reads()
                 .replica_sets
+        );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_field_that_does_not_read_refuses_the_plan_and_names_the_field() {
+        let error = PlanError::from(crate::json::ReadError {
+            pointer: "/spec/template/spec/containers/0/volumeMounts".to_owned(),
+            reason: "invalid type".to_owned(),
+        });
+        assert_eq!(error.code, "unreadable_object");
+        assert_eq!(error.kind, ErrorKind::Invalid);
+        assert_eq!(
+            error.field.as_deref(),
+            Some("spec.template.spec.containers[0].volumeMounts")
         );
     }
 }

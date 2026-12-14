@@ -577,7 +577,7 @@ pub fn database(
         readiness: Some(
             readiness::generic(&object.metadata, &generic_status(conditions)).readiness,
         ),
-        conditions: crate::conditions(object),
+        conditions: crate::conditions(object)?,
         message: filled(status.phase_reason.as_ref()),
         phase,
         members,

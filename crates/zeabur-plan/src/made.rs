@@ -154,3 +154,34 @@ pub(crate) fn made(
     }
     Ok(out)
 }
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn an_object_whose_labels_do_not_read_is_an_error_not_kept() {
+        let reads = MadeReads {
+            objects: vec![Fetched {
+                resource: ResourceRef {
+                    group: String::new(),
+                    version: "v1".to_owned(),
+                    resource: "secrets".to_owned(),
+                },
+                name: "db-app".to_owned(),
+                object: json!({"kind": "Secret",
+                    "metadata": {"name": "db-app", "labels": [DATABASE_LABEL]}}),
+            }],
+            ..MadeReads::default()
+        };
+        let clusters = ResourceRef {
+            group: "postgresql.cnpg.io".to_owned(),
+            version: "v1".to_owned(),
+            resource: "clusters".to_owned(),
+        };
+        let error = made(&reads, &clusters, "db").unwrap_err();
+        assert_eq!(error.pointer, "/metadata");
+    }
+}

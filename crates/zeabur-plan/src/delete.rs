@@ -93,7 +93,6 @@ pub const MONGODB_CLAIMS_FINALIZER: &str = "percona.com/delete-psmdb-pvc";
 /// They are `mongod-data-<cluster>-<replset>-<n>`, from its replica sets' StatefulSets
 /// (`-nv-<n>` and `-hidden-<n>` for non-voting and hidden members), and from its config servers
 /// (`cfg`) when sharded. A claim a controller owns is left out: it goes with its owner.
-#[must_use]
 #[expect(
     clippy::disallowed_types,
     reason = "a plan's working object is a Value edited by JSON Patch"
@@ -165,7 +164,6 @@ struct MongoSharding {
 /// They are `mount<d>-<store>-volume-<n>` for the volume servers, and
 /// `<store>-master-<store>-master-<n>` and `<store>-filer-<store>-filer-<n>` when the master and
 /// filer persist.
-#[must_use]
 #[expect(
     clippy::disallowed_types,
     reason = "a plan's working object is a Value edited by JSON Patch"
@@ -868,4 +866,29 @@ pub(crate) fn deletion(working: Working) -> Result<PlannedObject, PlanError> {
         conflicts: Vec::new(),
         target: working.target,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn a_database_that_does_not_read_has_no_guessed_claims() {
+        let mongodb = ResourceRef {
+            group: "psmdb.percona.com".to_owned(),
+            version: "v1".to_owned(),
+            resource: "perconaservermongodbs".to_owned(),
+        };
+        let cluster = json!({"metadata": {"name": "db"}, "spec": {"replsets": "rs0"}});
+        assert!(data_claims(&mongodb, &cluster, &Snapshot::default()).is_err());
+        let seaweed = ResourceRef {
+            group: "seaweed.seaweedfs.com".to_owned(),
+            version: "v1".to_owned(),
+            resource: "seaweeds".to_owned(),
+        };
+        let store = json!({"metadata": {"name": ["files"]}});
+        assert!(data_claims(&seaweed, &store, &Snapshot::default()).is_err());
+    }
 }

@@ -359,7 +359,7 @@ pub fn database(
         resource: CLUSTERS.resource.to_owned(),
         state: state(word, members, ready),
         readiness: None,
-        conditions: crate::conditions(cluster),
+        conditions: crate::conditions(cluster)?,
         phase: word.and_then(wire_name),
         message: status.and_then(|s| filled(s.message.as_ref())),
         members,

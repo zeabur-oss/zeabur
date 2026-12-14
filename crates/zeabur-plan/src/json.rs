@@ -215,6 +215,27 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_field_that_does_not_read_is_an_error_not_an_absence() {
+        let object = json!({
+            "metadata": {"labels": ["web"]},
+            "spec": {"replicas": null, "volumes": "cache", "containers": [{"name": "app"}]}
+        });
+        assert_eq!(read_at::<i32>(&object, "/spec/replicas").unwrap(), None);
+        assert_eq!(read_at::<i32>(&object, "/spec/paused").unwrap(), None);
+        let error =
+            list_at::<k8s_openapi::api::core::v1::Volume>(&object, "/spec/volumes").unwrap_err();
+        assert_eq!(error.pointer, "/spec/volumes");
+        assert_eq!(meta_of(&object).unwrap_err().pointer, "/metadata");
+        assert_eq!(
+            list_at::<k8s_openapi::api::core::v1::Container>(&object, "/spec/containers")
+                .unwrap()
+                .len(),
+            1
+        );
+        assert_eq!(meta_of(&json!({})).unwrap(), ObjectMeta::default());
+    }
+
+    #[test]
     fn pointers_escape_slashes_and_tildes() {
         assert_eq!(
             pointer(&[
