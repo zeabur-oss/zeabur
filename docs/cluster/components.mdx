@@ -68,14 +68,13 @@ Don't edit the component's `HelmChart`. Zeabur OSS writes it again with Zeabur C
 
 ### Choose the projects a component handles
 
-Some operators, such as SeaweedFS Operator, handle only the namespaces in their values. For such a component, **Manage** shows **Projects it handles** above **Values**:
+By default, SeaweedFS Operator handles every namespace and can read and write the Secrets in all of them. To limit it to some projects, select **Manage** and change the settings above **Values**:
 
-- **Selected projects**: tick the projects the operator handles. The operator gets rights only in those namespaces. A namespace that already holds the operator's objects is marked **In use**.
-- **All namespaces**: the operator handles every namespace and gets rights in all of them.
+1. Turn off `rbac.clusterWide`.
+2. Under `watchNamespaces`, tick the projects the operator handles. Your first tick also ticks the projects that already hold object storage, marked **In use**.
+3. Review the plan and install.
 
-Zeabur OSS writes the choice into the values with your sign-in, in the same plan as other value changes. When the values list no namespaces, the plan lists the namespaces that already hold the operator's objects. The plan stops when the list leaves out a namespace that still holds them, so no store is left without its operator. A listed namespace that no longer exists leaves the list, and the plan says so.
-
-A new project isn't added by itself. Add it here before its members create object storage.
+The plan warns when the list leaves out a namespace that still holds object storage, or names a namespace that doesn't exist. A new project isn't added by itself: add it here before its members create object storage.
 
 ## Install with zeaburctl
 

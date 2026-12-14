@@ -68,14 +68,13 @@ helm-controller 会把 `spec.values` 叠加在 `HelmChart` 的设置值之上。
 
 ### 选择组件要处理的项目
 
-有些 operator 只处理设置值里列出的 Namespace，例如 SeaweedFS Operator。这类组件点击**管理**后，**设置值**上方会出现**要处理的项目**：
+SeaweedFS Operator 默认会处理所有 Namespace，也能读写所有 Namespace 的 Secret。想限制在部分项目，请点击**管理**，修改**设置值**上方的设置：
 
-- **选择的项目**：勾选 operator 要处理的项目，operator 只会获得这些 Namespace 的权限。已有 operator 对象的 Namespace 会标为**使用中**。
-- **所有 Namespace**：operator 会处理每个 Namespace，也会获得所有 Namespace 的权限。
+1. 关闭 `rbac.clusterWide`。
+2. 在 `watchNamespaces` 勾选 operator 要处理的项目。第一次勾选时，已有对象存储的项目也会一起勾选，这些项目会标为**使用中**。
+3. 检查计划后安装。
 
-Zeabur OSS 会以你登录的身份，把选择写入设置值，与其他设置值的修改在同一个计划里应用。设置值没有列出任何 Namespace 时，计划会列出已有 operator 对象的 Namespace。列表漏掉仍有这些对象的 Namespace 时，计划会停止，以免存储服务无人处理。列表中已不存在的 Namespace 会被移除，计划也会说明。
-
-新项目不会自动加入。项目成员创建对象存储前，请先在这里加入该项目。
+列表漏掉仍有对象存储的 Namespace，或列了不存在的 Namespace 时，计划会提醒你。新项目不会自动加入，项目成员创建对象存储前，请先在这里加入该项目。
 
 ## 用 zeaburctl 安装
 

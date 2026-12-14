@@ -68,14 +68,13 @@ helm-controller 會把 `spec.values` 疊在 `HelmChart` 的設定值上面。Zea
 
 ### 選擇元件要處理的專案
 
-有些 operator 只處理設定值裡列出的 Namespace，例如 SeaweedFS Operator。這類元件按**管理**後，**設定值**上方會出現**要處理的專案**：
+SeaweedFS Operator 預設會處理所有 Namespace，也能讀寫所有 Namespace 的 Secret。想限制在部分專案，請按**管理**，修改**設定值**上方的設定：
 
-- **選擇的專案**：勾選 operator 要處理的專案，operator 只會取得這些 Namespace 的權限。已經有 operator 物件的 Namespace 會標示**使用中**。
-- **所有 Namespace**：operator 會處理每個 Namespace，也會取得所有 Namespace 的權限。
+1. 關閉 `rbac.clusterWide`。
+2. 在 `watchNamespaces` 勾選 operator 要處理的專案。第一次勾選時，已經有物件儲存的專案也會一起勾選，這些專案會標示**使用中**。
+3. 檢查計畫後安裝。
 
-Zeabur OSS 會用你登入的身分，把選擇寫進設定值，和其他設定值的修改在同一個計畫裡套用。設定值沒有列出任何 Namespace 時，計畫會列出已經有 operator 物件的 Namespace。清單漏掉還有這些物件的 Namespace 時，計畫會停下來，以免儲存服務沒人處理。清單裡已經不存在的 Namespace 會被移除，計畫也會說明。
-
-新專案不會自動加進去。專案成員建立物件儲存前，請先在這裡加入該專案。
+清單漏掉還有物件儲存的 Namespace，或列了不存在的 Namespace 時，計畫會提醒你。新專案不會自動加進去，專案成員建立物件儲存前，請先在這裡加入該專案。
 
 ## 用 zeaburctl 安裝
 
