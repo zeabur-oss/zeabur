@@ -1,6 +1,6 @@
 ---
 title: 用 GitHub Actions 构建镜像
-description: 用 Zeabur Builder v0.3.7 将镜像发布到 GHCR，再用 digest 指定要部署到 Zeabur 开源版的版本。
+description: 用 Zeabur Builder 将镜像发布到 GHCR，再用 digest 指定要部署到 Zeabur 开源版的版本。
 ---
 
 让 GitHub 执行构建，服务器只需下载并运行镜像。集群无需安装 Builder，也无需将集群凭据交给 GitHub。
@@ -8,6 +8,8 @@ description: 用 Zeabur Builder v0.3.7 将镜像发布到 GHCR，再用 digest �
 ## 从应用仓库发布
 
 启用 GitHub Actions，并允许仓库发布软件包。将以下内容保存为 `.github/workflows/publish.yml`，把 `main` 换成默认分支名称。如果只想手动运行，删除 `push` 和下一行的 `branches`。
+
+请将 `vX.Y.Z` 替换为 [Builder 发布页面](https://github.com/zeabur-oss/builder/releases/latest)上的完整标签，保留开头的 `v`。
 
 ```yaml
 name: Publish app
@@ -23,18 +25,24 @@ jobs:
     permissions:
       contents: read
       packages: write
-    uses: zeabur-oss/builder/.github/workflows/build-and-push.yml@v0.3.7
+    uses: zeabur-oss/builder/.github/workflows/build-and-push.yml@vX.Y.Z
 ```
 
-Builder 会使用根目录的 Dockerfile，找不到时改用 Railpack。默认构建目标为 Linux amd64。如果节点使用 ARM64，请在与 `uses` 相同的缩进层级添加 `with: { architecture: arm64 }`。同一仓库有多个服务，需要指定构建目录时，请参阅 [Builder 的三个 Action](https://github.com/zeabur-oss/builder/blob/v0.3.7/docs/zh-CN/builds/github-actions-build.mdx)。
+Builder 会使用根目录的 Dockerfile，找不到时改用 Railpack。默认构建目标为 Linux amd64。如果节点使用 ARM64，请在与 `uses` 相同的缩进层级添加 `with: { architecture: arm64 }`。同一仓库有多个服务，需要指定构建目录时，请参阅 [Builder 的三个 Action](https://oss.zeabur.com/zh-CN/docs/builder/builds/github-actions-build/)。
 
 推送到默认分支后，打开 **Actions → Publish app**。从运行摘要复制包含完整 digest 的镜像引用，格式如 `ghcr.io/acme/web@sha256:…`。
 
 ## 部署并验证服务
 
 1. 在项目中选择**新建 → Docker 镜像**，粘贴镜像引用，填写应用实际监听的端口。
+
+   ![部署镜像表单，端口自动填入镜像声明的 8080，公开域名填入推荐的网址](../images/shots/image-form.avif)
+
 2. 如果是私有软件包，展开**更多设置 → 私有 registry**，填写 `ghcr.io` 和有权读取该软件包的 GitHub 用户名。密码请使用具有 `read:packages` 权限的个人访问令牌（classic）。工作流的 `GITHUB_TOKEN` 会过期。
+
 3. 检查并应用变更。在**概览**确认副本已就绪，再连接服务测试。如果下载失败，请检查 [registry 设置](./image.mdx)和软件包访问权限。
+
+   ![部署 web 的确认页面显示将启动一个副本，并启用公开域名](../images/shots/image-review.avif)
 
 ## 更新线上版本
 
