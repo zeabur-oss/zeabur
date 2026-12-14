@@ -23,7 +23,6 @@
     git: 从 Git 构建并部署服务
     upload: 上传文件夹并部署服务
     image: 部署容器镜像
-    github-actions: 用 GitHub Actions 构建镜像
     compose: 导入 Docker Compose 服务
     templates: 从应用模板部署
     databases: 创建、备份与还原数据库
