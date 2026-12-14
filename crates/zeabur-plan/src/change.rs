@@ -1634,9 +1634,18 @@ pub struct PlannedObject {
 impl PlannedObject {
     /// The `apiVersion`s of the `managedFields` entries of `read` that are gone from `answer`
     /// ([`crate::fields::gone_versions`]): ask discovery which of them it still serves.
-    #[must_use]
-    pub fn gone_versions(read: Option<&RawObject>, answer: &RawObject) -> Vec<String> {
-        crate::fields::gone_versions(&managed_fields(read), &managed_fields(Some(answer)))
+    ///
+    /// # Errors
+    ///
+    /// When the `metadata` of either does not read.
+    pub fn gone_versions(
+        read: Option<&RawObject>,
+        answer: &RawObject,
+    ) -> Result<Vec<String>, crate::json::ReadError> {
+        Ok(crate::fields::gone_versions(
+            &managed_fields(read)?,
+            &managed_fields(Some(answer))?,
+        ))
     }
 
     /// Takes the object before and after the write from kube-apiserver: `read` is the object as
@@ -1651,7 +1660,8 @@ impl PlannedObject {
     ///
     /// # Errors
     ///
-    /// `field_managed_by_tool` when the write takes a field from a tool that reapplies it.
+    /// `field_managed_by_tool` when the write takes a field from a tool that reapplies it, and
+    /// `unreadable_object` when the `metadata` of either does not read.
     #[expect(
         clippy::disallowed_methods,
         clippy::disallowed_types,
@@ -1664,8 +1674,8 @@ impl PlannedObject {
         unserved: &[String],
     ) -> Result<(), crate::PlanError> {
         let owners = crate::fields::taken(
-            &managed_fields(read),
-            &managed_fields(Some(&answer)),
+            &managed_fields(read)?,
+            &managed_fields(Some(&answer))?,
             unserved,
         );
         for owner in &owners {
@@ -1793,28 +1803,6 @@ pub struct S3Keys {
 pub const FILLED_AT_APPLY: &str = "(filled in at apply)";
 
 impl Write {
-    /// The `stringData` of a create, a merge patch, an apply or the `add` of `/stringData` in a
-    /// JSON Patch.
-    #[expect(
-        clippy::disallowed_methods,
-        clippy::disallowed_types,
-        reason = "a plan's working object is a Value edited by JSON Patch"
-    )]
-    #[must_use]
-    pub fn string_data(&self) -> Option<&serde_json::Map<String, Value>> {
-        match self {
-            Self::Create { body } | Self::MergePatch { body } | Self::Apply { body, .. } => {
-                body.get("stringData")?.as_object()
-            }
-            Self::Patch { operations } => operations
-                .iter()
-                .find(|op| op["op"] == "add" && op["path"] == "/stringData")?
-                .get("value")?
-                .as_object(),
-            Self::Delete { .. } | Self::EphemeralContainers { .. } => None,
-        }
-    }
-
     /// The keys of a Secret that the write sets, in `stringData` or in `data`.
     #[expect(
         clippy::disallowed_methods,
@@ -1862,25 +1850,30 @@ impl Write {
         keys
     }
 
-    /// The `stringData` of a create, a merge patch, an apply or the `add` of `/stringData` in a
-    /// JSON Patch, where the apply fills in values.
+    /// Sets `values` in the `stringData` of a create, a merge patch, an apply or the `add` of
+    /// `/stringData` in a JSON Patch, where the apply fills in values; none when the write has no
+    /// `stringData` map.
     #[expect(
         clippy::disallowed_methods,
-        clippy::disallowed_types,
-        reason = "a plan's working object is a Value edited by JSON Patch"
+        reason = "a plan's write body is a Value edited in place"
     )]
-    pub fn string_data_mut(&mut self) -> Option<&mut serde_json::Map<String, Value>> {
-        match self {
+    pub fn set_string_data(
+        &mut self,
+        values: impl IntoIterator<Item = (String, String)>,
+    ) -> Option<()> {
+        let map = match self {
             Self::Create { body } | Self::MergePatch { body } | Self::Apply { body, .. } => {
-                body.get_mut("stringData")?.as_object_mut()
+                body.get_mut("stringData")?.as_object_mut()?
             }
             Self::Patch { operations } => operations
                 .iter_mut()
                 .find(|op| op["op"] == "add" && op["path"] == "/stringData")?
                 .get_mut("value")?
-                .as_object_mut(),
-            Self::Delete { .. } | Self::EphemeralContainers { .. } => None,
-        }
+                .as_object_mut()?,
+            Self::Delete { .. } | Self::EphemeralContainers { .. } => return None,
+        };
+        map.extend(values.into_iter().map(|(key, value)| (key, value.into())));
+        Some(())
     }
 }
 
@@ -2332,9 +2325,13 @@ pub enum HttpOnlyReason {
 /// The `managedFields` of `object`; none for `None`.
 fn managed_fields(
     object: Option<&RawObject>,
-) -> Vec<k8s_openapi::apimachinery::pkg::apis::meta::v1::ManagedFieldsEntry> {
-    object
+) -> Result<
+    Vec<k8s_openapi::apimachinery::pkg::apis::meta::v1::ManagedFieldsEntry>,
+    crate::json::ReadError,
+> {
+    Ok(object
         .map(crate::json::meta_of)
+        .transpose()?
         .and_then(|m| m.managed_fields)
-        .unwrap_or_default()
+        .unwrap_or_default())
 }

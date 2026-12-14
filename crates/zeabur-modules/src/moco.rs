@@ -417,7 +417,7 @@ pub fn database(
         resource: CLUSTERS.resource.to_owned(),
         state,
         readiness: Some(readiness_of(&cluster)),
-        conditions: crate::conditions(object),
+        conditions: crate::conditions(object)?,
         phase: healthy.and_then(|c| c.reason.clone()),
         message: setup_problem.or_else(|| {
             healthy

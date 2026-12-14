@@ -56,7 +56,7 @@ use zeabur_model::{
 };
 
 use crate::change::{Target, Warning};
-use crate::json::{add, meta_of, pointer, remove, replace, test, value_of};
+use crate::json::{ReadError, add, meta_of, pointer, remove, replace, test, value_of};
 use crate::plan::{ErrorKind, PlanError, Planner, Working, error, to_json};
 
 fn admin_namespace(name: &str, holds: &str) -> PlanError {
@@ -138,16 +138,16 @@ impl Planner<'_> {
                 "The namespace could not be read.",
             )
         })?;
-        let name = meta_of(object).name.unwrap_or_default();
+        let name = meta_of(object)?.name.unwrap_or_default();
         let index = self.working(Target::namespace(&name), object.clone());
         Ok((index, name))
     }
 
-    fn adopted(&self, index: usize) -> bool {
+    fn adopted(&self, index: usize) -> Result<bool, ReadError> {
         let conventions = self.conventions;
-        meta_of(&self.current(index))
+        Ok(meta_of(&self.current(index))?
             .labels
-            .is_some_and(|l| l.contains_key(&*conventions.project_label))
+            .is_some_and(|l| l.contains_key(&*conventions.project_label)))
     }
 
     pub(crate) fn create_project(&mut self, display_name: Option<&str>) -> Result<(), PlanError> {
@@ -249,7 +249,7 @@ impl Planner<'_> {
         if let Some(holds) = admin_only_namespace(&name) {
             return Err(admin_namespace(&name, holds));
         }
-        if self.adopted(index) {
+        if self.adopted(index)? {
             return Err(error(
                 ErrorKind::Conflict,
                 "already_adopted",
@@ -291,7 +291,7 @@ impl Planner<'_> {
     ) -> Result<(), PlanError> {
         let conventions = self.conventions;
         let (index, name) = self.namespace_object()?;
-        if !self.adopted(index) {
+        if !self.adopted(index)? {
             return Err(error(
                 ErrorKind::Conflict,
                 "not_adopted",
@@ -337,7 +337,7 @@ impl Planner<'_> {
     )]
     pub(crate) fn warn_restricted(&mut self) -> Result<(), PlanError> {
         let (index, name) = self.namespace_object()?;
-        if !self.adopted(index) {
+        if !self.adopted(index)? {
             return Err(error(
                 ErrorKind::Conflict,
                 "not_adopted",
@@ -368,7 +368,7 @@ impl Planner<'_> {
         cpu: Option<&str>,
     ) -> Result<(), PlanError> {
         let (index, name) = self.namespace_object()?;
-        if !self.adopted(index) {
+        if !self.adopted(index)? {
             return Err(error(
                 ErrorKind::Conflict,
                 "not_adopted",

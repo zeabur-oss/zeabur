@@ -9,6 +9,7 @@ import { DescribeYaml } from "@/components/describe-yaml"
 import { ObjectOverview } from "@/components/object-overview"
 import { LoadingRows } from "@/components/page"
 import { Problem } from "@/components/problem"
+import { Unusable } from "@/components/refused"
 import { Badge } from "@zeabur-oss/design-system/components/badge"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import {
@@ -99,6 +100,7 @@ export function ObjectSheet({
           </div>
         ) : (
           <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
+            <Unusable errors={object.data.errors} />
             <DescribeYaml
               describe={
                 <ObjectOverview

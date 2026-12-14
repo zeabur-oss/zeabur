@@ -227,6 +227,12 @@ pub enum Finding {
     },
     /// The Compose name is not a DNS label; other services reach it by the new name.
     Renamed,
+    /// A field that needs rights on the node and whose value does not read, so Zeabur cannot
+    /// tell what it asks for; it is left out.
+    Unreadable {
+        /// The field, such as `privileged`.
+        field: String,
+    },
 }
 
 /// Reads `request`; `wait_image` is the image that waits for a dependency.
@@ -471,32 +477,95 @@ fn service(
     }
 }
 
+/// The fields that need rights on the node, read as the Compose specification types them
+/// [compose-spec]. A field that is there and does not read is [`Finding::Unreadable`]: Zeabur
+/// cannot tell what it asks for.
+///
+/// [compose-spec]: https://github.com/compose-spec/compose-go/blob/main/schema/compose-spec.json
+#[expect(
+    clippy::disallowed_types,
+    reason = "a Compose file the person wrote, read as it is"
+)]
+fn refused_fields(spec: &Value, findings: &mut Vec<Finding>) {
+    if read_field::<Flag>(spec, "privileged", findings).is_some_and(|f| f.0) {
+        findings.push(Finding::Privileged);
+    }
+    if read_field::<String>(spec, "network_mode", findings).as_deref() == Some("host") {
+        findings.push(Finding::HostNetwork);
+    }
+    if read_field::<Option<String>>(spec, "pid", findings)
+        .flatten()
+        .as_deref()
+        == Some("host")
+    {
+        findings.push(Finding::HostPid);
+    }
+    let capabilities = read_field::<Vec<String>>(spec, "cap_add", findings).unwrap_or_default();
+    if !capabilities.is_empty() {
+        findings.push(Finding::CapAdd { capabilities });
+    }
+    if read_field::<Vec<Device>>(spec, "devices", findings).is_some_and(|d| !d.is_empty()) {
+        findings.push(Finding::Devices);
+    }
+}
+
+/// `spec`'s field `key` as `T`; none when it is not there, and a [`Finding::Unreadable`] when it
+/// does not read.
 #[expect(
     clippy::disallowed_methods,
     clippy::disallowed_types,
     reason = "a Compose file the person wrote, read as it is"
 )]
-fn refused_fields(spec: &Value, findings: &mut Vec<Finding>) {
-    if spec.get("privileged").and_then(Value::as_bool) == Some(true) {
-        findings.push(Finding::Privileged);
+fn read_field<T: serde::de::DeserializeOwned>(
+    spec: &Value,
+    key: &str,
+    findings: &mut Vec<Finding>,
+) -> Option<T> {
+    let value = spec.get(key)?;
+    let read = T::deserialize(value).ok();
+    if read.is_none() {
+        findings.push(Finding::Unreadable {
+            field: key.to_owned(),
+        });
     }
-    if spec.get("network_mode").and_then(Value::as_str) == Some("host") {
-        findings.push(Finding::HostNetwork);
+    read
+}
+
+/// A Compose boolean such as `privileged`: a YAML boolean, or a string that compose-go's
+/// `toBoolean` casts after interpolation [cast]: `true`, `y`, `yes` and `on` are true, `false`,
+/// `n`, `no` and `off` are false, in any case. Another string does not read.
+///
+/// [cast]: https://github.com/compose-spec/compose-go/blob/main/loader/interpolate.go
+struct Flag(bool);
+
+impl<'de> Deserialize<'de> for Flag {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(untagged)]
+        enum Raw {
+            Bool(bool),
+            Text(String),
+        }
+        match Raw::deserialize(deserializer)? {
+            Raw::Bool(on) => Ok(Self(on)),
+            Raw::Text(text) => match text.to_ascii_lowercase().as_str() {
+                "true" | "y" | "yes" | "on" => Ok(Self(true)),
+                "false" | "n" | "no" | "off" => Ok(Self(false)),
+                _ => Err(serde::de::Error::custom(format!("invalid boolean: {text}"))),
+            },
+        }
     }
-    if spec.get("pid").and_then(Value::as_str) == Some("host") {
-        findings.push(Finding::HostPid);
-    }
-    let capabilities = strings(spec.get("cap_add"));
-    if !capabilities.is_empty() {
-        findings.push(Finding::CapAdd { capabilities });
-    }
-    if spec
-        .get("devices")
-        .and_then(Value::as_array)
-        .is_some_and(|d| !d.is_empty())
-    {
-        findings.push(Finding::Devices);
-    }
+}
+
+/// One item of `devices`: a `host:container[:permissions]` string, or a mapping with `source`.
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum Device {
+    Short(#[expect(dead_code, reason = "read to check its shape")] String),
+    Long {
+        #[expect(dead_code, reason = "read to check its shape")]
+        source: String,
+    },
 }
 
 fn counterpart(image: &str) -> Option<Counterpart> {
@@ -1353,6 +1422,99 @@ services:
                 volume: "shared".into()
             }]
         );
+    }
+
+    fn agent_findings(fields: &str, env: &str) -> Vec<Finding> {
+        let yaml = format!("services:\n  agent:\n    image: example/agent:1\n{fields}");
+        let c = convert_yaml(&yaml, &[(".env", env)]);
+        find(&c, "agent").findings.clone()
+    }
+
+    #[test]
+    fn each_form_compose_reads_as_privileged_is_listed() {
+        for value in [
+            "true",
+            "\"true\"",
+            "TRUE",
+            "\"True\"",
+            "yes",
+            "\"Y\"",
+            "on",
+            "\"${PRIV}\"",
+        ] {
+            assert_eq!(
+                agent_findings(&format!("    privileged: {value}\n"), "PRIV=true"),
+                [Finding::Privileged],
+                "privileged: {value}"
+            );
+        }
+        for value in ["false", "\"false\"", "no", "\"off\"", "\"N\""] {
+            assert_eq!(
+                agent_findings(&format!("    privileged: {value}\n"), ""),
+                [],
+                "privileged: {value}"
+            );
+        }
+    }
+
+    #[test]
+    fn each_form_of_cap_add_is_listed() {
+        let capabilities = |fields: &str, env: &str| match agent_findings(fields, env).as_slice() {
+            [Finding::CapAdd { capabilities }] => capabilities.clone(),
+            other => panic!("{fields}: {other:?}"),
+        };
+        assert_eq!(
+            capabilities("    cap_add: [NET_ADMIN, SYS_ADMIN]\n", ""),
+            ["NET_ADMIN", "SYS_ADMIN"]
+        );
+        assert_eq!(
+            capabilities("    cap_add:\n      - CAP_SYS_ADMIN\n", ""),
+            ["CAP_SYS_ADMIN"]
+        );
+        assert_eq!(
+            capabilities("    cap_add: [\"${CAP}\"]\n", "CAP=ALL"),
+            ["ALL"]
+        );
+        assert_eq!(agent_findings("    cap_add: []\n", ""), []);
+    }
+
+    #[test]
+    fn host_namespaces_read_after_interpolation() {
+        assert_eq!(
+            agent_findings("    network_mode: ${MODE}\n    pid: ${MODE}\n", "MODE=host"),
+            [Finding::HostNetwork, Finding::HostPid]
+        );
+        assert_eq!(
+            agent_findings("    network_mode: bridge\n    pid: null\n", ""),
+            []
+        );
+        assert_eq!(
+            agent_findings(
+                "    devices: [/dev/fuse, {source: /dev/kvm, target: /dev/kvm}]\n",
+                ""
+            ),
+            [Finding::Devices]
+        );
+    }
+
+    #[test]
+    fn a_host_access_field_that_does_not_read_is_listed() {
+        let unreadable = |field: &str| Finding::Unreadable {
+            field: field.to_owned(),
+        };
+        for (fields, field) in [
+            ("    privileged: maybe\n", "privileged"),
+            ("    privileged: 1\n", "privileged"),
+            ("    privileged: [true]\n", "privileged"),
+            ("    cap_add: NET_ADMIN\n", "cap_add"),
+            ("    cap_add: [NET_ADMIN, {name: SYS_ADMIN}]\n", "cap_add"),
+            ("    network_mode: {mode: host}\n", "network_mode"),
+            ("    pid: [host]\n", "pid"),
+            ("    devices: /dev/fuse\n", "devices"),
+            ("    devices: [{target: /dev/kvm}]\n", "devices"),
+        ] {
+            assert_eq!(agent_findings(fields, ""), [unreadable(field)], "{fields}");
+        }
     }
 
     #[test]

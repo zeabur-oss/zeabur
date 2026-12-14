@@ -3261,6 +3261,8 @@ export const en = {
     `Volume ${volume} is shared in Compose; here each service gets its own.`,
   "add.composeFinding.renamed": (from: string, to: string) =>
     `${from} is renamed ${to}, because names can only use lowercase letters, digits and hyphens. Services that reach it as ${from} need the new name.`,
+  "add.composeFinding.unreadable": (field: string) =>
+    `${field} is left out: Zeabur can't read its value, so it can't tell what the service asks for.`,
   "add.gitTitle": "Deploy from Git",
   "add.gitBody": (project: string) =>
     `Builds a Git repository and runs it in ${project}. You review the objects before anything is created.`,

@@ -5584,6 +5584,11 @@ export type Finding =
   | {
       type: "renamed"
     }
+  | {
+      /** The field, such as `privileged`. */
+      field: string
+      type: "unreadable"
+    }
 
 /**
  * What a variable that points at a database holds.
@@ -9980,8 +9985,8 @@ export type NotificationsPlan = {
 export type ObjectDocumentSecretData = { [key: string]: string } | null
 
 /**
- * The object's `status` as the cluster reports it; absent when it has none, and never for a
- * Secret.
+ * The object's `status` as the cluster reports it; absent when it has none or it is empty,
+ * and never for a Secret.
  * @nullable
  */
 export type ObjectDocumentStatus = { [key: string]: unknown } | null
@@ -9994,6 +9999,11 @@ export type ObjectDocument = {
   canDelete: AccessReview
   /** Whether you may change it: one `SelfSubjectAccessReview` of a `patch` on it. */
   canEdit: AccessReview
+  /**
+   * What of the object does not read: a `status` that does not read as conditions, which
+   * leaves `readiness` absent.
+   */
+  errors: Status[]
   /**
    * The type of the condition that fails the object, when `readiness` is failed because of one.
    * @nullable
@@ -10015,8 +10025,8 @@ export type ObjectDocument = {
    */
   secretData?: ObjectDocumentSecretData
   /**
-   * The object's `status` as the cluster reports it; absent when it has none, and never for a
-   * Secret.
+   * The object's `status` as the cluster reports it; absent when it has none or it is empty,
+   * and never for a Secret.
    * @nullable
    */
   status?: ObjectDocumentStatus
@@ -10585,6 +10595,17 @@ export type PodSample = {
   /** How long CPU is averaged over, as `120s`. */
   window: string
 }
+
+export type PodTemplatesItem = {
+  apiVersion: string
+  kind: string
+  path: string[]
+}
+
+/**
+ * The built-in kinds that hold a pod template, and the fields down to it.
+ */
+export type PodTemplates = PodTemplatesItem[]
 
 /**
  * What one pod uses, the sum of its containers.

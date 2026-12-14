@@ -32,9 +32,10 @@ impl Planner<'_> {
         container_path.push(&position_text);
         let container_pointer = pointer(&container_path);
         for edit in edits {
-            let current_env = self.objects.get(index).and_then(|w| {
-                read_at::<Vec<EnvVar>>(&w.current, &format!("{container_pointer}/env"))
-            });
+            let current_env = match self.objects.get(index) {
+                Some(w) => read_at::<Vec<EnvVar>>(&w.current, &format!("{container_pointer}/env"))?,
+                None => None,
+            };
             let existing = current_env
                 .as_ref()
                 .and_then(|env| env.iter().position(|e| e.name == edit.name));

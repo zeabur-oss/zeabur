@@ -248,7 +248,7 @@ impl Planner<'_> {
         let ingress = route.name.as_str();
         let name = traefik::error_pages_name(ingress);
         let index = self.working(ingress_target(ingress), object);
-        let meta = meta_of(&self.current(index));
+        let meta = meta_of(&self.current(index))?;
         let listed = traefik::middlewares(&meta).contains(&name);
         let middleware = self.fetched_middleware(&name);
         if !enabled {
@@ -353,7 +353,7 @@ impl Planner<'_> {
         hostname: &str,
         server: &PageServer,
     ) -> Result<(), PlanError> {
-        let meta = meta_of(object);
+        let meta = meta_of(object)?;
         let owner = owner_of(&meta).ok_or_else(|| {
             error(
                 ErrorKind::Invalid,
@@ -361,7 +361,7 @@ impl Planner<'_> {
                 format!("Ingress {ingress} has no uid to own its maintenance Ingress."),
             )
         })?;
-        let services = crate::route::ingress_services(object);
+        let services = crate::route::ingress_services(object)?;
         let workload = self.behind(&services).into_iter().next();
         let mut name = route_name(workload.as_ref().map_or(ingress, |w| &w.name), hostname);
         name.truncate(NAME_MAX - SUFFIX.len());
@@ -530,7 +530,7 @@ impl Planner<'_> {
         let mut operations = Vec::new();
         let mut removals = Vec::new();
         // Edge: the rules as read, which a `test` operation pins.
-        let raw_rules = list_at::<Value>(object, "/spec/rules");
+        let raw_rules = list_at::<Value>(object, "/spec/rules")?;
         for (r, rule) in read_http_route(object)?
             .spec
             .rules
@@ -539,9 +539,10 @@ impl Planner<'_> {
             .enumerate()
         {
             let refs = rule.backend_refs.as_deref().unwrap_or_default();
-            let raw_refs = raw_rules
-                .get(r)
-                .map_or_else(Vec::new, |rule| list_at::<Value>(rule, "/backendRefs"));
+            let raw_refs = match raw_rules.get(r) {
+                Some(rule) => list_at::<Value>(rule, "/backendRefs")?,
+                None => Vec::new(),
+            };
             let page = page_refs(refs, server);
             for (b, backend) in refs.iter().enumerate() {
                 let path = format!("/spec/rules/{r}/backendRefs/{b}");

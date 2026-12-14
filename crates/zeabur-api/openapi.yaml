@@ -13475,6 +13475,21 @@ components:
             type: string
             enum:
             - renamed
+      - type: object
+        description: |-
+          A field that needs rights on the node and whose value does not read, so Zeabur cannot
+          tell what it asks for; it is left out.
+        required:
+        - field
+        - type
+        properties:
+          field:
+            type: string
+            description: The field, such as `privileged`.
+          type:
+            type: string
+            enum:
+            - unreadable
       description: A field of a service that is left out, or a difference to know of.
     Fix:
       type: object
@@ -17061,6 +17076,7 @@ components:
       - provenance
       - canEdit
       - canDelete
+      - errors
       properties:
         canDelete:
           $ref: "#/components/schemas/AccessReview"
@@ -17068,6 +17084,13 @@ components:
         canEdit:
           $ref: "#/components/schemas/AccessReview"
           description: "Whether you may change it: one `SelfSubjectAccessReview` of a `patch` on it."
+        errors:
+          type: array
+          items:
+            $ref: "#/components/schemas/Status"
+          description: |-
+            What of the object does not read: a `status` that does not read as conditions, which
+            leaves `readiness` absent.
         failedCondition:
           type:
           - string
@@ -17110,8 +17133,8 @@ components:
           - object
           - "null"
           description: |-
-            The object's `status` as the cluster reports it; absent when it has none, and never for a
-            Secret.
+            The object's `status` as the cluster reports it; absent when it has none or it is empty,
+            and never for a Secret.
         yaml:
           type: string
           description: |-
@@ -19154,6 +19177,66 @@ components:
         terminating:
           type: boolean
           description: "It is being deleted (`metadata.deletionTimestamp` is set): a replica a release replaces."
+    PodTemplates:
+      type: array
+      items:
+        type: object
+        required:
+        - apiVersion
+        - kind
+        - path
+        properties:
+          apiVersion:
+            type: string
+          kind:
+            type: string
+          path:
+            type: array
+            items:
+              type: string
+      description: The built-in kinds that hold a pod template, and the fields down to it.
+      default:
+      - apiVersion: apps/v1
+        kind: DaemonSet
+        path:
+        - spec
+        - template
+      - apiVersion: apps/v1
+        kind: Deployment
+        path:
+        - spec
+        - template
+      - apiVersion: apps/v1
+        kind: ReplicaSet
+        path:
+        - spec
+        - template
+      - apiVersion: apps/v1
+        kind: StatefulSet
+        path:
+        - spec
+        - template
+      - apiVersion: batch/v1
+        kind: CronJob
+        path:
+        - spec
+        - jobTemplate
+        - spec
+        - template
+      - apiVersion: batch/v1
+        kind: Job
+        path:
+        - spec
+        - template
+      - apiVersion: v1
+        kind: PodTemplate
+        path:
+        - template
+      - apiVersion: v1
+        kind: ReplicationController
+        path:
+        - spec
+        - template
     PodUsage:
       type: object
       description: What one pod uses, the sum of its containers.

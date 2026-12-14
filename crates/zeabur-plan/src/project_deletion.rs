@@ -62,7 +62,7 @@ use zeabur_model::kernel::names::{LABEL_BASELINE, admin_only_namespace, is_syste
 
 use crate::change::{ObjectName, Target, Warning};
 use crate::checks::ResourceRef;
-use crate::json::{meta_of, read_at, replace, test};
+use crate::json::{ReadError, meta_of, read_at, replace, test};
 use crate::plan::{ErrorKind, PlanError, Planner, Working, error};
 
 #[expect(
@@ -278,9 +278,9 @@ impl<'a> Planner<'a> {
         for database in &deletion.databases {
             let target = Target {
                 api_version: database.resource.api_version(),
-                kind: kind_text(&database.object),
+                kind: kind_text(&database.object)?,
                 plural: database.resource.resource.clone(),
-                name: meta_of(&database.object).name.unwrap_or_default(),
+                name: meta_of(&database.object)?.name.unwrap_or_default(),
             };
             self.push_deletion(target, database.object.clone(), true);
         }
@@ -320,11 +320,13 @@ impl<'a> Planner<'a> {
         let databases = deletion
             .databases
             .iter()
-            .map(|d| DatabaseDeletion {
-                kind: kind_text(&d.object),
-                name: meta_of(&d.object).name.unwrap_or_default(),
+            .map(|d| {
+                Ok(DatabaseDeletion {
+                    kind: kind_text(&d.object)?,
+                    name: meta_of(&d.object)?.name.unwrap_or_default(),
+                })
             })
-            .collect();
+            .collect::<Result<_, ReadError>>()?;
         let backups = deletion
             .backups
             .iter()
@@ -353,7 +355,7 @@ impl<'a> Planner<'a> {
             tools_pods: deletion.tools_pods.clone(),
             backups,
         }));
-        self.warnings.extend(recreated(&meta, snapshot, deletion));
+        self.warnings.extend(recreated(&meta, snapshot, deletion)?);
         Ok(())
     }
 
@@ -372,7 +374,7 @@ impl<'a> Planner<'a> {
         let mut removed = Vec::new();
         for held in &deletion.held {
             let object = &held.object;
-            let meta = meta_of(object);
+            let meta = meta_of(object)?;
             let finalizers = meta.finalizers.unwrap_or_default();
             let in_project = meta.namespace.as_deref() == Some(name.as_str());
             if finalizers.is_empty() || !in_project || meta.deletion_timestamp.is_none() {
@@ -380,7 +382,7 @@ impl<'a> Planner<'a> {
             }
             let target = Target {
                 api_version: held.resource.api_version(),
-                kind: kind_text(object),
+                kind: kind_text(object)?,
                 plural: held.resource.resource.clone(),
                 name: meta.name.unwrap_or_default(),
             };
@@ -456,8 +458,8 @@ impl<'a> Planner<'a> {
     clippy::disallowed_types,
     reason = "a plan's working object is a Value edited by JSON Patch"
 )]
-fn kind_text(object: &Value) -> String {
-    read_at(object, "/kind").unwrap_or_default()
+fn kind_text(object: &Value) -> Result<String, ReadError> {
+    Ok(read_at(object, "/kind")?.unwrap_or_default())
 }
 
 /// Whether a backup at `endpoint` goes with the project, and what in the project serves it: the
@@ -561,15 +563,11 @@ fn refuse_namespace(
 }
 
 /// The objects Helm, Argo CD or Flux manages, by tool: the tool can create them again.
-#[expect(
-    clippy::disallowed_methods,
-    reason = "a plan's working object is a Value edited by JSON Patch"
-)]
 fn recreated(
     namespace: &ObjectMeta,
     snapshot: &zeabur_graph::Snapshot,
     deletion: &DeletionInput,
-) -> Vec<Warning> {
+) -> Result<Vec<Warning>, ReadError> {
     let mut by_tool: Vec<(Tool, Vec<ObjectName>)> = Vec::new();
     let mut note = |kind: &str, meta: &ObjectMeta| {
         let Some(tool) = detect_tool(meta) else {
@@ -586,15 +584,7 @@ fn recreated(
         note(workload.kind().as_str(), workload.meta());
     }
     for database in &deletion.databases {
-        if let Ok(meta) = serde_json::from_value::<ObjectMeta>(
-            database
-                .object
-                .get("metadata")
-                .cloned()
-                .unwrap_or(Value::Null),
-        ) {
-            note(&kind_text(&database.object), &meta);
-        }
+        note(&kind_text(&database.object)?, &meta_of(&database.object)?);
     }
     for service in &snapshot.services {
         note("Service", &service.metadata);
@@ -611,8 +601,8 @@ fn recreated(
     for claim in &snapshot.persistent_volume_claims {
         note("PersistentVolumeClaim", &claim.metadata);
     }
-    by_tool
+    Ok(by_tool
         .into_iter()
         .map(|(tool, objects)| Warning::Recreated { tool, objects })
-        .collect()
+        .collect())
 }

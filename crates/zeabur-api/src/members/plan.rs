@@ -16,6 +16,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use utoipa::ToSchema;
 use zeabur_core::problem::{Denied, Kind, Problem};
+use zeabur_identity_api::invitation::Invitation;
 use zeabur_identity_api::user::User;
 use zeabur_kube::k8s_openapi::api::core::v1::{Namespace, ServiceAccount};
 use zeabur_kube::k8s_openapi::api::rbac::v1::{ClusterRoleBinding, RoleBinding, RoleRef, Subject};
@@ -972,39 +973,29 @@ fn is_token_request(write: &ClusterWrite) -> bool {
 
 /// Whether `write` makes an invitation for `username`, owned by their `User`, whose `uid` apply
 /// fills in.
-#[expect(
-    clippy::disallowed_methods,
-    clippy::disallowed_types,
-    reason = "a plan write carries the raw object of any kind"
-)]
 fn invites(write: &ClusterWrite, username: &str) -> bool {
     let Write::Create { body } = &write.write else {
         return false;
     };
-    let owners = body
-        .pointer("/metadata/ownerReferences")
-        .and_then(Value::as_array);
-    body.pointer("/spec/user").and_then(Value::as_str) == Some(username)
-        && owners.is_some_and(|owners| {
-            matches!(owners.as_slice(), [owner]
-                if owner.get("kind").and_then(Value::as_str) == Some("User")
-                    && owner.get("name").and_then(Value::as_str) == Some(username)
-                    && owner.get("uid").and_then(Value::as_str) == Some(FILLED_AT_APPLY))
-        })
+    let Ok(invitation) = Invitation::deserialize(body) else {
+        return false;
+    };
+    invitation.spec.user == username
+        && matches!(invitation.metadata.owner_references.as_deref(), Some([owner])
+            if owner.kind == "User" && owner.name == username && owner.uid == FILLED_AT_APPLY)
 }
 
 /// The `uid` of the owner `write` names first, as planned.
-#[expect(
-    clippy::disallowed_methods,
-    clippy::disallowed_types,
-    reason = "a plan write carries the raw object of any kind"
-)]
-fn owner_uid(write: &ClusterWrite) -> Option<&str> {
+fn owner_uid(write: &ClusterWrite) -> Option<String> {
+    #[derive(Deserialize)]
+    struct Owned {
+        metadata: ObjectMeta,
+    }
     let Write::Create { body } = &write.write else {
         return None;
     };
-    body.pointer("/metadata/ownerReferences/0/uid")
-        .and_then(Value::as_str)
+    let owned = Owned::deserialize(body).ok()?;
+    Some(owned.metadata.owner_references?.into_iter().next()?.uid)
 }
 
 /// `writes` without the deletions of objects already gone. A deletion of an invitation, passkey or
@@ -1137,7 +1128,7 @@ pub(crate) async fn apply(
     let mut writes = present(cluster, username_of(&change), writes).await?;
     let mut later = writes
         .iter()
-        .position(|w| owner_uid(w) == Some(FILLED_AT_APPLY))
+        .position(|w| owner_uid(w).as_deref() == Some(FILLED_AT_APPLY))
         .map_or_else(Vec::new, |at| writes.split_off(at));
     send(cluster, &writes).await?;
     if let Some(Write::Create { body }) = later.first_mut().map(|w| &mut w.write) {
@@ -1513,7 +1504,7 @@ mod tests {
         };
         let invitation = invitation_write(FILLED_AT_APPLY);
         assert_eq!(out_of_scope("ns", &invite, &invitation), None);
-        assert_eq!(owner_uid(&invitation), Some(FILLED_AT_APPLY));
+        assert_eq!(owner_uid(&invitation).as_deref(), Some(FILLED_AT_APPLY));
         assert!(
             out_of_scope("ns", &remove, &invitation).is_some(),
             "removing a member makes no invitation"

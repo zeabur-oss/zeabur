@@ -193,7 +193,7 @@ impl Planner<'_> {
     ) -> Result<(), PlanError> {
         self.refuse_beside_copy(index, name)?;
         let keys: BTreeSet<&String> = edits.iter().map(|e| &e.key).collect();
-        self.detach_s3_keys(index, keys.into_iter());
+        self.detach_s3_keys(index, keys.into_iter())?;
         let changes = self.keys.entry(index).or_default();
         for edit in edits {
             if edit.op == "set" {

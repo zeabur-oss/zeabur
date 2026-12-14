@@ -341,7 +341,7 @@ pub fn database(
         resource: SERVERS.resource.to_owned(),
         state,
         readiness: Some(readiness_of(&server)),
-        conditions: crate::conditions(object),
+        conditions: crate::conditions(object)?,
         phase: condition.and_then(|c| c.reason.clone()),
         message: condition
             .filter(|c| c.status != ConditionStatus::True)

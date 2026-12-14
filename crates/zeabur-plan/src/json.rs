@@ -25,39 +25,83 @@ use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
+/// A field of a known shape that is in an object and does not read as its type.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("{pointer} does not read: {reason}")]
+pub struct ReadError {
+    /// Where the field is, as a JSON Pointer [rfc6901].
+    ///
+    /// [rfc6901]: https://www.rfc-editor.org/rfc/rfc6901
+    pub pointer: String,
+    /// Why it does not read.
+    pub reason: String,
+}
+
 /// The `metadata` of `object`, as k8s-openapi's type; empty when it has none.
 ///
 /// The plan's working objects are `serde_json::Value`, because a plan edits them with JSON Patch
 /// and shows the patch (see the module docs); a read of what an object means goes through this
 /// and [`read_at`], not through a pointer.
-#[must_use]
+///
+/// # Errors
+///
+/// When `metadata` is there and does not read as `ObjectMeta`.
 #[expect(
     clippy::disallowed_types,
     reason = "a plan's working object is a Value edited by JSON Patch"
 )]
-pub fn meta_of(object: &Value) -> ObjectMeta {
-    read_at(object, "/metadata").unwrap_or_default()
+pub fn meta_of(object: &Value) -> Result<ObjectMeta, ReadError> {
+    Ok(read_at(object, "/metadata")?.unwrap_or_default())
 }
 
-/// The list of `T` at `pointer` in `object`; empty when it is absent or not a list of `T`.
-#[must_use]
+/// The list of `T` at `pointer` in `object`; empty when it is absent.
+///
+/// # Errors
+///
+/// When the field is there and is not a list of `T`.
 #[expect(
     clippy::disallowed_types,
     reason = "a plan's working object is a Value edited by JSON Patch"
 )]
-pub fn list_at<T: DeserializeOwned>(object: &Value, pointer: &str) -> Vec<T> {
-    read_at(object, pointer).unwrap_or_default()
+pub fn list_at<T: DeserializeOwned>(object: &Value, pointer: &str) -> Result<Vec<T>, ReadError> {
+    Ok(read_at(object, pointer)?.unwrap_or_default())
 }
 
-/// The part of `object` at `pointer`, read as `T`; `None` when it is absent or not a `T`.
-#[must_use]
+/// The part of `object` at `pointer`, read as `T`; `None` when it is absent or `null`, as
+/// Kubernetes reads a `null` field.
+///
+/// # Errors
+///
+/// When the field is there and is not a `T`.
 #[expect(
     clippy::disallowed_methods,
     clippy::disallowed_types,
     reason = "a plan's working object is a Value edited by JSON Patch"
 )]
-pub fn read_at<T: DeserializeOwned>(object: &Value, pointer: &str) -> Option<T> {
-    serde_json::from_value(object.pointer(pointer)?.clone()).ok()
+pub fn read_at<T: DeserializeOwned>(object: &Value, pointer: &str) -> Result<Option<T>, ReadError> {
+    match object.pointer(pointer) {
+        None | Some(Value::Null) => Ok(None),
+        Some(value) => T::deserialize(value).map(Some).map_err(|e| ReadError {
+            pointer: pointer.to_owned(),
+            reason: e.to_string(),
+        }),
+    }
+}
+
+/// `object` read whole as `T`.
+///
+/// # Errors
+///
+/// When it is not a `T`.
+#[expect(
+    clippy::disallowed_types,
+    reason = "a plan's working object is a Value edited by JSON Patch"
+)]
+pub fn read<T: DeserializeOwned>(object: &Value) -> Result<T, ReadError> {
+    T::deserialize(object).map_err(|e| ReadError {
+        pointer: String::new(),
+        reason: e.to_string(),
+    })
 }
 
 /// The JSON of a typed object. k8s-openapi types and the plan's own structs serialize without
@@ -169,6 +213,27 @@ pub fn apply_patch(document: &Value, operations: &[Value]) -> Result<Value, Patc
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_field_that_does_not_read_is_an_error_not_an_absence() {
+        let object = json!({
+            "metadata": {"labels": ["web"]},
+            "spec": {"replicas": null, "volumes": "cache", "containers": [{"name": "app"}]}
+        });
+        assert_eq!(read_at::<i32>(&object, "/spec/replicas").unwrap(), None);
+        assert_eq!(read_at::<i32>(&object, "/spec/paused").unwrap(), None);
+        let error =
+            list_at::<k8s_openapi::api::core::v1::Volume>(&object, "/spec/volumes").unwrap_err();
+        assert_eq!(error.pointer, "/spec/volumes");
+        assert_eq!(meta_of(&object).unwrap_err().pointer, "/metadata");
+        assert_eq!(
+            list_at::<k8s_openapi::api::core::v1::Container>(&object, "/spec/containers")
+                .unwrap()
+                .len(),
+            1
+        );
+        assert_eq!(meta_of(&json!({})).unwrap(), ObjectMeta::default());
+    }
 
     #[test]
     fn pointers_escape_slashes_and_tildes() {
