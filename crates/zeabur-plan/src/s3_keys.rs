@@ -349,10 +349,14 @@ mod tests {
         let [copied] = planned.objects.as_slice() else {
             panic!("{planned:?}");
         };
-        let string_data = copied.write.string_data().unwrap();
+        let crate::Write::MergePatch { body } = &copied.write else {
+            panic!("{:?}", copied.write);
+        };
+        let secret: k8s_openapi::api::core::v1::Secret =
+            serde_json::from_value(body.clone()).unwrap();
         assert_eq!(
-            string_data["RESTIC_PASSWORD"],
-            json!(crate::FILLED_AT_APPLY)
+            secret.string_data.unwrap()["RESTIC_PASSWORD"],
+            crate::FILLED_AT_APPLY
         );
         assert_eq!(
             copied.fills,

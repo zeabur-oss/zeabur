@@ -15,10 +15,12 @@ use std::collections::BTreeMap;
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
+use serde::Deserialize as _;
 use serde_json::{Value, json};
 use zeabur_catalog::templates::{INSTANCE_LABEL, annotate};
 use zeabur_catalog::{Catalog, Rendered};
 use zeabur_core::problem::{Kind, Problem};
+use zeabur_kube::k8s_openapi::api::core::v1::{ConfigMap, Secret};
 use zeabur_kube::{Cluster, ClusterExt as _, DynamicObject, ObjectTarget, WriteBody, WriteRequest};
 use zeabur_plan::{Change, PlanRequest};
 use zeabur_release::{
@@ -70,9 +72,10 @@ async fn load(
     let digest = index.history.get(&n).ok_or_else(invalid)?;
     let t = target(id, Some(n));
     let object = read(cluster, &t).await?.ok_or_else(invalid)?;
-    if object.data.get("type").and_then(Value::as_str) != Some(TYPE)
-        || object.data.get("immutable").and_then(Value::as_bool) != Some(true)
-    {
+    let Ok(secret) = Secret::deserialize(&object.data) else {
+        return Err(invalid());
+    };
+    if secret.type_.as_deref() != Some(TYPE) || secret.immutable != Some(true) {
         return Err(invalid());
     }
     if object.metadata.labels.as_ref().and_then(|l| l.get(OWNER)) != Some(&id.name()) {
@@ -266,10 +269,13 @@ pub(in crate::projects) async fn current(
     if object.metadata.labels.as_ref().and_then(|l| l.get(OWNER)) != Some(&id.name()) {
         return Err(invalid());
     }
-    let value = object
+    let Ok(config) = ConfigMap::deserialize(&object.data) else {
+        return Err(invalid());
+    };
+    let value = config
         .data
-        .pointer("/data/index")
-        .and_then(Value::as_str)
+        .as_ref()
+        .and_then(|d| d.get("index"))
         .ok_or_else(invalid)?;
     let index: Index = serde_json::from_str(value).map_err(|_e| invalid())?;
     let version = object.metadata.resource_version.ok_or_else(invalid)?;
