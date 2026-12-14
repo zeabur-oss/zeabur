@@ -70,6 +70,7 @@ impl std::fmt::Debug for Connection {
 
 /// What the sign-in routes and the API share.
 pub(crate) struct Auth {
+    pub(crate) session_max_age: Option<i64>,
     pub(crate) public: BaseUrl,
     pub(crate) oauth: Arc<OAuthClient>,
     pub(crate) sessions: Arc<Sessions<Connection>>,
@@ -516,7 +517,7 @@ async fn sign_in(
             auth.telemetry.signed_in(&username, (auth.clock)());
             redirect(
                 pending.return_to(),
-                &[cookie::set(cookie::SESSION, &id, None)],
+                &[cookie::set(cookie::SESSION, &id, auth.session_max_age)],
             )
         }
         Err(error) => {

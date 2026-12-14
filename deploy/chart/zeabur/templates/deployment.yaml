@@ -49,6 +49,12 @@ spec:
             # IPv4 and IPv6, so the pod answers in single-stack and dual-stack clusters alike.
             - name: ZEABUR_LISTEN
               value: "[::]:8080"
+            - name: ZEABUR_SESSION_IDLE
+              value: {{ .Values.global.session.idle | quote }}
+            - name: ZEABUR_SESSION_ABSOLUTE
+              value: {{ .Values.global.session.absolute | quote }}
+            - name: ZEABUR_SESSION_PERSISTENT
+              value: {{ .Values.sessionPersistent | quote }}
             - name: ZEABUR_PUBLIC_URL
               value: {{ include "zeabur.publicUrl" . | quote }}
             {{- with .Values.clusterName }}

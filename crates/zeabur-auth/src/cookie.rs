@@ -12,8 +12,8 @@
 //!   a link to Zeabur from elsewhere should open it signed in. Cross-site changes are refused by
 //!   [`zeabur_core::guard`], not by the cookie.
 //!
-//! The session cookie has no `Max-Age`: it ends with the browser, and the server ends the session
-//! on its own limits ([`crate::session::Limits`]).
+//! By default the session cookie has no `Max-Age`. Persistent cookies expire at the configured
+//! absolute limit. The server always checks its own limits ([`crate::session::Limits`]).
 //!
 //! [rfc6265bis]: https://www.ietf.org/archive/id/draft-ietf-httpbis-rfc6265bis-22.txt
 

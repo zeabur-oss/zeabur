@@ -59,8 +59,18 @@
       }
     },
     "global": {
-      "description": "Values shared with Zeabur Identity's chart; templates/_helpers.tpl checks global.domain.",
-      "type": "object"
+      "type": "object",
+      "properties": {
+        "session": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["idle", "absolute"],
+          "properties": {
+            "idle": { "type": "string", "minLength": 1 },
+            "absolute": { "type": "string", "minLength": 1 }
+          }
+        }
+      }
     },
     "identity": {
       "description": "Zeabur Identity's chart values; its chart checks the rest.",
@@ -444,6 +454,6 @@
     "nodeSelector": { "type": "object", "additionalProperties": { "type": "string" } },
     "tolerations": { "type": "array" },
     "affinity": { "type": "object" },
-    "global": { "type": "object" }
+    "sessionPersistent": { "type": "boolean" }
   }
 }

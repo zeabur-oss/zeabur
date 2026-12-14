@@ -137,7 +137,7 @@ Only the account type can grant the `admins` group. For details, see [Admin acco
 
 ## How long sign-in lasts
 
-Regular accounts must sign in again after 1 hour of inactivity. Admin accounts also default to 1 hour. You can change this to 15 minutes on the Settings page, and it's always 15 minutes when AAL3 is on. All accounts must sign in again after 12 hours, even if they're active.
+By default, regular accounts must sign in again after 1 hour of inactivity. Admin accounts also default to 1 hour. You can change this to 15 minutes on the Settings page, and it's always 15 minutes when AAL3 is on. All accounts must sign in again after 12 hours, even if they're active.
 
 | Account | Token lifetime | Idle timeout | Maximum session length |
 |---|---|---|---|
@@ -145,7 +145,23 @@ Regular accounts must sign in again after 1 hour of inactivity. Admin accounts a
 | Admin account, default | 5 minutes | 1 hour | 12 hours after sign-in |
 | Admin account, set to 15 minutes or AAL3 enabled | 5 minutes | 15 minutes | 12 hours after sign-in |
 
-Zeabur OSS automatically refreshes expired tokens without asking you to use your passkey again. The 12-hour limit starts when you sign in with a passkey, GitHub, or Google. Refreshing a token doesn't extend it. The Zeabur OSS web interface has a 1-hour idle timeout, or the shorter timeout set by Zeabur Identity.
+The dashboard uses the shorter idle timeout. Refreshing tokens never moves the absolute deadline. The bundled Identity chart 0.3.10 ignores these values. To extend sessions, use an Identity chart that supports global.session. Configure external issuers separately. Dashboard durations must be positive whole seconds up to 60 days. Idle cannot exceed the maximum.
+
+```yaml
+global:
+  session:
+    idle: 1h
+    absolute: 12h
+sessionPersistent: false
+```
+
+`ZEABUR_SESSION_IDLE` · `ZEABUR_SESSION_ABSOLUTE` · `ZEABUR_SESSION_PERSISTENT`
+
+<Callout type="warn">
+
+Persistence keeps the cookie across browser restarts on all devices, including admin workstations. Server restarts still sign everyone out. A stolen cookie can keep a session active. Revoke the session in Identity immediately. Existing access tokens remain usable until expiry. [NIST SP 800-63B-4](https://pages.nist.gov/800-63-4/sp800-63b.html) discourages persistent bearer sessions and recommends at most 1 hour idle and 24 hours overall for AAL2.
+
+</Callout>
 
 Leaving the page open without interacting doesn't count as activity. After 60 seconds without interaction, automatic status refresh requests no longer count as activity, and idle time continues to accumulate.
 

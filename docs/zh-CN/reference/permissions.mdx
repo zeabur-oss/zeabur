@@ -137,7 +137,7 @@ zeabur-identityctl account-type alice admin     # 改回普通账号：regular
 
 ## 登录有效期
 
-普通账号闲置 1 小时后需要重新登录。管理员账号默认也是 1 小时，可以在设置页改为 15 分钟，启用 AAL3 时一律为 15 分钟。无论是否持续使用，登录 12 小时后都需要重新登录。
+默认情况下，普通账号闲置 1 小时后需要重新登录。管理员账号默认也是 1 小时，可以在设置页改为 15 分钟，启用 AAL3 时一律为 15 分钟。无论是否持续使用，登录 12 小时后都需要重新登录。
 
 | 账号 | 令牌有效期 | 闲置多久后结束 | 最长有效期 |
 |---|---|---|---|
@@ -145,7 +145,23 @@ zeabur-identityctl account-type alice admin     # 改回普通账号：regular
 | 管理员账号，默认 | 5 分钟 | 1 小时 | 登录后 12 小时 |
 | 管理员账号，改为 15 分钟或启用 AAL3 | 5 分钟 | 15 分钟 | 登录后 12 小时 |
 
-令牌到期时，Zeabur 开源版会自动刷新，无需再次使用通行密钥验证。12 小时从通过通行密钥、GitHub 或 Google 登录的那一刻算起，刷新令牌不会延长有效期。Zeabur 开源版网页的闲置上限为 1 小时，如果 Zeabur Identity 设置的时间更短，则以 Zeabur Identity 为准。
+控制台采用较短的空闲时限。刷新令牌不会延长总时限。随附的 Identity chart 0.3.10 会忽略以下配置。要延长登录时间，请搭配支持 global.session 的 Identity chart。如果单独部署身份提供商，请一并配置。控制台接受正整数秒，最长 60 天，空闲时限不得超过总时限。
+
+```yaml
+global:
+  session:
+    idle: 1h
+    absolute: 12h
+sessionPersistent: false
+```
+
+`ZEABUR_SESSION_IDLE` · `ZEABUR_SESSION_ABSOLUTE` · `ZEABUR_SESSION_PERSISTENT`
+
+<Callout type="warn">
+
+持久 Cookie 在浏览器重启后仍会保留，影响所有设备，包括管理员电脑。服务器重启后仍需重新登录。获得 Cookie 的人可能持续操作。如果怀疑泄露，请立即在 Identity 撤销该会话。已签发的访问令牌在到期前仍然有效。[NIST SP 800-63B-4](https://pages.nist.gov/800-63-4/sp800-63b.html) 建议避免持久保存此类 Cookie，并建议 AAL2 空闲不超过 1 小时、总时长不超过 24 小时。
+
+</Callout>
 
 打开页面但不操作不算活跃使用。超过 60 秒没有操作后，页面自动更新状态的请求不再计为活动，闲置时间会继续累计。
 
