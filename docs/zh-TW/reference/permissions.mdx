@@ -145,7 +145,7 @@ zeabur-identityctl account-type alice admin     # 改回一般帳號：regular
 | 管理員帳號，預設 | 5 分鐘 | 1 小時 | 登入後 12 小時 |
 | 管理員帳號，改成 15 分鐘或開啟 AAL3 | 5 分鐘 | 15 分鐘 | 登入後 12 小時 |
 
-Dashboard 採用較短的閒置時限。更新權杖不會延長總時限。隨附的 Identity chart 0.3.10 會忽略以下設定。要延長登入時間，請搭配支援 global.session 的 Identity chart。若另行部署身分提供者，請一併設定。請標明時間單位，例如 `3600s` 或 `1h`。Dashboard 不接受 `3600` 這類沒有單位的數值。時間換算成秒後須為正整數，最長 60 天，閒置時限不得超過總時限。
+Dashboard 和身分提供者各自檢查登入時限，任一方逾時就需要重新登入。以下是 Dashboard 的 Helm 預設值。
 
 ```yaml
 global:
@@ -157,9 +157,13 @@ sessionPersistent: false
 
 `ZEABUR_SESSION_IDLE` · `ZEABUR_SESSION_ABSOLUTE` · `ZEABUR_SESSION_PERSISTENT`
 
+請加上時間單位，例如 `1h` 或 `3600s`。時限最短 1 秒，最長 60 天，換算成秒後須為整數。閒置時限不得超過總時限。
+
+要延長登入時間，請一併調整身分提供者的設定。隨附的 Identity chart 0.3.10 會忽略 `global.session`。
+
 <Callout type="warn">
 
-持久 Cookie 會在瀏覽器重啟後保留，影響所有裝置，包括管理員的電腦。伺服器重啟後仍須重新登入。取得 Cookie 的人可能持續操作。若懷疑外洩，請立即到 Identity 撤銷該工作階段。已核發的存取權杖在到期前仍有效。[NIST SP 800-63B-4](https://pages.nist.gov/800-63-4/sp800-63b.html) 建議避免持久保存這類 Cookie，並建議 AAL2 閒置不超過 1 小時、總長不超過 24 小時。
+將 `sessionPersistent` 設為 `true` 後，所有使用者（包括管理員）的登入 Cookie 都會在瀏覽器重新啟動後保留。共用裝置上的其他人可能沿用先前的登入狀態。Dashboard 重新啟動後，所有人仍須重新登入。
 
 </Callout>
 

@@ -145,7 +145,7 @@ By default, regular accounts must sign in again after 1 hour of inactivity. Admi
 | Admin account, default | 5 minutes | 1 hour | 12 hours after sign-in |
 | Admin account, set to 15 minutes or AAL3 enabled | 5 minutes | 15 minutes | 12 hours after sign-in |
 
-The dashboard uses the shorter idle timeout. Refreshing tokens never moves the absolute deadline. The bundled Identity chart 0.3.10 ignores these values. To extend sessions, use an Identity chart that supports global.session. Configure external issuers separately. Include a unit, such as `3600s` or `1h`. The dashboard rejects bare numbers like `3600`. Durations must be positive multiples of one second up to 60 days. Idle cannot exceed the maximum.
+The dashboard and the issuer each enforce their own timeouts. Whichever expires first ends the session. The Helm values below show the dashboard defaults.
 
 ```yaml
 global:
@@ -157,9 +157,13 @@ sessionPersistent: false
 
 `ZEABUR_SESSION_IDLE` · `ZEABUR_SESSION_ABSOLUTE` · `ZEABUR_SESSION_PERSISTENT`
 
+Include a unit, such as `1h` or `3600s`. Use whole seconds from `1s` to `60d`. The idle timeout cannot exceed the maximum duration.
+
+To extend sessions, configure the issuer too. The bundled Identity chart 0.3.10 ignores `global.session`.
+
 <Callout type="warn">
 
-Persistence keeps the cookie across browser restarts on all devices, including admin workstations. Server restarts still sign everyone out. A stolen cookie can keep a session active. Revoke the session in Identity immediately. Existing access tokens remain usable until expiry. [NIST SP 800-63B-4](https://pages.nist.gov/800-63-4/sp800-63b.html) discourages persistent bearer sessions and recommends at most 1 hour idle and 24 hours overall for AAL2.
+Setting `sessionPersistent` to `true` keeps session cookies across browser restarts for everyone, including admins. On shared devices, the next person to open the browser could use the previous user's session. Restarting the dashboard signs everyone out.
 
 </Callout>
 
