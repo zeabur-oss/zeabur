@@ -5,6 +5,10 @@ description: 连接 Git 仓库、完成首次构建，并选择新镜像何时�
 
 在项目中选择**新建** → **从 Git 部署**，填写仓库和应用的端口，再点击**检查变更**。应用变更后，Zeabur Builder 开始构建。首个镜像构建完成并部署后，服务才会启动。
 
+<Callout type="info" title="服务器太小，不够编译？">
+GitHub Actions 可以替你构建镜像，不必升级服务器或另外买编译用的机器。按照 Zeabur Builder 文档的[用 GitHub Actions 构建](https://oss.zeabur.com/zh-CN/docs/builder/builds/github-actions/)配置 CI，再[部署它发布的镜像](./image.mdx)。
+</Callout>
+
 ## 开始前
 
 - 已有项目，并具备在项目中创建服务、Kubernetes Service 和 Build 的权限。使用私有仓库或构建变量时，还需要创建机密变量的权限。
