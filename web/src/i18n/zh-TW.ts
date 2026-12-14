@@ -2978,6 +2978,8 @@ export const zhTW: Messages = {
     `磁碟區 ${volume} 在 Compose 中由多個服務共用，匯入後每個服務各有一個。`,
   "add.composeFinding.renamed": (from, to) =>
     `${from} 改名為 ${to}，因為名稱只能使用小寫字母、數字和連字號。用 ${from} 連線的服務需要改用新名稱。`,
+  "add.composeFinding.unreadable": (field) =>
+    `略過 ${field}：Zeabur 看不懂它的值，無法判斷服務要什麼權限。`,
   "add.gitTitle": "從 Git 部署",
   "add.gitBody": (project) =>
     `建置 Git 儲存庫，在 ${project} 執行。建立前會先讓你確認要新增的物件。`,
