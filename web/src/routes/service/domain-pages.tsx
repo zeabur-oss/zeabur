@@ -1,4 +1,4 @@
-import { usePageServer, useConfigMap } from "@/api/tab-data"
+import { usePageServer, useConfigMap } from "@/routes/tab-data"
 import { useId, useState } from "react"
 
 import type { Schemas } from "@/api/client"

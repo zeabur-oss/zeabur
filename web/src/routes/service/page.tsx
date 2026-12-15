@@ -1,4 +1,4 @@
-import { useBuildDeletions, useServiceBuilds } from "@/api/tab-data"
+import { useBuildDeletions, useServiceBuilds } from "@/routes/tab-data"
 import { useQuery } from "@tanstack/react-query"
 import { toast } from "sonner"
 import { getRouteApi, useBlocker } from "@tanstack/react-router"
@@ -138,6 +138,16 @@ export function ServicePage() {
   return <ServiceView project={project} service={service} data={view.data} />
 }
 
+function canRestart(service: Service) {
+  return (
+    service.kind === "Deployment" || service.kind === "StatefulSet" || service.kind === "DaemonSet"
+  )
+}
+
+function visibleTab(tab: Page | undefined, logs: boolean): Page {
+  return tab === "logs" && !logs ? "overview" : (tab ?? "overview")
+}
+
 function ServiceView({
   project,
   service,
@@ -157,7 +167,7 @@ function ServiceView({
   const edges = edgesOf(data)
   const mine = eventsFor(events, service)
   const logs = useLogsReadable(project)
-  const tab: Page = search.tab === "logs" && !logs ? "overview" : (search.tab ?? "overview")
+  const tab: Page = visibleTab(search.tab, logs)
   const mode = search.mode
   const fresh = useQuery(projectQuery(project))
   const go = (place: ServicePlace, pod?: string) =>
@@ -184,8 +194,7 @@ function ServiceView({
       replace: true,
     })
   const unreadable = data.errors
-  const restartable =
-    service.kind === "Deployment" || service.kind === "StatefulSet" || service.kind === "DaemonSet"
+  const restartable = canRestart(service)
   const draft = useDraftState()
   const pending = usePresence<HTMLDivElement>(
     draft.count > 0 || draft.editing || draft.blocked !== undefined,

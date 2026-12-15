@@ -1,4 +1,4 @@
-import { useServiceUsage, useRecommendations } from "@/api/tab-data"
+import { useServiceUsage, useRecommendations } from "@/routes/tab-data"
 import { useForm, useSelector } from "@tanstack/react-form"
 import { useQuery } from "@tanstack/react-query"
 

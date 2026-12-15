@@ -1,4 +1,4 @@
-import { useServiceUsage } from "@/api/tab-data"
+import { useServiceUsage } from "@/routes/tab-data"
 import { useQuery } from "@tanstack/react-query"
 import { getRouteApi, Link } from "@tanstack/react-router"
 import { lazy, Suspense, type ReactNode } from "react"

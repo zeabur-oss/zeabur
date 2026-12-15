@@ -1,4 +1,4 @@
-import { useHasBuild, usePodSecurity } from "@/api/tab-data"
+import { useHasBuild, usePodSecurity } from "@/routes/tab-data"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import { SectionHeader } from "@zeabur-oss/design-system/components/section-header"
 

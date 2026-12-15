@@ -1,4 +1,4 @@
-import { useTasks } from "@/api/tab-data"
+import { useTasks } from "@/routes/tab-data"
 import { Link } from "@tanstack/react-router"
 import { useState } from "react"
 import PlusIcon from "~icons/ph/plus"

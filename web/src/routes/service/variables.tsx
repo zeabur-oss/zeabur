@@ -1,4 +1,4 @@
-import { useConfigValues, useDatabaseChoices, useSecretNames } from "@/api/tab-data"
+import { useConfigValues, useDatabaseChoices, useSecretNames } from "@/routes/tab-data"
 import { useNavigate } from "@tanstack/react-router"
 import {
   lazy,

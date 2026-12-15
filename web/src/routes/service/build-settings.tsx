@@ -1,4 +1,4 @@
-import { useImageSecrets } from "@/api/tab-data"
+import { useImageSecrets } from "@/routes/tab-data"
 import { useState, type ReactNode } from "react"
 
 import * as zeabur from "@/api/zeabur"

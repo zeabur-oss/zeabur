@@ -1,4 +1,4 @@
-import { useServicePorts, useCreateServiceRight, useGatewayChoices } from "@/api/tab-data"
+import { useServicePorts, useCreateServiceRight, useGatewayChoices } from "@/routes/tab-data"
 import { useForm } from "@tanstack/react-form"
 import { useQuery } from "@tanstack/react-query"
 import { Fragment, lazy, Suspense, useState, type ReactElement, type ReactNode } from "react"

@@ -1,4 +1,4 @@
-import { useReadErrors } from "@/api/tab-data"
+import { useReadErrors } from "@/routes/tab-data"
 // The page of something an operator runs, a database or object storage, with a service's tabs.
 import { useNavigate } from "@tanstack/react-router"
 import type { ReactNode } from "react"

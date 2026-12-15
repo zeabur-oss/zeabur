@@ -1,4 +1,4 @@
-import { useVariableSources, useConfigMap } from "@/api/tab-data"
+import { useVariableSources, useConfigMap } from "@/routes/tab-data"
 import { useQuery } from "@tanstack/react-query"
 import { useState } from "react"
 

@@ -1,4 +1,4 @@
-import { useVariableSources } from "@/api/tab-data"
+import { useVariableSources } from "@/routes/tab-data"
 import { Link } from "@tanstack/react-router"
 import { lazy, Suspense, useState } from "react"
 import DotsThreeIcon from "~icons/ph/dots-three"

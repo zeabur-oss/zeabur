@@ -1,4 +1,4 @@
-import { useExecRole } from "@/api/tab-data"
+import { useExecRole } from "@/routes/tab-data"
 import { useQuery } from "@tanstack/react-query"
 import { lazy, Suspense, useDeferredValue, useState } from "react"
 import CubeIcon from "~icons/ph/cube"

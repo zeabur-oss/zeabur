@@ -2,7 +2,7 @@ import { useLocation } from "@tanstack/react-router"
 import { lazy, Suspense, useEffect, type ReactNode } from "react"
 
 import type { Schemas } from "@/api/client"
-import { useBuildSettings } from "@/api/tab-data"
+import { useBuildSettings } from "@/routes/tab-data"
 import { Part as PartOf, PartNav } from "@/components/part-nav"
 import { LoadingRows } from "@/components/page"
 import { cn } from "@/lib/utils"

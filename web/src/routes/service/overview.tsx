@@ -1,4 +1,4 @@
-import { useServiceBuilds, useOwnerChain, useServiceAlerts } from "@/api/tab-data"
+import { useServiceBuilds, useOwnerChain, useServiceAlerts } from "@/routes/tab-data"
 import { useQuery, type UseQueryResult } from "@tanstack/react-query"
 import { useState, type ReactNode } from "react"
 import { Link } from "@tanstack/react-router"

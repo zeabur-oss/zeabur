@@ -35,7 +35,7 @@ describe("scope/tab-data", () => {
   test("allows a single claim and a tab selector", async () => {
     expect(
       await lint(
-        'import { volumeRestoresQuery } from "@/api/queries"; import { useTasks } from "@/api/tab-data"',
+        'import { volumeRestoresQuery } from "@/api/queries"; import { useTasks } from "@/routes/tab-data"',
       ),
     ).not.toContain("Select the tab")
   })
