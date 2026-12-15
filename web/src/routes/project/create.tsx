@@ -21,7 +21,7 @@ import type { LineMark, YamlEditorHandle } from "@/components/yaml-editor"
 import { useT } from "@/i18n"
 import { cn } from "@/lib/utils"
 import { check, creates, documentsOf, lineOf, type Found, type YamlDocument } from "@/model/create"
-import { deletionOf } from "@/model/undo"
+import { cleanupOf } from "@/model/undo"
 import { dropHandoff, handedOff } from "@/lib/adding"
 import { appended, offered, templateOf } from "@/model/templates"
 import { Alert, AlertDescription } from "@zeabur-oss/design-system/components/alert"
@@ -92,7 +92,9 @@ export function CreatePage() {
   const editor = useRef<YamlEditorHandle | undefined>(undefined)
   const jump = (line: number) => editor.current?.jump(line)
   const [reviewed, setReviewed] = useState<string | undefined>(undefined)
-  const [partial, setPartial] = useState<ProblemBody | undefined>(undefined)
+  const [partial, setPartial] = useState<
+    { problem: ProblemBody; targets: Schemas.PlanTarget[] } | undefined
+  >(undefined)
   const toObjects = () => void navigate({ to: "/projects/$project/objects", params: { project } })
   const lineAt = (at: Schemas.ProblemAt) => {
     const doc = docs[at.change]
@@ -101,7 +103,7 @@ export function CreatePage() {
   }
   const planner = usePlanner(project, toObjects, true, {
     where: (at) => whereOf(t, at, lineAt(at)),
-    onPartial: setPartial,
+    onPartial: (problem, targets) => setPartial({ problem, targets }),
   })
   const refusedAt = reviewed === text ? planner.refusal?.at : undefined
   const refusedLine = refusedAt ? lineAt(refusedAt) : undefined
@@ -189,7 +191,8 @@ export function CreatePage() {
       {planner.dialog}
       {partial ? (
         <Partial
-          problem={partial}
+          problem={partial.problem}
+          targets={partial.targets}
           ordered={docs}
           onKeep={() => {
             setPartial(undefined)
@@ -330,12 +333,14 @@ function Order({
 
 /** A create refused part way: what was created, what was refused, what was not tried. */
 function Partial({
+  targets,
   problem,
   ordered,
   onKeep,
   onDelete,
 }: {
   problem: ProblemBody
+  targets: Schemas.PlanTarget[]
   ordered: YamlDocument[]
   onKeep: () => void
   onDelete: (changes: Schemas.Change[]) => void
@@ -344,10 +349,7 @@ function Partial({
   const applied = problem.applied ?? []
   const refused = problem.at?.change
   const created = (d: YamlDocument) => applied.some((a) => a.kind === d.kind && a.name === d.name)
-  const deletes = applied
-    .map((a) => deletionOf(a))
-    .filter((c): c is Schemas.Change => c !== undefined)
-    .toReversed()
+  const deletes = cleanupOf(applied, targets)
   return (
     <Dialog open onOpenChange={(open) => (open ? undefined : onKeep())}>
       <DialogContent variant="wide" aria-describedby={undefined}>

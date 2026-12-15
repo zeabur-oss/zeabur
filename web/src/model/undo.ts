@@ -64,7 +64,7 @@ function undoOne(change: Change, podsOf: PodsOf, applied: readonly Applied[]): C
 
 /** The deletion of an object just created, at the version it was created at; `undefined` when
  * that version is not known. */
-export function deletionOf(created: {
+function deletionOf(created: {
   apiVersion: string
   plural: string
   name: string
@@ -80,4 +80,20 @@ export function deletionOf(created: {
     name: created.name,
     resourceVersion: created.resourceVersion,
   }
+}
+
+/** Recover the REST resource from the reviewed target. Use the version returned by the create. */
+export function cleanupOf(
+  applied: readonly Schemas.AppliedObject[],
+  targets: readonly Schemas.PlanTarget[],
+): Change[] {
+  return applied
+    .flatMap((a) => {
+      const target = targets.find(
+        (t) => t.apiVersion === a.apiVersion && t.kind === a.kind && t.name === a.name,
+      )
+      const change = target && deletionOf({ ...target, resourceVersion: a.resourceVersion })
+      return change ? [change] : []
+    })
+    .toReversed()
 }

@@ -517,10 +517,15 @@ stringData:
             .unwrap()
             .iter()
             .map(|a| {
+                assert!(a.get("plural").is_none());
+                let target = planned["objects"].as_array().unwrap().iter()
+                    .map(|o| &o["target"])
+                    .find(|t| ["apiVersion","kind","name"].iter().all(|key| t[*key] == a[*key]))
+                    .unwrap();
                 let api_version = a["apiVersion"].as_str().unwrap();
                 let (group, version) = api_version.rsplit_once('/').unwrap_or(("", api_version));
                 json!({"op": "delete", "name": a["name"], "resourceVersion": a["resourceVersion"],
-                       "resource": {"group": group, "version": version, "resource": a["plural"]}})
+                       "resource": {"group": group, "version": version, "resource": target["plural"]}})
             })
             .collect();
         let (status, cleanup) = plan(&app, &json!({"changes": changes})).await;
