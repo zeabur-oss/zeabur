@@ -1,10 +1,10 @@
 // Restoring a backup into a new database, and moving services between it and the original.
-import { useQuery } from "@tanstack/react-query"
+import { useRestoreKin, useDatabaseNames, useRestoreCopy } from "@/routes/tab-data"
 import { Link } from "@tanstack/react-router"
 import { useState, type ReactNode } from "react"
 import ArrowCounterClockwiseIcon from "~icons/ph/arrow-counter-clockwise"
 
-import { databasesQuery, revealSecret } from "@/api/queries"
+import { revealSecret } from "@/api/queries"
 import { useTargets } from "@/components/connect"
 import { FormField, NameField } from "@/components/form-field"
 import { GateTip, useGate } from "@/components/gate"
@@ -22,7 +22,6 @@ import {
   recoveryRange,
   restoreChanges,
   restoredName,
-  restoreKin,
   restorePoints,
   type RestorePoint,
   utcInstant,
@@ -112,9 +111,8 @@ function MadeStep({
   onClose: () => void
 }) {
   const t = useT()
-  const all = useQuery(databasesQuery(project)).data?.items ?? []
   const targets = useTargets(project)
-  const copy = all.find((d) => d.name === made)
+  const copy = useRestoreCopy(project, made)
   const changes = copy?.status.word === "ready" ? pointServices(database, copy, targets) : []
   const repoint = () =>
     step.plan({
@@ -237,11 +235,7 @@ const AS_OF = { backup: "db.restore.asOf", time: "db.restore.asOfTime" } as cons
 >
 
 function useNameProblem(project: string, name: string) {
-  const all = useQuery(databasesQuery(project)).data?.items ?? []
-  return nameProblem(
-    name,
-    all.map((d) => d.name),
-  )
+  return nameProblem(name, useDatabaseNames(project))
 }
 
 /** Planning once the form is valid: `start` returns nothing while it is not. */
@@ -389,8 +383,7 @@ function TimeField({
 
 /** Where this database came from, or what came from it, with moving services over. */
 export function Restored({ project, database }: { project: string; database: Database }) {
-  const all = useQuery(databasesQuery(project)).data?.items ?? []
-  const { source, copies } = restoreKin(database, all)
+  const { source, copies } = useRestoreKin(project, database)
   return (
     <>
       {database.restored ? (

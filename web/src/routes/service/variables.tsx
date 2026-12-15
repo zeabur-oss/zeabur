@@ -140,7 +140,6 @@ export function VariablesTab({
       <GateTip gate={gates("changeServices")}>{button}</GateTip>
     )
   const workload = { kind: service.kind, name: service.name }
-  const configMaps = useConfigValues(project)
   const named = new Map<string, string[]>()
   for (const edge of edges)
     for (const evidence of edge.evidence)
@@ -196,6 +195,11 @@ export function VariablesTab({
   const projectSecrets = useSecretNames(project)
   const multi = containers.length > 1
   const [editing, setEditing] = useState<{ rows: EnvRow[]; text?: string }>()
+  const { names: configNames, values: configMaps } = useConfigValues(
+    project,
+    service,
+    editing?.rows,
+  )
   const nextId = useRef(0)
   const newId = () => `new-${nextId.current++}`
   const blankRow = (container = containers[0]?.name ?? ""): EnvRow => ({
@@ -412,7 +416,7 @@ export function VariablesTab({
   const knownSecrets = new Set([...projectSecrets, ...envSecrets])
   const takenKeys = takenKeysOf({ rows: effective, draft })
   const keyValue = keyValueOf(secrets, configMaps)
-  const heldKeys = keyChanges(keyEditsOf(effective), existsIn(knownSecrets, configMaps))
+  const heldKeys = keyChanges(keyEditsOf(effective), existsIn(knownSecrets, configNames))
   const notes = [...new Set(disconnects.map((d) => d.database))].map(disconnectNote)
   useHold(
     "variables",

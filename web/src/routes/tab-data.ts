@@ -7,6 +7,8 @@ import {
   creatableQuery,
   databasesQuery,
   namespaceQuery,
+  objectsQuery,
+  objectStorageQuery,
   projectAlertsQuery,
   projectGatewaysQuery,
   projectQuery,
@@ -14,6 +16,12 @@ import {
   terminalAccessQuery,
   usageQuery,
 } from "@/api/queries"
+import { databaseKind } from "@/lib/place"
+import { backupKeys, type Database } from "@/model/databases"
+import { workloadsOf } from "@/model/database-parts"
+import { restoreKin } from "@/model/database-restore"
+import { variableConfigMaps } from "@/model/env-sources"
+import type { EnvRow } from "@/model/env-edit"
 import { alertsFor } from "@/model/alerts"
 import { builtContainers, buildDeletions, buildsOf } from "@/model/builds"
 import { imageOptions, rightsOf } from "@/model/image-service"
@@ -103,11 +111,18 @@ export const useConfigMap = (project: string, name?: string, enabled = true) =>
   })
 export const usePageServer = (project: string) =>
   useQuery({ ...projectQuery(project), select: (d) => d.pageServer })
-export const useConfigValues = (project: string) =>
-  useQuery({
-    ...configMapsQuery(project),
-    select: (d) => new Map(d.items.map((c) => [c.origin.name, c.data])),
-  }).data ?? new Map<string, Record<string, string>>()
+export function useConfigValues(project: string, service: Service, rows: EnvRow[] = []) {
+  const sources = [
+    ...service.containers.flatMap((c) => [...c.env, ...c.importedEnv].map((entry) => entry.source)),
+    ...rows.map((r) => r.from),
+  ]
+  return (
+    useQuery({
+      ...configMapsQuery(project),
+      select: (d) => variableConfigMaps(d.items, sources),
+    }).data ?? variableConfigMaps([], sources)
+  )
+}
 export const useDatabaseChoices = (project: string) =>
   useQuery({ ...databasesQuery(project), select: (d) => d.items }).data ?? []
 export function useServiceUsage(project: string, service: Service) {
@@ -136,3 +151,55 @@ export function useRecommendations(project: string, workload: Schemas.WorkloadRe
 export const useBuildSettings = (project: string, service: Service) =>
   useQuery({ ...buildsQuery(project), select: (d) => buildsOf(service, d.builds) }).data ??
   buildsOf(service, undefined)
+
+export const useDatabasePage = (project: string, engine: string, name: string) =>
+  useQuery({
+    ...databasesQuery(project),
+    select: (d) => {
+      const database = d.items.find((item) => databaseKind(item) === engine && item.name === name)
+      return {
+        database,
+        operator: database && d.operators.find((o) => o.module === database.provider),
+      }
+    },
+  })
+
+export const useObjectStoragePage = (project: string, name: string) =>
+  useQuery({
+    ...objectStorageQuery(project),
+    select: (d) => ({
+      store: d.items.find((s) => s.name === name),
+      error: d.error,
+      errors: d.errors,
+    }),
+  })
+
+export const useTroubledWorkload = (project: string, database: Database) =>
+  useQuery({
+    ...projectQuery(project),
+    select: (d) => workloadsOf(database, d).find((s) => (s.diagnoses?.length ?? 0) > 0),
+  }).data
+
+export const useBackupKeys = (
+  project: string,
+  database: Database,
+  saved?: Record<string, string>,
+) =>
+  useQuery({
+    ...objectsQuery(project, { kinds: ["core/secrets"] }),
+    select: (d) => backupKeys(database, saved, d),
+  }).data ?? backupKeys(database, saved)
+
+export const useDatabaseNames = (project: string) =>
+  useQuery({ ...databasesQuery(project), select: (d) => d.items.map((item) => item.name) }).data ??
+  []
+
+export const useRestoreCopy = (project: string, name: string) =>
+  useQuery({
+    ...databasesQuery(project),
+    select: (d) => d.items.find((item) => item.name === name),
+  }).data
+
+export const useRestoreKin = (project: string, database: Database) =>
+  useQuery({ ...databasesQuery(project), select: (d) => restoreKin(database, d.items) }).data ??
+  restoreKin(database, [])

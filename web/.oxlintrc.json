@@ -71,7 +71,12 @@
   },
   "overrides": [
     {
-      "files": ["src/routes/service/**", "src/routes/store/**"],
+      "files": [
+        "src/routes/service/**",
+        "src/routes/store/**",
+        "src/routes/database/**",
+        "src/routes/object-storage/**"
+      ],
       "rules": { "scope/tab-data": "error" }
     },
     {

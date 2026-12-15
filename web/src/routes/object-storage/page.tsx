@@ -1,6 +1,5 @@
 // One object store the SeaweedFS Operator runs, with a service's tabs: how it is, where to
 // connect and its buckets, its pods' logs, events, and the operator's object as YAML.
-import { useQuery } from "@tanstack/react-query"
 import { getRouteApi, Link } from "@tanstack/react-router"
 import { useState, type ReactNode } from "react"
 import FolderIcon from "~icons/ph/folder"
@@ -15,7 +14,7 @@ import TextAlignLeftIcon from "~icons/ph/text-align-left"
 import TrashIcon from "~icons/ph/trash"
 import WarningIcon from "~icons/ph/warning"
 
-import { objectStorageQuery } from "@/api/queries"
+import { useObjectStoragePage } from "@/routes/tab-data"
 import * as zeabur from "@/api/zeabur"
 import { ConnectServices } from "@/components/connect"
 import { CopyText } from "@/components/copy-text"
@@ -102,7 +101,7 @@ const REGION = "us-east-1"
 export function ObjectStoragePage() {
   const t = useT()
   const { project, name } = route.useParams()
-  const query = useQuery(objectStorageQuery(project))
+  const query = useObjectStoragePage(project, name)
   if (query.error)
     return (
       <Column>
@@ -110,7 +109,7 @@ export function ObjectStoragePage() {
       </Column>
     )
   if (!query.data) return null
-  const store = query.data.items.find((s) => s.name === name)
+  const { store } = query.data
   if (!store)
     return (
       <Column>

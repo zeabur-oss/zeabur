@@ -19,6 +19,7 @@ import {
   moveTarget,
   startRows,
   takenKeysOf,
+  variableConfigMaps,
 } from "@/model/env-sources"
 import { overriddenBy } from "@/model/imported-keys"
 
@@ -311,4 +312,22 @@ test("the keys a move must not write are those read or staged", () => {
     },
   })
   expect(keys).toEqual([token, { kind: "ConfigMap", name: "cfg", key: "Y" }])
+})
+
+test("variable sources keep other ConfigMap names without exposing their values", () => {
+  const items = ["used", "chosen", "other"].map((name) => ({
+    origin: { name },
+    data: { key: name },
+  }))
+  const { names, values } = variableConfigMaps(items, [
+    { kind: "ConfigMap", name: "used" },
+    { kind: "ConfigMap", name: "chosen" },
+    { kind: "Secret", name: "other" },
+    undefined,
+  ])
+  expect([...names]).toEqual(["used", "chosen", "other"])
+  expect([...values]).toEqual([
+    ["used", { key: "used" }],
+    ["chosen", { key: "chosen" }],
+  ])
 })

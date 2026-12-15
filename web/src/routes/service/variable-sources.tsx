@@ -287,7 +287,7 @@ function ImportedKeyRow({ entry, unused }: { entry: ImportedKey; unused?: string
 
 /** Whether a Secret or ConfigMap of the project exists. */
 export const existsIn =
-  (secrets: ReadonlySet<string>, configMaps: ReadonlyMap<string, unknown>) =>
+  (secrets: ReadonlySet<string>, configMaps: ReadonlySet<string>) =>
   (kind: KeyRef["kind"], name: string) =>
     kind === "Secret" ? secrets.has(name) : configMaps.has(name)
 

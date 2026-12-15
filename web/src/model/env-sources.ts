@@ -179,3 +179,19 @@ export function takenKeysOf({
 /** What a row's value is: the value of the key it reads, when known, or the value it holds. */
 export const rowValue = (row: EnvRow, valueOf: (ref: KeyRef) => string | undefined) =>
   row.from && !row.moved ? valueOf(row.from) : row.value
+
+/** All names are needed to decide between creating and editing a ConfigMap.
+ * Only expose values for variable sources in use or selected in the editor. */
+export function variableConfigMaps(
+  items: readonly { origin: { name: string }; data: Record<string, string> }[],
+  sources: readonly ({ kind: string; name?: string | null } | undefined)[],
+) {
+  const selected = new Set(sources.filter((s) => s?.kind === "ConfigMap").map((s) => s?.name))
+  const names = new Set<string>()
+  const values = new Map<string, Record<string, string>>()
+  for (const { origin, data } of items) {
+    names.add(origin.name)
+    if (selected.has(origin.name)) values.set(origin.name, data)
+  }
+  return { names, values }
+}

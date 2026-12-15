@@ -15,7 +15,8 @@ import TextAlignLeftIcon from "~icons/ph/text-align-left"
 import WarningIcon from "~icons/ph/warning"
 
 import type { Schemas } from "@/api/client"
-import { databasesQuery, objectQuery, objectsQuery, projectQuery } from "@/api/queries"
+import { objectQuery } from "@/api/queries"
+import { useDatabasePage, useTroubledWorkload, useBackupKeys } from "@/routes/tab-data"
 import * as zeabur from "@/api/zeabur"
 import { Ago, More } from "@/components/bits"
 import { ConnectServices } from "@/components/connect"
@@ -48,7 +49,6 @@ import { useT } from "@/i18n"
 import { useQuantityFormat } from "@/lib/quantity"
 import { openDatabaseShell } from "@/lib/dock"
 import type { Icon } from "@/lib/icon"
-import { workloadsOf } from "@/model/database-parts"
 import {
   backupsForm,
   backupsOn,
@@ -64,7 +64,6 @@ import {
   ownBackups,
   regionInSecret,
   turnOffSummary,
-  backupKeys,
   daysOf,
   engineName,
   eventsOf,
@@ -108,7 +107,7 @@ import {
   SummaryCardStatus,
   SummaryCardWord,
 } from "@zeabur-oss/design-system/components/summary-card"
-import { claimObjectLink, databaseKind } from "@/lib/place"
+import { claimObjectLink } from "@/lib/place"
 
 const route = getRouteApi("/projects/$project/databases/$engine/$name")
 
@@ -143,7 +142,7 @@ const outcomeHealth: Record<Schemas.BackupOutcome, Health> = {
 export function DatabasePage() {
   const t = useT()
   const { project, engine, name } = route.useParams()
-  const query = useQuery(databasesQuery(project))
+  const query = useDatabasePage(project, engine, name)
   if (query.error)
     return (
       <Column>
@@ -151,7 +150,7 @@ export function DatabasePage() {
       </Column>
     )
   if (!query.data) return null
-  const database = query.data.items.find((d) => databaseKind(d) === engine && d.name === name)
+  const { database, operator } = query.data
   if (!database)
     return (
       <Column>
@@ -161,7 +160,6 @@ export function DatabasePage() {
         </Link>
       </Column>
     )
-  const operator = query.data.operators.find((o) => o.module === database.provider)
   return (
     <Body
       project={project}
@@ -563,10 +561,7 @@ function DatabaseMenu({
 /** Warnings about this database and the services under it. */
 function Cautions({ project, database }: { project: string; database: Database }) {
   const t = useT()
-  const whole = useQuery(projectQuery(project)).data
-  const troubled = whole
-    ? workloadsOf(database, whole).find((s) => (s.diagnoses?.length ?? 0) > 0)
-    : undefined
+  const troubled = useTroubledWorkload(project, database)
   return (
     <>
       {database.members === 1 ? (
@@ -1023,8 +1018,11 @@ function BackupForm({
     }),
     retry: false,
   }).data
-  const secrets = useQuery(objectsQuery(project, { kinds: ["core/secrets"] })).data
-  const { keysExist, regionSaved } = backupKeys(database, saved?.secretData ?? undefined, secrets)
+  const { keysExist, regionSaved } = useBackupKeys(
+    project,
+    database,
+    saved?.secretData ?? undefined,
+  )
   const problems = targetProblems(target, keysExist)
   const review = () => {
     setTried(true)

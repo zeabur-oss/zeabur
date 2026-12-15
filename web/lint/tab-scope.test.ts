@@ -32,6 +32,21 @@ describe("scope/tab-data", () => {
       expect(await lint(`import ${spec} from "@/api/queries"`)).toContain("Select the tab")
     },
   )
+  test.each([
+    'const { projectQuery } = await import("@/api/queries")',
+    "const queries = import(`../../api/queries.ts`)",
+    'import { projectGitHubAppQuery as read } from "@/api/github-app"',
+    'const github = import("@/api/github-app")',
+    'import { databasesQuery } from "@/api/queries"',
+    'import { objectStorageQuery } from "@/api/queries"',
+  ])("rejects %s", async (source) => {
+    expect(await lint(source)).toContain("Select the tab")
+  })
+  test("allows scoped GitHub queries", async () => {
+    expect(
+      await lint('import { gitHubAppQuery, grantPlanQuery } from "@/api/github-app"'),
+    ).not.toContain("Select the tab")
+  })
   test("allows a single claim and a tab selector", async () => {
     expect(
       await lint(
