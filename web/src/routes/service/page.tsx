@@ -1,3 +1,4 @@
+import { useBuildDeletions, useServiceBuilds } from "@/api/tab-data"
 import { useQuery } from "@tanstack/react-query"
 import { toast } from "sonner"
 import { getRouteApi, useBlocker } from "@tanstack/react-router"
@@ -50,7 +51,6 @@ import type { Icon } from "@/lib/icon"
 import { edgesOf } from "@/model/connections"
 import { openShell } from "@/lib/dock"
 import { serviceLink } from "@/lib/place"
-import { buildDeletions } from "@/model/builds"
 import { writeBundle } from "@/model/bundle"
 import { eventsFor, isTask, serviceId, statusOf, type Project, type Service } from "@/model/service"
 import { inServiceTabs, refusedPlaces, useProjectEvents } from "@/routes/project/data"
@@ -61,7 +61,7 @@ import {
   type ServicePlace,
   type ServiceTab as Page,
 } from "@/routes/search"
-import { BuildsTab, useServiceBuilds } from "@/routes/service/builds"
+import { BuildsTab } from "@/routes/service/builds"
 import { DeploymentsTab } from "@/routes/service/deployments"
 import { FilesTab } from "@/routes/service/files"
 import { NetworkingTab } from "@/routes/service/networking"
@@ -212,6 +212,7 @@ function ServiceView({
   const [opened, setOpened] = useState<readonly Page[]>([tab])
   if (!opened.includes(tab)) setOpened([...opened, tab])
   const serviceBuilds = useServiceBuilds(project, service)
+  const deletions = useBuildDeletions(project, service, data.services)
   const planDeletion = () =>
     deleter.plan({
       title: t("title.delete", service.kind, service.name),
@@ -222,7 +223,7 @@ function ServiceView({
           name: service.name,
           owned: true,
         },
-        ...buildDeletions(service, data.services, serviceBuilds.builds.data?.builds ?? []),
+        ...deletions,
       ],
     })
   const restart = restartable

@@ -1,7 +1,6 @@
-import { useQuery } from "@tanstack/react-query"
+import { usePageServer, useConfigMap } from "@/api/tab-data"
 import { useId, useState } from "react"
 
-import { configMapsQuery, projectQuery } from "@/api/queries"
 import type { Schemas } from "@/api/client"
 import { FormField } from "@/components/form-field"
 import { ReviewWord } from "@/components/plan/draft"
@@ -52,10 +51,10 @@ function defaults(t: Translate, project: string): Pages {
 function useCurrentPages(project: string) {
   const t = useT()
   const title = projectTitle(useProjectSummary(project), project)
-  const view = useQuery(projectQuery(project))
-  const query = useQuery(configMapsQuery(project))
-  const server = view.data?.pageServer ?? undefined
-  const found = query.data?.items.find((c) => c.origin.name === server?.pages)
+  const view = usePageServer(project)
+  const server = view.data ?? undefined
+  const query = useConfigMap(project, server?.pages ?? undefined)
+  const found = query.data
   return {
     ready: view.isSuccess && query.isSuccess,
     server: server?.service,

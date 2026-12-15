@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query"
+import { useVariableSources } from "@/api/tab-data"
 import { Link } from "@tanstack/react-router"
 import { lazy, Suspense, useState } from "react"
 import DotsThreeIcon from "~icons/ph/dots-three"
@@ -8,7 +8,6 @@ import StackIcon from "~icons/ph/stack"
 import TrashIcon from "~icons/ph/trash"
 
 import type { Schemas } from "@/api/client"
-import { projectQuery } from "@/api/queries"
 import { GatedMenuItem, GateTip } from "@/components/gate"
 import { usePlanner } from "@/components/plan/planner"
 import { Button } from "@zeabur-oss/design-system/components/button"
@@ -18,7 +17,7 @@ import { useT } from "@/i18n"
 import { databaseLink } from "@/lib/place"
 import type { Database } from "@/model/databases"
 import type { Gate } from "@/components/gate"
-import { variableSourcesOf, type Service } from "@/model/service"
+import { type Service } from "@/model/service"
 
 const UseShared = lazy(() => import("@/routes/service/use-shared"))
 
@@ -169,7 +168,7 @@ export function UseSharedEntry({
 }) {
   const t = useT()
   const [open, setOpen] = useState(false)
-  const sources = variableSourcesOf(useQuery(projectQuery(project)).data?.resources ?? [])
+  const sources = useVariableSources(project)
   if (editing || managed || sources.length === 0) return null
   return (
     <div>

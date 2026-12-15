@@ -1,9 +1,8 @@
-import { useQuery } from "@tanstack/react-query"
+import { useTasks } from "@/api/tab-data"
 import { Link } from "@tanstack/react-router"
 import { useState } from "react"
 import PlusIcon from "~icons/ph/plus"
 
-import { projectQuery } from "@/api/queries"
 import type { Schemas } from "@/api/client"
 import { rules } from "@/api/rules"
 import { FormField, TrimmedInput } from "@/components/form-field"
@@ -36,9 +35,7 @@ export function TasksSection({ project, service }: { project: string; service: S
   const t = useT()
   const gate = useGate(project, "changeServices")
   const [adding, setAdding] = useState(false)
-  const tasks = (useQuery(projectQuery(project)).data?.services ?? []).filter(
-    (s) => s.kind === "CronJob" && s.schedule?.taskOf === service.name,
-  )
+  const tasks = useTasks(project, service)
   return (
     <section aria-labelledby="tasks-title" className="flex flex-col gap-3">
       <SectionHeader id="tasks-title" title={t("part.tasks")} description={t("tasks.hint")} />

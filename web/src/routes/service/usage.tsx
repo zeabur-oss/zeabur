@@ -1,8 +1,9 @@
+import { useServiceUsage } from "@/api/tab-data"
 import { useQuery } from "@tanstack/react-query"
 import { getRouteApi, Link } from "@tanstack/react-router"
 import { lazy, Suspense, type ReactNode } from "react"
 
-import { historyQuery, usageQuery } from "@/api/queries"
+import { historyQuery } from "@/api/queries"
 import { Hint, Panel, Segmented } from "@/components/bits"
 import { OpenComponentButton } from "@/components/component-installs"
 import { Refused } from "@/components/refused"
@@ -57,7 +58,7 @@ const VIA_HINTS = {
 
 export function UsagePanel({ project, service }: { project: string; service: Service }) {
   const t = useT()
-  const usage = useQuery(usageQuery(project))
+  const usage = useServiceUsage(project, service)
   const state = usage.data?.state
   const { requests, limits } = templateAmounts(service)
   const available = state === "available"
@@ -207,7 +208,7 @@ export function UsageGlance({
   action: ReactNode
 }) {
   const t = useT()
-  const usage = useQuery(usageQuery(project))
+  const usage = useServiceUsage(project, service)
   const pending = usage.isPending && service.pods.some((pod) => pod.ready)
   if (!pending && usage.data?.state !== "available") return null
   const { requests, limits } = templateAmounts(service)

@@ -1,8 +1,7 @@
-import { useQuery } from "@tanstack/react-query"
+import { useImageSecrets } from "@/api/tab-data"
 import { useState, type ReactNode } from "react"
 
 import * as zeabur from "@/api/zeabur"
-import { creatableQuery } from "@/api/queries"
 import { FormField } from "@/components/form-field"
 import { Problem } from "@/components/problem"
 import { GateNote, useGate } from "@/components/gate"
@@ -11,7 +10,7 @@ import { useT } from "@/i18n"
 import { cn } from "@/lib/utils"
 import { sourceContainer, type Build } from "@/model/builds"
 import { buildOptionsOf, pathProblem, type BuildOptions } from "@/model/git-service"
-import { imageOptions, parseEnv, rightsOf } from "@/model/image-service"
+import { parseEnv } from "@/model/image-service"
 import type { Gate } from "@/components/gate"
 import type { Service } from "@/model/service"
 import { BuildSource } from "@/routes/service/build-source"
@@ -33,7 +32,7 @@ export function BuildSection({
 }) {
   const t = useT()
   const gate = useGate(project, "build")
-  const secrets = imageOptions(rightsOf(useQuery(creatableQuery(project)).data)).secrets
+  const secrets = useImageSecrets(project)
   // `setBuild` writes the Build named after the service; a service built by another Build, by
   // several, or only for its init containers keeps its sources.
   const own = builds.find((b) => b.name === service.name)

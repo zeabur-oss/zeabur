@@ -4,7 +4,8 @@
     "@shadcn/lint",
     "@zeabur-oss/design-system/lint",
     "./lint/no-unsound-cast.js",
-    "./lint/ui-style.js"
+    "./lint/ui-style.js",
+    "./lint/tab-scope.js"
   ],
   "settings": {
     "shadcn": {
@@ -69,6 +70,10 @@
     ]
   },
   "overrides": [
+    {
+      "files": ["src/routes/service/**", "src/routes/store/**"],
+      "rules": { "scope/tab-data": "error" }
+    },
     {
       "files": ["src/api/zeabur.ts"],
       "rules": {

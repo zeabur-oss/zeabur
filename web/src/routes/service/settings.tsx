@@ -1,8 +1,9 @@
+import { useServiceUsage, useRecommendations } from "@/api/tab-data"
 import { useForm, useSelector } from "@tanstack/react-form"
 import { useQuery } from "@tanstack/react-query"
 
 import type { Schemas } from "@/api/client"
-import { nodesQuery, recommendationsQuery, releasesQuery, usageQuery } from "@/api/queries"
+import { nodesQuery, releasesQuery } from "@/api/queries"
 import { Hint } from "@/components/bits"
 import { GateNote, useGate } from "@/components/gate"
 import { usePlanner, type PlanAsk } from "@/components/plan/planner"
@@ -117,7 +118,7 @@ const paths: Record<keyof Amounts, string> = {
 
 /** Each container's usage in its busiest replica, while metrics are available. */
 function useBusiest(project: string, service: Service) {
-  const usage = useQuery(usageQuery(project))
+  const usage = useServiceUsage(project, service)
   return busiest(service, usage.data?.state === "available" ? usage.data : undefined)
 }
 
@@ -164,18 +165,6 @@ function UsageWarnings({
       )}
     </div>
   )
-}
-
-/** What the Vertical Pod Autoscaler's recommender says about one workload, where the cluster has
- * the component. */
-function useRecommendations(project: string, workload: Schemas.WorkloadRef) {
-  const answer = useQuery(recommendationsQuery(project)).data
-  const same = (w: Schemas.WorkloadRef) => w.kind === workload.kind && w.name === workload.name
-  if (!answer || answer.error) return {}
-  return {
-    measured: answer.measured.find((m) => same(m.workload)),
-    unmeasured: answer.unmeasured.find((u) => same(u.workload)),
-  }
 }
 
 /** Under a container's fields: the requests the recommender suggests from measured use, with a

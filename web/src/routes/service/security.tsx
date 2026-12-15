@@ -1,13 +1,11 @@
-import { useQuery } from "@tanstack/react-query"
+import { useHasBuild, usePodSecurity } from "@/api/tab-data"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import { SectionHeader } from "@zeabur-oss/design-system/components/section-header"
 
-import { buildsQuery, namespaceQuery } from "@/api/queries"
 import { GateNote, useGate } from "@/components/gate"
 import { usePlanner } from "@/components/plan/planner"
 import { ProjectRestricted, useAbout } from "@/components/security-profile"
 import { useT } from "@/i18n"
-import { builtContainers } from "@/model/builds"
 import { profileChanges, profiles, type Profile } from "@/model/pod-security"
 import type { Service } from "@/model/service"
 
@@ -17,9 +15,8 @@ export function SecuritySection({ project, service }: { project: string; service
   const t = useT()
   const planner = usePlanner(project)
   const gate = useGate(project, "changeServices")
-  const builds = useQuery(buildsQuery(project)).data?.builds
-  const enforced = useQuery(namespaceQuery(project)).data?.podSecurity ?? undefined
-  const built = builds !== undefined && builtContainers(service, builds).length > 0
+  const built = useHasBuild(project, service)
+  const enforced = usePodSecurity(project)
   const managed = service.provenance.tool
   const workload = { kind: service.kind, name: service.name }
   return (

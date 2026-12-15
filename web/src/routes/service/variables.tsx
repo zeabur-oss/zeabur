@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query"
+import { useConfigValues, useDatabaseChoices, useSecretNames } from "@/api/tab-data"
 import { useNavigate } from "@tanstack/react-router"
 import {
   lazy,
@@ -23,7 +23,6 @@ import TrashIcon from "~icons/ph/trash"
 
 import { toProblem, type Schemas } from "@/api/client"
 import * as zeabur from "@/api/zeabur"
-import { configMapsQuery, databasesQuery, projectQuery } from "@/api/queries"
 import { CopyButton, Hint, ManagedTip, Segmented } from "@/components/bits"
 import { ConnectDrawer, useTargets } from "@/components/connect"
 import { FilterField } from "@/components/filter-field"
@@ -141,8 +140,7 @@ export function VariablesTab({
       <GateTip gate={gates("changeServices")}>{button}</GateTip>
     )
   const workload = { kind: service.kind, name: service.name }
-  const configMapList = useQuery(configMapsQuery(project))
-  const configMaps = new Map((configMapList.data?.items ?? []).map((c) => [c.origin.name, c.data]))
+  const configMaps = useConfigValues(project)
   const named = new Map<string, string[]>()
   for (const edge of edges)
     for (const evidence of edge.evidence)
@@ -151,7 +149,7 @@ export function VariablesTab({
         named.set(key, [...(named.get(key) ?? []), evidence.service])
       }
 
-  const databases = useQuery(databasesQuery(project)).data?.items ?? []
+  const databases = useDatabaseChoices(project)
   const [connecting, setConnecting] = useState(false)
   const targets = useTargets(project)
   const mayConnect =
@@ -195,10 +193,7 @@ export function VariablesTab({
     c.importedEnv.map((i) => ({ container: c.name, imported: i })),
   )
   const envSecrets = envSecretsOf(service)
-  const projectSecrets = (useQuery(projectQuery(project)).data?.resources ?? [])
-    .filter((r) => r.kind === "Secret" && !r.name.startsWith("sh.helm.release."))
-    .map((r) => r.name)
-    .sort()
+  const projectSecrets = useSecretNames(project)
   const multi = containers.length > 1
   const [editing, setEditing] = useState<{ rows: EnvRow[]; text?: string }>()
   const nextId = useRef(0)

@@ -1,14 +1,15 @@
+import { useVariableSources, useConfigMap } from "@/api/tab-data"
 import { useQuery } from "@tanstack/react-query"
 import { useState } from "react"
 
 import type { Schemas } from "@/api/client"
-import { configMapsQuery, objectQuery, projectQuery } from "@/api/queries"
+import { objectQuery } from "@/api/queries"
 import { FormField } from "@/components/form-field"
 import { PlanDrawer, ReviewFooter, ReviewForm } from "@/components/plan/plan-drawer"
 import { usePlanStep } from "@/components/plan/planner"
 import { useT, type Translate } from "@/i18n"
 import { kindName } from "@/i18n/kind-name"
-import { variableSourcesOf, type Service } from "@/model/service"
+import { type Service } from "@/model/service"
 import { ContainerField } from "@/routes/service/container-field"
 import { Input } from "@zeabur-oss/design-system/components/input"
 import { RadioGroup, RadioOption } from "@zeabur-oss/design-system/components/radio"
@@ -21,16 +22,13 @@ type Container = Schemas.Service["containers"][number]
 
 /** The keys of a config file or secret, read only when one key is to be chosen. */
 function useKeys(project: string, kind: Kind, name: string, wanted: boolean): string[] {
-  const configMaps = useQuery({
-    ...configMapsQuery(project),
-    enabled: wanted && kind === "ConfigMap",
-  })
+  const configMaps = useConfigMap(project, name, wanted && kind === "ConfigMap")
   const secret = useQuery({
     ...objectQuery(project, { group: "", version: "v1", resource: "secrets", name }),
     enabled: wanted && kind === "Secret",
   })
   if (kind === "Secret") return Object.keys(secret.data?.secretData ?? {})
-  return Object.keys(configMaps.data?.items.find((c) => c.origin.name === name)?.data ?? {})
+  return Object.keys(configMaps.data?.data ?? {})
 }
 
 function groupProblem(t: Translate, own: Container | undefined, kind: Kind, name: string) {
@@ -88,7 +86,7 @@ export default function UseSharedDrawer({
   const t = useT()
   const step = usePlanStep(project, onClose)
   const workload = { kind: service.kind, name: service.name }
-  const groups = variableSourcesOf(useQuery(projectQuery(project)).data?.resources ?? []).toSorted(
+  const groups = useVariableSources(project).toSorted(
     (a, b) => Number(likely(b, workload)) - Number(likely(a, workload)),
   )
   const containers = service.containers.filter((c) => !c.init)

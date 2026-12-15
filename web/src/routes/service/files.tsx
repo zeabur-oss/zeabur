@@ -1,3 +1,4 @@
+import { useExecRole } from "@/api/tab-data"
 import { useQuery } from "@tanstack/react-query"
 import { lazy, Suspense, useDeferredValue, useState } from "react"
 import CubeIcon from "~icons/ph/cube"
@@ -9,7 +10,7 @@ import WarningFillIcon from "~icons/ph/warning-fill"
 
 import { toProblem, type Problem as ProblemBody, type Schemas } from "@/api/client"
 import { filesQuery, listQuery, previewQuery, type Place } from "@/api/files"
-import { debugQuery, terminalAccessQuery } from "@/api/queries"
+import { debugQuery } from "@/api/queries"
 import { Hint } from "@/components/bits"
 import { PreviewBody, UploadProgress, WriteActions, type Upload } from "@/components/file-manager"
 import { FilterField } from "@/components/filter-field"
@@ -223,13 +224,13 @@ function Stopped({
 function RefusedFiles({ project, problem }: { project: string; problem: ProblemBody }) {
   const t = useT()
   const exec = problem.denied?.resource === "pods/exec"
-  const access = useQuery({ ...terminalAccessQuery(project), enabled: exec })
+  const access = useExecRole(project, exec)
   return (
     <Refused refusal={problem} what={t("files.refusedWhat")}>
       {exec ? (
         <>
           <p className="text-sm text-muted-foreground">{t("files.refusedRbac")}</p>
-          <YamlBlock yaml={access.data?.yaml ?? ""} label={t("files.roleLabel")} />
+          <YamlBlock yaml={access} label={t("files.roleLabel")} />
         </>
       ) : null}
     </Refused>

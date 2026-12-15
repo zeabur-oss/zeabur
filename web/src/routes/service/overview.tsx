@@ -1,3 +1,4 @@
+import { useServiceBuilds, useOwnerChain, useServiceAlerts } from "@/api/tab-data"
 import { useQuery, type UseQueryResult } from "@tanstack/react-query"
 import { useState, type ReactNode } from "react"
 import { Link } from "@tanstack/react-router"
@@ -10,7 +11,7 @@ import CubeIcon from "~icons/ph/cube"
 import GitBranchIcon from "~icons/ph/git-branch"
 import WarningCircleFillIcon from "~icons/ph/warning-circle-fill"
 
-import { projectAlertsQuery, projectQuery, rolloutQuery, traceQuery } from "@/api/queries"
+import { rolloutQuery, traceQuery } from "@/api/queries"
 import { AlertList, RecentNote } from "@/components/alerts"
 import { CopyButton, More } from "@/components/bits"
 import { Diagnoses } from "@/components/diagnoses"
@@ -43,8 +44,8 @@ import { usePlanner } from "@/components/plan/planner"
 import { serviceLink } from "@/lib/place"
 import { cn } from "@/lib/utils"
 import type { Schemas } from "@/api/client"
-import { alertsFor, folded } from "@/model/alerts"
-import { ownerChain, ownerName, type Owner } from "@/model/owners"
+import { folded } from "@/model/alerts"
+import { ownerName, type Owner } from "@/model/owners"
 import { objectKey, parseObjectKey } from "@/lib/objects"
 import { kindName } from "@/i18n/kind-name"
 import { failureText, runsOf, type Build, type BuildRun } from "@/model/builds"
@@ -63,7 +64,7 @@ import {
 } from "@/model/service"
 import type { ServicePlace } from "@/routes/search"
 import { UploadProgress } from "@/components/upload-folder"
-import { UploadAction, useServiceBuilds } from "@/routes/service/builds"
+import { UploadAction } from "@/routes/service/builds"
 import { TaskRunsCard } from "@/routes/service/task-runs"
 import { UsageGlance } from "@/routes/service/usage"
 
@@ -165,8 +166,7 @@ const ALERTS_SHOWN = 3
 /** What Falco saw in this service's containers; the project page lists them all. */
 function AlertsCard({ project, service }: { project: string; service: Service }) {
   const t = useT()
-  const data = useQuery(projectAlertsQuery(project)).data
-  const alerts = data && !data.error ? alertsFor(data.items, service) : []
+  const alerts = useServiceAlerts(project, service)
   if (alerts.length === 0) return null
   return (
     <Container
@@ -473,8 +473,7 @@ function UncheckedNote({ onTab }: { onTab: OnTab }) {
 /** What the service runs, which tool manages it and where its documentation is. */
 function Facts({ project, service }: { project: string; service: Service }) {
   const t = useT()
-  const owners = useQuery({ ...projectQuery(project), select: (d) => d.owners ?? [] }).data ?? []
-  const chain = ownerChain(service, owners)
+  const chain = useOwnerChain(project, service)
   return (
     <SummaryCardFacts>
       {chain.length > 0 ? (

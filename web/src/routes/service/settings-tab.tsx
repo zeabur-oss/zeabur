@@ -1,17 +1,14 @@
 import { useLocation } from "@tanstack/react-router"
 import { lazy, Suspense, useEffect, type ReactNode } from "react"
 
-import { useQuery } from "@tanstack/react-query"
-
 import type { Schemas } from "@/api/client"
-import { buildsQuery } from "@/api/queries"
+import { useBuildSettings } from "@/api/tab-data"
 import { Part as PartOf, PartNav } from "@/components/part-nav"
 import { LoadingRows } from "@/components/page"
 import { cn } from "@/lib/utils"
 import { useDraft } from "@/components/plan/draft"
 import { refusedAmong, RefusedKinds } from "@/components/refused"
 import { useT } from "@/i18n"
-import { buildsOf } from "@/model/builds"
 import { isTask, type Network, type Service } from "@/model/service"
 import { refusedPlaces } from "@/routes/project/data"
 import type { ServiceMode, SettingsPart } from "@/routes/search"
@@ -75,8 +72,7 @@ export function SettingsTab({
   const t = useT()
   const draft = useDraft()
   const hash = useLocation({ select: (l) => l.hash })
-  const data = useQuery(buildsQuery(project)).data
-  const builds = buildsOf(service, data?.builds)
+  const builds = useBuildSettings(project, service)
   const parts = partsOf(service, builds.length > 0)
 
   useEffect(() => {

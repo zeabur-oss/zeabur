@@ -1,3 +1,4 @@
+import { useServiceBuilds } from "@/api/tab-data"
 import { useMutation, useQuery } from "@tanstack/react-query"
 import { Link, useParams } from "@tanstack/react-router"
 import { useState } from "react"
@@ -12,7 +13,7 @@ import UploadSimpleIcon from "~icons/ph/upload-simple"
 import { toProblem } from "@/api/client"
 import { cn } from "@/lib/utils"
 import * as zeabur from "@/api/zeabur"
-import { buildsQuery, capabilitiesQuery, logsQuery } from "@/api/queries"
+import { capabilitiesQuery, logsQuery } from "@/api/queries"
 import { useGitRepository } from "@/components/add/git-repository"
 import { RunPhases } from "@/components/build-phases"
 import { Ago, CopyButton, Segmented } from "@/components/bits"
@@ -52,7 +53,6 @@ import { formatAgo } from "@/lib/format"
 import {
   branchOf,
   buildProblem,
-  builtContainers,
   durationOf,
   foreignPolicy,
   takesNewBuilds,
@@ -72,15 +72,6 @@ import { missingKeel } from "@/model/git-service"
 import { imageTag, isTask, type Service } from "@/model/service"
 
 /** The service's builds, when a Zeabur Builder `Build` makes one of its images. */
-export function useServiceBuilds(project: string, service: Service) {
-  const builds = useQuery({
-    ...buildsQuery(project),
-    refetchInterval: (query) => (query.state.data?.building ? 5_000 : 30_000),
-  })
-  const built = builds.data ? builtContainers(service, builds.data.builds) : []
-  return { builds, built }
-}
-
 export function BuildsTab({ project, service }: { project: string; service: Service }) {
   const t = useT()
   const { builds, built } = useServiceBuilds(project, service)

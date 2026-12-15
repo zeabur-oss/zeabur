@@ -1,3 +1,4 @@
+import { useServicePorts, useCreateServiceRight, useGatewayChoices } from "@/api/tab-data"
 import { useForm } from "@tanstack/react-form"
 import { useQuery } from "@tanstack/react-query"
 import { Fragment, lazy, Suspense, useState, type ReactElement, type ReactNode } from "react"
@@ -20,14 +21,7 @@ import PlusIcon from "~icons/ph/plus"
 import SlidersHorizontalIcon from "~icons/ph/sliders-horizontal"
 import TrashIcon from "~icons/ph/trash"
 
-import {
-  buildsQuery,
-  clusterIssuersQuery,
-  clusterQuery,
-  creatableQuery,
-  projectGatewaysQuery,
-  traceQuery,
-} from "@/api/queries"
+import { clusterIssuersQuery, clusterQuery, traceQuery } from "@/api/queries"
 import * as zeabur from "@/api/zeabur"
 import { DnsHint, DomainSetup, DomainState } from "@/components/domain-setup"
 import { GateTip, useGate, gateOf } from "@/components/gate"
@@ -80,8 +74,8 @@ import {
   type PublicRoute,
   type Service,
 } from "@/model/service"
-import { exposureOf, imagePorts, isPort, likelyPort } from "@/model/private-address"
-import { generatedHost, rightsOf } from "@/model/image-service"
+import { exposureOf, isPort, likelyPort } from "@/model/private-address"
+import { generatedHost } from "@/model/image-service"
 import { refusedPlaces } from "@/routes/project/data"
 import { hasNodePort } from "@/model/port-addresses"
 import { ServiceAddresses } from "@/routes/service/service-addresses"
@@ -673,8 +667,7 @@ function ImagePortOffer({
   onPick: (port: number) => void
 }) {
   const t = useT()
-  const builds = useQuery(buildsQuery(project)).data?.builds
-  const ports = imagePorts(service, builds ?? [])
+  const ports = useServicePorts(project, service)
   if (ports.length === 0) return null
   return (
     <div className="mt-3 flex w-full flex-wrap items-center gap-x-3 gap-y-1.5">
@@ -710,8 +703,8 @@ function PrivateAddressFields({
   const planner = usePlanner(project, () => {
     if (offerDomain && domain) onDomain()
   })
-  const creatable = useQuery(creatableQuery(project)).data
-  const gate = gateOf("createServices", rightsOf(creatable)("", "services"), "project")
+  const right = useCreateServiceRight(project)
+  const gate = gateOf("createServices", right, "project")
   const number = Number(port)
   const valid = port.trim() !== "" && isPort(number)
   const [failure, setFailure] = useState<unknown>(undefined)
@@ -1048,9 +1041,7 @@ function HostForm({
   const drafting = useDraft() !== null
   const [issuer, setIssuer] = useState("")
   const [gateway, setGateway] = useState("")
-  const gateways =
-    useQuery({ ...projectGatewaysQuery(choices ?? ""), enabled: choices !== undefined }).data
-      ?.gateways ?? []
+  const gateways = useGatewayChoices(choices)
   const form = useForm({
     defaultValues: { host: value },
     onSubmit: ({ value: { host } }) => {

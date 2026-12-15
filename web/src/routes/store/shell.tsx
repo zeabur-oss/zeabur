@@ -1,5 +1,5 @@
+import { useReadErrors } from "@/api/tab-data"
 // The page of something an operator runs, a database or object storage, with a service's tabs.
-import { useQuery } from "@tanstack/react-query"
 import { useNavigate } from "@tanstack/react-router"
 import type { ReactNode } from "react"
 import { toast } from "sonner"
@@ -8,7 +8,6 @@ import DotsThreeIcon from "~icons/ph/dots-three"
 import TrashIcon from "~icons/ph/trash"
 
 import { useLogsReadable } from "@/api/logs-access"
-import { projectQuery } from "@/api/queries"
 import { GatedMenuItem, useGates } from "@/components/gate"
 import { usePlanner } from "@/components/plan/planner"
 
@@ -153,7 +152,7 @@ export function useStorePage<Tab extends DatabaseTab | ObjectStorageTab>(
     tab: asked !== undefined && shown.includes(asked) ? asked : ("overview" as Tab),
     shown,
     gates: useGates(project),
-    unreadable: useQuery(projectQuery(project)).data?.errors ?? [],
+    unreadable: useReadErrors(project),
     deleter: usePlanner(
       project,
       () =>
