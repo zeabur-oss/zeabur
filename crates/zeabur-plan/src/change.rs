@@ -1612,11 +1612,6 @@ pub struct PlannedObject {
     #[serde(skip)]
     #[cfg_attr(feature = "openapi", schema(ignore))]
     pub raw_before: Option<RawObject>,
-    /// The object as it will be, unredacted: for re-projection only, never sent; `Null` when the
-    /// write deletes it.
-    #[serde(skip)]
-    #[cfg_attr(feature = "openapi", schema(ignore))]
-    pub raw_after: RawObject,
     /// The Secret values the apply fills in; the write holds a stand-in for each.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub fills: Vec<Fill>,
@@ -1670,12 +1665,12 @@ impl PlannedObject {
     pub fn answered(
         &mut self,
         read: Option<&RawObject>,
-        answer: RawObject,
+        answer: &RawObject,
         unserved: &[String],
     ) -> Result<(), crate::PlanError> {
         let owners = crate::fields::taken(
             &managed_fields(read)?,
-            &managed_fields(Some(&answer))?,
+            &managed_fields(Some(answer))?,
             unserved,
         )?;
         for owner in &owners {
@@ -1701,7 +1696,7 @@ impl PlannedObject {
         }
         self.owners = owners;
         let before = read.map(crate::plan::shown);
-        let after = crate::plan::shown(&answer);
+        let after = crate::plan::shown(answer);
         let mut compared = after.clone();
         if self.target.kind == "Secret"
             && let Some(data) = compared.get_mut("data").and_then(Value::as_object_mut)
@@ -1718,7 +1713,6 @@ impl PlannedObject {
         self.after_yaml = crate::plan::yaml(Some(&after));
         self.before = before;
         self.after = Some(after);
-        self.raw_after = answer;
         Ok(())
     }
 }

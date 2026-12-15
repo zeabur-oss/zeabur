@@ -63,7 +63,7 @@ mod tests {
             .map(|o| o.target.kind.as_str())
             .collect();
         assert_eq!(kinds, ["Deployment"]);
-        let after = &moved.objects[0].raw_after;
+        let after = moved.objects[0].after.as_ref().unwrap();
         let container = &after["spec"]["template"]["spec"]["containers"][0];
         assert_eq!(container["env"], json!([{"name": "PORT", "value": "3000"}]));
         assert_eq!(container["ports"], json!([{"containerPort": 3000}]));
@@ -76,7 +76,8 @@ mod tests {
         web["spec"]["template"]["spec"]["containers"][0]["readinessProbe"] =
             json!({"httpGet": {"path": "/", "port": "http"}});
         let moved = planned(web).unwrap();
-        let container = &moved.objects[0].raw_after["spec"]["template"]["spec"]["containers"][0];
+        let container =
+            &moved.objects[0].after.as_ref().unwrap()["spec"]["template"]["spec"]["containers"][0];
         assert_eq!(container["readinessProbe"]["httpGet"]["port"], 3000);
         assert_eq!(container["ports"], ports);
     }
@@ -120,7 +121,8 @@ mod tests {
             changes: vec![move_port()],
         };
         let moved = plan(Input::new(&snapshot, "2026-11-06T00:00:00Z"), &request).unwrap();
-        let container = &moved.objects[0].raw_after["spec"]["template"]["spec"]["containers"][0];
+        let container =
+            &moved.objects[0].after.as_ref().unwrap()["spec"]["template"]["spec"]["containers"][0];
         assert_eq!(
             container["ports"],
             json!([{"containerPort": 3000}, {"containerPort": 8080, "protocol": "UDP"}])
@@ -130,7 +132,7 @@ mod tests {
             .iter()
             .find(|o| o.target.kind == "Service")
             .unwrap();
-        let targets: Vec<&Value> = service.raw_after["spec"]["ports"]
+        let targets: Vec<&Value> = service.after.as_ref().unwrap()["spec"]["ports"]
             .as_array()
             .unwrap()
             .iter()

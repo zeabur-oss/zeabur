@@ -214,7 +214,19 @@ mod tests {
     fn after(snapshot: &Snapshot, plan: &Plan) -> Snapshot {
         let mut next = snapshot.clone();
         for object in &plan.objects {
-            let raw = object.raw_after.clone();
+            let raw = match &object.write {
+                zeabur_plan::Write::Create { body } => body.clone(),
+                zeabur_plan::Write::Patch { operations } => {
+                    zeabur_plan::json::apply_patch(object.raw_before.as_ref().unwrap(), operations)
+                        .unwrap()
+                }
+                zeabur_plan::Write::MergePatch { .. }
+                | zeabur_plan::Write::Apply { .. }
+                | zeabur_plan::Write::Delete { .. }
+                | zeabur_plan::Write::EphemeralContainers { .. } => {
+                    panic!("expected create or patch")
+                }
+            };
             match object.target.kind.as_str() {
                 "Deployment" => {
                     next.deployments.retain(|d| {
@@ -441,7 +453,8 @@ mod tests {
         assert_eq!(literal_env(&projected, "web"), literal_env(&before, "web"));
         assert_eq!(projected.connections, before.connections);
         assert_eq!(
-            plan.objects[0].raw_after["spec"]["template"]["metadata"]["annotations"]["kubectl.kubernetes.io/restartedAt"],
+            plan.objects[0].after.as_ref().unwrap()["spec"]["template"]["metadata"]["annotations"]
+                ["kubectl.kubernetes.io/restartedAt"],
             json!("2026-10-15T00:00:00Z")
         );
     }

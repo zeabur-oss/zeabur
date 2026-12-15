@@ -614,7 +614,7 @@ mod tests {
                 let written = apply_patch(stored, operations).map_err(|e| TestCaseError::fail(e.to_string()))?;
                 // kube-apiserver folds a Secret's `stringData` into `data`; its dry run shows the result.
                 if !object.after_from_dry_run {
-                    prop_assert_eq!(&written, &object.raw_after, "{}", object.target.kind);
+                    prop_assert_eq!(Some(zeabur_graph::manifest::clean(&written)), object.after.clone(), "{}", object.target.kind);
                 }
             }
         }

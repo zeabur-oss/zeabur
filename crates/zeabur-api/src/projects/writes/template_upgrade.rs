@@ -223,14 +223,13 @@ async fn plan_object(
         owners: Vec::new(),
         resource_version,
         write: Write::Apply {
-            body: body.clone(),
+            body,
             field_manager: FieldManager::Catalog,
             take,
         },
         change: None,
         warnings: Vec::new(),
         raw_before: None,
-        raw_after: body,
         fills,
         after_from_dry_run: found.is_some(),
         conflicts,
@@ -272,14 +271,13 @@ fn generated_write(
         owners: Vec::new(),
         resource_version,
         write: if exists {
-            Write::MergePatch { body: body.clone() }
+            Write::MergePatch { body }
         } else {
-            Write::Create { body: body.clone() }
+            Write::Create { body }
         },
         change: None,
         warnings: Vec::new(),
         raw_before: None,
-        raw_after: body,
         fills,
         after_from_dry_run: exists,
         conflicts: Vec::new(),

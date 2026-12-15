@@ -439,7 +439,6 @@ pub fn debug_container_with(
             change: None,
             warnings: Vec::new(),
             raw_before: None,
-            raw_after: after,
             fills: Vec::new(),
             after_from_dry_run: false,
             conflicts: Vec::new(),
@@ -777,11 +776,10 @@ pub fn tools_pod_with(request: &ToolsPod<'_>, conventions: &Conventions) -> Plan
             changes: diff(None, &body),
             owners: Vec::new(),
             resource_version: None,
-            write: Write::Create { body: body.clone() },
+            write: Write::Create { body },
             change: None,
             warnings: Vec::new(),
             raw_before: None,
-            raw_after: body,
             fills: Vec::new(),
             after_from_dry_run: false,
             conflicts: Vec::new(),
@@ -857,7 +855,7 @@ mod tests {
 
     /// The debug container `plan` adds: the last one of the pod it leaves.
     fn added(plan: &Plan) -> EphemeralContainer {
-        let after: Pod = serde_json::from_value(plan.objects[0].raw_after.clone()).unwrap();
+        let after: Pod = serde_json::from_value(plan.objects[0].after.clone().unwrap()).unwrap();
         after
             .spec
             .unwrap()

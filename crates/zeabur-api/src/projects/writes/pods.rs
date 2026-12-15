@@ -116,13 +116,13 @@ fn added<'p>(request: &PlanRequest, plan: &'p Plan) -> Result<Vec<Added<'p>>, Ap
     let mut added = Vec::new();
     for (index, object) in plan.objects.iter().enumerate() {
         let kind = object.target.kind.as_str();
-        if object.target.api_version != "apps/v1"
-            || matches!(object.write, Write::Delete { .. })
-            || object.raw_after.is_null()
-        {
+        if object.target.api_version != "apps/v1" || matches!(object.write, Write::Delete { .. }) {
             continue;
         }
-        let Some(after) = Workload::read(kind, &object.raw_after).transpose()? else {
+        let Some(value) = &object.after else {
+            continue;
+        };
+        let Some(after) = Workload::read(kind, value).transpose()? else {
             continue;
         };
         let before = match &object.before {
@@ -501,7 +501,7 @@ mod tests {
     #[test]
     fn a_planned_workload_that_is_not_its_kind_is_a_fault() {
         let mut plan = plan(&[planned("Deployment", "web")]);
-        plan.objects[0].raw_after = json!({"spec": {"replicas": "three"}});
+        plan.objects[0].after = Some(json!({"spec": {"replicas": "three"}}));
         let request: PlanRequest = serde_json::from_value(json!({"changes": []})).unwrap();
         let Err(ApiError(problem)) = added(&request, &plan) else {
             panic!("a Deployment with text replicas parsed");

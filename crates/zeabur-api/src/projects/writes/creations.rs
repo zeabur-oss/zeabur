@@ -106,12 +106,17 @@ pub(super) fn already_exist(objects: &str, project: &str) -> Problem {
 /// or Flux, as the `managedFields` of the answer show, is refused. Discovery is read once, when an
 /// entry of `managedFields` is gone from an answer: an entry of a version no longer served is
 /// dropped, not taken.
+#[expect(
+    clippy::disallowed_types,
+    reason = "sparse ownership claims on arbitrary catalog objects"
+)]
 pub(super) async fn dry_run(
     cluster: &dyn Cluster,
     project: &str,
     plan: &mut Plan,
+    ownership: &mut BTreeMap<String, Value>,
 ) -> Result<(), ApiError> {
-    let values = secret_values(plan);
+    let mut values = secret_values(plan);
     let mut served: Option<Vec<ServedResource>> = None;
     for i in 0..plan.objects.len() {
         let Some(object) = plan.objects.get(i) else {
@@ -129,6 +134,13 @@ pub(super) async fn dry_run(
         match cluster.write(&write).await {
             Ok(written) => {
                 if let Some(object) = plan.objects.get_mut(i) {
+                    if is_secret(&object.target)
+                        && let Some(answer) = &written.object
+                    {
+                        body_values(answer, &mut values);
+                        values.retain(|v| !v.is_empty());
+                        values.sort_by_key(|v| std::cmp::Reverse(v.len()));
+                    }
                     object.warnings = written.warnings;
                     for warning in &mut object.warnings {
                         scrub_text(warning, &values);
@@ -150,8 +162,23 @@ pub(super) async fn dry_run(
                             not_served(served, &object.target.plural, gone)
                         };
                         object
-                            .answered(read.as_ref(), answer, &unserved)
+                            .answered(read.as_ref(), &answer, &unserved)
                             .map_err(super::plan_problem)?;
+                        // Only the dry-run answer carries managedFields. Expand the sparse
+                        // claim here so the plan need not retain an unredacted response.
+                        if !ownership.is_empty()
+                            && let Write::Create { body }
+                            | Write::Apply {
+                                body,
+                                field_manager: zeabur_plan::FieldManager::Catalog,
+                                ..
+                            } = &object.write
+                            && let Some(fields) =
+                                ownership.get_mut(&super::templates::object_key(body))
+                        {
+                            super::templates::complete_atomic_maps(fields, body, &answer)
+                                .map_err(|e| super::plan_problem(e.into()))?;
+                        }
                     }
                 }
             }
@@ -310,12 +337,14 @@ fn is_secret(target: &zeabur_plan::Target) -> bool {
 }
 
 /// The values the Secrets of `plan` hold once written, as written and in or out of base64, the
-/// longest first: those of the object as planned and those of the write, which holds the values
+/// longest first: those of the object as read and those of the write, which holds the values
 /// the apply fills in.
 fn secret_values(plan: &Plan) -> Vec<String> {
     let mut values: Vec<String> = Vec::new();
     for object in plan.objects.iter().filter(|o| is_secret(&o.target)) {
-        body_values(&object.raw_after, &mut values);
+        if let Some(before) = &object.raw_before {
+            body_values(before, &mut values);
+        }
         written_values(&object.write, &mut values);
     }
     values.retain(|v| !v.is_empty());
@@ -511,7 +540,7 @@ mod tests {
             })
         };
         let created = json!({"stringData": {"TOKEN": "hunter22"}, "data": {"B": "c2VjcmV0LWI="}});
-        let mut plan: Plan = serde_json::from_value(json!({
+        let plan: Plan = serde_json::from_value(json!({
             "objects": [
                 secret("env", json!({"type": "create", "body": created})),
                 secret("db", json!({"type": "mergePatch",
@@ -520,8 +549,6 @@ mod tests {
             "impact": [], "warnings": []
         }))
         .unwrap();
-        plan.objects[0].raw_after = created;
-        plan.objects[1].raw_after = json!({"data": {"password": "aHVudGVyMw=="}});
         let problem = Problem::new(
             Kind::PolicyDenied,
             "TOKEN is hunter22 (aHVudGVyMjI=); B is secret-b; password is aHVudGVyMw==",
@@ -536,7 +563,7 @@ mod tests {
     /// kube-apiserver refuses a `stringData` value that is not a string, and may quote it.
     #[test]
     fn a_secret_value_that_is_not_a_string_is_hidden_too() {
-        let mut plan: Plan = serde_json::from_value(json!({
+        let plan: Plan = serde_json::from_value(json!({
             "objects": [{
                 "target": {"apiVersion": "v1", "kind": "Secret", "plural": "secrets",
                            "name": "env"},
@@ -549,7 +576,6 @@ mod tests {
             "impact": [], "warnings": []
         }))
         .unwrap();
-        plan.objects[0].raw_after = json!({"stringData": {"PIN": 982_451_653}});
         let problem = Problem::new(
             Kind::Invalid,
             "stringData.PIN: 982451653 is not a string; data.CODE: secret-c",
@@ -564,7 +590,7 @@ mod tests {
     /// A value the apply filled in is in the write only; the plan's object holds the stand-in.
     #[test]
     fn a_problem_never_quotes_a_value_filled_in_at_apply() {
-        let mut plan: Plan = serde_json::from_value(json!({
+        let plan: Plan = serde_json::from_value(json!({
             "objects": [{
                 "target": {"apiVersion": "v1", "kind": "Secret", "plural": "secrets",
                            "name": "site-git"},
@@ -575,8 +601,6 @@ mod tests {
             "impact": [], "warnings": []
         }))
         .unwrap();
-        plan.objects[0].raw_after =
-            json!({"stringData": {"ssh-privatekey": zeabur_plan::FILLED_AT_APPLY}});
         let problem = Problem::new(Kind::Invalid, "ssh-privatekey: PRIVATE-KEY-1 is invalid");
         let problem = without_secret_values(problem, &plan);
         assert_eq!(problem.detail, "ssh-privatekey: (hidden) is invalid");

@@ -953,7 +953,7 @@ mod tests {
         plan.objects
             .iter()
             .find(|o| o.target.kind == kind && o.target.name == name)
-            .map(|o| &o.raw_after)
+            .and_then(|o| o.after.as_ref())
     }
 
     fn write<'a>(plan: &'a Plan, kind: &str, name: &str) -> Option<&'a Write> {

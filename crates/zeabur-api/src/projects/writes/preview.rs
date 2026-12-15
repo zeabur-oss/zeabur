@@ -205,14 +205,6 @@ fn workload_of(object: &PlannedObject) -> Option<WorkloadRef> {
     clippy::disallowed_types,
     reason = "a plan write carries the raw object of any kind"
 )]
-fn after_of(object: &PlannedObject) -> Option<&Value> {
-    (!object.raw_after.is_null()).then_some(&object.raw_after)
-}
-
-#[expect(
-    clippy::disallowed_types,
-    reason = "a plan write carries the raw object of any kind"
-)]
 fn replicas(object: Option<&Value>) -> Result<Option<i32>, ReadError> {
     object.map_or(Ok(None), |object| read_at(object, "/spec/replicas"))
 }
@@ -308,7 +300,7 @@ fn rollouts(plan: &Plan) -> Result<Vec<Rollout>, ReadError> {
             continue;
         };
         let before = object.before.as_ref();
-        let after = after_of(object);
+        let after = object.after.as_ref();
         let mut rollout = Rollout {
             workload: workload.clone(),
             actions: Vec::new(),
@@ -384,7 +376,7 @@ fn databases(
         };
         if matches!(object.write, Write::Delete { .. }) {
             deletes.push(object.target.name.clone());
-        } else if let (None, Some(after)) = (&object.before, after_of(object)) {
+        } else if let (None, Some(after)) = (&object.before, object.after.as_ref()) {
             let after = DynamicObject {
                 types: Some(kube::api::TypeMeta {
                     api_version: object.target.api_version.clone(),
@@ -428,7 +420,7 @@ fn serving(objects: &NamespaceObjects) -> BTreeSet<String> {
 fn domains(plan: &Plan, serving: &BTreeSet<String>) -> Result<Vec<String>, ReadError> {
     let mut out = BTreeSet::new();
     for object in plan.objects.iter().filter(|o| o.before.is_none()) {
-        let Some(after) = after_of(object) else {
+        let Some(after) = object.after.as_ref() else {
             continue;
         };
         let hosts: Vec<String> = match object.target.kind.as_str() {
@@ -505,8 +497,8 @@ fn data_loss(plan: &Plan, rollouts: &[Rollout]) -> Result<Vec<DataLoss>, ReadErr
                 read_at(before, "/spec/persistentVolumeClaimRetentionPolicy")?.unwrap_or_default();
             let policy = |when: &Option<String>| when.as_deref() == Some("Delete");
             let deleted = matches!(object.write, Write::Delete { .. });
-            let scaled_down =
-                replicas(Some(before))? > replicas(after_of(object))? && after_of(object).is_some();
+            let scaled_down = replicas(Some(before))? > replicas(object.after.as_ref())?
+                && object.after.is_some();
             if (deleted && policy(&retention.when_deleted))
                 || (scaled_down && policy(&retention.when_scaled))
             {
@@ -633,7 +625,7 @@ mod tests {
                 name: name.to_owned(),
             },
             before: (!creates).then(|| body.clone()),
-            after: (!deletes).then(|| body.clone()),
+            after: (!deletes).then_some(body),
             before_yaml: None,
             after_yaml: None,
             changes: Vec::new(),
@@ -643,7 +635,6 @@ mod tests {
             change: None,
             warnings: Vec::new(),
             raw_before: None,
-            raw_after: if deletes { Value::Null } else { body },
             fills: Vec::new(),
             after_from_dry_run: false,
             conflicts: Vec::new(),
@@ -776,7 +767,7 @@ mod tests {
     #[test]
     fn a_database_that_does_not_read_as_its_definition_is_an_error() {
         let mut broken = object("moco.cybozu.com/v1beta2", "MySQLCluster", "db", create());
-        broken.raw_after = json!({ "spec": "two" });
+        broken.after = Some(json!({ "spec": "two" }));
         let error = databases(&plan_of(vec![broken])).unwrap_err();
         assert_eq!(
             (error.kind.as_str(), error.name.as_str()),
