@@ -66,6 +66,7 @@ use serde_json::{Value, json};
 use zeabur_model::kernel::digest::{hex, sha256};
 use zeabur_model::kernel::names::FIELD_MANAGER;
 
+#[cfg(test)]
 use crate::json::value_of;
 pub use crate::terminal::person_key;
 
@@ -196,13 +197,9 @@ fn watch_command(pod: &str, proc: &str, interval: u32) -> Vec<String> {
 
 /// The node shell pod `request` describes, as it is created.
 #[must_use]
-#[expect(
-    clippy::disallowed_types,
-    reason = "write bodies and JSON Patch operations are raw JSON"
-)]
-pub fn pod_body(request: &NodeShell<'_>) -> Value {
+pub fn pod_body(request: &NodeShell<'_>) -> Pod {
     let pod = pod_name(request);
-    value_of(&Pod {
+    Pod {
         metadata: ObjectMeta {
             name: Some(pod.clone()),
             namespace: Some(NAMESPACE.to_owned()),
@@ -261,17 +258,13 @@ pub fn pod_body(request: &NodeShell<'_>) -> Value {
             ..PodSpec::default()
         }),
         ..Pod::default()
-    })
+    }
 }
 
 /// The namespace node shells go in, as it is created.
 #[must_use]
-#[expect(
-    clippy::disallowed_types,
-    reason = "write bodies and JSON Patch operations are raw JSON"
-)]
-pub fn namespace_body() -> Value {
-    value_of(&Namespace {
+pub fn namespace_body() -> Namespace {
+    Namespace {
         metadata: ObjectMeta {
             name: Some(NAMESPACE.to_owned()),
             labels: Some(BTreeMap::from([
@@ -284,7 +277,7 @@ pub fn namespace_body() -> Value {
             ..ObjectMeta::default()
         },
         ..Namespace::default()
-    })
+    }
 }
 
 /// The JSON Patch that lets privileged pods into `namespace`, and the namespace as it will be;
@@ -294,7 +287,7 @@ pub fn namespace_body() -> Value {
     clippy::disallowed_types,
     reason = "write bodies and JSON Patch operations are raw JSON"
 )]
-pub fn namespace_patch(namespace: &Namespace) -> Option<(Vec<Value>, Value)> {
+pub fn namespace_patch(namespace: &Namespace) -> Option<(Vec<Value>, Namespace)> {
     let labels = namespace.metadata.labels.as_ref();
     if labels.and_then(|l| l.get(ENFORCE)).map(String::as_str) == Some(PRIVILEGED) {
         return None;
@@ -316,19 +309,15 @@ pub fn namespace_patch(namespace: &Namespace) -> Option<(Vec<Value>, Value)> {
         .labels
         .get_or_insert_default()
         .insert(ENFORCE.to_owned(), PRIVILEGED.to_owned());
-    Some((operations, value_of(&after)))
+    Some((operations, after))
 }
 
 /// The Event that records `request`'s shell on its node, opened `at` (RFC 3339). An `at` that is
 /// not a time leaves `eventTime` out, which kube-apiserver refuses.
 #[must_use]
-#[expect(
-    clippy::disallowed_types,
-    reason = "write bodies and JSON Patch operations are raw JSON"
-)]
-pub fn event_body(request: &NodeShell<'_>, at: &str) -> Value {
+pub fn event_body(request: &NodeShell<'_>, at: &str) -> Event {
     let pod = pod_name(request);
-    value_of(&Event {
+    Event {
         metadata: ObjectMeta {
             name: Some(pod.clone()),
             namespace: Some(EVENT_NAMESPACE.to_owned()),
@@ -360,7 +349,7 @@ pub fn event_body(request: &NodeShell<'_>, at: &str) -> Value {
             request.person
         )),
         ..Event::default()
-    })
+    }
 }
 
 /// Whether `pod` is a node shell pod of Zeabur's.
@@ -547,39 +536,57 @@ mod tests {
     #[test]
     fn the_pod_is_pinned_to_the_node_privileged_in_the_hosts_namespaces_and_stops_in_an_hour() {
         let body = pod_body(&request("vps-1"));
-        let spec = &body["spec"];
-        assert_eq!(spec["nodeName"], "vps-1");
-        assert_eq!(spec["hostPID"], true);
-        assert_eq!(spec["hostNetwork"], true);
-        assert_eq!(spec["hostIPC"], true);
-        assert_eq!(spec["activeDeadlineSeconds"], 1800);
-        assert_eq!(spec["restartPolicy"], "Never");
-        assert_eq!(spec["tolerations"], json!([{"operator": "Exists"}]));
-        assert_eq!(spec["automountServiceAccountToken"], false);
-        let container = &spec["containers"][0];
-        assert_eq!(container["name"], CONTAINER);
-        assert_eq!(container["securityContext"]["privileged"], true);
-        assert_eq!(container["image"], "busybox:1.37.0");
+        let spec = body.spec.unwrap();
+        assert_eq!(spec.node_name.as_deref(), Some("vps-1"));
+        assert_eq!(spec.host_pid, Some(true));
+        assert_eq!(spec.host_network, Some(true));
+        assert_eq!(spec.host_ipc, Some(true));
+        assert_eq!(spec.active_deadline_seconds, Some(1800));
+        assert_eq!(spec.restart_policy.as_deref(), Some("Never"));
+        assert_eq!(
+            spec.tolerations,
+            Some(vec![Toleration {
+                operator: Some("Exists".to_owned()),
+                ..Toleration::default()
+            }])
+        );
+        assert_eq!(spec.automount_service_account_token, Some(false));
+        let container = &spec.containers[0];
+        assert_eq!(container.name, CONTAINER);
+        assert_eq!(
+            container.security_context.as_ref().unwrap().privileged,
+            Some(true)
+        );
+        assert_eq!(container.image.as_deref(), Some("busybox:1.37.0"));
         let name = pod_name(&request("vps-1"));
         assert_eq!(
-            container["command"],
-            json!(["sh", "-c", WATCH, "node-shell", name, "120", "/proc", "2"])
+            container.command.as_deref().unwrap(),
+            [
+                "sh",
+                "-c",
+                WATCH,
+                "node-shell",
+                name.as_str(),
+                "120",
+                "/proc",
+                "2"
+            ]
         );
-        assert_eq!(body["metadata"]["namespace"], NAMESPACE);
+        assert_eq!(body.metadata.namespace.as_deref(), Some(NAMESPACE));
     }
 
     #[test]
     fn the_pod_is_labelled_with_its_node_and_who_opened_it() {
         let body = pod_body(&request("vps-1"));
-        let labels = &body["metadata"]["labels"];
+        let labels = body.metadata.labels.as_ref().unwrap();
         assert_eq!(labels[LABEL], "true");
         assert_eq!(labels[NODE_LABEL], "vps-1");
         assert_eq!(labels[PERSON_LABEL], person_key("zeabur:alice@example.com"));
         assert_eq!(
-            body["metadata"]["annotations"][PERSON_ANNOTATION],
+            body.metadata.annotations.as_ref().unwrap()[PERSON_ANNOTATION],
             "zeabur:alice@example.com"
         );
-        let name = body["metadata"]["name"].as_str().unwrap();
+        let name = body.metadata.name.as_deref().unwrap();
         assert!(name.starts_with("zeabur-node-shell-vps-1-"), "{name}");
         assert_eq!(name.len(), "zeabur-node-shell-vps-1-".len() + 6);
     }
@@ -589,9 +596,9 @@ mod tests {
         let node: &'static str =
             Box::leak(format!("{}.example.com", "n".repeat(240)).into_boxed_str());
         let body = pod_body(&request(node));
-        let name = body["metadata"]["name"].as_str().unwrap();
+        let name = body.metadata.name.as_deref().unwrap();
         assert!(name.len() <= 253, "{}", name.len());
-        let label = body["metadata"]["labels"][NODE_LABEL].as_str().unwrap();
+        let label = body.metadata.labels.as_ref().unwrap()[NODE_LABEL].as_str();
         assert_eq!(label.len(), 16);
     }
 
@@ -606,10 +613,12 @@ mod tests {
     #[test]
     fn the_namespace_lets_privileged_pods_in() {
         let body = namespace_body();
-        assert_eq!(body["metadata"]["name"], NAMESPACE);
-        assert_eq!(body["metadata"]["labels"][ENFORCE], "privileged");
-        let created: Namespace = serde_json::from_value(body).unwrap();
-        assert!(namespace_patch(&created).is_none());
+        assert_eq!(body.metadata.name.as_deref(), Some(NAMESPACE));
+        assert_eq!(
+            body.metadata.labels.as_ref().unwrap()[ENFORCE],
+            "privileged"
+        );
+        assert!(namespace_patch(&body).is_none());
 
         let restricted: Namespace = serde_json::from_value(json!({"metadata": {
             "name": NAMESPACE, "resourceVersion": "4",
@@ -620,31 +629,44 @@ mod tests {
             operations[0],
             json!({"op": "test", "path": "/metadata/resourceVersion", "value": "4"})
         );
-        assert_eq!(after["metadata"]["labels"][ENFORCE], "privileged");
-        assert_eq!(after["metadata"]["labels"]["keep"], "me");
+        assert_eq!(
+            after.metadata.labels.as_ref().unwrap()[ENFORCE],
+            "privileged"
+        );
+        assert_eq!(after.metadata.labels.as_ref().unwrap()["keep"], "me");
 
         let bare: Namespace =
             serde_json::from_value(json!({"metadata": {"name": NAMESPACE}})).unwrap();
         let (operations, after) = namespace_patch(&bare).unwrap();
         assert_eq!(operations[0]["path"], "/metadata/labels");
-        assert_eq!(after["metadata"]["labels"][ENFORCE], "privileged");
+        assert_eq!(
+            after.metadata.labels.as_ref().unwrap()[ENFORCE],
+            "privileged"
+        );
     }
 
     #[test]
     fn the_event_names_the_node_who_opened_the_shell_and_when() {
         let event = event_body(&request("vps-1"), "2026-10-23T05:00:07Z");
-        assert_eq!(event["regarding"]["kind"], "Node");
-        assert_eq!(event["regarding"]["name"], "vps-1");
-        assert_eq!(event["regarding"]["uid"], "node-uid-1");
-        assert_eq!(event["eventTime"], "2026-10-23T05:00:07.000000Z");
-        assert_eq!(event["reason"], EVENT_REASON);
+        let node = event.regarding.unwrap();
+        assert_eq!(node.kind.as_deref(), Some("Node"));
+        assert_eq!(node.name.as_deref(), Some("vps-1"));
+        assert_eq!(node.uid.as_deref(), Some("node-uid-1"));
+        assert_eq!(
+            event.event_time.unwrap().0,
+            "2026-10-23T05:00:07Z".parse::<Timestamp>().unwrap()
+        );
+        assert_eq!(event.reason.as_deref(), Some(EVENT_REASON));
         assert!(
-            event["note"]
-                .as_str()
+            event
+                .note
                 .unwrap()
                 .starts_with("zeabur:alice@example.com opened a root shell")
         );
-        assert_eq!(event["related"]["name"], pod_name(&request("vps-1")));
+        assert_eq!(
+            event.related.unwrap().name,
+            Some(pod_name(&request("vps-1")))
+        );
     }
 
     #[test]
@@ -794,7 +816,7 @@ mod tests {
     }
 
     fn shell_pod() -> Pod {
-        serde_json::from_value(pod_body(&request("vps-1"))).unwrap()
+        pod_body(&request("vps-1"))
     }
 
     #[test]
