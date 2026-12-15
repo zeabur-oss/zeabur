@@ -1149,7 +1149,7 @@ mod tests {
         };
         zeabur_catalog_format::values::merge(&mut helm.values, chosen);
         let release = Release::new(&release).unwrap();
-        assert!(!Rendered::to_set(&release).is_empty());
+        assert_ne!(Rendered::to_set(&release), Vec::<String>::new());
     }
 
     /// The `HelmChart` and Namespace objects of the k3s form are the ones Zeabur's installer
