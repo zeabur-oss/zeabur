@@ -2,6 +2,98 @@
 
 All notable changes to Zeabur. Versions follow [Semantic Versioning](https://semver.org/); before 1.0.0, a minor or patch release may break the API. Each section comes from the change files in `.changeset/` (CONTRIBUTING.md, "Releases").
 
+## 0.3.12 (2026-12-15)
+
+### Features
+
+#### Update MySQL and MariaDB from database settings
+
+**New → Database** uses the MySQL and MariaDB templates from the catalog. New MariaDB databases use the catalog version. The current catalog offers 12.3 and no longer offers 11.8 for new databases.
+
+When the catalog has a newer patch for your database's version line, choose **Update to** in **Settings** to review the image change. Your database keeps its current image until you apply the plan. A single member stops serving requests while it restarts.
+
+#### New Dragonfly databases follow the operator's image
+
+**New → Database** creates Dragonfly from the catalog template. When you upgrade Dragonfly Operator, the plan lists the databases that move to a new image. A database with one member stops serving requests briefly during the restart. Databases with an explicit image keep it.
+
+#### Warn when project network policies have no effect
+
+The cluster page and `zeaburctl doctor` warn about project isolation on KubeSolo and on clusters whose administrators mark NetworkPolicy enforcement as disabled. The cluster gaps API returns the new fix kind `manual` when a cluster administrator must act.
+
+#### Deploy another copy of a template in the same project
+
+Choose **Deploy another copy** to install a named template again in the same project.
+
+#### Edit a template before deployment
+
+Choose **Settings** next to a service to adjust its storage, compute or scheduling before deployment. Expand **All objects** to edit YAML. The form keeps your edits when you change other inputs and flags conflicts before review. You can also inspect the edits as JSON Patch and export a Kustomize project for local review.
+
+New deployments can save settings and YAML edits in the project. Upgrades reapply those edits. Review a previous version to restore its settings as a new deployment without rolling back volume data or generated passwords.
+
+#### Keep a template's API key as a secret in the project
+
+A template field that takes a secret, such as the provider API key of Hermes Agent, LobeChat, LibreChat and OpenClaw, the storage keys of Dify or the SMTP login of Ghost, now lists the project's secrets that hold the keys the template reads. Choose one, or choose **New secret**, keep the offered name and paste each value into a password field. A new deployment creates the secret in the same plan. The secret carries the template's labels. Its values stay out of the review and deployment inputs. An upgrade starts with the secret the deployment uses. If you choose a new secret during an upgrade, review and create it separately first. It stays in the project if you cancel the upgrade.
+
+### Fixes
+
+#### Build step titles stay visible beside long image references
+
+Long image references leave the build step title and duration visible. Hover over a shortened reference to read it in full.
+
+#### A failed cluster change lists the namespaces it created
+
+If saving the first S3 destination fails after Zeabur creates its namespace, the error lists that namespace alongside any other objects already written.
+
+#### Compose import lists every form of privileged and cap_add
+
+A Compose import now lists `privileged` when it is a string such as `"true"`, `yes` or a variable
+that becomes one, as Docker Compose reads it. A `privileged`, `network_mode`, `pid`, `cap_add` or
+`devices` value that Zeabur cannot read is listed as left out, instead of being skipped without a
+word.
+
+#### Configure dashboard sessions
+
+The dashboard keeps its 1-hour idle and 12-hour overall defaults. Set `global.session.idle` and `global.session.absolute` to change them. The bundled Identity chart uses the same limits. Set `sessionPersistent` to keep cookies across browser restarts only on trusted devices. This affects every user, including administrators.
+
+#### Component exports use the catalog namespace selectors
+
+Remove the unused `--zeabur-namespace` flag from `zeaburctl components export`. Scripts that pass it now fail. Remove the flag and its argument to keep exporting the same objects.
+
+#### Reinstalling the GitHub App no longer duplicates repositories in the picker
+
+The picker uses the most recently refreshed grant for each repository. Cluster administrators can review and revoke grants for installations GitHub no longer lists under Cluster → GitHub App.
+
+#### Field ownership that does not read is reported
+
+A `managedFields` entry with a field key that does not parse used to count as owning nothing. Now a plan that depends on it is refused and names the problem, and the timeline lists the error.
+
+#### Jump to sections in project settings
+
+The sidebar lists the settings available for the project and highlights the section in view. The terminal and account controls stay at the bottom.
+
+#### Release signatures go to Rekor v2
+
+The signatures of Zeabur's release files, images and chart are now recorded in Sigstore's Rekor v2 log, with a timestamp from Sigstore's timestamp authority. To verify them, use cosign 3.0.5 or later. The verification commands do not change, and earlier releases still verify.
+
+#### Domain checks recognize a matching CNAME when addresses rotate
+
+A domain that follows the configured CNAME to a working address no longer shows “Points elsewhere” just because a separate lookup of the target returned another IP.
+
+#### Secret values that are not strings stay hidden
+
+An error about a Secret write no longer quotes a `data` or `stringData` value that is a number,
+a boolean, a list or a map. Before, only string values were hidden.
+
+#### The service overview shares simultaneous project reads
+
+When you open a service, its project, rollout and route trace can use one fresh project snapshot. Each request still uses your cluster connection. Route checks run independently of rollout progress.
+
+#### Fields that do not read are reported
+
+A plan, its preview, a project's gaps and an object's page now name a field that does not read
+as its kind. Before, Zeabur read such a field as absent: a plan could skip a mount, a claim or a
+route, and an object page showed no readiness.
+
 ## 0.3.11 (2026-12-11)
 
 ### Fixes
