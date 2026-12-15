@@ -163,6 +163,16 @@ pub(crate) async fn write(
 fn scrub_secret_warnings(body: &[u8], warnings: &mut [String]) {
     use base64::Engine as _;
     use base64::engine::general_purpose::STANDARD;
+    // A webhook may interpolate a JSON string into the warning header.
+    fn add_text(values: &mut Vec<String>, text: String) {
+        if let Ok(quoted) = serde_json::to_string(&text)
+            && let Some(escaped) = quoted.strip_prefix('"').and_then(|s| s.strip_suffix('"'))
+            && escaped != text
+        {
+            values.push(escaped.to_owned());
+        }
+        values.push(text);
+    }
     if warnings.is_empty() {
         return;
     }
@@ -178,7 +188,7 @@ fn scrub_secret_warnings(body: &[u8], warnings: &mut [String]) {
     {
         values.push(STANDARD.encode(&bytes.0));
         if let Ok(text) = String::from_utf8(bytes.0) {
-            values.push(text);
+            add_text(&mut values, text);
         }
     }
     for text in secret
@@ -187,7 +197,7 @@ fn scrub_secret_warnings(body: &[u8], warnings: &mut [String]) {
         .flat_map(std::collections::BTreeMap::into_values)
     {
         values.push(STANDARD.encode(&text));
-        values.push(text);
+        add_text(&mut values, text);
     }
     values.retain(|s| !s.is_empty());
     values.sort_by_key(|s| std::cmp::Reverse(s.len()));
@@ -296,6 +306,14 @@ mod tests {
             warnings,
             ["injected (hidden) ((hidden))", "unrelated warning"]
         );
+    }
+
+    #[test]
+    fn secret_warnings_hide_json_escaped_admission_values() {
+        let mut warnings = [r#"quoted "hunter\"4" and "first\nsecond""#.to_owned()];
+        let body = br#"{"apiVersion":"v1","kind":"Secret","metadata":{},"data":{"quoted":"aHVudGVyIjQ="},"stringData":{"lines":"first\nsecond"}}"#;
+        scrub_secret_warnings(body, &mut warnings);
+        assert_eq!(warnings, [r#"quoted "(hidden)" and "(hidden)""#]);
     }
 
     fn target(api_version: &str, plural: &str) -> ObjectTarget {
