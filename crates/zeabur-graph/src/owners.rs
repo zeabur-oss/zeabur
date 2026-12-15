@@ -367,7 +367,7 @@ mod tests {
         let [service] = project.services.as_slice() else {
             panic!("one service");
         };
-        assert!(crate::OwnerGraph::is_owned_job(&service.workload));
+        assert!(OwnerGraph::is_owned_job(&service.workload));
         assert_eq!(service.workload.owner_references[0].kind, "Backup");
     }
 
