@@ -228,8 +228,8 @@ mod tests {
         let mut values = catalog.values.clone();
         zeabur_catalog_format::values::merge(&mut values, moved.clone());
         assert_eq!(
-            crate::settings::problems(&catalog.settings, &values),
-            Vec::<String>::new()
+            zeabur_catalog_engine::settings::problems(&catalog.settings, &values),
+            Vec::new()
         );
         assert_eq!(item["provider"], "aws");
     }
