@@ -16,20 +16,6 @@ pub use crate::kernel::names::LABEL_TASK_OF;
 /// The field manager (`fieldManager`) Zeabur's writes are recorded under in `managedFields`.
 pub use crate::kernel::names::{CATALOG_FIELD_MANAGER, FIELD_MANAGER};
 
-/// The object's controller: the owner reference with `controller: true`, of which there is at
-/// most one [k8s-owners]. Other owners only keep the object from garbage collection.
-///
-/// [k8s-owners]: https://kubernetes.io/docs/concepts/overview/working-with-objects/owners-dependents/
-#[must_use]
-pub fn controller_of(
-    meta: &k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta,
-) -> Option<&k8s_openapi::apimachinery::pkg::apis::meta::v1::OwnerReference> {
-    meta.owner_references
-        .iter()
-        .flatten()
-        .find(|owner| owner.controller == Some(true))
-}
-
 /// The API group of an `apiVersion`: what precedes the `/`, or empty for the core group.
 #[must_use]
 pub fn api_group(api_version: &str) -> &str {

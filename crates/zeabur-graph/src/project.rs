@@ -76,17 +76,13 @@ pub fn project_with(snapshot: &Snapshot, conventions: &Conventions) -> Project {
         .filter(|o| owned(attribution.of::<KubeService>(name_of(&o.metadata))))
         .map(endpoint);
     let mut maintained: BTreeMap<&str, Vec<String>> = BTreeMap::new();
-    for (owner, hosts) in snapshot
-        .ingresses
-        .iter()
-        .filter_map(error_pages::maintenance_of)
-    {
+    for (owner, hosts) in snapshot.ingresses.iter().filter_map(crate::maintenance_of) {
         maintained.entry(owner).or_default().extend(hosts);
     }
     let routes = snapshot
         .ingresses
         .iter()
-        .filter(|o| error_pages::maintenance_of(o).is_none())
+        .filter(|o| crate::maintenance_of(o).is_none())
         .filter(|o| owned(attribution.of::<Ingress>(name_of(&o.metadata))))
         .map(|o| {
             let hosts = maintained.remove(name_of(&o.metadata));

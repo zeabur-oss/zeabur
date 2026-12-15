@@ -6,10 +6,10 @@
 use axum::extract::State;
 use serde::Serialize;
 use utoipa::ToSchema;
+use zeabur_graph::controller_of;
 use zeabur_kube::k8s_openapi::api::batch::v1::Job;
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
-use zeabur_model::adapters::controller_of;
 use zeabur_model::{Health, WorkloadKind};
 
 use crate::error::{ApiError, Problems};

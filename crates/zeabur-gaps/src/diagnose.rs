@@ -313,12 +313,8 @@ impl<'a> Namespace<'a> {
 
     /// The Job that owns pod `name`: a Job's run, or a CronJob's.
     fn job_of(&self, name: &str) -> Option<&'a Job> {
-        let owner = self
-            .pod(name)?
-            .metadata
-            .owner_references
+        let owner = zeabur_graph::OwnerGraph::references(&self.pod(name)?.metadata)
             .iter()
-            .flatten()
             .find(|o| o.kind == "Job")?;
         self.jobs.get(owner.name.as_str()).copied()
     }

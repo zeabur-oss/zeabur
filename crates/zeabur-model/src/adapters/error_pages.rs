@@ -6,7 +6,6 @@
 //! [`MAINTENANCE_PORT`], and its ConfigMap holds the pages by file name, such as `502.html`.
 
 use k8s_openapi::api::core::v1::Service;
-use k8s_openapi::api::networking::v1::Ingress;
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 
 /// The label, set to `"true"`, on the Service and the ConfigMap of the page server.
@@ -56,38 +55,5 @@ pub fn page_server(service: &Service) -> Option<PageServer> {
         name: service.metadata.name.clone()?,
         pages: port(PAGES_PORT)?,
         maintenance: port(MAINTENANCE_PORT)?,
-    })
-}
-
-/// The Ingress that shows the maintenance page for some hostnames of another Ingress: the name of
-/// that Ingress and the hostnames. `None` for any other Ingress.
-///
-/// Such an Ingress has an owner reference to the other Ingress, and every path sends to the Service
-/// port named [`MAINTENANCE_PORT`].
-#[must_use]
-pub fn maintenance_of(ingress: &Ingress) -> Option<(&str, Vec<String>)> {
-    let owner = ingress
-        .metadata
-        .owner_references
-        .iter()
-        .flatten()
-        .find(|o| o.kind == "Ingress" && o.api_version == "networking.k8s.io/v1")?;
-    let rules = ingress.spec.as_ref()?.rules.as_deref()?;
-    let paths: Vec<_> = rules
-        .iter()
-        .flat_map(|r| r.http.iter().flat_map(|h| &h.paths))
-        .collect();
-    let shows_page = !paths.is_empty()
-        && paths.iter().all(|p| {
-            p.backend
-                .service
-                .as_ref()
-                .and_then(|s| s.port.as_ref())
-                .and_then(|port| port.name.as_deref())
-                == Some(MAINTENANCE_PORT)
-        });
-    shows_page.then(|| {
-        let hosts = rules.iter().filter_map(|r| r.host.clone()).collect();
-        (owner.name.as_str(), hosts)
     })
 }

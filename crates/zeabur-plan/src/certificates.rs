@@ -655,10 +655,8 @@ impl Planner<'_> {
         for f in self.input.reads.objects {
             if f.resource == resource
                 && f.name == secret
-                && meta_of(&f.object)?
-                    .owner_references
+                && zeabur_graph::OwnerGraph::references(&meta_of(&f.object)?)
                     .iter()
-                    .flatten()
                     .any(|o| o.kind == "Ingress" && o.name == ingress)
             {
                 issued = Some(f);

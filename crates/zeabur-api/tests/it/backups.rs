@@ -850,7 +850,7 @@ mod tests {
         let rules = &modifier.data.as_ref().unwrap()["cronjobs.yaml"];
         assert!(rules.contains("groupResource: cronjobs.batch"), "{rules}");
         assert!(rules.contains("- shop\n"), "{rules}");
-        let owner = &modifier.metadata.owner_references.as_ref().unwrap()[0];
+        let owner = &zeabur_graph::OwnerGraph::references(&modifier.metadata)[0];
         assert_eq!(
             (owner.kind.as_str(), owner.name.as_str(), Some(&owner.uid)),
             (

@@ -65,9 +65,7 @@ fn kind_of(object: &Value) -> &str {
 }
 
 fn owned(meta: &ObjectMeta) -> bool {
-    meta.owner_references
-        .as_ref()
-        .is_some_and(|owners| !owners.is_empty())
+    !zeabur_graph::OwnerGraph::references(meta).is_empty()
 }
 
 /// Whether `value` holds the string `name` anywhere: a reference to a Secret sits at a

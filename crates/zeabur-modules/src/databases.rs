@@ -729,10 +729,7 @@ pub(crate) fn job_runs(
 ) -> Vec<Run> {
     jobs.iter()
         .filter(|job| {
-            job.metadata.owner_references.as_ref().is_some_and(|refs| {
-                refs.iter()
-                    .any(|r| r.controller == Some(true) && owners.contains(&r.name))
-            })
+            zeabur_graph::controller_of(&job.metadata).is_some_and(|r| owners.contains(&r.name))
         })
         .map(|job| {
             let status = job.status.as_ref();

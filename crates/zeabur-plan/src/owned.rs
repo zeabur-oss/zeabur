@@ -32,10 +32,10 @@ use k8s_openapi::api::core::v1::Service as KubeService;
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_builder_api::labels::GIT_CREDENTIALS;
 use zeabur_graph::{
-    Snapshot, ingress_backends, is_machinery_secret, pod_uses, relations, workloads,
+    Snapshot, controller_of, ingress_backends, is_machinery_secret, pod_uses, relations, workloads,
 };
+use zeabur_model::adapters::label;
 use zeabur_model::adapters::provenance::{Tool, detect_tool};
-use zeabur_model::adapters::{controller_of, label};
 use zeabur_model::http_route::HttpRoute;
 use zeabur_model::{HttpRouteExt, Relation, RelationKind, WorkloadKind, WorkloadRef};
 
@@ -262,7 +262,7 @@ pub fn owned(
         if !(found.by_this || through_route) {
             return false;
         }
-        let owners = meta.owner_references.as_deref().unwrap_or_default();
+        let owners = zeabur_graph::OwnerGraph::references(meta);
         // What an ownerReference ties to the workload, the garbage collector deletes with it.
         if found.owned && !owners.is_empty() || owners.iter().any(|o| Some(&o.uid) == uid.as_ref())
         {
@@ -360,10 +360,8 @@ pub fn owned(
         if !backends.iter().any(|b| selecting.contains(b)) {
             continue;
         }
-        if meta
-            .owner_references
+        if zeabur_graph::OwnerGraph::references(meta)
             .iter()
-            .flatten()
             .any(|o| Some(&o.uid) == uid.as_ref())
         {
             continue;
@@ -391,7 +389,7 @@ pub fn owned(
         } else if let Some(tool) = detect_tool(meta) {
             out.stays.push(at.managed(tool));
         } else if let Some(owner) =
-            controller_of(meta).or_else(|| meta.owner_references.iter().flatten().next())
+            controller_of(meta).or_else(|| zeabur_graph::OwnerGraph::references(meta).first())
         {
             out.stays.push(at.controlled(&owner.kind, &owner.name));
         } else if !backends.iter().all(|b| services.contains(b)) {

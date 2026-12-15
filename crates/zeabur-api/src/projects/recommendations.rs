@@ -210,13 +210,7 @@ fn listed(
     };
     Ok(metas
         .into_iter()
-        .filter(|meta| {
-            !meta
-                .owner_references
-                .iter()
-                .flatten()
-                .any(|owner| owner.controller == Some(true))
-        })
+        .filter(|meta| zeabur_graph::controller_of(meta).is_none())
         .filter_map(|meta| {
             Some(WorkloadRef {
                 kind,

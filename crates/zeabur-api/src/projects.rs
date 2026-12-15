@@ -238,7 +238,7 @@ async fn health_of(cluster: Arc<dyn Cluster>, project: String, now: Timestamp) -
     let services = projection
         .services
         .iter()
-        .filter(|s| !s.workload.is_owned_job());
+        .filter(|s| !zeabur_graph::OwnerGraph::is_owned_job(&s.workload));
     let counts = ProjectHealth::count(
         services
             .clone()
@@ -254,18 +254,13 @@ fn part_of_database(
     service: &zeabur_model::Service,
     databases: &[zeabur_modules::databases::Database],
 ) -> bool {
-    service
-        .workload
-        .owner_references
-        .iter()
-        .filter(|r| r.controller == Some(true))
-        .any(|r| {
-            databases.iter().any(|d| {
-                d.kind == r.kind
-                    && d.name == r.name
-                    && d.api_group == zeabur_model::adapters::api_group(&r.api_version)
-            })
+    zeabur_graph::OwnerGraph::workload_controller(&service.workload).is_some_and(|r| {
+        databases.iter().any(|d| {
+            d.kind == r.kind
+                && d.name == r.name
+                && d.api_group == zeabur_model::adapters::api_group(&r.api_version)
         })
+    })
 }
 
 /// A service as the project list shows it.
@@ -434,7 +429,7 @@ pub(crate) async fn read(
         projection
             .services
             .iter()
-            .filter(|s| !s.workload.is_owned_job())
+            .filter(|s| !zeabur_graph::OwnerGraph::is_owned_job(&s.workload))
             .map(|s| s.status.health),
     );
     let extensions = ProjectExtensions {

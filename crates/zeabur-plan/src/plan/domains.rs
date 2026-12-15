@@ -3,7 +3,7 @@ use std::collections::BTreeSet;
 use k8s_openapi::api::networking::v1::{Ingress, IngressTLS};
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use serde_json::{Value, json};
-use zeabur_model::adapters::error_pages::maintenance_of;
+use zeabur_graph::maintenance_of;
 use zeabur_model::{HttpRouteExt, ParentKey, WorkloadRef, http_route as httproutes};
 
 use super::{ErrorKind, PlanError, Planner, error, route_json, to_json};

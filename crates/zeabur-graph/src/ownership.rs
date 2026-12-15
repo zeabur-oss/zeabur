@@ -17,11 +17,56 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use k8s_openapi::api::apps::v1::StatefulSet;
 use k8s_openapi::api::core::v1::PersistentVolumeClaim;
+use k8s_openapi::api::networking::v1::Ingress;
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::{ObjectMeta, OwnerReference};
 use k8s_openapi::{Metadata, Resource};
 use serde::Serialize;
+use zeabur_model::adapters::api_group;
+use zeabur_model::adapters::error_pages::MAINTENANCE_PORT;
 use zeabur_model::adapters::operators::{Engine, database_engine};
-use zeabur_model::adapters::{api_group, controller_of};
+use zeabur_model::{WorkloadKind, WorkloadSummary};
+/// The Ingress that shows the maintenance page for some hostnames of another Ingress: the name of
+/// that Ingress and the hostnames. `None` for any other Ingress.
+///
+/// Such an Ingress has an owner reference to the other Ingress, and every path sends to the Service
+/// port named [`MAINTENANCE_PORT`].
+#[must_use]
+pub fn maintenance_of(ingress: &Ingress) -> Option<(&str, Vec<String>)> {
+    let owner = ingress
+        .metadata
+        .owner_references
+        .iter()
+        .flatten()
+        .find(|o| o.kind == "Ingress" && o.api_version == "networking.k8s.io/v1")?;
+    let rules = ingress.spec.as_ref()?.rules.as_deref()?;
+    let paths: Vec<_> = rules
+        .iter()
+        .flat_map(|r| r.http.iter().flat_map(|h| &h.paths))
+        .collect();
+    let shows_page = !paths.is_empty()
+        && paths.iter().all(|p| {
+            p.backend
+                .service
+                .as_ref()
+                .and_then(|s| s.port.as_ref())
+                .and_then(|port| port.name.as_deref())
+                == Some(MAINTENANCE_PORT)
+        });
+    shows_page.then(|| {
+        let hosts = rules.iter().filter_map(|r| r.host.clone()).collect();
+        (owner.name.as_str(), hosts)
+    })
+}
+/// The object's controller: the owner reference with `controller: true`, of which there is at
+/// most one [k8s-owners]. Other owners only keep the object from garbage collection.
+///
+/// [k8s-owners]: https://kubernetes.io/docs/concepts/overview/working-with-objects/owners-dependents/
+#[must_use]
+pub fn controller_of(meta: &ObjectMeta) -> Option<&OwnerReference> {
+    OwnerGraph::references(meta)
+        .iter()
+        .find(|owner| owner.controller == Some(true))
+}
 
 use crate::Snapshot;
 use crate::attribution::created_by_claim_template;
@@ -104,6 +149,27 @@ pub struct OwnerGraph {
 }
 
 impl OwnerGraph {
+    /// All references, including non-controller owners used for garbage collection.
+    #[must_use]
+    pub fn references(meta: &ObjectMeta) -> &[OwnerReference] {
+        meta.owner_references.as_deref().unwrap_or_default()
+    }
+
+    /// The controller retained on a projected workload.
+    #[must_use]
+    pub fn workload_controller(workload: &WorkloadSummary) -> Option<&OwnerReference> {
+        workload
+            .owner_references
+            .iter()
+            .find(|r| r.controller == Some(true))
+    }
+
+    /// A controlled Job is a run, not an independent service.
+    #[must_use]
+    pub fn is_owned_job(workload: &WorkloadSummary) -> bool {
+        workload.kind == WorkloadKind::Job && Self::workload_controller(workload).is_some()
+    }
+
     /// The graph of the snapshot's objects.
     #[must_use]
     pub fn new(snapshot: &Snapshot) -> Self {

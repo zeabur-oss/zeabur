@@ -39,6 +39,15 @@ rule catalog-embed 'crates/**/*.rs' 'include_(str|bytes)!\(concat!\(env!\("(OUT_
 rule catalog-release 'crates/** flake.nix' 'ZEABUR_CATALOG_(RELEASE|COMMIT)' \
   'ZEABUR_CATALOG_RELEASE = "${inputs.catalog.packages.${system}.release}";' "$embedded"
 
+# Demo data assigns this field. Reject reads, including equality checks and split lines.
+owners='\.\s*owner_references\b(?!\s*=(?!=))'
+if ! rg -U -P -q "$owners" <<< 'meta.owner_references == expected' ||
+  rg -U -P -q "$owners" <<< 'pod.metadata.owner_references = Some(owners)' ||
+  rg -U -P -n "$owners" -g '*.rs' -g '!crates/zeabur-{graph,kube}/**' crates; then
+  echo '^ owner-references: use zeabur_graph::OwnerGraph or controller_of' >&2
+  failures=$((failures + 1))
+fi
+
 if ((failures > 0)); then
   exit 1
 fi
