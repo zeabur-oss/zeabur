@@ -456,8 +456,6 @@ pub struct AppliedObject {
     pub api_version: String,
     /// Its kind.
     pub kind: String,
-    /// The plural resource name in its path.
-    pub plural: String,
     /// Its name.
     pub name: String,
     /// Its `resourceVersion` after the write.

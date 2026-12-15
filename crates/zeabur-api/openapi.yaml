@@ -6753,7 +6753,6 @@ components:
       required:
       - apiVersion
       - kind
-      - plural
       - name
       properties:
         apiVersion:
@@ -6771,9 +6770,6 @@ components:
         name:
           type: string
           description: Its name.
-        plural:
-          type: string
-          description: The plural resource name in its path.
         resourceVersion:
           type:
           - string
