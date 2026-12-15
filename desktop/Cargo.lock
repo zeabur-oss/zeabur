@@ -6879,6 +6879,7 @@ dependencies = [
 name = "zeabur-kube"
 version = "0.3.11"
 dependencies = [
+ "base64 0.23.1",
  "futures-util",
  "http",
  "hyper",

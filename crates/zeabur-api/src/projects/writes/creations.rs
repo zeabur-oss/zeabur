@@ -116,7 +116,7 @@ pub(super) async fn dry_run(
     plan: &mut Plan,
     ownership: &mut BTreeMap<String, Value>,
 ) -> Result<(), ApiError> {
-    let mut values = secret_values(plan);
+    let values = secret_values(plan);
     let mut served: Option<Vec<ServedResource>> = None;
     for i in 0..plan.objects.len() {
         let Some(object) = plan.objects.get(i) else {
@@ -134,13 +134,6 @@ pub(super) async fn dry_run(
         match cluster.write(&write).await {
             Ok(written) => {
                 if let Some(object) = plan.objects.get_mut(i) {
-                    if is_secret(&object.target)
-                        && let Some(answer) = &written.object
-                    {
-                        body_values(answer, &mut values);
-                        values.retain(|v| !v.is_empty());
-                        values.sort_by_key(|v| std::cmp::Reverse(v.len()));
-                    }
                     object.warnings = written.warnings;
                     for warning in &mut object.warnings {
                         scrub_text(warning, &values);
@@ -540,7 +533,7 @@ mod tests {
             })
         };
         let created = json!({"stringData": {"TOKEN": "hunter22"}, "data": {"B": "c2VjcmV0LWI="}});
-        let plan: Plan = serde_json::from_value(json!({
+        let mut plan: Plan = serde_json::from_value(json!({
             "objects": [
                 secret("env", json!({"type": "create", "body": created})),
                 secret("db", json!({"type": "mergePatch",
@@ -549,14 +542,20 @@ mod tests {
             "impact": [], "warnings": []
         }))
         .unwrap();
+        plan.objects[1].raw_before = Some(json!({"data":{"untouched":"aHVudGVyNA=="}}));
+        plan.objects[1]
+            .warnings
+            .push("hunter4 (aHVudGVyNA==)".to_owned());
+        warnings_without_secret_values(&mut plan);
+        assert_eq!(plan.objects[1].warnings, ["(hidden) ((hidden))"]);
         let problem = Problem::new(
             Kind::PolicyDenied,
-            "TOKEN is hunter22 (aHVudGVyMjI=); B is secret-b; password is aHVudGVyMw==",
+            "TOKEN is hunter22 (aHVudGVyMjI=); B is secret-b; password is aHVudGVyMw==; old hunter4 (aHVudGVyNA==)",
         );
         let problem = without_secret_values(problem, &plan);
         assert_eq!(
             problem.detail,
-            "TOKEN is (hidden) ((hidden)); B is (hidden); password is (hidden)"
+            "TOKEN is (hidden) ((hidden)); B is (hidden); password is (hidden); old (hidden) ((hidden))"
         );
     }
 
