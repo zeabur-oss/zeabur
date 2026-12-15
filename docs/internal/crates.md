@@ -33,7 +33,7 @@ flowchart BT
   kube[zeabur-kube] --> core
   auth[zeabur-auth] --> core
   graph[zeabur-graph] --> model
-  modules[zeabur-modules] --> kube & model
+  modules[zeabur-modules] --> kube & graph
   gaps[zeabur-gaps] --> graph
   plan[zeabur-plan] --> graph
   release[zeabur-release]
