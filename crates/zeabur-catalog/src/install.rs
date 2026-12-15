@@ -497,7 +497,10 @@ impl<'a> Rendered<'a> {
     /// `settings`, and each value Zeabur generates, which the guide holds as a placeholder.
     fn to_set(release: &Release<'_>) -> Vec<String> {
         let mut lines = match (release.settings, release.values) {
-            (Some(schema), Some(values)) => crate::settings::problems(schema, values),
+            (Some(schema), Some(values)) => engine::settings::problems(schema, values)
+                .iter()
+                .map(ToString::to_string)
+                .collect(),
             _ => Vec::new(),
         };
         lines.extend(release.generated.iter().map(|g| {
@@ -1129,6 +1132,24 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// A value that the release's whole `settings` refuses, here a `not`, is a problem to set.
+    #[test]
+    fn values_that_the_settings_refuse_are_a_problem() {
+        let file = file("seaweedfs-operator");
+        let mut release = file.releases[0].clone();
+        let component::Release::Helm(helm) = &mut release else {
+            unreachable!()
+        };
+        let Value::Object(chosen) =
+            json!({"watchNamespaces": ["apps"], "rbac": {"clusterWide": true}})
+        else {
+            unreachable!()
+        };
+        zeabur_catalog_format::values::merge(&mut helm.values, chosen);
+        let release = Release::new(&release).unwrap();
+        assert_ne!(Rendered::to_set(&release), Vec::<String>::new());
     }
 
     /// The `HelmChart` and Namespace objects of the k3s form are the ones Zeabur's installer
