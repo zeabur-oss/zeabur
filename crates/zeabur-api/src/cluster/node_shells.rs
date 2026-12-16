@@ -30,17 +30,19 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use utoipa::ToSchema;
 use zeabur_core::problem::{Denied, Kind, Problem};
-use zeabur_kube::k8s_openapi::api::core::v1::{Namespace, Pod};
+use zeabur_kube::k8s_openapi::api::core::v1::{Namespace, Node, Pod};
 use zeabur_kube::k8s_openapi::api::events::v1::Event;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_kube::{
-    Cluster, ClusterError, ClusterExt as _, DynamicObject, ExecRequest, ExecSession, Preconditions,
-    ResourceRef, WriteBody, WriteRequest,
+    Cluster, ClusterError, ClusterExt as _, ExecRequest, ExecSession, Preconditions, ResourceRef,
+    WriteBody, WriteRequest,
 };
 use zeabur_plan::Write;
 use zeabur_plan::node_shell::{self as shell, NAMESPACE, NodeShell, ShellState};
 
-use crate::error::{ApiError, Problems, get_read, list_read, read_problem, review_refusal};
+use crate::error::{
+    ApiError, Problems, get_read, list_read, read_problem, review_refusal, to_json,
+};
 use crate::extract::{Json, Path, WebSocketUpgrade};
 use crate::handlers::{AppState, Person};
 use crate::pods::exec::{self, ServerFrame, Terminal};
@@ -156,10 +158,6 @@ pub struct NodeShellApplied {
     pub node: String,
 }
 
-fn pods() -> ResourceRef {
-    ResourceRef::new("", "v1", "pods", "Pod")
-}
-
 /// Refused unless kube-apiserver says the person may do everything everywhere; `why` ends the
 /// refusal's sentence.
 pub(crate) async fn require_admin(
@@ -203,14 +201,10 @@ fn view(found: shell::ShellPod, person_key: &str, pods: &[Pod]) -> NodeShellView
 }
 
 async fn shell_pods(cluster: &dyn Cluster) -> Result<Vec<Pod>, ApiError> {
-    let listed = cluster
-        .list_kind(&pods(), Some(NAMESPACE))
+    cluster
+        .list::<Pod>(Some(NAMESPACE))
         .await
-        .map_err(|e| read_problem(e, "the node shells", list_read("", "pods", Some(NAMESPACE))))?;
-    Ok(listed
-        .into_iter()
-        .filter_map(|p| p.try_parse().ok())
-        .collect())
+        .map_err(|e| read_problem(e, "the node shells", list_read("", "pods", Some(NAMESPACE))))
 }
 
 /// The node shell pods, oldest first; cluster administrators only.
@@ -242,14 +236,9 @@ struct Opening {
     namespace: Option<Namespace>,
 }
 
-#[expect(
-    clippy::disallowed_types,
-    reason = "the cluster port answers the Node as an object"
-)]
-async fn read_node(cluster: &dyn Cluster, node: &str) -> Result<DynamicObject, ApiError> {
-    let nodes = ResourceRef::new("", "v1", "nodes", "Node");
+async fn read_node(cluster: &dyn Cluster, node: &str) -> Result<Node, ApiError> {
     cluster
-        .find_object(&nodes, None, node)
+        .find::<Node>(None, node)
         .await
         .map_err(|e| {
             read_problem(
@@ -266,15 +255,10 @@ async fn read_node(cluster: &dyn Cluster, node: &str) -> Result<DynamicObject, A
         })
 }
 
-#[expect(
-    clippy::disallowed_types,
-    reason = "the cluster port answers the Node as an object"
-)]
 async fn opening(cluster: &dyn Cluster, node: &str) -> Result<Opening, ApiError> {
     let found = read_node(cluster, node).await?;
-    let namespaces = ResourceRef::new("", "v1", "namespaces", "Namespace");
     let namespace = cluster
-        .find_object(&namespaces, None, NAMESPACE)
+        .find::<Namespace>(None, NAMESPACE)
         .await
         .map_err(|e| {
             read_problem(
@@ -282,10 +266,7 @@ async fn opening(cluster: &dyn Cluster, node: &str) -> Result<Opening, ApiError>
                 &format!("namespace {NAMESPACE}"),
                 get_read("", "namespaces", None, NAMESPACE),
             )
-        })?
-        .map(DynamicObject::try_parse::<Namespace>)
-        .transpose()
-        .map_err(|e| ApiError::from(Problem::new(Kind::Internal, e.to_string())))?;
+        })?;
     Ok(Opening {
         node_uid: found.metadata.uid,
         namespace,
@@ -305,32 +286,29 @@ fn event_target(name: &str) -> WriteTarget {
 }
 
 /// The namespace write, if one is needed: created, or labelled to let privileged pods in.
-fn namespace_write(namespace: Option<&Namespace>) -> Option<ClusterWrite> {
+fn namespace_write(namespace: Option<&Namespace>) -> Result<Option<ClusterWrite>, ApiError> {
     let Some(current) = namespace else {
-        let body = shell::namespace_body();
-        return Some(ClusterWrite::create(
+        let body = to_json(&shell::namespace_body())?;
+        return Ok(Some(ClusterWrite::create(
             namespace_target(),
             body.clone(),
             &body,
-        ));
+        )));
     };
-    let (operations, after) = shell::namespace_patch(current)?;
-    let before = serde_json::to_value(current).ok();
-    Some(ClusterWrite::new(
+    let Some((operations, after)) = shell::namespace_patch(current) else {
+        return Ok(None);
+    };
+    Ok(Some(ClusterWrite::new(
         namespace_target(),
         Write::Patch { operations },
-        before.as_ref(),
-        Some(&after),
-    ))
+        Some(&to_json(current)?),
+        Some(&to_json(&after)?),
+    )))
 }
 
-#[expect(
-    clippy::disallowed_types,
-    reason = "the cluster port answers the Pod as an object"
-)]
 async fn read_shell(cluster: &dyn Cluster, pod: &str) -> Result<Pod, ApiError> {
     let found = cluster
-        .find_object(&pods(), Some(NAMESPACE), pod)
+        .find::<Pod>(Some(NAMESPACE), pod)
         .await
         .map_err(|e| {
             read_problem(
@@ -339,9 +317,6 @@ async fn read_shell(cluster: &dyn Cluster, pod: &str) -> Result<Pod, ApiError> {
                 get_read("", "pods", Some(NAMESPACE), pod),
             )
         })?
-        .map(DynamicObject::try_parse::<Pod>)
-        .transpose()
-        .map_err(|e| ApiError::from(Problem::new(Kind::Internal, e.to_string())))?
         .filter(shell::is_node_shell);
     found.ok_or_else(|| {
         ApiError::from(Problem::new(
@@ -374,12 +349,15 @@ async fn plan_open(
         made_at,
     };
     let pod = shell::pod_name(&request);
-    let mut writes: Vec<ClusterWrite> = namespace_write(opening.namespace.as_ref())
+    let mut writes: Vec<ClusterWrite> = namespace_write(opening.namespace.as_ref())?
         .into_iter()
         .collect();
     for (target, body) in [
-        (pod_target(&pod), shell::pod_body(&request)),
-        (event_target(&pod), shell::event_body(&request, made_at)),
+        (pod_target(&pod), to_json(&shell::pod_body(&request))?),
+        (
+            event_target(&pod),
+            to_json(&shell::event_body(&request, made_at))?,
+        ),
     ] {
         writes.push(ClusterWrite::create(target, body.clone(), &body));
     }
@@ -507,11 +485,6 @@ fn out_of_scope(write: &ClusterWrite, person: &str) -> Option<&'static str> {
               Problems<404>,
               Problems<409>,
               Problems<422>))]
-#[expect(
-    clippy::disallowed_methods,
-    clippy::disallowed_types,
-    reason = "write bodies and JSON Patch operations are raw JSON"
-)]
 pub(crate) async fn apply(
     Person(cluster): Person,
     Json(request): Json<NodeShellApply>,
@@ -532,10 +505,10 @@ pub(crate) async fn apply(
         )));
     };
     let node = if let Write::Create { body } = &pod.write {
-        body.pointer("/spec/nodeName")
-            .and_then(Value::as_str)
-            .unwrap_or_default()
-            .to_owned()
+        node_of(
+            &Pod::deserialize(body)
+                .map_err(|e| ApiError::from(Problem::new(Kind::BadRequest, e.to_string())))?,
+        )
     } else {
         node_of(&read_shell(cluster, &pod.target.name).await?)
     };
@@ -709,7 +682,7 @@ mod tests {
 
     #[test]
     fn a_missing_namespace_is_created_and_one_without_the_label_is_patched() {
-        let created = namespace_write(None).unwrap();
+        let created = namespace_write(None).unwrap().unwrap();
         let Write::Create { body } = &created.write else {
             panic!("{created:?}")
         };
@@ -721,10 +694,10 @@ mod tests {
             serde_json::json!({"metadata": {"name": NAMESPACE, "resourceVersion": "3"}}),
         )
         .unwrap();
-        let patched = namespace_write(Some(&bare)).unwrap();
+        let patched = namespace_write(Some(&bare)).unwrap().unwrap();
         assert!(matches!(patched.write, Write::Patch { .. }), "{patched:?}");
-        let labelled: Namespace = serde_json::from_value(shell::namespace_body()).unwrap();
-        assert!(namespace_write(Some(&labelled)).is_none());
+        let labelled: Namespace = shell::namespace_body();
+        assert!(namespace_write(Some(&labelled)).unwrap().is_none());
     }
 
     #[test]
@@ -737,11 +710,11 @@ mod tests {
             made_at: "2026-12-08T00:00:00Z",
         };
         let pod = shell::pod_name(&shell);
-        let body = shell::pod_body(&shell);
+        let body = serde_json::to_value(shell::pod_body(&shell)).unwrap();
         let own = ClusterWrite::create(pod_target(&pod), body.clone(), &body);
         assert_eq!(out_of_scope(&own, "ada"), None);
         assert!(out_of_scope(&own, "bob").is_some());
-        let event = shell::event_body(&shell, shell.made_at);
+        let event = serde_json::to_value(shell::event_body(&shell, shell.made_at)).unwrap();
         let event = ClusterWrite::create(event_target(&pod), event.clone(), &event);
         assert_eq!(out_of_scope(&event, "ada"), None);
         let elsewhere = WriteTarget::of(&ResourceRef::of::<Pod>(), "shop", &pod);

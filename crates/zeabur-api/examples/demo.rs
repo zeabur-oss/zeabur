@@ -2857,7 +2857,7 @@ fn leftover_shell(s: &mut State) {
         image,
         made_at: "2026-10-23T02:10:00Z",
     };
-    let mut pod: Pod = from(zeabur_plan::node_shell::pod_body(&request));
+    let mut pod: Pod = zeabur_plan::node_shell::pod_body(&request);
     pod.metadata.creation_timestamp = Some(from(json!("2026-10-23T02:10:01Z")));
     pod.metadata.uid = Some("node-shell-bob".to_owned());
     pod.status = Some(from(
@@ -2865,8 +2865,7 @@ fn leftover_shell(s: &mut State) {
         "message": "Pod was active on the node longer than the specified deadline",
         "startTime": "2026-10-23T02:10:04Z"}),
     ));
-    s.namespaces
-        .push(from(zeabur_plan::node_shell::namespace_body()));
+    s.namespaces.push(zeabur_plan::node_shell::namespace_body());
     s.objects
         .entry(zeabur_plan::node_shell::NAMESPACE.to_owned())
         .or_insert_with(|| NamespaceObjects {
