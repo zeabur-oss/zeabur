@@ -2,6 +2,28 @@
 
 All notable changes to Zeabur. Versions follow [Semantic Versioning](https://semver.org/); before 1.0.0, a minor or patch release may break the API. Each section comes from the change files in `.changeset/` (CONTRIBUTING.md, "Releases").
 
+## 0.3.13 (2026-12-16)
+
+### Fixes
+
+#### v0.3.12 ships in this release
+
+The v0.3.12 run failed while it pushed the Helm chart, so v0.3.12 was not published. This release carries every change listed under 0.3.12.
+
+#### Apply errors identify objects by API version, kind and name
+
+The applied and unknown objects in an apply error no longer include the redundant `plural` field.
+
+#### Switches and namespace pickers for component settings
+
+Above a chart release's values, each boolean in its settings has a switch, and each list of namespaces, such as SeaweedFS Operator's `watchNamespaces`, has a checkbox for each namespace.
+
+### Security
+
+#### Search engines leave the panel and the sign-in pages out of results
+
+The Zeabur panel asks search engines to leave its pages out of search results. Zeabur now installs Zeabur Identity v0.3.13, whose sign-in and account pages ask the same. Run `helm upgrade` to move Zeabur Identity to it.
+
 ## 0.3.12 (2026-12-15)
 
 ### Features
