@@ -97,6 +97,23 @@ Removing or weakening one of these tests needs another test of the same promise 
 - **No real clock where the answer depends on the date**: tests fix it (`zeabur_api::Options::clock`).
 - **A flaky test is broken.** It is fixed or removed, not retried until green [nondeterminism].
 
+### Diagnosing cluster startup timeouts
+
+If a rollout times out before tests start, check the pod events for sandbox errors.
+To compare sandbox calls across runs, choose cluster jobs with the same runner image
+and k3s version. From the development shell, set `JOB_ID` to the numeric ID of each
+job in turn and run:
+
+```sh
+gh api --allow-escape-sequences "repos/{owner}/{repo}/actions/jobs/$JOB_ID/logs" |
+  bun scripts/sandbox-timings.ts
+```
+
+The script uses containerd timestamps to report the number and longest duration
+(`maxMs`) of successful sandbox starts and stops. A null maximum means no successful
+pair was recorded. Check failed calls against their retries. Pending calls or
+unmatched returns can also mean the log is incomplete.
+
 ## JSON in tests
 
 - **`json!`, not raw strings.** Tests build JSON with `serde_json::json!`. They compare whole
@@ -127,51 +144,3 @@ results.
 [nondeterminism]: https://martinfowler.com/articles/nonDeterminism.html
 [playwright]: https://playwright.dev/docs/api/class-page#page-wait-for-timeout
 [sig-e2e]: https://github.com/kubernetes/community/blob/master/contributors/devel/sig-testing/writing-good-e2e-tests.md
-
-## Comparing k3s sandbox calls on the ARM runner
-
-[The failed cluster job](https://github.com/zeabur-oss/zeabur/actions/runs/48725379560/job/149781500636)
-in [#1681](https://github.com/zeabur-oss/zeabur/issues/1681) stopped during the Traefik
-rollout, before any test. CoreDNS, metrics-server and local-path-provisioner were each
-1/1 Ready at the final snapshot. The three Helm jobs had completed. Their sandbox
-teardowns timed out while Traefik and its load balancer were waiting for sandboxes.
-The name reservation errors came on retries. Increasing the rollout timeout would
-leave those stalled calls unexplained.
-
-[The e2e job on the same commit](https://github.com/zeabur-oss/zeabur/actions/runs/48725379560/job/149781501020)
-passed on another runner with the same Ubuntu ARM image (`20261207.209.1`) and k3s
-(`v1.37.3-k3s1`). It uses the same cluster creation and Traefik wait, with different
-image preparation. Two subsequent bare cluster runs in the original region
-(`northcentralus`) also passed with a byte-identical `xtask/src/dev_cluster/cluster.rs`.
-This narrows the failure to the runtime during startup. The failed job predates
-containerd logging, so the evidence cannot distinguish a host stall from a race
-in k3s, containerd or the network plugin.
-
-For comparison, these seven successful merge groups used that same runner image and
-k3s version. Each recorded eight successful sandbox starts and three successful stops.
-Times are maxima for successful calls, in milliseconds, from containerd's timestamps.
-
-| Run | Start | Stop | Failed calls |
-| --- | ---: | ---: | ---: |
-| [49366325888](https://github.com/zeabur-oss/zeabur/actions/runs/49366325888) | 1609 | 73 | 0 |
-| [49373467392](https://github.com/zeabur-oss/zeabur/actions/runs/49373467392) | 1505 | 93 | 0 |
-| [49383252507](https://github.com/zeabur-oss/zeabur/actions/runs/49383252507) | 871 | 393 | 0 |
-| [49387657501](https://github.com/zeabur-oss/zeabur/actions/runs/49387657501) | 1333 | 281 | 0 |
-| [49423376351](https://github.com/zeabur-oss/zeabur/actions/runs/49423376351) | 866 | 469 | 0 |
-| [49492871072](https://github.com/zeabur-oss/zeabur/actions/runs/49492871072) | 735 | 775 | 3 |
-| [49492873999](https://github.com/zeabur-oss/zeabur/actions/runs/49492873999) | 1609 | 56 | 0 |
-
-The three failed starts in 49492871072 reported a missing flannel `subnet.env` and
-recovered. Compare the error and the next attempt before grouping failures together.
-
-To measure a job while GitHub retains its log, run this from the development shell.
-
-```sh
-run=49492873999
-job=$(gh api "repos/zeabur-oss/zeabur/actions/runs/$run/jobs" --jq '.jobs[] | select(.name == "cluster") | .id')
-gh api --allow-escape-sequences "repos/zeabur-oss/zeabur/actions/jobs/$job/logs" | bun scripts/sandbox-timings.ts
-```
-
-The script selects the `k3s sandbox startup` group when present to avoid counting a
-diagnostic tail twice. A pending start or an unmatched return may indicate
-a truncated trace. A null maximum means no successful pair was recorded.
