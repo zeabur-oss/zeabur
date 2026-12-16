@@ -4,9 +4,9 @@ import { lazy, Suspense } from "react"
 
 import type { Schemas } from "@/api/client"
 import { FormField } from "@/components/form-field"
-import { NamespacePicker } from "@/components/namespace-picker"
+import { BooleanSetting, NamespacesSetting } from "@/components/component-settings"
 import { useT, type Translate } from "@/i18n"
-import { isLayer, namesAt, namespaceSettings, withValue } from "@/model/namespace-settings"
+import { isLayer, settingFields, valueAt, withValue } from "@/model/component-settings"
 import { Skeleton } from "@zeabur-oss/design-system/components/skeleton"
 import { Textarea } from "@zeabur-oss/design-system/components/textarea"
 
@@ -87,7 +87,7 @@ export function InputsForm({
             .filter((r) => r.component === component)
             .map((release) => (
               <div key={`${release.component}/${release.release}`} className="flex flex-col gap-4">
-                <NamespaceSettings release={release} values={values} onChange={onChange} />
+                <SettingsFields release={release} values={values} onChange={onChange} />
                 <FormField
                   label={
                     <span className="font-mono" translate="no">
@@ -151,8 +151,9 @@ export function InputsForm({
   )
 }
 
-/** A picker for each list of namespaces in the release's `settings`, editing its layer. */
-function NamespaceSettings({
+/** A switch for each boolean and a picker for each list of namespaces in the release's
+ * `settings`, editing its layer. */
+function SettingsFields({
   release,
   values,
   onChange,
@@ -164,16 +165,26 @@ function NamespaceSettings({
   const given = givenLayer(values, release) ?? release.layer
   // A layer that is no map stays the YAML editor's to fix.
   if (!isLayer(given)) return null
-  return namespaceSettings(release.schema).map((setting) => (
-    <NamespacePicker
-      key={setting.path.join(".")}
-      setting={setting}
-      names={namesAt(given, release.catalog, setting.path)}
-      onChange={(names) =>
-        onChange(withLayer(values, release, withValue(given, setting.path, names)))
-      }
-    />
-  ))
+  const set = (path: string[], value: unknown) =>
+    onChange(withLayer(values, release, withValue(given, path, value)))
+  return settingFields(release.schema).map((field) => {
+    const value = valueAt(given, release.catalog, field.path)
+    return field.kind === "boolean" ? (
+      <BooleanSetting
+        key={field.path.join(".")}
+        field={field}
+        checked={value === true}
+        onChange={(on) => set(field.path, on)}
+      />
+    ) : (
+      <NamespacesSetting
+        key={field.path.join(".")}
+        field={field}
+        names={Array.isArray(value) ? value.filter((n) => typeof n === "string") : []}
+        onChange={(names) => set(field.path, names)}
+      />
+    )
+  })
 }
 
 /** The names of an inline release's inputs: the properties of its schema. */

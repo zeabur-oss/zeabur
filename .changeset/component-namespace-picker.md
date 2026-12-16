@@ -2,6 +2,6 @@
 default: patch
 ---
 
-# Choose namespaces for a component setting
+# Switches and namespace pickers for component settings
 
-A chart release whose settings hold a list of namespaces, such as SeaweedFS Operator's `watchNamespaces`, shows a checkbox for each namespace above its values.
+Above a chart release's values, each boolean in its settings has a switch, and each list of namespaces, such as SeaweedFS Operator's `watchNamespaces`, has a checkbox for each namespace.
