@@ -1008,7 +1008,6 @@ impl<'a> Planner<'a> {
                 change,
                 warnings: Vec::new(),
                 raw_before: working.original,
-                raw_after: working.current,
                 after_from_dry_run,
             });
         }

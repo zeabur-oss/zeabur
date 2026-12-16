@@ -475,7 +475,7 @@ async fn build_plan(
     .await?;
     let templates::Opened {
         request: opened,
-        ownership,
+        mut ownership,
         placements,
     } = templates::open_release(
         &catalog,
@@ -510,7 +510,8 @@ async fn build_plan(
         class,
         PlanClass::Objects | PlanClass::Namespace | PlanClass::UpgradeTemplate
     ) {
-        let dry_run = creations::dry_run(cluster.as_ref(), project, &mut plan).await;
+        let dry_run =
+            creations::dry_run(cluster.as_ref(), project, &mut plan, &mut ownership).await;
         if matches!(class, PlanClass::UpgradeTemplate) {
             dry_run.map_err(template_upgrade::refused)?;
         } else {
@@ -524,7 +525,7 @@ async fn build_plan(
         }
     }
     if !ownership.is_empty() {
-        claim_edits(&mut plan, ownership).map_err(plan_problem)?;
+        claim_edits(&mut plan, ownership);
     }
     plan.warnings.extend(placed);
     creations::warnings_without_secret_values(&mut plan);
@@ -706,10 +707,7 @@ async fn apply_writes(
     clippy::disallowed_types,
     reason = "sparse applies of rendered objects of any kind"
 )]
-fn claim_edits(
-    plan: &mut Plan,
-    mut ownership: std::collections::BTreeMap<String, Value>,
-) -> Result<(), PlanError> {
+fn claim_edits(plan: &mut Plan, mut ownership: std::collections::BTreeMap<String, Value>) {
     // The catalog owns the complete desired object. Share just the edited fields with
     // Zeabur so upgrades can distinguish them from defaults.
     let mut claims = Vec::new();
@@ -719,9 +717,8 @@ fn claim_edits(
             field_manager: FieldManager::Catalog,
             ..
         } = &object.write
-            && let Some(mut fields) = ownership.remove(&templates::object_key(body))
+            && let Some(fields) = ownership.remove(&templates::object_key(body))
         {
-            templates::complete_atomic_maps(&mut fields, body, &object.raw_after)?;
             let mut claim = object.clone();
             claim.write = Write::Apply {
                 body: fields,
@@ -736,7 +733,6 @@ fn claim_edits(
         }
     }
     plan.objects.extend(claims);
-    Ok(())
 }
 
 /// The writes of `plan`, as `apply` takes them back.

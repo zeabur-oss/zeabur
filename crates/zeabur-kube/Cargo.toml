@@ -16,6 +16,7 @@ workspace = true
 memory = []
 
 [dependencies]
+base64.workspace = true
 zeabur-core.workspace = true
 zeabur-model.workspace = true
 futures-util.workspace = true
@@ -45,7 +46,6 @@ tracing.workspace = true
 tokio.workspace = true
 
 [dev-dependencies]
-base64.workspace = true
 serde-saphyr.workspace = true
 zeabur-kube = { workspace = true, features = ["memory"] }
 zeabur-test-support = { workspace = true, features = ["sandbox", "allocations"] }

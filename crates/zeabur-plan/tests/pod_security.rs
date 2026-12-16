@@ -68,7 +68,7 @@ mod tests {
             panic!("{kind} is patched");
         };
         let after = apply_patch(stored, operations).unwrap();
-        assert_eq!(after, object.raw_after);
+        assert_eq!(Some(zeabur_graph::manifest::clean(&after)), object.after);
         after
     }
 

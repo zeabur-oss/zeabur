@@ -122,8 +122,9 @@ pub(crate) async fn write(
         ),
     )?;
     let built = built(request)?;
-    let (body, warnings) = request::send(client, built).await?;
+    let (body, mut warnings) = request::send(client, built).await?;
     let decoded = if is_secret(&request.target) {
+        scrub_secret_warnings(&body, &mut warnings);
         secrets::one(&body)
     } else {
         serde_json::from_slice(&body).map_err(|e| ClusterError::Decode(e.to_string()))
@@ -154,6 +155,59 @@ pub(crate) async fn write(
         object,
         warnings,
     })
+}
+
+/// Admission may add a value the reviewed write never contained. Check only responses
+/// with warnings, before the keys-only decoder discards the values. Never return the
+/// response or a decoding error in place of the warning.
+fn scrub_secret_warnings(body: &[u8], warnings: &mut [String]) {
+    use base64::Engine as _;
+    use base64::engine::general_purpose::STANDARD;
+    // A webhook may interpolate a JSON string into the warning header.
+    fn add_text(values: &mut Vec<String>, text: String) {
+        if let Ok(quoted) = serde_json::to_string(&text)
+            && let Some(escaped) = quoted.strip_prefix('"').and_then(|s| s.strip_suffix('"'))
+            && escaped != text
+        {
+            values.push(escaped.to_owned());
+        }
+        values.push(text);
+    }
+    if warnings.is_empty() {
+        return;
+    }
+    let Ok(secret) = serde_json::from_slice::<k8s_openapi::api::core::v1::Secret>(body) else {
+        warnings.fill("(hidden)".to_owned());
+        return;
+    };
+    let mut values = Vec::new();
+    for bytes in secret
+        .data
+        .into_iter()
+        .flat_map(std::collections::BTreeMap::into_values)
+    {
+        values.push(STANDARD.encode(&bytes.0));
+        if let Ok(text) = String::from_utf8(bytes.0) {
+            add_text(&mut values, text);
+        }
+    }
+    for text in secret
+        .string_data
+        .into_iter()
+        .flat_map(std::collections::BTreeMap::into_values)
+    {
+        values.push(STANDARD.encode(&text));
+        add_text(&mut values, text);
+    }
+    values.retain(|s| !s.is_empty());
+    values.sort_by_key(|s| std::cmp::Reverse(s.len()));
+    for warning in warnings {
+        for value in &values {
+            if warning.contains(value) {
+                *warning = warning.replace(value, "(hidden)");
+            }
+        }
+    }
 }
 
 fn is_secret(target: &ObjectTarget) -> bool {
@@ -240,6 +294,27 @@ fn json_patch(operations: &serde_json::Value) -> Result<Patch<()>, ClusterError>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn admission_only_values_are_hidden_in_secret_warnings() {
+        let mut warnings = [
+            "injected hunter4 (aHVudGVyNA==)".to_owned(),
+            "unrelated warning".to_owned(),
+        ];
+        scrub_secret_warnings(br#"{"apiVersion":"v1","kind":"Secret","metadata":{},"data":{"injected":"aHVudGVyNA=="}}"#,&mut warnings);
+        assert_eq!(
+            warnings,
+            ["injected (hidden) ((hidden))", "unrelated warning"]
+        );
+    }
+
+    #[test]
+    fn secret_warnings_hide_json_escaped_admission_values() {
+        let mut warnings = [r#"quoted "hunter\"4" and "first\nsecond""#.to_owned()];
+        let body = br#"{"apiVersion":"v1","kind":"Secret","metadata":{},"data":{"quoted":"aHVudGVyIjQ="},"stringData":{"lines":"first\nsecond"}}"#;
+        scrub_secret_warnings(body, &mut warnings);
+        assert_eq!(warnings, [r#"quoted "(hidden)" and "(hidden)""#]);
+    }
 
     fn target(api_version: &str, plural: &str) -> ObjectTarget {
         ObjectTarget {

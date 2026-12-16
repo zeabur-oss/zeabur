@@ -612,9 +612,19 @@ mod tests {
                     return Err(TestCaseError::fail(format!("{} is not patched", object.target.name)));
                 };
                 let written = apply_patch(stored, operations).map_err(|e| TestCaseError::fail(e.to_string()))?;
+                prop_assert_eq!(&written["status"], &stored["status"]);
+                for key in zeabur_graph::manifest::SERVER_METADATA {
+                    prop_assert_eq!(&written["metadata"][key], &stored["metadata"][key]);
+                }
+                let last = zeabur_graph::manifest::LAST_APPLIED;
+                prop_assert_eq!(&written["metadata"]["annotations"][last], &stored["metadata"]["annotations"][last]);
+                if object.target.kind=="Secret" && !object.after_from_dry_run {
+                    prop_assert_eq!(&written["data"], &stored["data"]);
+                    prop_assert_eq!(&written["stringData"], &stored["stringData"]);
+                }
                 // kube-apiserver folds a Secret's `stringData` into `data`; its dry run shows the result.
                 if !object.after_from_dry_run {
-                    prop_assert_eq!(&written, &object.raw_after, "{}", object.target.kind);
+                    prop_assert_eq!(Some(zeabur_graph::manifest::clean(&written)), object.after.clone(), "{}", object.target.kind);
                 }
             }
         }
