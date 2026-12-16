@@ -33,7 +33,7 @@ env:
 
 jobs:
   # Checks the version once, and builds what every build job embeds and the runners outside Nix
-  # need from the dev shell: the web pages, and the versions of the toolchain, the Tauri CLI and
+  # need from the dev shell: the web pages, and the versions of the toolchain, Bun and
   # cargo-auditable.
   prepare:
     runs-on: ubuntu-26.04
@@ -43,7 +43,7 @@ jobs:
         shell: nix develop .#desktop --command bash -eo pipefail {0}
     outputs:
       toolchain: ${{ steps.versions.outputs.toolchain }}
-      tauri-cli: ${{ steps.versions.outputs.tauri-cli }}
+      bun: ${{ steps.versions.outputs.bun }}
       cargo-auditable: ${{ steps.versions.outputs.cargo-auditable }}
       updater: ${{ steps.versions.outputs.updater }}
     steps:
@@ -72,7 +72,9 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-  linux:
+  # The server and its images; Linux only. Each build is native.
+  zeabur-build:
+    name: zeabur-build (linux-${{ matrix.arch }})
     needs: prepare
     strategy:
       fail-fast: false
@@ -80,13 +82,69 @@ jobs:
         include:
           - { arch: amd64, runner: ubuntu-26.04 }
           - { arch: arm64, runner: ubuntu-26.04-arm }
-    uses: ./.github/workflows/release-linux.yml
-    with:
-      arch: ${{ matrix.arch }}
-      runner: ${{ matrix.runner }}
-      version: ${{ inputs.version || github.ref_name }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: zeabur-oss/.github/actions/ci-setup@268f8b9e4f044aa402cf3a01710c76fcac14c786 # main
+        with:
+          nix-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: inputs
+      - name: Build
+        env:
+          # The experience program's PostHog key, in tag builds only (docs/internal/releasing.md).
+          ZEABUR_TELEMETRY_KEY: ${{ startsWith(github.ref, 'refs/tags/v') && vars.POSTHOG_KEY || '' }}
+          ZEABUR_UI_DIST: ${{ github.workspace }}/web/dist
+          ARCH: ${{ matrix.arch }}
+        run: scripts/release-build-zeabur.sh "$VERSION" "$ARCH" dist
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: zeabur-linux-${{ matrix.arch }}
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
 
-  # The remaining CLI builds use platform-specific signing environments.
+  # Rehearsals can smoke the Linux artifacts without waiting for signed CLI builds.
+  zeaburctl-linux:
+    name: zeaburctl-build (linux-${{ matrix.arch }})
+    needs: prepare
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: amd64, runner: ubuntu-26.04 }
+          - { arch: arm64, runner: ubuntu-26.04-arm }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: zeabur-oss/.github/actions/ci-setup@268f8b9e4f044aa402cf3a01710c76fcac14c786 # main
+        with:
+          nix-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: inputs
+      - name: Build and package the Linux CLI
+        env:
+          ZEABUR_TELEMETRY_KEY: ${{ startsWith(github.ref, 'refs/tags/v') && vars.POSTHOG_KEY || '' }}
+          ZEABUR_UI_DIST: ${{ github.workspace }}/web/dist
+          ARCH: ${{ matrix.arch }}
+        run: |
+          scripts/release-build-zeaburctl.sh compile "$VERSION" linux "$ARCH" dist
+          scripts/release-build-zeaburctl.sh package "$VERSION" linux "$ARCH" dist
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: zeaburctl-linux-${{ matrix.arch }}
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
+
   zeaburctl-build:
     name: zeaburctl-build (${{ matrix.os }}-${{ matrix.arch }})
     needs: prepare
@@ -174,6 +232,48 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  # The archive, the chart and the image as built, on the development cluster with Zeabur Identity
+  # at the release of the chart's identity dependency.
+  smoke:
+    name: smoke (linux-${{ matrix.arch }})
+    if: github.event_name == 'workflow_dispatch'
+    needs: [zeabur-build, zeaburctl-linux]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: amd64, runner: ubuntu-26.04 }
+          - { arch: arm64, runner: ubuntu-26.04-arm }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: zeabur-oss/.github/actions/ci-setup@268f8b9e4f044aa402cf3a01710c76fcac14c786 # main
+        with:
+          nix-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: zeabur*-linux-${{ matrix.arch }}
+          path: dist
+          merge-multiple: true
+      - name: Smoke
+        env:
+          ARCH: ${{ matrix.arch }}
+          CI_ARTIFACTS: ${{ runner.temp }}/ci-artifacts
+        run: |
+          docker image load --input dist/image.tar
+          scripts/release-smoke.sh "dist/zeaburctl-$VERSION-linux-$ARCH.tar.gz" \
+            deploy/chart/zeabur "zeabur:release-$ARCH"
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: logs-smoke-linux-${{ matrix.arch }}
+          path: ${{ runner.temp }}/ci-artifacts/
+          if-no-files-found: ignore
+          retention-days: 14
+
   # Zeabur Desktop's packages build outside Nix, with each runner's own compiler, linker and system
   # libraries; the compile step fails if the binary links anything from /nix/store.
   desktop-build:
@@ -213,9 +313,11 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: inputs
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: ${{ needs.prepare.outputs.bun }}
+          no-cache: true
       - name: Install the toolchain and the system libraries
-        env:
-          TAURI_CLI: ${{ needs.prepare.outputs.tauri-cli }}
         run: |
           if [[ "$OS" == linux ]]; then
             sudo apt-get update
@@ -223,7 +325,7 @@ jobs:
               libgtk-3-dev librsvg2-dev libxdo-dev libssl-dev file
           fi
           rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
-          bash scripts/ci/install-tauri.sh
+          bun install --frozen-lockfile --ignore-scripts --filter zeabur-desktop-web
       - name: Build
         env:
           # The experience program's PostHog key, in tag builds only (docs/internal/releasing.md).
@@ -298,10 +400,10 @@ jobs:
   # Nothing is pushed until every platform and every Zeabur Desktop package is built.
   publish:
     if: >-
-      ${{ !cancelled() && github.event_name == 'push' && needs.linux.result == 'success' &&
-          needs.zeaburctl-build.result == 'success' &&
+      ${{ !cancelled() && github.event_name == 'push' && needs.zeabur-build.result == 'success' &&
+          needs.zeaburctl-build.result == 'success' && needs.zeaburctl-linux.result == 'success' &&
           needs.desktop-build.result == 'success' && needs.desktop-updater.result != 'failure' }}
-    needs: [linux, zeaburctl-build, desktop-build, desktop-updater]
+    needs: [zeabur-build, zeaburctl-build, zeaburctl-linux, desktop-build, desktop-updater]
     runs-on: ubuntu-26.04
     timeout-minutes: 30
     permissions:

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # What scripts/package-desktop.sh needs from the dev shell, for a runner that builds outside it
 # (the prepare job of .github/workflows/release.yml): web/dist and desktop/web/dist. Prints the
-# step outputs: the version (VERSION, or the app's), the shell's nightly, tauri-cli and
+# step outputs: the version (VERSION, or the app's), the shell's nightly, Bun and
 # cargo-auditable, and whether the app has an updater key. scripts/release-build-zeaburctl.sh uses
 # the same inputs on Windows. Runs in `nix develop .#desktop`.
 set -euo pipefail
@@ -10,7 +10,6 @@ cd "$(dirname "$0")/../.."
 app=$(cargo metadata --manifest-path desktop/Cargo.toml --locked --no-deps --format-version 1 |
   jq -r '.packages[] | select(.name == "zeabur-desktop") | .version')
 toolchain=$(readlink -f "$(command -v rustc)" | rg -o 'nightly-[0-9]{4}-[0-9]{2}-[0-9]{2}')
-tauri_cli=$(cargo tauri --version)
 # `cargo auditable --version` prints cargo's; the store path names the package's.
 auditable=$(readlink -f "$(command -v cargo-auditable)" | rg -o 'cargo-auditable-[0-9][0-9.]*[0-9]')
 
@@ -19,6 +18,6 @@ auditable=$(readlink -f "$(command -v cargo-auditable)" | rg -o 'cargo-auditable
 
 echo "version=${VERSION:-v$app}"
 echo "toolchain=$toolchain"
-echo "tauri-cli=${tauri_cli#tauri-cli }"
+echo "bun=$(bun --version)"
 echo "cargo-auditable=${auditable#cargo-auditable-}"
 echo "updater=$(jq -r '.plugins.updater.pubkey != ""' desktop/tauri.conf.json)"

@@ -33,6 +33,7 @@
     "@svgr/core": "catalog:",
     "@svgr/plugin-jsx": "catalog:",
     "@tailwindcss/vite": "catalog:",
+    "@tauri-apps/cli": "2.12.6",
     "@types/bun": "catalog:",
     "@types/node": "catalog:",
     "@types/react": "catalog:",

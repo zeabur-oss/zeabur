@@ -8,7 +8,7 @@
 #
 # Runs outside the Nix shell, with the system's C compiler and linker, so the binary loads no
 # library from /nix/store. Use bash and the runner's own tools, not the shell's rg or yq. It needs on PATH cargo and rustc of the nightly flake.lock pins and
-# cargo-tauri; ZEABUR_UI_DIST in the environment; and desktop/web/dist built (the prepare job of
+# Node.js with @tauri-apps/cli installed in desktop/web; ZEABUR_UI_DIST in the environment; and desktop/web/dist built (the prepare job of
 # .github/workflows/release.yml does this).
 #
 # Signing:
@@ -55,8 +55,10 @@ fi
 export CARGO_TARGET_DIR="$root/target/desktop-release"
 bundle="$CARGO_TARGET_DIR/release/bundle"
 cd "$root/desktop"
+# Run the locked CLI from the Tauri project directory, including on Windows.
+tauri() { node web/node_modules/@tauri-apps/cli/tauri.js "$@"; }
 if [[ "$stage" == compile ]]; then
-  cargo tauri build --ci --no-bundle
+  tauri build --ci --no-bundle
   # Linked outside Nix: the binary names nothing in /nix/store.
   binary="$CARGO_TARGET_DIR/release/zeabur-desktop"
   links=
@@ -125,7 +127,7 @@ case "$os" in
       # Ad hoc, so the app's signature covers its resources as a Developer ID one would.
       export APPLE_SIGNING_IDENTITY=-
     fi
-    cargo tauri bundle --ci --bundles app,dmg
+    tauri bundle --ci --bundles app,dmg
     app=$(one "$bundle/macos" '*.app')
     dmg=$(one "$bundle/dmg" '*.dmg')
     codesign --verify --deep --strict --verbose=2 "$app"
@@ -160,7 +162,7 @@ case "$os" in
         --args "${sign[@]:1}" >"$work/sign.json"
       config=(--config "$(cygpath -w "$work/sign.json")")
     fi
-    cargo tauri bundle --ci --bundles nsis "${config[@]}"
+    tauri bundle --ci --bundles nsis "${config[@]}"
     cp "$(one "$bundle/nsis" '*-setup.exe')" "$out/$name-setup.exe"
     if [[ ${#sign[@]} -gt 0 ]]; then
       for file in "$out/$name-portable.exe" "$out/$name-setup.exe"; do
@@ -173,7 +175,7 @@ case "$os" in
     # linuxdeploy, which the bundler runs for the AppImage, is itself an AppImage; this runs it
     # without FUSE.
     export APPIMAGE_EXTRACT_AND_RUN=1
-    cargo tauri bundle --ci --bundles deb,rpm,appimage
+    tauri bundle --ci --bundles deb,rpm,appimage
     deb=$(one "$bundle/deb" '*.deb')
     rpm=$(one "$bundle/rpm" '*.rpm')
     appimage=$(one "$bundle/appimage" '*.AppImage')
