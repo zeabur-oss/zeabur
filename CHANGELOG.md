@@ -6,6 +6,10 @@ All notable changes to Zeabur. Versions follow [Semantic Versioning](https://sem
 
 ### Fixes
 
+#### v0.3.12 ships in this release
+
+The v0.3.12 run failed while it pushed the Helm chart, so v0.3.12 was not published. This release carries every change listed under 0.3.12.
+
 #### Apply errors identify objects by API version, kind and name
 
 The applied and unknown objects in an apply error no longer include the redundant `plural` field.
