@@ -34,7 +34,7 @@ env:
 
 jobs:
   # Checks the version once, and builds what every build job embeds and the runners outside Nix
-  # need from the dev shell: the web pages, and the versions of the toolchain, the Tauri CLI and
+  # need from the dev shell: the web pages, and the versions of the toolchain, Bun and
   # cargo-auditable.
   prepare:
     runs-on: ubuntu-26.04
@@ -44,7 +44,7 @@ jobs:
         shell: nix develop .#desktop --command bash -eo pipefail {0}
     outputs:
       toolchain: ${{ steps.versions.outputs.toolchain }}
-      tauri-cli: ${{ steps.versions.outputs.tauri-cli }}
+      bun: ${{ steps.versions.outputs.bun }}
       cargo-auditable: ${{ steps.versions.outputs.cargo-auditable }}
       updater: ${{ steps.versions.outputs.updater }}
     steps:
@@ -286,9 +286,11 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: inputs
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: ${{ needs.prepare.outputs.bun }}
+          no-cache: true
       - name: Install the toolchain and the system libraries
-        env:
-          TAURI_CLI: ${{ needs.prepare.outputs.tauri-cli }}
         run: |
           if [[ "$OS" == linux ]]; then
             sudo apt-get update
@@ -296,7 +298,7 @@ jobs:
               libgtk-3-dev librsvg2-dev libxdo-dev libssl-dev file
           fi
           rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
-          cargo install tauri-cli --version "=$TAURI_CLI" --locked
+          bun install --frozen-lockfile --ignore-scripts --filter ./
       - name: Build
         env:
           # The experience program's PostHog key, in tag builds only (docs/internal/releasing.md).

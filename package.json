@@ -40,6 +40,7 @@
     "@zeabur-oss/release": "github:zeabur-oss/.github#268f8b9e4f044aa402cf3a01710c76fcac14c786"
   },
   "devDependencies": {
+    "@tauri-apps/cli": "2.12.6",
     "@types/bun": "catalog:"
   }
 }
