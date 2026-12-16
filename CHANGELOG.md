@@ -20,11 +20,9 @@ Above a chart release's values, each boolean in its settings has a switch, and e
 
 ### Security
 
-- Zeabur asks search engines to exclude the deployment panel from search results
+#### Search engines leave the panel and the sign-in pages out of results
 
-#### Zeabur Identity asks search engines to exclude its sign-in and account pages
-
-Zeabur now installs Zeabur Identity v0.3.13. Its sign-in and account pages ask search engines to leave them out of search results. Run `helm upgrade` to move Zeabur Identity to it.
+The Zeabur panel asks search engines to leave its pages out of search results. Zeabur now installs Zeabur Identity v0.3.13, whose sign-in and account pages ask the same. Run `helm upgrade` to move Zeabur Identity to it.
 
 ## 0.3.12 (2026-12-15)
 
