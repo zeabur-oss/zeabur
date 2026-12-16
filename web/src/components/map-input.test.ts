@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 
-import { mapOf } from "@/components/map-input"
+import { mapOf, textAfter } from "@/components/map-input"
 import { stringify } from "yaml"
 
 describe("a release's values as YAML", () => {
@@ -32,5 +32,14 @@ describe("a release's values as YAML", () => {
 
   test("is an empty map when empty", () => {
     expect(mapOf("  \n")).toEqual({})
+  })
+})
+
+describe("a value changed outside the editor", () => {
+  test("shows the new value, and leaves the editor's own value alone", () => {
+    const typed = mapOf("rbac:\n  clusterWide: true\n")
+    expect(textAfter(typed, typed)).toBeUndefined()
+    const switched = { rbac: { clusterWide: false }, watchNamespaces: ["team-a"] }
+    expect(mapOf(textAfter(switched, typed) ?? "")).toEqual(switched)
   })
 })

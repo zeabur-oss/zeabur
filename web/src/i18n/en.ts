@@ -1488,6 +1488,7 @@ export const en = {
   "components.generatedSecret": "Leave it empty and Zeabur makes a random value.",
   "components.check": "Review changes",
   "components.changeValues": "Change values",
+  "components.noNamespaces": "No namespaces to choose from.",
   "components.releaseHint":
     "Helm values over the catalog's, in YAML. Zeabur writes them to spec.values of the HelmChartConfig with the same name, where kubectl can change them too.",
   "components.inputsHint": (names: string) =>

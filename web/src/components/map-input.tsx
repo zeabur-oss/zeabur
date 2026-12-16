@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react"
 import { parse, stringify } from "yaml"
 
-import { YamlEditor } from "@/components/yaml-editor"
+import { YamlEditor, type YamlEditorHandle } from "@/components/yaml-editor"
 
 export function MapInput({
   label,
@@ -16,12 +16,43 @@ export function MapInput({
 }) {
   // The editor reads its callback once; the form's changes with every value.
   const latest = useRef(onValue)
+  const fromEditor = useRef(value)
+  const editor = useRef<YamlEditorHandle | null>(null)
+  const replacing = useRef(false)
   useEffect(() => {
     latest.current = onValue
   })
-  const [onChange] = useState(() => (text: string) => latest.current(mapOf(text)))
-  return <YamlEditor initial={textOf(value)} label={label} size="field" onChange={onChange} />
+  // A switch or picker above the editor changes the value too; the editor then shows it.
+  useEffect(() => {
+    const text = textAfter(value, fromEditor.current)
+    if (text === undefined || !editor.current) return
+    fromEditor.current = value
+    replacing.current = true
+    editor.current.replace(text)
+    replacing.current = false
+  }, [value])
+  const [onChange] = useState(() => (text: string) => {
+    if (replacing.current) return
+    fromEditor.current = mapOf(text)
+    latest.current(fromEditor.current)
+  })
+  const [onReady] = useState(() => (handle: YamlEditorHandle) => {
+    editor.current = handle
+  })
+  return (
+    <YamlEditor
+      initial={textOf(value)}
+      label={label}
+      size="field"
+      onChange={onChange}
+      onReady={onReady}
+    />
+  )
 }
+
+/** The text to show for `value`, unless it is the one the editor sent. */
+export const textAfter = (value: unknown, fromEditor: unknown) =>
+  value === fromEditor ? undefined : textOf(value)
 
 const textOf = (value: unknown) => {
   if (typeof value !== "object" || value === null) return String(value ?? "")

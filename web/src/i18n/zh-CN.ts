@@ -1366,6 +1366,7 @@ export const zhCN: Messages = {
   "components.generatedSecret": "留空时，Zeabur 会生成随机值。",
   "components.check": "检查变更",
   "components.changeValues": "修改设置值",
+  "components.noNamespaces": "没有可以选择的 Namespace。",
   "components.releaseHint":
     "叠加在 Catalog 设置值之上的 Helm 设置值，用 YAML 编写。Zeabur 会写入同名 HelmChartConfig 的 spec.values，也可以用 kubectl 修改。",
   "components.inputsHint": (names) =>
