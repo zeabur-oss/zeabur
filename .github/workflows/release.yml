@@ -1,6 +1,7 @@
 name: Release
 
-# On a version tag, build every product, push the images and chart by digest, sign and
+# Tag vX.Y.Z or vX.Y.Z-<pre-release> on main: build each product (zeabur-build, zeaburctl-build,
+# desktop-build), smoke the server with zeaburctl, then push the images and the chart by digest, sign and
 # attest them, create the draft release with every file, and verify the draft. A maintainer
 # publishes the draft (docs/internal/releasing.md). Manual run: rehearse, which builds and smokes
 # every platform and publishes nothing.
@@ -108,43 +109,8 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  # Rehearsals can smoke the Linux artifacts without waiting for signed CLI builds.
-  zeaburctl-linux:
-    name: zeaburctl-build (linux-${{ matrix.arch }})
-    needs: prepare
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { arch: amd64, runner: ubuntu-26.04 }
-          - { arch: arm64, runner: ubuntu-26.04-arm }
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: zeabur-oss/.github/actions/ci-setup@268f8b9e4f044aa402cf3a01710c76fcac14c786 # main
-        with:
-          nix-cache: false
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: inputs
-      - name: Build and package the Linux CLI
-        env:
-          ZEABUR_TELEMETRY_KEY: ${{ startsWith(github.ref, 'refs/tags/v') && vars.POSTHOG_KEY || '' }}
-          ZEABUR_UI_DIST: ${{ github.workspace }}/web/dist
-          ARCH: ${{ matrix.arch }}
-        run: |
-          scripts/release-build-zeaburctl.sh compile "$VERSION" linux "$ARCH" dist
-          scripts/release-build-zeaburctl.sh package "$VERSION" linux "$ARCH" dist
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: zeaburctl-linux-${{ matrix.arch }}
-          path: dist/
-          if-no-files-found: error
-          retention-days: 7
-
+  # zeaburctl, one script for every platform. Linux and macOS build in the dev shell; Windows
+  # builds outside it, like desktop-build, as the dev shell has no Windows toolchain.
   zeaburctl-build:
     name: zeaburctl-build (${{ matrix.os }}-${{ matrix.arch }})
     needs: prepare
@@ -152,6 +118,14 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - os: linux
+            arch: amd64
+            runner: ubuntu-26.04
+            shell: nix develop --command bash -eo pipefail {0}
+          - os: linux
+            arch: arm64
+            runner: ubuntu-26.04-arm
+            shell: nix develop --command bash -eo pipefail {0}
           - os: darwin
             arch: arm64
             runner: macos-26
@@ -236,8 +210,7 @@ jobs:
   # at the release of the chart's identity dependency.
   smoke:
     name: smoke (linux-${{ matrix.arch }})
-    if: github.event_name == 'workflow_dispatch'
-    needs: [zeabur-build, zeaburctl-linux]
+    needs: [zeabur-build, zeaburctl-build]
     strategy:
       fail-fast: false
       matrix:
@@ -401,9 +374,9 @@ jobs:
   publish:
     if: >-
       ${{ !cancelled() && github.event_name == 'push' && needs.zeabur-build.result == 'success' &&
-          needs.zeaburctl-build.result == 'success' && needs.zeaburctl-linux.result == 'success' &&
+          needs.zeaburctl-build.result == 'success' && needs.smoke.result == 'success' &&
           needs.desktop-build.result == 'success' && needs.desktop-updater.result != 'failure' }}
-    needs: [zeabur-build, zeaburctl-build, zeaburctl-linux, desktop-build, desktop-updater]
+    needs: [zeabur-build, zeaburctl-build, smoke, desktop-build, desktop-updater]
     runs-on: ubuntu-26.04
     timeout-minutes: 30
     permissions:
