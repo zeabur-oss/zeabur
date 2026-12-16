@@ -8,91 +8,99 @@ All notable changes to Zeabur. Versions follow [Semantic Versioning](https://sem
 
 #### Update MySQL and MariaDB from database settings
 
-**New → Database** uses the MySQL and MariaDB templates from the catalog. New MariaDB databases use the catalog version. The current catalog offers 12.3 and no longer offers 11.8 for new databases.
+MySQL and MariaDB databases created from **New → Database** now use templates from the Zeabur Catalog. MariaDB 12.3 is available for new databases; 11.8 is no longer offered.
 
-When the catalog has a newer patch for your database's version line, choose **Update to** in **Settings** to review the image change. Your database keeps its current image until you apply the plan. A single member stops serving requests while it restarts.
+When a newer patch release is available for your database's version line, open **Settings** and choose **Update to** to review the image change. Your database stays on its current image until you apply the change. If it has only one instance, requests are interrupted while it restarts.
 
 #### New Dragonfly databases follow the operator's image
 
-**New → Database** creates Dragonfly from the catalog template. When you upgrade Dragonfly Operator, the plan lists the databases that move to a new image. A database with one member stops serving requests briefly during the restart. Databases with an explicit image keep it.
+Dragonfly databases created from **New → Database** now use the catalog template. When you upgrade Dragonfly Operator, the review shows which databases will switch to a new image. Databases with an explicitly configured image keep it. A database with only one instance experiences a brief interruption while it restarts.
 
 #### Warn when project network policies have no effect
 
-The cluster page and `zeaburctl doctor` warn about project isolation on KubeSolo and on clusters whose administrators mark NetworkPolicy enforcement as disabled. The cluster gaps API returns the new fix kind `manual` when a cluster administrator must act.
+The cluster page and `zeaburctl doctor` now warn you when project network isolation is unavailable, either on KubeSolo or on a cluster whose administrator has marked NetworkPolicy enforcement as disabled.
+
+The cluster gaps API returns the new fix kind `manual` when a cluster administrator needs to resolve the issue.
 
 #### Deploy another copy of a template in the same project
 
-Choose **Deploy another copy** to install a named template again in the same project.
+Choose **Deploy another copy** to deploy the same named template again without creating a separate project.
 
 #### Edit a template before deployment
 
-Choose **Settings** next to a service to adjust its storage, compute or scheduling before deployment. Expand **All objects** to edit YAML. The form keeps your edits when you change other inputs and flags conflicts before review. You can also inspect the edits as JSON Patch and export a Kustomize project for local review.
+Before deploying a template, open **Settings** next to a service to adjust its storage, compute resources, or scheduling. Expand **All objects** to edit the Kubernetes YAML directly. The form keeps your edits as you change other inputs and flags conflicts before you review the deployment.
 
-New deployments can save settings and YAML edits in the project. Upgrades reapply those edits. Review a previous version to restore its settings as a new deployment without rolling back volume data or generated passwords.
+You can also inspect your edits as JSON Patch or export a Kustomize project for local review.
 
-#### Keep a template's API key as a secret in the project
+New deployments can save their settings and YAML edits in the project, and upgrades reapply those edits. To return to an earlier configuration, review a previous version and deploy it again. This does not roll back volume data or generated passwords.
 
-A template field that takes a secret, such as the provider API key of Hermes Agent, LobeChat, LibreChat and OpenClaw, the storage keys of Dify or the SMTP login of Ghost, now lists the project's secrets that hold the keys the template reads. Choose one, or choose **New secret**, keep the offered name and paste each value into a password field. A new deployment creates the secret in the same plan. The secret carries the template's labels. Its values stay out of the review and deployment inputs. An upgrade starts with the secret the deployment uses. If you choose a new secret during an upgrade, review and create it separately first. It stays in the project if you cancel the upgrade.
+#### Reuse secrets across template deployments
+
+When a template asks for sensitive information, such as an API key, storage credentials, or an SMTP login, you can choose an existing project secret that contains the required keys. This works with templates such as Hermes Agent, LobeChat, LibreChat, OpenClaw, Dify, and Ghost.
+
+To create one, choose **New secret**, keep the suggested name, and enter each value in its password field. For a new deployment, Zeabur creates the secret as part of the same reviewed change and adds the template's labels. Secret values stay out of the review and deployment inputs.
+
+Upgrades start with the secret already in use. If you choose a new secret during an upgrade, review and create it separately first. It remains in your project even if you cancel the upgrade.
 
 ### Fixes
 
-#### Build step titles stay visible beside long image references
+#### Keep build step titles visible beside long image references
 
-Long image references leave the build step title and duration visible. Hover over a shortened reference to read it in full.
+Long image references no longer hide the build step's title or duration. Hover over a shortened reference to see it in full.
 
-#### A failed cluster change lists the namespaces it created
+#### Show namespaces created before a cluster change fails
 
-If saving the first S3 destination fails after Zeabur creates its namespace, the error lists that namespace alongside any other objects already written.
+If saving the first S3 destination fails after Zeabur creates its namespace, the error now lists that namespace along with any other objects already written.
 
-#### Compose import lists every form of privileged and cap_add
+#### Report unsupported settings when importing Docker Compose
 
-A Compose import now lists `privileged` when it is a string such as `"true"`, `yes` or a variable
-that becomes one, as Docker Compose reads it. A `privileged`, `network_mode`, `pid`, `cap_add` or
-`devices` value that Zeabur cannot read is listed as left out, instead of being skipped without a
-word.
+Zeabur now recognizes more forms of `privileged`, including strings such as `"true"` or `yes` and variables that resolve to a true value, as Docker Compose does.
+
+If Zeabur cannot read a `privileged`, `network_mode`, `pid`, `cap_add`, or `devices` value, the import reports that it was left out instead of silently skipping it.
 
 #### Configure dashboard sessions
 
-The dashboard keeps its 1-hour idle and 12-hour overall defaults. Set `global.session.idle` and `global.session.absolute` to change them. The bundled Identity chart uses the same limits. Set `sessionPersistent` to keep cookies across browser restarts only on trusted devices. This affects every user, including administrators.
+The dashboard still signs users out after 1 hour of inactivity or 12 hours overall. To change these limits, set `global.session.idle` and `global.session.absolute`. The bundled Identity chart uses the same limits.
+
+Enable `sessionPersistent` to keep session cookies across browser restarts. Use this setting only on trusted devices, as it affects all users, including administrators.
 
 #### Component exports use the catalog namespace selectors
 
-Remove the unused `--zeabur-namespace` flag from `zeaburctl components export`. Scripts that pass it now fail. Remove the flag and its argument to keep exporting the same objects.
+The unused `--zeabur-namespace` flag has been removed from `zeaburctl components export`. If your scripts pass this flag, remove it and its argument to continue exporting the same objects.
 
 #### Reinstalling the GitHub App no longer duplicates repositories in the picker
 
-The picker uses the most recently refreshed grant for each repository. Cluster administrators can review and revoke grants for installations GitHub no longer lists under Cluster → GitHub App.
+Each repository appears once, using the most recently refreshed grant. Under **Cluster → GitHub App**, cluster administrators can review and revoke grants for installations that GitHub no longer lists.
 
-#### Field ownership that does not read is reported
+#### Report unreadable field ownership
 
-A `managedFields` entry with a field key that does not parse used to count as owning nothing. Now a plan that depends on it is refused and names the problem, and the timeline lists the error.
+If Zeabur cannot parse a field key in `managedFields`, it no longer assumes that the entry owns no fields. Zeabur rejects changes that depend on that entry, explains why, and reports the error in the timeline.
 
 #### Jump to sections in project settings
 
-The sidebar lists the settings available for the project and highlights the section in view. The terminal and account controls stay at the bottom.
+The sidebar now lists the available project settings and highlights the section you're viewing. Jump directly to a section without scrolling through the entire page. The terminal and account controls stay at the bottom.
 
 #### Release signatures go to Rekor v2
 
-The signatures of Zeabur's release files, images and chart are now recorded in Sigstore's Rekor v2 log, with a timestamp from Sigstore's timestamp authority. To verify them, use cosign 3.0.5 or later. The verification commands do not change, and earlier releases still verify.
+Zeabur now records signatures for release files, images, and the chart in Sigstore's Rekor v2 log, with a timestamp from Sigstore's timestamp authority.
+
+Use cosign 3.0.5 or later to verify these signatures. The verification commands remain unchanged, and earlier releases still verify.
 
 #### Domain checks recognize a matching CNAME when addresses rotate
 
-A domain that follows the configured CNAME to a working address no longer shows “Points elsewhere” just because a separate lookup of the target returned another IP.
+A domain that follows the configured CNAME to a working address no longer shows “Points elsewhere” when a separate lookup of the CNAME target returns a different IP address.
 
-#### Secret values that are not strings stay hidden
+#### Keep non-string secret values out of error messages
 
-An error about a Secret write no longer quotes a `data` or `stringData` value that is a number,
-a boolean, a list or a map. Before, only string values were hidden.
+Errors when writing a Secret now hide `data` and `stringData` values even when they are numbers, booleans, lists, or maps. Previously, only string values were hidden.
 
-#### The service overview shares simultaneous project reads
+#### Share project reads when opening the service overview
 
-When you open a service, its project, rollout and route trace can use one fresh project snapshot. Each request still uses your cluster connection. Route checks run independently of rollout progress.
+When you open a service, the project, rollout, and route trace requests can share one fresh project snapshot instead of reading it separately. Each request still uses your cluster connection, and route checks run independently of rollout progress.
 
-#### Fields that do not read are reported
+#### Report fields that cannot be read
 
-A plan, its preview, a project's gaps and an object's page now name a field that does not read
-as its kind. Before, Zeabur read such a field as absent: a plan could skip a mount, a claim or a
-route, and an object page showed no readiness.
+Zeabur now identifies fields whose values do not match the expected type in a plan, its preview, project gaps, and the object's page. Previously, Zeabur treated these fields as absent, which could cause a plan to skip a mount, a claim, or a route, or leave an object's readiness unreported.
 
 ## 0.3.11 (2026-12-11)
 
