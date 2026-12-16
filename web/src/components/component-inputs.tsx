@@ -4,7 +4,9 @@ import { lazy, Suspense } from "react"
 
 import type { Schemas } from "@/api/client"
 import { FormField } from "@/components/form-field"
+import { NamespacePicker } from "@/components/namespace-picker"
 import { useT, type Translate } from "@/i18n"
+import { isLayer, namesAt, namespaceSettings, withValue } from "@/model/namespace-settings"
 import { Skeleton } from "@zeabur-oss/design-system/components/skeleton"
 import { Textarea } from "@zeabur-oss/design-system/components/textarea"
 
@@ -84,28 +86,30 @@ export function InputsForm({
           {fields.releases
             .filter((r) => r.component === component)
             .map((release) => (
-              <FormField
-                key={`${release.component}/${release.release}`}
-                label={
-                  <span className="font-mono" translate="no">
-                    {release.release}
-                  </span>
-                }
-                hint={
-                  release.inline
-                    ? t("components.inputsHint", inputNames(release))
-                    : t("components.releaseHint")
-                }
-                errors={checked ? release.problems : []}
-              >
-                <Suspense fallback={<Skeleton variant="card" className="h-24 w-full" />}>
-                  <MapInput
-                    label={release.release}
-                    value={givenLayer(values, release) ?? release.layer}
-                    onValue={(layer) => onChange(withLayer(values, release, layer))}
-                  />
-                </Suspense>
-              </FormField>
+              <div key={`${release.component}/${release.release}`} className="flex flex-col gap-4">
+                <NamespaceSettings release={release} values={values} onChange={onChange} />
+                <FormField
+                  label={
+                    <span className="font-mono" translate="no">
+                      {release.release}
+                    </span>
+                  }
+                  hint={
+                    release.inline
+                      ? t("components.inputsHint", inputNames(release))
+                      : t("components.releaseHint")
+                  }
+                  errors={checked ? release.problems : []}
+                >
+                  <Suspense fallback={<Skeleton variant="card" className="h-24 w-full" />}>
+                    <MapInput
+                      label={release.release}
+                      value={givenLayer(values, release) ?? release.layer}
+                      onValue={(layer) => onChange(withLayer(values, release, layer))}
+                    />
+                  </Suspense>
+                </FormField>
+              </div>
             ))}
           {fields.secrets
             .filter((s) => s.component === component)
@@ -145,6 +149,31 @@ export function InputsForm({
       ))}
     </section>
   )
+}
+
+/** A picker for each list of namespaces in the release's `settings`, editing its layer. */
+function NamespaceSettings({
+  release,
+  values,
+  onChange,
+}: {
+  release: Schemas.ComponentRelease
+  values: Values
+  onChange: (values: Values) => void
+}) {
+  const given = givenLayer(values, release) ?? release.layer
+  // A layer that is no map stays the YAML editor's to fix.
+  if (!isLayer(given)) return null
+  return namespaceSettings(release.schema).map((setting) => (
+    <NamespacePicker
+      key={setting.path.join(".")}
+      setting={setting}
+      names={namesAt(given, release.catalog, setting.path)}
+      onChange={(names) =>
+        onChange(withLayer(values, release, withValue(given, setting.path, names)))
+      }
+    />
+  ))
 }
 
 /** The names of an inline release's inputs: the properties of its schema. */

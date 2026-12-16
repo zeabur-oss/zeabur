@@ -1373,6 +1373,7 @@ export const zhTW: Messages = {
   "components.generatedSecret": "留空時，Zeabur 會產生隨機值。",
   "components.check": "檢查變更",
   "components.changeValues": "修改設定值",
+  "components.noNamespaces": "沒有可以選的 Namespace。",
   "components.releaseHint":
     "疊在 Catalog 設定值之上的 Helm 設定值，用 YAML 撰寫。Zeabur 會寫進同名 HelmChartConfig 的 spec.values，也可以用 kubectl 修改。",
   "components.inputsHint": (names) =>
