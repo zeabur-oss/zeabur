@@ -23,7 +23,11 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
-use serde_json::{Map, Value};
+#[expect(
+    clippy::disallowed_types,
+    reason = "interpolate arbitrary Compose YAML before decoding each service"
+)]
+use serde_json::Value;
 use zeabur_model::adapters::images::repository_name;
 
 use crate::plan::{ErrorKind, PlanError, error};
@@ -291,16 +295,34 @@ pub fn convert(request: &ComposeRequest, wait_image: &str) -> Result<Conversion,
         .zip(names.iter().map(String::as_str))
         .collect();
     let mut missing = BTreeSet::new();
+    // Interpolate unknown fields too, so missing variables are still reported.
+    let specs: Vec<Spec> = services
+        .values()
+        .map(|v| {
+            let expanded = reader.interpolate(v.clone());
+            if expanded.is_object() {
+                Spec::deserialize(expanded).map_err(|_error| {
+                    error(
+                        ErrorKind::BadRequest,
+                        "invalid_yaml",
+                        "A Compose service could not be read.",
+                    )
+                })
+            } else {
+                Ok(Spec::default())
+            }
+        })
+        .collect::<Result<_, _>>()?;
     let mut out: Vec<ComposeService> = services
-        .iter()
+        .keys()
         .zip(&names)
-        .map(|((compose_name, spec), name)| {
-            let spec = reader.interpolate(spec.clone());
-            service(compose_name, name, &spec, &kube_of, request, &mut missing)
+        .zip(&specs)
+        .map(|((compose_name, name), spec)| {
+            service(compose_name, name, spec, &kube_of, request, &mut missing)
         })
         .collect();
-    mark_shared_volumes(&mut out, services);
-    link_databases(&mut out, services, &mut reader);
+    mark_shared_volumes(&mut out, &specs);
+    link_databases(&mut out, &specs);
     Ok(Conversion {
         services: out,
         missing_env_files: missing.into_iter().collect(),
@@ -424,15 +446,170 @@ fn label(text: &str, max: usize) -> String {
     out.trim_end_matches('-').to_owned()
 }
 
-#[expect(
-    clippy::disallowed_methods,
-    clippy::disallowed_types,
-    reason = "a Compose file the person wrote, read as it is"
-)]
+// An unreadable field must not discard its siblings or hide a request for host access.
+#[derive(Deserialize, Default)]
+#[serde(untagged)]
+enum Field<T> {
+    Read(T),
+    Invalid(serde::de::IgnoredAny),
+    #[default]
+    #[serde(skip)]
+    Missing,
+}
+
+impl<T> Field<T> {
+    const fn read(&self) -> Option<&T> {
+        if let Self::Read(v) = self {
+            Some(v)
+        } else {
+            None
+        }
+    }
+    const fn present(&self) -> bool {
+        !matches!(self, Self::Missing)
+    }
+    fn checked(&self, key: &str, findings: &mut Vec<Finding>) -> Option<&T> {
+        if matches!(self, Self::Invalid(_)) {
+            findings.push(Finding::Unreadable {
+                field: key.to_owned(),
+            });
+        }
+        self.read()
+    }
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default)]
+struct Spec {
+    image: Field<String>,
+    build: Field<Build>,
+    healthcheck: Field<serde::de::IgnoredAny>,
+    container_name: Field<String>,
+    entrypoint: Field<Command>,
+    command: Field<Command>,
+    privileged: Field<Flag>,
+    network_mode: Field<String>,
+    pid: Field<Option<String>>,
+    cap_add: Field<Vec<String>>,
+    devices: Field<Vec<Device>>,
+    ports: Field<Vec<Field<Port>>>,
+    expose: Field<Vec<Field<Scalar>>>,
+    depends_on: Field<Dependencies>,
+    deploy: Field<Deploy>,
+    scale: Field<u64>,
+    env_file: Field<EnvFiles>,
+    environment: Field<Environment>,
+    volumes: Field<Vec<Field<Volume>>>,
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum Build {
+    Short(String),
+    Long { context: String },
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum Scalar {
+    Text(String),
+    Number(serde_json::Number),
+    Bool(bool),
+}
+impl Scalar {
+    fn text(&self) -> String {
+        match self {
+            Self::Text(s) => s.clone(),
+            Self::Number(n) => n.to_string(),
+            Self::Bool(b) => b.to_string(),
+        }
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum Command {
+    Line(String),
+    Args(Vec<Field<Scalar>>),
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum Port {
+    Short(Scalar),
+    Long {
+        #[serde(default)]
+        target: Field<Scalar>,
+        #[serde(default)]
+        published: Field<serde::de::IgnoredAny>,
+        #[serde(default)]
+        protocol: Field<String>,
+    },
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum Dependencies {
+    Names(Vec<Field<Scalar>>),
+    Conditions(
+        #[expect(
+            clippy::zero_sized_map_values,
+            reason = "Compose maps dependency names to conditions. Only the keys are imported."
+        )]
+        BTreeMap<String, serde::de::IgnoredAny>,
+    ),
+}
+
+#[derive(Deserialize)]
+struct Deploy {
+    #[serde(default)]
+    replicas: Field<u64>,
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum Environment {
+    Map(BTreeMap<String, Field<Scalar>>),
+    List(Vec<Field<Scalar>>),
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum EnvFiles {
+    One(String),
+    Many(Vec<Field<EnvFile>>),
+}
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum EnvFile {
+    Short(String),
+    Long {
+        path: String,
+        #[serde(default)]
+        required: Field<bool>,
+    },
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum Volume {
+    Short(String),
+    Long {
+        #[serde(default, rename = "type")]
+        kind: Field<String>,
+        #[serde(default)]
+        source: Field<String>,
+        #[serde(default)]
+        target: Field<String>,
+        #[serde(default)]
+        read_only: Field<bool>,
+    },
+}
+
 fn service(
     compose_name: &str,
     name: &str,
-    spec: &Value,
+    spec: &Spec,
     kube_of: &BTreeMap<&str, &str>,
     request: &ComposeRequest,
     missing: &mut BTreeSet<String>,
@@ -441,18 +618,18 @@ fn service(
     if name != compose_name {
         findings.push(Finding::Renamed);
     }
-    let image = spec.get("image").and_then(Value::as_str).map(str::to_owned);
-    if let Some(build) = spec.get("build") {
-        let context = build
-            .as_str()
-            .or_else(|| build.get("context").and_then(Value::as_str))
-            .unwrap_or(".");
+    let image = spec.image.read().cloned();
+    if spec.build.present() {
+        let context = match spec.build.read() {
+            Some(Build::Short(path) | Build::Long { context: path }) => path.as_str(),
+            None => ".",
+        };
         findings.push(Finding::Build {
             context: context.to_owned(),
         });
     }
     refused_fields(spec, &mut findings);
-    if spec.get("healthcheck").is_some() {
+    if spec.healthcheck.present() {
         findings.push(Finding::Healthcheck);
     }
     let (ports, published) = ports(spec, &mut findings);
@@ -465,8 +642,8 @@ fn service(
         compose_name: compose_name.to_owned(),
         counterpart: image.as_deref().and_then(counterpart),
         image,
-        command: words(spec.get("entrypoint")),
-        args: words(spec.get("command")),
+        command: words(spec.entrypoint.read()),
+        args: words(spec.command.read()),
         ports,
         published,
         variables: variables(spec, request, missing),
@@ -482,53 +659,38 @@ fn service(
 /// cannot tell what it asks for.
 ///
 /// [compose-spec]: https://github.com/compose-spec/compose-go/blob/main/schema/compose-spec.json
-#[expect(
-    clippy::disallowed_types,
-    reason = "a Compose file the person wrote, read as it is"
-)]
-fn refused_fields(spec: &Value, findings: &mut Vec<Finding>) {
-    if read_field::<Flag>(spec, "privileged", findings).is_some_and(|f| f.0) {
+fn refused_fields(spec: &Spec, findings: &mut Vec<Finding>) {
+    if spec
+        .privileged
+        .checked("privileged", findings)
+        .is_some_and(|f| f.0)
+    {
         findings.push(Finding::Privileged);
     }
-    if read_field::<String>(spec, "network_mode", findings).as_deref() == Some("host") {
+    if spec
+        .network_mode
+        .checked("network_mode", findings)
+        .is_some_and(|s| s == "host")
+    {
         findings.push(Finding::HostNetwork);
     }
-    if read_field::<Option<String>>(spec, "pid", findings)
-        .flatten()
-        .as_deref()
-        == Some("host")
-    {
+    if spec.pid.checked("pid", findings).and_then(|p| p.as_deref()) == Some("host") {
         findings.push(Finding::HostPid);
     }
-    let capabilities = read_field::<Vec<String>>(spec, "cap_add", findings).unwrap_or_default();
-    if !capabilities.is_empty() {
-        findings.push(Finding::CapAdd { capabilities });
-    }
-    if read_field::<Vec<Device>>(spec, "devices", findings).is_some_and(|d| !d.is_empty()) {
-        findings.push(Finding::Devices);
-    }
-}
-
-/// `spec`'s field `key` as `T`; none when it is not there, and a [`Finding::Unreadable`] when it
-/// does not read.
-#[expect(
-    clippy::disallowed_methods,
-    clippy::disallowed_types,
-    reason = "a Compose file the person wrote, read as it is"
-)]
-fn read_field<T: serde::de::DeserializeOwned>(
-    spec: &Value,
-    key: &str,
-    findings: &mut Vec<Finding>,
-) -> Option<T> {
-    let value = spec.get(key)?;
-    let read = T::deserialize(value).ok();
-    if read.is_none() {
-        findings.push(Finding::Unreadable {
-            field: key.to_owned(),
+    if let Some(capabilities) = spec.cap_add.checked("cap_add", findings)
+        && !capabilities.is_empty()
+    {
+        findings.push(Finding::CapAdd {
+            capabilities: capabilities.clone(),
         });
     }
-    read
+    if spec
+        .devices
+        .checked("devices", findings)
+        .is_some_and(|d| !d.is_empty())
+    {
+        findings.push(Finding::Devices);
+    }
 }
 
 /// A Compose boolean such as `privileged`: a YAML boolean, or a string that compose-go's
@@ -580,39 +742,19 @@ fn counterpart(image: &str) -> Option<Counterpart> {
     }
 }
 
-#[expect(
-    clippy::disallowed_types,
-    reason = "a Compose file the person wrote, read as it is"
-)]
-fn strings(value: Option<&Value>) -> Vec<String> {
-    value
-        .and_then(Value::as_array)
-        .map_or_else(Vec::new, |items| items.iter().filter_map(scalar).collect())
+fn strings(items: &[Field<Scalar>]) -> Vec<String> {
+    items
+        .iter()
+        .filter_map(Field::read)
+        .map(Scalar::text)
+        .collect()
 }
 
-#[expect(
-    clippy::disallowed_types,
-    reason = "a Compose file the person wrote, read as it is"
-)]
-fn scalar(value: &Value) -> Option<String> {
+fn words(value: Option<&Command>) -> Vec<String> {
     match value {
-        Value::String(s) => Some(s.clone()),
-        Value::Number(n) => Some(n.to_string()),
-        Value::Bool(b) => Some(b.to_string()),
-        Value::Null | Value::Array(_) | Value::Object(_) => None,
-    }
-}
-
-/// `command` and `entrypoint`: a list as it is, a string split as a shell does.
-#[expect(
-    clippy::disallowed_types,
-    reason = "a Compose file the person wrote, read as it is"
-)]
-fn words(value: Option<&Value>) -> Vec<String> {
-    match value {
-        Some(Value::String(line)) => split_words(line),
-        Some(list @ Value::Array(_)) => strings(Some(list)),
-        _ => Vec::new(),
+        Some(Command::Line(line)) => split_words(line),
+        Some(Command::Args(items)) => strings(items),
+        None => Vec::new(),
     }
 }
 
@@ -655,12 +797,7 @@ fn split_words(line: &str) -> Vec<String> {
 }
 
 /// The container ports, and whether Compose publishes any on the host.
-#[expect(
-    clippy::disallowed_methods,
-    clippy::disallowed_types,
-    reason = "a Compose file the person wrote, read as it is"
-)]
-fn ports(spec: &Value, findings: &mut Vec<Finding>) -> (Vec<u16>, bool) {
+fn ports(spec: &Spec, findings: &mut Vec<Finding>) -> (Vec<u16>, bool) {
     let mut found: Vec<u16> = Vec::new();
     let mut published = false;
     let mut add = |port: Option<u16>, udp: bool, findings: &mut Vec<Finding>| match port {
@@ -669,16 +806,30 @@ fn ports(spec: &Value, findings: &mut Vec<Finding>) -> (Vec<u16>, bool) {
         _ => {}
     };
     for entry in spec
-        .get("ports")
-        .and_then(Value::as_array)
+        .ports
+        .read()
         .into_iter()
         .flatten()
+        .filter_map(Field::read)
     {
-        if let Some(map) = entry.as_object() {
-            published |= map.get("published").is_some();
-            let udp = map.get("protocol").and_then(Value::as_str) == Some("udp");
-            add(map.get("target").and_then(port_number), udp, findings);
-        } else if let Some(text) = scalar(entry) {
+        if let Port::Long {
+            target,
+            published: host,
+            protocol,
+        } = entry
+        {
+            published |= host.present();
+            let udp = protocol.read().is_some_and(|p| p == "udp");
+            add(
+                target
+                    .read()
+                    .and_then(|n| n.text().parse().ok())
+                    .filter(|p| *p > 0),
+                udp,
+                findings,
+            );
+        } else if let Port::Short(value) = entry {
+            let text = value.text();
             let (body, udp) = match text.split_once('/') {
                 Some((body, protocol)) => (body.to_owned(), protocol == "udp"),
                 None => (text.clone(), false),
@@ -689,13 +840,8 @@ fn ports(spec: &Value, findings: &mut Vec<Finding>) -> (Vec<u16>, bool) {
             add(first.parse().ok().filter(|p| *p > 0), udp, findings);
         }
     }
-    for entry in spec
-        .get("expose")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-    {
-        if let Some(text) = scalar(entry) {
+    for entry in spec.expose.read().into_iter().flatten() {
+        if let Some(text) = entry.read().map(Scalar::text) {
             let (body, udp) = match text.split_once('/') {
                 Some((body, protocol)) => (body.to_owned(), protocol == "udp"),
                 None => (text, false),
@@ -707,54 +853,39 @@ fn ports(spec: &Value, findings: &mut Vec<Finding>) -> (Vec<u16>, bool) {
     (found, published)
 }
 
-#[expect(
-    clippy::disallowed_types,
-    reason = "a Compose file the person wrote, read as it is"
-)]
-fn port_number(value: &Value) -> Option<u16> {
-    scalar(value)?.parse().ok().filter(|p| *p > 0)
-}
-
-#[expect(
-    clippy::disallowed_methods,
-    clippy::disallowed_types,
-    reason = "a Compose file the person wrote, read as it is"
-)]
-fn depends_on(spec: &Value) -> Vec<String> {
-    match spec.get("depends_on") {
-        Some(Value::Object(map)) => map.keys().cloned().collect(),
-        list @ Some(Value::Array(_)) => strings(list),
-        _ => Vec::new(),
+fn depends_on(spec: &Spec) -> Vec<String> {
+    match spec.depends_on.read() {
+        Some(Dependencies::Conditions(map)) => map.keys().cloned().collect(),
+        Some(Dependencies::Names(list)) => strings(list),
+        None => Vec::new(),
     }
 }
 
-#[expect(
-    clippy::disallowed_methods,
-    clippy::disallowed_types,
-    reason = "a Compose file the person wrote, read as it is"
-)]
-fn replicas(spec: &Value) -> u32 {
-    let asked = spec
-        .pointer("/deploy/replicas")
-        .or_else(|| spec.get("scale"))
-        .and_then(Value::as_u64)
-        .unwrap_or(1);
-    u32::try_from(asked.clamp(1, MAX_REPLICAS)).unwrap_or(1)
+fn replicas(spec: &Spec) -> u32 {
+    let requested = spec
+        .deploy
+        .read()
+        .map(|d| &d.replicas)
+        .filter(|r| r.present())
+        .unwrap_or(&spec.scale);
+    u32::try_from(
+        requested
+            .read()
+            .copied()
+            .unwrap_or(1)
+            .clamp(1, MAX_REPLICAS),
+    )
+    .unwrap_or(1)
 }
 
 /// `env_file` first, then `environment` over it.
-#[expect(
-    clippy::disallowed_methods,
-    clippy::disallowed_types,
-    reason = "a Compose file the person wrote, read as it is"
-)]
 fn variables(
-    spec: &Value,
+    spec: &Spec,
     request: &ComposeRequest,
     missing: &mut BTreeSet<String>,
 ) -> Vec<ComposeVariable> {
     let mut pairs: Vec<(String, String)> = Vec::new();
-    for (path, required) in env_file_paths(spec.get("env_file")) {
+    for (path, required) in env_file_paths(spec.env_file.read()) {
         let key = path.strip_prefix("./").unwrap_or(&path);
         let text = request
             .env_files
@@ -768,20 +899,28 @@ fn variables(
             None => {}
         }
     }
-    match spec.get("environment") {
-        Some(Value::Object(map)) => {
-            pairs.extend(
-                map.iter()
-                    .map(|(name, value)| (name.clone(), scalar(value).unwrap_or_default())),
-            );
-        }
-        Some(Value::Array(items)) => {
-            pairs.extend(items.iter().filter_map(scalar).map(|item| {
-                let (name, value) = item.split_once('=').unwrap_or((&item, ""));
-                (name.to_owned(), value.to_owned())
+    match spec.environment.read() {
+        Some(Environment::Map(map)) => {
+            pairs.extend(map.iter().map(|(name, value)| {
+                (
+                    name.clone(),
+                    value.read().map_or_else(String::new, Scalar::text),
+                )
             }));
         }
-        _ => {}
+        Some(Environment::List(items)) => {
+            pairs.extend(
+                items
+                    .iter()
+                    .filter_map(Field::read)
+                    .map(Scalar::text)
+                    .map(|item| {
+                        let (name, value) = item.split_once('=').unwrap_or((&item, ""));
+                        (name.to_owned(), value.to_owned())
+                    }),
+            );
+        }
+        None => {}
     }
     let mut out: Vec<ComposeVariable> = Vec::new();
     for (name, value) in pairs {
@@ -795,25 +934,20 @@ fn variables(
     out
 }
 
-#[expect(
-    clippy::disallowed_types,
-    reason = "a Compose file the person wrote, read as it is"
-)]
-fn env_file_paths(value: Option<&Value>) -> Vec<(String, bool)> {
+fn env_file_paths(value: Option<&EnvFiles>) -> Vec<(String, bool)> {
     match value {
-        Some(Value::String(path)) => vec![(path.clone(), true)],
-        Some(Value::Array(items)) => items
+        Some(EnvFiles::One(path)) => vec![(path.clone(), true)],
+        Some(EnvFiles::Many(items)) => items
             .iter()
-            .filter_map(|item| match item {
-                Value::String(path) => Some((path.clone(), true)),
-                Value::Object(map) => Some((
-                    map.get("path").and_then(Value::as_str)?.to_owned(),
-                    map.get("required").and_then(Value::as_bool).unwrap_or(true),
-                )),
-                Value::Null | Value::Bool(_) | Value::Number(_) | Value::Array(_) => None,
+            .filter_map(Field::read)
+            .map(|v| match v {
+                EnvFile::Short(path) => (path.clone(), true),
+                EnvFile::Long { path, required } => {
+                    (path.clone(), required.read().copied().unwrap_or(true))
+                }
             })
             .collect(),
-        _ => Vec::new(),
+        None => Vec::new(),
     }
 }
 
@@ -837,24 +971,9 @@ fn parse_env(text: &str) -> Vec<(String, String)> {
         .collect()
 }
 
-#[expect(
-    clippy::disallowed_methods,
-    clippy::disallowed_types,
-    reason = "a Compose file the person wrote, read as it is"
-)]
-fn volumes(spec: &Value, findings: &mut Vec<Finding>) -> Vec<ComposeVolume> {
+fn volumes(spec: &Spec, findings: &mut Vec<Finding>) -> Vec<ComposeVolume> {
     let mut out: Vec<ComposeVolume> = Vec::new();
-    for entry in spec
-        .get("volumes")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-    {
-        let (kind, source, target, read_only) = match entry {
-            Value::String(text) => short_volume(text),
-            Value::Object(map) => long_volume(map),
-            Value::Null | Value::Bool(_) | Value::Number(_) | Value::Array(_) => continue,
-        };
+    for (kind, source, target, read_only) in mounts(spec) {
         let Some(target) = target else { continue };
         match kind {
             Mount::Bind if source.ends_with("docker.sock") => {
@@ -915,50 +1034,44 @@ fn short_volume(text: &str) -> (Mount, String, Option<String>, bool) {
     (kind, source.to_owned(), target, read_only)
 }
 
-#[expect(
-    clippy::disallowed_types,
-    reason = "a Compose file the person wrote, read as it is"
-)]
-fn long_volume(map: &Map<String, Value>) -> (Mount, String, Option<String>, bool) {
-    let text = |key: &str| map.get(key).and_then(Value::as_str).unwrap_or_default();
-    let kind = match text("type") {
-        "bind" => Mount::Bind,
-        "tmpfs" => Mount::Tmpfs,
-        _ => Mount::Volume,
-    };
-    let target = Some(text("target").to_owned()).filter(|t| !t.is_empty());
-    let read_only = map
-        .get("read_only")
-        .and_then(Value::as_bool)
-        .unwrap_or(false);
-    (kind, text("source").to_owned(), target, read_only)
+fn mounts(spec: &Spec) -> impl Iterator<Item = (Mount, String, Option<String>, bool)> {
+    spec.volumes
+        .read()
+        .into_iter()
+        .flatten()
+        .filter_map(Field::read)
+        .map(|volume| match volume {
+            Volume::Short(text) => short_volume(text),
+            Volume::Long {
+                kind,
+                source,
+                target,
+                read_only,
+            } => {
+                let mount = match kind.read().map(String::as_str) {
+                    Some("bind") => Mount::Bind,
+                    Some("tmpfs") => Mount::Tmpfs,
+                    _ => Mount::Volume,
+                };
+                (
+                    mount,
+                    source.read().cloned().unwrap_or_default(),
+                    target.read().filter(|s| !s.is_empty()).cloned(),
+                    read_only.read().copied().unwrap_or(false),
+                )
+            }
+        })
 }
 
 /// Named volumes that several services mount: each service gets its own claim, so say so.
-#[expect(
-    clippy::disallowed_methods,
-    clippy::disallowed_types,
-    reason = "a Compose file the person wrote, read as it is"
-)]
-fn mark_shared_volumes(out: &mut [ComposeService], services: &Map<String, Value>) {
+fn mark_shared_volumes(out: &mut [ComposeService], services: &[Spec]) {
     let mut users: BTreeMap<String, usize> = BTreeMap::new();
     let named: Vec<Vec<String>> = services
-        .values()
+        .iter()
         .map(|spec| {
-            spec.get("volumes")
-                .and_then(Value::as_array)
-                .into_iter()
-                .flatten()
-                .filter_map(|entry| match entry {
-                    Value::String(text) => match short_volume(text) {
-                        (Mount::Volume, source, ..) if !source.is_empty() => Some(source),
-                        _ => None,
-                    },
-                    Value::Object(map) => match long_volume(map) {
-                        (Mount::Volume, source, ..) if !source.is_empty() => Some(source),
-                        _ => None,
-                    },
-                    Value::Null | Value::Bool(_) | Value::Number(_) | Value::Array(_) => None,
+            mounts(spec)
+                .filter_map(|(kind, source, ..)| {
+                    (matches!(kind, Mount::Volume) && !source.is_empty()).then_some(source)
                 })
                 .collect()
         })
@@ -1055,20 +1168,15 @@ const URL_SCHEMES: [&str; 8] = [
 ];
 
 /// Marks the variables of other services that point at a database service.
-#[expect(
-    clippy::disallowed_methods,
-    clippy::disallowed_types,
-    reason = "a Compose file the person wrote, read as it is"
-)]
-fn link_databases(out: &mut [ComposeService], services: &Map<String, Value>, reader: &mut Reader) {
+fn link_databases(out: &mut [ComposeService], services: &[Spec]) {
     let databases: Vec<(String, Vec<String>, Credentials)> = out
         .iter()
         .zip(services)
         .filter(|(s, _)| s.counterpart.is_some())
-        .map(|(s, (compose_name, spec))| {
-            let mut hosts = vec![s.name.clone(), compose_name.clone()];
-            if let Some(container) = spec.get("container_name").and_then(Value::as_str) {
-                hosts.push(reader.text(container));
+        .map(|(s, spec)| {
+            let mut hosts = vec![s.name.clone(), s.compose_name.clone()];
+            if let Some(container) = spec.container_name.read() {
+                hosts.push(container.clone());
             }
             (s.name.clone(), hosts, credentials(s))
         })
@@ -1531,6 +1639,38 @@ services:
         assert!(broken.line.is_some());
         assert_eq!(code("version: '3'\n").code, "no_services");
         assert_eq!(code(&"#".repeat(MAX_YAML + 1)).code, "too_large");
+    }
+
+    #[test]
+    fn malformed_fields_do_not_hide_host_access_or_valid_siblings() {
+        let imported = convert_yaml(
+            "services:
+  api:
+    image: nginx
+    privileged: true
+    devices: {wrong: true}
+    command: [run, 42, false]
+    ports: [bad, {target: 80, published: 8080}]
+    volumes: [{type: bind, source: /srv, target: /data}]
+    deploy: {replicas: 3}
+    environment: {RETRIES: 5}
+",
+            &[],
+        );
+        let api = find(&imported, "api");
+        assert_eq!(api.args, ["run", "42", "false"]);
+        assert_eq!(api.ports, [80]);
+        assert!(api.published);
+        assert_eq!(api.replicas, 3);
+        assert_eq!(api.variables[0].value, "5");
+        assert!(api.findings.contains(&Finding::Privileged));
+        assert!(api.findings.contains(&Finding::Unreadable {
+            field: "devices".to_owned()
+        }));
+        assert!(api.findings.contains(&Finding::HostPath {
+            source: "/srv".to_owned(),
+            target: "/data".to_owned()
+        }));
     }
 
     #[test]
