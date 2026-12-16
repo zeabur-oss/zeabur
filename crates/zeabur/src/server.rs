@@ -159,7 +159,10 @@ pub(crate) fn app(
         .route("/auth/callback", get(callback))
         .route("/auth/logout", post(logout))
         .with_state(Arc::clone(auth));
-    let guarded = api.merge(sign_in);
+    // Crawlers need access to read the noindex header.
+    let guarded = api
+        .merge(sign_in)
+        .route("/robots.txt", get(|| async { "User-agent: *\nAllow: /\n" }));
     #[cfg(feature = "ui")]
     let guarded = guarded.fallback_service(interface.layer(axum::middleware::from_fn_with_state(
         Arc::clone(auth),
@@ -172,6 +175,15 @@ pub(crate) fn app(
     Router::new()
         .route("/api/healthz", get(|| async { "ok" }))
         .merge(guarded)
+        .layer(axum::middleware::map_response(
+            |mut response: Response| async move {
+                response.headers_mut().insert(
+                    "x-robots-tag",
+                    HeaderValue::from_static("noindex, nofollow, nosnippet"),
+                );
+                response
+            },
+        ))
 }
 
 /// Gzips the API's JSON from a kilobyte up, which a browser far away gets in fewer round trips.

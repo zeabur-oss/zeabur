@@ -316,6 +316,34 @@ fn form_urlencoded_pairs(query: &str) -> HashMap<String, String> {
 }
 
 #[tokio::test]
+async fn robots_is_plain_text_even_on_a_signed_out_navigation() {
+    let rig = Rig::new().await;
+    let response = rig
+        .send(
+            Method::GET,
+            "/robots.txt",
+            &[
+                HOST,
+                ("sec-fetch-mode", "navigate"),
+                ("sec-fetch-dest", "document"),
+            ],
+        )
+        .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(
+        response.headers()[header::CONTENT_TYPE],
+        "text/plain; charset=utf-8"
+    );
+    assert_eq!(text(response).await, "User-agent: *\nAllow: /\n");
+
+    let response = rig.send(Method::GET, "/auth/login", &[HOST]).await;
+    assert_eq!(
+        response.headers()["x-robots-tag"],
+        "noindex, nofollow, nosnippet"
+    );
+}
+
+#[tokio::test]
 async fn the_health_check_needs_no_host_or_session() {
     let rig = Rig::new().await;
     let response = rig
