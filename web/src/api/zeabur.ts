@@ -618,8 +618,6 @@ export type AppliedObject = {
   kind: string
   /** Its name. */
   name: string
-  /** The plural resource name in its path. */
-  plural: string
   /**
    * Its `resourceVersion` after the write.
    * @nullable

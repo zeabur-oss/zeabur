@@ -1095,7 +1095,6 @@ fn object_of(target: &Target, written: Option<&Applied>) -> AppliedObject {
     AppliedObject {
         api_version: target.api_version.clone(),
         kind: target.kind.clone(),
-        plural: target.plural.clone(),
         name: target.name.clone(),
         resource_version: written.and_then(|a| a.resource_version.clone()),
         uid: written.and_then(|a| a.uid.clone()),

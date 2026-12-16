@@ -43,7 +43,7 @@ export interface PlanHooks {
   /** Where in the YAML a refusal points, in words. */
   where?: (at: Schemas.ProblemAt) => string
   /** An apply refused after it created some of the objects. */
-  onPartial?: (problem: Problem) => void
+  onPartial?: (problem: Problem, targets: Schemas.PlanTarget[]) => void
   /** An apply that did not write everything it was asked to. */
   onFailed?: () => void
 }

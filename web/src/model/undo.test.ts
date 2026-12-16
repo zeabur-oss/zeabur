@@ -1,7 +1,7 @@
 import { describe, test, expect } from "bun:test"
 
 import type { Schemas } from "@/api/client"
-import { undoOf, type Pods, type PodsOf } from "@/model/undo"
+import { cleanupOf, undoOf, type Pods, type PodsOf } from "@/model/undo"
 
 type Change = Schemas.Change
 
@@ -67,4 +67,19 @@ describe("undoOf", () => {
       ),
     ).toBe(undefined)
   })
+})
+
+test("partial cleanup matches the reviewed API group and keeps the version returned by the write", () => {
+  const object = { apiVersion: "pond.example/v1", kind: "Goose", name: "a", resourceVersion: "7" }
+  const target = { ...object, plural: "geese" }
+  const other = { ...target, apiVersion: "other.example/v1", plural: "gooses" }
+  expect(cleanupOf([object], [other, target])).toEqual([
+    {
+      op: "delete",
+      resource: { group: "pond.example", version: "v1", resource: "geese" },
+      name: "a",
+      resourceVersion: "7",
+    },
+  ])
+  expect(cleanupOf([object], [other])).toEqual([])
 })

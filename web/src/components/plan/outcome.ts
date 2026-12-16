@@ -83,7 +83,10 @@ export async function carryOut(confirmed: Confirmed): Promise<void> {
     if (problem.applied?.length && onPartial) {
       toast.dismiss(id)
       void refreshProject(project)
-      onPartial(problem)
+      onPartial(
+        problem,
+        plan.objects.map((o) => o.target),
+      )
       return
     }
     if (replansOn(problem)) {
