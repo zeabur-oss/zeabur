@@ -18,11 +18,11 @@
     };
     # The same release's API (the fixture the tests read) and bundle (its crosscheck.json).
     catalog-api = {
-      url = "https://github.com/zeabur-oss/catalog/releases/download/v0.7.15/api-v3.tar.gz";
+      url = "https://github.com/zeabur-oss/catalog/releases/download/v0.7.16/api-v3.tar.gz";
       flake = false;
     };
     catalog-bundle = {
-      url = "https://github.com/zeabur-oss/catalog/releases/download/v0.7.15/bundle.tar.gz";
+      url = "https://github.com/zeabur-oss/catalog/releases/download/v0.7.16/bundle.tar.gz";
       flake = false;
     };
     # The base shell of every zeabur-oss repository (Bun, the release tools and the shared linters).

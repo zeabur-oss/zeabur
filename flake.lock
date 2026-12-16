@@ -29,13 +29,13 @@
     "catalog-api": {
       "flake": false,
       "locked": {
-        "narHash": "sha256-3m+tfmSMxkCLi9QoGGyhCpiB8rvC4fRnwwbRxrQrRTE=",
+        "narHash": "sha256-G+9P8n2WSUYXjx99GR9JRjFUDjkM+UydY7IfNeNGpAQ=",
         "type": "tarball",
-        "url": "https://github.com/zeabur-oss/catalog/releases/download/v0.7.15/api-v3.tar.gz"
+        "url": "https://github.com/zeabur-oss/catalog/releases/download/v0.7.16/api-v3.tar.gz"
       },
       "original": {
         "type": "tarball",
-        "url": "https://github.com/zeabur-oss/catalog/releases/download/v0.7.15/api-v3.tar.gz"
+        "url": "https://github.com/zeabur-oss/catalog/releases/download/v0.7.16/api-v3.tar.gz"
       }
     },
     "catalog-bundle": {
@@ -43,11 +43,11 @@
       "locked": {
         "narHash": "sha256-Rcf+WiAarfWqaeOFv2q+8J2fTg8NBqtmDpS9iWfk1QM=",
         "type": "tarball",
-        "url": "https://github.com/zeabur-oss/catalog/releases/download/v0.7.15/bundle.tar.gz"
+        "url": "https://github.com/zeabur-oss/catalog/releases/download/v0.7.16/bundle.tar.gz"
       },
       "original": {
         "type": "tarball",
-        "url": "https://github.com/zeabur-oss/catalog/releases/download/v0.7.15/bundle.tar.gz"
+        "url": "https://github.com/zeabur-oss/catalog/releases/download/v0.7.16/bundle.tar.gz"
       }
     },
     "flake-utils": {
