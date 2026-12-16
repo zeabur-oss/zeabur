@@ -6942,6 +6942,7 @@ dependencies = [
  "serde_json",
  "utoipa",
  "zeabur-builder-api",
+ "zeabur-graph",
  "zeabur-kube",
  "zeabur-model",
 ]

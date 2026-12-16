@@ -584,7 +584,7 @@ mod tests {
         assert!(!stored.contains(token.split_once('.').unwrap().1));
         assert_eq!(invitation.data["spec"]["user"], "cy");
         assert_eq!(
-            invitation.metadata.owner_references.as_ref().unwrap()[0].uid,
+            zeabur_graph::OwnerGraph::references(&invitation.metadata)[0].uid,
             dynamic(&cluster, NS, "cy").metadata.uid.unwrap(),
             "the new member's uid is filled in at apply"
         );

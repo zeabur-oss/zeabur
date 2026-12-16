@@ -37,8 +37,7 @@ use k8s_openapi::api::networking::v1::{
 };
 use serde_json::{Value, json};
 use zeabur_model::adapters::error_pages::{
-    MAINTENANCE_PORT, PAGE_SERVER_LABEL, PAGES_PORT, PageServer, is_page_server, maintenance_of,
-    page_server,
+    MAINTENANCE_PORT, PAGE_SERVER_LABEL, PAGES_PORT, PageServer, is_page_server, page_server,
 };
 use zeabur_model::adapters::traefik;
 use zeabur_model::http_route::{HttpRoute, HttpRouteRulesBackendRefs};
@@ -311,7 +310,7 @@ impl Planner<'_> {
     /// The maintenance Ingress of Ingress `owner` for `hostname`, by name.
     pub(crate) fn maintenance_ingress(&self, owner: &str, hostname: &str) -> Option<String> {
         self.input.snapshot.ingresses.iter().find_map(|i| {
-            let (of, hosts) = maintenance_of(i)?;
+            let (of, hosts) = zeabur_graph::maintenance_of(i)?;
             (of == owner && hosts.iter().any(|h| h == hostname))
                 .then(|| i.metadata.name.clone())
                 .flatten()

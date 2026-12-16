@@ -487,11 +487,7 @@ fn jobs() -> ResourceRef {
 }
 
 fn controlled_by(job: &Job, uid: &str) -> bool {
-    job.metadata
-        .owner_references
-        .iter()
-        .flatten()
-        .any(|o| o.controller == Some(true) && o.uid == uid)
+    zeabur_graph::controller_of(&job.metadata).is_some_and(|o| o.uid == uid)
 }
 
 /// A Job is finished once its `Complete` or `Failed` condition is true.

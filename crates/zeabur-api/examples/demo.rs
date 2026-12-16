@@ -2421,11 +2421,8 @@ fn demo_pods(objects: &BTreeMap<String, NamespaceObjects>) -> Vec<DemoPod> {
                     .and_then(|l| l.get("app"))
                     .cloned()
                     .unwrap_or_default(),
-                stateful: pod
-                    .metadata
-                    .owner_references
+                stateful: zeabur_graph::OwnerGraph::references(&pod.metadata)
                     .iter()
-                    .flatten()
                     .any(|o| o.kind == "StatefulSet"),
                 ready: pod.status.as_ref().and_then(|s| s.phase.as_deref()) == Some("Running")
                     && !statuses.is_empty()
@@ -2676,11 +2673,8 @@ fn disks(objects: &mut BTreeMap<String, NamespaceObjects>) -> Vec<Value> {
             })
             .collect();
         for pod in &mut objects.pods {
-            let owner = pod
-                .metadata
-                .owner_references
+            let owner = zeabur_graph::OwnerGraph::references(&pod.metadata)
                 .iter()
-                .flatten()
                 .find(|o| o.kind == "StatefulSet")
                 .map(|o| o.name.clone());
             let (Some(owner), Some(name), Some(spec)) =
@@ -3002,12 +2996,7 @@ fn maintenance(s: &mut State) {
             .collect();
         for pod in &mut objects.pods {
             let name = pod.metadata.name.clone().unwrap_or_default();
-            if pod
-                .metadata
-                .owner_references
-                .as_ref()
-                .is_some_and(|o| !o.is_empty())
-            {
+            if !zeabur_graph::OwnerGraph::references(&pod.metadata).is_empty() {
                 continue;
             }
             let labels = pod.metadata.labels.get_or_insert_with(Default::default);

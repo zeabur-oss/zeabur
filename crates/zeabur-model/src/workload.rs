@@ -317,19 +317,6 @@ pub struct WorkloadSummary {
     pub owner_references: Vec<OwnerReference>,
 }
 
-impl WorkloadSummary {
-    /// Whether it is a Job that another object controls, such as a CronJob's run: a child of that
-    /// object, not a service of its own.
-    #[must_use]
-    pub fn is_owned_job(&self) -> bool {
-        self.kind == WorkloadKind::Job
-            && self
-                .owner_references
-                .iter()
-                .any(|owner| owner.controller == Some(true))
-    }
-}
-
 /// When a CronJob runs [k8s-cronjob].
 ///
 /// [k8s-cronjob]: https://kubernetes.io/docs/concepts/workloads/controllers/cron-jobs/

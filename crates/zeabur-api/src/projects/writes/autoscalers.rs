@@ -7,8 +7,8 @@ use std::borrow::Cow;
 use std::collections::BTreeMap;
 
 use zeabur_core::problem::{Denied, Kind, Problem};
+use zeabur_graph::controller_of;
 use zeabur_kube::{Cluster, ClusterExt as _};
-use zeabur_model::adapters::controller_of;
 use zeabur_model::adapters::provenance::detect_tool;
 use zeabur_model::{WorkloadKind, WorkloadRef};
 use zeabur_modules::Reading;

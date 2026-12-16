@@ -288,7 +288,7 @@ impl<'a> Planner<'a> {
 
         let services: Vec<WorkloadRef> = workloads(snapshot)
             .into_iter()
-            .filter(|w| zeabur_model::adapters::controller_of(w.meta()).is_none())
+            .filter(|w| zeabur_graph::controller_of(w.meta()).is_none())
             .map(zeabur_graph::Workload::reference)
             .collect();
         let volumes = snapshot
@@ -519,7 +519,7 @@ fn fate_of(
 }
 
 fn owner_or_name(service: &k8s_openapi::api::core::v1::Service) -> String {
-    zeabur_model::adapters::controller_of(&service.metadata).map_or_else(
+    zeabur_graph::controller_of(&service.metadata).map_or_else(
         || service.metadata.name.clone().unwrap_or_default(),
         |owner| owner.name.clone(),
     )

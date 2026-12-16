@@ -86,7 +86,7 @@ pub struct Release {
 }
 
 fn is_controlled_by(meta: &ObjectMeta, kind: &str, name: &str) -> bool {
-    zeabur_model::adapters::controller_of(meta).is_some_and(|o| o.kind == kind && o.name == name)
+    zeabur_graph::controller_of(meta).is_some_and(|o| o.kind == kind && o.name == name)
 }
 
 #[expect(

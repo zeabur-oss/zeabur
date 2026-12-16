@@ -981,7 +981,7 @@ fn invites(write: &ClusterWrite, username: &str) -> bool {
         return false;
     };
     invitation.spec.user == username
-        && matches!(invitation.metadata.owner_references.as_deref(), Some([owner])
+        && matches!(zeabur_graph::OwnerGraph::references(&invitation.metadata), [owner]
             if owner.kind == "User" && owner.name == username && owner.uid == FILLED_AT_APPLY)
 }
 
@@ -995,7 +995,12 @@ fn owner_uid(write: &ClusterWrite) -> Option<String> {
         return None;
     };
     let owned = Owned::deserialize(body).ok()?;
-    Some(owned.metadata.owner_references?.into_iter().next()?.uid)
+    Some(
+        zeabur_graph::OwnerGraph::references(&owned.metadata)
+            .first()?
+            .uid
+            .clone(),
+    )
 }
 
 /// `writes` without the deletions of objects already gone. A deletion of an invitation, passkey or

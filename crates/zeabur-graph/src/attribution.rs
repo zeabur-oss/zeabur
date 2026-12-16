@@ -12,7 +12,7 @@ use k8s_openapi::api::policy::v1::PodDisruptionBudget;
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use k8s_openapi::{Metadata, Resource};
 use zeabur_model::adapters::provenance::is_helm_release_secret;
-use zeabur_model::adapters::{api_group, error_pages, selector};
+use zeabur_model::adapters::{api_group, selector};
 use zeabur_model::{
     Attribution, LocalObjectRef, NamespaceAttribution, ObjectReference, Ownership, Relation,
     RelationKind, WorkloadRef,
@@ -425,7 +425,7 @@ fn route_relations(
     out: &mut Vec<Relation>,
 ) {
     let name = name_of(&ingress.metadata);
-    let (routed, owned) = match error_pages::maintenance_of(ingress) {
+    let (routed, owned) = match crate::maintenance_of(ingress) {
         Some((owner, _)) => match ingresses.iter().find(|i| name_of(&i.metadata) == owner) {
             Some(owner) => (owner, true),
             None => return,

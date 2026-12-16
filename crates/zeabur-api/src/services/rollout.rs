@@ -173,11 +173,8 @@ const fn reason_key(reason: StuckReason) -> &'static str {
 fn pods_of_release(kind: WorkloadKind, release: &Release, pods: &[Pod]) -> Vec<String> {
     pods.iter()
         .filter(|pod| match kind {
-            WorkloadKind::Deployment => pod
-                .metadata
-                .owner_references
+            WorkloadKind::Deployment => zeabur_graph::OwnerGraph::references(&pod.metadata)
                 .iter()
-                .flatten()
                 .any(|o| o.kind == "ReplicaSet" && o.name == release.name),
             WorkloadKind::StatefulSet
             | WorkloadKind::DaemonSet

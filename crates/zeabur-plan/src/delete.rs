@@ -119,7 +119,7 @@ fn mongodb_data_claims(cluster: &Value, snapshot: &Snapshot) -> Result<Vec<Strin
     Ok(snapshot
         .persistent_volume_claims
         .iter()
-        .filter(|c| zeabur_model::adapters::controller_of(&c.metadata).is_none())
+        .filter(|c| zeabur_graph::controller_of(&c.metadata).is_none())
         .filter_map(|c| c.metadata.name.clone())
         .filter(|claim| {
             replsets.iter().any(|rs| {
@@ -180,7 +180,7 @@ fn seaweed_data_claims(store: &Value, snapshot: &Snapshot) -> Result<Vec<String>
     Ok(snapshot
         .persistent_volume_claims
         .iter()
-        .filter(|c| zeabur_model::adapters::controller_of(&c.metadata).is_none())
+        .filter(|c| zeabur_graph::controller_of(&c.metadata).is_none())
         .filter_map(|c| c.metadata.name.clone())
         .filter(|claim| {
             let disk = claim.strip_prefix("mount").and_then(|rest| {
@@ -280,7 +280,7 @@ impl Planner<'_> {
                 format!("{kind} {name} changed after version {expected}; review it again."),
             ));
         }
-        let controller = zeabur_model::adapters::controller_of(&meta);
+        let controller = zeabur_graph::controller_of(&meta);
         match controller {
             Some(owner) if kind == "Pod" => self.warnings.push(Warning::PodReplaced {
                 pod: name.to_owned(),
@@ -772,8 +772,8 @@ fn certificates_of(snapshot: &Snapshot, name: &str) -> Vec<ObjectName> {
         let Some(secret) = snapshot.secret(secret_name) else {
             continue;
         };
-        let Some(certificate) = zeabur_model::adapters::controller_of(&secret.metadata)
-            .filter(|c| c.kind == "Certificate")
+        let Some(certificate) =
+            zeabur_graph::controller_of(&secret.metadata).filter(|c| c.kind == "Certificate")
         else {
             continue;
         };
