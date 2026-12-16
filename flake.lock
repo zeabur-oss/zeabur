@@ -12,16 +12,16 @@
         "rust-overlay": "rust-overlay"
       },
       "locked": {
-        "lastModified": 1797277239,
-        "narHash": "sha256-fPIKg3W1ODJgtMqHAyo8Ze42DjGUQOH5J43LWj0wH7E=",
+        "lastModified": 1797320556,
+        "narHash": "sha256-6iLzHg3Uwou+G+7OYz7EDvAJBFlZFTq/39o/JHgN9d8=",
         "owner": "zeabur-oss",
         "repo": "catalog",
-        "rev": "183e76c7fc2c614c272b0e1fd1f7060fe63f670d",
+        "rev": "79f2f028983cfe3565da623f13129f70084f1e4f",
         "type": "github"
       },
       "original": {
         "owner": "zeabur-oss",
-        "ref": "v0.7.15",
+        "ref": "v0.7.16",
         "repo": "catalog",
         "type": "github"
       }
@@ -29,13 +29,13 @@
     "catalog-api": {
       "flake": false,
       "locked": {
-        "narHash": "sha256-3m+tfmSMxkCLi9QoGGyhCpiB8rvC4fRnwwbRxrQrRTE=",
+        "narHash": "sha256-G+9P8n2WSUYXjx99GR9JRjFUDjkM+UydY7IfNeNGpAQ=",
         "type": "tarball",
-        "url": "https://github.com/zeabur-oss/catalog/releases/download/v0.7.15/api-v3.tar.gz"
+        "url": "https://github.com/zeabur-oss/catalog/releases/download/v0.7.16/api-v3.tar.gz"
       },
       "original": {
         "type": "tarball",
-        "url": "https://github.com/zeabur-oss/catalog/releases/download/v0.7.15/api-v3.tar.gz"
+        "url": "https://github.com/zeabur-oss/catalog/releases/download/v0.7.16/api-v3.tar.gz"
       }
     },
     "catalog-bundle": {
@@ -43,11 +43,11 @@
       "locked": {
         "narHash": "sha256-Rcf+WiAarfWqaeOFv2q+8J2fTg8NBqtmDpS9iWfk1QM=",
         "type": "tarball",
-        "url": "https://github.com/zeabur-oss/catalog/releases/download/v0.7.15/bundle.tar.gz"
+        "url": "https://github.com/zeabur-oss/catalog/releases/download/v0.7.16/bundle.tar.gz"
       },
       "original": {
         "type": "tarball",
-        "url": "https://github.com/zeabur-oss/catalog/releases/download/v0.7.15/bundle.tar.gz"
+        "url": "https://github.com/zeabur-oss/catalog/releases/download/v0.7.16/bundle.tar.gz"
       }
     },
     "flake-utils": {
