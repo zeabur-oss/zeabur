@@ -8,12 +8,12 @@ shell, after `bun install`: Zeabur OSS's own steps are `scripts/release-*.sh`, a
 zeabur-oss release shares are `bun x zeabur-oss-release <command>` of `@zeabur-oss/release`
 (`package.json`, pinned in `bun.lock`), which pushes, signs and verifies images and charts, checks
 the `CHANGELOG.md` section, and writes and verifies `SHA256SUMS`. A manual run of the workflow
-rehearses: it checks, builds and smokes every platform, and publishes nothing. The draft
+rehearses: it builds every platform and smoke-tests both Linux architectures, and publishes nothing. The draft
 release, with its title and notes, is made by the Release pull request workflow when it tags.
 
 Jobs that are not per platform run on `ubuntu-26.04` (`attest` on `ubuntu-slim`). The platform
 builds run on GitHub's runners: Linux amd64 and arm64, macOS arm64, and Windows amd64 for Zeabur
-Desktop and `zeaburctl`. The build jobs go by product: `zeabur-build`, `zeaburctl-build` and `desktop-build`.
+Desktop and `zeaburctl`. `release-linux.yml` builds the server and CLI in parallel for each Linux architecture.
 Each binary is built once, and `web/dist` once, in `prepare`.
 
 Zeabur Desktop builds in the same workflow, and `publish` waits for it, so nothing is published
@@ -25,9 +25,9 @@ until every package is built (see [Zeabur Desktop](#zeabur-desktop)).
 | `prepare` job | once, on `ubuntu-26.04`, in the dev shell | The tag is SemVer without build metadata, `CHANGELOG.md` has its section, and a tag is on `main`. Builds `web/dist` and `desktop/web/dist`, and names the dev shell's nightly, `tauri-cli` and `cargo-auditable` (`scripts/ci/desktop-inputs.sh`), for every build job. |
 | `zeabur-build` job, `scripts/release-build-zeabur.sh` | Linux amd64 and arm64 | `zeabur` and Zeabur Proxy, and the images of Zeabur OSS and Zeabur Proxy. |
 | `zeaburctl-build` job, `scripts/release-build-zeaburctl.sh` | Linux amd64 and arm64, macOS arm64, Windows amd64 | `zeaburctl`, natively on each platform: in the dev shell on Linux and macOS; on Windows outside it, like `desktop-build`, with the same nightly through rustup and `cargo-auditable` from crates.io. It compiles, then packs and signs in a step of its own: `release-sign.sh` in `apple-signing`, or Azure Artifact Signing (`scripts/azure-signtool.sh`) in `windows-signing`, on `main` and tags only. CI's `zeaburctl-windows` job runs the same script for Windows, unsigned: nightly, and on a pull request that changes how `zeaburctl` builds. |
-| `smoke` job, `scripts/release-smoke.sh` | Linux amd64 and arm64 | Smokes the `zeaburctl` archive, the chart and the image on a k3s cluster with Zeabur Identity at the release of the chart's `identity` dependency, and writes the image's size and the idle pod's working set to the run's summary. These are the release build's numbers; the CI jobs build with the faster `ci` profile. |
+| `smoke` job, `scripts/release-smoke.sh` | Linux amd64 and arm64, manual rehearsal only | As soon as the matching server and CLI finish, tests the `zeaburctl` archive, the chart and the image on a k3s cluster with Zeabur Identity at the release of the chart's `identity` dependency, and writes the image's size and the idle pod's working set to the run's summary. These are the release build's numbers; the CI jobs build with the faster `ci` profile. |
 | `scripts/release-sign.sh` | macOS arm64, in `zeaburctl-build` | Signs `zeaburctl` with the Developer ID and notarizes it, in the `apple-signing` environment, on `main` and tags only. Without the certificate it leaves the build as it is and warns. |
-| `publish` job | once, tag only, after every build and `smoke` | Refuses when the release is already published. Its token cannot see a draft; the `release` job stops when the release is published. Pushes the images `zeabur` and `proxy`, then the chart with both pinned by digest, and signs them; stops when the chart would run any other image; records the debug and tools images the code pins in `digests.txt`, unsigned, and stops when the registry no longer serves either for both platforms (`release-default-images.sh`) and writes `published/subjects.json`, which `attest` attests. |
+| `publish` job | once, tag only, after every build | Refuses when the release is already published. Its token cannot see a draft; the `release` job stops when the release is published. Pushes the images `zeabur` and `proxy`, then the chart with both pinned by digest, and signs them; stops when the chart would run any other image; records the debug and tools images the code pins in `digests.txt`, unsigned, and stops when the registry no longer serves either for both platforms (`release-default-images.sh`) and writes `published/subjects.json`, which `attest` attests. |
 | `release` job | once, tag only | Copies the assets that `release-assets.sh` lists into `assets/`, adds the signed `SHA256SUMS`, attests them and creates the draft release with them, its title and the `CHANGELOG.md` notes (`zeabur-oss-release draft`). A draft that an earlier run left is replaced. |
 | `verify` job, `scripts/release-verify.sh` | every platform | After the workflow has checked `SHA256SUMS` and each asset's attestation, checks that the draft has exactly the expected assets, each image and the chart as a user would, that the chart runs exactly the images in `digests.txt`, and that `digests.txt` names the debug and tools images the code pins (`crates/zeabur-api/src/settings.rs`), then installs the published chart on Linux (`release-smoke.sh`) or runs `zeaburctl` on macOS, where a Developer ID signature must be notarized (`spctl`), and checks Zeabur Desktop's `.dmg` the same way. On Windows, which has no dev shell, it runs `zeaburctl` from the draft's `.zip` and checks its Authenticode signature (`scripts/release-verify-windows.sh`); an unsigned file only warns. |
 
@@ -57,7 +57,7 @@ archives.
 | Windows amd64 | `zeaburctl-<version>-windows-amd64.zip`, with `zeaburctl.exe` and `LICENSE`. |
 
 `scripts/release-smoke.sh` tries these files as they will ship, on the development cluster
-(`scripts/dev-cluster.sh`). In `smoke` it runs the local image; in `verify` the node pulls the
+(`scripts/dev-cluster.sh`). In rehearsals `smoke` runs the local image. On tags only `verify` runs the test. The node pulls the
 published one. It never touches your kubeconfig.
 
 ## Zeabur Desktop
@@ -72,7 +72,7 @@ differs from the root `Cargo.toml`.
 
 | Job | Where | Does |
 |---|---|---|
-| `desktop-build` | macOS arm64, Windows amd64, Linux amd64 and arm64 (Ubuntu 24.04, for its older glibc) | Outside the Nix shell, with the runner's compiler, linker and libraries, the same nightly through rustup and `tauri-cli` from crates.io: compiles the app, then packages and signs it in a step of its own (`scripts/package-desktop.sh`). The compile step fails if the binary links anything from `/nix/store` (`otool -L` on macOS, `readelf -d` on Linux); the packages themselves are not scanned for libraries. |
+| `desktop-build` | macOS arm64, Windows amd64, Linux amd64 and arm64 (Ubuntu 24.04, for its older glibc) | Outside the Nix shell, with the runner's compiler, linker and libraries, the same nightly through rustup and the official prebuilt `cargo-tauri` verified against the SHA256 pins in `scripts/ci/install-tauri.sh` (update these with `flake.nix`): compiles the app, then packages and signs it in a step of its own (`scripts/package-desktop.sh`). The compile step fails if the binary links anything from `/nix/store` (`otool -L` on macOS, `readelf -d` on Linux); the packages themselves are not scanned for libraries. |
 | `desktop-updater` | `ubuntu-26.04`, `main` and tags, once `desktop/tauri.conf.json` has an updater public key | Signs the `.app.tar.gz`, the `-setup.exe` and the `.AppImage` with `cargo tauri signer sign` and writes `latest.json` from the `.sig` files, with the `CHANGELOG.md` section as its notes (`scripts/desktop-release.ts`). It is the only job in the `desktop-updater` environment, which alone holds the updater key; a build job has one environment, the platform's signing one, so it cannot sign these files. The signature is not checked against `desktop/tauri.conf.json`'s public key before the release; a key that does not match shows when the first update is refused, so test one update after changing the key. |
 
 | Platform | Files | The updater installs |
@@ -273,7 +273,7 @@ Never move a published tag and never replace a published asset or image tag:
 the `publish` job refuses when the release is already published, or an image tag or the chart
 version already exists.
 
-- **Before `publish`** (CI, a build, a smoke test): nothing was published, but the tag stays: the
+- **Before `publish`** (CI or a build): nothing was published, but the tag stays: the
   ruleset "release tags" refuses to delete or move a `v*` tag. Fix it on `main`, rehearse
   (a dispatch on `main` signs as a tag build does), then release the next patch version. In one
   pull request, restore the `.changeset/` files that the release commit removed and delete its

@@ -1,0 +1,116 @@
+name: Release Linux
+
+# One call per architecture. Rehearsals can smoke each pair as soon as both builds finish.
+on:
+  workflow_call:
+    inputs:
+      arch:
+        type: string
+        required: true
+      runner:
+        type: string
+        required: true
+      version:
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: nix develop --command bash -eo pipefail {0}
+
+env:
+  CARGO_TERM_COLOR: always
+  VERSION: ${{ inputs.version }}
+
+jobs:
+  zeabur-build:
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: zeabur-oss/.github/actions/ci-setup@268f8b9e4f044aa402cf3a01710c76fcac14c786 # main
+        with:
+          nix-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: inputs
+      - name: Build
+        env:
+          # The experience program's PostHog key, in tag builds only (docs/internal/releasing.md).
+          ZEABUR_TELEMETRY_KEY: ${{ startsWith(github.ref, 'refs/tags/v') && vars.POSTHOG_KEY || '' }}
+          ZEABUR_UI_DIST: ${{ github.workspace }}/web/dist
+          ARCH: ${{ inputs.arch }}
+        run: scripts/release-build-zeabur.sh "$VERSION" "$ARCH" dist
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: zeabur-linux-${{ inputs.arch }}
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
+
+  zeaburctl-build:
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: zeabur-oss/.github/actions/ci-setup@268f8b9e4f044aa402cf3a01710c76fcac14c786 # main
+        with:
+          nix-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: inputs
+      - name: Build and package the Linux CLI
+        env:
+          ZEABUR_TELEMETRY_KEY: ${{ startsWith(github.ref, 'refs/tags/v') && vars.POSTHOG_KEY || '' }}
+          ZEABUR_UI_DIST: ${{ github.workspace }}/web/dist
+          ARCH: ${{ inputs.arch }}
+        run: |
+          scripts/release-build-zeaburctl.sh compile "$VERSION" linux "$ARCH" dist
+          scripts/release-build-zeaburctl.sh package "$VERSION" linux "$ARCH" dist
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: zeaburctl-linux-${{ inputs.arch }}
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
+
+  smoke:
+    name: smoke (linux-${{ inputs.arch }})
+    needs: [zeabur-build, zeaburctl-build]
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: zeabur-oss/.github/actions/ci-setup@268f8b9e4f044aa402cf3a01710c76fcac14c786 # main
+        with:
+          nix-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: zeabur*-linux-${{ inputs.arch }}
+          path: dist
+          merge-multiple: true
+      - name: Smoke
+        env:
+          ARCH: ${{ inputs.arch }}
+          CI_ARTIFACTS: ${{ runner.temp }}/ci-artifacts
+        run: |
+          docker image load --input dist/image.tar
+          scripts/release-smoke.sh "dist/zeaburctl-$VERSION-linux-$ARCH.tar.gz" \
+            deploy/chart/zeabur "zeabur:release-$ARCH"
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: logs-smoke-linux-${{ inputs.arch }}
+          path: ${{ runner.temp }}/ci-artifacts/
+          if-no-files-found: ignore
+          retention-days: 14
