@@ -15,6 +15,7 @@ mod catalog;
 mod components;
 mod doctor;
 mod forward;
+mod guide;
 mod in_process;
 mod output;
 mod pack;
@@ -30,7 +31,10 @@ use clap::{Parser, Subcommand};
 
 /// Kubernetes made simple and secure by default.
 #[derive(Debug, Parser)]
-#[command(version)]
+#[command(
+    version,
+    after_help = "Agents: run `zeaburctl guide` for the steps and rules, then `zeaburctl guide <topic>`."
+)]
 struct Args {
     #[command(subcommand)]
     command: Command,
@@ -65,6 +69,8 @@ enum Command {
     Components(components::ComponentsArgs),
     /// Print what deploying a Zeabur Catalog template into a project writes.
     Templates(templates::TemplatesArgs),
+    /// Print the steps and rules for an agent: the topics, or one topic.
+    Guide(guide::GuideArgs),
     /// Manage the ID that zeaburctl ui keeps for the experience program.
     Telemetry(telemetry::TelemetryArgs),
 }
@@ -83,6 +89,7 @@ async fn main() -> ExitCode {
         Command::Up(up_args) => up::run(&up_args).await,
         Command::Components(components_args) => components::run(&components_args).await,
         Command::Templates(templates_args) => templates::run(&templates_args).await,
+        Command::Guide(guide_args) => guide::run(&guide_args),
         Command::Telemetry(telemetry_args) => telemetry::run(&telemetry_args),
     };
     if let Some(check) = check {
@@ -93,22 +100,22 @@ async fn main() -> ExitCode {
 
 #[cfg(test)]
 mod tests {
-    use std::path::Path;
-
-    use clap::Parser as _;
     use clap::error::ErrorKind;
+    use clap::{Parser as _, ValueEnum as _};
 
     use super::Args;
+    use crate::guide::{RULES, Topic};
 
-    /// Every `zeaburctl` line in a fenced block of the skills people install parses, so the skills
-    /// keep up with the commands.
+    /// Every `zeaburctl` line in a fenced block of the guide parses, so the guide keeps up with
+    /// the commands.
     #[test]
-    fn the_skills_name_only_commands_that_exist() {
-        let skills = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../skills");
+    fn the_guide_names_only_commands_that_exist() {
+        let texts = Topic::value_variants()
+            .iter()
+            .map(|topic| topic.text())
+            .chain([RULES]);
         let mut lines = Vec::new();
-        for entry in std::fs::read_dir(&skills).expect("skills/ is readable") {
-            let file = entry.expect("an entry of skills/").path().join("SKILL.md");
-            let text = std::fs::read_to_string(&file).expect("each skill has a SKILL.md");
+        for text in texts {
             let mut fenced = false;
             for line in text.lines().map(str::trim) {
                 if line.starts_with("```") {
@@ -120,12 +127,22 @@ mod tests {
                 }
             }
         }
-        assert!(!lines.is_empty(), "the skills show zeaburctl commands");
+        assert!(!lines.is_empty(), "the guide shows zeaburctl commands");
         for line in lines {
             let parsed = Args::try_parse_from(line.split_whitespace());
             if let Err(error) = parsed {
                 assert_eq!(error.kind(), ErrorKind::DisplayVersion, "{line}: {error}");
             }
         }
+    }
+
+    /// An unknown topic is an invalid command line, which exits 2 and lists the topics.
+    #[test]
+    fn an_unknown_topic_lists_the_topics() {
+        let error =
+            Args::try_parse_from(["zeaburctl", "guide", "nope"]).expect_err("nope is not a topic");
+        assert_eq!(error.kind(), ErrorKind::InvalidValue);
+        assert_eq!(error.exit_code(), 2);
+        assert!(error.to_string().contains("deploy"), "{error}");
     }
 }
