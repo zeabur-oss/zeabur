@@ -1,5 +1,5 @@
 ---
-default: minor
+default: patch
 ---
 
 # `zeaburctl guide` teaches a coding agent zeaburctl
