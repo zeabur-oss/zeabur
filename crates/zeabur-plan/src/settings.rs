@@ -46,7 +46,7 @@ use zeabur_graph::{ObjectKey, OwnerGraph, Workload, workloads};
 use zeabur_model::adapters::group::PART_OF_LABEL;
 use zeabur_model::adapters::label;
 use zeabur_model::kernel::quantity;
-use zeabur_model::{SourceKind, WorkloadKind, WorkloadRef};
+use zeabur_model::{Mount, SourceKind, WorkloadKind, WorkloadRef};
 
 use crate::change::{DataKind, ProbeKind, Target, Warning};
 use crate::checks::{
@@ -170,11 +170,10 @@ impl<'a> Planner<'a> {
                     |kind: SourceKind| matches!(kind, SourceKind::ConfigMap | SourceKind::Secret);
                 c.env.iter().any(|e| configuration(e.source.kind))
                     || c.imported_env.iter().any(|e| configuration(e.source.kind))
-                    || c.mounts.iter().any(|m| {
-                        m.object
-                            .as_ref()
-                            .is_some_and(|o| matches!(o.kind.as_str(), "ConfigMap" | "Secret"))
-                    })
+                    || c.mounts
+                        .iter()
+                        .flat_map(Mount::reads)
+                        .any(|o| matches!(o.kind.as_str(), "ConfigMap" | "Secret"))
             })
     }
 

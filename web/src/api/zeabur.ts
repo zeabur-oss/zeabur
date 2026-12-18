@@ -5992,6 +5992,8 @@ export type Mount = {
    * @nullable
    */
   sizeBytes?: number | null
+  /** The ConfigMaps and Secrets a projected volume combines, in the order of its sources. */
+  sources?: ObjectRef[]
   /**
    * The claim's phase, such as `Bound`, once a PVC exists.
    * @nullable

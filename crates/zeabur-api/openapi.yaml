@@ -16020,6 +16020,13 @@ components:
           format: int64
           description: "`size` in bytes, rounded up; absent when `size` is absent or not a quantity."
           minimum: 0
+        sources:
+          type: array
+          items:
+            $ref: "#/components/schemas/ObjectRef"
+          description: >-
+            The ConfigMaps and Secrets a projected volume combines, in the order of its
+            sources.
         status:
           type:
           - string

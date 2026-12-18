@@ -736,9 +736,7 @@ impl Planner<'_> {
                             e.source.kind == kind && e.source.name.as_deref() == Some(name)
                         })
                 }) || c.mounts.iter().any(|m| {
-                    m.object
-                        .as_ref()
-                        .is_some_and(|o| o.kind == target.kind && o.name == name)
+                    m.reads().any(|o| o.kind == target.kind && o.name == name)
                         || (target.kind == "PersistentVolumeClaim"
                             && m.claim_name.as_deref() == Some(name))
                 })
