@@ -61,10 +61,12 @@ pub fn pod_uses(snapshot: &Snapshot, except: &WorkloadRef) -> Vec<PodUse> {
     let workloads = workloads(snapshot);
     let mut out = Vec::new();
     for pod in &snapshot.pods {
-        let workload = workloads
-            .iter()
-            .find(|w| belongs(snapshot, **w, &pod.metadata))
-            .map(|w| w.reference());
+        let workload = holder(snapshot, &pod.metadata).and_then(|(kind, uid)| {
+            workloads
+                .iter()
+                .find(|w| w.kind() == kind && w.meta().uid.as_deref() == Some(uid))
+                .map(|w| w.reference())
+        });
         if workload.as_ref() == Some(except) {
             continue;
         }
@@ -139,11 +141,14 @@ fn holder<'a>(snapshot: &'a Snapshot, meta: &'a ObjectMeta) -> Option<(WorkloadK
     }
 }
 
-/// Whether the pod of `meta` belongs to `workload` (the module documentation).
+/// Whether the pod of `meta` belongs to `workload` (the module documentation). A pod of a Job a
+/// CronJob made belongs to both: the Job is a service of its own, one run of the CronJob.
 pub(crate) fn belongs(snapshot: &Snapshot, workload: Workload<'_>, meta: &ObjectMeta) -> bool {
-    holder(snapshot, meta).is_some_and(|(kind, uid)| {
-        kind == workload.kind() && workload.meta().uid.as_deref() == Some(uid)
-    })
+    let uid = workload.meta().uid.as_deref();
+    let job = matches!(workload, Workload::Job(_))
+        && controller(meta).is_some_and(|o| o.kind == "Job" && Some(o.uid.as_str()) == uid);
+    job || holder(snapshot, meta)
+        .is_some_and(|(kind, holder)| kind == workload.kind() && uid == Some(holder))
 }
 
 /// The ConfigMaps, Secrets and claims a pod spec reads or mounts.
@@ -438,6 +443,48 @@ mod tests {
             pod_names(&snapshot, WorkloadKind::Deployment, "web"),
             ["web-new-b", "web-old-a"]
         );
+    }
+
+    /// Given a Job a CronJob made, when its pod runs, then the pod shows under both the Job (one
+    /// run) and the CronJob, and deleting the CronJob counts the pod as its own.
+    #[test]
+    fn a_pod_of_a_scheduled_run_belongs_to_its_job_and_its_cron_job() {
+        let cron_job = json!({"apiVersion": "batch/v1", "kind": "CronJob",
+            "metadata": {"name": "nightly", "uid": "nightly-uid"},
+            "spec": {"schedule": "0 3 * * *", "jobTemplate": {"spec": {"template": {"spec": {
+                "containers": [{"name": "app", "image": "app:1"}],
+                "restartPolicy": "Never"}}}}}});
+        let job = json!({"apiVersion": "batch/v1", "kind": "Job",
+            "metadata": {"name": "nightly-1", "uid": "run-uid",
+                "ownerReferences": [{"apiVersion": "batch/v1", "kind": "CronJob",
+                    "name": "nightly", "uid": "nightly-uid", "controller": true}]},
+            "spec": {"template": {"spec": {"containers": [{"name": "app", "image": "app:1"}],
+                "restartPolicy": "Never"}}}});
+        let mut run = pod("nightly-1-x", &owner("Job", "nightly-1", "run-uid"), false);
+        run["spec"]["containers"][0]["envFrom"] = json!([{"configMapRef": {"name": "flags"}}]);
+        let snapshot = snapshot(vec![cron_job, job, run]);
+        assert_eq!(
+            pod_names(&snapshot, WorkloadKind::Job, "nightly-1"),
+            ["nightly-1-x"]
+        );
+        assert_eq!(
+            pod_names(&snapshot, WorkloadKind::CronJob, "nightly"),
+            ["nightly-1-x"]
+        );
+        let cron_job = WorkloadRef {
+            kind: WorkloadKind::CronJob,
+            name: "nightly".to_owned(),
+        };
+        assert_eq!(pod_uses(&snapshot, &cron_job), Vec::new());
+        let other = WorkloadRef {
+            kind: WorkloadKind::Deployment,
+            name: "web".to_owned(),
+        };
+        let uses: Vec<Option<WorkloadRef>> = pod_uses(&snapshot, &other)
+            .into_iter()
+            .map(|u| u.workload)
+            .collect();
+        assert_eq!(uses, [Some(cron_job)]);
     }
 
     #[test]
