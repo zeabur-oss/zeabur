@@ -16,7 +16,7 @@ mod tests {
     fn rs(n: u32, created: &str) -> Value {
         json!({
             "metadata": {"name": format!("web-{n}abcd"), "namespace": "shop",
-                "creationTimestamp": created,
+                "uid": format!("web-{n}abcd-uid"), "creationTimestamp": created,
                 "ownerReferences": [{"apiVersion": "apps/v1", "kind": "Deployment", "name": "web",
                     "uid": "u", "controller": true}],
                 "annotations": {"deployment.kubernetes.io/revision": n.to_string()}},
@@ -31,7 +31,7 @@ mod tests {
         let namespace: Namespace = from_value(json!({"metadata": {"name": "shop"}})).unwrap();
         let web = json!({
             "apiVersion": "apps/v1", "kind": "Deployment",
-            "metadata": {"name": "web", "namespace": "shop",
+            "metadata": {"name": "web", "namespace": "shop", "uid": "u",
                 "annotations": {"deployment.kubernetes.io/revision": "2"},
                 "managedFields": [
                     {"manager": "zeabur", "operation": "Apply", "time": "2026-10-02T09:00:00Z",
@@ -45,7 +45,9 @@ mod tests {
         });
         let pod = json!({
             "apiVersion": "v1", "kind": "Pod",
-            "metadata": {"name": "web-2abcd-x8k2p", "namespace": "shop", "labels": {"app": "web"}},
+            "metadata": {"name": "web-2abcd-x8k2p", "namespace": "shop", "labels": {"app": "web"},
+                "ownerReferences": [{"apiVersion": "apps/v1", "kind": "ReplicaSet",
+                    "name": "web-2abcd", "uid": "web-2abcd-uid", "controller": true}]},
             "spec": {"containers": [{"name": "app", "image": "example/web:2"}]},
             "status": {"phase": "Running", "containerStatuses": [{"name": "app", "ready": false,
                 "restartCount": 3, "image": "example/web:2", "imageID": "",

@@ -14,6 +14,7 @@ mod tests {
     use zeabur_kube::{DynamicObject, NamespaceObjects};
 
     use crate::common::{app, send};
+    use crate::support::{of_replica_set, replica_set};
 
     fn from<T: serde::de::DeserializeOwned>(value: Value) -> T {
         serde_json::from_value(value).unwrap()
@@ -23,14 +24,15 @@ mod tests {
         NamespaceObjects {
             namespace: "shop".to_owned(),
             deployments: vec![from(json!({
-                "metadata": {"name": "web", "namespace": "shop"},
+                "metadata": {"name": "web", "namespace": "shop", "uid": "web-uid"},
                 "spec": {"selector": {"matchLabels": {"app": "web"}},
                     "template": {"metadata": {"labels": {"app": "web"}},
                         "spec": {"containers": [{"name": "web", "image": "nginx:1.29",
                             "ports": [{"containerPort": 80}]}]}}}
             }))],
             pods: vec![from::<Pod>(json!({
-                "metadata": {"name": "web-1", "namespace": "shop", "labels": {"app": "web"}},
+                "metadata": {"name": "web-1", "namespace": "shop", "labels": {"app": "web"},
+                    "ownerReferences": of_replica_set("web-5d8f")},
                 "spec": {"nodeName": "node-b", "containers": [{"name": "web", "image": "nginx:1.29"}]},
                 "status": {"phase": "Running"}
             }))],
@@ -96,6 +98,10 @@ mod tests {
                 ("shop".to_owned(), shop()),
                 ("kube-system".to_owned(), system()),
             ]),
+            replica_sets: BTreeMap::from([(
+                "shop".to_owned(),
+                vec![replica_set("web", "web-5d8f")],
+            )]),
             nodes: vec![node("node-a", "True"), node("node-b", "Unknown")],
             dynamic: vec![class],
             ..State::default()

@@ -16,6 +16,7 @@ use zeabur_api::used::Used;
 use zeabur_api::{Options, Settings};
 use zeabur_core::problem::Problem;
 use zeabur_kube::Cluster;
+use zeabur_kube::k8s_openapi::api::apps::v1::ReplicaSet;
 use zeabur_kube::k8s_openapi::jiff::{SignedDuration, Timestamp};
 use zeabur_telemetry::Feature;
 
@@ -215,4 +216,20 @@ impl zeabur_api::cluster::catalog::Fetch for RegistryCatalog {
             Ok(zeabur_api::cluster::catalog::Fetched::Body { bytes, etag: None })
         })
     }
+}
+
+/// ReplicaSet `name` of Deployment `deployment`, by metadata: its uid is `{name}-uid`, and the
+/// Deployment's must be `{deployment}-uid`.
+pub(crate) fn replica_set(deployment: &str, name: &str) -> ReplicaSet {
+    serde_json::from_value(serde_json::json!({"metadata": {
+        "name": name, "uid": format!("{name}-uid"),
+        "ownerReferences": [{"apiVersion": "apps/v1", "kind": "Deployment",
+            "name": deployment, "uid": format!("{deployment}-uid"), "controller": true}]}}))
+    .unwrap()
+}
+
+/// The `ownerReferences` of a pod ReplicaSet `name` ([`replica_set`]) controls.
+pub(crate) fn of_replica_set(name: &str) -> serde_json::Value {
+    serde_json::json!([{"apiVersion": "apps/v1", "kind": "ReplicaSet", "name": name,
+        "uid": format!("{name}-uid"), "controller": true}])
 }

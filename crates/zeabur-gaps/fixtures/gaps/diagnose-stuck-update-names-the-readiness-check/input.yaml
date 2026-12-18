@@ -2,6 +2,7 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: demo-gateway
+  uid: deployment-demo-gateway
   namespace: demo
   generation: 2
   labels:
@@ -42,11 +43,43 @@ status:
       reason: ProgressDeadlineExceeded
       message: ReplicaSet "demo-gateway-7d9c8b6f5" has timed out progressing.
 ---
+apiVersion: apps/v1
+kind: ReplicaSet
+metadata:
+  name: demo-gateway-5f7b9c4d8
+  namespace: demo
+  uid: replicaset-demo-gateway-5f7b9c4d8
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: Deployment
+      name: demo-gateway
+      uid: deployment-demo-gateway
+      controller: true
+---
+apiVersion: apps/v1
+kind: ReplicaSet
+metadata:
+  name: demo-gateway-7d9c8b6f5
+  namespace: demo
+  uid: replicaset-demo-gateway-7d9c8b6f5
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: Deployment
+      name: demo-gateway
+      uid: deployment-demo-gateway
+      controller: true
+---
 apiVersion: v1
 kind: Pod
 metadata:
   name: demo-gateway-5f7b9c4d8-old1
   namespace: demo
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: ReplicaSet
+      name: demo-gateway-5f7b9c4d8
+      uid: replicaset-demo-gateway-5f7b9c4d8
+      controller: true
   labels:
     app.kubernetes.io/name: demo-gateway
 spec:
@@ -73,6 +106,12 @@ kind: Pod
 metadata:
   name: demo-gateway-7d9c8b6f5-new1
   namespace: demo
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: ReplicaSet
+      name: demo-gateway-7d9c8b6f5
+      uid: replicaset-demo-gateway-7d9c8b6f5
+      controller: true
   labels:
     app.kubernetes.io/name: demo-gateway
 spec:

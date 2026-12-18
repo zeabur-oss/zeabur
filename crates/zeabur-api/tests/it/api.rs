@@ -23,13 +23,14 @@ mod tests {
     use zeabur_telemetry::Feature;
 
     use crate::common::app;
-    use crate::support::{TestApi, recorder, taken};
+    use crate::support::{TestApi, of_replica_set, recorder, replica_set, taken};
 
     const SECRET_VALUE: &str = "correct-horse-battery-staple";
 
     fn objects() -> NamespaceObjects {
         let deployment: Deployment = serde_json::from_value(json!({
-            "metadata": {"name": "web", "namespace": "shop", "labels": {"app": "web"}},
+            "metadata": {"name": "web", "namespace": "shop", "uid": "web-uid",
+                "labels": {"app": "web"}},
             "spec": {
                 "selector": {"matchLabels": {"app": "web"}},
                 "template": {
@@ -44,7 +45,8 @@ mod tests {
         }))
         .unwrap();
         let pod: Pod = serde_json::from_value(json!({
-            "metadata": {"name": "web-1", "namespace": "shop", "labels": {"app": "web"}},
+            "metadata": {"name": "web-1", "namespace": "shop", "labels": {"app": "web"},
+                "ownerReferences": of_replica_set("web-5d8f")},
             "spec": {"containers": [{"name": "web", "image": "nginx:1.29"}]},
             "status": {"phase": "Running", "containerStatuses": [{
                 "name": "web", "image": "nginx:1.29", "imageID": "", "ready": false,
@@ -130,6 +132,10 @@ mod tests {
             },
             namespaces,
             objects: BTreeMap::from([("shop".to_owned(), objects())]),
+            replica_sets: BTreeMap::from([(
+                "shop".to_owned(),
+                vec![replica_set("web", "web-5d8f")],
+            )]),
             events: BTreeMap::from([("shop".to_owned(), events())]),
             logs: BTreeMap::from([("shop/web-1".to_owned(), "one\ntwo\n".to_owned())]),
             secret_values: BTreeMap::from([(
@@ -447,6 +453,21 @@ mod tests {
             ids.contains(&"projects/shop/resources/secret/db"),
             "{ids:?}"
         );
+    }
+
+    /// A pod is tied to its Deployment through its ReplicaSet; with ReplicaSets unreadable, the
+    /// Deployment shows no pod rather than the ones its labels would guess, and says why.
+    #[tokio::test]
+    async fn a_deployment_whose_replica_sets_cannot_be_read_shows_no_guessed_pods() {
+        let cluster = cluster();
+        cluster.update(|s| {
+            s.forbidden_in_namespaces
+                .insert("replicasets.apps".to_owned());
+        });
+        let project = get(&cluster, "/api/v1/projects/shop").await;
+        assert_eq!(project["services"][0]["pods"], json!([]));
+        assert_eq!(project["errors"][0]["details"]["kind"], "replicasets");
+        assert_eq!(project["errors"][0]["details"]["group"], "apps");
     }
 
     /// The project document lists each Kubernetes Service and Ingress once and a service names

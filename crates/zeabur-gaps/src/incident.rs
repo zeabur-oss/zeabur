@@ -658,16 +658,24 @@ mod tests {
         Snapshot {
             namespace: "shop".to_owned(),
             deployments: vec![deployment(json!({
-                "metadata": {"name": "web", "namespace": "shop"},
+                "metadata": {"name": "web", "namespace": "shop", "uid": "web-uid"},
                 "spec": {"selector": {"matchLabels": {"app": "web"}},
                     "template": {"metadata": {"labels": {"app": "web"}},
                         "spec": {"containers": [{"name": "web", "image": "nginx:1.29"}]}}}
             }))],
             pods: vec![
                 serde_json::from_value(json!({
-                    "metadata": {"name": "web-1", "namespace": "shop", "labels": {"app": "web"}},
+                    "metadata": {"name": "web-1", "namespace": "shop", "labels": {"app": "web"},
+                        "ownerReferences": [{"apiVersion": "apps/v1", "kind": "ReplicaSet",
+                            "name": "web-5d8f", "uid": "rs-uid", "controller": true}]},
                     "spec": {"nodeName": "node-b", "containers": [{"name": "web", "image": "nginx:1.29"}]}
                 }))
+                .unwrap(),
+            ],
+            replica_sets: vec![
+                serde_json::from_value(json!({"name": "web-5d8f", "uid": "rs-uid",
+                    "ownerReferences": [{"apiVersion": "apps/v1", "kind": "Deployment",
+                        "name": "web", "uid": "web-uid", "controller": true}]}))
                 .unwrap(),
             ],
             services: vec![

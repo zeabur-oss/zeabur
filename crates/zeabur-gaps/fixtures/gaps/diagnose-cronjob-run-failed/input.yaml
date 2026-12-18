@@ -2,6 +2,7 @@ apiVersion: batch/v1
 kind: CronJob
 metadata:
   name: invoice-run
+  uid: c1
   namespace: demo
 spec:
   schedule: "* * * * *"
@@ -18,6 +19,7 @@ apiVersion: batch/v1
 kind: Job
 metadata:
   name: invoice-run-100
+  uid: j100
   namespace: demo
   ownerReferences:
     - apiVersion: batch/v1
@@ -37,6 +39,7 @@ apiVersion: batch/v1
 kind: Job
 metadata:
   name: invoice-run-101
+  uid: j101
   namespace: demo
   ownerReferences:
     - apiVersion: batch/v1

@@ -2,6 +2,7 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: app
+  uid: deployment-app
   namespace: demo
 spec:
   selector:
@@ -23,11 +24,30 @@ spec:
           secret:
             secretName: no-secret
 ---
+apiVersion: apps/v1
+kind: ReplicaSet
+metadata:
+  name: app-7d9f8c6b5
+  namespace: demo
+  uid: replicaset-app-7d9f8c6b5
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: Deployment
+      name: app
+      uid: deployment-app
+      controller: true
+---
 apiVersion: v1
 kind: Pod
 metadata:
   name: app-1
   namespace: demo
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: ReplicaSet
+      name: app-7d9f8c6b5
+      uid: replicaset-app-7d9f8c6b5
+      controller: true
   labels:
     app: app
 spec:

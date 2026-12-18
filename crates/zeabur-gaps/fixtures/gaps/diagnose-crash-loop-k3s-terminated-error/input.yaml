@@ -2,6 +2,7 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: worker
+  uid: deployment-worker
   namespace: demo
 spec:
   selector:
@@ -16,11 +17,30 @@ spec:
         - name: worker
           image: busybox:1.37
 ---
+apiVersion: apps/v1
+kind: ReplicaSet
+metadata:
+  name: worker-7d9c
+  namespace: demo
+  uid: replicaset-worker-7d9c
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: Deployment
+      name: worker
+      uid: deployment-worker
+      controller: true
+---
 apiVersion: v1
 kind: Pod
 metadata:
   name: worker-7d9c-abcde
   namespace: demo
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: ReplicaSet
+      name: worker-7d9c
+      uid: replicaset-worker-7d9c
+      controller: true
   labels:
     app: worker
 spec:

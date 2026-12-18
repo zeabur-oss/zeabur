@@ -528,13 +528,15 @@ mod tests {
                 .unwrap()
                 .extend(spec.as_object().unwrap().clone());
             typed(
-                json!({"metadata": {"name": "db", "generation": 2}, "spec": spec_with,
+                json!({"metadata": {"name": "db", "uid": "u", "generation": 2}, "spec": spec_with,
                 "status": status}),
             )
         };
         let daemon_set = |status: Value| -> DaemonSet {
-            typed(json!({"metadata": {"name": "db", "generation": 2},
-                "spec": {"selector": {}, "template": {}}, "status": status}))
+            typed(
+                json!({"metadata": {"name": "db", "uid": "u", "generation": 2},
+                "spec": {"selector": {}, "template": {}}, "status": status}),
+            )
         };
         let one_replica = stateful_set(
             json!({"replicas": 1}),

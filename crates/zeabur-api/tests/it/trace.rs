@@ -16,7 +16,7 @@ mod tests {
     use zeabur_telemetry::Feature;
 
     use crate::common::{apply_body, send};
-    use crate::support::{TestApi, recorder, taken};
+    use crate::support::{TestApi, of_replica_set, recorder, replica_set, taken};
 
     const TRACE: &str = "/api/v1/projects/shop/services/deployment/web/trace";
 
@@ -28,7 +28,7 @@ mod tests {
         NamespaceObjects {
             namespace: "shop".to_owned(),
             deployments: vec![from(json!({
-                "metadata": {"name": "web", "namespace": "shop"},
+                "metadata": {"name": "web", "namespace": "shop", "uid": "web-uid"},
                 "spec": {"replicas": 1, "selector": {"matchLabels": {"app": "web"}},
                     "template": {"metadata": {"labels": {"app": "web"}},
                         "spec": {"containers": [{"name": "web", "image": "nginx:1.29",
@@ -36,7 +36,8 @@ mod tests {
                 "status": {"replicas": 1, "readyReplicas": 1}
             }))],
             pods: vec![from::<Pod>(json!({
-                "metadata": {"name": "web-1", "namespace": "shop", "labels": {"app": "web"}},
+                "metadata": {"name": "web-1", "namespace": "shop", "labels": {"app": "web"},
+                    "ownerReferences": of_replica_set("web-5d8f")},
                 "spec": {"nodeName": "node-a", "containers": [{"name": "web", "image": "nginx:1.29"}]},
                 "status": {"phase": "Running", "conditions": [{"type": "Ready", "status": "True"}],
                     "containerStatuses": [{"name": "web", "image": "nginx:1.29", "imageID": "",
@@ -92,6 +93,10 @@ mod tests {
                 ("shop".to_owned(), shop()),
                 ("kube-system".to_owned(), system(ready)),
             ]),
+            replica_sets: BTreeMap::from([(
+                "shop".to_owned(),
+                vec![replica_set("web", "web-5d8f")],
+            )]),
             dynamic: vec![class],
             ..State::default()
         })
