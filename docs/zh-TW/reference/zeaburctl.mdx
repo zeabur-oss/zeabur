@@ -54,7 +54,7 @@ zeaburctl templates export miniflux --project shop --set domain=rss.example.com 
 {"kind": "needs_input", "detail": "Name the service with --service.", "next": ["zeaburctl guide upload"]}
 ```
 
-`kind` 是 `failed`、`invalid_command_line`、`unreachable` 或 `needs_input`。`next` 列出接下來可以執行的指令。沒加 `--output json` 時，錯誤是 stderr 上以 `error:` 開頭的一行。
+`kind` 是 `failed`、`invalid_command_line`、`unreachable` 或 `needs_input`。`next` 列出接下來可以執行的指令，也可能是空的。沒加 `--output json` 時，錯誤訊息會寫到 stderr，以 `error:` 開頭。
 
 `doctor` 有自己的結束代碼，見下方。其他指令的結束代碼如下：
 

@@ -50,9 +50,10 @@ Progress lines can come before it.
   Ask the person to check the kubeconfig context and the network.
 - `needs_input`: a value or a decision is missing. Ask the person for it. Do not guess one.
 
-`next` lists commands to run next. It never holds a secret, a token or a link.
+`next` lists commands to run next, and can be empty. It never holds a secret, a token or a link.
 
-Without `--output json`, an error is one line on stderr that starts with `error:`.
+Without `--output json`, an error is text on stderr that starts with `error:`. An invalid command
+line adds the usage.
 
 ## Exit codes
 

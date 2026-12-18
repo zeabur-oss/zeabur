@@ -54,7 +54,7 @@ Every command writes its result to stdout and its progress to stderr. Add `--out
 {"kind": "needs_input", "detail": "Name the service with --service.", "next": ["zeaburctl guide upload"]}
 ```
 
-`kind` is `failed`, `invalid_command_line`, `unreachable` or `needs_input`. `next` lists commands to run next. Without `--output json`, an error is one line on stderr that starts with `error:`.
+`kind` is `failed`, `invalid_command_line`, `unreachable` or `needs_input`. `next` lists commands to run next, and can be empty. Without `--output json`, an error is text on stderr that starts with `error:`.
 
 `doctor` has exit codes of its own, listed below. Every other command exits with:
 
