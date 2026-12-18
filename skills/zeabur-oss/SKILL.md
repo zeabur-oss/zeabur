@@ -1,6 +1,6 @@
 ---
 name: zeabur-oss
-description: Install, deploy to, check or grow Zeabur OSS: apps with zeaburctl, hosts and clusters with zeatend, sign-in with zeabur-identityctl. Use for any Zeabur OSS task.
+description: "Install, deploy to, check or grow Zeabur OSS: apps with zeaburctl, hosts and clusters with zeatend, sign-in with zeabur-identityctl. Use for any Zeabur OSS task."
 ---
 
 # Zeabur OSS
