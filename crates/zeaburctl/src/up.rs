@@ -504,7 +504,7 @@ async fn deploy(
         }],
     )
     .await?;
-    let build_run = wait_for_run(api, project, service, &uploaded.digest, timing).await?;
+    let build_run = wait_for_run(api, project, service, &uploaded.digest, timing).await;
     Ok(Started {
         project: project.to_owned(),
         service: service.to_owned(),
@@ -514,31 +514,40 @@ async fn deploy(
 }
 
 /// The `BuildRun` of `service` whose revision is `digest`: the controller starts one for a new
-/// digest, and the same digest again keeps its run.
+/// digest, and the same digest again keeps its run. The digest is already applied, so a failed
+/// read only leaves the run unknown.
 async fn wait_for_run(
     api: &Zeabur,
     project: &str,
     service: &str,
     digest: &str,
     timing: Timing,
-) -> Result<Option<RunReference>, Failure> {
+) -> Option<RunReference> {
     let deadline = tokio::time::Instant::now() + timing.wait;
     loop {
-        let builds: ProjectBuilds = api
-            .get(&format!("/api/v1/projects/{project}/builds"))
-            .await?;
-        let found = builds
-            .runs
-            .iter()
-            .find(|r| r.run.build == service && r.run.revision.as_deref() == Some(digest));
-        if let Some(found) = found {
-            return Ok(Some(RunReference {
-                name: found.run.name.clone(),
-                namespace: project.to_owned(),
-            }));
+        let read: Result<ProjectBuilds, Failure> =
+            api.get(&format!("/api/v1/projects/{project}/builds")).await;
+        match read {
+            Ok(builds) => {
+                let found = builds
+                    .runs
+                    .iter()
+                    .find(|r| r.run.build == service && r.run.revision.as_deref() == Some(digest));
+                if let Some(found) = found {
+                    return Some(RunReference {
+                        name: found.run.name.clone(),
+                        namespace: project.to_owned(),
+                    });
+                }
+            }
+            Err(failure) if tokio::time::Instant::now() >= deadline => {
+                output::info(&format!("cannot find the BuildRun: {}", failure.detail));
+                return None;
+            }
+            Err(_) => {}
         }
         if tokio::time::Instant::now() >= deadline {
-            return Ok(None);
+            return None;
         }
         tokio::time::sleep(timing.poll).await;
     }
@@ -838,6 +847,26 @@ mod tests {
                 | WriteBody::Delete(_) => None,
             })
             .collect()
+    }
+
+    /// The digest is applied before the run is looked up, so a read that fails then leaves the
+    /// run unknown instead of failing the upload.
+    #[tokio::test]
+    async fn a_failed_read_after_the_upload_leaves_the_run_unknown() {
+        let cluster = cluster("127.0.0.1:1");
+        let api = local(&cluster);
+        let run = wait_for_run(
+            &api,
+            "gone",
+            "site",
+            "sha256:00",
+            Timing {
+                poll: Duration::from_millis(5),
+                wait: Duration::from_millis(20),
+            },
+        )
+        .await;
+        assert_eq!(run, None);
     }
 
     /// A service that exists gets a token request, the folder, and the digest it was given, in

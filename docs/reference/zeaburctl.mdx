@@ -166,7 +166,7 @@ The command then waits up to 60 seconds for the BuildRun that builds this digest
 {"project": "shop", "service": "site", "digest": "sha256:…", "buildRun": {"name": "site-x7k2p", "namespace": "shop"}}
 ```
 
-`buildRun` is `null` when no such run appears within 60 seconds. Follow the build with `kubectl get buildruns.builder.zeabur.com <name> --namespace shop`.
+`buildRun` is `null` when `up` cannot find such a run within 60 seconds. Follow the build with `kubectl get buildruns.builder.zeabur.com <name> --namespace shop`.
 
 ### Options
 

@@ -46,7 +46,7 @@ The JSON is one object:
 ```
 
 `digest` names the uploaded folder. `buildRun` is the run that builds that digest, which can be
-an earlier run when the same folder was uploaded before. It is `null` when no such run appears
+an earlier run when the same folder was uploaded before. It is `null` when `up` cannot find such a run
 within 60 seconds. `up` does not wait for the build to finish.
 
 ## Errors
