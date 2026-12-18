@@ -68,7 +68,7 @@ mod tests {
     fn autoscaler(
         name: &str,
         target: &str,
-        labelled: bool,
+        zeabur_made: bool,
         recommendation: Option<Value>,
     ) -> Value {
         let mut object = json!({
@@ -77,8 +77,12 @@ mod tests {
             "spec": {"targetRef": {"apiVersion": "apps/v1", "kind": "Deployment", "name": target},
                      "updatePolicy": {"updateMode": "Off"}}
         });
-        if labelled {
+        if zeabur_made {
             object["metadata"]["labels"] = json!({"app.kubernetes.io/name": target});
+            object["metadata"]["managedFields"] = json!([{"manager": "zeabur",
+                "operation": "Update", "apiVersion": "autoscaling.k8s.io/v1",
+                "fieldsType": "FieldsV1",
+                "fieldsV1": {"f:metadata": {"f:labels": {"f:app.kubernetes.io/name": {}}}}}]);
         }
         if let Some(recommendation) = recommendation {
             object["status"] = json!({"recommendation": recommendation});
@@ -178,17 +182,21 @@ mod tests {
         assert_eq!(kinds, ["Deployment"]);
     }
 
-    /// Given the autoscaler Zeabur made for `web`, one someone else made for it and one for
-    /// `api`, when `web` is deleted with what it made, then only Zeabur's autoscaler goes too.
+    /// Given the autoscaler Zeabur made for `web`, two someone else made for it, one with
+    /// Zeabur's label, and one for `api`, when `web` is deleted with what it made, then only
+    /// Zeabur's autoscaler goes too.
     #[tokio::test]
     async fn deleting_a_service_deletes_the_autoscaler_zeabur_made_for_it() {
         let cluster = cluster();
         serve_autoscalers(&cluster);
+        let mut labelled_by_hand = autoscaler("web-labelled", "web", false, None);
+        labelled_by_hand["metadata"]["labels"] = json!({"app.kubernetes.io/name": "web"});
         add(
             &cluster,
             vec![
                 autoscaler("web", "web", true, None),
                 autoscaler("web-by-hand", "web", false, None),
+                labelled_by_hand,
                 autoscaler("api", "api", true, None),
             ],
         );

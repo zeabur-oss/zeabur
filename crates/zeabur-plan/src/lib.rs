@@ -69,7 +69,7 @@ pub use image_service::{
     WaitFor, image_service_objects,
 };
 pub use ip_limits::egress_limit_name;
-pub use owned::{Owned, owned, workload_of};
+pub use owned::{Owned, owned, workload_of, zeabur_wrote_label};
 pub use plan::{
     ClusterInputs, ErrorKind, Fetched, Input, NodeCapacity, PlanError, PlanSettings, RESTARTED_AT,
     Reads, StorageClassInfo, Words, class_of, plan, plan_with,

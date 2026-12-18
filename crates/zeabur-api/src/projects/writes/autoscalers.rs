@@ -161,6 +161,8 @@ async fn deleted(
             detect_tool(&autoscaler.metadata).is_none()
                 && controller_of(&autoscaler.metadata).is_none()
         })
+        // Hand-written YAML writes the service label too: only an autoscaler whose label Zeabur
+        // wrote goes.
         .filter(|autoscaler| {
             target(autoscaler).is_some_and(|workload| {
                 workloads.contains(&workload)
@@ -170,6 +172,7 @@ async fn deleted(
                         .as_ref()
                         .and_then(|labels| labels.get(SERVICE_LABEL))
                         .is_some_and(|service| *service == workload.name)
+                    && zeabur_plan::zeabur_wrote_label(&autoscaler.metadata, SERVICE_LABEL)
             })
         })
         .filter_map(|autoscaler| autoscaler.metadata.name)

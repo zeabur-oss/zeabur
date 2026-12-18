@@ -52,6 +52,8 @@ metadata:
   namespace: demo
   uid: s-webui
   resourceVersion: "9"
+  managedFields:
+    - {manager: zeabur-catalog, operation: Update, apiVersion: v1, fieldsType: FieldsV1, fieldsV1: {"f:metadata": {"f:labels": {".": {}, "f:app.kubernetes.io/instance": {}, "f:templates.zeabur.com/template": {}}}}}
   labels: {app.kubernetes.io/instance: chat, templates.zeabur.com/template: chat}
 spec:
   selector: {app: webui}
@@ -65,6 +67,8 @@ metadata:
   namespace: demo
   uid: i-webui
   resourceVersion: "10"
+  managedFields:
+    - {manager: zeabur-catalog, operation: Update, apiVersion: networking.k8s.io/v1, fieldsType: FieldsV1, fieldsV1: {"f:metadata": {"f:labels": {".": {}, "f:app.kubernetes.io/instance": {}, "f:templates.zeabur.com/template": {}}}}}
   labels: {app.kubernetes.io/instance: chat, templates.zeabur.com/template: chat}
 spec:
   rules:
@@ -82,6 +86,8 @@ metadata:
   namespace: demo
   uid: sec-app
   resourceVersion: "11"
+  managedFields:
+    - {manager: zeabur-catalog, operation: Update, apiVersion: v1, fieldsType: FieldsV1, fieldsV1: {"f:metadata": {"f:labels": {".": {}, "f:app.kubernetes.io/instance": {}, "f:templates.zeabur.com/template": {}}}}}
   labels: {app.kubernetes.io/instance: chat, templates.zeabur.com/template: chat}
 type: Opaque
 ---
@@ -92,6 +98,8 @@ metadata:
   namespace: demo
   uid: pvc-webui
   resourceVersion: "12"
+  managedFields:
+    - {manager: zeabur-catalog, operation: Update, apiVersion: v1, fieldsType: FieldsV1, fieldsV1: {"f:metadata": {"f:labels": {".": {}, "f:app.kubernetes.io/instance": {}, "f:templates.zeabur.com/template": {}}}}}
   labels: {app.kubernetes.io/instance: chat, templates.zeabur.com/template: chat}
 spec:
   accessModes: [ReadWriteOnce]
