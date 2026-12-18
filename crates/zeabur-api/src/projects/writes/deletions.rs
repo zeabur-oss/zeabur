@@ -9,8 +9,9 @@ use zeabur_kube::k8s_openapi::api::core::v1::PersistentVolumeSpec;
 use zeabur_kube::{Cluster, ClusterExt as _};
 use zeabur_model::WorkloadRef;
 use zeabur_plan::json::read_at;
-use zeabur_plan::{Change, Fetched, PlanRequest};
+use zeabur_plan::{Change, Fetched, PlanRequest, Write};
 
+use super::ReviewedWrite;
 use crate::error::ApiError;
 
 /// The lists that say what uses an object: the pods and the workloads, whose templates and own
@@ -97,6 +98,46 @@ pub(super) fn refuse_unread_users(
             ),
         )
     }))
+}
+
+/// Whether `changes` delete an object with what goes with it (`owned`): what only a workload
+/// uses, or what Zeabur made for a database.
+pub(super) fn takes_dependents(changes: &[Change]) -> bool {
+    changes
+        .iter()
+        .any(|c| matches!(c, Change::Delete { owned: true, .. }))
+}
+
+/// Refuses (`409`) a reviewed `DELETE` that `fresh`, the plan made again from the same changes
+/// with the person's current rights, no longer makes. An object only the deleted service used
+/// may be used by another service since the review, or come under Helm; each reviewed `DELETE`
+/// still names its object's `uid` and `resourceVersion`, but neither changes when another object
+/// starts to use it. A list the person can no longer read stops the fresh plan, before this
+/// check. Only the reviewed writes are carried out: an object `fresh` deletes and the review did
+/// not is left.
+///
+/// The check is not a transaction. Kubernetes has no write over several objects, and a `DELETE`
+/// precondition covers only its own object, so a service that starts to use a ConfigMap,
+/// Secret or claim after the fresh plan is read and before its `DELETE` still loses it.
+pub(super) fn still_deleted(
+    reviewed: &[ReviewedWrite],
+    fresh: &[ReviewedWrite],
+) -> Result<(), ApiError> {
+    let deletes = |w: &&ReviewedWrite| matches!(w.write, Write::Delete { .. });
+    let Some(stale) = reviewed
+        .iter()
+        .filter(deletes)
+        .find(|r| !fresh.iter().filter(deletes).any(|f| f.target == r.target))
+    else {
+        return Ok(());
+    };
+    Err(ApiError::from(Problem::new(
+        Kind::Conflict,
+        format!(
+            "{} {} no longer goes with this deletion. Review the plan again.",
+            stale.target.kind, stale.target.name
+        ),
+    )))
 }
 
 /// The objects `request` deletes, as `(resource, name)`.

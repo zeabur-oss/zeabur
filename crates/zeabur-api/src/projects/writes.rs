@@ -51,7 +51,7 @@ use axum::extract::State;
 use creations::served_kinds;
 use deletions::{
     deleted, network_policies_opened, public_ports_blocked, reclaim_policies, refuse_unread_users,
-    replica_sets_of_deleted, with_plurals,
+    replica_sets_of_deleted, still_deleted, takes_dependents, with_plurals,
 };
 use edits::edited_objects;
 use namespace::compute_namespace;
@@ -676,6 +676,17 @@ async fn apply_writes(
             "Review the saved release before applying these writes.",
         )));
     } else {
+        if takes_dependents(&changes.changes) {
+            let (fresh, _) = Box::pin(build_plan(
+                state,
+                Arc::clone(&cluster),
+                None,
+                project,
+                changes.clone(),
+            ))
+            .await?;
+            still_deleted(&request.writes, &reviewed(&fresh.plan))?;
+        }
         None
     };
     let mut writes = request.writes;
