@@ -1,6 +1,6 @@
-//! A plan that changes a ConfigMap or Secret names every workload that reads it: by environment,
-//! by a ConfigMap or Secret volume, or by a projected volume. Only an environment reader needs a
-//! restart; kubelet updates mounted files in place.
+//! A plan that changes, deletes or rolls back around a ConfigMap or Secret names every workload
+//! that reads it: by environment, by a ConfigMap or Secret volume, or by a projected volume. Only
+//! an environment reader needs a restart; kubelet updates mounted files in place.
 
 #[cfg(test)]
 mod tests {
@@ -8,7 +8,7 @@ mod tests {
 
     use axum::http::StatusCode;
     use serde_json::{Value, json};
-    use zeabur_kube::k8s_openapi::api::apps::v1::Deployment;
+    use zeabur_kube::k8s_openapi::api::apps::v1::{Deployment, ReplicaSet};
     use zeabur_kube::k8s_openapi::api::core::v1::{ConfigMap, Namespace, Secret};
     use zeabur_kube::memory::{MemoryCluster, State};
     use zeabur_kube::{NamespaceObjects, SecretSummary};
@@ -145,5 +145,88 @@ mod tests {
         for value in ["c2VjcmV0LXRva2Vu", "secret-token"] {
             assert!(!shown.contains(value), "the plan shows a value: {shown}");
         }
+    }
+
+    async fn planned(cluster: &MemoryCluster, changes: &Value) -> Value {
+        let (status, planned) = send(
+            &app(cluster),
+            "POST",
+            "/api/v1/projects/shop/plan",
+            Some(&json!({ "changes": changes })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{planned}");
+        planned
+    }
+
+    /// Given credentials read only through `projected`'s projected volume, when the plan deletes
+    /// credentials, then it warns that `projected` still uses it: the pod cannot start without a
+    /// required projected source.
+    #[tokio::test]
+    async fn deleting_a_secret_read_only_through_a_projected_volume_warns_that_it_is_still_used() {
+        let cluster = cluster();
+        let planned = planned(
+            &cluster,
+            &json!([{"op": "delete", "resource": {"group": "", "version": "v1",
+                "resource": "secrets"}, "name": "credentials"}]),
+        )
+        .await;
+        assert_eq!(
+            planned["warnings"],
+            json!([{"type": "stillUsed", "target": {"kind": "Secret", "name": "credentials"},
+                "workloads": deployments(&["projected"])}]),
+            "{planned}"
+        );
+        assert_eq!(planned["impact"], deployments(&["projected"]), "{planned}");
+    }
+
+    /// Given `projected` at release 2, reading configuration only through its projected volume,
+    /// when the plan rolls it back to release 1, then it warns that the ConfigMap and Secret keep
+    /// their current contents.
+    #[tokio::test]
+    async fn rolling_back_a_projected_volume_reader_warns_that_configuration_stays() {
+        let cluster = cluster();
+        let release = |n: u32| -> ReplicaSet {
+            serde_json::from_value(json!({
+                "metadata": {"name": format!("projected-{n}abcd"), "namespace": "shop",
+                    "ownerReferences": [{"apiVersion": "apps/v1", "kind": "Deployment",
+                        "name": "projected", "uid": "u", "controller": true}],
+                    "annotations": {"deployment.kubernetes.io/revision": n.to_string()}},
+                "spec": {"selector": {"matchLabels": {"app": "projected"}},
+                    "template": {"metadata": {"labels": {"app": "projected"}},
+                        "spec": {"containers": [{"name": "app",
+                            "image": format!("example/app:{n}")}]}}}
+            }))
+            .unwrap()
+        };
+        cluster.update(|s| {
+            let projected = s
+                .objects
+                .get_mut("shop")
+                .and_then(|o| {
+                    o.deployments
+                        .iter_mut()
+                        .find(|d| d.metadata.name.as_deref() == Some("projected"))
+                })
+                .unwrap();
+            projected.metadata.annotations = Some(BTreeMap::from([(
+                "deployment.kubernetes.io/revision".to_owned(),
+                "2".to_owned(),
+            )]));
+            s.replica_sets
+                .insert("shop".to_owned(), vec![release(1), release(2)]);
+        });
+        let planned = planned(
+            &cluster,
+            &json!([{"op": "rollback",
+                "workload": {"kind": "Deployment", "name": "projected"}, "revision": 1}]),
+        )
+        .await;
+        assert_eq!(
+            planned["warnings"],
+            json!([{"type": "configNotRolledBack",
+                "workload": {"kind": "Deployment", "name": "projected"}}]),
+            "{planned}"
+        );
     }
 }
