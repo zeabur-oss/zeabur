@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use k8s_openapi::api::apps::v1::{DaemonSet, Deployment, StatefulSet};
+use k8s_openapi::api::apps::v1::{DaemonSet, Deployment, ReplicaSet, StatefulSet};
 use k8s_openapi::api::autoscaling::v2::HorizontalPodAutoscaler;
 use k8s_openapi::api::batch::v1::{CronJob, Job};
 use k8s_openapi::api::core::v1::{
@@ -37,9 +37,11 @@ pub struct Snapshot {
     pub jobs: Vec<Job>,
     /// Every CronJob.
     pub cron_jobs: Vec<CronJob>,
-    /// The Pods. The projection does not read them yet; they are here for the views of a
-    /// workload's pods.
+    /// The Pods.
     pub pods: Vec<Pod>,
+    /// The metadata of the ReplicaSets, which tie a Deployment's pods to it by uid. Empty when
+    /// they could not be read: a pod a ReplicaSet controls then belongs to no workload.
+    pub replica_sets: Vec<ObjectMeta>,
     /// The Kubernetes Services.
     pub services: Vec<KubeService>,
     /// The ConfigMaps, in full.
@@ -125,8 +127,9 @@ pub(crate) fn name_of(meta: &ObjectMeta) -> &str {
 
 impl Snapshot {
     /// Adds `object` to the list of its `kind`, as a cluster reader would: a Secret without its
-    /// values, keeping only how many keys it holds. `Ok(false)` for a kind a snapshot does not
-    /// hold (an `Event`, an `HTTPRoute`), which is left to the caller.
+    /// values, keeping only how many keys it holds, and a ReplicaSet by its metadata. `Ok(false)`
+    /// for a kind a snapshot does not hold (an `Event`, an `HTTPRoute`), which is left to the
+    /// caller.
     ///
     /// Edge: `object` is a wire object of any kind, the cluster reader's answer.
     ///
@@ -151,6 +154,9 @@ impl Snapshot {
             "Job" => self.jobs.push(from_value(object)?),
             "CronJob" => self.cron_jobs.push(from_value(object)?),
             "Pod" => self.pods.push(from_value(object)?),
+            "ReplicaSet" => self
+                .replica_sets
+                .push(from_value::<ReplicaSet>(object)?.metadata),
             "Service" => self.services.push(from_value(object)?),
             "ConfigMap" => self.config_maps.push(from_value(object)?),
             "PersistentVolumeClaim" => self.persistent_volume_claims.push(from_value(object)?),

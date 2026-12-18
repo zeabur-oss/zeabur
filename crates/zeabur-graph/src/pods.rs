@@ -1,23 +1,20 @@
 //! Which pods belong to a workload.
 //!
-//! StatefulSets, DaemonSets and Jobs own their pods directly (`ownerReferences`); a CronJob owns
-//! Jobs, which own pods. A Deployment owns ReplicaSets, which are not part of a snapshot, so its
-//! pods are the ones its `spec.selector` matches [k8s-labels], the same rule its ReplicaSets
-//! follow.
+//! A pod belongs to the workload its controller `ownerReference` chain leads to by uid
+//! [k8s-owners]: Pod → ReplicaSet → Deployment, Pod → StatefulSet, DaemonSet or Job, Pod → Job →
+//! CronJob. Labels do not decide: two Deployments can select the same pods, and a workload made
+//! again under the same name has a new uid. A pod whose chain does not resolve belongs to no
+//! workload: one made on its own, one of a workload since deleted, and one whose ReplicaSet could
+//! not be read ([`Snapshot::replica_sets`]). Ownership is never guessed from labels or names.
 //!
-//! [k8s-labels]: https://kubernetes.io/docs/concepts/overview/working-with-objects/labels/#label-selectors
 //! [k8s-owners]: https://kubernetes.io/docs/concepts/overview/working-with-objects/owners-dependents/
 
-use std::collections::BTreeMap;
-
-use k8s_openapi::api::apps::v1::ReplicaSet;
 use k8s_openapi::api::core::v1::{
     ConfigMap, ContainerState, ContainerStateTerminated, ContainerStatus, PersistentVolumeClaim,
     Pod, PodSpec, Secret, Service as KubeService,
 };
-use k8s_openapi::apimachinery::pkg::apis::meta::v1::{LabelSelector, ObjectMeta, OwnerReference};
+use k8s_openapi::apimachinery::pkg::apis::meta::v1::{ObjectMeta, OwnerReference};
 use k8s_openapi::jiff::Timestamp;
-use zeabur_model::adapters::selector;
 use zeabur_model::{
     ContainerStatusSummary, ContainerTermination, ContainerWaiting, Health, LocalObjectRef,
     ObjectReference, PodCause, PodSummary, WorkloadKind, WorkloadRef,
@@ -32,7 +29,7 @@ pub fn pods_of(snapshot: &Snapshot, workload: Workload<'_>) -> Vec<PodSummary> {
     let mut pods: Vec<PodSummary> = snapshot
         .pods
         .iter()
-        .filter(|pod| belongs(snapshot, workload, pod))
+        .filter(|pod| belongs(snapshot, workload, &pod.metadata))
         .map(|pod| summary(&snapshot.namespace, pod, snapshot.now))
         .collect();
     pods.sort_by(|a, b| a.name.cmp(&b.name));
@@ -57,19 +54,17 @@ pub struct PodUse {
 /// on its own (`kubectl run`, a Pod manifest) has none, and an old pod of a rollout can still use
 /// what the template no longer names, so every pod counts.
 ///
-/// A pod is `except`'s only when its controller `ownerReference` chain leads to `except` by uid
-/// [k8s-owners]: Pod → ReplicaSet (one of `replica_sets`) → Deployment, Pod → StatefulSet,
-/// DaemonSet or Job, Pod → Job → CronJob. Labels do not decide: a pod whose chain does not
-/// resolve, a ReplicaSet not in `replica_sets` included, uses what it uses.
+/// A pod is `except`'s only when it belongs to `except` (the module documentation): a pod whose
+/// controller chain does not resolve uses what it uses.
 #[must_use]
-pub fn pod_uses(
-    snapshot: &Snapshot,
-    replica_sets: &[ReplicaSet],
-    except: &WorkloadRef,
-) -> Vec<PodUse> {
+pub fn pod_uses(snapshot: &Snapshot, except: &WorkloadRef) -> Vec<PodUse> {
+    let workloads = workloads(snapshot);
     let mut out = Vec::new();
     for pod in &snapshot.pods {
-        let workload = holder(snapshot, replica_sets, &pod.metadata);
+        let workload = workloads
+            .iter()
+            .find(|w| belongs(snapshot, **w, &pod.metadata))
+            .map(|w| w.reference());
         if workload.as_ref() == Some(except) {
             continue;
         }
@@ -111,43 +106,44 @@ fn controller(meta: &ObjectMeta) -> Option<&OwnerReference> {
         .find(|owner| owner.controller == Some(true))
 }
 
-/// The workload of `snapshot` that holds the pod of `meta`, by the uids of its controller chain.
-fn holder(
-    snapshot: &Snapshot,
-    replica_sets: &[ReplicaSet],
-    meta: &ObjectMeta,
-) -> Option<WorkloadRef> {
+/// The kind and uid of the workload whose controller chain holds the pod of `meta`, when the
+/// chain resolves.
+fn holder<'a>(snapshot: &'a Snapshot, meta: &'a ObjectMeta) -> Option<(WorkloadKind, &'a str)> {
     let owner = controller(meta)?;
-    let by_uid = |kind: WorkloadKind, uid: &str| {
-        workloads(snapshot)
-            .into_iter()
-            .find(|w| w.kind() == kind && w.meta().uid.as_deref() == Some(uid))
-            .map(Workload::reference)
-    };
+    let uid = owner.uid.as_str();
     match owner.kind.as_str() {
         "ReplicaSet" => {
-            let set = replica_sets
+            let set = snapshot
+                .replica_sets
                 .iter()
-                .find(|set| set.metadata.uid.as_deref() == Some(owner.uid.as_str()))?;
-            let deployment = controller(&set.metadata).filter(|o| o.kind == "Deployment")?;
-            by_uid(WorkloadKind::Deployment, &deployment.uid)
+                .find(|set| set.uid.as_deref() == Some(uid))?;
+            let deployment = controller(set).filter(|o| o.kind == "Deployment")?;
+            Some((WorkloadKind::Deployment, deployment.uid.as_str()))
         }
-        "StatefulSet" => by_uid(WorkloadKind::StatefulSet, &owner.uid),
-        "DaemonSet" => by_uid(WorkloadKind::DaemonSet, &owner.uid),
+        "StatefulSet" => Some((WorkloadKind::StatefulSet, uid)),
+        "DaemonSet" => Some((WorkloadKind::DaemonSet, uid)),
         "Job" => {
             let job = snapshot
                 .jobs
                 .iter()
-                .find(|job| job.metadata.uid.as_deref() == Some(owner.uid.as_str()))?;
-            controller(&job.metadata)
-                .filter(|o| o.kind == "CronJob")
-                .map_or_else(
-                    || by_uid(WorkloadKind::Job, &owner.uid),
-                    |cron_job| by_uid(WorkloadKind::CronJob, &cron_job.uid),
-                )
+                .find(|job| job.metadata.uid.as_deref() == Some(uid))?;
+            Some(
+                controller(&job.metadata)
+                    .filter(|o| o.kind == "CronJob")
+                    .map_or((WorkloadKind::Job, uid), |cron_job| {
+                        (WorkloadKind::CronJob, cron_job.uid.as_str())
+                    }),
+            )
         }
         _ => None,
     }
+}
+
+/// Whether the pod of `meta` belongs to `workload` (the module documentation).
+pub(crate) fn belongs(snapshot: &Snapshot, workload: Workload<'_>, meta: &ObjectMeta) -> bool {
+    holder(snapshot, meta).is_some_and(|(kind, uid)| {
+        kind == workload.kind() && workload.meta().uid.as_deref() == Some(uid)
+    })
 }
 
 /// The ConfigMaps, Secrets and claims a pod spec reads or mounts.
@@ -200,39 +196,6 @@ fn spec_uses(spec: &PodSpec) -> Vec<LocalObjectRef> {
             .map(|s| secret(&s.name)),
     );
     out
-}
-
-fn owned_by(meta: &ObjectMeta, kind: &str, name: &str) -> bool {
-    meta.owner_references
-        .iter()
-        .flatten()
-        .any(|owner| owner.kind == kind && owner.name == name)
-}
-
-pub(crate) fn belongs(snapshot: &Snapshot, workload: Workload<'_>, pod: &Pod) -> bool {
-    let name = workload.name();
-    match workload {
-        Workload::StatefulSet(_) => owned_by(&pod.metadata, "StatefulSet", name),
-        Workload::DaemonSet(_) => owned_by(&pod.metadata, "DaemonSet", name),
-        Workload::Job(_) => owned_by(&pod.metadata, "Job", name),
-        Workload::CronJob(_) => snapshot
-            .jobs
-            .iter()
-            .filter(|job| owned_by(&job.metadata, "CronJob", name))
-            .any(|job| owned_by(&pod.metadata, "Job", name_of(&job.metadata))),
-        Workload::Deployment(deployment) => deployment
-            .spec
-            .as_ref()
-            .is_some_and(|spec| selects(&spec.selector, pod.metadata.labels.as_ref())),
-    }
-}
-
-/// Whether `selector` matches `labels`. An empty selector matches nothing here: a workload
-/// with no selector has no pods of its own (a NetworkPolicy's empty selector, by contrast,
-/// selects every pod).
-fn selects(selector: &LabelSelector, labels: Option<&BTreeMap<String, String>>) -> bool {
-    let empty = BTreeMap::new();
-    !selector::is_empty(selector) && selector::matches(selector, labels.unwrap_or(&empty))
 }
 
 /// A pod as a service shows it, at `now` (its age).
@@ -344,19 +307,195 @@ fn reason(statuses: &[ContainerStatus]) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
+    use serde_json::{Value, json};
+    use zeabur_model::Service;
+
     use super::*;
 
-    fn selector(value: serde_json::Value) -> LabelSelector {
-        serde_json::from_value(value).unwrap()
+    fn snapshot(objects: Vec<Value>) -> Snapshot {
+        let mut snapshot = Snapshot {
+            namespace: "shop".to_owned(),
+            ..Snapshot::default()
+        };
+        for object in objects {
+            assert!(snapshot.insert(object).unwrap());
+        }
+        snapshot
+    }
+
+    fn owner(kind: &str, name: &str, uid: &str) -> Value {
+        let api_version = if kind == "Job" { "batch/v1" } else { "apps/v1" };
+        json!([{"apiVersion": api_version, "kind": kind, "name": name, "uid": uid,
+            "controller": true}])
+    }
+
+    /// A Deployment selecting `app: web` that reports every replica ready.
+    fn deployment(name: &str, uid: &str) -> Value {
+        json!({"apiVersion": "apps/v1", "kind": "Deployment",
+            "metadata": {"name": name, "uid": uid, "generation": 1},
+            "spec": {"replicas": 1, "selector": {"matchLabels": {"app": "web"}},
+                "template": {"metadata": {"labels": {"app": "web"}},
+                    "spec": {"containers": [{"name": "app", "image": "app:1"}]}}},
+            "status": {"observedGeneration": 1, "replicas": 1, "updatedReplicas": 1,
+                "readyReplicas": 1, "availableReplicas": 1, "conditions": [
+                    {"type": "Available", "status": "True"},
+                    {"type": "Progressing", "status": "True",
+                        "reason": "NewReplicaSetAvailable"}]}})
+    }
+
+    fn replica_set(name: &str, uid: &str, deployment: &str, deployment_uid: &str) -> Value {
+        json!({"apiVersion": "apps/v1", "kind": "ReplicaSet",
+            "metadata": {"name": name, "uid": uid,
+                "ownerReferences": owner("Deployment", deployment, deployment_uid)}})
+    }
+
+    /// A running pod labelled `app: web`, ready or crash looping.
+    fn pod(name: &str, owners: &Value, crashing: bool) -> Value {
+        let state = if crashing {
+            json!({"waiting": {"reason": "CrashLoopBackOff"}})
+        } else {
+            json!({"running": {"startedAt": "2026-10-01T10:00:00Z"}})
+        };
+        json!({"apiVersion": "v1", "kind": "Pod",
+            "metadata": {"name": name, "labels": {"app": "web"}, "ownerReferences": owners},
+            "spec": {"containers": [{"name": "app", "image": "app:1"}]},
+            "status": {"phase": "Running", "startTime": "2026-10-01T10:00:00Z",
+                "containerStatuses": [{"name": "app", "image": "app:1", "imageID": "",
+                    "ready": !crashing, "restartCount": if crashing { 9 } else { 0 },
+                    "state": state}]}})
+    }
+
+    fn pod_names(snapshot: &Snapshot, kind: WorkloadKind, name: &str) -> Vec<String> {
+        let workload = workloads(snapshot)
+            .into_iter()
+            .find(|w| w.kind() == kind && w.name() == name)
+            .unwrap();
+        pods_of(snapshot, workload)
+            .into_iter()
+            .map(|pod| pod.name)
+            .collect()
+    }
+
+    fn service<'a>(services: &'a [Service], name: &str) -> &'a Service {
+        services.iter().find(|s| s.workload.name == name).unwrap()
     }
 
     #[test]
-    fn an_empty_selector_selects_no_pods() {
-        let labels = BTreeMap::from([("app".to_owned(), "web".to_owned())]);
-        assert!(!selects(&selector(serde_json::json!({})), Some(&labels)));
-        assert!(selects(
-            &selector(serde_json::json!({"matchLabels": {"app": "web"}})),
-            Some(&labels)
-        ));
+    fn a_failing_pod_fails_only_the_deployment_its_replica_set_leads_to() {
+        let snapshot = snapshot(vec![
+            deployment("web", "web-uid"),
+            deployment("canary", "canary-uid"),
+            replica_set("web-5d8f", "rs-web", "web", "web-uid"),
+            replica_set("canary-7c9d", "rs-canary", "canary", "canary-uid"),
+            pod(
+                "web-5d8f-a",
+                &owner("ReplicaSet", "web-5d8f", "rs-web"),
+                false,
+            ),
+            pod(
+                "canary-7c9d-b",
+                &owner("ReplicaSet", "canary-7c9d", "rs-canary"),
+                true,
+            ),
+        ]);
+        let project = crate::project(&snapshot);
+        let web = service(&project.services, "web");
+        let canary = service(&project.services, "canary");
+        assert_eq!(
+            web.pods.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(),
+            ["web-5d8f-a"]
+        );
+        assert_eq!(web.status.health, Health::Ok);
+        assert_eq!(
+            canary
+                .pods
+                .iter()
+                .map(|p| p.name.as_str())
+                .collect::<Vec<_>>(),
+            ["canary-7c9d-b"]
+        );
+        assert_eq!(canary.status.health, Health::Fail);
+    }
+
+    #[test]
+    fn a_rolling_update_keeps_the_pods_of_both_replica_sets_with_the_deployment() {
+        let snapshot = snapshot(vec![
+            deployment("web", "web-uid"),
+            replica_set("web-old", "rs-old", "web", "web-uid"),
+            replica_set("web-new", "rs-new", "web", "web-uid"),
+            pod(
+                "web-old-a",
+                &owner("ReplicaSet", "web-old", "rs-old"),
+                false,
+            ),
+            pod(
+                "web-new-b",
+                &owner("ReplicaSet", "web-new", "rs-new"),
+                false,
+            ),
+        ]);
+        assert_eq!(
+            pod_names(&snapshot, WorkloadKind::Deployment, "web"),
+            ["web-new-b", "web-old-a"]
+        );
+    }
+
+    #[test]
+    fn a_pod_of_a_workload_made_again_under_its_name_belongs_to_neither() {
+        let stateful_set = json!({"apiVersion": "apps/v1", "kind": "StatefulSet",
+            "metadata": {"name": "db", "uid": "db-new"},
+            "spec": {"serviceName": "db", "selector": {"matchLabels": {"app": "web"}},
+                "template": {"metadata": {"labels": {"app": "web"}},
+                    "spec": {"containers": [{"name": "app", "image": "app:1"}]}}}});
+        let job = json!({"apiVersion": "batch/v1", "kind": "Job",
+            "metadata": {"name": "migrate", "uid": "migrate-new"},
+            "spec": {"template": {"spec": {"containers": [{"name": "app", "image": "app:1"}],
+                "restartPolicy": "Never"}}}});
+        let snapshot = snapshot(vec![
+            stateful_set,
+            job,
+            pod("db-0", &owner("StatefulSet", "db", "db-old"), true),
+            pod("migrate-x", &owner("Job", "migrate", "migrate-old"), true),
+        ]);
+        assert_eq!(
+            pod_names(&snapshot, WorkloadKind::StatefulSet, "db"),
+            Vec::<String>::new()
+        );
+        assert_eq!(
+            pod_names(&snapshot, WorkloadKind::Job, "migrate"),
+            Vec::<String>::new()
+        );
+    }
+
+    #[test]
+    fn a_pod_whose_controller_chain_does_not_resolve_belongs_to_no_deployment() {
+        // The ReplicaSet could not be read, and a pod made on its own carries the labels.
+        let snapshot = snapshot(vec![
+            deployment("web", "web-uid"),
+            json!({"apiVersion": "v1", "kind": "Service", "metadata": {"name": "web"},
+                "spec": {"selector": {"app": "web"}}}),
+            pod(
+                "web-5d8f-a",
+                &owner("ReplicaSet", "web-5d8f", "rs-web"),
+                true,
+            ),
+            pod("debug", &json!([]), true),
+        ]);
+        assert_eq!(
+            pod_names(&snapshot, WorkloadKind::Deployment, "web"),
+            Vec::<String>::new()
+        );
+        let except = WorkloadRef {
+            kind: WorkloadKind::Deployment,
+            name: "web".to_owned(),
+        };
+        let users: Vec<_> = pod_uses(&snapshot, &except)
+            .into_iter()
+            .map(|u| (u.pod, u.workload))
+            .collect();
+        // Deleting the Deployment still counts both pods as other users of the Service.
+        assert!(users.iter().any(|(pod, _)| pod == "web-5d8f-a"));
+        assert!(users.iter().any(|(pod, _)| pod == "debug"));
+        assert!(users.iter().all(|(_, workload)| workload.is_none()));
     }
 }

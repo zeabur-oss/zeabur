@@ -303,6 +303,7 @@ pub fn snapshot(objects: NamespaceObjects, now: Timestamp) -> (Snapshot, Vec<Sta
         jobs: objects.jobs,
         cron_jobs: objects.cron_jobs,
         pods: objects.pods,
+        replica_sets: objects.replica_sets,
         services: objects.services,
         config_maps: objects.config_maps,
         secrets,

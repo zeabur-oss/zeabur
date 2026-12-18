@@ -27,7 +27,6 @@
 use std::collections::BTreeSet;
 
 use k8s_openapi::Resource as _;
-use k8s_openapi::api::apps::v1::ReplicaSet;
 use k8s_openapi::api::core::v1::Service as KubeService;
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_builder_api::labels::GIT_CREDENTIALS;
@@ -202,19 +201,13 @@ fn labelled(meta: &ObjectMeta, name: &str) -> bool {
     label(labels, SERVICE_LABEL) == Some(name) || label(labels, TEMPLATE_LABEL).is_some()
 }
 
-/// The objects `snapshot` (and `http_routes`) offers to delete with `workload`. `replica_sets`
-/// are the project's, which tie a Deployment's pods to it.
+/// The objects `snapshot` (and `http_routes`) offers to delete with `workload`.
 #[must_use]
 #[expect(
     clippy::too_many_lines,
     reason = "one pass per kind, read top to bottom"
 )]
-pub fn owned(
-    snapshot: &Snapshot,
-    http_routes: &[HttpRoute],
-    replica_sets: &[ReplicaSet],
-    workload: &WorkloadRef,
-) -> Owned {
+pub fn owned(snapshot: &Snapshot, http_routes: &[HttpRoute], workload: &WorkloadRef) -> Owned {
     let mut out = Owned::default();
     let Some(this) = workloads(snapshot)
         .into_iter()
@@ -225,7 +218,7 @@ pub fn owned(
     let uid = this.meta().uid.clone();
     let name = workload.name.as_str();
     let relations = relations(snapshot);
-    let pods = pod_uses(snapshot, replica_sets, workload);
+    let pods = pod_uses(snapshot, workload);
     let use_of =
         |group: &str, kind: &str, object: &str| -> Use {
             let mut found = Use::default();

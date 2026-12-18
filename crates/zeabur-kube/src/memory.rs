@@ -961,6 +961,13 @@ impl Cluster for MemoryCluster {
                         namespace: namespace.to_owned(),
                         ..NamespaceObjects::default()
                     });
+            objects.replica_sets = state
+                .replica_sets
+                .get(namespace)
+                .into_iter()
+                .flatten()
+                .map(|set| set.metadata.clone())
+                .collect();
             for resource in &state.forbidden_in_namespaces {
                 match resource.as_str() {
                     "deployments.apps" => objects.deployments.clear(),
@@ -969,6 +976,7 @@ impl Cluster for MemoryCluster {
                     "jobs.batch" => objects.jobs.clear(),
                     "cronjobs.batch" => objects.cron_jobs.clear(),
                     "pods" => objects.pods.clear(),
+                    "replicasets.apps" => objects.replica_sets.clear(),
                     "services" => objects.services.clear(),
                     "configmaps" => objects.config_maps.clear(),
                     "secrets" => objects.secrets.clear(),
@@ -1003,6 +1011,7 @@ impl Cluster for MemoryCluster {
                 jobs: all.jobs,
                 cron_jobs: all.cron_jobs,
                 pods: all.pods,
+                replica_sets: all.replica_sets,
                 ..NamespaceObjects::default()
             })
         })

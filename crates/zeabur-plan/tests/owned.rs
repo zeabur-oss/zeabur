@@ -67,7 +67,7 @@ mod tests {
             kind: WorkloadKind::Deployment,
             name: "web".to_owned(),
         };
-        let plan = owned(&snapshot, &[], &[], &web);
+        let plan = owned(&snapshot, &[], &web);
         let deleted: Vec<&str> = plan.offered.iter().map(|(_, name)| name.as_str()).collect();
         assert_eq!(deleted, ["web"]);
     }

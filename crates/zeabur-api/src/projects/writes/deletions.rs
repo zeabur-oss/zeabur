@@ -4,9 +4,8 @@
 use std::collections::BTreeMap;
 
 use zeabur_core::problem::{Kind, Problem, ProblemAt, Status};
-use zeabur_kube::k8s_openapi::api::apps::v1::ReplicaSet;
+use zeabur_kube::Cluster;
 use zeabur_kube::k8s_openapi::api::core::v1::PersistentVolumeSpec;
-use zeabur_kube::{Cluster, ClusterExt as _};
 use zeabur_model::WorkloadRef;
 use zeabur_plan::json::read_at;
 use zeabur_plan::{Change, Fetched, PlanRequest, Write};
@@ -153,26 +152,6 @@ pub(super) fn deleted(
     })
 }
 
-/// The project's ReplicaSets when `wanted`: a request deletes a Deployment, so the plan can list
-/// them with its pods, or a workload with what only it uses, so the plan can tie each pod to its
-/// Deployment. Empty when the person may not list them: the deleted Deployment's pods are still
-/// found by its selector, but what only it uses is then not offered, as its pods' own uses no
-/// longer lead to it.
-pub(super) async fn replica_sets_of_deleted(
-    cluster: &dyn Cluster,
-    project: &str,
-    wanted: bool,
-) -> Result<Vec<ReplicaSet>, ApiError> {
-    if !wanted {
-        return Ok(Vec::new());
-    }
-    match cluster.list::<ReplicaSet>(Some(project)).await {
-        Ok(list) => Ok(list),
-        Err(error) if error.is_refused() => Ok(Vec::new()),
-        Err(other) => Err(ApiError::from(other.into_problem("the ReplicaSets"))),
-    }
-}
-
 /// The reclaim policy of the PersistentVolume of each claim `request` deletes, a deleted MongoDB's
 /// data claims and a deleted service's claims included (`objects` holds the MongoDB as read), as
 /// the person may read it [k8s-reclaim]; a volume they may not read is left out, and the plan says
@@ -184,7 +163,6 @@ pub(super) async fn reclaim_policies(
     request: &PlanRequest,
     snapshot: &zeabur_graph::Snapshot,
     http_routes: &[zeabur_model::http_route::HttpRoute],
-    replica_sets: &[ReplicaSet],
     objects: &[Fetched],
 ) -> Result<BTreeMap<String, String>, ApiError> {
     let volumes = zeabur_kube::ResourceRef::new("", "v1", "persistentvolumes", "PersistentVolume");
@@ -199,8 +177,8 @@ pub(super) async fn reclaim_policies(
         } = change
             && let Some(workload) = zeabur_plan::workload_of(resource, name)
         {
-            let (chosen, _) = zeabur_plan::owned(snapshot, http_routes, replica_sets, &workload)
-                .choose(with.as_deref());
+            let (chosen, _) =
+                zeabur_plan::owned(snapshot, http_routes, &workload).choose(with.as_deref());
             claims.extend(
                 chosen
                     .into_iter()

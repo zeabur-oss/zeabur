@@ -10,7 +10,7 @@
 use std::collections::BTreeMap;
 
 use futures_util::{AsyncBufReadExt as _, TryStreamExt as _};
-use k8s_openapi::api::apps::v1::{DaemonSet, Deployment, StatefulSet};
+use k8s_openapi::api::apps::v1::{DaemonSet, Deployment, ReplicaSet, StatefulSet};
 use k8s_openapi::api::authentication::v1::{SelfSubjectReview, TokenRequest, TokenRequestSpec};
 use k8s_openapi::api::autoscaling::v2::HorizontalPodAutoscaler;
 use k8s_openapi::api::batch::v1::{CronJob, Job};
@@ -94,6 +94,22 @@ where
 {
     match api.list(&ListParams::default()).await {
         Ok(list) => Ok(Listed::Items(list.items)),
+        Err(error) => refusal(error, resource),
+    }
+}
+
+/// [`list_kind`] by metadata alone.
+async fn list_kind_metadata<T>(
+    api: Api<T>,
+    resource: &str,
+) -> Result<Listed<ObjectMeta>, ClusterError>
+where
+    T: kube::Resource + Clone + DeserializeOwned + std::fmt::Debug,
+{
+    match api.list_metadata(&ListParams::default()).await {
+        Ok(list) => Ok(Listed::Items(
+            list.items.into_iter().map(|item| item.metadata).collect(),
+        )),
         Err(error) => refusal(error, resource),
     }
 }
@@ -337,7 +353,7 @@ async fn workloads(
     namespace: &str,
 ) -> Result<(NamespaceObjects, usize), ClusterError> {
     let ns = |c: &kube::Client| c.clone();
-    let (deployments, stateful_sets, daemon_sets, jobs, cron_jobs, pods) = futures_util::try_join!(
+    let (deployments, stateful_sets, daemon_sets, jobs, cron_jobs, pods, replica_sets) = futures_util::try_join!(
         list_kind(
             Api::<Deployment>::namespaced(ns(client), namespace),
             "deployments.apps"
@@ -356,6 +372,10 @@ async fn workloads(
             "cronjobs.batch"
         ),
         list_kind(Api::<Pod>::namespaced(ns(client), namespace), "pods"),
+        list_kind_metadata(
+            Api::<ReplicaSet>::namespaced(ns(client), namespace),
+            "replicasets.apps"
+        ),
     )?;
     let mut objects = NamespaceObjects {
         namespace: namespace.to_owned(),
@@ -369,6 +389,7 @@ async fn workloads(
     readable += take(jobs, &mut objects.jobs, u);
     readable += take(cron_jobs, &mut objects.cron_jobs, u);
     readable += take(pods, &mut objects.pods, u);
+    readable += take(replica_sets, &mut objects.replica_sets, u);
     Ok((objects, readable))
 }
 

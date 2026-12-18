@@ -139,9 +139,9 @@ pub trait Cluster: Send + Sync {
     /// in [`NamespaceObjects::unreadable`]; if none can be listed, the call fails.
     fn namespace_objects<'a>(&'a self, namespace: &'a str) -> Answer<'a, NamespaceObjects>;
 
-    /// The workloads and pods of `namespace` only: what a project's health needs, in six LISTs
-    /// instead of twelve. The other kinds are left empty and are not reported as unreadable; if
-    /// none of these six can be listed, the call fails.
+    /// The workloads, ReplicaSets and pods of `namespace` only: what a project's health needs, in
+    /// seven LISTs instead of fifteen. The other kinds are left empty and are not reported as
+    /// unreadable; if none of these seven can be listed, the call fails.
     fn namespace_workloads<'a>(&'a self, namespace: &'a str) -> Answer<'a, NamespaceObjects>;
 
     /// kube-apiserver's `gitVersion` (`/version`, readable by every authenticated person through
@@ -892,6 +892,8 @@ pub struct NamespaceObjects {
     pub cron_jobs: Vec<CronJob>,
     /// Pods.
     pub pods: Vec<Pod>,
+    /// The metadata of the ReplicaSets, which tie a Deployment's pods to it.
+    pub replica_sets: Vec<ObjectMeta>,
     /// Services.
     pub services: Vec<Service>,
     /// ConfigMaps, in full.
