@@ -5,9 +5,13 @@ description: "Install, deploy to, check or grow Zeabur OSS: apps with zeaburctl,
 
 # Zeabur OSS
 
+Zeabur OSS is Kubernetes. Projects, services, domains and builds are Kubernetes objects: read,
+change and wait for them with `kubectl` and the person's kubeconfig. `zeaburctl guide kubernetes`
+maps each Zeabur word to its object and shows the kubectl commands.
+
 Before anything, run the guide of the tool the task needs, and follow it:
 
-- Apps, projects, templates, health: `zeaburctl guide`
+- Apps, projects, templates, uploads, health: `zeaburctl guide`
 - A Linux host, a new cluster, a new node: `zeatend guide`, on the host over SSH
 - Users, invitations, sign-in clients: `zeabur-identityctl guide`
 
