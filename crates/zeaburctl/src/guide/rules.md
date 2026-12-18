@@ -11,5 +11,6 @@ Rules for every task:
 - If an apply reports a field conflict, another manager owns that field. Stop and ask. Never add
   `--force-conflicts` yourself.
 
-Start with `zeaburctl guide check`: it makes sure that zeaburctl matches the cluster. If Zeabur
+Zeabur OSS is Kubernetes: read, wait and check with kubectl, as `zeaburctl guide kubernetes`
+shows. Start with `zeaburctl guide check`: it makes sure that zeaburctl matches the cluster. If Zeabur
 OSS is not installed yet, start with `zeaburctl guide install`.

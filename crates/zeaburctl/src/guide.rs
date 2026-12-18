@@ -16,6 +16,8 @@ pub(crate) struct GuideArgs {
 /// A topic of the guide.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
 pub(crate) enum Topic {
+    /// How Zeabur OSS maps to Kubernetes objects, and the kubectl commands to read, wait and check.
+    Kubernetes,
     /// Install Zeabur OSS on a new server or in an existing cluster.
     Install,
     /// Deploy a Zeabur Catalog template or a YAML file into a project.
@@ -36,6 +38,7 @@ impl Topic {
     /// The topic as `zeaburctl guide <topic>` names it.
     pub(crate) const fn name(self) -> &'static str {
         match self {
+            Self::Kubernetes => "kubernetes",
             Self::Install => "install",
             Self::Deploy => "deploy",
             Self::Upload => "upload",
@@ -49,6 +52,7 @@ impl Topic {
     /// The topic's Markdown.
     pub(crate) const fn text(self) -> &'static str {
         match self {
+            Self::Kubernetes => include_str!("guide/kubernetes.md"),
             Self::Install => include_str!("guide/install.md"),
             Self::Deploy => include_str!("guide/deploy.md"),
             Self::Upload => include_str!("guide/upload.md"),
@@ -96,9 +100,9 @@ mod tests {
     use super::*;
     use crate::Args;
 
-    /// The `zeaburctl` command lines in the fenced blocks of `text`, split into words: `\`
+    /// The `program` command lines in the fenced blocks of `text`, split into words: `\`
     /// continuations joined, a leading `sudo` and a trailing pipe or redirect left out.
-    fn commands(text: &str) -> Vec<Vec<String>> {
+    fn commands(text: &str, program: &str) -> Vec<Vec<String>> {
         let mut found = Vec::new();
         let mut fenced = false;
         let mut pending = String::new();
@@ -117,7 +121,10 @@ mod tests {
             pending.push_str(line);
             let full = std::mem::take(&mut pending);
             let full = full.strip_prefix("sudo ").unwrap_or(&full);
-            if full.starts_with("zeaburctl ") {
+            if full
+                .strip_prefix(program)
+                .is_some_and(|rest| rest.starts_with(' '))
+            {
                 let command = full.split(" | ").next().unwrap_or_default();
                 let command = command.split(" > ").next().unwrap_or_default();
                 found.push(words(command));
@@ -143,14 +150,19 @@ mod tests {
         words
     }
 
+    fn texts() -> impl Iterator<Item = &'static str> {
+        Topic::value_variants()
+            .iter()
+            .map(|topic| topic.text())
+            .chain([RULES])
+    }
+
     /// Every `zeaburctl` line in the guide parses, so the guide keeps up with the commands.
     #[test]
     fn every_command_in_the_guide_parses() {
-        let texts = Topic::value_variants()
-            .iter()
-            .map(|topic| topic.text())
-            .chain([RULES]);
-        let found: Vec<_> = texts.flat_map(commands).collect();
+        let found: Vec<_> = texts()
+            .flat_map(|text| commands(text, "zeaburctl"))
+            .collect();
         assert!(!found.is_empty(), "the guide shows zeaburctl commands");
         for args in found {
             if let Err(error) = Args::try_parse_from(&args) {
@@ -159,12 +171,23 @@ mod tests {
         }
     }
 
+    /// Every `kubectl` line in the guide names the context, as the rules ask, so a copied line
+    /// never acts on whichever cluster happens to be current.
+    #[test]
+    fn every_kubectl_command_in_the_guide_names_a_context() {
+        let found: Vec<_> = texts().flat_map(|text| commands(text, "kubectl")).collect();
+        assert!(!found.is_empty(), "the guide shows kubectl commands");
+        for args in found {
+            assert!(args.iter().any(|word| word == "--context"), "{args:?}");
+        }
+    }
+
     #[test]
     fn continuations_sudo_pipes_and_redirects_are_one_command() {
         let text =
             "```sh\nsudo zeaburctl doctor \\\n  --context \"prod one\" | jq . > out.json\n```\n";
         assert_eq!(
-            commands(text),
+            commands(text, "zeaburctl"),
             [["zeaburctl", "doctor", "--context", "prod one"]]
         );
     }
