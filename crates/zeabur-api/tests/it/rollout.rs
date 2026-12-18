@@ -16,6 +16,7 @@ mod tests {
     fn rs(n: u32, ready: i32) -> Value {
         json!({
             "metadata": {"name": format!("web-{n}abcd"), "namespace": "shop",
+                "uid": format!("web-{n}abcd-uid"),
                 "creationTimestamp": format!("2026-10-0{n}T08:00:00Z"),
                 "ownerReferences": [{"apiVersion": "apps/v1", "kind": "Deployment", "name": "web",
                     "uid": "u", "controller": true}],
@@ -36,7 +37,7 @@ mod tests {
             "apiVersion": "v1", "kind": "Pod",
             "metadata": {"name": name, "namespace": "shop", "labels": {"app": "web"},
                 "ownerReferences": [{"apiVersion": "apps/v1", "kind": "ReplicaSet",
-                    "name": release, "uid": "r", "controller": true}]},
+                    "name": release, "uid": format!("{release}-uid"), "controller": true}]},
             "spec": {"containers": [{"name": "app", "image": "example/web"}]},
             "status": {"phase": "Running", "containerStatuses": [{"name": "app",
                 "ready": waiting.is_none(), "restartCount": 5, "image": "example/web",
@@ -51,7 +52,7 @@ mod tests {
         let namespace: Namespace = from_value(json!({"metadata": {"name": "shop"}})).unwrap();
         let web = json!({
             "apiVersion": "apps/v1", "kind": "Deployment",
-            "metadata": {"name": "web", "namespace": "shop", "generation": 2,
+            "metadata": {"name": "web", "namespace": "shop", "uid": "u", "generation": 2,
                 "annotations": {"deployment.kubernetes.io/revision": "2"}},
             "spec": {"replicas": 1, "selector": {"matchLabels": {"app": "web"}},
                 "template": {"metadata": {"labels": {"app": "web"}},

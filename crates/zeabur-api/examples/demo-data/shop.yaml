@@ -10,6 +10,7 @@ metadata:
     app.kubernetes.io/name: web
     app.kubernetes.io/part-of: shop
   name: web
+  uid: deployment-web
   namespace: shop
 spec:
   replicas: 2
@@ -78,6 +79,7 @@ metadata:
     app.kubernetes.io/name: api
     app.kubernetes.io/part-of: shop
   name: api
+  uid: deployment-api
   namespace: shop
 spec:
   replicas: 3
@@ -149,6 +151,19 @@ status:
   updatedReplicas: 3
 ---
 apiVersion: apps/v1
+kind: ReplicaSet
+metadata:
+  name: api-5f6b7
+  namespace: shop
+  uid: replicaset-api-5f6b7
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: Deployment
+      name: api
+      uid: deployment-api
+      controller: true
+---
+apiVersion: apps/v1
 kind: Deployment
 metadata:
   creationTimestamp: now-20d
@@ -157,6 +172,7 @@ metadata:
     app.kubernetes.io/name: worker
     app.kubernetes.io/part-of: shop
   name: worker
+  uid: deployment-worker
   namespace: shop
 spec:
   replicas: 2
@@ -202,6 +218,19 @@ status:
   updatedReplicas: 2
 ---
 apiVersion: apps/v1
+kind: ReplicaSet
+metadata:
+  name: worker-84c2d
+  namespace: shop
+  uid: replicaset-worker-84c2d
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: Deployment
+      name: worker
+      uid: deployment-worker
+      controller: true
+---
+apiVersion: apps/v1
 kind: Deployment
 metadata:
   creationTimestamp: now-61d
@@ -210,6 +239,7 @@ metadata:
     app.kubernetes.io/name: error-pages
     app.kubernetes.io/part-of: shop
   name: error-pages
+  uid: deployment-error-pages
   namespace: shop
 spec:
   replicas: 1
@@ -257,6 +287,19 @@ status:
   updatedReplicas: 1
 ---
 apiVersion: apps/v1
+kind: ReplicaSet
+metadata:
+  name: error-pages-5d4f7
+  namespace: shop
+  uid: replicaset-error-pages-5d4f7
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: Deployment
+      name: error-pages
+      uid: deployment-error-pages
+      controller: true
+---
+apiVersion: apps/v1
 kind: StatefulSet
 metadata:
   creationTimestamp: now-32d
@@ -264,6 +307,7 @@ metadata:
     app.kubernetes.io/component: database
     app.kubernetes.io/name: db
   name: db
+  uid: statefulset-db
   namespace: shop
 spec:
   replicas: 1
@@ -332,6 +376,7 @@ metadata:
     app.kubernetes.io/component: database
     app.kubernetes.io/name: redis
   name: redis
+  uid: statefulset-redis
   namespace: shop
 spec:
   replicas: 1
@@ -378,6 +423,7 @@ apiVersion: batch/v1
 kind: CronJob
 metadata:
   name: nightly-report
+  uid: cronjob-nightly-report
   namespace: shop
 spec:
   jobTemplate:
@@ -412,7 +458,12 @@ metadata:
     app: web
   name: web-7c9d8-abcde
   namespace: shop
-  ownerReferences: []
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: ReplicaSet
+      name: web-7c9d8
+      uid: replicaset-web-7c9d8
+      controller: true
 spec:
   containers:
     - image: example
@@ -437,7 +488,12 @@ metadata:
     app: error-pages
   name: error-pages-5d4f7-k2m9x
   namespace: shop
-  ownerReferences: []
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: ReplicaSet
+      name: error-pages-5d4f7
+      uid: replicaset-error-pages-5d4f7
+      controller: true
 spec:
   containers:
     - image: example
@@ -462,7 +518,12 @@ metadata:
     app: web
   name: web-7c9d8-fghij
   namespace: shop
-  ownerReferences: []
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: ReplicaSet
+      name: web-7c9d8
+      uid: replicaset-web-7c9d8
+      controller: true
 spec:
   containers:
     - image: example
@@ -487,7 +548,12 @@ metadata:
     app: api
   name: api-5f6b7-k2m4p
   namespace: shop
-  ownerReferences: []
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: ReplicaSet
+      name: api-5f6b7
+      uid: replicaset-api-5f6b7
+      controller: true
 spec:
   containers:
     - image: example
@@ -512,7 +578,12 @@ metadata:
     app: api
   name: api-5f6b7-q8r1s
   namespace: shop
-  ownerReferences: []
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: ReplicaSet
+      name: api-5f6b7
+      uid: replicaset-api-5f6b7
+      controller: true
 spec:
   containers:
     - image: example
@@ -537,7 +608,12 @@ metadata:
     app: api
   name: api-5f6b7-x9z3t
   namespace: shop
-  ownerReferences: []
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: ReplicaSet
+      name: api-5f6b7
+      uid: replicaset-api-5f6b7
+      controller: true
 spec:
   containers:
     - image: example
@@ -562,7 +638,12 @@ metadata:
     app: worker
   name: worker-84c2d-h7j6k
   namespace: shop
-  ownerReferences: []
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: ReplicaSet
+      name: worker-84c2d
+      uid: replicaset-worker-84c2d
+      controller: true
 spec:
   containers:
     - image: example
@@ -593,7 +674,12 @@ metadata:
     app: worker
   name: worker-84c2d-w2e5r
   namespace: shop
-  ownerReferences: []
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: ReplicaSet
+      name: worker-84c2d
+      uid: replicaset-worker-84c2d
+      controller: true
 spec:
   containers:
     - image: example
@@ -630,7 +716,7 @@ metadata:
       controller: true
       kind: StatefulSet
       name: db
-      uid: 00000000-0000-0000-0000-000000000000
+      uid: statefulset-db
 spec:
   containers:
     - image: example
@@ -660,7 +746,7 @@ metadata:
       controller: true
       kind: StatefulSet
       name: redis
-      uid: 00000000-0000-0000-0000-000000000000
+      uid: statefulset-redis
 spec:
   containers:
     - image: example
@@ -1163,13 +1249,14 @@ metadata:
     deployment.kubernetes.io/revision: "1"
   creationTimestamp: now-12d
   name: web-6b5f9d7c8
+  uid: replicaset-web-6b5f9d7c8
   namespace: shop
   ownerReferences:
     - apiVersion: apps/v1
       controller: true
       kind: Deployment
       name: web
-      uid: 00000000-0000-0000-0000-000000000003
+      uid: deployment-web
 spec:
   replicas: 0
   selector:
@@ -1221,13 +1308,14 @@ metadata:
     deployment.kubernetes.io/revision: "2"
   creationTimestamp: now-5d
   name: web-5d7c8b6f4
+  uid: replicaset-web-5d7c8b6f4
   namespace: shop
   ownerReferences:
     - apiVersion: apps/v1
       controller: true
       kind: Deployment
       name: web
-      uid: 00000000-0000-0000-0000-000000000003
+      uid: deployment-web
 spec:
   replicas: 0
   selector:
@@ -1279,13 +1367,14 @@ metadata:
     deployment.kubernetes.io/revision: "3"
   creationTimestamp: now-2d
   name: web-7c9d8
+  uid: replicaset-web-7c9d8
   namespace: shop
   ownerReferences:
     - apiVersion: apps/v1
       controller: true
       kind: Deployment
       name: web
-      uid: 00000000-0000-0000-0000-000000000003
+      uid: deployment-web
 spec:
   replicas: 2
   selector:

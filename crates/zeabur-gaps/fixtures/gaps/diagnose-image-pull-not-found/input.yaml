@@ -2,6 +2,7 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: web
+  uid: deployment-web
   namespace: demo
 spec:
   selector:
@@ -16,11 +17,30 @@ spec:
         - name: web
           image: nginx:does-not-exist
 ---
+apiVersion: apps/v1
+kind: ReplicaSet
+metadata:
+  name: web-7d9f8c6b5
+  namespace: demo
+  uid: replicaset-web-7d9f8c6b5
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: Deployment
+      name: web
+      uid: deployment-web
+      controller: true
+---
 apiVersion: v1
 kind: Pod
 metadata:
   name: web-1
   namespace: demo
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: ReplicaSet
+      name: web-7d9f8c6b5
+      uid: replicaset-web-7d9f8c6b5
+      controller: true
   labels:
     app: web
 spec:

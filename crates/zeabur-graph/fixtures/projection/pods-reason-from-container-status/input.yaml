@@ -3,6 +3,7 @@ kind: StatefulSet
 metadata:
   name: worker
   namespace: demo
+  uid: "1"
 spec:
   serviceName: worker
   selector:
@@ -28,6 +29,7 @@ metadata:
       kind: StatefulSet
       name: worker
       uid: "1"
+      controller: true
 spec:
   nodeName: node-a
   containers:
@@ -55,6 +57,7 @@ metadata:
       kind: StatefulSet
       name: worker
       uid: "1"
+      controller: true
 spec:
   containers:
     - name: app
@@ -85,6 +88,7 @@ metadata:
       kind: StatefulSet
       name: worker
       uid: "1"
+      controller: true
 spec:
   containers:
     - name: app

@@ -13,13 +13,13 @@ mod tests {
     use zeabur_telemetry::Feature;
 
     use crate::common::{app, send};
-    use crate::support::{TestApi, recorder, taken};
+    use crate::support::{TestApi, of_replica_set, recorder, replica_set, taken};
 
     fn cluster() -> MemoryCluster {
         let namespace: Namespace = from_value(json!({"metadata": {"name": "shop"}})).unwrap();
         let web = json!({
             "apiVersion": "apps/v1", "kind": "Deployment",
-            "metadata": {"name": "web", "namespace": "shop"},
+            "metadata": {"name": "web", "namespace": "shop", "uid": "web-uid"},
             "spec": {"replicas": 1, "selector": {"matchLabels": {"app": "web"}},
                 "template": {"metadata": {"labels": {"app": "web"}},
                     "spec": {"containers": [{"name": "app", "image": "example/web:2",
@@ -36,7 +36,8 @@ mod tests {
         });
         let pod = json!({
             "apiVersion": "v1", "kind": "Pod",
-            "metadata": {"name": "web-1abcd-aaaaa", "namespace": "shop", "labels": {"app": "web"}},
+            "metadata": {"name": "web-1abcd-aaaaa", "namespace": "shop", "labels": {"app": "web"},
+                "ownerReferences": of_replica_set("web-1abcd")},
             "spec": {"containers": [{"name": "app", "image": "example/web:2"}]},
             "status": {"phase": "Running", "containerStatuses": [{"name": "app", "ready": false,
                 "restartCount": 4, "image": "example/web:2", "imageID": "",
@@ -78,6 +79,10 @@ mod tests {
             secret_values: BTreeMap::from([(
                 "shop/web-secret".to_owned(),
                 BTreeMap::from([("token".to_owned(), b"s3cr3t-token".to_vec())]),
+            )]),
+            replica_sets: BTreeMap::from([(
+                "shop".to_owned(),
+                vec![replica_set("web", "web-1abcd")],
             )]),
             events: BTreeMap::from([("shop".to_owned(), vec![event])]),
             logs: BTreeMap::from([("shop/web-1abcd-aaaaa".to_owned(), String::new())]),

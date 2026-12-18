@@ -7,6 +7,7 @@ metadata:
     app.kubernetes.io/name: wiki
     app.kubernetes.io/part-of: internal-tools
   name: wiki
+  uid: deployment-wiki
   namespace: internal-tools
 spec:
   replicas: 1
@@ -54,6 +55,19 @@ status:
   updatedReplicas: 1
 ---
 apiVersion: apps/v1
+kind: ReplicaSet
+metadata:
+  name: wiki-5c6d7
+  namespace: internal-tools
+  uid: replicaset-wiki-5c6d7
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: Deployment
+      name: wiki
+      uid: deployment-wiki
+      controller: true
+---
+apiVersion: apps/v1
 kind: Deployment
 metadata:
   creationTimestamp: now-70d
@@ -62,6 +76,7 @@ metadata:
     app.kubernetes.io/name: chat
     app.kubernetes.io/part-of: internal-tools
   name: chat
+  uid: deployment-chat
   namespace: internal-tools
 spec:
   replicas: 1
@@ -109,6 +124,19 @@ status:
   updatedReplicas: 1
 ---
 apiVersion: apps/v1
+kind: ReplicaSet
+metadata:
+  name: chat-5c6d7
+  namespace: internal-tools
+  uid: replicaset-chat-5c6d7
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: Deployment
+      name: chat
+      uid: deployment-chat
+      controller: true
+---
+apiVersion: apps/v1
 kind: Deployment
 metadata:
   creationTimestamp: now-14d
@@ -117,6 +145,7 @@ metadata:
     app.kubernetes.io/name: grafana
     app.kubernetes.io/part-of: internal-tools
   name: grafana
+  uid: deployment-grafana
   namespace: internal-tools
 spec:
   replicas: 1
@@ -164,6 +193,19 @@ status:
   updatedReplicas: 1
 ---
 apiVersion: apps/v1
+kind: ReplicaSet
+metadata:
+  name: grafana-5c6d7
+  namespace: internal-tools
+  uid: replicaset-grafana-5c6d7
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: Deployment
+      name: grafana
+      uid: deployment-grafana
+      controller: true
+---
+apiVersion: apps/v1
 kind: DaemonSet
 metadata:
   creationTimestamp: now-33d
@@ -171,6 +213,7 @@ metadata:
   labels:
     app.kubernetes.io/name: cadvisor
   name: cadvisor
+  uid: daemonset-cadvisor
   namespace: internal-tools
 spec:
   selector:
@@ -204,7 +247,12 @@ metadata:
     app: wiki
   name: wiki-5c6d7-r2s4t
   namespace: internal-tools
-  ownerReferences: []
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: ReplicaSet
+      name: wiki-5c6d7
+      uid: replicaset-wiki-5c6d7
+      controller: true
 spec:
   containers:
     - image: example
@@ -229,7 +277,12 @@ metadata:
     app: chat
   name: chat-5c6d7-r2s4t
   namespace: internal-tools
-  ownerReferences: []
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: ReplicaSet
+      name: chat-5c6d7
+      uid: replicaset-chat-5c6d7
+      controller: true
 spec:
   containers:
     - image: example
@@ -254,7 +307,12 @@ metadata:
     app: grafana
   name: grafana-5c6d7-r2s4t
   namespace: internal-tools
-  ownerReferences: []
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: ReplicaSet
+      name: grafana-5c6d7
+      uid: replicaset-grafana-5c6d7
+      controller: true
 spec:
   containers:
     - image: example
@@ -284,7 +342,7 @@ metadata:
       controller: true
       kind: DaemonSet
       name: cadvisor
-      uid: 00000000-0000-0000-0000-000000000000
+      uid: daemonset-cadvisor
 spec:
   containers:
     - image: example

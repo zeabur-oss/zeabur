@@ -26,7 +26,7 @@ fn oldest(snapshot: &Snapshot, workload: Workload<'_>) -> Option<(Timestamp, Str
     snapshot
         .pods
         .iter()
-        .filter(|pod| crate::pods::belongs(snapshot, workload, pod))
+        .filter(|pod| crate::pods::belongs(snapshot, workload, &pod.metadata))
         .filter(|pod| pod.metadata.deletion_timestamp.is_none())
         .filter_map(|pod: &Pod| {
             let status = pod.status.as_ref()?;
@@ -103,18 +103,25 @@ mod tests {
 
     use super::*;
 
-    fn snapshot(config_written: &str) -> Snapshot {
+    /// The pod of a Deployment, controlled by `owner`, and a ConfigMap whose `mode` key was
+    /// written at `config_written`.
+    fn snapshot_with(config_written: &str, owner: &serde_json::Value) -> Snapshot {
         let objects = vec![
             json!({"apiVersion": "apps/v1", "kind": "Deployment",
-                "metadata": {"name": "web"},
+                "metadata": {"name": "web", "uid": "web-uid"},
                 "spec": {"selector": {"matchLabels": {"app": "web"}},
                     "template": {"metadata": {"labels": {"app": "web"}},
                         "spec": {"containers": [{"name": "app", "image": "app:1",
                             "env": [{"name": "MODE", "valueFrom":
                                 {"configMapKeyRef": {"name": "settings", "key": "mode"}}}],
                             "envFrom": [{"configMapRef": {"name": "settings"}}]}]}}}}),
+            json!({"apiVersion": "apps/v1", "kind": "ReplicaSet",
+                "metadata": {"name": "web-5d8f", "uid": "rs-uid", "ownerReferences": [
+                    {"apiVersion": "apps/v1", "kind": "Deployment", "name": "web",
+                        "uid": "web-uid", "controller": true}]}}),
             json!({"apiVersion": "v1", "kind": "Pod",
-                "metadata": {"name": "web-1", "labels": {"app": "web"}},
+                "metadata": {"name": "web-1", "labels": {"app": "web"},
+                    "ownerReferences": owner},
                 "spec": {"containers": [{"name": "app"}]},
                 "status": {"phase": "Running", "startTime": "2026-10-01T10:00:00Z"}}),
             json!({"apiVersion": "v1", "kind": "ConfigMap",
@@ -135,6 +142,14 @@ mod tests {
         snapshot
     }
 
+    fn snapshot(config_written: &str) -> Snapshot {
+        snapshot_with(
+            config_written,
+            &json!([{"apiVersion": "apps/v1", "kind": "ReplicaSet", "name": "web-5d8f",
+                "uid": "rs-uid", "controller": true}]),
+        )
+    }
+
     fn marked(snapshot: &Snapshot) -> Container {
         let project = crate::project(snapshot);
         project.services[0].containers[0].clone()
@@ -153,6 +168,13 @@ mod tests {
     #[test]
     fn a_key_written_before_the_pod_started_is_in_it() {
         let container = marked(&snapshot("2026-09-30T08:00:00Z"));
+        assert_eq!(container.env[0].pending_restart, None);
+        assert_eq!(container.imported_env[0].pending_restart, None);
+    }
+
+    #[test]
+    fn a_pod_with_the_labels_but_no_controller_waits_for_nothing() {
+        let container = marked(&snapshot_with("2026-10-02T08:00:00Z", &json!([])));
         assert_eq!(container.env[0].pending_restart, None);
         assert_eq!(container.imported_env[0].pending_restart, None);
     }

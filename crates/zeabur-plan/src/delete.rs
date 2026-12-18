@@ -62,7 +62,7 @@ use serde::Deserialize;
     reason = "a plan's working object is a Value edited by JSON Patch"
 )]
 use serde_json::Value;
-use zeabur_graph::{ObjectKey, OwnerGraph, Snapshot, pods_of, workloads};
+use zeabur_graph::{ObjectKey, OwnerGraph, Snapshot};
 use zeabur_model::adapters::provenance::{Tool, detect_tool};
 use zeabur_model::{GATEWAY_GROUP, SourceKind, WorkloadKind, WorkloadRef};
 
@@ -415,12 +415,7 @@ impl Planner<'_> {
     ) -> Result<(), PlanError> {
         let name = workload.name.as_str();
         self.refuse_unreadable_routes("which Services it sends to")?;
-        let mut owned = crate::owned::owned(
-            self.input.snapshot,
-            self.input.http_routes,
-            self.input.reads.replica_sets,
-            workload,
-        );
+        let mut owned = crate::owned::owned(self.input.snapshot, self.input.http_routes, workload);
         if let Some(policy) = crate::ip_limits::owned_policy(self, name) {
             let resource = ResourceRef {
                 group: "networking.k8s.io".to_owned(),
@@ -672,9 +667,9 @@ impl Planner<'_> {
     }
 
     /// What the garbage collector deletes after `target`, a `kind` of `api_version` with
-    /// `meta`: what it owns in the owner graph, with the `ReplicaSets` and routes read apart, and
-    /// what those own, owners first. A workload's pods are added by the rule that ties them to
-    /// it, for a Deployment whose `ReplicaSets` could not be read.
+    /// `meta`: what it owns in the owner graph, with the `ReplicaSets` and routes, and
+    /// what those own, owners first. A Deployment's pods are among them only when its
+    /// `ReplicaSets` could be read: no pod is tied to it by its labels.
     fn dependents(
         &self,
         target: &ObjectName,
@@ -683,8 +678,8 @@ impl Planner<'_> {
     ) -> Vec<ObjectName> {
         let snapshot = self.input.snapshot;
         let mut graph = OwnerGraph::new(snapshot);
-        for set in self.input.reads.replica_sets {
-            graph.insert_object("apps/v1", "ReplicaSet", &set.metadata);
+        for set in &snapshot.replica_sets {
+            graph.insert_object("apps/v1", "ReplicaSet", set);
         }
         let route_api_version = format!("{GATEWAY_GROUP}/v1");
         for route in self.input.http_routes {
@@ -698,19 +693,6 @@ impl Planner<'_> {
             .collect();
         if target.kind == "Ingress" {
             out.extend(certificates_of(snapshot, &target.name));
-        }
-        // With the ReplicaSets read, the owner graph above ties a Deployment's pods to it by uid.
-        let read = target.kind == "Deployment" && !self.input.reads.replica_sets.is_empty();
-        if let Some(workload) = workloads(snapshot)
-            .into_iter()
-            .find(|w| !read && w.kind().as_str() == target.kind && w.name() == target.name)
-        {
-            for pod in pods_of(snapshot, workload) {
-                let name = ObjectName::of("Pod", &pod.name);
-                if !out.contains(&name) {
-                    out.push(name);
-                }
-            }
         }
         out
     }

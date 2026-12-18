@@ -2,6 +2,7 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: api
+  uid: deployment-api
   namespace: demo
 spec:
   selector:
@@ -23,11 +24,30 @@ spec:
         - name: proxy
           image: example/proxy:1.0
 ---
+apiVersion: apps/v1
+kind: ReplicaSet
+metadata:
+  name: api-7d9f8c6b5
+  namespace: demo
+  uid: replicaset-api-7d9f8c6b5
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: Deployment
+      name: api
+      uid: deployment-api
+      controller: true
+---
 apiVersion: v1
 kind: Pod
 metadata:
   name: api-2
   namespace: demo
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: ReplicaSet
+      name: api-7d9f8c6b5
+      uid: replicaset-api-7d9f8c6b5
+      controller: true
   labels:
     app: api
 spec:

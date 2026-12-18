@@ -7,6 +7,7 @@ metadata:
     app.kubernetes.io/name: api
     app.kubernetes.io/part-of: payments
   name: api
+  uid: deployment-api
   namespace: payments
 spec:
   replicas: 3
@@ -47,6 +48,19 @@ status:
   updatedReplicas: 2
 ---
 apiVersion: apps/v1
+kind: ReplicaSet
+metadata:
+  name: api-6f5d4
+  namespace: payments
+  uid: replicaset-api-6f5d4
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: Deployment
+      name: api
+      uid: deployment-api
+      controller: true
+---
+apiVersion: apps/v1
 kind: Deployment
 metadata:
   creationTimestamp: now-40d
@@ -55,6 +69,7 @@ metadata:
     app.kubernetes.io/name: webhooks
     app.kubernetes.io/part-of: payments
   name: webhooks
+  uid: deployment-webhooks
   namespace: payments
 spec:
   replicas: 2
@@ -102,6 +117,19 @@ status:
   updatedReplicas: 2
 ---
 apiVersion: apps/v1
+kind: ReplicaSet
+metadata:
+  name: webhooks-8c2e1
+  namespace: payments
+  uid: replicaset-webhooks-8c2e1
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: Deployment
+      name: webhooks
+      uid: deployment-webhooks
+      controller: true
+---
+apiVersion: apps/v1
 kind: StatefulSet
 metadata:
   creationTimestamp: now-32d
@@ -109,6 +137,7 @@ metadata:
     app.kubernetes.io/component: database
     app.kubernetes.io/name: db
   name: db
+  uid: statefulset-db
   namespace: payments
 spec:
   replicas: 1
@@ -159,7 +188,12 @@ metadata:
     app: api
   name: api-6f5d4-a8b2c
   namespace: payments
-  ownerReferences: []
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: ReplicaSet
+      name: api-6f5d4
+      uid: replicaset-api-6f5d4
+      controller: true
 spec:
   containers:
     - image: example
@@ -184,7 +218,12 @@ metadata:
     app: api
   name: api-6f5d4-d4e6f
   namespace: payments
-  ownerReferences: []
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: ReplicaSet
+      name: api-6f5d4
+      uid: replicaset-api-6f5d4
+      controller: true
 spec:
   containers:
     - image: example
@@ -209,7 +248,12 @@ metadata:
     app: api
   name: api-6f5d4-g7h9j
   namespace: payments
-  ownerReferences: []
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: ReplicaSet
+      name: api-6f5d4
+      uid: replicaset-api-6f5d4
+      controller: true
 spec:
   containers:
     - image: example
@@ -235,7 +279,12 @@ metadata:
     app: webhooks
   name: webhooks-8c2e1-k5l7m
   namespace: payments
-  ownerReferences: []
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: ReplicaSet
+      name: webhooks-8c2e1
+      uid: replicaset-webhooks-8c2e1
+      controller: true
 spec:
   containers:
     - image: example
@@ -260,7 +309,12 @@ metadata:
     app: webhooks
   name: webhooks-8c2e1-n3p6q
   namespace: payments
-  ownerReferences: []
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: ReplicaSet
+      name: webhooks-8c2e1
+      uid: replicaset-webhooks-8c2e1
+      controller: true
 spec:
   containers:
     - image: example
@@ -290,7 +344,7 @@ metadata:
       controller: true
       kind: StatefulSet
       name: db
-      uid: 00000000-0000-0000-0000-000000000000
+      uid: statefulset-db
 spec:
   containers:
     - image: example

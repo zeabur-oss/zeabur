@@ -661,8 +661,6 @@ pub struct ChangeReads {
     pub builds: bool,
     /// The largest node's allocatable memory and CPU.
     pub node_capacity: bool,
-    /// The project's `ReplicaSets`.
-    pub replica_sets: bool,
     /// What Zeabur made for a deleted database (see the `made` module).
     pub made: bool,
 }
@@ -684,7 +682,6 @@ impl ChangeReads {
             config_reload: self.config_reload || other.config_reload,
             builds: self.builds || other.builds,
             node_capacity: self.node_capacity || other.node_capacity,
-            replica_sets: self.replica_sets || other.replica_sets,
             made: self.made || other.made,
         }
     }
@@ -797,8 +794,6 @@ impl Change {
             } => {
                 let workload = crate::owned::workload_of(resource, name).is_some();
                 ChangeReads {
-                    replica_sets: (*owned && workload)
-                        || (resource.group == "apps" && resource.resource == "deployments"),
                     made: *owned && !workload,
                     ..none
                 }

@@ -2,11 +2,11 @@
 //!
 //! # The project document is the unit
 //!
-//! One read of a namespace (one LIST per kind, twelve in all) gives the whole projection, and `get`
-//! returns it as one document. The service and resource endpoints are cuts of that same read, for
-//! deep links and scripts; the web interface derives its service, variables and objects views from
-//! the cached document instead of reading the namespace again for each, so the parts of one screen
-//! cannot contradict each other.
+//! One read of a namespace (one LIST per kind, fifteen in all) gives the whole projection, and
+//! `get` returns it as one document. The service and resource endpoints are cuts of that same read,
+//! for deep links and scripts; the web interface derives its service, variables and objects views
+//! from the cached document instead of reading the namespace again for each, so the parts of one
+//! screen cannot contradict each other.
 //!
 //! # Consistency
 //!
@@ -29,10 +29,10 @@
 //!
 //! `list` gives each adopted project the counts of its healthy, rolling-out, warning and
 //! failing services ([`zeabur_graph::status`]), and each service's health, replicas, restarts
-//! and failing reason, read from its workloads and pods only (six LISTs per project, at most
-//! eight projects at a time), so a navigation list or a home page can say which service fails
-//! in which project without fetching every project's document, environment variables included.
-//! Namespaces that are not adopted get neither: there may be hundreds. A project whose
+//! and failing reason, read from its workloads, ReplicaSets and pods only (seven LISTs per
+//! project, at most eight projects at a time), so a navigation list or a home page can say which
+//! service fails in which project without fetching every project's document, environment variables
+//! included. Namespaces that are not adopted get neither: there may be hundreds. A project whose
 //! workloads kube-apiserver refuses (`403`) is marked `read: refused`, from the same read, so
 //! the interface can leave it out; any other failure is `read: failed`, without counts.
 //!
@@ -303,6 +303,7 @@ pub fn snapshot(objects: NamespaceObjects, now: Timestamp) -> (Snapshot, Vec<Sta
         jobs: objects.jobs,
         cron_jobs: objects.cron_jobs,
         pods: objects.pods,
+        replica_sets: objects.replica_sets,
         services: objects.services,
         config_maps: objects.config_maps,
         secrets,

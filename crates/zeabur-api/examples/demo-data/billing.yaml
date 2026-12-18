@@ -7,6 +7,7 @@ metadata:
     app.kubernetes.io/name: api
     app.kubernetes.io/part-of: billing
   name: api
+  uid: deployment-api
   namespace: billing
 spec:
   replicas: 2
@@ -54,6 +55,19 @@ status:
   updatedReplicas: 2
 ---
 apiVersion: apps/v1
+kind: ReplicaSet
+metadata:
+  name: api-5b7d9
+  namespace: billing
+  uid: replicaset-api-5b7d9
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: Deployment
+      name: api
+      uid: deployment-api
+      controller: true
+---
+apiVersion: apps/v1
 kind: StatefulSet
 metadata:
   creationTimestamp: now-32d
@@ -61,6 +75,7 @@ metadata:
     app.kubernetes.io/component: database
     app.kubernetes.io/name: db
   name: db
+  uid: statefulset-db
   namespace: billing
 spec:
   replicas: 1
@@ -108,6 +123,7 @@ kind: Job
 metadata:
   creationTimestamp: now-12d7h
   name: invoice-run-29342880
+  uid: job-invoice-run-29342880
   namespace: billing
   ownerReferences:
     - apiVersion: batch/v1
@@ -139,6 +155,7 @@ metadata:
     cronjob.kubernetes.io/instantiate: manual
   creationTimestamp: now-12d23h45m
   name: invoice-run-manual-1013091500
+  uid: job-invoice-run-manual-1013091500
   namespace: billing
   ownerReferences:
     - apiVersion: batch/v1
@@ -191,6 +208,7 @@ kind: Job
 metadata:
   creationTimestamp: now-3h
   name: backup-db-data-backup-k7m2p
+  uid: job-backup-db-data-backup-k7m2p
   namespace: billing
   ownerReferences:
     - apiVersion: k8up.io/v1
@@ -222,6 +240,7 @@ kind: Job
 metadata:
   creationTimestamp: now-1d3h
   name: backup-db-data-backup-q9x4t
+  uid: job-backup-db-data-backup-q9x4t
   namespace: billing
   ownerReferences:
     - apiVersion: k8up.io/v1
@@ -254,6 +273,7 @@ kind: Job
 metadata:
   creationTimestamp: now-2h
   name: prune-db-data-prune-drhxr
+  uid: job-prune-db-data-prune-drhxr
   namespace: billing
   ownerReferences:
     - apiVersion: k8up.io/v1
@@ -288,7 +308,12 @@ metadata:
     app: api
   name: api-5b7d9-c3v8n
   namespace: billing
-  ownerReferences: []
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: ReplicaSet
+      name: api-5b7d9
+      uid: replicaset-api-5b7d9
+      controller: true
 spec:
   containers:
     - image: example
@@ -313,7 +338,12 @@ metadata:
     app: api
   name: api-5b7d9-m1x4q
   namespace: billing
-  ownerReferences: []
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: ReplicaSet
+      name: api-5b7d9
+      uid: replicaset-api-5b7d9
+      controller: true
 spec:
   containers:
     - image: example
@@ -343,7 +373,7 @@ metadata:
       controller: true
       kind: StatefulSet
       name: db
-      uid: 00000000-0000-0000-0000-000000000000
+      uid: statefulset-db
 spec:
   containers:
     - image: example
@@ -373,7 +403,7 @@ metadata:
       controller: true
       kind: Job
       name: invoice-run-29342880
-      uid: 00000000-0000-0000-0000-000000000000
+      uid: job-invoice-run-29342880
 spec:
   containers:
     - image: example

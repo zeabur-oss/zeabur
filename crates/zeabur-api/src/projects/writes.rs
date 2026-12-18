@@ -51,7 +51,7 @@ use axum::extract::State;
 use creations::served_kinds;
 use deletions::{
     deleted, network_policies_opened, public_ports_blocked, reclaim_policies, refuse_unread_users,
-    replica_sets_of_deleted, still_deleted, takes_dependents, with_plurals,
+    still_deleted, takes_dependents, with_plurals,
 };
 use edits::edited_objects;
 use namespace::compute_namespace;
@@ -272,17 +272,8 @@ async fn compute(
     let issuers = certificates::issuers(cluster, request, &snapshot, cluster_issuer).await;
     let mut objects = edited_objects(cluster, project, request, wanted.builds).await?;
     objects.extend(certificates::issued(cluster, project, request, &snapshot).await);
-    let replica_sets = replica_sets_of_deleted(cluster, project, wanted.replica_sets).await?;
     let made = made::made_reads(cluster, project, wanted.made).await?;
-    let reclaim_policies = reclaim_policies(
-        cluster,
-        request,
-        &snapshot,
-        &routes,
-        &replica_sets,
-        &objects,
-    )
-    .await?;
+    let reclaim_policies = reclaim_policies(cluster, request, &snapshot, &routes, &objects).await?;
     let reloader = if wanted.config_reload {
         crate::cluster::config_reload::runs(crate::cluster::config_reload::read(cluster).await.0)
     } else {
@@ -297,7 +288,6 @@ async fn compute(
                 secret_values: &secret_values,
                 releases: &releases,
                 objects: &objects,
-                replica_sets: &replica_sets,
                 reclaim_policies: &reclaim_policies,
                 namespace: None,
                 deletion: None,

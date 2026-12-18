@@ -6,6 +6,7 @@ metadata:
   labels:
     app.kubernetes.io/name: checkout
   name: checkout
+  uid: deployment-checkout
   namespace: lab
 spec:
   replicas: 1
@@ -40,6 +41,19 @@ status:
   unavailableReplicas: 1
   updatedReplicas: 1
 ---
+apiVersion: apps/v1
+kind: ReplicaSet
+metadata:
+  name: checkout-7b9d8c6f5
+  namespace: lab
+  uid: replicaset-checkout-7b9d8c6f5
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: Deployment
+      name: checkout
+      uid: deployment-checkout
+      controller: true
+---
 apiVersion: v1
 kind: Pod
 metadata:
@@ -48,7 +62,12 @@ metadata:
     app.kubernetes.io/name: checkout
   name: checkout-7b9d8c6f5-k2m4p
   namespace: lab
-  ownerReferences: []
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: ReplicaSet
+      name: checkout-7b9d8c6f5
+      uid: replicaset-checkout-7b9d8c6f5
+      controller: true
 spec:
   containers:
     - image: zot.zot.svc:5000/lab/checkout:main-1-5d41402

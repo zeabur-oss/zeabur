@@ -16,7 +16,6 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use k8s_openapi::api::apps::v1::ReplicaSet;
 use k8s_openapi::api::networking::v1::Ingress;
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use serde_json::{Value, json};
@@ -76,9 +75,6 @@ pub struct Reads<'a> {
     pub secret_values: &'a BTreeMap<String, BTreeMap<String, Vec<u8>>>,
     /// The releases of the workloads the request rolls back.
     pub releases: &'a BTreeMap<WorkloadRef, Vec<Release>>,
-    /// The project's ReplicaSets, when the request deletes a workload: what a Deployment owns
-    /// besides its pods, and which workload holds each pod.
-    pub replica_sets: &'a [ReplicaSet],
     /// The reclaim policy of each PersistentVolume the person could read, by volume name, for
     /// the claims the request deletes.
     pub reclaim_policies: &'a BTreeMap<String, String>,
@@ -114,7 +110,6 @@ impl Default for Reads<'_> {
             objects: &[],
             secret_values: &NO_SECRET_VALUES,
             releases: &NO_RELEASES,
-            replica_sets: &[],
             reclaim_policies: &NO_RECLAIM_POLICIES,
             namespace: None,
             deletion: None,
@@ -463,10 +458,6 @@ impl Merge {
 ///
 /// When a change names something that does not exist, edits an object Helm, Argo CD or Flux
 /// manages, touches a field one of them owns, or is not valid.
-#[expect(
-    clippy::large_types_passed_by_value,
-    reason = "an Input is borrowed reads, moved once into the planner"
-)]
 pub fn plan(input: Input<'_>, request: &PlanRequest) -> Result<Plan, PlanError> {
     plan_with(input, request, &Conventions::ZEABUR)
 }
@@ -530,10 +521,6 @@ const TERMINAL_ALONE_DETAIL: &str = "A debug container and a tools pod are plann
 /// # Errors
 ///
 /// As [`plan`].
-#[expect(
-    clippy::large_types_passed_by_value,
-    reason = "an Input is borrowed reads, moved once into the planner"
-)]
 pub fn plan_with(
     input: Input<'_>,
     request: &PlanRequest,
@@ -1307,18 +1294,15 @@ mod class_tests {
     }
 
     #[test]
-    fn deleting_with_what_it_owns_reads_replica_sets_for_a_workload_and_made_objects_otherwise() {
-        let workload = delete(resource("apps", "statefulsets"), true).reads();
-        assert!(workload.replica_sets && !workload.made);
-        let database = delete(resource("example.com", "databases"), true).reads();
-        assert!(database.made && !database.replica_sets);
+    fn deleting_with_what_it_owns_reads_made_objects_for_anything_but_a_workload() {
+        assert!(!delete(resource("apps", "statefulsets"), true).reads().made);
+        assert!(
+            delete(resource("example.com", "databases"), true)
+                .reads()
+                .made
+        );
         let alone = delete(resource("apps", "statefulsets"), false).reads();
         assert_eq!(alone, ChangeReads::default());
-        assert!(
-            delete(resource("apps", "deployments"), false)
-                .reads()
-                .replica_sets
-        );
     }
 }
 

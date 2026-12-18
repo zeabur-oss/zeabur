@@ -2,7 +2,6 @@
 
 use std::collections::BTreeMap;
 
-use k8s_openapi::api::apps::v1::ReplicaSet;
 use k8s_openapi::jiff::Timestamp;
 use serde::{Deserialize, Deserializer};
 use serde_json::{Value, from_value, json, to_value};
@@ -521,11 +520,6 @@ impl FixtureOp for Plan {
         };
         let objects = fetched(input);
         let made = made_reads(&objects, params.unlisted.clone());
-        let replica_sets: Vec<ReplicaSet> = input
-            .iter()
-            .filter(|o| o["kind"] == "ReplicaSet")
-            .map(|o| from_value(o.clone()).map_err(|e| e.to_string()))
-            .collect::<Result<_, _>>()?;
         let kinds = served(params.kinds);
         let issuers: BTreeMap<String, IssuerRead> = params
             .issuers
@@ -553,7 +547,6 @@ impl FixtureOp for Plan {
                     secret_values: &secret_values,
                     releases: &releases,
                     objects: &objects,
-                    replica_sets: &replica_sets,
                     reclaim_policies: &params.reclaim_policies,
                     namespace: None,
                     deletion: None,
