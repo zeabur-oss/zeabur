@@ -25,6 +25,12 @@ pub const LABEL_GROUP: &str = "zeabur.com/group";
 /// Label on a scheduled task's CronJob that names the service it was made from.
 pub const LABEL_TASK_OF: &str = "zeabur.com/task-of";
 
+/// Label on every object Zeabur makes for a service, with the service's name.
+///
+/// Deleting the service selects such an object by default; `app.kubernetes.io/name`, which other
+/// tools write too, does not tell that Zeabur made it.
+pub const LABEL_SERVICE: &str = "zeabur.com/service";
+
 /// Label on every object made for a database, with the database's name.
 pub const LABEL_DATABASE: &str = "zeabur.com/database";
 

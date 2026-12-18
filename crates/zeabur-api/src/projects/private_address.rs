@@ -24,7 +24,7 @@ use zeabur_kube::k8s_openapi::api::core::v1::{
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_kube::k8s_openapi::apimachinery::pkg::util::intstr::IntOrString;
 use zeabur_model::WorkloadKind;
-use zeabur_plan::{Change, Draft, DraftNote, SERVICE_LABEL};
+use zeabur_plan::{Change, Draft, DraftNote, service_labels};
 
 use crate::error::{ApiError, Problems, project_read, read_problem};
 use crate::extract::{Json, Path};
@@ -141,8 +141,7 @@ fn build(
     selector: BTreeMap<String, String>,
     port: i32,
 ) -> KubeService {
-    let labels = (workload.len() <= LABEL_MAX)
-        .then(|| BTreeMap::from([(SERVICE_LABEL.to_owned(), workload.to_owned())]));
+    let labels = (workload.len() <= LABEL_MAX).then(|| service_labels(workload));
     KubeService {
         metadata: ObjectMeta {
             name: Some(service_name(workload)),
@@ -282,10 +281,10 @@ mod tests {
         assert_eq!(service.metadata.name.as_deref(), Some("web"));
         assert_eq!(
             service.metadata.labels,
-            Some(BTreeMap::from([(
-                "app.kubernetes.io/name".to_owned(),
-                "web".to_owned()
-            )]))
+            Some(BTreeMap::from([
+                ("app.kubernetes.io/name".to_owned(), "web".to_owned()),
+                ("zeabur.com/service".to_owned(), "web".to_owned()),
+            ]))
         );
         let ports = service.spec.and_then(|s| s.ports).unwrap_or_default();
         assert_eq!(

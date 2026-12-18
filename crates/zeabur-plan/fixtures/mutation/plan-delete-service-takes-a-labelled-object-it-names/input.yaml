@@ -1,0 +1,114 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: api
+  namespace: demo
+  uid: d-api
+  resourceVersion: "10"
+  labels: {app.kubernetes.io/name: api}
+spec:
+  selector:
+    matchLabels: {app.kubernetes.io/name: api}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: api}
+    spec:
+      containers:
+        - name: api
+          image: example/api:1.0
+          envFrom:
+            - secretRef: {name: api-env}
+            - secretRef: {name: shared-env}
+            - secretRef: {name: api-vault}
+            - configMapRef: {name: api-config}
+            - configMapRef: {name: api-chart}
+          volumeMounts:
+            - {name: data, mountPath: /data}
+      volumes:
+        - name: data
+          persistentVolumeClaim: {claimName: api-data}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: worker
+  namespace: demo
+  uid: d-worker
+  resourceVersion: "11"
+spec:
+  selector:
+    matchLabels: {app: worker}
+  template:
+    metadata:
+      labels: {app: worker}
+    spec:
+      containers:
+        - name: worker
+          image: example/worker:1.0
+          envFrom:
+            - secretRef: {name: shared-env}
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: api-env
+  namespace: demo
+  uid: sec-api-env
+  resourceVersion: "12"
+  labels: {app.kubernetes.io/name: api, zeabur.com/service: api}
+type: Opaque
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: shared-env
+  namespace: demo
+  uid: sec-shared-env
+  resourceVersion: "13"
+  labels: {app.kubernetes.io/name: api, zeabur.com/service: api}
+type: Opaque
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: api-vault
+  namespace: demo
+  uid: sec-api-vault
+  resourceVersion: "14"
+  labels: {app.kubernetes.io/name: api, reconcile.external-secrets.io/managed: "true"}
+  ownerReferences:
+    - {apiVersion: external-secrets.io/v1, kind: ExternalSecret, name: api-vault, uid: es-api-vault, controller: true}
+type: Opaque
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: api-config
+  namespace: demo
+  uid: cm-api-config
+  resourceVersion: "15"
+  labels: {app.kubernetes.io/name: api}
+data: {LOG_LEVEL: info}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: api-chart
+  namespace: demo
+  uid: cm-api-chart
+  resourceVersion: "16"
+  labels: {app.kubernetes.io/name: api, app.kubernetes.io/managed-by: Helm}
+data: {MODE: chart}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: api-data
+  namespace: demo
+  uid: pvc-api-data
+  resourceVersion: "17"
+  labels: {app.kubernetes.io/name: api, zeabur.com/service: api}
+spec:
+  accessModes: [ReadWriteOnce]
+  resources: {requests: {storage: 1Gi}}
+  volumeName: pv-api-data

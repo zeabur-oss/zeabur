@@ -23,6 +23,7 @@ use crate::plan::{
     ErrorKind, PlanError, Planner, error, http_route_target, ingress_target, to_json,
 };
 use crate::route::{read_http_route, read_ingress};
+use crate::rules::route_labels;
 
 /// What a route may carry beyond its hostnames.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -72,6 +73,8 @@ pub(crate) struct NewHost<'a> {
 /// A route to make for a hostname.
 pub(crate) struct NewRoute<'a> {
     pub(crate) name: &'a str,
+    /// The workload the route is for, which its labels name.
+    pub(crate) workload: &'a str,
     pub(crate) service: &'a str,
     pub(crate) port: i32,
     /// The Gateway of an `HTTPRoute`.
@@ -267,6 +270,7 @@ impl RouteBackend for TraefikIngress {
             metadata: ObjectMeta {
                 name: Some(route.name.to_owned()),
                 namespace: Some(planner.input.snapshot.namespace.clone()),
+                labels: route_labels(route.workload),
                 ..ObjectMeta::default()
             },
             spec: Some(IngressSpec {
@@ -498,10 +502,17 @@ impl RouteBackend for GatewayApi {
         if let (Some(fields), Some(section)) = (parent_ref.as_object_mut(), &parent.section_name) {
             fields.insert("sectionName".to_owned(), json!(section));
         }
+        let mut metadata =
+            json!({"name": route.name, "namespace": planner.input.snapshot.namespace});
+        if let (Some(fields), Some(labels)) =
+            (metadata.as_object_mut(), route_labels(route.workload))
+        {
+            fields.insert("labels".to_owned(), json!(labels));
+        }
         let object = json!({
             "apiVersion": format!("{GATEWAY_GROUP}/v1"),
             "kind": "HTTPRoute",
-            "metadata": {"name": route.name, "namespace": planner.input.snapshot.namespace},
+            "metadata": metadata,
             "spec": {
                 "parentRefs": [parent_ref],
                 "hostnames": [host.hostname],

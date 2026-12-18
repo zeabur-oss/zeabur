@@ -42,7 +42,7 @@ metadata:
   namespace: demo
   uid: s-web
   resourceVersion: "3"
-  labels: {app.kubernetes.io/name: web}
+  labels: {app.kubernetes.io/name: web, zeabur.com/service: web}
 spec:
   selector: {app.kubernetes.io/name: web}
   ports:
@@ -67,7 +67,7 @@ metadata:
   namespace: demo
   uid: r-web
   resourceVersion: "5"
-  labels: {app.kubernetes.io/name: web}
+  labels: {app.kubernetes.io/name: web, zeabur.com/service: web}
 spec:
   parentRefs: [{name: public, namespace: gateway}]
   hostnames: [web.example.test]

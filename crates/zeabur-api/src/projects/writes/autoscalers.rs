@@ -10,10 +10,11 @@ use zeabur_core::problem::{Denied, Kind, Problem};
 use zeabur_graph::controller_of;
 use zeabur_kube::{Cluster, ClusterExt as _};
 use zeabur_model::adapters::provenance::detect_tool;
+use zeabur_model::kernel::names::LABEL_SERVICE;
 use zeabur_model::{WorkloadKind, WorkloadRef};
 use zeabur_modules::Reading;
 use zeabur_modules::vertical_pod_autoscaler::crd::VerticalPodAutoscaler;
-use zeabur_modules::vertical_pod_autoscaler::{AUTOSCALERS, SERVICE_LABEL, for_workload, target};
+use zeabur_modules::vertical_pod_autoscaler::{AUTOSCALERS, for_workload, target};
 use zeabur_plan::{Change, PlanRequest, ResourceRef, ServedKind};
 
 use crate::cluster::modules;
@@ -161,6 +162,8 @@ async fn deleted(
             detect_tool(&autoscaler.metadata).is_none()
                 && controller_of(&autoscaler.metadata).is_none()
         })
+        // Only the autoscaler Zeabur made goes: `app.kubernetes.io/name`, which other tools write
+        // too, does not tell.
         .filter(|autoscaler| {
             target(autoscaler).is_some_and(|workload| {
                 workloads.contains(&workload)
@@ -168,7 +171,7 @@ async fn deleted(
                         .metadata
                         .labels
                         .as_ref()
-                        .and_then(|labels| labels.get(SERVICE_LABEL))
+                        .and_then(|labels| labels.get(LABEL_SERVICE))
                         .is_some_and(|service| *service == workload.name)
             })
         })

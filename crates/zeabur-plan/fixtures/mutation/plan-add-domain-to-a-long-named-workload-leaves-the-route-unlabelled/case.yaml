@@ -1,0 +1,8 @@
+description: "A workload name longer than 63 characters does not fit in a label value, so the Ingress that \"Add domain\" creates for it has no zeabur.com/service label and Kubernetes accepts it."
+operation: mutation.plan
+params:
+  request:
+    changes:
+      - op: addDomain
+        workload: {kind: Deployment, name: web-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa}
+        hostname: web.example.test

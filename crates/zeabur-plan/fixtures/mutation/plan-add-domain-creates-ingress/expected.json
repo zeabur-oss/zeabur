@@ -16,7 +16,10 @@
           "kind": "Ingress",
           "metadata": {
             "name": "web-web-example-test",
-            "namespace": "demo"
+            "namespace": "demo",
+            "labels": {
+              "zeabur.com/service": "web"
+            }
           },
           "spec": {
             "rules": [

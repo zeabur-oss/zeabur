@@ -15,14 +15,18 @@
 //!   with it through the garbage collector, and the deletion lists it already; what another object
 //!   or controller owns (a database's Secrets) stays, as do the objects Helm, Argo CD or Flux
 //!   manage. A Zeabur Builder `Build` and its Git credentials are deleted by their own changes.
-//! - **The person chooses.** An offered object Zeabur made is chosen by default: one with the label
-//!   `app.kubernetes.io/name: <service>` that "Deploy an image" and "Deploy from Git" write, one a
-//!   template's install labelled `templates.zeabur.com/template`, a route `<service>-<host>` that
-//!   "Add domain" created and its `<route>-tls` certificate Secret. Another offered object is not
-//!   chosen by default: the graph cannot see an app that reads it through the Kubernetes API. A
-//!   PersistentVolumeClaim, which holds data, is never chosen by default. A delete change can name
-//!   the objects to take (`with`); an offered object not chosen stays, named with
-//!   [`KeptReason::NotSelected`].
+//! - **The person chooses.** An offered object Zeabur made is chosen by default: one labelled
+//!   `zeabur.com/service: <service>`, which "Deploy an image", "Deploy from Git", "Add domain" and
+//!   Zeabur's other writes for a service put on what they create, or one a template's install
+//!   labelled `templates.zeabur.com/template`, and the `<route>-tls` certificate Secret of such a
+//!   route. The label is in the object, so YAML exported from Zeabur and applied again with
+//!   `kubectl` or a GitOps tool keeps it. `app.kubernetes.io/name` alone does not count: other
+//!   tools and hand-written YAML write it too. An older object Zeabur made before it wrote
+//!   `zeabur.com/service`, and a route named `<service>-<host>` without the label, are offered but
+//!   not chosen by default, as is any other offered object: the graph cannot see an app that reads
+//!   it through the Kubernetes API. A PersistentVolumeClaim, which holds data, is never chosen by
+//!   default. A delete change can name the objects to take (`with`); an offered object not chosen
+//!   stays, named with [`KeptReason::NotSelected`].
 
 use std::collections::BTreeSet;
 
@@ -40,7 +44,7 @@ use zeabur_model::{HttpRouteExt, Relation, RelationKind, WorkloadKind, WorkloadR
 
 use crate::change::{KeptReason, ObjectName, Warning};
 use crate::checks::ResourceRef;
-use crate::rules::{SERVICE_LABEL, route_name};
+use crate::rules::LABEL_SERVICE;
 
 /// The label a template's install puts on every object it creates.
 const TEMPLATE_LABEL: &str = "templates.zeabur.com/template";
@@ -194,11 +198,10 @@ struct Use {
     pods: BTreeSet<String>,
 }
 
-/// Whether "Deploy an image", "Deploy from Git" or a template's install made the object of
-/// `meta` for service `name`.
+/// Whether Zeabur made the object of `meta` for service `name`, or a template's install made it.
 fn labelled(meta: &ObjectMeta, name: &str) -> bool {
     let labels = meta.labels.as_ref();
-    label(labels, SERVICE_LABEL) == Some(name) || label(labels, TEMPLATE_LABEL).is_some()
+    label(labels, LABEL_SERVICE) == Some(name) || label(labels, TEMPLATE_LABEL).is_some()
 }
 
 /// The objects `snapshot` (and `http_routes`) offers to delete with `workload`.
@@ -311,14 +314,7 @@ pub fn owned(snapshot: &Snapshot, http_routes: &[HttpRoute], workload: &Workload
             .iter()
             .flat_map(|s| s.tls.iter().flatten())
             .filter_map(|t| t.secret_name.clone());
-        let made = labelled(&ingress.metadata, name)
-            || object == name
-            || ingress
-                .spec
-                .iter()
-                .flat_map(|s| s.rules.iter().flatten())
-                .filter_map(|r| r.host.as_deref())
-                .any(|host| route_name(name, host) == object);
+        let made = labelled(&ingress.metadata, name);
         let offered = decide(
             &mut out,
             ("networking.k8s.io", "Ingress"),
@@ -368,13 +364,7 @@ pub fn owned(snapshot: &Snapshot, http_routes: &[HttpRoute], workload: &Workload
             })
             .map(|r| r.workload.clone())
             .collect();
-        let made = labelled(meta, name)
-            || route
-                .spec
-                .hostnames
-                .iter()
-                .flatten()
-                .any(|h| route_name(name, h) == route_object);
+        let made = labelled(meta, name);
         let at = Stay::new("HTTPRoute", &route_object);
         if !others.is_empty() {
             out.stays

@@ -81,7 +81,7 @@ pub use project_deletion::{
 };
 pub use public_port::public_service_name;
 pub use releases::{Release, ReleasePods};
-pub use rules::{EnvEdit, EnvValueFrom, FieldChange, SERVICE_LABEL};
+pub use rules::{EnvEdit, EnvValueFrom, FieldChange, LABEL_SERVICE, SERVICE_LABEL, service_labels};
 pub use tasks::{KEPT_RUNS_MAX, TASK_NAME_MAX};
 pub use zeabur_model::TaskConcurrency;
 pub use zeabur_model::adapters::gateway::{Attachable, Listener, attachable};

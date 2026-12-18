@@ -1,0 +1,12 @@
+description: "Deleting service api with `owned` and `with` takes what `with` names, made by Zeabur or not: the ConfigMap api-config, made with kubectl and labelled `app.kubernetes.io/name: api`, which is not chosen by default, goes when named. The Secret api-env Zeabur made is not named, so it stays."
+operation: mutation.plan
+params:
+  reclaimPolicies: {pv-api-data: Delete}
+  request:
+    changes:
+      - op: delete
+        resource: {group: apps, version: v1, resource: deployments}
+        name: api
+        owned: true
+        with:
+          - {kind: ConfigMap, name: api-config}

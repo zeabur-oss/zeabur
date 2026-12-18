@@ -36,7 +36,7 @@ use crate::change::NameValue;
 use crate::checks::{VolumeRequest, validate_storage};
 use crate::compose::{MAX_REPLICAS, SERVICE_NAME_MAX};
 use crate::plan::{ErrorKind, PlanError, Planner, error, to_json};
-use crate::rules::{EnvValueFrom, SERVICE_LABEL, is_c_identifier};
+use crate::rules::{EnvValueFrom, SERVICE_LABEL, is_c_identifier, service_labels};
 
 /// An image reference as the form takes it, for the API's description.
 pub const IMAGE_PATTERN: &str = "^[a-z0-9][A-Za-z0-9._/:@-]*$";
@@ -364,8 +364,13 @@ pub(crate) fn opaque_secret<'a>(
     }
 }
 
-/// The label set of service `name`.
+/// The labels of an object of service `name` (see [`service_labels`]).
 pub(crate) fn labels_of(name: &str) -> BTreeMap<String, String> {
+    service_labels(name)
+}
+
+/// The labels service `name` selects its pods by.
+fn selector_of(name: &str) -> BTreeMap<String, String> {
     BTreeMap::from([(SERVICE_LABEL.to_owned(), name.to_owned())])
 }
 
@@ -570,12 +575,12 @@ fn deployment(
                 rolling_update: None,
             }),
             selector: LabelSelector {
-                match_labels: Some(labels.clone()),
+                match_labels: Some(selector_of(name)),
                 match_expressions: None,
             },
             template: PodTemplateSpec {
                 metadata: Some(ObjectMeta {
-                    labels: Some(labels.clone()),
+                    labels: Some(selector_of(name)),
                     ..ObjectMeta::default()
                 }),
                 spec: Some(pod),
@@ -590,7 +595,7 @@ fn service(name: &str, ports: &[i32], labels: &BTreeMap<String, String>) -> Serv
     Service {
         metadata: meta(name, labels),
         spec: Some(ServiceSpec {
-            selector: Some(labels.clone()),
+            selector: Some(selector_of(name)),
             ports: Some(
                 ports
                     .iter()
