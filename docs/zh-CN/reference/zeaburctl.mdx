@@ -160,13 +160,13 @@ zeaburctl up [文件夹] [--project <项目>] [--service <服务>]
 
 这些变更方案与网页使用的相同。运行命令即表示你确认应用，命令不会再次询问。如果需要创建新服务，创建服务的变更方案中已包含上传令牌请求。
 
-接着命令最多等待 60 秒，等 Zeabur Builder 开始构建这个 digest 的 BuildRun，并输出它的名称。命令不会等待构建完成。添加 `--output json` 时，命令会在 stdout 输出一个 JSON 对象：
+接着命令最多等待 60 秒，找到构建这个 digest 的 BuildRun，并输出它的名称。如果同一个文件夹之前上传过，找到的就是之前那次 BuildRun。命令不会等待构建完成。添加 `--output json` 时，命令会在 stdout 输出一个 JSON 对象：
 
 ```json
 {"project": "shop", "service": "site", "digest": "sha256:…", "buildRun": {"name": "site-x7k2p", "namespace": "shop"}}
 ```
 
-Zeabur Builder 没有及时开始构建时，`buildRun` 为 `null`。使用 `kubectl get buildruns.builder.zeabur.com <name> --namespace shop` 跟踪构建。
+60 秒内没有找到这样的 BuildRun 时，`buildRun` 为 `null`。使用 `kubectl get buildruns.builder.zeabur.com <name> --namespace shop` 跟踪构建。
 
 ### 选项
 

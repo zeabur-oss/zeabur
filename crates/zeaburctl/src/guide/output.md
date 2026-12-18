@@ -7,7 +7,7 @@ Results go to stdout. Messages and progress go to stderr, so you can save a resu
 | `doctor` | The report | Yes |
 | `templates export` | YAML for `kubectl apply --server-side` | Errors only |
 | `components export` | YAML, or shell commands for `--format helm` | Errors only |
-| `up` | With `--output json`, the build it started; progress goes to stderr | Yes |
+| `up` | Nothing in text; with `--output json`, the upload and its `BuildRun` | Yes |
 | `guide` | This guide, as Markdown | Errors only |
 
 `templates export` writes to stderr each component that the cluster lacks, with the
@@ -45,8 +45,9 @@ The JSON is one object:
 {"project": "shop", "service": "site", "digest": "sha256:…", "buildRun": {"name": "site-x7k2p", "namespace": "shop"}}
 ```
 
-`digest` is the uploaded folder's digest, and the `BuildRun` builds it. `buildRun` is `null` when
-Zeabur Builder has not started the run within 60 seconds. `up` does not wait for the build.
+`digest` names the uploaded folder. `buildRun` is the run that builds that digest, which can be
+an earlier run when the same folder was uploaded before. It is `null` when no such run appears
+within 60 seconds. `up` does not wait for the build to finish.
 
 ## Errors
 

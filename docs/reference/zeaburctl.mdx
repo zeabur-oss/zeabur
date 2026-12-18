@@ -160,13 +160,13 @@ The upload has three steps, in order:
 
 These are the same change plans the web interface uses. Running the command confirms that you want to apply them; the command doesn't ask again. When creating a new service, the service creation plan already includes the upload token request.
 
-The command then waits up to 60 seconds for Zeabur Builder to start the BuildRun that builds the digest, and names it. It doesn't wait for the build itself. With `--output json`, it prints one JSON object on stdout:
+The command then waits up to 60 seconds for the BuildRun that builds this digest, and names it. If you uploaded the same folder before, that is the earlier run. The command doesn't wait for the build to finish. With `--output json`, it prints one JSON object on stdout:
 
 ```json
 {"project": "shop", "service": "site", "digest": "sha256:…", "buildRun": {"name": "site-x7k2p", "namespace": "shop"}}
 ```
 
-`buildRun` is `null` when Zeabur Builder hasn't started the run in time. Follow the build with `kubectl get buildruns.builder.zeabur.com <name> --namespace shop`.
+`buildRun` is `null` when no such run appears within 60 seconds. Follow the build with `kubectl get buildruns.builder.zeabur.com <name> --namespace shop`.
 
 ### Options
 

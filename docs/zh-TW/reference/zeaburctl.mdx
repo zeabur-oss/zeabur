@@ -160,13 +160,13 @@ zeaburctl up [資料夾] [--project <專案>] [--service <服務>]
 
 這些變更和網頁上的一樣。執行指令就是你對套用的確認，指令不會再詢問。如果要建立新服務，建立服務的那份變更就已包含上傳權杖的要求。
 
-接著指令最多等 60 秒，等 Zeabur Builder 開始建置這個 digest 的 BuildRun，並印出它的名稱。指令不會等建置完成。加上 `--output json` 時，指令會在 stdout 印出一個 JSON 物件：
+接著指令最多等 60 秒，找到建置這個 digest 的 BuildRun，並印出它的名稱。如果同一個資料夾之前上傳過，找到的就是之前那次 BuildRun。指令不會等建置完成。加上 `--output json` 時，指令會在 stdout 印出一個 JSON 物件：
 
 ```json
 {"project": "shop", "service": "site", "digest": "sha256:…", "buildRun": {"name": "site-x7k2p", "namespace": "shop"}}
 ```
 
-Zeabur Builder 沒有及時開始建置時，`buildRun` 是 `null`。用 `kubectl get buildruns.builder.zeabur.com <name> --namespace shop` 追蹤建置。
+60 秒內沒有找到這樣的 BuildRun 時，`buildRun` 是 `null`。用 `kubectl get buildruns.builder.zeabur.com <name> --namespace shop` 追蹤建置。
 
 ### 選項
 
