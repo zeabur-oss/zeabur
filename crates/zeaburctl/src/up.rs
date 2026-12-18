@@ -119,7 +119,7 @@ pub(crate) async fn run(args: &UpArgs) -> Result<(), Failure> {
     }
     let client = UserClient::from_kubeconfig(args.context.as_deref())
         .await
-        .map_err(|e| Failure::unreachable(e.to_string()))?;
+        .map_err(|e| Failure::cannot_check(e.to_string()))?;
     // A cluster without Zeabur has no zeabur-info.
     let info = client.zeabur_info().await.unwrap_or_default();
     let api = local(client, &info).await?;

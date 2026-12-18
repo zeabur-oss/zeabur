@@ -215,10 +215,12 @@ impl Report {
 pub(crate) async fn run(args: &DoctorArgs, format: Format) -> Result<ExitCode, Failure> {
     let api = InProcess::from_kubeconfig(args.context.as_deref(), zeabur_api::Settings::default())
         .await
-        .map_err(|message| Failure::unreachable(format!("cannot reach the cluster: {message}")))?;
-    let report = examine(&api).await.map_err(|problem| {
-        Failure::unreachable(format!("cannot reach the cluster: {}", detail(&problem)))
-    })?;
+        .map_err(|message| {
+            Failure::cannot_check(format!("cannot use the kubeconfig: {message}"))
+        })?;
+    let report = examine(&api)
+        .await
+        .map_err(|problem| examine_failure(&problem))?;
     match format {
         Format::Text => output::report(&report.text()),
         Format::Json => {
@@ -721,6 +723,16 @@ fn rule(denied: &Denied) -> String {
 }
 
 /// A problem's `detail`, or its title when it has none.
+/// The failure of `examine`: `cannot_check` when the cluster forbids the read, `unreachable`
+/// otherwise.
+fn examine_failure(problem: &Problem) -> Failure {
+    if problem.kind == Kind::Forbidden {
+        Failure::cannot_check(format!("cannot read the cluster: {}", detail(problem)))
+    } else {
+        Failure::unreachable(format!("cannot reach the cluster: {}", detail(problem)))
+    }
+}
+
 fn detail(problem: &Problem) -> String {
     if problem.detail.is_empty() {
         problem.title.clone()
@@ -757,6 +769,18 @@ mod tests {
     use zeabur_kube::{DynamicObject, Identity, ServedResource};
 
     use super::*;
+
+    #[test]
+    fn a_forbidden_read_cannot_be_checked_and_a_down_cluster_is_unreachable() {
+        let forbidden = Problem::new(Kind::Forbidden, "You cannot.");
+        let failure = examine_failure(&forbidden);
+        assert_eq!(failure.kind, crate::failure::Kind::CannotCheck);
+        let down = Problem::new(Kind::Unavailable, "down");
+        assert_eq!(
+            examine_failure(&down).kind,
+            crate::failure::Kind::Unreachable
+        );
+    }
 
     fn today() -> Timestamp {
         "2026-10-16T00:00:00Z".parse().unwrap()

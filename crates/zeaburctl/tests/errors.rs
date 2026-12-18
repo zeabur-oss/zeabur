@@ -64,18 +64,18 @@ mod tests {
     }
 
     #[test]
-    fn an_unusable_kubeconfig_exits_3() {
+    fn an_unusable_kubeconfig_is_cannot_check_and_exits_3() {
         let output = run(&["doctor", "--output", "json"]);
         assert_eq!(output.status.code(), Some(3));
         let doctor = report(&output);
-        assert_eq!(doctor.kind, "unreachable");
+        assert_eq!(doctor.kind, "cannot_check");
         assert_eq!(doctor.next, ["zeaburctl guide check"]);
 
         let folder = tempfile::tempdir().unwrap();
         let folder = folder.path().to_str().unwrap();
         let output = run(&["up", folder, "--service", "site", "--output", "json"]);
         assert_eq!(output.status.code(), Some(3));
-        assert_eq!(report(&output).kind, "unreachable");
+        assert_eq!(report(&output).kind, "cannot_check");
     }
 
     #[test]

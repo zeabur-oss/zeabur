@@ -54,7 +54,7 @@ zeaburctl templates export miniflux --project shop --set domain=rss.example.com 
 {"kind": "needs_input", "detail": "Name the service with --service.", "next": ["zeaburctl guide upload"]}
 ```
 
-`kind` 是 `failed`、`invalid_command_line`、`unreachable` 或 `needs_input`。`next` 列出接下来可以运行的命令，也可能为空。不加 `--output json` 时，错误信息会写到 stderr，以 `error:` 开头。
+`kind` 是 `failed`、`invalid_command_line`、`unreachable`、`cannot_check` 或 `needs_input`。`cannot_check` 表示 zeaburctl 已连到需要的对象，但没办法做检查，例如读不了 kubeconfig，或集群不允许这项读取。`next` 列出接下来可以运行的命令，也可能为空。不加 `--output json` 时，错误信息会写到 stderr，以 `error:` 开头。
 
 `doctor` 有自己的退出码，见下文。其他命令的退出码如下：
 
@@ -62,7 +62,7 @@ zeaburctl templates export miniflux --project shop --set domain=rss.example.com 
 |---|---|
 | `0` | 完成 |
 | `2` | 命令失败，或命令参数错误 |
-| `3` | 无法连接集群或 Zeabur Catalog |
+| `3` | 无法连接集群或 Zeabur Catalog，或无法运行检查 |
 | `4` | 缺少某个值或决定，例如 `--service` 或 `--yes` |
 
 stdin 或 stderr 不是终端时，例如在脚本、CI 或 coding agent 中运行，命令一律不会询问。缺少值时会以 `4` 退出，并说明要用哪个选项提供。

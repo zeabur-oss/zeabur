@@ -54,7 +54,7 @@ zeaburctl templates export miniflux --project shop --set domain=rss.example.com 
 {"kind": "needs_input", "detail": "Name the service with --service.", "next": ["zeaburctl guide upload"]}
 ```
 
-`kind` 是 `failed`、`invalid_command_line`、`unreachable` 或 `needs_input`。`next` 列出接下來可以執行的指令，也可能是空的。沒加 `--output json` 時，錯誤訊息會寫到 stderr，以 `error:` 開頭。
+`kind` 是 `failed`、`invalid_command_line`、`unreachable`、`cannot_check` 或 `needs_input`。`cannot_check` 表示 zeaburctl 已連到需要的對象，但沒辦法做檢查，例如讀不了 kubeconfig，或叢集不允許這項讀取。`next` 列出接下來可以執行的指令，也可能是空的。沒加 `--output json` 時，錯誤訊息會寫到 stderr，以 `error:` 開頭。
 
 `doctor` 有自己的結束代碼，見下方。其他指令的結束代碼如下：
 
@@ -62,7 +62,7 @@ zeaburctl templates export miniflux --project shop --set domain=rss.example.com 
 |---|---|
 | `0` | 完成 |
 | `2` | 指令失敗，或指令參數錯誤 |
-| `3` | 連不到叢集或 Zeabur Catalog |
+| `3` | 連不到叢集或 Zeabur Catalog，或無法執行檢查 |
 | `4` | 缺少某個值或決定，例如 `--service` 或 `--yes` |
 
 stdin 或 stderr 不是終端機時，例如在腳本、CI 或 coding agent 裡執行，指令一律不會詢問。缺少值時會以 `4` 結束，並說明要用哪個選項提供。

@@ -16,8 +16,11 @@ pub(crate) enum Kind {
     Failed,
     /// A flag or value is wrong.
     InvalidCommandLine,
-    /// The cluster or Zeabur Catalog cannot be reached, or a check cannot run.
+    /// The cluster or Zeabur Catalog cannot be reached.
     Unreachable,
+    /// The target or the local state is reached, but the check cannot run: a kubeconfig that
+    /// cannot be read or names no usable context, or a read that the cluster forbids.
+    CannotCheck,
     /// A value or a decision is missing; the person has to give it.
     NeedsInput,
 }
@@ -27,7 +30,7 @@ impl Kind {
     pub(crate) const fn exit_code(self) -> u8 {
         match self {
             Self::Failed | Self::InvalidCommandLine => 2,
-            Self::Unreachable => 3,
+            Self::Unreachable | Self::CannotCheck => 3,
             Self::NeedsInput => 4,
         }
     }
@@ -60,6 +63,10 @@ impl Failure {
 
     pub(crate) fn unreachable(detail: impl Into<String>) -> Self {
         Self::new(Kind::Unreachable, detail)
+    }
+
+    pub(crate) fn cannot_check(detail: impl Into<String>) -> Self {
+        Self::new(Kind::CannotCheck, detail)
     }
 
     pub(crate) fn needs_input(detail: impl Into<String>) -> Self {
@@ -118,6 +125,7 @@ mod tests {
         assert_eq!(Kind::Failed.exit_code(), 2);
         assert_eq!(Kind::InvalidCommandLine.exit_code(), 2);
         assert_eq!(Kind::Unreachable.exit_code(), 3);
+        assert_eq!(Kind::CannotCheck.exit_code(), 3);
         assert_eq!(Kind::NeedsInput.exit_code(), 4);
     }
 

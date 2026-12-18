@@ -46,9 +46,8 @@ async fn serve(args: &UiArgs, settings: Settings, telemetry: &Local) -> Result<(
             .map_or_else(ServiceError::connection, |_| Connection::Connected),
     );
     let running = started.map_err(|error| match error {
-        ServiceError::Kubeconfig(_) | ServiceError::Identity(_) => {
-            Failure::unreachable(error.to_string())
-        }
+        ServiceError::Kubeconfig(_) => Failure::cannot_check(error.to_string()),
+        ServiceError::Identity(_) => Failure::unreachable(error.to_string()),
         ServiceError::Listen(_) | ServiceError::Random(_) | ServiceError::Serve(_) => {
             Failure::failed(error.to_string())
         }

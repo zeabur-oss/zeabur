@@ -28,7 +28,7 @@ The JSON is one object, `{"checks": [{"name", "status", "findings", "fix"}]}`. `
 | 0 | Nothing needs attention. Some checks can be `skipped` |
 | 1 | A warning |
 | 2 | A critical problem, or an invalid command line |
-| 3 | zeaburctl cannot reach the cluster, or a check cannot run |
+| 3 | zeaburctl cannot reach the cluster, or cannot run the checks |
 
 Critical wins over warning, and warning wins over error. `skipped` does not change the exit code:
 read `checks` to find skipped checks.
@@ -46,8 +46,11 @@ Progress lines can come before it.
 
 - `failed`: the command ran and failed. Read `detail`.
 - `invalid_command_line`: a flag or value is wrong. Read `detail` and fix the command line.
-- `unreachable`: zeaburctl cannot reach the cluster or Zeabur Catalog, or a check cannot run.
-  Ask the person to check the kubeconfig context and the network.
+- `unreachable`: zeaburctl cannot reach the cluster or Zeabur Catalog. Ask the person to check the
+  network and the cluster.
+- `cannot_check`: zeaburctl reached what it needs, but cannot run the check: the kubeconfig cannot
+  be read or names no usable context, or the cluster forbids a read. Ask the person to fix the
+  kubeconfig or the rights.
 - `needs_input`: a value or a decision is missing. Ask the person for it. Do not guess one.
 
 `next` lists commands to run next, and can be empty. It never holds a secret, a token or a link.
@@ -63,7 +66,7 @@ line adds the usage.
 |---|---|
 | 0 | Done |
 | 2 | Failed, or an invalid command line, such as an unknown option, value or guide topic |
-| 3 | zeaburctl cannot reach the cluster or Zeabur Catalog |
+| 3 | zeaburctl cannot reach the cluster or Zeabur Catalog, or cannot run the check |
 | 4 | The person must decide: a value or `--yes` is missing |
 
 ## Without a terminal
