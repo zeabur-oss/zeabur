@@ -31,8 +31,22 @@ least 30 GiB of disk. Memory: at least 2 GiB for images, templates and databases
 to build from Git; 8 GiB to build often or run CI/CD. Run the commands as root on the server
 (`sudo -i` first if you sign in as another user).
 
-1. Zeatend sets up K3s on the server. If `zeatend` is missing, install it. `zeatend guide` says
-   what each Zeatend step does, and what to do when `zeatend plan` shows `FAIL`.
+1. Zeatend sets up K3s on the server. If `zeatend` is missing, install it. The block checks the
+   file against the project's checksum:
+
+   ```sh
+   version=$(basename "$(curl -fsSLo /dev/null -w '%{url_effective}' https://github.com/zeabur-oss/zeatend/releases/latest)")
+   arch=$(uname -m | sed 's/x86_64/amd64/; s/aarch64/arm64/')
+   curl -fsSLO "https://github.com/zeabur-oss/zeatend/releases/download/$version/zeatend-$version-linux-$arch.tar.gz" &&
+     curl -fsSLO "https://github.com/zeabur-oss/zeatend/releases/download/$version/SHA256SUMS" &&
+     sha256sum --ignore-missing -c SHA256SUMS &&
+     tar -xzf "zeatend-$version-linux-$arch.tar.gz" zeatend &&
+     install -m 0755 zeatend /usr/local/bin/zeatend &&
+     zeatend --version
+   ```
+
+   `zeatend guide` says what each Zeatend step does, and what to do when `zeatend plan` shows
+   `FAIL`.
 
 2. Get Helm 4 and `zeabur-identityctl`. Each block checks the file against the project's
    checksum:
