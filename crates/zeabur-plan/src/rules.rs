@@ -4,7 +4,7 @@
 //! managed-object refusal codes, the diff a person confirms, and where a workload keeps its pod
 //! template.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -22,8 +22,22 @@ impl Refusal {
     }
 }
 
-/// The label "Deploy an image" and "Deploy from Git" put on every object they create.
+/// The label "Deploy an image" and "Deploy from Git" put on every object they create, and select
+/// the service's pods by.
 pub const SERVICE_LABEL: &str = "app.kubernetes.io/name";
+
+pub use zeabur_model::kernel::names::LABEL_SERVICE;
+
+/// The labels of an object Zeabur makes for service `name`: [`SERVICE_LABEL`] and
+/// [`LABEL_SERVICE`]. A selector keeps to [`SERVICE_LABEL`], so the pods of an older service
+/// still match.
+#[must_use]
+pub fn service_labels(name: &str) -> BTreeMap<String, String> {
+    BTreeMap::from([
+        (SERVICE_LABEL.to_owned(), name.to_owned()),
+        (LABEL_SERVICE.to_owned(), name.to_owned()),
+    ])
+}
 
 // ── Environment variables ────────────────────────────────────────────────────────────────────
 

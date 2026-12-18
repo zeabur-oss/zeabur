@@ -15,38 +15,36 @@
 //!   with it through the garbage collector, and the deletion lists it already; what another object
 //!   or controller owns (a database's Secrets) stays, as do the objects Helm, Argo CD or Flux
 //!   manage. A Zeabur Builder `Build` and its Git credentials are deleted by their own changes.
-//! - **The person chooses.** An offered object Zeabur made is chosen by default. Zeabur made it
-//!   when its `managedFields` say Zeabur (`zeabur`) or a template's install (`zeabur-catalog`)
-//!   wrote what marks it: the label `app.kubernetes.io/name: <service>` that "Deploy an image" and
-//!   "Deploy from Git" write, or the label `templates.zeabur.com/template`. A route that "Add
-//!   domain" created, `<service>` or `<service>-<host>`, counts when Zeabur wrote any of its
-//!   fields, as `managedFields` does not hold a name; its `<route>-tls` certificate Secret, which
-//!   cert-manager writes, goes with it. The label alone does not count: hand-written YAML and other
-//!   tools write `app.kubernetes.io/name` too. An object with only the label or the name, an older
-//!   one whose `managedFields` were removed included, is offered but not chosen by default, as is
-//!   any other offered object: the graph cannot see an app that reads it through the Kubernetes
-//!   API. A PersistentVolumeClaim, which holds data, is never chosen by default. A delete change
-//!   can name the objects to take (`with`); an offered object not chosen stays, named with
-//!   [`KeptReason::NotSelected`].
+//! - **The person chooses.** An offered object Zeabur made is chosen by default: one labelled
+//!   `zeabur.com/service: <service>`, which "Deploy an image", "Deploy from Git", "Add domain" and
+//!   Zeabur's other writes for a service put on what they create, or one a template's install
+//!   labelled `templates.zeabur.com/template`, and the `<route>-tls` certificate Secret of such a
+//!   route. The label is in the object, so YAML exported from Zeabur and applied again with
+//!   `kubectl` or a GitOps tool keeps it. `app.kubernetes.io/name` alone does not count: other
+//!   tools and hand-written YAML write it too. An older object Zeabur made before it wrote
+//!   `zeabur.com/service`, and a route named `<service>-<host>` without the label, are offered but
+//!   not chosen by default, as is any other offered object: the graph cannot see an app that reads
+//!   it through the Kubernetes API. A PersistentVolumeClaim, which holds data, is never chosen by
+//!   default. A delete change can name the objects to take (`with`); an offered object not chosen
+//!   stays, named with [`KeptReason::NotSelected`].
 
 use std::collections::BTreeSet;
 
 use k8s_openapi::Resource as _;
 use k8s_openapi::api::core::v1::Service as KubeService;
-use k8s_openapi::apimachinery::pkg::apis::meta::v1::{ManagedFieldsEntry, ObjectMeta};
+use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_builder_api::labels::GIT_CREDENTIALS;
-use zeabur_graph::fields::{Fields, Step};
 use zeabur_graph::{
     Snapshot, controller_of, ingress_backends, is_machinery_secret, pod_uses, relations, workloads,
 };
+use zeabur_model::adapters::label;
 use zeabur_model::adapters::provenance::{Tool, detect_tool};
-use zeabur_model::adapters::{CATALOG_FIELD_MANAGER, FIELD_MANAGER, label};
 use zeabur_model::http_route::HttpRoute;
 use zeabur_model::{HttpRouteExt, Relation, RelationKind, WorkloadKind, WorkloadRef};
 
 use crate::change::{KeptReason, ObjectName, Warning};
 use crate::checks::ResourceRef;
-use crate::rules::{SERVICE_LABEL, route_name};
+use crate::rules::LABEL_SERVICE;
 
 /// The label a template's install puts on every object it creates.
 const TEMPLATE_LABEL: &str = "templates.zeabur.com/template";
@@ -200,48 +198,10 @@ struct Use {
     pods: BTreeSet<String>,
 }
 
-/// The `managedFields` entries of `meta` by Zeabur or a template's install.
-fn zeabur_entries(meta: &ObjectMeta) -> impl Iterator<Item = &ManagedFieldsEntry> {
-    meta.managed_fields.iter().flatten().filter(|entry| {
-        matches!(
-            entry.manager.as_deref(),
-            Some(FIELD_MANAGER | CATALOG_FIELD_MANAGER)
-        )
-    })
-}
-
-/// Whether Zeabur or a template's install wrote label `key` of `meta`, as its `managedFields` say.
-///
-/// Hand-written YAML and other tools write Zeabur's labels too, so the label alone does not tell
-/// that Zeabur made an object.
-#[must_use]
-pub fn zeabur_wrote_label(meta: &ObjectMeta, key: &str) -> bool {
-    let path = [
-        Step::field("metadata"),
-        Step::field("labels"),
-        Step::field(key),
-    ];
-    zeabur_entries(meta).any(|entry| Fields::of(entry).is_ok_and(|fields| fields.reaches(&path)))
-}
-
-/// Whether "Deploy an image", "Deploy from Git" or a template's install made the object of
-/// `meta` for service `name`: it has their label, and Zeabur wrote that label.
+/// Whether Zeabur made the object of `meta` for service `name`, or a template's install made it.
 fn labelled(meta: &ObjectMeta, name: &str) -> bool {
     let labels = meta.labels.as_ref();
-    label(labels, SERVICE_LABEL) == Some(name) && zeabur_wrote_label(meta, SERVICE_LABEL)
-        || label(labels, TEMPLATE_LABEL).is_some() && zeabur_wrote_label(meta, TEMPLATE_LABEL)
-}
-
-/// Whether "Add domain" made the route of `meta` for service `name`: it is named `<service>` or
-/// `<service>-<host>` for one of its `hosts`, and Zeabur wrote some of its fields.
-fn named_route<'a>(
-    meta: &ObjectMeta,
-    name: &str,
-    mut hosts: impl Iterator<Item = &'a str>,
-) -> bool {
-    let object = meta.name.as_deref().unwrap_or_default();
-    (object == name || hosts.any(|host| route_name(name, host) == object))
-        && zeabur_entries(meta).next().is_some()
+    label(labels, LABEL_SERVICE) == Some(name) || label(labels, TEMPLATE_LABEL).is_some()
 }
 
 /// The objects `snapshot` (and `http_routes`) offers to delete with `workload`.
@@ -354,12 +314,7 @@ pub fn owned(snapshot: &Snapshot, http_routes: &[HttpRoute], workload: &Workload
             .iter()
             .flat_map(|s| s.tls.iter().flatten())
             .filter_map(|t| t.secret_name.clone());
-        let hosts = ingress
-            .spec
-            .iter()
-            .flat_map(|s| s.rules.iter().flatten())
-            .filter_map(|r| r.host.as_deref());
-        let made = labelled(&ingress.metadata, name) || named_route(&ingress.metadata, name, hosts);
+        let made = labelled(&ingress.metadata, name);
         let offered = decide(
             &mut out,
             ("networking.k8s.io", "Ingress"),
@@ -409,8 +364,7 @@ pub fn owned(snapshot: &Snapshot, http_routes: &[HttpRoute], workload: &Workload
             })
             .map(|r| r.workload.clone())
             .collect();
-        let hosts = route.spec.hostnames.iter().flatten().map(String::as_str);
-        let made = labelled(meta, name) || named_route(meta, name, hosts);
+        let made = labelled(meta, name);
         let at = Stay::new("HTTPRoute", &route_object);
         if !others.is_empty() {
             out.stays

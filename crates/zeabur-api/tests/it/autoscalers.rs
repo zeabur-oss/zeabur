@@ -68,7 +68,7 @@ mod tests {
     fn autoscaler(
         name: &str,
         target: &str,
-        zeabur_made: bool,
+        labelled: bool,
         recommendation: Option<Value>,
     ) -> Value {
         let mut object = json!({
@@ -77,12 +77,9 @@ mod tests {
             "spec": {"targetRef": {"apiVersion": "apps/v1", "kind": "Deployment", "name": target},
                      "updatePolicy": {"updateMode": "Off"}}
         });
-        if zeabur_made {
-            object["metadata"]["labels"] = json!({"app.kubernetes.io/name": target});
-            object["metadata"]["managedFields"] = json!([{"manager": "zeabur",
-                "operation": "Update", "apiVersion": "autoscaling.k8s.io/v1",
-                "fieldsType": "FieldsV1",
-                "fieldsV1": {"f:metadata": {"f:labels": {"f:app.kubernetes.io/name": {}}}}}]);
+        if labelled {
+            object["metadata"]["labels"] =
+                json!({"app.kubernetes.io/name": target, "zeabur.com/service": target});
         }
         if let Some(recommendation) = recommendation {
             object["status"] = json!({"recommendation": recommendation});
@@ -141,7 +138,7 @@ mod tests {
         assert_eq!(body["metadata"]["name"], "site");
         assert_eq!(
             body["metadata"]["labels"],
-            json!({"app.kubernetes.io/name": "site"})
+            json!({"app.kubernetes.io/name": "site", "zeabur.com/service": "site"})
         );
         assert_eq!(
             body["spec"],
@@ -182,9 +179,9 @@ mod tests {
         assert_eq!(kinds, ["Deployment"]);
     }
 
-    /// Given the autoscaler Zeabur made for `web`, two someone else made for it, one with
-    /// Zeabur's label, and one for `api`, when `web` is deleted with what it made, then only
-    /// Zeabur's autoscaler goes too.
+    /// Given the autoscaler Zeabur made for `web`, two someone else made for it, one labelled
+    /// `app.kubernetes.io/name: web`, and one for `api`, when `web` is deleted with what it made,
+    /// then only Zeabur's autoscaler goes too.
     #[tokio::test]
     async fn deleting_a_service_deletes_the_autoscaler_zeabur_made_for_it() {
         let cluster = cluster();

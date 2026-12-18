@@ -12,6 +12,7 @@
 
 pub mod crd;
 
+use zeabur_model::kernel::names::LABEL_SERVICE;
 use zeabur_model::kernel::quantity;
 use zeabur_model::{WorkloadKind, WorkloadRef};
 
@@ -37,7 +38,8 @@ pub const AUTOSCALERS: Read = Read {
     kind: "VerticalPodAutoscaler",
 };
 
-/// The label that ties an autoscaler to its service, as on the service's other objects.
+/// The label that ties an autoscaler to its service, as on the service's other objects. Zeabur
+/// also writes [`LABEL_SERVICE`], which tells that Zeabur made it.
 pub const SERVICE_LABEL: &str = "app.kubernetes.io/name";
 
 /// The autoscaler Zeabur writes for the service whose workload is `workload`.
@@ -59,7 +61,13 @@ pub fn for_workload(workload: &WorkloadRef) -> VerticalPodAutoscaler {
             }),
         },
     );
-    autoscaler.metadata.labels = Some([(SERVICE_LABEL.to_owned(), workload.name.clone())].into());
+    autoscaler.metadata.labels = Some(
+        [
+            (SERVICE_LABEL.to_owned(), workload.name.clone()),
+            (LABEL_SERVICE.to_owned(), workload.name.clone()),
+        ]
+        .into(),
+    );
     autoscaler
 }
 
@@ -154,7 +162,8 @@ mod tests {
             json!({
                 "apiVersion": "autoscaling.k8s.io/v1",
                 "kind": "VerticalPodAutoscaler",
-                "metadata": {"name": "web", "labels": {"app.kubernetes.io/name": "web"}},
+                "metadata": {"name": "web", "labels": {
+                    "app.kubernetes.io/name": "web", "zeabur.com/service": "web"}},
                 "spec": {
                     "targetRef": {"apiVersion": "apps/v1", "kind": "Deployment", "name": "web"},
                     "updatePolicy": {"updateMode": "Off"},

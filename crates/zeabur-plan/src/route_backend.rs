@@ -5,7 +5,7 @@
 //! An Ingress lists a hostname in each of its `rules` and in its `tls` entries. An `HTTPRoute`
 //! lists them in `hostnames`, and its certificates are on the Gateway's listener.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use k8s_openapi::api::networking::v1::{
     HTTPIngressPath, HTTPIngressRuleValue, Ingress, IngressBackend, IngressRule,
@@ -23,6 +23,7 @@ use crate::plan::{
     ErrorKind, PlanError, Planner, error, http_route_target, ingress_target, to_json,
 };
 use crate::route::{read_http_route, read_ingress};
+use crate::rules::LABEL_SERVICE;
 
 /// What a route may carry beyond its hostnames.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -72,6 +73,8 @@ pub(crate) struct NewHost<'a> {
 /// A route to make for a hostname.
 pub(crate) struct NewRoute<'a> {
     pub(crate) name: &'a str,
+    /// The workload the route is for, which its labels name.
+    pub(crate) workload: &'a str,
     pub(crate) service: &'a str,
     pub(crate) port: i32,
     /// The Gateway of an `HTTPRoute`.
@@ -267,6 +270,10 @@ impl RouteBackend for TraefikIngress {
             metadata: ObjectMeta {
                 name: Some(route.name.to_owned()),
                 namespace: Some(planner.input.snapshot.namespace.clone()),
+                labels: Some(BTreeMap::from([(
+                    LABEL_SERVICE.to_owned(),
+                    route.workload.to_owned(),
+                )])),
                 ..ObjectMeta::default()
             },
             spec: Some(IngressSpec {
@@ -501,7 +508,8 @@ impl RouteBackend for GatewayApi {
         let object = json!({
             "apiVersion": format!("{GATEWAY_GROUP}/v1"),
             "kind": "HTTPRoute",
-            "metadata": {"name": route.name, "namespace": planner.input.snapshot.namespace},
+            "metadata": {"name": route.name, "namespace": planner.input.snapshot.namespace,
+                "labels": {LABEL_SERVICE: route.workload}},
             "spec": {
                 "parentRefs": [parent_ref],
                 "hostnames": [host.hostname],

@@ -32,7 +32,7 @@ use crate::change::{Target, Warning};
 use crate::checks::ResourceRef;
 use crate::json::{add, pointer, remove, replace};
 use crate::plan::{ErrorKind, PlanError, Planner, error, to_json};
-use crate::rules::SERVICE_LABEL;
+use crate::rules::{SERVICE_LABEL, service_labels};
 
 /// The longest CronJob name: its Jobs add 11 characters and must fit a 63-character label.
 pub const TASK_NAME_MAX: usize = 52;
@@ -100,10 +100,8 @@ impl<'a> Planner<'a> {
         let container = Self::container(found, task.from, task.container)?;
         let spec = found.pod_spec().cloned().unwrap_or_default();
         let pod = task_pod(&spec, &container.spec, task.command, &task.from.name)?;
-        let mut labels = BTreeMap::from([
-            (SERVICE_LABEL.to_owned(), task.name.to_owned()),
-            (LABEL_TASK_OF.to_owned(), task.from.name.clone()),
-        ]);
+        let mut labels = service_labels(task.name);
+        labels.insert(LABEL_TASK_OF.to_owned(), task.from.name.clone());
         if let Some(group) = group_with(found.meta().labels.as_ref(), self.conventions) {
             labels.insert(self.conventions.group_label.to_string(), group.to_owned());
         }

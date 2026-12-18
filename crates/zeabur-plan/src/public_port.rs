@@ -27,7 +27,7 @@ use zeabur_model::{Health, Message};
 use crate::change::{PublicPortChange, Target, Warning};
 use crate::image_service::refused;
 use crate::plan::{ErrorKind, PlanError, Planner, Words, Working, error, to_json};
-use crate::rules::SERVICE_LABEL;
+use crate::rules::service_labels;
 
 /// A refusal a client words from `summary` and `fix`.
 fn refusal(
@@ -95,10 +95,7 @@ fn public_service(
         metadata: ObjectMeta {
             name: Some(name.to_owned()),
             namespace: Some(namespace.to_owned()),
-            labels: Some(BTreeMap::from([(
-                SERVICE_LABEL.to_owned(),
-                workload.to_owned(),
-            )])),
+            labels: Some(service_labels(workload)),
             ..ObjectMeta::default()
         },
         spec: Some(ServiceSpec {

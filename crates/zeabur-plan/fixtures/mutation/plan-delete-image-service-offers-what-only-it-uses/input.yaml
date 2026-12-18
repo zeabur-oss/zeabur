@@ -68,9 +68,7 @@ metadata:
   namespace: demo
   uid: s-web
   resourceVersion: "42"
-  managedFields:
-    - {manager: zeabur, operation: Update, apiVersion: v1, fieldsType: FieldsV1, fieldsV1: {"f:metadata": {"f:labels": {".": {}, "f:app.kubernetes.io/name": {}}}}}
-  labels: {app.kubernetes.io/name: web}
+  labels: {app.kubernetes.io/name: web, zeabur.com/service: web}
 spec:
   selector: {app.kubernetes.io/name: web}
   ports:
@@ -96,9 +94,7 @@ metadata:
   namespace: demo
   uid: i-web
   resourceVersion: "43"
-  managedFields:
-    - {manager: zeabur, operation: Update, apiVersion: networking.k8s.io/v1, fieldsType: FieldsV1, fieldsV1: {"f:metadata": {"f:labels": {".": {}, "f:app.kubernetes.io/name": {}}}}}
-  labels: {app.kubernetes.io/name: web}
+  labels: {app.kubernetes.io/name: web, zeabur.com/service: web}
   annotations: {cert-manager.io/cluster-issuer: letsencrypt}
 spec:
   tls:
@@ -119,8 +115,7 @@ metadata:
   namespace: demo
   uid: i-shop
   resourceVersion: "44"
-  managedFields:
-    - {manager: zeabur, operation: Update, apiVersion: networking.k8s.io/v1, fieldsType: FieldsV1, fieldsV1: {"f:spec": {"f:rules": {}, "f:tls": {}}}}
+  labels: {zeabur.com/service: web}
 spec:
   tls:
     - hosts: [shop.example.test]
@@ -157,9 +152,7 @@ metadata:
   namespace: demo
   uid: sec-web-env
   resourceVersion: "45"
-  managedFields:
-    - {manager: zeabur, operation: Update, apiVersion: v1, fieldsType: FieldsV1, fieldsV1: {"f:metadata": {"f:labels": {".": {}, "f:app.kubernetes.io/name": {}}}}}
-  labels: {app.kubernetes.io/name: web}
+  labels: {app.kubernetes.io/name: web, zeabur.com/service: web}
 type: Opaque
 ---
 apiVersion: v1
@@ -169,9 +162,7 @@ metadata:
   namespace: demo
   uid: sec-web-registry
   resourceVersion: "46"
-  managedFields:
-    - {manager: zeabur, operation: Update, apiVersion: v1, fieldsType: FieldsV1, fieldsV1: {"f:metadata": {"f:labels": {".": {}, "f:app.kubernetes.io/name": {}}}}}
-  labels: {app.kubernetes.io/name: web}
+  labels: {app.kubernetes.io/name: web, zeabur.com/service: web}
 type: kubernetes.io/dockerconfigjson
 ---
 apiVersion: v1
@@ -211,9 +202,7 @@ metadata:
   namespace: demo
   uid: sec-shared
   resourceVersion: "50"
-  managedFields:
-    - {manager: zeabur, operation: Update, apiVersion: v1, fieldsType: FieldsV1, fieldsV1: {"f:metadata": {"f:labels": {".": {}, "f:app.kubernetes.io/name": {}}}}}
-  labels: {app.kubernetes.io/name: web}
+  labels: {app.kubernetes.io/name: web, zeabur.com/service: web}
 type: Opaque
 ---
 apiVersion: v1
@@ -261,9 +250,7 @@ metadata:
   namespace: demo
   uid: pvc-web-data
   resourceVersion: "54"
-  managedFields:
-    - {manager: zeabur, operation: Update, apiVersion: v1, fieldsType: FieldsV1, fieldsV1: {"f:metadata": {"f:labels": {".": {}, "f:app.kubernetes.io/name": {}}}}}
-  labels: {app.kubernetes.io/name: web}
+  labels: {app.kubernetes.io/name: web, zeabur.com/service: web}
 spec:
   accessModes: [ReadWriteOnce]
   resources: {requests: {storage: 1Gi}}

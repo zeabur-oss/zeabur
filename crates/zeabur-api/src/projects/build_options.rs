@@ -22,7 +22,7 @@ use zeabur_modules::Reading;
 use zeabur_modules::zeabur_builder::{self, BUILDS, ZeaburBuilderBuild};
 use zeabur_plan::{
     BuildOptionsChange, Change, DataEdit, DataKind, Draft, EnvEdit, EnvValueFrom, NameValue,
-    SERVICE_LABEL, variables_name,
+    service_labels, variables_name,
 };
 
 use crate::error::{ApiError, Problems, project_read, read_problem};
@@ -67,7 +67,7 @@ fn secret_object(build: &str, secret: &str, set: &[NameValue]) -> Result<Change,
     let object = Secret {
         metadata: ObjectMeta {
             name: Some(secret.to_owned()),
-            labels: Some([(SERVICE_LABEL.to_owned(), build.to_owned())].into()),
+            labels: Some(service_labels(build)),
             ..ObjectMeta::default()
         },
         type_: Some("Opaque".to_owned()),

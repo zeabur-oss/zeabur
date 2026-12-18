@@ -55,13 +55,7 @@ metadata:
   namespace: demo
   uid: sec-api-env
   resourceVersion: "12"
-  labels: {app.kubernetes.io/name: api}
-  managedFields:
-    - manager: zeabur
-      operation: Update
-      apiVersion: v1
-      fieldsType: FieldsV1
-      fieldsV1: {"f:metadata": {"f:labels": {".": {}, "f:app.kubernetes.io/name": {}}}, "f:type": {}}
+  labels: {app.kubernetes.io/name: api, zeabur.com/service: api}
 type: Opaque
 ---
 apiVersion: v1
@@ -71,13 +65,7 @@ metadata:
   namespace: demo
   uid: sec-shared-env
   resourceVersion: "13"
-  labels: {app.kubernetes.io/name: api}
-  managedFields:
-    - manager: zeabur
-      operation: Update
-      apiVersion: v1
-      fieldsType: FieldsV1
-      fieldsV1: {"f:metadata": {"f:labels": {".": {}, "f:app.kubernetes.io/name": {}}}, "f:type": {}}
+  labels: {app.kubernetes.io/name: api, zeabur.com/service: api}
 type: Opaque
 ---
 apiVersion: v1
@@ -90,12 +78,6 @@ metadata:
   labels: {app.kubernetes.io/name: api, reconcile.external-secrets.io/managed: "true"}
   ownerReferences:
     - {apiVersion: external-secrets.io/v1, kind: ExternalSecret, name: api-vault, uid: es-api-vault, controller: true}
-  managedFields:
-    - manager: external-secrets
-      operation: Update
-      apiVersion: v1
-      fieldsType: FieldsV1
-      fieldsV1: {"f:metadata": {"f:labels": {".": {}, "f:app.kubernetes.io/name": {}, "f:reconcile.external-secrets.io/managed": {}}}, "f:type": {}}
 type: Opaque
 ---
 apiVersion: v1
@@ -106,12 +88,6 @@ metadata:
   uid: cm-api-config
   resourceVersion: "15"
   labels: {app.kubernetes.io/name: api}
-  managedFields:
-    - manager: kubectl-client-side-apply
-      operation: Update
-      apiVersion: v1
-      fieldsType: FieldsV1
-      fieldsV1: {"f:data": {".": {}, "f:LOG_LEVEL": {}}, "f:metadata": {"f:labels": {".": {}, "f:app.kubernetes.io/name": {}}}}
 data: {LOG_LEVEL: info}
 ---
 apiVersion: v1
@@ -122,12 +98,6 @@ metadata:
   uid: cm-api-chart
   resourceVersion: "16"
   labels: {app.kubernetes.io/name: api, app.kubernetes.io/managed-by: Helm}
-  managedFields:
-    - manager: helm
-      operation: Update
-      apiVersion: v1
-      fieldsType: FieldsV1
-      fieldsV1: {"f:data": {".": {}, "f:MODE": {}}, "f:metadata": {"f:labels": {".": {}, "f:app.kubernetes.io/managed-by": {}, "f:app.kubernetes.io/name": {}}}}
 data: {MODE: chart}
 ---
 apiVersion: v1
@@ -137,13 +107,7 @@ metadata:
   namespace: demo
   uid: pvc-api-data
   resourceVersion: "17"
-  labels: {app.kubernetes.io/name: api}
-  managedFields:
-    - manager: zeabur
-      operation: Update
-      apiVersion: v1
-      fieldsType: FieldsV1
-      fieldsV1: {"f:metadata": {"f:labels": {".": {}, "f:app.kubernetes.io/name": {}}}, "f:spec": {"f:accessModes": {}, "f:resources": {"f:requests": {".": {}, "f:storage": {}}}}}
+  labels: {app.kubernetes.io/name: api, zeabur.com/service: api}
 spec:
   accessModes: [ReadWriteOnce]
   resources: {requests: {storage: 1Gi}}

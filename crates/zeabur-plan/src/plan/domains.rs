@@ -170,6 +170,7 @@ impl<'a> Planner<'a> {
         };
         let new = NewRoute {
             name: &route_name(&reference.name, &hostname),
+            workload: &reference.name,
             service: &service,
             port: port.unwrap_or(80),
             parent,

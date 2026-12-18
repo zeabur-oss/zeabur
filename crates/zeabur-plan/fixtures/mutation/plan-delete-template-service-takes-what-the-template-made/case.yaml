@@ -1,4 +1,4 @@
-description: "Deleting a service a template installed with `owned` and no `with` takes, by default, the objects the template made that only it uses: its route and Service, which carry the template's label that, as their `managedFields` say, the template's install wrote, are deleted after its Deployment. Its claim is offered but never chosen by default, so it stays. A Secret the template's other Deployment reads stays, shared."
+description: "Deleting a service a template installed with `owned` and no `with` takes, by default, the objects the template made that only it uses: its route and Service, which carry the template's label, are deleted after its Deployment. Its claim is offered but never chosen by default, so it stays. A Secret the template's other Deployment reads stays, shared."
 operation: mutation.plan
 params:
   reclaimPolicies: {pv-webui: Delete}

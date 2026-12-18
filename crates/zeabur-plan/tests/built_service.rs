@@ -1537,7 +1537,7 @@ mod tests {
             json!({
                 "apiVersion": "builder.zeabur.com/v1alpha1", "kind": "Build",
                 "metadata": {"name": "site", "namespace": "shop",
-                    "labels": {"app.kubernetes.io/name": "site"},
+                    "labels": {"app.kubernetes.io/name": "site", "zeabur.com/service": "site"},
                     "annotations": {"builder.zeabur.com/upload-token-request": "up-1"}},
                 "spec": {"builderRef": "dockerfile",
                     "source": {"type": "archive", "archive": {}, "contextDir": "apps/web",
@@ -1566,7 +1566,7 @@ mod tests {
             json!({
                 "apiVersion": "builder.zeabur.com/v1alpha1", "kind": "Build",
                 "metadata": {"name": "site", "namespace": "shop",
-                    "labels": {"app.kubernetes.io/name": "site"}},
+                    "labels": {"app.kubernetes.io/name": "site", "zeabur.com/service": "site"}},
                 "spec": {"builderRef": "railpack", "source": source,
                     "output": {"image": "zot:5000/shop/site"},
                     "notify": [{"type": "keel",
