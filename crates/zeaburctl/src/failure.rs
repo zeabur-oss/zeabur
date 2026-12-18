@@ -61,6 +61,10 @@ impl Failure {
         Self::new(Kind::Failed, detail)
     }
 
+    pub(crate) fn invalid_command_line(detail: impl Into<String>) -> Self {
+        Self::new(Kind::InvalidCommandLine, detail)
+    }
+
     pub(crate) fn unreachable(detail: impl Into<String>) -> Self {
         Self::new(Kind::Unreachable, detail)
     }

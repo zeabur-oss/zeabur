@@ -11,15 +11,18 @@
 )]
 
 mod answer;
+mod api;
 mod catalog;
 mod components;
 mod doctor;
+mod explain;
 mod failure;
 mod forward;
 mod guide;
 mod in_process;
 mod output;
 mod pack;
+mod plan;
 mod telemetry;
 mod templates;
 mod ui;
@@ -79,6 +82,14 @@ enum Command {
     Components(components::ComponentsArgs),
     /// Print what deploying a Zeabur Catalog template into a project writes.
     Templates(templates::TemplatesArgs),
+    /// Read one route of Zeabur's API with your kubeconfig, as the web interface reads it.
+    Api(api::ApiArgs),
+    /// Plan changes, the same ones the web interface makes, and save the plan for review.
+    Plan(plan::PlanArgs),
+    /// Apply a plan that `zeaburctl plan` saved.
+    Apply(plan::ApplyArgs),
+    /// The routes `api` reads, the changes `plan` takes, and their shapes.
+    Explain(explain::ExplainArgs),
     /// Print the steps and rules for an agent: the topics, or one topic.
     Guide(guide::GuideArgs),
     /// Manage the ID that zeaburctl ui keeps for the experience program.
@@ -121,6 +132,10 @@ async fn run(command: Command, format: Format) -> Result<ExitCode, Failure> {
         Command::Up(up_args) => up::run(&up_args, format).await,
         Command::Components(components_args) => components::run(&components_args).await,
         Command::Templates(templates_args) => templates::run(&templates_args).await,
+        Command::Api(api_args) => api::run(&api_args).await,
+        Command::Plan(plan_args) => plan::plan(&plan_args, format).await,
+        Command::Apply(apply_args) => plan::apply(&apply_args, format).await,
+        Command::Explain(explain_args) => explain::run(&explain_args),
         Command::Guide(guide_args) => {
             guide::run(&guide_args);
             Ok(())
@@ -137,7 +152,12 @@ const fn topic_of(command: &Command) -> Option<Topic> {
         Command::Up(_) => Some(Topic::Upload),
         Command::Components(_) => Some(Topic::Components),
         Command::Templates(_) => Some(Topic::Deploy),
-        Command::Ui(_) | Command::Guide(_) | Command::Telemetry(_) => None,
+        Command::Plan(_) | Command::Apply(_) => Some(Topic::Change),
+        Command::Ui(_)
+        | Command::Guide(_)
+        | Command::Telemetry(_)
+        | Command::Api(_)
+        | Command::Explain(_) => None,
     }
 }
 

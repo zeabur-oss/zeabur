@@ -5,8 +5,8 @@
 use std::sync::Arc;
 
 use axum::Router;
-use axum::body::Body;
-use axum::http::{Method, Request};
+use axum::body::{Body, Bytes};
+use axum::http::{Method, Request, StatusCode};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use tower::ServiceExt as _;
@@ -120,6 +120,15 @@ impl InProcess {
         .await
     }
 
+    /// `GET` `path_and_query`: the answer's status and body, as the API sent them.
+    pub(crate) async fn get_raw(
+        &self,
+        path_and_query: &str,
+    ) -> Result<(StatusCode, Bytes), Box<Problem>> {
+        self.exchange(Method::GET, path_and_query, None, Body::empty())
+            .await
+    }
+
     async fn send<T: DeserializeOwned>(
         &self,
         method: Method,
@@ -127,6 +136,17 @@ impl InProcess {
         content: Option<(&str, usize)>,
         body: Body,
     ) -> Result<T, Box<Problem>> {
+        let (status, body) = self.exchange(method, path_and_query, content, body).await?;
+        answer::read(status, &body, "The API")
+    }
+
+    async fn exchange(
+        &self,
+        method: Method,
+        path_and_query: &str,
+        content: Option<(&str, usize)>,
+        body: Body,
+    ) -> Result<(StatusCode, Bytes), Box<Problem>> {
         let mut request = Request::builder().method(method).uri(path_and_query);
         if let Some((content_type, length)) = content {
             request = request
@@ -141,6 +161,6 @@ impl InProcess {
         let body = axum::body::to_bytes(response.into_body(), MAX_BODY)
             .await
             .map_err(|e| internal(&format!("Unable to read the answer: {e}")))?;
-        answer::read(status, &body, "The API")
+        Ok((status, body))
     }
 }
