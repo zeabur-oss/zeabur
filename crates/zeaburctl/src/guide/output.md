@@ -7,7 +7,7 @@ Results go to stdout. Messages and progress go to stderr, so you can save a resu
 | `doctor` | The report | Yes |
 | `templates export` | YAML for `kubectl apply --server-side` | Errors only |
 | `components export` | YAML, or shell commands for `--format helm` | Errors only |
-| `up` | Nothing; progress goes to stderr | Errors only |
+| `up` | Nothing in text; with `--output json`, the upload and its `BuildRun` | Yes |
 | `guide` | This guide, as Markdown | Errors only |
 
 `templates export` writes to stderr each component that the cluster lacks, with the
@@ -32,6 +32,22 @@ The JSON is one object, `{"checks": [{"name", "status", "findings", "fix"}]}`. `
 
 Critical wins over warning, and warning wins over error. `skipped` does not change the exit code:
 read `checks` to find skipped checks.
+
+## up
+
+```sh
+zeaburctl up ./site --project shop --service site --context prod --output json
+```
+
+The JSON is one object:
+
+```json
+{"project": "shop", "service": "site", "digest": "sha256:…", "buildRun": {"name": "site-x7k2p", "namespace": "shop"}}
+```
+
+`digest` names the uploaded folder. `buildRun` is the run that builds that digest, which can be
+an earlier run when the same folder was uploaded before. It is `null` when `up` cannot find such a run
+within 60 seconds. `up` does not wait for the build to finish.
 
 ## Errors
 
