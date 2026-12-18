@@ -46,6 +46,27 @@ zeaburctl templates export miniflux --project shop --set domain=rss.example.com 
 | `telemetry disable`, `telemetry enable` | Leaves or joins the experience program | Writes `telemetry: false` or `true` to `config.yaml` on this computer |
 | `telemetry reset` | Deletes the random ID that `zeaburctl ui` keeps for the experience program | Doesn't connect to the cluster or change anything |
 
+## Output and errors
+
+Every command writes its result to stdout and its progress to stderr. Add `--output json` to any command. `doctor` then prints its report as JSON. Every command prints an error as one JSON object, the last line on stderr:
+
+```json
+{"kind": "needs_input", "detail": "Name the service with --service.", "next": ["zeaburctl guide upload"]}
+```
+
+`kind` is `failed`, `invalid_command_line`, `unreachable`, `cannot_check` or `needs_input`. `cannot_check` means zeaburctl reached what it needs but can't run the check, such as a kubeconfig that can't be read or a read the cluster forbids. `next` lists commands to run next, and can be empty. Without `--output json`, an error is text on stderr that starts with `error:`.
+
+`doctor` has exit codes of its own, listed below. Every other command exits with:
+
+| Exit code | Meaning |
+|---|---|
+| `0` | Done |
+| `2` | The command failed, or the command arguments are incorrect |
+| `3` | The command can't connect to the cluster or Zeabur Catalog, or can't run the check |
+| `4` | A value or a decision is missing, such as `--service` or `--yes` |
+
+When stdin or stderr isn't a terminal, such as in a script, CI or a coding agent, the commands never prompt. A missing value exits with `4` and names the option that gives it.
+
 ## `ui`
 
 | Option | Default and purpose |
@@ -119,7 +140,7 @@ If you omit `--project`, the command uses the namespace of the kubeconfig contex
 
 If the service doesn't exist, the command asks for confirmation before creating it. Add `--yes` to skip this confirmation.
 
-In scripts or CI, the command doesn't prompt. You must name the service with `--service`, and the project with `--project` unless the context sets a namespace. If the service doesn't exist, the command creates it without requiring `--yes`.
+In scripts or CI, the command doesn't prompt. You must name the service with `--service`, and the project with `--project` unless the context sets a namespace. If the service doesn't exist, add `--yes` to create it; without it, the command exits with `4` and creates nothing.
 
 A new service has the same contents as one created with **Upload a folder** in the web interface, including a Build and Deployment. If you pass `--port`, the command also creates a Kubernetes Service and sets the `PORT` environment variable. Without a port, the service doesn't accept connections. The default build method is `railpack`; use `--method dockerfile` to use a Dockerfile instead.
 
@@ -148,7 +169,7 @@ These are the same change plans the web interface uses. Running the command conf
 | `--context <name>` | Defaults to the current context in kubeconfig |
 | `--method railpack\|dockerfile` | The build method for a new service. Defaults to `railpack` |
 | `--port <port>` | The port where a new service accepts connections. Configures both the Kubernetes Service and the `PORT` environment variable. If omitted, the service doesn't accept connections |
-| `--yes` | Skips confirmation before creating a new service in a terminal |
+| `--yes` | Creates a missing service without asking. Required for that in scripts and CI |
 
 ## `components export`
 

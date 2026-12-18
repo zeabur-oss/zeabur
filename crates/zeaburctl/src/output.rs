@@ -1,12 +1,21 @@
 //! The only place `zeaburctl` writes to the terminal; everything else logs through `tracing`.
 
+/// How a command prints its result and its error.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+pub(crate) enum Format {
+    /// Text for a person; an error is one line `error: <detail>` on stderr.
+    Text,
+    /// One JSON document on stdout; an error is one JSON object on stderr.
+    Json,
+}
+
 /// Writes an error message for the person at the terminal.
 #[expect(
     clippy::print_stderr,
     reason = "this module is the binary's terminal output"
 )]
 pub(crate) fn error(message: &str) {
-    eprintln!("zeaburctl: {message}");
+    eprintln!("error: {message}");
 }
 
 /// Writes a message for the person at the terminal.

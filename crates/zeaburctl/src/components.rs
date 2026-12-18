@@ -3,12 +3,11 @@
 //! ([`zeabur_catalog::install`]), and ends with the objects Zeabur adds to the component; no
 //! cluster is read.
 
-use std::process::ExitCode;
-
 use clap::{Subcommand, ValueEnum};
 use zeabur_catalog::api::Snapshot;
 use zeabur_catalog::install::{InstallError, InstallFormat, guide};
 
+use crate::failure::{Failure, Kind};
 use crate::output;
 
 /// What to do with the catalogue's components.
@@ -60,21 +59,21 @@ impl Format {
     }
 }
 
-pub(crate) async fn run(args: &ComponentsArgs) -> ExitCode {
+pub(crate) async fn run(args: &ComponentsArgs) -> Result<(), Failure> {
     let ComponentsCommand::Export(export) = &args.command;
-    let text = crate::catalog::read(false)
+    let (snapshot, _) = crate::catalog::read(false)
         .await
-        .and_then(|(snapshot, _)| text(export, &snapshot).map_err(|e| e.to_string()));
-    match text {
-        Ok(text) => {
-            output::report(&text);
-            ExitCode::SUCCESS
-        }
-        Err(error) => {
-            output::error(&error);
-            ExitCode::FAILURE
-        }
-    }
+        .map_err(Failure::unreachable)?;
+    let text = text(export, &snapshot).map_err(|error| {
+        let kind = if matches!(error, InstallError::UnknownComponent(_)) {
+            Kind::InvalidCommandLine
+        } else {
+            Kind::Failed
+        };
+        Failure::new(kind, error.to_string())
+    })?;
+    output::report(&text);
+    Ok(())
 }
 
 fn text(args: &ExportArgs, snapshot: &Snapshot) -> Result<String, InstallError> {

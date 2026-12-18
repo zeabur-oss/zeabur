@@ -14,7 +14,7 @@ through the Kubernetes API, with the same change plans as the web interface.
 
    ```sh
    zeaburctl up ./site --project shop --service site --context prod
-   zeaburctl up ./site --project shop --service site --context prod --port 3000 --method dockerfile
+   zeaburctl up ./site --project shop --service site --context prod --port 3000 --method dockerfile --yes
    ```
 
    Run the first form for a service that exists; it keeps the service's build settings. Run the
@@ -25,11 +25,11 @@ through the Kubernetes API, with the same change plans as the web interface.
 
 ## Without a terminal
 
-An agent runs `up` without a terminal, so `up` asks nothing:
+An agent runs `up` without a terminal, so `up` asks nothing. A missing value exits 4 and names
+the flag:
 
 - Give `--service`. Give `--project` too, unless the context sets a namespace.
-- A missing service is made without a question, and `--yes` is not needed. So ask the person
-  before you run `up`.
+- `up` makes a missing service only with `--yes`. Ask the person first, then add `--yes`.
 
 ## What it needs
 

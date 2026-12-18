@@ -1,8 +1,6 @@
 //! `zeaburctl guide`: the steps and rules for an agent, compiled into the binary so they match its
 //! version.
 
-use std::process::ExitCode;
-
 use clap::ValueEnum;
 
 use crate::output;
@@ -35,6 +33,19 @@ pub(crate) enum Topic {
 }
 
 impl Topic {
+    /// The topic as `zeaburctl guide <topic>` names it.
+    pub(crate) const fn name(self) -> &'static str {
+        match self {
+            Self::Install => "install",
+            Self::Deploy => "deploy",
+            Self::Upload => "upload",
+            Self::Components => "components",
+            Self::Change => "change",
+            Self::Check => "check",
+            Self::Output => "output",
+        }
+    }
+
     /// The topic's Markdown.
     pub(crate) const fn text(self) -> &'static str {
         match self {
@@ -52,12 +63,11 @@ impl Topic {
 /// The rules for every task, printed by `zeaburctl guide`.
 pub(crate) const RULES: &str = include_str!("guide/rules.md");
 
-pub(crate) fn run(args: &GuideArgs) -> ExitCode {
+pub(crate) fn run(args: &GuideArgs) {
     match args.topic {
         Some(topic) => output::report(topic.text()),
         None => output::report(&index()),
     }
-    ExitCode::SUCCESS
 }
 
 /// The version, the topics with one line each, and the rules.
@@ -167,6 +177,14 @@ mod tests {
         assert_eq!(error.kind(), ErrorKind::InvalidValue);
         assert_eq!(error.exit_code(), 2);
         assert!(error.to_string().contains("deploy"), "{error}");
+    }
+
+    #[test]
+    fn a_topics_name_is_its_command_line_value() {
+        for topic in Topic::value_variants() {
+            let value = topic.to_possible_value().expect("every topic has a name");
+            assert_eq!(topic.name(), value.get_name());
+        }
     }
 
     #[test]
