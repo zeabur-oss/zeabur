@@ -59,12 +59,13 @@ kubectl logs --selector builder.zeabur.com/buildrun=site-x7k2p --all-containers 
 
 ## Wait until the new build runs
 
-Each run pushes its own tag, and Keel moves the service's image to it. The image is
-`<.status.image>:<.status.tags[0]>` of the run:
+Each run pushes its own tag, and Keel moves the service's image to it. After the run succeeds,
+the image is `<.status.image>:<.status.tags[0]>` of the run, in the container named after the
+service:
 
 ```sh
 kubectl get buildrun site-x7k2p --namespace shop --context prod -o jsonpath='{.status.image}:{.status.tags[0]}'
-kubectl wait deployment/site --for=jsonpath='{.spec.template.spec.containers[0].image}'=registry.example.test/shop/site:main-1766050000-1a2b3c4 --namespace shop --context prod --timeout=5m
+kubectl wait deployment/site --for=jsonpath='{.spec.template.spec.containers[?(@.name=="site")].image}'=registry.example.test/shop/site:main-1766050000-1a2b3c4 --namespace shop --context prod --timeout=5m
 kubectl rollout status deployment/site --namespace shop --context prod --timeout=10m
 ```
 
