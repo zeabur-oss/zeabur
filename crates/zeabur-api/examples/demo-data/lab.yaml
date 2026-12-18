@@ -7,6 +7,7 @@ metadata:
     app.kubernetes.io/name: talker
     app.kubernetes.io/part-of: lab
   name: talker
+  uid: deployment-talker
   namespace: lab
 spec:
   replicas: 1
@@ -67,6 +68,7 @@ metadata:
     app.kubernetes.io/name: crasher
     app.kubernetes.io/part-of: lab
   name: crasher
+  uid: deployment-crasher
   namespace: lab
 spec:
   replicas: 1
@@ -111,6 +113,7 @@ metadata:
     app.kubernetes.io/name: editor
     app.kubernetes.io/part-of: lab
   name: editor
+  uid: deployment-editor
   namespace: lab
 spec:
   replicas: 1
@@ -167,6 +170,7 @@ metadata:
     app.kubernetes.io/name: hello
     app.kubernetes.io/part-of: lab
   name: hello
+  uid: deployment-hello
   namespace: lab
 spec:
   replicas: 1
@@ -222,6 +226,7 @@ metadata:
     app.kubernetes.io/name: storefront
     app.kubernetes.io/part-of: lab
   name: storefront
+  uid: deployment-storefront
   namespace: lab
 spec:
   replicas: 1
@@ -267,6 +272,19 @@ status:
   readyReplicas: 1
   replicas: 1
   updatedReplicas: 1
+---
+apiVersion: apps/v1
+kind: ReplicaSet
+metadata:
+  name: storefront-6d8f7c9b5
+  namespace: lab
+  uid: replicaset-storefront-6d8f7c9b5
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: Deployment
+      name: storefront
+      uid: deployment-storefront
+      controller: true
 ---
 apiVersion: apps/v1
 kind: StatefulSet
@@ -328,7 +346,12 @@ metadata:
     app: talker
   name: talker-7d9c6b5f4-k8m2p
   namespace: lab
-  ownerReferences: []
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: ReplicaSet
+      name: talker-7d9c6b5f4
+      uid: replicaset-talker-7d9c6b5f4
+      controller: true
 spec:
   containers:
     - image: example
@@ -353,7 +376,12 @@ metadata:
     app: crasher
   name: crasher-6949b848bd-mv6fd
   namespace: lab
-  ownerReferences: []
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: ReplicaSet
+      name: crasher-6949b848bd
+      uid: replicaset-crasher-6949b848bd
+      controller: true
 spec:
   containers:
     - image: example
@@ -385,6 +413,12 @@ metadata:
     app: editor
   name: editor-5c8d9f7b6-q2w3e
   namespace: lab
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: ReplicaSet
+      name: editor-5c8d9f7b6
+      uid: replicaset-editor-5c8d9f7b6
+      controller: true
 spec:
   containers:
     - image: ghcr.io/example/editor:0.9.0
@@ -406,7 +440,12 @@ metadata:
     app: hello
   name: hello-5f7b8c9d6-x4z7c
   namespace: lab
-  ownerReferences: []
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: ReplicaSet
+      name: hello-5f7b8c9d6
+      uid: replicaset-hello-5f7b8c9d6
+      controller: true
 spec:
   containers:
     - image: example
@@ -461,7 +500,12 @@ metadata:
     app: storefront
   name: storefront-6d8f7c9b5-r4t6y
   namespace: lab
-  ownerReferences: []
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: ReplicaSet
+      name: storefront-6d8f7c9b5
+      uid: replicaset-storefront-6d8f7c9b5
+      controller: true
 spec:
   containers:
     - image: example
@@ -871,13 +915,14 @@ metadata:
     deployment.kubernetes.io/revision: "1"
   creationTimestamp: now-38d
   name: crasher-6949b848bd
+  uid: replicaset-crasher-6949b848bd
   namespace: lab
   ownerReferences:
     - apiVersion: apps/v1
       controller: true
       kind: Deployment
       name: crasher
-      uid: 00000000-0000-0000-0000-000000000002
+      uid: deployment-crasher
 spec:
   selector:
     matchLabels:
@@ -898,13 +943,14 @@ metadata:
     deployment.kubernetes.io/revision: "1"
   creationTimestamp: now-61d
   name: editor-5c8d9f7b6
+  uid: replicaset-editor-5c8d9f7b6
   namespace: lab
   ownerReferences:
     - apiVersion: apps/v1
       controller: true
       kind: Deployment
       name: editor
-      uid: 00000000-0000-0000-0000-000000000002
+      uid: deployment-editor
 spec:
   selector:
     matchLabels:
@@ -925,13 +971,14 @@ metadata:
     deployment.kubernetes.io/revision: "1"
   creationTimestamp: now-57d
   name: talker-7d9c6b5f4
+  uid: replicaset-talker-7d9c6b5f4
   namespace: lab
   ownerReferences:
     - apiVersion: apps/v1
       controller: true
       kind: Deployment
       name: talker
-      uid: 00000000-0000-0000-0000-000000000002
+      uid: deployment-talker
 spec:
   selector:
     matchLabels:
@@ -952,13 +999,14 @@ metadata:
     deployment.kubernetes.io/revision: "1"
   creationTimestamp: now-66d
   name: hello-5f7b8c9d6
+  uid: replicaset-hello-5f7b8c9d6
   namespace: lab
   ownerReferences:
     - apiVersion: apps/v1
       controller: true
       kind: Deployment
       name: hello
-      uid: 00000000-0000-0000-0000-000000000002
+      uid: deployment-hello
 spec:
   selector:
     matchLabels:

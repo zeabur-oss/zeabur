@@ -7,6 +7,7 @@ metadata:
     app.kubernetes.io/name: dashboard
     app.kubernetes.io/part-of: analytics
   name: dashboard
+  uid: deployment-dashboard
   namespace: analytics
 spec:
   replicas: 2
@@ -54,6 +55,19 @@ status:
   updatedReplicas: 2
 ---
 apiVersion: apps/v1
+kind: ReplicaSet
+metadata:
+  name: dashboard-7d4c9
+  namespace: analytics
+  uid: replicaset-dashboard-7d4c9
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: Deployment
+      name: dashboard
+      uid: deployment-dashboard
+      controller: true
+---
+apiVersion: apps/v1
 kind: Deployment
 metadata:
   creationTimestamp: now-21d
@@ -62,6 +76,7 @@ metadata:
     app.kubernetes.io/name: collector
     app.kubernetes.io/part-of: analytics
   name: collector
+  uid: deployment-collector
   namespace: analytics
 spec:
   replicas: 1
@@ -109,6 +124,19 @@ status:
   updatedReplicas: 1
 ---
 apiVersion: apps/v1
+kind: ReplicaSet
+metadata:
+  name: collector-7d4c9
+  namespace: analytics
+  uid: replicaset-collector-7d4c9
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: Deployment
+      name: collector
+      uid: deployment-collector
+      controller: true
+---
+apiVersion: apps/v1
 kind: Deployment
 metadata:
   creationTimestamp: now-64d
@@ -117,6 +145,7 @@ metadata:
     app.kubernetes.io/name: ingest
     app.kubernetes.io/part-of: analytics
   name: ingest
+  uid: deployment-ingest
   namespace: analytics
 spec:
   replicas: 1
@@ -164,6 +193,19 @@ status:
   updatedReplicas: 1
 ---
 apiVersion: apps/v1
+kind: ReplicaSet
+metadata:
+  name: ingest-7d4c9
+  namespace: analytics
+  uid: replicaset-ingest-7d4c9
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: Deployment
+      name: ingest
+      uid: deployment-ingest
+      controller: true
+---
+apiVersion: apps/v1
 kind: Deployment
 metadata:
   creationTimestamp: now-22d
@@ -172,6 +214,7 @@ metadata:
     app.kubernetes.io/name: enricher
     app.kubernetes.io/part-of: analytics
   name: enricher
+  uid: deployment-enricher
   namespace: analytics
 spec:
   replicas: 3
@@ -219,6 +262,19 @@ status:
   updatedReplicas: 3
 ---
 apiVersion: apps/v1
+kind: ReplicaSet
+metadata:
+  name: enricher-7d4c9
+  namespace: analytics
+  uid: replicaset-enricher-7d4c9
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: Deployment
+      name: enricher
+      uid: deployment-enricher
+      controller: true
+---
+apiVersion: apps/v1
 kind: Deployment
 metadata:
   creationTimestamp: now-28d
@@ -227,6 +283,7 @@ metadata:
     app.kubernetes.io/name: sessionizer
     app.kubernetes.io/part-of: analytics
   name: sessionizer
+  uid: deployment-sessionizer
   namespace: analytics
 spec:
   replicas: 1
@@ -274,6 +331,19 @@ status:
   updatedReplicas: 1
 ---
 apiVersion: apps/v1
+kind: ReplicaSet
+metadata:
+  name: sessionizer-7d4c9
+  namespace: analytics
+  uid: replicaset-sessionizer-7d4c9
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: Deployment
+      name: sessionizer
+      uid: deployment-sessionizer
+      controller: true
+---
+apiVersion: apps/v1
 kind: Deployment
 metadata:
   creationTimestamp: now-66d
@@ -282,6 +352,7 @@ metadata:
     app.kubernetes.io/name: geoip
     app.kubernetes.io/part-of: analytics
   name: geoip
+  uid: deployment-geoip
   namespace: analytics
 spec:
   replicas: 2
@@ -329,6 +400,19 @@ status:
   updatedReplicas: 2
 ---
 apiVersion: apps/v1
+kind: ReplicaSet
+metadata:
+  name: geoip-7d4c9
+  namespace: analytics
+  uid: replicaset-geoip-7d4c9
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: Deployment
+      name: geoip
+      uid: deployment-geoip
+      controller: true
+---
+apiVersion: apps/v1
 kind: Deployment
 metadata:
   creationTimestamp: now-28d
@@ -337,6 +421,7 @@ metadata:
     app.kubernetes.io/name: useragent
     app.kubernetes.io/part-of: analytics
   name: useragent
+  uid: deployment-useragent
   namespace: analytics
 spec:
   replicas: 1
@@ -384,6 +469,19 @@ status:
   updatedReplicas: 1
 ---
 apiVersion: apps/v1
+kind: ReplicaSet
+metadata:
+  name: useragent-7d4c9
+  namespace: analytics
+  uid: replicaset-useragent-7d4c9
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: Deployment
+      name: useragent
+      uid: deployment-useragent
+      controller: true
+---
+apiVersion: apps/v1
 kind: Deployment
 metadata:
   creationTimestamp: now-45d
@@ -392,6 +490,7 @@ metadata:
     app.kubernetes.io/name: dedupe
     app.kubernetes.io/part-of: analytics
   name: dedupe
+  uid: deployment-dedupe
   namespace: analytics
 spec:
   replicas: 1
@@ -439,6 +538,19 @@ status:
   updatedReplicas: 1
 ---
 apiVersion: apps/v1
+kind: ReplicaSet
+metadata:
+  name: dedupe-7d4c9
+  namespace: analytics
+  uid: replicaset-dedupe-7d4c9
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: Deployment
+      name: dedupe
+      uid: deployment-dedupe
+      controller: true
+---
+apiVersion: apps/v1
 kind: Deployment
 metadata:
   creationTimestamp: now-50d
@@ -447,6 +559,7 @@ metadata:
     app.kubernetes.io/name: sampler
     app.kubernetes.io/part-of: analytics
   name: sampler
+  uid: deployment-sampler
   namespace: analytics
 spec:
   replicas: 3
@@ -494,6 +607,19 @@ status:
   updatedReplicas: 3
 ---
 apiVersion: apps/v1
+kind: ReplicaSet
+metadata:
+  name: sampler-7d4c9
+  namespace: analytics
+  uid: replicaset-sampler-7d4c9
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: Deployment
+      name: sampler
+      uid: deployment-sampler
+      controller: true
+---
+apiVersion: apps/v1
 kind: Deployment
 metadata:
   creationTimestamp: now-53d
@@ -502,6 +628,7 @@ metadata:
     app.kubernetes.io/name: aggregator
     app.kubernetes.io/part-of: analytics
   name: aggregator
+  uid: deployment-aggregator
   namespace: analytics
 spec:
   replicas: 1
@@ -549,6 +676,19 @@ status:
   updatedReplicas: 1
 ---
 apiVersion: apps/v1
+kind: ReplicaSet
+metadata:
+  name: aggregator-7d4c9
+  namespace: analytics
+  uid: replicaset-aggregator-7d4c9
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: Deployment
+      name: aggregator
+      uid: deployment-aggregator
+      controller: true
+---
+apiVersion: apps/v1
 kind: Deployment
 metadata:
   creationTimestamp: now-24d
@@ -557,6 +697,7 @@ metadata:
     app.kubernetes.io/name: rollup-hourly
     app.kubernetes.io/part-of: analytics
   name: rollup-hourly
+  uid: deployment-rollup-hourly
   namespace: analytics
 spec:
   replicas: 2
@@ -604,6 +745,19 @@ status:
   updatedReplicas: 2
 ---
 apiVersion: apps/v1
+kind: ReplicaSet
+metadata:
+  name: rollup-hourly-7d4c9
+  namespace: analytics
+  uid: replicaset-rollup-hourly-7d4c9
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: Deployment
+      name: rollup-hourly
+      uid: deployment-rollup-hourly
+      controller: true
+---
+apiVersion: apps/v1
 kind: Deployment
 metadata:
   creationTimestamp: now-60d
@@ -612,6 +766,7 @@ metadata:
     app.kubernetes.io/name: rollup-daily
     app.kubernetes.io/part-of: analytics
   name: rollup-daily
+  uid: deployment-rollup-daily
   namespace: analytics
 spec:
   replicas: 1
@@ -659,6 +814,19 @@ status:
   updatedReplicas: 1
 ---
 apiVersion: apps/v1
+kind: ReplicaSet
+metadata:
+  name: rollup-daily-7d4c9
+  namespace: analytics
+  uid: replicaset-rollup-daily-7d4c9
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: Deployment
+      name: rollup-daily
+      uid: deployment-rollup-daily
+      controller: true
+---
+apiVersion: apps/v1
 kind: Deployment
 metadata:
   creationTimestamp: now-63d
@@ -667,6 +835,7 @@ metadata:
     app.kubernetes.io/name: exporter
     app.kubernetes.io/part-of: analytics
   name: exporter
+  uid: deployment-exporter
   namespace: analytics
 spec:
   replicas: 1
@@ -714,6 +883,19 @@ status:
   updatedReplicas: 1
 ---
 apiVersion: apps/v1
+kind: ReplicaSet
+metadata:
+  name: exporter-7d4c9
+  namespace: analytics
+  uid: replicaset-exporter-7d4c9
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: Deployment
+      name: exporter
+      uid: deployment-exporter
+      controller: true
+---
+apiVersion: apps/v1
 kind: Deployment
 metadata:
   creationTimestamp: now-65d
@@ -722,6 +904,7 @@ metadata:
     app.kubernetes.io/name: alerts
     app.kubernetes.io/part-of: analytics
   name: alerts
+  uid: deployment-alerts
   namespace: analytics
 spec:
   replicas: 3
@@ -769,6 +952,19 @@ status:
   updatedReplicas: 3
 ---
 apiVersion: apps/v1
+kind: ReplicaSet
+metadata:
+  name: alerts-7d4c9
+  namespace: analytics
+  uid: replicaset-alerts-7d4c9
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: Deployment
+      name: alerts
+      uid: deployment-alerts
+      controller: true
+---
+apiVersion: apps/v1
 kind: Deployment
 metadata:
   creationTimestamp: now-38d
@@ -777,6 +973,7 @@ metadata:
     app.kubernetes.io/name: notifier
     app.kubernetes.io/part-of: analytics
   name: notifier
+  uid: deployment-notifier
   namespace: analytics
 spec:
   replicas: 1
@@ -824,6 +1021,19 @@ status:
   updatedReplicas: 1
 ---
 apiVersion: apps/v1
+kind: ReplicaSet
+metadata:
+  name: notifier-7d4c9
+  namespace: analytics
+  uid: replicaset-notifier-7d4c9
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: Deployment
+      name: notifier
+      uid: deployment-notifier
+      controller: true
+---
+apiVersion: apps/v1
 kind: Deployment
 metadata:
   creationTimestamp: now-73d
@@ -832,6 +1042,7 @@ metadata:
     app.kubernetes.io/name: scheduler
     app.kubernetes.io/part-of: analytics
   name: scheduler
+  uid: deployment-scheduler
   namespace: analytics
 spec:
   replicas: 2
@@ -879,6 +1090,19 @@ status:
   updatedReplicas: 2
 ---
 apiVersion: apps/v1
+kind: ReplicaSet
+metadata:
+  name: scheduler-7d4c9
+  namespace: analytics
+  uid: replicaset-scheduler-7d4c9
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: Deployment
+      name: scheduler
+      uid: deployment-scheduler
+      controller: true
+---
+apiVersion: apps/v1
 kind: Deployment
 metadata:
   creationTimestamp: now-40d
@@ -887,6 +1111,7 @@ metadata:
     app.kubernetes.io/name: query
     app.kubernetes.io/part-of: analytics
   name: query
+  uid: deployment-query
   namespace: analytics
 spec:
   replicas: 1
@@ -934,6 +1159,19 @@ status:
   updatedReplicas: 1
 ---
 apiVersion: apps/v1
+kind: ReplicaSet
+metadata:
+  name: query-7d4c9
+  namespace: analytics
+  uid: replicaset-query-7d4c9
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: Deployment
+      name: query
+      uid: deployment-query
+      controller: true
+---
+apiVersion: apps/v1
 kind: Deployment
 metadata:
   creationTimestamp: now-45d
@@ -942,6 +1180,7 @@ metadata:
     app.kubernetes.io/name: query-cache
     app.kubernetes.io/part-of: analytics
   name: query-cache
+  uid: deployment-query-cache
   namespace: analytics
 spec:
   replicas: 1
@@ -989,6 +1228,19 @@ status:
   updatedReplicas: 1
 ---
 apiVersion: apps/v1
+kind: ReplicaSet
+metadata:
+  name: query-cache-7d4c9
+  namespace: analytics
+  uid: replicaset-query-cache-7d4c9
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: Deployment
+      name: query-cache
+      uid: deployment-query-cache
+      controller: true
+---
+apiVersion: apps/v1
 kind: Deployment
 metadata:
   creationTimestamp: now-62d
@@ -997,6 +1249,7 @@ metadata:
     app.kubernetes.io/name: funnel
     app.kubernetes.io/part-of: analytics
   name: funnel
+  uid: deployment-funnel
   namespace: analytics
 spec:
   replicas: 3
@@ -1044,6 +1297,19 @@ status:
   updatedReplicas: 3
 ---
 apiVersion: apps/v1
+kind: ReplicaSet
+metadata:
+  name: funnel-7d4c9
+  namespace: analytics
+  uid: replicaset-funnel-7d4c9
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: Deployment
+      name: funnel
+      uid: deployment-funnel
+      controller: true
+---
+apiVersion: apps/v1
 kind: Deployment
 metadata:
   creationTimestamp: now-38d
@@ -1052,6 +1318,7 @@ metadata:
     app.kubernetes.io/name: retention
     app.kubernetes.io/part-of: analytics
   name: retention
+  uid: deployment-retention
   namespace: analytics
 spec:
   replicas: 1
@@ -1099,6 +1366,19 @@ status:
   updatedReplicas: 1
 ---
 apiVersion: apps/v1
+kind: ReplicaSet
+metadata:
+  name: retention-7d4c9
+  namespace: analytics
+  uid: replicaset-retention-7d4c9
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: Deployment
+      name: retention
+      uid: deployment-retention
+      controller: true
+---
+apiVersion: apps/v1
 kind: Deployment
 metadata:
   creationTimestamp: now-64d
@@ -1107,6 +1387,7 @@ metadata:
     app.kubernetes.io/name: cohorts
     app.kubernetes.io/part-of: analytics
   name: cohorts
+  uid: deployment-cohorts
   namespace: analytics
 spec:
   replicas: 2
@@ -1154,6 +1435,19 @@ status:
   updatedReplicas: 2
 ---
 apiVersion: apps/v1
+kind: ReplicaSet
+metadata:
+  name: cohorts-7d4c9
+  namespace: analytics
+  uid: replicaset-cohorts-7d4c9
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: Deployment
+      name: cohorts
+      uid: deployment-cohorts
+      controller: true
+---
+apiVersion: apps/v1
 kind: Deployment
 metadata:
   creationTimestamp: now-18d
@@ -1162,6 +1456,7 @@ metadata:
     app.kubernetes.io/name: paths
     app.kubernetes.io/part-of: analytics
   name: paths
+  uid: deployment-paths
   namespace: analytics
 spec:
   replicas: 1
@@ -1209,6 +1504,19 @@ status:
   updatedReplicas: 1
 ---
 apiVersion: apps/v1
+kind: ReplicaSet
+metadata:
+  name: paths-7d4c9
+  namespace: analytics
+  uid: replicaset-paths-7d4c9
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: Deployment
+      name: paths
+      uid: deployment-paths
+      controller: true
+---
+apiVersion: apps/v1
 kind: Deployment
 metadata:
   creationTimestamp: now-25d
@@ -1217,6 +1525,7 @@ metadata:
     app.kubernetes.io/name: heatmaps
     app.kubernetes.io/part-of: analytics
   name: heatmaps
+  uid: deployment-heatmaps
   namespace: analytics
 spec:
   replicas: 1
@@ -1264,6 +1573,19 @@ status:
   updatedReplicas: 1
 ---
 apiVersion: apps/v1
+kind: ReplicaSet
+metadata:
+  name: heatmaps-7d4c9
+  namespace: analytics
+  uid: replicaset-heatmaps-7d4c9
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: Deployment
+      name: heatmaps
+      uid: deployment-heatmaps
+      controller: true
+---
+apiVersion: apps/v1
 kind: Deployment
 metadata:
   creationTimestamp: now-67d
@@ -1272,6 +1594,7 @@ metadata:
     app.kubernetes.io/name: replay
     app.kubernetes.io/part-of: analytics
   name: replay
+  uid: deployment-replay
   namespace: analytics
 spec:
   replicas: 3
@@ -1319,6 +1642,19 @@ status:
   updatedReplicas: 3
 ---
 apiVersion: apps/v1
+kind: ReplicaSet
+metadata:
+  name: replay-7d4c9
+  namespace: analytics
+  uid: replicaset-replay-7d4c9
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: Deployment
+      name: replay
+      uid: deployment-replay
+      controller: true
+---
+apiVersion: apps/v1
 kind: Deployment
 metadata:
   creationTimestamp: now-34d
@@ -1327,6 +1663,7 @@ metadata:
     app.kubernetes.io/name: uploader
     app.kubernetes.io/part-of: analytics
   name: uploader
+  uid: deployment-uploader
   namespace: analytics
 spec:
   replicas: 1
@@ -1374,6 +1711,19 @@ status:
   updatedReplicas: 1
 ---
 apiVersion: apps/v1
+kind: ReplicaSet
+metadata:
+  name: uploader-7d4c9
+  namespace: analytics
+  uid: replicaset-uploader-7d4c9
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: Deployment
+      name: uploader
+      uid: deployment-uploader
+      controller: true
+---
+apiVersion: apps/v1
 kind: Deployment
 metadata:
   creationTimestamp: now-22d
@@ -1382,6 +1732,7 @@ metadata:
     app.kubernetes.io/name: compactor
     app.kubernetes.io/part-of: analytics
   name: compactor
+  uid: deployment-compactor
   namespace: analytics
 spec:
   replicas: 2
@@ -1429,6 +1780,19 @@ status:
   updatedReplicas: 2
 ---
 apiVersion: apps/v1
+kind: ReplicaSet
+metadata:
+  name: compactor-7d4c9
+  namespace: analytics
+  uid: replicaset-compactor-7d4c9
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: Deployment
+      name: compactor
+      uid: deployment-compactor
+      controller: true
+---
+apiVersion: apps/v1
 kind: Deployment
 metadata:
   creationTimestamp: now-26d
@@ -1437,6 +1801,7 @@ metadata:
     app.kubernetes.io/name: archiver
     app.kubernetes.io/part-of: analytics
   name: archiver
+  uid: deployment-archiver
   namespace: analytics
 spec:
   replicas: 1
@@ -1484,6 +1849,19 @@ status:
   updatedReplicas: 1
 ---
 apiVersion: apps/v1
+kind: ReplicaSet
+metadata:
+  name: archiver-7d4c9
+  namespace: analytics
+  uid: replicaset-archiver-7d4c9
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: Deployment
+      name: archiver
+      uid: deployment-archiver
+      controller: true
+---
+apiVersion: apps/v1
 kind: Deployment
 metadata:
   creationTimestamp: now-53d
@@ -1492,6 +1870,7 @@ metadata:
     app.kubernetes.io/name: janitor
     app.kubernetes.io/part-of: analytics
   name: janitor
+  uid: deployment-janitor
   namespace: analytics
 spec:
   replicas: 1
@@ -1539,6 +1918,19 @@ status:
   updatedReplicas: 1
 ---
 apiVersion: apps/v1
+kind: ReplicaSet
+metadata:
+  name: janitor-7d4c9
+  namespace: analytics
+  uid: replicaset-janitor-7d4c9
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: Deployment
+      name: janitor
+      uid: deployment-janitor
+      controller: true
+---
+apiVersion: apps/v1
 kind: Deployment
 metadata:
   creationTimestamp: now-53d
@@ -1547,6 +1939,7 @@ metadata:
     app.kubernetes.io/name: metrics
     app.kubernetes.io/part-of: analytics
   name: metrics
+  uid: deployment-metrics
   namespace: analytics
 spec:
   replicas: 3
@@ -1594,6 +1987,19 @@ status:
   updatedReplicas: 3
 ---
 apiVersion: apps/v1
+kind: ReplicaSet
+metadata:
+  name: metrics-7d4c9
+  namespace: analytics
+  uid: replicaset-metrics-7d4c9
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: Deployment
+      name: metrics
+      uid: deployment-metrics
+      controller: true
+---
+apiVersion: apps/v1
 kind: Deployment
 metadata:
   creationTimestamp: now-55d
@@ -1602,6 +2008,7 @@ metadata:
     app.kubernetes.io/name: tracer
     app.kubernetes.io/part-of: analytics
   name: tracer
+  uid: deployment-tracer
   namespace: analytics
 spec:
   replicas: 1
@@ -1649,6 +2056,19 @@ status:
   updatedReplicas: 1
 ---
 apiVersion: apps/v1
+kind: ReplicaSet
+metadata:
+  name: tracer-7d4c9
+  namespace: analytics
+  uid: replicaset-tracer-7d4c9
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: Deployment
+      name: tracer
+      uid: deployment-tracer
+      controller: true
+---
+apiVersion: apps/v1
 kind: Deployment
 metadata:
   creationTimestamp: now-41d
@@ -1657,6 +2077,7 @@ metadata:
     app.kubernetes.io/name: profiler
     app.kubernetes.io/part-of: analytics
   name: profiler
+  uid: deployment-profiler
   namespace: analytics
 spec:
   replicas: 2
@@ -1704,6 +2125,19 @@ status:
   updatedReplicas: 2
 ---
 apiVersion: apps/v1
+kind: ReplicaSet
+metadata:
+  name: profiler-7d4c9
+  namespace: analytics
+  uid: replicaset-profiler-7d4c9
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: Deployment
+      name: profiler
+      uid: deployment-profiler
+      controller: true
+---
+apiVersion: apps/v1
 kind: Deployment
 metadata:
   creationTimestamp: now-24d
@@ -1712,6 +2146,7 @@ metadata:
     app.kubernetes.io/name: segmenter
     app.kubernetes.io/part-of: analytics
   name: segmenter
+  uid: deployment-segmenter
   namespace: analytics
 spec:
   replicas: 1
@@ -1759,6 +2194,19 @@ status:
   updatedReplicas: 1
 ---
 apiVersion: apps/v1
+kind: ReplicaSet
+metadata:
+  name: segmenter-7d4c9
+  namespace: analytics
+  uid: replicaset-segmenter-7d4c9
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: Deployment
+      name: segmenter
+      uid: deployment-segmenter
+      controller: true
+---
+apiVersion: apps/v1
 kind: Deployment
 metadata:
   creationTimestamp: now-19d
@@ -1767,6 +2215,7 @@ metadata:
     app.kubernetes.io/name: attribution
     app.kubernetes.io/part-of: analytics
   name: attribution
+  uid: deployment-attribution
   namespace: analytics
 spec:
   replicas: 1
@@ -1814,6 +2263,19 @@ status:
   updatedReplicas: 1
 ---
 apiVersion: apps/v1
+kind: ReplicaSet
+metadata:
+  name: attribution-7d4c9
+  namespace: analytics
+  uid: replicaset-attribution-7d4c9
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: Deployment
+      name: attribution
+      uid: deployment-attribution
+      controller: true
+---
+apiVersion: apps/v1
 kind: Deployment
 metadata:
   creationTimestamp: now-18d
@@ -1822,6 +2284,7 @@ metadata:
     app.kubernetes.io/name: experiments
     app.kubernetes.io/part-of: analytics
   name: experiments
+  uid: deployment-experiments
   namespace: analytics
 spec:
   replicas: 3
@@ -1869,6 +2332,19 @@ status:
   updatedReplicas: 3
 ---
 apiVersion: apps/v1
+kind: ReplicaSet
+metadata:
+  name: experiments-7d4c9
+  namespace: analytics
+  uid: replicaset-experiments-7d4c9
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: Deployment
+      name: experiments
+      uid: deployment-experiments
+      controller: true
+---
+apiVersion: apps/v1
 kind: Deployment
 metadata:
   creationTimestamp: now-59d
@@ -1877,6 +2353,7 @@ metadata:
     app.kubernetes.io/name: flags
     app.kubernetes.io/part-of: analytics
   name: flags
+  uid: deployment-flags
   namespace: analytics
 spec:
   replicas: 1
@@ -1924,6 +2401,19 @@ status:
   updatedReplicas: 1
 ---
 apiVersion: apps/v1
+kind: ReplicaSet
+metadata:
+  name: flags-7d4c9
+  namespace: analytics
+  uid: replicaset-flags-7d4c9
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: Deployment
+      name: flags
+      uid: deployment-flags
+      controller: true
+---
+apiVersion: apps/v1
 kind: Deployment
 metadata:
   creationTimestamp: now-41d
@@ -1932,6 +2422,7 @@ metadata:
     app.kubernetes.io/name: billing-sync
     app.kubernetes.io/part-of: analytics
   name: billing-sync
+  uid: deployment-billing-sync
   namespace: analytics
 spec:
   replicas: 2
@@ -1979,6 +2470,19 @@ status:
   updatedReplicas: 2
 ---
 apiVersion: apps/v1
+kind: ReplicaSet
+metadata:
+  name: billing-sync-7d4c9
+  namespace: analytics
+  uid: replicaset-billing-sync-7d4c9
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: Deployment
+      name: billing-sync
+      uid: deployment-billing-sync
+      controller: true
+---
+apiVersion: apps/v1
 kind: Deployment
 metadata:
   creationTimestamp: now-43d
@@ -1987,6 +2491,7 @@ metadata:
     app.kubernetes.io/name: warehouse-sync
     app.kubernetes.io/part-of: analytics
   name: warehouse-sync
+  uid: deployment-warehouse-sync
   namespace: analytics
 spec:
   replicas: 1
@@ -2034,6 +2539,19 @@ status:
   updatedReplicas: 1
 ---
 apiVersion: apps/v1
+kind: ReplicaSet
+metadata:
+  name: warehouse-sync-7d4c9
+  namespace: analytics
+  uid: replicaset-warehouse-sync-7d4c9
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: Deployment
+      name: warehouse-sync
+      uid: deployment-warehouse-sync
+      controller: true
+---
+apiVersion: apps/v1
 kind: Deployment
 metadata:
   creationTimestamp: now-58d
@@ -2042,6 +2560,7 @@ metadata:
     app.kubernetes.io/name: backfill
     app.kubernetes.io/part-of: analytics
   name: backfill
+  uid: deployment-backfill
   namespace: analytics
 spec:
   replicas: 1
@@ -2089,6 +2608,19 @@ status:
   updatedReplicas: 1
 ---
 apiVersion: apps/v1
+kind: ReplicaSet
+metadata:
+  name: backfill-7d4c9
+  namespace: analytics
+  uid: replicaset-backfill-7d4c9
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: Deployment
+      name: backfill
+      uid: deployment-backfill
+      controller: true
+---
+apiVersion: apps/v1
 kind: Deployment
 metadata:
   creationTimestamp: now-20d
@@ -2097,6 +2629,7 @@ metadata:
     app.kubernetes.io/name: reindexer
     app.kubernetes.io/part-of: analytics
   name: reindexer
+  uid: deployment-reindexer
   namespace: analytics
 spec:
   replicas: 3
@@ -2144,6 +2677,19 @@ status:
   updatedReplicas: 3
 ---
 apiVersion: apps/v1
+kind: ReplicaSet
+metadata:
+  name: reindexer-7d4c9
+  namespace: analytics
+  uid: replicaset-reindexer-7d4c9
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: Deployment
+      name: reindexer
+      uid: deployment-reindexer
+      controller: true
+---
+apiVersion: apps/v1
 kind: Deployment
 metadata:
   creationTimestamp: now-25d
@@ -2152,6 +2698,7 @@ metadata:
     app.kubernetes.io/name: snapshotter
     app.kubernetes.io/part-of: analytics
   name: snapshotter
+  uid: deployment-snapshotter
   namespace: analytics
 spec:
   replicas: 1
@@ -2199,6 +2746,19 @@ status:
   updatedReplicas: 1
 ---
 apiVersion: apps/v1
+kind: ReplicaSet
+metadata:
+  name: snapshotter-7d4c9
+  namespace: analytics
+  uid: replicaset-snapshotter-7d4c9
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: Deployment
+      name: snapshotter
+      uid: deployment-snapshotter
+      controller: true
+---
+apiVersion: apps/v1
 kind: Deployment
 metadata:
   creationTimestamp: now-69d
@@ -2207,6 +2767,7 @@ metadata:
     app.kubernetes.io/name: audit
     app.kubernetes.io/part-of: analytics
   name: audit
+  uid: deployment-audit
   namespace: analytics
 spec:
   replicas: 2
@@ -2254,6 +2815,19 @@ status:
   updatedReplicas: 2
 ---
 apiVersion: apps/v1
+kind: ReplicaSet
+metadata:
+  name: audit-7d4c9
+  namespace: analytics
+  uid: replicaset-audit-7d4c9
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: Deployment
+      name: audit
+      uid: deployment-audit
+      controller: true
+---
+apiVersion: apps/v1
 kind: Deployment
 metadata:
   creationTimestamp: now-40d
@@ -2262,6 +2836,7 @@ metadata:
     app.kubernetes.io/name: webhooks
     app.kubernetes.io/part-of: analytics
   name: webhooks
+  uid: deployment-webhooks
   namespace: analytics
 spec:
   replicas: 1
@@ -2309,6 +2884,19 @@ status:
   updatedReplicas: 1
 ---
 apiVersion: apps/v1
+kind: ReplicaSet
+metadata:
+  name: webhooks-7d4c9
+  namespace: analytics
+  uid: replicaset-webhooks-7d4c9
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: Deployment
+      name: webhooks
+      uid: deployment-webhooks
+      controller: true
+---
+apiVersion: apps/v1
 kind: StatefulSet
 metadata:
   creationTimestamp: now-60d
@@ -2316,6 +2904,7 @@ metadata:
     app.kubernetes.io/component: database
     app.kubernetes.io/name: clickhouse
   name: clickhouse
+  uid: statefulset-clickhouse
   namespace: analytics
 spec:
   replicas: 1
@@ -2366,6 +2955,7 @@ metadata:
     app.kubernetes.io/component: database
     app.kubernetes.io/name: redis
   name: redis
+  uid: statefulset-redis
   namespace: analytics
 spec:
   replicas: 1
@@ -2416,6 +3006,7 @@ metadata:
     app.kubernetes.io/component: database
     app.kubernetes.io/name: db
   name: db
+  uid: statefulset-db
   namespace: analytics
 spec:
   replicas: 1
@@ -2466,7 +3057,12 @@ metadata:
     app: dashboard
   name: dashboard-7d4c9-000x
   namespace: analytics
-  ownerReferences: []
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: ReplicaSet
+      name: dashboard-7d4c9
+      uid: replicaset-dashboard-7d4c9
+      controller: true
 spec:
   containers:
     - image: example
@@ -2491,7 +3087,12 @@ metadata:
     app: dashboard
   name: dashboard-7d4c9-001x
   namespace: analytics
-  ownerReferences: []
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: ReplicaSet
+      name: dashboard-7d4c9
+      uid: replicaset-dashboard-7d4c9
+      controller: true
 spec:
   containers:
     - image: example
@@ -2516,7 +3117,12 @@ metadata:
     app: collector
   name: collector-7d4c9-010x
   namespace: analytics
-  ownerReferences: []
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: ReplicaSet
+      name: collector-7d4c9
+      uid: replicaset-collector-7d4c9
+      controller: true
 spec:
   containers:
     - image: example
@@ -2541,7 +3147,12 @@ metadata:
     app: ingest
   name: ingest-7d4c9-020x
   namespace: analytics
-  ownerReferences: []
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: ReplicaSet
+      name: ingest-7d4c9
+      uid: replicaset-ingest-7d4c9
+      controller: true
 spec:
   containers:
     - image: example
@@ -2566,7 +3177,12 @@ metadata:
     app: enricher
   name: enricher-7d4c9-030x
   namespace: analytics
-  ownerReferences: []
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: ReplicaSet
+      name: enricher-7d4c9
+      uid: replicaset-enricher-7d4c9
+      controller: true
 spec:
   containers:
     - image: example
@@ -2591,7 +3207,12 @@ metadata:
     app: enricher
   name: enricher-7d4c9-031x
   namespace: analytics
-  ownerReferences: []
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: ReplicaSet
+      name: enricher-7d4c9
+      uid: replicaset-enricher-7d4c9
+      controller: true
 spec:
   containers:
     - image: example
@@ -2616,7 +3237,12 @@ metadata:
     app: enricher
   name: enricher-7d4c9-032x
   namespace: analytics
-  ownerReferences: []
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: ReplicaSet
+      name: enricher-7d4c9
+      uid: replicaset-enricher-7d4c9
+      controller: true
 spec:
   containers:
     - image: example
@@ -2641,7 +3267,12 @@ metadata:
     app: sessionizer
   name: sessionizer-7d4c9-040x
   namespace: analytics
-  ownerReferences: []
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: ReplicaSet
+      name: sessionizer-7d4c9
+      uid: replicaset-sessionizer-7d4c9
+      controller: true
 spec:
   containers:
     - image: example
@@ -2666,7 +3297,12 @@ metadata:
     app: geoip
   name: geoip-7d4c9-050x
   namespace: analytics
-  ownerReferences: []
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: ReplicaSet
+      name: geoip-7d4c9
+      uid: replicaset-geoip-7d4c9
+      controller: true
 spec:
   containers:
     - image: example
@@ -2691,7 +3327,12 @@ metadata:
     app: geoip
   name: geoip-7d4c9-051x
   namespace: analytics
-  ownerReferences: []
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: ReplicaSet
+      name: geoip-7d4c9
+      uid: replicaset-geoip-7d4c9
+      controller: true
 spec:
   containers:
     - image: example
@@ -2716,7 +3357,12 @@ metadata:
     app: useragent
   name: useragent-7d4c9-060x
   namespace: analytics
-  ownerReferences: []
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: ReplicaSet
+      name: useragent-7d4c9
+      uid: replicaset-useragent-7d4c9
+      controller: true
 spec:
   containers:
     - image: example
@@ -2741,7 +3387,12 @@ metadata:
     app: dedupe
   name: dedupe-7d4c9-070x
   namespace: analytics
-  ownerReferences: []
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: ReplicaSet
+      name: dedupe-7d4c9
+      uid: replicaset-dedupe-7d4c9
+      controller: true
 spec:
   containers:
     - image: example
@@ -2766,7 +3417,12 @@ metadata:
     app: sampler
   name: sampler-7d4c9-080x
   namespace: analytics
-  ownerReferences: []
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: ReplicaSet
+      name: sampler-7d4c9
+      uid: replicaset-sampler-7d4c9
+      controller: true
 spec:
   containers:
     - image: example
@@ -2791,7 +3447,12 @@ metadata:
     app: sampler
   name: sampler-7d4c9-081x
   namespace: analytics
-  ownerReferences: []
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: ReplicaSet
+      name: sampler-7d4c9
+      uid: replicaset-sampler-7d4c9
+      controller: true
 spec:
   containers:
     - image: example
@@ -2816,7 +3477,12 @@ metadata:
     app: sampler
   name: sampler-7d4c9-082x
   namespace: analytics
-  ownerReferences: []
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: ReplicaSet
+      name: sampler-7d4c9
+      uid: replicaset-sampler-7d4c9
+      controller: true
 spec:
   containers:
     - image: example
@@ -2841,7 +3507,12 @@ metadata:
     app: aggregator
   name: aggregator-7d4c9-090x
   namespace: analytics
-  ownerReferences: []
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: ReplicaSet
+      name: aggregator-7d4c9
+      uid: replicaset-aggregator-7d4c9
+      controller: true
 spec:
   containers:
     - image: example
@@ -2866,7 +3537,12 @@ metadata:
     app: rollup-hourly
   name: rollup-hourly-7d4c9-100x
   namespace: analytics
-  ownerReferences: []
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: ReplicaSet
+      name: rollup-hourly-7d4c9
+      uid: replicaset-rollup-hourly-7d4c9
+      controller: true
 spec:
   containers:
     - image: example
@@ -2891,7 +3567,12 @@ metadata:
     app: rollup-hourly
   name: rollup-hourly-7d4c9-101x
   namespace: analytics
-  ownerReferences: []
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: ReplicaSet
+      name: rollup-hourly-7d4c9
+      uid: replicaset-rollup-hourly-7d4c9
+      controller: true
 spec:
   containers:
     - image: example
@@ -2916,7 +3597,12 @@ metadata:
     app: rollup-daily
   name: rollup-daily-7d4c9-110x
   namespace: analytics
-  ownerReferences: []
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: ReplicaSet
+      name: rollup-daily-7d4c9
+      uid: replicaset-rollup-daily-7d4c9
+      controller: true
 spec:
   containers:
     - image: example
@@ -2941,7 +3627,12 @@ metadata:
     app: exporter
   name: exporter-7d4c9-120x
   namespace: analytics
-  ownerReferences: []
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: ReplicaSet
+      name: exporter-7d4c9
+      uid: replicaset-exporter-7d4c9
+      controller: true
 spec:
   containers:
     - image: example
@@ -2966,7 +3657,12 @@ metadata:
     app: alerts
   name: alerts-7d4c9-130x
   namespace: analytics
-  ownerReferences: []
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: ReplicaSet
+      name: alerts-7d4c9
+      uid: replicaset-alerts-7d4c9
+      controller: true
 spec:
   containers:
     - image: example
@@ -2991,7 +3687,12 @@ metadata:
     app: alerts
   name: alerts-7d4c9-131x
   namespace: analytics
-  ownerReferences: []
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: ReplicaSet
+      name: alerts-7d4c9
+      uid: replicaset-alerts-7d4c9
+      controller: true
 spec:
   containers:
     - image: example
@@ -3016,7 +3717,12 @@ metadata:
     app: alerts
   name: alerts-7d4c9-132x
   namespace: analytics
-  ownerReferences: []
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: ReplicaSet
+      name: alerts-7d4c9
+      uid: replicaset-alerts-7d4c9
+      controller: true
 spec:
   containers:
     - image: example
@@ -3041,7 +3747,12 @@ metadata:
     app: notifier
   name: notifier-7d4c9-140x
   namespace: analytics
-  ownerReferences: []
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: ReplicaSet
+      name: notifier-7d4c9
+      uid: replicaset-notifier-7d4c9
+      controller: true
 spec:
   containers:
     - image: example
@@ -3066,7 +3777,12 @@ metadata:
     app: scheduler
   name: scheduler-7d4c9-150x
   namespace: analytics
-  ownerReferences: []
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: ReplicaSet
+      name: scheduler-7d4c9
+      uid: replicaset-scheduler-7d4c9
+      controller: true
 spec:
   containers:
     - image: example
@@ -3091,7 +3807,12 @@ metadata:
     app: scheduler
   name: scheduler-7d4c9-151x
   namespace: analytics
-  ownerReferences: []
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: ReplicaSet
+      name: scheduler-7d4c9
+      uid: replicaset-scheduler-7d4c9
+      controller: true
 spec:
   containers:
     - image: example
@@ -3116,7 +3837,12 @@ metadata:
     app: query
   name: query-7d4c9-160x
   namespace: analytics
-  ownerReferences: []
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: ReplicaSet
+      name: query-7d4c9
+      uid: replicaset-query-7d4c9
+      controller: true
 spec:
   containers:
     - image: example
@@ -3141,7 +3867,12 @@ metadata:
     app: query-cache
   name: query-cache-7d4c9-170x
   namespace: analytics
-  ownerReferences: []
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: ReplicaSet
+      name: query-cache-7d4c9
+      uid: replicaset-query-cache-7d4c9
+      controller: true
 spec:
   containers:
     - image: example
@@ -3166,7 +3897,12 @@ metadata:
     app: funnel
   name: funnel-7d4c9-180x
   namespace: analytics
-  ownerReferences: []
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: ReplicaSet
+      name: funnel-7d4c9
+      uid: replicaset-funnel-7d4c9
+      controller: true
 spec:
   containers:
     - image: example
@@ -3191,7 +3927,12 @@ metadata:
     app: funnel
   name: funnel-7d4c9-181x
   namespace: analytics
-  ownerReferences: []
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: ReplicaSet
+      name: funnel-7d4c9
+      uid: replicaset-funnel-7d4c9
+      controller: true
 spec:
   containers:
     - image: example
@@ -3216,7 +3957,12 @@ metadata:
     app: funnel
   name: funnel-7d4c9-182x
   namespace: analytics
-  ownerReferences: []
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: ReplicaSet
+      name: funnel-7d4c9
+      uid: replicaset-funnel-7d4c9
+      controller: true
 spec:
   containers:
     - image: example
@@ -3241,7 +3987,12 @@ metadata:
     app: retention
   name: retention-7d4c9-190x
   namespace: analytics
-  ownerReferences: []
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: ReplicaSet
+      name: retention-7d4c9
+      uid: replicaset-retention-7d4c9
+      controller: true
 spec:
   containers:
     - image: example
@@ -3266,7 +4017,12 @@ metadata:
     app: cohorts
   name: cohorts-7d4c9-200x
   namespace: analytics
-  ownerReferences: []
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: ReplicaSet
+      name: cohorts-7d4c9
+      uid: replicaset-cohorts-7d4c9
+      controller: true
 spec:
   containers:
     - image: example
@@ -3291,7 +4047,12 @@ metadata:
     app: cohorts
   name: cohorts-7d4c9-201x
   namespace: analytics
-  ownerReferences: []
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: ReplicaSet
+      name: cohorts-7d4c9
+      uid: replicaset-cohorts-7d4c9
+      controller: true
 spec:
   containers:
     - image: example
@@ -3316,7 +4077,12 @@ metadata:
     app: paths
   name: paths-7d4c9-210x
   namespace: analytics
-  ownerReferences: []
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: ReplicaSet
+      name: paths-7d4c9
+      uid: replicaset-paths-7d4c9
+      controller: true
 spec:
   containers:
     - image: example
@@ -3341,7 +4107,12 @@ metadata:
     app: heatmaps
   name: heatmaps-7d4c9-220x
   namespace: analytics
-  ownerReferences: []
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: ReplicaSet
+      name: heatmaps-7d4c9
+      uid: replicaset-heatmaps-7d4c9
+      controller: true
 spec:
   containers:
     - image: example
@@ -3366,7 +4137,12 @@ metadata:
     app: replay
   name: replay-7d4c9-230x
   namespace: analytics
-  ownerReferences: []
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: ReplicaSet
+      name: replay-7d4c9
+      uid: replicaset-replay-7d4c9
+      controller: true
 spec:
   containers:
     - image: example
@@ -3391,7 +4167,12 @@ metadata:
     app: replay
   name: replay-7d4c9-231x
   namespace: analytics
-  ownerReferences: []
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: ReplicaSet
+      name: replay-7d4c9
+      uid: replicaset-replay-7d4c9
+      controller: true
 spec:
   containers:
     - image: example
@@ -3416,7 +4197,12 @@ metadata:
     app: replay
   name: replay-7d4c9-232x
   namespace: analytics
-  ownerReferences: []
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: ReplicaSet
+      name: replay-7d4c9
+      uid: replicaset-replay-7d4c9
+      controller: true
 spec:
   containers:
     - image: example
@@ -3441,7 +4227,12 @@ metadata:
     app: uploader
   name: uploader-7d4c9-240x
   namespace: analytics
-  ownerReferences: []
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: ReplicaSet
+      name: uploader-7d4c9
+      uid: replicaset-uploader-7d4c9
+      controller: true
 spec:
   containers:
     - image: example
@@ -3466,7 +4257,12 @@ metadata:
     app: compactor
   name: compactor-7d4c9-250x
   namespace: analytics
-  ownerReferences: []
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: ReplicaSet
+      name: compactor-7d4c9
+      uid: replicaset-compactor-7d4c9
+      controller: true
 spec:
   containers:
     - image: example
@@ -3491,7 +4287,12 @@ metadata:
     app: compactor
   name: compactor-7d4c9-251x
   namespace: analytics
-  ownerReferences: []
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: ReplicaSet
+      name: compactor-7d4c9
+      uid: replicaset-compactor-7d4c9
+      controller: true
 spec:
   containers:
     - image: example
@@ -3516,7 +4317,12 @@ metadata:
     app: archiver
   name: archiver-7d4c9-260x
   namespace: analytics
-  ownerReferences: []
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: ReplicaSet
+      name: archiver-7d4c9
+      uid: replicaset-archiver-7d4c9
+      controller: true
 spec:
   containers:
     - image: example
@@ -3541,7 +4347,12 @@ metadata:
     app: janitor
   name: janitor-7d4c9-270x
   namespace: analytics
-  ownerReferences: []
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: ReplicaSet
+      name: janitor-7d4c9
+      uid: replicaset-janitor-7d4c9
+      controller: true
 spec:
   containers:
     - image: example
@@ -3566,7 +4377,12 @@ metadata:
     app: metrics
   name: metrics-7d4c9-280x
   namespace: analytics
-  ownerReferences: []
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: ReplicaSet
+      name: metrics-7d4c9
+      uid: replicaset-metrics-7d4c9
+      controller: true
 spec:
   containers:
     - image: example
@@ -3591,7 +4407,12 @@ metadata:
     app: metrics
   name: metrics-7d4c9-281x
   namespace: analytics
-  ownerReferences: []
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: ReplicaSet
+      name: metrics-7d4c9
+      uid: replicaset-metrics-7d4c9
+      controller: true
 spec:
   containers:
     - image: example
@@ -3616,7 +4437,12 @@ metadata:
     app: metrics
   name: metrics-7d4c9-282x
   namespace: analytics
-  ownerReferences: []
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: ReplicaSet
+      name: metrics-7d4c9
+      uid: replicaset-metrics-7d4c9
+      controller: true
 spec:
   containers:
     - image: example
@@ -3641,7 +4467,12 @@ metadata:
     app: tracer
   name: tracer-7d4c9-290x
   namespace: analytics
-  ownerReferences: []
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: ReplicaSet
+      name: tracer-7d4c9
+      uid: replicaset-tracer-7d4c9
+      controller: true
 spec:
   containers:
     - image: example
@@ -3666,7 +4497,12 @@ metadata:
     app: profiler
   name: profiler-7d4c9-300x
   namespace: analytics
-  ownerReferences: []
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: ReplicaSet
+      name: profiler-7d4c9
+      uid: replicaset-profiler-7d4c9
+      controller: true
 spec:
   containers:
     - image: example
@@ -3691,7 +4527,12 @@ metadata:
     app: profiler
   name: profiler-7d4c9-301x
   namespace: analytics
-  ownerReferences: []
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: ReplicaSet
+      name: profiler-7d4c9
+      uid: replicaset-profiler-7d4c9
+      controller: true
 spec:
   containers:
     - image: example
@@ -3716,7 +4557,12 @@ metadata:
     app: segmenter
   name: segmenter-7d4c9-310x
   namespace: analytics
-  ownerReferences: []
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: ReplicaSet
+      name: segmenter-7d4c9
+      uid: replicaset-segmenter-7d4c9
+      controller: true
 spec:
   containers:
     - image: example
@@ -3741,7 +4587,12 @@ metadata:
     app: attribution
   name: attribution-7d4c9-320x
   namespace: analytics
-  ownerReferences: []
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: ReplicaSet
+      name: attribution-7d4c9
+      uid: replicaset-attribution-7d4c9
+      controller: true
 spec:
   containers:
     - image: example
@@ -3766,7 +4617,12 @@ metadata:
     app: experiments
   name: experiments-7d4c9-330x
   namespace: analytics
-  ownerReferences: []
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: ReplicaSet
+      name: experiments-7d4c9
+      uid: replicaset-experiments-7d4c9
+      controller: true
 spec:
   containers:
     - image: example
@@ -3791,7 +4647,12 @@ metadata:
     app: experiments
   name: experiments-7d4c9-331x
   namespace: analytics
-  ownerReferences: []
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: ReplicaSet
+      name: experiments-7d4c9
+      uid: replicaset-experiments-7d4c9
+      controller: true
 spec:
   containers:
     - image: example
@@ -3816,7 +4677,12 @@ metadata:
     app: experiments
   name: experiments-7d4c9-332x
   namespace: analytics
-  ownerReferences: []
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: ReplicaSet
+      name: experiments-7d4c9
+      uid: replicaset-experiments-7d4c9
+      controller: true
 spec:
   containers:
     - image: example
@@ -3841,7 +4707,12 @@ metadata:
     app: flags
   name: flags-7d4c9-340x
   namespace: analytics
-  ownerReferences: []
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: ReplicaSet
+      name: flags-7d4c9
+      uid: replicaset-flags-7d4c9
+      controller: true
 spec:
   containers:
     - image: example
@@ -3866,7 +4737,12 @@ metadata:
     app: billing-sync
   name: billing-sync-7d4c9-350x
   namespace: analytics
-  ownerReferences: []
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: ReplicaSet
+      name: billing-sync-7d4c9
+      uid: replicaset-billing-sync-7d4c9
+      controller: true
 spec:
   containers:
     - image: example
@@ -3891,7 +4767,12 @@ metadata:
     app: billing-sync
   name: billing-sync-7d4c9-351x
   namespace: analytics
-  ownerReferences: []
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: ReplicaSet
+      name: billing-sync-7d4c9
+      uid: replicaset-billing-sync-7d4c9
+      controller: true
 spec:
   containers:
     - image: example
@@ -3916,7 +4797,12 @@ metadata:
     app: warehouse-sync
   name: warehouse-sync-7d4c9-360x
   namespace: analytics
-  ownerReferences: []
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: ReplicaSet
+      name: warehouse-sync-7d4c9
+      uid: replicaset-warehouse-sync-7d4c9
+      controller: true
 spec:
   containers:
     - image: example
@@ -3941,7 +4827,12 @@ metadata:
     app: backfill
   name: backfill-7d4c9-370x
   namespace: analytics
-  ownerReferences: []
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: ReplicaSet
+      name: backfill-7d4c9
+      uid: replicaset-backfill-7d4c9
+      controller: true
 spec:
   containers:
     - image: example
@@ -3966,7 +4857,12 @@ metadata:
     app: reindexer
   name: reindexer-7d4c9-380x
   namespace: analytics
-  ownerReferences: []
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: ReplicaSet
+      name: reindexer-7d4c9
+      uid: replicaset-reindexer-7d4c9
+      controller: true
 spec:
   containers:
     - image: example
@@ -3991,7 +4887,12 @@ metadata:
     app: reindexer
   name: reindexer-7d4c9-381x
   namespace: analytics
-  ownerReferences: []
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: ReplicaSet
+      name: reindexer-7d4c9
+      uid: replicaset-reindexer-7d4c9
+      controller: true
 spec:
   containers:
     - image: example
@@ -4016,7 +4917,12 @@ metadata:
     app: reindexer
   name: reindexer-7d4c9-382x
   namespace: analytics
-  ownerReferences: []
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: ReplicaSet
+      name: reindexer-7d4c9
+      uid: replicaset-reindexer-7d4c9
+      controller: true
 spec:
   containers:
     - image: example
@@ -4041,7 +4947,12 @@ metadata:
     app: snapshotter
   name: snapshotter-7d4c9-390x
   namespace: analytics
-  ownerReferences: []
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: ReplicaSet
+      name: snapshotter-7d4c9
+      uid: replicaset-snapshotter-7d4c9
+      controller: true
 spec:
   containers:
     - image: example
@@ -4066,7 +4977,12 @@ metadata:
     app: audit
   name: audit-7d4c9-400x
   namespace: analytics
-  ownerReferences: []
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: ReplicaSet
+      name: audit-7d4c9
+      uid: replicaset-audit-7d4c9
+      controller: true
 spec:
   containers:
     - image: example
@@ -4091,7 +5007,12 @@ metadata:
     app: audit
   name: audit-7d4c9-401x
   namespace: analytics
-  ownerReferences: []
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: ReplicaSet
+      name: audit-7d4c9
+      uid: replicaset-audit-7d4c9
+      controller: true
 spec:
   containers:
     - image: example
@@ -4116,7 +5037,12 @@ metadata:
     app: webhooks
   name: webhooks-7d4c9-410x
   namespace: analytics
-  ownerReferences: []
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: ReplicaSet
+      name: webhooks-7d4c9
+      uid: replicaset-webhooks-7d4c9
+      controller: true
 spec:
   containers:
     - image: example
@@ -4146,7 +5072,7 @@ metadata:
       controller: true
       kind: StatefulSet
       name: clickhouse
-      uid: 00000000-0000-0000-0000-000000000000
+      uid: statefulset-clickhouse
 spec:
   containers:
     - image: example
@@ -4176,7 +5102,7 @@ metadata:
       controller: true
       kind: StatefulSet
       name: redis
-      uid: 00000000-0000-0000-0000-000000000000
+      uid: statefulset-redis
 spec:
   containers:
     - image: example
@@ -4206,7 +5132,7 @@ metadata:
       controller: true
       kind: StatefulSet
       name: db
-      uid: 00000000-0000-0000-0000-000000000000
+      uid: statefulset-db
 spec:
   containers:
     - image: example

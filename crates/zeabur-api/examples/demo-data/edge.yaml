@@ -9,6 +9,7 @@ metadata:
     app.kubernetes.io/part-of: edge
     helm.sh/chart: gateway-1.4.0
   name: demo-gateway
+  uid: deployment-demo-gateway
   namespace: edge
 spec:
   replicas: 1
@@ -51,6 +52,32 @@ status:
   updatedReplicas: 1
 ---
 apiVersion: apps/v1
+kind: ReplicaSet
+metadata:
+  name: demo-gateway-5b6d4
+  namespace: edge
+  uid: replicaset-demo-gateway-5b6d4
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: Deployment
+      name: demo-gateway
+      uid: deployment-demo-gateway
+      controller: true
+---
+apiVersion: apps/v1
+kind: ReplicaSet
+metadata:
+  name: demo-gateway-7c9f8
+  namespace: edge
+  uid: replicaset-demo-gateway-7c9f8
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: Deployment
+      name: demo-gateway
+      uid: deployment-demo-gateway
+      controller: true
+---
+apiVersion: apps/v1
 kind: Deployment
 metadata:
   creationTimestamp: now-66d
@@ -61,6 +88,7 @@ metadata:
     app.kubernetes.io/part-of: edge
     helm.sh/chart: gateway-1.4.0
   name: demo-worker
+  uid: deployment-demo-worker
   namespace: edge
 spec:
   replicas: 1
@@ -107,6 +135,19 @@ status:
   replicas: 1
   updatedReplicas: 1
 ---
+apiVersion: apps/v1
+kind: ReplicaSet
+metadata:
+  name: demo-worker-6a1b2
+  namespace: edge
+  uid: replicaset-demo-worker-6a1b2
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: Deployment
+      name: demo-worker
+      uid: deployment-demo-worker
+      controller: true
+---
 apiVersion: v1
 kind: Pod
 metadata:
@@ -115,7 +156,12 @@ metadata:
     app: demo-gateway
   name: demo-gateway-5b6d4-q8w2e
   namespace: edge
-  ownerReferences: []
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: ReplicaSet
+      name: demo-gateway-5b6d4
+      uid: replicaset-demo-gateway-5b6d4
+      controller: true
 spec:
   containers:
     - image: example
@@ -140,7 +186,12 @@ metadata:
     app: demo-gateway
   name: demo-gateway-7c9f8-z3x5c
   namespace: edge
-  ownerReferences: []
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: ReplicaSet
+      name: demo-gateway-7c9f8
+      uid: replicaset-demo-gateway-7c9f8
+      controller: true
 spec:
   containers:
     - image: example
@@ -166,7 +217,12 @@ metadata:
     app: demo-worker
   name: demo-worker-6a1b2-m4n6b
   namespace: edge
-  ownerReferences: []
+  ownerReferences:
+    - apiVersion: apps/v1
+      kind: ReplicaSet
+      name: demo-worker-6a1b2
+      uid: replicaset-demo-worker-6a1b2
+      controller: true
 spec:
   containers:
     - image: example
