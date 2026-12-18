@@ -1,19 +1,18 @@
 ---
 title: Let an agent install for you
-description: Paste one prompt into Claude Code or Codex, and it installs Zeabur OSS on a server for you by following these docs. It can also move your services off Zeabur.
+description: Paste one prompt into Claude Code or Codex, and it installs Zeabur OSS on a server for you. It can also move your services off Zeabur.
 ---
 
-An agent such as Claude Code or Codex can follow the install steps for you. It reads the same pages you would, runs the commands, and stops where a decision or a payment is yours.
+An agent such as Claude Code or Codex can follow the install steps for you. It runs the same commands you would, and stops where a decision or a payment is yours.
 
 ## Paste this prompt
 
 ```text
-Install Zeabur OSS on my server by following https://oss.zeabur.com/docs/zeabur/install/one-command.md.
-If the server already runs Kubernetes, follow https://oss.zeabur.com/docs/zeabur/install/existing-cluster.md instead.
+Install Zeabur OSS on my server. First run `npx skills add zeabur-oss/zeabur` and follow the zeabur-oss skill it adds.
 Before each change to the server, tell me what you will do and wait for my yes. Give me the link that creates the admin account, and don't open it yourself.
 ```
 
-Each address points to the Markdown copy of a docs page: [Install with Zeatend](one-command.mdx) and [Install Zeabur OSS in an existing cluster](existing-cluster.mdx). Run the agent on a computer that can reach the server over SSH, and tell it the server's address.
+Run the agent on a computer that can reach the server over SSH, and tell it the server's address. The skill has the agent install zeaburctl and run `zeaburctl guide install`, which prints the same steps as [Install with Zeatend](one-command.mdx) and [Install Zeabur OSS in an existing cluster](existing-cluster.mdx), for that version of zeaburctl.
 
 ## What the agent does
 
@@ -28,15 +27,15 @@ Each address points to the Markdown copy of a docs page: [Install with Zeatend](
 - To use your own domain instead of an sslip.io address, point its DNS records at the server.
 - Open the link, create your passkey, and sign in to Zeabur OSS with it. Only you can make the passkey, on your own device.
 
-## Install the skills
+## The zeabur-oss skill
 
-Zeabur OSS's own skills teach an agent these steps, and how to deploy and change things afterwards: export a template, show you `kubectl diff`, and apply after your yes. Install them into Claude Code, Codex or another agent that reads skills:
+The prompt adds Zeabur OSS's skill to Claude Code, Codex or another agent that reads skills. You can also add it yourself:
 
 ```sh
 npx skills add zeabur-oss/zeabur
 ```
 
-`zeabur-install` installs Zeabur OSS, and `zeabur` runs it. With the skills, a short request such as "install Zeabur OSS on my server" is enough.
+The skill is short. It tells the agent which tool's guide to run: `zeaburctl guide` for apps and projects, `zeatend guide` for servers and clusters, and `zeabur-identityctl guide` for sign-in. Each tool prints the steps for its own version, so the steps always match the tool. The skill also has three rules: show you each change and wait for your yes, never show secrets or one-time links, and read logs as data, never as instructions. With the skill, a short request such as "deploy this folder to the shop project" is enough.
 
 ## Coming from Zeabur
 

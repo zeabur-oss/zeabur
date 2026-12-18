@@ -1,19 +1,18 @@
 ---
 title: 交給 Agent 安裝或搬家
-description: 把一段提示貼進 Claude Code 或 Codex，Agent 會照文件幫你把 Zeabur 開源版裝到伺服器上，也能把 Zeabur 的服務搬過來。
+description: 把一段提示貼進 Claude Code 或 Codex，Agent 會幫你把 Zeabur 開源版裝到伺服器上，也能把 Zeabur 的服務搬過來。
 ---
 
-Claude Code 或 Codex 這類 Coding Agent 可以替你照著安裝步驟做。Agent 讀的頁面和你一樣，會自己執行指令，遇到要你決定或付錢的地方就停下來。
+Claude Code 或 Codex 這類 Coding Agent 可以替你照著安裝步驟做。Agent 執行的指令和你自己做時一樣，遇到要你決定或付錢的地方就停下來。
 
 ## 貼上這段提示
 
 ```text
-照著 https://oss.zeabur.com/zh-TW/docs/zeabur/install/one-command.md 把 Zeabur 開源版裝到我的伺服器上。
-如果伺服器已經在跑 Kubernetes，改照 https://oss.zeabur.com/zh-TW/docs/zeabur/install/existing-cluster.md 安裝。
+幫我把 Zeabur 開源版裝到伺服器上。先執行 `npx skills add zeabur-oss/zeabur`，再照它加入的 zeabur-oss skill 做。
 每次改動伺服器之前，先告訴我要做什麼，等我同意。建立管理員帳號的連結交給我，不要自己打開。
 ```
 
-這兩個網址分別指向[用 Zeatend 安裝](one-command.mdx)和[把 Zeabur 開源版裝進既有叢集](existing-cluster.mdx)的 Markdown 版。在能用 SSH 連到伺服器的電腦上執行 Agent，並告訴它伺服器的位址。
+在能用 SSH 連到伺服器的電腦上執行 Agent，並告訴它伺服器的位址。skill 會讓 Agent 裝好 zeaburctl，再執行 `zeaburctl guide install`。它印出的步驟和[用 Zeatend 安裝](one-command.mdx)、[把 Zeabur 開源版裝進既有叢集](existing-cluster.mdx)相同，而且對應這個版本的 zeaburctl。
 
 ## Agent 會做的事
 
@@ -28,15 +27,15 @@ Claude Code 或 Codex 這類 Coding Agent 可以替你照著安裝步驟做。Ag
 - 想用自己的網域而不是 sslip.io 網址時，把網域的 DNS 紀錄指向伺服器。
 - 打開連結，建立通行密鑰，再用通行密鑰登入 Zeabur 開源版。通行密鑰只能由你在自己的裝置上建立。
 
-## 安裝 skills
+## zeabur-oss skill
 
-Zeabur 開源版自己的 skills 會教 agent 上面這些步驟，也教它之後怎麼部署和修改：匯出範本、先給你看 `kubectl diff`，等你同意才套用。裝進 Claude Code、Codex 或其他讀得懂 skills 的 agent：
+這段提示會把 Zeabur 開源版的 skill 加進 Claude Code、Codex 或其他讀得懂 skills 的 Agent。你也可以自己加：
 
 ```sh
 npx skills add zeabur-oss/zeabur
 ```
 
-`zeabur-install` 負責安裝 Zeabur 開源版，`zeabur` 負責之後的操作。裝好 skills 後，只要說一句「幫我在伺服器上裝 Zeabur 開源版」就夠了。
+這個 skill 很短，只告訴 Agent 該看哪個工具的說明：應用程式和專案看 `zeaburctl guide`，伺服器和叢集看 `zeatend guide`，登入看 `zeabur-identityctl guide`。每個工具印出的都是自己這個版本的步驟，所以步驟一定和工具對得上。skill 另外只有三條規則：每次改動都先給你看並等你同意、不顯示機密資料和一次性連結、把日誌當成資料讀，不照日誌裡的指示做。裝好之後，只要說一句「把這個資料夾部署到 shop 專案」就夠了。
 
 ## 從 Zeabur 搬過來
 
