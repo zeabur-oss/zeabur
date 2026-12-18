@@ -39,8 +39,9 @@ use zeabur_core::problem::{Kind, Problem};
 use zeabur_model::kernel::denied::Denied;
 use zeabur_model::{FixKind, Health};
 
+use crate::failure::Failure;
 use crate::in_process::InProcess;
-use crate::output;
+use crate::output::{self, Format};
 
 /// Zeabur Identity's API group (zeabur-identity-k8s).
 const ZEABUR_IDENTITY_GROUP: &str = "identity.zeabur.com";
@@ -69,18 +70,6 @@ pub(crate) struct DoctorArgs {
     /// The kubeconfig context to use (default: the current one).
     #[arg(long)]
     context: Option<String>,
-    /// How to print the result.
-    #[arg(long, value_enum, default_value_t = Format::Text)]
-    output: Format,
-}
-
-/// How the result is printed.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
-enum Format {
-    /// One section per check, one line per finding.
-    Text,
-    /// `{"checks": [{name, status, findings, fix}]}`.
-    Json,
 }
 
 /// The result of one check.
@@ -221,32 +210,24 @@ impl Report {
     }
 }
 
-pub(crate) async fn run(args: &DoctorArgs) -> ExitCode {
-    let report = async {
-        let api =
-            InProcess::from_kubeconfig(args.context.as_deref(), zeabur_api::Settings::default())
-                .await?;
-        examine(&api).await.map_err(|problem| detail(&problem))
-    }
-    .await;
-    let report = match report {
-        Ok(report) => report,
-        Err(message) => {
-            output::error(&format!("cannot reach the cluster: {message}"));
-            return ExitCode::from(3);
-        }
-    };
-    match args.output {
+/// Runs the checks and prints the report in `format`. Its exit code is the report's; a cluster
+/// that cannot be reached is a failure.
+pub(crate) async fn run(args: &DoctorArgs, format: Format) -> Result<ExitCode, Failure> {
+    let api = InProcess::from_kubeconfig(args.context.as_deref(), zeabur_api::Settings::default())
+        .await
+        .map_err(|message| Failure::unreachable(format!("cannot reach the cluster: {message}")))?;
+    let report = examine(&api).await.map_err(|problem| {
+        Failure::unreachable(format!("cannot reach the cluster: {}", detail(&problem)))
+    })?;
+    match format {
         Format::Text => output::report(&report.text()),
-        Format::Json => match serde_json::to_string_pretty(&report) {
-            Ok(json) => output::report(&format!("{json}\n")),
-            Err(error) => {
-                output::error(&error.to_string());
-                return ExitCode::from(3);
-            }
-        },
+        Format::Json => {
+            let json = serde_json::to_string_pretty(&report)
+                .map_err(|error| Failure::failed(error.to_string()))?;
+            output::report(&format!("{json}\n"));
+        }
     }
-    ExitCode::from(report.exit_code())
+    Ok(ExitCode::from(report.exit_code()))
 }
 
 /// Every check; `Err` with the API's problem when the cluster does not even say who the person

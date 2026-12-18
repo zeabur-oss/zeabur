@@ -8,6 +8,7 @@ use clap::Subcommand;
 use zeabur_local::telemetry::{CONFIG, Client, Local, Show, parse, random, read_config};
 use zeabur_telemetry::{LocalId, PROJECT_KEY, Switch, standard_dir};
 
+use crate::failure::Failure;
 use crate::output;
 
 /// `zeaburctl telemetry`.
@@ -33,11 +34,10 @@ enum TelemetryCommand {
     Reset,
 }
 
-pub(crate) fn run(args: &TelemetryArgs) -> std::process::ExitCode {
-    let Some(directory) = standard_dir() else {
-        output::error("cannot find the configuration directory of this computer");
-        return std::process::ExitCode::FAILURE;
-    };
+pub(crate) fn run(args: &TelemetryArgs) -> Result<(), Failure> {
+    let directory = standard_dir().ok_or_else(|| {
+        Failure::failed("cannot find the configuration directory of this computer")
+    })?;
     let done = match args.command {
         TelemetryCommand::Status => {
             status(&directory);
@@ -47,13 +47,7 @@ pub(crate) fn run(args: &TelemetryArgs) -> std::process::ExitCode {
         TelemetryCommand::Enable => set(&directory, true),
         TelemetryCommand::Reset => reset(&directory),
     };
-    match done {
-        Ok(()) => std::process::ExitCode::SUCCESS,
-        Err(message) => {
-            output::error(&message);
-            std::process::ExitCode::FAILURE
-        }
-    }
+    done.map_err(Failure::failed)
 }
 
 fn status(directory: &Path) {

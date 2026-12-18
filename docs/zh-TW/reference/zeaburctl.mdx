@@ -46,6 +46,27 @@ zeaburctl templates export miniflux --project shop --set domain=rss.example.com 
 | `telemetry disable`、`telemetry enable` | 退出或加入體驗計畫 | 在這台電腦的 `config.yaml` 寫入 `telemetry: false` 或 `true` |
 | `telemetry reset` | 刪除 `zeaburctl ui` 為體驗計畫保存的隨機代碼 | 不連叢集，什麼都不改 |
 
+## 輸出和錯誤
+
+每個指令都把結果寫到 stdout，進度寫到 stderr。任何指令都能加 `--output json`：`doctor` 會用 JSON 印出報告；出錯時，每個指令都會在 stderr 最後一行印出一個 JSON 物件：
+
+```json
+{"kind": "needs_input", "detail": "Name the service with --service.", "next": ["zeaburctl guide upload"]}
+```
+
+`kind` 是 `failed`、`invalid_command_line`、`unreachable` 或 `needs_input`。`next` 列出接下來可以執行的指令。沒加 `--output json` 時，錯誤是 stderr 上以 `error:` 開頭的一行。
+
+`doctor` 有自己的結束代碼，見下方。其他指令的結束代碼如下：
+
+| 結束代碼 | 意思 |
+|---|---|
+| `0` | 完成 |
+| `2` | 指令失敗，或指令參數錯誤 |
+| `3` | 連不到叢集或 Zeabur Catalog |
+| `4` | 缺少某個值或決定，例如 `--service` 或 `--yes` |
+
+stdin 或 stderr 不是終端機時，例如在腳本、CI 或 coding agent 裡執行，指令一律不會詢問。缺少值時會以 `4` 結束，並說明要用哪個選項提供。
+
 ## `ui`
 
 | 選項 | 預設與用途 |
@@ -119,7 +140,7 @@ zeaburctl up [資料夾] [--project <專案>] [--service <服務>]
 
 如果服務不存在，指令會在建立前詢問一次。加上 `--yes` 可以跳過這次確認。
 
-在腳本或 CI 裡執行時，指令不會詢問。你必須用 `--service` 指定服務；context 沒有設定 Namespace 時，也要用 `--project` 指定專案。如果服務不存在，指令會直接建立，不需要加 `--yes`。
+在腳本或 CI 裡執行時，指令不會詢問。你必須用 `--service` 指定服務；context 沒有設定 Namespace 時，也要用 `--project` 指定專案。如果服務不存在，要加 `--yes` 才會建立；沒加時，指令以 `4` 結束，什麼都不建立。
 
 新服務的內容和網頁「上傳資料夾」建立的相同，包含 Build 和 Deployment。如果有給 `--port`，也會建立 Service，並設定 `PORT` 環境變數。如果沒給連接埠，服務就不接受連線。建置方式預設是 `railpack`，也可以用 `--method dockerfile` 改用 Dockerfile。
 
@@ -148,7 +169,7 @@ zeaburctl up [資料夾] [--project <專案>] [--service <服務>]
 | `--context <名稱>` | 預設用 kubeconfig 的目前 context |
 | `--method railpack\|dockerfile` | 新服務的建置方式，預設是 `railpack` |
 | `--port <連接埠>` | 新服務接收連線的連接埠，同時設定 Service 和 `PORT` 環境變數。省略時不接受連線 |
-| `--yes` | 在終端機建立新服務前，跳過建立確認 |
+| `--yes` | 直接建立不存在的服務，不再詢問。在腳本和 CI 裡要建立服務時必填 |
 
 ## `components export`
 

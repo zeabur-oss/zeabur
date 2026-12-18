@@ -13,7 +13,6 @@
 
 use std::io::IsTerminal as _;
 use std::path::{Path, PathBuf};
-use std::process::ExitCode;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde::Serialize;
@@ -22,10 +21,11 @@ use zeabur_api::projects::builds::{ProjectBuild, ProjectBuilds};
 use zeabur_api::projects::source_upload::UploadedSource;
 use zeabur_api::projects::writes::{ApplyRequest, ApplyResponse, PlanResponse, reviewed};
 use zeabur_api::views::ProjectList;
-use zeabur_core::problem::{Problem, Status};
+use zeabur_core::problem::Status;
 use zeabur_kube::{Cluster, UserClient, ZeaburInfo};
 use zeabur_plan::{BuildInput, BuildMethod, BuildSource, BuiltServiceChange, Change, PlanRequest};
 
+use crate::failure::Failure;
 use crate::forward::{self, ServiceAddress};
 use crate::in_process::InProcess;
 use crate::{output, pack};
@@ -61,11 +61,12 @@ pub(crate) struct UpArgs {
     #[arg(default_value = ".")]
     folder: PathBuf,
     /// The project the service is in (default: the namespace of the kubeconfig context). Asked
-    /// for in a terminal when neither names one.
+    /// for in a terminal when neither names one; without a terminal, required when you can use
+    /// more than one project.
     #[arg(long)]
     project: Option<String>,
-    /// The service, which has a Build of the same name. Asked for in a terminal when left out. It
-    /// is made when it does not exist.
+    /// The service, which has a Build of the same name. Asked for in a terminal when left out, and
+    /// required without one. It is made when it does not exist.
     #[arg(long)]
     service: Option<String>,
     /// The kubeconfig context to use (default: the current one).
@@ -78,19 +79,10 @@ pub(crate) struct UpArgs {
     /// connections.
     #[arg(long)]
     port: Option<u16>,
-    /// Make a missing service without asking.
+    /// Make a missing service without asking. Without a terminal, a missing service is made only
+    /// with this flag.
     #[arg(short, long)]
     yes: bool,
-}
-
-pub(crate) async fn run(args: &UpArgs) -> ExitCode {
-    match up(args).await {
-        Ok(()) => ExitCode::SUCCESS,
-        Err(message) => {
-            output::error(&message);
-            ExitCode::FAILURE
-        }
-    }
 }
 
 /// Asks the person a question and gives the answer; `None` where nobody can be asked.
@@ -108,8 +100,12 @@ struct Target {
     folder_name: String,
 }
 
-async fn up(args: &UpArgs) -> Result<(), String> {
-    let packed = pack::pack(&args.folder).map_err(|e| e.to_string())?;
+pub(crate) async fn run(args: &UpArgs) -> Result<(), Failure> {
+    let interactive = std::io::stdin().is_terminal() && std::io::stderr().is_terminal();
+    if !interactive && args.service.is_none() {
+        return Err(missing_service());
+    }
+    let packed = pack::pack(&args.folder).map_err(|e| Failure::failed(e.to_string()))?;
     output::info(&format!(
         "Packed {} files, {} KiB.",
         packed.files,
@@ -123,7 +119,7 @@ async fn up(args: &UpArgs) -> Result<(), String> {
     }
     let client = UserClient::from_kubeconfig(args.context.as_deref())
         .await
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| Failure::unreachable(e.to_string()))?;
     // A cluster without Zeabur has no zeabur-info.
     let info = client.zeabur_info().await.unwrap_or_default();
     let api = local(client, &info).await?;
@@ -144,7 +140,6 @@ async fn up(args: &UpArgs) -> Result<(), String> {
     let nanos = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_nanos());
-    let interactive = std::io::stdin().is_terminal() && std::io::stderr().is_terminal();
     let mut ask = |question: &str| output::ask(question);
     let ask: Ask<'_> = interactive.then_some(&mut ask);
     let service = deploy(
@@ -165,31 +160,31 @@ async fn up(args: &UpArgs) -> Result<(), String> {
 
 /// The API in this process, acting with the kubeconfig. The registry Zeabur publishes is reached
 /// through a port-forward when it is a Service.
-async fn local(client: UserClient, info: &ZeaburInfo) -> Result<Zeabur, String> {
+async fn local(client: UserClient, info: &ZeaburInfo) -> Result<Zeabur, Failure> {
     builder_installed(&client).await?;
     let mut settings = zeabur_api::Settings::default();
     settings.builds.registry.clone_from(&info.registry);
     if let Some(service) = info.registry.as_deref().and_then(ServiceAddress::parse) {
         let port = forward::start(client.clone(), &service, 0)
             .await
-            .map_err(|e| format!("{e} A Developer of any project has these rights. If you are one, ask an admin to save your access again."))?;
+            .map_err(|e| Failure::failed(format!("{e} A Developer of any project has these rights. If you are one, ask an admin to save your access again.")))?;
         settings.upload_address = Some(format!("https://127.0.0.1:{port}"));
     }
     Ok(Zeabur(InProcess::with_client(client, settings)))
 }
 
-async fn builder_installed(cluster: &dyn Cluster) -> Result<(), String> {
+async fn builder_installed(cluster: &dyn Cluster) -> Result<(), Failure> {
     let served = cluster
         .served_resources()
         .await
-        .map_err(|e| e.into_problem("the resources the cluster serves").detail)?;
+        .map_err(|e| Failure::from_problem(&e.into_problem("the resources the cluster serves")))?;
     if served
         .iter()
         .any(|r| r.group == "builder.zeabur.com" && r.resource == "builds")
     {
         Ok(())
     } else {
-        Err(NO_BUILDER.to_owned())
+        Err(Failure::failed(NO_BUILDER))
     }
 }
 
@@ -198,16 +193,22 @@ async fn builder_installed(cluster: &dyn Cluster) -> Result<(), String> {
 struct Zeabur(InProcess);
 
 impl Zeabur {
-    async fn get<T: DeserializeOwned>(&self, path_and_query: &str) -> Result<T, String> {
-        self.0.get(path_and_query).await.map_err(said)
+    async fn get<T: DeserializeOwned>(&self, path_and_query: &str) -> Result<T, Failure> {
+        self.0
+            .get(path_and_query)
+            .await
+            .map_err(|problem| Failure::from_problem(&problem))
     }
 
     async fn post<B: Serialize + Sync, T: DeserializeOwned>(
         &self,
         path_and_query: &str,
         body: &B,
-    ) -> Result<T, String> {
-        self.0.post(path_and_query, body).await.map_err(said)
+    ) -> Result<T, Failure> {
+        self.0
+            .post(path_and_query, body)
+            .await
+            .map_err(|problem| Failure::from_problem(&problem))
     }
 
     async fn post_bytes<T: DeserializeOwned>(
@@ -215,11 +216,11 @@ impl Zeabur {
         path_and_query: &str,
         content_type: &str,
         bytes: Vec<u8>,
-    ) -> Result<T, String> {
+    ) -> Result<T, Failure> {
         self.0
             .post_bytes(path_and_query, content_type, bytes)
             .await
-            .map_err(said)
+            .map_err(|problem| Failure::from_problem(&problem))
     }
 }
 
@@ -259,20 +260,16 @@ fn folder_name(path: &Path) -> String {
     }
 }
 
-/// What a problem says, for the terminal.
-fn said(problem: Box<Problem>) -> String {
-    if problem.detail.is_empty() {
-        "Zeabur gave no reason".to_owned()
-    } else {
-        problem.detail
-    }
+/// Without a terminal nobody can be asked for the service's name.
+fn missing_service() -> Failure {
+    Failure::needs_input("Name the service with --service.")
 }
 
 fn named<'a>(builds: &'a ProjectBuilds, name: &str) -> Option<&'a ProjectBuild> {
     builds.builds.iter().find(|b| b.build.name == name)
 }
 
-async fn plan_and_apply(api: &Zeabur, project: &str, changes: Vec<Change>) -> Result<(), String> {
+async fn plan_and_apply(api: &Zeabur, project: &str, changes: Vec<Change>) -> Result<(), Failure> {
     let planned: PlanResponse = api
         .post(
             &format!("/api/v1/projects/{project}/plan"),
@@ -294,7 +291,7 @@ async fn plan_and_apply(api: &Zeabur, project: &str, changes: Vec<Change>) -> Re
 }
 
 /// The projects the person may put a service in.
-async fn projects(api: &Zeabur) -> Result<Vec<String>, String> {
+async fn projects(api: &Zeabur) -> Result<Vec<String>, Failure> {
     let list: ProjectList = api.get("/api/v1/projects").await?;
     Ok(list
         .items
@@ -308,24 +305,24 @@ async fn choose_project(
     api: &Zeabur,
     given: Option<&str>,
     ask: &mut Ask<'_>,
-) -> Result<String, String> {
+) -> Result<String, Failure> {
     let names = projects(api).await?;
     let list = names.join(", ");
     if let Some(project) = given {
         return if names.iter().any(|n| n == project) {
             Ok(project.to_owned())
         } else {
-            Err(format!(
+            Err(Failure::failed(format!(
                 "{project} is not a project you can use. Projects: {list}."
-            ))
+            )))
         };
     }
     match (names.as_slice(), ask.as_mut()) {
-        ([], _) => Err("You have no project to put a service in.".to_owned()),
+        ([], _) => Err(Failure::failed("You have no project to put a service in.")),
         ([only], _) => Ok(only.clone()),
-        (_, None) => Err(format!(
+        (_, None) => Err(Failure::needs_input(format!(
             "Name the project with --project. Projects: {list}."
-        )),
+        ))),
         (_, Some(ask)) => {
             let menu = names
                 .iter()
@@ -342,17 +339,17 @@ async fn choose_project(
                 .and_then(|n| names.get(n.checked_sub(1)?))
                 .or_else(|| names.iter().find(|n| *n == answer))
                 .cloned()
-                .ok_or_else(|| format!("{answer:?} is not one of: {list}."))
+                .ok_or_else(|| Failure::failed(format!("{answer:?} is not one of: {list}.")))
         }
     }
 }
 
-fn choose_service(target: &Target, ask: &mut Ask<'_>) -> Result<String, String> {
+fn choose_service(target: &Target, ask: &mut Ask<'_>) -> Result<String, Failure> {
     if let Some(service) = &target.service {
         return Ok(service.clone());
     }
     let Some(ask) = ask.as_mut() else {
-        return Err("Name the service with --service.".to_owned());
+        return Err(missing_service());
     };
     let suggested = &target.folder_name;
     let answer = ask(&format!("Service name [{suggested}]: ")).unwrap_or_default();
@@ -372,7 +369,7 @@ async fn create_service(
     name: &str,
     target: &Target,
     request: &str,
-) -> Result<(), String> {
+) -> Result<(), Failure> {
     let change = BuiltServiceChange {
         name: name.to_owned(),
         port: target.port,
@@ -401,22 +398,22 @@ async fn deploy(
     request: &str,
     timing: Timing,
     mut ask: Ask<'_>,
-) -> Result<String, String> {
+) -> Result<String, Failure> {
     let project = choose_project(api, target.project.as_deref(), &mut ask).await?;
     let project = project.as_str();
     let builds: ProjectBuilds = api
         .get(&format!("/api/v1/projects/{project}/builds"))
         .await?;
     if builds.error.as_ref().is_some_and(Status::is_not_found) {
-        return Err(NO_BUILDER.to_owned());
+        return Err(Failure::failed(NO_BUILDER));
     }
     let service = choose_service(target, &mut ask)?;
     let service = service.as_str();
     match named(&builds, service) {
         Some(build) if !build.build.archive => {
-            return Err(format!(
+            return Err(Failure::failed(format!(
                 "{service} builds from Git. Pick another name to make a service from a folder."
-            ));
+            )));
         }
         Some(_) => {
             output::info("Asking for an upload token.");
@@ -431,15 +428,18 @@ async fn deploy(
             .await?;
         }
         None => {
-            if !target.yes
-                && let Some(ask) = ask.as_mut()
-            {
+            if !target.yes {
+                let Some(ask) = ask.as_mut() else {
+                    return Err(Failure::needs_input(format!(
+                        "{service} does not exist in {project}. To make it, add --yes."
+                    )));
+                };
                 let answer = ask(&format!(
                     "{service} does not exist in {project}. Make it? [Y/n] "
                 ))
                 .unwrap_or_default();
                 if answer.trim().to_lowercase().starts_with('n') {
-                    return Err(format!("{service} was not made."));
+                    return Err(Failure::failed(format!("{service} was not made.")));
                 }
             }
             output::info(&format!("Making {service} in {project}."));
@@ -473,7 +473,7 @@ async fn wait_for_token(
     service: &str,
     request: &str,
     timing: Timing,
-) -> Result<(), String> {
+) -> Result<(), Failure> {
     let deadline = tokio::time::Instant::now() + timing.wait;
     loop {
         let builds: ProjectBuilds = api
@@ -486,7 +486,9 @@ async fn wait_for_token(
             return Ok(());
         }
         if tokio::time::Instant::now() >= deadline {
-            return Err("Zeabur Builder did not answer the upload token request.".to_owned());
+            return Err(Failure::failed(
+                "Zeabur Builder did not answer the upload token request.",
+            ));
         }
         tokio::time::sleep(timing.poll).await;
     }
@@ -646,7 +648,7 @@ mod tests {
     #[tokio::test]
     async fn up_stops_without_zeabur_builder() {
         let bare = MemoryCluster::new(State::default());
-        let error = builder_installed(&bare).await.unwrap_err();
+        let error = builder_installed(&bare).await.unwrap_err().detail;
         assert!(error.contains("Zeabur Builder") && error.contains("Nothing was uploaded"));
         assert!(bare.inspect(|s| s.writes.is_empty()).unwrap());
         let address = registry().await;
@@ -659,16 +661,11 @@ mod tests {
         let address = registry().await;
         let cluster = cluster(&address);
         controller(&cluster);
-        deploy(
-            &local(&cluster),
-            &target(Some("shop"), Some("site")),
-            vec![7; 100],
-            "up-5",
-            QUICK,
-            None,
-        )
-        .await
-        .unwrap();
+        let mut wanted = target(Some("shop"), Some("site"));
+        wanted.yes = true;
+        deploy(&local(&cluster), &wanted, vec![7; 100], "up-5", QUICK, None)
+            .await
+            .unwrap();
         assert!(created(&cluster, "\"Build\"")[0].contains("up-5"));
         assert!(
             patches(&cluster)
@@ -774,13 +771,14 @@ mod tests {
             None,
         )
         .await
-        .unwrap_err();
+        .unwrap_err()
+        .detail;
         assert!(error.contains("Git"), "{error}");
         assert!(cluster.inspect(|s| s.writes.is_empty()).unwrap());
     }
 
     /// A service that does not exist is made with its port and a Build that asks for the token,
-    /// then the folder goes up to it, with no question where flags say it all.
+    /// then the folder goes up to it, with no question where `--yes` says it.
     #[tokio::test]
     async fn a_missing_service_is_made_and_then_uploaded() {
         let address = registry().await;
@@ -789,6 +787,7 @@ mod tests {
         let api = local(&cluster);
         let mut wanted = target(Some("shop"), Some("site"));
         wanted.port = Some(8080);
+        wanted.yes = true;
         deploy(&api, &wanted, vec![7; 100], "up-2", QUICK, None)
             .await
             .unwrap();
@@ -815,51 +814,38 @@ mod tests {
         );
     }
 
-    /// Without a terminal, a missing project or name is an error that names the flag, and
-    /// nothing is written.
+    /// Without a terminal, a missing project, name or `--yes` needs the person: the error names
+    /// the flag, and nothing is written. A project that is not there is a failure.
     #[tokio::test]
-    async fn without_a_terminal_the_flags_name_the_project_and_the_service() {
+    async fn without_a_terminal_a_missing_decision_names_the_flag() {
         let address = registry().await;
         let cluster = cluster(&address);
         let api = local(&cluster);
-        let error = deploy(
-            &api,
-            &target(None, Some("site")),
-            vec![7],
-            "up-3",
-            QUICK,
-            None,
-        )
-        .await
-        .unwrap_err();
+        let attempt = |project: Option<&'static str>, service: Option<&'static str>| {
+            let api = &api;
+            async move {
+                deploy(api, &target(project, service), vec![7], "up-3", QUICK, None)
+                    .await
+                    .unwrap_err()
+            }
+        };
+        let error = attempt(None, Some("site")).await;
+        assert_eq!(error.kind, crate::failure::Kind::NeedsInput);
         assert!(
-            error.contains("--project") && error.contains("shop"),
-            "{error}"
+            error.detail.contains("--project") && error.detail.contains("shop"),
+            "{error:?}"
         );
-        let error = deploy(
-            &api,
-            &target(Some("shop"), None),
-            vec![7],
-            "up-3",
-            QUICK,
-            None,
-        )
-        .await
-        .unwrap_err();
-        assert!(error.contains("--service"), "{error}");
-        let error = deploy(
-            &api,
-            &target(Some("nowhere"), Some("site")),
-            vec![7],
-            "up-3",
-            QUICK,
-            None,
-        )
-        .await
-        .unwrap_err();
+        let error = attempt(Some("shop"), None).await;
+        assert_eq!(error.kind, crate::failure::Kind::NeedsInput);
+        assert!(error.detail.contains("--service"), "{error:?}");
+        let error = attempt(Some("shop"), Some("site")).await;
+        assert_eq!(error.kind, crate::failure::Kind::NeedsInput);
+        assert!(error.detail.contains("--yes"), "{error:?}");
+        let error = attempt(Some("nowhere"), Some("site")).await;
+        assert_eq!(error.kind, crate::failure::Kind::Failed);
         assert!(
-            error.contains("nowhere") && error.contains("blog"),
-            "{error}"
+            error.detail.contains("nowhere") && error.detail.contains("blog"),
+            "{error:?}"
         );
         assert!(cluster.inspect(|s| s.writes.is_empty()).unwrap());
     }
@@ -889,7 +875,8 @@ mod tests {
             Some(&mut ask),
         )
         .await
-        .unwrap_err();
+        .unwrap_err()
+        .detail;
         assert!(error.contains("my-app was not made"), "{error}");
         assert!(questions[0].contains("blog") && questions[0].contains("shop"));
         assert!(questions[1].contains("[my-app]"));

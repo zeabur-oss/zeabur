@@ -1,10 +1,9 @@
 //! `zeaburctl ui`: the web interface on this machine, acting with the person's kubeconfig.
 
-use std::process::ExitCode;
-
-use zeabur_local::Settings;
 use zeabur_local::telemetry::{Connection, Local};
+use zeabur_local::{ServiceError, Settings};
 
+use crate::failure::{Failure, Kind};
 use crate::output;
 
 /// Options of `zeaburctl ui`.
@@ -27,40 +26,33 @@ pub(crate) struct UiArgs {
     logs_service: Option<String>,
 }
 
-pub(crate) async fn run(args: &UiArgs) -> ExitCode {
-    let settings = match crate::in_process::settings(
+pub(crate) async fn run(args: &UiArgs) -> Result<(), Failure> {
+    let settings = crate::in_process::settings(
         args.metrics_service.as_deref(),
         args.logs_service.as_deref(),
-    ) {
-        Ok(settings) => settings,
-        Err(message) => {
-            output::error(&message);
-            return ExitCode::FAILURE;
-        }
-    };
+    )
+    .map_err(|message| Failure::new(Kind::InvalidCommandLine, message))?;
     let telemetry = crate::telemetry::local();
     let served = serve(args, settings, &telemetry).await;
-    if let Err(message) = &served {
-        output::error(message);
-    }
     telemetry.close().await;
-    if served.is_ok() {
-        ExitCode::SUCCESS
-    } else {
-        ExitCode::FAILURE
-    }
+    served
 }
 
-async fn serve(args: &UiArgs, settings: Settings, telemetry: &Local) -> Result<(), String> {
+async fn serve(args: &UiArgs, settings: Settings, telemetry: &Local) -> Result<(), Failure> {
     let started = zeabur_local::start(args.context.as_deref(), settings, telemetry).await;
     telemetry.connected(
         started
             .as_ref()
-            .map_or_else(zeabur_local::ServiceError::connection, |_| {
-                Connection::Connected
-            }),
+            .map_or_else(ServiceError::connection, |_| Connection::Connected),
     );
-    let running = started.map_err(|e| e.to_string())?;
+    let running = started.map_err(|error| match error {
+        ServiceError::Kubeconfig(_) | ServiceError::Identity(_) => {
+            Failure::unreachable(error.to_string())
+        }
+        ServiceError::Listen(_) | ServiceError::Random(_) | ServiceError::Serve(_) => {
+            Failure::failed(error.to_string())
+        }
+    })?;
     let url = running.url();
     output::info(&format!(
         "Zeabur is running on this machine as {}.\nOpen {url}\nPress Ctrl-C to stop.",
@@ -72,7 +64,10 @@ async fn serve(args: &UiArgs, settings: Settings, telemetry: &Local) -> Result<(
     if tokio::signal::ctrl_c().await.is_err() {
         std::future::pending::<()>().await;
     }
-    running.stop().await.map_err(|e| e.to_string())
+    running
+        .stop()
+        .await
+        .map_err(|error| Failure::failed(error.to_string()))
 }
 
 /// Opens `url` in the default browser; failing that, the printed link is enough.

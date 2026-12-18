@@ -4,13 +4,13 @@
 //! template needs and the cluster lacks.
 
 use std::collections::BTreeMap;
-use std::process::ExitCode;
 
 use clap::Subcommand;
 use serde::Deserialize;
 use zeabur_api::cluster::templates::{Requirement, RequirementState};
 use zeabur_catalog::{Catalog, RenderError, RenderOptions};
 
+use crate::failure::{Failure, Kind};
 use crate::in_process::InProcess;
 use crate::output;
 
@@ -60,21 +60,15 @@ struct Requires {
     requires: Vec<Requirement>,
 }
 
-pub(crate) async fn run(args: &TemplatesArgs) -> ExitCode {
+pub(crate) async fn run(args: &TemplatesArgs) -> Result<(), Failure> {
     let TemplatesCommand::Export(export) = &args.command;
-    let text = crate::catalog::read(true)
+    let (_, catalog) = crate::catalog::read(true)
         .await
-        .and_then(|(_, catalog)| text(export, &catalog).map_err(|e| message(&e)));
-    let text = match text {
-        Ok(text) => text,
-        Err(error) => {
-            output::error(&error);
-            return ExitCode::FAILURE;
-        }
-    };
+        .map_err(Failure::unreachable)?;
+    let text = text(export, &catalog).map_err(|error| failure(&error))?;
     warn_missing(export).await;
     output::report(&text);
-    ExitCode::SUCCESS
+    Ok(())
 }
 
 fn text(args: &ExportArgs, catalog: &Catalog) -> Result<String, RenderError> {
@@ -97,19 +91,19 @@ fn text(args: &ExportArgs, catalog: &Catalog) -> Result<String, RenderError> {
         })
 }
 
-/// The error, and for an input not given, the option that gives it.
-fn message(error: &RenderError) -> String {
+/// The error: an input not given needs the person, and names the option that gives it.
+fn failure(error: &RenderError) -> Failure {
     match error {
         RenderError::NoDomain | RenderError::NoClusterIssuer | RenderError::Missing(_) => {
             let name = error.input().unwrap_or_default();
-            format!("{error} Give it with --set {name}=<value>.")
+            Failure::needs_input(format!("{error} Give it with --set {name}=<value>."))
         }
         RenderError::UnknownTemplate(_)
-        | RenderError::Namespace(_)
-        | RenderError::Generated(_)
-        | RenderError::Invalid { .. }
         | RenderError::UnknownInput(_)
-        | RenderError::Broken { .. } => error.to_string(),
+        | RenderError::Namespace(_) => Failure::new(Kind::InvalidCommandLine, error.to_string()),
+        RenderError::Generated(_) | RenderError::Invalid { .. } | RenderError::Broken { .. } => {
+            Failure::failed(error.to_string())
+        }
     }
 }
 
@@ -197,10 +191,14 @@ mod tests {
     fn export_refuses_a_missing_input_and_prints_the_given_ones() {
         let missing = text_of(&export(&["wordpress", "--project", "blog"])).unwrap_err();
         assert_eq!(missing, RenderError::NoDomain);
+        let failure = failure(&missing);
+        assert_eq!(failure.kind, Kind::NeedsInput);
         assert!(
-            message(&missing).ends_with("Give it with --set domain=<value>."),
+            failure
+                .detail
+                .ends_with("Give it with --set domain=<value>."),
             "{}",
-            message(&missing)
+            failure.detail
         );
         let given = text_of(&export(&[
             "wordpress",
