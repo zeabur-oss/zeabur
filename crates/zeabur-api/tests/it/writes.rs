@@ -1285,4 +1285,143 @@ mod tests {
         .await;
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
     }
+
+    /// web and worker, each with a uid; web alone reads the ConfigMap flags.
+    fn with_flags(cluster: &MemoryCluster) {
+        cluster.update(|s| {
+            let objects = s.objects.get_mut("shop").unwrap();
+            let mut worker = deployment("worker", &json!({"app": "worker"}));
+            worker.metadata.uid = Some("u-worker".to_owned());
+            objects.deployments.push(worker);
+            let web = objects
+                .deployments
+                .iter_mut()
+                .find(|d| d.metadata.name.as_deref() == Some("web"))
+                .unwrap();
+            web.metadata.uid = Some("u-web".to_owned());
+            reads_flags(web);
+            objects.config_maps.push(
+                serde_json::from_value(json!({"apiVersion": "v1", "kind": "ConfigMap",
+                    "metadata": {"name": "flags", "namespace": "shop", "uid": "u-flags",
+                        "resourceVersion": "7"},
+                    "data": {"beta": "on"}}))
+                .unwrap(),
+            );
+        });
+    }
+
+    fn reads_flags(deployment: &mut Deployment) {
+        let spec = deployment
+            .spec
+            .as_mut()
+            .and_then(|s| s.template.spec.as_mut())
+            .unwrap();
+        spec.containers[0].env_from = Some(vec![
+            serde_json::from_value(json!({"configMapRef": {"name": "flags"}})).unwrap(),
+        ]);
+    }
+
+    fn edit_worker(cluster: &MemoryCluster, edit: impl FnOnce(&mut Deployment)) {
+        cluster.update(|s| {
+            let worker = s
+                .objects
+                .get_mut("shop")
+                .and_then(|o| {
+                    o.deployments
+                        .iter_mut()
+                        .find(|d| d.metadata.name.as_deref() == Some("worker"))
+                })
+                .unwrap();
+            edit(worker);
+            worker.metadata.resource_version = Some("60".to_owned());
+        });
+    }
+
+    /// The deletion of web with flags, the only ConfigMap it reads.
+    fn delete_web_with_flags() -> Value {
+        json!({"changes": [{"op": "delete", "resource": deployments(), "name": "web",
+            "owned": true, "with": [{"kind": "ConfigMap", "name": "flags"}]}]})
+    }
+
+    fn deleted_names(cluster: &MemoryCluster) -> Vec<String> {
+        cluster
+            .inspect(|s| {
+                s.writes
+                    .iter()
+                    .filter(|w| matches!(w.body, WriteBody::Delete(_)))
+                    .map(|w| w.target.name.clone())
+                    .collect()
+            })
+            .unwrap()
+    }
+
+    /// Given web deleted with flags, the ConfigMap only it reads, when nothing else changes or
+    /// another service changes in a way that does not touch flags before the apply, then the
+    /// apply deletes both.
+    #[tokio::test]
+    async fn a_reviewed_dependent_deletion_applies_while_it_still_holds() {
+        for edit_first in [false, true] {
+            let cluster = cluster();
+            with_flags(&cluster);
+            let app = app(&cluster);
+            let request = delete_web_with_flags();
+            let planned = plan(&app, &request).await;
+            if edit_first {
+                edit_worker(&cluster, |worker| {
+                    worker.spec.as_mut().unwrap().replicas = Some(3);
+                });
+            }
+            let (status, applied) = post(
+                app.clone(),
+                "/api/v1/projects/shop/apply",
+                &apply_body(&request["changes"], &planned),
+            )
+            .await;
+            assert_eq!(status, StatusCode::OK, "{applied}");
+            assert_eq!(deleted_names(&cluster), ["web", "flags"]);
+        }
+    }
+
+    /// Given web deleted with flags, the ConfigMap only it reads, when worker starts reading
+    /// flags before the apply, then the apply is refused with `409` and deletes nothing: the
+    /// reviewed plan would delete a ConfigMap another service now needs.
+    #[tokio::test]
+    async fn a_dependent_deletion_another_service_started_using_is_refused() {
+        let cluster = cluster();
+        with_flags(&cluster);
+        let app = app(&cluster);
+        let request = delete_web_with_flags();
+        let planned = plan(&app, &request).await;
+        edit_worker(&cluster, reads_flags);
+        let (status, problem) = post(
+            app,
+            "/api/v1/projects/shop/apply",
+            &apply_body(&request["changes"], &planned),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CONFLICT, "{problem}");
+        assert_eq!(deleted_names(&cluster), Vec::<String>::new());
+    }
+
+    /// Given web deleted with flags, when the person may no longer list pods before the apply,
+    /// then the apply is refused and deletes nothing: a pod they cannot see may read flags.
+    #[tokio::test]
+    async fn a_dependent_deletion_is_refused_when_its_users_cannot_be_listed() {
+        let cluster = cluster();
+        with_flags(&cluster);
+        let app = app(&cluster);
+        let request = delete_web_with_flags();
+        let planned = plan(&app, &request).await;
+        cluster.update(|s| {
+            s.forbidden_in_namespaces.insert("pods".to_owned());
+        });
+        let (status, problem) = post(
+            app,
+            "/api/v1/projects/shop/apply",
+            &apply_body(&request["changes"], &planned),
+        )
+        .await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{problem}");
+        assert_eq!(deleted_names(&cluster), Vec::<String>::new());
+    }
 }
