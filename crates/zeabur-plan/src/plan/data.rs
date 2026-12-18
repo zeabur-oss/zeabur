@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 
 use base64::Engine as _;
 use serde_json::{Value, json};
-use zeabur_model::{SourceKind, WorkloadKind, WorkloadRef};
+use zeabur_model::{Mount, SourceKind, WorkloadKind, WorkloadRef};
 
 use super::{ErrorKind, PlanError, Planner, error, to_json};
 use crate::change::{DataEdit, DataKind, Target, Warning};
@@ -231,11 +231,10 @@ impl Planner<'_> {
                 })
             });
             let mounts = service.containers.iter().any(|c| {
-                c.mounts.iter().any(|m| {
-                    m.object
-                        .as_ref()
-                        .is_some_and(|o| o.kind == kind_name && o.name == name)
-                })
+                c.mounts
+                    .iter()
+                    .flat_map(Mount::reads)
+                    .any(|o| o.kind == kind_name && o.name == name)
             });
             if reads_env || mounts {
                 self.impact.insert(reference.clone());

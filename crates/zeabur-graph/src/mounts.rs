@@ -68,6 +68,7 @@ fn new_mount(mount: &VolumeMount, origin: ObjectReference) -> Mount {
         category: MountCategory::Ephemeral,
         claim_name: None,
         object: None,
+        sources: Vec::new(),
         size: None,
         size_bytes: None,
         access_modes: Vec::new(),
@@ -112,7 +113,23 @@ fn describe_volume(
             mount.attribution = attribution.of::<Secret>(name).cloned();
         }
         ("Secret", MountCategory::Config)
-    } else if volume.projected.is_some() {
+    } else if let Some(source) = &volume.projected {
+        mount.sources = source
+            .sources
+            .iter()
+            .flatten()
+            .flat_map(|source| {
+                let config_map = source
+                    .config_map
+                    .as_ref()
+                    .map(|s| ObjectRef::new("ConfigMap", &s.name));
+                let secret = source
+                    .secret
+                    .as_ref()
+                    .map(|s| ObjectRef::new("Secret", &s.name));
+                config_map.into_iter().chain(secret)
+            })
+            .collect();
         ("Projected", MountCategory::Config)
     } else if volume.downward_api.is_some() {
         ("DownwardAPI", MountCategory::Config)

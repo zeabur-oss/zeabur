@@ -19,8 +19,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use zeabur_model::adapters::images::{DataStore, data_store_image};
 use zeabur_model::{
-    Connection, ConnectionEvidence, MountCategory, ObjectRef, Service, SourceKind, WorkloadKind,
-    WorkloadRef,
+    Connection, ConnectionEvidence, Mount, MountCategory, ObjectRef, Service, SourceKind,
+    WorkloadKind, WorkloadRef,
 };
 
 /// The kind of data store a service is, if it is one.
@@ -164,15 +164,13 @@ fn config_objects(service: &Service) -> BTreeSet<ObjectRef> {
         for imported in &container.imported_env {
             add(imported.source.kind, imported.source.name.as_deref());
         }
-        for mount in &container.mounts {
-            if let Some(object) = &mount.object {
-                let kind = match object.kind.as_str() {
-                    "Secret" => SourceKind::Secret,
-                    "ConfigMap" => SourceKind::ConfigMap,
-                    _ => continue,
-                };
-                add(kind, Some(&object.name));
-            }
+        for object in container.mounts.iter().flat_map(Mount::reads) {
+            let kind = match object.kind.as_str() {
+                "Secret" => SourceKind::Secret,
+                "ConfigMap" => SourceKind::ConfigMap,
+                _ => continue,
+            };
+            add(kind, Some(&object.name));
         }
     }
     out

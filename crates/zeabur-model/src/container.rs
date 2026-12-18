@@ -281,6 +281,9 @@ pub struct Mount {
     /// The ConfigMap, Secret or PVC the volume reads.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub object: Option<ObjectRef>,
+    /// The ConfigMaps and Secrets a projected volume combines, in the order of its sources.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sources: Vec<ObjectRef>,
     /// The requested size, or an `emptyDir` size limit.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub size: Option<String>,
@@ -307,6 +310,12 @@ pub struct Mount {
 }
 
 impl Mount {
+    /// Every object the volume reads: its [`object`](Self::object) and its projected
+    /// [`sources`](Self::sources).
+    pub fn reads(&self) -> impl Iterator<Item = &ObjectRef> {
+        self.object.iter().chain(&self.sources)
+    }
+
     /// Sets the size as written, and its number.
     pub fn set_size(&mut self, size: Option<String>) {
         self.size_bytes = size.as_deref().and_then(quantity::bytes);
