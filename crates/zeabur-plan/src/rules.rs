@@ -39,6 +39,13 @@ pub fn service_labels(name: &str) -> BTreeMap<String, String> {
     ])
 }
 
+/// The label of a route "Add domain" makes for workload `name`: [`LABEL_SERVICE`], or none when
+/// `name` is longer than a label value can be (63 characters).
+#[must_use]
+pub fn route_labels(name: &str) -> Option<BTreeMap<String, String>> {
+    (name.len() <= 63).then(|| BTreeMap::from([(LABEL_SERVICE.to_owned(), name.to_owned())]))
+}
+
 // ── Environment variables ────────────────────────────────────────────────────────────────────
 
 /// One requested change to a container's environment.

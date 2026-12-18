@@ -5,7 +5,7 @@
 //! An Ingress lists a hostname in each of its `rules` and in its `tls` entries. An `HTTPRoute`
 //! lists them in `hostnames`, and its certificates are on the Gateway's listener.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 use k8s_openapi::api::networking::v1::{
     HTTPIngressPath, HTTPIngressRuleValue, Ingress, IngressBackend, IngressRule,
@@ -23,7 +23,7 @@ use crate::plan::{
     ErrorKind, PlanError, Planner, error, http_route_target, ingress_target, to_json,
 };
 use crate::route::{read_http_route, read_ingress};
-use crate::rules::LABEL_SERVICE;
+use crate::rules::route_labels;
 
 /// What a route may carry beyond its hostnames.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -270,10 +270,7 @@ impl RouteBackend for TraefikIngress {
             metadata: ObjectMeta {
                 name: Some(route.name.to_owned()),
                 namespace: Some(planner.input.snapshot.namespace.clone()),
-                labels: Some(BTreeMap::from([(
-                    LABEL_SERVICE.to_owned(),
-                    route.workload.to_owned(),
-                )])),
+                labels: route_labels(route.workload),
                 ..ObjectMeta::default()
             },
             spec: Some(IngressSpec {
@@ -505,11 +502,17 @@ impl RouteBackend for GatewayApi {
         if let (Some(fields), Some(section)) = (parent_ref.as_object_mut(), &parent.section_name) {
             fields.insert("sectionName".to_owned(), json!(section));
         }
+        let mut metadata =
+            json!({"name": route.name, "namespace": planner.input.snapshot.namespace});
+        if let (Some(fields), Some(labels)) =
+            (metadata.as_object_mut(), route_labels(route.workload))
+        {
+            fields.insert("labels".to_owned(), json!(labels));
+        }
         let object = json!({
             "apiVersion": format!("{GATEWAY_GROUP}/v1"),
             "kind": "HTTPRoute",
-            "metadata": {"name": route.name, "namespace": planner.input.snapshot.namespace,
-                "labels": {LABEL_SERVICE: route.workload}},
+            "metadata": metadata,
             "spec": {
                 "parentRefs": [parent_ref],
                 "hostnames": [host.hostname],

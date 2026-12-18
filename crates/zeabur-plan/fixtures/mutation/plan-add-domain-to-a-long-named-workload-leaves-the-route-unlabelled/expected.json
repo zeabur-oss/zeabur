@@ -1,0 +1,8 @@
+{
+  "objects": [
+    {
+      "target": {"kind": "Ingress"},
+      "write": {"type": "create", "body": {"kind": "Ingress", "metadata": {"labels": null}}}
+    }
+  ]
+}
