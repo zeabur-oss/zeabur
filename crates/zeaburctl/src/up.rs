@@ -515,7 +515,7 @@ async fn deploy(
 
 /// The `BuildRun` of `service` whose revision is `digest`: the controller starts one for a new
 /// digest, and the same digest again keeps its run. The digest is already applied, so a failed
-/// read only leaves the run unknown.
+/// or slow read only leaves the run unknown, and the wait ends at `timing.wait`.
 async fn wait_for_run(
     api: &Zeabur,
     project: &str,
@@ -525,8 +525,12 @@ async fn wait_for_run(
 ) -> Option<RunReference> {
     let deadline = tokio::time::Instant::now() + timing.wait;
     loop {
-        let read: Result<ProjectBuilds, Failure> =
-            api.get(&format!("/api/v1/projects/{project}/builds")).await;
+        let read = tokio::time::timeout_at(
+            deadline,
+            api.get::<ProjectBuilds>(&format!("/api/v1/projects/{project}/builds")),
+        )
+        .await
+        .unwrap_or_else(|_| Err(Failure::unreachable("the read took longer than the wait")));
         match read {
             Ok(builds) => {
                 let found = builds
