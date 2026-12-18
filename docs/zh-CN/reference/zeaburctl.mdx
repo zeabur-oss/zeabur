@@ -41,6 +41,7 @@ zeaburctl templates export miniflux --project shop --set domain=rss.example.com 
 | `up` | 将文件夹上传到通过文件夹创建的服务，并开始构建 | 修改该服务的 Build，将文件夹推送到 registry |
 | `components export` | 输出安装 Zeabur Catalog 组件的 manifest 或 Helm 命令 | 不连接集群，不做任何修改 |
 | `templates export` | 输出部署 Zeabur Catalog 模板时写入项目的对象 | 只读取集群来检查模板需要的组件，不做任何修改 |
+| `guide`、`guide <topic>` | 输出给 agent 的步骤和规则：主题列表，或单个主题，例如 `deploy` | 不连接集群，不做任何修改 |
 | `telemetry status` | 显示 `zeaburctl ui` 是否发送事件，以及由哪个设置决定 | 不连接集群，不做任何修改 |
 | `telemetry disable`、`telemetry enable` | 退出或加入体验计划 | 在这台电脑的 `config.yaml` 中写入 `telemetry: false` 或 `true` |
 | `telemetry reset` | 删除 `zeaburctl ui` 为体验计划保存的随机代码 | 不连接集群，不做任何修改 |

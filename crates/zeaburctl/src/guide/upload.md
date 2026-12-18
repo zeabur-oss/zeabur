@@ -1,0 +1,47 @@
+# Upload a folder
+
+`zeaburctl up` uploads a folder to a service and builds it. It acts with the person's kubeconfig
+through the Kubernetes API, with the same change plans as the web interface.
+
+## Steps
+
+1. Ask the person for the project and the service name. The project must exist; `up` does not
+   make projects.
+2. If the service does not exist, `up` makes it. Ask the person first: the build method
+   (`railpack`, the default, or `dockerfile`) and the port the app listens on. Without a port, the
+   service takes no connections.
+3. After a clear yes, run:
+
+   ```sh
+   zeaburctl up ./site --project shop --service site --context prod
+   zeaburctl up ./site --project shop --service site --context prod --port 3000 --method dockerfile
+   ```
+
+   Run the first form for a service that exists; it keeps the service's build settings. Run the
+   second form to make a new one.
+
+4. `up` prints its progress on stderr and ends with "Uploaded. site is building the new folder."
+   Check the build with `kubectl get builds.builder.zeabur.com site --namespace shop --context prod`.
+
+## Without a terminal
+
+An agent runs `up` without a terminal, so `up` asks nothing:
+
+- Give `--service`. Give `--project` too, unless the context sets a namespace.
+- A missing service is made without a question, and `--yes` is not needed. So ask the person
+  before you run `up`.
+
+## What it needs
+
+- Zeabur Builder in the cluster. Without it, `up` stops before it uploads. Deploy an image
+  instead.
+- The `zeabur-info` ConfigMap in `kube-public`, which the Zeabur OSS chart makes. Without it, `up`
+  cannot make a new service and does not forward a port to the registry.
+- For a registry inside the cluster, `get services`, `list endpointslices`, and `get` and `create`
+  on `pods/portforward` in the registry's namespace. A Developer in any project has them.
+
+## What it sends
+
+- The files that `.gitignore` and `.dockerignore` leave out are not sent, and neither is `.git`.
+- The limits are 256 MiB compressed and 1 GiB unpacked.
+- A service that builds from Git takes no upload; `up` stops and changes nothing.

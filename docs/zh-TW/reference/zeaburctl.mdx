@@ -41,6 +41,7 @@ zeaburctl templates export miniflux --project shop --set domain=rss.example.com 
 | `up` | 把資料夾上傳到從資料夾建立的服務，並開始建置 | 修改該服務的 Build，把資料夾推到 registry |
 | `components export` | 印出安裝 Zeabur Catalog 元件的 manifest 或 Helm 指令 | 不連叢集，什麼都不改 |
 | `templates export` | 印出部署 Zeabur Catalog 範本時寫入專案的物件 | 只讀叢集來檢查範本需要的元件，什麼都不改 |
+| `guide`、`guide <topic>` | 印出給 agent 看的步驟和規則：主題清單，或單一主題，例如 `deploy` | 不連叢集，什麼都不改 |
 | `telemetry status` | 顯示 `zeaburctl ui` 會不會傳送事件，以及是哪個設定決定的 | 不連叢集，什麼都不改 |
 | `telemetry disable`、`telemetry enable` | 退出或加入體驗計畫 | 在這台電腦的 `config.yaml` 寫入 `telemetry: false` 或 `true` |
 | `telemetry reset` | 刪除 `zeaburctl ui` 為體驗計畫保存的隨機代碼 | 不連叢集，什麼都不改 |
