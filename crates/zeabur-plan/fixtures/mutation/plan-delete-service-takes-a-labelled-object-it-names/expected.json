@@ -1,0 +1,92 @@
+{
+  "objects": [
+    {
+      "target": {
+        "kind": "Deployment",
+        "name": "api"
+      },
+      "write": {
+        "type": "delete",
+        "uid": "d-api",
+        "resourceVersion": "10"
+      }
+    },
+    {
+      "target": {
+        "kind": "ConfigMap",
+        "name": "api-config"
+      },
+      "write": {
+        "type": "delete",
+        "uid": "cm-api-config",
+        "resourceVersion": "15"
+      }
+    }
+  ],
+  "warnings": [
+    {
+      "type": "deletesOwned",
+      "objects": [
+        {
+          "kind": "ConfigMap",
+          "name": "api-config"
+        }
+      ],
+      "target": {
+        "kind": "Deployment",
+        "name": "api"
+      }
+    },
+    {
+      "type": "stays",
+      "object": {
+        "kind": "Secret",
+        "name": "api-env"
+      },
+      "reason": "notSelected"
+    },
+    {
+      "type": "stays",
+      "object": {
+        "kind": "PersistentVolumeClaim",
+        "name": "api-data"
+      },
+      "reason": "notSelected"
+    },
+    {
+      "type": "stays",
+      "object": {
+        "kind": "ConfigMap",
+        "name": "api-chart"
+      },
+      "reason": "managed",
+      "tool": "Helm"
+    },
+    {
+      "type": "stays",
+      "object": {
+        "kind": "Secret",
+        "name": "shared-env"
+      },
+      "reason": "shared",
+      "workloads": [
+        {
+          "kind": "Deployment",
+          "name": "worker"
+        }
+      ]
+    },
+    {
+      "type": "stays",
+      "object": {
+        "kind": "Secret",
+        "name": "api-vault"
+      },
+      "owner": {
+        "kind": "ExternalSecret",
+        "name": "api-vault"
+      },
+      "reason": "controlled"
+    }
+  ]
+}
