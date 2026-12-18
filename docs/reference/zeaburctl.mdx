@@ -48,7 +48,7 @@ zeaburctl templates export miniflux --project shop --set domain=rss.example.com 
 
 ## Output and errors
 
-Every command writes its result to stdout and its progress to stderr. Add `--output json` to any command. `doctor` then prints its report as JSON. Every command prints an error as one JSON object, the last line on stderr:
+Every command writes its result to stdout and its progress to stderr. Add `--output json` to any command. `doctor` and `up` then print their result as JSON. Every command prints an error as one JSON object, the last line on stderr:
 
 ```json
 {"kind": "needs_input", "detail": "Name the service with --service.", "next": ["zeaburctl guide upload"]}
@@ -159,6 +159,14 @@ The upload has three steps, in order:
 3. Write the digest to the Build to start the build. This is also a change plan that the command applies directly.
 
 These are the same change plans the web interface uses. Running the command confirms that you want to apply them; the command doesn't ask again. When creating a new service, the service creation plan already includes the upload token request.
+
+The command then waits up to 60 seconds for Zeabur Builder to start the BuildRun that builds the digest, and names it. It doesn't wait for the build itself. With `--output json`, it prints one JSON object on stdout:
+
+```json
+{"project": "shop", "service": "site", "digest": "sha256:…", "buildRun": {"name": "site-x7k2p", "namespace": "shop"}}
+```
+
+`buildRun` is `null` when Zeabur Builder hasn't started the run in time. Follow the build with `kubectl get buildruns.builder.zeabur.com <name> --namespace shop`.
 
 ### Options
 

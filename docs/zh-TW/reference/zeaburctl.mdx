@@ -48,7 +48,7 @@ zeaburctl templates export miniflux --project shop --set domain=rss.example.com 
 
 ## 輸出和錯誤
 
-每個指令都把結果寫到 stdout，進度寫到 stderr。任何指令都能加 `--output json`：`doctor` 會用 JSON 印出報告；出錯時，每個指令都會在 stderr 最後一行印出一個 JSON 物件：
+每個指令都把結果寫到 stdout，進度寫到 stderr。任何指令都能加 `--output json`：`doctor` 和 `up` 會用 JSON 印出結果；出錯時，每個指令都會在 stderr 最後一行印出一個 JSON 物件：
 
 ```json
 {"kind": "needs_input", "detail": "Name the service with --service.", "next": ["zeaburctl guide upload"]}
@@ -159,6 +159,14 @@ zeaburctl up [資料夾] [--project <專案>] [--service <服務>]
 3. 把 digest 寫進 Build，開始建置。這也是一份變更，直接套用。
 
 這些變更和網頁上的一樣。執行指令就是你對套用的確認，指令不會再詢問。如果要建立新服務，建立服務的那份變更就已包含上傳權杖的要求。
+
+接著指令最多等 60 秒，等 Zeabur Builder 開始建置這個 digest 的 BuildRun，並印出它的名稱。指令不會等建置完成。加上 `--output json` 時，指令會在 stdout 印出一個 JSON 物件：
+
+```json
+{"project": "shop", "service": "site", "digest": "sha256:…", "buildRun": {"name": "site-x7k2p", "namespace": "shop"}}
+```
+
+Zeabur Builder 沒有及時開始建置時，`buildRun` 是 `null`。用 `kubectl get buildruns.builder.zeabur.com <name> --namespace shop` 追蹤建置。
 
 ### 選項
 

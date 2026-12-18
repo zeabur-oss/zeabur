@@ -20,8 +20,9 @@ through the Kubernetes API, with the same change plans as the web interface.
    Run the first form for a service that exists; it keeps the service's build settings. Run the
    second form to make a new one.
 
-4. `up` prints its progress on stderr and ends with "Uploaded. site is building the new folder."
-   Check the build with `kubectl get builds.builder.zeabur.com site --namespace shop --context prod`.
+4. `up` prints its progress on stderr. With `--output json`, it prints the `BuildRun` it started
+   on stdout (see `zeaburctl guide output`). Follow the build with
+   `kubectl get buildruns.builder.zeabur.com <buildRun.name> --namespace shop --context prod`.
 
 ## Without a terminal
 

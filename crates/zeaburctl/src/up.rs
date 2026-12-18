@@ -28,10 +28,12 @@ use zeabur_plan::{BuildInput, BuildMethod, BuildSource, BuiltServiceChange, Chan
 use crate::failure::Failure;
 use crate::forward::{self, ServiceAddress};
 use crate::in_process::InProcess;
-use crate::{output, pack};
+use crate::output::{self, Format};
+use crate::pack;
 
-/// How long the controller may take to answer an upload token request.
-const TOKEN_WAIT: Duration = Duration::from_secs(60);
+/// How long Zeabur Builder's controller may take to answer an upload token request, and to start
+/// the run of a new digest.
+const CONTROLLER_WAIT: Duration = Duration::from_secs(60);
 /// The longest service name.
 const NAME_MAX: usize = 40;
 const NO_BUILDER: &str = "Zeabur Builder is not installed in this cluster, so it cannot build a folder. Nothing was uploaded. A personal install has it only when you ticked Zeabur Builder at install: otherwise deploy an image.";
@@ -100,7 +102,29 @@ struct Target {
     folder_name: String,
 }
 
-pub(crate) async fn run(args: &UpArgs) -> Result<(), Failure> {
+/// What `up` started, as `--output json` prints it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct Started {
+    /// The project.
+    project: String,
+    /// The service, and its `Build`.
+    service: String,
+    /// The digest of the uploaded archive, which is the revision of the `BuildRun`.
+    digest: String,
+    /// The `BuildRun` that builds the digest; none when Zeabur Builder did not start one within
+    /// [`CONTROLLER_WAIT`].
+    build_run: Option<RunReference>,
+}
+
+/// A `BuildRun`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub(crate) struct RunReference {
+    name: String,
+    namespace: String,
+}
+
+pub(crate) async fn run(args: &UpArgs, format: Format) -> Result<(), Failure> {
     let interactive = std::io::stdin().is_terminal() && std::io::stderr().is_terminal();
     if !interactive && args.service.is_none() {
         return Err(missing_service());
@@ -142,19 +166,35 @@ pub(crate) async fn run(args: &UpArgs) -> Result<(), Failure> {
         .map_or(0, |d| d.as_nanos());
     let mut ask = |question: &str| output::ask(question);
     let ask: Ask<'_> = interactive.then_some(&mut ask);
-    let service = deploy(
+    let started = deploy(
         &api,
         &target,
         packed.bytes,
         &format!("up-{nanos}"),
         Timing {
             poll: Duration::from_secs(1),
-            wait: TOKEN_WAIT,
+            wait: CONTROLLER_WAIT,
         },
         ask,
     )
     .await?;
-    output::info(&format!("Uploaded. {service} is building the new folder."));
+    let Started {
+        service, build_run, ..
+    } = &started;
+    match build_run {
+        Some(run) => output::info(&format!(
+            "Uploaded. {service} is building the new folder in BuildRun {}.",
+            run.name
+        )),
+        None => output::info(&format!(
+            "Uploaded. Zeabur Builder has not started a BuildRun for {service} yet."
+        )),
+    }
+    if format == Format::Json {
+        let json = serde_json::to_string_pretty(&started)
+            .map_err(|error| Failure::failed(error.to_string()))?;
+        output::report(&format!("{json}\n"));
+    }
     Ok(())
 }
 
@@ -390,7 +430,7 @@ async fn create_service(
 }
 
 /// Chooses the project and the service, makes the service when it is missing, then pushes the
-/// folder and names its digest. The service it built.
+/// folder, names its digest and waits for the run that builds it.
 async fn deploy(
     api: &Zeabur,
     target: &Target,
@@ -398,7 +438,7 @@ async fn deploy(
     request: &str,
     timing: Timing,
     mut ask: Ask<'_>,
-) -> Result<String, Failure> {
+) -> Result<Started, Failure> {
     let project = choose_project(api, target.project.as_deref(), &mut ask).await?;
     let project = project.as_str();
     let builds: ProjectBuilds = api
@@ -460,11 +500,48 @@ async fn deploy(
         project,
         vec![Change::ArchiveDigest {
             build: service.to_owned(),
-            digest: uploaded.digest,
+            digest: uploaded.digest.clone(),
         }],
     )
     .await?;
-    Ok(service.to_owned())
+    let build_run = wait_for_run(api, project, service, &uploaded.digest, timing).await?;
+    Ok(Started {
+        project: project.to_owned(),
+        service: service.to_owned(),
+        digest: uploaded.digest,
+        build_run,
+    })
+}
+
+/// The `BuildRun` of `service` whose revision is `digest`: the controller starts one for a new
+/// digest, and the same digest again keeps its run.
+async fn wait_for_run(
+    api: &Zeabur,
+    project: &str,
+    service: &str,
+    digest: &str,
+    timing: Timing,
+) -> Result<Option<RunReference>, Failure> {
+    let deadline = tokio::time::Instant::now() + timing.wait;
+    loop {
+        let builds: ProjectBuilds = api
+            .get(&format!("/api/v1/projects/{project}/builds"))
+            .await?;
+        let found = builds
+            .runs
+            .iter()
+            .find(|r| r.run.build == service && r.run.revision.as_deref() == Some(digest));
+        if let Some(found) = found {
+            return Ok(Some(RunReference {
+                name: found.run.name.clone(),
+                namespace: project.to_owned(),
+            }));
+        }
+        if tokio::time::Instant::now() >= deadline {
+            return Ok(None);
+        }
+        tokio::time::sleep(timing.poll).await;
+    }
 }
 
 async fn wait_for_token(
@@ -571,6 +648,13 @@ mod tests {
                 "Build",
                 true,
             ));
+            s.served.push(ServedResource::readable(
+                "builder.zeabur.com",
+                "v1alpha1",
+                "buildruns",
+                "BuildRun",
+                true,
+            ));
             s.secret_values.insert(
                 "shop/site-upload".to_owned(),
                 BTreeMap::from([
@@ -598,12 +682,35 @@ mod tests {
         });
     }
 
-    /// Zeabur Builder's controller: answers the request a `Build` asks with.
+    /// Zeabur Builder's controller: answers the request a `Build` asks with, and starts a
+    /// `BuildRun` for a new archive digest.
     fn controller(cluster: &MemoryCluster) {
         let cluster = cluster.clone();
         tokio::spawn(async move {
             loop {
                 cluster.update(|s| {
+                    let mut runs = Vec::new();
+                    for build in &s.dynamic {
+                        let digest = &build.data["spec"]["source"]["archive"]["digest"];
+                        let started = s
+                            .dynamic
+                            .iter()
+                            .any(|o| o.data["spec"]["revision"] == *digest);
+                        if digest.is_string() && !started {
+                            runs.push(
+                                serde_json::from_value(json!({
+                                    "apiVersion": "builder.zeabur.com/v1alpha1",
+                                    "kind": "BuildRun",
+                                    "metadata": {"name": "site-run1", "namespace": "shop",
+                                        "creationTimestamp": "2026-12-18T00:00:00Z"},
+                                    "spec": {"buildRef": "site", "revision": digest},
+                                    "status": {"phase": "Pending"}
+                                }))
+                                .unwrap(),
+                            );
+                        }
+                    }
+                    s.dynamic.extend(runs);
                     for build in &mut s.dynamic {
                         let request = build
                             .metadata
@@ -663,10 +770,16 @@ mod tests {
         controller(&cluster);
         let mut wanted = target(Some("shop"), Some("site"));
         wanted.yes = true;
-        deploy(&local(&cluster), &wanted, vec![7; 100], "up-5", QUICK, None)
+        let started = deploy(&local(&cluster), &wanted, vec![7; 100], "up-5", QUICK, None)
             .await
             .unwrap();
         assert!(created(&cluster, "\"Build\"")[0].contains("up-5"));
+        assert!(started.digest.starts_with("sha256:"), "{}", started.digest);
+        assert_eq!(
+            serde_json::to_value(&started).unwrap(),
+            json!({"project": "shop", "service": "site", "digest": started.digest,
+                "buildRun": {"name": "site-run1", "namespace": "shop"}})
+        );
         assert!(
             patches(&cluster)
                 .iter()
@@ -735,17 +848,21 @@ mod tests {
         let cluster = cluster(&address);
         with_build(&cluster, &json!({"type": "archive", "archive": {}}));
         let api = local(&cluster);
-        let service = deploy(
+        let started = deploy(
             &api,
             &target(Some("shop"), Some("site")),
             vec![7; 100],
             "up-1",
-            QUICK,
+            Timing {
+                poll: Duration::from_millis(5),
+                wait: Duration::from_millis(100),
+            },
             None,
         )
         .await
         .unwrap();
-        assert_eq!(service, "site");
+        assert_eq!(started.service, "site");
+        assert_eq!(started.build_run, None, "no controller starts a run");
         let patches = patches(&cluster);
         assert_eq!(patches.len(), 2, "{patches:?}");
         assert!(patches[0].contains("upload-token-request") && patches[0].contains("up-1"));

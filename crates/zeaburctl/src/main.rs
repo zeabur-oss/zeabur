@@ -118,7 +118,7 @@ async fn run(command: Command, format: Format) -> Result<ExitCode, Failure> {
     let done = match command {
         Command::Ui(ui_args) => ui::run(&ui_args).await,
         Command::Doctor(doctor_args) => return doctor::run(&doctor_args, format).await,
-        Command::Up(up_args) => up::run(&up_args).await,
+        Command::Up(up_args) => up::run(&up_args, format).await,
         Command::Components(components_args) => components::run(&components_args).await,
         Command::Templates(templates_args) => templates::run(&templates_args).await,
         Command::Guide(guide_args) => {
