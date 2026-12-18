@@ -71,6 +71,14 @@ Zeabur OSS with a passkey:
 To look at a cluster from your own computer, `zeaburctl ui` opens Zeabur OSS in your browser with your
 kubeconfig, the file `kubectl` uses to reach a cluster. See [zeaburctl](https://oss.zeabur.com/docs/zeabur/reference/zeaburctl/).
 
+To let a coding agent use Zeabur OSS, add the `zeabur-oss` skill, the only skill this repository has:
+
+```sh
+npx skills add zeabur-oss/zeabur
+```
+
+See [Let an agent install for you](https://oss.zeabur.com/docs/zeabur/install/agent/).
+
 [Releases](https://oss.zeabur.com/docs/zeabur/reference/releases/) lists what a release contains
 and how to verify it.
 

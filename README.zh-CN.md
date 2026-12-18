@@ -59,6 +59,14 @@
 
 只想在自己的电脑上看看集群？`zeaburctl ui` 会用你的 kubeconfig（`kubectl` 连接集群用的配置文件）在浏览器里打开 Zeabur 开源版，见 [zeaburctl](https://oss.zeabur.com/zh-CN/docs/zeabur/reference/zeaburctl/)。
 
+想让 Agent 使用 Zeabur 开源版，请添加 `zeabur-oss` skill，这个仓库只有这一个 skill：
+
+```sh
+npx skills add zeabur-oss/zeabur
+```
+
+详见[交给 Agent 安装或迁移](https://oss.zeabur.com/zh-CN/docs/zeabur/install/agent/)。
+
 [发行文件与验证](https://oss.zeabur.com/zh-CN/docs/zeabur/reference/releases/)说明每个版本包含哪些文件，以及如何验证。
 
 ## 从源码构建

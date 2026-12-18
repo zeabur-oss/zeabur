@@ -59,6 +59,14 @@
 
 只想在自己的電腦上看看叢集？`zeaburctl ui` 會用你的 kubeconfig（`kubectl` 連到叢集用的設定檔）在瀏覽器打開 Zeabur 開源版，見 [zeaburctl](https://oss.zeabur.com/zh-TW/docs/zeabur/reference/zeaburctl/)。
 
+想讓 Agent 使用 Zeabur 開源版，請加入 `zeabur-oss` skill，這個儲存庫只有這一個 skill：
+
+```sh
+npx skills add zeabur-oss/zeabur
+```
+
+詳見[交給 Agent 安裝或搬家](https://oss.zeabur.com/zh-TW/docs/zeabur/install/agent/)。
+
 [發行檔與驗證](https://oss.zeabur.com/zh-TW/docs/zeabur/reference/releases/)說明每個版本包含哪些檔案，以及怎麼驗證。
 
 ## 從原始程式碼建置

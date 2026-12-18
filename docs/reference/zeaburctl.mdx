@@ -46,6 +46,10 @@ zeaburctl templates export miniflux --project shop --set domain=rss.example.com 
 | `telemetry disable`, `telemetry enable` | Leaves or joins the experience program | Writes `telemetry: false` or `true` to `config.yaml` on this computer |
 | `telemetry reset` | Deletes the random ID that `zeaburctl ui` keeps for the experience program | Doesn't connect to the cluster or change anything |
 
+## Guide for coding agents
+
+`zeaburctl guide` prints the steps and rules that the `zeabur-oss` skill has an agent read, so they match the version you run. To add the skill, run `npx skills add zeabur-oss/zeabur`.
+
 ## Output and errors
 
 Every command writes its result to stdout and its progress to stderr. Add `--output json` to any command. `doctor` and `up` then print their result as JSON. Every command prints an error as one JSON object, the last line on stderr:
