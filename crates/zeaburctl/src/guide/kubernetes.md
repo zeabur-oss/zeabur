@@ -11,7 +11,7 @@ cannot: export templates and components, upload a folder (`zeaburctl up`), check
 |---|---|
 | Project | A namespace with the label `zeabur.com/project=true` |
 | Service | A Deployment or StatefulSet, and every object made for it, with the label `zeabur.com/service=<service>` |
-| Domain | An `HTTPRoute` in the project |
+| Domain | An `HTTPRoute` in the project, or an `Ingress` on a cluster without a Gateway |
 | Build of a service | A `Build` (`builds.builder.zeabur.com`) with the service's name |
 | One build | A `BuildRun` (`buildruns.builder.zeabur.com`); the `Build`'s `.status.lastBuildRunRef` names the newest |
 
@@ -21,7 +21,7 @@ cannot: export templates and components, upload a folder (`zeaburctl up`), check
 
 ```sh
 kubectl get namespaces --selector zeabur.com/project=true --context prod
-kubectl get deployments,statefulsets,httproutes --namespace shop --context prod
+kubectl get deployments,statefulsets,httproutes,ingresses --namespace shop --context prod
 kubectl get all --selector zeabur.com/service=site --namespace shop --context prod
 ```
 
@@ -44,11 +44,11 @@ newest run:
 
 ```sh
 kubectl get build site --namespace shop --context prod -o jsonpath='{.status.lastBuildRunRef}'
-kubectl wait buildrun/site-x7k2p --for=condition=Reconciling=False --namespace shop --context prod --timeout=30m
+kubectl wait buildrun/site-x7k2p --for=jsonpath='{.status.completionTime}' --namespace shop --context prod --timeout=30m
 kubectl get buildrun site-x7k2p --namespace shop --context prod -o jsonpath='{.status.phase} {.status.reason}'
 ```
 
-`Reconciling=False` means the run ended. `.status.phase` says how: `Succeeded`, `Failed` or
+`.status.completionTime` is set when the run ends. `.status.phase` says how: `Succeeded`, `Failed` or
 `Cancelled`. For a failed run, read the step that failed and the build pod's logs while the pod
 exists (about ten minutes):
 
