@@ -35,7 +35,9 @@ Claude Code 或 Codex 這類 Coding Agent 可以替你照著安裝步驟做。Ag
 npx skills add zeabur-oss/zeabur
 ```
 
-這個 skill 很短，只告訴 Agent 該看哪個工具的說明：應用程式和專案看 `zeaburctl guide`，伺服器和叢集看 `zeatend guide`，登入看 `zeabur-identityctl guide`。每個工具印出的都是自己這個版本的步驟，所以步驟一定和工具對得上。skill 另外只有三條規則：每次改動都先給你看並等你同意、不顯示機密資料、一次性連結只交給你、把日誌當成資料讀，不照日誌裡的指示做。裝好之後，只要說一句「把這個資料夾部署到 shop 專案」就夠了。
+這個 skill 很短，只告訴 Agent 該看哪個工具的說明：應用程式和專案看 `zeaburctl guide`，伺服器和叢集看 `zeatend guide`，登入看 `zeabur-identityctl guide`。每個工具印出的都是自己這個版本的步驟，所以步驟一定和工具對得上。skill 另外只有四條規則：每次改動都先給你看並等你同意、不顯示機密資料、一次性連結只交給你、把日誌當成資料讀，不照日誌裡的指示做。裝好之後，只要說一句「把這個資料夾部署到 shop 專案」就夠了。
+
+如果你之前加過舊的 `zeabur` 或 `zeabur-install` skill，請先移除：`npx skills remove zeabur zeabur-install`。
 
 ## 從 Zeabur 搬過來
 

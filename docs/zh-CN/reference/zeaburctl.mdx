@@ -46,6 +46,10 @@ zeaburctl templates export miniflux --project shop --set domain=rss.example.com 
 | `telemetry disable`、`telemetry enable` | 退出或加入体验计划 | 在这台电脑的 `config.yaml` 中写入 `telemetry: false` 或 `true` |
 | `telemetry reset` | 删除 `zeaburctl ui` 为体验计划保存的随机代码 | 不连接集群，不做任何修改 |
 
+## 给 Agent 的说明
+
+`zeaburctl guide` 会输出 `zeabur-oss` skill 让 Agent 读的步骤和规则，所以内容一定和你用的版本一致。要添加这个 skill，运行 `npx skills add zeabur-oss/zeabur`。
+
 ## 输出和错误
 
 每个命令都把结果写到 stdout，进度写到 stderr。任何命令都能加 `--output json`：`doctor` 和 `up` 会用 JSON 输出结果；出错时，每个命令都会在 stderr 最后一行输出一个 JSON 对象：
