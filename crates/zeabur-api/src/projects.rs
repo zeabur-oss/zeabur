@@ -270,6 +270,8 @@ fn service_summary(service: &zeabur_model::Service) -> ServiceSummary {
         id: service.id.clone(),
         kind: workload.kind,
         name: workload.name.clone(),
+        display_name: service.display_name.clone(),
+        app_name: service.app_name.clone(),
         health: service.status.health,
         ready: workload.replicas.map(|r| r.ready),
         desired: workload.replicas.map(|r| r.desired),

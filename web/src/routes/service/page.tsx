@@ -52,7 +52,15 @@ import { openShell } from "@/lib/dock"
 import { serviceLink } from "@/lib/place"
 import { buildDeletions } from "@/model/builds"
 import { writeBundle } from "@/model/bundle"
-import { eventsFor, isTask, serviceId, statusOf, type Project, type Service } from "@/model/service"
+import {
+  serviceTitle,
+  eventsFor,
+  isTask,
+  serviceId,
+  statusOf,
+  type Project,
+  type Service,
+} from "@/model/service"
 import { inServiceTabs, refusedPlaces, useProjectEvents } from "@/routes/project/data"
 import {
   serviceTabs,
@@ -88,6 +96,7 @@ const tabIcons: Record<Page, Icon> = {
 const tabOfPart: Record<DraftPart, Page> = {
   networking: "networking",
   variables: "variables",
+  "display-name": "settings",
   build: "settings",
   updates: "settings",
   schedule: "settings",
@@ -136,6 +145,12 @@ export function ServicePage() {
       </Column>
     )
   return <ServiceView project={project} service={service} data={view.data} />
+}
+
+/** Keep the resource name visible under a custom title, including when two apps share a label. */
+function serviceHeading(service: Service) {
+  const name = serviceTitle(service)
+  return { name, kind: name === service.name ? undefined : service.name }
 }
 
 function ServiceView({
@@ -342,7 +357,7 @@ function ServiceView({
       <StoreShell
         project={project}
         icon={<ServiceIcon service={service} size="lg" />}
-        name={service.name}
+        {...serviceHeading(service)}
         state={
           <>
             <ServiceStatus status={statusOf(service)} counts swap />

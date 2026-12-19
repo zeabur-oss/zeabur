@@ -40,6 +40,7 @@ import { databaseLink, podEventsLink, serviceLink } from "@/lib/place"
 import { useQuantityFormat } from "@/lib/quantity"
 import { cn } from "@/lib/utils"
 import {
+  serviceTitle,
   claimsOf,
   healthRank,
   hostUrl,
@@ -334,7 +335,7 @@ function EventEntries({
         className="hover:text-foreground hover:underline"
         translate="no"
       >
-        {service.name}
+        {serviceTitle(service)}
       </Link>
     )
     if (regarding.kind !== "Pod") return link
@@ -444,7 +445,7 @@ function DomainRow({ project, domain }: { project: string; domain: Domain }) {
             className="truncate hover:text-foreground hover:underline"
             translate="no"
           >
-            {domain.service.name}
+            {serviceTitle(domain.service)}
           </Link>
           <StatusDot health={statusOf(domain.service).health} className="size-1.5" />
         </span>
@@ -465,7 +466,9 @@ function DomainList({
 }) {
   const t = useT()
   const rows = domains.filter(
-    (d) => !needle || `${d.host} ${d.service.name}`.toLowerCase().includes(needle),
+    (d) =>
+      !needle ||
+      `${d.host} ${d.service.name} ${serviceTitle(d.service)}`.toLowerCase().includes(needle),
   )
   if (rows.length === 0)
     return <p className="type-meta text-muted-foreground">{t("domains.noMatch")}</p>
@@ -610,7 +613,7 @@ function VolumeName({ project, row }: { project: string; row: StorageRow }) {
                     className="hover:text-foreground hover:underline"
                     translate="no"
                   >
-                    {service.name}
+                    {serviceTitle(service)}
                   </Link>
                 </span>
               ))}
@@ -674,7 +677,10 @@ function VolumeList({
       !needle ||
       [
         v.row.database?.name ?? "",
-        ...v.row.claims.flatMap((c) => [c.name, ...c.services.map((s) => s.name)]),
+        ...v.row.claims.flatMap((c) => [
+          c.name,
+          ...c.services.flatMap((s) => [s.name, serviceTitle(s)]),
+        ]),
       ]
         .join(" ")
         .toLowerCase()
@@ -835,7 +841,7 @@ function Alerts({ project, services }: { project: string; services: Service[] })
         className="truncate font-medium text-foreground hover:underline"
         translate="no"
       >
-        {service.name}
+        {serviceTitle(service)}
       </Link>
     )
   }

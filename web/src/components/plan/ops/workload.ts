@@ -127,6 +127,7 @@ export const workloadOps: OpsOf<
   | "scale"
   | "image"
   | "autoUpdate"
+  | "setServiceDisplayName"
   | "group"
   | "resources"
   | "probe"
@@ -175,6 +176,13 @@ export const workloadOps: OpsOf<
           return t("action.save")
       }
     },
+  },
+  setServiceDisplayName: {
+    sentence: (t, c) =>
+      c.displayName
+        ? t("confirm.serviceName", c.workload.name, c.displayName)
+        : t("confirm.resetServiceName", c.workload.name),
+    action: (t) => t("action.save"),
   },
   group: {
     sentence: (t, c) =>

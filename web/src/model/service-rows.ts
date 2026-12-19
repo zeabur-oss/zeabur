@@ -3,6 +3,7 @@
 import type { Schemas } from "@/api/client"
 import type { Database } from "@/model/databases"
 import {
+  serviceTitle,
   healthRank,
   replicaCounts,
   restartsOf,
@@ -22,7 +23,8 @@ export const rowsOf = (services: readonly Service[], databases: readonly Databas
 export const rowKey = ({ service, database }: Row) =>
   database ? `database:${database.kind}/${database.name}` : serviceId(service)
 
-export const rowName = ({ service, database }: Row) => (database ? database.name : service.name)
+export const rowName = ({ service, database }: Row) =>
+  database ? database.name : serviceTitle(service)
 
 export const rowKind = ({ service, database }: Row) => (database ? database.kind : service.kind)
 

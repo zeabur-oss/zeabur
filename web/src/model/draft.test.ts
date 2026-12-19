@@ -27,6 +27,12 @@ describe("draft", () => {
     expect(partOf({ op: "addDomain", workload, hostname: "a.example.com" })).toBe("networking")
   })
 
+  test("a service title is a single draft edit, even when reset", () => {
+    const reset = { op: "setServiceDisplayName", workload } as const
+    expect(partOf(reset)).toBe("display-name")
+    expect(mergeChanges([{ ...reset, displayName: "Cache" }], [reset])).toEqual([reset])
+  })
+
   test("only changes with a part wait in the draft", () => {
     expect(draftable([env(["A", "1"])])).toBe(true)
     expect(draftable([])).toBe(false)

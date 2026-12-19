@@ -1884,6 +1884,17 @@ export type Change =
       workload: WorkloadRef
     }
   | {
+      /**
+       * The display name. Omit it or leave it blank to follow the workload's app label again.
+       * @maxLength 64
+       * @nullable
+       */
+      displayName?: string | null
+      op: "setServiceDisplayName"
+      /** The workload. */
+      workload: WorkloadRef
+    }
+  | {
       /** On or off. */
       enabled: boolean
       op: "configReload"
@@ -10963,6 +10974,11 @@ export type ServiceVerdict = {
  * A workload and what it uses: what people think of as "a service".
  */
 export type Service = WorkloadSummary & {
+  /**
+   * The workload's `app.kubernetes.io/name` label, the default title before its resource name.
+   * @nullable
+   */
+  appName?: string | null
   configReload?: ConfigReload | null
   /** Its regular containers, then its init containers. */
   containers: Container[]
@@ -10973,6 +10989,11 @@ export type Service = WorkloadSummary & {
    * read, so the API fills it in when it serves the project document.
    */
   diagnoses?: Diagnosis[]
+  /**
+   * The service's explicit display name, from the workload's display-name annotation.
+   * @nullable
+   */
+  displayName?: string | null
   /**
    * The names of the Kubernetes Services selecting its pods, sorted by name; each is in
    * the document's `endpoints`.
@@ -11555,10 +11576,20 @@ export const WorkloadsRead = {
  */
 export type ServiceSummary = {
   /**
+   * The workload's `app.kubernetes.io/name` label, the default title before its resource name.
+   * @nullable
+   */
+  appName?: string | null
+  /**
    * Desired replicas (completions for a Job); absent for a CronJob.
    * @nullable
    */
   desired?: number | null
+  /**
+   * The service's explicit display name, from the workload's display-name annotation.
+   * @nullable
+   */
+  displayName?: string | null
   /** Its health, by the rule the project counts use. */
   health: Health
   /** `projects/<project>/services/<kind>/<name>`. */

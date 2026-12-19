@@ -13,7 +13,7 @@ import { useSentence, useT } from "@/i18n"
 import { serviceLink } from "@/lib/place"
 import { sharedCause, type ProblemGroup } from "@/model/attention"
 import { originOf } from "@/model/origin"
-import { serviceId, statusOf, worstPod } from "@/model/service"
+import { serviceTitle, serviceId, statusOf, worstPod } from "@/model/service"
 
 /** Names a group row lists before "+N". */
 const NAMES = 2
@@ -50,7 +50,7 @@ export function ProblemGroupRow({ project, group }: { project: string; group: Pr
                   className="hover:text-foreground hover:underline"
                   translate="no"
                 >
-                  {service.name}
+                  {serviceTitle(service)}
                 </Link>
               </Fragment>
             ))}

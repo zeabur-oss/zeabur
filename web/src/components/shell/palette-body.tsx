@@ -39,7 +39,7 @@ import { palette, recent, remember } from "@/lib/stores"
 import { cn } from "@/lib/utils"
 import { engineName } from "@/model/databases"
 import { readable } from "@/model/project"
-import { isTask, serviceId, type Service } from "@/model/service"
+import { serviceTitle, isTask, serviceId, type Service } from "@/model/service"
 import { cycleTheme } from "@/theme"
 
 export function PaletteBody() {
@@ -108,7 +108,7 @@ export function PaletteBody() {
             id: `${prefix}:logs`,
             keywords: `logs log ${s.name}`,
             group: g.actions,
-            label: t("palette.openLogs", s.name),
+            label: t("palette.openLogs", serviceTitle(s)),
             icon: TextAlignLeftIcon,
             href: href(project, s, { tab: "logs" }),
           },
@@ -121,7 +121,7 @@ export function PaletteBody() {
             id: `${prefix}:terminal`,
             keywords: `terminal shell exec ${s.name}`,
             group: g.actions,
-            label: t("palette.openTerminal", s.name),
+            label: t("palette.openTerminal", serviceTitle(s)),
             icon: TerminalWindowIcon,
             run: () => openShell(project, s),
           },
@@ -130,7 +130,7 @@ export function PaletteBody() {
       id: `${prefix}:variables`,
       keywords: `variables env ${s.name}`,
       group: g.actions,
-      label: t("palette.openVariables", s.name),
+      label: t("palette.openVariables", serviceTitle(s)),
       icon: SlidersHorizontalIcon,
       href: href(project, s, { tab: "variables" }),
     },
@@ -138,7 +138,7 @@ export function PaletteBody() {
       id: `${prefix}:changes`,
       keywords: `deployments changes releases history rollback ${s.name}`,
       group: g.actions,
-      label: t("palette.openChanges", s.name),
+      label: t("palette.openChanges", serviceTitle(s)),
       icon: ClockCounterClockwiseIcon,
       href: href(project, s, { tab: "deployments" }),
     },

@@ -10,6 +10,7 @@ type Tab =
   | "variables"
   | "networking"
   | "deployments"
+  | "settings#display-name"
   | "settings#compute"
   | "settings#health-checks"
   | "settings#storage"
@@ -19,6 +20,7 @@ const workloadTab: Partial<Record<Change["op"], Tab>> = {
   restart: "deployments",
   rollback: "deployments",
   env: "variables",
+  setServiceDisplayName: "settings#display-name",
   scale: "settings#compute",
   resources: "settings#compute",
   configReload: "settings#compute",

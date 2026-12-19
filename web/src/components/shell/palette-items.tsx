@@ -11,7 +11,7 @@ import type { Translate } from "@/i18n"
 import type { Icon } from "@/lib/icon"
 import { addressOf, objectKey } from "@/lib/objects"
 import type { Answers } from "@/model/pages"
-import { domainsOf, serviceId, statusOf, type Service } from "@/model/service"
+import { serviceTitle, domainsOf, serviceId, statusOf, type Service } from "@/model/service"
 
 export interface Item {
   id: string
@@ -83,11 +83,12 @@ function summaryItems({ t, groups, href }: Entries, summary: Summary): Item[] {
   return (summary.services ?? []).map((s) => ({
     id: `service:${summary.name}/${serviceId(s)}`,
     group: groups.services,
-    label: s.name,
+    label: serviceTitle(s),
+    keywords: s.name,
     hint: t("palette.in", s.kind, summary.name),
     node: (
       <span className="flex items-center gap-2">
-        <span translate="no">{s.name}</span>
+        <span translate="no">{serviceTitle(s)}</span>
         <StatusDot health={s.health} />
       </span>
     ),
@@ -101,12 +102,13 @@ function loadedItems(e: Entries, data: Document): Item[] {
     {
       id: `service:${data.namespace}/${serviceId(s)}`,
       group: groups.services,
-      label: s.name,
+      label: serviceTitle(s),
+      keywords: s.name,
       hint: t("palette.in", s.kind, data.namespace),
       node: (
         <span className="flex items-center gap-2">
           <ServiceIcon service={s} size="sm" />
-          <span translate="no">{s.name}</span>
+          <span translate="no">{serviceTitle(s)}</span>
           <StatusDot health={statusOf(s).health} />
         </span>
       ),
@@ -119,7 +121,7 @@ function loadedItems(e: Entries, data: Document): Item[] {
       id: `pod:${data.namespace}/${pod.name}`,
       group: groups.pods,
       label: pod.name,
-      hint: `${t("palette.in", s.name, data.namespace)}${pod.ready ? "" : `${t("common.sep")}${pod.reason ?? t("pod.notReady")}`}`,
+      hint: `${t("palette.in", serviceTitle(s), data.namespace)}${pod.ready ? "" : `${t("common.sep")}${pod.reason ?? t("pod.notReady")}`}`,
       icon: CubeIcon,
       href: href(data.namespace, s, {
         tab: e.logs(data.namespace) ? "logs" : "events",
@@ -130,7 +132,7 @@ function loadedItems(e: Entries, data: Document): Item[] {
       id: `domain:${host}`,
       group: groups.domains,
       label: host,
-      hint: t("palette.in", s.name, data.namespace),
+      hint: t("palette.in", serviceTitle(s), data.namespace),
       icon: GlobeIcon,
       href: href(data.namespace, s, { tab: "networking" }),
     })),

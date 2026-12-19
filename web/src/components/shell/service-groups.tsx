@@ -38,7 +38,7 @@ import { GateTip, useGate } from "@/components/gate"
 import { usePlanner } from "@/components/plan/planner"
 import { ServiceIcon } from "@/components/service-icon"
 import { useT } from "@/i18n"
-import { serviceId, type Service } from "@/model/service"
+import { serviceTitle, serviceId, type Service } from "@/model/service"
 import {
   groupMoves,
   groupSections,
@@ -135,7 +135,7 @@ function GroupDialog({
   const label = (name: string) => name || t("project.ungrouped")
   const nameOf = (id: unknown) => {
     const service = services.find((s) => serviceId(s) === id)
-    return service ? service.name : ""
+    return service ? serviceTitle(service) : ""
   }
   const groupOf = (id: unknown) => (typeof id === "string" ? id.slice("group:".length) : "")
   const announcements: Announcements = {
@@ -267,7 +267,7 @@ function Row({ service }: { service: Service }) {
       />
       <ServiceIcon service={service} size="sm" />
       <span className="min-w-0 flex-1 truncate" translate="no">
-        {service.name}
+        {serviceTitle(service)}
       </span>
       {managed ? (
         <span className="shrink-0 text-xs text-tertiary">{t("common.managedBy", managed)}</span>

@@ -52,7 +52,14 @@ import {
   type ListedGroup,
   type Owner,
 } from "@/model/owners"
-import { serviceId, statusOf, type Health, type Project, type Service } from "@/model/service"
+import {
+  serviceTitle,
+  serviceId,
+  statusOf,
+  type Health,
+  type Project,
+  type Service,
+} from "@/model/service"
 import {
   Sidebar,
   SidebarContent,
@@ -550,7 +557,9 @@ function ServiceRow({
         </Tooltip>
       }
     >
-      <span translate="no">{service.name}</span>
+      <span title={service.name} translate="no">
+        {serviceTitle(service)}
+      </span>
     </SidebarItem>
   )
 }

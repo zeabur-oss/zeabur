@@ -300,6 +300,12 @@ pub struct ServiceSummary {
     pub kind: WorkloadKind,
     /// The workload's name.
     pub name: String,
+    /// The service's explicit display name, from the workload's display-name annotation.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub display_name: Option<String>,
+    /// The workload's `app.kubernetes.io/name` label, the default title before its resource name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub app_name: Option<String>,
     /// Its health, by the rule the project counts use.
     pub health: Health,
     /// Ready replicas (succeeded pods for a Job); absent for a CronJob.

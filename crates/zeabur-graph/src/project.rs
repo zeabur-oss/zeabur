@@ -11,7 +11,7 @@ use k8s_openapi::apimachinery::pkg::api::resource::Quantity;
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use k8s_openapi::apimachinery::pkg::util::intstr::IntOrString;
 use zeabur_model::adapters::provenance::{detect_tool, managed_by};
-use zeabur_model::adapters::{Conventions, error_pages, traefik};
+use zeabur_model::adapters::{Conventions, error_pages, label, traefik};
 use zeabur_model::http_route::{
     HttpRoute, HttpRouteRules, HttpRouteRulesBackendRefs, PathMatchType,
 };
@@ -578,6 +578,17 @@ fn service(
             &pods,
             snapshot.now,
         ),
+        display_name: workload
+            .meta()
+            .annotations
+            .as_ref()
+            .and_then(|annotations| annotations.get(conventions.display_name_annotation.as_ref()))
+            .map(|name| name.trim())
+            .filter(|name| !name.is_empty())
+            .map(str::to_owned),
+        app_name: label(workload.meta().labels.as_ref(), "app.kubernetes.io/name")
+            .filter(|name| *name != workload.name())
+            .map(str::to_owned),
         workload: summary,
         pods,
         containers: projected,
