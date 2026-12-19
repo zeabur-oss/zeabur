@@ -1,6 +1,6 @@
 ---
 title: 調整叢集名稱、網域與用量歷史
-description: 在設定頁改叢集名稱、用量歷史的來源和登入設定，在叢集頁改新服務的網域。每一項都存在 ConfigMap 裡。
+description: 在設定頁改叢集名稱、用量歷史的來源和登入設定，在叢集頁改新服務的網域。用 Helm chart 更換面板網址。
 ---
 
 左側的**設定**放的是整個叢集共用的設定：**叢集名稱**、**用量歷史**和**登入設定**。新服務網址用的網域在**叢集** → **概覽**的**網域**區塊。這些設定都存在 ConfigMap 裡，能修改那份 ConfigMap 的人就能修改設定，一般是叢集管理員。
@@ -57,6 +57,29 @@ description: 在設定頁改叢集名稱、用量歷史的來源和登入設定�
 每個網域旁邊會顯示 DNS 有沒有指向這個叢集。要新增的萬用字元紀錄見[設定 DNS 紀錄](../configure/dns.mdx)。
 
 ![叢集頁的網域區塊，列出應用程式網域 apps.example.com，標示已指向這個叢集](../images/shots/cluster-domains.avif)
+
+## 更換面板網址
+
+假設你想把 Zeabur 面板搬到 `https://panel.example.com`，但希望大家仍能用原本的通行密鑰登入，只要把 Zeabur chart 的 `publicUrl` 改成這個網址，保留原本的 `global.domain` 即可。這樣一來，使用者開啟新面板時，仍會前往原本的 Identity 網址登入，驗證完成後才會回到新的面板網址。
+
+切換前，請先把 `panel.example.com` 指向叢集的 Ingress，並保留舊的 DNS 紀錄，以便需要時切回原本的網址。如果 HTTPS 憑證是自己管理的，記得確認憑證也涵蓋新網域。如果 Identity 是隨 Zeabur 一起安裝的，Helm chart 會自動更新登入後的回呼網址。如果你用的是外部 OIDC 提供者，則要先到對方的後台，為原本的應用程式註冊 `https://panel.example.com/auth/callback`。
+
+如果你平常透過 GitOps 管理 Zeabur，請直接修改 Git 裡的 `publicUrl`，讓 GitOps 工具套用設定。若是直接用 Helm 管理，請先執行 `helm list -n zeabur`，將輸出中 `CHART` 欄位開頭的 `zeabur-` 去掉，把剩下的版本號填入下方的 `<version>`。這樣就不會在更換網址時一併升級 Zeabur。在 Zeatend 主機上執行指令前，請先參考[升級 Zeabur 開源版](../upgrade/steps.mdx)設定 kubeconfig。
+
+```sh
+helm upgrade zeabur oci://ghcr.io/zeabur-oss/charts/zeabur \
+  --namespace zeabur --version '<version>' --reuse-values \
+  --set-string publicUrl=https://panel.example.com
+kubectl -n zeabur rollout status deployment/zeabur
+```
+
+等面板重新啟動後，請用無痕視窗開啟新網址，確認瀏覽器沒有顯示憑證警告，登入後也能順利回到新面板。這時如果舊的 DNS 紀錄只有面板在用，就可以移除了。
+
+### 如果 Identity 也要換網域呢？
+
+預設情況下，Zeabur 會依照 `global.domain` 同時產生面板網址 `zeabur.<domain>` 和登入網址 `identity.<domain>`。由於 Identity 使用登入網址的主機名稱作為 WebAuthn 的 RP ID，即使只是把 `identity.example.com` 換成 `login.example.com`，原本的通行密鑰也無法在新網域使用。
+
+如果你打算連 Identity 一起搬，請先確認不經過 Identity 也能管理叢集，再安排更新每台 API 伺服器和 OIDC 用戶端信任的 issuer，並預留時間協助使用者重新註冊通行密鑰。切換前的準備和帳號救援步驟，請參考[更換 Identity 網域後重新註冊通行密鑰](https://oss.zeabur.com/zh-TW/docs/identity/operations/change-domain)。
 
 ## 登入設定
 
