@@ -1,0 +1,4 @@
+description: An ordinary init container exits before serving traffic and cannot supply the named port.
+operation: gaps.diagnose
+params:
+  now: "2026-10-15T12:00:00Z"

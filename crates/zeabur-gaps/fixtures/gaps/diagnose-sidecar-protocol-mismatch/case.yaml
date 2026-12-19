@@ -1,0 +1,4 @@
+description: A TCP Service cannot use a native sidecar's UDP port with the same name.
+operation: gaps.diagnose
+params:
+  now: "2026-10-15T12:00:00Z"
