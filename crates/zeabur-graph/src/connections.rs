@@ -240,9 +240,9 @@ fn tokens(value: &str) -> impl Iterator<Item = (usize, &str)> {
     value.char_indices().filter_map(move |(start, c)| {
         let begins = is_host_char(c) && !previous.is_some_and(is_host_char);
         previous = Some(c);
-        let rest = value.get(start..)?;
+        let rest = begins.then(|| value.get(start..)).flatten()?;
         let end = rest.find(|c: char| !is_host_char(c)).unwrap_or(rest.len());
-        begins.then(|| (start, rest.get(..end).unwrap_or_default()))
+        Some((start, rest.get(..end).unwrap_or_default()))
     })
 }
 
@@ -291,6 +291,13 @@ mod tests {
         assert_eq!(found("call api:8080 first"), ["api"]);
         assert_eq!(found("see http://api/docs and db.shop.svc"), ["api", "db"]);
         assert_eq!(found("api,db"), ["api", "db"]);
+    }
+
+    #[test]
+    fn a_long_token_is_read_once() {
+        let known = BTreeMap::from([("api", 1)]);
+        let secret = "k".repeat(1 << 20);
+        assert!(mentioned_services(&secret, "shop", &known).is_empty());
     }
 
     #[test]
