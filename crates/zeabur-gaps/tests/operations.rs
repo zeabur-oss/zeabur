@@ -222,6 +222,34 @@ mod tests {
         pair("rollout-volume", vec![d, claim.clone()], vec![stop, claim]);
     }
     #[test]
+    fn each_claim_is_reported_once_per_workload() {
+        let mut d = app();
+        d["spec"]["template"]["spec"]["nodeName"] = json!("worker");
+        d["spec"]["template"]["spec"]["volumes"] = json!([
+            {"name":"data","persistentVolumeClaim":{"claimName":"data"}},
+            {"name":"other","persistentVolumeClaim":{"claimName":"data"}},
+            {"name":"logs","persistentVolumeClaim":{"claimName":"logs"}}
+        ]);
+        let mut objects = vec![d];
+        for name in ["data", "logs"] {
+            let mut claim = object(
+                "PersistentVolumeClaim",
+                &json!({"storageClassName":"late","accessModes":["ReadWriteOnce"]}),
+            );
+            claim["metadata"]["name"] = json!(name);
+            claim["status"] = json!({"phase":"Pending"});
+            objects.push(claim);
+        }
+        for rule in ["binding-node", "rollout-volume"] {
+            let gaps = check(rule, objects.clone(), false);
+            let names: Vec<_> = gaps
+                .iter()
+                .filter_map(|gap| gap.message.params.get("claim").map(String::as_str))
+                .collect();
+            assert_eq!(names, ["data", "logs"]);
+        }
+    }
+    #[test]
     fn deadline() {
         let mut cron = object(
             "CronJob",

@@ -62,11 +62,12 @@ pub(super) fn rollout(check: &Check, input: &Input<'_>) -> Vec<Gap> {
         let Some(pod) = &spec.template.spec else {
             continue;
         };
+        let mut seen = std::collections::BTreeSet::new();
         for vol in pod.volumes.iter().flatten() {
             let Some(source) = &vol.persistent_volume_claim else {
                 continue;
             };
-            if source.read_only == Some(true) {
+            if source.read_only == Some(true) || !seen.insert(&source.claim_name) {
                 continue;
             }
             let Some(pvc) = input
@@ -103,11 +104,13 @@ pub(super) fn binding(check: &Check, input: &Input<'_>) -> Vec<Gap> {
         let Some(node) = pod.node_name.as_ref().filter(|n| !n.is_empty()) else {
             continue;
         };
+        let mut seen = std::collections::BTreeSet::new();
         for claim in pod
             .volumes
             .iter()
             .flatten()
             .filter_map(|v| v.persistent_volume_claim.as_ref())
+            .filter(|claim| seen.insert(&claim.claim_name))
         {
             let Some(pvc) = input
                 .snapshot
