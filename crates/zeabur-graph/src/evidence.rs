@@ -10,7 +10,7 @@
 //!   old pod of a rollout can still use what the template no longer names.
 //!
 //! Each piece names the field it was read from. A connection read from a variable's value
-//! ([`crate::connections`]) is not evidence of use: [`Evidence`] has no place for one.
+//! ([`crate::connections()`]) is not evidence of use: [`Evidence`] has no place for one.
 
 use k8s_openapi::api::core::v1::Service as KubeService;
 use zeabur_model::{LocalObjectRef, ObjectReference, Relation, RelationKind, WorkloadRef};

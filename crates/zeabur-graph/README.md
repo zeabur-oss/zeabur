@@ -29,8 +29,13 @@ Level 2: may depend on `zeabur-model`. No I/O.
   to, the workload a `HorizontalPodAutoscaler`'s `scaleTargetRef` names, and the first workload
   up the object's controller owner references ([`OwnerGraph`]). References count because a
   ConfigMap two Deployments import has no owner reference to either. One owner: `owned`;
-  several: `shared`; none: `orphan`. Owners are sorted by kind then name. The project page and
-  the delete plan read this answer.
+  several: `shared`; none: `orphan`. Owners are sorted by kind then name. The project page
+  reads this answer.
+- **Plans read [`Evidence`].** The relations above and what live pods use, each with the field it
+  is read from and where the pod's controller chain leads (`Unresolved` when an object of the
+  chain was not read). Change impact and the objects a deletion offers come from it; the policy
+  of each operation stays in `zeabur-plan`. A connection read from a variable's value is not
+  evidence, so it cannot make an object a deletion candidate.
 - **Who manages an object comes from controller owner references.** [`OwnerGraph`] walks them
   by UID to a root, with a StatefulSet's claims joined by their claim template's name, and an
   owner that was not read kept as a node. Its root says which database operator, if any, runs
