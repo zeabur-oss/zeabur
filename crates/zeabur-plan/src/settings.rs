@@ -46,7 +46,7 @@ use zeabur_graph::{ObjectKey, OwnerGraph, Workload, workloads};
 use zeabur_model::adapters::group::PART_OF_LABEL;
 use zeabur_model::adapters::label;
 use zeabur_model::kernel::quantity;
-use zeabur_model::{Mount, SourceKind, WorkloadKind, WorkloadRef};
+use zeabur_model::{RelationKind, WorkloadKind, WorkloadRef};
 
 use crate::change::{DataKind, ProbeKind, Target, Warning};
 use crate::checks::{
@@ -160,21 +160,23 @@ impl<'a> Planner<'a> {
 
     /// Whether `reference` reads a ConfigMap or Secret, into its environment or as files.
     fn reads_configuration(&self, reference: &WorkloadRef) -> bool {
-        self.project
-            .services
-            .iter()
-            .filter(|s| s.workload.kind == reference.kind && s.workload.name == reference.name)
-            .flat_map(|s| &s.containers)
-            .any(|c| {
-                let configuration =
-                    |kind: SourceKind| matches!(kind, SourceKind::ConfigMap | SourceKind::Secret);
-                c.env.iter().any(|e| configuration(e.source.kind))
-                    || c.imported_env.iter().any(|e| configuration(e.source.kind))
-                    || c.mounts
-                        .iter()
-                        .flat_map(Mount::reads)
-                        .any(|o| matches!(o.kind.as_str(), "ConfigMap" | "Secret"))
-            })
+        self.evidence.relations().iter().any(|r| {
+            &r.workload == reference
+                && r.object.group.is_empty()
+                && matches!(r.object.kind.as_str(), "ConfigMap" | "Secret")
+                && match r.kind {
+                    RelationKind::EnvReference | RelationKind::EnvImport | RelationKind::Volume => {
+                        true
+                    }
+                    RelationKind::ClaimTemplate
+                    | RelationKind::ImagePullSecret
+                    | RelationKind::Selector
+                    | RelationKind::Route
+                    | RelationKind::ScaleTarget
+                    | RelationKind::Owner
+                    | RelationKind::ThroughOwner => false,
+                }
+        })
     }
 
     // ── Rollback ─────────────────────────────────────────────────────────────────────────────

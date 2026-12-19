@@ -1,0 +1,316 @@
+//! What a plan reads from the graph's evidence: the workloads a ConfigMap change affects, and
+//! what deleting a service offers to take, with shared imports, projected volumes, overlapping
+//! selectors, pods whose controller chain does not resolve and old pods of a rollout.
+
+#![allow(
+    clippy::disallowed_types,
+    clippy::disallowed_methods,
+    reason = "tests build JSON fixtures"
+)]
+
+#[cfg(test)]
+mod tests {
+    use serde_json::{Value, json};
+    use zeabur_graph::{Snapshot, evidence};
+    use zeabur_model::{WorkloadKind, WorkloadRef};
+    use zeabur_plan::{
+        Change, DataEdit, DataKind, Input, KeptReason, ObjectName, PlanRequest, ResourceRef,
+        Warning, owned, plan,
+    };
+
+    fn snapshot(objects: Vec<Value>) -> Snapshot {
+        let mut snapshot = Snapshot {
+            namespace: "shop".to_owned(),
+            ..Snapshot::default()
+        };
+        for object in objects {
+            assert!(snapshot.insert(object).unwrap());
+        }
+        snapshot
+    }
+
+    fn deployment(name: &str, labels: &Value, spec: &Value) -> Value {
+        json!({"apiVersion": "apps/v1", "kind": "Deployment",
+            "metadata": {"name": name, "namespace": "shop", "uid": format!("{name}-uid"),
+                "resourceVersion": "1"},
+            "spec": {"selector": {"matchLabels": labels},
+                "template": {"metadata": {"labels": labels}, "spec": spec}}})
+    }
+
+    fn container(extra: &Value) -> Value {
+        let mut container = json!({"name": "app", "image": "example/app:1"});
+        if let (Some(container), Some(extra)) = (container.as_object_mut(), extra.as_object()) {
+            container.extend(extra.clone());
+        }
+        container
+    }
+
+    fn controlled_by(kind: &str, name: &str, uid: &str) -> Value {
+        json!([{"apiVersion": "apps/v1", "kind": kind, "name": name, "uid": uid,
+            "controller": true}])
+    }
+
+    fn replica_set(name: &str, deployment: &str) -> Value {
+        json!({"apiVersion": "apps/v1", "kind": "ReplicaSet",
+            "metadata": {"name": name, "namespace": "shop", "uid": format!("{name}-uid"),
+                "ownerReferences": controlled_by("Deployment", deployment,
+                    &format!("{deployment}-uid"))}})
+    }
+
+    fn pod(name: &str, owners: &Value, labels: &Value, spec: &Value) -> Value {
+        json!({"apiVersion": "v1", "kind": "Pod",
+            "metadata": {"name": name, "namespace": "shop", "labels": labels,
+                "ownerReferences": owners},
+            "spec": spec})
+    }
+
+    fn object(kind: &str, name: &str) -> Value {
+        let mut object = json!({"apiVersion": "v1", "kind": kind,
+            "metadata": {"name": name, "namespace": "shop", "resourceVersion": "7"}});
+        if kind == "ConfigMap" {
+            object["data"] = json!({"MODE": "on"});
+        } else {
+            object["type"] = json!("Opaque");
+        }
+        object
+    }
+
+    fn service(name: &str, selector: &Value) -> Value {
+        json!({"apiVersion": "v1", "kind": "Service",
+            "metadata": {"name": name, "namespace": "shop"},
+            "spec": {"selector": selector, "ports": [{"port": 80}]}})
+    }
+
+    fn deployment_ref(name: &str) -> WorkloadRef {
+        WorkloadRef {
+            kind: WorkloadKind::Deployment,
+            name: name.to_owned(),
+        }
+    }
+
+    fn names(workloads: &[WorkloadRef]) -> Vec<&str> {
+        workloads.iter().map(|w| w.name.as_str()).collect()
+    }
+
+    /// `env` and `key` read `flags` into variables, `key` also through a projected volume,
+    /// `projected` only through a projected volume with `credentials`, `mounted` as a ConfigMap
+    /// volume, `unmounted` names it in a volume no container mounts, `other` reads nothing, and a
+    /// pod made on its own imports `flags`.
+    fn readers() -> Snapshot {
+        let app = |extra: Value| json!({"containers": [container(&extra)]});
+        let mount = json!({"volumeMounts": [{"name": "config", "mountPath": "/etc/app"}]});
+        let projected = json!({"name": "config", "projected": {"sources": [
+            {"configMap": {"name": "flags"}}, {"secret": {"name": "credentials"}}]}});
+        let mut key = app(json!({
+            "env": [{"name": "MODE", "valueFrom": {"configMapKeyRef": {"name": "flags",
+                "key": "MODE"}}}],
+            "volumeMounts": [{"name": "config", "mountPath": "/etc/app"}]}));
+        key["volumes"] = json!([projected]);
+        let mut only_projected = app(mount.clone());
+        only_projected["volumes"] = json!([projected]);
+        let mut mounted = app(mount);
+        mounted["volumes"] = json!([{"name": "config", "configMap": {"name": "flags"}}]);
+        let mut unmounted = app(json!({}));
+        unmounted["volumes"] = json!([{"name": "config", "configMap": {"name": "flags"}}]);
+        snapshot(vec![
+            object("ConfigMap", "flags"),
+            object("Secret", "credentials"),
+            deployment(
+                "env",
+                &json!({"app": "env"}),
+                &app(json!({"envFrom": [{"configMapRef": {"name": "flags"}}]})),
+            ),
+            deployment("key", &json!({"app": "key"}), &key),
+            deployment("projected", &json!({"app": "projected"}), &only_projected),
+            deployment("mounted", &json!({"app": "mounted"}), &mounted),
+            deployment("unmounted", &json!({"app": "unmounted"}), &unmounted),
+            deployment("other", &json!({"app": "other"}), &app(json!({}))),
+            pod(
+                "debug",
+                &json!([]),
+                &json!({"run": "debug"}),
+                &app(json!({"envFrom": [{"configMapRef": {"name": "flags"}}]})),
+            ),
+        ])
+    }
+
+    #[test]
+    fn a_config_map_change_names_each_workload_that_reads_it_once() {
+        let snapshot = readers();
+        let request = PlanRequest {
+            changes: vec![Change::Data {
+                kind: DataKind::ConfigMap,
+                name: "flags".to_owned(),
+                changes: vec![DataEdit {
+                    op: "set".to_owned(),
+                    key: "MODE".to_owned(),
+                    value: Some("off".to_owned()),
+                }],
+            }],
+        };
+        let planned = plan(Input::new(&snapshot, "2026-12-19T00:00:00Z"), &request).unwrap();
+        assert_eq!(
+            names(&planned.impact),
+            ["env", "key", "mounted", "projected", "unmounted"]
+        );
+        let restarts: Vec<&[WorkloadRef]> = planned
+            .warnings
+            .iter()
+            .filter_map(|w| {
+                let Warning::RestartNeeded { workloads } = w else {
+                    return None;
+                };
+                Some(workloads.as_slice())
+            })
+            .collect();
+        assert_eq!(restarts.len(), 1);
+        assert_eq!(restarts.first().map(|w| names(w)), Some(vec!["env", "key"]));
+    }
+
+    /// `web` and `canary` carry `app: web`, which Service `web` selects; Service `web-front`
+    /// selects `web` alone. `api` imports `common` as `web` does, and names `web` in a variable.
+    /// A pod of `web` whose ReplicaSet was not read mounts `cache`; an old pod of `canary`
+    /// mounts `old-config`, which `web` mounts too; a pod of `web` itself imports `web-env`.
+    fn deletion() -> Snapshot {
+        let web = json!({"containers": [container(&json!({
+                "envFrom": [{"configMapRef": {"name": "common"}},
+                    {"secretRef": {"name": "web-env"}}],
+                "volumeMounts": [{"name": "creds", "mountPath": "/etc/creds"},
+                    {"name": "old", "mountPath": "/etc/old"},
+                    {"name": "cache", "mountPath": "/etc/cache"}]}))],
+            "volumes": [
+                {"name": "creds", "projected": {"sources": [{"secret": {"name": "web-creds"}},
+                    {"configMap": {"name": "web-flags"}}]}},
+                {"name": "old", "configMap": {"name": "old-config"}},
+                {"name": "cache", "secret": {"secretName": "cache"}}]});
+        let api = json!({"containers": [container(&json!({
+            "envFrom": [{"configMapRef": {"name": "common"}}, {"secretRef": {"name": "api-env"}}],
+            "env": [{"name": "WEB_URL", "value": "http://web:80"}]}))]});
+        let empty = json!({"containers": [container(&json!({}))]});
+        snapshot(vec![
+            deployment("web", &json!({"app": "web", "tier": "front"}), &web),
+            deployment("canary", &json!({"app": "web", "track": "canary"}), &empty),
+            deployment("api", &json!({"app": "api"}), &api),
+            service("web", &json!({"app": "web"})),
+            service("web-front", &json!({"tier": "front"})),
+            object("ConfigMap", "common"),
+            object("ConfigMap", "web-flags"),
+            object("ConfigMap", "old-config"),
+            object("Secret", "web-env"),
+            object("Secret", "web-creds"),
+            object("Secret", "cache"),
+            object("Secret", "api-env"),
+            replica_set("web-1", "web"),
+            replica_set("canary-1", "canary"),
+            pod(
+                "web-1-a",
+                &controlled_by("ReplicaSet", "web-1", "web-1-uid"),
+                &json!({"app": "web", "tier": "front"}),
+                &json!({"containers": [container(&json!({
+                    "envFrom": [{"secretRef": {"name": "web-env"}}]}))]}),
+            ),
+            pod(
+                "web-0-b",
+                &controlled_by("ReplicaSet", "web-0", "web-0-uid"),
+                &json!({"app": "web"}),
+                &json!({"containers": [container(&json!({}))],
+                    "volumes": [{"name": "cache", "secret": {"secretName": "cache"}}]}),
+            ),
+            pod(
+                "canary-1-c",
+                &controlled_by("ReplicaSet", "canary-1", "canary-1-uid"),
+                &json!({"app": "web", "track": "canary"}),
+                &json!({"containers": [container(&json!({}))],
+                    "volumes": [{"name": "old", "configMap": {"name": "old-config"}}]}),
+            ),
+        ])
+    }
+
+    #[test]
+    fn deleting_a_service_offers_only_what_no_other_workload_or_pod_uses() {
+        let snapshot = deletion();
+        let found = owned(&snapshot, &evidence(&snapshot), &[], &deployment_ref("web"));
+        let offered: Vec<&str> = found
+            .offered
+            .iter()
+            .map(|(_, name)| name.as_str())
+            .collect();
+        assert_eq!(offered, ["web-front", "web-flags", "web-env", "web-creds"]);
+        let shared: Vec<(String, Vec<&str>, Vec<&str>)> = found
+            .stays
+            .iter()
+            .filter_map(|w| {
+                let Warning::Stays {
+                    object: ObjectName { kind, name },
+                    reason: KeptReason::Shared,
+                    workloads,
+                    pods,
+                    ..
+                } = w
+                else {
+                    return None;
+                };
+                Some((
+                    format!("{kind}/{name}"),
+                    names(workloads),
+                    pods.iter().map(String::as_str).collect(),
+                ))
+            })
+            .collect();
+        assert_eq!(
+            shared,
+            [
+                ("Service/web".to_owned(), vec!["canary"], vec!["web-0-b"]),
+                ("ConfigMap/common".to_owned(), vec!["api"], vec![]),
+                ("ConfigMap/old-config".to_owned(), vec!["canary"], vec![]),
+                ("Secret/cache".to_owned(), vec![], vec!["web-0-b"]),
+            ]
+        );
+    }
+
+    #[test]
+    fn deleting_any_claim_of_a_claim_template_names_its_stateful_set() {
+        let claim = |name: &str| {
+            json!({"apiVersion": "v1", "kind": "PersistentVolumeClaim",
+                "metadata": {"name": name, "namespace": "shop", "resourceVersion": "3"},
+                "spec": {"accessModes": ["ReadWriteOnce"],
+                    "resources": {"requests": {"storage": "1Gi"}}}})
+        };
+        let snapshot = snapshot(vec![
+            json!({"apiVersion": "apps/v1", "kind": "StatefulSet",
+                "metadata": {"name": "db", "namespace": "shop", "uid": "db-uid"},
+                "spec": {"serviceName": "db", "selector": {"matchLabels": {"app": "db"}},
+                    "template": {"metadata": {"labels": {"app": "db"}},
+                        "spec": {"containers": [container(&json!({"volumeMounts": [
+                            {"name": "data", "mountPath": "/data"}]}))]}},
+                    "volumeClaimTemplates": [{"metadata": {"name": "data"}}]}}),
+            claim("data-db-0"),
+            claim("data-db-1"),
+        ]);
+        let request = PlanRequest {
+            changes: vec![Change::Delete {
+                resource: ResourceRef {
+                    group: String::new(),
+                    version: "v1".to_owned(),
+                    resource: "persistentvolumeclaims".to_owned(),
+                },
+                name: "data-db-1".to_owned(),
+                resource_version: None,
+                owned: false,
+                with: None,
+            }],
+        };
+        let planned = plan(Input::new(&snapshot, "2026-12-19T00:00:00Z"), &request).unwrap();
+        let users: Vec<&[WorkloadRef]> = planned
+            .warnings
+            .iter()
+            .filter_map(|w| {
+                let Warning::StillUsed { workloads, .. } = w else {
+                    return None;
+                };
+                Some(workloads.as_slice())
+            })
+            .collect();
+        assert_eq!(users.first().map(|w| names(w)), Some(vec!["db"]));
+    }
+}

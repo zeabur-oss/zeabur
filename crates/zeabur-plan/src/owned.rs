@@ -9,12 +9,13 @@
 //! - **Not offered.** An object something else also uses stays as `shared`: another workload's pod
 //!   template, or the own spec of a live pod that is not the workload's (a pod made with `kubectl
 //!   run`, an old pod of another workload's rollout). A pod is the workload's only when its
-//!   controller chain leads to it by uid (`zeabur_graph::pod_uses`). A Kubernetes Service that also
-//!   selects another pod and a route that also leads to one stay too, as does a route to a Service
-//!   that stays. An object with an `ownerReference` is not offered: what leads to the workload goes
-//!   with it through the garbage collector, and the deletion lists it already; what another object
-//!   or controller owns (a database's Secrets) stays, as do the objects Helm, Argo CD or Flux
-//!   manage. A Zeabur Builder `Build` and its Git credentials are deleted by their own changes.
+//!   controller chain leads to it by uid (`zeabur_graph::Controller`). A Kubernetes Service that
+//!   also selects another pod and a route that also leads to one stay too, as does a route to a
+//!   Service that stays. An object with an `ownerReference` is not offered: what leads to the
+//!   workload goes with it through the garbage collector, and the deletion lists it already; what
+//!   another object or controller owns (a database's Secrets) stays, as do the objects Helm, Argo
+//!   CD or Flux manage. A Zeabur Builder `Build` and its Git credentials are deleted by their own
+//!   changes.
 //! - **The person chooses.** An offered object Zeabur made is chosen by default: one labelled
 //!   `zeabur.com/service: <service>`, which "Deploy an image", "Deploy from Git", "Add domain" and
 //!   Zeabur's other writes for a service put on what they create, or one a template's install
@@ -35,7 +36,7 @@ use k8s_openapi::api::core::v1::Service as KubeService;
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_builder_api::labels::GIT_CREDENTIALS;
 use zeabur_graph::{
-    Snapshot, controller_of, ingress_backends, is_machinery_secret, pod_uses, relations, workloads,
+    Controller, Evidence, Snapshot, controller_of, ingress_backends, is_machinery_secret, workloads,
 };
 use zeabur_model::adapters::label;
 use zeabur_model::adapters::provenance::{Tool, detect_tool};
@@ -205,12 +206,20 @@ fn labelled(meta: &ObjectMeta, name: &str) -> bool {
 }
 
 /// The objects `snapshot` (and `http_routes`) offers to delete with `workload`.
+///
+/// What `evidence` ties to it decides. Only evidence read from the fields of Kubernetes objects
+/// counts: an inferred connection has no place in [`Evidence`].
 #[must_use]
 #[expect(
     clippy::too_many_lines,
     reason = "one pass per kind, read top to bottom"
 )]
-pub fn owned(snapshot: &Snapshot, http_routes: &[HttpRoute], workload: &WorkloadRef) -> Owned {
+pub fn owned(
+    snapshot: &Snapshot,
+    evidence: &Evidence,
+    http_routes: &[HttpRoute],
+    workload: &WorkloadRef,
+) -> Owned {
     let mut out = Owned::default();
     let Some(this) = workloads(snapshot)
         .into_iter()
@@ -220,8 +229,7 @@ pub fn owned(snapshot: &Snapshot, http_routes: &[HttpRoute], workload: &Workload
     };
     let uid = this.meta().uid.clone();
     let name = workload.name.as_str();
-    let relations = relations(snapshot);
-    let pods = pod_uses(snapshot, workload);
+    let relations = evidence.relations();
     let use_of =
         |group: &str, kind: &str, object: &str| -> Use {
             let mut found = Use::default();
@@ -235,15 +243,20 @@ pub fn owned(snapshot: &Snapshot, http_routes: &[HttpRoute], workload: &Workload
                     found.others.insert(r.workload.clone());
                 }
             }
-            // A live pod's own spec: one of no workload, or an old one of another workload's
-            // rollout.
-            for used in pods.iter().filter(|u| {
+            // A live pod: an old one of another workload's rollout, or one of no workload the
+            // snapshot holds, which may be this workload's when its chain does not resolve.
+            for used in evidence.pods().iter().filter(|u| {
                 u.object.group == group && u.object.kind == kind && u.object.name == object
             }) {
-                match &used.workload {
-                    Some(other) => found.others.insert(other.clone()),
-                    None => found.pods.insert(used.pod.clone()),
-                };
+                match &used.controller {
+                    Controller::Workload(this) if this == workload => {}
+                    Controller::Workload(other) => {
+                        found.others.insert(other.clone());
+                    }
+                    Controller::NoWorkload | Controller::Unresolved => {
+                        found.pods.insert(used.pod.clone());
+                    }
+                }
             }
             found
         };

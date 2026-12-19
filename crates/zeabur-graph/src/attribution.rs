@@ -5,7 +5,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use k8s_openapi::api::apps::v1::StatefulSet;
 use k8s_openapi::api::autoscaling::v2::HorizontalPodAutoscaler;
 use k8s_openapi::api::core::v1::{
-    ConfigMap, PersistentVolumeClaim, PodTemplateSpec, Secret, Service as KubeService, Volume,
+    ConfigMap, PersistentVolumeClaim, PodSpec, PodTemplateSpec, Secret, Service as KubeService,
+    Volume,
 };
 use k8s_openapi::api::networking::v1::Ingress;
 use k8s_openapi::api::policy::v1::PodDisruptionBudget;
@@ -190,52 +191,62 @@ fn pod_template_relations(
         return;
     };
     let owner = workload.reference();
-    let base = workload.pod_spec_path();
-    for container in containers(spec) {
-        container_relations(workload, &owner, container, out);
-    }
-    for volume in spec.volumes.iter().flatten() {
-        volume_relations(workload, &owner, volume, out);
-    }
-    out.extend(spec.image_pull_secrets.iter().flatten().map(|secret| {
-        relation(
-            &owner,
-            LocalObjectRef::of::<Secret>(&secret.name),
-            RelationKind::ImagePullSecret,
-            workload.origin(format!("{base}.imagePullSecrets[name={}]", secret.name)),
-        )
-    }));
+    out.extend(
+        spec_references(spec, &workload.pod_spec_path())
+            .into_iter()
+            .map(|(object, how, path)| relation(&owner, object, how, workload.origin(path))),
+    );
 }
 
-/// The `env` and `envFrom` references of one container.
-fn container_relations(
-    workload: Workload<'_>,
-    owner: &WorkloadRef,
+/// The objects pod spec `spec` at field path `base` names, each with how and the field path: the
+/// `env` and `envFrom` of every container, volumes (also as projected volume sources) and
+/// `imagePullSecrets`.
+pub(crate) fn spec_references(
+    spec: &PodSpec,
+    base: &str,
+) -> Vec<(LocalObjectRef, RelationKind, String)> {
+    let mut out = Vec::new();
+    for container in containers(spec) {
+        container_references(&container.path_in(base), container, &mut out);
+    }
+    for volume in spec.volumes.iter().flatten() {
+        volume_references(
+            &format!("{base}.volumes[name={}]", volume.name),
+            volume,
+            &mut out,
+        );
+    }
+    out.extend(spec.image_pull_secrets.iter().flatten().map(|secret| {
+        (
+            LocalObjectRef::of::<Secret>(&secret.name),
+            RelationKind::ImagePullSecret,
+            format!("{base}.imagePullSecrets[name={}]", secret.name),
+        )
+    }));
+    out
+}
+
+/// The `env` and `envFrom` references of one container at field path `path`.
+fn container_references(
+    path: &str,
     container: ContainerView<'_>,
-    out: &mut Vec<Relation>,
+    out: &mut Vec<(LocalObjectRef, RelationKind, String)>,
 ) {
-    let path = container.path(workload);
     for variable in container.env {
         let Some(from) = variable.value_from.as_ref() else {
             continue;
         };
-        let at = |selector: &str| {
-            workload.origin(format!(
-                "{path}.env[name={}].valueFrom.{selector}",
-                variable.name
-            ))
-        };
+        let at =
+            |selector: &str| format!("{path}.env[name={}].valueFrom.{selector}", variable.name);
         if let Some(reference) = &from.secret_key_ref {
-            out.push(relation(
-                owner,
+            out.push((
                 LocalObjectRef::of::<Secret>(&reference.name),
                 RelationKind::EnvReference,
                 at("secretKeyRef"),
             ));
         }
         if let Some(reference) = &from.config_map_key_ref {
-            out.push(relation(
-                owner,
+            out.push((
                 LocalObjectRef::of::<ConfigMap>(&reference.name),
                 RelationKind::EnvReference,
                 at("configMapKeyRef"),
@@ -243,18 +254,16 @@ fn container_relations(
         }
     }
     for (index, import) in container.env_from.iter().enumerate() {
-        let at = |selector: &str| workload.origin(format!("{path}.envFrom[{index}].{selector}"));
+        let at = |selector: &str| format!("{path}.envFrom[{index}].{selector}");
         if let Some(reference) = &import.secret_ref {
-            out.push(relation(
-                owner,
+            out.push((
                 LocalObjectRef::of::<Secret>(&reference.name),
                 RelationKind::EnvImport,
                 at("secretRef"),
             ));
         }
         if let Some(reference) = &import.config_map_ref {
-            out.push(relation(
-                owner,
+            out.push((
                 LocalObjectRef::of::<ConfigMap>(&reference.name),
                 RelationKind::EnvImport,
                 at("configMapRef"),
@@ -263,41 +272,30 @@ fn container_relations(
     }
 }
 
-/// The references of one pod volume, also as projected volume sources.
-fn volume_relations(
-    workload: Workload<'_>,
-    owner: &WorkloadRef,
+/// The references of one pod volume at field path `path`, also as projected volume sources.
+fn volume_references(
+    path: &str,
     volume: &Volume,
-    out: &mut Vec<Relation>,
+    out: &mut Vec<(LocalObjectRef, RelationKind, String)>,
 ) {
-    let base = workload.pod_spec_path();
-    let path = format!("{base}.volumes[name={}]", volume.name);
-    let at = |selector: &str| workload.origin(format!("{path}.{selector}"));
-    if let Some(source) = &volume.secret
-        && let Some(name) = source.secret_name.as_deref()
+    let mut add = |object: LocalObjectRef, selector: &str| {
+        out.push((object, RelationKind::Volume, format!("{path}.{selector}")));
+    };
+    if let Some(name) = volume
+        .secret
+        .as_ref()
+        .and_then(|s| s.secret_name.as_deref())
     {
-        out.push(relation(
-            owner,
-            LocalObjectRef::of::<Secret>(name),
-            RelationKind::Volume,
-            at("secret"),
-        ));
+        add(LocalObjectRef::of::<Secret>(name), "secret");
     }
     if let Some(source) = &volume.config_map {
-        out.push(relation(
-            owner,
-            LocalObjectRef::of::<ConfigMap>(&source.name),
-            RelationKind::Volume,
-            at("configMap"),
-        ));
+        add(LocalObjectRef::of::<ConfigMap>(&source.name), "configMap");
     }
     if let Some(source) = &volume.persistent_volume_claim {
-        out.push(relation(
-            owner,
+        add(
             LocalObjectRef::of::<PersistentVolumeClaim>(&source.claim_name),
-            RelationKind::Volume,
-            at("persistentVolumeClaim"),
-        ));
+            "persistentVolumeClaim",
+        );
     }
     let projected = volume
         .projected
@@ -305,20 +303,16 @@ fn volume_relations(
         .flat_map(|projected| projected.sources.iter().flatten());
     for (index, source) in projected.enumerate() {
         if let Some(secret) = &source.secret {
-            out.push(relation(
-                owner,
+            add(
                 LocalObjectRef::of::<Secret>(&secret.name),
-                RelationKind::Volume,
-                at(&format!("projected.sources[{index}].secret")),
-            ));
+                &format!("projected.sources[{index}].secret"),
+            );
         }
         if let Some(config_map) = &source.config_map {
-            out.push(relation(
-                owner,
+            add(
                 LocalObjectRef::of::<ConfigMap>(&config_map.name),
-                RelationKind::Volume,
-                at(&format!("projected.sources[{index}].configMap")),
-            ));
+                &format!("projected.sources[{index}].configMap"),
+            );
         }
     }
 }
@@ -400,11 +394,7 @@ fn selector_relations(
         .iter()
         .filter_map(|&position| all.get(position))
     {
-        let labels = pod_labels(*workload);
-        let matches = selector
-            .iter()
-            .all(|(key, value)| labels.and_then(|labels| labels.get(key)) == Some(value));
-        if matches {
+        if selects(selector, pod_labels(*workload)) {
             out.push(relation(
                 &workload.reference(),
                 LocalObjectRef::of::<KubeService>(name),
@@ -413,6 +403,18 @@ fn selector_relations(
             ));
         }
     }
+}
+
+/// Whether a Service's `selector` selects pods labelled `labels`. An empty selector selects
+/// nothing: a Service without one has endpoints managed by hand.
+pub(crate) fn selects(
+    selector: &BTreeMap<String, String>,
+    labels: Option<&BTreeMap<String, String>>,
+) -> bool {
+    !selector.is_empty()
+        && selector
+            .iter()
+            .all(|(key, value)| labels.and_then(|labels| labels.get(key)) == Some(value))
 }
 
 /// An Ingress belongs to the workloads its backend Services select (`selected`, by Service

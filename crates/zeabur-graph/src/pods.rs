@@ -9,19 +9,16 @@
 //!
 //! [k8s-owners]: https://kubernetes.io/docs/concepts/overview/working-with-objects/owners-dependents/
 
-use k8s_openapi::api::core::v1::{
-    ConfigMap, ContainerState, ContainerStateTerminated, ContainerStatus, PersistentVolumeClaim,
-    Pod, PodSpec, Secret, Service as KubeService,
-};
+use k8s_openapi::api::core::v1::{ContainerState, ContainerStateTerminated, ContainerStatus, Pod};
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::{ObjectMeta, OwnerReference};
 use k8s_openapi::jiff::Timestamp;
 use zeabur_model::{
-    ContainerStatusSummary, ContainerTermination, ContainerWaiting, Health, LocalObjectRef,
-    ObjectReference, PodCause, PodSummary, WorkloadKind, WorkloadRef,
+    ContainerStatusSummary, ContainerTermination, ContainerWaiting, Health, ObjectReference,
+    PodCause, PodSummary, WorkloadKind,
 };
 
 use crate::snapshot::{Snapshot, name_of};
-use crate::workload::{Workload, containers, workloads};
+use crate::workload::Workload;
 
 /// The pods of `workload`, sorted by name.
 #[must_use]
@@ -36,70 +33,6 @@ pub fn pods_of(snapshot: &Snapshot, workload: Workload<'_>) -> Vec<PodSummary> {
     pods
 }
 
-/// An object a pod uses ([`pod_uses`]).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PodUse {
-    /// The pod.
-    pub pod: String,
-    /// The workload whose controller chain holds the pod, when the chain resolves.
-    pub workload: Option<WorkloadRef>,
-    /// The object it uses.
-    pub object: LocalObjectRef,
-}
-
-/// What the live pods of `snapshot` use, but the pods of `except`.
-///
-/// The ConfigMaps, Secrets and claims each pod's own spec reads or mounts, and the Kubernetes
-/// Services that select it. A workload's relations come from its current pod template; a pod made
-/// on its own (`kubectl run`, a Pod manifest) has none, and an old pod of a rollout can still use
-/// what the template no longer names, so every pod counts.
-///
-/// A pod is `except`'s only when it belongs to `except` (the module documentation): a pod whose
-/// controller chain does not resolve uses what it uses.
-#[must_use]
-pub fn pod_uses(snapshot: &Snapshot, except: &WorkloadRef) -> Vec<PodUse> {
-    let workloads = workloads(snapshot);
-    let mut out = Vec::new();
-    for pod in &snapshot.pods {
-        let workload = holder(snapshot, &pod.metadata).and_then(|(kind, uid)| {
-            workloads
-                .iter()
-                .find(|w| w.kind() == kind && w.meta().uid.as_deref() == Some(uid))
-                .map(|w| w.reference())
-        });
-        if workload.as_ref() == Some(except) {
-            continue;
-        }
-        let name = name_of(&pod.metadata);
-        let labels = pod.metadata.labels.as_ref();
-        let mut objects = pod.spec.as_ref().map_or_else(Vec::new, spec_uses);
-        objects.extend(
-            snapshot
-                .services
-                .iter()
-                .filter(|service| {
-                    service
-                        .spec
-                        .as_ref()
-                        .and_then(|spec| spec.selector.as_ref())
-                        .is_some_and(|selector| {
-                            !selector.is_empty()
-                                && selector.iter().all(|(key, value)| {
-                                    labels.and_then(|labels| labels.get(key)) == Some(value)
-                                })
-                        })
-                })
-                .map(|service| LocalObjectRef::of::<KubeService>(name_of(&service.metadata))),
-        );
-        out.extend(objects.into_iter().map(|object| PodUse {
-            pod: name.to_owned(),
-            workload: workload.clone(),
-            object,
-        }));
-    }
-    out
-}
-
 /// The controller `ownerReference` of `meta`.
 fn controller(meta: &ObjectMeta) -> Option<&OwnerReference> {
     meta.owner_references
@@ -108,36 +41,54 @@ fn controller(meta: &ObjectMeta) -> Option<&OwnerReference> {
         .find(|owner| owner.controller == Some(true))
 }
 
-/// The kind and uid of the workload whose controller chain holds the pod of `meta`, when the
-/// chain resolves.
-fn holder<'a>(snapshot: &'a Snapshot, meta: &'a ObjectMeta) -> Option<(WorkloadKind, &'a str)> {
-    let owner = controller(meta)?;
+/// Where the controller `ownerReference` chain of a pod leads ([`chain`]).
+pub(crate) enum Chain<'a> {
+    /// To the workload of this kind and uid.
+    Workload(WorkloadKind, &'a str),
+    /// To no workload: the pod has no controller, or a controller of another kind.
+    Other,
+    /// To an object the snapshot does not hold: one that could not be read, or was deleted.
+    Unread,
+}
+
+/// Where the controller chain of the pod of `meta` leads.
+pub(crate) fn chain<'a>(snapshot: &'a Snapshot, meta: &'a ObjectMeta) -> Chain<'a> {
+    let Some(owner) = controller(meta) else {
+        return Chain::Other;
+    };
     let uid = owner.uid.as_str();
     match owner.kind.as_str() {
         "ReplicaSet" => {
-            let set = snapshot
+            let Some(set) = snapshot
                 .replica_sets
                 .iter()
-                .find(|set| set.uid.as_deref() == Some(uid))?;
-            let deployment = controller(set).filter(|o| o.kind == "Deployment")?;
-            Some((WorkloadKind::Deployment, deployment.uid.as_str()))
+                .find(|set| set.uid.as_deref() == Some(uid))
+            else {
+                return Chain::Unread;
+            };
+            controller(set)
+                .filter(|o| o.kind == "Deployment")
+                .map_or(Chain::Other, |deployment| {
+                    Chain::Workload(WorkloadKind::Deployment, deployment.uid.as_str())
+                })
         }
-        "StatefulSet" => Some((WorkloadKind::StatefulSet, uid)),
-        "DaemonSet" => Some((WorkloadKind::DaemonSet, uid)),
+        "StatefulSet" => Chain::Workload(WorkloadKind::StatefulSet, uid),
+        "DaemonSet" => Chain::Workload(WorkloadKind::DaemonSet, uid),
         "Job" => {
-            let job = snapshot
+            let Some(job) = snapshot
                 .jobs
                 .iter()
-                .find(|job| job.metadata.uid.as_deref() == Some(uid))?;
-            Some(
-                controller(&job.metadata)
-                    .filter(|o| o.kind == "CronJob")
-                    .map_or((WorkloadKind::Job, uid), |cron_job| {
-                        (WorkloadKind::CronJob, cron_job.uid.as_str())
-                    }),
-            )
+                .find(|job| job.metadata.uid.as_deref() == Some(uid))
+            else {
+                return Chain::Unread;
+            };
+            controller(&job.metadata)
+                .filter(|o| o.kind == "CronJob")
+                .map_or(Chain::Workload(WorkloadKind::Job, uid), |cron_job| {
+                    Chain::Workload(WorkloadKind::CronJob, cron_job.uid.as_str())
+                })
         }
-        _ => None,
+        _ => Chain::Other,
     }
 }
 
@@ -147,60 +98,10 @@ pub(crate) fn belongs(snapshot: &Snapshot, workload: Workload<'_>, meta: &Object
     let uid = workload.meta().uid.as_deref();
     let job = matches!(workload, Workload::Job(_))
         && controller(meta).is_some_and(|o| o.kind == "Job" && Some(o.uid.as_str()) == uid);
-    job || holder(snapshot, meta)
-        .is_some_and(|(kind, holder)| kind == workload.kind() && uid == Some(holder))
-}
-
-/// The ConfigMaps, Secrets and claims a pod spec reads or mounts.
-fn spec_uses(spec: &PodSpec) -> Vec<LocalObjectRef> {
-    let secret = |name: &str| LocalObjectRef::of::<Secret>(name);
-    let config_map = |name: &str| LocalObjectRef::of::<ConfigMap>(name);
-    let mut out = Vec::new();
-    for container in containers(spec) {
-        for from in container.env.iter().filter_map(|v| v.value_from.as_ref()) {
-            out.extend(from.secret_key_ref.as_ref().map(|r| secret(&r.name)));
-            out.extend(
-                from.config_map_key_ref
-                    .as_ref()
-                    .map(|r| config_map(&r.name)),
-            );
-        }
-        for import in container.env_from {
-            out.extend(import.secret_ref.as_ref().map(|r| secret(&r.name)));
-            out.extend(import.config_map_ref.as_ref().map(|r| config_map(&r.name)));
-        }
-    }
-    for volume in spec.volumes.iter().flatten() {
-        out.extend(
-            volume
-                .secret
-                .as_ref()
-                .and_then(|s| s.secret_name.as_deref())
-                .map(secret),
-        );
-        out.extend(volume.config_map.as_ref().map(|c| config_map(&c.name)));
-        out.extend(
-            volume
-                .persistent_volume_claim
-                .as_ref()
-                .map(|c| LocalObjectRef::of::<PersistentVolumeClaim>(&c.claim_name)),
-        );
-        for source in volume
-            .projected
-            .iter()
-            .flat_map(|p| p.sources.iter().flatten())
-        {
-            out.extend(source.secret.as_ref().map(|s| secret(&s.name)));
-            out.extend(source.config_map.as_ref().map(|c| config_map(&c.name)));
-        }
-    }
-    out.extend(
-        spec.image_pull_secrets
-            .iter()
-            .flatten()
-            .map(|s| secret(&s.name)),
-    );
-    out
+    job || matches!(
+        chain(snapshot, meta),
+        Chain::Workload(kind, holder) if kind == workload.kind() && uid == Some(holder)
+    )
 }
 
 /// A pod as a service shows it, at `now` (its age).
@@ -313,9 +214,11 @@ fn reason(statuses: &[ContainerStatus]) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use serde_json::{Value, json};
-    use zeabur_model::Service;
+    use zeabur_model::{Service, WorkloadRef};
 
     use super::*;
+    use crate::Controller;
+    use crate::workload::workloads;
 
     fn snapshot(objects: Vec<Value>) -> Snapshot {
         let mut snapshot = Snapshot {
@@ -471,20 +374,18 @@ mod tests {
             pod_names(&snapshot, WorkloadKind::CronJob, "nightly"),
             ["nightly-1-x"]
         );
-        let cron_job = WorkloadRef {
-            kind: WorkloadKind::CronJob,
-            name: "nightly".to_owned(),
-        };
-        assert_eq!(pod_uses(&snapshot, &cron_job), Vec::new());
-        let other = WorkloadRef {
-            kind: WorkloadKind::Deployment,
-            name: "web".to_owned(),
-        };
-        let uses: Vec<Option<WorkloadRef>> = pod_uses(&snapshot, &other)
-            .into_iter()
-            .map(|u| u.workload)
+        let controllers: Vec<Controller> = crate::evidence(&snapshot)
+            .pods()
+            .iter()
+            .map(|u| u.controller.clone())
             .collect();
-        assert_eq!(uses, [Some(cron_job)]);
+        assert_eq!(
+            controllers,
+            [Controller::Workload(WorkloadRef {
+                kind: WorkloadKind::CronJob,
+                name: "nightly".to_owned(),
+            })]
+        );
     }
 
     #[test]
@@ -532,17 +433,18 @@ mod tests {
             pod_names(&snapshot, WorkloadKind::Deployment, "web"),
             Vec::<String>::new()
         );
-        let except = WorkloadRef {
-            kind: WorkloadKind::Deployment,
-            name: "web".to_owned(),
-        };
-        let users: Vec<_> = pod_uses(&snapshot, &except)
-            .into_iter()
-            .map(|u| (u.pod, u.workload))
+        let users: Vec<(String, Controller)> = crate::evidence(&snapshot)
+            .pods()
+            .iter()
+            .map(|u| (u.pod.clone(), u.controller.clone()))
             .collect();
         // Deleting the Deployment still counts both pods as other users of the Service.
-        assert!(users.iter().any(|(pod, _)| pod == "web-5d8f-a"));
-        assert!(users.iter().any(|(pod, _)| pod == "debug"));
-        assert!(users.iter().all(|(_, workload)| workload.is_none()));
+        assert_eq!(
+            users,
+            [
+                ("web-5d8f-a".to_owned(), Controller::Unresolved),
+                ("debug".to_owned(), Controller::NoWorkload),
+            ]
+        );
     }
 }
