@@ -1151,6 +1151,33 @@ pub fn gaps(namespace: &str, reachability: &Reachability, workloads: &[Workload]
         .collect()
 }
 
+/// Policy model only: a custom resolver may use another path.
+#[must_use]
+pub fn dns_gaps(reachability: &Reachability) -> Vec<Gap> {
+    reachability
+        .services
+        .iter()
+        .filter(|s| s.egress_isolated && s.to_dns == Access::Blocked)
+        .filter_map(|s| {
+            let (kind, name) = kind_and_name(&s.service)?;
+            Some(Gap {
+                rule: "dns-egress".to_owned(),
+                severity: Severity::Advice,
+                subject: ObjectReference::object(kind, name),
+                service: Some(s.service.clone()),
+                message: Message::new("gap.dnsEgress").with("name", name),
+                fix: Fix::new(FixKind::Manual, "dns-egress"),
+                citations: vec![Citation {
+                    title: "Network Policies".to_owned(),
+                    url:
+                        "https://kubernetes.io/docs/concepts/services-networking/network-policies/"
+                            .to_owned(),
+                }],
+            })
+        })
+        .collect()
+}
+
 /// How traffic from outside the project reaches its services, by service id.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Exposed<'a> {
@@ -2085,6 +2112,20 @@ mod tests {
         assert_eq!(r.connections[0].blocked_at, ["egress", "ingress"]);
         assert_eq!(r.services[1].from_services[0].via, ["api-in", "web-out"]);
         assert_eq!(gaps("shop", &r, &workloads).len(), 1);
+    }
+
+    #[test]
+    fn warn_only_when_policy_blocks_the_standard_dns_path() {
+        let workloads = [workload("web", "web")];
+        let policy = object(
+            json!({"apiVersion":"networking.k8s.io/v1","kind":"NetworkPolicy","metadata":{"name":"deny","namespace":"shop"},"spec":{"podSelector":{},"policyTypes":["Egress"]}}),
+        );
+        let mut r = reachability(input(&workloads, &[policy], &[]));
+        assert_eq!(dns_gaps(&r)[0].rule, "dns-egress");
+        for access in [Access::Limited, Access::Allowed] {
+            r.services[0].to_dns = access;
+            assert_eq!(dns_gaps(&r), []);
+        }
     }
 
     fn dns_egress(ports: &Value) -> Access {

@@ -46,6 +46,22 @@ rest, so this crate never depends on a module.
 | `ephemeral-data` | an official database image (postgres, mysql, mariadb, mongo, redis, valkey, rabbitmq) whose data directory is on no persistent volume | Kubernetes volumes and persistent volumes, each image's Dockerfile |
 | `ingress-to-httproute` | an Ingress of a retired controller | Kubernetes Ingress, the ingress-nginx retirement notice, Gateway API's migration guide |
 
+### Operational checks
+
+The rules in `src/operations/` use the same snapshot as projection. They check HPA
+requests, metric failures, replica caps and competing autoscalers, disruption budgets
+that allow no evictions or overlap, unmatched Service selectors, Ingress backends and
+ports, StatefulSet governing Services, ConfigMap environment and subPath updates,
+single-writer rollouts, delayed binding with nodeName, short CronJob deadlines, paused
+rollouts, named probe ports and lost claims. See `tests/operations.rs` for paired examples.
+
+Missing-object checks depend on read access. A missing Pod alone does not prove a
+selector is wrong. A matching template still counts at zero replicas. `StorageClass`
+binding mode is requested only for pending claims with a node-pinned workload.
+The NetworkPolicy module checks the standard DNS path separately. A blocked path
+does not prove a custom resolver is unreachable. Multi-attach errors come from
+event evidence in `diagnose`, independently of rollout advice.
+
 ## Words
 
 The sentences carry a key and parameters only; the web writes them, in `web/src/i18n/server/`.

@@ -115,7 +115,7 @@ export function NodeWarnings({
 }
 
 const gapKey = (gap: Gap) =>
-  `${gap.rule}/${gap.subject.kind}/${gap.subject.name}/${gap.message.key}/${gap.message.params?.container ?? ""}`
+  `${gap.rule}/${gap.subject.kind}/${gap.subject.name}/${gap.message.key}/${gap.message.params?.container ?? ""}/${gap.subject.fieldPath ?? ""}/${gap.message.params?.claim ?? ""}`
 
 /** Every service without a traffic check, as one piece of advice; the names open below it. */
 function UncheckedRow({

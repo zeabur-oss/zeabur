@@ -37,6 +37,10 @@ pub struct Input<'a> {
 /// Facts about the cluster that rules depend on, found by whoever builds the [`Input`].
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ClusterTraits {
+    /// Skip negative selector checks if pods or workload templates are unreadable.
+    pub workloads_incomplete: bool,
+    /// Classes known to require a first consumer before binding.
+    pub delayed_classes: BTreeSet<String>,
     /// Ingress classes whose controller is retired, such as ingress-nginx's `nginx`.
     pub retired_ingress_classes: BTreeSet<String>,
     /// The Gateways of every namespace; `None` when they could not be listed, and then no rule
@@ -55,12 +59,30 @@ pub trait Rule: Sync {
 }
 
 /// The rules Zeabur always runs.
-pub static BUILTIN: [&dyn Rule; 5] = [
+pub static BUILTIN: [&dyn Rule; 23] = [
     &ResourceLimits,
     &crate::durability::EphemeralData,
     &HealthChecks,
     &IngressToHttpRoute,
     &DanglingRoute,
+    &crate::operations::DENOMINATOR,
+    &crate::operations::METRIC,
+    &crate::operations::CAPPED,
+    &crate::operations::CONFLICT,
+    &crate::operations::BUDGET,
+    &crate::operations::OVERLAP,
+    &crate::operations::UNMATCHED,
+    &crate::operations::MISSING,
+    &crate::operations::PORT,
+    &crate::operations::GOVERNING,
+    &crate::operations::ENV,
+    &crate::operations::MOUNT,
+    &crate::operations::ROLLOUT,
+    &crate::operations::BINDING,
+    &crate::operations::SCHEDULE,
+    &crate::operations::PAUSED,
+    &crate::operations::PROBE,
+    &crate::operations::LOST,
 ];
 
 /// Every finding of `rules` in `input`, and the gaps the modules `found` from their own reads:
