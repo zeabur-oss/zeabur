@@ -79,6 +79,8 @@ kubectl -n zeabur rollout status deployment/zeabur
 
 `global.domain` 默认同时决定 `zeabur.<domain>` 和 `identity.<domain>`。Zeabur Identity 使用签发者（issuer）的主机名作为 WebAuthn 的 RP ID。即使只是从 `identity.example.com` 改成 `login.example.com`，每位使用通行密钥的用户也都要重新注册通行密钥。切换前，先测试能否绕过 Identity 直接管理集群，为只能用通行密钥登录的用户安排账号恢复，并规划如何更新每台 API 服务器和各个 OIDC 客户端信任的 issuer。
 
+详见[更换 Identity 域名后重新注册通行密钥](https://oss.zeabur.com/zh-CN/docs/identity/operations/change-domain)。
+
 ## 登录设置
 
 **设置** → **登录设置**决定管理员账号闲置多久后退出登录，以及是否只能使用不会同步的通行密钥登录。这两项保存在 Zeabur Identity 的配置文件中，说明和 kubectl 操作方式见[权限](../reference/permissions.mdx)。

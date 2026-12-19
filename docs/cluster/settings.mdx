@@ -79,6 +79,8 @@ Open the new URL in a private window. Check that HTTPS works and that signing in
 
 By default, `global.domain` sets both `zeabur.<domain>` and `identity.<domain>`. Zeabur Identity uses its issuer hostname as the WebAuthn RP ID. Even a change from `identity.example.com` to `login.example.com` means each passkey user must register a new passkey. Before changing the issuer, test cluster access independent of Identity, arrange account recovery for passkey-only users, and plan to update the trusted issuer on every API server and in OIDC clients.
 
+See [Register passkeys again after changing the Identity hostname](https://oss.zeabur.com/docs/identity/operations/change-domain).
+
 ## Sign-in settings
 
 **Settings** → **Sign-in** controls how long admin accounts can remain idle before they're signed out and whether they must use device-bound passkeys to sign in. These two settings are stored in the Zeabur Identity config file. For details and kubectl instructions, see [Permissions](../reference/permissions.mdx).
