@@ -56,7 +56,7 @@ single-writer rollouts, delayed binding with nodeName, short CronJob deadlines, 
 rollouts, named probe ports and lost claims. See `tests/operations.rs` for paired examples.
 
 Missing-object checks depend on read access. A missing Pod alone does not prove a
-selector is wrong. A matching template still counts at zero replicas. StorageClass
+selector is wrong. A matching template still counts at zero replicas. `StorageClass`
 binding mode is requested only for pending claims with a node-pinned workload.
 The NetworkPolicy module checks the standard DNS path separately. A blocked path
 does not prove a custom resolver is unreachable. Multi-attach errors come from
