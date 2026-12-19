@@ -112,6 +112,27 @@ mod tests {
     }
 
     #[test]
+    fn an_edge_to_an_unknown_object_is_not_scored() {
+        let corpus = corpus();
+        let case = corpus
+            .iter()
+            .find(|c| c.id == "partial-visibility")
+            .unwrap();
+        let mut prediction = Method::Graph.predict(case).unwrap();
+        let before = score(case, &prediction);
+        prediction.edges.insert(
+            "Deployment/api env ConfigMap/generated-routes"
+                .to_owned()
+                .try_into()
+                .unwrap(),
+        );
+        let after = score(case, &prediction);
+        assert_eq!(after.pairs, before.pairs);
+        assert_eq!(after.edges, before.edges);
+        assert_eq!(after.mismatches.len(), before.mismatches.len());
+    }
+
+    #[test]
     fn every_method_answers_every_case() {
         let text = report(&corpus()).unwrap();
         for method in Method::ALL {

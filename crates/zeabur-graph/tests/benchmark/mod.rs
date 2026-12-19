@@ -532,7 +532,7 @@ fn graph(case: &Case) -> Result<Prediction, String> {
 }
 
 /// True and false positives and false negatives.
-#[derive(Debug, Default, Clone, Copy)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Counts {
     pub(crate) hit: usize,
     pub(crate) extra: usize,
@@ -666,11 +666,19 @@ pub(crate) fn score(case: &Case, prediction: &Prediction) -> Score {
         part,
         text,
     };
+    let decided = |edges: &BTreeSet<Edge>| -> BTreeSet<Edge> {
+        edges
+            .iter()
+            .filter(|e| !expected.unknown.contains(&e.object))
+            .cloned()
+            .collect()
+    };
+    let (want_edges, got_edges) = (decided(&expected.edges), decided(&prediction.edges));
     for kind in EdgeKind::ALL {
         let of_kind = |edges: &BTreeSet<Edge>| -> BTreeSet<Edge> {
             edges.iter().filter(|e| e.kind == kind).cloned().collect()
         };
-        let (want, got) = (of_kind(&expected.edges), of_kind(&prediction.edges));
+        let (want, got) = (of_kind(&want_edges), of_kind(&got_edges));
         out.edges.insert(kind, Counts::of(&want, &got));
         for missing in want.difference(&got) {
             out.mismatches.push(mismatch(
@@ -689,7 +697,7 @@ pub(crate) fn score(case: &Case, prediction: &Prediction) -> Score {
             .map(|e| (e.workload.clone(), e.object.clone()))
             .collect()
     };
-    out.pairs = Counts::of(&pairs(&expected.edges), &pairs(&prediction.edges));
+    out.pairs = Counts::of(&pairs(&want_edges), &pairs(&got_edges));
     for evidence in Evidence::ALL {
         let of = |links: &BTreeSet<Link>| -> BTreeSet<Link> {
             links
