@@ -1,0 +1,4 @@
+description: A native sidecar supplies the named target port when both protocols default to TCP.
+operation: gaps.diagnose
+params:
+  now: "2026-10-15T12:00:00Z"
