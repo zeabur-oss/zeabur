@@ -1,6 +1,6 @@
 ---
 title: Change the cluster name, domains, and usage history
-description: Change the cluster name, usage history source, and sign-in settings in Settings, and domains for new services on the Cluster page. Each setting is stored in a config file.
+description: Change the cluster name, usage history source, and sign-in settings in Settings, and domains for new services on the Cluster page. Use the Helm chart to change the dashboard URL.
 ---
 
 **Settings** in the sidebar holds settings shared across the cluster: **Cluster name**, **Usage history**, and **Sign-in**. The domains used for new service addresses are under **Cluster** → **Overview** → **Domains**. These settings are stored in config files. Anyone who can edit those config files, usually a cluster administrator, can change the settings.
@@ -57,6 +57,27 @@ Zeabur OSS suggests addresses for new services in the format `<service>-<project
 Each domain shows whether its DNS points to this cluster. For the wildcard records to add, see [Configure DNS records](../configure/dns.mdx).
 
 ![Domains section on the Cluster page listing the application domain apps.example.com, marked as pointing to this cluster](../images/shots/cluster-domains.avif)
+
+## Change the dashboard URL
+
+To move just the dashboard to `https://panel.example.com`, set `publicUrl` in the Zeabur chart. Leave `global.domain` unchanged. With the bundled Zeabur Identity, sign-in stays at the same address and everyone can keep using their passkeys.
+
+Point `panel.example.com` at the cluster's ingress. Keep the old DNS record for rollback. If you manage your own certificate, make sure it covers the new host. For an external OIDC provider, register `https://panel.example.com/auth/callback` before switching. The chart updates the callback for bundled Identity.
+
+For a Helm release, run `helm list -n zeabur` and replace `<version>` with the **installed chart version** from the CHART column, without the `zeabur-` prefix. For Zeatend server commands or GitOps, see [Upgrade Zeabur OSS](../upgrade/steps.mdx). With GitOps, set `publicUrl` in the managed values instead of running Helm directly.
+
+```sh
+helm upgrade zeabur oci://ghcr.io/zeabur-oss/charts/zeabur \
+  --namespace zeabur --version '<version>' --reuse-values \
+  --set-string publicUrl=https://panel.example.com
+kubectl -n zeabur rollout status deployment/zeabur
+```
+
+Open the new URL in a private window. Check that HTTPS works and that signing in takes you back to the new dashboard before retiring any DNS record used only by the old dashboard.
+
+### What if Identity moves too?
+
+By default, `global.domain` sets both `zeabur.<domain>` and `identity.<domain>`. Zeabur Identity uses its issuer hostname as the WebAuthn RP ID. Even a change from `identity.example.com` to `login.example.com` means each passkey user must register a new passkey. Before changing the issuer, test cluster access independent of Identity, arrange account recovery for passkey-only users, and plan to update the trusted issuer on every API server and in OIDC clients.
 
 ## Sign-in settings
 
