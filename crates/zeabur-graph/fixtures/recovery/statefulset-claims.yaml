@@ -1,0 +1,100 @@
+description: >-
+  A StatefulSet db with the claim template data runs two replicas. Its claims data-db-0 and
+  data-db-1 are in use, and data-db-2 is kept from when it ran three: Kubernetes keeps the claim
+  and mounts it again on scale up. The claim data-db-backup-0 is left from a StatefulSet
+  db-backup that was deleted; its ordinal part is not a number, so it is not one of db's. An app
+  mounts a claim it names and reaches db by a URL.
+expected:
+  services:
+    StatefulSet/db: [PersistentVolumeClaim/data-db-0, PersistentVolumeClaim/data-db-1, PersistentVolumeClaim/data-db-2, Service/db]
+    Deployment/app: [PersistentVolumeClaim/uploads]
+  orphans: [PersistentVolumeClaim/data-db-backup-0]
+  edges:
+    - StatefulSet/db claim PersistentVolumeClaim/data-db-0
+    - StatefulSet/db claim PersistentVolumeClaim/data-db-1
+    - StatefulSet/db claim PersistentVolumeClaim/data-db-2
+    - StatefulSet/db selector Service/db
+    - Deployment/app volume PersistentVolumeClaim/uploads
+  connections:
+    - Deployment/app inferred StatefulSet/db
+objects:
+  - apiVersion: apps/v1
+    kind: StatefulSet
+    metadata:
+      name: db
+      labels: {app: db}
+    spec:
+      serviceName: db
+      replicas: 2
+      selector: {matchLabels: {app: db}}
+      template:
+        metadata:
+          labels: {app: db}
+        spec:
+          containers:
+            - name: postgres
+              image: postgres:17.2
+              volumeMounts: [{name: data, mountPath: /var/lib/postgresql/data}]
+      volumeClaimTemplates:
+        - metadata: {name: data}
+          spec:
+            accessModes: [ReadWriteOnce]
+            resources: {requests: {storage: 10Gi}}
+  - apiVersion: v1
+    kind: Service
+    metadata:
+      name: db
+      labels: {app: db}
+    spec:
+      clusterIP: None
+      selector: {app: db}
+      ports: [{port: 5432}]
+  - apiVersion: v1
+    kind: PersistentVolumeClaim
+    metadata:
+      name: data-db-0
+      labels: {app: db}
+    spec: {accessModes: [ReadWriteOnce], resources: {requests: {storage: 10Gi}}}
+  - apiVersion: v1
+    kind: PersistentVolumeClaim
+    metadata:
+      name: data-db-1
+      labels: {app: db}
+    spec: {accessModes: [ReadWriteOnce], resources: {requests: {storage: 10Gi}}}
+  - apiVersion: v1
+    kind: PersistentVolumeClaim
+    metadata:
+      name: data-db-2
+      labels: {app: db}
+    spec: {accessModes: [ReadWriteOnce], resources: {requests: {storage: 10Gi}}}
+  - apiVersion: v1
+    kind: PersistentVolumeClaim
+    metadata:
+      name: data-db-backup-0
+      labels: {app: db-backup}
+    spec: {accessModes: [ReadWriteOnce], resources: {requests: {storage: 10Gi}}}
+  - apiVersion: apps/v1
+    kind: Deployment
+    metadata:
+      name: app
+      labels: {app: app}
+    spec:
+      selector: {matchLabels: {app: app}}
+      template:
+        metadata:
+          labels: {app: app}
+        spec:
+          containers:
+            - name: app
+              image: ghcr.io/example/app:1.0.0
+              env:
+                - {name: DATABASE_URL, value: "postgres://app@db:5432/app"}
+              volumeMounts: [{name: uploads, mountPath: /srv/uploads}]
+          volumes:
+            - {name: uploads, persistentVolumeClaim: {claimName: uploads}}
+  - apiVersion: v1
+    kind: PersistentVolumeClaim
+    metadata:
+      name: uploads
+      labels: {app: app}
+    spec: {accessModes: [ReadWriteOnce], resources: {requests: {storage: 5Gi}}}

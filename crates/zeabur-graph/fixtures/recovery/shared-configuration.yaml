@@ -1,0 +1,107 @@
+description: >-
+  A frontend and a backend import the same ConfigMap and pull from the same registry Secret. Each
+  has configuration of its own. The frontend calls the backend by its cluster DNS name. One
+  ConfigMap is left over and nothing reads it.
+expected:
+  services:
+    Deployment/frontend: [ConfigMap/frontend-nginx, Service/frontend]
+    Deployment/backend: [Secret/backend-env, Service/backend]
+  shared:
+    ConfigMap/common-env: [Deployment/frontend, Deployment/backend]
+    Secret/registry: [Deployment/frontend, Deployment/backend]
+  orphans: [ConfigMap/unused-settings]
+  edges:
+    - Deployment/frontend env ConfigMap/common-env
+    - Deployment/backend env ConfigMap/common-env
+    - Deployment/frontend pull-secret Secret/registry
+    - Deployment/backend pull-secret Secret/registry
+    - Deployment/frontend volume ConfigMap/frontend-nginx
+    - Deployment/frontend selector Service/frontend
+    - Deployment/backend env Secret/backend-env
+    - Deployment/backend selector Service/backend
+  connections:
+    - Deployment/frontend inferred Deployment/backend
+objects:
+  - apiVersion: apps/v1
+    kind: Deployment
+    metadata:
+      name: frontend
+      labels: {app.kubernetes.io/instance: store, app.kubernetes.io/name: frontend}
+    spec:
+      selector: {matchLabels: {app.kubernetes.io/name: frontend}}
+      template:
+        metadata:
+          labels: {app.kubernetes.io/name: frontend}
+        spec:
+          imagePullSecrets: [{name: registry}]
+          containers:
+            - name: nginx
+              image: registry.example.com/store/frontend:5.0.0
+              envFrom: [{configMapRef: {name: common-env}}]
+              env:
+                - {name: BACKEND_URL, value: "http://backend.shop.svc.cluster.local:8080"}
+              volumeMounts: [{name: nginx, mountPath: /etc/nginx/conf.d}]
+          volumes:
+            - {name: nginx, configMap: {name: frontend-nginx}}
+  - apiVersion: apps/v1
+    kind: Deployment
+    metadata:
+      name: backend
+      labels: {app.kubernetes.io/instance: store, app.kubernetes.io/name: backend}
+    spec:
+      selector: {matchLabels: {app.kubernetes.io/name: backend}}
+      template:
+        metadata:
+          labels: {app.kubernetes.io/name: backend}
+        spec:
+          imagePullSecrets: [{name: registry}]
+          containers:
+            - name: backend
+              image: registry.example.com/store/backend:5.0.0
+              envFrom:
+                - configMapRef: {name: common-env}
+                - secretRef: {name: backend-env}
+  - apiVersion: v1
+    kind: Service
+    metadata:
+      name: frontend
+      labels: {app.kubernetes.io/instance: store, app.kubernetes.io/name: frontend}
+    spec:
+      selector: {app.kubernetes.io/name: frontend}
+      ports: [{port: 80}]
+  - apiVersion: v1
+    kind: Service
+    metadata:
+      name: backend
+      labels: {app.kubernetes.io/instance: store, app.kubernetes.io/name: backend}
+    spec:
+      selector: {app.kubernetes.io/name: backend}
+      ports: [{port: 8080}]
+  - apiVersion: v1
+    kind: ConfigMap
+    metadata:
+      name: common-env
+      labels: {app.kubernetes.io/instance: store}
+    data: {REGION: eu-west, LOG_FORMAT: json}
+  - apiVersion: v1
+    kind: ConfigMap
+    metadata:
+      name: frontend-nginx
+      labels: {app.kubernetes.io/instance: store, app.kubernetes.io/name: frontend}
+    data: {default.conf: "server { listen 80; }"}
+  - apiVersion: v1
+    kind: ConfigMap
+    metadata:
+      name: unused-settings
+      labels: {app.kubernetes.io/instance: store, app.kubernetes.io/name: backend}
+    data: {FEATURE_X: "off"}
+  - apiVersion: v1
+    kind: Secret
+    metadata:
+      name: backend-env
+      labels: {app.kubernetes.io/instance: store, app.kubernetes.io/name: backend}
+    type: Opaque
+  - apiVersion: v1
+    kind: Secret
+    metadata: {name: registry}
+    type: kubernetes.io/dockerconfigjson

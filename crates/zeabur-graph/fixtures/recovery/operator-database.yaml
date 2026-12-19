@@ -1,0 +1,116 @@
+description: >-
+  The MariaDB operator runs a database from the custom resource MariaDB/mariadb: it controls the
+  StatefulSet, both Services and the ConfigMap it mounts. The root password Secret was made by
+  hand; the database and the app both read it, and the app also names the database host in a
+  variable.
+expected:
+  services:
+    StatefulSet/mariadb: [MariaDB/mariadb, Service/mariadb, Service/mariadb-internal, ConfigMap/mariadb-config, PersistentVolumeClaim/storage-mariadb-0]
+    Deployment/app: []
+  shared:
+    Secret/mariadb-root: [StatefulSet/mariadb, Deployment/app]
+  edges:
+    - StatefulSet/mariadb controller MariaDB/mariadb
+    - StatefulSet/mariadb selector Service/mariadb
+    - StatefulSet/mariadb selector Service/mariadb-internal
+    - StatefulSet/mariadb volume ConfigMap/mariadb-config
+    - StatefulSet/mariadb claim PersistentVolumeClaim/storage-mariadb-0
+    - StatefulSet/mariadb env Secret/mariadb-root
+    - Deployment/app env Secret/mariadb-root
+  connections:
+    - Deployment/app declared StatefulSet/mariadb
+objects:
+  - apiVersion: k8s.mariadb.com/v1alpha1
+    kind: MariaDB
+    metadata:
+      name: mariadb
+      uid: 5d1c0a52-0000-4000-8000-000000000001
+    spec:
+      rootPasswordSecretKeyRef: {name: mariadb-root, key: password}
+      storage: {size: 10Gi}
+  - apiVersion: apps/v1
+    kind: StatefulSet
+    metadata:
+      name: mariadb
+      labels: {app.kubernetes.io/name: mariadb, app.kubernetes.io/instance: mariadb}
+      ownerReferences:
+        - {apiVersion: k8s.mariadb.com/v1alpha1, kind: MariaDB, name: mariadb, uid: 5d1c0a52-0000-4000-8000-000000000001, controller: true, blockOwnerDeletion: true}
+    spec:
+      serviceName: mariadb-internal
+      replicas: 1
+      selector: {matchLabels: {app.kubernetes.io/name: mariadb, app.kubernetes.io/instance: mariadb}}
+      template:
+        metadata:
+          labels: {app.kubernetes.io/name: mariadb, app.kubernetes.io/instance: mariadb}
+        spec:
+          containers:
+            - name: mariadb
+              image: docker-registry1.mariadb.com/library/mariadb:11.4.4
+              env:
+                - name: MARIADB_ROOT_PASSWORD
+                  valueFrom: {secretKeyRef: {name: mariadb-root, key: password}}
+              volumeMounts:
+                - {name: storage, mountPath: /var/lib/mysql}
+                - {name: config, mountPath: /etc/mysql/conf.d}
+          volumes:
+            - {name: config, configMap: {name: mariadb-config}}
+      volumeClaimTemplates:
+        - metadata: {name: storage}
+          spec: {accessModes: [ReadWriteOnce], resources: {requests: {storage: 10Gi}}}
+  - apiVersion: v1
+    kind: Service
+    metadata:
+      name: mariadb
+      labels: {app.kubernetes.io/name: mariadb, app.kubernetes.io/instance: mariadb}
+      ownerReferences:
+        - {apiVersion: k8s.mariadb.com/v1alpha1, kind: MariaDB, name: mariadb, uid: 5d1c0a52-0000-4000-8000-000000000001, controller: true, blockOwnerDeletion: true}
+    spec:
+      selector: {app.kubernetes.io/name: mariadb, app.kubernetes.io/instance: mariadb}
+      ports: [{name: mariadb, port: 3306}]
+  - apiVersion: v1
+    kind: Service
+    metadata:
+      name: mariadb-internal
+      labels: {app.kubernetes.io/name: mariadb, app.kubernetes.io/instance: mariadb}
+      ownerReferences:
+        - {apiVersion: k8s.mariadb.com/v1alpha1, kind: MariaDB, name: mariadb, uid: 5d1c0a52-0000-4000-8000-000000000001, controller: true, blockOwnerDeletion: true}
+    spec:
+      clusterIP: None
+      selector: {app.kubernetes.io/name: mariadb, app.kubernetes.io/instance: mariadb}
+      ports: [{name: mariadb, port: 3306}]
+  - apiVersion: v1
+    kind: ConfigMap
+    metadata:
+      name: mariadb-config
+      labels: {app.kubernetes.io/name: mariadb, app.kubernetes.io/instance: mariadb}
+      ownerReferences:
+        - {apiVersion: k8s.mariadb.com/v1alpha1, kind: MariaDB, name: mariadb, uid: 5d1c0a52-0000-4000-8000-000000000001, controller: true, blockOwnerDeletion: true}
+    data: {my.cnf: "[mariadb]\nbind-address=*\n"}
+  - apiVersion: v1
+    kind: PersistentVolumeClaim
+    metadata:
+      name: storage-mariadb-0
+      labels: {app.kubernetes.io/name: mariadb, app.kubernetes.io/instance: mariadb}
+    spec: {accessModes: [ReadWriteOnce], resources: {requests: {storage: 10Gi}}}
+  - apiVersion: v1
+    kind: Secret
+    metadata: {name: mariadb-root}
+    type: Opaque
+  - apiVersion: apps/v1
+    kind: Deployment
+    metadata:
+      name: app
+      labels: {app: app}
+    spec:
+      selector: {matchLabels: {app: app}}
+      template:
+        metadata:
+          labels: {app: app}
+        spec:
+          containers:
+            - name: app
+              image: ghcr.io/example/app:1.0.0
+              env:
+                - {name: DB_HOST, value: mariadb}
+                - name: DB_PASSWORD
+                  valueFrom: {secretKeyRef: {name: mariadb-root, key: password}}
