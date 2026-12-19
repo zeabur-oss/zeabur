@@ -132,6 +132,22 @@ mod tests {
         assert_eq!(after.mismatches.len(), before.mismatches.len());
     }
 
+    /// Dropping the shared objects of `overlapping-selectors` leaves no service group exact.
+    #[test]
+    fn a_group_without_its_shared_members_is_not_exact() {
+        let corpus = corpus();
+        let case = corpus
+            .iter()
+            .find(|c| c.id == "overlapping-selectors")
+            .unwrap();
+        let mut prediction = Method::Graph.predict(case).unwrap();
+        for object in case.expected.shared.keys() {
+            prediction.owners.remove(object);
+        }
+        let scored = score(case, &prediction);
+        assert_eq!(scored.groups.right, 0, "{:?}", scored.groups);
+    }
+
     #[test]
     fn every_method_answers_every_case() {
         let text = report(&corpus()).unwrap();

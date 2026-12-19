@@ -617,7 +617,7 @@ pub(crate) struct Score {
     /// Workload-object pairs, whatever the type.
     pub(crate) pairs: Counts,
     pub(crate) connections: BTreeMap<Evidence, Counts>,
-    /// Services whose members are exactly the expected ones.
+    /// Services whose decided members, shared ones included, are exactly the expected ones.
     pub(crate) groups: Tally,
     /// Shared and orphan objects with exactly the expected owners.
     pub(crate) decisions: Tally,
@@ -763,16 +763,13 @@ pub(crate) fn score(case: &Case, prediction: &Prediction) -> Score {
             ));
         }
     }
-    for (workload, members) in &expected.services {
-        let got: BTreeSet<String> = owners
-            .keys()
-            .filter(|object| {
-                let found = predicted(object);
-                found.len() == 1 && found.contains(workload)
-            })
-            .cloned()
-            .collect();
-        out.groups.count(&got == members);
+    for workload in expected.services.keys() {
+        let members = |owns: &dyn Fn(&str) -> bool| -> BTreeSet<&String> {
+            owners.keys().filter(|object| owns(object)).collect()
+        };
+        let want = members(&|object| owners.get(object).is_some_and(|w| w.contains(workload)));
+        let got = members(&|object| predicted(object).contains(workload));
+        out.groups.count(got == want);
     }
     out
 }
