@@ -569,10 +569,14 @@ fn owner_relations(all: &[Workload<'_>], graph: &OwnerGraph, out: &mut Vec<Relat
         if by_key.contains_key(key) {
             continue;
         }
-        let owners = graph.owners(key);
-        if let Some(workload) = owners.iter().find_map(|owner| by_key.get(*owner)) {
+        if let Some(workload) = graph
+            .referenced_owners(key)
+            .iter()
+            .find_map(|owner| by_key.get(*owner))
+        {
             out.push(owner_relation(workload, key, key, RelationKind::Owner));
         }
+        let owners = graph.owners(key);
         if let Some(workloads) = owners.iter().find_map(|owner| used.get(*owner)) {
             out.extend(
                 workloads
