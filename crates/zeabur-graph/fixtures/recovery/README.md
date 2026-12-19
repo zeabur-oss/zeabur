@@ -45,7 +45,7 @@ Edge types:
 | `route` | an Ingress or `HTTPRoute` sends to a Service that selects the workload; an Ingress's TLS Secret |
 | `scale` | a `HorizontalPodAutoscaler`'s `scaleTargetRef` |
 | `owner` | the workload is the object's controller, directly or up the chain |
-| `through-owner` | the object is controlled by one the workload uses |
+| `through-owner` | the object is controlled by one the workload uses through a type above, not by the workload's own controller |
 | `controller` | the object is the workload's controller, such as a database custom resource |
 
 A reference counts even when the object it names is not in the snapshot: the workload declares
