@@ -36,6 +36,7 @@ import { originOf } from "@/model/origin"
 import { troubleTone } from "@/model/severity"
 import { bounds, fittedZoom, layout, type LaidEdge, type LaidNode, type Lane } from "@/model/layout"
 import {
+  serviceTitle,
   claimOf,
   claimsOf,
   domainsOf,
@@ -568,7 +569,7 @@ function ServiceCard({
           <ServiceIcon service={service} />
           <span className="flex min-w-0 flex-1 flex-col leading-tight">
             <span className="truncate text-sm leading-tight font-semibold" translate="no">
-              {service.name}
+              {serviceTitle(service)}
             </span>
             {host || service.image ? (
               <span

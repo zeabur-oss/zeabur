@@ -25,6 +25,7 @@ import { cn } from "@/lib/utils"
 import { dbWord, type Database } from "@/model/databases"
 import { engineVersion } from "@/model/database-parts"
 import {
+  serviceTitle,
   domainsOf,
   imageTag,
   needsAttention,
@@ -93,6 +94,7 @@ export function ServicesTable({
     database
       ? [database.name, database.kind, engineVersion(database), t(dbWord(database.status))]
       : [
+          serviceTitle(service),
           service.name,
           service.kind,
           service.image ?? "",
@@ -289,7 +291,7 @@ function ServiceLine({
           <ServiceIcon service={service} size="sm" />
           <span className="flex min-w-0 flex-col leading-tight">
             <span className="truncate font-medium hover:underline" translate="no">
-              {service.name}
+              {serviceTitle(service)}
             </span>
             {service.image ? (
               <span

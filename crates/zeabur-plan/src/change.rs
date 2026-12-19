@@ -261,6 +261,16 @@ pub enum Change {
         /// The port it listens on.
         to: i32,
     },
+    /// Set the name shown for a service without changing its workload name, labels or pods.
+    #[serde(rename_all = "camelCase")]
+    SetServiceDisplayName {
+        /// The workload.
+        workload: WorkloadRef,
+        /// The display name. Omit it or leave it blank to follow the workload's app label again.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "openapi", schema(max_length = 64))]
+        display_name: Option<String>,
+    },
     /// Have Stakater Reloader replace a workload's pods when a ConfigMap or Secret it reads
     /// changes, or stop it: the workload's `reloader.stakater.com/auto` annotation (see the
     /// `reload` module).
@@ -720,6 +730,7 @@ impl Change {
             | Self::RemoveVolume { .. }
             | Self::Probe { .. }
             | Self::Port { .. }
+            | Self::SetServiceDisplayName { .. }
             | Self::ConfigReload { .. }
             | Self::Image { .. }
             | Self::Rebuild { .. }
@@ -823,6 +834,7 @@ impl Change {
             | Self::RemoveVolume { .. }
             | Self::Probe { .. }
             | Self::Port { .. }
+            | Self::SetServiceDisplayName { .. }
             | Self::ConfigReload { .. }
             | Self::Image { .. }
             | Self::Rebuild { .. }

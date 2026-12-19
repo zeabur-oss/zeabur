@@ -4474,6 +4474,12 @@ export const en = {
   "part.variables": "Variables",
   "part.networking": "Networking",
   "part.storage": "Storage",
+  "part.display-name": "Display name",
+  "form.serviceNameHint": (name: string) =>
+    `Leave blank to use the app label or workload name. The Kubernetes name stays ${name}.`,
+  "confirm.serviceName": (name: string, title: string) =>
+    `Show ${name} as ${title}. Its Kubernetes name stays the same.`,
+  "confirm.resetServiceName": (name: string) => `Use the default display name for ${name}.`,
   "part.compute": "Compute",
   "buildSource.hint":
     "Zeabur Builder can build this service from a Git repository or from a folder on your computer.",

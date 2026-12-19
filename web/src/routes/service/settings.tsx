@@ -1,3 +1,4 @@
+import { useState } from "react"
 import { useForm, useSelector } from "@tanstack/react-form"
 import { useQuery } from "@tanstack/react-query"
 
@@ -19,13 +20,55 @@ import { AmountInput } from "@/components/amount-input"
 import { busiest, outOfMemory, rowWarnings } from "@/model/usage-warning"
 import { suggestionFor, type Requests } from "@/model/recommendation"
 import { Alert, AlertDescription } from "@zeabur-oss/design-system/components/alert"
-import { FormField } from "@/components/form-field"
+import { rules } from "@/api/rules"
+import { FormField, TrimmedInput } from "@/components/form-field"
 import { aboveLimit, memoryOf, isAmount, millicoresOf, type Dimension } from "@/lib/amount"
 import { SectionHeader } from "@zeabur-oss/design-system/components/section-header"
 import { useHold } from "@/components/plan/draft"
 
 // One chunk for every section: a chunk of its own moves shared code onto the first page load.
 export { BuildSection } from "@/routes/service/build-settings"
+
+export function DisplayNameSection({ project, service }: { project: string; service: Service }) {
+  const t = useT()
+  const gate = useGate(project, "changeServices")
+  const managed = service.provenance.tool
+  const disabled = !!managed || !gate.open
+  const [value, setValue] = useState(service.displayName ?? "")
+  const workload = { kind: service.kind, name: service.name }
+  useHold(
+    "display-name",
+    !disabled && value !== (service.displayName ?? "")
+      ? {
+          changes: [{ op: "setServiceDisplayName", workload, displayName: value || undefined }],
+          scope: { ops: ["setServiceDisplayName"], workload },
+        }
+      : undefined,
+  )
+  return (
+    <div className="flex flex-col gap-3">
+      <FormField
+        label={t("part.display-name")}
+        hint={t("form.serviceNameHint", service.name)}
+        disabled={disabled}
+      >
+        <TrimmedInput
+          className="max-w-md"
+          value={value}
+          onValue={setValue}
+          disabled={disabled}
+          placeholder={service.appName ?? service.name}
+          maxLength={rules["Change.setServiceDisplayName.displayName"].maxLength}
+        />
+      </FormField>
+      {managed ? (
+        <p className="type-meta text-muted-foreground">{t("builds.managedDeploy", managed)}</p>
+      ) : (
+        <GateNote gate={gate} />
+      )}
+    </div>
+  )
+}
 
 const probeKinds = ["readiness", "liveness", "startup"] as const
 type ProbeKind = (typeof probeKinds)[number]

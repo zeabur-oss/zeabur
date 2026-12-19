@@ -4059,6 +4059,11 @@ export const zhCN: Messages = {
   "part.variables": "变量",
   "part.networking": "网络",
   "part.storage": "存储",
+  "part.display-name": "显示名称",
+  "form.serviceNameHint": (name) =>
+    `留空时使用应用标签或工作负载名称。Kubernetes 资源名仍为 ${name}。`,
+  "confirm.serviceName": (name, title) => `将 ${name} 显示为 ${title}，Kubernetes 资源名保持不变。`,
+  "confirm.resetServiceName": (name) => `恢复 ${name} 的默认显示名称。`,
   "part.compute": "计算资源",
   "buildSource.hint": "Zeabur Builder 可以用 Git 仓库或你电脑上的文件夹构建此服务。",
   "buildSource.title": "来源",

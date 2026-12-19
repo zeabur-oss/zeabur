@@ -76,6 +76,9 @@ export const rules = {
     maxLength: 52,
     pattern: "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$",
   },
+  "Change.setServiceDisplayName.displayName": {
+    maxLength: 64,
+  },
   "ClusterNameChange.name": {
     maxLength: 63,
   },

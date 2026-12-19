@@ -169,6 +169,8 @@ mod tests {
             endpoint_names: Vec::new(),
             route_names: Vec::new(),
             data_store: None,
+            display_name: None,
+            app_name: None,
             config_reload: None,
             image_updates: None,
             run_as: None,

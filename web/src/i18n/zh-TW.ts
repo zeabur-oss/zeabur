@@ -4078,6 +4078,12 @@ export const zhTW: Messages = {
   "part.variables": "環境變數",
   "part.networking": "網路",
   "part.storage": "儲存空間",
+  "part.display-name": "顯示名稱",
+  "form.serviceNameHint": (name) =>
+    `留空時使用應用程式標籤或工作負載名稱。Kubernetes 資源名稱仍為 ${name}。`,
+  "confirm.serviceName": (name, title) =>
+    `將 ${name} 顯示為 ${title}，Kubernetes 資源名稱維持不變。`,
+  "confirm.resetServiceName": (name) => `還原 ${name} 的預設顯示名稱。`,
   "part.compute": "運算資源",
   "buildSource.hint": "Zeabur Builder 可以用 Git 儲存庫或你電腦上的資料夾建置此服務。",
   "buildSource.title": "來源",

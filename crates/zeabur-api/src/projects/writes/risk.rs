@@ -210,6 +210,7 @@ fn weigh_one(change: &Change, ready: &ReadyPods) -> Weight {
         | Change::LabelVolume(_)
         | Change::Probe { .. }
         | Change::Port { .. }
+        | Change::SetServiceDisplayName { .. }
         | Change::ConfigReload { .. }
         | Change::Image { .. }
         | Change::ArchiveDigest { .. }

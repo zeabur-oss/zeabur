@@ -8780,6 +8780,29 @@ components:
             $ref: "#/components/schemas/WorkloadRef"
             description: The workload.
       - type: object
+        description: >-
+          Set the name shown for a service without changing its workload name, labels or
+          pods.
+        required:
+        - workload
+        - op
+        properties:
+          displayName:
+            type:
+            - string
+            - "null"
+            description: >-
+              The display name. Omit it or leave it blank to follow the workload's app label
+              again.
+            maxLength: 64
+          op:
+            type: string
+            enum:
+            - setServiceDisplayName
+          workload:
+            $ref: "#/components/schemas/WorkloadRef"
+            description: The workload.
+      - type: object
         description: |-
           Have Stakater Reloader replace a workload's pods when a ConfigMap or Secret it reads
           changes, or stop it: the workload's `reloader.stakater.com/auto` annotation (see the
@@ -22687,6 +22710,13 @@ components:
         - routeNames
         - role
         properties:
+          appName:
+            type:
+            - string
+            - "null"
+            description: >-
+              The workload's `app.kubernetes.io/name` label, the default title before its
+              resource name.
           configReload:
             oneOf:
             - $ref: "#/components/schemas/ConfigReload"
@@ -22715,6 +22745,13 @@ components:
               What is going wrong with it, in plain words, sorted by kind then container. The
               projection leaves this empty: diagnoses need the namespace's events and the time of the
               read, so the API fills it in when it serves the project document.
+          displayName:
+            type:
+            - string
+            - "null"
+            description: >-
+              The service's explicit display name, from the workload's display-name
+              annotation.
           endpointNames:
             type: array
             items:
@@ -22912,12 +22949,26 @@ components:
       - health
       - restarts
       properties:
+        appName:
+          type:
+          - string
+          - "null"
+          description: >-
+            The workload's `app.kubernetes.io/name` label, the default title before its
+            resource name.
         desired:
           type:
           - integer
           - "null"
           format: int32
           description: Desired replicas (completions for a Job); absent for a CronJob.
+        displayName:
+          type:
+          - string
+          - "null"
+          description: >-
+            The service's explicit display name, from the workload's display-name
+            annotation.
         health:
           $ref: "#/components/schemas/Health"
           description: Its health, by the rule the project counts use.

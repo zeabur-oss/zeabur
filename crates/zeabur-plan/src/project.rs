@@ -57,7 +57,9 @@ use zeabur_model::{
 
 use crate::change::{Target, Warning};
 use crate::json::{ReadError, add, meta_of, pointer, remove, replace, test, value_of};
-use crate::plan::{ErrorKind, PlanError, Planner, Working, error, to_json};
+use crate::plan::{
+    ErrorKind, PlanError, Planner, Working, error, to_json, workload_json, workload_target,
+};
 
 fn admin_namespace(name: &str, holds: &str) -> PlanError {
     error(
@@ -281,6 +283,33 @@ impl Planner<'_> {
             ));
         };
         self.patch(index, vec![test(&path, value), remove(&path)])
+    }
+
+    /// A service's title lives on the workload itself, outside its pod template.
+    pub(crate) fn service_display_name(
+        &mut self,
+        workload: &zeabur_model::WorkloadRef,
+        display_name: Option<&str>,
+    ) -> Result<(), PlanError> {
+        let found = self.editable_workload(workload)?;
+        let display_name = wanted(display_name);
+        validate(
+            display_name,
+            DISPLAY_NAME_MAX,
+            false,
+            "display_name",
+            "display name",
+        )?;
+        let index = self.working(workload_target(found), workload_json(found)?);
+        self.set_annotations(
+            index,
+            &workload.name,
+            [(
+                self.conventions.display_name_annotation.as_ref(),
+                display_name,
+            )],
+            "already has this display name.",
+        )
     }
 
     pub(crate) fn details(

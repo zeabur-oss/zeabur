@@ -38,7 +38,7 @@ pub const LABEL_DATABASE: &str = "zeabur.com/database";
 /// (`<name>-rs0-0`, `<name>-backups`, `moco-backup-<name>`).
 pub const DATABASE_NAME_MAX: usize = 30;
 
-/// Annotation on a project's namespace: the name to show instead of the namespace's.
+/// Annotation on a project or workload: the name to show instead of its default title.
 ///
 /// OpenShift keeps the same detail as `openshift.io/display-name`. Annotations, not labels: they
 /// hold any text, and nothing selects by them.
@@ -120,7 +120,7 @@ pub struct Conventions {
     pub project_label: Cow<'static, str>,
     /// The label on a workload that names its group ([`LABEL_GROUP`]).
     pub group_label: Cow<'static, str>,
-    /// The annotation holding a project's display name ([`ANNOTATION_DISPLAY_NAME`]).
+    /// The annotation holding a project's or service's display name ([`ANNOTATION_DISPLAY_NAME`]).
     pub display_name_annotation: Cow<'static, str>,
     /// The annotation holding a project's description ([`ANNOTATION_DESCRIPTION`]).
     pub description_annotation: Cow<'static, str>,

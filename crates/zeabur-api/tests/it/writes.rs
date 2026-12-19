@@ -63,6 +63,69 @@ mod tests {
         send(&app, "POST", uri, Some(body)).await
     }
 
+    fn rename(workload: &str, name: &str) -> Value {
+        json!({"op": "setServiceDisplayName",
+            "workload": {"kind": "Deployment", "name": workload}, "displayName": name})
+    }
+
+    #[tokio::test]
+    async fn service_display_name_changes_only_the_annotation_and_keeps_the_app_label() {
+        let cluster = cluster();
+        let mut web = deployment("service-123", &json!({"app.kubernetes.io/name": "cache"}));
+        web.metadata.annotations = Some(BTreeMap::from([("other".to_owned(), "kept".to_owned())]));
+        cluster.update(|s| s.objects.get_mut("shop").unwrap().deployments = vec![web]);
+        let app = app(&cluster);
+        let read = "/api/v1/projects/shop/services/deployment/service-123";
+        let (_, initial) = send(&app, "GET", read, None).await;
+        assert_eq!(initial["appName"], "cache");
+        assert!(initial.get("displayName").is_none());
+
+        let changes = json!([rename("service-123", "  Session cache  ")]);
+        let planned = crate::common::planned_and_applied(&app, "shop", changes).await;
+        let object = &planned["objects"][0];
+        assert_eq!(object["target"]["name"], "service-123");
+        assert_eq!(object["changes"].as_array().unwrap().len(), 1);
+        assert_eq!(
+            object["changes"][0]["path"],
+            "metadata.annotations.zeabur.com/display-name"
+        );
+        assert_eq!(object["changes"][0]["after"], "Session cache");
+
+        let (_, service) = send(&app, "GET", read, None).await;
+        let (_, projects) = send(&app, "GET", "/api/v1/projects", None).await;
+        for view in [&service, &projects["items"][0]["services"][0]] {
+            assert_eq!(view["id"], initial["id"]);
+            assert_eq!(view["name"], "service-123");
+            assert_eq!(view["displayName"], "Session cache");
+            assert_eq!(view["appName"], "cache");
+        }
+
+        crate::common::planned_and_applied(&app, "shop", json!([rename("service-123", " ")])).await;
+        let (_, reset) = send(&app, "GET", read, None).await;
+        assert!(reset.get("displayName").is_none());
+        assert_eq!(reset["appName"], "cache");
+    }
+
+    #[tokio::test]
+    async fn service_display_name_rejects_invalid_names_and_managed_workloads() {
+        let cluster = cluster();
+        let app = app(&cluster);
+        for (change, expected) in [
+            (rename("web", &"a".repeat(65)), StatusCode::BAD_REQUEST),
+            (rename("web", "two\nlines"), StatusCode::BAD_REQUEST),
+            (rename("chart", "Custom title"), StatusCode::CONFLICT),
+        ] {
+            let (status, problem) = post(
+                app.clone(),
+                "/api/v1/projects/shop/plan",
+                &json!({"changes": [change]}),
+            )
+            .await;
+            assert_eq!(status, expected, "{problem}");
+        }
+        assert_eq!(cluster.inspect(|s| s.writes.len()), Some(0));
+    }
+
     fn set_env(workload: &str) -> Value {
         json!({"changes": [{"op": "env", "workload": {"kind": "Deployment", "name": workload},
             "changes": [{"op": "set", "name": "MODE", "value": "maintenance"}]}]})

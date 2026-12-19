@@ -27,6 +27,7 @@ const PARTS: Partial<Record<Change["op"], DraftPart>> = {
   resources: "compute",
   probe: "health-checks",
   editTask: "schedule",
+  setServiceDisplayName: "display-name",
   autoUpdate: "updates",
 }
 
@@ -38,6 +39,7 @@ export function partOf(change: Change): DraftPart | undefined {
 export const partOrder: DraftPart[] = [
   "networking",
   "variables",
+  "display-name",
   "updates",
   "schedule",
   "compute",
@@ -80,6 +82,7 @@ const keys: Keys = {
   errorPageHtml: (c) => c.op,
   pageServer: (c) => c.op,
   editTask: (c) => `editTask:${c.cronJob}`,
+  setServiceDisplayName: (c) => `setServiceDisplayName:${workloadKey(c.workload)}`,
   autoUpdate: (c) => `autoUpdate:${workloadKey(c.workload)}`,
   expandVolume: (c) => `expand:${c.claim}`,
   editMount: mountKey,

@@ -18,6 +18,7 @@ import { cn } from "@/lib/utils"
 import { neighboursOf, otherEnd, type Edge } from "@/model/connections"
 import { edgeText } from "@/model/evidence"
 import {
+  serviceTitle,
   eventsFor,
   podHealth,
   podReason,
@@ -75,7 +76,7 @@ export function QuickLook({
             translate="no"
           >
             <StatusDot health={statusOf(other).health} />
-            <span className="truncate">{other.name}</span>
+            <span className="truncate">{serviceTitle(other)}</span>
           </button>
         ) : (
           <span className="flex min-w-0 items-center gap-1.5 font-mono text-xs" translate="no">
@@ -100,7 +101,7 @@ export function QuickLook({
     <aside
       {...presence}
       tabIndex={-1}
-      aria-label={t("quickLook.label", service.name)}
+      aria-label={t("quickLook.label", serviceTitle(service))}
       className="sheet-motion-end absolute inset-y-0 right-0 z-30 flex w-full flex-col overflow-y-auto border-l bg-background shadow-2xl outline-none sm:w-100"
     >
       <header className="flex flex-col gap-3 border-b p-4">
@@ -108,7 +109,7 @@ export function QuickLook({
           <ServiceIcon service={service} size="lg" />
           <div className="flex min-w-0 flex-1 flex-col gap-1">
             <h2 className="truncate text-lg font-semibold" translate="no">
-              {service.name}
+              {serviceTitle(service)}
             </h2>
             <span className="flex flex-wrap items-center gap-2">
               <ServiceStatus status={statusOf(service)} size="sm" counts swap />

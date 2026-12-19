@@ -11,6 +11,11 @@ export type Event = Schemas.EventView
 export type Health = Schemas.Health
 export type Role = Schemas.ServiceRole
 
+/** A title for people. Links and writes always address the workload by kind and name. */
+export function serviceTitle(service: Pick<Schemas.Service, "name" | "displayName" | "appName">) {
+  return service.displayName ?? service.appName ?? service.name
+}
+
 export const serviceId = (service: { kind: string; name: string }) =>
   `${service.kind}/${service.name}`
 

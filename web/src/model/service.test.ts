@@ -3,6 +3,7 @@ import { describe, test, expect } from "bun:test"
 import type { Schemas } from "@/api/client"
 import { layout } from "@/model/layout"
 import {
+  serviceTitle,
   canonicalKind,
   domainsOf,
   envSecretsOf,
@@ -164,4 +165,12 @@ describe("an image reference", () => {
     expect(imageTag(`r.example.com/web@${DIGEST}`)).toBe("0123456789ab")
     expect(imageTag("r.example.com:5000/web")).toBe("latest")
   })
+})
+
+test("service titles prefer a saved name, then the app label, then the workload name", () => {
+  const workload = { name: "service-abc" }
+  const labeled = { ...workload, appName: "cache" }
+  expect(serviceTitle(workload)).toBe("service-abc")
+  expect(serviceTitle(labeled)).toBe("cache")
+  expect(serviceTitle({ ...labeled, displayName: "Session cache" })).toBe("Session cache")
 })

@@ -182,6 +182,12 @@ fn by_name<'a, T>(list: &'a [T], name: &str, key: impl Fn(&T) -> &String) -> Opt
 pub struct Service {
     /// Its resource name, `projects/<project>/services/<kind>/<name>`; see [`crate::id`].
     pub id: String,
+    /// The service's explicit display name, from the workload's display-name annotation.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub display_name: Option<String>,
+    /// The workload's `app.kubernetes.io/name` label, the default title before its resource name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub app_name: Option<String>,
     /// The workload.
     #[serde(flatten)]
     pub workload: WorkloadSummary,
