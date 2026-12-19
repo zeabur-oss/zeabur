@@ -1,8 +1,9 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use base64::Engine as _;
+use k8s_openapi::api::core::v1::{ConfigMap, Secret};
 use serde_json::{Value, json};
-use zeabur_model::{Mount, SourceKind, WorkloadKind, WorkloadRef};
+use zeabur_model::{LocalObjectRef, RelationKind, WorkloadKind, WorkloadRef};
 
 use super::{ErrorKind, PlanError, Planner, error, to_json};
 use crate::change::{DataEdit, DataKind, Target, Warning};
@@ -208,51 +209,46 @@ impl Planner<'_> {
     /// Notes the workloads that read ConfigMap or Secret `name`, and the restarts its new keys
     /// need.
     pub(crate) fn readers(&mut self, kind: DataKind, name: &str) {
-        let kind_name = match kind {
-            DataKind::ConfigMap => "ConfigMap",
-            DataKind::Secret => "Secret",
+        let object = match kind {
+            DataKind::ConfigMap => LocalObjectRef::of::<ConfigMap>(name),
+            DataKind::Secret => LocalObjectRef::of::<Secret>(name),
         };
-        let resource_kind = match kind {
-            DataKind::ConfigMap => SourceKind::ConfigMap,
-            DataKind::Secret => SourceKind::Secret,
-        };
+        // Each reader, and whether it reads the object into its environment.
+        let mut readers: BTreeMap<WorkloadRef, bool> = BTreeMap::new();
+        for relation in self.evidence.relations_to(&object) {
+            let environment = match relation.kind {
+                RelationKind::EnvReference | RelationKind::EnvImport => true,
+                RelationKind::Volume => false,
+                RelationKind::ClaimTemplate
+                | RelationKind::ImagePullSecret
+                | RelationKind::Selector
+                | RelationKind::Route
+                | RelationKind::ScaleTarget
+                | RelationKind::Owner
+                | RelationKind::ThroughOwner => continue,
+            };
+            *readers.entry(relation.workload.clone()).or_default() |= environment;
+        }
         let mut env_readers = BTreeSet::new();
         let mut reloaded = BTreeSet::new();
-        for service in &self.project.services {
-            let reference = WorkloadRef {
-                kind: service.workload.kind,
-                name: service.workload.name.clone(),
-            };
-            let reads_env = service.containers.iter().any(|c| {
-                c.env.iter().any(|e| {
-                    e.source.kind == resource_kind && e.source.name.as_deref() == Some(name)
-                }) || c.imported_env.iter().any(|e| {
-                    e.source.kind == resource_kind && e.source.name.as_deref() == Some(name)
-                })
-            });
-            let mounts = service.containers.iter().any(|c| {
-                c.mounts
-                    .iter()
-                    .flat_map(Mount::reads)
-                    .any(|o| o.kind == kind_name && o.name == name)
-            });
-            if reads_env || mounts {
-                self.impact.insert(reference.clone());
-            }
-            if matches!(
-                service.workload.kind,
-                WorkloadKind::Job | WorkloadKind::CronJob
-            ) {
+        for (reference, reads_env) in readers {
+            self.impact.insert(reference.clone());
+            if matches!(reference.kind, WorkloadKind::Job | WorkloadKind::CronJob) {
                 continue;
             }
             // Reloader replaces the pods of every workload that follows the object and refers to
             // it, by environment or by volume; one Zeabur saw is not running restarts nothing.
             let follows = self.input.cluster.reloader != Some(false)
-                && service
-                    .config_reload
-                    .as_ref()
+                && self
+                    .project
+                    .services
+                    .iter()
+                    .find(|s| {
+                        s.workload.kind == reference.kind && s.workload.name == reference.name
+                    })
+                    .and_then(|s| s.config_reload.as_ref())
                     .is_some_and(|r| r.follows(kind == DataKind::Secret, name));
-            if follows && (reads_env || mounts) {
+            if follows {
                 reloaded.insert(reference);
             } else if reads_env {
                 env_readers.insert(reference);

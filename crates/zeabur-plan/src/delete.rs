@@ -64,7 +64,7 @@ use serde::Deserialize;
 use serde_json::Value;
 use zeabur_graph::{ObjectKey, OwnerGraph, Snapshot};
 use zeabur_model::adapters::provenance::{Tool, detect_tool};
-use zeabur_model::{GATEWAY_GROUP, SourceKind, WorkloadKind, WorkloadRef};
+use zeabur_model::{GATEWAY_GROUP, LocalObjectRef, RelationKind, WorkloadKind, WorkloadRef};
 
 use crate::change::{ObjectName, PlannedObject, Target, Warning, Write};
 use crate::checks::ResourceRef;
@@ -415,7 +415,12 @@ impl Planner<'_> {
     ) -> Result<(), PlanError> {
         let name = workload.name.as_str();
         self.refuse_unreadable_routes("which Services it sends to")?;
-        let mut owned = crate::owned::owned(self.input.snapshot, self.input.http_routes, workload);
+        let mut owned = crate::owned::owned(
+            self.input.snapshot,
+            &self.evidence,
+            self.input.http_routes,
+            workload,
+        );
         if let Some(policy) = crate::ip_limits::owned_policy(self, name) {
             let resource = ResourceRef {
                 group: "networking.k8s.io".to_owned(),
@@ -698,39 +703,33 @@ impl Planner<'_> {
     }
 
     /// The workloads that read ConfigMap or Secret `target` (into variables or as files) or
-    /// mount claim `target`.
+    /// mount claim `target`, also one their claim templates made.
     fn users(&self, target: &ObjectName) -> Vec<WorkloadRef> {
-        let source = match target.kind.as_str() {
-            "ConfigMap" => Some(SourceKind::ConfigMap),
-            "Secret" => Some(SourceKind::Secret),
-            "PersistentVolumeClaim" => None,
-            _ => return Vec::new(),
-        };
-        let name = target.name.as_str();
-        let mut out: BTreeSet<WorkloadRef> = BTreeSet::new();
-        for service in &self.project.services {
-            let reads = service.containers.iter().any(|c| {
-                source.is_some_and(|kind| {
-                    c.env
-                        .iter()
-                        .any(|e| e.source.kind == kind && e.source.name.as_deref() == Some(name))
-                        || c.imported_env.iter().any(|e| {
-                            e.source.kind == kind && e.source.name.as_deref() == Some(name)
-                        })
-                }) || c.mounts.iter().any(|m| {
-                    m.reads().any(|o| o.kind == target.kind && o.name == name)
-                        || (target.kind == "PersistentVolumeClaim"
-                            && m.claim_name.as_deref() == Some(name))
-                })
-            });
-            if reads {
-                out.insert(WorkloadRef {
-                    kind: service.workload.kind,
-                    name: service.workload.name.clone(),
-                });
-            }
+        if !matches!(
+            target.kind.as_str(),
+            "ConfigMap" | "Secret" | "PersistentVolumeClaim"
+        ) {
+            return Vec::new();
         }
-        out.into_iter().collect()
+        let object = LocalObjectRef::new("", &target.kind, &target.name);
+        let used: BTreeSet<&WorkloadRef> = self
+            .evidence
+            .relations_to(&object)
+            .filter(|r| match r.kind {
+                RelationKind::EnvReference
+                | RelationKind::EnvImport
+                | RelationKind::Volume
+                | RelationKind::ClaimTemplate => true,
+                RelationKind::ImagePullSecret
+                | RelationKind::Selector
+                | RelationKind::Route
+                | RelationKind::ScaleTarget
+                | RelationKind::Owner
+                | RelationKind::ThroughOwner => false,
+            })
+            .map(|r| &r.workload)
+            .collect();
+        used.into_iter().cloned().collect()
     }
 }
 

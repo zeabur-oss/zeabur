@@ -187,12 +187,12 @@ impl ContainerView<'_> {
 
     /// The field path of the container inside `workload`.
     pub(crate) fn path(&self, workload: Workload<'_>) -> String {
-        format!(
-            "{}.{}[name={}]",
-            workload.pod_spec_path(),
-            self.list,
-            self.name
-        )
+        self.path_in(&workload.pod_spec_path())
+    }
+
+    /// The field path of the container in the pod spec at field path `base`.
+    pub(crate) fn path_in(&self, base: &str) -> String {
+        format!("{base}.{}[name={}]", self.list, self.name)
     }
 
     /// Whether this is an init container.

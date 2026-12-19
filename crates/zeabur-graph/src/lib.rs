@@ -11,6 +11,7 @@
 mod attribution;
 mod connections;
 mod env;
+mod evidence;
 pub mod fields;
 mod health;
 pub mod manifest;
@@ -28,12 +29,13 @@ mod workload;
 pub use attribution::{attribute, attribution, ingress_backends, is_machinery_secret, relations};
 pub use connections::{connections, data_store, named_hosts, names_host};
 pub use env::{env, env_from};
+pub use evidence::{Controller, Evidence, PodUse, evidence};
 pub use health::{crash_looping, failing, pod_health, status};
 pub use mounts::mounts;
 pub use network::{port_protocol, ports, with_node_addresses};
 pub use owners::owners;
 pub use ownership::{ObjectKey, OwnerGraph, controller_of, maintenance_of};
-pub use pods::{PodUse, pod_uses, pods_of, summary as pod_summary};
+pub use pods::{pods_of, summary as pod_summary};
 pub use project::{endpoint, project, project_with, provenance, with_http_routes};
 pub use snapshot::{DeclaredObject, OtherObject, OwnerObject, Snapshot};
 pub use workload::{

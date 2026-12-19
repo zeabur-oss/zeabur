@@ -8,7 +8,7 @@
 #[cfg(test)]
 mod tests {
     use serde_json::{from_value, json};
-    use zeabur_graph::{OtherObject, Snapshot};
+    use zeabur_graph::{OtherObject, Snapshot, evidence};
     use zeabur_model::{WorkloadKind, WorkloadRef};
     use zeabur_plan::owned;
 
@@ -67,7 +67,7 @@ mod tests {
             kind: WorkloadKind::Deployment,
             name: "web".to_owned(),
         };
-        let plan = owned(&snapshot, &[], &web);
+        let plan = owned(&snapshot, &evidence(&snapshot), &[], &web);
         let deleted: Vec<&str> = plan.offered.iter().map(|(_, name)| name.as_str()).collect();
         assert_eq!(deleted, ["web"]);
     }

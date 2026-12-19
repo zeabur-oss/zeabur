@@ -167,6 +167,7 @@ pub(super) async fn reclaim_policies(
 ) -> Result<BTreeMap<String, String>, ApiError> {
     let volumes = zeabur_kube::ResourceRef::new("", "v1", "persistentvolumes", "PersistentVolume");
     let mut claims: Vec<String> = Vec::new();
+    let mut evidence = None;
     for change in &request.changes {
         if let Change::Delete {
             resource,
@@ -177,8 +178,9 @@ pub(super) async fn reclaim_policies(
         } = change
             && let Some(workload) = zeabur_plan::workload_of(resource, name)
         {
-            let (chosen, _) =
-                zeabur_plan::owned(snapshot, http_routes, &workload).choose(with.as_deref());
+            let evidence = evidence.get_or_insert_with(|| zeabur_graph::evidence(snapshot));
+            let (chosen, _) = zeabur_plan::owned(snapshot, evidence, http_routes, &workload)
+                .choose(with.as_deref());
             claims.extend(
                 chosen
                     .into_iter()

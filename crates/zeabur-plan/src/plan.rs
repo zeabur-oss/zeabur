@@ -340,6 +340,8 @@ pub(crate) struct Planner<'a> {
     pub(crate) input: Input<'a>,
     pub(crate) conventions: &'a Conventions,
     pub(crate) project: Project,
+    /// What ties the snapshot's objects to its workloads and pods.
+    pub(crate) evidence: zeabur_graph::Evidence,
     pub(crate) objects: Vec<Working>,
     pub(crate) restarts: BTreeSet<WorkloadRef>,
     pub(crate) impact: BTreeSet<WorkloadRef>,
@@ -538,6 +540,7 @@ pub fn plan_with(
         input,
         conventions,
         project: zeabur_graph::project_with(input.snapshot, conventions),
+        evidence: zeabur_graph::evidence(input.snapshot),
         objects: Vec::new(),
         restarts: BTreeSet::new(),
         impact: BTreeSet::new(),
