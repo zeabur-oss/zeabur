@@ -201,8 +201,9 @@ pub fn named_hosts<'a, V>(
 /// hyphens that is the name itself, or the name followed by `.<namespace>`,
 /// `.<namespace>.svc` or `.<namespace>.svc.cluster.local`.
 ///
-/// In a value with whitespace, which reads as text, the bare name counts only where it is shaped
-/// like an address: after `//` or `@`, or before `:`. A word in a sentence is not a host.
+/// In a value with whitespace inside a list item, which reads as text, the bare name counts only
+/// where it is shaped like an address: after `//` or `@`, or before `:`. A word in a sentence is
+/// not a host, but every item of `api, db` is.
 fn mentioned_services<'a, 'm, V>(
     value: &str,
     namespace: &str,
@@ -213,7 +214,9 @@ fn mentioned_services<'a, 'm, V>(
         format!(".{namespace}.svc"),
         format!(".{namespace}.svc.cluster.local"),
     ];
-    let text = value.contains(char::is_whitespace);
+    let text = value
+        .split([',', ';', '\n'])
+        .any(|item| item.trim().contains(char::is_whitespace));
     tokens(value)
         .filter_map(|(start, token)| {
             let (head, _) = token.split_once('.').unwrap_or((token, ""));
@@ -291,6 +294,8 @@ mod tests {
         assert_eq!(found("call api:8080 first"), ["api"]);
         assert_eq!(found("see http://api/docs and db.shop.svc"), ["api", "db"]);
         assert_eq!(found("api,db"), ["api", "db"]);
+        assert_eq!(found("api, db"), ["api", "db"]);
+        assert_eq!(found("api; db\n"), ["api", "db"]);
     }
 
     #[test]
