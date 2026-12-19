@@ -1,0 +1,121 @@
+description: >-
+  An Ingress sends traffic to the Service web and names a TLS Secret; an HTTPRoute sends to the
+  Service api; a second HTTPRoute splits one host between both. An old Ingress still names a
+  Service that was deleted. The web Deployment reaches api by a URL in a variable.
+expected:
+  services:
+    Deployment/web: [Service/web, Ingress/web, Secret/web-tls]
+    Deployment/api: [Service/api, HTTPRoute/api]
+  shared:
+    HTTPRoute/split: [Deployment/web, Deployment/api]
+  orphans: [Ingress/legacy]
+  edges:
+    - Deployment/web selector Service/web
+    - Deployment/web route Ingress/web
+    - Deployment/web route Secret/web-tls
+    - Deployment/api selector Service/api
+    - Deployment/api route HTTPRoute/api
+    - Deployment/web route HTTPRoute/split
+    - Deployment/api route HTTPRoute/split
+  connections:
+    - Deployment/web inferred Deployment/api
+objects:
+  - apiVersion: apps/v1
+    kind: Deployment
+    metadata:
+      name: web
+      labels: {app: web}
+    spec:
+      selector: {matchLabels: {app: web}}
+      template:
+        metadata:
+          labels: {app: web}
+        spec:
+          containers:
+            - name: web
+              image: ghcr.io/example/web:2.3.0
+              env:
+                - {name: API_URL, value: "http://api:8080"}
+                - {name: PAYMENTS_URL, value: "http://payments:80"}
+  - apiVersion: v1
+    kind: Service
+    metadata:
+      name: web
+      labels: {app: web}
+    spec:
+      selector: {app: web}
+      ports: [{name: http, port: 80, targetPort: 3000}]
+  - apiVersion: apps/v1
+    kind: Deployment
+    metadata:
+      name: api
+      labels: {app: api}
+    spec:
+      selector: {matchLabels: {app: api}}
+      template:
+        metadata:
+          labels: {app: api}
+        spec:
+          containers: [{name: api, image: ghcr.io/example/api:2.3.0}]
+  - apiVersion: v1
+    kind: Service
+    metadata:
+      name: api
+      labels: {app: api}
+    spec:
+      selector: {app: api}
+      ports: [{name: http, port: 8080}]
+  - apiVersion: networking.k8s.io/v1
+    kind: Ingress
+    metadata:
+      name: web
+      labels: {app: web}
+    spec:
+      tls: [{hosts: [shop.example.com], secretName: web-tls}]
+      rules:
+        - host: shop.example.com
+          http:
+            paths:
+              - path: /
+                pathType: Prefix
+                backend: {service: {name: web, port: {number: 80}}}
+  - apiVersion: v1
+    kind: Secret
+    metadata:
+      name: web-tls
+      labels: {app: web}
+    type: kubernetes.io/tls
+  - apiVersion: networking.k8s.io/v1
+    kind: Ingress
+    metadata:
+      name: legacy
+      labels: {app: web}
+    spec:
+      rules:
+        - host: old.example.com
+          http:
+            paths:
+              - path: /
+                pathType: Prefix
+                backend: {service: {name: gone, port: {number: 80}}}
+  - apiVersion: gateway.networking.k8s.io/v1
+    kind: HTTPRoute
+    metadata:
+      name: api
+      labels: {app: api}
+    spec:
+      parentRefs: [{name: public, namespace: gateway}]
+      hostnames: [api.example.com]
+      rules:
+        - backendRefs: [{name: api, port: 8080}]
+  - apiVersion: gateway.networking.k8s.io/v1
+    kind: HTTPRoute
+    metadata:
+      name: split
+    spec:
+      parentRefs: [{name: public, namespace: gateway}]
+      hostnames: [www.example.com]
+      rules:
+        - matches: [{path: {type: PathPrefix, value: /api}}]
+          backendRefs: [{name: api, port: 8080}]
+        - backendRefs: [{name: web, port: 80}]

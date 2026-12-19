@@ -1,0 +1,60 @@
+description: >-
+  A queue worker has no Service; it reads a ConfigMap with envFrom and one Secret key. The web
+  Deployment next to it has a Service. The worker's Secret was made by hand and has no labels.
+expected:
+  services:
+    Deployment/web: [Service/web]
+    Deployment/worker: [ConfigMap/worker-config, Secret/worker-queue]
+  edges:
+    - Deployment/web selector Service/web
+    - Deployment/worker env ConfigMap/worker-config
+    - Deployment/worker env Secret/worker-queue
+objects:
+  - apiVersion: apps/v1
+    kind: Deployment
+    metadata:
+      name: web
+      labels: {app.kubernetes.io/instance: shop, app.kubernetes.io/name: shop, app.kubernetes.io/component: web}
+    spec:
+      selector: {matchLabels: {app.kubernetes.io/instance: shop, app.kubernetes.io/component: web}}
+      template:
+        metadata:
+          labels: {app.kubernetes.io/instance: shop, app.kubernetes.io/component: web}
+        spec:
+          containers: [{name: web, image: ghcr.io/example/shop-web:1.4.0, ports: [{containerPort: 8080}]}]
+  - apiVersion: v1
+    kind: Service
+    metadata:
+      name: web
+      labels: {app.kubernetes.io/instance: shop, app.kubernetes.io/name: shop, app.kubernetes.io/component: web}
+    spec:
+      selector: {app.kubernetes.io/instance: shop, app.kubernetes.io/component: web}
+      ports: [{port: 80, targetPort: 8080}]
+  - apiVersion: apps/v1
+    kind: Deployment
+    metadata:
+      name: worker
+      labels: {app.kubernetes.io/instance: shop, app.kubernetes.io/name: shop, app.kubernetes.io/component: worker}
+    spec:
+      selector: {matchLabels: {app.kubernetes.io/instance: shop, app.kubernetes.io/component: worker}}
+      template:
+        metadata:
+          labels: {app.kubernetes.io/instance: shop, app.kubernetes.io/component: worker}
+        spec:
+          containers:
+            - name: worker
+              image: ghcr.io/example/shop-worker:1.4.0
+              envFrom: [{configMapRef: {name: worker-config}}]
+              env:
+                - name: QUEUE_PASSWORD
+                  valueFrom: {secretKeyRef: {name: worker-queue, key: password}}
+  - apiVersion: v1
+    kind: ConfigMap
+    metadata:
+      name: worker-config
+      labels: {app.kubernetes.io/instance: shop, app.kubernetes.io/name: shop, app.kubernetes.io/component: worker}
+    data: {CONCURRENCY: "4"}
+  - apiVersion: v1
+    kind: Secret
+    metadata: {name: worker-queue}
+    type: Opaque

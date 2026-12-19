@@ -1,0 +1,76 @@
+description: >-
+  A stable and a canary Deployment share the label app=web. The Service web and the
+  PodDisruptionBudget web select both; the Service web-canary also matches track=canary. The
+  Service web-v1 still selects the label of a version that no longer runs.
+expected:
+  services:
+    Deployment/web-stable: []
+    Deployment/web-canary: [Service/web-canary]
+  shared:
+    Service/web: [Deployment/web-stable, Deployment/web-canary]
+    PodDisruptionBudget/web: [Deployment/web-stable, Deployment/web-canary]
+  orphans: [Service/web-v1]
+  edges:
+    - Deployment/web-stable selector Service/web
+    - Deployment/web-canary selector Service/web
+    - Deployment/web-stable selector PodDisruptionBudget/web
+    - Deployment/web-canary selector PodDisruptionBudget/web
+    - Deployment/web-canary selector Service/web-canary
+objects:
+  - apiVersion: apps/v1
+    kind: Deployment
+    metadata:
+      name: web-stable
+      labels: {app: web}
+    spec:
+      replicas: 3
+      selector: {matchLabels: {app: web, track: stable}}
+      template:
+        metadata:
+          labels: {app: web, track: stable}
+        spec:
+          containers: [{name: web, image: ghcr.io/example/web:3.1.0}]
+  - apiVersion: apps/v1
+    kind: Deployment
+    metadata:
+      name: web-canary
+      labels: {app: web}
+    spec:
+      selector: {matchLabels: {app: web, track: canary}}
+      template:
+        metadata:
+          labels: {app: web, track: canary}
+        spec:
+          containers: [{name: web, image: ghcr.io/example/web:3.2.0-rc.1}]
+  - apiVersion: v1
+    kind: Service
+    metadata:
+      name: web
+      labels: {app: web}
+    spec:
+      selector: {app: web}
+      ports: [{port: 80, targetPort: 8080}]
+  - apiVersion: v1
+    kind: Service
+    metadata:
+      name: web-canary
+      labels: {app: web}
+    spec:
+      selector: {app: web, track: canary}
+      ports: [{port: 80, targetPort: 8080}]
+  - apiVersion: v1
+    kind: Service
+    metadata:
+      name: web-v1
+      labels: {app: web}
+    spec:
+      selector: {app: web-v1}
+      ports: [{port: 80, targetPort: 8080}]
+  - apiVersion: policy/v1
+    kind: PodDisruptionBudget
+    metadata:
+      name: web
+      labels: {app: web}
+    spec:
+      minAvailable: 2
+      selector: {matchLabels: {app: web}}

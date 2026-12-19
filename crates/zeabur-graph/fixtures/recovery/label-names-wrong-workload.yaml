@@ -1,0 +1,55 @@
+description: >-
+  The ConfigMap web-config carries the label app=web, copied from the web chart, but only the
+  worker mounts it. An answer that puts it under web places it, so placement coverage counts it,
+  yet it names the wrong workload.
+expected:
+  services:
+    Deployment/web: [Service/web]
+    Deployment/worker: [ConfigMap/web-config]
+  edges:
+    - Deployment/web selector Service/web
+    - Deployment/worker volume ConfigMap/web-config
+objects:
+  - apiVersion: apps/v1
+    kind: Deployment
+    metadata:
+      name: web
+      labels: {app: web}
+    spec:
+      selector: {matchLabels: {app: web}}
+      template:
+        metadata:
+          labels: {app: web}
+        spec:
+          containers: [{name: web, image: ghcr.io/example/web:1.0.0}]
+  - apiVersion: v1
+    kind: Service
+    metadata:
+      name: web
+      labels: {app: web}
+    spec:
+      selector: {app: web}
+      ports: [{port: 80}]
+  - apiVersion: apps/v1
+    kind: Deployment
+    metadata:
+      name: worker
+      labels: {app: worker}
+    spec:
+      selector: {matchLabels: {app: worker}}
+      template:
+        metadata:
+          labels: {app: worker}
+        spec:
+          containers:
+            - name: worker
+              image: ghcr.io/example/worker:1.0.0
+              volumeMounts: [{name: config, mountPath: /etc/worker}]
+          volumes:
+            - {name: config, configMap: {name: web-config}}
+  - apiVersion: v1
+    kind: ConfigMap
+    metadata:
+      name: web-config
+      labels: {app: web}
+    data: {settings.toml: "threads = 4"}
