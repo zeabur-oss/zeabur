@@ -654,26 +654,16 @@ fn list(items: &BTreeSet<String>) -> String {
     items.iter().cloned().collect::<Vec<_>>().join(", ")
 }
 
-/// Scores `prediction` against `case`'s answer.
-pub(crate) fn score(case: &Case, prediction: &Prediction) -> Score {
-    let expected = &case.expected;
-    let mut out = Score {
-        unknown: expected.unknown.len(),
-        ..Score::default()
-    };
-    let mismatch = |part, text: String| Mismatch {
-        case: case.id.clone(),
-        part,
-        text,
-    };
+/// Scores the typed edges and the workload-object pairs, leaving out unknown objects.
+fn score_edges(case: &Case, prediction: &Prediction, out: &mut Score) {
     let decided = |edges: &BTreeSet<Edge>| -> BTreeSet<Edge> {
         edges
             .iter()
-            .filter(|e| !expected.unknown.contains(&e.object))
+            .filter(|e| !case.expected.unknown.contains(&e.object))
             .cloned()
             .collect()
     };
-    let (want_edges, got_edges) = (decided(&expected.edges), decided(&prediction.edges));
+    let (want_edges, got_edges) = (decided(&case.expected.edges), decided(&prediction.edges));
     for kind in EdgeKind::ALL {
         let of_kind = |edges: &BTreeSet<Edge>| -> BTreeSet<Edge> {
             edges.iter().filter(|e| e.kind == kind).cloned().collect()
@@ -682,13 +672,17 @@ pub(crate) fn score(case: &Case, prediction: &Prediction) -> Score {
         out.edges.insert(kind, Counts::of(&want, &got));
         for missing in want.difference(&got) {
             out.mismatches.push(mismatch(
+                case,
                 Part::Edge,
                 format!("missing edge {}", line(missing)),
             ));
         }
         for extra in got.difference(&want) {
-            out.mismatches
-                .push(mismatch(Part::Edge, format!("extra edge {}", line(extra))));
+            out.mismatches.push(mismatch(
+                case,
+                Part::Edge,
+                format!("extra edge {}", line(extra)),
+            ));
         }
     }
     let pairs = |edges: &BTreeSet<Edge>| -> BTreeSet<(String, String)> {
@@ -698,6 +692,24 @@ pub(crate) fn score(case: &Case, prediction: &Prediction) -> Score {
             .collect()
     };
     out.pairs = Counts::of(&pairs(&want_edges), &pairs(&got_edges));
+}
+
+fn mismatch(case: &Case, part: Part, text: String) -> Mismatch {
+    Mismatch {
+        case: case.id.clone(),
+        part,
+        text,
+    }
+}
+
+/// Scores `prediction` against `case`'s answer.
+pub(crate) fn score(case: &Case, prediction: &Prediction) -> Score {
+    let expected = &case.expected;
+    let mut out = Score {
+        unknown: expected.unknown.len(),
+        ..Score::default()
+    };
+    score_edges(case, prediction, &mut out);
     for evidence in Evidence::ALL {
         let of = |links: &BTreeSet<Link>| -> BTreeSet<Link> {
             links
@@ -710,6 +722,7 @@ pub(crate) fn score(case: &Case, prediction: &Prediction) -> Score {
         out.connections.insert(evidence, Counts::of(&want, &got));
         for missing in want.difference(&got) {
             out.mismatches.push(mismatch(
+                case,
                 Part::Connection,
                 format!(
                     "missing connection {} {} {}",
@@ -721,6 +734,7 @@ pub(crate) fn score(case: &Case, prediction: &Prediction) -> Score {
         }
         for extra in got.difference(&want) {
             out.mismatches.push(mismatch(
+                case,
                 Part::Connection,
                 format!(
                     "extra connection {} {} {}",
@@ -743,6 +757,7 @@ pub(crate) fn score(case: &Case, prediction: &Prediction) -> Score {
         }
         if got != want {
             out.mismatches.push(mismatch(
+                case,
                 Part::Owners,
                 format!("{object}: expected under {}, got {}", list(want), list(got)),
             ));
