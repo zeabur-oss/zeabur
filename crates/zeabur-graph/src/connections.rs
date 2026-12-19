@@ -200,29 +200,57 @@ pub fn named_hosts<'a, V>(
 /// The names in `known` that `value` mentions as a host: a token of letters, digits, dots and
 /// hyphens that is the name itself, or the name followed by `.<namespace>`,
 /// `.<namespace>.svc` or `.<namespace>.svc.cluster.local`.
+///
+/// In a value with whitespace, which reads as text, the bare name counts only where it is shaped
+/// like an address: after `//` or `@`, or before `:`. A word in a sentence is not a host.
 fn mentioned_services<'a, 'm, V>(
     value: &str,
     namespace: &str,
     known: &'m BTreeMap<&'a str, V>,
 ) -> BTreeMap<&'a str, &'m V> {
     let suffixes = [
-        String::new(),
         format!(".{namespace}"),
         format!(".{namespace}.svc"),
         format!(".{namespace}.svc.cluster.local"),
     ];
-    value
-        .split(|c: char| !(c.is_ascii_alphanumeric() || c == '.' || c == '-'))
-        .filter(|token| !token.is_empty())
-        .filter_map(|token| {
+    let text = value.contains(char::is_whitespace);
+    tokens(value)
+        .filter_map(|(start, token)| {
             let (head, _) = token.split_once('.').unwrap_or((token, ""));
             let (name, targets) = known.get_key_value(head)?;
-            suffixes
-                .iter()
-                .any(|suffix| token == format!("{head}{suffix}"))
-                .then_some((*name, targets))
+            let addressed = if token == head {
+                !text || address_shaped(value, start, token)
+            } else {
+                suffixes
+                    .iter()
+                    .any(|suffix| token.strip_prefix(head) == Some(suffix.as_str()))
+            };
+            addressed.then_some((*name, targets))
         })
         .collect()
+}
+
+const fn is_host_char(c: char) -> bool {
+    c.is_ascii_alphanumeric() || c == '.' || c == '-'
+}
+
+/// The runs of letters, digits, dots and hyphens in `value`, each with its byte offset.
+fn tokens(value: &str) -> impl Iterator<Item = (usize, &str)> {
+    let mut previous = None;
+    value.char_indices().filter_map(move |(start, c)| {
+        let begins = is_host_char(c) && !previous.is_some_and(is_host_char);
+        previous = Some(c);
+        let rest = value.get(start..)?;
+        let end = rest.find(|c: char| !is_host_char(c)).unwrap_or(rest.len());
+        begins.then(|| (start, rest.get(..end).unwrap_or_default()))
+    })
+}
+
+/// Whether the token at `start` in `value` follows `//` or `@` or comes before `:`.
+fn address_shaped(value: &str, start: usize, token: &str) -> bool {
+    let (before, after) = value.split_at_checked(start).unwrap_or_default();
+    let after = after.strip_prefix(token).unwrap_or_default();
+    before.ends_with("//") || before.ends_with('@') || after.starts_with(':')
 }
 
 #[cfg(test)]
@@ -249,6 +277,20 @@ mod tests {
         );
         assert_eq!(found("https://api.example.com"), Vec::<&str>::new());
         assert_eq!(found("redis-cache"), Vec::<&str>::new());
+    }
+
+    #[test]
+    fn a_word_in_text_is_not_a_host() {
+        let known = BTreeMap::from([("api", 1), ("db", 2)]);
+        let found = |value| -> Vec<&str> {
+            mentioned_services(value, "shop", &known)
+                .into_keys()
+                .collect()
+        };
+        assert_eq!(found("use the api with care"), Vec::<&str>::new());
+        assert_eq!(found("call api:8080 first"), ["api"]);
+        assert_eq!(found("see http://api/docs and db.shop.svc"), ["api", "db"]);
+        assert_eq!(found("api,db"), ["api", "db"]);
     }
 
     #[test]
