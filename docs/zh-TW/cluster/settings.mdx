@@ -60,11 +60,11 @@ description: 在設定頁改叢集名稱、用量歷史的來源和登入設定�
 
 ## 更換面板網址
 
-只想把面板換到 `https://panel.example.com`，改 Zeabur chart 的 `publicUrl` 即可，保留原本的 `global.domain`。隨附的 Zeabur Identity 登入網址不變，大家可以繼續用原本的通行密鑰。
+假設你想把 Zeabur 面板搬到 `https://panel.example.com`，但希望大家仍能用原本的通行密鑰登入，只要把 Zeabur chart 的 `publicUrl` 改成這個網址，保留原本的 `global.domain` 即可。這樣一來，使用者開啟新面板時，仍會前往原本的 Identity 網址登入，驗證完成後才會回到新的面板網址。
 
-把 `panel.example.com` 的 DNS 指向叢集的 Ingress，先保留舊紀錄，方便復原。自行管理憑證時，確認憑證涵蓋新主機名稱。使用外部 OIDC 提供者時，先在提供者那裡註冊 `https://panel.example.com/auth/callback`。隨附的 Identity 會由 chart 更新回呼網址。
+切換前，請先把 `panel.example.com` 指向叢集的 Ingress，並保留舊的 DNS 紀錄，以便需要時切回原本的網址。如果 HTTPS 憑證是自己管理的，記得確認憑證也涵蓋新網域。如果 Identity 是隨 Zeabur 一起安裝的，Helm chart 會自動更新登入後的回呼網址。如果你用的是外部 OIDC 提供者，則要先到對方的後台，為原本的應用程式註冊 `https://panel.example.com/auth/callback`。
 
-用 Helm 管理時，先執行 `helm list -n zeabur`，把下方的 `<version>` 換成 CHART 欄位去掉 `zeabur-` 前綴後的**目前版本**。在 Zeatend 主機上執行指令或使用 GitOps 時，請參考[升級 Zeabur 開源版](../upgrade/steps.mdx)。使用 GitOps 時，直接在 GitOps 管理的 values 裡改 `publicUrl`，略過下面的指令。
+如果你平常透過 GitOps 管理 Zeabur，請直接修改 Git 裡的 `publicUrl`，讓 GitOps 工具套用設定。若是直接用 Helm 管理，請先執行 `helm list -n zeabur`，將輸出中 `CHART` 欄位開頭的 `zeabur-` 去掉，把剩下的版本號填入下方的 `<version>`。這樣就不會在更換網址時一併升級 Zeabur。在 Zeatend 主機上執行指令前，請先參考[升級 Zeabur 開源版](../upgrade/steps.mdx)設定 kubeconfig。
 
 ```sh
 helm upgrade zeabur oci://ghcr.io/zeabur-oss/charts/zeabur \
@@ -73,13 +73,13 @@ helm upgrade zeabur oci://ghcr.io/zeabur-oss/charts/zeabur \
 kubectl -n zeabur rollout status deployment/zeabur
 ```
 
-用無痕視窗開啟新網址，確認 HTTPS 正常，且登入後能回到新面板，再移除只有舊面板使用的 DNS 紀錄。
+等面板重新啟動後，請用無痕視窗開啟新網址，確認瀏覽器沒有顯示憑證警告，登入後也能順利回到新面板。這時如果舊的 DNS 紀錄只有面板在用，就可以移除了。
 
-### 如果連 Identity 也要換網址呢？
+### 如果 Identity 也要換網域呢？
 
-`global.domain` 預設同時決定 `zeabur.<domain>` 和 `identity.<domain>`。Zeabur Identity 用簽發者（issuer）的主機名稱當作 WebAuthn 的 RP ID。即使只是從 `identity.example.com` 改成 `login.example.com`，每位使用通行密鑰的人也都要重新註冊通行密鑰。切換前，先測試不經過 Identity 也能管理叢集，替只能用通行密鑰登入的人安排帳號救援，並規劃更新每台 API 伺服器和各個 OIDC 用戶端信任的 issuer。
+預設情況下，Zeabur 會依照 `global.domain` 同時產生面板網址 `zeabur.<domain>` 和登入網址 `identity.<domain>`。由於 Identity 使用登入網址的主機名稱作為 WebAuthn 的 RP ID，即使只是把 `identity.example.com` 換成 `login.example.com`，原本的通行密鑰也無法在新網域使用。
 
-詳見[更換 Identity 網域後重新註冊通行密鑰](https://oss.zeabur.com/zh-TW/docs/identity/operations/change-domain)。
+如果你打算連 Identity 一起搬，請先確認不經過 Identity 也能管理叢集，再安排更新每台 API 伺服器和 OIDC 用戶端信任的 issuer，並預留時間協助使用者重新註冊通行密鑰。切換前的準備和帳號救援步驟，請參考[更換 Identity 網域後重新註冊通行密鑰](https://oss.zeabur.com/zh-TW/docs/identity/operations/change-domain)。
 
 ## 登入設定
 

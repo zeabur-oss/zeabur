@@ -60,11 +60,15 @@ Each domain shows whether its DNS points to this cluster. For the wildcard recor
 
 ## Change the dashboard URL
 
-To move just the dashboard to `https://panel.example.com`, set `publicUrl` in the Zeabur chart. Leave `global.domain` unchanged. With the bundled Zeabur Identity, sign-in stays at the same address and everyone can keep using their passkeys.
+To move the dashboard to `https://panel.example.com` and keep the current sign-in URL, set `publicUrl` in the Zeabur chart and leave `global.domain` as it is. Users will still sign in at the same Identity address with their existing passkeys. After sign-in, Identity will send them back to the new dashboard.
 
-Point `panel.example.com` at the cluster's ingress. Keep the old DNS record for rollback. If you manage your own certificate, make sure it covers the new host. For an external OIDC provider, register `https://panel.example.com/auth/callback` before switching. The chart updates the callback for bundled Identity.
+Point `panel.example.com` at the cluster’s ingress and keep the old DNS record in case you need to roll back. If you manage your own TLS certificate, check that it covers the new hostname.
 
-For a Helm release, run `helm list -n zeabur` and replace `<version>` with the **installed chart version** from the CHART column, without the `zeabur-` prefix. For Zeatend server commands or GitOps, see [Upgrade Zeabur OSS](../upgrade/steps.mdx). With GitOps, set `publicUrl` in the managed values instead of running Helm directly.
+The chart updates the callback URL automatically if you installed Identity with Zeabur. If you use an external OIDC provider, register `https://panel.example.com/auth/callback` with the existing client before you switch.
+
+If you use GitOps, update `publicUrl` in the chart values you keep in Git and let your controller apply the change. If you manage the release directly with Helm, use the command below. On a server set up with Zeatend, follow the [kubeconfig instructions](../upgrade/steps.mdx) first.
+
+To avoid upgrading Zeabur as part of the move, run `helm list -n zeabur` and look for the installed chart in the `CHART` column. Replace `<version>` below with the version number that follows `zeabur-`.
 
 ```sh
 helm upgrade zeabur oci://ghcr.io/zeabur-oss/charts/zeabur \
@@ -73,13 +77,13 @@ helm upgrade zeabur oci://ghcr.io/zeabur-oss/charts/zeabur \
 kubectl -n zeabur rollout status deployment/zeabur
 ```
 
-Open the new URL in a private window. Check that HTTPS works and that signing in takes you back to the new dashboard before retiring any DNS record used only by the old dashboard.
+Once the rollout finishes, open the new URL in a private window. Check for certificate warnings and make sure signing in takes you back to the new dashboard. You can now remove the old DNS record if nothing else uses it.
 
-### What if Identity moves too?
+### What if Identity is moving too?
 
-By default, `global.domain` sets both `zeabur.<domain>` and `identity.<domain>`. Zeabur Identity uses its issuer hostname as the WebAuthn RP ID. Even a change from `identity.example.com` to `login.example.com` means each passkey user must register a new passkey. Before changing the issuer, test cluster access independent of Identity, arrange account recovery for passkey-only users, and plan to update the trusted issuer on every API server and in OIDC clients.
+By default, Zeabur uses `global.domain` to build both the dashboard address (`zeabur.<domain>`) and the sign-in address (`identity.<domain>`). Identity uses its hostname as the WebAuthn relying party ID (RP ID), so even moving from `identity.example.com` to `login.example.com` means users will need to register new passkeys.
 
-See [Register passkeys again after changing the Identity hostname](https://oss.zeabur.com/docs/identity/operations/change-domain).
+Before you switch, make sure you can administer the cluster without going through Identity. Plan to update the issuer that each API server and OIDC client trusts, and allow time to help users recover their accounts. The [Identity migration guide](https://oss.zeabur.com/docs/identity/operations/change-domain) walks you through the change and shows you how to verify access afterward.
 
 ## Sign-in settings
 
