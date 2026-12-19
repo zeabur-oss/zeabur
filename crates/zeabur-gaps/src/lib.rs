@@ -12,6 +12,7 @@ mod diagnose;
 mod durability;
 mod event;
 mod incident;
+mod operations;
 mod rules;
 mod trace;
 

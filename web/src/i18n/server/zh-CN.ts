@@ -140,7 +140,7 @@ export const serverZhCn = {
   "sentence.diagnosis.unexplained.why.jobFailed": (p: P) =>
     `这项任务已失败：${p.reason ?? ""}${p.message ? `，“${p.message}”` : ""}。${p.ownerMessage ? `负责运行的 ${p.ownerKind ?? "控制器"} 记录：“${p.ownerMessage}”。` : ""}${p.event ? `最新的事件：${p.event}，“${p.note ?? ""}”。` : ""}`,
   "sentence.diagnosis.unexplained.fix.multiAttach": (p: P) =>
-    `旧副本仍占用卷，而卷一次只能挂载到一个节点上。在 YAML 中把 ${p.service || "服务"} 的 strategy.type 设为 Recreate，让旧副本先停止。代价是每次部署时，新副本启动的那几秒服务会中断。`,
+    `请确认哪个 Pod 和节点仍在使用 ${p.service ?? ""} 的卷，等卷安全卸载后再试一次。`,
   "sentence.diagnosis.unexplained.fix.outOfMemory": () =>
     "调高内存上限。“用量”会显示用量与上限的差距。上限不会提前预留内存，所以节点上要有足够的可用内存。",
   "sentence.diagnosis.unexplained.fix.evictedDisk": () =>
@@ -227,6 +227,44 @@ export const serverZhCn = {
     "到健康检查确认就绪检查的路径、端口与时间设置。",
   "sentence.diagnosis.probeFailure.fix.startup": () =>
     "如果只是启动较慢，到健康检查放宽时限；如果早该完成启动，日志会说明原因。",
+  "sentence.gap.denominator": (p: P) =>
+    `HPA ${p.name ?? ""} 计算 ${p.target ?? ""} 使用率时需要资源请求量。请检查运行中 Pod 的 ${p.missing ?? ""}。`,
+  "sentence.gap.metric": (p: P) =>
+    `HPA ${p.name ?? ""} 无法获取扩缩指标（${p.reason ?? ""}）。请检查指标来源和 HPA 事件。`,
+  "sentence.gap.capped": (p: P) =>
+    `HPA ${p.name ?? ""} 需要的副本数超过上限 ${p.max ?? ""}。调高上限前请先确认集群容量。`,
+  "sentence.gap.conflict": (p: P) =>
+    `多个 HPA 同时调整 ${p.name ?? ""} 的副本数（${p.autoscalers ?? ""}）。请保留一个负责调整。`,
+  "sentence.gap.budget": (p: P) =>
+    `${p.count ?? ""} 个 Pod 都健康，但中断预算 ${p.name ?? ""} 不允许驱逐任何副本。清空节点前请确认可用性需求。`,
+  "sentence.gap.overlap": (p: P) =>
+    `Pod ${p.name ?? ""} 同时符合多个中断预算（${p.budgets ?? ""}）。维护前请检查各自的选择条件。`,
+  "sentence.gap.unmatched": (p: P) =>
+    `Service ${p.name ?? ""} 选不到任何 Pod 或工作负载模板。请核对标签是否符合 ${p.selector ?? ""}。`,
+  "sentence.gap.backendMissing": (p: P) =>
+    `Ingress ${p.name ?? ""} 指向不存在的 Service ${p.backend ?? ""}。请核对这个命名空间的后端名称。`,
+  "sentence.gap.backendPort": (p: P) =>
+    `Ingress ${p.name ?? ""} 指定的 ${p.port ?? ""} 不在 Service ${p.backend ?? ""} 的端口列表里。请核对名称或编号。`,
+  "sentence.gap.governing": (p: P) =>
+    `StatefulSet ${p.name ?? ""} 指定的 Service ${p.backend ?? ""} 不存在。请检查 serviceName 和 Pod 的 DNS 记录。`,
+  "sentence.gap.envConfig": (p: P) =>
+    `${p.name ?? ""} 用环境变量读取 ConfigMap（${p.refs ?? ""}）。修改这些值后，请重启相关容器。`,
+  "sentence.gap.mountConfig": (p: P) =>
+    `${p.name ?? ""} 用 subPath 挂载含有 ConfigMap 的卷（${p.refs ?? ""}）。请重建 Pod 以更新挂载的文件。`,
+  "sentence.gap.rolloutVolume": (p: P) =>
+    `${p.name ?? ""} 滚动更新时两个 Pod 可能同时需要 ${p.claim ?? ""}（${p.mode ?? ""}）。请检查调度位置。ReadWriteOnce 限同一节点，ReadWriteOncePod 限单个 Pod。`,
+  "sentence.gap.binding": (p: P) =>
+    `${p.name ?? ""} 用 nodeName 指定 ${p.node ?? ""}，跳过了 ${p.claim ?? ""} 等待的调度过程。请改用 nodeSelector 让调度器触发绑定。`,
+  "sentence.gap.schedule": (p: P) =>
+    `CronJob ${p.name ?? ""} 只允许延迟 ${p.seconds ?? ""} 秒启动，控制器可能错过。建议将期限调到至少 10 秒。`,
+  "sentence.gap.paused": (p: P) =>
+    `Deployment ${p.name ?? ""} 已暂停，更新的副本数尚未达到 ${p.desired ?? ""}。准备好后请恢复部署。`,
+  "sentence.gap.probePort": (p: P) =>
+    `${p.name ?? ""} 的探针引用了所属容器未声明的端口名称（${p.ports ?? ""}）。请核对各容器的 ports。`,
+  "sentence.gap.lost": (p: P) =>
+    `PVC ${p.name ?? ""} 已失去原来的卷。替换 PVC 前请先确认卷和备份状态。`,
+  "sentence.gap.dnsEgress": (p: P) =>
+    `出站流量策略阻止了 ${p.name ?? ""} 的标准集群 DNS 路径。请核对实际的 DNS 服务器及其 UDP 和 TCP 端口。`,
   "sentence.gap.resourceLimits.none": (p: P) =>
     `${p.container ?? ""} 没有设置 CPU 与内存的 request 或 limit。`,
   "sentence.gap.resourceLimits.partial": (p: P) =>

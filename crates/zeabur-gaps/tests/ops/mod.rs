@@ -203,6 +203,7 @@ impl FixtureOp for Rules {
         let cluster = ClusterTraits {
             retired_ingress_classes: params.retired_ingress_classes.into_iter().collect(),
             gateways,
+            ..ClusterTraits::default()
         };
         let gaps = evaluate(
             &rules,

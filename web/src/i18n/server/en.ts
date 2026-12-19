@@ -144,7 +144,7 @@ export const serverEn = {
   "sentence.diagnosis.unexplained.why.jobFailed": (p: P) =>
     `The task failed: ${p.reason ?? ""}${p.message ? `, “${p.message}”` : ""}.${p.ownerMessage ? ` The ${p.ownerKind ?? "controller"} that runs it says: “${p.ownerMessage}”.` : ""}${p.event ? ` The newest event about it: ${p.event}, “${p.note ?? ""}”.` : ""}`,
   "sentence.diagnosis.unexplained.fix.multiAttach": (p: P) =>
-    `The old replica still holds its volume, and a volume attaches to one node at a time. In YAML, set ${p.service || "the service"}'s strategy.type to Recreate so the old replica stops first; each release then takes it offline for the seconds the new one needs to start.`,
+    `Check which pod and node still hold the volume for ${p.service ?? ""}. Wait for a safe detach before retrying.`,
   "sentence.diagnosis.unexplained.fix.outOfMemory": () =>
     "Raise the memory maximum. Usage shows how close it gets. A maximum reserves nothing, so the node needs that much memory free.",
   "sentence.diagnosis.unexplained.fix.evictedDisk": () =>
@@ -240,6 +240,44 @@ export const serverEn = {
     "Check the traffic check's path, port, and timing in Health checks.",
   "sentence.diagnosis.probeFailure.fix.startup": () =>
     "If it only starts slowly, allow more time in Health checks; if it should be up by now, its logs say why.",
+  "sentence.gap.denominator": (p: P) =>
+    `HPA ${p.name ?? ""} needs requests for ${p.target ?? ""} to calculate utilization. Check ${p.missing ?? ""} on the running pods.`,
+  "sentence.gap.metric": (p: P) =>
+    `HPA ${p.name ?? ""} cannot read a scaling metric (${p.reason ?? ""}). Check the metric provider and HPA events.`,
+  "sentence.gap.capped": (p: P) =>
+    `HPA ${p.name ?? ""} needs more than ${p.max ?? ""} replicas. Check capacity before raising the maximum.`,
+  "sentence.gap.conflict": (p: P) =>
+    `Multiple autoscalers target ${p.name ?? ""} (${p.autoscalers ?? ""}). Choose one to manage the replica count.`,
+  "sentence.gap.budget": (p: P) =>
+    `All ${p.count ?? ""} pods are healthy, but budget ${p.name ?? ""} allows no evictions. Check availability requirements before draining a node.`,
+  "sentence.gap.overlap": (p: P) =>
+    `Pod ${p.name ?? ""} matches multiple disruption budgets (${p.budgets ?? ""}). Review their selectors before maintenance.`,
+  "sentence.gap.unmatched": (p: P) =>
+    `Service ${p.name ?? ""} matches no pod or workload template. Check the labels against ${p.selector ?? ""}.`,
+  "sentence.gap.backendMissing": (p: P) =>
+    `Ingress ${p.name ?? ""} points to missing Service ${p.backend ?? ""}. Check the backend name in this namespace.`,
+  "sentence.gap.backendPort": (p: P) =>
+    `Ingress ${p.name ?? ""} references ${p.port ?? ""}, which Service ${p.backend ?? ""} does not expose. Check the Service port name or number.`,
+  "sentence.gap.governing": (p: P) =>
+    `StatefulSet ${p.name ?? ""} names a missing Service (${p.backend ?? ""}). Check serviceName and pod DNS records.`,
+  "sentence.gap.envConfig": (p: P) =>
+    `${p.name ?? ""} reads ConfigMap values into environment variables (${p.refs ?? ""}). Restart affected containers after changing these values.`,
+  "sentence.gap.mountConfig": (p: P) =>
+    `${p.name ?? ""} uses subPath for a volume with ConfigMap data (${p.refs ?? ""}). Recreate the pods to refresh mounted files.`,
+  "sentence.gap.rolloutVolume": (p: P) =>
+    `During a rollout of ${p.name ?? ""}, two pods may need ${p.claim ?? ""} (${p.mode ?? ""}) at once. Check placement. ReadWriteOnce allows sharing on one node only, ReadWriteOncePod allows just one pod.`,
+  "sentence.gap.binding": (p: P) =>
+    `${p.name ?? ""} pins nodeName to ${p.node ?? ""}, bypassing scheduling for pending claim ${p.claim ?? ""}. Use a node selector so the scheduler can trigger binding.`,
+  "sentence.gap.schedule": (p: P) =>
+    `CronJob ${p.name ?? ""} allows only ${p.seconds ?? ""}s to start. A controller check can miss this window. Consider at least 10s.`,
+  "sentence.gap.paused": (p: P) =>
+    `Deployment ${p.name ?? ""} is paused and fewer than ${p.desired ?? ""} replicas are updated. Resume when ready to continue.`,
+  "sentence.gap.probePort": (p: P) =>
+    `Probe port names on ${p.name ?? ""} are missing from their own containers (${p.ports ?? ""}). Check each container’s ports.`,
+  "sentence.gap.lost": (p: P) =>
+    `Claim ${p.name ?? ""} has lost its volume. Check the volume and backups before replacing the claim.`,
+  "sentence.gap.dnsEgress": (p: P) =>
+    `Egress policy blocks the standard cluster DNS path for ${p.name ?? ""}. Check the actual resolver and its UDP and TCP ports.`,
   "sentence.gap.resourceLimits.none": (p: P) =>
     `${p.container ?? ""} sets no CPU or memory requests or limits.`,
   "sentence.gap.resourceLimits.partial": (p: P) =>

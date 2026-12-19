@@ -1472,7 +1472,11 @@ fn unexplained<'e, 's>(
 fn concrete_fix(why: &Message, reason: Option<&str>, service: &str) -> Option<Message> {
     let event = why.params.get("event").map(String::as_str);
     let note = why.params.get("note").map_or("", String::as_str);
-    if event == Some("FailedAttachVolume") && note.contains("Multi-Attach") {
+    if event == Some("FailedAttachVolume")
+        && (note.contains("Multi-Attach")
+            || note.contains("currently attached to different node")
+            || note.contains("already attached to another node"))
+    {
         return Some(
             Message::new("diagnosis.unexplained.fix.multiAttach").with("service", service),
         );
@@ -1691,6 +1695,26 @@ mod tests {
         );
     }
 
+    #[test]
+    fn cross_node_attachment_requires_a_matching_event_and_message() {
+        for (event, note, matches) in [
+            (
+                "FailedAttachVolume",
+                "the volume is currently attached to different node [worker-a]",
+                true,
+            ),
+            (
+                "FailedAttachVolume",
+                "volume already attached to another node",
+                true,
+            ),
+            ("FailedAttachVolume", "timeout", false),
+            ("FailedMount", "Multi-Attach", false),
+        ] {
+            let why = Message::new("why").with("event", event).with("note", note);
+            assert_eq!(concrete_fix(&why, None, "api").is_some(), matches);
+        }
+    }
     #[test]
     fn the_fallback_says_the_concrete_fix_its_event_or_state_allows() {
         let event = |reason: &str, note: &str| {

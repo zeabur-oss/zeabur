@@ -140,7 +140,7 @@ export const serverZhTw = {
   "sentence.diagnosis.unexplained.why.jobFailed": (p: P) =>
     `這項工作已失敗：${p.reason ?? ""}${p.message ? `，「${p.message}」` : ""}。${p.ownerMessage ? `負責執行的 ${p.ownerKind ?? "控制器"} 記錄：「${p.ownerMessage}」。` : ""}${p.event ? `最新的事件：${p.event}，「${p.note ?? ""}」。` : ""}`,
   "sentence.diagnosis.unexplained.fix.multiAttach": (p: P) =>
-    `舊副本仍占用磁碟區，而磁碟區一次只能掛載到一個節點。在 YAML 中把 ${p.service || "服務"} 的 strategy.type 設為 Recreate，讓舊副本先停止。代價是每次部署時，新副本啟動的那幾秒服務會中斷。`,
+    `請確認哪個 Pod 和節點仍在使用 ${p.service ?? ""} 的磁碟區，等磁碟區安全卸離後再試一次。`,
   "sentence.diagnosis.unexplained.fix.outOfMemory": () =>
     "調高記憶體上限。「用量」會顯示用量與上限的差距。上限不會預先保留記憶體，所以節點上要有足夠的可用記憶體。",
   "sentence.diagnosis.unexplained.fix.evictedDisk": () =>
@@ -228,6 +228,44 @@ export const serverZhTw = {
     "到健康檢查確認就緒檢查的路徑、連接埠與時間設定。",
   "sentence.diagnosis.probeFailure.fix.startup": () =>
     "如果只是啟動較慢，到健康檢查放寬時限；如果早該完成啟動，日誌會說明原因。",
+  "sentence.gap.denominator": (p: P) =>
+    `HPA ${p.name ?? ""} 計算 ${p.target ?? ""} 使用率時需要資源請求量。請檢查執行中 Pod 的 ${p.missing ?? ""}。`,
+  "sentence.gap.metric": (p: P) =>
+    `HPA ${p.name ?? ""} 無法取得擴縮指標（${p.reason ?? ""}）。請檢查指標來源和 HPA 事件。`,
+  "sentence.gap.capped": (p: P) =>
+    `HPA ${p.name ?? ""} 需要的副本數超過上限 ${p.max ?? ""}。調高上限前請先確認叢集容量。`,
+  "sentence.gap.conflict": (p: P) =>
+    `多個 HPA 同時調整 ${p.name ?? ""} 的副本數（${p.autoscalers ?? ""}）。請保留一個負責調整。`,
+  "sentence.gap.budget": (p: P) =>
+    `${p.count ?? ""} 個 Pod 都健康，但中斷預算 ${p.name ?? ""} 不允許驅逐任何副本。清空節點前請確認可用性需求。`,
+  "sentence.gap.overlap": (p: P) =>
+    `Pod ${p.name ?? ""} 同時符合多個中斷預算（${p.budgets ?? ""}）。維護前請檢查各自的選取條件。`,
+  "sentence.gap.unmatched": (p: P) =>
+    `Service ${p.name ?? ""} 選不到任何 Pod 或工作負載範本。請核對標籤是否符合 ${p.selector ?? ""}。`,
+  "sentence.gap.backendMissing": (p: P) =>
+    `Ingress ${p.name ?? ""} 指向不存在的 Service ${p.backend ?? ""}。請核對這個命名空間的後端名稱。`,
+  "sentence.gap.backendPort": (p: P) =>
+    `Ingress ${p.name ?? ""} 指定的 ${p.port ?? ""} 不在 Service ${p.backend ?? ""} 的連接埠清單裡。請核對名稱或編號。`,
+  "sentence.gap.governing": (p: P) =>
+    `StatefulSet ${p.name ?? ""} 指定的 Service ${p.backend ?? ""} 不存在。請檢查 serviceName 和 Pod 的 DNS 記錄。`,
+  "sentence.gap.envConfig": (p: P) =>
+    `${p.name ?? ""} 用環境變數讀取 ConfigMap（${p.refs ?? ""}）。修改這些值後，請重新啟動相關容器。`,
+  "sentence.gap.mountConfig": (p: P) =>
+    `${p.name ?? ""} 用 subPath 掛載含有 ConfigMap 的磁碟區（${p.refs ?? ""}）。請重建 Pod 以更新掛載的檔案。`,
+  "sentence.gap.rolloutVolume": (p: P) =>
+    `${p.name ?? ""} 滾動更新時兩個 Pod 可能同時需要 ${p.claim ?? ""}（${p.mode ?? ""}）。請檢查排程位置。ReadWriteOnce 限同一節點，ReadWriteOncePod 限單一 Pod。`,
+  "sentence.gap.binding": (p: P) =>
+    `${p.name ?? ""} 用 nodeName 指定 ${p.node ?? ""}，略過了 ${p.claim ?? ""} 等待的排程程序。請改用 nodeSelector 讓排程器觸發繫結。`,
+  "sentence.gap.schedule": (p: P) =>
+    `CronJob ${p.name ?? ""} 只允許延遲 ${p.seconds ?? ""} 秒啟動，控制器可能錯過。建議將期限調到至少 10 秒。`,
+  "sentence.gap.paused": (p: P) =>
+    `Deployment ${p.name ?? ""} 已暫停，更新的副本數尚未達到 ${p.desired ?? ""}。準備好後請恢復部署。`,
+  "sentence.gap.probePort": (p: P) =>
+    `${p.name ?? ""} 的探針引用了所屬容器未宣告的連接埠名稱（${p.ports ?? ""}）。請核對各容器的 ports。`,
+  "sentence.gap.lost": (p: P) =>
+    `PVC ${p.name ?? ""} 已失去原本的磁碟區。替換 PVC 前請先確認磁碟區和備份狀態。`,
+  "sentence.gap.dnsEgress": (p: P) =>
+    `輸出流量政策擋住了 ${p.name ?? ""} 的標準叢集 DNS 路徑。請核對實際的 DNS 伺服器及其 UDP 與 TCP 連接埠。`,
   "sentence.gap.resourceLimits.none": (p: P) =>
     `${p.container ?? ""} 沒有設定 CPU 與記憶體的 request 或 limit。`,
   "sentence.gap.resourceLimits.partial": (p: P) =>

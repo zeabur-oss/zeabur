@@ -154,7 +154,15 @@ pub(crate) async fn project(
         &mut unreadable,
     )
     .await?;
+    let workloads_incomplete = unreadable.iter().any(|u| {
+        matches!(
+            u.resource().split('.').next(),
+            Some("pods" | "deployments" | "statefulsets" | "daemonsets" | "jobs" | "cronjobs")
+        )
+    });
     let traits = ClusterTraits {
+        workloads_incomplete,
+        delayed_classes: delayed_classes(cluster, &snapshot, &mut unreadable).await?,
         retired_ingress_classes: retired_classes(&facts.classes),
         gateways: facts.gateways,
     };
@@ -174,6 +182,42 @@ pub(crate) async fn project(
         items: gaps,
         errors: unreadable,
     }))
+}
+
+/// A bound claim or a normal scheduler path needs no extra cluster read.
+async fn delayed_classes(
+    cluster: &dyn Cluster,
+    snapshot: &zeabur_graph::Snapshot,
+    unreadable: &mut Vec<Status>,
+) -> Result<BTreeSet<String>, ApiError> {
+    use zeabur_kube::k8s_openapi::api::storage::v1::StorageClass;
+    if !snapshot
+        .persistent_volume_claims
+        .iter()
+        .any(|p| p.status.as_ref().and_then(|s| s.phase.as_deref()) == Some("Pending"))
+        || !zeabur_graph::workloads(snapshot)
+            .iter()
+            .any(|w| w.pod_spec().is_some_and(|p| p.node_name.is_some()))
+    {
+        return Ok(BTreeSet::new());
+    }
+    let classes = match cluster.list::<StorageClass>(None).await {
+        Ok(list) => list,
+        Err(e) => {
+            let resource = "storageclasses.storage.k8s.io";
+            unreadable.push(
+                e.into_unreadable(resource)
+                    .map_err(|e| ApiError::from(e.into_problem(resource)))?
+                    .into_status(),
+            );
+            return Ok(BTreeSet::new());
+        }
+    };
+    Ok(classes
+        .into_iter()
+        .filter(|c| c.volume_binding_mode.as_deref() == Some("WaitForFirstConsumer"))
+        .filter_map(|c| c.metadata.name)
+        .collect())
 }
 
 /// The gaps the modules find in `project`: NetworkPolicy blocking a connection the
@@ -200,6 +244,7 @@ async fn module_findings(
     {
         use zeabur_modules::network_policy::{self, Exposed};
         let reachability = network_policy::reachability(facts.input());
+        found.extend(network_policy::dns_gaps(&reachability));
         found.extend(network_policy::gaps(
             project,
             &reachability,
