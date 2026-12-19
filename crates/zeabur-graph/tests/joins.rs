@@ -210,4 +210,39 @@ mod tests {
             prop_assert_eq!(joined, scanned(&snapshot));
         }
     }
+
+    /// A StatefulSet keeps the claims of its templates unless they carry its owner reference
+    /// (`persistentVolumeClaimRetentionPolicy.whenDeleted: Delete`), so only then is it their
+    /// owner.
+    #[test]
+    fn a_claim_template_owns_its_claim_only_through_an_owner_reference() {
+        let kinds = |claim: Value| -> Vec<RelationKind> {
+            let mut snapshot = Snapshot::default();
+            let set = json!({"apiVersion": "apps/v1", "kind": "StatefulSet",
+                "metadata": {"name": "db", "uid": "uid-db"},
+                "spec": {"selector": {}, "serviceName": "db",
+                         "template": {"spec": {"containers": [{"name": "db"}]}},
+                         "volumeClaimTemplates": [{"metadata": {"name": "data"}}]}});
+            for object in [set, claim] {
+                assert!(snapshot.insert(object).unwrap());
+            }
+            relations(&snapshot)
+                .into_iter()
+                .filter(|r| r.object.name == "data-db-0")
+                .map(|r| r.kind)
+                .collect()
+        };
+        let retained = json!({"apiVersion": "v1", "kind": "PersistentVolumeClaim",
+            "metadata": {"name": "data-db-0", "uid": "uid-claim"}});
+        let deleted = json!({"apiVersion": "v1", "kind": "PersistentVolumeClaim",
+            "metadata": {"name": "data-db-0", "uid": "uid-claim", "ownerReferences": [
+                {"apiVersion": "apps/v1", "kind": "StatefulSet", "name": "db", "uid": "uid-db",
+                 "controller": true}]}});
+
+        assert_eq!(kinds(retained), [RelationKind::ClaimTemplate]);
+        assert_eq!(
+            kinds(deleted),
+            [RelationKind::ClaimTemplate, RelationKind::Owner]
+        );
+    }
 }

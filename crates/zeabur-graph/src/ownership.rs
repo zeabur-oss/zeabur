@@ -273,6 +273,23 @@ impl OwnerGraph {
         self.walk(key).into_iter().skip(1).collect()
     }
 
+    /// The owners of `key` that it reaches through owner references alone, from its parent up.
+    /// The walk stops at a parent the graph chose without one, such as the StatefulSet of a claim
+    /// its claim template named.
+    #[must_use]
+    pub fn referenced_owners<'a>(&'a self, key: &'a ObjectKey) -> Vec<&'a ObjectKey> {
+        let referenced = |child: &ObjectKey, parent: &ObjectKey| {
+            self.references
+                .get(child)
+                .is_none_or(|owners| owners.contains(parent))
+        };
+        let path = self.walk(key);
+        path.windows(2)
+            .take_while(|pair| matches!(pair, [child, parent] if referenced(child, parent)))
+            .filter_map(|pair| pair.get(1).copied())
+            .collect()
+    }
+
     /// `key`, then its owners until the walk ends or comes back to a node it passed.
     fn walk<'a>(&'a self, key: &'a ObjectKey) -> Vec<&'a ObjectKey> {
         let mut path = vec![key];
