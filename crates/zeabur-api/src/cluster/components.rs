@@ -56,7 +56,7 @@
 //! A step whose chart failed also shows what the cluster holds apart from helm-controller's
 //! answer ([`ChartState`]): the Job, the Helm release's latest record and the release's
 //! workloads. Someone can deploy the release again outside the Job; the step stays failed, as
-//! helm-controller runs the Job again when the chart changes [helm-controller].
+//! helm-controller says, and the plan says that the release was deployed after the Job failed.
 //!
 //! Every route is refused unless the person may do everything everywhere: writing a `HelmChart`
 //! makes helm-controller run Helm as a cluster administrator.
@@ -1145,8 +1145,10 @@ fn step_view(step: &StepPlan, conflicts: &Conflicts, taken: &[Place]) -> Compone
 
 /// The [`ChartState`] of the chart a step writes, or of the chart a `HelmChartConfig` of the step
 /// changes; `None` when the step has neither or the chart is gone. helm-controller runs the Job in
-/// the chart's namespace and names the release after the chart, in `spec.targetNamespace` or
-/// else the chart's namespace [helm-controller].
+/// the chart's namespace and finds the release by the chart's name, in `spec.targetNamespace` or
+/// else the chart's namespace [helm-controller-chart].
+///
+/// [helm-controller-chart]: https://github.com/k3s-io/helm-controller/blob/v0.16.27/pkg/controllers/chart/chart.go#L705-L712
 async fn chart_of(cluster: &dyn Cluster, step: &StepPlan) -> Result<Option<ChartState>, ApiError> {
     let Some((namespace, name)) = step
         .writes
