@@ -309,14 +309,10 @@ function Summary({
   onRebuild: () => void
 }) {
   const t = useT()
-  const { locale } = useI18n()
   const { build, image } = built
   const current = runsLatest(image, build)
-  const since = latest?.startedAt ?? latest?.createdAt
   const problem = buildProblem(build, latest)
   const branch = branchOf(build)
-  const failedRun = !problem && latest?.phase === "Failed" ? latest : undefined
-  const failure = problem?.message ?? (failedRun ? undefined : notReadyMessage(build))
   const refused = build.rejectedCredentials
   const waiting = build.awaitingUpload && !build.latestImage
   return (
@@ -325,17 +321,13 @@ function Summary({
         <SummaryCardStatus tone={summaryTone(problem, latest)}>
           <SummaryCardWord>{statusWord(t, { waiting, problem, latest })}</SummaryCardWord>
         </SummaryCardStatus>
-        {since ? (
-          <SummaryCardSince>
-            {t("builds.since", formatAgo(since, locale), shortSha(latest?.revision) ?? "")}
-          </SummaryCardSince>
-        ) : null}
+        <SummarySince latest={latest} />
         <p className="mt-1 max-w-prose text-sm text-secondary">
           {waiting
             ? t("builds.waitingUpload", service.name)
             : currentWords(t, service, build, current)}
         </p>
-        <Failure problem={problem} failure={failure} failedRun={failedRun} refused={!!refused} />
+        <Failure build={build} latest={latest} problem={problem} refused={!!refused} />
         {refused ? <Refused project={project} build={build} kind={refused} /> : null}
         <UploadProgress project={project} build={build.name} />
         {build.suspended ? (
@@ -416,17 +408,41 @@ function summaryTone(problem: ReturnType<typeof buildProblem>, latest?: BuildRun
   return latest ? latest.health : "idle"
 }
 
+function SummarySince({ latest }: { latest?: BuildRun }) {
+  const t = useT()
+  const { locale } = useI18n()
+  const since = latest?.startedAt ?? latest?.createdAt
+  if (!since) return null
+  return (
+    <SummaryCardSince>
+      {t("builds.since", formatAgo(since, locale), shortSha(latest?.revision) ?? "")}
+    </SummaryCardSince>
+  )
+}
+
+/** The summary's failure line, or the failed run that shows it. */
+function failureOf(
+  build: Built["build"],
+  latest: BuildRun | undefined,
+  problem: ReturnType<typeof buildProblem>,
+) {
+  if (problem) return { failure: problem.message ?? notReadyMessage(build) }
+  if (latest?.phase === "Failed") return { failedRun: latest }
+  return { failure: notReadyMessage(build) }
+}
+
 function Failure({
+  build,
+  latest,
   problem,
-  failure,
-  failedRun,
   refused,
 }: {
+  build: Built["build"]
+  latest?: BuildRun
   problem: ReturnType<typeof buildProblem>
-  failure?: string | null
-  failedRun?: BuildRun
   refused: boolean
 }) {
+  const { failure, failedRun } = failureOf(build, latest, problem)
   if (failure) {
     const quiet = (problem && !problem.lasting) || refused
     return (

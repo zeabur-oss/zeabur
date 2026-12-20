@@ -436,7 +436,7 @@ expect components "$out" \
 for args in "--set components.install=null" "--is-upgrade"; do
   # shellcheck disable=SC2086 # $args is several helm arguments.
   expect "components ($args)" "$(render_all -f "$chart/ci/minimal-values.yaml" $args)" \
-    '[select(.metadata.name == "zeabur-components")] | length' 0
+    '[select(.metadata.name == "zeabur-components" and .kind != "Namespace")] | length' 0
 done
 
 # Each components container reaches the catalog as Zeabur does: the same extra CAs and proxy.

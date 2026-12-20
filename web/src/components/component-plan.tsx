@@ -79,17 +79,16 @@ export function ComponentPlan({
 }) {
   const install = useQuery(planQuery(id, "install"))
   const job = useComponentJobs().find((j) => j.component === id)
-  const [action, setAction] = useState<Schemas.ComponentAction | undefined>(
-    () => installOf(installs.get(), id)?.action ?? (job ? "install" : undefined),
-  )
+  const [action, setAction] = useState(() => openedAction(id, job))
   // Closing forgets an install that ended; one that runs goes on.
   const close = () => {
     dismissInstall(id)
-    if (job && job.state !== "running") closeJob(jobKey(job))
+    closeEnded(job)
     onClose()
   }
   const [editing, setEditing] = useState(false)
-  if (action === undefined && install.data) setAction(install.data.done ? "remove" : "install")
+  const planned = action ?? actionOf(install.data)
+  if (planned !== action) setAction(planned)
   const changeValues = () => {
     setEditing(true)
     setAction("install")
@@ -105,11 +104,7 @@ export function ComponentPlan({
         editing={editing}
         onClose={close}
         onRemove={action === "install" ? () => setAction("remove") : undefined}
-        onEdit={
-          action === "remove" && install.data && !isEmpty(fieldsOf(install.data))
-            ? changeValues
-            : undefined
-        }
+        onEdit={action === "remove" && hasFields(install.data) ? changeValues : undefined}
       />
     )
   return (
@@ -117,11 +112,35 @@ export function ComponentPlan({
       id={id}
       name={name}
       installed={installed}
-      error={install.isError ? install.error : undefined}
+      error={install.error ?? undefined}
       onClose={close}
       onRemove={() => setAction("remove")}
     />
   )
+}
+
+/** What the dialog opens on: the install this tab runs, or the Job's progress. */
+function openedAction(
+  id: string,
+  job: Schemas.ComponentJob | undefined,
+): Schemas.ComponentAction | undefined {
+  const tracked = installOf(installs.get(), id)
+  if (tracked) return tracked.action
+  return job ? "install" : undefined
+}
+
+/** The action an opened dialog takes once the install plan says whether the component is in. */
+function actionOf(plan: Schemas.ComponentPlan | undefined): Schemas.ComponentAction | undefined {
+  if (!plan) return undefined
+  return plan.done ? "remove" : "install"
+}
+
+function hasFields(plan: Schemas.ComponentPlan | undefined) {
+  return plan !== undefined && !isEmpty(fieldsOf(plan))
+}
+
+function closeEnded(job: Schemas.ComponentJob | undefined) {
+  if (job && job.state !== "running") closeJob(jobKey(job))
 }
 
 /** The component's Job: its progress while it runs, and how it ended. */
