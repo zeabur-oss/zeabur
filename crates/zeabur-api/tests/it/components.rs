@@ -2799,13 +2799,11 @@ mod tests {
             .unwrap()
             .to_owned();
         let spec: Value = serde_json::from_str(&argument).unwrap();
-        let removed: Vec<&str> = spec["remove"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .filter_map(|r| r["name"].as_str())
-            .collect();
-        assert!(removed.contains(&"cert-manager"), "{spec}");
+        let removes = spec["remove"].as_array().unwrap();
+        assert!(
+            removes.iter().any(|r| r["name"] == "cert-manager"),
+            "{spec}"
+        );
     }
 
     #[tokio::test]
