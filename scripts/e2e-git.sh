@@ -223,8 +223,9 @@ out=$(build_of "$broken")
 read -r failed phase <<<"$out"
 [[ "$failed" != "$run" ]] || { echo "error: no new run for $broken" >&2; exit 1; }
 [[ "$phase" == Failed ]] || { echo "error: buildrun/$failed of $broken: $phase" >&2; exit 1; }
-step=$(k get buildrun "$failed" -o jsonpath='{.status.failedStep}')
-[[ -n "$step" ]] || { echo "error: buildrun/$failed names no failed step" >&2; exit 1; }
+step=$(k get buildrun "$failed" -o jsonpath='{.status.failedStep.name}')
+[[ "$step" == *"RUN echo zeabur-e2e-broken-build"* ]] ||
+  { echo "error: buildrun/$failed names the failed step '$step'" >&2; exit 1; }
 k logs --selector "builder.zeabur.com/buildrun=$failed" --all-containers --tail=-1 >"$work/build.log"
 rg -q zeabur-e2e-broken-build "$work/build.log" ||
   { cat "$work/build.log" >&2; echo "error: the build pod's logs lack the failed command" >&2; exit 1; }
@@ -235,4 +236,4 @@ rg -q zeabur-e2e-broken-build "$work/build.log" ||
 k rollout status "deployment/$service" --timeout=10s >/dev/null
 curl -fsSk "https://$service.localhost/" | rg -qxF "zeabur-e2e-git revision one" ||
   { echo "error: revision one is not served after the failed build" >&2; exit 1; }
-echo "git: $broken failed in buildrun/$failed at step $step, with its logs; revision one still serves"
+echo "git: $broken failed in buildrun/$failed at '$step', with its logs; revision one still serves"
