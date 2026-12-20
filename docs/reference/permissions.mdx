@@ -65,6 +65,8 @@ These bindings have the labels `zeabur.com/member: <username>` and `app.kubernet
 
 When `memberRoles.enabled` is off, the chart doesn't create these roles or the namespace policy. When inviting a member, the only role choice is whether to make them an **Admin**.
 
+The chart also creates the `zeabur-components` namespace and the `zeabur-component-job` ServiceAccount in it, bound to `cluster-admin`. When an admin installs a component, Zeabur OSS writes a Job there with the admin's own permissions, and the Job runs `helm` and `kubectl` as that account, as helm-controller's Jobs do. Only admins can read that namespace or create Pods in it, and Zeabur OSS's own service account has no permissions there.
+
 ## Protecting project namespaces
 
 Developers need `patch namespaces` to change a project's name, description, and icon. RBAC can't restrict a patch to individual fields, so the chart uses the `zeabur-project-namespace` policy to limit developers to three annotations:

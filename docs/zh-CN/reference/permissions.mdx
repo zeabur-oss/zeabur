@@ -65,6 +65,8 @@ Chart 本身不绑定任何人。管理员在 Zeabur 开源版中邀请成员或
 
 关闭 `memberRoles.enabled` 后，chart 不会创建这些角色和 Namespace 策略，邀请成员时只能选择是否授予**管理员**角色。
 
+Chart 还会创建 `zeabur-components` Namespace，以及其中绑定 `cluster-admin` 的 `zeabur-component-job` ServiceAccount。管理员安装组件时，Zeabur 开源版用管理员自己的权限在这里写入一个 Job，Job 再以这个账号运行 `helm` 和 `kubectl`，和 helm-controller 的 Job 一样。只有管理员能读取这个 Namespace 或在其中创建 Pod，Zeabur 开源版自己的 ServiceAccount 在这里没有任何权限。
+
 ## 项目 Namespace 的保护
 
 开发者需要 `patch namespaces` 权限才能修改项目名称、描述和图标，但 RBAC 无法将 patch 限制在特定字段，因此 chart 通过 `zeabur-project-namespace` 策略，将开发者可修改的范围限制为三个 annotation：
