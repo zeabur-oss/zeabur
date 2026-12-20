@@ -4,7 +4,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { createElement, Fragment, type ReactElement, type ReactNode } from "react"
 import { renderToStaticMarkup } from "react-dom/server"
 
-import { ApiError, type Problem } from "@/api/client"
+import { ApiError, type Problem, type Schemas } from "@/api/client"
 import { capabilitiesQuery } from "@/api/queries"
 import { installs } from "@/lib/installs"
 import { componentPlan } from "@/test/fixtures"
@@ -16,7 +16,7 @@ void mock.module("@/components/members/frame", () => ({
 }))
 
 const { OpenedPlan } = await import("@/components/component-installs")
-const { ComponentPlan } = await import("@/components/component-plan")
+const { ComponentPlan, shownAction } = await import("@/components/component-plan")
 
 const refusal = (detail: string, status = 403): ApiError =>
   new ApiError(status, {
@@ -94,5 +94,19 @@ describe("An opened component", () => {
     await new Promise((resolve) => setTimeout(resolve, 0))
     const markup = render(client, opened)
     expect(markup).toMatch(/does not let you read/)
+  })
+})
+
+describe("The action an opened dialog shows", () => {
+  const job = { component: "cert-manager", state: "running" } as Schemas.ComponentJob
+  test("is the Job's progress when the Job arrives after the dialog opened", () => {
+    expect(shownAction(undefined, undefined, undefined)).toBeUndefined()
+    expect(shownAction(undefined, job, undefined)).toBe("install")
+  })
+  test("stays what was chosen", () => {
+    expect(shownAction("remove", job, undefined)).toBe("remove")
+  })
+  test("is removal once the install plan says the component is in", () => {
+    expect(shownAction(undefined, undefined, { ...componentPlan(), done: true })).toBe("remove")
   })
 })
