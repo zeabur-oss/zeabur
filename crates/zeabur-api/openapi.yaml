@@ -9735,6 +9735,7 @@ components:
       description: The cluster's backups as Velero keeps them.
       required:
       - namespace
+      - serverAvailable
       - locations
       - schedules
       - backups
@@ -9799,6 +9800,9 @@ components:
           items:
             $ref: "#/components/schemas/VeleroSchedule"
           description: When they run.
+        serverAvailable:
+          type: boolean
+          description: A Deployment of Velero's server is `Available`. Without one, no schedule runs.
         totalBackups:
           type: integer
           description: How many backups there are.
@@ -25121,11 +25125,6 @@ components:
           - "null"
           format: date-time
           description: When Velero last checked.
-        message:
-          type:
-          - string
-          - "null"
-          description: Velero's message about the last check.
         name:
           type: string
           description: Its name.
@@ -25144,6 +25143,11 @@ components:
           - string
           - "null"
           description: The folder in the bucket.
+        problem:
+          oneOf:
+          - $ref: "#/components/schemas/VeleroLocationProblem"
+            description: What kind of failure Velero's last check met, when it is `Unavailable`.
+          - type: "null"
         provider:
           type: string
           description: The object store plugin (`aws`).
@@ -25155,6 +25159,14 @@ components:
         state:
           $ref: "#/components/schemas/BackupState"
           description: "How it stands: not reachable, or the newest finished backup that wrote to it."
+    VeleroLocationProblem:
+      type: string
+      description: The kind of failure Velero's last check of a location met, from its message.
+      enum:
+      - accessDenied
+      - notFound
+      - unreachable
+      - other
     VeleroRestore:
       type: object
       description: One restore.
@@ -25268,6 +25280,13 @@ components:
         fsBackup:
           type: boolean
           description: It copies the files on every volume (file-system backup).
+        historyErrors:
+          type: array
+          items:
+            $ref: "#/components/schemas/Status"
+          description: |-
+            Why `last_success` is not known: there is none among the backups read, and the list was
+            refused or a backup does not match its definition, so it may be that one.
         keepDays:
           type:
           - integer
@@ -25280,7 +25299,25 @@ components:
           - string
           - "null"
           format: date-time
-          description: When it last made a backup.
+          description: When it last made a backup, whatever became of it.
+        lastSuccess:
+          type:
+          - string
+          - "null"
+          format: date-time
+          description: When its newest backup that left a copy in the store finished.
+        location:
+          type:
+          - string
+          - "null"
+          description: "The location its backups go to: the one its template names, else the default one."
+        locationErrors:
+          type: array
+          items:
+            $ref: "#/components/schemas/Status"
+          description: |-
+            Why `location` is not known: it is not among the locations read, and the list was refused
+            or a location does not match its definition, so it may be that one.
         name:
           type: string
           description: Its name.

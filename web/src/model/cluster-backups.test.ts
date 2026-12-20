@@ -12,6 +12,7 @@ import {
   writeThing,
   locationBadge,
   scheduleForm,
+  scheduleLocation,
   scheduleProblems,
   scheduleRequest,
 } from "@/model/cluster-backups"
@@ -220,5 +221,17 @@ describe("locationBadge", () => {
     expect(locationBadge(echoT, location({ state: "unknown", phase: undefined })).label).toBe(
       "clusterBackups.phase.unknown",
     )
+  })
+})
+
+describe("scheduleLocation", () => {
+  test("each schedule finds the location the server resolved for it, and none when it is gone", () => {
+    const data = {
+      locations: [location({ name: "healthy", default: false }), location()],
+    } as Schemas.ClusterBackups
+    expect(scheduleLocation(data, schedule({ location: "healthy" }))?.name).toBe("healthy")
+    expect(scheduleLocation(data, schedule({ location: "default" }))?.default).toBe(true)
+    expect(scheduleLocation(data, schedule({ location: "gone" }))).toBeUndefined()
+    expect(scheduleLocation(data, schedule())).toBeUndefined()
   })
 })

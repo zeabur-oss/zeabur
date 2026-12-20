@@ -1339,6 +1339,47 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_schedules_location_is_unknown_when_a_location_does_not_read() {
+        let odd = object(json!({
+            "apiVersion": "velero.io/v1", "kind": "BackupStorageLocation",
+            "metadata": {"name": "default", "namespace": "velero", "resourceVersion": "3"},
+            "spec": {"provider": "aws", "default": true}
+        }));
+        let cluster = velero(vec![odd, schedule()]);
+        let (status, found) = send(&app(&cluster), "GET", "/api/v1/cluster/backups", None).await;
+        assert_eq!(status, StatusCode::OK, "{found}");
+        let row = &found["schedules"][0];
+        assert!(row.get("location").is_none(), "{row}");
+        assert_eq!(row["locationErrors"][0]["code"], 422, "{row}");
+
+        let cluster = velero(vec![location(), schedule()]);
+        let (_, found) = send(&app(&cluster), "GET", "/api/v1/cluster/backups", None).await;
+        assert_eq!(found["schedules"][0]["location"], "default");
+        assert!(found["schedules"][0].get("locationErrors").is_none());
+    }
+
+    #[tokio::test]
+    async fn the_page_says_whether_veleros_server_is_available() {
+        let cluster = velero(vec![location(), schedule()]);
+        let app = app(&cluster);
+        let (status, found) = send(&app, "GET", "/api/v1/cluster/backups", None).await;
+        assert_eq!(status, StatusCode::OK, "{found}");
+        assert_eq!(found["serverAvailable"], true);
+        for down in [
+            json!({"availableReplicas": 1, "conditions": [{"type": "Available", "status": "False"}]}),
+            json!({"conditions": [{"type": "Available", "status": "True"}]}),
+        ] {
+            cluster.update(|s| {
+                let server = &mut s.objects.get_mut("velero").unwrap().deployments[0];
+                server.status = serde_json::from_value(down.clone()).unwrap();
+            });
+            let (status, found) = send(&app, "GET", "/api/v1/cluster/backups", None).await;
+            assert_eq!(status, StatusCode::OK, "{found}");
+            assert_eq!(found["serverAvailable"], false, "{down}");
+        }
+    }
+
+    #[tokio::test]
     async fn a_location_and_its_project_agree_on_a_failed_backup() {
         let failed = object(json!({
             "apiVersion": "velero.io/v1", "kind": "Backup",
@@ -1524,6 +1565,9 @@ mod tests {
         assert_eq!(status, StatusCode::OK, "{found}");
         assert_eq!(found["locations"][0]["state"], "unknown", "{found}");
         assert_eq!(found["verdict"]["state"], "unknown", "{found}");
+        let row = &found["schedules"][0];
+        assert!(row.get("lastSuccess").is_none(), "{row}");
+        assert_eq!(row["historyErrors"][0]["reason"], "Forbidden", "{row}");
         assert_eq!(found["verdict"]["error"]["reason"], "Forbidden", "{found}");
     }
 

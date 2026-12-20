@@ -4004,6 +4004,19 @@ export type VeleroBackup = {
 }
 
 /**
+ * The kind of failure Velero's last check of a location met, from its message.
+ */
+export type VeleroLocationProblem =
+  (typeof VeleroLocationProblem)[keyof typeof VeleroLocationProblem]
+
+export const VeleroLocationProblem = {
+  accessDenied: "accessDenied",
+  notFound: "notFound",
+  unreachable: "unreachable",
+  other: "other",
+} as const
+
+/**
  * Where backups go.
  */
 export type VeleroLocation = {
@@ -4033,11 +4046,6 @@ export type VeleroLocation = {
    * @nullable
    */
   lastValidatedAt?: string | null
-  /**
-   * Velero's message about the last check.
-   * @nullable
-   */
-  message?: string | null
   /** Its name. */
   name: string
   /** Velero's namespace. */
@@ -4053,6 +4061,7 @@ export type VeleroLocation = {
    * @nullable
    */
   prefix?: string | null
+  problem?: VeleroLocationProblem | null
   /** The object store plugin (`aws`). */
   provider: string
   /**
@@ -4130,16 +4139,36 @@ export type VeleroSchedule = {
   /** It copies the files on every volume (file-system backup). */
   fsBackup: boolean
   /**
+   * Why `last_success` is not known: there is none among the backups read, and the list was
+   * refused or a backup does not match its definition, so it may be that one.
+   */
+  historyErrors?: Status[]
+  /**
    * The same in whole days, when it is.
    * @minimum 0
    * @nullable
    */
   keepDays?: number | null
   /**
-   * When it last made a backup.
+   * When it last made a backup, whatever became of it.
    * @nullable
    */
   lastBackup?: string | null
+  /**
+   * When its newest backup that left a copy in the store finished.
+   * @nullable
+   */
+  lastSuccess?: string | null
+  /**
+   * The location its backups go to: the one its template names, else the default one.
+   * @nullable
+   */
+  location?: string | null
+  /**
+   * Why `location` is not known: it is not among the locations read, and the list was refused
+   * or a location does not match its definition, so it may be that one.
+   */
+  locationErrors?: Status[]
   /** Its name. */
   name: string
   /** Velero's namespace. */
@@ -4189,6 +4218,8 @@ export type ClusterBackups = {
   restores: VeleroRestore[]
   /** When they run. */
   schedules: VeleroSchedule[]
+  /** A Deployment of Velero's server is `Available`. Without one, no schedule runs. */
+  serverAvailable: boolean
   /**
    * How many backups there are.
    * @minimum 0
