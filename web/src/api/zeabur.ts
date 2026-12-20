@@ -7450,10 +7450,10 @@ export type Draft = {
 export type DrainPodSelector = string
 
 /**
- * A pod a PodDisruptionBudget keeps on the node.
+ * A pod a `PodDisruptionBudget` keeps on the node.
  */
 export type RefusedPod = {
-  /** The PodDisruptionBudget that selects it. */
+  /** The `PodDisruptionBudget` that selects it. */
   budget: string
   /** The budget's `status.disruptionsAllowed`. */
   disruptionsAllowed: number
@@ -7496,7 +7496,7 @@ export type StuckPod = {
 export type DrainPreview = {
   /** Reads the person was refused; the lists leave out what they would show. */
   errors: Status[]
-  /** Pods whose eviction a PodDisruptionBudget refuses now. */
+  /** Pods whose eviction a `PodDisruptionBudget` refuses now. */
   refused: RefusedPod[]
   /** Pods that can be evicted but cannot start on another node. */
   stuck: StuckPod[]
@@ -14539,7 +14539,7 @@ export const getPreviewNodeDrainUrl = (node: string) => {
 }
 
 /**
- * @summary What draining the node would meet: pods a PodDisruptionBudget refuses to evict now, and pods
+ * @summary What draining the node would meet: pods a `PodDisruptionBudget` refuses to evict now, and pods
 that no other node can take. Reads only; refused reads are in `errors`.
  */
 export const previewNodeDrain = async (

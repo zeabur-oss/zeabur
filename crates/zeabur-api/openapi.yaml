@@ -961,7 +961,7 @@ paths:
       tags:
       - cluster
       summary: |-
-        What draining the node would meet: pods a PodDisruptionBudget refuses to evict now, and pods
+        What draining the node would meet: pods a `PodDisruptionBudget` refuses to evict now, and pods
         that no other node can take. Reads only; refused reads are in `errors`.
       operationId: previewNodeDrain
       parameters:
@@ -12527,7 +12527,7 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/RefusedPod"
-          description: Pods whose eviction a PodDisruptionBudget refuses now.
+          description: Pods whose eviction a `PodDisruptionBudget` refuses now.
         stuck:
           type: array
           items:
@@ -21180,7 +21180,7 @@ components:
           description: The database service, by Kubernetes name.
     RefusedPod:
       type: object
-      description: A pod a PodDisruptionBudget keeps on the node.
+      description: A pod a `PodDisruptionBudget` keeps on the node.
       required:
       - namespace
       - name
@@ -21189,7 +21189,7 @@ components:
       properties:
         budget:
           type: string
-          description: The PodDisruptionBudget that selects it.
+          description: The `PodDisruptionBudget` that selects it.
         disruptionsAllowed:
           type: integer
           format: int32
