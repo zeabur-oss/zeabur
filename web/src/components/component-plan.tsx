@@ -7,7 +7,7 @@ import type { Schemas } from "@/api/client"
 import { planComponent } from "@/api/zeabur"
 import { reviewOnce } from "@/api/queries"
 import { Command } from "@/components/bits"
-import { useComponentJobs } from "@/components/component-installs"
+import { useComponentJobs } from "@/components/component-jobs"
 import { JobProgress } from "@/components/component-job"
 import {
   fieldsOf,

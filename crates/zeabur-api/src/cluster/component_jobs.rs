@@ -71,13 +71,7 @@ async fn read(cluster: &dyn Cluster, job: &Job, pods: &[Pod]) -> Option<Componen
     let uid = job.metadata.uid.as_deref()?;
     let pod = pods
         .iter()
-        .filter(|p| {
-            p.metadata
-                .owner_references
-                .iter()
-                .flatten()
-                .any(|o| o.controller == Some(true) && o.uid == uid)
-        })
+        .filter(|p| zeabur_graph::controller_of(&p.metadata).is_some_and(|o| o.uid == uid))
         .max_by(|a, b| {
             a.metadata
                 .creation_timestamp

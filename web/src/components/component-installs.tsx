@@ -12,13 +12,11 @@ import {
   type ReactNode,
 } from "react"
 
-import type { Schemas } from "@/api/client"
-import { capabilitiesQuery, componentJobsQuery } from "@/api/queries"
-import { usePages } from "@/components/gate"
+import { capabilitiesQuery } from "@/api/queries"
 import { InstallIndicator } from "@/components/install-indicator"
-import { closedJobs, installs, openedAt } from "@/lib/installs"
+import { useComponentJobs } from "@/components/component-jobs"
+import { installs } from "@/lib/installs"
 import { buttonOf } from "@/model/component-button"
-import { shownJobs } from "@/model/component-jobs"
 
 const ComponentPlan = lazy(() =>
   import("@/components/component-plan").then((m) => ({ default: m.ComponentPlan })),
@@ -43,15 +41,6 @@ export function OpenComponentButton({
 }: { id: string } & Omit<ComponentProps<"button">, "type" | "onClick">) {
   const open = useOpenComponent()
   return <button type="button" onClick={() => open(id)} {...props} />
-}
-
-/** The component Jobs that run, and those that ended while this tab was open and that the person
- * has not closed. Read only by those who may open the Components page. */
-export function useComponentJobs(): Schemas.ComponentJob[] {
-  const allowed = usePages(["components"]).open
-  const jobs = useQuery({ ...componentJobsQuery, enabled: allowed })
-  const closed = closedJobs.useValue()
-  return shownJobs(jobs.data?.items ?? [], openedAt, closed)
 }
 
 /** Mounted once in the shell. Closing or reloading the tab asks first while a removal runs,
