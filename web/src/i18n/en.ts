@@ -2744,6 +2744,7 @@ export const en = {
   "clusterBackups.lastRun": "Last run",
   "clusterBackups.noneYet": "None yet",
   "clusterBackups.noDefault": "No default location, so its backups fail",
+  "clusterBackups.locationUnread": "Can't tell where: a location couldn't be read",
   "clusterBackups.locationGone": "Velero has no location by this name",
   "clusterBackups.targets.title": "Backups that need attention",
   "clusterBackups.targets.what": "Checking every project's backups",

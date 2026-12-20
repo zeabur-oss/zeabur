@@ -2522,6 +2522,7 @@ export const zhTW: Messages = {
   "clusterBackups.lastRun": "上次執行",
   "clusterBackups.noneYet": "還沒有",
   "clusterBackups.noDefault": "沒有預設的存放位置，備份會失敗",
+  "clusterBackups.locationUnread": "無法確認存到哪裡：有存放位置讀不到",
   "clusterBackups.locationGone": "Velero 找不到這個存放位置",
   "clusterBackups.targets.title": "需要留意的備份",
   "clusterBackups.targets.what": "檢查各專案的備份",

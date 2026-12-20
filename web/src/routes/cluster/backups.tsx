@@ -377,9 +377,13 @@ function LocationNotes({ location }: { location: Schemas.VeleroLocation }) {
 /** The location a schedule's backups go to, and whether Velero can reach it now. */
 function ScheduleDestination({ data, schedule }: { data: Data; schedule: Schemas.VeleroSchedule }) {
   const t = useT()
+  const location = scheduleLocation(data, schedule)
+  if (!location && schedule.locationErrors?.length)
+    return (
+      <span className="type-meta text-muted-foreground">{t("clusterBackups.locationUnread")}</span>
+    )
   if (!schedule.location)
     return <span className="type-meta text-fail-strong">{t("clusterBackups.noDefault")}</span>
-  const location = scheduleLocation(data, schedule)
   return (
     <>
       <span className="type-mono text-foreground" translate="no">

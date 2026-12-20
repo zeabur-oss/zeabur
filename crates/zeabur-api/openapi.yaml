@@ -25178,6 +25178,13 @@ components:
           - string
           - "null"
           description: "The location its backups go to: the one its template names, else the default one."
+        locationErrors:
+          type: array
+          items:
+            $ref: "#/components/schemas/Status"
+          description: |-
+            Why `location` is not known: it is not among the locations read, and the list was refused
+            or a location does not match its definition, so it may be that one.
         name:
           type: string
           description: Its name.

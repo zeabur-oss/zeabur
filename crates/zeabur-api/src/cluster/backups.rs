@@ -854,7 +854,16 @@ async fn read_velero(
     let mut readable_schedules: Vec<v::ScheduleView> = schedules
         .objects
         .iter()
-        .map(|s| v::schedule(s, &readable_locations, &listed))
+        .map(|s| {
+            let mut view = v::schedule(s, &readable_locations, &listed);
+            let found = readable_locations
+                .iter()
+                .any(|l| Some(&l.name) == view.location.as_ref());
+            if !found {
+                view.location_errors.extend(locations.error().cloned());
+            }
+            view
+        })
         .collect();
     listed.truncate(SHOWN);
     let restores_listed = newest_restores(&restores);

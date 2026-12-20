@@ -4159,6 +4159,11 @@ export type VeleroSchedule = {
    * @nullable
    */
   location?: string | null
+  /**
+   * Why `location` is not known: it is not among the locations read, and the list was refused
+   * or a location does not match its definition, so it may be that one.
+   */
+  locationErrors?: Status[]
   /** Its name. */
   name: string
   /** Velero's namespace. */

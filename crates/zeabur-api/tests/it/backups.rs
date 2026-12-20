@@ -1339,6 +1339,26 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_schedules_location_is_unknown_when_a_location_does_not_read() {
+        let odd = object(json!({
+            "apiVersion": "velero.io/v1", "kind": "BackupStorageLocation",
+            "metadata": {"name": "default", "namespace": "velero", "resourceVersion": "3"},
+            "spec": {"provider": "aws", "default": true}
+        }));
+        let cluster = velero(vec![odd, schedule()]);
+        let (status, found) = send(&app(&cluster), "GET", "/api/v1/cluster/backups", None).await;
+        assert_eq!(status, StatusCode::OK, "{found}");
+        let row = &found["schedules"][0];
+        assert!(row.get("location").is_none(), "{row}");
+        assert_eq!(row["locationErrors"][0]["code"], 422, "{row}");
+
+        let cluster = velero(vec![location(), schedule()]);
+        let (_, found) = send(&app(&cluster), "GET", "/api/v1/cluster/backups", None).await;
+        assert_eq!(found["schedules"][0]["location"], "default");
+        assert!(found["schedules"][0].get("locationErrors").is_none());
+    }
+
+    #[tokio::test]
     async fn the_page_says_whether_veleros_server_is_available() {
         let cluster = velero(vec![location(), schedule()]);
         let app = app(&cluster);

@@ -2510,6 +2510,7 @@ export const zhCN: Messages = {
   "clusterBackups.lastRun": "上次执行",
   "clusterBackups.noneYet": "还没有",
   "clusterBackups.noDefault": "没有默认的存放位置，备份会失败",
+  "clusterBackups.locationUnread": "无法确定存到哪里：有存放位置无法读取",
   "clusterBackups.locationGone": "Velero 找不到这个存放位置",
   "clusterBackups.targets.title": "需要留意的备份",
   "clusterBackups.targets.what": "检查各项目的备份",
