@@ -6743,7 +6743,7 @@ dependencies = [
 [[package]]
 name = "zeabur-catalog-engine"
 version = "0.5.6"
-source = "git+https://github.com/zeabur-oss/catalog?rev=e2ccc9bd5fb7c690f94e4ca523094e6b36630d1f#e2ccc9bd5fb7c690f94e4ca523094e6b36630d1f"
+source = "git+https://github.com/zeabur-oss/catalog?rev=a22fd705cd78398732df6fde1ed57e205bd96c4d#a22fd705cd78398732df6fde1ed57e205bd96c4d"
 dependencies = [
  "base64 0.23.1",
  "jsonschema",
@@ -6762,7 +6762,7 @@ dependencies = [
 [[package]]
 name = "zeabur-catalog-format"
 version = "0.5.6"
-source = "git+https://github.com/zeabur-oss/catalog?rev=e2ccc9bd5fb7c690f94e4ca523094e6b36630d1f#e2ccc9bd5fb7c690f94e4ca523094e6b36630d1f"
+source = "git+https://github.com/zeabur-oss/catalog?rev=a22fd705cd78398732df6fde1ed57e205bd96c4d#a22fd705cd78398732df6fde1ed57e205bd96c4d"
 dependencies = [
  "json-patch 5.0.0",
  "regex",

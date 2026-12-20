@@ -9,6 +9,7 @@
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use zeabur_catalog_engine::job::{Event, ObjectRef, Outcome, ReleaseSpec, Spec, Step};
+use zeabur_catalog_engine::plan::Action;
 use zeabur_kube::k8s_openapi::api::batch::v1::Job;
 use zeabur_kube::k8s_openapi::api::core::v1::Pod;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
@@ -312,7 +313,7 @@ pub fn progress(job: &Job, pod: Option<&Pod>, log: Option<&str>) -> Result<Compo
         error,
     })?;
     let (state, finished_at) = state_of(job);
-    let removes_component = !spec.remove.is_empty();
+    let removes_component = spec.action == Action::Remove;
     let installs = spec.releases.iter().map(|r| release_of(r, false));
     let removes = spec.remove.iter().map(|r| release_of(r, true));
     let mut releases: Vec<JobRelease> = installs.chain(removes).collect();
@@ -575,7 +576,7 @@ mod tests {
             &json!({
                 "component": "cert-manager",
                 "sourceDigest": "sha256:0",
-                "catalogVersion": "v0.8.0",
+                "catalogVersion": "v0.8.0", "action": "install",
                 "releases": [
                     {"type": "helm", "component": "cert-manager", "name": "cert-manager", "releaseName": "cert-manager",
                      "namespace": "cert-manager", "chart": "oci://quay.io/jetstack/charts/cert-manager",
@@ -758,7 +759,7 @@ mod tests {
     #[test]
     fn a_removal_lists_the_releases_it_removes_after_those_it_upgrades() {
         let spec = json!({
-            "component": "crowdsec", "sourceDigest": "sha256:0", "catalogVersion": "v0.8.0",
+            "component": "crowdsec", "sourceDigest": "sha256:0", "catalogVersion": "v0.8.0", "action": "remove",
             "releases": [{"type": "helm", "component": "traefik", "name": "traefik",
                 "releaseName": "traefik", "namespace": "traefik", "chart": "oci://example.test/traefik",
                 "version": "1.0.0", "chartDigest": "sha256:1", "values": []}],

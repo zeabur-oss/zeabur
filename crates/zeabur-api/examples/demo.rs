@@ -626,7 +626,7 @@ fn component_job(s: &mut State) {
     let conflicts = variant == "conflicts";
     let namespace = "zeabur-components";
     let spec = json!({
-        "component": "trivy-operator", "sourceDigest": "sha256:0", "catalogVersion": "0.8.0",
+        "component": "trivy-operator", "sourceDigest": "sha256:0", "catalogVersion": "0.8.0", "action": "install",
         "releases": [{"type": "helm", "component": "trivy-operator", "name": "trivy-operator", "releaseName": "trivy-operator",
             "namespace": "trivy-system", "chart": "oci://ghcr.io/aquasecurity/helm-charts/trivy-operator",
             "version": "0.30.0", "chartDigest": "sha256:1", "values": []}],
