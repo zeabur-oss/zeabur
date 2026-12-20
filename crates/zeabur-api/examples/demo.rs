@@ -88,6 +88,8 @@
 //! made-up token, so the kubectl terminal is offered: a project's, and the whole cluster's from the
 //! Cluster page's header. `ZEABUR_DEMO_EDITED=1` adds Trivy Operator's `HelmChart` as Zeabur wrote
 //! it, with `.spec.version` changed by kubectl, so its plan shows the field conflict.
+//! `ZEABUR_DEMO_COMPONENT_JOB=1` adds Trivy Operator's component Job, waiting for its operator
+//! to be ready, with its log.
 //!
 //! Node maintenance: `vps-3` holds Zeabur itself, a bare pod (`lab/debug-toolbox`) and `shop`'s
 //! `db-0` on a local-path volume pinned to it, so the node list counts what a drain would move and
@@ -597,6 +599,61 @@ fn docs_build_log(failed: bool) -> String {
 }
 
 /// The pod of the docs build run, with its build container's log.
+/// Trivy Operator's component Job, which installed its chart and waits for the operator.
+fn component_job(s: &mut State) {
+    if std::env::var_os("ZEABUR_DEMO_COMPONENT_JOB").is_none() {
+        return;
+    }
+    let namespace = "zeabur-components";
+    let spec = json!({
+        "component": "trivy-operator", "sourceDigest": "sha256:0", "catalogVersion": "0.8.0",
+        "releases": [{"type": "helm", "name": "trivy-operator", "releaseName": "trivy-operator",
+            "namespace": "trivy-system", "chart": "oci://ghcr.io/aquasecurity/helm-charts/trivy-operator",
+            "version": "0.30.0", "chartDigest": "sha256:1", "values": []}],
+    });
+    let objects = s.objects.entry(namespace.to_owned()).or_default();
+    objects.namespace = namespace.to_owned();
+    objects.jobs.push(from(json!({
+        "metadata": {"name": "component-trivy-operator", "namespace": namespace,
+            "creationTimestamp": "2026-10-26T08:58:00Z"},
+        "spec": {"template": {"spec": {"containers": [{"name": "job", "image": "example",
+            "args": [spec.to_string()]}]}}},
+    })));
+    objects.pods.push(from(json!({
+        "metadata": {"name": "component-trivy-operator-x2k9p", "namespace": namespace,
+            "creationTimestamp": "2026-10-26T08:58:01Z",
+            "labels": {"batch.kubernetes.io/job-name": "component-trivy-operator"}},
+        "spec": {"containers": [{"name": "job", "image": "example"}]},
+        "status": {"phase": "Running"},
+    })));
+    let object = |kind: &str, api: &str, name: &str| json!({"apiVersion": api, "kind": kind, "namespace": "trivy-system", "name": name});
+    let log = [
+        json!({"event": "started", "release": "trivy-operator", "step": "pull", "time": "2026-10-26T08:58:03Z"}),
+        json!({"event": "done", "release": "trivy-operator", "step": "pull", "time": "2026-10-26T08:58:09Z"}),
+        json!({"event": "started", "release": "trivy-operator", "step": "template", "time": "2026-10-26T08:58:09Z"}),
+        json!({"event": "objects", "release": "trivy-operator", "objects": [
+            object("ServiceAccount", "v1", "trivy-operator"),
+            object("ConfigMap", "v1", "trivy-operator"),
+            object("ConfigMap", "v1", "trivy-operator-trivy-config"),
+            object("Secret", "v1", "trivy-operator-trivy-config"),
+            object("Service", "v1", "trivy-operator"),
+            object("Deployment", "apps/v1", "trivy-operator"),
+        ]}),
+        json!({"event": "started", "release": "trivy-operator", "step": "upgrade", "time": "2026-10-26T08:58:11Z"}),
+        json!({"event": "message", "release": "trivy-operator", "step": "upgrade", "message": "Release \"trivy-operator\" does not exist. Installing it now."}),
+        json!({"event": "started", "release": "trivy-operator", "step": "wait", "time": "2026-10-26T08:58:20Z"}),
+        json!({"event": "waiting", "release": "trivy-operator",
+            "object": object("Deployment", "apps/v1", "trivy-operator"),
+            "message": "Deployment not Ready: 0 of 1 replicas are available"}),
+    ]
+    .map(|e| e.to_string())
+    .join("\n");
+    s.logs.insert(
+        format!("{namespace}/component-trivy-operator-x2k9p/job"),
+        log,
+    );
+}
+
 fn docs_build_pod(s: &mut State) {
     if std::env::var_os("ZEABUR_DEMO_BUILD_AGENT").is_some()
         || std::env::var_os("ZEABUR_DEMO_BUILD_OOM").is_some()
@@ -3814,6 +3871,7 @@ async fn main() -> std::io::Result<()> {
     object_storage_keys(&mut state);
     autoscalers(&mut state);
     docs_build_pod(&mut state);
+    component_job(&mut state);
     if std::env::var_os("ZEABUR_DEMO_DELETING").is_some() {
         deleting(&mut state);
     }
