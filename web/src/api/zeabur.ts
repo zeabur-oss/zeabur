@@ -3692,6 +3692,63 @@ export type ChannelsVerdict = {
 }
 
 /**
+ * A Job of helm-controller.
+ */
+export type ChartJob = {
+  /**
+   * When it failed: the `lastTransitionTime` of its `Failed` condition; absent while it has
+   * not failed.
+   * @nullable
+   */
+  failedAt?: string | null
+  /** Its name. */
+  name: string
+}
+
+/**
+ * A record of a Helm release.
+ */
+export type HelmRecord = {
+  /**
+   * When Helm last wrote the record: its `modifiedAt` label, else `createdAt`.
+   * @nullable
+   */
+  changedAt?: string | null
+  /**
+   * The revision (`version` label).
+   * @minimum 0
+   */
+  revision: number
+  /** Helm's status, such as `deployed` or `failed` (`status` label). */
+  status: string
+}
+
+/**
+ * What the cluster holds of a chart, apart from helm-controller's answer: the Job, the Helm
+ * release and its workloads, each read on its own.
+ */
+export type ChartState = {
+  /**
+   * The release was deployed after the Job failed: another tool or person deployed it, and
+   * helm-controller's next Job may change it.
+   */
+  deployedOutside: boolean
+  job?: ChartJob | null
+  /**
+   * How many of them are ready, by kstatus.
+   * @minimum 0
+   */
+  readyWorkloads: number
+  release?: HelmRecord | null
+  /**
+   * The Deployments, StatefulSets and DaemonSets of the release: those whose
+   * `meta.helm.sh/release-name` and `meta.helm.sh/release-namespace` name it.
+   * @minimum 0
+   */
+  workloads: number
+}
+
+/**
  * A public source a rule rests on.
  */
 export type Citation = {
@@ -5333,6 +5390,7 @@ export type ObjectWrite = {
  * One step: a release's objects.
  */
 export type ComponentStep = {
+  chart?: ChartState | null
   /** The component. */
   component: string
   /**

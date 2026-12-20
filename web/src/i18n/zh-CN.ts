@@ -1348,6 +1348,15 @@ export const zhCN: Messages = {
   "components.state.waiting": "进行中",
   "components.state.ready": "就绪",
   "components.state.failed": "失败",
+  "components.chart.job": "安装任务",
+  "components.chart.release": "Helm release",
+  "components.chart.revision": (revision) => `第 ${revision} 版`,
+  "components.chart.failedAt": (when) => `${when} 失败`,
+  "components.chart.changedAt": (when) => `${when} 更新`,
+  "components.chart.workloads": "工作负载",
+  "components.chart.ready": (ready, total) => `${ready}/${total} 个就绪`,
+  "components.chart.outside":
+    "安装任务失败后，有人在 Zeabur 之外重新部署了这个 release。helm-controller 下次运行安装任务时，可能会改动它。",
   "components.catalog": (version, when) =>
     when ? `Zeabur Catalog ${version}，${when}读取` : `Zeabur Catalog ${version}`,
   "components.catalogKept": (error) => `无法读取较新的版本：${error}`,

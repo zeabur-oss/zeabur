@@ -9579,6 +9579,62 @@ components:
         outcome:
           $ref: "#/components/schemas/ChannelsOutcome"
           description: The outcome; a refused channel comes first.
+    ChartJob:
+      type: object
+      description: A Job of helm-controller.
+      required:
+      - name
+      properties:
+        failedAt:
+          type:
+          - string
+          - "null"
+          format: date-time
+          description: |-
+            When it failed: the `lastTransitionTime` of its `Failed` condition; absent while it has
+            not failed.
+        name:
+          type: string
+          description: Its name.
+    ChartState:
+      type: object
+      description: |-
+        What the cluster holds of a chart, apart from helm-controller's answer: the Job, the Helm
+        release and its workloads, each read on its own.
+      required:
+      - workloads
+      - readyWorkloads
+      - deployedOutside
+      properties:
+        deployedOutside:
+          type: boolean
+          description: |-
+            The release was deployed after the Job failed: another tool or person deployed it, and
+            helm-controller's next Job may change it.
+        job:
+          oneOf:
+          - $ref: "#/components/schemas/ChartJob"
+            description: The Job the chart's `status.jobName` names.
+          - type: "null"
+        readyWorkloads:
+          type: integer
+          description: How many of them are ready, by kstatus.
+          minimum: 0
+        release:
+          oneOf:
+          - $ref: "#/components/schemas/HelmRecord"
+            description: |-
+              The latest record of the Helm release, from the labels of its release Secret
+              [helm-secrets]; absent when Helm has none.
+
+              [helm-secrets]: https://github.com/helm/helm/blob/c2ea120b154b7730cdd7c23a821f1842696ad76e/pkg/storage/driver/secrets.go#L240-L270
+          - type: "null"
+        workloads:
+          type: integer
+          description: |-
+            The Deployments, StatefulSets and DaemonSets of the release: those whose
+            `meta.helm.sh/release-name` and `meta.helm.sh/release-namespace` name it.
+          minimum: 0
     Citation:
       type: object
       description: A public source a rule rests on.
@@ -10520,6 +10576,11 @@ components:
       - state
       - writes
       properties:
+        chart:
+          oneOf:
+          - $ref: "#/components/schemas/ChartState"
+            description: What the cluster holds of the chart of a failed step.
+          - type: "null"
         component:
           type: string
           description: The component.
@@ -14311,6 +14372,27 @@ components:
         resource:
           type: string
           description: The resource (plural).
+    HelmRecord:
+      type: object
+      description: A record of a Helm release.
+      required:
+      - revision
+      - status
+      properties:
+        changedAt:
+          type:
+          - string
+          - "null"
+          format: date-time
+          description: "When Helm last wrote the record: its `modifiedAt` label, else `createdAt`."
+        revision:
+          type: integer
+          format: int32
+          description: The revision (`version` label).
+          minimum: 0
+        status:
+          type: string
+          description: Helm's status, such as `deployed` or `failed` (`status` label).
     HistorySource:
       type: object
       description: The store a history came from.

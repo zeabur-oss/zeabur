@@ -1470,6 +1470,15 @@ export const en = {
   "components.state.waiting": "In progress",
   "components.state.ready": "Ready",
   "components.state.failed": "Failed",
+  "components.chart.job": "Install job",
+  "components.chart.release": "Helm release",
+  "components.chart.revision": (revision: number) => `revision ${revision}`,
+  "components.chart.failedAt": (when: string) => `failed ${when}`,
+  "components.chart.changedAt": (when: string) => `updated ${when}`,
+  "components.chart.workloads": "Workloads",
+  "components.chart.ready": (ready: number, total: number) => `${ready}/${total} ready`,
+  "components.chart.outside":
+    "The release was deployed again after the install job failed, outside Zeabur. When helm-controller runs the install job again, it may change this release.",
   "components.catalog": (version: string, when: string) =>
     when ? `Zeabur Catalog ${version}, read ${when}` : `Zeabur Catalog ${version}`,
   "components.catalogKept": (error: string) => `could not read a newer one: ${error}`,

@@ -1354,6 +1354,15 @@ export const zhTW: Messages = {
   "components.state.waiting": "進行中",
   "components.state.ready": "就緒",
   "components.state.failed": "失敗",
+  "components.chart.job": "安裝工作",
+  "components.chart.release": "Helm release",
+  "components.chart.revision": (revision) => `第 ${revision} 版`,
+  "components.chart.failedAt": (when) => `${when} 失敗`,
+  "components.chart.changedAt": (when) => `${when} 更新`,
+  "components.chart.workloads": "工作負載",
+  "components.chart.ready": (ready, total) => `${ready}/${total} 個就緒`,
+  "components.chart.outside":
+    "安裝工作失敗後，有人在 Zeabur 之外重新部署了這個 release。helm-controller 下次執行安裝工作時，可能會改動它。",
   "components.catalog": (version, when) =>
     when ? `Zeabur Catalog ${version}，${when}讀取` : `Zeabur Catalog ${version}`,
   "components.catalogKept": (error) => `無法讀取較新的版本：${error}`,

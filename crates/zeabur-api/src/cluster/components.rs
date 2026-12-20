@@ -53,6 +53,11 @@
 //! warns that Pods in the namespace break it, such as another component's in a shared namespace,
 //! the namespace keeps its level and the plan shows the warnings.
 //!
+//! A step whose chart failed also shows what the cluster holds apart from helm-controller's
+//! answer ([`ChartState`]): the Job, the Helm release's latest record and the release's
+//! workloads. Someone can deploy the release again outside the Job; the step stays failed, as
+//! helm-controller says, and the plan says that the release was deployed after the Job failed.
+//!
 //! Every route is refused unless the person may do everything everywhere: writing a `HelmChart`
 //! makes helm-controller run Helm as a cluster administrator.
 //!
@@ -87,13 +92,22 @@ use zeabur_catalog_engine::progress::Progress;
 use zeabur_catalog_engine::steps::Step;
 use zeabur_core::message::Message;
 use zeabur_core::problem::{Denied, Kind, Problem};
+use zeabur_kube::helm_controller::helmchartconfigs::HelmChartConfig;
 use zeabur_kube::helm_controller::helmcharts::HelmChart;
 use zeabur_kube::k8s_openapi::Resource as _;
+use zeabur_kube::k8s_openapi::api::batch::v1::Job;
 use zeabur_kube::k8s_openapi::api::core::v1::Secret;
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
-use zeabur_kube::{Cluster, ClusterExt, DynamicObject, FIELD_MANAGER, ObjectTarget};
+use zeabur_kube::{
+    Cluster, ClusterError, ClusterExt, DynamicObject, FIELD_MANAGER, NamespaceObjects,
+    ObjectTarget, ResourceRef,
+};
 use zeabur_model::PodSecurityLevel;
+use zeabur_model::adapters::provenance::{
+    HELM_RELEASE_NAME_ANNOTATION, HELM_RELEASE_NAMESPACE_ANNOTATION,
+};
+use zeabur_model::readiness::{self, Status as ReadyStatus};
 use zeabur_modules::cloudnative_pg::crd::ClusterImageCatalog;
 use zeabur_modules::cloudnative_pg::{CLUSTER_IMAGE_CATALOGS, CLUSTERS, Rollout, rollouts};
 use zeabur_modules::try_parsed;
@@ -253,6 +267,58 @@ pub struct ComponentStep {
     pub message: Option<String>,
     /// What it writes or deletes.
     pub writes: Vec<ObjectWrite>,
+    /// What the cluster holds of the chart of a failed step.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub chart: Option<ChartState>,
+}
+
+/// What the cluster holds of a chart, apart from helm-controller's answer: the Job, the Helm
+/// release and its workloads, each read on its own.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ChartState {
+    /// The Job the chart's `status.jobName` names.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub job: Option<ChartJob>,
+    /// The latest record of the Helm release, from the labels of its release Secret
+    /// [helm-secrets]; absent when Helm has none.
+    ///
+    /// [helm-secrets]: https://github.com/helm/helm/blob/c2ea120b154b7730cdd7c23a821f1842696ad76e/pkg/storage/driver/secrets.go#L240-L270
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub release: Option<HelmRecord>,
+    /// The Deployments, StatefulSets and DaemonSets of the release: those whose
+    /// `meta.helm.sh/release-name` and `meta.helm.sh/release-namespace` name it.
+    pub workloads: usize,
+    /// How many of them are ready, by kstatus.
+    pub ready_workloads: usize,
+    /// The release was deployed after the Job failed: another tool or person deployed it, and
+    /// helm-controller's next Job may change it.
+    pub deployed_outside: bool,
+}
+
+/// A Job of helm-controller.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ChartJob {
+    /// Its name.
+    pub name: String,
+    /// When it failed: the `lastTransitionTime` of its `Failed` condition; absent while it has
+    /// not failed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub failed_at: Option<Timestamp>,
+}
+
+/// A record of a Helm release.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct HelmRecord {
+    /// The revision (`version` label).
+    pub revision: u32,
+    /// Helm's status, such as `deployed` or `failed` (`status` label).
+    pub status: String,
+    /// When Helm last wrote the record: its `modifiedAt` label, else `createdAt`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub changed_at: Option<Timestamp>,
 }
 
 /// One health check of the catalog, run once the component's steps are ready. The steps of the
@@ -668,7 +734,7 @@ pub(crate) async fn inline_unstarted(
             let what = format!("{} {name}", types.kind);
             if cluster
                 .find_object(
-                    &zeabur_kube::ResourceRef::new(
+                    &ResourceRef::new(
                         &resource.group,
                         &resource.version,
                         &resource.resource,
@@ -857,7 +923,7 @@ impl World {
         if action == Action::Install {
             warnings.extend(restarts(cluster, &plan).await?);
         }
-        let view = ComponentPlan {
+        let mut view = ComponentPlan {
             action: request.action,
             catalog_version: self.snapshot.index.catalog.version.clone(),
             components: plan.components.clone(),
@@ -873,6 +939,11 @@ impl World {
             leftovers: plan.leftovers.clone(),
             done: plan.done,
         };
+        for (step, shown) in plan.steps.iter().zip(&mut view.steps) {
+            if matches!(step.progress, Progress::Failed(_)) {
+                shown.chart = chart_of(cluster, step).await?;
+            }
+        }
         Ok(Planned { view, plan })
     }
 }
@@ -1068,6 +1139,125 @@ fn step_view(step: &StepPlan, conflicts: &Conflicts, taken: &[Place]) -> Compone
         state,
         message,
         writes,
+        chart: None,
+    }
+}
+
+/// The [`ChartState`] of the chart a step writes, or of the chart a `HelmChartConfig` of the step
+/// changes; `None` when the step has neither or the chart is gone. helm-controller runs the Job in
+/// the chart's namespace and finds the release by the chart's name, in `spec.targetNamespace` or
+/// else the chart's namespace [helm-controller-chart].
+///
+/// [helm-controller-chart]: https://github.com/k3s-io/helm-controller/blob/v0.16.27/pkg/controllers/chart/chart.go#L705-L712
+async fn chart_of(cluster: &dyn Cluster, step: &StepPlan) -> Result<Option<ChartState>, ApiError> {
+    let Some((namespace, name)) = step
+        .writes
+        .iter()
+        .filter(|w| [HelmChart::KIND, HelmChartConfig::KIND].contains(&kind(&w.object)))
+        .find_map(|w| Some((w.namespace.as_deref()?, w.object.metadata.name.as_deref()?)))
+    else {
+        return Ok(None);
+    };
+    let Some(chart) = cluster
+        .find::<HelmChart>(Some(namespace), name)
+        .await
+        .map_err(|e| read_failed(e, &format!("HelmChart {name}")))?
+    else {
+        return Ok(None);
+    };
+    let job = match chart.status.as_ref().and_then(|s| s.job_name.as_deref()) {
+        Some(job) => cluster
+            .find::<Job>(Some(namespace), job)
+            .await
+            .map_err(|e| read_failed(e, &format!("Job {job}")))?,
+        None => None,
+    };
+    let target = chart.spec.target_namespace.as_deref().unwrap_or(namespace);
+    let records = cluster
+        .list_labelled(&ResourceRef::of::<Secret>(), Some(target), "owner", "helm")
+        .await
+        .map_err(|e| read_failed(e, "Helm release records"))?;
+    let workloads = cluster
+        .namespace_workloads(target)
+        .await
+        .map_err(|e| read_failed(e, &format!("workloads of {target}")))?;
+    Ok(Some(chart_state(
+        name,
+        target,
+        job.as_ref(),
+        &records,
+        &workloads,
+    )))
+}
+
+fn read_failed(error: ClusterError, what: &str) -> ApiError {
+    ApiError::from(error.into_problem(what))
+}
+
+/// The [`ChartState`] of release `name` in `namespace`, from the chart's Job, the metadata of the
+/// Helm release Secrets in `namespace` and its workloads.
+fn chart_state(
+    name: &str,
+    namespace: &str,
+    job: Option<&Job>,
+    records: &[ObjectMeta],
+    workloads: &NamespaceObjects,
+) -> ChartState {
+    let job = job.map(|job| ChartJob {
+        name: job.metadata.name.clone().unwrap_or_default(),
+        failed_at: job
+            .status
+            .as_ref()
+            .and_then(|s| s.conditions.as_ref())
+            .and_then(|c| c.iter().find(|c| c.type_ == "Failed" && c.status == "True"))
+            .and_then(|c| c.last_transition_time.as_ref())
+            .map(|t| t.0),
+    });
+    let release = records
+        .iter()
+        .filter_map(|m| m.labels.as_ref())
+        .filter(|l| l.get("name").is_some_and(|n| n == name))
+        .filter_map(|l| {
+            let at = |key: &str| {
+                let seconds = l.get(key)?.parse().ok()?;
+                Timestamp::from_second(seconds).ok()
+            };
+            Some(HelmRecord {
+                revision: l.get("version")?.parse().ok()?,
+                status: l.get("status")?.clone(),
+                changed_at: at("modifiedAt").or_else(|| at("createdAt")),
+            })
+        })
+        .max_by_key(|r| r.revision);
+    let ours = |m: &ObjectMeta| {
+        let annotation = |key| m.annotations.as_ref().and_then(|a| a.get(key));
+        annotation(HELM_RELEASE_NAME_ANNOTATION).is_some_and(|n| n == name)
+            && annotation(HELM_RELEASE_NAMESPACE_ANNOTATION).is_some_and(|n| n == namespace)
+    };
+    let ready: Vec<bool> = (workloads.deployments.iter())
+        .filter(|w| ours(&w.metadata))
+        .map(|w| readiness::deployment(w).status == ReadyStatus::Current)
+        .chain(
+            (workloads.stateful_sets.iter())
+                .filter(|w| ours(&w.metadata))
+                .map(|w| readiness::stateful_set(w).status == ReadyStatus::Current),
+        )
+        .chain(
+            (workloads.daemon_sets.iter())
+                .filter(|w| ours(&w.metadata))
+                .map(|w| readiness::daemon_set(w).status == ReadyStatus::Current),
+        )
+        .collect();
+    let failed_at = job.as_ref().and_then(|j| j.failed_at);
+    let deployed_outside = release.as_ref().is_some_and(|r| {
+        r.status == "deployed" && failed_at.is_some_and(|f| r.changed_at.is_some_and(|c| c > f))
+    });
+    ChartState {
+        job,
+        release,
+        workloads: ready.len(),
+        ready_workloads: ready.iter().filter(|r| **r).count(),
+        deployed_outside,
     }
 }
 
