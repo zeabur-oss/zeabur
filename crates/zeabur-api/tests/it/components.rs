@@ -2807,6 +2807,30 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_removal_takes_over_with_force_conflicts() {
+        let cluster = cluster();
+        let app = job_app(&cluster);
+        let (status, applied) = send(
+            &app,
+            "POST",
+            "/api/v1/cluster/components/cert-manager/apply",
+            Some(
+                &json!({"action": "remove", "catalogVersion": catalog_version(),
+                "forceConflicts": true}),
+            ),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{applied}");
+        let job = component_job(&cluster).unwrap();
+        let argument = job["spec"]["template"]["spec"]["containers"][0]["args"][0]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let spec: Value = serde_json::from_str(&argument).unwrap();
+        assert_eq!(spec["forceConflicts"], true, "{spec}");
+    }
+
+    #[tokio::test]
     async fn a_take_over_runs_the_job_again_with_force_conflicts() {
         let spec_of = |job: &Value| -> Value {
             let argument = job["spec"]["template"]["spec"]["containers"][0]["args"][0]

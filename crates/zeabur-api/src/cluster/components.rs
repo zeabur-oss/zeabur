@@ -161,7 +161,7 @@ pub struct ComponentRequest {
     /// `conflicts` are all listed is forced. Send the same to `plan` and to every `apply`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub take_over: Vec<TakeOver>,
-    /// For an install through the component's Job: run it with `--force-conflicts`, so it takes
+    /// For a component Job: run it with `--force-conflicts`, so it takes
     /// over the fields its last run found other field managers own.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub force_conflicts: bool,
@@ -759,7 +759,7 @@ async fn start_removal(
         image,
     };
     let job = world.removal_job(cluster, id, request, &target).await?;
-    let started = engine::job::start(&PersonCluster(cluster), &job, false)
+    let started = engine::job::start(&PersonCluster(cluster), &job, request.force_conflicts)
         .await
         .map_err(|e| read_problem(e, &format!("the Job of {id}")))?;
     let written = match started {

@@ -5794,7 +5794,7 @@ export type ComponentRequest = {
    */
   catalogVersion?: string | null
   /**
-   * For an install through the component's Job: run it with `--force-conflicts`, so it takes
+   * For a component Job: run it with `--force-conflicts`, so it takes
    * over the fields its last run found other field managers own.
    */
   forceConflicts?: boolean
