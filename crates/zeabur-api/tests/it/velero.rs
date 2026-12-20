@@ -10,7 +10,7 @@ pub(crate) fn run_velero(state: &mut zeabur_kube::memory::State, namespace: &str
             "env": [{"name": "VELERO_NAMESPACE",
                      "valueFrom": {"fieldRef": {"fieldPath": "metadata.namespace"}}}]
         }]}}},
-        "status": {"conditions": [{"type": "Available", "status": "True"}]}
+        "status": {"availableReplicas": 1, "conditions": [{"type": "Available", "status": "True"}]}
     }))
     .expect("a Deployment");
     state

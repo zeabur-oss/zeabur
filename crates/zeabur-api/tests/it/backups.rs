@@ -1365,16 +1365,18 @@ mod tests {
         let (status, found) = send(&app, "GET", "/api/v1/cluster/backups", None).await;
         assert_eq!(status, StatusCode::OK, "{found}");
         assert_eq!(found["serverAvailable"], true);
-        cluster.update(|s| {
-            let server = &mut s.objects.get_mut("velero").unwrap().deployments[0];
-            server.status = serde_json::from_value(
-                json!({"conditions": [{"type": "Available", "status": "False"}]}),
-            )
-            .unwrap();
-        });
-        let (status, found) = send(&app, "GET", "/api/v1/cluster/backups", None).await;
-        assert_eq!(status, StatusCode::OK, "{found}");
-        assert_eq!(found["serverAvailable"], false);
+        for down in [
+            json!({"availableReplicas": 1, "conditions": [{"type": "Available", "status": "False"}]}),
+            json!({"conditions": [{"type": "Available", "status": "True"}]}),
+        ] {
+            cluster.update(|s| {
+                let server = &mut s.objects.get_mut("velero").unwrap().deployments[0];
+                server.status = serde_json::from_value(down.clone()).unwrap();
+            });
+            let (status, found) = send(&app, "GET", "/api/v1/cluster/backups", None).await;
+            assert_eq!(status, StatusCode::OK, "{found}");
+            assert_eq!(found["serverAvailable"], false, "{down}");
+        }
     }
 
     #[tokio::test]

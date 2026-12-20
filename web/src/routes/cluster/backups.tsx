@@ -359,16 +359,21 @@ function CaFrom({ name }: { name?: string | null }) {
   )
 }
 
+function LocationProblem({ location }: { location: Schemas.VeleroLocation }) {
+  const t = useT()
+  if (location.phase !== "Unavailable" || !location.problem) return null
+  return (
+    <p className="type-meta text-muted-foreground">
+      {t(`clusterBackups.locationProblem.${location.problem}`)}
+    </p>
+  )
+}
+
 /** Why Velero cannot reach the location, and a store inside the cluster. */
 function LocationNotes({ location }: { location: Schemas.VeleroLocation }) {
-  const t = useT()
   return (
     <>
-      {location.phase === "Unavailable" && location.problem ? (
-        <p className="type-meta text-muted-foreground">
-          {t(`clusterBackups.locationProblem.${location.problem}`)}
-        </p>
-      ) : null}
+      <LocationProblem location={location} />
       {location.endpoint && insideCluster(location.endpoint) ? <InsideWarning /> : null}
     </>
   )
@@ -390,20 +395,13 @@ function ScheduleDestination({ data, schedule }: { data: Data; schedule: Schemas
         {schedule.location}
       </span>
       {location ? (
-        <LocationState location={location} />
+        <>
+          <LocationState location={location} />
+          <LocationProblem location={location} />
+        </>
       ) : (
         <span className="type-meta text-fail-strong">{t("clusterBackups.locationGone")}</span>
       )}
-      {location?.phase === "Unavailable" && location.problem ? (
-        <span className="type-meta text-muted-foreground">
-          {t(`clusterBackups.locationProblem.${location.problem}`)}
-        </span>
-      ) : null}
-      {location?.lastValidatedAt ? (
-        <span className="type-meta text-muted-foreground">
-          {t("clusterBackups.checked")} <Ago iso={location.lastValidatedAt} />
-        </span>
-      ) : null}
     </>
   )
 }
@@ -564,27 +562,12 @@ function ScheduleSection({ data, gate, onPlan }: { data: Data; gate: Gate; onPla
       title={t("clusterBackups.schedule")}
       action={
         schedule && !editing ? (
-          <div className="flex items-center gap-2">
-            <GateTip gate={gate}>
-              <Button
-                size="xs"
-                variant="ghost"
-                onClick={() =>
-                  onPlan(
-                    { op: "pause", paused: !schedule.paused },
-                    t(schedule.paused ? "clusterBackups.plan.resume" : "clusterBackups.plan.pause"),
-                  )
-                }
-              >
-                {t(schedule.paused ? "clusterBackups.resume" : "clusterBackups.pause")}
-              </Button>
-            </GateTip>
-            <GateTip gate={gate}>
-              <Button size="xs" variant="outline" onClick={() => setEditing(true)}>
-                {t("clusterBackups.edit")}
-              </Button>
-            </GateTip>
-          </div>
+          <ScheduleActions
+            schedule={schedule}
+            gate={gate}
+            onPlan={onPlan}
+            onEdit={() => setEditing(true)}
+          />
         ) : null
       }
     >
@@ -614,6 +597,43 @@ function ScheduleSection({ data, gate, onPlan }: { data: Data; gate: Gate; onPla
       ) : null}
       {others.length > 0 ? <OtherSchedules data={data} schedules={others} /> : null}
     </Section>
+  )
+}
+
+function ScheduleActions({
+  schedule,
+  gate,
+  onPlan,
+  onEdit,
+}: {
+  schedule: Schemas.VeleroSchedule
+  gate: Gate
+  onPlan: OnPlan
+  onEdit: () => void
+}) {
+  const t = useT()
+  return (
+    <div className="flex items-center gap-2">
+      <GateTip gate={gate}>
+        <Button
+          size="xs"
+          variant="ghost"
+          onClick={() =>
+            onPlan(
+              { op: "pause", paused: !schedule.paused },
+              t(schedule.paused ? "clusterBackups.plan.resume" : "clusterBackups.plan.pause"),
+            )
+          }
+        >
+          {t(schedule.paused ? "clusterBackups.resume" : "clusterBackups.pause")}
+        </Button>
+      </GateTip>
+      <GateTip gate={gate}>
+        <Button size="xs" variant="outline" onClick={onEdit}>
+          {t("clusterBackups.edit")}
+        </Button>
+      </GateTip>
+    </div>
   )
 }
 

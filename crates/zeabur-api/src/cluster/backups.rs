@@ -913,7 +913,7 @@ async fn read_velero(
 }
 
 /// Whether a Deployment of Velero's server in `namespace` ([`velero::server::LABELS`]) has the
-/// condition `Available`.
+/// condition `Available` and a replica available: a Deployment scaled to zero is `Available` too.
 async fn server_available(cluster: &dyn Cluster, namespace: &str) -> Result<bool, ApiError> {
     let deployments: Vec<Deployment> = cluster.list(Some(namespace)).await.map_err(|error| {
         read_problem(
@@ -927,9 +927,14 @@ async fn server_available(cluster: &dyn Cluster, namespace: &str) -> Result<bool
         let server = velero::server::LABELS.iter().any(|(key, value)| {
             labels.and_then(|l| l.get(*key)).map(String::as_str) == Some(*value)
         });
-        let conditions = d.status.as_ref().and_then(|s| s.conditions.as_deref());
+        let Some(status) = &d.status else {
+            return false;
+        };
         server
-            && conditions
+            && status.available_replicas.is_some_and(|n| n > 0)
+            && status
+                .conditions
+                .as_deref()
                 .unwrap_or_default()
                 .iter()
                 .any(|c| c.type_ == "Available" && c.status == "True")
