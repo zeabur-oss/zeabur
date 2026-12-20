@@ -9778,6 +9778,8 @@ export type NodeThresholds = {
 export type NodeTotals = {
   /** Allocatable. */
   allocatable: ResourceList
+  /** The machines' capacity, which memory use is measured against. */
+  capacity: ResourceList
   disk?: DiskUsage | null
   limits?: ResourceList | null
   requests?: ResourceList | null

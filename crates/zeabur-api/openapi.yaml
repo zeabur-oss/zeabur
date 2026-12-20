@@ -16806,10 +16806,14 @@ components:
       description: The cluster's totals over every node.
       required:
       - allocatable
+      - capacity
       properties:
         allocatable:
           $ref: "#/components/schemas/ResourceList"
           description: Allocatable.
+        capacity:
+          $ref: "#/components/schemas/ResourceList"
+          description: The machines' capacity, which memory use is measured against.
         disk:
           oneOf:
           - $ref: "#/components/schemas/DiskUsage"

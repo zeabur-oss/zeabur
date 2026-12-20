@@ -18,12 +18,29 @@ export function fillHealth(ratio: number | undefined, { warn, fail }: Schemas.Th
 export const diskShare = (disk: DiskUsage | null | undefined) =>
   disk ? share(disk.capacityBytes - disk.availableBytes, disk.capacityBytes) : undefined
 
+/** A node's memory use over its capacity. The node's figure counts the system's processes,
+ * which allocatable leaves out, so over allocatable it can pass 100% on a healthy node. */
 export function memoryUsed(node: NodeView): number | undefined {
-  return share(memoryOf(node.usage), memoryOf(node.allocatable) ?? 0)
+  return share(memoryOf(node.usage), memoryOf(node.capacity) ?? 0)
+}
+
+/** What pods reserve of a node's memory, over allocatable, as the scheduler counts it.
+ * `headroom` is negative when the requests pass allocatable. */
+export function memoryReserved(node: NodeView) {
+  const requests = memoryOf(node.requests)
+  const allocatable = memoryOf(node.allocatable) ?? 0
+  if (requests === undefined) return undefined
+  return {
+    requests,
+    allocatable,
+    share: share(requests, allocatable),
+    headroom: allocatable - requests,
+  }
 }
 
 /** The parts of a node's memory, in this order: the system, Zeabur's components, the services
- * and what is free. They add up to its capacity. */
+ * and what is not in use. They add up to its capacity; the last is what is left, not the
+ * memory the host reports available. */
 export const MEMORY_PARTS = ["system", "components", "services", "free"] as const
 
 /** A node's memory in `MEMORY_PARTS` order, in bytes; `undefined` when the server could not
