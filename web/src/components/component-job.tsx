@@ -149,8 +149,28 @@ function Objects({ objects }: { objects: Schemas.JobObject[] }) {
   )
 }
 
-function ObjectList({ objects, className }: { objects: Schemas.JobObject[]; className?: string }) {
+function ObjectName({
+  object,
+}: {
+  object: Pick<Schemas.JobObject, "kind" | "name" | "namespace">
+}) {
   const t = useT()
+  return (
+    <span>
+      <span>{kindName(t, object.kind)}</span>{" "}
+      <span className="font-mono break-all" translate="no">
+        {object.name}
+      </span>
+      {object.namespace ? (
+        <span className="ml-2 type-meta text-muted-foreground" translate="no">
+          {object.namespace}
+        </span>
+      ) : null}
+    </span>
+  )
+}
+
+function ObjectList({ objects, className }: { objects: Schemas.JobObject[]; className?: string }) {
   if (objects.length === 0) return null
   return (
     <ul className={className ? `flex flex-col gap-1 ${className}` : "flex flex-col gap-1"}>
@@ -159,17 +179,7 @@ function ObjectList({ objects, className }: { objects: Schemas.JobObject[]; clas
           key={`${object.apiVersion}/${object.kind}/${object.namespace ?? ""}/${object.name}`}
           className="flex flex-col text-sm"
         >
-          <span>
-            <span>{kindName(t, object.kind)}</span>{" "}
-            <span className="font-mono break-all" translate="no">
-              {object.name}
-            </span>
-            {object.namespace ? (
-              <span className="ml-2 type-meta text-muted-foreground" translate="no">
-                {object.namespace}
-              </span>
-            ) : null}
-          </span>
+          <ObjectName object={object} />
           {object.waiting ? (
             <span className="type-meta text-pretty text-muted-foreground" lang="en" translate="no">
               {object.waiting}
@@ -198,17 +208,7 @@ function Conflicts({ conflicts }: { conflicts: Schemas.JobConflict[] }) {
         {[...objects].map(([key, { object, fields }]) => {
           return (
             <li key={key} className="flex flex-col gap-1 text-sm">
-              <span>
-                <span>{kindName(t, object.kind)}</span>{" "}
-                <span className="font-mono break-all" translate="no">
-                  {object.name}
-                </span>
-                {object.namespace ? (
-                  <span className="ml-2 type-meta text-muted-foreground" translate="no">
-                    {object.namespace}
-                  </span>
-                ) : null}
-              </span>
+              <ObjectName object={object} />
               <ul className="flex flex-col gap-0.5">
                 {fields.map((c) => (
                   <li key={`${c.field}/${c.manager}`} className="type-meta">

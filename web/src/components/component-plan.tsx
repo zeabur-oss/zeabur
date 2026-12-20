@@ -149,6 +149,18 @@ function closeEnded(job: Schemas.ComponentJob | undefined) {
   if (job && job.state !== "running") closeJob(jobKey(job))
 }
 
+/** Runs a Job that stopped on conflicts again with `--force-conflicts`. Values left out keep
+ * what the last run wrote, so a take-over installs the same values. */
+function takeOverOf(job: Schemas.ComponentJob, name: string, catalogVersion: string | undefined) {
+  if (job.state !== "failed" || job.outcome?.type !== "conflicts" || !catalogVersion) return
+  const id = job.component
+  return () =>
+    startInstall(
+      { id, name, action: "install", values: {}, takeOver: [], forceConflicts: true },
+      catalogVersion,
+    )
+}
+
 /** The component's Job: its progress while it runs, and how it ended. */
 function JobDialog({
   job,
@@ -165,15 +177,7 @@ function JobDialog({
   const running = job.state === "running"
   const id = job.component
   const install = installOf(installs.useValue(), id)
-  // Values left out keep what the last run wrote, so a take-over installs the same values.
-  const takeOver =
-    job.state === "failed" && job.outcome?.type === "conflicts" && catalogVersion
-      ? () =>
-          startInstall(
-            { id, name, action: "install", values: {}, takeOver: [], forceConflicts: true },
-            catalogVersion,
-          )
-      : undefined
+  const takeOver = takeOverOf(job, name, catalogVersion)
   return (
     <Frame
       title={t("installer.installTitle", name)}
