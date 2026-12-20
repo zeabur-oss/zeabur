@@ -24,11 +24,12 @@ render_all() { # $@ = extra helm arguments
   helm template zeabur "$chart" --namespace zeabur "$@"
 }
 
-# Zeabur's own objects, without Zeabur Identity's, helm-controller's (checked below) or the
-# install-time Jobs and their rights.
+# Zeabur's own objects, without Zeabur Identity's, helm-controller's and the component Job's
+# (checked below) or the install-time Jobs and their rights.
 render() { # $@ = extra helm arguments
   render_all "$@" | yq 'select((.metadata.labels."helm.sh/chart" // "zeabur-") | test("^zeabur-"))
     | select(.metadata.labels."app.kubernetes.io/name" != "helm-controller")
+    | select(.metadata.labels."app.kubernetes.io/component" != "component-job")
     | select(.metadata.annotations."helm.sh/hook" == null)
     | select(.metadata.annotations."argocd.argoproj.io/hook" == null)'
 }
@@ -162,6 +163,22 @@ for values in "$chart"/ci/*-values.yaml; do
   expect "$name" "$out" "$container | .env[] | select(.name == \"ZEABUR_UPDATE_CHECK\") | .value | test(\"^(true|false)$\")" true
   expect "$name" "$out" "$container | .env[] | select(.name == \"ZEABUR_TEMPLATE_FETCH\") | .value | test(\"^(true|false)$\")" true
 done
+
+# The component Jobs' account is a cluster administrator in a namespace where no one else has
+# rights: no Role or RoleBinding there, the one ClusterRoleBinding binds only that account, and
+# nothing else of the chart's names it.
+out=$(render_all -f "$chart/ci/minimal-values.yaml")
+expect component-job "$out" \
+  '[select(.metadata.labels."app.kubernetes.io/component" == "component-job") | .kind + "/" + .metadata.name] | join(",")' \
+  Namespace/zeabur-components,ServiceAccount/zeabur-component-job,ClusterRoleBinding/zeabur-component-job
+expect component-job "$out" \
+  'select(.kind == "ClusterRoleBinding" and .metadata.name == "zeabur-component-job") | .roleRef.name + ">" + ([.subjects[] | .kind + "/" + .namespace + "/" + .name] | join(","))' \
+  "cluster-admin>ServiceAccount/zeabur-components/zeabur-component-job"
+expect component-job "$out" '[select(.metadata.namespace == "zeabur-components") | .kind] | join(",")' ServiceAccount
+expect component-job "$out" \
+  '[select(.kind == "RoleBinding" or .kind == "ClusterRoleBinding") | .subjects[]? | select(.namespace == "zeabur-components")] | length' 1
+expect component-job "$out" \
+  'select(.kind == "Namespace" and .metadata.name == "zeabur-components") | .metadata.labels["pod-security.kubernetes.io/enforce"]' restricted
 
 # The update check is on unless turned off, and Zeabur knows its own Deployment's name.
 update_env='select(.kind == "Deployment" and .metadata.name == "zeabur") | .spec.template.spec.containers[0].env[] | select(.name == "ZEABUR_UPDATE_CHECK") | .value'

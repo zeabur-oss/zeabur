@@ -75,6 +75,16 @@ pub const NODE_SHELL_NAMESPACE: &str = "zeabur-node-shell";
 /// who could run a pod there could run it as a token.
 pub const API_TOKENS_NAMESPACE: &str = "zeabur-api-tokens";
 
+/// The namespace of component Jobs, which run Helm and kubectl for one Zeabur Catalog component
+/// each as [`COMPONENT_JOB_ACCOUNT`], a cluster administrator.
+///
+/// It is never a project: a member who could run a pod there could run it as that account.
+pub const COMPONENT_JOB_NAMESPACE: &str = "zeabur-components";
+
+/// The ServiceAccount every component Job runs as, in [`COMPONENT_JOB_NAMESPACE`]. The chart binds
+/// it to `cluster-admin`.
+pub const COMPONENT_JOB_ACCOUNT: &str = "zeabur-component-job";
+
 /// What a namespace kept for cluster administrators holds, such as `"node shells"`; `None` for any
 /// other namespace. Such a namespace is never a project.
 #[must_use]
@@ -82,6 +92,7 @@ pub fn admin_only_namespace(namespace: &str) -> Option<&'static str> {
     match namespace {
         NODE_SHELL_NAMESPACE => Some("node shells"),
         API_TOKENS_NAMESPACE => Some("API tokens"),
+        COMPONENT_JOB_NAMESPACE => Some("component installs"),
         _ => None,
     }
 }

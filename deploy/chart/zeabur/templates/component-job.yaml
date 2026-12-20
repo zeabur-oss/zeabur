@@ -1,0 +1,40 @@
+# Where the catalog's component Jobs run: each runs Helm and kubectl for one component as
+# zeabur-component-job, a cluster administrator, as helm-controller's Jobs do. Only cluster
+# administrators have rights here: Zeabur's own ServiceAccount has none, so it cannot run a pod as
+# this account, and a member cannot read a Job's log. A person writes the Job from Cluster →
+# Components only when kube-apiserver allows them everything.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: zeabur-components
+  labels:
+    {{- include "zeabur.labels" . | nindent 4 }}
+    app.kubernetes.io/component: component-job
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/enforce-version: latest
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: zeabur-component-job
+  namespace: zeabur-components
+  labels:
+    {{- include "zeabur.labels" . | nindent 4 }}
+    app.kubernetes.io/component: component-job
+automountServiceAccountToken: false
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: zeabur-component-job
+  labels:
+    {{- include "zeabur.labels" . | nindent 4 }}
+    app.kubernetes.io/component: component-job
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: cluster-admin
+subjects:
+  - kind: ServiceAccount
+    name: zeabur-component-job
+    namespace: zeabur-components

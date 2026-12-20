@@ -528,6 +528,7 @@ pub(crate) mod tests {
         assert!(check(&[grant("Shop", ProjectRole::Viewer)]).is_err());
         assert!(check(&[grant("zeabur-node-shell", ProjectRole::Viewer)]).is_err());
         assert!(check(&[grant(API_TOKENS_NAMESPACE, ProjectRole::Viewer)]).is_err());
+        assert!(check(&[grant("zeabur-components", ProjectRole::Viewer)]).is_err());
         assert!(
             check(&[
                 grant("shop", ProjectRole::Viewer),
