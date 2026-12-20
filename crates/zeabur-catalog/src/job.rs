@@ -163,6 +163,9 @@ pub struct ComponentJob {
     /// When it succeeded or failed.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub finished_at: Option<Timestamp>,
+    /// The Job of an earlier component it waits for before its first release.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub blocked_by: Option<String>,
     /// Its releases, in order.
     pub releases: Vec<JobRelease>,
 }
@@ -204,12 +207,21 @@ pub fn progress(job: &Job, pod: Option<&Pod>, log: Option<&str>) -> Result<Compo
     })?;
     let (state, finished_at) = state_of(job);
     let mut releases: Vec<JobRelease> = spec.releases.iter().map(release_of).collect();
+    let mut blocked_by = None;
     for event in log
         .unwrap_or_default()
         .lines()
         .filter_map(|l| serde_json::from_str(l).ok())
     {
-        apply(&mut releases, event);
+        match event {
+            Event::Blocked { job, .. } => blocked_by = Some(job),
+            event => {
+                if matches!(event, Event::Started { .. }) {
+                    blocked_by = None;
+                }
+                apply(&mut releases, event);
+            }
+        }
     }
     if state == JobState::Succeeded {
         for step in releases.iter_mut().flat_map(|r| &mut r.steps) {
@@ -224,12 +236,13 @@ pub fn progress(job: &Job, pod: Option<&Pod>, log: Option<&str>) -> Result<Compo
         state,
         created_at: job.metadata.creation_timestamp.as_ref().map(|t| t.0),
         finished_at,
+        blocked_by,
         releases,
     })
 }
 
 /// The Job's state and when it reached it, from its `Complete` and `Failed` conditions.
-fn state_of(job: &Job) -> (JobState, Option<Timestamp>) {
+pub fn state_of(job: &Job) -> (JobState, Option<Timestamp>) {
     let conditions = job
         .status
         .as_ref()
@@ -387,6 +400,7 @@ fn apply(releases: &mut [JobRelease], event: Event) {
                 }
             }
         }
+        Event::Blocked { .. } => {}
     }
 }
 
@@ -541,5 +555,17 @@ mod tests {
             upgrade.output.last().map(String::as_str),
             Some(format!("line {}", MAX_LINES + 4).as_str())
         );
+    }
+
+    #[test]
+    fn a_job_says_which_earlier_job_it_waits_for_until_its_first_step() {
+        let blocked =
+            json!({"event": "blocked", "job": "component-keda", "message": "the Job runs"});
+        let started = json!({"event": "started", "release": "cert-manager", "step": "pull", "time": "2026-12-21T01:00:00Z"});
+        let waiting = progress(&job(&[]), None, Some(&blocked.to_string())).unwrap();
+        assert_eq!(waiting.blocked_by.as_deref(), Some("component-keda"));
+        let log = format!("{blocked}\n{started}");
+        let running = progress(&job(&[]), None, Some(&log)).unwrap();
+        assert_eq!(running.blocked_by, None);
     }
 }

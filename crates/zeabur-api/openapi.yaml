@@ -10382,6 +10382,11 @@ components:
       - state
       - releases
       properties:
+        blockedBy:
+          type:
+          - string
+          - "null"
+          description: The Job of an earlier component it waits for before its first release.
         catalogVersion:
           type: string
           description: The catalog release the Job installs from.
@@ -10485,6 +10490,13 @@ components:
         done:
           type: boolean
           description: Every step and check is ready.
+        job:
+          oneOf:
+          - $ref: "#/components/schemas/JobState"
+            description: |-
+              Where the component's last Job ended, when one is kept: an install deletes it and writes
+              a new one. While it runs, the plan is refused.
+          - type: "null"
         leftovers:
           type: array
           items:

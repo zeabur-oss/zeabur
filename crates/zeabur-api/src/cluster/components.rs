@@ -77,6 +77,7 @@ use zeabur_catalog::api::{ComponentFile, Snapshot};
 use zeabur_catalog::cluster::{PersonCluster, resource_ref, target, to_zeabur};
 use zeabur_catalog::format::common::Generate;
 use zeabur_catalog::format::component::Release;
+use zeabur_catalog::job::{self as job_progress, JobState};
 use zeabur_catalog::{InstallSource, Installation, migrate, zeabur};
 use zeabur_catalog_engine as engine;
 use zeabur_catalog_engine::apply::{ApplyError, apply_next};
@@ -84,6 +85,7 @@ use zeabur_catalog_engine::cluster::ClusterError as EngineClusterError;
 use zeabur_catalog_engine::facts::Facts;
 use zeabur_catalog_engine::inputs::{InputState, ReleaseSettings, SecretValue, Values, secret_key};
 use zeabur_catalog_engine::install::{Refusal, Warning};
+use zeabur_catalog_engine::job::{ComponentJob, JobTarget, Started};
 use zeabur_catalog_engine::plan::{
     Action, Check, Op, Place, Plan, PlanError, Request, StepPlan, Write, holds,
 };
@@ -107,6 +109,7 @@ use zeabur_model::PodSecurityLevel;
 use zeabur_model::adapters::provenance::{
     HELM_RELEASE_NAME_ANNOTATION, HELM_RELEASE_NAMESPACE_ANNOTATION,
 };
+use zeabur_model::kernel::names::{COMPONENT_JOB_ACCOUNT, COMPONENT_JOB_NAMESPACE};
 use zeabur_model::readiness::{self, Status as ReadyStatus};
 use zeabur_modules::cloudnative_pg::crd::ClusterImageCatalog;
 use zeabur_modules::cloudnative_pg::{CLUSTER_IMAGE_CATALOGS, CLUSTERS, Rollout, rollouts};
@@ -513,6 +516,10 @@ pub struct ComponentPlan {
     pub leftovers: Vec<String>,
     /// Every step and check is ready.
     pub done: bool,
+    /// Where the component's last Job ended, when one is kept: an install deletes it and writes
+    /// a new one. While it runs, the plan is refused.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub job: Option<JobState>,
 }
 /// What a person sets for one component: the person's layer of each release, and the value of
 /// each Secret key.
@@ -593,13 +600,15 @@ pub(crate) async fn plan(
 ) -> Result<Json<ComponentPlan>, ApiError> {
     require_admin(cluster.as_ref(), WHAT, WHY).await?;
     let world = World::read(&state, cluster.as_ref()).await?;
-    let Planned { view, plan } = world.plan(cluster.as_ref(), &id, &request).await?;
+    let job = ended_job(cluster.as_ref(), &id).await?;
+    let Planned { mut view, plan } = world.plan(cluster.as_ref(), &id, &request).await?;
     if request.action == ComponentAction::Remove && !plan.ours {
         return Err(ApiError::from(Problem::new(
             Kind::Conflict,
             format!("Zeabur did not install {id}, so it does not remove it."),
         )));
     }
+    view.job = job;
     Ok(Json(view))
 }
 
@@ -629,6 +638,12 @@ pub(crate) async fn apply(
             Kind::Changed,
             format!("Zeabur now reads Zeabur Catalog {version}. Review the plan again."),
         )));
+    }
+    // A catalog built without the Job image (a development build) still installs step by step.
+    if request.action == ComponentAction::Install
+        && let Some(image) = world.snapshot.index.catalog.job_image.as_deref()
+    {
+        return start_jobs(&state, &world, cluster.as_ref(), &id, &request, image).await;
     }
     let Planned { view, plan } = world.plan(cluster.as_ref(), &id, &request).await?;
     if let Some(missing) = &plan.missing {
@@ -668,6 +683,73 @@ pub(crate) async fn apply(
         .collect();
     let plan = world.plan(cluster.as_ref(), &id, &request).await?.view;
     Ok(Json(ComponentApplied { plan, written }))
+}
+
+/// Writes the Job of each component the install needs, with the objects each reads, and answers
+/// with the plan after them. A Job that still runs is left as it is. Each Job waits for the Jobs
+/// of the components before it, so they all start at once.
+async fn start_jobs(
+    state: &AppState,
+    world: &World,
+    cluster: &dyn Cluster,
+    id: &str,
+    request: &ComponentRequest,
+    image: &str,
+) -> Result<Json<ComponentApplied>, ApiError> {
+    ended_job(cluster, id).await?;
+    let target = JobTarget {
+        namespace: COMPONENT_JOB_NAMESPACE,
+        service_account: COMPONENT_JOB_ACCOUNT,
+        image,
+    };
+    let jobs = world.jobs(cluster, id, request, &target).await?;
+    let person = PersonCluster(cluster);
+    let mut written = Vec::new();
+    for job in &jobs {
+        let started = engine::job::start(&person, job, false)
+            .await
+            .map_err(|e| read_problem(e, &format!("the Job of {}", job.component)))?;
+        if let Started::Written(w) = started {
+            written.push(ObjectWritten {
+                kind: Job::KIND.to_owned(),
+                name: job.job.metadata.name.clone().unwrap_or_default(),
+                namespace: Some(COMPONENT_JOB_NAMESPACE.to_owned()),
+                uid: w.uid,
+                resource_version: w.resource_version,
+                generation: w.generation,
+            });
+        }
+    }
+    if !written.is_empty()
+        && let Some((listed, _)) = world.snapshot.components.get_key_value(id)
+    {
+        let installed = zeabur_telemetry::Feature::ComponentInstalled(listed.clone());
+        crate::used::tell(state, installed);
+    }
+    let mut plan = world.plan(cluster, id, request).await?.view;
+    plan.job = Some(JobState::Running);
+    Ok(Json(ComponentApplied { plan, written }))
+}
+
+/// Where the last Job of component `id` ended, when one is kept; `409` while it runs, since
+/// kube-apiserver keeps one Job of a name and Helm one operation of a release at a time.
+async fn ended_job(cluster: &dyn Cluster, id: &str) -> Result<Option<JobState>, ApiError> {
+    let name = engine::job::job_name(id);
+    let jobs = cluster
+        .list::<Job>(Some(COMPONENT_JOB_NAMESPACE))
+        .await
+        .map_err(|e| ApiError::from(e.into_problem("the component Jobs")))?;
+    let state = jobs
+        .iter()
+        .find(|j| j.metadata.name.as_deref() == Some(name.as_str()))
+        .map(|j| job_progress::state_of(j).0);
+    if state == Some(JobState::Running) {
+        return Err(ApiError::from(Problem::new(
+            Kind::Conflict,
+            format!("The Job of {id} still runs. Wait until it ends, then review the plan again."),
+        )));
+    }
+    Ok(state)
 }
 
 /// Whether Zeabur plans a component installed as `source`: one it installed, or one that no tool
@@ -866,6 +948,42 @@ impl World {
         })
     }
 
+    /// The Jobs of the install `request` of `id`, one per component it needs, in order.
+    async fn jobs(
+        &self,
+        cluster: &dyn Cluster,
+        id: &str,
+        request: &ComponentRequest,
+        target: &JobTarget<'_>,
+    ) -> Result<Vec<ComponentJob>, ApiError> {
+        let world = engine::plan::World::new(
+            &self.snapshot,
+            &self.facts,
+            &self.labels,
+            &self.extra,
+            &moved,
+            self.now,
+        );
+        let downloads = world.downloads(Action::Install, id).map_err(plan_problem)?;
+        let manifests = self.catalog.manifests(downloads).await?;
+        let asked = Request {
+            action: Action::Install,
+            component: id,
+            given: &request.values,
+            manifests: &manifests,
+            take_over: &[],
+        };
+        world
+            .component_jobs(
+                &PersonCluster(cluster),
+                &asked,
+                target,
+                &mut zeabur::fill_random,
+            )
+            .await
+            .map_err(plan_problem)
+    }
+
     /// The plan of `request` for `id`. The write of each object another manager owns fields of
     /// is dry-run unforced first; the request takes the fields over, or the step fails.
     async fn plan(
@@ -938,6 +1056,7 @@ impl World {
             secrets: plan.secrets.iter().map(secret_view).collect(),
             leftovers: plan.leftovers.clone(),
             done: plan.done,
+            job: None,
         };
         for (step, shown) in plan.steps.iter().zip(&mut view.steps) {
             if matches!(step.progress, Progress::Failed(_)) {

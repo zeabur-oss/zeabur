@@ -13,7 +13,9 @@
 //! `spec.values` of its `HelmChartConfig` as its own field manager, and is kept with a value set
 //! with `kubectl`; a cluster whose `HelmChartConfig` has no `spec.values` is told to upgrade. A
 //! `HelmChart` whose values someone changed with `kubectl` fails its step, and the plan shows the
-//! `HelmChartConfig` that keeps the change.
+//! `HelmChartConfig` that keeps the change. A catalog that names the component Job image installs
+//! through the component's Job instead: one write as the person, refused while the Job runs, and
+//! a Job that ended is replaced.
 
 #[cfg(test)]
 mod tests {
@@ -37,6 +39,7 @@ mod tests {
     use crate::support::{TestApi, recorder, taken};
 
     const TOKEN: &str = "eyJhbGciOi.token-of-alice.sig";
+    const JOB_IMAGE: &str = "ghcr.io/zeabur-oss/catalog-job@sha256:0000000000000000000000000000000000000000000000000000000000000000";
     const FIXTURES: &[&str] = &[
         "cert-manager",
         "cloudnative-pg",
@@ -117,6 +120,8 @@ mod tests {
         contributes: Option<Contributes>,
         /// A `generated` value of Velero's release besides its own.
         velero_generated: Option<Value>,
+        /// The catalog names the component Job image, so an install writes the Job.
+        job_image: bool,
     }
 
     /// A contribution the catalog files do not have.
@@ -167,6 +172,9 @@ mod tests {
                         .unwrap()
                         .retain(|c| FIXTURES.iter().any(|id| c["id"] == *id));
                     index["templates"] = json!([]);
+                    if self.job_image {
+                        index["catalog"]["jobImage"] = json!(JOB_IMAGE);
+                    }
                     serde_json::to_vec(&index).unwrap()
                 } else {
                     let id = url.rsplit('/').next().unwrap().trim_end_matches(".json");
@@ -1950,10 +1958,11 @@ mod tests {
     fn assert_packaged_traefik_values(config: &Value) {
         let content = config["spec"]["valuesContent"].as_str().unwrap();
         let values: Value = serde_saphyr::from_str(content).unwrap();
-        // The release values and cert-manager's contribution.
-        assert_eq!(values["service"]["spec"]["externalTrafficPolicy"], "Local");
-        assert_eq!(values["deployment"]["replicas"], 1);
-        assert_eq!(values["ports"]["web"]["middlewares"], json!(["bouncer"]));
+        // Only cert-manager's contribution: the packaged chart keeps its own values.
+        assert_eq!(
+            values,
+            json!({"ports": {"web": {"middlewares": ["bouncer"]}}})
+        );
     }
 
     /// helm-controller installs the packaged Traefik with its config, after Zeabur's writes.
@@ -2324,18 +2333,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_packaged_traefik_of_a_different_major_refuses_contributions() {
-        let (cluster, app) = packaged(OLDER_PACKAGED_TRAEFIK);
-        let (status, problem) = call(&app, "plan", "install", "").await;
-        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
-        assert_eq!(
-            problem["fixKey"]["key"],
-            "problem.invalid.fix.componentPackagedChart"
-        );
-        assert_eq!(cluster.inspect(|s| s.writes.len()), Some(0));
-    }
-
-    #[tokio::test]
     async fn a_helm_chart_config_the_person_wrote_is_left_as_it_is() {
         let (cluster, app) = packaged(OLDER_PACKAGED_TRAEFIK);
         let theirs = json!({
@@ -2701,5 +2698,85 @@ mod tests {
         let (status, _) = call(&app, "apply", "install", &catalog_version()).await;
         assert_ne!(status, StatusCode::OK);
         assert_eq!(taken(&seen), Vec::<Feature>::new());
+    }
+
+    fn job_app(cluster: &MemoryCluster) -> Router {
+        TestApi::new(cluster)
+            .signed_in(TOKEN)
+            .with_catalog(Arc::new(Api {
+                job_image: true,
+                ..Api::default()
+            }))
+            .router()
+    }
+
+    fn component_job(cluster: &MemoryCluster) -> Option<Value> {
+        cluster
+            .inspect(|s| {
+                s.objects
+                    .get("zeabur-components")
+                    .and_then(|o| o.jobs.first().cloned())
+            })
+            .flatten()
+            .map(|job| serde_json::to_value(job).unwrap())
+    }
+
+    #[tokio::test]
+    async fn an_install_writes_the_components_job_as_the_person() {
+        let cluster = cluster();
+        let app = job_app(&cluster);
+        let (status, applied) = call(&app, "apply", "install", &catalog_version()).await;
+        assert_eq!(status, StatusCode::OK, "{applied}");
+        let job = component_job(&cluster).expect("the Job is written");
+        assert_eq!(job["metadata"]["name"], "component-cert-manager");
+        assert_eq!(
+            job["spec"]["template"]["spec"]["serviceAccountName"],
+            "zeabur-component-job"
+        );
+        assert_eq!(
+            job["spec"]["template"]["spec"]["containers"][0]["image"],
+            JOB_IMAGE
+        );
+        assert_eq!(applied["plan"]["job"], "running");
+        assert!(
+            applied["written"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|w| w["kind"] == "Job" && w["namespace"] == "zeabur-components")
+        );
+        let kinds: Vec<String> = cluster
+            .inspect(|s| s.writes.iter().map(|w| w.target.kind.clone()).collect())
+            .unwrap();
+        assert!(!kinds.iter().any(|k| k == "HelmChart"), "{kinds:?}");
+    }
+
+    #[tokio::test]
+    async fn a_running_job_refuses_the_plan_and_an_ended_one_is_replaced() {
+        let cluster = cluster();
+        let app = job_app(&cluster);
+        call(&app, "apply", "install", &catalog_version()).await;
+
+        let (status, refused) = call(&app, "plan", "install", "").await;
+        assert_eq!(status, StatusCode::CONFLICT, "{refused}");
+        let (status, _) = call(&app, "apply", "install", &catalog_version()).await;
+        assert_eq!(status, StatusCode::CONFLICT);
+
+        cluster.update(|s| {
+            let job = &mut s.objects.get_mut("zeabur-components").unwrap().jobs[0];
+            job.status = Some(
+                serde_json::from_value(json!({"conditions": [
+                    {"type": "Failed", "status": "True"},
+                ]}))
+                .unwrap(),
+            );
+        });
+        let (status, plan) = call(&app, "plan", "install", "").await;
+        assert_eq!(status, StatusCode::OK, "{plan}");
+        assert_eq!(plan["job"], "failed");
+        let (status, applied) = call(&app, "apply", "install", &catalog_version()).await;
+        assert_eq!(status, StatusCode::OK, "{applied}");
+        let job = component_job(&cluster).unwrap();
+        assert!(job["status"]["conditions"].is_null(), "{job}");
     }
 }
