@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test"
 
 import type { Schemas } from "@/api/client"
-import { jobKey, jobShare, shownJobs } from "@/model/component-jobs"
+import { anyEnded, jobKey, jobShare, shownJobs } from "@/model/component-jobs"
 
 const step = (step: Schemas.JobStepName, state: Schemas.JobStepState): Schemas.JobStep => ({
   step,
@@ -41,5 +41,19 @@ describe("component jobs", () => {
     expect(shownJobs([before], opened, new Set())).toEqual([])
     expect(shownJobs([after], opened, new Set())).toEqual([after])
     expect(shownJobs([after], opened, new Set([jobKey(after)]))).toEqual([])
+  })
+})
+
+describe("A Job that ended", () => {
+  test("is seen when a run that ran has a state", () => {
+    expect(anyEnded([job()], [job({ state: "succeeded" })])).toBe(true)
+    expect(anyEnded([job()], [job({ state: "failed" })])).toBe(true)
+  })
+  test("is not a run still running, nor a new run", () => {
+    expect(anyEnded([job()], [job()])).toBe(false)
+    expect(anyEnded([], [job({ state: "succeeded" })])).toBe(false)
+    expect(anyEnded([job()], [job({ createdAt: "2026-12-21T02:00:00Z", state: "failed" })])).toBe(
+      false,
+    )
   })
 })

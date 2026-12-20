@@ -7,16 +7,18 @@ import {
   Suspense,
   useContext,
   useEffect,
+  useRef,
   useState,
   type ComponentProps,
   type ReactNode,
 } from "react"
 
-import { capabilitiesQuery } from "@/api/queries"
+import { capabilitiesQuery, queryClient } from "@/api/queries"
 import { InstallIndicator } from "@/components/install-indicator"
 import { useComponentJobs } from "@/components/component-jobs"
 import { installs } from "@/lib/installs"
 import { buttonOf } from "@/model/component-button"
+import { anyEnded } from "@/model/component-jobs"
 
 const ComponentPlan = lazy(() =>
   import("@/components/component-plan").then((m) => ({ default: m.ComponentPlan })),
@@ -48,6 +50,12 @@ export function OpenComponentButton({
 export function ComponentInstalls({ children }: { children: ReactNode }) {
   const [opened, setOpened] = useState<string>()
   const jobs = useComponentJobs()
+  // A component a Job installed or removed can change any page, as an install in this tab does.
+  const seen = useRef(jobs)
+  useEffect(() => {
+    if (anyEnded(seen.current, jobs)) void queryClient.invalidateQueries()
+    seen.current = jobs
+  }, [jobs])
   const running = installs.useValue().some((i) => i.running)
   useEffect(() => {
     if (!running) return

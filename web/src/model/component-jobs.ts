@@ -33,3 +33,10 @@ export function shownJobs(jobs: Job[], since: number, dismissed: ReadonlySet<str
 
 /** One run of a component's Job: its name is the same for every run. */
 export const jobKey = (job: Job) => `${job.name}@${job.createdAt ?? ""}`
+
+/** Whether a run that was running in `before` has ended in `after`. */
+export const anyEnded = (before: Job[], after: Job[]) =>
+  before.some(
+    (b) =>
+      b.state === "running" && after.some((a) => jobKey(a) === jobKey(b) && a.state !== "running"),
+  )
