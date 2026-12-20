@@ -605,7 +605,7 @@ const VALIDATION_FREQUENCY: SignedDuration = SignedDuration::from_secs(60);
 /// checks off, or when the value does not read as a duration.
 fn checks_every(frequency: Option<&str>) -> Option<SignedDuration> {
     let every = frequency.map_or(Ok(VALIDATION_FREQUENCY), str::parse::<SignedDuration>);
-    every.ok().filter(|d| d.is_positive())
+    every.ok().filter(SignedDuration::is_positive)
 }
 
 /// Whether a phase last checked at `last`, by a Velero that checks `every` period, is current at
@@ -806,7 +806,9 @@ pub fn locate(
             LocationCheck::Stale if location.phase == LocationPhase::Available => {
                 LocationPhase::Unknown
             }
-            _ => location.phase,
+            LocationCheck::Current | LocationCheck::Stale | LocationCheck::Unknown => {
+                location.phase
+            }
         };
         location.state = location_state(phase, &location.name, backups, backups_unread);
     }
@@ -1678,7 +1680,7 @@ mod tests {
         assert!(found.default);
     }
 
-    fn bsl(name: &str, default: bool, status: Value) -> Location {
+    fn bsl(name: &str, default: bool, status: &Value) -> Location {
         location(&object(json!({
             "apiVersion": API_VERSION, "kind": "BackupStorageLocation",
             "metadata": {"name": name, "namespace": "velero"},
@@ -1695,8 +1697,8 @@ mod tests {
     #[test]
     fn each_schedule_goes_to_the_location_it_names_else_the_default_one() {
         let locations = [
-            bsl("healthy", false, json!({"phase": "Available"})),
-            bsl("default", true, json!({"phase": "Unavailable"})),
+            bsl("healthy", false, &json!({"phase": "Available"})),
+            bsl("default", true, &json!({"phase": "Unavailable"})),
         ];
         let sched = |name: &str, template: Value| {
             object::<Schedule>(json!({"apiVersion": API_VERSION, "kind": "Schedule",
@@ -1777,7 +1779,7 @@ mod tests {
         let mut locations = [bsl(
             "default",
             true,
-            json!({"phase": "Available", "lastValidationTime": "2026-12-01T03:00:00Z"}),
+            &json!({"phase": "Available", "lastValidationTime": "2026-12-01T03:00:00Z"}),
         )];
         locate(&mut locations, &[], false, now);
         assert_eq!(locations[0].check, LocationCheck::Stale);
@@ -1793,7 +1795,7 @@ mod tests {
             bsl(
                 "default",
                 true,
-                json!({"phase": "Unavailable", "message": message}),
+                &json!({"phase": "Unavailable", "message": message}),
             )
         };
         let denied = failed(
@@ -1820,7 +1822,7 @@ mod tests {
             bsl(
                 "ok",
                 true,
-                json!({"phase": "Available", "message": "AccessDenied"})
+                &json!({"phase": "Available", "message": "AccessDenied"})
             )
             .problem,
             None

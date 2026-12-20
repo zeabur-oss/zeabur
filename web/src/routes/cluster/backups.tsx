@@ -534,7 +534,6 @@ function useScope() {
 
 function ScheduleSection({ data, gate, onPlan }: { data: Data; gate: Gate; onPlan: OnPlan }) {
   const t = useT()
-  const scope = useScope()
   const schedule = mainSchedule(data)
   const others = data.schedules.filter((s) => !s.zeabur || s.error)
   const [editing, setEditing] = useState(false)
@@ -569,45 +568,7 @@ function ScheduleSection({ data, gate, onPlan }: { data: Data; gate: Gate; onPla
         ) : null
       }
     >
-      {schedule && !editing ? (
-        <Rows>
-          <Row label={t("clusterBackups.runs")}>
-            <Schedule cron={schedule.cron} />
-            {schedule.paused ? (
-              <StatusPill health="idle" size="sm" dot={false}>
-                {t("backups.paused")}
-              </StatusPill>
-            ) : null}
-          </Row>
-          <Row label={t("clusterBackups.object")}>
-            <span className="min-w-0 truncate type-mono" translate="no">
-              <ObjectName link={schedule.object}>{schedule.name}</ObjectName>
-            </span>
-          </Row>
-          <Row label={t("clusterBackups.goesTo")}>
-            <ScheduleDestination data={data} schedule={schedule} />
-          </Row>
-          <Row label={t("clusterBackups.lastRun")}>
-            {schedule.lastBackup ? <Ago iso={schedule.lastBackup} /> : t("clusterBackups.noneYet")}
-          </Row>
-          <Row label={t("clusterBackups.lastGood")}>
-            {schedule.lastSuccess ? (
-              <Ago iso={schedule.lastSuccess} />
-            ) : (
-              t("clusterBackups.noneYet")
-            )}
-          </Row>
-          <Row label={t("clusterBackups.keeps")}>
-            {schedule.keepDays ? t("clusterBackups.keepDays", schedule.keepDays) : "—"}
-          </Row>
-          <Row label={t("clusterBackups.covers")}>
-            <span className="min-w-0">{scope(schedule.namespaces)}</span>
-          </Row>
-          <Row label={t("clusterBackups.volumes")}>
-            {t(schedule.fsBackup ? "clusterBackups.fsOn" : "clusterBackups.fsOff")}
-          </Row>
-        </Rows>
-      ) : null}
+      {schedule && !editing ? <ScheduleRows data={data} schedule={schedule} /> : null}
       {schedule?.validationErrors.length ? (
         <Alert variant="warn">
           <WarningIcon aria-hidden="true" />
@@ -631,44 +592,92 @@ function ScheduleSection({ data, gate, onPlan }: { data: Data; gate: Gate; onPla
           }}
         />
       ) : null}
-      {others.length > 0 ? (
-        <ul className="flex flex-col">
-          {others.map((s) => (
-            <li
-              key={s.name}
-              className="flex flex-wrap items-center gap-x-2.5 gap-y-1 border-t border-rule py-2.5 type-meta text-muted-foreground"
-            >
-              <span className="type-mono text-foreground" translate="no">
-                <ObjectName link={s.object}>
-                  {s.zeabur ? s.name : t("clusterBackups.other", s.name)}
-                </ObjectName>
-              </span>
-              {s.error ? (
-                <span className="text-fail-strong" translate="no">
-                  {reasonOf(s.error)}
-                </span>
-              ) : (
-                <>
-                  <Schedule cron={s.cron} />
-                  <span>{scope(s.namespaces)}</span>
-                  <ScheduleDestination data={data} schedule={s} />
-                  {s.lastSuccess ? (
-                    <span>
-                      {t("clusterBackups.lastGood")} <Ago iso={s.lastSuccess} />
-                    </span>
-                  ) : null}
-                </>
-              )}
-              {s.paused ? (
-                <StatusPill health="idle" size="sm" dot={false}>
-                  {t("backups.paused")}
-                </StatusPill>
-              ) : null}
-            </li>
-          ))}
-        </ul>
-      ) : null}
+      {others.length > 0 ? <OtherSchedules data={data} schedules={others} /> : null}
     </Section>
+  )
+}
+
+/** The schedule Zeabur set up, row by row. */
+function ScheduleRows({ data, schedule }: { data: Data; schedule: Schemas.VeleroSchedule }) {
+  const t = useT()
+  const scope = useScope()
+  return (
+    <Rows>
+      <Row label={t("clusterBackups.runs")}>
+        <Schedule cron={schedule.cron} />
+        {schedule.paused ? (
+          <StatusPill health="idle" size="sm" dot={false}>
+            {t("backups.paused")}
+          </StatusPill>
+        ) : null}
+      </Row>
+      <Row label={t("clusterBackups.object")}>
+        <span className="min-w-0 truncate type-mono" translate="no">
+          <ObjectName link={schedule.object}>{schedule.name}</ObjectName>
+        </span>
+      </Row>
+      <Row label={t("clusterBackups.goesTo")}>
+        <ScheduleDestination data={data} schedule={schedule} />
+      </Row>
+      <Row label={t("clusterBackups.lastRun")}>
+        {schedule.lastBackup ? <Ago iso={schedule.lastBackup} /> : t("clusterBackups.noneYet")}
+      </Row>
+      <Row label={t("clusterBackups.lastGood")}>
+        {schedule.lastSuccess ? <Ago iso={schedule.lastSuccess} /> : t("clusterBackups.noneYet")}
+      </Row>
+      <Row label={t("clusterBackups.keeps")}>
+        {schedule.keepDays ? t("clusterBackups.keepDays", schedule.keepDays) : "—"}
+      </Row>
+      <Row label={t("clusterBackups.covers")}>
+        <span className="min-w-0">{scope(schedule.namespaces)}</span>
+      </Row>
+      <Row label={t("clusterBackups.volumes")}>
+        {t(schedule.fsBackup ? "clusterBackups.fsOn" : "clusterBackups.fsOff")}
+      </Row>
+    </Rows>
+  )
+}
+
+/** The other schedules, one line each. */
+function OtherSchedules({ data, schedules }: { data: Data; schedules: Schemas.VeleroSchedule[] }) {
+  const t = useT()
+  const scope = useScope()
+  return (
+    <ul className="flex flex-col">
+      {schedules.map((s) => (
+        <li
+          key={s.name}
+          className="flex flex-wrap items-center gap-x-2.5 gap-y-1 border-t border-rule py-2.5 type-meta text-muted-foreground"
+        >
+          <span className="type-mono text-foreground" translate="no">
+            <ObjectName link={s.object}>
+              {s.zeabur ? s.name : t("clusterBackups.other", s.name)}
+            </ObjectName>
+          </span>
+          {s.error ? (
+            <span className="text-fail-strong" translate="no">
+              {reasonOf(s.error)}
+            </span>
+          ) : (
+            <>
+              <Schedule cron={s.cron} />
+              <span>{scope(s.namespaces)}</span>
+              <ScheduleDestination data={data} schedule={s} />
+              {s.lastSuccess ? (
+                <span>
+                  {t("clusterBackups.lastGood")} <Ago iso={s.lastSuccess} />
+                </span>
+              ) : null}
+            </>
+          )}
+          {s.paused ? (
+            <StatusPill health="idle" size="sm" dot={false}>
+              {t("backups.paused")}
+            </StatusPill>
+          ) : null}
+        </li>
+      ))}
+    </ul>
   )
 }
 
