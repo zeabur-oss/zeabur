@@ -80,7 +80,6 @@ use zeabur_catalog::format::component::Release;
 use zeabur_catalog::job::{self as job_progress, JobState};
 use zeabur_catalog::{InstallSource, Installation, migrate, zeabur};
 use zeabur_catalog_engine as engine;
-use zeabur_catalog_engine::apply::{ApplyError, apply_next};
 use zeabur_catalog_engine::cluster::ClusterError as EngineClusterError;
 use zeabur_catalog_engine::facts::{ClusterFacts, Facts};
 use zeabur_catalog_engine::inputs::{InputState, ReleaseSettings, SecretValue, Values, secret_key};
@@ -94,7 +93,7 @@ use zeabur_catalog_engine::pod_security::Level;
 use zeabur_catalog_engine::progress::Progress;
 use zeabur_catalog_engine::steps::Step;
 use zeabur_core::message::Message;
-use zeabur_core::problem::{Denied, Kind, Problem};
+use zeabur_core::problem::{Kind, Problem};
 use zeabur_kube::helm_controller::helmchartconfigs::HelmChartConfig;
 use zeabur_kube::helm_controller::helmcharts::HelmChart;
 use zeabur_kube::k8s_openapi::Resource as _;
@@ -617,10 +616,10 @@ pub(crate) async fn plan(
     Ok(Json(view))
 }
 
-/// Writes the next step of the plan whose earlier steps are ready, dry run first, and answers with
-/// each write's result and the plan after it. `409` when Zeabur has read another catalog release
-/// than the plan's; `422` while a required Secret key has no value or a release's values fail its
-/// schema.
+/// Writes the component's Job, which installs or removes it, and answers with what it wrote and
+/// the plan after it. `409` when Zeabur has read another catalog release than the plan's, or while
+/// the component's Job runs; `422` while a required Secret key has no value or a release's values
+/// fail its schema; `503` when the catalog has no Job image.
 #[utoipa::path(post, path = "/api/v1/cluster/components/{id}/apply", tag = "cluster",
     operation_id = "applyComponent", request_body = ComponentRequest,
     params(("id" = String, Path)),
@@ -646,55 +645,21 @@ pub(crate) async fn apply(
     }
     // Nothing writes a component while its Job runs, whatever the plan saw before.
     ended_job(cluster.as_ref(), &id).await?;
-    // A catalog built without the Job image (a development build) still installs step by step.
-    if let Some(image) = world.snapshot.index.catalog.job_image.as_deref() {
-        return match request.action {
-            ComponentAction::Install => {
-                start_jobs(&state, &world, cluster.as_ref(), &id, &request, image).await
-            }
-            ComponentAction::Remove => {
-                start_removal(&world, cluster.as_ref(), &id, &request, image).await
-            }
-        };
+    let Some(image) = world.snapshot.index.catalog.job_image.as_deref() else {
+        return Err(ApiError::from(Problem::new(
+            Kind::Unavailable,
+            "This Zeabur Catalog build has no component Job image, so Zeabur cannot install or \
+             remove components with it.",
+        )));
+    };
+    match request.action {
+        ComponentAction::Install => {
+            start_jobs(&state, &world, cluster.as_ref(), &id, &request, image).await
+        }
+        ComponentAction::Remove => {
+            start_removal(&world, cluster.as_ref(), &id, &request, image).await
+        }
     }
-    let Planned { view, plan } = world.plan(cluster.as_ref(), &id, &request).await?;
-    if let Some(missing) = &plan.missing {
-        return Err(refusal(missing));
-    }
-    // A step fails in the view, and stays pending in the engine's plan, while other managers own
-    // fields it writes that the request does not take over.
-    let next = view.steps.iter().find(|s| s.state != StepState::Ready);
-    if next.is_none_or(|s| s.state == StepState::Failed) {
-        return Ok(Json(ComponentApplied {
-            plan: view,
-            written: Vec::new(),
-        }));
-    }
-    let installs = next.is_some_and(|s| completes_install(&request, &view, s));
-    let applied = apply_next(&PersonCluster(cluster.as_ref()), &plan)
-        .await
-        .map_err(write_problem)?;
-    if installs
-        && applied.step.is_some()
-        && let Some((listed, _)) = world.snapshot.components.get_key_value(&id)
-    {
-        let installed = zeabur_telemetry::Feature::ComponentInstalled(listed.clone());
-        crate::used::tell(&state, installed);
-    }
-    let written = applied
-        .written
-        .into_iter()
-        .map(|w| ObjectWritten {
-            kind: w.place.resource.kind,
-            name: w.place.name,
-            namespace: w.place.namespace,
-            uid: w.written.uid,
-            resource_version: w.written.resource_version,
-            generation: w.written.generation,
-        })
-        .collect();
-    let plan = world.plan(cluster.as_ref(), &id, &request).await?.view;
-    Ok(Json(ComponentApplied { plan, written }))
 }
 
 /// Writes the Job of each component the install needs, with the objects each reads, and answers
@@ -721,15 +686,18 @@ async fn start_jobs(
         let started = engine::job::start(&person, job, force)
             .await
             .map_err(|e| read_problem(e, &format!("the Job of {}", job.component)))?;
-        if let Started::Written(w) = started {
-            written.push(ObjectWritten {
+        match started {
+            Started::Written(w) => written.push(ObjectWritten {
                 kind: Job::KIND.to_owned(),
                 name: job.job.metadata.name.clone().unwrap_or_default(),
                 namespace: Some(COMPONENT_JOB_NAMESPACE.to_owned()),
                 uid: w.uid,
                 resource_version: w.resource_version,
                 generation: w.generation,
-            });
+            }),
+            // A component installed before goes on installing; this Job waits for it.
+            Started::Running(Action::Install) if job.component != id => {}
+            Started::Running(action) => return Err(still_runs(&job.component, action)),
         }
     }
     if !written.is_empty()
@@ -771,11 +739,26 @@ async fn start_removal(
             resource_version: w.resource_version,
             generation: w.generation,
         }],
-        Started::Running => Vec::new(),
+        Started::Running(action) => return Err(still_runs(id, action)),
     };
     let mut plan = world.plan(cluster, id, request).await?.view;
     plan.job = Some(JobState::Running);
     Ok(Json(ComponentApplied { plan, written }))
+}
+
+/// The answer while the Job of `component` runs `action`: wait for it, then plan again.
+fn still_runs(component: &str, action: Action) -> ApiError {
+    let doing = match action {
+        Action::Install => "installs",
+        Action::Remove => "removes",
+    };
+    ApiError::from(Problem::new(
+        Kind::Conflict,
+        format!(
+            "The Job of {component} still runs: it {doing} {component}. Wait until it ends, then \
+             review the plan again."
+        ),
+    ))
 }
 
 /// Where the last Job of component `id` ended, when one is kept; `409` while it runs, since
@@ -935,23 +918,6 @@ pub(crate) async fn zeaburs_outdated(
         };
     }
     Ok(written && stale)
-}
-
-/// Whether writing `step` completes an install: it is the last step not ready, written for the
-/// first time.
-fn completes_install(
-    request: &ComponentRequest,
-    plan: &ComponentPlan,
-    step: &ComponentStep,
-) -> bool {
-    request.action == ComponentAction::Install
-        && step.state == StepState::Pending
-        && plan
-            .steps
-            .iter()
-            .filter(|s| s.state != StepState::Ready)
-            .count()
-            == 1
 }
 
 /// The fields other managers own at one place of a plan, with other values than Zeabur's.
@@ -1586,31 +1552,6 @@ fn kind(object: &DynamicObject) -> &str {
 /// The problem of a read of `what` that the engine made.
 fn read_problem(error: EngineClusterError, what: &str) -> ApiError {
     ApiError::from(to_zeabur(error).into_problem(what))
-}
-
-/// The problem of a write the engine sent.
-fn write_problem(error: ApplyError) -> ApiError {
-    match error {
-        ApplyError::Missing(missing) => refusal(&missing),
-        ApplyError::Write {
-            place, op, error, ..
-        } => {
-            let verb = if matches!(op, Op::Delete(_)) {
-                "delete"
-            } else {
-                "patch"
-            };
-            let refused = Denied::new(
-                verb,
-                &place.resource.group,
-                &place.resource.plural,
-                place.namespace.as_deref(),
-                Some(&place.name),
-            );
-            let what = format!("{} {}", place.resource.kind, place.name);
-            crate::error::read_problem(to_zeabur(error), &what, refused)
-        }
-    }
 }
 
 /// Why there is no plan, in Zeabur's words.

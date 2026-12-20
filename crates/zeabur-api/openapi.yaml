@@ -363,10 +363,10 @@ paths:
       tags:
       - cluster
       summary: |-
-        Writes the next step of the plan whose earlier steps are ready, dry run first, and answers with
-        each write's result and the plan after it. `409` when Zeabur has read another catalog release
-        than the plan's; `422` while a required Secret key has no value or a release's values fail its
-        schema.
+        Writes the component's Job, which installs or removes it, and answers with what it wrote and
+        the plan after it. `409` when Zeabur has read another catalog release than the plan's, or while
+        the component's Job runs; `422` while a required Secret key has no value or a release's values
+        fail its schema; `503` when the catalog has no Job image.
       operationId: applyComponent
       parameters:
       - name: id
