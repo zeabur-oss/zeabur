@@ -4004,6 +4004,30 @@ export type VeleroBackup = {
 }
 
 /**
+ * Whether a location's `phase` is current.
+ */
+export type VeleroLocationCheck = (typeof VeleroLocationCheck)[keyof typeof VeleroLocationCheck]
+
+export const VeleroLocationCheck = {
+  current: "current",
+  stale: "stale",
+  unknown: "unknown",
+} as const
+
+/**
+ * The kind of failure Velero's last check of a location met, from its message.
+ */
+export type VeleroLocationProblem =
+  (typeof VeleroLocationProblem)[keyof typeof VeleroLocationProblem]
+
+export const VeleroLocationProblem = {
+  accessDenied: "accessDenied",
+  notFound: "notFound",
+  unreachable: "unreachable",
+  other: "other",
+} as const
+
+/**
  * Where backups go.
  */
 export type VeleroLocation = {
@@ -4015,6 +4039,8 @@ export type VeleroLocation = {
    * @nullable
    */
   caCertRef?: string | null
+  /** Whether `phase` is current: see [`check`]. */
+  check: VeleroLocationCheck
   /**
    * The Secret holding its keys; absent when it uses Velero's own.
    * @nullable
@@ -4033,11 +4059,6 @@ export type VeleroLocation = {
    * @nullable
    */
   lastValidatedAt?: string | null
-  /**
-   * Velero's message about the last check.
-   * @nullable
-   */
-  message?: string | null
   /** Its name. */
   name: string
   /** Velero's namespace. */
@@ -4053,6 +4074,7 @@ export type VeleroLocation = {
    * @nullable
    */
   prefix?: string | null
+  problem?: VeleroLocationProblem | null
   /** The object store plugin (`aws`). */
   provider: string
   /**
@@ -4136,10 +4158,20 @@ export type VeleroSchedule = {
    */
   keepDays?: number | null
   /**
-   * When it last made a backup.
+   * When it last made a backup, whatever became of it.
    * @nullable
    */
   lastBackup?: string | null
+  /**
+   * When its newest backup that left a copy in the store finished.
+   * @nullable
+   */
+  lastSuccess?: string | null
+  /**
+   * The location its backups go to: the one its template names, else the default one.
+   * @nullable
+   */
+  location?: string | null
   /** Its name. */
   name: string
   /** Velero's namespace. */

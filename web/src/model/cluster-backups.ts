@@ -32,8 +32,15 @@ export function mainSchedule(data: Data): Schedule | undefined {
   return data.schedules.find((s) => s.zeabur && !s.error)
 }
 
-/** How a location shows: the state the server worked out, never its reachability alone. */
+/** The location a schedule's backups go to, when Velero has it. */
+export function scheduleLocation(data: Data, schedule: Schedule): Location | undefined {
+  return data.locations.find((l) => l.name === schedule.location)
+}
+
+/** How a location shows: the state the server worked out, never its reachability alone. A
+ * status Velero has stopped checking says nothing about now. */
 export function locationBadge(t: Translate, location: Location): { health: Health; label: string } {
+  if (location.check === "stale") return { health: "idle", label: t("clusterBackups.phase.stale") }
   switch (location.state) {
     case "ok":
       return { health: "ok", label: t("clusterBackups.phase.available") }

@@ -24958,6 +24958,7 @@ components:
       - provider
       - bucket
       - state
+      - check
       properties:
         bucket:
           type: string
@@ -24969,6 +24970,9 @@ components:
           description: |-
             The Secret holding the CA certificates it trusts for the store (`caCertRef`); absent when
             it trusts the system's.
+        check:
+          $ref: "#/components/schemas/VeleroLocationCheck"
+          description: "Whether `phase` is current: see [`check`]."
         credential:
           type:
           - string
@@ -24995,11 +24999,6 @@ components:
           - "null"
           format: date-time
           description: When Velero last checked.
-        message:
-          type:
-          - string
-          - "null"
-          description: Velero's message about the last check.
         name:
           type: string
           description: Its name.
@@ -25018,6 +25017,11 @@ components:
           - string
           - "null"
           description: The folder in the bucket.
+        problem:
+          oneOf:
+          - $ref: "#/components/schemas/VeleroLocationProblem"
+            description: What kind of failure Velero's last check met, when it is `Unavailable`.
+          - type: "null"
         provider:
           type: string
           description: The object store plugin (`aws`).
@@ -25029,6 +25033,21 @@ components:
         state:
           $ref: "#/components/schemas/BackupState"
           description: "How it stands: not reachable, or the newest finished backup that wrote to it."
+    VeleroLocationCheck:
+      type: string
+      description: Whether a location's `phase` is current.
+      enum:
+      - current
+      - stale
+      - unknown
+    VeleroLocationProblem:
+      type: string
+      description: The kind of failure Velero's last check of a location met, from its message.
+      enum:
+      - accessDenied
+      - notFound
+      - unreachable
+      - other
     VeleroRestore:
       type: object
       description: One restore.
@@ -25154,7 +25173,18 @@ components:
           - string
           - "null"
           format: date-time
-          description: When it last made a backup.
+          description: When it last made a backup, whatever became of it.
+        lastSuccess:
+          type:
+          - string
+          - "null"
+          format: date-time
+          description: When its newest backup that left a copy in the store finished.
+        location:
+          type:
+          - string
+          - "null"
+          description: "The location its backups go to: the one its template names, else the default one."
         name:
           type: string
           description: Its name.

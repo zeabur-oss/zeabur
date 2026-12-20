@@ -2733,6 +2733,18 @@ export const en = {
   "clusterBackups.phase.lastFailed": "Last backup failed",
   "clusterBackups.phase.noBackup": "Reachable, no backup yet",
   "clusterBackups.phase.backupUnknown": "Reachable, last backup unclear",
+  "clusterBackups.phase.stale": "Not checked lately",
+  "clusterBackups.locationProblem.accessDenied":
+    "The storage refused the keys. Check the access key and what it may do.",
+  "clusterBackups.locationProblem.notFound": "The bucket doesn't exist. Check its name.",
+  "clusterBackups.locationProblem.unreachable":
+    "Velero couldn't connect to the storage. Check the endpoint and the network.",
+  "clusterBackups.locationProblem.other": "Velero couldn't use the storage. Its logs say why.",
+  "clusterBackups.goesTo": "Goes to",
+  "clusterBackups.lastRun": "Last run",
+  "clusterBackups.noneYet": "None yet",
+  "clusterBackups.noDefault": "No default location, so its backups fail",
+  "clusterBackups.locationGone": "Velero has no location by this name",
   "clusterBackups.targets.title": "Backups that need attention",
   "clusterBackups.targets.what": "Checking every project's backups",
   "clusterBackups.targets.unread": (names: string) => `Couldn't read the backups of ${names}.`,

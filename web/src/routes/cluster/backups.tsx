@@ -38,6 +38,7 @@ import {
   locationRequest,
   mainLocation,
   mainSchedule,
+  scheduleLocation,
   backupDownloadUrl,
   locationBadge,
   outcomeHealth,
@@ -349,12 +350,40 @@ function CaFrom({ name }: { name?: string | null }) {
 
 /** Why Velero cannot reach the location, and a store inside the cluster. */
 function LocationNotes({ location }: { location: Schemas.VeleroLocation }) {
+  const t = useT()
   return (
     <>
-      {location.phase === "Unavailable" && location.message ? (
-        <p className="type-meta break-words text-muted-foreground">{location.message}</p>
+      {location.phase === "Unavailable" && location.problem ? (
+        <p className="type-meta text-muted-foreground">
+          {t(`clusterBackups.locationProblem.${location.problem}`)}
+        </p>
       ) : null}
       {location.endpoint && insideCluster(location.endpoint) ? <InsideWarning /> : null}
+    </>
+  )
+}
+
+/** The location a schedule's backups go to, and whether Velero can reach it now. */
+function ScheduleDestination({ data, schedule }: { data: Data; schedule: Schemas.VeleroSchedule }) {
+  const t = useT()
+  if (!schedule.location)
+    return <span className="type-meta text-fail-strong">{t("clusterBackups.noDefault")}</span>
+  const location = scheduleLocation(data, schedule)
+  return (
+    <>
+      <span className="type-mono text-foreground" translate="no">
+        {schedule.location}
+      </span>
+      {location ? (
+        <LocationState location={location} />
+      ) : (
+        <span className="type-meta text-fail-strong">{t("clusterBackups.locationGone")}</span>
+      )}
+      {location?.lastValidatedAt ? (
+        <span className="type-meta text-muted-foreground">
+          {t("clusterBackups.checked")} <Ago iso={location.lastValidatedAt} />
+        </span>
+      ) : null}
     </>
   )
 }
@@ -555,6 +584,19 @@ function ScheduleSection({ data, gate, onPlan }: { data: Data; gate: Gate; onPla
               <ObjectName link={schedule.object}>{schedule.name}</ObjectName>
             </span>
           </Row>
+          <Row label={t("clusterBackups.goesTo")}>
+            <ScheduleDestination data={data} schedule={schedule} />
+          </Row>
+          <Row label={t("clusterBackups.lastRun")}>
+            {schedule.lastBackup ? <Ago iso={schedule.lastBackup} /> : t("clusterBackups.noneYet")}
+          </Row>
+          <Row label={t("clusterBackups.lastGood")}>
+            {schedule.lastSuccess ? (
+              <Ago iso={schedule.lastSuccess} />
+            ) : (
+              t("clusterBackups.noneYet")
+            )}
+          </Row>
           <Row label={t("clusterBackups.keeps")}>
             {schedule.keepDays ? t("clusterBackups.keepDays", schedule.keepDays) : "—"}
           </Row>
@@ -609,6 +651,12 @@ function ScheduleSection({ data, gate, onPlan }: { data: Data; gate: Gate; onPla
                 <>
                   <Schedule cron={s.cron} />
                   <span>{scope(s.namespaces)}</span>
+                  <ScheduleDestination data={data} schedule={s} />
+                  {s.lastSuccess ? (
+                    <span>
+                      {t("clusterBackups.lastGood")} <Ago iso={s.lastSuccess} />
+                    </span>
+                  ) : null}
                 </>
               )}
               {s.paused ? (

@@ -108,8 +108,13 @@ mod tests {
             "spec": {"provider": "aws", "default": true,
                      "objectStorage": {"bucket": "backups"},
                      "config": {"region": "us-east-1", "s3Url": "http://minio:9000"}},
-            "status": {"phase": "Available", "lastValidationTime": "2026-10-23T03:00:00Z"}
+            "status": {"phase": "Available", "lastValidationTime": now()}
         }))
+    }
+
+    /// A check Velero has just made, so the location's phase is current.
+    fn now() -> String {
+        zeabur_kube::k8s_openapi::jiff::Timestamp::now().to_string()
     }
 
     fn schedule() -> DynamicObject {

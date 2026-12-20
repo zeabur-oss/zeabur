@@ -846,13 +846,21 @@ async fn read_velero(
         locations.objects.iter().map(v::location).collect();
     let mut listed = newest_first(&backups, &bytes, &readable_locations, &volumes);
     let total_backups = listed.len();
-    v::locate(&mut readable_locations, &listed, backups.error().is_some());
+    v::locate(
+        &mut readable_locations,
+        &listed,
+        backups.error().is_some(),
+        Timestamp::now(),
+    );
+    let mut readable_schedules: Vec<v::ScheduleView> = schedules
+        .objects
+        .iter()
+        .map(|s| v::schedule(s, &readable_locations, &listed))
+        .collect();
     listed.truncate(SHOWN);
     let restores_listed = newest_restores(&restores);
     readable_locations.sort_by(|a, b| (!a.default, &a.name).cmp(&(!b.default, &b.name)));
     let keys_from = keys_from(cluster, namespace, &readable_locations).await;
-    let mut readable_schedules: Vec<v::ScheduleView> =
-        schedules.objects.iter().map(v::schedule).collect();
     readable_schedules.sort_by(|a, b| (!a.zeabur, &a.name).cmp(&(!b.zeabur, &b.name)));
     let can_change = may_create(cluster, "schedules", namespace).await;
     let can_restore = may_create(cluster, "restores", namespace).await;
