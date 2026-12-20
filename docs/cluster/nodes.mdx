@@ -47,15 +47,14 @@ Replace `<node>` with the node name. Resume scheduling after the reboot.
 
 ### Move replicas before maintenance
 
-Click **Open kubectl terminal** next to the heading on Zeabur OSS's **Cluster** page. First, list the replicas on the node and the disks they use:
+Select **Move replicas off** from the node menu. Before you run the command, the dialog lists the replicas that would hold the move up:
 
-```sh
-kubectl get pods -A --field-selector spec.nodeName=<node> -o custom-columns=NS:.metadata.namespace,POD:.metadata.name,PVC:.spec.volumes[*].persistentVolumeClaim.claimName
-```
+- Replicas whose PodDisruptionBudget allows no disruption now. `drain` waits on them until the budget allows it.
+- Replicas that can be moved but that no other node can run: their volume is only on this node, or no other node that takes new replicas has the node labels they require. They stay `Pending` until a node can take them.
 
-In the list, find the disks that use `local-path` volumes on this node. Their data exists only on this node and doesn't move with the replica.
+The dialog does not check taints or free resources. When your permissions do not let you read PodDisruptionBudgets, PersistentVolumes or nodes, the dialog says which information is missing.
 
-After checking, select **Move replicas off** from the node menu. Choose the options, then select **Run in kubectl terminal**. To check the command first, select **Fill in kubectl terminal** instead, then press Enter in the terminal. With the default options, the command is:
+Then choose the options and select **Run in kubectl terminal**. To check the command first, select **Fill in kubectl terminal** instead, then press Enter in the terminal. With the default options, the command is:
 
 ```sh
 kubectl drain <node> --ignore-daemonsets --delete-emptydir-data --pod-selector='!zeabur.com/tools'

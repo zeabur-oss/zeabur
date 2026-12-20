@@ -13,7 +13,7 @@
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, PoisonError};
 
-use k8s_openapi::api::core::v1::Namespace;
+use k8s_openapi::api::core::v1::{Namespace, Pod};
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 #[expect(
     clippy::disallowed_types,
@@ -209,6 +209,11 @@ impl<C: Cluster> Cluster for Recording<C> {
     fn cluster_pods(&self, limit: usize) -> Answer<'_, ClusterPods> {
         self.note("cluster_pods".to_owned());
         self.inner.cluster_pods(limit)
+    }
+
+    fn node_pods<'a>(&'a self, node: &'a str) -> Answer<'a, Vec<Pod>> {
+        self.note(format!("node_pods {node}"));
+        self.inner.node_pods(node)
     }
 
     fn cluster_events(&self, limit: usize) -> Answer<'_, ClusterEvents> {

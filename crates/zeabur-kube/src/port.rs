@@ -237,6 +237,11 @@ pub trait Cluster: Send + Sync {
     /// cluster costs little memory.
     fn cluster_pods(&self, limit: usize) -> Answer<'_, ClusterPods>;
 
+    /// The unfinished pods bound to the node `node`, every namespace, in one list with the field
+    /// selector `spec.nodeName` that `kubectl drain` uses. A node runs at most its allocatable
+    /// `pods`, so the list is short.
+    fn node_pods<'a>(&'a self, node: &'a str) -> Answer<'a, Vec<Pod>>;
+
     /// Events of every namespace, in pages of 500, stopping after `limit`.
     fn cluster_events(&self, limit: usize) -> Answer<'_, ClusterEvents>;
 

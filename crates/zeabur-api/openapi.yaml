@@ -956,6 +956,37 @@ paths:
           description: None of its reads is allowed.
         "503":
           description: Whether it is allowed could not be checked.
+  "/api/v1/cluster/nodes/{node}/drain":
+    get:
+      tags:
+      - cluster
+      summary: |-
+        What draining the node would meet: pods a `PodDisruptionBudget` refuses to evict now, and pods
+        that no other node can take. Reads only; refused reads are in `errors`.
+      operationId: previewNodeDrain
+      parameters:
+      - name: node
+        in: path
+        description: The node's name
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DrainPreview"
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
   "/api/v1/cluster/nodes/{node}/maintenance/apply":
     post:
       tags:
@@ -12479,6 +12510,62 @@ components:
       type: string
       description: The drain flag that leaves Zeabur's terminal pods out.
       default: --pod-selector='!zeabur.com/tools'
+    DrainPreview:
+      type: object
+      description: What draining a node would meet now.
+      required:
+      - refused
+      - stuck
+      - errors
+      properties:
+        errors:
+          type: array
+          items:
+            $ref: "#/components/schemas/Status"
+          description: Reads the person was refused; the lists leave out what they would show.
+        refused:
+          type: array
+          items:
+            $ref: "#/components/schemas/RefusedPod"
+          description: Pods whose eviction a `PodDisruptionBudget` refuses now.
+        stuck:
+          type: array
+          items:
+            $ref: "#/components/schemas/StuckPod"
+          description: Pods that can be evicted but cannot start on another node.
+    DrainStuckReason:
+      oneOf:
+      - type: object
+        description: >-
+          Its claim is bound to a PersistentVolume whose node affinity names only this
+          node.
+        required:
+        - claim
+        - volume
+        - type
+        properties:
+          claim:
+            type: string
+            description: The PersistentVolumeClaim.
+          type:
+            type: string
+            enum:
+            - localVolume
+          volume:
+            type: string
+            description: The PersistentVolume.
+      - type: object
+        description: >-
+          No other node that takes new pods matches its required node selector or node
+          affinity.
+        required:
+        - type
+        properties:
+          type:
+            type: string
+            enum:
+            - nodeSelector
+      description: Why no other node can take a pod.
     EgressLimitChange:
       type: object
       description: A [`Change::EgressLimit`].
@@ -21091,6 +21178,28 @@ components:
         service:
           type: string
           description: The database service, by Kubernetes name.
+    RefusedPod:
+      type: object
+      description: A pod a `PodDisruptionBudget` keeps on the node.
+      required:
+      - namespace
+      - name
+      - budget
+      - disruptionsAllowed
+      properties:
+        budget:
+          type: string
+          description: The `PodDisruptionBudget` that selects it.
+        disruptionsAllowed:
+          type: integer
+          format: int32
+          description: The budget's `status.disruptionsAllowed`.
+        name:
+          type: string
+          description: The pod.
+        namespace:
+          type: string
+          description: The pod's namespace.
     RegistryLogin:
       type: object
       description: A login to a private registry.
@@ -23467,6 +23576,23 @@ components:
         storage:
           type: string
           description: Each volume server's disk, a quantity such as `20Gi`; it only grows.
+    StuckPod:
+      type: object
+      description: A pod that no other node can take.
+      required:
+      - namespace
+      - name
+      - reason
+      properties:
+        name:
+          type: string
+          description: The pod.
+        namespace:
+          type: string
+          description: The pod's namespace.
+        reason:
+          $ref: "#/components/schemas/DrainStuckReason"
+          description: Why.
     StuckReason:
       type: string
       description: Why a rollout is stuck.

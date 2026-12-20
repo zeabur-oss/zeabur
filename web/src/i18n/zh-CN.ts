@@ -497,6 +497,14 @@ export const zhCN: Messages = {
   "maint.drain.timeout": "最长等待（可选）",
   "maint.drain.open": "填入 kubectl 终端",
   "maint.drain.run": "在 kubectl 终端中运行",
+  "maint.drain.checking": "正在检查哪些副本会被挡住",
+  "maint.drain.refused": "PodDisruptionBudget 现在不让这些副本迁移，kubectl 会一直等待。",
+  "maint.drain.refusedBy": (budget, n) => `被 ${budget} 挡住，当前允许中断 ${n} 个`,
+  "maint.drain.stuck": "这些副本可以迁移，但没有其他节点能运行，会一直等到有节点可以接手。",
+  "maint.drain.stuck.localVolume": (claim, volume) =>
+    `使用的卷 ${claim}（${volume}）只在这台主机上`,
+  "maint.drain.stuck.nodeSelector": "其他可调度的节点都不符合它要求的节点标签",
+  "maint.drain.clear": "这个节点上没有副本会被 PodDisruptionBudget、卷或节点标签挡住。",
   "maint.lead.remove": (node) =>
     `会从集群删除 ${node}，还在上面的副本会在其他节点重新启动。K3s 或 RKE2 的服务器节点也会一起退出 etcd。`,
   "maint.remove.after":

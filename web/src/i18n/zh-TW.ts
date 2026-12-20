@@ -498,6 +498,14 @@ export const zhTW: Messages = {
   "maint.drain.timeout": "最多等待（選填）",
   "maint.drain.open": "填入 kubectl 終端機",
   "maint.drain.run": "在 kubectl 終端機執行",
+  "maint.drain.checking": "正在檢查哪些副本會被擋住",
+  "maint.drain.refused": "PodDisruptionBudget 現在不讓這些副本移走，kubectl 會一直等。",
+  "maint.drain.refusedBy": (budget, n) => `由 ${budget} 擋住，目前允許中斷 ${n} 個`,
+  "maint.drain.stuck": "這些副本可以移走，但沒有其他節點能執行，會一直等到有節點可以接手。",
+  "maint.drain.stuck.localVolume": (claim, volume) =>
+    `使用的磁碟區 ${claim}（${volume}）只在這台主機上`,
+  "maint.drain.stuck.nodeSelector": "其他可排程的節點都不符合它要求的節點標籤",
+  "maint.drain.clear": "這個節點上沒有副本會被 PodDisruptionBudget、磁碟區或節點標籤擋住。",
   "maint.lead.remove": (node) =>
     `會從叢集刪除 ${node}，還在上面的副本會在其他節點重新啟動。K3s 或 RKE2 的伺服器節點也會一起離開 etcd。`,
   "maint.remove.after":

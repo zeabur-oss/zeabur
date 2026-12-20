@@ -539,6 +539,19 @@ export const en = {
   "maint.drain.timeout": "Stop waiting after (optional)",
   "maint.drain.open": "Fill in kubectl terminal",
   "maint.drain.run": "Run in kubectl terminal",
+  "maint.drain.checking": "Checking what could hold replicas here",
+  "maint.drain.refused":
+    "A PodDisruptionBudget does not let these replicas move now, so kubectl waits on them.",
+  "maint.drain.refusedBy": (budget: string, n: number) =>
+    `held by ${budget}, which allows ${n} disruptions now`,
+  "maint.drain.stuck":
+    "These replicas can be moved, but no other node can run them. They wait until a node can.",
+  "maint.drain.stuck.localVolume": (claim: string, volume: string) =>
+    `uses ${claim}, a volume (${volume}) stored only on this machine`,
+  "maint.drain.stuck.nodeSelector":
+    "requires node labels that no other node taking new replicas has",
+  "maint.drain.clear":
+    "No PodDisruptionBudget, volume or required node label holds a replica on this node.",
   "maint.lead.remove": (node: string) =>
     `${node} is deleted from the cluster. Replicas still on it start again on other nodes. A K3s or RKE2 server also leaves etcd.`,
   "maint.remove.after":

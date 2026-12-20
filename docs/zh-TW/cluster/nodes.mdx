@@ -47,15 +47,14 @@ kubectl cordon <node>
 
 ### 要先移走副本再維護
 
-到 Zeabur 開源版**叢集**頁標題旁點**開啟 kubectl 終端機**，先列出這台節點上的副本，以及這些副本使用的 PVC：
+在節點選單選**移走副本**。執行指令之前，對話框會先列出會被擋住的副本：
 
-```sh
-kubectl get pods -A --field-selector spec.nodeName=<node> -o custom-columns=NS:.metadata.namespace,POD:.metadata.name,PVC:.spec.volumes[*].persistentVolumeClaim.claimName
-```
+- PodDisruptionBudget 現在不允許中斷的副本。`drain` 會一直等這些副本，直到預算放行。
+- 可以移走、但沒有其他節點能執行的副本：它的磁碟區只在這台節點上，或其他可排程的節點都不符合它要求的節點標籤。這些副本會維持 `Pending`，直到有節點可以接手。
 
-對照清單中的 PVC，確認哪些使用這台節點的 `local-path` 磁碟區。這些磁碟區的資料只存在這台節點上，不會跟著副本移到其他節點。
+對話框不檢查污點和剩餘資源。你的權限讀不到 PodDisruptionBudget、PersistentVolume 或節點時，對話框會說明少了哪些資訊。
 
-確認後，在節點選單選**移走副本**，選好選項後點**在 kubectl 終端機執行**。想先看過指令，就改點**填入 kubectl 終端機**，確認後在終端機按 Enter。用預設選項時，指令是：
+確認後，選好選項再點**在 kubectl 終端機執行**。想先看過指令，就改點**填入 kubectl 終端機**，確認後在終端機按 Enter。用預設選項時，指令是：
 
 ```sh
 kubectl drain <node> --ignore-daemonsets --delete-emptydir-data --pod-selector='!zeabur.com/tools'

@@ -7450,6 +7450,59 @@ export type Draft = {
 export type DrainPodSelector = string
 
 /**
+ * A pod a `PodDisruptionBudget` keeps on the node.
+ */
+export type RefusedPod = {
+  /** The `PodDisruptionBudget` that selects it. */
+  budget: string
+  /** The budget's `status.disruptionsAllowed`. */
+  disruptionsAllowed: number
+  /** The pod. */
+  name: string
+  /** The pod's namespace. */
+  namespace: string
+}
+
+/**
+ * Why no other node can take a pod.
+ */
+export type DrainStuckReason =
+  | {
+      /** The PersistentVolumeClaim. */
+      claim: string
+      type: "localVolume"
+      /** The PersistentVolume. */
+      volume: string
+    }
+  | {
+      type: "nodeSelector"
+    }
+
+/**
+ * A pod that no other node can take.
+ */
+export type StuckPod = {
+  /** The pod. */
+  name: string
+  /** The pod's namespace. */
+  namespace: string
+  /** Why. */
+  reason: DrainStuckReason
+}
+
+/**
+ * What draining a node would meet now.
+ */
+export type DrainPreview = {
+  /** Reads the person was refused; the lists leave out what they would show. */
+  errors: Status[]
+  /** Pods whose eviction a `PodDisruptionBudget` refuses now. */
+  refused: RefusedPod[]
+  /** Pods that can be evicted but cannot start on another node. */
+  stuck: StuckPod[]
+}
+
+/**
  * The encoding of a generated value.
  */
 export type Encoding = (typeof Encoding)[keyof typeof Encoding]
@@ -14478,6 +14531,24 @@ export const checkClusterNodes = async (
   return zeaburFetch<void>(getCheckClusterNodesUrl(), {
     ...options,
     method: "HEAD",
+  })
+}
+
+export const getPreviewNodeDrainUrl = (node: string) => {
+  return `/api/v1/cluster/nodes/${encodeURIComponent(String(node))}/drain`
+}
+
+/**
+ * @summary What draining the node would meet: pods a `PodDisruptionBudget` refuses to evict now, and pods
+that no other node can take. Reads only; refused reads are in `errors`.
+ */
+export const previewNodeDrain = async (
+  node: string,
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<DrainPreview> => {
+  return zeaburFetch<DrainPreview>(getPreviewNodeDrainUrl(node), {
+    ...options,
+    method: "GET",
   })
 }
 
