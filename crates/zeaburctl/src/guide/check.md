@@ -2,14 +2,14 @@
 
 ## Who you are and what you may do
 
-Find the context. The person names it; if they name none, list the contexts:
+Use the context the person named. If they named none, list the contexts:
 
 ```sh
 kubectl config get-contexts -o name
 ```
 
-If there is more than one, show the names and stop until the person chooses one. Don't use the
-current context because it is current.
+If there is more than one, show the names and stop until the person chooses one. Don't pick the
+current context on your own.
 
 Then check who the context signs in as and what it may do in the project:
 
@@ -34,8 +34,8 @@ access** on the members page. Don't look for another kubeconfig or credential wi
 If `kubectl auth whoami` prints an address to open, kubelogin is signing in with a device code.
 Give the person the address, exactly as printed, and wait until they approve; the command ends
 then. If the person has no kubeconfig yet, write one that signs in as them, as "Let an agent sign
-in as you" in https://oss.zeabur.com/docs/zeabur/deploy/from-outside.md shows. A `401
-Unauthorized` means the sign-in expired: run `kubectl auth whoami` again.
+in as you" in https://oss.zeabur.com/docs/zeabur/deploy/from-outside.md shows. After a
+`401 Unauthorized`, run `kubectl auth whoami` again to sign in again.
 
 Tasks on a project's apps need only kubectl and zeaburctl. Don't SSH to a server for them.
 

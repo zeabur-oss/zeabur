@@ -86,7 +86,7 @@ kubectl 和 `zeaburctl up` 都用 kubeconfig 操作叢集，只經由 TCP 6443 �
 
 #### 交給 Agent 用你的身分登入
 
-Claude Code 或 Codex 這類 Coding Agent 可以替你做這幾步，再用你的身分操作叢集。它用裝置碼登入：kubelogin 印出一個網址，你在瀏覽器打開並核准，Agent 從頭到尾看不到你的通行密鑰或權杖。Agent 在你的電腦上或在另一台機器上跑都可以。
+Claude Code 或 Codex 這類 Coding Agent 可以替你做這幾步，再用你的身分操作叢集。它用裝置碼登入：kubelogin 印出一個網址，你在瀏覽器打開並核准，從頭到尾不用把通行密鑰、密碼或權杖交給 Agent。Agent 在你的電腦上或在另一台機器上跑都可以。
 
 kubeconfig 裡的 `args` 要換成這組：
 
@@ -109,7 +109,7 @@ Zeabur 開源版在 https://zeabur.example.com。叢集、使用者和 context �
 完成後執行 kubectl auth can-i --list --namespace shop --context prod，告訴我你是誰、哪個叢集、哪個專案，以及你在那裡能做什麼。
 ```
 
-kubelogin 會印出 `Please visit the following URL in your browser:` 和一個網址，例如 `https://identity.example.com/device?user_code=WDJB-MJHT`。打開它並登入，確認用戶端是 `kubectl`、代碼和網址裡的一樣，再按核准。Agent 的指令接著就會結束，`kubectl auth whoami` 會顯示你自己的 `zeabur:<使用者名稱>`。只核准你自己的 Agent 剛給你的網址：誰發起這次登入，誰就拿到你的權限。
+kubelogin 會印出 `Please visit the following URL in your browser:` 和一個網址，例如 `https://identity.example.com/device?user_code=WDJB-MJHT`。打開它並登入，確認用戶端是 `kubectl`、裝置碼和網址裡的一樣，再核准這次登入。Agent 的指令接著就會結束，`kubectl auth whoami` 會顯示你自己的 `zeabur:<使用者名稱>`。只核准你自己的 Agent 剛給你的網址：誰發起這次登入，誰就拿到你的權限。
 
 Agent 能做的事不會超過你的帳號在叢集裡的權限。操作你的應用程式不需要 SSH 到伺服器。
 
@@ -203,4 +203,5 @@ zeaburctl up --service web
 | `not allowed to forward a port to shop/…` | 你或權杖在這個專案是**檢視者**。請管理員改成**開發者**。 |
 | `Name the project with --project` | kubeconfig 一開始不在任何專案。請加上 `--project`，或執行 `kubectl config set-context --current --namespace <專案>`。 |
 | `Zeabur Builder is not installed in this cluster` | 安裝 Zeabur Builder，或改成部署映像檔，不上傳資料夾。 |
+| Agent 登入時出現 `unauthorized_client` | `kubectl` 用戶端不接受裝置碼。Chart 會幫它加上，但管理員之前用 zeabur-identityctl 自己建的 `kubectl` 用戶端會維持原樣。請管理員執行 `kubectl patch oauthclient kubectl --namespace zeabur-identity --type merge -p '{"spec":{"grantTypes":["AuthorizationCode","DeviceCode"]}}'`。 |
 | `401 Unauthorized` | 登入或權杖過期了。在自己的電腦上，再執行一次指令並重新登入；在 CI 裡，更新權杖後重新存一次 kubeconfig。 |

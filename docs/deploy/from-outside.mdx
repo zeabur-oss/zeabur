@@ -86,7 +86,7 @@ For another cluster, repeat these steps with its own name, API address, issuer, 
 
 #### Let an agent sign in as you
 
-A coding agent, such as Claude Code or Codex, can do these steps for you and then work in the cluster as you. It signs in with a device code: kubelogin prints an address, you open it in your browser and approve, and the agent never sees your passkey or a token. This works when the agent runs on your computer and when it runs on another machine.
+A coding agent, such as Claude Code or Codex, can do these steps for you and then work in the cluster as you. It signs in with a device code: kubelogin prints an address, you open it in your browser and approve, and you never give the agent your passkey, your password or a token. This works when the agent runs on your computer and when it runs on another machine.
 
 In the kubeconfig, the agent uses these `args` instead of the ones above:
 
@@ -109,7 +109,7 @@ Then run kubectl auth whoami --context prod with the new kubeconfig. It prints a
 When it's done, run kubectl auth can-i --list --namespace shop --context prod, and tell me who you are, the cluster, the project and what you may do there.
 ```
 
-kubelogin prints `Please visit the following URL in your browser:` and an address such as `https://identity.example.com/device?user_code=WDJB-MJHT`. Open it, sign in, check that the client is `kubectl` and the code is the one in the address, and approve. The agent's command then ends, and `kubectl auth whoami` shows your own `zeabur:<username>`. Approve only an address that your own agent just gave you: whoever started the sign-in gets your access.
+kubelogin prints `Please visit the following URL in your browser:` and an address such as `https://identity.example.com/device?user_code=WDJB-MJHT`. Open it, sign in, check that the client is `kubectl` and the code is the one in the address, and approve the sign-in. The agent's command then ends, and `kubectl auth whoami` shows your own `zeabur:<username>`. Approve only an address that your own agent just gave you: whoever started the sign-in gets your access.
 
 The agent can do only what your account may do in the cluster. A task on your apps needs no SSH to a server.
 
@@ -203,4 +203,5 @@ In CI, the command asks nothing. It needs `--service`, and `--project` when the 
 | `not allowed to forward a port to shop/…` | You, or the token, are a **Viewer** in the project. Ask an admin for **Developer**. |
 | `Name the project with --project` | The kubeconfig doesn't start in a project. Add `--project`, or run `kubectl config set-context --current --namespace <project>`. |
 | `Zeabur Builder is not installed in this cluster` | Install Zeabur Builder, or deploy an image instead of a folder. |
+| `unauthorized_client` when an agent signs in | The `kubectl` client doesn't accept device codes. The chart adds them, but leaves a `kubectl` client that an admin made by hand with zeabur-identityctl as it is. Ask an admin to run `kubectl patch oauthclient kubectl --namespace zeabur-identity --type merge -p '{"spec":{"grantTypes":["AuthorizationCode","DeviceCode"]}}'`. |
 | `401 Unauthorized` | Your sign-in or the token expired. On your computer, run the command again and sign in. In CI, renew the token and store the new kubeconfig again. |

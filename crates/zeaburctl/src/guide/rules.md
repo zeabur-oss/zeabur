@@ -6,7 +6,8 @@ Rules for every task:
   `templates export`, `ui`).
 - Before the first change, check who you are and what you may do, and tell the person:
   `zeaburctl guide check`. If your rights do not cover the task, stop.
-- Sign in only as the person shows you. Never ask for a passkey, a password or a token.
+- Sign in only with the kubeconfig the person set up. Never ask for a passkey, a password or a
+  token.
 - Before each write to a server or the cluster, show the person what changes, all of it, and wait
   for a clear yes.
 - Never print a Secret's values or a token. `kubectl get secret -o yaml` and `-o json` show the
