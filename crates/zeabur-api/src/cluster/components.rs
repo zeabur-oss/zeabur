@@ -639,6 +639,8 @@ pub(crate) async fn apply(
             format!("Zeabur now reads Zeabur Catalog {version}. Review the plan again."),
         )));
     }
+    // Nothing writes a component while its Job runs, whatever the plan saw before.
+    ended_job(cluster.as_ref(), &id).await?;
     // A catalog built without the Job image (a development build) still installs step by step.
     if request.action == ComponentAction::Install
         && let Some(image) = world.snapshot.index.catalog.job_image.as_deref()
@@ -696,7 +698,6 @@ async fn start_jobs(
     request: &ComponentRequest,
     image: &str,
 ) -> Result<Json<ComponentApplied>, ApiError> {
-    ended_job(cluster, id).await?;
     let target = JobTarget {
         namespace: COMPONENT_JOB_NAMESPACE,
         service_account: COMPONENT_JOB_ACCOUNT,

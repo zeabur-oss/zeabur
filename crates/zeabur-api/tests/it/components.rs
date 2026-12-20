@@ -2761,6 +2761,12 @@ mod tests {
         assert_eq!(status, StatusCode::CONFLICT, "{refused}");
         let (status, _) = call(&app, "apply", "install", &catalog_version()).await;
         assert_eq!(status, StatusCode::CONFLICT);
+        let (status, _) = call(&app, "apply", "remove", &catalog_version()).await;
+        assert_eq!(
+            status,
+            StatusCode::CONFLICT,
+            "a removal waits for the Job too"
+        );
 
         cluster.update(|s| {
             let job = &mut s.objects.get_mut("zeabur-components").unwrap().jobs[0];
