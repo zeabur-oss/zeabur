@@ -2800,10 +2800,8 @@ mod tests {
             .to_owned();
         let spec: Value = serde_json::from_str(&argument).unwrap();
         let removes = spec["remove"].as_array().unwrap();
-        assert!(
-            removes.iter().any(|r| r["name"] == "cert-manager"),
-            "{spec}"
-        );
+        // The chart is no Helm release in this cluster, so only the inline release is removed.
+        assert!(removes.iter().any(|r| r["name"] == "issuers"), "{spec}");
     }
 
     #[tokio::test]
