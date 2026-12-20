@@ -24972,7 +24972,9 @@ components:
             it trusts the system's.
         check:
           $ref: "#/components/schemas/VeleroLocationCheck"
-          description: "Whether `phase` is current: see [`check`]."
+          description: |-
+            Whether `phase` is current: stale once Velero has not checked it for three of its
+            periods, and at least five minutes.
         credential:
           type:
           - string

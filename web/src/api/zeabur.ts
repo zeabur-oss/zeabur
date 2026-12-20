@@ -4039,7 +4039,10 @@ export type VeleroLocation = {
    * @nullable
    */
   caCertRef?: string | null
-  /** Whether `phase` is current: see [`check`]. */
+  /**
+   * Whether `phase` is current: stale once Velero has not checked it for three of its
+   * periods, and at least five minutes.
+   */
   check: VeleroLocationCheck
   /**
    * The Secret holding its keys; absent when it uses Velero's own.
