@@ -16,7 +16,7 @@ void mock.module("@/components/members/frame", () => ({
 }))
 
 const { OpenedPlan } = await import("@/components/component-installs")
-const { ComponentPlan, shownAction } = await import("@/components/component-plan")
+const { shownAction } = await import("@/components/component-plan")
 
 const refusal = (detail: string, status = 403): ApiError =>
   new ApiError(status, {
@@ -41,46 +41,7 @@ async function failed(queryKey: readonly unknown[], error: ApiError) {
 const render = (client: QueryClient, element: ReactElement) =>
   renderToStaticMarkup(createElement(QueryClientProvider, { client }, element))
 
-const removed = componentPlan({
-  action: "remove",
-  done: true,
-  steps: [{ component: "velero", release: "velero", state: "ready", writes: [] }],
-  leftovers: ["customresourcedefinition/backups.velero.io"],
-})
-
 afterEach(() => installs.set([]))
-
-describe("A reopened removal", () => {
-  test("shows the removal this tab applied, not the server's refusal to plan another", async () => {
-    const values = {}
-    installs.set([
-      {
-        id: "velero",
-        name: "Velero",
-        action: "remove",
-        values,
-        takeOver: [],
-        plan: removed,
-        running: false,
-      },
-    ])
-    const client = await failed(
-      ["component-plan", "velero", "remove", values, []],
-      refusal("Zeabur did not install velero.", 409),
-    )
-    const markup = render(
-      client,
-      createElement(ComponentPlan, {
-        id: "velero",
-        name: "Velero",
-        installed: false,
-        onClose() {},
-      }),
-    )
-    expect(markup).toMatch(/backups\.velero\.io/)
-    expect(markup).not.toMatch(/Zeabur did not install velero/)
-  })
-})
 
 describe("An opened component", () => {
   test("whose cluster components cannot be read says why", async () => {

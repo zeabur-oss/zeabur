@@ -310,22 +310,6 @@ export const componentPlan = (
   ...over,
 })
 
-export const projectBuilds = (
-  over: Partial<Schemas.ProjectBuilds> = {},
-): Schemas.ProjectBuilds => ({
-  building: false,
-  builds: [],
-  keelWebhook: "http://keel.test/webhook",
-  runs: [],
-  error: {
-    code: 404,
-    reason: "NotFound",
-    message: "the server could not find the requested resource",
-  },
-  errors: [],
-  ...over,
-})
-
 export const fetching = (answer: () => Response): typeof fetch =>
   Object.assign(async () => answer(), { preconnect: fetch.preconnect })
 

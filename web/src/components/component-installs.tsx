@@ -45,8 +45,8 @@ export function OpenComponentButton({
   return <button type="button" onClick={() => open(id)} {...props} />
 }
 
-/** Mounted once in the shell. Closing or reloading the tab asks first while a removal runs,
- * since a removal stops with the tab; an install's Job goes on. */
+/** Mounted once in the shell. Closing or reloading the tab asks first while it writes a
+ * component's Job; the Job then goes on without the tab. */
 export function ComponentInstalls({ children }: { children: ReactNode }) {
   const [opened, setOpened] = useState<string>()
   const jobs = useComponentJobs()

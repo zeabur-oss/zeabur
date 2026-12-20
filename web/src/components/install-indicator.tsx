@@ -1,4 +1,4 @@
-// The component Jobs and the removals this tab runs while their dialog is closed. One is one
+// The component Jobs, and the Job writes this tab sends, while their dialog is closed. One is one
 // capsule; several are one summary capsule that opens a list. A capsule fills as the work goes.
 import { useQuery } from "@tanstack/react-query"
 import { useLayoutEffect, useRef, useState } from "react"
@@ -8,12 +8,12 @@ import type { Schemas } from "@/api/client"
 import { capabilitiesQuery } from "@/api/queries"
 import { StatusDot } from "@/components/status"
 import { useT, type Translate } from "@/i18n"
-import { type Install, installs, progressOf } from "@/lib/installs"
+import { type Install, installs } from "@/lib/installs"
 import { cn } from "@/lib/utils"
 import { jobShare, jobSteps } from "@/model/component-jobs"
 import type { Health } from "@/model/service"
 
-/** One capsule or row: a component Job, or a removal this tab applies step by step. */
+/** One capsule or row: a component Job, or the write of one that this tab sends. */
 interface Item {
   id: string
   name: string
@@ -54,22 +54,17 @@ function jobState(
   return t(job.removes ? "components.removing" : "components.installing")
 }
 
-function removalItem(install: Install): Item {
-  const { done, total } = progressOf(install)
+function writeItem(install: Install): Item {
   return {
     id: install.id,
     name: install.name,
-    health: install.running ? "progress" : install.plan?.done ? "ok" : "fail",
-    share: !install.running ? 1 : total > 0 ? (done + 0.5) / total : 0.1,
+    health: install.running ? "progress" : "fail",
+    share: install.running ? 0.05 : 1,
     running: install.running,
     install: install.action === "install",
     state: (t, short) => {
       if (install.running)
-        return total > 0
-          ? t("components.progress", Math.min(done + 1, total), total)
-          : t(install.action === "install" ? "components.installing" : "components.removing")
-      if (install.plan?.done)
-        return t(install.action === "install" ? "components.installDone" : "components.removed")
+        return t(install.action === "install" ? "components.installing" : "components.removing")
       return t(short ? "components.stopped" : "components.installStopped")
     },
   }
@@ -104,7 +99,7 @@ export function InstallIndicator({
   const names = new Map(
     (capabilities.data?.items ?? []).flatMap((c) => c.components).map((c) => [c.id, c.displayName]),
   )
-  const removals = installs.useValue().map(removalItem)
+  const removals = installs.useValue().map(writeItem)
   const shown = [
     ...jobs.map((job) => jobItem(job, names.get(job.component) ?? job.component)),
     ...removals.filter((r) => !jobs.some((job) => job.component === r.id)),

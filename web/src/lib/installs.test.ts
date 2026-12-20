@@ -1,8 +1,7 @@
 import { beforeEach, describe, expect, mock, test } from "bun:test"
 
 import type { Schemas } from "@/api/client"
-import { buildsQuery, queryClient, templatesQuery } from "@/api/queries"
-import { componentPlan, projectBuilds } from "@/test/fixtures"
+import { componentPlan } from "@/test/fixtures"
 
 const applied: Schemas.ComponentRequest[] = []
 let answer: () => Promise<{ plan: Schemas.ComponentPlan }>
@@ -47,8 +46,8 @@ describe("installs", () => {
     installs.set([])
   })
 
-  test("an install runs with no dialog and keeps its last plan when it is done", async () => {
-    answer = () => Promise.resolve({ plan: plan(true) })
+  test("an install writes its Job once and leaves the rest to it", async () => {
+    answer = () => Promise.resolve({ plan: { ...plan(false, "pending"), job: "running" } })
     startInstall(job, "v1")
     await settled()
     expect(applied).toEqual([
@@ -59,14 +58,6 @@ describe("installs", () => {
         takeOver: job.takeOver,
       },
     ])
-    expect(installOf(installs.get(), "velero")).toMatchObject({ running: false, plan: plan(true) })
-  })
-
-  test("an install whose Job runs is written once and left to the Job", async () => {
-    answer = () => Promise.resolve({ plan: { ...plan(false, "pending"), job: "running" } })
-    startInstall(job, "v1")
-    await settled()
-    expect(applied).toHaveLength(1)
     expect(installOf(installs.get(), "velero")).toBeUndefined()
   })
 
@@ -77,32 +68,13 @@ describe("installs", () => {
     expect(applied[0]).toMatchObject({ action: "install", forceConflicts: true })
   })
 
-  test("a finished install makes every query read again, so what needed the component clears", async () => {
-    const history = ["project", "shop", "history", "web", "7d"]
-    queryClient.setQueryData(templatesQuery.queryKey, { items: [] })
-    queryClient.setQueryData(buildsQuery("shop").queryKey, projectBuilds())
-    queryClient.setQueryData(history, { available: false })
-    answer = () => Promise.resolve({ plan: plan(true) })
-    startInstall(job, "v1")
-    await settled()
-    for (const key of [templatesQuery.queryKey, buildsQuery("shop").queryKey, history])
-      expect(queryClient.getQueryState(key)?.isInvalidated).toBe(true)
-  })
-
-  test("a failed step stops the install, and the person can dismiss it", async () => {
-    answer = () => Promise.resolve({ plan: plan(false, "failed") })
-    startInstall(job, "v1")
-    await settled()
-    expect(applied).toHaveLength(1)
-    dismissInstall("velero")
-    expect(installs.get()).toEqual([])
-  })
-
   test("a refused apply stops the install with the problem", async () => {
     answer = () => Promise.reject(new Error("forbidden"))
     startInstall(job, "v1")
     await settled()
     expect(installOf(installs.get(), "velero")?.error?.message).toBe("forbidden")
+    dismissInstall("velero")
+    expect(installs.get()).toEqual([])
   })
 
   test("a running install is not dismissed or started twice", () => {

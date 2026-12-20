@@ -458,7 +458,7 @@ function useApplying(
   const mine = install && runs(install, action, values, takeOver) ? install : undefined
   const start = (version: string) => startInstall({ id, name, action, values, takeOver }, version)
   return {
-    shown: mine?.plan ?? planned,
+    shown: planned,
     running: mine?.running ?? false,
     start,
     error: mine?.error,
