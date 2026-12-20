@@ -1,8 +1,14 @@
 import { afterEach, expect, setSystemTime, spyOn, test } from "bun:test"
 import { QueryClient } from "@tanstack/react-query"
 
-import type { Schemas } from "@/api/client"
-import { ZEABUR_EVERY, projectQuery, withoutOwnedJobs, zeaburQuery } from "@/api/queries"
+import { ApiError, type Problem, type Schemas } from "@/api/client"
+import {
+  ZEABUR_EVERY,
+  jobsInterval,
+  projectQuery,
+  withoutOwnedJobs,
+  zeaburQuery,
+} from "@/api/queries"
 import { fetching, ownerReference, service } from "@/test/fixtures"
 
 afterEach(() => setSystemTime())
@@ -64,4 +70,12 @@ test("the cached project keeps owned Jobs so their service page opens", async ()
   } finally {
     fetched.mockRestore()
   }
+})
+
+test("the component Jobs are read again after a failure, but not after a refusal", () => {
+  const running = { items: [{ state: "running" }] } as Schemas.ComponentJobList
+  expect(jobsInterval(running, new TypeError("Failed to fetch"))).toBe(3_000)
+  const answer = (status: number) => new ApiError(status, { status } as Problem)
+  expect(jobsInterval(undefined, answer(503))).toBe(30_000)
+  expect(jobsInterval(undefined, answer(403))).toBe(false)
 })
