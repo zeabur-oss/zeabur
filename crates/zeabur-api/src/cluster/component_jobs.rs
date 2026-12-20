@@ -31,9 +31,6 @@ const CONTAINER: &str = "job";
 /// The last lines of a Job's log that its progress reads.
 const LOG_LINES: i64 = 5_000;
 
-/// The label the Job controller puts on a Job's Pods, with the Job's name.
-const JOB_NAME_LABEL: &str = "batch.kubernetes.io/job-name";
-
 /// The component Jobs.
 #[derive(Debug, Clone, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
@@ -70,15 +67,16 @@ pub(crate) async fn list(Person(cluster): Person) -> Result<Json<ComponentJobLis
 /// The progress of `job`, from its newest Pod among `pods` and that Pod's log; `None` when the
 /// Job does not read as a component Job.
 async fn read(cluster: &dyn Cluster, job: &Job, pods: &[Pod]) -> Option<ComponentJob> {
-    let name = job.metadata.name.as_deref()?;
+    // A Job of the same name replaces the last one, whose Pods garbage collection deletes later.
+    let uid = job.metadata.uid.as_deref()?;
     let pod = pods
         .iter()
         .filter(|p| {
             p.metadata
-                .labels
-                .as_ref()
-                .and_then(|l| l.get(JOB_NAME_LABEL))
-                .is_some_and(|n| n == name)
+                .owner_references
+                .iter()
+                .flatten()
+                .any(|o| o.controller == Some(true) && o.uid == uid)
         })
         .max_by(|a, b| {
             a.metadata

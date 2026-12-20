@@ -598,7 +598,6 @@ fn docs_build_log(failed: bool) -> String {
     lines.join("\n")
 }
 
-/// The pod of the docs build run, with its build container's log.
 /// Trivy Operator's component Job, which installed its chart and waits for the operator.
 fn component_job(s: &mut State) {
     if std::env::var_os("ZEABUR_DEMO_COMPONENT_JOB").is_none() {
@@ -612,17 +611,20 @@ fn component_job(s: &mut State) {
             "version": "0.30.0", "chartDigest": "sha256:1", "values": []}],
     });
     let objects = s.objects.entry(namespace.to_owned()).or_default();
-    objects.namespace = namespace.to_owned();
+    namespace.clone_into(&mut objects.namespace);
     objects.jobs.push(from(json!({
         "metadata": {"name": "component-trivy-operator", "namespace": namespace,
-            "creationTimestamp": "2026-10-26T08:58:00Z"},
+            "uid": "component-trivy-operator", "creationTimestamp": "2026-10-26T08:58:00Z"},
         "spec": {"template": {"spec": {"containers": [{"name": "job", "image": "example",
             "args": [spec.to_string()]}]}}},
     })));
     objects.pods.push(from(json!({
         "metadata": {"name": "component-trivy-operator-x2k9p", "namespace": namespace,
             "creationTimestamp": "2026-10-26T08:58:01Z",
-            "labels": {"batch.kubernetes.io/job-name": "component-trivy-operator"}},
+            "labels": {"batch.kubernetes.io/job-name": "component-trivy-operator"},
+            "ownerReferences": [{"apiVersion": "batch/v1", "kind": "Job",
+                "name": "component-trivy-operator", "uid": "component-trivy-operator",
+                "controller": true}]},
         "spec": {"containers": [{"name": "job", "image": "example"}]},
         "status": {"phase": "Running"},
     })));
@@ -654,6 +656,7 @@ fn component_job(s: &mut State) {
     );
 }
 
+/// The pod of the docs build run, with its build container's log.
 fn docs_build_pod(s: &mut State) {
     if std::env::var_os("ZEABUR_DEMO_BUILD_AGENT").is_some()
         || std::env::var_os("ZEABUR_DEMO_BUILD_OOM").is_some()

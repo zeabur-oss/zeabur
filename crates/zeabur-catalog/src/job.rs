@@ -213,14 +213,13 @@ pub fn progress(job: &Job, pod: Option<&Pod>, log: Option<&str>) -> Result<Compo
         .lines()
         .filter_map(|l| serde_json::from_str(l).ok())
     {
-        match event {
-            Event::Blocked { job, .. } => blocked_by = Some(job),
-            event => {
-                if matches!(event, Event::Started { .. }) {
-                    blocked_by = None;
-                }
-                apply(&mut releases, event);
+        if let Event::Blocked { job, .. } = event {
+            blocked_by = Some(job);
+        } else {
+            if matches!(event, Event::Started { .. }) {
+                blocked_by = None;
             }
+            apply(&mut releases, event);
         }
     }
     if state == JobState::Succeeded {
@@ -242,6 +241,7 @@ pub fn progress(job: &Job, pod: Option<&Pod>, log: Option<&str>) -> Result<Compo
 }
 
 /// The Job's state and when it reached it, from its `Complete` and `Failed` conditions.
+#[must_use]
 pub fn state_of(job: &Job) -> (JobState, Option<Timestamp>) {
     let conditions = job
         .status

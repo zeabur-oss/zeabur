@@ -3,8 +3,9 @@
 //! before anyone signs in.
 //!
 //! The API runs in this process (a service call on `zeabur_api::router`, no listener). The
-//! command asks for the plan and applies it, one step at a time, until every step and health
-//! check is ready, as the page does.
+//! command asks for the plan and applies it, as the page does: once, when the catalog installs
+//! through the component's Job, then it waits for the Job; otherwise one step at a time, until
+//! every step and health check is ready.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -14,8 +15,8 @@ use std::time::Duration;
 use axum::Router;
 use axum::body::Body;
 use axum::http::{Method, Request, header};
-use serde::Serialize;
 use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
 use tokio::time::Instant;
 use tower::ServiceExt as _;
 use zeabur_api::access::SingleCluster;
@@ -24,6 +25,7 @@ use zeabur_api::cluster::components::{
 };
 use zeabur_api::views::CapabilityList;
 use zeabur_catalog::InstallSource;
+use zeabur_catalog::job::{ComponentJob, JobState, JobStepState};
 use zeabur_core::problem::Problem;
 use zeabur_kube::k8s_openapi::jiff::SignedDuration;
 use zeabur_kube::{
@@ -144,6 +146,8 @@ async fn install(api: &Api, id: &str) -> Result<(), String> {
     let plan_path = format!("/api/v1/cluster/components/{id}/plan");
     let apply_path = format!("/api/v1/cluster/components/{id}/apply");
     let mut waiting = String::new();
+    // The Job of an earlier run, such as the last `helm upgrade`'s, may still run.
+    wait_job(api, id).await?;
     loop {
         let request = ComponentRequest {
             action: ComponentAction::Install,
@@ -168,11 +172,70 @@ async fn install(api: &Api, id: &str) -> Result<(), String> {
             catalog_version: Some(plan.catalog_version),
             ..request
         };
-        api.post::<_, ComponentApplied>(&apply_path, &request)
-            .await
-            .map_err(describe)?;
+        let applied: ComponentApplied = api.post(&apply_path, &request).await.map_err(describe)?;
+        if applied.plan.job == Some(JobState::Running) {
+            return wait_job(api, id).await?.map_or_else(
+                || Err(format!("{id}: the Job is gone before it ended")),
+                |job| ended(id, &job),
+            );
+        }
         tokio::time::sleep(POLL).await;
     }
+}
+
+#[derive(Deserialize)]
+struct Jobs {
+    items: Vec<ComponentJob>,
+}
+
+/// Waits while the Job of `id` runs, and answers with it once it ended; `None` without one.
+async fn wait_job(api: &Api, id: &str) -> Result<Option<ComponentJob>, String> {
+    let mut waiting = String::new();
+    loop {
+        let jobs: Jobs = api
+            .get("/api/v1/cluster/component-jobs")
+            .await
+            .map_err(describe)?;
+        let Some(job) = jobs.items.into_iter().find(|j| j.component == id) else {
+            return Ok(None);
+        };
+        if job.state != JobState::Running {
+            return Ok(Some(job));
+        }
+        let step = job
+            .releases
+            .iter()
+            .flat_map(|r| r.steps.iter().map(move |s| (r, s)))
+            .find(|(_, s)| s.state != JobStepState::Done)
+            .map_or_else(String::new, |(r, s)| format!("{} {:?}", r.name, s.step));
+        if step != waiting {
+            tracing::info!(event = "components.install", component = id, job = %job.name, waiting = %step, "waiting");
+            waiting = step;
+        }
+        tokio::time::sleep(POLL).await;
+    }
+}
+
+/// How the Job of `id` ended, as the command's result.
+fn ended(id: &str, job: &ComponentJob) -> Result<(), String> {
+    if job.state == JobState::Succeeded {
+        tracing::info!(event = "components.install", component = id, "ready");
+        return Ok(());
+    }
+    let failed = job
+        .releases
+        .iter()
+        .flat_map(|r| r.steps.iter().map(move |s| (r, s)))
+        .find(|(_, s)| s.state == JobStepState::Failed);
+    Err(match failed {
+        Some((release, step)) => format!(
+            "{id}: {} failed at {:?}: {}",
+            release.name,
+            step.step,
+            step.error.as_deref().unwrap_or("read the Job's log")
+        ),
+        None => format!("{id}: the Job {} failed; read its log", job.name),
+    })
 }
 
 /// Something other than Zeabur installed `id`, and it runs: Zeabur leaves it as it is.
@@ -317,6 +380,28 @@ mod tests {
             "steps": steps, "checks": checks, "warnings": [], "releases": [], "secrets": [], "leftovers": [], "done": done,
         }))
         .unwrap()
+    }
+
+    #[test]
+    fn a_failed_job_names_its_release_step_and_why() {
+        let job: ComponentJob = serde_json::from_value(json!({
+            "component": "cert-manager", "name": "component-cert-manager", "catalogVersion": "0.8.0",
+            "state": "failed",
+            "releases": [{"name": "cert-manager", "kind": "helm", "namespace": "cert-manager",
+                "objects": [],
+                "steps": [{"step": "pull", "state": "done", "output": []},
+                          {"step": "upgrade", "state": "failed", "error": "timed out", "output": []}]}],
+        }))
+        .unwrap();
+        assert_eq!(
+            ended("cert-manager", &job),
+            Err("cert-manager: cert-manager failed at Upgrade: timed out".to_owned())
+        );
+        let done = ComponentJob {
+            state: JobState::Succeeded,
+            ..job
+        };
+        assert_eq!(ended("cert-manager", &done), Ok(()));
     }
 
     fn capabilities(source: &str, running: bool) -> CapabilityList {

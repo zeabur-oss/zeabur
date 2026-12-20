@@ -1,6 +1,6 @@
 //! The component Jobs: each Job in `zeabur-components` with its steps and objects from its newest
-//! Pod's log, read again after the page closes, and the refusal of someone who is not a cluster
-//! administrator.
+//! Pod's log, read again after the page closes, never from a Pod of the Job it replaced, and the
+//! refusal of someone who is not a cluster administrator.
 
 #[cfg(test)]
 mod tests {
@@ -30,14 +30,16 @@ mod tests {
         });
         json!({
             "metadata": {"name": "component-cert-manager", "namespace": NAMESPACE,
-                         "creationTimestamp": "2026-12-21T01:00:00Z"},
+                         "uid": "current", "creationTimestamp": "2026-12-21T01:00:00Z"},
             "spec": {"template": {"spec": {"containers": [{"name": "job", "args": [spec.to_string()]}]}}},
         })
     }
 
-    fn pod(name: &str, created: &str) -> Value {
+    fn pod(name: &str, created: &str, job: &str) -> Value {
         json!({"metadata": {"name": name, "namespace": NAMESPACE, "creationTimestamp": created,
-            "labels": {"batch.kubernetes.io/job-name": "component-cert-manager"}}})
+            "labels": {"batch.kubernetes.io/job-name": "component-cert-manager"},
+            "ownerReferences": [{"apiVersion": "batch/v1", "kind": "Job",
+                "name": "component-cert-manager", "uid": job, "controller": true}]}})
     }
 
     fn cluster(admin: bool) -> MemoryCluster {
@@ -66,11 +68,20 @@ mod tests {
                         serde_json::from_value(pod(
                             "component-cert-manager-old",
                             "2026-12-21T00:00:00Z",
+                            "current",
                         ))
                         .unwrap(),
                         serde_json::from_value(pod(
                             "component-cert-manager-new",
                             "2026-12-21T01:00:01Z",
+                            "current",
+                        ))
+                        .unwrap(),
+                        // The replaced Job's Pod, which garbage collection has not deleted yet.
+                        serde_json::from_value(pod(
+                            "component-cert-manager-replaced",
+                            "2026-12-21T01:00:02Z",
+                            "replaced",
                         ))
                         .unwrap(),
                     ],
@@ -100,7 +111,7 @@ mod tests {
         assert_eq!(job["state"], "running");
         assert_eq!(job["pod"], "component-cert-manager-new");
         let chart = &job["releases"][0];
-        let states: Vec<String> = chart["steps"]
+        let steps: Vec<String> = chart["steps"]
             .as_array()
             .unwrap()
             .iter()
@@ -113,7 +124,7 @@ mod tests {
             })
             .collect();
         assert_eq!(
-            states,
+            steps,
             [
                 "pull=done",
                 "template=done",
