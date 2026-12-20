@@ -1,0 +1,45 @@
+import { describe, expect, test } from "bun:test"
+
+import type { Schemas } from "@/api/client"
+import { jobKey, jobShare, shownJobs } from "@/model/component-jobs"
+
+const step = (step: Schemas.JobStepName, state: Schemas.JobStepState): Schemas.JobStep => ({
+  step,
+  state,
+  output: [],
+})
+
+const job = (change: Partial<Schemas.ComponentJob> = {}): Schemas.ComponentJob => ({
+  component: "cert-manager",
+  name: "component-cert-manager",
+  catalogVersion: "0.8.0",
+  createdAt: "2026-12-21T01:00:00Z",
+  state: "running",
+  releases: [
+    {
+      name: "cert-manager",
+      kind: "helm",
+      namespace: "cert-manager",
+      objects: [],
+      steps: [step("pull", "done"), step("upgrade", "running"), step("wait", "pending")],
+    },
+  ],
+  ...change,
+})
+
+describe("component jobs", () => {
+  test("a running step counts as half of a step", () => {
+    expect(jobShare(job())).toBeCloseTo(1.5 / 3)
+    expect(jobShare(job({ state: "succeeded" }))).toBe(1)
+  })
+
+  test("a page shows Jobs that run and those that ended since it opened, until closed", () => {
+    const opened = Date.parse("2026-12-21T02:00:00Z")
+    const before = job({ state: "failed", finishedAt: "2026-12-21T01:30:00Z" })
+    const after = job({ state: "succeeded", finishedAt: "2026-12-21T02:10:00Z" })
+    expect(shownJobs([job()], opened, new Set())).toHaveLength(1)
+    expect(shownJobs([before], opened, new Set())).toEqual([])
+    expect(shownJobs([after], opened, new Set())).toEqual([after])
+    expect(shownJobs([after], opened, new Set([jobKey(after)]))).toEqual([])
+  })
+})

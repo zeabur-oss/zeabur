@@ -1348,6 +1348,22 @@ export const zhTW: Messages = {
   "components.conflictController": (managers) =>
     `${managers} 同步時會把這些欄位寫回去，Zeabur 寫入的值不會留下。請改它同步的儲存庫，或照下方說明改用 Flux 或 Argo CD 安裝元件。`,
   "components.takeOver": "接管欄位",
+  "components.job.done": "已安裝，每個部分都已就緒。",
+  "components.job.after": (component) => `${component} 安裝好後才會開始。`,
+  "components.job.objects": (n) => `${n} 個物件`,
+  "components.job.pull": "下載 chart",
+  "components.job.fetch": "下載 manifest",
+  "components.job.template": "列出物件",
+  "components.job.crds": "更新 CRD",
+  "components.job.upgrade": "安裝 chart",
+  "components.job.apply": "套用物件",
+  "components.job.wait": "等待就緒",
+  "components.job.replaces": "再次安裝會取代上一次的安裝 Job。",
+  "components.job.replacesFailed": "上一次安裝失敗了。再次安裝會取代它的 Job。",
+  "components.job.state.pending": "還沒開始",
+  "components.job.state.running": "進行中",
+  "components.job.state.done": "完成",
+  "components.job.state.failed": "失敗",
   "components.steps": "步驟",
   "components.rewrite": (name) => `會繼續執行，只移除 ${name} 加入的設定。`,
   "components.op.apply": "更新",
@@ -3953,8 +3969,6 @@ export const zhTW: Messages = {
   "sentence.problem.invalid.fix.componentUnsupported": () =>
     "改用 Helm、Flux 或 Argo CD 安裝。zeaburctl components export 會印出要套用的內容。",
   "sentence.problem.invalid.fix.componentValue": (p) => `填好 ${p.input} 後，再檢查一次變更。`,
-  "sentence.problem.invalid.fix.componentPackagedChart": (p) =>
-    `升級叢集，讓內建的 ${p.component} 用 ${p.major}.x 版 chart，或停用內建的 ${p.component}，改由 Zeabur 從 Zeabur Catalog 安裝。`,
   "sentence.problem.invalid.fix.componentElsewhere": () => "請從此叢集可用的元件中選擇。",
   "sentence.problem.invalid.fix.templateUpgrade": () =>
     "更新會把你刪掉的欄位加回來，和你改用的欄位衝突。請先手動改回來，再更新一次。",

@@ -1342,6 +1342,22 @@ export const zhCN: Messages = {
   "components.conflictController": (managers) =>
     `${managers} 同步时会把这些字段写回去，Zeabur 写入的值不会保留。请修改它同步的仓库，或按下方说明改用 Flux 或 Argo CD 安装组件。`,
   "components.takeOver": "接管字段",
+  "components.job.done": "已安装，每个部分都已就绪。",
+  "components.job.after": (component) => `${component} 安装好后才会开始。`,
+  "components.job.objects": (n) => `${n} 个对象`,
+  "components.job.pull": "下载 chart",
+  "components.job.fetch": "下载 manifest",
+  "components.job.template": "列出对象",
+  "components.job.crds": "更新 CRD",
+  "components.job.upgrade": "安装 chart",
+  "components.job.apply": "应用对象",
+  "components.job.wait": "等待就绪",
+  "components.job.replaces": "再次安装会替换上一次的安装 Job。",
+  "components.job.replacesFailed": "上一次安装失败了。再次安装会替换它的 Job。",
+  "components.job.state.pending": "还没开始",
+  "components.job.state.running": "进行中",
+  "components.job.state.done": "完成",
+  "components.job.state.failed": "失败",
   "components.steps": "步骤",
   "components.rewrite": (name) => `会继续运行，只移除 ${name} 添加的设置。`,
   "components.op.apply": "更新",
@@ -3934,8 +3950,6 @@ export const zhCN: Messages = {
   "sentence.problem.invalid.fix.componentUnsupported": () =>
     "改用 Helm、Flux 或 Argo CD 安装。zeaburctl components export 会打印出要应用的内容。",
   "sentence.problem.invalid.fix.componentValue": (p) => `填好 ${p.input} 后，再检查一次变更。`,
-  "sentence.problem.invalid.fix.componentPackagedChart": (p) =>
-    `升级集群，让内置的 ${p.component} 用 ${p.major}.x 版 chart，或停用内置的 ${p.component}，改由 Zeabur 从 Zeabur Catalog 安装。`,
   "sentence.problem.invalid.fix.componentElsewhere": () => "请从此集群可用的组件中选择。",
   "sentence.problem.invalid.fix.templateUpgrade": () =>
     "更新会把你删掉的字段加回来，和你改用的字段冲突。请先手动改回来，再更新一次。",

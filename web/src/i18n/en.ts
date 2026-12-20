@@ -1463,6 +1463,22 @@ export const en = {
   "components.conflictController": (managers: string) =>
     `${managers} writes these fields back when it syncs, so Zeabur's values won't stay. Change them in the repository it syncs from, or install the component with Flux or Argo CD as described below.`,
   "components.takeOver": "Take over fields",
+  "components.job.done": "Installed. Every release is ready.",
+  "components.job.after": (component: string) => `Starts after ${component} is installed.`,
+  "components.job.objects": (n: number) => `${n} object${n === 1 ? "" : "s"}`,
+  "components.job.pull": "Download the chart",
+  "components.job.fetch": "Download the manifests",
+  "components.job.template": "List the objects",
+  "components.job.crds": "Update the CRDs",
+  "components.job.upgrade": "Install the chart",
+  "components.job.apply": "Apply the objects",
+  "components.job.wait": "Wait until ready",
+  "components.job.replaces": "Installing again replaces the last install Job.",
+  "components.job.replacesFailed": "The last install failed. Installing again replaces its Job.",
+  "components.job.state.pending": "Not started",
+  "components.job.state.running": "In progress",
+  "components.job.state.done": "Done",
+  "components.job.state.failed": "Failed",
   "components.steps": "Steps",
   "components.rewrite": (name: string) => `Keeps running, without the settings ${name} added.`,
   "components.op.apply": "Update",
@@ -4334,8 +4350,6 @@ export const en = {
     "Install it with Helm, Flux or Argo CD. zeaburctl components export prints what to apply.",
   "sentence.problem.invalid.fix.componentValue": (p: P) =>
     `Fill in ${p.input}, then check the changes again.`,
-  "sentence.problem.invalid.fix.componentPackagedChart": (p: P) =>
-    `Upgrade the cluster to a release whose packaged ${p.component} uses chart ${p.major}.x, or turn off the packaged ${p.component} so Zeabur installs it from Zeabur Catalog.`,
   "sentence.problem.invalid.fix.componentElsewhere": () =>
     "Choose a component the catalog offers on this cluster.",
   "sentence.problem.invalid.fix.templateUpgrade": () =>

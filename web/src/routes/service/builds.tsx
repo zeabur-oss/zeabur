@@ -12,16 +12,17 @@ import UploadSimpleIcon from "~icons/ph/upload-simple"
 import { toProblem } from "@/api/client"
 import { cn } from "@/lib/utils"
 import * as zeabur from "@/api/zeabur"
-import { buildsQuery, capabilitiesQuery, logsQuery } from "@/api/queries"
+import { buildsQuery, capabilitiesQuery } from "@/api/queries"
 import { useGitRepository } from "@/components/add/git-repository"
 import { RunPhases } from "@/components/build-phases"
-import { Ago, CopyButton, Segmented } from "@/components/bits"
+import { Ago, CopyButton } from "@/components/bits"
 import { InstallAlert } from "@/components/install-alert"
 import { LoadingRows } from "@/components/page"
 import { GateTip, useHereGate } from "@/components/gate"
 import { usePlanner } from "@/components/plan/planner"
 import { FormField } from "@/components/form-field"
 import { Problem } from "@/components/problem"
+import { RawLog } from "@/components/raw-log"
 import { UploadFolderDrawer, UploadProgress } from "@/components/upload-folder"
 import { Alert, AlertDescription } from "@zeabur-oss/design-system/components/alert"
 import { Button } from "@zeabur-oss/design-system/components/button"
@@ -33,7 +34,6 @@ import {
 } from "@zeabur-oss/design-system/components/collapsible"
 import { Empty, EmptyDescription, EmptyHeader } from "@zeabur-oss/design-system/components/empty"
 import { SectionHeader } from "@zeabur-oss/design-system/components/section-header"
-import { Skeleton } from "@zeabur-oss/design-system/components/skeleton"
 import {
   SummaryCard,
   SummaryCardActions,
@@ -845,27 +845,6 @@ function RunRecord({
   return <RunPhases project={project} run={run} build={build} newest={newest} rawLog={rawLog} />
 }
 
-function RawLog({
-  project,
-  pod,
-  containers,
-}: {
-  project: string
-  pod: string
-  containers: string[]
-}) {
-  const t = useT()
-  const [raw, setRaw] = useState(false)
-  return (
-    <>
-      <Button variant="ghost" size="xs" className="-ml-2 self-start" onClick={() => setRaw(!raw)}>
-        {t(raw ? "builds.hideRawLog" : "builds.rawLog")}
-      </Button>
-      {raw ? <PodLogs project={project} pod={pod} containers={containers} /> : null}
-    </>
-  )
-}
-
 /** A finished run whose pod is gone: its message, when no step shows the error, and that the
  * logs are gone. */
 function LogsGone({ message }: { message: string | null | undefined }) {
@@ -883,51 +862,5 @@ function LogsGone({ message }: { message: string | null | undefined }) {
       ) : null}
       <p className="text-sm text-secondary">{t("builds.logsGone")}</p>
     </>
-  )
-}
-
-function PodLogs({
-  project,
-  pod,
-  containers,
-}: {
-  project: string
-  pod: string
-  containers: string[]
-}) {
-  const t = useT()
-  const [container, setContainer] = useState(
-    containers.includes("build") ? "build" : (containers.at(-1) ?? ""),
-  )
-  const logs = useQuery(
-    logsQuery(project, pod, { container, tailLines: 2000, previous: false, timestamps: false }),
-  )
-  return (
-    <div className="mt-2 flex min-w-0 flex-col gap-2">
-      {containers.length > 1 ? (
-        <Segmented
-          label={t("builds.step")}
-          value={container}
-          options={containers.map((c) => ({ value: c, label: c }))}
-          onChange={setContainer}
-        />
-      ) : null}
-      {logs.isPending ? (
-        <Skeleton variant="card" className="h-40 w-full" />
-      ) : logs.isError ? (
-        toProblem(logs.error).unavailableLog ? (
-          <p className="text-sm text-secondary">{t("builds.noLogsYet")}</p>
-        ) : (
-          <Problem error={logs.error} />
-        )
-      ) : (
-        <pre
-          className="max-h-96 overflow-auto rounded-lg border border-main bg-muted p-3 font-mono text-xs leading-5 text-main"
-          translate="no"
-        >
-          {logs.data.lines.join("\n") || t("builds.emptyLog")}
-        </pre>
-      )}
-    </div>
   )
 }

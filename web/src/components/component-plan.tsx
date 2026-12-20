@@ -1,5 +1,5 @@
-// Installing or removing a catalog component: the plan's steps, then each step applied in turn
-// while the page waits for the one before it to be ready.
+// Installing or removing a catalog component: the plan's steps, then the component's Job and its
+// progress for an install, or each step applied in turn for a removal.
 import { useQuery } from "@tanstack/react-query"
 import { useEffect, useState } from "react"
 
@@ -7,6 +7,8 @@ import type { Schemas } from "@/api/client"
 import { planComponent } from "@/api/zeabur"
 import { reviewOnce } from "@/api/queries"
 import { Command } from "@/components/bits"
+import { useComponentJobs } from "@/components/component-installs"
+import { JobProgress } from "@/components/component-job"
 import {
   fieldsOf,
   InputsForm,
@@ -24,7 +26,15 @@ import { StatusPill } from "@/components/status"
 import { YamlBlock } from "@/components/yaml"
 import { useI18n, useT } from "@/i18n"
 import { kindName } from "@/i18n/kind-name"
-import { type Install, dismissInstall, installOf, installs, startInstall } from "@/lib/installs"
+import {
+  type Install,
+  closeJob,
+  dismissInstall,
+  installOf,
+  installs,
+  startInstall,
+} from "@/lib/installs"
+import { jobKey } from "@/model/component-jobs"
 import { formatTime } from "@/lib/format"
 import { useNow } from "@/lib/page-visible"
 import { Alert, AlertDescription } from "@zeabur-oss/design-system/components/alert"
@@ -68,12 +78,14 @@ export function ComponentPlan({
   onClose: () => void
 }) {
   const install = useQuery(planQuery(id, "install"))
+  const job = useComponentJobs().find((j) => j.component === id)
   const [action, setAction] = useState<Schemas.ComponentAction | undefined>(
-    () => installOf(installs.get(), id)?.action,
+    () => installOf(installs.get(), id)?.action ?? (job ? "install" : undefined),
   )
   // Closing forgets an install that ended; one that runs goes on.
   const close = () => {
     dismissInstall(id)
+    if (job && job.state !== "running") closeJob(jobKey(job))
     onClose()
   }
   const [editing, setEditing] = useState(false)
@@ -82,6 +94,7 @@ export function ComponentPlan({
     setEditing(true)
     setAction("install")
   }
+  if (action === "install" && job) return <JobDialog job={job} name={name} onClose={close} />
   if (action)
     return (
       <PlanDialog
@@ -108,6 +121,34 @@ export function ComponentPlan({
       onClose={close}
       onRemove={() => setAction("remove")}
     />
+  )
+}
+
+/** The component's Job: its progress while it runs, and how it ended. */
+function JobDialog({
+  job,
+  name,
+  onClose,
+}: {
+  job: Schemas.ComponentJob
+  name: string
+  onClose: () => void
+}) {
+  const t = useT()
+  const running = job.state === "running"
+  return (
+    <Frame
+      title={t("installer.installTitle", name)}
+      wide
+      onClose={onClose}
+      footer={
+        <Button variant={running ? "ghost" : "default"} size="sm" onClick={onClose}>
+          {t(running ? "components.hide" : "common.close")}
+        </Button>
+      }
+    >
+      <JobProgress job={job} />
+    </Frame>
   )
 }
 
@@ -510,6 +551,11 @@ function PlanBody({
             {plan.action === "install" ? t("components.installed") : t("components.removed")}
           </AlertDescription>
         </Alert>
+      ) : null}
+      {plan.action === "install" && plan.job && plan.job !== "running" ? (
+        <p className="text-pretty text-muted-foreground">
+          {t(plan.job === "failed" ? "components.job.replacesFailed" : "components.job.replaces")}
+        </p>
       ) : null}
       <InputsReview secrets={plan.secrets} />
       {plan.warnings.map((warning) => (

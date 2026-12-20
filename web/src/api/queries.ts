@@ -311,6 +311,19 @@ export const capabilitiesQuery = queryOptions({
   retryOnMount: false,
 })
 
+/** The component Jobs, every few seconds while one runs. Only a cluster administrator may read
+ * them; for anyone else the first answer is a refusal and the query stops. */
+export const componentJobsQuery = queryOptions({
+  queryKey: ["cluster", "component-jobs"],
+  queryFn: async ({ signal }) => await zeabur.listComponentJobs({ signal }),
+  refetchInterval: (query) => {
+    if (query.state.status === "error") return false
+    return query.state.data?.items.some((job) => job.state === "running") ? 3_000 : 30_000
+  },
+  refetchIntervalInBackground: false,
+  retry: false,
+})
+
 /** A repository address as Zeabur Builder reads it; `422` for one it does not take. */
 export const gitRepositoryQuery = (url: string) =>
   queryOptions({

@@ -1,5 +1,6 @@
-// The component installs and removals this tab drives. Kept here, outside the dialog, so an
-// install goes on while the person moves between pages; the server runs nothing in the background.
+// The component installs and removals this tab starts. An install with a component Job is one
+// write: the cluster runs the Job and the page reads its progress. The rest is applied step by
+// step, kept here, outside the dialog, so it goes on while the person moves between pages.
 import type { Schemas } from "@/api/client"
 import { queryClient } from "@/api/queries"
 import { applyComponent } from "@/api/zeabur"
@@ -31,8 +32,9 @@ const update = (id: string, change: Partial<Install>) =>
 const stopped = (plan: Schemas.ComponentPlan) =>
   plan.done || [...plan.steps, ...plan.checks].some((s) => s.state === "failed")
 
-/** Applies the plan's next step, then asks again every few seconds until the plan is done or a
- * step or health check failed. One run per component; starting it again replaces the last. */
+/** Writes the install's Job, or applies the next step and asks again every few seconds
+ * until the plan is done or a step or health check failed. One run per component; starting it
+ * again replaces the last. */
 export function startInstall(
   job: Pick<Install, "id" | "name" | "action" | "values" | "takeOver">,
   catalogVersion: string,
@@ -60,6 +62,11 @@ async function run(
       }
       const { plan } = await applyComponent(job.id, request)
       update(job.id, { plan, error: undefined })
+      if (plan.job === "running") {
+        // The component's Job goes on without this tab; its progress replaces the install's.
+        installs.set(installs.get().filter((i) => i.id !== job.id))
+        break
+      }
       if (stopped(plan)) break
       catalogVersion = plan.catalogVersion
       await sleep(POLL_MS)
@@ -71,6 +78,14 @@ async function run(
   // A new component can change any page: build requirements, metrics history, templates.
   void queryClient.invalidateQueries()
 }
+
+/** When this tab opened: a Job that ended before then is not shown. */
+export const openedAt = Date.now()
+
+/** The component Jobs the person closed after they ended, by run. */
+export const closedJobs = store<ReadonlySet<string>>(new Set())
+
+export const closeJob = (key: string) => closedJobs.set(new Set([...closedJobs.get(), key]))
 
 /** Forgets an install that no longer runs, once the person has seen how it ended. */
 export function dismissInstall(id: string) {

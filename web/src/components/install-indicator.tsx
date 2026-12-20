@@ -1,22 +1,71 @@
-// The installs this tab runs while their dialog is closed. One install is one capsule; several are
-// one summary capsule that opens a list. A capsule fills as the install goes.
+// The component Jobs and the removals this tab runs while their dialog is closed. One is one
+// capsule; several are one summary capsule that opens a list. A capsule fills as the work goes.
+import { useQuery } from "@tanstack/react-query"
 import { useLayoutEffect, useRef, useState } from "react"
 import CaretUpIcon from "~icons/ph/caret-up"
 
+import type { Schemas } from "@/api/client"
+import { capabilitiesQuery } from "@/api/queries"
 import { StatusDot } from "@/components/status"
 import { useT, type Translate } from "@/i18n"
 import { type Install, installs, progressOf } from "@/lib/installs"
 import { cn } from "@/lib/utils"
+import { jobShare, jobSteps } from "@/model/component-jobs"
 import type { Health } from "@/model/service"
 
-const healthOf = (install: Install): Health =>
-  install.running ? "progress" : install.plan?.done ? "ok" : "fail"
+/** One capsule or row: a component Job, or a removal this tab applies step by step. */
+interface Item {
+  id: string
+  name: string
+  health: Health
+  /** The part done, from 0 to 1. */
+  share: number
+  running: boolean
+  install: boolean
+  state: (t: Translate, short?: boolean) => string
+}
 
-/** The part done, from 0 to 1: a step in progress counts as half. */
-function doneShare(install: Install) {
-  if (!install.running) return 1
+const jobHealth = { running: "progress", succeeded: "ok", failed: "fail" } as const
+
+function jobItem(job: Schemas.ComponentJob, name: string): Item {
+  const { done, total } = jobSteps(job)
+  return {
+    id: job.component,
+    name,
+    health: jobHealth[job.state],
+    share: job.state === "running" ? Math.max(jobShare(job), 0.05) : 1,
+    running: job.state === "running",
+    install: true,
+    state: (t, short) =>
+      job.state === "running"
+        ? total > 0
+          ? t("components.progress", Math.min(done + 1, total), total)
+          : t("components.installing")
+        : job.state === "succeeded"
+          ? t("components.installDone")
+          : t(short ? "components.stopped" : "components.installStopped"),
+  }
+}
+
+function removalItem(install: Install): Item {
   const { done, total } = progressOf(install)
-  return total > 0 ? (done + 0.5) / total : 0.1
+  return {
+    id: install.id,
+    name: install.name,
+    health: install.running ? "progress" : install.plan?.done ? "ok" : "fail",
+    share: !install.running ? 1 : total > 0 ? (done + 0.5) / total : 0.1,
+    running: install.running,
+    install: install.action === "install",
+    state: (t, short) => {
+      if (install.running)
+        return total > 0
+          ? t("components.progress", Math.min(done + 1, total), total)
+          : t(install.action === "install" ? "components.installing" : "components.removing")
+      if (install.plan?.done)
+        return t(install.action === "install" ? "components.installDone" : "components.removed")
+      return t(short ? "components.stopped" : "components.installStopped")
+    },
+  }
 }
 
 const fill: Record<Health, string> = {
@@ -34,26 +83,25 @@ const bar: Record<Health, string> = {
   idle: "bg-idle",
 }
 
-function stateOf(t: Translate, install: Install, short = false) {
-  const { done, total } = progressOf(install)
-  if (install.running)
-    return total > 0
-      ? t("components.progress", Math.min(done + 1, total), total)
-      : t(install.action === "install" ? "components.installing" : "components.removing")
-  if (install.plan?.done)
-    return t(install.action === "install" ? "components.installDone" : "components.removed")
-  return t(short ? "components.stopped" : "components.installStopped")
-}
-
 /** `opened`: the component whose dialog is open, which shows its install itself. */
 export function InstallIndicator({
+  jobs,
   opened,
   onOpen,
 }: {
+  jobs: Schemas.ComponentJob[]
   opened: string | undefined
   onOpen: (id: string) => void
 }) {
-  const shown = installs.useValue().filter((i) => i.id !== opened)
+  const capabilities = useQuery(capabilitiesQuery)
+  const names = new Map(
+    (capabilities.data?.items ?? []).flatMap((c) => c.components).map((c) => [c.id, c.displayName]),
+  )
+  const removals = installs.useValue().map(removalItem)
+  const shown = [
+    ...jobs.map((job) => jobItem(job, names.get(job.component) ?? job.component)),
+    ...removals.filter((r) => !jobs.some((job) => job.component === r.id)),
+  ].filter((item) => item.id !== opened)
   if (shown.length === 0) return null
   return (
     <div className="pointer-events-none fixed bottom-4 left-1/2 z-40 flex w-max -translate-x-1/2 flex-col items-center">
@@ -96,15 +144,15 @@ function Capsule({
   )
 }
 
-function One({ install, onOpen }: { install: Install; onOpen: () => void }) {
+function One({ install, onOpen }: { install: Item; onOpen: () => void }) {
   const t = useT()
   return (
-    <Capsule health={healthOf(install)} share={doneShare(install)} onClick={onOpen}>
+    <Capsule health={install.health} share={install.share} onClick={onOpen}>
       <span className="relative font-medium" translate="no">
         {install.name}
       </span>
       <span className="relative text-muted-foreground tabular-nums" role="status">
-        {stateOf(t, install)}
+        {install.state(t)}
       </span>
     </Capsule>
   )
@@ -125,20 +173,20 @@ function useSizes() {
   return { face, list, sizes }
 }
 
-function Several({ shown, onOpen }: { shown: Install[]; onOpen: (id: string) => void }) {
+function Several({ shown, onOpen }: { shown: Item[]; onOpen: (id: string) => void }) {
   const t = useT()
   const [open, setOpen] = useState(false)
   const { face, list, sizes } = useSizes()
   const running = shown.filter((i) => i.running)
-  const stopped = shown.some((i) => healthOf(i) === "fail")
+  const stopped = shown.some((i) => i.health === "fail")
   const health: Health = stopped ? "fail" : running.length ? "progress" : "ok"
   const summary =
     running.length === 0
       ? t(stopped ? "components.someStopped" : "components.allDone")
-      : running.every((i) => i.action === "install")
+      : running.every((i) => i.install)
         ? t("components.installingCount", running.length)
         : t("components.workingCount", running.length)
-  const share = shown.reduce((sum, i) => sum + doneShare(i), 0) / shown.length
+  const share = shown.reduce((sum, i) => sum + i.share, 0) / shown.length
   return (
     // The capsule's face and the list sit inside one surface that grows and shrinks between them;
     // the 2px is the border.
@@ -161,21 +209,21 @@ function Several({ shown, onOpen }: { shown: Install[]; onOpen: (id: string) => 
               className="flex w-full flex-col gap-1.5 rounded-lg px-2.5 py-2 text-left text-sm hover:bg-muted"
             >
               <span className="flex w-full items-center gap-2">
-                <StatusDot health={healthOf(install)} />
+                <StatusDot health={install.health} />
                 <span className="truncate font-medium" translate="no">
                   {install.name}
                 </span>
                 <span className="ml-auto shrink-0 text-muted-foreground tabular-nums">
-                  {stateOf(t, install, true)}
+                  {install.state(t, true)}
                 </span>
               </span>
               <span className="h-1 w-full overflow-hidden rounded-full bg-muted">
                 <span
                   className={cn(
                     "block h-full rounded-full w-(--share) motion-safe:transition-all motion-safe:duration-500",
-                    bar[healthOf(install)],
+                    bar[install.health],
                   )}
-                  style={{ "--share": `${doneShare(install) * 100}%` }}
+                  style={{ "--share": `${install.share * 100}%` }}
                 />
               </span>
             </button>

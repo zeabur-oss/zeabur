@@ -5218,6 +5218,17 @@ export type ComponentCheck = {
 }
 
 /**
+ * Where a component Job is.
+ */
+export type JobState = (typeof JobState)[keyof typeof JobState]
+
+export const JobState = {
+  running: "running",
+  succeeded: "succeeded",
+  failed: "failed",
+} as const
+
+/**
  * The schema of each value, by name.
  */
 export type ValuesSchemaProperties = { [key: string]: { [key: string]: unknown } }
@@ -5475,6 +5486,7 @@ export type ComponentPlan = {
   components: string[]
   /** Every step and check is ready. */
   done: boolean
+  job?: JobState | null
   /**
    * What a removal leaves, as the catalog lists it (`customresourcedefinitions`,
    * `secrets/<name>`).
@@ -5637,20 +5649,14 @@ export type JobRelease = {
 }
 
 /**
- * Where a component Job is.
- */
-export type JobState = (typeof JobState)[keyof typeof JobState]
-
-export const JobState = {
-  running: "running",
-  succeeded: "succeeded",
-  failed: "failed",
-} as const
-
-/**
  * A component Job and how far it has come.
  */
 export type ComponentJob = {
+  /**
+   * The Job of an earlier component it waits for before its first release.
+   * @nullable
+   */
+  blockedBy?: string | null
   /** The catalog release the Job installs from. */
   catalogVersion: string
   /** The component. */

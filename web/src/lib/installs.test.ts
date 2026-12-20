@@ -62,6 +62,14 @@ describe("installs", () => {
     expect(installOf(installs.get(), "velero")).toMatchObject({ running: false, plan: plan(true) })
   })
 
+  test("an install whose Job runs is written once and left to the Job", async () => {
+    answer = () => Promise.resolve({ plan: { ...plan(false, "pending"), job: "running" } })
+    startInstall(job, "v1")
+    await settled()
+    expect(applied).toHaveLength(1)
+    expect(installOf(installs.get(), "velero")).toBeUndefined()
+  })
+
   test("a finished install makes every query read again, so what needed the component clears", async () => {
     const history = ["project", "shop", "history", "web", "7d"]
     queryClient.setQueryData(templatesQuery.queryKey, { items: [] })
