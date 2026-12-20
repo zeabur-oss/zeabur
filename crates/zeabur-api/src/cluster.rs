@@ -57,6 +57,7 @@ pub mod backup_targets;
 pub mod backups;
 pub mod capacity;
 pub mod catalog;
+pub mod component_jobs;
 pub mod components;
 pub mod config_reload;
 pub(crate) mod disks;

@@ -20,6 +20,7 @@ pub mod api;
 pub mod cluster;
 pub mod install;
 pub mod installed;
+pub mod job;
 mod kube_version;
 pub mod measured;
 pub mod migrate;

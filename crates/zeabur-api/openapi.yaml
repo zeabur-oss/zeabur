@@ -339,6 +339,25 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
+  /api/v1/cluster/component-jobs:
+    get:
+      tags:
+      - cluster
+      summary: |-
+        Every component Job with its releases, steps and objects; `403` unless the person may do
+        everything everywhere. A Job that does not read as a component Job is left out.
+      operationId: listComponentJobs
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ComponentJobList"
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
   "/api/v1/cluster/components/{id}/apply":
     post:
       tags:
@@ -10353,6 +10372,63 @@ components:
           type: integer
           format: int64
           description: How long it may take once every step is ready, in seconds.
+    ComponentJob:
+      type: object
+      description: A component Job and how far it has come.
+      required:
+      - component
+      - name
+      - catalogVersion
+      - state
+      - releases
+      properties:
+        catalogVersion:
+          type: string
+          description: The catalog release the Job installs from.
+        component:
+          type: string
+          description: The component.
+        createdAt:
+          type:
+          - string
+          - "null"
+          format: date-time
+          description: When the Job was created.
+        finishedAt:
+          type:
+          - string
+          - "null"
+          format: date-time
+          description: When it succeeded or failed.
+        name:
+          type: string
+          description: The Job's name.
+        pod:
+          type:
+          - string
+          - "null"
+          description: >-
+            Its newest Pod, whose log holds the raw output; absent before kube-apiserver
+            made one.
+        releases:
+          type: array
+          items:
+            $ref: "#/components/schemas/JobRelease"
+          description: Its releases, in order.
+        state:
+          $ref: "#/components/schemas/JobState"
+          description: Where it is.
+    ComponentJobList:
+      type: object
+      description: The component Jobs.
+      required:
+      - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/ComponentJob"
+          description: Each Job that has not expired, by component.
     ComponentMemory:
       type: object
       description: "The memory a component uses: its measured idle use plus one unit of its heaviest work."
@@ -15151,6 +15227,131 @@ components:
         wildcards:
           type: boolean
           description: It can issue wildcard certificates. `false` when its solvers cannot be read.
+    JobObject:
+      type: object
+      description: An object a release writes.
+      required:
+      - apiVersion
+      - kind
+      - name
+      properties:
+        apiVersion:
+          type: string
+          description: Its `apiVersion`.
+        kind:
+          type: string
+          description: Its kind.
+        name:
+          type: string
+          description: Its name.
+        namespace:
+          type:
+          - string
+          - "null"
+          description: Its namespace, for a namespaced object.
+        waiting:
+          type:
+          - string
+          - "null"
+          description: Why it is not Current yet, while the release waits for it.
+    JobRelease:
+      type: object
+      description: One release of the component, in the order the Job runs them.
+      required:
+      - name
+      - kind
+      - namespace
+      - steps
+      - objects
+      properties:
+        kind:
+          $ref: "#/components/schemas/JobReleaseKind"
+          description: What kind of release.
+        name:
+          type: string
+          description: Its name in the component file.
+        namespace:
+          type: string
+          description: Its namespace.
+        objects:
+          type: array
+          items:
+            $ref: "#/components/schemas/JobObject"
+          description: The objects it writes, once its `template` step listed them.
+        steps:
+          type: array
+          items:
+            $ref: "#/components/schemas/JobStep"
+          description: Its steps, in order.
+    JobReleaseKind:
+      type: string
+      description: What kind of release.
+      enum:
+      - helm
+      - inline
+      - manifest
+    JobState:
+      type: string
+      description: Where a component Job is.
+      enum:
+      - running
+      - succeeded
+      - failed
+    JobStep:
+      type: object
+      description: One step of a release.
+      required:
+      - step
+      - state
+      - output
+      properties:
+        error:
+          type:
+          - string
+          - "null"
+          description: Why it failed.
+        finishedAt:
+          type:
+          - string
+          - "null"
+          format: date-time
+          description: When it finished or failed.
+        output:
+          type: array
+          items:
+            type: string
+          description: The last lines of `helm` or `kubectl` output, at most [`MAX_LINES`].
+        startedAt:
+          type:
+          - string
+          - "null"
+          format: date-time
+          description: When it started.
+        state:
+          $ref: "#/components/schemas/JobStepState"
+          description: Where it is.
+        step:
+          $ref: "#/components/schemas/JobStepName"
+          description: The step.
+    JobStepName:
+      type: string
+      description: A step the Job runs for a release.
+      enum:
+      - pull
+      - fetch
+      - template
+      - crds
+      - upgrade
+      - apply
+      - wait
+    JobStepState:
+      type: string
+      description: Where a step of a release is.
+      enum:
+      - pending
+      - running
+      - done
+      - failed
     KeptCopy:
       type: object
       description: A copy of a destination's keys that a plan does not update.

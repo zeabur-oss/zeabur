@@ -173,6 +173,7 @@ macro_rules! handlers {
             cluster::catalog::get,
             cluster::components::plan,
             cluster::components::apply,
+            cluster::component_jobs::list,
             cluster::backups::get,
             cluster::backups::head,
             cluster::backup_targets::get,

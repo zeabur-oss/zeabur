@@ -5534,6 +5534,159 @@ export type ComponentApplied = {
 }
 
 /**
+ * What kind of release.
+ */
+export type JobReleaseKind = (typeof JobReleaseKind)[keyof typeof JobReleaseKind]
+
+export const JobReleaseKind = {
+  helm: "helm",
+  inline: "inline",
+  manifest: "manifest",
+} as const
+
+/**
+ * An object a release writes.
+ */
+export type JobObject = {
+  /** Its `apiVersion`. */
+  apiVersion: string
+  /** Its kind. */
+  kind: string
+  /** Its name. */
+  name: string
+  /**
+   * Its namespace, for a namespaced object.
+   * @nullable
+   */
+  namespace?: string | null
+  /**
+   * Why it is not Current yet, while the release waits for it.
+   * @nullable
+   */
+  waiting?: string | null
+}
+
+/**
+ * Where a step of a release is.
+ */
+export type JobStepState = (typeof JobStepState)[keyof typeof JobStepState]
+
+export const JobStepState = {
+  pending: "pending",
+  running: "running",
+  done: "done",
+  failed: "failed",
+} as const
+
+/**
+ * A step the Job runs for a release.
+ */
+export type JobStepName = (typeof JobStepName)[keyof typeof JobStepName]
+
+export const JobStepName = {
+  pull: "pull",
+  fetch: "fetch",
+  template: "template",
+  crds: "crds",
+  upgrade: "upgrade",
+  apply: "apply",
+  wait: "wait",
+} as const
+
+/**
+ * One step of a release.
+ */
+export type JobStep = {
+  /**
+   * Why it failed.
+   * @nullable
+   */
+  error?: string | null
+  /**
+   * When it finished or failed.
+   * @nullable
+   */
+  finishedAt?: string | null
+  /** The last lines of `helm` or `kubectl` output, at most [`MAX_LINES`]. */
+  output: string[]
+  /**
+   * When it started.
+   * @nullable
+   */
+  startedAt?: string | null
+  /** Where it is. */
+  state: JobStepState
+  /** The step. */
+  step: JobStepName
+}
+
+/**
+ * One release of the component, in the order the Job runs them.
+ */
+export type JobRelease = {
+  /** What kind of release. */
+  kind: JobReleaseKind
+  /** Its name in the component file. */
+  name: string
+  /** Its namespace. */
+  namespace: string
+  /** The objects it writes, once its `template` step listed them. */
+  objects: JobObject[]
+  /** Its steps, in order. */
+  steps: JobStep[]
+}
+
+/**
+ * Where a component Job is.
+ */
+export type JobState = (typeof JobState)[keyof typeof JobState]
+
+export const JobState = {
+  running: "running",
+  succeeded: "succeeded",
+  failed: "failed",
+} as const
+
+/**
+ * A component Job and how far it has come.
+ */
+export type ComponentJob = {
+  /** The catalog release the Job installs from. */
+  catalogVersion: string
+  /** The component. */
+  component: string
+  /**
+   * When the Job was created.
+   * @nullable
+   */
+  createdAt?: string | null
+  /**
+   * When it succeeded or failed.
+   * @nullable
+   */
+  finishedAt?: string | null
+  /** The Job's name. */
+  name: string
+  /**
+   * Its newest Pod, whose log holds the raw output; absent before kube-apiserver made one.
+   * @nullable
+   */
+  pod?: string | null
+  /** Its releases, in order. */
+  releases: JobRelease[]
+  /** Where it is. */
+  state: JobState
+}
+
+/**
+ * The component Jobs.
+ */
+export type ComponentJobList = {
+  /** Each Job that has not expired, by component. */
+  items: ComponentJob[]
+}
+
+/**
  * The person's layer of each release, by release name: for a chart release, Helm values
  * that helm-controller merges over the catalog's; for an inline release, the value of each
  * input by name. A release given here replaces the layer on the cluster; a release left out
@@ -14202,6 +14355,23 @@ export const getCatalog = async (
   options?: Parameters<typeof zeaburFetch>[1],
 ): Promise<CatalogView> => {
   return zeaburFetch<CatalogView>(getGetCatalogUrl(), {
+    ...options,
+    method: "GET",
+  })
+}
+
+export const getListComponentJobsUrl = () => {
+  return `/api/v1/cluster/component-jobs`
+}
+
+/**
+ * @summary Every component Job with its releases, steps and objects; `403` unless the person may do
+everything everywhere. A Job that does not read as a component Job is left out.
+ */
+export const listComponentJobs = async (
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<ComponentJobList> => {
+  return zeaburFetch<ComponentJobList>(getListComponentJobsUrl(), {
     ...options,
     method: "GET",
   })

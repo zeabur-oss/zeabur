@@ -1,0 +1,545 @@
+//! How far a component Job has come, from the Job, its Pod and the Pod's log.
+//!
+//! Zeabur Catalog's component Job ([`zeabur_catalog_engine::job`]) runs the releases of one
+//! component in order and prints one [`Event`] per line to its Pod log. The Job's `args[0]` holds
+//! its [`Spec`], so every release and step is known before the first event. The log may hold only
+//! its last lines: a step that started means every step before it is done.
+
+use serde::{Deserialize, Serialize};
+use utoipa::ToSchema;
+use zeabur_catalog_engine::job::{Event, ObjectRef, ReleaseSpec, Spec, Step};
+use zeabur_kube::k8s_openapi::api::batch::v1::Job;
+use zeabur_kube::k8s_openapi::api::core::v1::Pod;
+use zeabur_kube::k8s_openapi::jiff::Timestamp;
+
+/// The most output lines kept for a step: its last ones.
+pub const MAX_LINES: usize = 50;
+
+/// Where a component Job is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum JobState {
+    /// Its Pod has not finished.
+    Running,
+    /// Every release is installed and Current (`Complete`).
+    Succeeded,
+    /// A step failed, or kube-apiserver stopped it (`Failed`).
+    Failed,
+}
+
+/// Where a step of a release is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum JobStepState {
+    /// Not started.
+    Pending,
+    /// Under way.
+    Running,
+    /// Finished.
+    Done,
+    /// Failed: the Job stopped here.
+    Failed,
+}
+
+/// A step the Job runs for a release.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum JobStepName {
+    /// `helm pull` and the digest check.
+    Pull,
+    /// The download of a manifest release's files and their SHA-256 check.
+    Fetch,
+    /// The list of objects the release writes.
+    Template,
+    /// The server-side apply of a chart's `crds/`.
+    Crds,
+    /// `helm upgrade --install`.
+    Upgrade,
+    /// `kubectl apply --server-side --applyset --prune`.
+    Apply,
+    /// The wait until every object is Current.
+    Wait,
+}
+
+impl From<Step> for JobStepName {
+    fn from(step: Step) -> Self {
+        match step {
+            Step::Pull => Self::Pull,
+            Step::Fetch => Self::Fetch,
+            Step::Template => Self::Template,
+            Step::Crds => Self::Crds,
+            Step::Upgrade => Self::Upgrade,
+            Step::Apply => Self::Apply,
+            Step::Wait => Self::Wait,
+        }
+    }
+}
+
+/// What kind of release.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum JobReleaseKind {
+    /// A Helm chart.
+    Helm,
+    /// Objects in the catalog file.
+    Inline,
+    /// Objects in files at URLs.
+    Manifest,
+}
+
+/// One step of a release.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct JobStep {
+    /// The step.
+    pub step: JobStepName,
+    /// Where it is.
+    pub state: JobStepState,
+    /// When it started.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub started_at: Option<Timestamp>,
+    /// When it finished or failed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub finished_at: Option<Timestamp>,
+    /// Why it failed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+    /// The last lines of `helm` or `kubectl` output, at most [`MAX_LINES`].
+    pub output: Vec<String>,
+}
+
+/// An object a release writes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct JobObject {
+    /// Its `apiVersion`.
+    pub api_version: String,
+    /// Its kind.
+    pub kind: String,
+    /// Its namespace, for a namespaced object.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub namespace: Option<String>,
+    /// Its name.
+    pub name: String,
+    /// Why it is not Current yet, while the release waits for it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub waiting: Option<String>,
+}
+
+/// One release of the component, in the order the Job runs them.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct JobRelease {
+    /// Its name in the component file.
+    pub name: String,
+    /// What kind of release.
+    pub kind: JobReleaseKind,
+    /// Its namespace.
+    pub namespace: String,
+    /// Its steps, in order.
+    pub steps: Vec<JobStep>,
+    /// The objects it writes, once its `template` step listed them.
+    pub objects: Vec<JobObject>,
+}
+
+/// A component Job and how far it has come.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ComponentJob {
+    /// The component.
+    pub component: String,
+    /// The Job's name.
+    pub name: String,
+    /// The catalog release the Job installs from.
+    pub catalog_version: String,
+    /// Its newest Pod, whose log holds the raw output; absent before kube-apiserver made one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pod: Option<String>,
+    /// Where it is.
+    pub state: JobState,
+    /// When the Job was created.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub created_at: Option<Timestamp>,
+    /// When it succeeded or failed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub finished_at: Option<Timestamp>,
+    /// Its releases, in order.
+    pub releases: Vec<JobRelease>,
+}
+
+/// Why a Job could not be read as a component Job.
+#[derive(Debug, thiserror::Error)]
+pub enum JobError {
+    /// The Job's container has no [`Spec`] in `args[0]`.
+    #[error("Job {0} names no component spec in its arguments")]
+    NoSpec(String),
+    /// `args[0]` is not a [`Spec`].
+    #[error("the spec of Job {job} does not read: {error}")]
+    Spec {
+        /// The Job.
+        job: String,
+        /// Why.
+        error: serde_json::Error,
+    },
+}
+
+/// How far `job` has come, from its Pod `pod` and that Pod's `log`.
+///
+/// # Errors
+///
+/// The Job does not carry a [`Spec`].
+pub fn progress(job: &Job, pod: Option<&Pod>, log: Option<&str>) -> Result<ComponentJob, JobError> {
+    let name = job.metadata.name.clone().unwrap_or_default();
+    let argument = job
+        .spec
+        .as_ref()
+        .and_then(|s| s.template.spec.as_ref())
+        .and_then(|s| s.containers.first())
+        .and_then(|c| c.args.as_ref())
+        .and_then(|a| a.first())
+        .ok_or_else(|| JobError::NoSpec(name.clone()))?;
+    let spec: Spec = serde_json::from_str(argument).map_err(|error| JobError::Spec {
+        job: name.clone(),
+        error,
+    })?;
+    let (state, finished_at) = state_of(job);
+    let mut releases: Vec<JobRelease> = spec.releases.iter().map(release_of).collect();
+    for event in log
+        .unwrap_or_default()
+        .lines()
+        .filter_map(|l| serde_json::from_str(l).ok())
+    {
+        apply(&mut releases, event);
+    }
+    if state == JobState::Succeeded {
+        for step in releases.iter_mut().flat_map(|r| &mut r.steps) {
+            step.state = JobStepState::Done;
+        }
+    }
+    Ok(ComponentJob {
+        component: spec.component,
+        name,
+        catalog_version: spec.catalog_version,
+        pod: pod.and_then(|p| p.metadata.name.clone()),
+        state,
+        created_at: job.metadata.creation_timestamp.as_ref().map(|t| t.0),
+        finished_at,
+        releases,
+    })
+}
+
+/// The Job's state and when it reached it, from its `Complete` and `Failed` conditions.
+fn state_of(job: &Job) -> (JobState, Option<Timestamp>) {
+    let conditions = job
+        .status
+        .as_ref()
+        .and_then(|s| s.conditions.as_deref())
+        .unwrap_or_default();
+    conditions
+        .iter()
+        .filter(|c| c.status == "True")
+        .find_map(|c| {
+            let state = match c.type_.as_str() {
+                "Complete" => JobState::Succeeded,
+                "Failed" => JobState::Failed,
+                _ => return None,
+            };
+            Some((state, c.last_transition_time.as_ref().map(|t| t.0)))
+        })
+        .unwrap_or((JobState::Running, None))
+}
+
+fn release_of(spec: &ReleaseSpec) -> JobRelease {
+    let kind = match spec {
+        ReleaseSpec::Helm(_) => JobReleaseKind::Helm,
+        ReleaseSpec::Inline(_) => JobReleaseKind::Inline,
+        ReleaseSpec::Manifest(_) => JobReleaseKind::Manifest,
+    };
+    JobRelease {
+        name: spec.name().to_owned(),
+        kind,
+        namespace: spec.namespace().to_owned(),
+        steps: spec
+            .steps()
+            .iter()
+            .map(|&step| JobStep {
+                step: step.into(),
+                state: JobStepState::Pending,
+                started_at: None,
+                finished_at: None,
+                error: None,
+                output: Vec::new(),
+            })
+            .collect(),
+        objects: Vec::new(),
+    }
+}
+
+fn object_of(object: ObjectRef) -> JobObject {
+    JobObject {
+        api_version: object.api_version,
+        kind: object.kind,
+        namespace: object.namespace,
+        name: object.name,
+        waiting: None,
+    }
+}
+
+fn time(text: &str) -> Option<Timestamp> {
+    text.parse().ok()
+}
+
+/// The step `step` of release `release`, after marking every step before it done.
+fn reach<'a>(releases: &'a mut [JobRelease], release: &str, step: Step) -> Option<&'a mut JobStep> {
+    let step = JobStepName::from(step);
+    let (r, s) = releases.iter().enumerate().find_map(|(r, each)| {
+        let s = each.steps.iter().position(|at| at.step == step);
+        (each.name == release).then_some(r).zip(s)
+    })?;
+    let (before, rest) = releases.split_at_mut(r);
+    let (current, after) = rest.first_mut()?.steps.split_at_mut(s);
+    for earlier in before
+        .iter_mut()
+        .flat_map(|each| &mut each.steps)
+        .chain(current)
+    {
+        earlier.state = JobStepState::Done;
+    }
+    after.first_mut()
+}
+
+fn apply(releases: &mut [JobRelease], event: Event) {
+    match event {
+        Event::Started {
+            release,
+            step,
+            time: at,
+        } => {
+            if let Some(step) = reach(releases, &release, step) {
+                step.state = JobStepState::Running;
+                step.started_at = time(&at);
+            }
+        }
+        Event::Done {
+            release,
+            step,
+            time: at,
+        } => {
+            if let Some(step) = reach(releases, &release, step) {
+                step.state = JobStepState::Done;
+                step.finished_at = time(&at);
+            }
+            if let Some(release) = releases.iter_mut().find(|r| r.name == release) {
+                for object in &mut release.objects {
+                    object.waiting = None;
+                }
+            }
+        }
+        Event::Error {
+            release,
+            step,
+            time: at,
+            message,
+        } => {
+            if let Some(step) = reach(releases, &release, step) {
+                step.state = JobStepState::Failed;
+                step.finished_at = time(&at);
+                step.error = Some(message);
+            }
+        }
+        Event::Message {
+            release,
+            step,
+            message,
+        } => {
+            if let Some(step) = reach(releases, &release, step) {
+                if step.state == JobStepState::Pending {
+                    step.state = JobStepState::Running;
+                }
+                if step.output.len() == MAX_LINES {
+                    step.output.remove(0);
+                }
+                step.output.push(message);
+            }
+        }
+        Event::Objects { release, objects } => {
+            if let Some(release) = releases.iter_mut().find(|r| r.name == release) {
+                release.objects = objects.into_iter().map(object_of).collect();
+            }
+        }
+        Event::Waiting {
+            release,
+            object,
+            message,
+        } => {
+            if let Some(release) = releases.iter_mut().find(|r| r.name == release) {
+                let found = release.objects.iter_mut().find(|o| {
+                    o.kind == object.kind
+                        && o.namespace == object.namespace
+                        && o.name == object.name
+                });
+                match found {
+                    Some(found) => found.waiting = Some(message),
+                    None => release.objects.push(JobObject {
+                        waiting: Some(message),
+                        ..object_of(object)
+                    }),
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    fn job(conditions: &[(&str, &str)]) -> Job {
+        let spec = json!({
+            "component": "cert-manager",
+            "sourceDigest": "sha256:0",
+            "catalogVersion": "v0.8.0",
+            "releases": [
+                {"type": "helm", "name": "cert-manager", "releaseName": "cert-manager",
+                 "namespace": "cert-manager", "chart": "oci://quay.io/jetstack/charts/cert-manager",
+                 "version": "v1.19.1", "chartDigest": "sha256:1", "values": []},
+                {"type": "inline", "name": "issuers", "namespace": "cert-manager",
+                 "file": "/values/issuers/objects.yaml"},
+            ],
+        });
+        serde_json::from_value(json!({
+            "metadata": {"name": "component-cert-manager", "namespace": "zeabur-components",
+                         "creationTimestamp": "2026-12-21T01:00:00Z"},
+            "spec": {"template": {"spec": {"containers": [{"name": "job", "args": [spec.to_string()]}]}}},
+            "status": {"conditions": conditions.iter().map(|(t, s)| json!({
+                "type": t, "status": s, "lastTransitionTime": "2026-12-21T01:05:00Z"})).collect::<Vec<_>>()},
+        }))
+        .unwrap()
+    }
+
+    fn states(job: &ComponentJob) -> Vec<String> {
+        job.releases
+            .iter()
+            .flat_map(|r| {
+                r.steps
+                    .iter()
+                    .map(move |s| format!("{}/{:?}={:?}", r.name, s.step, s.state))
+            })
+            .collect()
+    }
+
+    #[test]
+    fn every_step_is_pending_before_the_first_event() {
+        let progress = progress(&job(&[]), None, None).unwrap();
+        assert_eq!(progress.state, JobState::Running);
+        assert!(
+            progress
+                .releases
+                .iter()
+                .flat_map(|r| &r.steps)
+                .all(|s| s.state == JobStepState::Pending)
+        );
+        assert_eq!(
+            progress.releases.iter().map(|r| r.kind).collect::<Vec<_>>(),
+            [JobReleaseKind::Helm, JobReleaseKind::Inline]
+        );
+    }
+
+    #[test]
+    fn a_step_that_started_means_every_step_before_it_is_done() {
+        // The log's first lines are gone: it starts in the inline release.
+        let log = [
+            r#"{"event":"objects","release":"issuers","objects":[{"apiVersion":"cert-manager.io/v1","kind":"ClusterIssuer","name":"letsencrypt"}]}"#,
+            r#"{"event":"started","release":"issuers","step":"apply","time":"2026-12-21T01:03:00Z"}"#,
+            "not an event",
+        ]
+        .join("\n");
+        let progress = progress(&job(&[]), None, Some(&log)).unwrap();
+        let states = states(&progress);
+        assert!(
+            states
+                .iter()
+                .filter(|s| s.starts_with("cert-manager/"))
+                .all(|s| s.ends_with("=Done")),
+            "{states:?}"
+        );
+        assert!(
+            states.contains(&"issuers/Template=Done".to_owned()),
+            "{states:?}"
+        );
+        assert!(
+            states.contains(&"issuers/Apply=Running".to_owned()),
+            "{states:?}"
+        );
+        assert!(
+            states.contains(&"issuers/Wait=Pending".to_owned()),
+            "{states:?}"
+        );
+        assert_eq!(progress.releases[1].objects[0].name, "letsencrypt");
+    }
+
+    #[test]
+    fn waiting_objects_say_why_until_their_release_is_done() {
+        let waiting = [
+            r#"{"event":"objects","release":"cert-manager","objects":[{"apiVersion":"apps/v1","kind":"Deployment","namespace":"cert-manager","name":"cert-manager-webhook"}]}"#,
+            r#"{"event":"started","release":"cert-manager","step":"wait","time":"2026-12-21T01:02:00Z"}"#,
+            r#"{"event":"waiting","release":"cert-manager","object":{"apiVersion":"apps/v1","kind":"Deployment","namespace":"cert-manager","name":"cert-manager-webhook"},"message":"Pulling image"}"#,
+        ];
+        let progress_of =
+            |lines: &[&str]| progress(&job(&[]), None, Some(&lines.join("\n"))).unwrap();
+        let objects = &progress_of(&waiting).releases[0].objects;
+        assert_eq!(objects[0].waiting.as_deref(), Some("Pulling image"));
+        let done = [&waiting[..], &[r#"{"event":"done","release":"cert-manager","step":"wait","time":"2026-12-21T01:03:00Z"}"#]].concat();
+        assert_eq!(progress_of(&done).releases[0].objects[0].waiting, None);
+    }
+
+    #[test]
+    fn an_error_fails_its_step_with_the_reason() {
+        let log = r#"{"event":"error","release":"cert-manager","step":"upgrade","time":"2026-12-21T01:02:00Z","message":"context deadline exceeded"}"#;
+        let progress = progress(&job(&[("Failed", "True")]), None, Some(log)).unwrap();
+        assert_eq!(progress.state, JobState::Failed);
+        let upgrade = progress.releases[0]
+            .steps
+            .iter()
+            .find(|s| s.step == JobStepName::Upgrade)
+            .unwrap();
+        assert_eq!(
+            (upgrade.state, upgrade.error.as_deref()),
+            (JobStepState::Failed, Some("context deadline exceeded"))
+        );
+    }
+
+    #[test]
+    fn a_complete_job_is_done_even_when_its_log_is_gone() {
+        let progress = progress(&job(&[("Complete", "True")]), None, None).unwrap();
+        assert_eq!(progress.state, JobState::Succeeded);
+        assert!(
+            progress
+                .releases
+                .iter()
+                .flat_map(|r| &r.steps)
+                .all(|s| s.state == JobStepState::Done)
+        );
+        assert!(progress.finished_at.is_some());
+    }
+
+    #[test]
+    fn a_step_keeps_its_last_output_lines() {
+        let log: Vec<String> = (0..MAX_LINES + 5)
+            .map(|i| json!({"event": "message", "release": "cert-manager", "step": "upgrade", "message": format!("line {i}")}).to_string())
+            .collect();
+        let progress = progress(&job(&[]), None, Some(&log.join("\n"))).unwrap();
+        let upgrade = progress.releases[0]
+            .steps
+            .iter()
+            .find(|s| s.step == JobStepName::Upgrade)
+            .unwrap();
+        assert_eq!(upgrade.output.first().map(String::as_str), Some("line 5"));
+        assert_eq!(
+            upgrade.output.last().map(String::as_str),
+            Some(format!("line {}", MAX_LINES + 4).as_str())
+        );
+    }
+}
