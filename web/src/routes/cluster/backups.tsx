@@ -161,6 +161,7 @@ function Installed({ data }: { data: Data }) {
   return (
     <>
       <Verdict data={data} gate={gate} onPlan={open} />
+      {data.serverAvailable ? null : <ServerDown />}
       <BackupTargets />
       <BackupCoverage data={data} />
       <S3DestinationsSection />
@@ -178,6 +179,16 @@ function Installed({ data }: { data: Data }) {
         />
       ) : null}
     </>
+  )
+}
+
+function ServerDown() {
+  const t = useT()
+  return (
+    <Alert variant="warn">
+      <WarningIcon aria-hidden="true" />
+      <AlertDescription>{t("clusterBackups.serverDown")}</AlertDescription>
+    </Alert>
   )
 }
 
@@ -379,6 +390,11 @@ function ScheduleDestination({ data, schedule }: { data: Data; schedule: Schemas
       ) : (
         <span className="type-meta text-fail-strong">{t("clusterBackups.locationGone")}</span>
       )}
+      {location?.phase === "Unavailable" && location.problem ? (
+        <span className="type-meta text-muted-foreground">
+          {t(`clusterBackups.locationProblem.${location.problem}`)}
+        </span>
+      ) : null}
       {location?.lastValidatedAt ? (
         <span className="type-meta text-muted-foreground">
           {t("clusterBackups.checked")} <Ago iso={location.lastValidatedAt} />

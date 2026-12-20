@@ -4004,17 +4004,6 @@ export type VeleroBackup = {
 }
 
 /**
- * Whether a location's `phase` is current.
- */
-export type VeleroLocationCheck = (typeof VeleroLocationCheck)[keyof typeof VeleroLocationCheck]
-
-export const VeleroLocationCheck = {
-  current: "current",
-  stale: "stale",
-  unknown: "unknown",
-} as const
-
-/**
  * The kind of failure Velero's last check of a location met, from its message.
  */
 export type VeleroLocationProblem =
@@ -4039,11 +4028,6 @@ export type VeleroLocation = {
    * @nullable
    */
   caCertRef?: string | null
-  /**
-   * Whether `phase` is current: stale once Velero has not checked it for three of its
-   * periods, and at least five minutes.
-   */
-  check: VeleroLocationCheck
   /**
    * The Secret holding its keys; absent when it uses Velero's own.
    * @nullable
@@ -4224,6 +4208,8 @@ export type ClusterBackups = {
   restores: VeleroRestore[]
   /** When they run. */
   schedules: VeleroSchedule[]
+  /** A Deployment of Velero's server is `Available`. Without one, no schedule runs. */
+  serverAvailable: boolean
   /**
    * How many backups there are.
    * @minimum 0

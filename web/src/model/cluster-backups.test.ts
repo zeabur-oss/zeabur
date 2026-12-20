@@ -26,7 +26,6 @@ const location = (patch: Partial<Schemas.VeleroLocation> = {}): Schemas.VeleroLo
   bucket: "shop-backups",
   phase: "Available",
   state: "ok",
-  check: "current",
   ...patch,
 })
 
@@ -212,15 +211,6 @@ describe("locationBadge", () => {
       "clusterBackups.phase.unavailable",
     )
     expect(locationBadge(echoT, location()).health).toBe("ok")
-  })
-
-  test("a status Velero has stopped checking does not read as reachable or unreachable", () => {
-    for (const phase of ["Available", "Unavailable"]) {
-      expect(locationBadge(echoT, location({ phase, check: "stale" }))).toEqual({
-        health: "idle",
-        label: "clusterBackups.phase.stale",
-      })
-    }
   })
 
   test("a reachable location whose backups could not be read does not read as reachable", () => {

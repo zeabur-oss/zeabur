@@ -9704,6 +9704,7 @@ components:
       description: The cluster's backups as Velero keeps them.
       required:
       - namespace
+      - serverAvailable
       - locations
       - schedules
       - backups
@@ -9768,6 +9769,9 @@ components:
           items:
             $ref: "#/components/schemas/VeleroSchedule"
           description: When they run.
+        serverAvailable:
+          type: boolean
+          description: A Deployment of Velero's server is `Available`. Without one, no schedule runs.
         totalBackups:
           type: integer
           description: How many backups there are.
@@ -24958,7 +24962,6 @@ components:
       - provider
       - bucket
       - state
-      - check
       properties:
         bucket:
           type: string
@@ -24970,11 +24973,6 @@ components:
           description: |-
             The Secret holding the CA certificates it trusts for the store (`caCertRef`); absent when
             it trusts the system's.
-        check:
-          $ref: "#/components/schemas/VeleroLocationCheck"
-          description: |-
-            Whether `phase` is current: stale once Velero has not checked it for three of its
-            periods, and at least five minutes.
         credential:
           type:
           - string
@@ -25035,13 +25033,6 @@ components:
         state:
           $ref: "#/components/schemas/BackupState"
           description: "How it stands: not reachable, or the newest finished backup that wrote to it."
-    VeleroLocationCheck:
-      type: string
-      description: Whether a location's `phase` is current.
-      enum:
-      - current
-      - stale
-      - unknown
     VeleroLocationProblem:
       type: string
       description: The kind of failure Velero's last check of a location met, from its message.

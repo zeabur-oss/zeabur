@@ -71,6 +71,8 @@ pub struct ClusterBackups {
     pub error: Option<Status>,
     /// The namespace Velero's server works in; Velero's default when no server was found.
     pub namespace: String,
+    /// A Deployment of Velero's server is `Available`. Without one, no schedule runs.
+    pub server_available: bool,
     /// Where backups go.
     pub locations: Vec<v::Location>,
     /// When they run.
@@ -718,6 +720,7 @@ fn empty(
         },
         error: Some(error),
         namespace: namespace.unwrap_or(velero::server::DEFAULT).to_owned(),
+        server_available: false,
         locations: Vec::new(),
         schedules: Vec::new(),
         backups: Vec::new(),
@@ -841,17 +844,13 @@ async fn read_velero(
         let providers = providers(Some(error.clone()));
         return Ok(empty(Some(namespace), error, unreadable, providers));
     }
+    let server_available = server_available(cluster, namespace).await?;
     let bytes = v::volume_bytes(&volumes.objects);
     let mut readable_locations: Vec<v::Location> =
         locations.objects.iter().map(v::location).collect();
     let mut listed = newest_first(&backups, &bytes, &readable_locations, &volumes);
     let total_backups = listed.len();
-    v::locate(
-        &mut readable_locations,
-        &listed,
-        backups.error().is_some(),
-        Timestamp::now(),
-    );
+    v::locate(&mut readable_locations, &listed, backups.error().is_some());
     let mut readable_schedules: Vec<v::ScheduleView> = schedules
         .objects
         .iter()
@@ -878,6 +877,7 @@ async fn read_velero(
         verdict,
         error: None,
         namespace: namespace.to_owned(),
+        server_available,
         locations: with_unreadable(
             readable_locations,
             &locations.unparsed,
@@ -901,6 +901,30 @@ async fn read_velero(
         errors: unreadable,
         providers: providers(None),
     })
+}
+
+/// Whether a Deployment of Velero's server in `namespace` ([`velero::server::LABELS`]) has the
+/// condition `Available`.
+async fn server_available(cluster: &dyn Cluster, namespace: &str) -> Result<bool, ApiError> {
+    let deployments: Vec<Deployment> = cluster.list(Some(namespace)).await.map_err(|error| {
+        read_problem(
+            error,
+            "Velero's Deployment",
+            list_read("apps", "deployments", Some(namespace)),
+        )
+    })?;
+    Ok(deployments.iter().any(|d| {
+        let labels = d.metadata.labels.as_ref();
+        let server = velero::server::LABELS.iter().any(|(key, value)| {
+            labels.and_then(|l| l.get(*key)).map(String::as_str) == Some(*value)
+        });
+        let conditions = d.status.as_ref().and_then(|s| s.conditions.as_deref());
+        server
+            && conditions
+                .unwrap_or_default()
+                .iter()
+                .any(|c| c.type_ == "Available" && c.status == "True")
+    }))
 }
 
 /// Why K8up's schedules could not be read cluster-wide: not installed, or refused.

@@ -185,10 +185,6 @@ pub struct BackupStorageLocationSpec {
     pub credential: Option<SecretKeySelector>,
     /// The bucket.
     pub object_storage: ObjectStorage,
-    /// How often Velero checks the store, as a Go duration (`1m0s`): `0s` turns the checks off,
-    /// and absent means the server's frequency.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub validation_frequency: Option<String>,
     /// The fields Zeabur does not read, kept as they are.
     ///
     /// Edge: the rest of the spec, kept whole so the object serializes as it was read.

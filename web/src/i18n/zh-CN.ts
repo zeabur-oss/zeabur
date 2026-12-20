@@ -2501,7 +2501,7 @@ export const zhCN: Messages = {
   "clusterBackups.phase.lastFailed": "上次备份失败",
   "clusterBackups.phase.noBackup": "可访问，但还没有备份",
   "clusterBackups.phase.backupUnknown": "可访问，但无法确定上次备份的结果",
-  "clusterBackups.phase.stale": "最近没有检查",
+  "clusterBackups.serverDown": "Velero 没有在运行，所以定时备份都不会运行。",
   "clusterBackups.locationProblem.accessDenied": "存储不接受这组密钥。请检查访问密钥和它的权限。",
   "clusterBackups.locationProblem.notFound": "找不到这个存储桶。请检查名称。",
   "clusterBackups.locationProblem.unreachable": "Velero 连不上存储。请检查端点和网络。",

@@ -37,13 +37,10 @@
 //! - A download: a `DownloadRequest` for a backup's contents or its list of objects
 //!   [velero-download]. Velero answers with a signed URL to the location.
 //!
-//! # Whether a location's status is current
+//! # A location's failed check
 //!
-//! Velero checks each location every `spec.validationFrequency`, else every minute, and never
-//! when it is `0s` [velero-bsl]; each check writes `status.lastValidationTime`. A phase whose
-//! last check is older than three periods, and at least five minutes, is stale: Velero has
-//! stopped checking, so the phase may no longer hold ([`check`]). Velero's message about a failed
-//! check can name the endpoint and the bucket, so only its kind is sent ([`LocationProblem`]).
+//! Velero's message about a failed check can name the endpoint and the bucket, so only its kind
+//! is sent ([`LocationProblem`]).
 //!
 //! # Sizes
 //!
@@ -67,7 +64,7 @@ use std::collections::BTreeMap;
 use k8s_openapi::api::core::v1::{ConfigMap, Secret, SecretKeySelector, TypedLocalObjectReference};
 use k8s_openapi::api::networking::v1::Ingress;
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
-use k8s_openapi::jiff::{SignedDuration, Timestamp};
+use k8s_openapi::jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use utoipa::ToSchema;
@@ -209,32 +206,13 @@ pub struct Location {
     /// When Velero last checked.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub last_validated_at: Option<Timestamp>,
-    /// Whether `phase` is current: stale once Velero has not checked it for three of its
-    /// periods, and at least five minutes.
-    pub check: LocationCheck,
     /// What kind of failure Velero's last check met, when it is `Unavailable`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub problem: Option<LocationProblem>,
-    /// How often Velero checks it; `None` when it does not, or the value does not read.
-    #[serde(skip)]
-    pub checks_every: Option<SignedDuration>,
     /// Why the object could not be read: `422 Invalid` when it does not match its definition.
     /// Every other field is then empty or unknown, and the row counts for nothing.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<Status>,
-}
-
-/// Whether a location's `phase` is current.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
-#[schema(as = VeleroLocationCheck)]
-pub enum LocationCheck {
-    /// Velero checked it within its period.
-    Current,
-    /// Velero has not checked it for longer: the phase may no longer hold.
-    Stale,
-    /// Velero has not checked it yet, or does not check it.
-    Unknown,
 }
 
 /// The kind of failure Velero's last check of a location met, from its message.
@@ -469,9 +447,7 @@ impl Location {
             phase: LocationPhase::Unknown,
             state: CoverageState::Unknown,
             last_validated_at: None,
-            check: LocationCheck::Unknown,
             problem: None,
-            checks_every: None,
             error: Some(error),
         }
     }
@@ -590,43 +566,9 @@ pub fn location(object: &BackupStorageLocation) -> Location {
         phase,
         state: CoverageState::Unknown,
         last_validated_at: status.last_validation_time.map(|t| t.0),
-        check: LocationCheck::Unknown,
         problem: (phase == LocationPhase::Unavailable)
             .then(|| problem(status.message.as_deref().unwrap_or_default())),
-        checks_every: checks_every(spec.validation_frequency.as_deref()),
         error: None,
-    }
-}
-
-/// Velero's period when neither the location nor the server sets one [velero-bsl].
-const VALIDATION_FREQUENCY: SignedDuration = SignedDuration::from_secs(60);
-
-/// How often Velero checks a location with `validationFrequency`: `None` when `0s` turns the
-/// checks off, or when the value does not read as a duration.
-fn checks_every(frequency: Option<&str>) -> Option<SignedDuration> {
-    let every = frequency.map_or(Ok(VALIDATION_FREQUENCY), str::parse::<SignedDuration>);
-    every.ok().filter(SignedDuration::is_positive)
-}
-
-/// Whether a phase last checked at `last`, by a Velero that checks `every` period, is current at
-/// `now`: stale once the check is older than three periods and at least five minutes.
-#[must_use]
-pub fn check(
-    last: Option<Timestamp>,
-    every: Option<SignedDuration>,
-    now: Timestamp,
-) -> LocationCheck {
-    let (Some(last), Some(every)) = (last, every) else {
-        return LocationCheck::Unknown;
-    };
-    let allowed = every
-        .checked_mul(3)
-        .unwrap_or(SignedDuration::MAX)
-        .max(SignedDuration::from_mins(5));
-    if now.duration_since(last) > allowed {
-        LocationCheck::Stale
-    } else {
-        LocationCheck::Current
     }
 }
 
@@ -789,28 +731,14 @@ fn reason(failure_reason: Option<&String>, validation: Option<&[String]>) -> Opt
     filled(failure_reason).or_else(|| (!validation.is_empty()).then(|| validation.join("; ")))
 }
 
-/// Sets each location's `check` at `now`, and its `state` from the backups that wrote to it.
+/// Sets each location's `state` from the backups that wrote to it.
 ///
-/// Velero's failed check comes first, then the newest finished backup's outcome. A stale
-/// `Available` says nothing about now. `backups_unread` says some backup did not read or the
-/// list was refused, so what the rest show may hide a later failure.
-pub fn locate(
-    locations: &mut [Location],
-    backups: &[BackupView],
-    backups_unread: bool,
-    now: Timestamp,
-) {
+/// Velero's failed check comes first, then the newest finished backup's outcome. `backups_unread`
+/// says some backup did not read or the list was refused, so what the rest show may hide a
+/// later failure.
+pub fn locate(locations: &mut [Location], backups: &[BackupView], backups_unread: bool) {
     for location in locations {
-        location.check = check(location.last_validated_at, location.checks_every, now);
-        let phase = match location.check {
-            LocationCheck::Stale if location.phase == LocationPhase::Available => {
-                LocationPhase::Unknown
-            }
-            LocationCheck::Current | LocationCheck::Stale | LocationCheck::Unknown => {
-                location.phase
-            }
-        };
-        location.state = location_state(phase, &location.name, backups, backups_unread);
+        location.state = location_state(location.phase, &location.name, backups, backups_unread);
     }
 }
 
@@ -1075,7 +1003,6 @@ pub fn location_object(
             )])),
             credential: None,
             object_storage: ObjectStorage::default(),
-            validation_frequency: None,
             other: Map::new(),
         },
         status: None,
@@ -1698,7 +1625,11 @@ mod tests {
     fn each_schedule_goes_to_the_location_it_names_else_the_default_one() {
         let locations = [
             bsl("healthy", false, &json!({"phase": "Available"})),
-            bsl("default", true, &json!({"phase": "Unavailable"})),
+            bsl(
+                "default",
+                true,
+                &json!({"phase": "Unavailable", "message": "AccessDenied: Access Denied"}),
+            ),
         ];
         let sched = |name: &str, template: Value| {
             object::<Schedule>(json!({"apiVersion": API_VERSION, "kind": "Schedule",
@@ -1733,6 +1664,7 @@ mod tests {
             ),
         ];
         assert_eq!(backups[2].failure, Some(Failure::LocationUnavailable));
+        assert_eq!(locations[1].problem, Some(LocationProblem::AccessDenied));
         let named = schedule(
             &sched("named", json!({"storageLocation": "healthy"})),
             &locations,
@@ -1747,46 +1679,6 @@ mod tests {
         let nowhere = schedule(&sched("implicit", json!({})), &locations[..1], &[]);
         assert_eq!(nowhere.location, None);
         assert_eq!(nowhere.last_success, None);
-    }
-
-    #[test]
-    fn a_location_status_is_stale_once_velero_stops_checking_it() {
-        let now = at("2026-12-02T03:00:00Z");
-        let minute = Some(SignedDuration::from_mins(1));
-        let check_at = |last: &str, every| check(Some(at(last)), every, now);
-        assert_eq!(
-            check_at("2026-12-02T02:58:00Z", minute),
-            LocationCheck::Current
-        );
-        assert_eq!(
-            check_at("2026-12-02T02:54:00Z", minute),
-            LocationCheck::Stale
-        );
-        let hourly = Some(SignedDuration::from_hours(1));
-        assert_eq!(
-            check_at("2026-12-02T01:00:00Z", hourly),
-            LocationCheck::Current
-        );
-        assert_eq!(
-            check_at("2026-12-01T23:00:00Z", hourly),
-            LocationCheck::Stale
-        );
-        assert_eq!(check(None, minute, now), LocationCheck::Unknown);
-        assert_eq!(checks_every(None), minute);
-        assert_eq!(checks_every(Some("1h0m0s")), hourly);
-        assert_eq!(checks_every(Some("0s")), None);
-
-        let mut locations = [bsl(
-            "default",
-            true,
-            &json!({"phase": "Available", "lastValidationTime": "2026-12-01T03:00:00Z"}),
-        )];
-        locate(&mut locations, &[], false, now);
-        assert_eq!(locations[0].check, LocationCheck::Stale);
-        assert_eq!(locations[0].state, CoverageState::Unknown);
-        locate(&mut locations, &[], false, at("2026-12-01T03:01:00Z"));
-        assert_eq!(locations[0].check, LocationCheck::Current);
-        assert_eq!(locations[0].state, CoverageState::Waiting);
     }
 
     #[test]

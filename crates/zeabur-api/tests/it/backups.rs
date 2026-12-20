@@ -108,13 +108,8 @@ mod tests {
             "spec": {"provider": "aws", "default": true,
                      "objectStorage": {"bucket": "backups"},
                      "config": {"region": "us-east-1", "s3Url": "http://minio:9000"}},
-            "status": {"phase": "Available", "lastValidationTime": now()}
+            "status": {"phase": "Available", "lastValidationTime": "2026-10-23T03:00:00Z"}
         }))
-    }
-
-    /// A check Velero has just made, so the location's phase is current.
-    fn now() -> String {
-        zeabur_kube::k8s_openapi::jiff::Timestamp::now().to_string()
     }
 
     fn schedule() -> DynamicObject {
@@ -1341,6 +1336,25 @@ mod tests {
                 "{request}: {planned}"
             );
         }
+    }
+
+    #[tokio::test]
+    async fn the_page_says_whether_veleros_server_is_available() {
+        let cluster = velero(vec![location(), schedule()]);
+        let app = app(&cluster);
+        let (status, found) = send(&app, "GET", "/api/v1/cluster/backups", None).await;
+        assert_eq!(status, StatusCode::OK, "{found}");
+        assert_eq!(found["serverAvailable"], true);
+        cluster.update(|s| {
+            let server = &mut s.objects.get_mut("velero").unwrap().deployments[0];
+            server.status = serde_json::from_value(
+                json!({"conditions": [{"type": "Available", "status": "False"}]}),
+            )
+            .unwrap();
+        });
+        let (status, found) = send(&app, "GET", "/api/v1/cluster/backups", None).await;
+        assert_eq!(status, StatusCode::OK, "{found}");
+        assert_eq!(found["serverAvailable"], false);
     }
 
     #[tokio::test]

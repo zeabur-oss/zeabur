@@ -2512,7 +2512,7 @@ export const zhTW: Messages = {
   "clusterBackups.phase.lastFailed": "上次備份失敗",
   "clusterBackups.phase.noBackup": "可連線，但還沒有備份",
   "clusterBackups.phase.backupUnknown": "可連線，但無法確認上次備份的結果",
-  "clusterBackups.phase.stale": "最近沒有檢查",
+  "clusterBackups.serverDown": "Velero 沒有在執行，所以排程的備份都不會執行。",
   "clusterBackups.locationProblem.accessDenied":
     "儲存空間不接受這組金鑰。請檢查存取金鑰和它的權限。",
   "clusterBackups.locationProblem.notFound": "找不到這個儲存貯體。請檢查名稱。",

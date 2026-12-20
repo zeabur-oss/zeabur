@@ -2733,7 +2733,7 @@ export const en = {
   "clusterBackups.phase.lastFailed": "Last backup failed",
   "clusterBackups.phase.noBackup": "Reachable, no backup yet",
   "clusterBackups.phase.backupUnknown": "Reachable, last backup unclear",
-  "clusterBackups.phase.stale": "Not checked lately",
+  "clusterBackups.serverDown": "Velero isn't running, so no schedule will run.",
   "clusterBackups.locationProblem.accessDenied":
     "The storage refused the keys. Check the access key and what it may do.",
   "clusterBackups.locationProblem.notFound": "The bucket doesn't exist. Check its name.",
