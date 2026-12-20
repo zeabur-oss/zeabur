@@ -1,7 +1,7 @@
 //! What `kubectl drain` would meet on a node, read before the person runs it. Nothing is
 //! changed.
 //!
-//! Two different stops: the eviction API refuses a pod while a PodDisruptionBudget allows no
+//! Two different stops: the eviction API refuses a pod while a `PodDisruptionBudget` allows no
 //! disruption [k8s-eviction], and a pod that is evicted can stay `Pending` when no other node can
 //! take it. For the second, only a volume bound to this node and the pod's required node
 //! selector and node affinity are read, against the labels of the other nodes that take new
@@ -14,6 +14,7 @@ use std::collections::BTreeMap;
 use serde::Serialize;
 use utoipa::ToSchema;
 use zeabur_core::problem::Status;
+use zeabur_graph::controller_of;
 use zeabur_kube::k8s_openapi::api::core::v1::{
     Node, NodeSelectorRequirement, NodeSelectorTerm, PersistentVolume, Pod, PodSpec,
 };
@@ -31,7 +32,7 @@ use crate::handlers::Person;
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct DrainPreview {
-    /// Pods whose eviction a PodDisruptionBudget refuses now.
+    /// Pods whose eviction a `PodDisruptionBudget` refuses now.
     pub refused: Vec<RefusedPod>,
     /// Pods that can be evicted but cannot start on another node.
     pub stuck: Vec<StuckPod>,
@@ -39,7 +40,7 @@ pub struct DrainPreview {
     pub errors: Vec<Status>,
 }
 
-/// A pod a PodDisruptionBudget keeps on the node.
+/// A pod a `PodDisruptionBudget` keeps on the node.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct RefusedPod {
@@ -47,7 +48,7 @@ pub struct RefusedPod {
     pub namespace: String,
     /// The pod.
     pub name: String,
-    /// The PodDisruptionBudget that selects it.
+    /// The `PodDisruptionBudget` that selects it.
     pub budget: String,
     /// The budget's `status.disruptionsAllowed`.
     pub disruptions_allowed: i32,
@@ -82,7 +83,7 @@ pub enum StuckReason {
     NodeSelector,
 }
 
-/// What draining the node would meet: pods a PodDisruptionBudget refuses to evict now, and pods
+/// What draining the node would meet: pods a `PodDisruptionBudget` refuses to evict now, and pods
 /// that no other node can take. Reads only; refused reads are in `errors`.
 #[utoipa::path(get, path = "/api/v1/cluster/nodes/{node}/drain", tag = "cluster",
     operation_id = "previewNodeDrain",
@@ -134,11 +135,7 @@ pub(crate) async fn preview(
 /// already being deleted.
 fn drained(pod: &Pod) -> bool {
     let meta = &pod.metadata;
-    let daemon = meta
-        .owner_references
-        .iter()
-        .flatten()
-        .any(|o| o.controller == Some(true) && o.kind == "DaemonSet");
+    let daemon = controller_of(meta).is_some_and(|o| o.kind == "DaemonSet");
     let mirror = meta
         .annotations
         .as_ref()
@@ -209,7 +206,7 @@ fn judge(
     preview
 }
 
-/// The PodDisruptionBudget that refuses evicting `pod` now, with its `disruptionsAllowed`. The
+/// The `PodDisruptionBudget` that refuses evicting `pod` now, with its `disruptionsAllowed`. The
 /// eviction API checks budgets only for a running pod; a budget with no selector selects nothing,
 /// one with an empty selector every pod of its namespace [k8s-pdb].
 ///
@@ -308,7 +305,7 @@ mod tests {
         serde_json::from_value(json!({"metadata": {"name": name, "labels": labels}})).unwrap()
     }
 
-    fn pod(name: &str, spec: serde_json::Value) -> Pod {
+    fn pod(name: &str, spec: &serde_json::Value) -> Pod {
         serde_json::from_value(json!({
             "metadata": {"name": name, "namespace": "shop", "labels": {"app": name}},
             "spec": spec,
@@ -318,7 +315,7 @@ mod tests {
     }
 
     fn plain(name: &str) -> Pod {
-        pod(name, json!({"nodeName": "vps-3", "containers": []}))
+        pod(name, &json!({"nodeName": "vps-3", "containers": []}))
     }
 
     fn budget(name: &str, app: &str, allowed: i32) -> PodDisruptionBudget {
@@ -377,7 +374,7 @@ mod tests {
     fn a_pod_on_a_volume_only_this_node_has_can_be_evicted_but_is_stuck() {
         let db = pod(
             "db-0",
-            json!({"nodeName": "vps-3", "containers": [], "volumes": [
+            &json!({"nodeName": "vps-3", "containers": [], "volumes": [
                 {"name": "data", "persistentVolumeClaim": {"claimName": "data-db-0"}}]}),
         );
         let volume: PersistentVolume = serde_json::from_value(json!({
@@ -409,18 +406,18 @@ mod tests {
     fn a_pod_whose_required_selector_only_this_node_matches_is_stuck() {
         let ssd = pod(
             "ssd",
-            json!({"nodeName": "vps-3", "containers": [], "nodeSelector": {"disk": "ssd"}}),
+            &json!({"nodeName": "vps-3", "containers": [], "nodeSelector": {"disk": "ssd"}}),
         );
         let affine = pod(
             "affine",
-            json!({"nodeName": "vps-3", "containers": [], "affinity": {"nodeAffinity": {
+            &json!({"nodeName": "vps-3", "containers": [], "affinity": {"nodeAffinity": {
                 "requiredDuringSchedulingIgnoredDuringExecution": {"nodeSelectorTerms": [
                     {"matchExpressions": [{"key": "disk", "operator": "In",
                                            "values": ["ssd"]}]}]}}}}),
         );
         let hdd = pod(
             "hdd",
-            json!({"nodeName": "vps-3", "containers": [], "nodeSelector": {"disk": "hdd"}}),
+            &json!({"nodeName": "vps-3", "containers": [], "nodeSelector": {"disk": "hdd"}}),
         );
         let got = preview(&[ssd, affine, hdd, plain("web")], Some(&[]));
         let stuck: Vec<_> = got.stuck.iter().map(|p| p.name.as_str()).collect();
@@ -439,7 +436,7 @@ mod tests {
         nodes[0].spec.get_or_insert_default().unschedulable = Some(true);
         let ssd = pod(
             "ssd",
-            json!({"nodeName": "vps-3", "containers": [], "nodeSelector": {"disk": "ssd"}}),
+            &json!({"nodeName": "vps-3", "containers": [], "nodeSelector": {"disk": "ssd"}}),
         );
         let got = judge(
             &nodes[1],
@@ -456,7 +453,7 @@ mod tests {
         let nodes = nodes();
         let ssd = pod(
             "ssd",
-            json!({"nodeName": "vps-3", "containers": [], "nodeSelector": {"disk": "ssd"}}),
+            &json!({"nodeName": "vps-3", "containers": [], "nodeSelector": {"disk": "ssd"}}),
         );
         let got = judge(&nodes[1], &[ssd, plain("db")], None, None, None);
         assert_eq!(got, DrainPreview::default());
