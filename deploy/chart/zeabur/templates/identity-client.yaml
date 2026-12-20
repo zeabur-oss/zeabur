@@ -42,7 +42,8 @@ spec:
   homeUrl: {{ printf "%s/" $publicUrl | quote }}
   audiences: [kubernetes]
   secretHash: {{ $hash }}
-{{- /* kubectl's client, for signing in with kubelogin (docs/deploy/from-outside.mdx). One made
+{{- /* kubectl's client, for signing in with kubelogin (docs/deploy/from-outside.mdx): in a browser
+       on this machine, or with a device code for an agent or a machine without one. One made
        by hand with zeabur-identityctl before the chart had it stays as it is, since Helm does
        not take over an object it did not make. */}}
 {{- $kubectl := lookup "identity.zeabur.com/v1alpha1" "OAuthClient" "zeabur-identity" "kubectl" }}
@@ -58,6 +59,7 @@ metadata:
 spec:
   type: Public
   displayName: kubectl
+  grantTypes: [AuthorizationCode, DeviceCode]
   redirectUris: ["http://127.0.0.1:8000/"]
   audiences: [kubernetes]
 {{- end }}
