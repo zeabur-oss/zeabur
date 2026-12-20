@@ -23,14 +23,14 @@ import { useQuantityFormat } from "@/lib/quantity"
 import { cn } from "@/lib/utils"
 import {
   diskShare,
-  fillHealth,
+  gaugeFill,
+  type GaugeFill,
   MEMORY_PARTS,
   memoryParts,
   memoryPressure,
   memoryReserved,
   memoryScale,
   memoryUsed,
-  share,
 } from "@/model/node-health"
 import type { Health } from "@/model/service"
 import { useIssueText } from "@/routes/cluster/attention"
@@ -59,48 +59,6 @@ const meterTone = { ok: "ok", warn: "warn", fail: "over", progress: "ok", idle: 
 const figureTone = (health: Health) =>
   health === "fail" ? "text-fail-strong" : health === "warn" ? "text-warn-strong" : undefined
 
-/** What leads a bar: measured use over `whole` when there is one, coloured by how full it is; else
- * what pods reserve of what is allocatable, which only says whether new pods fit. What is
- * allocatable is the end of `whole`, after the system reserve, so the mark for the requests
- * starts there. */
-function fill({
-  whole,
-  allocatable,
-  requests,
-  usage,
-  limits,
-  tight,
-}: {
-  whole: number
-  allocatable: number
-  requests?: number
-  usage?: number
-  limits?: { warn: number; fail: number }
-  tight: number
-}) {
-  const used = share(usage, whole)
-  const reserved = share(requests, allocatable)
-  const full = (reserved ?? 0) >= tight
-  if (used !== undefined)
-    return {
-      lead: used,
-      mark:
-        requests === undefined
-          ? undefined
-          : Math.min(share(whole - allocatable + requests, whole) ?? 0, 1),
-      reserved,
-      tight: full,
-      health: limits ? fillHealth(used, limits) : ("ok" as Health),
-    }
-  return {
-    lead: reserved,
-    mark: undefined,
-    reserved: undefined,
-    tight: full,
-    health: full ? ("warn" as Health) : ("ok" as Health),
-  }
-}
-
 function Total({
   title,
   whole,
@@ -128,7 +86,7 @@ function Total({
   const t = useT()
   const { percent } = useQuantityFormat()
   const say = describe ?? ((r: string, a: string) => t("cluster.requestedOf", r, a))
-  const bar = fill({ whole, allocatable, requests, usage, limits: thresholds, tight })
+  const bar = gaugeFill({ whole, allocatable, requests, usage, limits: thresholds, tight })
   const used = usage !== undefined ? t("cluster.usedOf", format(usage), format(whole)) : ""
   const reserved = requests !== undefined ? say(format(requests), format(allocatable)) : ""
   const label = [title, used, reserved, limits ? t("cluster.limits", format(limits)) : ""]
@@ -145,7 +103,7 @@ function Total({
       </div>
       <div className="relative">
         <Meter value={bar.lead} mark={bar.mark} tone={meterTone[bar.health]} label={label} />
-        <ReserveHead whole={whole} allocatable={allocatable} />
+        <ReserveHead share={bar.reserve} />
       </div>
       <TotalCaption caption={caption} bar={bar} />
     </div>
@@ -153,7 +111,7 @@ function Total({
 }
 
 /** Under a total's bar: what is used or reserved, and the share reserved. */
-function TotalCaption({ caption, bar }: { caption: string; bar: ReturnType<typeof fill> }) {
+function TotalCaption({ caption, bar }: { caption: string; bar: GaugeFill }) {
   const t = useT()
   const { percent } = useQuantityFormat()
   return (
@@ -490,9 +448,8 @@ function ReservedLine({ node }: { node: NodeView }) {
 }
 
 /** The system reserve at the start of a bar over capacity, where the system's own use is drawn.
- * Nothing when there is no reserve. */
-function ReserveHead({ whole, allocatable }: { whole: number; allocatable: number }) {
-  const reserve = share(whole - allocatable, whole)
+ * Nothing when there is no reserve, or when the bar is over what is allocatable. */
+function ReserveHead({ share: reserve }: { share?: number }) {
   if (!reserve || reserve <= 0) return null
   return (
     <div
@@ -645,7 +602,7 @@ function Gauge({
   count?: boolean
 }) {
   const t = useT()
-  const bar = fill({
+  const bar = gaugeFill({
     whole: allocatable,
     allocatable,
     requests: numbers.requests,
@@ -695,7 +652,7 @@ function MemoryGauge({ node, thresholds }: { node: NodeView; thresholds: Thresho
   const { capacity, allocatable } = memoryScale(node)
   const requests = memoryOf(node.requests)
   const usage = memoryOf(node.usage)
-  const bar = fill({
+  const bar = gaugeFill({
     whole: capacity,
     allocatable,
     requests,
@@ -732,7 +689,7 @@ function MemoryGauge({ node, thresholds }: { node: NodeView; thresholds: Thresho
           ) : (
             <Meter size="sm" value={bar.lead} tone={meterTone[bar.health]} label={label} />
           )}
-          <ReserveHead whole={capacity} allocatable={allocatable} />
+          <ReserveHead share={bar.reserve} />
           {bar.mark ? (
             <div
               aria-hidden
@@ -757,7 +714,7 @@ function GaugeFigure({
   tight,
   count,
 }: {
-  bar: ReturnType<typeof fill>
+  bar: GaugeFill
   tight: number
   count?: [number | undefined, number]
 }) {

@@ -7,7 +7,7 @@ import { memoryOf } from "@/lib/amount"
 type NodeView = Schemas.NodeView
 type DiskUsage = Schemas.DiskUsage
 
-export const share = (part: number | undefined, whole: number) =>
+const share = (part: number | undefined, whole: number) =>
   whole > 0 && part !== undefined ? part / whole : undefined
 
 export function fillHealth(ratio: number | undefined, { warn, fail }: Schemas.Threshold): Health {
@@ -62,3 +62,50 @@ export function memoryParts(node: NodeView): number[] | undefined {
 /** Whether the kubelet says the node is under memory pressure. */
 export const memoryPressure = (node: NodeView) =>
   node.conditions.some((c) => c.type === "MemoryPressure" && c.status === "True")
+
+/** What leads a bar: measured use over `whole` when there is one, coloured by how full it is; else
+ * what pods reserve of what is allocatable, which only says whether new pods fit. What is
+ * allocatable is the end of `whole`, after the system reserve, so the mark for the requests
+ * starts there. */
+export function gaugeFill({
+  whole,
+  allocatable,
+  requests,
+  usage,
+  limits,
+  tight,
+}: {
+  whole: number
+  allocatable: number
+  requests?: number
+  usage?: number
+  limits?: { warn: number; fail: number }
+  tight: number
+}) {
+  const used = share(usage, whole)
+  const reserved = share(requests, allocatable)
+  const full = (reserved ?? 0) >= tight
+  if (used !== undefined)
+    return {
+      lead: used,
+      mark:
+        requests === undefined
+          ? undefined
+          : Math.min(share(whole - allocatable + requests, whole) ?? 0, 1),
+      /** The system reserve's share of the bar, at its start; only when use leads. */
+      reserve: share(whole - allocatable, whole),
+      reserved,
+      tight: full,
+      health: limits ? fillHealth(used, limits) : ("ok" as Health),
+    }
+  return {
+    lead: reserved,
+    mark: undefined,
+    reserve: undefined,
+    reserved: undefined,
+    tight: full,
+    health: full ? ("warn" as Health) : ("ok" as Health),
+  }
+}
+
+export type GaugeFill = ReturnType<typeof gaugeFill>
