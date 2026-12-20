@@ -645,6 +645,116 @@ mod tests {
         assert_eq!(namespaces, 1, "the namespace stays");
     }
 
+    /// helm-controller's Job for cert-manager failed at 2030-01-01T00:05:00Z. Helm holds the
+    /// release `records`, as `(revision, status, modifiedAt)`, and the release's Deployment is
+    /// `ready` or not.
+    fn chart_failed(cluster: &MemoryCluster, records: &[(u32, &str, i64)], ready: bool) {
+        let mut chart = dynamic(cluster, "HelmChart", "cert-manager").unwrap();
+        chart["status"] = json!({"jobName": "helm-install-cert-manager"});
+        put(cluster, chart);
+        for (revision, status, at) in records {
+            put(
+                cluster,
+                json!({
+                    "apiVersion": "v1", "kind": "Secret",
+                    "metadata": {
+                        "name": format!("sh.helm.release.v1.cert-manager.v{revision}"),
+                        "namespace": "cert-manager",
+                        "labels": {"owner": "helm", "name": "cert-manager", "status": status,
+                                   "version": revision.to_string(), "modifiedAt": at.to_string()},
+                    },
+                }),
+            );
+        }
+        let job = json!({
+            "apiVersion": "batch/v1",
+            "kind": "Job",
+            "metadata": {"name": "helm-install-cert-manager", "namespace": "kube-system",
+                         "creationTimestamp": "2030-01-01T00:00:00Z"},
+            "status": {"conditions": [
+                {"type": "FailureTarget", "status": "True"},
+                {"type": "Failed", "status": "True", "reason": "BackoffLimitExceeded",
+                 "lastTransitionTime": "2030-01-01T00:05:00Z"},
+            ]},
+        });
+        let replicas = i32::from(ready);
+        let deployment = json!({
+            "apiVersion": "apps/v1",
+            "kind": "Deployment",
+            "metadata": {"name": "cert-manager", "namespace": "cert-manager", "generation": 1,
+                         "annotations": {"meta.helm.sh/release-name": "cert-manager",
+                                         "meta.helm.sh/release-namespace": "cert-manager"}},
+            "spec": {"replicas": 1, "selector": {}, "template": {}},
+            "status": {"observedGeneration": 1, "replicas": 1, "updatedReplicas": 1,
+                       "readyReplicas": replicas, "availableReplicas": replicas,
+                       "conditions": [{"type": "Available", "status": if ready { "True" } else { "False" }}]},
+        });
+        cluster.update(|s| {
+            let kube_system = s.objects.entry("kube-system".to_owned()).or_default();
+            kube_system.namespace = "kube-system".to_owned();
+            kube_system.jobs.push(serde_json::from_value(job).unwrap());
+            let ns = s.objects.entry("cert-manager".to_owned()).or_default();
+            ns.namespace = "cert-manager".to_owned();
+            ns.deployments
+                .push(serde_json::from_value(deployment).unwrap());
+        });
+    }
+
+    #[tokio::test]
+    async fn a_failed_install_shows_the_failed_job_release_and_workloads_apart() {
+        let cluster = cluster();
+        let app = app(&cluster, false);
+        call(&app, "apply", "install", &catalog_version()).await;
+        chart_failed(&cluster, &[(1, "failed", 1_893_456_290)], false);
+
+        let (_, plan) = call(&app, "plan", "install", "").await;
+        assert_eq!(states(&plan), ["cert-manager failed", "issuers pending"]);
+        let chart = &plan["steps"][0]["chart"];
+        assert_eq!(
+            chart["job"],
+            json!({"name": "helm-install-cert-manager", "failedAt": "2030-01-01T00:05:00Z"})
+        );
+        assert_eq!(
+            chart["release"],
+            json!({"revision": 1, "status": "failed", "changedAt": "2030-01-01T00:04:50Z"})
+        );
+        assert_eq!(
+            (&chart["workloads"], &chart["readyWorkloads"]),
+            (&json!(1), &json!(0))
+        );
+        assert_eq!(chart["deployedOutside"], false);
+    }
+
+    #[tokio::test]
+    async fn a_release_deployed_after_the_job_failed_shows_as_working_and_the_step_stays_failed() {
+        let cluster = cluster();
+        let app = app(&cluster, false);
+        call(&app, "apply", "install", &catalog_version()).await;
+        chart_failed(
+            &cluster,
+            &[(1, "failed", 1_893_456_290), (2, "deployed", 1_893_456_600)],
+            true,
+        );
+
+        let (_, plan) = call(&app, "plan", "install", "").await;
+        assert_eq!(states(&plan), ["cert-manager failed", "issuers pending"]);
+        let chart = &plan["steps"][0]["chart"];
+        assert_eq!(chart["job"]["failedAt"], "2030-01-01T00:05:00Z");
+        assert_eq!(
+            chart["release"],
+            json!({"revision": 2, "status": "deployed", "changedAt": "2030-01-01T00:10:00Z"})
+        );
+        assert_eq!(
+            (&chart["workloads"], &chart["readyWorkloads"]),
+            (&json!(1), &json!(1))
+        );
+        assert_eq!(chart["deployedOutside"], true);
+        assert!(
+            dynamic(&cluster, "HelmChart", "cert-manager").is_some(),
+            "nothing is adopted or removed"
+        );
+    }
+
     #[tokio::test]
     async fn an_install_without_a_location_keeps_the_values_zeabur_made() {
         let cluster = cluster();

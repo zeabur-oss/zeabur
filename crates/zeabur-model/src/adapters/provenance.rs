@@ -17,6 +17,8 @@ pub const FLUX_KUSTOMIZATION_LABEL: &str = "kustomize.toolkit.fluxcd.io/name";
 pub const FLUX_HELM_RELEASE_LABEL: &str = "helm.toolkit.fluxcd.io/name";
 /// Set by Helm on every object of a release.
 pub const HELM_RELEASE_NAME_ANNOTATION: &str = "meta.helm.sh/release-name";
+/// Set by Helm on every object of a release: the release's namespace.
+pub const HELM_RELEASE_NAMESPACE_ANNOTATION: &str = "meta.helm.sh/release-namespace";
 /// The `type` of the Secrets Helm's default storage driver keeps release records in.
 pub const HELM_RELEASE_SECRET_TYPE: &str = "helm.sh/release.v1";
 

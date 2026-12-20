@@ -22,9 +22,10 @@ import { KubeWarnings } from "@/components/plan/kube-warnings"
 import { Problem } from "@/components/problem"
 import { StatusPill } from "@/components/status"
 import { YamlBlock } from "@/components/yaml"
-import { useT } from "@/i18n"
+import { useI18n, useT } from "@/i18n"
 import { kindName } from "@/i18n/kind-name"
 import { type Install, dismissInstall, installOf, installs, startInstall } from "@/lib/installs"
+import { formatTime } from "@/lib/format"
 import { useNow } from "@/lib/page-visible"
 import { Alert, AlertDescription } from "@zeabur-oss/design-system/components/alert"
 import { Button } from "@zeabur-oss/design-system/components/button"
@@ -622,6 +623,7 @@ function Step({
         <p className="text-pretty text-muted-foreground">{t("components.rewrite", removing)}</p>
       ) : null}
       {step.message ? <p className="text-pretty text-destructive">{step.message}</p> : null}
+      {step.chart ? <ChartState chart={step.chart} /> : null}
       <ul className="flex flex-col gap-1">
         {step.writes.map((write) => {
           const label = `${write.kind}/${write.name}`
@@ -646,6 +648,57 @@ function Step({
         })}
       </ul>
     </li>
+  )
+}
+
+/** What the cluster holds of a failed step's chart, each read on its own: helm-controller's Job,
+ * the Helm release and the release's workloads. */
+function ChartState({ chart }: { chart: Schemas.ChartState }) {
+  const { t, locale } = useI18n()
+  const sep = t("common.sep")
+  const label = (key: "job" | "release" | "workloads") => (
+    <span className="text-muted-foreground">
+      {t(`components.chart.${key}`)}
+      {t("common.colon")}
+    </span>
+  )
+  const at = (iso: string) => formatTime(iso, locale)
+  return (
+    <div className="flex flex-col gap-1 type-meta">
+      {chart.job ? (
+        <p>
+          {label("job")}
+          <span className="font-mono" translate="no">
+            {chart.job.name}
+          </span>
+          {chart.job.failedAt
+            ? `${sep}${t("components.chart.failedAt", at(chart.job.failedAt))}`
+            : null}
+        </p>
+      ) : null}
+      {chart.release ? (
+        <p>
+          {label("release")}
+          {t("components.chart.revision", chart.release.revision)}
+          {sep}
+          <span className="font-mono" translate="no">
+            {chart.release.status}
+          </span>
+          {chart.release.changedAt
+            ? `${sep}${t("components.chart.changedAt", at(chart.release.changedAt))}`
+            : null}
+        </p>
+      ) : null}
+      {chart.workloads > 0 ? (
+        <p>
+          {label("workloads")}
+          {t("components.chart.ready", chart.readyWorkloads, chart.workloads)}
+        </p>
+      ) : null}
+      {chart.deployedOutside ? (
+        <p className="text-pretty text-muted-foreground">{t("components.chart.outside")}</p>
+      ) : null}
+    </div>
   )
 }
 
