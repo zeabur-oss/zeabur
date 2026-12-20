@@ -1,8 +1,12 @@
 Rules for every task:
 
-- Ask the person which kubeconfig context to use. Pass it with `--context` to every `kubectl`
+- Use the kubeconfig context the person names. If they name none and the kubeconfig has more
+  than one, list them and stop until they choose. Pass it with `--context` to every `kubectl`
   command and to every zeaburctl command that reaches the cluster (`doctor`, `up`,
   `templates export`, `ui`).
+- Before the first change, check who you are and what you may do, and tell the person:
+  `zeaburctl guide check`. If your rights do not cover the task, stop.
+- Sign in only as the person shows you. Never ask for a passkey, a password or a token.
 - Before each write to a server or the cluster, show the person what changes, all of it, and wait
   for a clear yes.
 - Never print a Secret's values or a token. `kubectl get secret -o yaml` and `-o json` show the
