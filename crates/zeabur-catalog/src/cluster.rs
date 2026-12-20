@@ -1,7 +1,7 @@
 //! The catalog engine's cluster calls over Zeabur's [`zeabur_kube::Cluster`], as the person.
 //!
-//! The engine plans and applies components ([`zeabur_catalog_engine::plan`],
-//! [`zeabur_catalog_engine::apply`]); every read and write it makes goes through the person's
+//! The engine plans components and writes their Jobs ([`zeabur_catalog_engine::plan`],
+//! [`zeabur_catalog_engine::job`]); every read and write it makes goes through the person's
 //! client, so kube-apiserver authorises each with the person's rights. Zeabur forces the apply of
 //! the person's layer: a value the person saves replaces one `kubectl` set at the same key.
 
