@@ -49,11 +49,14 @@ describe("A Job that ended", () => {
     expect(anyEnded([job()], [job({ state: "succeeded" })])).toBe(true)
     expect(anyEnded([job()], [job({ state: "failed" })])).toBe(true)
   })
-  test("is not a run still running, nor a new run", () => {
-    expect(anyEnded([job()], [job()])).toBe(false)
-    expect(anyEnded([], [job({ state: "succeeded" })])).toBe(false)
+  test("is seen when it ended before it was first seen", () => {
+    expect(anyEnded([], [job({ state: "succeeded" })])).toBe(true)
     expect(anyEnded([job()], [job({ createdAt: "2026-12-21T02:00:00Z", state: "failed" })])).toBe(
-      false,
+      true,
     )
+  })
+  test("is not a run still running, nor one seen ended before", () => {
+    expect(anyEnded([job()], [job()])).toBe(false)
+    expect(anyEnded([job({ state: "failed" })], [job({ state: "failed" })])).toBe(false)
   })
 })
