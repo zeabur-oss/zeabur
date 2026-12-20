@@ -16,6 +16,9 @@ export interface Install {
   values: Schemas.ComponentRequestValues
   /** The fields Zeabur takes over from other tools, as the person reviewed them. */
   takeOver: Schemas.TakeOver[]
+  /** Runs the component's Job with `--force-conflicts`, so it takes over the fields its last run
+   * found other tools own. */
+  forceConflicts?: boolean
   /** The plan of the last apply. */
   plan?: Schemas.ComponentPlan
   running: boolean
@@ -36,7 +39,7 @@ const stopped = (plan: Schemas.ComponentPlan) =>
  * until the plan is done or a step or health check failed. One run per component; starting it
  * again replaces the last. */
 export function startInstall(
-  job: Pick<Install, "id" | "name" | "action" | "values" | "takeOver">,
+  job: Pick<Install, "id" | "name" | "action" | "values" | "takeOver" | "forceConflicts">,
   catalogVersion: string,
 ) {
   const current = installOf(installs.get(), job.id)
@@ -48,7 +51,7 @@ export function startInstall(
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
 async function run(
-  job: Pick<Install, "id" | "action" | "values" | "takeOver">,
+  job: Pick<Install, "id" | "action" | "values" | "takeOver" | "forceConflicts">,
   catalogVersion: string,
 ) {
   try {
@@ -59,6 +62,7 @@ async function run(
         catalogVersion,
         values: job.values,
         takeOver: job.takeOver,
+        forceConflicts: job.forceConflicts,
       }
       const { plan } = await applyComponent(job.id, request)
       update(job.id, { plan, error: undefined })

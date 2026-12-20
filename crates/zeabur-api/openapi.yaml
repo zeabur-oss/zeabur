@@ -10408,6 +10408,11 @@ components:
         name:
           type: string
           description: The Job's name.
+        outcome:
+          oneOf:
+          - $ref: "#/components/schemas/JobOutcome"
+            description: How it ended, once its Pod wrote a termination message.
+          - type: "null"
         pod:
           type:
           - string
@@ -10610,6 +10615,11 @@ components:
           description: |-
             For `apply`: the catalog release the plan was made from; `409` when Zeabur has read
             another since.
+        forceConflicts:
+          type: boolean
+          description: |-
+            For an install through the component's Job: run it with `--force-conflicts`, so it takes
+            over the fields its last run found other field managers own.
         takeOver:
           type: array
           items:
@@ -15239,6 +15249,25 @@ components:
         wildcards:
           type: boolean
           description: It can issue wildcard certificates. `false` when its solvers cannot be read.
+    JobConflict:
+      type: object
+      description: >-
+        A field of an object that another field manager owns, so the Job did not change
+        it.
+      required:
+      - object
+      - field
+      - manager
+      properties:
+        field:
+          type: string
+          description: The field, as kube-apiserver names it (`.spec.replicas`).
+        manager:
+          type: string
+          description: The field manager that owns it.
+        object:
+          $ref: "#/components/schemas/JobObject"
+          description: The object.
     JobObject:
       type: object
       description: An object a release writes.
@@ -15266,6 +15295,81 @@ components:
           - string
           - "null"
           description: Why it is not Current yet, while the release waits for it.
+    JobOutcome:
+      oneOf:
+      - type: object
+        description: Every release is installed and Current.
+        required:
+        - result
+        properties:
+          result:
+            type: string
+            enum:
+            - done
+      - type: object
+        description: A step failed.
+        required:
+        - release
+        - step
+        - message
+        - result
+        properties:
+          message:
+            type: string
+            description: Why.
+          release:
+            type: string
+            description: The release.
+          result:
+            type: string
+            enum:
+            - failed
+          step:
+            $ref: "#/components/schemas/JobStepName"
+            description: The step.
+      - type: object
+        description: |-
+          A write would change fields other field managers own. Running the Job again with
+          `forceConflicts` takes them over.
+        required:
+        - release
+        - step
+        - conflicts
+        - result
+        properties:
+          conflicts:
+            type: array
+            items:
+              $ref: "#/components/schemas/JobConflict"
+            description: The fields.
+          release:
+            type: string
+            description: The release.
+          result:
+            type: string
+            enum:
+            - conflicts
+          step:
+            $ref: "#/components/schemas/JobStepName"
+            description: The step.
+      - type: object
+        description: The Job of an earlier component failed or is gone, so no release started.
+        required:
+        - job
+        - message
+        - result
+        properties:
+          job:
+            type: string
+            description: That Job.
+          message:
+            type: string
+            description: Why.
+          result:
+            type: string
+            enum:
+            - blocked
+      description: How the Job ended, from its Pod's termination message.
     JobRelease:
       type: object
       description: One release of the component, in the order the Job runs them.

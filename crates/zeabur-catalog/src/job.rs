@@ -3,11 +3,12 @@
 //! Zeabur Catalog's component Job ([`zeabur_catalog_engine::job`]) runs the releases of one
 //! component in order and prints one [`Event`] per line to its Pod log. The Job's `args[0]` holds
 //! its [`Spec`], so every release and step is known before the first event. The log may hold only
-//! its last lines: a step that started means every step before it is done.
+//! its last lines: a step that started means every step before it is done. The Pod's termination
+//! message holds the Job's [`Outcome`], which says where it stopped when the log is gone.
 
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
-use zeabur_catalog_engine::job::{Event, ObjectRef, ReleaseSpec, Spec, Step};
+use zeabur_catalog_engine::job::{Event, ObjectRef, Outcome, ReleaseSpec, Spec, Step};
 use zeabur_kube::k8s_openapi::api::batch::v1::Job;
 use zeabur_kube::k8s_openapi::api::core::v1::Pod;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
@@ -142,6 +143,86 @@ pub struct JobRelease {
     pub objects: Vec<JobObject>,
 }
 
+/// A field of an object that another field manager owns, so the Job did not change it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct JobConflict {
+    /// The object.
+    pub object: JobObject,
+    /// The field, as kube-apiserver names it (`.spec.replicas`).
+    pub field: String,
+    /// The field manager that owns it.
+    pub manager: String,
+}
+
+/// How the Job ended, from its Pod's termination message.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(tag = "result", rename_all = "camelCase")]
+pub enum JobOutcome {
+    /// Every release is installed and Current.
+    Done,
+    /// A step failed.
+    Failed {
+        /// The release.
+        release: String,
+        /// The step.
+        step: JobStepName,
+        /// Why.
+        message: String,
+    },
+    /// A write would change fields other field managers own. Running the Job again with
+    /// `forceConflicts` takes them over.
+    Conflicts {
+        /// The release.
+        release: String,
+        /// The step.
+        step: JobStepName,
+        /// The fields.
+        conflicts: Vec<JobConflict>,
+    },
+    /// The Job of an earlier component failed or is gone, so no release started.
+    Blocked {
+        /// That Job.
+        job: String,
+        /// Why.
+        message: String,
+    },
+}
+
+impl From<Outcome> for JobOutcome {
+    fn from(outcome: Outcome) -> Self {
+        match outcome {
+            Outcome::Done => Self::Done,
+            Outcome::Failed {
+                release,
+                step,
+                message,
+            } => Self::Failed {
+                release,
+                step: step.into(),
+                message,
+            },
+            Outcome::Conflicts {
+                release,
+                step,
+                conflicts,
+            } => Self::Conflicts {
+                release,
+                step: step.into(),
+                conflicts: conflicts
+                    .into_iter()
+                    .map(|c| JobConflict {
+                        object: object_of(c.object),
+                        field: c.field,
+                        manager: c.manager,
+                    })
+                    .collect(),
+            },
+            Outcome::Blocked { job, message } => Self::Blocked { job, message },
+        }
+    }
+}
+
 /// A component Job and how far it has come.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
@@ -168,6 +249,9 @@ pub struct ComponentJob {
     pub blocked_by: Option<String>,
     /// Its releases, in order.
     pub releases: Vec<JobRelease>,
+    /// How it ended, once its Pod wrote a termination message.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub outcome: Option<JobOutcome>,
 }
 
 /// Why a Job could not be read as a component Job.
@@ -222,6 +306,26 @@ pub fn progress(job: &Job, pod: Option<&Pod>, log: Option<&str>) -> Result<Compo
             apply(&mut releases, event);
         }
     }
+    let outcome = pod.and_then(outcome_of);
+    match &outcome {
+        Some(JobOutcome::Failed {
+            release,
+            step,
+            message,
+        }) => {
+            if let Some(step) = reach(&mut releases, release, *step) {
+                step.state = JobStepState::Failed;
+                step.error.get_or_insert_with(|| message.clone());
+            }
+        }
+        Some(JobOutcome::Conflicts { release, step, .. }) => {
+            if let Some(step) = reach(&mut releases, release, *step) {
+                step.state = JobStepState::Failed;
+            }
+        }
+        Some(JobOutcome::Blocked { job, .. }) => blocked_by = Some(job.clone()),
+        Some(JobOutcome::Done) | None => {}
+    }
     if state == JobState::Succeeded {
         for step in releases.iter_mut().flat_map(|r| &mut r.steps) {
             step.state = JobStepState::Done;
@@ -237,7 +341,29 @@ pub fn progress(job: &Job, pod: Option<&Pod>, log: Option<&str>) -> Result<Compo
         finished_at,
         blocked_by,
         releases,
+        outcome,
     })
+}
+
+/// The [`Outcome`] the Pod's `job` container wrote to its termination message.
+fn outcome_of(pod: &Pod) -> Option<JobOutcome> {
+    let status = pod
+        .status
+        .as_ref()?
+        .container_statuses
+        .as_ref()?
+        .iter()
+        .find(|c| c.name == "job")?;
+    let message = status
+        .state
+        .as_ref()?
+        .terminated
+        .as_ref()?
+        .message
+        .as_deref()?;
+    serde_json::from_str::<Outcome>(message)
+        .ok()
+        .map(Into::into)
 }
 
 /// The Job's state and when it reached it, from its `Complete` and `Failed` conditions.
@@ -303,8 +429,12 @@ fn time(text: &str) -> Option<Timestamp> {
 }
 
 /// The step `step` of release `release`, after marking every step before it done.
-fn reach<'a>(releases: &'a mut [JobRelease], release: &str, step: Step) -> Option<&'a mut JobStep> {
-    let step = JobStepName::from(step);
+fn reach<'a>(
+    releases: &'a mut [JobRelease],
+    release: &str,
+    step: impl Into<JobStepName>,
+) -> Option<&'a mut JobStep> {
+    let step = step.into();
     let (r, s) = releases.iter().enumerate().find_map(|(r, each)| {
         let s = each.steps.iter().position(|at| at.step == step);
         (each.name == release).then_some(r).zip(s)
@@ -555,6 +685,61 @@ mod tests {
             upgrade.output.last().map(String::as_str),
             Some(format!("line {}", MAX_LINES + 4).as_str())
         );
+    }
+
+    fn ended(outcome: &serde_json::Value) -> Pod {
+        serde_json::from_value(json!({
+            "metadata": {"name": "component-cert-manager-x2k9p"},
+            "status": {"containerStatuses": [{"name": "job", "ready": false, "restartCount": 0,
+                "image": "job", "imageID": "",
+                "state": {"terminated": {"exitCode": 1, "message": outcome.to_string()}}}]},
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn the_termination_message_fails_its_step_when_the_log_is_gone() {
+        let pod = ended(
+            &json!({"result": "failed", "release": "issuers", "step": "apply",
+            "message": "the server could not find the requested resource"}),
+        );
+        let progress = progress(&job(&[("Failed", "True")]), Some(&pod), None).unwrap();
+        let states = states(&progress);
+        assert!(
+            states.contains(&"cert-manager/Wait=Done".to_owned()),
+            "{states:?}"
+        );
+        assert!(
+            states.contains(&"issuers/Apply=Failed".to_owned()),
+            "{states:?}"
+        );
+        assert_eq!(
+            progress.releases[1].steps[1].error.as_deref(),
+            Some("the server could not find the requested resource")
+        );
+    }
+
+    #[test]
+    fn conflicts_name_each_field_and_its_manager() {
+        let pod = ended(
+            &json!({"result": "conflicts", "release": "cert-manager", "step": "upgrade",
+            "conflicts": [{"object": {"apiVersion": "apps/v1", "kind": "Deployment",
+                "namespace": "cert-manager", "name": "cert-manager"},
+                "field": ".spec.replicas", "manager": "kubectl-edit"}]}),
+        );
+        let progress = progress(&job(&[("Failed", "True")]), Some(&pod), None).unwrap();
+        let Some(JobOutcome::Conflicts { conflicts, .. }) = &progress.outcome else {
+            panic!("{:?}", progress.outcome);
+        };
+        assert_eq!(
+            (
+                conflicts[0].object.name.as_str(),
+                conflicts[0].field.as_str(),
+                conflicts[0].manager.as_str()
+            ),
+            ("cert-manager", ".spec.replicas", "kubectl-edit")
+        );
+        assert!(states(&progress).contains(&"cert-manager/Upgrade=Failed".to_owned()));
     }
 
     #[test]

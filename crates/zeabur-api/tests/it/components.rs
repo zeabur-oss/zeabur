@@ -2785,4 +2785,43 @@ mod tests {
         let job = component_job(&cluster).unwrap();
         assert!(job["status"]["conditions"].is_null(), "{job}");
     }
+
+    #[tokio::test]
+    async fn a_take_over_runs_the_job_again_with_force_conflicts() {
+        let spec_of = |job: &Value| -> Value {
+            let argument = job["spec"]["template"]["spec"]["containers"][0]["args"][0]
+                .as_str()
+                .unwrap()
+                .to_owned();
+            serde_json::from_str(&argument).unwrap()
+        };
+        let cluster = cluster();
+        let app = job_app(&cluster);
+        call(&app, "apply", "install", &catalog_version()).await;
+        assert!(spec_of(&component_job(&cluster).unwrap())["forceConflicts"].is_null());
+        cluster.update(|s| {
+            let job = &mut s.objects.get_mut("zeabur-components").unwrap().jobs[0];
+            job.status = Some(
+                serde_json::from_value(json!({"conditions": [
+                    {"type": "Failed", "status": "True"},
+                ]}))
+                .unwrap(),
+            );
+        });
+        let (status, applied) = send(
+            &app,
+            "POST",
+            "/api/v1/cluster/components/cert-manager/apply",
+            Some(
+                &json!({"action": "install", "catalogVersion": catalog_version(),
+                "forceConflicts": true}),
+            ),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{applied}");
+        assert_eq!(
+            spec_of(&component_job(&cluster).unwrap())["forceConflicts"],
+            true
+        );
+    }
 }

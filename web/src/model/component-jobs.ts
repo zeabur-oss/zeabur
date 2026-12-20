@@ -21,13 +21,14 @@ export function jobSteps(job: Job) {
   return { done: all.filter((s) => s.state === "done").length, total: all.length }
 }
 
-/** A Job the page shows: one that runs, or one that ended since `since` (ms) and that the person
- * has not closed. */
+/** A Job the page shows until the person closes it: one that runs, one that failed, and one that
+ * succeeded since `since` (ms). A failed one stays, since it waits for the person. */
 export function shownJobs(jobs: Job[], since: number, dismissed: ReadonlySet<string>) {
   return jobs.filter(
     (job) =>
       !dismissed.has(jobKey(job)) &&
-      (job.state === "running" || (job.finishedAt != null && Date.parse(job.finishedAt) >= since)),
+      (job.state !== "succeeded" ||
+        (job.finishedAt != null && Date.parse(job.finishedAt) >= since)),
   )
 }
 

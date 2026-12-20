@@ -5546,14 +5546,18 @@ export type ComponentApplied = {
 }
 
 /**
- * What kind of release.
+ * A step the Job runs for a release.
  */
-export type JobReleaseKind = (typeof JobReleaseKind)[keyof typeof JobReleaseKind]
+export type JobStepName = (typeof JobStepName)[keyof typeof JobStepName]
 
-export const JobReleaseKind = {
-  helm: "helm",
-  inline: "inline",
-  manifest: "manifest",
+export const JobStepName = {
+  pull: "pull",
+  fetch: "fetch",
+  template: "template",
+  crds: "crds",
+  upgrade: "upgrade",
+  apply: "apply",
+  wait: "wait",
 } as const
 
 /**
@@ -5579,6 +5583,62 @@ export type JobObject = {
 }
 
 /**
+ * A field of an object that another field manager owns, so the Job did not change it.
+ */
+export type JobConflict = {
+  /** The field, as kube-apiserver names it (`.spec.replicas`). */
+  field: string
+  /** The field manager that owns it. */
+  manager: string
+  /** The object. */
+  object: JobObject
+}
+
+/**
+ * How the Job ended, from its Pod's termination message.
+ */
+export type JobOutcome =
+  | {
+      result: "done"
+    }
+  | {
+      /** Why. */
+      message: string
+      /** The release. */
+      release: string
+      result: "failed"
+      /** The step. */
+      step: JobStepName
+    }
+  | {
+      /** The fields. */
+      conflicts: JobConflict[]
+      /** The release. */
+      release: string
+      result: "conflicts"
+      /** The step. */
+      step: JobStepName
+    }
+  | {
+      /** That Job. */
+      job: string
+      /** Why. */
+      message: string
+      result: "blocked"
+    }
+
+/**
+ * What kind of release.
+ */
+export type JobReleaseKind = (typeof JobReleaseKind)[keyof typeof JobReleaseKind]
+
+export const JobReleaseKind = {
+  helm: "helm",
+  inline: "inline",
+  manifest: "manifest",
+} as const
+
+/**
  * Where a step of a release is.
  */
 export type JobStepState = (typeof JobStepState)[keyof typeof JobStepState]
@@ -5588,21 +5648,6 @@ export const JobStepState = {
   running: "running",
   done: "done",
   failed: "failed",
-} as const
-
-/**
- * A step the Job runs for a release.
- */
-export type JobStepName = (typeof JobStepName)[keyof typeof JobStepName]
-
-export const JobStepName = {
-  pull: "pull",
-  fetch: "fetch",
-  template: "template",
-  crds: "crds",
-  upgrade: "upgrade",
-  apply: "apply",
-  wait: "wait",
 } as const
 
 /**
@@ -5673,6 +5718,7 @@ export type ComponentJob = {
   finishedAt?: string | null
   /** The Job's name. */
   name: string
+  outcome?: JobOutcome | null
   /**
    * Its newest Pod, whose log holds the raw output; absent before kube-apiserver made one.
    * @nullable
@@ -5739,6 +5785,11 @@ export type ComponentRequest = {
    * @nullable
    */
   catalogVersion?: string | null
+  /**
+   * For an install through the component's Job: run it with `--force-conflicts`, so it takes
+   * over the fields its last run found other field managers own.
+   */
+  forceConflicts?: boolean
   /**
    * The fields Zeabur takes over from other field managers, by object: a write whose
    * `conflicts` are all listed is forced. Send the same to `plan` and to every `apply`.

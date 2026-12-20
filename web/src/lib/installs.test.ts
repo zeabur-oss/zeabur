@@ -70,6 +70,13 @@ describe("installs", () => {
     expect(installOf(installs.get(), "velero")).toBeUndefined()
   })
 
+  test("a take-over runs the Job again with force-conflicts", async () => {
+    answer = () => Promise.resolve({ plan: { ...plan(false, "pending"), job: "running" } })
+    startInstall({ ...job, values: {}, takeOver: [], forceConflicts: true }, "v1")
+    await settled()
+    expect(applied[0]).toMatchObject({ action: "install", forceConflicts: true })
+  })
+
   test("a finished install makes every query read again, so what needed the component clears", async () => {
     const history = ["project", "shop", "history", "web", "7d"]
     queryClient.setQueryData(templatesQuery.queryKey, { items: [] })

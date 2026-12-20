@@ -94,7 +94,15 @@ export function ComponentPlan({
     setEditing(true)
     setAction("install")
   }
-  if (action === "install" && job) return <JobDialog job={job} name={name} onClose={close} />
+  if (action === "install" && job)
+    return (
+      <JobDialog
+        job={job}
+        name={name}
+        catalogVersion={install.data?.catalogVersion}
+        onClose={close}
+      />
+    )
   if (action)
     return (
       <PlanDialog
@@ -145,26 +153,47 @@ function closeEnded(job: Schemas.ComponentJob | undefined) {
 function JobDialog({
   job,
   name,
+  catalogVersion,
   onClose,
 }: {
   job: Schemas.ComponentJob
   name: string
+  catalogVersion: string | undefined
   onClose: () => void
 }) {
   const t = useT()
   const running = job.state === "running"
+  const id = job.component
+  const install = installOf(installs.useValue(), id)
+  // Values left out keep what the last run wrote, so a take-over installs the same values.
+  const takeOver =
+    job.state === "failed" && job.outcome?.result === "conflicts" && catalogVersion
+      ? () =>
+          startInstall(
+            { id, name, action: "install", values: {}, takeOver: [], forceConflicts: true },
+            catalogVersion,
+          )
+      : undefined
   return (
     <Frame
       title={t("installer.installTitle", name)}
       wide
       onClose={onClose}
       footer={
-        <Button variant={running ? "ghost" : "default"} size="sm" onClick={onClose}>
-          {t(running ? "components.hide" : "common.close")}
-        </Button>
+        <>
+          <Button variant={running || takeOver ? "ghost" : "default"} size="sm" onClick={onClose}>
+            {t(running ? "components.hide" : "common.close")}
+          </Button>
+          {takeOver ? (
+            <Button size="sm" disabled={install?.running} onClick={takeOver}>
+              {t("components.takeOver")}
+            </Button>
+          ) : null}
+        </>
       }
     >
       <JobProgress job={job} />
+      {install?.error ? <Problem error={install.error} /> : null}
     </Frame>
   )
 }

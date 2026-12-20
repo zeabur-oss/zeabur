@@ -89,7 +89,8 @@
 //! Cluster page's header. `ZEABUR_DEMO_EDITED=1` adds Trivy Operator's `HelmChart` as Zeabur wrote
 //! it, with `.spec.version` changed by kubectl, so its plan shows the field conflict.
 //! `ZEABUR_DEMO_COMPONENT_JOB=1` adds Trivy Operator's component Job, waiting for its operator
-//! to be ready, with its log.
+//! to be ready, with its log. `ZEABUR_DEMO_COMPONENT_JOB=conflicts` makes the Job stop on fields
+//! `kubectl edit` changed. Either way the catalog names a Job image, so installs write Jobs.
 //!
 //! Node maintenance: `vps-3` holds Zeabur itself, a bare pod (`lab/debug-toolbox`) and `shop`'s
 //! `db-0` on a local-path volume pinned to it, so the node list counts what a drain would move and
@@ -598,11 +599,26 @@ fn docs_build_log(failed: bool) -> String {
     lines.join("\n")
 }
 
-/// Trivy Operator's component Job, which installed its chart and waits for the operator.
-fn component_job(s: &mut State) {
-    if std::env::var_os("ZEABUR_DEMO_COMPONENT_JOB").is_none() {
-        return;
+/// The catalog index names a component Job image with `ZEABUR_DEMO_COMPONENT_JOB`, so installs
+/// write Jobs; nothing runs them.
+fn job_image(name: &str, bytes: Vec<u8>) -> Vec<u8> {
+    if name != "catalog.json" || std::env::var_os("ZEABUR_DEMO_COMPONENT_JOB").is_none() {
+        return bytes;
     }
+    let Ok(mut index) = serde_json::from_slice::<Value>(&bytes) else {
+        return bytes;
+    };
+    index["catalog"]["jobImage"] = json!("ghcr.io/zeabur-oss/catalog-job:demo");
+    serde_json::to_vec(&index).unwrap_or(bytes)
+}
+
+/// Trivy Operator's component Job: it installed its chart and waits for the operator, or with
+/// `conflicts` it stopped on fields `kubectl edit` changed.
+fn component_job(s: &mut State) {
+    let Ok(variant) = std::env::var("ZEABUR_DEMO_COMPONENT_JOB") else {
+        return;
+    };
+    let conflicts = variant == "conflicts";
     let namespace = "zeabur-components";
     let spec = json!({
         "component": "trivy-operator", "sourceDigest": "sha256:0", "catalogVersion": "0.8.0",
@@ -610,6 +626,24 @@ fn component_job(s: &mut State) {
             "namespace": "trivy-system", "chart": "oci://ghcr.io/aquasecurity/helm-charts/trivy-operator",
             "version": "0.30.0", "chartDigest": "sha256:1", "values": []}],
     });
+    let object = |kind: &str, api: &str, name: &str| json!({"apiVersion": api, "kind": kind, "namespace": "trivy-system", "name": name});
+    let deployment = object("Deployment", "apps/v1", "trivy-operator");
+    let (job_status, container) = if conflicts {
+        let outcome = json!({"result": "conflicts", "release": "trivy-operator", "step": "upgrade",
+        "conflicts": [
+            {"object": deployment, "field": ".spec.replicas", "manager": "kubectl-edit"},
+            {"object": deployment,
+             "field": ".spec.template.spec.containers[name=\"trivy-operator\"].resources.limits.memory",
+             "manager": "kubectl-edit"},
+        ]});
+        (
+            json!({"conditions": [{"type": "Failed", "status": "True",
+                "lastTransitionTime": "2026-10-26T08:58:14Z"}]}),
+            json!({"terminated": {"exitCode": 1, "message": outcome.to_string()}}),
+        )
+    } else {
+        (json!({}), json!({"running": {}}))
+    };
     let objects = s.objects.entry(namespace.to_owned()).or_default();
     namespace.clone_into(&mut objects.namespace);
     objects.jobs.push(from(json!({
@@ -617,6 +651,7 @@ fn component_job(s: &mut State) {
             "uid": "component-trivy-operator", "creationTimestamp": "2026-10-26T08:58:00Z"},
         "spec": {"template": {"spec": {"containers": [{"name": "job", "image": "example",
             "args": [spec.to_string()]}]}}},
+        "status": job_status,
     })));
     objects.pods.push(from(json!({
         "metadata": {"name": "component-trivy-operator-x2k9p", "namespace": namespace,
@@ -626,10 +661,11 @@ fn component_job(s: &mut State) {
                 "name": "component-trivy-operator", "uid": "component-trivy-operator",
                 "controller": true}]},
         "spec": {"containers": [{"name": "job", "image": "example"}]},
-        "status": {"phase": "Running"},
+        "status": {"phase": if conflicts { "Failed" } else { "Running" },
+            "containerStatuses": [{"name": "job", "ready": false, "restartCount": 0,
+                "image": "example", "imageID": "", "state": container}]},
     })));
-    let object = |kind: &str, api: &str, name: &str| json!({"apiVersion": api, "kind": kind, "namespace": "trivy-system", "name": name});
-    let log = [
+    let start = [
         json!({"event": "started", "release": "trivy-operator", "step": "pull", "time": "2026-10-26T08:58:03Z"}),
         json!({"event": "done", "release": "trivy-operator", "step": "pull", "time": "2026-10-26T08:58:09Z"}),
         json!({"event": "started", "release": "trivy-operator", "step": "template", "time": "2026-10-26T08:58:09Z"}),
@@ -639,17 +675,30 @@ fn component_job(s: &mut State) {
             object("ConfigMap", "v1", "trivy-operator-trivy-config"),
             object("Secret", "v1", "trivy-operator-trivy-config"),
             object("Service", "v1", "trivy-operator"),
-            object("Deployment", "apps/v1", "trivy-operator"),
+            deployment.clone(),
         ]}),
         json!({"event": "started", "release": "trivy-operator", "step": "upgrade", "time": "2026-10-26T08:58:11Z"}),
-        json!({"event": "message", "release": "trivy-operator", "step": "upgrade", "message": "Release \"trivy-operator\" does not exist. Installing it now."}),
-        json!({"event": "started", "release": "trivy-operator", "step": "wait", "time": "2026-10-26T08:58:20Z"}),
-        json!({"event": "waiting", "release": "trivy-operator",
-            "object": object("Deployment", "apps/v1", "trivy-operator"),
-            "message": "Deployment not Ready: 0 of 1 replicas are available"}),
-    ]
-    .map(|e| e.to_string())
-    .join("\n");
+    ];
+    let end = if conflicts {
+        vec![
+            json!({"event": "error", "release": "trivy-operator", "step": "upgrade",
+            "time": "2026-10-26T08:58:13Z",
+            "message": "Apply failed with 2 conflicts: conflicts with \"kubectl-edit\" using apps/v1"}),
+        ]
+    } else {
+        vec![
+            json!({"event": "message", "release": "trivy-operator", "step": "upgrade", "message": "Release \"trivy-operator\" does not exist. Installing it now."}),
+            json!({"event": "started", "release": "trivy-operator", "step": "wait", "time": "2026-10-26T08:58:20Z"}),
+            json!({"event": "waiting", "release": "trivy-operator", "object": deployment,
+                "message": "Deployment not Ready: 0 of 1 replicas are available"}),
+        ]
+    };
+    let log = start
+        .into_iter()
+        .chain(end)
+        .map(|e| e.to_string())
+        .collect::<Vec<_>>()
+        .join("\n");
     s.logs.insert(
         format!("{namespace}/component-trivy-operator-x2k9p/job"),
         log,
@@ -3983,7 +4032,7 @@ async fn main() -> std::io::Result<()> {
         resolver: Arc::new(dns()),
         images: Some(Arc::new(images)),
         terminals,
-        catalog: Some(Arc::new(zeabur_api::cluster::catalog::Fixture::default())),
+        catalog: Some(Arc::new(zeabur_api::cluster::catalog::Fixture(job_image))),
         s3_endpoint: Some(fake_s3().await?),
         ..zeabur_api::Options::default()
     };

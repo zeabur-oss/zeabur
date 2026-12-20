@@ -33,14 +33,16 @@ describe("component jobs", () => {
     expect(jobShare(job({ state: "succeeded" }))).toBe(1)
   })
 
-  test("a page shows Jobs that run and those that ended since it opened, until closed", () => {
+  test("a page shows Jobs that run or failed, and those that succeeded since it opened, until closed", () => {
     const opened = Date.parse("2026-12-21T02:00:00Z")
-    const before = job({ state: "failed", finishedAt: "2026-12-21T01:30:00Z" })
+    const failed = job({ state: "failed", finishedAt: "2026-12-21T01:30:00Z" })
+    const before = job({ state: "succeeded", finishedAt: "2026-12-21T01:30:00Z" })
     const after = job({ state: "succeeded", finishedAt: "2026-12-21T02:10:00Z" })
     expect(shownJobs([job()], opened, new Set())).toHaveLength(1)
+    expect(shownJobs([failed], opened, new Set())).toEqual([failed])
     expect(shownJobs([before], opened, new Set())).toEqual([])
     expect(shownJobs([after], opened, new Set())).toEqual([after])
-    expect(shownJobs([after], opened, new Set([jobKey(after)]))).toEqual([])
+    expect(shownJobs([after, failed], opened, new Set([jobKey(after), jobKey(failed)]))).toEqual([])
   })
 })
 

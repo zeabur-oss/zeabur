@@ -161,6 +161,10 @@ pub struct ComponentRequest {
     /// `conflicts` are all listed is forced. Send the same to `plan` and to every `apply`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub take_over: Vec<TakeOver>,
+    /// For an install through the component's Job: run it with `--force-conflicts`, so it takes
+    /// over the fields its last run found other field managers own.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub force_conflicts: bool,
 }
 
 pub use zeabur_plan::{FieldConflict, TakeOver};
@@ -707,7 +711,8 @@ async fn start_jobs(
     let person = PersonCluster(cluster);
     let mut written = Vec::new();
     for job in &jobs {
-        let started = engine::job::start(&person, job, false)
+        let force = request.force_conflicts && job.component == id;
+        let started = engine::job::start(&person, job, force)
             .await
             .map_err(|e| read_problem(e, &format!("the Job of {}", job.component)))?;
         if let Started::Written(w) = started {

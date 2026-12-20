@@ -1464,6 +1464,10 @@ export const en = {
     `${managers} writes these fields back when it syncs, so Zeabur's values won't stay. Change them in the repository it syncs from, or install the component with Flux or Argo CD as described below.`,
   "components.takeOver": "Take over fields",
   "components.job.done": "Installed. Every release is ready.",
+  "components.job.blocked": (component: string) =>
+    `${component} did not install, so this install did not start.`,
+  "components.job.conflicts":
+    "Other tools changed these fields, so the install stopped. Taking them over installs again and replaces their values with the catalog's.",
   "components.job.after": (component: string) => `Starts after ${component} is installed.`,
   "components.job.objects": (n: number) => `${n} object${n === 1 ? "" : "s"}`,
   "components.job.pull": "Download the chart",

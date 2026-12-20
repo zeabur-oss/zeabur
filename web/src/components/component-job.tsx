@@ -1,5 +1,6 @@
 // A component Job's progress: a bar, each release's steps with the last output of the one that
-// runs, the objects it waits for, and its raw log behind a button.
+// runs, the objects it waits for, the fields other tools own when it stopped on them, and its raw
+// log behind a button.
 import type { Schemas } from "@/api/client"
 import { RawLog } from "@/components/raw-log"
 import { StatusPill } from "@/components/status"
@@ -38,13 +39,31 @@ export function JobProgress({ job }: { job: Schemas.ComponentJob }) {
         <Meter value={jobShare(job)} tone={job.state === "failed" ? "over" : "ok"} label={label} />
         {job.blockedBy && job.state === "running" ? (
           <p className="type-meta text-pretty text-muted-foreground">
-            {t("components.job.after", job.blockedBy.replace(/^component-/, ""))}
+            {t("components.job.after", componentOf(job.blockedBy))}
           </p>
         ) : null}
       </div>
+      {job.outcome?.result === "blocked" ? (
+        <Alert variant="destructive">
+          <AlertDescription>
+            {t("components.job.blocked", componentOf(job.outcome.job))}{" "}
+            <span lang="en" translate="no">
+              {job.outcome.message}
+            </span>
+          </AlertDescription>
+        </Alert>
+      ) : null}
       <ol className="flex flex-col">
         {job.releases.map((release) => (
-          <Release key={release.name} release={release} />
+          <Release
+            key={release.name}
+            release={release}
+            conflicts={
+              job.outcome?.result === "conflicts" && job.outcome.release === release.name
+                ? job.outcome.conflicts
+                : []
+            }
+          />
         ))}
       </ol>
       {job.pod ? <RawLog project={NAMESPACE} pod={job.pod} containers={["job"]} /> : null}
@@ -52,7 +71,15 @@ export function JobProgress({ job }: { job: Schemas.ComponentJob }) {
   )
 }
 
-function Release({ release }: { release: Schemas.JobRelease }) {
+const componentOf = (job: string) => job.replace(/^component-/, "")
+
+function Release({
+  release,
+  conflicts,
+}: {
+  release: Schemas.JobRelease
+  conflicts: Schemas.JobConflict[]
+}) {
   return (
     <li className="flex flex-col gap-2 border-t border-rule py-3 first:border-t-0">
       <span className="font-medium" translate="no">
@@ -64,6 +91,7 @@ function Release({ release }: { release: Schemas.JobRelease }) {
         ))}
       </ol>
       <Objects objects={release.objects} />
+      <Conflicts conflicts={conflicts} />
     </li>
   )
 }
@@ -150,5 +178,53 @@ function ObjectList({ objects, className }: { objects: Schemas.JobObject[]; clas
         </li>
       ))}
     </ul>
+  )
+}
+
+/** The fields other field managers own that stopped the Job, by object. */
+function Conflicts({ conflicts }: { conflicts: Schemas.JobConflict[] }) {
+  const t = useT()
+  if (conflicts.length === 0) return null
+  const objects = new Map<string, { object: Schemas.JobObject; fields: Schemas.JobConflict[] }>()
+  for (const c of conflicts) {
+    const key = `${c.object.kind}/${c.object.namespace ?? ""}/${c.object.name}`
+    const fields = objects.get(key)?.fields ?? []
+    objects.set(key, { object: c.object, fields: [...fields, c] })
+  }
+  return (
+    <div className="flex flex-col gap-2">
+      <p className="type-meta text-pretty text-muted-foreground">{t("components.job.conflicts")}</p>
+      <ul className="flex flex-col gap-2">
+        {[...objects].map(([key, { object, fields }]) => {
+          return (
+            <li key={key} className="flex flex-col gap-1 text-sm">
+              <span>
+                <span>{kindName(t, object.kind)}</span>{" "}
+                <span className="font-mono break-all" translate="no">
+                  {object.name}
+                </span>
+                {object.namespace ? (
+                  <span className="ml-2 type-meta text-muted-foreground" translate="no">
+                    {object.namespace}
+                  </span>
+                ) : null}
+              </span>
+              <ul className="flex flex-col gap-0.5">
+                {fields.map((c) => (
+                  <li key={`${c.field}/${c.manager}`} className="type-meta">
+                    <span className="font-mono break-all" translate="no">
+                      {c.field}
+                    </span>{" "}
+                    <span className="text-muted-foreground">
+                      {t("components.conflictOwner", c.manager)}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </li>
+          )
+        })}
+      </ul>
+    </div>
   )
 }

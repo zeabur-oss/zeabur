@@ -1343,6 +1343,9 @@ export const zhCN: Messages = {
     `${managers} 同步时会把这些字段写回去，Zeabur 写入的值不会保留。请修改它同步的仓库，或按下方说明改用 Flux 或 Argo CD 安装组件。`,
   "components.takeOver": "接管字段",
   "components.job.done": "已安装，每个部分都已就绪。",
+  "components.job.blocked": (component) => `${component} 没有装好，所以这次安装没有开始。`,
+  "components.job.conflicts":
+    "其他工具改过这些字段，所以安装停了下来。接管后会重新安装，并改成目录里的值。",
   "components.job.after": (component) => `${component} 安装好后才会开始。`,
   "components.job.objects": (n) => `${n} 个对象`,
   "components.job.pull": "下载 chart",

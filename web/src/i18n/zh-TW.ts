@@ -1349,6 +1349,9 @@ export const zhTW: Messages = {
     `${managers} 同步時會把這些欄位寫回去，Zeabur 寫入的值不會留下。請改它同步的儲存庫，或照下方說明改用 Flux 或 Argo CD 安裝元件。`,
   "components.takeOver": "接管欄位",
   "components.job.done": "已安裝，每個部分都已就緒。",
+  "components.job.blocked": (component) => `${component} 沒有裝好，所以這次安裝沒有開始。`,
+  "components.job.conflicts":
+    "其他工具改過這些欄位，所以安裝停下來了。接管後會重新安裝，並改成目錄裡的值。",
   "components.job.after": (component) => `${component} 安裝好後才會開始。`,
   "components.job.objects": (n) => `${n} 個物件`,
   "components.job.pull": "下載 chart",
