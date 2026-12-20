@@ -28,6 +28,7 @@ import {
   memoryParts,
   memoryPressure,
   memoryReserved,
+  memoryScale,
   memoryUsed,
   share,
 } from "@/model/node-health"
@@ -47,11 +48,6 @@ const room = (list: Schemas.ResourceList) => ({
   memory: memoryOf(list) ?? 0,
   pods: podsOf(list) ?? 0,
 })
-
-/** Memory in use counts the system's processes, so it is measured against the machines' capacity;
- * CPU and pods against what is allocatable. */
-const memoryWhole = (capacity: Schemas.ResourceList, allocatable: Schemas.ResourceList) =>
-  memoryOf(capacity) || room(allocatable).memory
 type Thresholds = Schemas.NodeThresholds
 type IssueKind = Schemas.NodeIssueKind
 
@@ -114,8 +110,8 @@ function Total({
   describe,
 }: {
   title: string
-  /** What use is measured against; allocatable when left out. */
-  whole?: number
+  /** What use is measured against: capacity for memory, else allocatable. */
+  whole: number
   allocatable: number
   requests?: number
   limits?: number
@@ -128,9 +124,8 @@ function Total({
   const t = useT()
   const { percent } = useQuantityFormat()
   const say = describe ?? ((r: string, a: string) => t("cluster.requestedOf", r, a))
-  const over = whole ?? allocatable
-  const bar = fill({ whole: over, allocatable, requests, usage, limits: thresholds, tight })
-  const used = usage !== undefined ? t("cluster.usedOf", format(usage), format(over)) : ""
+  const bar = fill({ whole, allocatable, requests, usage, limits: thresholds, tight })
+  const used = usage !== undefined ? t("cluster.usedOf", format(usage), format(whole)) : ""
   const reserved = requests !== undefined ? say(format(requests), format(allocatable)) : ""
   const label = [title, used, reserved, limits ? t("cluster.limits", format(limits)) : ""]
     .filter(Boolean)
@@ -144,19 +139,31 @@ function Total({
           <span className={cn("type-figure", figureTone(bar.health))}>{percent(bar.lead)}</span>
         ) : null}
       </div>
-      <Meter value={bar.lead} mark={bar.mark} tone={meterTone[bar.health]} label={label} />
-      <span className="type-meta text-muted-foreground">
-        {caption}
-        {bar.reserved !== undefined ? (
-          <>
-            {t("common.sep")}
-            <span className={cn(bar.tight && "text-warn-strong")}>
-              {t("cluster.reservedShare", percent(bar.reserved))}
-            </span>
-          </>
-        ) : null}
-      </span>
+      <div className="relative">
+        <Meter value={bar.lead} mark={bar.mark} tone={meterTone[bar.health]} label={label} />
+        <ReserveTail from={share(allocatable, whole)} />
+      </div>
+      <TotalCaption caption={caption} bar={bar} />
     </div>
+  )
+}
+
+/** Under a total's bar: what is used or reserved, and the share reserved. */
+function TotalCaption({ caption, bar }: { caption: string; bar: ReturnType<typeof fill> }) {
+  const t = useT()
+  const { percent } = useQuantityFormat()
+  return (
+    <span className="type-meta text-muted-foreground">
+      {caption}
+      {bar.reserved !== undefined ? (
+        <>
+          {t("common.sep")}
+          <span className={cn(bar.tight && "text-warn-strong")}>
+            {t("cluster.reservedShare", percent(bar.reserved))}
+          </span>
+        </>
+      ) : null}
+    </span>
   )
 }
 
@@ -195,6 +202,7 @@ export function NodesSection() {
               <Total
                 title={t("cluster.cpu")}
                 tight={data.thresholds.tight}
+                whole={room(data.totals.allocatable).cpu}
                 allocatable={room(data.totals.allocatable).cpu}
                 requests={millicoresOf(data.totals.requests)}
                 limits={millicoresOf(data.totals.limits)}
@@ -203,7 +211,7 @@ export function NodesSection() {
               />
               <Total
                 title={t("cluster.memory")}
-                whole={memoryWhole(data.totals.capacity, data.totals.allocatable)}
+                whole={room(data.totals.capacity).memory}
                 allocatable={room(data.totals.allocatable).memory}
                 requests={memoryOf(data.totals.requests)}
                 limits={memoryOf(data.totals.limits)}
@@ -215,6 +223,7 @@ export function NodesSection() {
               {data.totals.disk ? (
                 <Total
                   title={t("cluster.disk")}
+                  whole={data.totals.disk.capacityBytes}
                   allocatable={data.totals.disk.capacityBytes}
                   usage={data.totals.disk.capacityBytes - data.totals.disk.availableBytes}
                   format={memory}
@@ -225,6 +234,7 @@ export function NodesSection() {
               <Total
                 title={t("cluster.pods")}
                 tight={data.thresholds.tight}
+                whole={room(data.totals.allocatable).pods}
                 allocatable={room(data.totals.allocatable).pods}
                 requests={podsOf(data.totals.requests)}
                 format={plain}
@@ -413,53 +423,78 @@ function NodePills({ node }: { node: NodeView }) {
   )
 }
 
-/** The memory bar's parts, with a colour key, for its tooltip. */
-function MemoryParts({ parts }: { parts: number[] }) {
+/** The memory bar's key: the parts, which add up to the capacity, then the system reserve at its
+ * end and what pods reserve of the rest. */
+function MemoryKey({ node }: { node: NodeView }) {
   const t = useT()
   const { memory } = useQuantityFormat()
+  const parts = memoryParts(node)
   return (
-    <ul className="flex flex-col gap-0.5">
-      {MEMORY_PARTS.map((part, i) => (
-        <li key={part} className="flex justify-between gap-4">
-          <span className="flex items-center gap-1.5">
-            <span aria-hidden className={cn("size-2 shrink-0 rounded-full", meterPartTone(i))} />
-            {t(`node.part.${part}`)}
-          </span>
-          <span className="tabular-nums">{memory(parts[i] ?? 0)}</span>
-        </li>
-      ))}
-    </ul>
+    <div className="flex max-w-72 flex-col gap-1.5">
+      {parts ? (
+        <ul className="flex flex-col gap-0.5">
+          {MEMORY_PARTS.map((part, i) => (
+            <KeyRow key={part} swatch={meterPartTone(i)} name={t(`node.part.${part}`)}>
+              {memory(parts[i] ?? 0)}
+            </KeyRow>
+          ))}
+        </ul>
+      ) : null}
+      <ul className="flex flex-col gap-0.5 border-t border-rule pt-1.5 first:border-0 first:pt-0">
+        <KeyRow swatch="bg-hatch text-foreground" name={t("node.part.reserve")}>
+          {memory(memoryScale(node).reserve)}
+        </KeyRow>
+        <ReservedLine node={node} />
+      </ul>
+    </div>
   )
 }
 
-/** Under the memory key: what pods reserve of what is allocatable, and the kubelet's own
- * pressure signal, which neither share decides. */
-function MemoryNotes({ node }: { node: NodeView }) {
+function KeyRow({ swatch, name, children }: { swatch: string; name: string; children: string }) {
+  return (
+    <li className="flex justify-between gap-4">
+      <span className="flex items-center gap-1.5">
+        <span aria-hidden className={cn("size-2 shrink-0 rounded-full", swatch)} />
+        {name}
+      </span>
+      <span className="tabular-nums">{children}</span>
+    </li>
+  )
+}
+
+/** What pods reserve of what is allocatable, and how much is left, or over. */
+function ReservedLine({ node }: { node: NodeView }) {
   const t = useT()
   const { memory, percent } = useQuantityFormat()
   const reserved = memoryReserved(node)
-  const pressure = memoryPressure(node)
+  if (!reserved) return null
+  const over = reserved.headroom < 0
   return (
-    <ul className="mt-1.5 flex max-w-72 flex-col gap-0.5 border-t border-rule pt-1.5 text-muted-foreground">
-      <li>{t("node.memory.freeNote")}</li>
-      {reserved ? (
-        <li className={cn(reserved.headroom < 0 && "text-warn-strong")}>
-          {t(
-            "node.memory.reserved",
-            memory(reserved.requests),
-            memory(reserved.allocatable),
-            reserved.share === undefined ? "—" : percent(reserved.share),
-          )}
-          {t("common.sep")}
-          {reserved.headroom < 0
-            ? t("node.memory.overReserved", memory(-reserved.headroom))
-            : t("node.memory.headroom", memory(reserved.headroom))}
-        </li>
-      ) : null}
-      <li className={cn(pressure && "text-fail-strong")}>
-        {pressure ? t("node.memory.pressure") : t("node.memory.pressureOff")}
-      </li>
-    </ul>
+    <li className={over ? "text-warn-strong" : "text-muted-foreground"}>
+      {t(
+        "node.memory.reserved",
+        memory(reserved.requests),
+        memory(reserved.allocatable),
+        percent(reserved.share ?? 0),
+      )}
+      {t("common.sep")}
+      {over
+        ? t("node.memory.overReserved", memory(-reserved.headroom))
+        : t("node.memory.headroom", memory(reserved.headroom))}
+    </li>
+  )
+}
+
+/** The system reserve at the end of a bar over capacity, from `from`, allocatable over capacity.
+ * Nothing when there is no reserve. */
+function ReserveTail({ from }: { from?: number }) {
+  if (from === undefined || from >= 1) return null
+  return (
+    <div
+      aria-hidden
+      className="absolute inset-y-0 right-0 left-(--from) rounded-r-full bg-hatch text-foreground"
+      style={{ "--from": `${Math.max(from, 0) * 100}%` } as React.CSSProperties}
+    />
   )
 }
 
@@ -551,21 +586,7 @@ function NodeRow({
             maximum: millicoresOf(node.limits),
           }}
         />
-        <Gauge
-          title={t("cluster.memory")}
-          whole={memoryWhole(node.capacity, node.allocatable)}
-          allocatable={room(node.allocatable).memory}
-          format={memory}
-          thresholds={thresholds}
-          numbers={{
-            requests: memoryOf(node.requests),
-            usage: memoryOf(node.usage),
-            maximum: memoryOf(node.limits),
-            limits: thresholds.memory,
-          }}
-          parts={memoryParts(node)}
-          note={<MemoryNotes node={node} />}
-        />
+        <MemoryGauge node={node} thresholds={thresholds} />
         {node.disk ? (
           <Gauge
             title={t("cluster.disk")}
@@ -596,23 +617,16 @@ function NodeRow({
   )
 }
 
-/** One resource of a node: its share, what pods reserve, and a bar. Memory with `parts` draws
- * the system, Zeabur's components, the services and what is not in use, all over the capacity,
- * so the bar fills as far as the share says. */
+/** One resource of a node: its share of what is allocatable, what pods reserve, and a bar. */
 function Gauge({
   title,
-  whole,
   allocatable,
   format,
   thresholds,
   numbers,
-  parts,
-  note,
   count,
 }: {
   title: string
-  /** What use is measured against; allocatable when left out. */
-  whole?: number
   allocatable: number
   format: (n: number) => string
   thresholds: Thresholds
@@ -622,16 +636,12 @@ function Gauge({
     maximum?: number
     limits?: { warn: number; fail: number }
   }
-  parts?: number[]
-  /** Under the parts in the memory bar's key. */
-  note?: React.ReactNode
   /** Show `requests/allocatable` in place of a share, as for pods. */
   count?: boolean
 }) {
   const t = useT()
-  const over = whole ?? allocatable
   const bar = fill({
-    whole: over,
+    whole: allocatable,
     allocatable,
     requests: numbers.requests,
     usage: numbers.usage,
@@ -640,7 +650,9 @@ function Gauge({
   })
   const label = [
     title,
-    numbers.usage !== undefined ? t("cluster.usedOf", format(numbers.usage), format(over)) : "",
+    numbers.usage !== undefined
+      ? t("cluster.usedOf", format(numbers.usage), format(allocatable))
+      : "",
     numbers.requests !== undefined
       ? t("cluster.requestedOf", format(numbers.requests), format(allocatable))
       : "",
@@ -658,17 +670,77 @@ function Gauge({
           count={count ? [numbers.requests, allocatable] : undefined}
         />
       </div>
-      {parts ? (
-        <MemoryBar parts={parts} mark={bar.mark} label={label} note={note} />
-      ) : (
-        <Meter
-          size="sm"
-          value={bar.lead}
-          mark={bar.mark}
-          tone={meterTone[bar.health]}
-          label={label}
-        />
-      )}
+      <Meter
+        size="sm"
+        value={bar.lead}
+        mark={bar.mark}
+        tone={meterTone[bar.health]}
+        label={label}
+      />
+    </div>
+  )
+}
+
+/** A node's memory over its capacity: the parts, the system reserve at the end, and a mark for
+ * what pods reserve, all on that one scale; the key opens on hover or tap. */
+function MemoryGauge({ node, thresholds }: { node: NodeView; thresholds: Thresholds }) {
+  const t = useT()
+  const { memory } = useQuantityFormat()
+  const { capacity, allocatable } = memoryScale(node)
+  const requests = memoryOf(node.requests)
+  const usage = memoryOf(node.usage)
+  const bar = fill({
+    whole: capacity,
+    allocatable,
+    requests,
+    usage,
+    limits: thresholds.memory,
+    tight: thresholds.tight,
+  })
+  const parts = memoryParts(node)
+  const label = [
+    t("cluster.memory"),
+    usage !== undefined ? t("cluster.usedOf", memory(usage), memory(capacity)) : "",
+    requests !== undefined ? t("cluster.requestedOf", memory(requests), memory(allocatable)) : "",
+    ...MEMORY_PARTS.map((part, i) =>
+      parts ? t(`node.memory.${part}`, memory(parts[i] ?? 0)) : "",
+    ),
+  ]
+    .filter(Boolean)
+    .join(", ")
+  return (
+    <div className="flex min-w-0 flex-col gap-1">
+      <div className="flex items-baseline justify-between gap-2 type-meta">
+        <span className="text-muted-foreground">{t("cluster.memory")}</span>
+        <GaugeFigure bar={bar} tight={thresholds.tight} />
+      </div>
+      <Popover>
+        <PopoverTrigger
+          openOnHover
+          delay={150}
+          aria-label={t("node.memory.parts")}
+          className="relative block w-full cursor-help"
+        >
+          {parts ? (
+            <MeterStack size="sm" parts={parts} label={label} />
+          ) : (
+            <Meter size="sm" value={bar.lead} tone={meterTone[bar.health]} label={label} />
+          )}
+          <ReserveTail from={share(allocatable, capacity)} />
+          {bar.mark ? (
+            <div
+              aria-hidden
+              className="absolute -inset-y-px left-(--mark) w-0.5 bg-foreground"
+              style={{ "--mark": `${Math.min(bar.mark, 1) * 100}%` } as React.CSSProperties}
+            />
+          ) : null}
+        </PopoverTrigger>
+        <PopoverContent side="top" align="center" className="w-auto">
+          <div className="px-2 py-1.5 type-meta">
+            <MemoryKey node={node} />
+          </div>
+        </PopoverContent>
+      </Popover>
     </div>
   )
 }
@@ -703,48 +775,5 @@ function GaugeFigure({
         <span className="text-muted-foreground">—</span>
       )}
     </span>
-  )
-}
-
-/** Memory split into system, Zeabur's components, services and not in use, over the capacity;
- * the key opens on hover or tap. */
-function MemoryBar({
-  parts: shown,
-  mark,
-  label,
-  note,
-}: {
-  parts: number[]
-  mark?: number
-  label: string
-  note?: React.ReactNode
-}) {
-  const t = useT()
-  const { memory } = useQuantityFormat()
-  const said = MEMORY_PARTS.map((part, i) => t(`node.memory.${part}`, memory(shown[i] ?? 0)))
-  return (
-    <Popover>
-      <PopoverTrigger
-        openOnHover
-        delay={150}
-        aria-label={t("node.memory.parts")}
-        className="relative block w-full cursor-help"
-      >
-        <MeterStack size="sm" parts={shown} label={[label, ...said].join(t("common.sep"))} />
-        {mark ? (
-          <div
-            aria-hidden
-            className="absolute -inset-y-px left-(--mark) w-0.5 bg-foreground"
-            style={{ "--mark": `${Math.min(mark, 1) * 100}%` } as React.CSSProperties}
-          />
-        ) : null}
-      </PopoverTrigger>
-      <PopoverContent side="top" align="center" className="w-auto">
-        <div className="px-2 py-1.5 type-meta">
-          <MemoryParts parts={shown} />
-          {note}
-        </div>
-      </PopoverContent>
-    </Popover>
   )
 }

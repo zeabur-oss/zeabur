@@ -24,6 +24,14 @@ export function memoryUsed(node: NodeView): number | undefined {
   return share(memoryOf(node.usage), memoryOf(node.capacity) ?? 0)
 }
 
+/** A node's memory scale in bytes: its capacity, what is allocatable, and the system reserve
+ * between them. */
+export function memoryScale(node: NodeView) {
+  const capacity = memoryOf(node.capacity) ?? 0
+  const allocatable = memoryOf(node.allocatable) ?? 0
+  return { capacity, allocatable, reserve: Math.max(capacity - allocatable, 0) }
+}
+
 /** What pods reserve of a node's memory, over allocatable, as the scheduler counts it.
  * `headroom` is negative when the requests pass allocatable. */
 export function memoryReserved(node: NodeView) {

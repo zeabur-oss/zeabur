@@ -373,6 +373,7 @@ export const zhCN: Messages = {
   "node.part.components": "Zeabur 组件",
   "node.part.services": "服务",
   "node.part.free": "未使用",
+  "node.part.reserve": "系统预留",
   "node.memory.parts": "内存各部分",
   "node.memory.title": "内存",
   "node.memory.system": (bytes) => `系统 ${bytes}`,
@@ -380,8 +381,6 @@ export const zhCN: Messages = {
   "node.memory.services": (bytes) => `服务 ${bytes}`,
   "node.memory.free": (bytes) => `未使用 ${bytes}`,
   "node.memory.pressure": "内存不足：kubelet 正在停止副本以释放内存。",
-  "node.memory.pressureOff": "kubelet 报告内存没有压力。",
-  "node.memory.freeNote": "“未使用”是容量减去节点已用的量，不是主机报告的可用内存。",
   "node.memory.reserved": (requested, allocatable, share) =>
     `可分配 ${allocatable} 中已预留 ${requested}（${share}）`,
   "node.memory.headroom": (left) => `还能预留 ${left}`,

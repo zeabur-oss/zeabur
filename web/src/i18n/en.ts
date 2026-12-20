@@ -405,6 +405,7 @@ export const en = {
   "node.part.components": "Zeabur components",
   "node.part.services": "Services",
   "node.part.free": "Not in use",
+  "node.part.reserve": "System reserve",
   "node.memory.parts": "Memory by part",
   "node.memory.title": "Memory",
   "node.memory.system": (bytes: string) => `System ${bytes}`,
@@ -412,9 +413,6 @@ export const en = {
   "node.memory.services": (bytes: string) => `Services ${bytes}`,
   "node.memory.free": (bytes: string) => `Not in use ${bytes}`,
   "node.memory.pressure": "Out of memory: the kubelet is stopping replicas to free memory.",
-  "node.memory.pressureOff": "The kubelet reports no memory pressure.",
-  "node.memory.freeNote":
-    "Not in use is capacity less what the node uses, not the memory the host reports available.",
   "node.memory.reserved": (requested: string, allocatable: string, share: string) =>
     `${requested} of ${allocatable} allocatable reserved (${share})`,
   "node.memory.headroom": (left: string) => `${left} left to reserve`,

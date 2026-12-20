@@ -374,6 +374,7 @@ export const zhTW: Messages = {
   "node.part.components": "Zeabur 元件",
   "node.part.services": "服務",
   "node.part.free": "未使用",
+  "node.part.reserve": "系統保留",
   "node.memory.parts": "記憶體各部分",
   "node.memory.title": "記憶體",
   "node.memory.system": (bytes) => `系統 ${bytes}`,
@@ -381,8 +382,6 @@ export const zhTW: Messages = {
   "node.memory.services": (bytes) => `服務 ${bytes}`,
   "node.memory.free": (bytes) => `未使用 ${bytes}`,
   "node.memory.pressure": "記憶體不足：kubelet 正在停止副本以釋放記憶體。",
-  "node.memory.pressureOff": "kubelet 回報記憶體沒有壓力。",
-  "node.memory.freeNote": "「未使用」是容量減去節點已用的量，不是主機回報的可用記憶體。",
   "node.memory.reserved": (requested, allocatable, share) =>
     `可分配 ${allocatable} 中已保留 ${requested}（${share}）`,
   "node.memory.headroom": (left) => `還能保留 ${left}`,
