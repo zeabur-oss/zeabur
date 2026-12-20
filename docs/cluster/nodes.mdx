@@ -7,7 +7,7 @@ Go to **Cluster** → **Overview** → **Nodes** to check each host's status. To
 
 ![Node list in the cluster overview](../images/shots/cluster-nodes.avif)
 
-With metrics-server installed, each node shows its memory in four parts: **System** (the operating system, the kubelet, and the container runtime), **Zeabur components** (replicas outside projects), **Services** (replicas in projects), and **Free**. They add up to the machine's memory. Below them, the node shows how much memory its replicas reserve of what replicas can get. When the kubelet reports memory pressure, the node shows **Out of memory**, and the kubelet stops replicas to free memory.
+With metrics-server installed, each node shows its memory in four parts: **System** (the operating system, the kubelet, and the container runtime), **Zeabur components** (replicas outside projects), **Services** (replicas in projects), and **Not in use**. They add up to the machine's memory, and the percentage is measured against it too, because the system's part counts. The hatched start of the bar is the **System reserve**, which replicas cannot get; the system's own use is drawn inside it. If **System** runs past the hatched edge, the system uses more than its reserve and takes memory from replicas. The mark after the hatch shows how much memory replicas reserve; at the end of the bar, they reserve all they can get. Hover the bar to see the amounts and how much is left to reserve. When the kubelet reports memory pressure, the node shows **Out of memory**, and the kubelet stops replicas to free memory.
 
 ## Before you begin
 

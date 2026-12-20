@@ -624,6 +624,8 @@ pub(crate) async fn nodes(
         item.memory = memory_split::of(item, pod_memory.as_ref());
         totals.allocatable =
             plus(Some(totals.allocatable), Some(item.allocatable.clone())).unwrap_or_default();
+        totals.capacity =
+            plus(Some(totals.capacity), Some(item.capacity.clone())).unwrap_or_default();
         totals.requests = plus(totals.requests, item.requests.clone());
         totals.limits = plus(totals.limits, item.limits.clone());
         totals.usage = plus(totals.usage, item.usage.clone());

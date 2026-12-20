@@ -2,7 +2,15 @@ import { describe, expect, test } from "bun:test"
 
 import type { Schemas } from "@/api/client"
 import { groupIncidents } from "@/model/incidents"
-import { diskShare, fillHealth, memoryParts, memoryPressure } from "@/model/node-health"
+import {
+  gaugeFill,
+  diskShare,
+  fillHealth,
+  memoryParts,
+  memoryPressure,
+  memoryReserved,
+  memoryUsed,
+} from "@/model/node-health"
 import { missingReason, volumeFill } from "@/model/volume-use"
 
 const GiB = 2 ** 30
@@ -151,5 +159,66 @@ describe("memory split", () => {
       memoryPressure({ ...node, conditions: [{ type: "MemoryPressure", status: "False" }] }),
     ).toBe(false)
     expect(memoryPressure({ ...node, conditions: [] })).toBe(false)
+  })
+})
+
+describe("a node with a system reserve (#1854)", () => {
+  const MiB = 2 ** 20
+  const node = (requests: number, pressure: "True" | "False"): Schemas.NodeView =>
+    ({
+      capacity: { memory: `${10_000}Mi` },
+      allocatable: { memory: `${6000}Mi` },
+      usage: { memory: `${6060}Mi` },
+      requests: { memory: `${requests}Mi` },
+      conditions: [{ type: "MemoryPressure", status: pressure }],
+    }) as Partial<Schemas.NodeView> as Schemas.NodeView
+
+  test("use counts the system's processes, so it is over capacity, not allocatable", () => {
+    expect(memoryUsed(node(3600, "False"))).toBeCloseTo(0.606)
+  })
+
+  test("what pods reserve is over allocatable, with what is left to reserve", () => {
+    const reserved = memoryReserved(node(3600, "False"))
+    expect(reserved?.share).toBeCloseTo(0.6)
+    expect(reserved?.headroom).toBe(2400 * MiB)
+  })
+
+  test("requests over allocatable leave negative room", () => {
+    const reserved = memoryReserved(node(6600, "False"))
+    expect(reserved?.share).toBeCloseTo(1.1)
+    expect(reserved?.headroom).toBe(-600 * MiB)
+  })
+
+  test("the kubelet's pressure stands apart from both shares", () => {
+    expect(memoryPressure(node(3600, "False"))).toBe(false)
+    expect(memoryPressure(node(3600, "True"))).toBe(true)
+    expect(memoryUsed(node(3600, "True"))).toBeCloseTo(0.606)
+  })
+
+  test("without pods listed there is nothing reserved to show", () => {
+    expect(memoryReserved({ ...node(0, "False"), requests: undefined })).toBeUndefined()
+  })
+})
+
+describe("a memory bar over capacity (#1854)", () => {
+  const mi = 1024 * 1024
+  const bar = (usage?: number, requests = 3000 * mi) =>
+    gaugeFill({ whole: 10000 * mi, allocatable: 6000 * mi, requests, usage, tight: 0.9 })
+
+  test("with use, the reserve opens the bar and the requests mark starts after it", () => {
+    const { reserve, mark } = bar(5000 * mi)
+    expect(reserve).toBeCloseTo(0.4)
+    expect(mark).toBeCloseTo(0.7)
+  })
+
+  test("requests over allocatable stop the mark at the end", () => {
+    expect(bar(5000 * mi, 6600 * mi).mark).toBe(1)
+  })
+
+  test("without use, the bar is over allocatable and draws no reserve", () => {
+    const { lead, reserve, mark } = bar(undefined)
+    expect(lead).toBeCloseTo(0.5)
+    expect(reserve).toBeUndefined()
+    expect(mark).toBeUndefined()
   })
 })

@@ -677,6 +677,8 @@ pub enum DiskState {
 pub struct NodeTotals {
     /// Allocatable.
     pub allocatable: ResourceList,
+    /// The machines' capacity, which memory use is measured against.
+    pub capacity: ResourceList,
     /// Requested; absent when pods cannot be listed.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub requests: Option<ResourceList>,
