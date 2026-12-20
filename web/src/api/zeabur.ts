@@ -5599,32 +5599,32 @@ export type JobConflict = {
  */
 export type JobOutcome =
   | {
-      result: "done"
+      type: "done"
     }
   | {
       /** Why. */
       message: string
       /** The release. */
       release: string
-      result: "failed"
       /** The step. */
       step: JobStepName
+      type: "failed"
     }
   | {
       /** The fields. */
       conflicts: JobConflict[]
       /** The release. */
       release: string
-      result: "conflicts"
       /** The step. */
       step: JobStepName
+      type: "conflicts"
     }
   | {
       /** That Job. */
       job: string
       /** Why. */
       message: string
-      result: "blocked"
+      type: "blocked"
     }
 
 /**

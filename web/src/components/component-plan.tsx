@@ -167,7 +167,7 @@ function JobDialog({
   const install = installOf(installs.useValue(), id)
   // Values left out keep what the last run wrote, so a take-over installs the same values.
   const takeOver =
-    job.state === "failed" && job.outcome?.result === "conflicts" && catalogVersion
+    job.state === "failed" && job.outcome?.type === "conflicts" && catalogVersion
       ? () =>
           startInstall(
             { id, name, action: "install", values: {}, takeOver: [], forceConflicts: true },

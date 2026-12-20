@@ -608,7 +608,12 @@ fn job_image(name: &str, bytes: Vec<u8>) -> Vec<u8> {
     let Ok(mut index) = serde_json::from_slice::<Value>(&bytes) else {
         return bytes;
     };
-    index["catalog"]["jobImage"] = json!("ghcr.io/zeabur-oss/catalog-job:demo");
+    if let Some(catalog) = index.get_mut("catalog").and_then(Value::as_object_mut) {
+        catalog.insert(
+            "jobImage".to_owned(),
+            json!("ghcr.io/zeabur-oss/catalog-job:demo"),
+        );
+    }
     serde_json::to_vec(&index).unwrap_or(bytes)
 }
 
@@ -675,7 +680,7 @@ fn component_job(s: &mut State) {
             object("ConfigMap", "v1", "trivy-operator-trivy-config"),
             object("Secret", "v1", "trivy-operator-trivy-config"),
             object("Service", "v1", "trivy-operator"),
-            deployment.clone(),
+            deployment,
         ]}),
         json!({"event": "started", "release": "trivy-operator", "step": "upgrade", "time": "2026-10-26T08:58:11Z"}),
     ];

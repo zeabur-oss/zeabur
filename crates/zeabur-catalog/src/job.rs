@@ -157,7 +157,7 @@ pub struct JobConflict {
 
 /// How the Job ended, from its Pod's termination message.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
-#[serde(tag = "result", rename_all = "camelCase")]
+#[serde(tag = "type", rename_all = "camelCase")]
 pub enum JobOutcome {
     /// Every release is installed and Current.
     Done,

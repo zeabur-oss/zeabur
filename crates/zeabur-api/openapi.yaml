@@ -15300,9 +15300,9 @@ components:
       - type: object
         description: Every release is installed and Current.
         required:
-        - result
+        - type
         properties:
-          result:
+          type:
             type: string
             enum:
             - done
@@ -15312,7 +15312,7 @@ components:
         - release
         - step
         - message
-        - result
+        - type
         properties:
           message:
             type: string
@@ -15320,13 +15320,13 @@ components:
           release:
             type: string
             description: The release.
-          result:
-            type: string
-            enum:
-            - failed
           step:
             $ref: "#/components/schemas/JobStepName"
             description: The step.
+          type:
+            type: string
+            enum:
+            - failed
       - type: object
         description: |-
           A write would change fields other field managers own. Running the Job again with
@@ -15335,7 +15335,7 @@ components:
         - release
         - step
         - conflicts
-        - result
+        - type
         properties:
           conflicts:
             type: array
@@ -15345,19 +15345,19 @@ components:
           release:
             type: string
             description: The release.
-          result:
-            type: string
-            enum:
-            - conflicts
           step:
             $ref: "#/components/schemas/JobStepName"
             description: The step.
+          type:
+            type: string
+            enum:
+            - conflicts
       - type: object
         description: The Job of an earlier component failed or is gone, so no release started.
         required:
         - job
         - message
-        - result
+        - type
         properties:
           job:
             type: string
@@ -15365,7 +15365,7 @@ components:
           message:
             type: string
             description: Why.
-          result:
+          type:
             type: string
             enum:
             - blocked

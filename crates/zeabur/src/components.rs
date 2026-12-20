@@ -25,7 +25,7 @@ use zeabur_api::cluster::components::{
 };
 use zeabur_api::views::CapabilityList;
 use zeabur_catalog::InstallSource;
-use zeabur_catalog::job::{ComponentJob, JobState, JobStepState};
+use zeabur_catalog::job::{ComponentJob, JobOutcome, JobState, JobStepState};
 use zeabur_core::problem::Problem;
 use zeabur_kube::k8s_openapi::jiff::SignedDuration;
 use zeabur_kube::{
@@ -223,19 +223,41 @@ fn ended(id: &str, job: &ComponentJob) -> Result<(), String> {
         tracing::info!(event = "components.install", component = id, "ready");
         return Ok(());
     }
-    let failed = job
-        .releases
-        .iter()
-        .flat_map(|r| r.steps.iter().map(move |s| (r, s)))
-        .find(|(_, s)| s.state == JobStepState::Failed);
-    Err(match failed {
-        Some((release, step)) => format!(
-            "{id}: {} failed at {:?}: {}",
-            release.name,
-            step.step,
-            step.error.as_deref().unwrap_or("read the Job's log")
-        ),
-        None => format!("{id}: the Job {} failed; read its log", job.name),
+    Err(match &job.outcome {
+        Some(JobOutcome::Conflicts {
+            release, conflicts, ..
+        }) => {
+            let fields: Vec<String> = conflicts
+                .iter()
+                .map(|c| {
+                    let o = &c.object;
+                    format!("{} {} {} (set by {})", o.kind, o.name, c.field, c.manager)
+                })
+                .collect();
+            format!(
+                "{id}: {release} stopped on fields other tools own: {}",
+                fields.join(", ")
+            )
+        }
+        Some(JobOutcome::Blocked { job, message }) => {
+            format!("{id}: {job} did not install: {message}")
+        }
+        _ => job
+            .releases
+            .iter()
+            .flat_map(|r| r.steps.iter().map(move |s| (r, s)))
+            .find(|(_, s)| s.state == JobStepState::Failed)
+            .map_or_else(
+                || format!("{id}: the Job {} failed; read its log", job.name),
+                |(release, step)| {
+                    format!(
+                        "{id}: {} failed at {:?}: {}",
+                        release.name,
+                        step.step,
+                        step.error.as_deref().unwrap_or("read the Job's log")
+                    )
+                },
+            ),
     })
 }
 
@@ -403,6 +425,23 @@ mod tests {
             ..job
         };
         assert_eq!(ended("cert-manager", &done), Ok(()));
+    }
+
+    #[test]
+    fn conflicts_name_each_field_and_its_manager() {
+        let job: ComponentJob = serde_json::from_value(json!({
+            "component": "cert-manager", "name": "component-cert-manager", "catalogVersion": "0.8.0",
+            "state": "failed", "releases": [],
+            "outcome": {"type": "conflicts", "release": "cert-manager", "step": "upgrade",
+                "conflicts": [{"object": {"apiVersion": "apps/v1", "kind": "Deployment",
+                    "namespace": "cert-manager", "name": "cert-manager"},
+                    "field": ".spec.replicas", "manager": "kubectl-edit"}]},
+        }))
+        .unwrap();
+        assert_eq!(
+            ended("cert-manager", &job),
+            Err("cert-manager: cert-manager stopped on fields other tools own: Deployment cert-manager .spec.replicas (set by kubectl-edit)".to_owned())
+        );
     }
 
     fn capabilities(source: &str, running: bool) -> CapabilityList {

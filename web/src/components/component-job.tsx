@@ -43,7 +43,7 @@ export function JobProgress({ job }: { job: Schemas.ComponentJob }) {
           </p>
         ) : null}
       </div>
-      {job.outcome?.result === "blocked" ? (
+      {job.outcome?.type === "blocked" ? (
         <Alert variant="destructive">
           <AlertDescription>
             {t("components.job.blocked", componentOf(job.outcome.job))}{" "}
@@ -59,7 +59,7 @@ export function JobProgress({ job }: { job: Schemas.ComponentJob }) {
             key={release.name}
             release={release}
             conflicts={
-              job.outcome?.result === "conflicts" && job.outcome.release === release.name
+              job.outcome?.type === "conflicts" && job.outcome.release === release.name
                 ? job.outcome.conflicts
                 : []
             }
