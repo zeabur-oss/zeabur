@@ -752,7 +752,6 @@ async fn start_removal(
     request: &ComponentRequest,
     image: &str,
 ) -> Result<Json<ComponentApplied>, ApiError> {
-    ended_job(cluster, id).await?;
     let target = JobTarget {
         namespace: COMPONENT_JOB_NAMESPACE,
         service_account: COMPONENT_JOB_ACCOUNT,
