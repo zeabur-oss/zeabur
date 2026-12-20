@@ -80,22 +80,38 @@ kubectl 和 `zeaburctl up` 都用 kubeconfig 操作叢集，只經由 TCP 6443 �
    kubectl auth can-i --list
    ```
 
-   `kubectl auth whoami` 會顯示 `zeabur:` 加上你的使用者名稱，例如 `zeabur:alice`。開發者會在清單裡看到 `pods/portforward` 和 `create`。kubelogin 會讓你維持登入一段時間，之後的指令不會每次都要用通行金鑰。見[用 kubectl 操作](../reference/permissions.mdx#用-kubectl-操作)。
+   `kubectl auth whoami` 會顯示 `zeabur:` 加上你的使用者名稱，例如 `zeabur:alice`。開發者會在清單裡看到 `pods/portforward` 和 `create`。kubelogin 會讓你維持登入一段時間，之後的指令不會每次都要用通行密鑰。見[用 kubectl 操作](../reference/permissions.mdx#用-kubectl-操作)。
 
 要連另一個叢集，就用那個叢集的名稱、API 位址、簽發者和 CA 憑證再做一次。
 
-#### 交給 Agent 寫 kubeconfig
+#### 交給 Agent 用你的身分登入
 
-Claude Code 或 Codex 這類 Coding Agent 可以替你做這幾步。貼上這段提示，換成你自己的位址和名稱：
+Claude Code 或 Codex 這類 Coding Agent 可以替你做這幾步，再用你的身分操作叢集。它用裝置碼登入：kubelogin 印出一個網址，你在瀏覽器打開並核准，Agent 從頭到尾看不到你的通行密鑰或權杖。Agent 在你的電腦上或在另一台機器上跑都可以。
 
-```text
-照著 https://oss.zeabur.com/zh-TW/docs/zeabur/deploy/from-outside.md 的「用 kubectl 登入」，幫我寫一個用我自己的帳號登入 Zeabur 開源版叢集的 kubeconfig。
-Zeabur 開源版在 https://zeabur.example.com。叢集、使用者和 context 都命名為「prod」。
-照頁面說的找出 CA 憑證、API 位址和簽發者。如果是用管理員的 kubeconfig 或在伺服器上讀到的，只拿來讀這些值，不要複製進新的 kubeconfig。
-最後用新的 kubeconfig 執行 kubectl auth whoami，讓我在瀏覽器登入，再把印出的結果給我看。
+kubeconfig 裡的 `args` 要換成這組：
+
+```yaml
+args: [oidc-login, get-token,
+  --oidc-issuer-url=$ISSUER,
+  --oidc-client-id=kubectl,
+  --oidc-use-access-token,
+  --grant-type=device-code,
+  --skip-open-browser]
 ```
 
-你用通行金鑰登入時，Agent 會停下來等。做完後，`kubectl auth whoami` 會顯示你自己的 `zeabur:<使用者名稱>`。
+貼上這段提示，換成你自己的位址、名稱和專案：
+
+```text
+照著 https://oss.zeabur.com/zh-TW/docs/zeabur/deploy/from-outside.md 的「用 kubectl 登入」，幫我寫一個用我自己的帳號登入 Zeabur 開源版叢集的 kubeconfig，args 用「交給 Agent 用你的身分登入」那一組。
+Zeabur 開源版在 https://zeabur.example.com。叢集、使用者和 context 都命名為「prod」，預設專案是「shop」。
+照頁面說的找出 CA 憑證、API 位址和簽發者。如果是用管理員的 kubeconfig 或在伺服器上讀到的，只拿來讀這些值，不要複製進新的 kubeconfig。
+接著用新的 kubeconfig 執行 kubectl auth whoami --context prod。它會印出一個要打開的網址，把網址給我，等我核准。不要跟我要通行密鑰、密碼或權杖。
+完成後執行 kubectl auth can-i --list --namespace shop --context prod，告訴我你是誰、哪個叢集、哪個專案，以及你在那裡能做什麼。
+```
+
+kubelogin 會印出 `Please visit the following URL in your browser:` 和一個網址，例如 `https://identity.example.com/device?user_code=WDJB-MJHT`。打開它並登入，確認用戶端是 `kubectl`、代碼和網址裡的一樣，再按核准。Agent 的指令接著就會結束，`kubectl auth whoami` 會顯示你自己的 `zeabur:<使用者名稱>`。只核准你自己的 Agent 剛給你的網址：誰發起這次登入，誰就拿到你的權限。
+
+Agent 能做的事不會超過你的帳號在叢集裡的權限。操作你的應用程式不需要 SSH 到伺服器。
 
 ### 開資料庫
 

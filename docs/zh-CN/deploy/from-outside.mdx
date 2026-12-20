@@ -84,18 +84,34 @@ kubectl 和 `zeaburctl up` 都用 kubeconfig 操作集群，只通过 TCP 6443 �
 
 要连接另一个集群，就用那个集群的名称、API 地址、签发者和 CA 证书再做一遍。
 
-#### 交给 Agent 写 kubeconfig
+#### 交给 Agent 以你的身份登录
 
-Claude Code 或 Codex 这类 Coding Agent 可以替你完成这几步。粘贴这段提示词，换成你自己的地址和名称：
+Claude Code 或 Codex 这类 Coding Agent 可以替你完成这几步，再以你的身份操作集群。它用设备码登录：kubelogin 输出一个网址，你在浏览器中打开并批准，Agent 自始至终看不到你的通行密钥或令牌。Agent 在你的电脑上或在另一台机器上运行都可以。
 
-```text
-按照 https://oss.zeabur.com/zh-CN/docs/zeabur/deploy/from-outside.md 中的“用 kubectl 登录”，帮我写一个用我自己的账号登录 Zeabur 开源版集群的 kubeconfig。
-Zeabur 开源版在 https://zeabur.example.com。集群、用户和 context 都命名为“prod”。
-按照页面所说找到 CA 证书、API 地址和签发者。如果是用管理员的 kubeconfig 或在服务器上读取的，只用来读取这些值，不要复制到新的 kubeconfig 中。
-最后用新的 kubeconfig 运行 kubectl auth whoami，让我在浏览器中登录，再把输出的结果给我看。
+kubeconfig 中的 `args` 要换成这一组：
+
+```yaml
+args: [oidc-login, get-token,
+  --oidc-issuer-url=$ISSUER,
+  --oidc-client-id=kubectl,
+  --oidc-use-access-token,
+  --grant-type=device-code,
+  --skip-open-browser]
 ```
 
-你用通行密钥登录时，Agent 会停下来等待。完成后，`kubectl auth whoami` 会显示你自己的 `zeabur:<用户名>`。
+粘贴这段提示词，换成你自己的地址、名称和项目：
+
+```text
+按照 https://oss.zeabur.com/zh-CN/docs/zeabur/deploy/from-outside.md 中的“用 kubectl 登录”，帮我写一个用我自己的账号登录 Zeabur 开源版集群的 kubeconfig，args 用“交给 Agent 以你的身份登录”中的那一组。
+Zeabur 开源版在 https://zeabur.example.com。集群、用户和 context 都命名为“prod”，默认项目是“shop”。
+按照页面所说找到 CA 证书、API 地址和签发者。如果是用管理员的 kubeconfig 或在服务器上读取的，只用来读取这些值，不要复制到新的 kubeconfig 中。
+然后用新的 kubeconfig 运行 kubectl auth whoami --context prod。它会输出一个要打开的网址，把网址发给我，等我批准。不要向我索要通行密钥、密码或令牌。
+完成后运行 kubectl auth can-i --list --namespace shop --context prod，告诉我你是谁、哪个集群、哪个项目，以及你在那里能做什么。
+```
+
+kubelogin 会输出 `Please visit the following URL in your browser:` 和一个网址，例如 `https://identity.example.com/device?user_code=WDJB-MJHT`。打开它并登录，确认客户端是 `kubectl`、代码和网址中的一致，再点击批准。Agent 的命令随后就会结束，`kubectl auth whoami` 会显示你自己的 `zeabur:<用户名>`。只批准你自己的 Agent 刚发给你的网址：谁发起这次登录，谁就拿到你的权限。
+
+Agent 能做的事不会超出你的账号在集群中的权限。操作你的应用不需要 SSH 到服务器。
 
 ### 打开数据库
 
