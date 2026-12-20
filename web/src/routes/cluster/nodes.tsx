@@ -60,8 +60,9 @@ const figureTone = (health: Health) =>
   health === "fail" ? "text-fail-strong" : health === "warn" ? "text-warn-strong" : undefined
 
 /** What leads a bar: measured use over `whole` when there is one, coloured by how full it is; else
- * what pods reserve of what is allocatable, which only says whether new pods fit. The mark puts
- * the requests on the bar's own scale. */
+ * what pods reserve of what is allocatable, which only says whether new pods fit. What is
+ * allocatable is the end of `whole`, after the system reserve, so the mark for the requests
+ * starts there. */
 function fill({
   whole,
   allocatable,
@@ -83,7 +84,10 @@ function fill({
   if (used !== undefined)
     return {
       lead: used,
-      mark: share(requests, whole),
+      mark:
+        requests === undefined
+          ? undefined
+          : Math.min(share(whole - allocatable + requests, whole) ?? 0, 1),
       reserved,
       tight: full,
       health: limits ? fillHealth(used, limits) : ("ok" as Health),
@@ -141,7 +145,7 @@ function Total({
       </div>
       <div className="relative">
         <Meter value={bar.lead} mark={bar.mark} tone={meterTone[bar.health]} label={label} />
-        <ReserveTail from={share(allocatable, whole)} />
+        <ReserveHead whole={whole} allocatable={allocatable} />
       </div>
       <TotalCaption caption={caption} bar={bar} />
     </div>
@@ -423,8 +427,8 @@ function NodePills({ node }: { node: NodeView }) {
   )
 }
 
-/** The memory bar's key: the parts, which add up to the capacity, then the system reserve at its
- * end and what pods reserve of the rest. */
+/** The memory bar's key: the parts, which add up to the capacity, then the system reserve and what
+ * pods reserve of the rest. */
 function MemoryKey({ node }: { node: NodeView }) {
   const t = useT()
   const { memory } = useQuantityFormat()
@@ -485,15 +489,16 @@ function ReservedLine({ node }: { node: NodeView }) {
   )
 }
 
-/** The system reserve at the end of a bar over capacity, from `from`, allocatable over capacity.
+/** The system reserve at the start of a bar over capacity, where the system's own use is drawn.
  * Nothing when there is no reserve. */
-function ReserveTail({ from }: { from?: number }) {
-  if (from === undefined || from >= 1) return null
+function ReserveHead({ whole, allocatable }: { whole: number; allocatable: number }) {
+  const reserve = share(whole - allocatable, whole)
+  if (!reserve || reserve <= 0) return null
   return (
     <div
       aria-hidden
-      className="absolute inset-y-0 right-0 left-(--from) rounded-r-full bg-hatch text-foreground"
-      style={{ "--from": `${Math.max(from, 0) * 100}%` } as React.CSSProperties}
+      className="absolute inset-y-0 left-0 w-(--reserve) rounded-l-full bg-hatch text-foreground"
+      style={{ "--reserve": `${Math.min(reserve, 1) * 100}%` } as React.CSSProperties}
     />
   )
 }
@@ -681,8 +686,9 @@ function Gauge({
   )
 }
 
-/** A node's memory over its capacity: the parts, the system reserve at the end, and a mark for
- * what pods reserve, all on that one scale; the key opens on hover or tap. */
+/** A node's memory over its capacity: the parts, the system reserve at the start over the system's
+ * own use, and a mark for what pods reserve after it, all on that one scale; the key opens on
+ * hover or tap. */
 function MemoryGauge({ node, thresholds }: { node: NodeView; thresholds: Thresholds }) {
   const t = useT()
   const { memory } = useQuantityFormat()
@@ -726,12 +732,12 @@ function MemoryGauge({ node, thresholds }: { node: NodeView; thresholds: Thresho
           ) : (
             <Meter size="sm" value={bar.lead} tone={meterTone[bar.health]} label={label} />
           )}
-          <ReserveTail from={share(allocatable, capacity)} />
+          <ReserveHead whole={capacity} allocatable={allocatable} />
           {bar.mark ? (
             <div
               aria-hidden
               className="absolute -inset-y-px left-(--mark) w-0.5 bg-foreground"
-              style={{ "--mark": `${Math.min(bar.mark, 1) * 100}%` } as React.CSSProperties}
+              style={{ "--mark": `${bar.mark * 100}%` } as React.CSSProperties}
             />
           ) : null}
         </PopoverTrigger>
