@@ -646,10 +646,15 @@ pub(crate) async fn apply(
     // Nothing writes a component while its Job runs, whatever the plan saw before.
     ended_job(cluster.as_ref(), &id).await?;
     // A catalog built without the Job image (a development build) still installs step by step.
-    if request.action == ComponentAction::Install
-        && let Some(image) = world.snapshot.index.catalog.job_image.as_deref()
-    {
-        return start_jobs(&state, &world, cluster.as_ref(), &id, &request, image).await;
+    if let Some(image) = world.snapshot.index.catalog.job_image.as_deref() {
+        return match request.action {
+            ComponentAction::Install => {
+                start_jobs(&state, &world, cluster.as_ref(), &id, &request, image).await
+            }
+            ComponentAction::Remove => {
+                start_removal(&world, cluster.as_ref(), &id, &request, image).await
+            }
+        };
     }
     let Planned { view, plan } = world.plan(cluster.as_ref(), &id, &request).await?;
     if let Some(missing) = &plan.missing {
@@ -732,6 +737,42 @@ async fn start_jobs(
         let installed = zeabur_telemetry::Feature::ComponentInstalled(listed.clone());
         crate::used::tell(state, installed);
     }
+    let mut plan = world.plan(cluster, id, request).await?.view;
+    plan.job = Some(JobState::Running);
+    Ok(Json(ComponentApplied { plan, written }))
+}
+
+/// Writes the Job that removes `id`, and answers with the removal plan after it. The Job upgrades
+/// the components `id` added to without its values, removes its releases in reverse order and
+/// then deletes its values Secrets.
+async fn start_removal(
+    world: &World,
+    cluster: &dyn Cluster,
+    id: &str,
+    request: &ComponentRequest,
+    image: &str,
+) -> Result<Json<ComponentApplied>, ApiError> {
+    ended_job(cluster, id).await?;
+    let target = JobTarget {
+        namespace: COMPONENT_JOB_NAMESPACE,
+        service_account: COMPONENT_JOB_ACCOUNT,
+        image,
+    };
+    let job = world.removal_job(cluster, id, request, &target).await?;
+    let started = engine::job::start(&PersonCluster(cluster), &job, false)
+        .await
+        .map_err(|e| read_problem(e, &format!("the Job of {id}")))?;
+    let written = match started {
+        Started::Written(w) => vec![ObjectWritten {
+            kind: Job::KIND.to_owned(),
+            name: job.job.metadata.name.clone().unwrap_or_default(),
+            namespace: Some(COMPONENT_JOB_NAMESPACE.to_owned()),
+            uid: w.uid,
+            resource_version: w.resource_version,
+            generation: w.generation,
+        }],
+        Started::Running => Vec::new(),
+    };
     let mut plan = world.plan(cluster, id, request).await?.view;
     plan.job = Some(JobState::Running);
     Ok(Json(ComponentApplied { plan, written }))
@@ -986,6 +1027,37 @@ impl World {
                 target,
                 &mut zeabur::fill_random,
             )
+            .await
+            .map_err(plan_problem)
+    }
+
+    /// The Job that removes `id`. Refused while another installed component needs it.
+    async fn removal_job(
+        &self,
+        cluster: &dyn Cluster,
+        id: &str,
+        request: &ComponentRequest,
+        target: &JobTarget<'_>,
+    ) -> Result<ComponentJob, ApiError> {
+        let world = engine::plan::World::new(
+            &self.snapshot,
+            &self.facts,
+            &self.labels,
+            &self.extra,
+            &moved,
+            self.now,
+        );
+        let downloads = world.downloads(Action::Remove, id).map_err(plan_problem)?;
+        let manifests = self.catalog.manifests(downloads).await?;
+        let asked = Request {
+            action: Action::Remove,
+            component: id,
+            given: &request.values,
+            manifests: &manifests,
+            take_over: &[],
+        };
+        world
+            .component_removal_job(&PersonCluster(cluster), &asked, target)
             .await
             .map_err(plan_problem)
     }

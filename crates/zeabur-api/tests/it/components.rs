@@ -2787,6 +2787,28 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_removal_writes_the_job_that_removes_the_releases() {
+        let cluster = cluster();
+        let app = job_app(&cluster);
+        let (status, applied) = call(&app, "apply", "remove", &catalog_version()).await;
+        assert_eq!(status, StatusCode::OK, "{applied}");
+        assert_eq!(applied["plan"]["job"], "running");
+        let job = component_job(&cluster).expect("the Job is written");
+        let argument = job["spec"]["template"]["spec"]["containers"][0]["args"][0]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let spec: Value = serde_json::from_str(&argument).unwrap();
+        let removed: Vec<&str> = spec["remove"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|r| r["name"].as_str())
+            .collect();
+        assert!(removed.contains(&"cert-manager"), "{spec}");
+    }
+
+    #[tokio::test]
     async fn a_take_over_runs_the_job_again_with_force_conflicts() {
         let spec_of = |job: &Value| -> Value {
             let argument = job["spec"]["template"]["spec"]["containers"][0]["args"][0]

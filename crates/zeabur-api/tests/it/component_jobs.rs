@@ -21,7 +21,7 @@ mod tests {
             "sourceDigest": "sha256:0",
             "catalogVersion": "v0.8.0",
             "releases": [
-                {"type": "helm", "name": "cert-manager", "releaseName": "cert-manager",
+                {"type": "helm", "component": "cert-manager", "name": "cert-manager", "releaseName": "cert-manager",
                  "namespace": "cert-manager", "chart": "oci://quay.io/jetstack/charts/cert-manager",
                  "version": "v1.19.1", "chartDigest": "sha256:1", "values": []},
                 {"type": "inline", "name": "issuers", "namespace": "cert-manager",

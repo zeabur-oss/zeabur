@@ -94,7 +94,7 @@ export function ComponentPlan({
     setEditing(true)
     setAction("install")
   }
-  if (action === "install" && job)
+  if (job && action === jobAction(job))
     return (
       <JobDialog
         job={job}
@@ -136,7 +136,7 @@ export function shownAction(
   plan: Schemas.ComponentPlan | undefined,
 ): Schemas.ComponentAction | undefined {
   if (chosen) return chosen
-  if (job) return "install"
+  if (job) return jobAction(job)
   if (!plan) return undefined
   return plan.done ? "remove" : "install"
 }
@@ -144,6 +144,9 @@ export function shownAction(
 function hasFields(plan: Schemas.ComponentPlan | undefined) {
   return plan !== undefined && !isEmpty(fieldsOf(plan))
 }
+
+const jobAction = (job: Schemas.ComponentJob): Schemas.ComponentAction =>
+  job.removes ? "remove" : "install"
 
 function closeEnded(job: Schemas.ComponentJob | undefined) {
   if (job && job.state !== "running") closeJob(jobKey(job))
@@ -154,9 +157,10 @@ function closeEnded(job: Schemas.ComponentJob | undefined) {
 function takeOverOf(job: Schemas.ComponentJob, name: string, catalogVersion: string | undefined) {
   if (job.state !== "failed" || job.outcome?.type !== "conflicts" || !catalogVersion) return
   const id = job.component
+  const action = jobAction(job)
   return () =>
     startInstall(
-      { id, name, action: "install", values: {}, takeOver: [], forceConflicts: true },
+      { id, name, action, values: {}, takeOver: [], forceConflicts: true },
       catalogVersion,
     )
 }
@@ -180,7 +184,7 @@ function JobDialog({
   const takeOver = takeOverOf(job, name, catalogVersion)
   return (
     <Frame
-      title={t("installer.installTitle", name)}
+      title={t(titles[jobAction(job)], name)}
       wide
       onClose={onClose}
       footer={

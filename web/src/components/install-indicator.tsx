@@ -35,16 +35,23 @@ function jobItem(job: Schemas.ComponentJob, name: string): Item {
     health: jobHealth[job.state],
     share: job.state === "running" ? Math.max(jobShare(job), 0.05) : 1,
     running: job.state === "running",
-    install: true,
-    state: (t, short) =>
-      job.state === "running"
-        ? total > 0
-          ? t("components.progress", Math.min(done + 1, total), total)
-          : t("components.installing")
-        : job.state === "succeeded"
-          ? t("components.installDone")
-          : t(short ? "components.stopped" : "components.installStopped"),
+    install: !job.removes,
+    state: (t, short) => jobState(t, short, job, done, total),
   }
+}
+
+function jobState(
+  t: Translate,
+  short: boolean | undefined,
+  job: Schemas.ComponentJob,
+  done: number,
+  total: number,
+) {
+  if (job.state === "succeeded")
+    return t(job.removes ? "components.removed" : "components.installDone")
+  if (job.state === "failed") return t(short ? "components.stopped" : "components.installStopped")
+  if (total > 0) return t("components.progress", Math.min(done + 1, total), total)
+  return t(job.removes ? "components.removing" : "components.installing")
 }
 
 function removalItem(install: Install): Item {

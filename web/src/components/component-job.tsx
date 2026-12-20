@@ -23,13 +23,15 @@ export function JobProgress({ job }: { job: Schemas.ComponentJob }) {
   const { done, total } = jobSteps(job)
   const label =
     job.state === "succeeded"
-      ? t("components.installDone")
+      ? t(job.removes ? "components.removed" : "components.installDone")
       : t("components.progress", Math.min(done + 1, total), total)
   return (
     <div className="flex flex-col gap-5">
       {job.state === "succeeded" ? (
         <Alert variant="info" role="status">
-          <AlertDescription>{t("components.job.done")}</AlertDescription>
+          <AlertDescription>
+            {t(job.removes ? "components.job.removed" : "components.job.done")}
+          </AlertDescription>
         </Alert>
       ) : null}
       <div className="flex flex-col gap-2">
@@ -56,7 +58,7 @@ export function JobProgress({ job }: { job: Schemas.ComponentJob }) {
       <ol className="flex flex-col">
         {job.releases.map((release) => (
           <Release
-            key={release.name}
+            key={`${release.removes ? "remove" : "install"}/${release.name}`}
             release={release}
             conflicts={
               job.outcome?.type === "conflicts" && job.outcome.release === release.name
@@ -195,9 +197,13 @@ function ObjectList({ objects, className }: { objects: Schemas.JobObject[]; clas
 function Conflicts({ conflicts }: { conflicts: Schemas.JobConflict[] }) {
   const t = useT()
   if (conflicts.length === 0) return null
-  const objects = new Map<string, { object: Schemas.JobObject; fields: Schemas.JobConflict[] }>()
+  // kubectl does not name the object of a conflict; Helm does.
+  const objects = new Map<
+    string,
+    { object: Schemas.JobObject | null | undefined; fields: Schemas.JobConflict[] }
+  >()
   for (const c of conflicts) {
-    const key = `${c.object.kind}/${c.object.namespace ?? ""}/${c.object.name}`
+    const key = c.object ? `${c.object.kind}/${c.object.namespace ?? ""}/${c.object.name}` : ""
     const fields = objects.get(key)?.fields ?? []
     objects.set(key, { object: c.object, fields: [...fields, c] })
   }
@@ -208,7 +214,7 @@ function Conflicts({ conflicts }: { conflicts: Schemas.JobConflict[] }) {
         {[...objects].map(([key, { object, fields }]) => {
           return (
             <li key={key} className="flex flex-col gap-1 text-sm">
-              <ObjectName object={object} />
+              {object ? <ObjectName object={object} /> : null}
               <ul className="flex flex-col gap-0.5">
                 {fields.map((c) => (
                   <li key={`${c.field}/${c.manager}`} className="type-meta">

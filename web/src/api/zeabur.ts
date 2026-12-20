@@ -5558,6 +5558,8 @@ export const JobStepName = {
   upgrade: "upgrade",
   apply: "apply",
   wait: "wait",
+  uninstall: "uninstall",
+  prune: "prune",
 } as const
 
 /**
@@ -5590,8 +5592,7 @@ export type JobConflict = {
   field: string
   /** The field manager that owns it. */
   manager: string
-  /** The object. */
-  object: JobObject
+  object?: JobObject | null
 }
 
 /**
@@ -5689,6 +5690,8 @@ export type JobRelease = {
   namespace: string
   /** The objects it writes, once its `template` step listed them. */
   objects: JobObject[]
+  /** The Job removes it. */
+  removes?: boolean
   /** Its steps, in order. */
   steps: JobStep[]
 }
@@ -5726,6 +5729,11 @@ export type ComponentJob = {
   pod?: string | null
   /** Its releases, in order. */
   releases: JobRelease[]
+  /**
+   * The Job removes the component: after upgrading the components it added to, it removes
+   * its releases.
+   */
+  removes?: boolean
   /** Where it is. */
   state: JobState
 }

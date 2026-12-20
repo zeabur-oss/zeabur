@@ -230,8 +230,13 @@ fn ended(id: &str, job: &ComponentJob) -> Result<(), String> {
             let fields: Vec<String> = conflicts
                 .iter()
                 .map(|c| {
-                    let o = &c.object;
-                    format!("{} {} {} (set by {})", o.kind, o.name, c.field, c.manager)
+                    let object = c.object.as_ref().map(|o| format!("{} {} ", o.kind, o.name));
+                    format!(
+                        "{}{} (set by {})",
+                        object.unwrap_or_default(),
+                        c.field,
+                        c.manager
+                    )
                 })
                 .collect();
             format!(

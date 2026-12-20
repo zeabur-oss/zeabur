@@ -10425,6 +10425,11 @@ components:
           items:
             $ref: "#/components/schemas/JobRelease"
           description: Its releases, in order.
+        removes:
+          type: boolean
+          description: |-
+            The Job removes the component: after upgrading the components it added to, it removes
+            its releases.
         state:
           $ref: "#/components/schemas/JobState"
           description: Where it is.
@@ -15255,7 +15260,6 @@ components:
         A field of an object that another field manager owns, so the Job did not change
         it.
       required:
-      - object
       - field
       - manager
       properties:
@@ -15266,8 +15270,10 @@ components:
           type: string
           description: The field manager that owns it.
         object:
-          $ref: "#/components/schemas/JobObject"
-          description: The object.
+          oneOf:
+          - $ref: "#/components/schemas/JobObject"
+            description: "The object, when the error names it: Helm does, `kubectl apply` does not."
+          - type: "null"
     JobObject:
       type: object
       description: An object a release writes.
@@ -15298,7 +15304,7 @@ components:
     JobOutcome:
       oneOf:
       - type: object
-        description: Every release is installed and Current.
+        description: Every release is installed and Current, or removed.
         required:
         - type
         properties:
@@ -15394,6 +15400,9 @@ components:
           items:
             $ref: "#/components/schemas/JobObject"
           description: The objects it writes, once its `template` step listed them.
+        removes:
+          type: boolean
+          description: The Job removes it.
         steps:
           type: array
           items:
@@ -15460,6 +15469,8 @@ components:
       - upgrade
       - apply
       - wait
+      - uninstall
+      - prune
     JobStepState:
       type: string
       description: Where a step of a release is.

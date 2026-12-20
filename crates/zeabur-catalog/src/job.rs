@@ -60,6 +60,10 @@ pub enum JobStepName {
     Apply,
     /// The wait until every object is Current.
     Wait,
+    /// `helm uninstall --wait`.
+    Uninstall,
+    /// The deletion of the objects a release wrote, except namespaces and CRDs.
+    Prune,
 }
 
 impl From<Step> for JobStepName {
@@ -72,6 +76,8 @@ impl From<Step> for JobStepName {
             Step::Upgrade => Self::Upgrade,
             Step::Apply => Self::Apply,
             Step::Wait => Self::Wait,
+            Step::Uninstall => Self::Uninstall,
+            Step::Prune => Self::Prune,
         }
     }
 }
@@ -137,6 +143,9 @@ pub struct JobRelease {
     pub kind: JobReleaseKind,
     /// Its namespace.
     pub namespace: String,
+    /// The Job removes it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub removes: bool,
     /// Its steps, in order.
     pub steps: Vec<JobStep>,
     /// The objects it writes, once its `template` step listed them.
@@ -147,8 +156,9 @@ pub struct JobRelease {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct JobConflict {
-    /// The object.
-    pub object: JobObject,
+    /// The object, when the error names it: Helm does, `kubectl apply` does not.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub object: Option<JobObject>,
     /// The field, as kube-apiserver names it (`.spec.replicas`).
     pub field: String,
     /// The field manager that owns it.
@@ -159,7 +169,7 @@ pub struct JobConflict {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum JobOutcome {
-    /// Every release is installed and Current.
+    /// Every release is installed and Current, or removed.
     Done,
     /// A step failed.
     Failed {
@@ -212,7 +222,7 @@ impl From<Outcome> for JobOutcome {
                 conflicts: conflicts
                     .into_iter()
                     .map(|c| JobConflict {
-                        object: object_of(c.object),
+                        object: c.object.map(object_of),
                         field: c.field,
                         manager: c.manager,
                     })
@@ -247,6 +257,10 @@ pub struct ComponentJob {
     /// The Job of an earlier component it waits for before its first release.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub blocked_by: Option<String>,
+    /// The Job removes the component: after upgrading the components it added to, it removes
+    /// its releases.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub removes: bool,
     /// Its releases, in order.
     pub releases: Vec<JobRelease>,
     /// How it ended, once its Pod wrote a termination message.
@@ -290,7 +304,10 @@ pub fn progress(job: &Job, pod: Option<&Pod>, log: Option<&str>) -> Result<Compo
         error,
     })?;
     let (state, finished_at) = state_of(job);
-    let mut releases: Vec<JobRelease> = spec.releases.iter().map(release_of).collect();
+    let removes_component = !spec.remove.is_empty();
+    let installs = spec.releases.iter().map(|r| release_of(r, false));
+    let removes = spec.remove.iter().map(|r| release_of(r, true));
+    let mut releases: Vec<JobRelease> = installs.chain(removes).collect();
     let mut blocked_by = None;
     for event in log
         .unwrap_or_default()
@@ -340,6 +357,7 @@ pub fn progress(job: &Job, pod: Option<&Pod>, log: Option<&str>) -> Result<Compo
         created_at: job.metadata.creation_timestamp.as_ref().map(|t| t.0),
         finished_at,
         blocked_by,
+        removes: removes_component,
         releases,
         outcome,
     })
@@ -388,7 +406,7 @@ pub fn state_of(job: &Job) -> (JobState, Option<Timestamp>) {
         .unwrap_or((JobState::Running, None))
 }
 
-fn release_of(spec: &ReleaseSpec) -> JobRelease {
+fn release_of(spec: &ReleaseSpec, removes: bool) -> JobRelease {
     let kind = match spec {
         ReleaseSpec::Helm(_) => JobReleaseKind::Helm,
         ReleaseSpec::Inline(_) => JobReleaseKind::Inline,
@@ -398,18 +416,22 @@ fn release_of(spec: &ReleaseSpec) -> JobRelease {
         name: spec.name().to_owned(),
         kind,
         namespace: spec.namespace().to_owned(),
-        steps: spec
-            .steps()
-            .iter()
-            .map(|&step| JobStep {
-                step: step.into(),
-                state: JobStepState::Pending,
-                started_at: None,
-                finished_at: None,
-                error: None,
-                output: Vec::new(),
-            })
-            .collect(),
+        removes,
+        steps: if removes {
+            spec.removal_steps()
+        } else {
+            spec.steps()
+        }
+        .iter()
+        .map(|&step| JobStep {
+            step: step.into(),
+            state: JobStepState::Pending,
+            started_at: None,
+            finished_at: None,
+            error: None,
+            output: Vec::new(),
+        })
+        .collect(),
         objects: Vec::new(),
     }
 }
@@ -541,18 +563,24 @@ mod tests {
     use super::*;
 
     fn job(conditions: &[(&str, &str)]) -> Job {
-        let spec = json!({
-            "component": "cert-manager",
-            "sourceDigest": "sha256:0",
-            "catalogVersion": "v0.8.0",
-            "releases": [
-                {"type": "helm", "name": "cert-manager", "releaseName": "cert-manager",
-                 "namespace": "cert-manager", "chart": "oci://quay.io/jetstack/charts/cert-manager",
-                 "version": "v1.19.1", "chartDigest": "sha256:1", "values": []},
-                {"type": "inline", "name": "issuers", "namespace": "cert-manager",
-                 "file": "/values/issuers/objects.yaml"},
-            ],
-        });
+        job_of(
+            &json!({
+                "component": "cert-manager",
+                "sourceDigest": "sha256:0",
+                "catalogVersion": "v0.8.0",
+                "releases": [
+                    {"type": "helm", "component": "cert-manager", "name": "cert-manager", "releaseName": "cert-manager",
+                     "namespace": "cert-manager", "chart": "oci://quay.io/jetstack/charts/cert-manager",
+                     "version": "v1.19.1", "chartDigest": "sha256:1", "values": []},
+                    {"type": "inline", "name": "issuers", "namespace": "cert-manager",
+                     "file": "/values/issuers/objects.yaml"},
+                ],
+            }),
+            conditions,
+        )
+    }
+
+    fn job_of(spec: &serde_json::Value, conditions: &[(&str, &str)]) -> Job {
         serde_json::from_value(json!({
             "metadata": {"name": "component-cert-manager", "namespace": "zeabur-components",
                          "creationTimestamp": "2026-12-21T01:00:00Z"},
@@ -720,6 +748,42 @@ mod tests {
     }
 
     #[test]
+    fn a_removal_lists_the_releases_it_removes_after_those_it_upgrades() {
+        let spec = json!({
+            "component": "crowdsec", "sourceDigest": "sha256:0", "catalogVersion": "v0.8.0",
+            "releases": [{"type": "helm", "component": "traefik", "name": "traefik",
+                "releaseName": "traefik", "namespace": "traefik", "chart": "oci://example.test/traefik",
+                "version": "1.0.0", "chartDigest": "sha256:1", "values": []}],
+            "remove": [
+                {"type": "inline", "name": "bouncer", "namespace": "crowdsec",
+                 "file": "/values/bouncer/objects.yaml"},
+                {"type": "helm", "component": "crowdsec", "name": "crowdsec",
+                 "releaseName": "crowdsec", "namespace": "crowdsec", "chart": "oci://example.test/crowdsec",
+                 "version": "1.0.0", "chartDigest": "sha256:2", "values": []},
+            ],
+        });
+        let log = json!({"event": "started", "release": "crowdsec", "step": "uninstall",
+            "time": "2026-12-21T01:02:00Z"});
+        let progress = progress(&job_of(&spec, &[]), None, Some(&log.to_string())).unwrap();
+        let removed: Vec<bool> = progress.releases.iter().map(|r| r.removes).collect();
+        assert_eq!(removed, [false, true, true]);
+        assert!(progress.removes);
+        let states = states(&progress);
+        assert!(
+            states.contains(&"traefik/Wait=Done".to_owned()),
+            "{states:?}"
+        );
+        assert!(
+            states.contains(&"bouncer/Prune=Done".to_owned()),
+            "{states:?}"
+        );
+        assert!(
+            states.contains(&"crowdsec/Uninstall=Running".to_owned()),
+            "{states:?}"
+        );
+    }
+
+    #[test]
     fn conflicts_name_each_field_and_its_manager() {
         let pod = ended(
             &json!({"result": "conflicts", "release": "cert-manager", "step": "upgrade",
@@ -733,11 +797,11 @@ mod tests {
         };
         assert_eq!(
             (
-                conflicts[0].object.name.as_str(),
+                conflicts[0].object.as_ref().map(|o| o.name.as_str()),
                 conflicts[0].field.as_str(),
                 conflicts[0].manager.as_str()
             ),
-            ("cert-manager", ".spec.replicas", "kubectl-edit")
+            (Some("cert-manager"), ".spec.replicas", "kubectl-edit")
         );
         assert!(states(&progress).contains(&"cert-manager/Upgrade=Failed".to_owned()));
     }
