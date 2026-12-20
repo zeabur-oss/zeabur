@@ -12,7 +12,7 @@ use k8s_openapi::api::apps::v1::{
 };
 use k8s_openapi::api::batch::v1::{CronJob, Job};
 use k8s_openapi::api::core::v1::{
-    ConfigMap, Namespace, Node, PersistentVolumeClaim, ResourceQuota, Secret, Service,
+    ConfigMap, Namespace, Node, PersistentVolumeClaim, Pod, ResourceQuota, Secret, Service,
 };
 use k8s_openapi::api::events::v1::Event;
 use k8s_openapi::api::networking::v1::Ingress;
@@ -1369,6 +1369,23 @@ impl Cluster for MemoryCluster {
             let truncated = pods.len() > limit;
             pods.truncate(limit);
             Ok(ClusterPods { pods, truncated })
+        })
+    }
+
+    fn node_pods<'a>(&'a self, node: &'a str) -> Answer<'a, Vec<Pod>> {
+        Box::pin(async move {
+            Ok(self
+                .wide("pods")?
+                .objects
+                .values()
+                .flat_map(|o| o.pods.iter())
+                .filter(|pod| {
+                    let spec_node = pod.spec.as_ref().and_then(|s| s.node_name.as_deref());
+                    let phase = pod.status.as_ref().and_then(|s| s.phase.as_deref());
+                    spec_node == Some(node) && !matches!(phase, Some("Succeeded" | "Failed"))
+                })
+                .cloned()
+                .collect())
         })
     }
 

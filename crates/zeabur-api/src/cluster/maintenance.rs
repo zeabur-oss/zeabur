@@ -29,6 +29,8 @@ use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Person};
 use crate::writes::{self, ClusterWrite, WriteTarget};
 
+pub mod drain;
+
 const HOSTNAME: &str = "kubernetes.io/hostname";
 
 /// What a plan changes on a node.

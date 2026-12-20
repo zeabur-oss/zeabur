@@ -764,6 +764,27 @@ impl Cluster for UserClient {
         Box::pin(async move { wide::cluster_pods(self.kube(), limit, self.deadline).await })
     }
 
+    fn node_pods<'a>(&'a self, node: &'a str) -> Answer<'a, Vec<Pod>> {
+        Box::pin(async move {
+            if !zeabur_model::kernel::dns::is_dns_subdomain(node) {
+                return Err(ClusterError::InvalidName(format!(
+                    "{node:?} is not a node name"
+                )));
+            }
+            let fields =
+                format!("spec.nodeName={node},status.phase!=Succeeded,status.phase!=Failed");
+            let (pods, _) = wide::paged::<Pod>(
+                self.kube(),
+                "/api/v1/pods",
+                Some(&fields),
+                usize::MAX,
+                self.deadline,
+            )
+            .await?;
+            Ok(pods)
+        })
+    }
+
     fn cluster_events(&self, limit: usize) -> Answer<'_, ClusterEvents> {
         Box::pin(async move { wide::cluster_events(self.kube(), limit, self.deadline).await })
     }

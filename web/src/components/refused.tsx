@@ -130,6 +130,8 @@ const resourceNames: Record<string, string> = {
   "jobs.batch": "Jobs",
   "cronjobs.batch": "CronJobs",
   pods: "Pods",
+  "poddisruptionbudgets.policy": "PodDisruptionBudgets",
+  persistentvolumes: "PersistentVolumes",
   "events.events.k8s.io": "Events",
 }
 

@@ -212,6 +212,7 @@ macro_rules! handlers {
             cluster::admin_asks::terminal_access,
             cluster::maintenance::plan,
             cluster::maintenance::apply,
+            cluster::maintenance::drain::preview,
             cluster::store_fences::plan,
             cluster::store_fences::apply,
             cluster::nodes,

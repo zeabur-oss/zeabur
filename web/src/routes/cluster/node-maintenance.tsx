@@ -12,6 +12,7 @@ import type { Schemas } from "@/api/client"
 import { clusterToolsQuery } from "@/api/cluster-tools"
 import {
   applyNodeMaintenance,
+  nodeDrainPreviewQuery,
   nodeMaintenancePlanQuery,
   nodesQuery,
   refresh as refreshQuery,
@@ -21,6 +22,7 @@ import { Consequence, Frame } from "@/components/members/frame"
 import { LoadingRows } from "@/components/page"
 import { SealedFooter } from "@/components/plan/sealed-footer"
 import { Problem } from "@/components/problem"
+import { RefusedKinds } from "@/components/refused"
 import { useT } from "@/i18n"
 import { openClusterKubectl } from "@/lib/dock"
 import { defaultDrain, drainCommand, validTimeout, type DrainOptions } from "@/model/drain"
@@ -171,6 +173,7 @@ function DrainDialog({ node, onClose }: { node: string; onClose: () => void }) {
       }
     >
       <p>{t("maint.lead.drain", node)}</p>
+      <DrainBlockers node={node} />
       {flag("ignoreDaemonsets", "--ignore-daemonsets")}
       {flag("deleteEmptydirData", "--delete-emptydir-data")}
       {flag("force", "--force")}
@@ -192,6 +195,55 @@ function DrainDialog({ node, onClose }: { node: string; onClose: () => void }) {
         {drainCommand(node, options)}
       </pre>
     </Frame>
+  )
+}
+
+/** The replicas a drain of `node` would wait on, read before the command runs. */
+function DrainBlockers({ node }: { node: string }) {
+  const t = useT()
+  const preview = useQuery(nodeDrainPreviewQuery(node))
+  if (preview.isPending) return <LoadingRows label={t("maint.drain.checking")} rows={2} />
+  if (preview.isError) return <Problem error={preview.error} />
+  const { refused, stuck, errors } = preview.data
+  const pod = (p: { namespace: string; name: string }) => (
+    <code className="type-mono" translate="no">
+      {p.namespace}/{p.name}
+    </code>
+  )
+  return (
+    <>
+      {refused.length > 0 ? (
+        <Consequence>
+          <p>{t("maint.drain.refused")}</p>
+          <ul className="flex list-disc flex-col gap-1 pl-4">
+            {refused.map((p) => (
+              <li key={`${p.namespace}/${p.name}`}>
+                {pod(p)} {t("maint.drain.refusedBy", p.budget, p.disruptionsAllowed)}
+              </li>
+            ))}
+          </ul>
+        </Consequence>
+      ) : null}
+      {stuck.length > 0 ? (
+        <Consequence>
+          <p>{t("maint.drain.stuck")}</p>
+          <ul className="flex list-disc flex-col gap-1 pl-4">
+            {stuck.map((p) => (
+              <li key={`${p.namespace}/${p.name}`}>
+                {pod(p)}{" "}
+                {p.reason.type === "localVolume"
+                  ? t("maint.drain.stuck.localVolume", p.reason.claim, p.reason.volume)
+                  : t("maint.drain.stuck.nodeSelector")}
+              </li>
+            ))}
+          </ul>
+        </Consequence>
+      ) : null}
+      {refused.length === 0 && stuck.length === 0 && errors.length === 0 ? (
+        <p className="text-muted-foreground">{t("maint.drain.clear")}</p>
+      ) : null}
+      <RefusedKinds errors={errors} line />
+    </>
   )
 }
 

@@ -262,6 +262,54 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_drain_preview_names_the_budget_that_refuses_and_says_what_it_could_not_read() {
+        let cluster = cluster();
+        cluster.update(|s| {
+            s.served.push(ServedResource::readable(
+                "policy",
+                "v1",
+                "poddisruptionbudgets",
+                "PodDisruptionBudget",
+                true,
+            ));
+            s.dynamic.push(
+                serde_json::from_value::<DynamicObject>(json!({
+                    "apiVersion": "policy/v1", "kind": "PodDisruptionBudget",
+                    "metadata": {"name": "web-budget", "namespace": "shop"},
+                    "spec": {"minAvailable": 1, "selector": {"matchLabels": {"app": "web"}}},
+                    "status": {"disruptionsAllowed": 0, "currentHealthy": 1,
+                               "desiredHealthy": 1, "expectedPods": 1}
+                }))
+                .unwrap(),
+            );
+        });
+        let app = app(&cluster);
+        let (status, body) = send(&app, "GET", "/api/v1/cluster/nodes/vps-3/drain", None).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(
+            body["refused"],
+            json!([{"namespace": "shop", "name": "web", "budget": "web-budget",
+                    "disruptionsAllowed": 0}])
+        );
+        assert_eq!(body["errors"], json!([]));
+
+        cluster.update(|s| {
+            s.forbidden_resources
+                .insert("poddisruptionbudgets.policy".to_owned());
+        });
+        let (status, body) = send(&app, "GET", "/api/v1/cluster/nodes/vps-3/drain", None).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["refused"], json!([]));
+        let errors = body["errors"].as_array().unwrap();
+        assert!(
+            errors.iter().any(|e| e["code"] == 403
+                && e["details"]["kind"] == "poddisruptionbudgets"
+                && e["details"]["group"] == "policy"),
+            "{body}"
+        );
+    }
+
+    #[tokio::test]
     async fn a_person_who_may_not_patch_nodes_is_refused() {
         let cluster = cluster();
         cluster.update(|s| {
