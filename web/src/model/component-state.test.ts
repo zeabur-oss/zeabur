@@ -23,9 +23,10 @@ describe("needOf", () => {
     expect(needOf(installed({ outdated: true, upgrade: "behind-minor" }), true)).toBe("down")
   })
 
-  test("steps not started or objects out of date are changes to apply", () => {
+  test("steps not started, objects out of date or a HelmChart to move are changes to apply", () => {
     expect(needOf(installed({ unstarted: ["cnpg"] }), false)).toBe("apply")
     expect(needOf(installed({ outdated: true }), false)).toBe("apply")
+    expect(needOf(installed({ helmCharts: ["cloudnative-pg"] }), false)).toBe("apply")
   })
 
   test("a component Zeabur installed behind the tested version needs an update", () => {

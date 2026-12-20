@@ -82,10 +82,11 @@ use zeabur_catalog::{InstallSource, Installation, migrate, zeabur};
 use zeabur_catalog_engine as engine;
 use zeabur_catalog_engine::apply::{ApplyError, apply_next};
 use zeabur_catalog_engine::cluster::ClusterError as EngineClusterError;
-use zeabur_catalog_engine::facts::Facts;
+use zeabur_catalog_engine::facts::{ClusterFacts, Facts};
 use zeabur_catalog_engine::inputs::{InputState, ReleaseSettings, SecretValue, Values, secret_key};
 use zeabur_catalog_engine::install::{Refusal, Warning};
 use zeabur_catalog_engine::job::{ComponentJob, JobTarget, Started};
+use zeabur_catalog_engine::objects::{COMPONENT, MANAGED_BY, MANAGED_BY_ZEABUR, RELEASE};
 use zeabur_catalog_engine::plan::{
     Action, Check, Op, Place, Plan, PlanError, Request, StepPlan, Write, holds,
 };
@@ -798,6 +799,20 @@ async fn ended_job(cluster: &dyn Cluster, id: &str) -> Result<Option<JobState>, 
     Ok(state)
 }
 
+/// The `HelmChart`s the engine wrote for component `id`, by release name. The component's Job
+/// adopts their releases and deletes them.
+pub(crate) fn helm_charts(facts: &ClusterFacts, id: &str) -> Vec<String> {
+    facts
+        .k3s_helm_chart_labels
+        .values()
+        .filter(|labels| {
+            labels.get(MANAGED_BY).map(String::as_str) == Some(MANAGED_BY_ZEABUR)
+                && labels.get(COMPONENT).map(String::as_str) == Some(id)
+        })
+        .filter_map(|labels| labels.get(RELEASE).cloned())
+        .collect()
+}
+
 /// Whether Zeabur plans a component installed as `source`: one it installed, or one that no tool
 /// it knows manages. It refuses the others.
 pub(crate) const fn plans(source: InstallSource) -> bool {
@@ -1132,7 +1147,14 @@ impl World {
             releases: plan.settings.iter().map(release_view).collect(),
             secrets: plan.secrets.iter().map(secret_view).collect(),
             leftovers: plan.leftovers.clone(),
-            done: plan.done,
+            // An install through the Job is done once no component of it runs on a HelmChart.
+            done: plan.done
+                && (action == Action::Remove
+                    || self.snapshot.index.catalog.job_image.is_none()
+                    || plan
+                        .components
+                        .iter()
+                        .all(|c| helm_charts(&self.facts.cluster, c).is_empty())),
             job: None,
         };
         for (step, shown) in plan.steps.iter().zip(&mut view.steps) {

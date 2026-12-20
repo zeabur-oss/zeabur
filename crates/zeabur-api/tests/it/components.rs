@@ -905,8 +905,8 @@ mod tests {
                 .is_none()
         );
 
-        // Someone sets another value with kubectl. A plan that gives no layer keeps it and
-        // does not write the layer.
+        // Someone sets another value with kubectl. It is not the person's layer, so a plan that
+        // gives no layer leaves it out and does not write the layer, which keeps it.
         let mut config = config;
         config["spec"]["values"]["podLabels"] = json!({"team": "ops"});
         put(&cluster, config);
@@ -914,7 +914,7 @@ mod tests {
         let (status, plan) = velero(&app, "plan", &kept).await;
         assert_eq!(status, StatusCode::OK, "{plan}");
         let release = release_of(&plan, "velero");
-        assert_eq!(release["layer"]["podLabels"]["team"], "ops", "{release}");
+        assert!(release["layer"].get("podLabels").is_none(), "{release}");
         assert_eq!(release["write"], false);
         let before = cluster.inspect(|s| s.writes.len()).unwrap();
         velero(&app, "apply", &kept).await;
@@ -2546,6 +2546,19 @@ mod tests {
         );
         let installation = cnpg_installation(&app).await;
         assert_eq!(installation.get("unstarted"), None, "{installation}");
+    }
+
+    #[tokio::test]
+    async fn a_component_on_a_helm_chart_is_offered_the_move_to_its_job() {
+        let cluster = cluster();
+        has_crd(&cluster, "clusters.postgresql.cnpg.io");
+        cnpg_chart(&cluster, "cnpg", "cloudnative-pg");
+        let installation = cnpg_installation(&job_app(&cluster)).await;
+        assert_eq!(installation["helmCharts"], json!(["cloudnative-pg"]));
+
+        let without_job = app(&cluster, false);
+        let installation = cnpg_installation(&without_job).await;
+        assert_eq!(installation.get("helmCharts"), None, "{installation}");
     }
 
     /// Zeabur's alert rules for VictoriaMetrics as this Zeabur writes them, or with another digest.

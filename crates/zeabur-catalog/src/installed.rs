@@ -81,6 +81,10 @@ pub struct Installation {
     /// version: its plan writes them again.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub outdated: bool,
+    /// The `HelmChart`s Zeabur wrote for it that the k3s Helm controller still runs, by release
+    /// name. Installing it again moves each release to the component's Job.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub helm_charts: Vec<String>,
 }
 
 impl From<engine::InstallSource> for InstallSource {
@@ -123,6 +127,7 @@ impl From<engine::Installation> for Installation {
             upgrade: i.upgrade.map(Into::into),
             unstarted: i.unstarted,
             outdated: false,
+            helm_charts: Vec::new(),
         }
     }
 }

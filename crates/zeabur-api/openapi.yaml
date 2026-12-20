@@ -15065,6 +15065,13 @@ components:
         displayName:
           type: string
           description: Its name for people (`Traefik Proxy`).
+        helmCharts:
+          type: array
+          items:
+            type: string
+          description: |-
+            The `HelmChart`s Zeabur wrote for it that the k3s Helm controller still runs, by release
+            name. Installing it again moves each release to the component's Job.
         managedBy:
           type:
           - string
@@ -15462,6 +15469,7 @@ components:
       type: string
       description: A step the Job runs for a release.
       enum:
+      - adopt
       - pull
       - fetch
       - template
@@ -15471,6 +15479,7 @@ components:
       - wait
       - uninstall
       - prune
+      - retire
     JobStepState:
       type: string
       description: Where a step of a release is.

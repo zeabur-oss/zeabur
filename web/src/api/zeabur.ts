@@ -3502,6 +3502,11 @@ export type Installation = {
   /** Its name for people (`Traefik Proxy`). */
   displayName: string
   /**
+   * The `HelmChart`s Zeabur wrote for it that the k3s Helm controller still runs, by release
+   * name. Installing it again moves each release to the component's Job.
+   */
+  helmCharts?: string[]
+  /**
    * The tool that manages it and upgrades it (`k3s`, `RKE2`): never flagged for an upgrade.
    * @nullable
    */
@@ -5551,6 +5556,7 @@ export type ComponentApplied = {
 export type JobStepName = (typeof JobStepName)[keyof typeof JobStepName]
 
 export const JobStepName = {
+  adopt: "adopt",
   pull: "pull",
   fetch: "fetch",
   template: "template",
@@ -5560,6 +5566,7 @@ export const JobStepName = {
   wait: "wait",
   uninstall: "uninstall",
   prune: "prune",
+  retire: "retire",
 } as const
 
 /**

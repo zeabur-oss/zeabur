@@ -293,6 +293,9 @@ pub(crate) async fn capabilities(
             }
             installation.outdated =
                 components::zeaburs_outdated(cluster.as_ref(), installation).await?;
+            if snapshot.index.catalog.job_image.is_some() {
+                installation.helm_charts = components::helm_charts(facts, &installation.component);
+            }
         }
     }
     let installed = capabilities.iter().filter(|c| c.existing).count();

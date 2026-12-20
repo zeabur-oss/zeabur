@@ -46,6 +46,9 @@ pub enum JobStepState {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub enum JobStepName {
+    /// The `helmcharts.helm.cattle.io/unmanaged` annotation on the release's `HelmChart`, so the
+    /// k3s Helm controller leaves the release alone.
+    Adopt,
     /// `helm pull` and the digest check.
     Pull,
     /// The download of a manifest release's files and their SHA-256 check.
@@ -64,6 +67,9 @@ pub enum JobStepName {
     Uninstall,
     /// The deletion of the objects a release wrote, except namespaces and CRDs.
     Prune,
+    /// The deletion of the release's `HelmChart`, its `HelmChartConfig` and the
+    /// `ClusterRoleBinding` the k3s Helm controller made for it.
+    Retire,
 }
 
 impl From<Step> for JobStepName {
@@ -78,6 +84,8 @@ impl From<Step> for JobStepName {
             Step::Wait => Self::Wait,
             Step::Uninstall => Self::Uninstall,
             Step::Prune => Self::Prune,
+            Step::Adopt => Self::Adopt,
+            Step::Retire => Self::Retire,
         }
     }
 }
