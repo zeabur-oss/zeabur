@@ -268,6 +268,10 @@ pub struct ScheduleView {
     /// or a location does not match its definition, so it may be that one.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub location_errors: Vec<Status>,
+    /// Why `last_success` is not known: there is none among the backups read, and the list was
+    /// refused or a backup does not match its definition, so it may be that one.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub history_errors: Vec<Status>,
     /// Why Velero refused it (`status.validationErrors`).
     pub validation_errors: Vec<String>,
     /// It is the schedule Zeabur sets up ([`SCHEDULE`]).
@@ -475,6 +479,7 @@ impl ScheduleView {
             last_success: None,
             location: None,
             location_errors: Vec::new(),
+            history_errors: Vec::new(),
             validation_errors: Vec::new(),
             zeabur: name == SCHEDULE,
             error: Some(error),
@@ -655,6 +660,7 @@ pub fn schedule(object: &Schedule, locations: &[Location], backups: &[BackupView
         last_success,
         location: destination(template.storage_location.as_ref(), locations).0,
         location_errors: Vec::new(),
+        history_errors: Vec::new(),
         name: name(&object.metadata),
         namespace: namespace(&object.metadata),
         cron: read.spec.schedule,

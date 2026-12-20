@@ -4139,6 +4139,11 @@ export type VeleroSchedule = {
   /** It copies the files on every volume (file-system backup). */
   fsBackup: boolean
   /**
+   * Why `last_success` is not known: there is none among the backups read, and the list was
+   * refused or a backup does not match its definition, so it may be that one.
+   */
+  historyErrors?: Status[]
+  /**
    * The same in whole days, when it is.
    * @minimum 0
    * @nullable

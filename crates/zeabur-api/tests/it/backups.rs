@@ -1565,6 +1565,9 @@ mod tests {
         assert_eq!(status, StatusCode::OK, "{found}");
         assert_eq!(found["locations"][0]["state"], "unknown", "{found}");
         assert_eq!(found["verdict"]["state"], "unknown", "{found}");
+        let row = &found["schedules"][0];
+        assert!(row.get("lastSuccess").is_none(), "{row}");
+        assert_eq!(row["historyErrors"][0]["reason"], "Forbidden", "{row}");
         assert_eq!(found["verdict"]["error"]["reason"], "Forbidden", "{found}");
     }
 

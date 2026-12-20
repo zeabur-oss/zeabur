@@ -25154,6 +25154,13 @@ components:
         fsBackup:
           type: boolean
           description: It copies the files on every volume (file-system backup).
+        historyErrors:
+          type: array
+          items:
+            $ref: "#/components/schemas/Status"
+          description: |-
+            Why `last_success` is not known: there is none among the backups read, and the list was
+            refused or a backup does not match its definition, so it may be that one.
         keepDays:
           type:
           - integer

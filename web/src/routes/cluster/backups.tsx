@@ -637,6 +637,13 @@ function ScheduleActions({
   )
 }
 
+function LastSuccess({ schedule }: { schedule: Schemas.VeleroSchedule }) {
+  const t = useT()
+  if (schedule.lastSuccess) return <Ago iso={schedule.lastSuccess} />
+  if (schedule.historyErrors?.length) return t("clusterBackups.historyUnread")
+  return t("clusterBackups.noneYet")
+}
+
 /** The schedule Zeabur set up, row by row. */
 function ScheduleRows({ data, schedule }: { data: Data; schedule: Schemas.VeleroSchedule }) {
   const t = useT()
@@ -663,7 +670,7 @@ function ScheduleRows({ data, schedule }: { data: Data; schedule: Schemas.Velero
         {schedule.lastBackup ? <Ago iso={schedule.lastBackup} /> : t("clusterBackups.noneYet")}
       </Row>
       <Row label={t("clusterBackups.lastGood")}>
-        {schedule.lastSuccess ? <Ago iso={schedule.lastSuccess} /> : t("clusterBackups.noneYet")}
+        <LastSuccess schedule={schedule} />
       </Row>
       <Row label={t("clusterBackups.keeps")}>
         {schedule.keepDays ? t("clusterBackups.keepDays", schedule.keepDays) : "—"}

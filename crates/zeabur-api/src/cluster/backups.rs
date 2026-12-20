@@ -862,6 +862,9 @@ async fn read_velero(
             if !found {
                 view.location_errors.extend(locations.error().cloned());
             }
+            if view.last_success.is_none() {
+                view.history_errors.extend(backups.error().cloned());
+            }
             view
         })
         .collect();
