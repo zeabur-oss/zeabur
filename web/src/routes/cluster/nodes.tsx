@@ -440,7 +440,7 @@ function MemoryNotes({ node }: { node: NodeView }) {
   const reserved = memoryReserved(node)
   const pressure = memoryPressure(node)
   return (
-    <ul className="mt-1.5 flex flex-col gap-0.5 border-t border-rule pt-1.5 text-muted-foreground">
+    <ul className="mt-1.5 flex max-w-72 flex-col gap-0.5 border-t border-rule pt-1.5 text-muted-foreground">
       <li>{t("node.memory.freeNote")}</li>
       {reserved ? (
         <li className={cn(reserved.headroom < 0 && "text-warn-strong")}>
