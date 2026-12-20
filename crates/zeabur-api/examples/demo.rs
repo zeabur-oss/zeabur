@@ -3059,13 +3059,24 @@ fn maintenance(s: &mut State) {
             web.spec.get_or_insert_with(Default::default).node_name = Some("vps-3".to_owned());
         }
     }
-    s.served.extend([ServedResource::readable(
-        "",
-        "v1",
-        "persistentvolumes",
-        "PersistentVolume",
-        false,
-    )]);
+    s.served.extend([
+        ServedResource::readable("", "v1", "persistentvolumes", "PersistentVolume", false),
+        ServedResource::readable(
+            "policy",
+            "v1",
+            "poddisruptionbudgets",
+            "PodDisruptionBudget",
+            true,
+        ),
+    ]);
+    // Keeps both of shop's web replicas running, so moving replicas off vps-3 waits.
+    s.dynamic.push(from(json!({
+        "apiVersion": "policy/v1", "kind": "PodDisruptionBudget",
+        "metadata": {"name": "web", "namespace": "shop"},
+        "spec": {"minAvailable": 2, "selector": {"matchLabels": {"app": "web"}}},
+        "status": {"disruptionsAllowed": 0, "currentHealthy": 2, "desiredHealthy": 2,
+            "expectedPods": 2, "observedGeneration": 1}
+    })));
     s.dynamic.push(from(json!({
         "apiVersion": "v1", "kind": "PersistentVolume",
         "metadata": {"name": "pvc-8e2d41c7-5b0a-4f3e-9c61-2a7d0e9b4f18"},

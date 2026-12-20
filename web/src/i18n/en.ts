@@ -541,7 +541,7 @@ export const en = {
   "maint.drain.run": "Run in kubectl terminal",
   "maint.drain.checking": "Checking what could hold replicas here",
   "maint.drain.refused":
-    "kubectl waits on these replicas: a PodDisruptionBudget does not let them be moved now.",
+    "A PodDisruptionBudget does not let these replicas move now, so kubectl waits on them.",
   "maint.drain.refusedBy": (budget: string, n: number) =>
     `held by ${budget}, which allows ${n} disruptions now`,
   "maint.drain.stuck":
