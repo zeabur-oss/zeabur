@@ -20,6 +20,8 @@
 //! [kubectl-cp]: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_cp/
 //! [k8s-exec]: https://kubernetes.io/docs/reference/kubernetes-api/workload-resources/pod-v1/#connect-get-exec-pod-v1-core
 
+pub mod browse;
+
 use std::pin::Pin;
 
 use futures_util::{Stream, StreamExt as _};
