@@ -2,6 +2,103 @@
 
 All notable changes to Zeabur. Versions follow [Semantic Versioning](https://semver.org/); before 1.0.0, a minor or patch release may break the API. Each section comes from the change files in `.changeset/` (CONTRIBUTING.md, "Releases").
 
+## 0.3.14 (2026-12-21)
+
+### Features
+
+#### See what would hold replicas back before you move them off a node
+
+The **Move replicas off** dialog now lists the replicas that a PodDisruptionBudget does not let go right now, and the replicas that can be moved but that no other node can run, because their volume is only on this node or no other node has the labels they require. When you cannot read some of this, the dialog says what is missing.
+
+#### Services use the workload's `app.kubernetes.io/name` label as their default display name
+
+Set a different name in the service's Settings, or clear it to use the label again. Without either, Zeabur shows the workload name. Changing the display name keeps the workload, its pods and its addresses in place.
+
+### Fixes
+
+#### An agent signs in as you with a device code and checks its rights first
+
+The chart's `kubectl` client now also accepts the device code grant, so a coding agent can sign in to the cluster with your own account: kubelogin prints an address, you open it and approve, and you never give the agent your passkey or a token. "Let an agent sign in as you" in "Connect from your computer or CI" shows the kubeconfig and a prompt.
+
+The `zeabur-oss` skill now tells the agent to run `kubectl auth whoami` and `kubectl auth can-i --list` before the first change and report who it is, the cluster, the project and its rights. It stops when you named no context and the kubeconfig has more than one, and when its rights do not cover the task.
+
+#### A StatefulSet owns the claims of its templates only when they carry its owner reference
+
+Kubernetes keeps the PersistentVolumeClaims a StatefulSet's claim template made when the StatefulSet is deleted, unless its retention policy is `Delete` and the claims carry its owner reference. The graph now shows such a claim as made from the claim template, and as owned by the StatefulSet only when the owner reference is there.
+
+#### A component step whose Helm install failed shows the release and its workloads apart
+
+When helm-controller's install job for a component fails, the step stays failed and now also shows when the job failed, the latest Helm release revision with its status and time, and how many of the release's workloads are ready. When the release was deployed again outside Zeabur after the job failed, the step says so and notes that helm-controller's next install job may change it.
+
+#### A docs page for working in Zeabur OSS with kubectl
+
+"Use Zeabur OSS with kubectl" lists the Kubernetes objects behind projects, services, domains and builds, and shows how to check who you are and what you may do, wait for a deploy from Git, read why a build failed, and read events and logs. "Let an agent install for you" adds a prompt that hands an installed Zeabur OSS to a coding agent, which signs in as you with a device code.
+
+With `--output json`, a zeaburctl error now names in `next` the docs page to read, such as `https://oss.zeabur.com/docs/zeabur/deploy/upload.md`. `zeaburctl --help` points to `https://oss.zeabur.com/llms.txt`.
+
+#### Node memory use is measured against the whole machine
+
+The Nodes page measured a node's memory use against what is allocatable to replicas, but the figure counts the system's processes too. On a server with a large system reserve, a healthy node could show more than 100% used and 0 free. Memory use, its parts and the cluster total are now measured against the machine's memory, as the node's health already was. The hatched start of the bar is the system reserve, with the system's own use drawn inside it, so the bar shows when the system uses more than its reserve. The mark for what replicas reserve starts after the hatch. Hover the bar to see how much is left to reserve. **Free** is now **Not in use**.
+
+#### Spot deployment, routing and storage problems before they cause downtime
+
+Project checks now flag autoscaling and eviction conflicts, broken Service and Ingress references, stale ConfigMap risks, scheduling and rollout problems, probe port mistakes, and policies that block the standard DNS path. Volume attachment errors also point you to the pod and node still using the disk.
+
+#### A packaged Traefik or KEDA of an older chart major takes Zeabur's settings
+
+Zeabur no longer refuses to install a component when RKE2 or k3s ships Traefik or KEDA with a chart major other than the catalog's. Zeabur Catalog v0.7.18 writes only its own settings to the packaged chart's HelmChartConfig, so they apply to the version the cluster runs.
+
+#### A service shows only the pods its controller made
+
+Health, rollout, restart and timeline views tie a pod to a workload by its controller's uid, as deletion already did. A pod of another Deployment that matches the same labels, a pod left by an older workload of the same name, and a pod made on its own no longer count toward a service. When the ReplicaSets cannot be read, a Deployment's pods are not shown rather than guessed from labels.
+
+#### A plan names workloads that read a ConfigMap or Secret through a projected volume
+
+A plan that changes a ConfigMap or Secret now lists a workload that mounts it only as a source of a
+projected volume. Deleting the object, rolling back a workload and the connections between services
+count these readers too.
+
+#### A service deletion stops when what it takes is now used elsewhere
+
+Before it deletes anything, an apply that deletes a service with what only it uses makes the plan again. If another service started to use one of those objects after the review, or the lists that show who uses them can no longer be read, the apply is refused and asks for a new review.
+
+#### Plans read workload references from the same evidence as the graph
+
+A plan that changes a ConfigMap or Secret now also names a workload that lists it in a pod volume
+no container mounts: kubelet still needs the object to start the pod. Deleting a claim that a
+StatefulSet's claim template made warns that the StatefulSet still uses it for every ordinal, not
+only the first.
+
+#### Backups show where each Velero schedule writes and whether Velero is running
+
+Each schedule on the Backups page names the location its backups go to (the one it names, else the default one), with that location's status, its last run and its last complete backup, next to when it runs. A failed check of a location shows only its kind (keys refused, bucket missing, storage unreachable), never Velero's raw message with the endpoint or bucket. When Velero's server isn't available, the page says that no schedule will run.
+
+#### Deleting a service selects only the objects labelled `zeabur.com/service`
+
+Zeabur now writes the label `zeabur.com/service: <service>` on what it creates for a service, beside `app.kubernetes.io/name`: the Deployment, its Kubernetes Service, Secrets, volumes, routes from "Add domain", public and private ports, build variables and autoscaler. Deleting a service selects an object by default only when it has this label or a template's label. Other tools and hand-written YAML also write `app.kubernetes.io/name`, so an object with only that label is still listed but not selected.
+
+Objects made by an earlier version have no `zeabur.com/service` label and are listed unselected. Select them in the list to delete them with the service.
+
+#### One short zeabur-oss skill replaces the zeabur and zeabur-install skills
+
+`npx skills add zeabur-oss/zeabur` now adds one skill, `zeabur-oss`. It tells a coding agent that Zeabur OSS is Kubernetes, how to sign in as you and check its rights, and the rules it follows, and links to the Markdown pages of the Zeabur OSS, Zeatend and Zeabur Identity docs for each task. The prompt in "Let an agent install for you" now installs the skill first.
+
+If you added the old skills, remove them with `npx skills remove zeabur zeabur-install`.
+
+#### zeaburctl errors are JSON for agents, with one table of exit codes
+
+Every zeaburctl command now takes `--output json`. With it, an error is one JSON object on stderr with `kind`, `detail` and `next`, the commands to run next. A failed command exits with `2`, and `3` when zeaburctl cannot reach the cluster or Zeabur Catalog. `doctor` keeps its own exit codes.
+
+Without a terminal, zeaburctl never asks. A missing value exits with `4` and names the option. In a script, `zeaburctl up` now makes a missing service only with `--yes`. An error without `--output json` starts with `error:` instead of `zeaburctl:`.
+
+#### `zeaburctl up --output json` names the build it started
+
+After the upload, `zeaburctl up` waits up to 60 seconds for Zeabur Builder to start the BuildRun of the uploaded folder, and names it. With `--output json` it prints one JSON object on stdout: the project, the service, the folder's digest and the BuildRun, so the next command can follow the build without reading the progress text.
+
+#### The GitHub Actions example for `zeaburctl up` makes the service on its first run
+
+The workflow in "Deploy from outside the cluster" now passes `--yes`, so its first run makes the service instead of stopping with exit code `4`. The page says what `--yes` does in CI.
+
 ## 0.3.13 (2026-12-16)
 
 ### Fixes
