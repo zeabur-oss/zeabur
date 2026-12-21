@@ -1950,10 +1950,10 @@ mod tests {
     fn assert_packaged_traefik_values(config: &Value) {
         let content = config["spec"]["valuesContent"].as_str().unwrap();
         let values: Value = serde_saphyr::from_str(content).unwrap();
-        // The release values and cert-manager's contribution.
-        assert_eq!(values["service"]["spec"]["externalTrafficPolicy"], "Local");
-        assert_eq!(values["deployment"]["replicas"], 1);
+        // Only the contribution: the packaged chart keeps the distribution's own values.
         assert_eq!(values["ports"]["web"]["middlewares"], json!(["bouncer"]));
+        assert_eq!(values["service"], Value::Null);
+        assert_eq!(values["deployment"], Value::Null);
     }
 
     /// helm-controller installs the packaged Traefik with its config, after Zeabur's writes.
