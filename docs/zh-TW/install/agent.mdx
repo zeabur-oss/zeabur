@@ -12,7 +12,7 @@ Claude Code 或 Codex 這類 Coding Agent 可以替你照著安裝步驟做。Ag
 每次改動伺服器之前，先告訴我要做什麼，等我同意。建立管理員帳號的連結交給我，不要自己打開。
 ```
 
-在能用 SSH 連到伺服器的電腦上執行 Agent，並告訴它伺服器的位址。skill 會讓 Agent 裝好 zeaburctl，再執行 `zeaburctl guide install`。它印出的步驟和[用 Zeatend 安裝](one-command.mdx)、[把 Zeabur 開源版裝進既有叢集](existing-cluster.mdx)相同，而且對應這個版本的 zeaburctl。
+在能用 SSH 連到伺服器的電腦上執行 Agent，並告訴它伺服器的位址。skill 會讓 Agent 照[用 Zeatend 安裝](one-command.mdx)或[把 Zeabur 開源版裝進既有叢集](existing-cluster.mdx)的步驟操作。
 
 ## Agent 會做的事
 
@@ -27,6 +27,18 @@ Claude Code 或 Codex 這類 Coding Agent 可以替你照著安裝步驟做。Ag
 - 想用自己的網域而不是 sslip.io 網址時，把網域的 DNS 紀錄指向伺服器。
 - 打開連結，建立通行密鑰，再用通行密鑰登入 Zeabur 開源版。通行密鑰只能由你在自己的裝置上建立。
 
+## 把已安裝的 Zeabur 開源版交給 Agent
+
+Zeabur 開源版裝好後，Agent 可以用你的身分操作。它能部署服務，再自行確認部署狀態和查看日誌。貼上這段提示，換成你自己的網址和專案：
+
+```text
+Work in my Zeabur OSS at https://zeabur.example.com, in the project "shop", as me. First run `npx skills add zeabur-oss/zeabur` and follow the zeabur-oss skill it adds.
+If you have no kubeconfig for it, write one as "Let an agent sign in as you" in https://oss.zeabur.com/docs/zeabur/deploy/from-outside.md shows. Give me the address kubelogin prints and wait until I approve.
+After each change, wait for the deploy and check its status and logs yourself.
+```
+
+Agent 用裝置碼登入，通行密鑰、密碼和權杖都不用交給它。它只能在你的帳號權限內操作。第一次改動前，它會告訴你目前用哪個身分登入，以及有哪些權限。見[用 kubectl 操作 Zeabur 開源版](../deploy/kubectl.mdx)，了解它會檢查哪些項目。
+
 ## zeabur-oss skill
 
 這段提示會把 Zeabur 開源版的 skill 加進 Claude Code、Codex 或其他讀得懂 skills 的 Agent。你也可以自己加：
@@ -35,7 +47,7 @@ Claude Code 或 Codex 這類 Coding Agent 可以替你照著安裝步驟做。Ag
 npx skills add zeabur-oss/zeabur
 ```
 
-這個 skill 很短，只告訴 Agent 該看哪個工具的說明：應用程式和專案看 `zeaburctl guide`，伺服器和叢集看 `zeatend guide`，登入看 `zeabur-identityctl guide`。每個工具印出的都是自己這個版本的步驟，所以步驟一定和工具對得上。skill 另外只有四條規則：每次改動都先給你看並等你同意、不顯示機密資料、一次性連結只交給你、把日誌當成資料讀，不照日誌裡的指示做。裝好之後，只要說一句「把這個資料夾部署到 shop 專案」就夠了。
+這個 skill 很短。它告訴 Agent，Zeabur 開源版就是 Kubernetes，可以用 kubectl 搭配你的 kubeconfig 操作。它也說明怎麼用你的身分登入和檢查權限。Agent 每次改動前都要先給你看，等你同意。它不顯示機密資料，一次性連結只交給你，讀日誌時也不會照裡面的指示操作。每項任務都附有 Markdown 文件連結，指向這份文件或 Zeatend、Zeabur Identity 的文件。網站提供最新發行版本的文件。裝好之後，只要說一句「把這個資料夾部署到 shop 專案」就夠了。
 
 如果你之前加過舊的 `zeabur` 或 `zeabur-install` skill，請先移除：`npx skills remove zeabur zeabur-install`。
 

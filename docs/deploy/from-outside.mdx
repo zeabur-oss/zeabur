@@ -111,7 +111,7 @@ When it's done, run kubectl auth can-i --list --namespace shop --context prod, a
 
 kubelogin prints `Please visit the following URL in your browser:` and an address such as `https://identity.example.com/device?user_code=WDJB-MJHT`. Open it, sign in, check that the client is `kubectl` and the code is the one in the address, and approve the sign-in. The agent's command then ends, and `kubectl auth whoami` shows your own `zeabur:<username>`. Approve only an address that your own agent just gave you: whoever started the sign-in gets your access.
 
-The agent can do only what your account may do in the cluster. A task on your apps needs no SSH to a server.
+The agent can do only what your account may do in the cluster. A task on your apps needs no SSH to a server. [Use Zeabur OSS with kubectl](kubectl.mdx) shows how it checks its rights, waits for a deploy and reads logs.
 
 ### Open a database
 

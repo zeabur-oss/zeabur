@@ -93,6 +93,14 @@ To install several at once, list all their IDs, for example `zeaburctl component
 
 By default, the command prints a K3s/RKE2 `HelmChart`, which the cluster's built-in helm-controller installs. For other clusters, use `--format` to choose `helm`, `flux`, or `argocd`. Required component values appear as `<name>` placeholders. Replace them with actual values, then apply the manifest with `kubectl apply --server-side --field-manager zeabur -f` or commit it to a GitOps repository. For command details, see [zeaburctl](../reference/zeaburctl.mdx#components-export).
 
+Keep the export's Namespace objects, and don't create a component's namespace yourself. Their `zeabur.com/platform: "true"` label lets the projects' network policies allow the component in, and their `pod-security.kubernetes.io/*` labels give it its Pod Security level. If the namespace exists, applying the export adds the labels.
+
+Some exports hold objects of a kind that the component's own chart adds, such as cert-manager's `ClusterIssuer`. Until the chart is installed, `kubectl diff` and `kubectl apply` fail on them with `no matches for kind`. Apply the other objects first, wait for the kind, then apply the rest:
+
+```sh
+kubectl wait --for condition=established crd/clusterissuers.cert-manager.io
+```
+
 </Step>
 <Step>
 

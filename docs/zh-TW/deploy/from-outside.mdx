@@ -111,7 +111,7 @@ Zeabur 開源版在 https://zeabur.example.com。叢集、使用者和 context �
 
 kubelogin 會印出 `Please visit the following URL in your browser:` 和一個網址，例如 `https://identity.example.com/device?user_code=WDJB-MJHT`。打開它並登入，確認用戶端是 `kubectl`、裝置碼和網址裡的一樣，再核准這次登入。Agent 的指令接著就會結束，`kubectl auth whoami` 會顯示你自己的 `zeabur:<使用者名稱>`。只核准你自己的 Agent 剛給你的網址：誰發起這次登入，誰就拿到你的權限。
 
-Agent 能做的事不會超過你的帳號在叢集裡的權限。操作你的應用程式不需要 SSH 到伺服器。
+Agent 能做的事不會超過你的帳號在叢集裡的權限。操作你的應用程式不需要 SSH 到伺服器。[用 kubectl 操作 Zeabur 開源版](kubectl.mdx)說明 Agent 怎麼確認權限、等待部署完成和查看日誌。
 
 ### 開資料庫
 

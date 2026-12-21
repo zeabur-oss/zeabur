@@ -41,24 +41,27 @@ zeaburctl templates export miniflux --project shop --set domain=rss.example.com 
 | `up` | 把資料夾上傳到從資料夾建立的服務，並開始建置 | 修改該服務的 Build，把資料夾推到 registry |
 | `components export` | 印出安裝 Zeabur Catalog 元件的 manifest 或 Helm 指令 | 不連叢集，什麼都不改 |
 | `templates export` | 印出部署 Zeabur Catalog 範本時寫入專案的物件 | 只讀叢集來檢查範本需要的元件，什麼都不改 |
-| `guide`、`guide <topic>` | 印出給 agent 看的步驟和規則：主題清單，或單一主題，例如 `deploy` | 不連叢集，什麼都不改 |
 | `telemetry status` | 顯示 `zeaburctl ui` 會不會傳送事件，以及是哪個設定決定的 | 不連叢集，什麼都不改 |
 | `telemetry disable`、`telemetry enable` | 退出或加入體驗計畫 | 在這台電腦的 `config.yaml` 寫入 `telemetry: false` 或 `true` |
 | `telemetry reset` | 刪除 `zeaburctl ui` 為體驗計畫保存的隨機代碼 | 不連叢集，什麼都不改 |
-
-## 給 Agent 的說明
-
-`zeaburctl guide` 會印出 `zeabur-oss` skill 讓 Agent 讀的步驟和規則，所以內容一定和你用的版本一致。要加入這個 skill，執行 `npx skills add zeabur-oss/zeabur`。
 
 ## 輸出和錯誤
 
 每個指令都把結果寫到 stdout，進度寫到 stderr。任何指令都能加 `--output json`：`doctor` 和 `up` 會用 JSON 印出結果；出錯時，每個指令都會在 stderr 最後一行印出一個 JSON 物件：
 
 ```json
-{"kind": "needs_input", "detail": "Name the service with --service.", "next": ["zeaburctl guide upload"]}
+{"kind": "needs_input", "detail": "Name the service with --service.", "next": ["https://oss.zeabur.com/docs/zeabur/deploy/upload.md"]}
 ```
 
-`kind` 是 `failed`、`invalid_command_line`、`unreachable`、`cannot_check` 或 `needs_input`。`cannot_check` 表示 zeaburctl 已連到需要的對象，但沒辦法做檢查，例如讀不了 kubeconfig，或叢集不允許這項讀取。`next` 列出接下來可以執行的指令，也可能是空的。沒加 `--output json` 時，錯誤訊息會寫到 stderr，以 `error:` 開頭。
+看 `kind` 就知道下一步要做什麼：
+
+- `failed`：指令已執行，但失敗了。查看 `detail`。
+- `invalid_command_line`：選項或值不正確。修正指令後再試。
+- `unreachable`：zeaburctl 連不到叢集或 Zeabur Catalog。檢查網路和叢集。
+- `cannot_check`：zeaburctl 已連到需要的對象，但無法檢查。例如讀不了 kubeconfig，或叢集不允許這項讀取。修正 kubeconfig 或權限。
+- `needs_input`：缺少一個值或還需要做決定。Coding Agent 要問使用者，不能自己猜。
+
+`next` 列出接下來要讀的 Markdown 文件，也可能是空的。裡面不會有機密資料、權杖或一次性連結。沒加 `--output json` 時，錯誤訊息會寫到 stderr，以 `error:` 開頭。
 
 `doctor` 有自己的結束代碼，見下方。其他指令的結束代碼如下：
 
