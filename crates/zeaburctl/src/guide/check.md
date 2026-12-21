@@ -1,6 +1,45 @@
 # Check the cluster
 
-## Before anything
+## Who you are and what you may do
+
+Use the context the person named. If they named none, list the contexts:
+
+```sh
+kubectl config get-contexts -o name
+```
+
+If there is more than one, show the names and stop until the person chooses one. Don't pick the
+current context on your own.
+
+Then check who the context signs in as and what it may do in the project:
+
+```sh
+kubectl config view --minify --context prod -o jsonpath='{.clusters[0].cluster.server}'
+kubectl auth whoami --context prod
+kubectl auth can-i --list --namespace shop --context prod
+```
+
+Tell the person, before any change, the username (`zeabur:<username>` for a person,
+`system:serviceaccount:...` for an API token), the cluster's address, the project and the rights
+that matter for the task. To check one right:
+
+```sh
+kubectl auth can-i patch deployments --namespace shop --context prod
+```
+
+If a right the task needs is `no`, stop. Say which verb on which resource is missing. A
+**Viewer** only reads; changes need **Developer** in the project, which an admin gives with **Change
+access** on the members page. Don't look for another kubeconfig or credential with more rights.
+
+If `kubectl auth whoami` prints an address to open, kubelogin is signing in with a device code.
+Give the person the address, exactly as printed, and wait until they approve; the command ends
+then. If the person has no kubeconfig yet, write one that signs in as them, as "Let an agent sign
+in as you" in https://oss.zeabur.com/docs/zeabur/deploy/from-outside.md shows. After a
+`401 Unauthorized`, run `kubectl auth whoami` again to sign in again.
+
+Tasks on a project's apps need only kubectl and zeaburctl. Don't SSH to a server for them.
+
+## Versions
 
 zeaburctl must have the same version as the Zeabur OSS chart on the cluster:
 

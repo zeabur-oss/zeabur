@@ -171,14 +171,36 @@ mod tests {
         }
     }
 
-    /// Every `kubectl` line in the guide names the context, as the rules ask, so a copied line
-    /// never acts on whichever cluster happens to be current.
+    /// Every `kubectl` line in the guide that reaches a cluster names the context, as the rules
+    /// ask, so a copied line never acts on whichever cluster happens to be current. Only
+    /// `kubectl config get-contexts`, which reads the kubeconfig to find the context, has none.
     #[test]
     fn every_kubectl_command_in_the_guide_names_a_context() {
         let found: Vec<_> = texts().flat_map(|text| commands(text, "kubectl")).collect();
         assert!(!found.is_empty(), "the guide shows kubectl commands");
         for args in found {
-            assert!(args.iter().any(|word| word == "--context"), "{args:?}");
+            let lists_contexts = args
+                .get(1..3)
+                .is_some_and(|words| words == ["config", "get-contexts"]);
+            assert!(
+                lists_contexts || args.iter().any(|word| word == "--context"),
+                "{args:?}"
+            );
+        }
+    }
+
+    /// The check topic teaches the agent to find out who it is and what it may do before a change.
+    #[test]
+    fn the_check_topic_checks_identity_and_rights() {
+        let found = commands(Topic::Check.text(), "kubectl");
+        for verb in [["auth", "whoami"], ["auth", "can-i"]] {
+            assert!(
+                found
+                    .iter()
+                    .any(|args| args.get(1..3).is_some_and(|words| words == verb)),
+                "zeaburctl guide check runs kubectl {}",
+                verb.join(" ")
+            );
         }
     }
 

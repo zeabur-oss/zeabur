@@ -21,6 +21,15 @@ If a tool does not know `guide`, it is too old: update it.
 
 Always:
 
+- Use the kubeconfig context the person names. If they name none and the kubeconfig has more
+  than one, list them and stop until they choose.
+- Before the first change, run `kubectl auth whoami --context <context>` and
+  `kubectl auth can-i --list --namespace <project> --context <context>`. Tell the person who you
+  are, the cluster, the project and your rights. If the rights do not cover the task, stop and
+  say which one is missing.
+- Sign in as the person with a device code: give them the address kubelogin prints and wait.
+  Never ask for a passkey, a password or a token. Tasks on a project's apps need no SSH to a
+  server.
 - Show the person each change, the plan or the diff, and wait for a clear yes.
 - Never print, copy or open secrets or tokens. Give a one-time link only to the person, and never
   open it yourself.
