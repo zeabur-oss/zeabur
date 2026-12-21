@@ -6707,8 +6707,8 @@ dependencies = [
 
 [[package]]
 name = "zeabur-builder-api"
-version = "0.3.8"
-source = "git+https://github.com/zeabur-oss/builder?tag=v0.3.8#d81f8b1d1cf0539ea1d262b35648972ac2215519"
+version = "0.3.9"
+source = "git+https://github.com/zeabur-oss/builder?tag=v0.3.9#feabc43081b6481938076e65c8b357221d0f1fab"
 dependencies = [
  "jiff 0.2.46",
  "k8s-openapi",
@@ -6743,7 +6743,7 @@ dependencies = [
 [[package]]
 name = "zeabur-catalog-engine"
 version = "0.5.6"
-source = "git+https://github.com/zeabur-oss/catalog?tag=v0.7.16#79f2f028983cfe3565da623f13129f70084f1e4f"
+source = "git+https://github.com/zeabur-oss/catalog?tag=v0.7.18#dd52ac9440f495d89b6539a0880c0df9406424f2"
 dependencies = [
  "base64 0.23.1",
  "jsonschema",
@@ -6762,7 +6762,7 @@ dependencies = [
 [[package]]
 name = "zeabur-catalog-format"
 version = "0.5.6"
-source = "git+https://github.com/zeabur-oss/catalog?tag=v0.7.16#79f2f028983cfe3565da623f13129f70084f1e4f"
+source = "git+https://github.com/zeabur-oss/catalog?tag=v0.7.18#dd52ac9440f495d89b6539a0880c0df9406424f2"
 dependencies = [
  "json-patch 5.0.0",
  "regex",
@@ -6862,8 +6862,8 @@ dependencies = [
 
 [[package]]
 name = "zeabur-identity-api"
-version = "0.3.13"
-source = "git+https://github.com/zeabur-oss/identity?tag=v0.3.13#4dc68722f63bfb6e2a4b68d346387f42de8717c9"
+version = "0.3.15"
+source = "git+https://github.com/zeabur-oss/identity?tag=v0.3.15#61599d3ca39d836de080cfbfebb329c890195397"
 dependencies = [
  "aws-lc-rs",
  "k8s-openapi",

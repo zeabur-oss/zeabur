@@ -31,10 +31,10 @@ credentials:
 deployNodeAgent: false
 image:
   repository: docker.io/velero/velero
-  tag: v1.19.0@sha256:da94e0de154f837db0ada37ea0c168428943dab2c872efc10481189925de395f
+  tag: v1.18.2@sha256:37396519f399536e5f01427d723565ae69294ec3fb5625cf1c87c09eaa9de16b
 initContainers:
 - image: >-
-    velero/velero-plugin-for-aws:v1.15.0@sha256:cb8fdbefc54e2d99b124f6611bc8cad31a1e546689dfb2a32c9307339c492750
+    velero/velero-plugin-for-aws:v1.14.5@sha256:10e721576fcdad8b3cf2824015f8bab859d86282bb70f4492be80bec00ff5d84
   name: velero-plugin-for-aws
   securityContext:
     allowPrivilegeEscalation: false
@@ -59,7 +59,7 @@ resources:
 snapshotsEnabled: false
 ZEABUR_VALUES
 helm upgrade --install velero velero \
-  --repo https://vmware-tanzu.github.io/helm-charts \
-  --version 12.2.5 \
+  --repo https://velero-io.github.io/helm-chart \
+  --version 12.2.6 \
   --namespace velero --create-namespace \
   --values velero-values.yaml

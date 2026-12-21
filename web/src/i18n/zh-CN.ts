@@ -3934,8 +3934,6 @@ export const zhCN: Messages = {
   "sentence.problem.invalid.fix.componentUnsupported": () =>
     "改用 Helm、Flux 或 Argo CD 安装。zeaburctl components export 会打印出要应用的内容。",
   "sentence.problem.invalid.fix.componentValue": (p) => `填好 ${p.input} 后，再检查一次变更。`,
-  "sentence.problem.invalid.fix.componentPackagedChart": (p) =>
-    `升级集群，让内置的 ${p.component} 用 ${p.major}.x 版 chart，或停用内置的 ${p.component}，改由 Zeabur 从 Zeabur Catalog 安装。`,
   "sentence.problem.invalid.fix.componentElsewhere": () => "请从此集群可用的组件中选择。",
   "sentence.problem.invalid.fix.templateUpgrade": () =>
     "更新会把你删掉的字段加回来，和你改用的字段冲突。请先手动改回来，再更新一次。",
