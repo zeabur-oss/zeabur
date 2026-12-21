@@ -131,6 +131,8 @@ pub struct State {
     /// allowed them, as `kind/name`, with kube-apiserver's answer: a quota's `403` or a
     /// webhook's `400` or `403`.
     pub admission_refusals: BTreeMap<String, Status>,
+    /// Admission refusals scoped to a full target when kind and name are ambiguous.
+    pub target_admission_refusals: BTreeMap<ObjectTarget, Status>,
     /// The `Warning` headers kube-apiserver sends with each write of an object, dry runs
     /// included, as `kind/name`.
     pub write_warnings: BTreeMap<String, Vec<String>>,
@@ -1680,6 +1682,9 @@ impl Cluster for MemoryCluster {
             let what = format!("{}/{}", target.kind, target.name);
             if state.forbidden_writes.contains(&what) {
                 return Err(forbidden(&what));
+            }
+            if let Some(refusal) = state.target_admission_refusals.get(target) {
+                return Err(ClusterError::Status(refusal.clone()));
             }
             if let Some(refusal) = state.refusal(&what, request.dry_run) {
                 return Err(ClusterError::Status(refusal));

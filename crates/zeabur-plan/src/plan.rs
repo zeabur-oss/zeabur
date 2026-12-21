@@ -932,7 +932,12 @@ impl<'a> Planner<'a> {
         let mut objects: Vec<PlannedObject> = Vec::new();
         for (index, working) in self.objects.into_iter().enumerate() {
             // Each write is dry-run alone, so two of one object both pass it.
-            if objects.iter().any(|o| o.target == working.target) {
+            let namespace = &self.input.snapshot.namespace;
+            let key = working.target.object_key(namespace);
+            if objects
+                .iter()
+                .any(|o| o.target.object_key(namespace) == key)
+            {
                 let target = &working.target;
                 return Err(error(
                     ErrorKind::BadRequest,

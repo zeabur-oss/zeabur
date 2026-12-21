@@ -24,6 +24,7 @@ use zeabur_kube::{
     Cluster, ClusterError, Identity, ObjectTarget, Preconditions, ResourceRef, WriteBody,
     WriteRequest, Written,
 };
+use zeabur_model::id::ObjectKey;
 use zeabur_plan::{FieldManager, Fill, Write};
 
 use crate::cluster::s3_destinations;
@@ -272,7 +273,13 @@ pub(crate) async fn send(
     let mut tried = std::collections::BTreeSet::new();
     for (index, request) in requests.iter().enumerate() {
         let target = &request.target;
-        if !tried.insert((&target.plural, &target.namespace, &target.name)) {
+        let key = ObjectKey::new(
+            &target.api_version,
+            &target.plural,
+            &target.namespace,
+            &target.name,
+        );
+        if !tried.insert(key) {
             continue;
         }
         let dry = WriteRequest {
@@ -821,6 +828,32 @@ mod tests {
             groups: vec!["admins".to_owned()],
             ..Identity::default()
         }
+    }
+
+    #[tokio::test]
+    async fn a_replacement_only_preflights_the_delete_but_other_namespaces_are_independent() {
+        let cluster = zeabur_kube::memory::MemoryCluster::new(Default::default());
+        let create = |namespace: &str| WriteRequest {
+            target: ResourceRef::of::<Secret>().target(namespace, "shared"),
+            body: WriteBody::Create(json!({"apiVersion":"v1", "kind":"Secret",
+                "metadata":{"namespace":namespace, "name":"shared"}})),
+            dry_run: false,
+        };
+        let existing = cluster.write(&create("first")).await.unwrap();
+        let delete = WriteRequest {
+            target: ResourceRef::of::<Secret>().target("first", "shared"),
+            body: WriteBody::Delete(Preconditions {
+                uid: existing.uid.clone(),
+                ..Preconditions::default()
+            }),
+            dry_run: false,
+        };
+        let written = send(&cluster, &[delete, create("first"), create("second")])
+            .await
+            .unwrap();
+        assert_eq!(cluster.inspect(|s| s.dry_runs), Some(2));
+        assert_eq!(written.len(), 3);
+        assert_ne!(written[1].uid, existing.uid);
     }
 
     fn secret(name: &str) -> ClusterWrite {

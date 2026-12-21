@@ -20,6 +20,7 @@ use std::collections::BTreeMap;
 use serde_json::{Map, Value, json};
 use zeabur_model::kernel::dns::is_rfc1035_label;
 use zeabur_model::kernel::names::{DATABASE_NAME_MAX, LABEL_DATABASE};
+use zeabur_model::status::group_of;
 
 use crate::change::{Change, FILLED_AT_APPLY, Fill, Random, Target};
 use crate::json::meta_of;
@@ -94,7 +95,7 @@ fn read_yaml(yaml: &str) -> Result<Value, PlanError> {
 /// version of a group.
 #[must_use]
 pub fn resolve(kinds: &[ServedKind], api_version: &str, kind: &str) -> Option<(String, bool)> {
-    let group = api_version.rsplit_once('/').map_or("", |(group, _)| group);
+    let group = group_of(api_version);
     kinds
         .iter()
         .find(|k| k.group == group && k.kind == kind)
@@ -103,7 +104,7 @@ pub fn resolve(kinds: &[ServedKind], api_version: &str, kind: &str) -> Option<(S
 
 /// Where a kind comes in the order of creation.
 fn rank(api_version: &str, kind: &str) -> u8 {
-    let group = api_version.rsplit_once('/').map_or("", |(group, _)| group);
+    let group = group_of(api_version);
     match (group, kind) {
         ("", "ConfigMap" | "Secret" | "PersistentVolumeClaim" | "ServiceAccount") => 0,
         ("", "Service") => 1,
@@ -353,11 +354,12 @@ impl Planner<'_> {
             plural,
             name: name.to_owned(),
         };
-        if self.objects.iter().any(|o| {
-            o.target.name == target.name
-                && o.target.plural == target.plural
-                && group_of(&o.target.api_version) == group_of(api_version)
-        }) {
+        let key = target.object_key(namespace);
+        if self
+            .objects
+            .iter()
+            .any(|o| o.target.object_key(namespace) == key)
+        {
             let mut refused = error(
                 ErrorKind::BadRequest,
                 "duplicate_object",
@@ -396,10 +398,6 @@ fn check_database_label(object: &Value) -> Result<(), PlanError> {
     );
     refused.field = Some(format!("metadata.labels[{LABEL_DATABASE}]"));
     Err(refused)
-}
-
-fn group_of(api_version: &str) -> &str {
-    api_version.rsplit_once('/').map_or("", |(group, _)| group)
 }
 
 #[cfg(test)]
