@@ -9,8 +9,15 @@ import Icons from "unplugin-icons"
 import { icons } from "./icons.ts"
 
 const plugin = Icons.raw(icons, { framework: "bun" })
-const resolveId = plugin.resolveId as (id: string) => string
-const load = plugin.load as (
+if (
+  Array.isArray(plugin) ||
+  typeof plugin.resolveId !== "object" ||
+  typeof plugin.load !== "object"
+) {
+  throw new Error("Expected unplugin-icons to expose resolveId and load handlers")
+}
+const resolveId = plugin.resolveId.handler as (id: string) => string
+const load = plugin.load.handler as (
   this: { addWatchFile(path: string): void },
   id: string,
 ) => Promise<{ code: string }>
