@@ -53,7 +53,7 @@ pub use directory::{
     InvitationView, LinkedAccountView, MemberRole, MemberView, MembersView, PasskeyView,
     PasswordView, SetupLinks,
 };
-pub use plan::{MemberApplied, MemberApply, MemberChange, MemberPlan};
+pub use plan::{MemberApplied, MemberApply, MemberPlan};
 pub use tokens::{ApiTokenView, IssuedTokenView};
 pub use writes::{SetupLinkRequest, SetupLinkView};
 use zeabur_identity_api::credential::CredentialKind;
@@ -61,6 +61,7 @@ use zeabur_identity_api::user::AccountType;
 pub use zeabur_identity_api::{
     EXPIRES_AT_ANNOTATION, EXPIRY_BUCKET_LABEL, GROUP, IDENTITY_PREFIX as USER_PREFIX, USER_LABEL,
 };
+pub use zeabur_plan::members::MemberChange;
 
 /// Its version.
 pub const VERSION: &str = "v1alpha1";

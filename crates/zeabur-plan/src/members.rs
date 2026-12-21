@@ -1,0 +1,710 @@
+//! Members' rights in projects, and the changes to members, as the rules.
+//!
+//! An admin is a member whose `User` is an admin account. Everyone else gets, per project, a
+//! `RoleBinding` named `zeabur-member-<username>` in that project's namespace to the
+//! `ClusterRole` `zeabur-project-developer` or `zeabur-project-viewer`, for the user
+//! `zeabur:<username>`, and one `ClusterRoleBinding` of the same name to `zeabur-member`. The
+//! baseline is bound per user because Zeabur Identity gives no group to every user.
+//!
+//! Each binding carries the label [`MEMBER_LABEL`] with the user name, which is how Zeabur finds
+//! them again: a role change replaces the binding (its `roleRef` cannot change), and removing a
+//! member deletes them.
+//!
+//! An API token gets the same bindings as a member ([`Holder::Token`]), named
+//! `zeabur-api-token-<name>`, labelled [`TOKEN_LABEL`]. A token is never an admin.
+//!
+//! A holder who is a Developer in at least one project also gets a `RoleBinding` named
+//! `zeabur-registry-<binding>` in the build registry's namespace to [`REGISTRY_ROLE`].
+
+use std::collections::BTreeMap;
+
+use k8s_openapi::api::rbac::v1::{ClusterRoleBinding, RoleBinding, RoleRef, Subject};
+use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
+use serde::{Deserialize, Serialize};
+use zeabur_model::kernel::dns::is_dns_label;
+use zeabur_model::kernel::names::{API_TOKENS_NAMESPACE, admin_only_namespace};
+
+/// The prefix of a member's Kubernetes user name (`zeabur:<username>`), as Zeabur Identity names
+/// its users.
+pub const USER_PREFIX: &str = "zeabur:";
+
+/// Label naming the member a binding is for.
+pub const MEMBER_LABEL: &str = "zeabur.com/member";
+/// Label naming the API token a binding is for.
+pub const TOKEN_LABEL: &str = crate::api_token::LABEL;
+/// The `ClusterRole` every member gets.
+pub const BASELINE_ROLE: &str = "zeabur-member";
+/// The `ClusterRole` that lets a Developer forward a port to the build registry, bound in its
+/// namespace only.
+pub const REGISTRY_ROLE: &str = "zeabur-registry-client";
+/// The API group of the RBAC objects.
+pub const RBAC_GROUP: &str = "rbac.authorization.k8s.io";
+const MANAGED_BY: &str = "app.kubernetes.io/managed-by";
+
+/// What a member may do in one project.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "camelCase")]
+pub enum ProjectRole {
+    /// Deploys, changes variables, restarts, reads logs and Secrets, opens terminals, backs up
+    /// and restores volumes with K8up.
+    Developer,
+    /// Reads status and events.
+    Viewer,
+}
+
+impl ProjectRole {
+    /// The roles a member can be given, in the order to offer them.
+    pub const ALL: [Self; 2] = [Self::Developer, Self::Viewer];
+    /// The role a new member gets in a project unless another is chosen.
+    pub const DEFAULT: Self = Self::Developer;
+
+    /// The chart's `ClusterRole`.
+    #[must_use]
+    pub const fn cluster_role(self) -> &'static str {
+        match self {
+            Self::Developer => "zeabur-project-developer",
+            Self::Viewer => "zeabur-project-viewer",
+        }
+    }
+
+    fn of_cluster_role(name: &str) -> Option<Self> {
+        Self::ALL
+            .into_iter()
+            .find(|role| role.cluster_role() == name)
+    }
+}
+
+/// A member's role in a project.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ProjectGrant {
+    /// The project (its namespace).
+    pub project: String,
+    /// The role there.
+    pub role: ProjectRole,
+}
+
+/// Who Zeabur binds roles to.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Holder {
+    /// A member, by user name: the user `zeabur:<username>`.
+    Member(String),
+    /// An API token, by name: its ServiceAccount in [`API_TOKENS_NAMESPACE`].
+    Token(String),
+}
+
+impl Holder {
+    /// A member.
+    #[must_use]
+    pub fn member(username: &str) -> Self {
+        Self::Member(username.to_owned())
+    }
+
+    /// An API token.
+    #[must_use]
+    pub fn token(name: &str) -> Self {
+        Self::Token(name.to_owned())
+    }
+
+    /// The name of every binding Zeabur makes for this holder.
+    #[must_use]
+    pub fn binding_name(&self) -> String {
+        match self {
+            Self::Member(username) => format!("zeabur-member-{username}"),
+            Self::Token(name) => format!("zeabur-api-token-{name}"),
+        }
+    }
+
+    /// The name of the holder's binding in the build registry's namespace. Its prefix is not one
+    /// of [`Self::binding_name`]'s, so it is never read as a project binding.
+    #[must_use]
+    pub fn registry_binding_name(&self) -> String {
+        format!("zeabur-registry-{}", self.binding_name())
+    }
+
+    fn metadata(&self, name: String, namespace: Option<&str>) -> ObjectMeta {
+        let (label, value) = match self {
+            Self::Member(username) => (MEMBER_LABEL, username),
+            Self::Token(name) => (TOKEN_LABEL, name),
+        };
+        ObjectMeta {
+            name: Some(name),
+            namespace: namespace.map(str::to_owned),
+            labels: Some(BTreeMap::from([
+                (MANAGED_BY.to_owned(), "zeabur".to_owned()),
+                (label.to_owned(), value.clone()),
+            ])),
+            ..ObjectMeta::default()
+        }
+    }
+
+    /// The subject a binding names: the user, or the token's ServiceAccount.
+    #[must_use]
+    pub fn subjects(&self) -> Vec<Subject> {
+        let subject = match self {
+            Self::Member(username) => Subject {
+                api_group: Some(RBAC_GROUP.to_owned()),
+                kind: "User".to_owned(),
+                name: format!("{USER_PREFIX}{username}"),
+                namespace: None,
+            },
+            Self::Token(name) => Subject {
+                api_group: None,
+                kind: "ServiceAccount".to_owned(),
+                name: name.clone(),
+                namespace: Some(API_TOKENS_NAMESPACE.to_owned()),
+            },
+        };
+        vec![subject]
+    }
+}
+
+fn role_ref(name: &str) -> RoleRef {
+    RoleRef {
+        api_group: RBAC_GROUP.to_owned(),
+        kind: "ClusterRole".to_owned(),
+        name: name.to_owned(),
+    }
+}
+
+/// The `RoleBinding` that gives `holder` `role` in `project`.
+#[must_use]
+pub fn role_binding(project: &str, holder: &Holder, role: ProjectRole) -> RoleBinding {
+    RoleBinding {
+        metadata: holder.metadata(holder.binding_name(), Some(project)),
+        role_ref: role_ref(role.cluster_role()),
+        subjects: Some(holder.subjects()),
+    }
+}
+
+/// The `ClusterRoleBinding` that gives `holder` the baseline.
+#[must_use]
+pub fn baseline_binding(holder: &Holder) -> ClusterRoleBinding {
+    ClusterRoleBinding {
+        metadata: holder.metadata(holder.binding_name(), None),
+        role_ref: role_ref(BASELINE_ROLE),
+        subjects: Some(holder.subjects()),
+    }
+}
+
+/// The `RoleBinding` that lets `holder` forward a port to the build registry in `namespace`.
+#[must_use]
+pub fn registry_binding(namespace: &str, holder: &Holder) -> RoleBinding {
+    RoleBinding {
+        metadata: holder.metadata(holder.registry_binding_name(), Some(namespace)),
+        role_ref: role_ref(REGISTRY_ROLE),
+        subjects: Some(holder.subjects()),
+    }
+}
+
+/// Whether a holder with `wanted` reaches the build registry: a Developer in any project.
+#[must_use]
+pub fn reaches_registry(wanted: &[ProjectGrant]) -> bool {
+    wanted
+        .iter()
+        .any(|grant| grant.role == ProjectRole::Developer)
+}
+
+/// A project binding Zeabur made, as read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Binding {
+    /// Whom it is for.
+    pub holder: Holder,
+    /// The project (its namespace).
+    pub project: String,
+    /// `None`: it names another role (edited by hand), so it is replaced like a changed one.
+    pub role: Option<ProjectRole>,
+    /// Its `uid`, for a deletion that holds only while it is the same object.
+    pub uid: Option<String>,
+}
+
+/// The bindings among `objects` that Zeabur made for a member: labelled and named as it names
+/// them, so a binding someone else labels is not taken for one.
+#[must_use]
+pub fn bindings_of(objects: Vec<RoleBinding>) -> Vec<Binding> {
+    let mut bindings: Vec<Binding> = objects
+        .into_iter()
+        .filter_map(|object| {
+            let labels = object.metadata.labels.as_ref()?;
+            let holder = if let Some(username) = labels.get(MEMBER_LABEL) {
+                Holder::member(username)
+            } else {
+                Holder::token(labels.get(TOKEN_LABEL)?)
+            };
+            if object.metadata.name.as_deref() != Some(holder.binding_name().as_str()) {
+                return None;
+            }
+            let role = Some(&object.role_ref)
+                .filter(|r| r.kind == "ClusterRole")
+                .and_then(|r| ProjectRole::of_cluster_role(&r.name));
+            Some(Binding {
+                project: object.metadata.namespace?,
+                uid: object.metadata.uid,
+                holder,
+                role,
+            })
+        })
+        .collect();
+    bindings.sort_by(|a, b| (&a.holder, &a.project).cmp(&(&b.holder, &b.project)));
+    bindings
+}
+
+/// Each member's projects, from `bindings`; a binding to another role is left out.
+#[must_use]
+pub fn grants_by_member(bindings: &[Binding]) -> BTreeMap<String, Vec<ProjectGrant>> {
+    let mut grants: BTreeMap<String, Vec<ProjectGrant>> = BTreeMap::new();
+    for binding in bindings {
+        if let (Holder::Member(username), Some(role)) = (&binding.holder, binding.role) {
+            grants
+                .entry(username.clone())
+                .or_default()
+                .push(ProjectGrant {
+                    project: binding.project.clone(),
+                    role,
+                });
+        }
+    }
+    grants
+}
+
+/// `holder`'s projects, from `bindings`; a binding to another role is left out.
+#[must_use]
+pub fn grants_of(bindings: &[Binding], holder: &Holder) -> Vec<ProjectGrant> {
+    bindings
+        .iter()
+        .filter(|binding| binding.holder == *holder)
+        .filter_map(|binding| {
+            Some(ProjectGrant {
+                project: binding.project.clone(),
+                role: binding.role?,
+            })
+        })
+        .collect()
+}
+
+/// One write towards a member's wanted projects.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Step {
+    /// Delete a binding that is not wanted.
+    Delete(Binding),
+    /// Create a binding that is wanted.
+    Create(ProjectGrant),
+}
+
+/// The writes that take `holder`'s `current` bindings to `wanted`: deletions first, so a failure
+/// half-way leaves fewer rights, never more.
+#[must_use]
+pub fn steps(holder: &Holder, current: &[Binding], wanted: &[ProjectGrant]) -> Vec<Step> {
+    let mine: Vec<&Binding> = current.iter().filter(|b| b.holder == *holder).collect();
+    let deletes = mine
+        .iter()
+        .filter(|binding| {
+            !wanted
+                .iter()
+                .any(|w| w.project == binding.project && Some(w.role) == binding.role)
+        })
+        .map(|binding| Step::Delete((*binding).clone()));
+    let creates = wanted
+        .iter()
+        .filter(|grant| {
+            !mine
+                .iter()
+                .any(|b| b.project == grant.project && b.role == Some(grant.role))
+        })
+        .map(|grant| Step::Create(grant.clone()));
+    deletes.chain(creates).collect()
+}
+
+/// The wanted projects, checked: each a namespace name, each once.
+///
+/// # Errors
+///
+/// The sentence that says which project is not a name, is admin-only or is named twice.
+pub fn check(projects: &[ProjectGrant]) -> Result<Vec<ProjectGrant>, String> {
+    let mut seen = BTreeMap::new();
+    for grant in projects {
+        if !is_dns_label(&grant.project) {
+            return Err(format!("{:?} is not a project's name.", grant.project));
+        }
+        if let Some(holds) = admin_only_namespace(&grant.project) {
+            return Err(format!(
+                "{} holds {holds}, which only cluster administrators may use.",
+                grant.project
+            ));
+        }
+        if seen.insert(grant.project.clone(), grant.role).is_some() {
+            return Err(format!("{} is named twice.", grant.project));
+        }
+    }
+    Ok(seen
+        .into_iter()
+        .map(|(project, role)| ProjectGrant { project, role })
+        .collect())
+}
+
+/// Why a change is refused before any object is read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Refusal {
+    /// The request is malformed.
+    Bad(String),
+    /// Zeabur refuses the change itself: `key` is the sentence and `key.fix` the fix.
+    Refused {
+        /// What is refused.
+        detail: &'static str,
+        /// What to do instead.
+        fix: &'static str,
+        /// The interface's message key.
+        key: &'static str,
+    },
+}
+
+/// The roles asked for, checked against the request and what the chart installed.
+///
+/// # Errors
+///
+/// A [`Refusal`] when a project is named twice or is not a project, an admin is given projects,
+/// or roles are asked for while the chart installed no member roles (`offered`).
+pub fn wanted_projects(
+    admin: bool,
+    projects: &[ProjectGrant],
+    offered: bool,
+) -> Result<Vec<ProjectGrant>, Refusal> {
+    let projects = check(projects).map_err(Refusal::Bad)?;
+    if admin && !projects.is_empty() {
+        return Err(Refusal::Bad(
+            "An admin's rights cover every project: leave the projects out.".to_owned(),
+        ));
+    }
+    if !offered && !projects.is_empty() {
+        return Err(Refusal::Refused {
+            detail: "Zeabur was installed without the member roles, so it cannot give roles in projects.",
+            fix: "Install the chart with memberRoles.enabled=true, or make the member an admin.",
+            key: "members.noProjectRoles",
+        });
+    }
+    Ok(projects)
+}
+
+/// Refuses a change that removes `person` or takes away their admin rights.
+///
+/// # Errors
+///
+/// A [`Refusal::Refused`] when `person` (as Kubernetes sees them) is the member.
+pub fn own_change(person: &str, change: &MemberChange) -> Result<(), Refusal> {
+    let own = |username: &str| person == format!("{USER_PREFIX}{}", username.trim());
+    match change {
+        MemberChange::Remove { username } if own(username) => Err(Refusal::Refused {
+            detail: "You cannot remove yourself.",
+            fix: "Ask another admin to remove you.",
+            key: "members.removeSelf",
+        }),
+        MemberChange::Access {
+            username,
+            admin: false,
+            ..
+        } if own(username) => Err(Refusal::Refused {
+            detail: "You cannot take away your own admin rights.",
+            fix: "Ask another admin to change your access.",
+            key: "members.demoteSelf",
+        }),
+        MemberChange::Invite { .. }
+        | MemberChange::Access { .. }
+        | MemberChange::Remove { .. }
+        | MemberChange::CreateToken { .. }
+        | MemberChange::TokenAccess { .. }
+        | MemberChange::RenewToken { .. }
+        | MemberChange::DeleteToken { .. } => Ok(()),
+    }
+}
+
+/// A change to the members, as a person asks for it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(tag = "op", rename_all = "camelCase")]
+pub enum MemberChange {
+    /// Invite someone: a one-time link that adds a passkey to their account, the member made
+    /// first when new. An existing member keeps their name and access.
+    #[serde(rename_all = "camelCase")]
+    Invite {
+        /// Login name: lower-case letters, digits, `-` and `.`, at most 63 characters.
+        #[cfg_attr(
+            feature = "openapi",
+            schema(
+                max_length = 63,
+                pattern = r"^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$"
+            )
+        )]
+        username: String,
+        /// Name shown in the interface, for a new member.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        display_name: Option<String>,
+        /// Whether a new member is an admin account.
+        #[serde(default)]
+        admin: bool,
+        /// A new member's roles in projects, when they are not an admin.
+        #[serde(default)]
+        projects: Vec<ProjectGrant>,
+    },
+    /// Change what a member may do: an admin account, or roles in chosen projects (a project left
+    /// out loses theirs). Nobody makes their own account a regular one.
+    #[serde(rename_all = "camelCase")]
+    Access {
+        /// The member.
+        username: String,
+        /// An admin account, with full rights in every project.
+        admin: bool,
+        /// Roles in projects; empty for an admin.
+        #[serde(default)]
+        projects: Vec<ProjectGrant>,
+    },
+    /// Remove a member: the role bindings Zeabur made for them, their links, passkeys, linked
+    /// accounts and sessions, then the member. Nobody removes themselves.
+    #[serde(rename_all = "camelCase")]
+    Remove {
+        /// The member.
+        username: String,
+    },
+    /// Make an API token: its ServiceAccount, the access a member would get, and its first token.
+    #[serde(rename_all = "camelCase")]
+    CreateToken {
+        /// Its name: lower-case letters, digits and `-`, at most 63 characters.
+        #[cfg_attr(
+            feature = "openapi",
+            schema(max_length = 63, pattern = "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$")
+        )]
+        name: String,
+        /// Its roles in projects.
+        #[serde(default)]
+        projects: Vec<ProjectGrant>,
+        /// How long the token should last; kube-apiserver may cut it.
+        expiration_seconds: i64,
+    },
+    /// Change what an API token may do, as for a member.
+    #[serde(rename_all = "camelCase")]
+    TokenAccess {
+        /// The token.
+        name: String,
+        /// Its roles in projects.
+        #[serde(default)]
+        projects: Vec<ProjectGrant>,
+    },
+    /// Issue another token; earlier ones work until they expire.
+    #[serde(rename_all = "camelCase")]
+    RenewToken {
+        /// The token.
+        name: String,
+        /// How long the new token should last.
+        expiration_seconds: i64,
+    },
+    /// Delete an API token: its bindings, then its ServiceAccount, which revokes its tokens.
+    #[serde(rename_all = "camelCase")]
+    DeleteToken {
+        /// The token.
+        name: String,
+    },
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    fn binding(username: &str, project: &str, role: Option<ProjectRole>) -> Binding {
+        Binding {
+            holder: Holder::member(username),
+            project: project.to_owned(),
+            role,
+            uid: Some(format!("uid-{project}")),
+        }
+    }
+
+    fn value(object: impl Serialize) -> serde_json::Value {
+        serde_json::to_value(object).unwrap()
+    }
+
+    fn grant(project: &str, role: ProjectRole) -> ProjectGrant {
+        ProjectGrant {
+            project: project.to_owned(),
+            role,
+        }
+    }
+
+    #[test]
+    fn a_binding_names_the_user_as_kubernetes_sees_them_and_carries_the_member_label() {
+        let object = value(role_binding(
+            "shop",
+            &Holder::member("ada"),
+            ProjectRole::Viewer,
+        ));
+        assert_eq!(object["metadata"]["name"], "zeabur-member-ada");
+        assert_eq!(object["metadata"]["namespace"], "shop");
+        assert_eq!(object["metadata"]["labels"][MEMBER_LABEL], "ada");
+        assert_eq!(object["roleRef"]["name"], "zeabur-project-viewer");
+        assert_eq!(object["subjects"][0]["kind"], "User");
+        assert_eq!(object["subjects"][0]["name"], "zeabur:ada");
+        let baseline = value(baseline_binding(&Holder::member("ada")));
+        assert_eq!(baseline["kind"], "ClusterRoleBinding");
+        assert_eq!(baseline["metadata"].get("namespace"), None);
+        assert_eq!(baseline["roleRef"]["name"], BASELINE_ROLE);
+    }
+
+    #[test]
+    fn a_token_binding_names_its_service_account_in_the_token_namespace() {
+        let token = Holder::token("ci");
+        let object = value(role_binding("shop", &token, ProjectRole::Developer));
+        assert_eq!(object["metadata"]["name"], "zeabur-api-token-ci");
+        assert_eq!(object["metadata"]["labels"][TOKEN_LABEL], "ci");
+        assert_eq!(object["metadata"]["labels"].get(MEMBER_LABEL), None);
+        assert_eq!(
+            object["subjects"],
+            json!([{"kind": "ServiceAccount", "name": "ci", "namespace": API_TOKENS_NAMESPACE}])
+        );
+        assert_eq!(
+            value(baseline_binding(&token))["roleRef"]["name"],
+            BASELINE_ROLE
+        );
+        let read = bindings_of(vec![serde_json::from_value(object).unwrap()]);
+        assert_eq!(read[0].holder, token);
+        assert_eq!(read[0].role, Some(ProjectRole::Developer));
+        assert!(
+            grants_by_member(&read).is_empty(),
+            "a token is not a member"
+        );
+        assert_eq!(
+            grants_of(&read, &token),
+            [grant("shop", ProjectRole::Developer)]
+        );
+    }
+
+    #[test]
+    fn only_bindings_named_and_labelled_as_zeabur_makes_them_are_read() {
+        let object = |name: &str, label: &str, role: &str| -> RoleBinding {
+            serde_json::from_value(json!({
+                "apiVersion": "rbac.authorization.k8s.io/v1", "kind": "RoleBinding",
+                "metadata": {"name": name, "namespace": "shop", "labels": {MEMBER_LABEL: label}},
+                "roleRef": {"apiGroup": RBAC_GROUP, "kind": "ClusterRole", "name": role},
+                "subjects": [],
+            }))
+            .unwrap()
+        };
+        let read = bindings_of(vec![
+            object("zeabur-member-ada", "ada", "zeabur-project-developer"),
+            object("someone-elses", "ada", "zeabur-project-developer"),
+            object("zeabur-member-bob", "bob", "admin"),
+        ]);
+        assert_eq!(
+            read.iter()
+                .map(|b| (b.holder.clone(), b.role))
+                .collect::<Vec<_>>(),
+            [
+                (Holder::member("ada"), Some(ProjectRole::Developer)),
+                (Holder::member("bob"), None)
+            ]
+        );
+        let grants = grants_by_member(&read);
+        assert_eq!(grants["ada"], [grant("shop", ProjectRole::Developer)]);
+        assert!(!grants.contains_key("bob"));
+    }
+
+    #[test]
+    fn a_changed_role_is_deleted_and_created_again_and_deletions_come_first() {
+        let current = [
+            binding("ada", "shop", Some(ProjectRole::Viewer)),
+            binding("ada", "blog", Some(ProjectRole::Developer)),
+            binding("ada", "old", Some(ProjectRole::Viewer)),
+            binding("bob", "shop", Some(ProjectRole::Viewer)),
+        ];
+        let wanted = [
+            grant("blog", ProjectRole::Developer),
+            grant("new", ProjectRole::Viewer),
+            grant("shop", ProjectRole::Developer),
+        ];
+        assert_eq!(
+            steps(&Holder::member("ada"), &current, &wanted),
+            [
+                Step::Delete(binding("ada", "shop", Some(ProjectRole::Viewer))),
+                Step::Delete(binding("ada", "old", Some(ProjectRole::Viewer))),
+                Step::Create(grant("new", ProjectRole::Viewer)),
+                Step::Create(grant("shop", ProjectRole::Developer)),
+            ]
+        );
+        assert_eq!(
+            steps(&Holder::member("ada"), &current, &[]),
+            [
+                Step::Delete(binding("ada", "shop", Some(ProjectRole::Viewer))),
+                Step::Delete(binding("ada", "blog", Some(ProjectRole::Developer))),
+                Step::Delete(binding("ada", "old", Some(ProjectRole::Viewer))),
+            ]
+        );
+        assert_eq!(steps(&Holder::member("cy"), &current, &[]), []);
+    }
+
+    #[test]
+    fn projects_are_names_each_given_once() {
+        assert!(check(&[grant("Shop", ProjectRole::Viewer)]).is_err());
+        assert!(check(&[grant("zeabur-node-shell", ProjectRole::Viewer)]).is_err());
+        assert!(check(&[grant(API_TOKENS_NAMESPACE, ProjectRole::Viewer)]).is_err());
+        assert!(
+            check(&[
+                grant("shop", ProjectRole::Viewer),
+                grant("shop", ProjectRole::Developer)
+            ])
+            .is_err()
+        );
+        assert_eq!(
+            check(&[
+                grant("shop", ProjectRole::Viewer),
+                grant("blog", ProjectRole::Developer)
+            ])
+            .unwrap()[0]
+                .project,
+            "blog"
+        );
+    }
+
+    #[test]
+    fn changes_read_as_the_interface_sends_them() {
+        let change: MemberChange = serde_json::from_value(json!({
+            "op": "access", "username": "bob", "admin": false,
+            "projects": [{"project": "shop", "role": "viewer"}]
+        }))
+        .unwrap();
+        assert_eq!(
+            change,
+            MemberChange::Access {
+                username: "bob".to_owned(),
+                admin: false,
+                projects: vec![grant("shop", ProjectRole::Viewer)],
+            }
+        );
+    }
+
+    #[test]
+    fn nobody_removes_themselves_or_drops_their_own_admin_rights() {
+        let remove = MemberChange::Remove {
+            username: " ada ".to_owned(),
+        };
+        assert!(own_change("zeabur:ada", &remove).is_err());
+        assert!(own_change("zeabur:bob", &remove).is_ok());
+        let demote = MemberChange::Access {
+            username: "ada".to_owned(),
+            admin: false,
+            projects: Vec::new(),
+        };
+        assert!(own_change("zeabur:ada", &demote).is_err());
+    }
+
+    #[test]
+    fn roles_in_projects_need_the_chart_roles_and_no_admin() {
+        let one = [grant("shop", ProjectRole::Viewer)];
+        assert!(wanted_projects(true, &one, true).is_err());
+        assert!(matches!(
+            wanted_projects(false, &one, false),
+            Err(Refusal::Refused { .. })
+        ));
+        assert_eq!(wanted_projects(false, &one, true).unwrap().len(), 1);
+    }
+}
