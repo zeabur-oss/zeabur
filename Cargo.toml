@@ -24,6 +24,7 @@ zeabur-embed = 0
 zeabur-telemetry = 1
 zeabur-ui = 1
 zeabur-kube = 2
+zeabur-registry = 2
 zeabur-proxy = 1
 zeabur-auth = 2
 zeabur-graph = 2
@@ -69,6 +70,7 @@ zeabur-core = { path = "crates/zeabur-core" }
 zeabur-http = { path = "crates/zeabur-http" }
 zeabur-model = { path = "crates/zeabur-model" }
 zeabur-kube = { path = "crates/zeabur-kube" }
+zeabur-registry = { path = "crates/zeabur-registry" }
 zeabur-graph = { path = "crates/zeabur-graph" }
 zeabur-gaps = { path = "crates/zeabur-gaps" }
 zeabur-catalog = { path = "crates/zeabur-catalog" }

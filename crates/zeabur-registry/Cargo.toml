@@ -1,0 +1,32 @@
+[package]
+name = "zeabur-registry"
+description = "zeabur: reading an image's manifest and configuration from its registry over the OCI distribution API"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+zeabur-core.workspace = true
+zeabur-http.workspace = true
+base64.workspace = true
+form_urlencoded.workspace = true
+bytes.workspace = true
+http.workspace = true
+http-body-util.workspace = true
+secrecy.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+tokio.workspace = true
+
+[features]
+# `fake::Registry`: a registry in memory, for the tests of what reads images.
+fake = []
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["test-util"] }

@@ -3,13 +3,13 @@
 use std::future::Future;
 use std::pin::Pin;
 
-use axum::http::{self, Request};
 use bytes::Bytes;
+use http::{self, Request};
 use http_body_util::{BodyExt as _, Full, Limited};
 use secrecy::ExposeSecret as _;
 use zeabur_http::{DEADLINE, Https, refuse_named};
 
-use super::registry::{Answer, Get, Transport};
+use crate::{Answer, Get, Transport};
 
 async fn send(client: &Https, get: Get) -> Result<Answer, String> {
     let uri: http::Uri = get.url.parse().map_err(|e| format!("{e}"))?;

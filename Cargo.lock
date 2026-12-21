@@ -3887,6 +3887,7 @@ dependencies = [
  "zeabur-model",
  "zeabur-modules",
  "zeabur-plan",
+ "zeabur-registry",
  "zeabur-release",
  "zeabur-telemetry",
  "zeabur-test-support",
@@ -4207,6 +4208,24 @@ dependencies = [
  "tower",
  "tracing",
  "tracing-subscriber",
+]
+
+[[package]]
+name = "zeabur-registry"
+version = "0.3.14"
+dependencies = [
+ "base64 0.23.1",
+ "bytes",
+ "form_urlencoded",
+ "http",
+ "http-body-util",
+ "secrecy",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tokio",
+ "zeabur-core",
+ "zeabur-http",
 ]
 
 [[package]]

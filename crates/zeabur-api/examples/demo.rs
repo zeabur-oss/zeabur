@@ -117,7 +117,6 @@ use secrecy::SecretString;
 use serde_json::{Value, json};
 use sha2::{Digest as _, Sha256};
 use zeabur_api::access::{ClusterAccess, Handoff};
-use zeabur_api::images::registry::{Answer, Get, Transport};
 use zeabur_core::problem::Problem;
 use zeabur_kube::k8s_openapi::api::core::v1::{Namespace, Pod};
 use zeabur_kube::k8s_openapi::api::storage::v1::StorageClass;
@@ -128,6 +127,7 @@ use zeabur_kube::{
     Cluster, DynamicObject, Identity, NamespaceObjects, SecretSummary, ServedResource,
 };
 use zeabur_modules::alertmanager as am;
+use zeabur_registry::{Answer, Get, Transport};
 use zeabur_test_support::scene::Scene;
 
 fn from<T: serde::de::DeserializeOwned>(value: Value) -> T {

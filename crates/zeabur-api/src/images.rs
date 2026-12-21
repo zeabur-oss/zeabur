@@ -15,18 +15,12 @@
 //! A registry that cannot be read is an answer, not an error: deploying never waits on it.
 //! Answers are kept for a few minutes, per credential.
 
-mod reference;
-pub mod registry;
-mod transport;
-
 use std::collections::{BTreeMap, HashMap};
 use std::future::Future;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use axum::extract::State;
-use reference::{Reference, registry_name};
-use registry::{Credential, Inspected, Transport, Unreadable};
 use secrecy::zeroize::Zeroizing;
 use secrecy::{ExposeSecret as _, SecretString};
 use serde::{Deserialize, Serialize};
@@ -35,6 +29,8 @@ use utoipa::ToSchema;
 use zeabur_core::problem::{Denied, Kind, Problem};
 use zeabur_kube::k8s_openapi::api::core::v1::Node;
 use zeabur_kube::{Cluster, ClusterExt as _};
+use zeabur_registry::reference::{Reference, registry_name};
+use zeabur_registry::{Credential, Inspected, Transport, Unreadable};
 
 use crate::error::{ApiError, Problems, read_problem};
 use crate::extract::{Json, Path};
@@ -179,7 +175,7 @@ impl Inspector {
         };
         let read = tokio::time::timeout(
             DEADLINE,
-            registry::inspect(
+            zeabur_registry::inspect(
                 transport,
                 reference,
                 self.base(reference, ca.is_some()),
@@ -212,8 +208,9 @@ struct Pinned {
 impl Transport for Pinned {
     fn get<'a>(
         &'a self,
-        get: registry::Get,
-    ) -> std::pin::Pin<Box<dyn Future<Output = Result<registry::Answer, String>> + Send + 'a>> {
+        get: zeabur_registry::Get,
+    ) -> std::pin::Pin<Box<dyn Future<Output = Result<zeabur_registry::Answer, String>> + Send + 'a>>
+    {
         let to_host = get
             .url
             .parse::<axum::http::Uri>()
@@ -236,8 +233,9 @@ struct Broken(String);
 impl Transport for Broken {
     fn get<'a>(
         &'a self,
-        _get: registry::Get,
-    ) -> std::pin::Pin<Box<dyn Future<Output = Result<registry::Answer, String>> + Send + 'a>> {
+        _get: zeabur_registry::Get,
+    ) -> std::pin::Pin<Box<dyn Future<Output = Result<zeabur_registry::Answer, String>> + Send + 'a>>
+    {
         let error = format!("Zeabur could not set up TLS: {}", self.0);
         Box::pin(async move { Err(error) })
     }
@@ -566,7 +564,8 @@ fn from_pull_secret(values: &BTreeMap<String, Vec<u8>>, registry: &str) -> Optio
 
 #[cfg(test)]
 mod tests {
-    use super::registry::fake::nginx;
+    use zeabur_registry::fake::nginx;
+
     use super::*;
 
     #[test]
@@ -609,7 +608,7 @@ mod tests {
     #[tokio::test]
     async fn answers_are_kept_and_each_credential_has_its_own() {
         let fake = Arc::new(nginx());
-        let transport: Arc<dyn Transport> = Arc::<registry::fake::Registry>::clone(&fake);
+        let transport: Arc<dyn Transport> = Arc::<zeabur_registry::fake::Registry>::clone(&fake);
         let inspector = Inspector::new(transport, Vec::new());
         // The fake answers at registry.test.
         let reference = Reference::parse("registry.test/library/nginx").unwrap();
@@ -648,7 +647,7 @@ mod tests {
     #[tokio::test]
     async fn only_the_build_registrys_host_trusts_its_ca() {
         let fake = Arc::new(nginx());
-        let other: Arc<dyn Transport> = Arc::<registry::fake::Registry>::clone(&fake);
+        let other: Arc<dyn Transport> = Arc::<zeabur_registry::fake::Registry>::clone(&fake);
         let pinned = Pinned {
             host: "127.0.0.1:1".to_owned(),
             trusting: zeabur_http::Https::new(
@@ -657,7 +656,7 @@ mod tests {
             ),
             other,
         };
-        let get = |url: &str| registry::Get {
+        let get = |url: &str| zeabur_registry::Get {
             url: url.to_owned(),
             accept: None,
             authorization: None,
