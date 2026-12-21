@@ -1,7 +1,12 @@
 import { describe, expect, test } from "bun:test"
 
 import type { Schemas } from "@/api/client"
-import { rowCells } from "@/routes/project/other-resources"
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
+import { createElement } from "react"
+import { renderToStaticMarkup } from "react-dom/server"
+
+import { placementQuery } from "@/api/queries"
+import { OtherResources, rowCells } from "@/routes/project/other-resources"
 
 const columns: Schemas.TableColumnDefinition[] = [
   { name: "Name", type: "string", format: "name", description: "", priority: 0 },
@@ -21,4 +26,30 @@ describe("rowCells", () => {
   test("a kind with no columns shows the name", () => {
     expect(rowCells({ object, cells: [] })).toEqual(["daily"])
   })
+})
+
+function renderEmpty(errors: Schemas.Status[]) {
+  const client = new QueryClient()
+  client.setQueryData(placementQuery("shop").queryKey, {
+    columns: [],
+    other: [],
+    roots: [],
+    errors,
+  })
+  return renderToStaticMarkup(
+    createElement(
+      QueryClientProvider,
+      { client },
+      createElement(OtherResources, { project: "shop", kinds: [], onOpen: () => undefined }),
+    ),
+  )
+}
+
+test("only a complete empty placement hides Other resources without a warning", () => {
+  expect(renderEmpty([])).toBe("")
+  const partial = renderEmpty([
+    { code: 503, reason: "ServiceUnavailable", message: "Cannot reach kube-apiserver." },
+  ])
+  expect(partial).toContain("Cannot reach kube-apiserver.")
+  expect(partial).toContain("Try again")
 })

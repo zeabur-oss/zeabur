@@ -99,6 +99,8 @@ pub struct State {
     /// Resources served besides the built-in kinds ([`builtin_resources`]), such as custom
     /// resources or `metrics.k8s.io`.
     pub served: Vec<ServedResource>,
+    /// Failure returned by API discovery, independent of namespace reads.
+    pub discovery_error: Option<ClusterError>,
     /// Objects of the resources in `served`, as JSON with `apiVersion` and `kind`.
     ///
     /// Edge: objects of any kind, as kube-apiserver stores them.
@@ -1410,8 +1412,13 @@ impl Cluster for MemoryCluster {
 
     fn served_resources(&self) -> Answer<'_, Vec<ServedResource>> {
         Box::pin(async move {
+            let state = self.lock()?;
+            if let Some(error) = state.discovery_error.clone() {
+                return Err(error);
+            }
             let mut served = builtin_resources();
-            served.extend(self.lock()?.served.iter().cloned());
+            served.extend(state.served.iter().cloned());
+            drop(state);
             served.sort();
             Ok(served)
         })
