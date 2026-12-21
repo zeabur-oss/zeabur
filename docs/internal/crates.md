@@ -39,7 +39,8 @@ flowchart BT
   release[zeabur-release]
   timeline[zeabur-timeline] --> gaps & plan
   recommend[zeabur-catalog] --> kube
-  api[zeabur-api] --> kube & gaps & plan & timeline & release & recommend & modules
+  registry[zeabur-registry] --> core
+  api[zeabur-api] --> registry & kube & gaps & plan & timeline & release & recommend & modules
   zeabur([zeabur]) --> api & ui & auth
   local[zeabur-local] --> api & ui
   zeaburctl([zeaburctl]) --> local
@@ -56,6 +57,7 @@ Arrows point from a crate to what it may depend on (transitive edges omitted).
 | 1 | [`zeabur-ui`](../../crates/zeabur-ui) | embedding and serving the web interface |
 | 2 | [`zeabur-kube`](../../crates/zeabur-kube) | how a request reaches kube-apiserver, always as the person |
 | 0 | [`zeabur-http`](../../crates/zeabur-http) | the outbound HTTP client: address guard, `HTTPS_PROXY` with `CONNECT`, trusted CAs |
+| 2 | [`zeabur-registry`](../../crates/zeabur-registry) | reading an image's manifest and configuration from its registry (OCI distribution API) |
 | 2 | [`zeabur-auth`](../../crates/zeabur-auth) | signing in through Zeabur Identity (OAuth client), sessions, cross-site checks |
 | 2 | [`zeabur-graph`](../../crates/zeabur-graph) | the projection rules (pure functions, tested with `fixtures/`) |
 | 3 | [`zeabur-modules`](../../crates/zeabur-modules) | each installed component's resources and what Zeabur OSS makes of them (one module per provider) |

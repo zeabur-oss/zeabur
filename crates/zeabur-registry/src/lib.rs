@@ -1,16 +1,15 @@
-//! Reading an image's configuration from its registry over the OCI distribution API
-//! [oci-distribution].
-//!
-//! The manifest, the platform's manifest when that is an index [oci-index], then the configuration
-//! blob [oci-config]. A registry that answers `401` names how to authenticate in
-//! `WWW-Authenticate`: a bearer token from its token service, which Docker Hub, GitHub and Quay
-//! hand out without credentials for public images
-//! [docker-token], or Basic.
-//!
-//! [oci-distribution]: https://github.com/opencontainers/distribution-spec/blob/v1.1.1/spec.md
-//! [oci-index]: https://github.com/opencontainers/image-spec/blob/v1.1.1/image-index.md
-//! [oci-config]: https://github.com/opencontainers/image-spec/blob/v1.1.1/config.md
-//! [docker-token]: https://distribution.github.io/distribution/spec/auth/token/
+#![doc = include_str!("../README.md")]
+#![cfg_attr(
+    any(test, feature = "fake"),
+    allow(
+        clippy::disallowed_types,
+        clippy::disallowed_methods,
+        reason = "the tests and the fake registry build JSON fixtures; the production build is checked"
+    )
+)]
+
+pub mod reference;
+mod transport;
 
 use std::collections::BTreeSet;
 use std::fmt;
@@ -18,15 +17,15 @@ use std::future::Future;
 use std::net::IpAddr;
 use std::pin::Pin;
 
-use axum::http::Uri;
 use base64::Engine as _;
+use http::Uri;
 use secrecy::zeroize::Zeroizing;
 use secrecy::{ExposeSecret as _, SecretString};
 use serde::Deserialize;
 use sha2::{Digest as _, Sha256};
 use zeabur_core::secret;
 
-use super::reference::Reference;
+use crate::reference::Reference;
 
 const INDEX_TYPES: [&str; 2] = [
     "application/vnd.oci.image.index.v1+json",
@@ -91,9 +90,11 @@ pub trait Transport: Send + Sync {
 
 /// A username and password for one registry.
 #[derive(Clone)]
-pub(crate) struct Credential {
-    pub(crate) username: String,
-    pub(crate) password: SecretString,
+pub struct Credential {
+    /// The user name.
+    pub username: String,
+    /// The password.
+    pub password: SecretString,
 }
 
 impl fmt::Debug for Credential {
@@ -117,7 +118,8 @@ impl Credential {
     }
 
     /// A digest that tells credentials apart without holding them.
-    pub(crate) fn fingerprint(&self) -> String {
+    #[must_use]
+    pub fn fingerprint(&self) -> String {
         let mut hash = Sha256::new();
         hash.update(self.username.as_bytes());
         hash.update([0]);
@@ -128,20 +130,20 @@ impl Credential {
 
 /// What was read.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Inspected {
+pub struct Inspected {
     /// `os/architecture[/variant]` of the configuration read.
-    pub(crate) platform: String,
+    pub platform: String,
     /// The digest of the platform's manifest.
-    pub(crate) digest: String,
+    pub digest: String,
     /// `config.ExposedPorts`, as port and upper-case protocol, sorted.
-    pub(crate) exposed_ports: Vec<(u16, String)>,
+    pub exposed_ports: Vec<(u16, String)>,
     /// `config.User`, empty when the image sets none.
-    pub(crate) user: String,
+    pub user: String,
 }
 
 /// Why nothing was read.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum Unreadable {
+pub enum Unreadable {
     /// The registry has no such repository or tag.
     NotFound,
     /// The registry wants credentials, or refused the ones given.
@@ -164,7 +166,11 @@ struct Session<'a> {
 
 /// Reads the configuration of `reference` from `base` (`https://host`), choosing among an
 /// index's platforms the first of `architectures` it has, on Linux.
-pub(crate) async fn inspect(
+///
+/// # Errors
+///
+/// [`Unreadable`] says why nothing was read.
+pub async fn inspect(
     transport: &dyn Transport,
     reference: &Reference,
     base: String,
@@ -624,8 +630,8 @@ struct Token {
     access_token: Option<SecretString>,
 }
 
-#[cfg(test)]
-pub(crate) mod fake {
+#[cfg(any(test, feature = "fake"))]
+pub mod fake {
     //! A registry in memory, answering as Docker Hub does: a bearer challenge, a token service
     //! on another host, and blobs redirected to a third.
 
@@ -635,23 +641,31 @@ pub(crate) mod fake {
     use super::*;
 
     /// One image in the fake registry.
-    pub(crate) struct Image {
-        pub(crate) platform: (&'static str, &'static str),
-        pub(crate) config: serde_json::Value,
+    #[derive(Debug)]
+    pub struct Image {
+        /// The operating system and architecture.
+        pub platform: (&'static str, &'static str),
+        /// The image configuration blob.
+        pub config: serde_json::Value,
     }
 
-    #[derive(Default)]
-    pub(crate) struct Registry {
+    /// The fake registry.
+    #[derive(Debug, Default)]
+    pub struct Registry {
         /// `url` → answer, without authentication.
-        pub(crate) routes: BTreeMap<String, Answer>,
+        pub routes: BTreeMap<String, Answer>,
         /// Credentials the token service wants; `None`: anonymous tokens.
-        pub(crate) private: Option<(String, String)>,
-        pub(crate) sent: Mutex<Vec<Get>>,
-        pub(crate) unreachable: bool,
+        pub private: Option<(String, String)>,
+        /// The requests received, in order.
+        pub sent: Mutex<Vec<Get>>,
+        /// Whether every request fails.
+        pub unreachable: bool,
     }
 
-    pub(crate) const REGISTRY: &str = "https://registry.test";
-    pub(crate) const REALM: &str = "https://auth.test/token";
+    /// The registry's base URL.
+    pub const REGISTRY: &str = "https://registry.test";
+    /// The token service's URL.
+    pub const REALM: &str = "https://auth.test/token";
     const CDN: &str = "https://cdn.test";
     const TOKEN: &str = "t0k3n";
 
@@ -666,7 +680,8 @@ pub(crate) mod fake {
 
     impl Registry {
         /// `repository:tag` as an index of `images`.
-        pub(crate) fn with_index(mut self, repository: &str, tag: &str, images: &[Image]) -> Self {
+        #[must_use]
+        pub fn with_index(mut self, repository: &str, tag: &str, images: &[Image]) -> Self {
             let mut entries = Vec::new();
             for image in images {
                 let config = serde_json::to_vec(&image.config).unwrap_or_default();
@@ -726,7 +741,8 @@ pub(crate) mod fake {
             self
         }
 
-        pub(crate) fn sent(&self) -> Vec<Get> {
+        /// The requests received, in order.
+        pub fn sent(&self) -> Vec<Get> {
             self.sent.lock().map_or_default(|s| s.clone())
         }
 
@@ -793,7 +809,9 @@ pub(crate) mod fake {
         }
     }
 
-    pub(crate) fn nginx() -> Registry {
+    /// A registry holding `library/nginx`.
+    #[must_use]
+    pub fn nginx() -> Registry {
         let config = |arch: &str| {
             serde_json::json!({
                 "architecture": arch,

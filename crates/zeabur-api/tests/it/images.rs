@@ -16,8 +16,8 @@ mod tests {
     use sha2::{Digest as _, Sha256};
     use zeabur_api::Settings;
     use zeabur_api::images::Inspector;
-    use zeabur_api::images::registry::{Answer, Get, Transport};
     use zeabur_kube::memory::{MemoryCluster, State};
+    use zeabur_registry::{Answer, Get, Transport};
 
     use crate::common::send;
     use crate::support::{RegistryCatalog, TestApi};
