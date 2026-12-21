@@ -150,6 +150,8 @@ automountServiceAccountToken: false
 
 `zeabur.com/icon` can be `folder`, `globe`, `storefront`, `rocket`, `cube`, `database`, `cloud`, `code`, `terminal`, `chart`, `chat`, `book`, `flask`, `game`, `heart`, or `briefcase`.
 
+If a namespace in the cluster has the label `zeabur.com/platform: "true"`, Zeabur OSS also creates the `zeabur-project` NetworkPolicy. Apply it with the Namespace, as shown in [Isolate the project and allow other projects](#isolate-the-project-and-allow-other-projects).
+
 ### Add or remove a project and change its details
 
 ```sh

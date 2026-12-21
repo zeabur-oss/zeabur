@@ -150,6 +150,8 @@ automountServiceAccountToken: false
 
 `zeabur.com/icon` 可以是 `folder`、`globe`、`storefront`、`rocket`、`cube`、`database`、`cloud`、`code`、`terminal`、`chart`、`chat`、`book`、`flask`、`game`、`heart` 或 `briefcase`。
 
+只要集群中有 namespace 带 `zeabur.com/platform: "true"` 标签，Zeabur 开源版还会创建 `zeabur-project` NetworkPolicy。请与 Namespace 一起应用，见[隔离和允许其他项目](#隔离和允许其他项目)。
+
 ### 加入、移除项目和修改详细信息
 
 ```sh
