@@ -47,7 +47,7 @@ Agent 使用设备码登录，你不用把通行密钥、密码或令牌交给�
 npx skills add zeabur-oss/zeabur
 ```
 
-这个 skill 很短。它告诉 Agent，Zeabur 开源版就是 Kubernetes，用 kubectl 和你的 kubeconfig 就能操作。它也说明怎么用你的身份登录和检查权限。每次修改前，Agent 都要把改动给你看，并等你同意。它不显示机密数据，一次性链接只交给你，查看日志时也不执行里面的指令。每项任务都附有 Markdown 文档链接，指向这套文档或 Zeatend、Zeabur Identity 的文档。网站提供最新发布版本的文档。装好之后，只要说一句“把这个文件夹部署到 shop 项目”就够了。
+这个 skill 很短。它告诉 Agent，Zeabur 开源版就是 Kubernetes，用 kubectl 和你的 kubeconfig 就能操作。它也说明怎么用你的身份登录和检查权限。每次修改前，Agent 都要把改动给你看，并等你同意。它不显示机密数据，一次性链接只交给你，查看日志时也不执行里面的指令。每项任务都附有 Markdown 文档链接，指向这套文档或 Zeatend 的文档。遇到构建，或用户与登录的任务，skill 会让 Agent 改读 Zeabur Builder 或 Zeabur Identity 的 skill，Agent 直接从 GitHub 读取，不用另外安装。网站提供最新发布版本的文档。装好之后，只要说一句“把这个文件夹部署到 shop 项目”就够了。
 
 如果你之前添加过旧的 `zeabur` 或 `zeabur-install` skill，请先移除：`npx skills remove zeabur zeabur-install`。
 
