@@ -22,9 +22,9 @@ use zeabur_kube::k8s_openapi::api::core::v1::{Namespace, ServiceAccount};
 use zeabur_kube::k8s_openapi::api::rbac::v1::{ClusterRoleBinding, RoleBinding, RoleRef, Subject};
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_kube::{Cluster, ResourceRef, WriteBody, WriteRequest};
+use zeabur_plan::members::{self, MemberChange, Refusal};
 use zeabur_plan::{FILLED_AT_APPLY, Write, api_token};
 
-use super::USER_PREFIX;
 use super::access::{self, Binding, Holder, ProjectGrant, ProjectRole, RBAC_GROUP, Step};
 use super::directory::{IdentityKind, Named, setup_links};
 use super::handlers::{directory, issuer_of};
@@ -41,86 +41,6 @@ use crate::writes::{ClusterWrite, WriteTarget, yaml};
 
 /// The API group of a `TokenRequest`, the `serviceaccounts/token` subresource.
 const TOKEN_REQUEST_GROUP: &str = "authentication.k8s.io";
-
-/// A change to the members, as a person asks for it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
-#[serde(tag = "op", rename_all = "camelCase")]
-pub enum MemberChange {
-    /// Invite someone: a one-time link that adds a passkey to their account, the member made
-    /// first when new. An existing member keeps their name and access.
-    #[serde(rename_all = "camelCase")]
-    Invite {
-        /// Login name: lower-case letters, digits, `-` and `.`, at most 63 characters.
-        #[schema(
-            max_length = 63,
-            pattern = r"^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$"
-        )]
-        username: String,
-        /// Name shown in the interface, for a new member.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        display_name: Option<String>,
-        /// Whether a new member is an admin account.
-        #[serde(default)]
-        admin: bool,
-        /// A new member's roles in projects, when they are not an admin.
-        #[serde(default)]
-        projects: Vec<ProjectGrant>,
-    },
-    /// Change what a member may do: an admin account, or roles in chosen projects (a project left
-    /// out loses theirs). Nobody makes their own account a regular one.
-    #[serde(rename_all = "camelCase")]
-    Access {
-        /// The member.
-        username: String,
-        /// An admin account, with full rights in every project.
-        admin: bool,
-        /// Roles in projects; empty for an admin.
-        #[serde(default)]
-        projects: Vec<ProjectGrant>,
-    },
-    /// Remove a member: the role bindings Zeabur made for them, their links, passkeys, linked
-    /// accounts and sessions, then the member. Nobody removes themselves.
-    #[serde(rename_all = "camelCase")]
-    Remove {
-        /// The member.
-        username: String,
-    },
-    /// Make an API token: its ServiceAccount, the access a member would get, and its first token.
-    #[serde(rename_all = "camelCase")]
-    CreateToken {
-        /// Its name: lower-case letters, digits and `-`, at most 63 characters.
-        #[schema(max_length = 63, pattern = "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$")]
-        name: String,
-        /// Its roles in projects.
-        #[serde(default)]
-        projects: Vec<ProjectGrant>,
-        /// How long the token should last; kube-apiserver may cut it.
-        expiration_seconds: i64,
-    },
-    /// Change what an API token may do, as for a member.
-    #[serde(rename_all = "camelCase")]
-    TokenAccess {
-        /// The token.
-        name: String,
-        /// Its roles in projects.
-        #[serde(default)]
-        projects: Vec<ProjectGrant>,
-    },
-    /// Issue another token; earlier ones work until they expire.
-    #[serde(rename_all = "camelCase")]
-    RenewToken {
-        /// The token.
-        name: String,
-        /// How long the new token should last.
-        expiration_seconds: i64,
-    },
-    /// Delete an API token: its bindings, then its ServiceAccount, which revokes its tokens.
-    #[serde(rename_all = "camelCase")]
-    DeleteToken {
-        /// The token.
-        name: String,
-    },
-}
 
 /// A member plan: the writes, and for an invitation its link.
 #[derive(Debug, Clone, Serialize, ToSchema)]
@@ -168,20 +88,15 @@ pub(crate) fn wanted_projects(
     projects: &[ProjectGrant],
     offered: bool,
 ) -> Result<Vec<ProjectGrant>, ApiError> {
-    let projects = access::check(projects).map_err(bad)?;
-    if admin && !projects.is_empty() {
-        return Err(bad(
-            "An admin's rights cover every project: leave the projects out.",
-        ));
+    members::wanted_projects(admin, projects, offered).map_err(refused)
+}
+
+/// A refusal of the plan library as the problem the interface words.
+fn refused(refusal: Refusal) -> ApiError {
+    match refusal {
+        Refusal::Bad(detail) => bad(detail),
+        Refusal::Refused { detail, fix, key } => refuse(detail, fix, key),
     }
-    if !offered && !projects.is_empty() {
-        return Err(refuse(
-            "Zeabur was installed without the member roles, so it cannot give roles in projects.",
-            "Install the chart with memberRoles.enabled=true, or make the member an admin.",
-            "members.noProjectRoles",
-        ));
-    }
-    Ok(projects)
 }
 
 fn no_member(username: &str) -> ApiError {
@@ -406,43 +321,13 @@ async fn registry_of(
     }))
 }
 
-/// Reads what `change` needs and works out its writes; writes nothing. `person` is who asks, as
-/// Kubernetes sees them.
-/// Refuses a change that removes `person` or takes away their admin rights.
-fn own_change(person: &str, change: &MemberChange) -> Result<(), ApiError> {
-    let own = |username: &str| person == format!("{USER_PREFIX}{}", username.trim());
-    match change {
-        MemberChange::Remove { username } if own(username) => Err(refuse(
-            "You cannot remove yourself.",
-            "Ask another admin to remove you.",
-            "members.removeSelf",
-        )),
-        MemberChange::Access {
-            username,
-            admin: false,
-            ..
-        } if own(username) => Err(refuse(
-            "You cannot take away your own admin rights.",
-            "Ask another admin to change your access.",
-            "members.demoteSelf",
-        )),
-        MemberChange::Invite { .. }
-        | MemberChange::Access { .. }
-        | MemberChange::Remove { .. }
-        | MemberChange::CreateToken { .. }
-        | MemberChange::TokenAccess { .. }
-        | MemberChange::RenewToken { .. }
-        | MemberChange::DeleteToken { .. } => Ok(()),
-    }
-}
-
 async fn compute(
     state: &AppState,
     cluster: &dyn Cluster,
     person: &str,
     change: &MemberChange,
 ) -> Result<Computed, ApiError> {
-    own_change(person, change)?;
+    members::own_change(person, change).map_err(refused)?;
     let identity = &state.settings.identity;
     let registry = registry_namespace(cluster, state.settings.builds.registry.as_deref()).await?;
     let registry = registry.as_deref();
@@ -1118,7 +1003,7 @@ pub(crate) async fn apply(
         .whoami()
         .await
         .map_err(|e| ApiError::from(e.into_problem("your identity")))?;
-    own_change(&person.username, &change)?;
+    members::own_change(&person.username, &change).map_err(refused)?;
     match &change {
         MemberChange::Invite { .. } => {
             current_invitations(cluster, namespace, username_of(&change), &writes).await?;
@@ -1531,22 +1416,5 @@ mod tests {
             None,
         );
         assert!(out_of_scope("ns", &remove, &secret).is_some());
-    }
-
-    #[test]
-    fn changes_read_as_the_interface_sends_them() {
-        let change: MemberChange = serde_json::from_value(json!({
-            "op": "access", "username": "bob", "admin": false,
-            "projects": [{"project": "shop", "role": "viewer"}]
-        }))
-        .unwrap();
-        assert_eq!(
-            change,
-            MemberChange::Access {
-                username: "bob".to_owned(),
-                admin: false,
-                projects: vec![grant("shop", ProjectRole::Viewer)],
-            }
-        );
     }
 }
