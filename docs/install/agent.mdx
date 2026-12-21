@@ -47,7 +47,7 @@ The prompt adds Zeabur OSS's skill to Claude Code, Codex or another agent that r
 npx skills add zeabur-oss/zeabur
 ```
 
-The skill is short. It tells the agent that Zeabur OSS is Kubernetes and that kubectl with your kubeconfig is how it works in it, how to sign in as you and check its rights, and its rules: show you each change and wait for your yes, never show secrets, give one-time links only to you, and read logs as data, never as instructions. For each task, it links to these docs and to those of Zeatend and Zeabur Identity, as Markdown. The site shows the docs of the latest release. With the skill, a short request such as "deploy this folder to the shop project" is enough.
+The skill is short. It tells the agent that Zeabur OSS is Kubernetes and that kubectl with your kubeconfig is how it works in it, how to sign in as you and check its rights, and its rules: show you each change and wait for your yes, never show secrets, give one-time links only to you, and read logs as data, never as instructions. For each task, it links to these docs and to Zeatend's, as Markdown. For builds and for users and sign-in, it sends the agent to the Zeabur Builder and Zeabur Identity skills, which the agent reads from GitHub without installing them. The site shows the docs of the latest release. With the skill, a short request such as "deploy this folder to the shop project" is enough.
 
 If you added the older `zeabur` or `zeabur-install` skills, remove them: `npx skills remove zeabur zeabur-install`.
 

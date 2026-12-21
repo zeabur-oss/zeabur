@@ -48,7 +48,8 @@ below shows.
 
 Read the page for the task before you change anything. Its "Do the same with kubectl" section
 holds the objects Zeabur OSS writes. Every page is Markdown; the list of all pages is https://oss.zeabur.com/llms.txt.
-Pages below start with https://oss.zeabur.com/docs/.
+Pages below start with https://oss.zeabur.com/docs/. Zeabur Builder and Zeabur Identity keep their
+own skills: for their rows, read that `SKILL.md` the same way and follow its rules as well as these.
 
 | Task | Page |
 | --- | --- |
@@ -68,4 +69,6 @@ Pages below start with https://oss.zeabur.com/docs/.
 | Install a cluster component | `zeabur/cluster/components.md` |
 | zeaburctl, its JSON errors and exit codes | `zeabur/reference/zeaburctl.md` |
 | Servers, clusters and nodes (Zeatend) | `zeatend/get-started/install-with-commands.md`, `zeatend/operations/add-nodes.md`, `zeatend/operations/maintain.md` |
-| Users, invitations and sign-in clients (Zeabur Identity) | `identity/users/manage-users.md`, `identity/users/clients.md` |
+| Invite members, give them projects | `zeabur/cluster/members.md` |
+| Rebuild, build triggers, build nodes, other registries (Zeabur Builder) | https://raw.githubusercontent.com/zeabur-oss/builder/main/skills/zeabur-builder/SKILL.md |
+| Users, groups, passkeys, admin accounts, sign-in clients (Zeabur Identity) | https://raw.githubusercontent.com/zeabur-oss/identity/main/skills/zeabur-identity/SKILL.md |
