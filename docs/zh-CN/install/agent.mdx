@@ -32,9 +32,9 @@ Claude Code 或 Codex 这类 Coding Agent 可以替你按安装步骤操作。Ag
 Zeabur 开源版运行起来后，Agent 可以用你的身份操作。它可以部署服务，再自己检查部署状态和查看日志。粘贴下面这段提示词，把网址和项目换成你自己的：
 
 ```text
-Work in my Zeabur OSS at https://zeabur.example.com, in the project "shop", as me. First run `npx skills add zeabur-oss/zeabur` and follow the zeabur-oss skill it adds.
-If you have no kubeconfig for it, write one as "Let an agent sign in as you" in https://oss.zeabur.com/docs/zeabur/deploy/from-outside.md shows. Give me the address kubelogin prints and wait until I approve.
-After each change, wait for the deploy and check its status and logs yourself.
+在 https://zeabur.example.com 的 Zeabur 开源版、“shop”项目中，以我的身份操作。先运行 `npx skills add zeabur-oss/zeabur`，再按照它添加的 zeabur-oss skill 操作。
+如果没有它的 kubeconfig，按照 https://oss.zeabur.com/zh-CN/docs/zeabur/deploy/from-outside.md 中的“交给 Agent 以你的身份登录”写一个。把 kubelogin 输出的网址发给我，等我批准。
+每次改动后，自己等待部署完成，再检查状态和日志。
 ```
 
 Agent 使用设备码登录，你不用把通行密钥、密码或令牌交给它。它只能做你的账号有权做的事。第一次修改前，它会告诉你当前的登录身份和权限。具体检查内容见[用 kubectl 操作 Zeabur 开源版](../deploy/kubectl.mdx)。

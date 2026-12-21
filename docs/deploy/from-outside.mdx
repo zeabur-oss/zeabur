@@ -99,15 +99,9 @@ args: [oidc-login, get-token,
   --skip-open-browser]
 ```
 
-Paste this prompt, with your own address, name and project:
+If the agent reads the CA certificate, the API address or the issuer with an admin kubeconfig or on a server, it uses that only to read them, and doesn't copy it into the new kubeconfig.
 
-```text
-Write a kubeconfig that signs me in to my Zeabur OSS cluster with my own account, by following the section "Sign in with kubectl" of https://oss.zeabur.com/docs/zeabur/deploy/from-outside.md, with the args of "Let an agent sign in as you".
-Zeabur OSS is at https://zeabur.example.com. Name the cluster, the user and the context "prod", and start it in the project "shop".
-Find the CA certificate, the API address and the issuer as the page says. If you read them with an admin kubeconfig or on the server, use it only for that, and don't copy it into the new kubeconfig.
-Then run kubectl auth whoami --context prod with the new kubeconfig. It prints an address to open. Give me that address and wait until I approve. Never ask me for my passkey, my password or a token.
-When it's done, run kubectl auth can-i --list --namespace shop --context prod, and tell me who you are, the cluster, the project and what you may do there.
-```
+To hand your Zeabur OSS to an agent, paste the prompt in [Hand an installed Zeabur OSS to an agent](../install/agent.mdx#hand-an-installed-zeabur-oss-to-an-agent). The agent follows this section to write the kubeconfig.
 
 kubelogin prints `Please visit the following URL in your browser:` and an address such as `https://identity.example.com/device?user_code=WDJB-MJHT`. Open it, sign in, check that the client is `kubectl` and the code is the one in the address, and approve the sign-in. The agent's command then ends, and `kubectl auth whoami` shows your own `zeabur:<username>`. Approve only an address that your own agent just gave you: whoever started the sign-in gets your access.
 
