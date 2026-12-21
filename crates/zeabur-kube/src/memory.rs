@@ -1412,11 +1412,13 @@ impl Cluster for MemoryCluster {
 
     fn served_resources(&self) -> Answer<'_, Vec<ServedResource>> {
         Box::pin(async move {
-            if let Some(error) = self.lock()?.discovery_error.clone() {
+            let state = self.lock()?;
+            if let Some(error) = state.discovery_error.clone() {
                 return Err(error);
             }
             let mut served = builtin_resources();
-            served.extend(self.lock()?.served.iter().cloned());
+            served.extend(state.served.iter().cloned());
+            drop(state);
             served.sort();
             Ok(served)
         })
