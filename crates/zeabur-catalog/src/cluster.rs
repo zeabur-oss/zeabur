@@ -26,7 +26,30 @@ use zeabur_model::status::{self, Status};
 
 /// The person's cluster, as the engine reads and writes it.
 #[derive(Clone, Copy)]
-pub struct PersonCluster<'a>(pub &'a dyn zeabur_kube::Cluster);
+pub struct PersonCluster<'a> {
+    cluster: &'a dyn zeabur_kube::Cluster,
+    confirmed: Option<&'a WriteObserver<'a>>,
+}
+
+type WriteObserver<'a> = dyn Fn(&ObjectTarget, &Written) + Send + Sync + 'a;
+
+impl<'a> PersonCluster<'a> {
+    /// Use the caller's cluster for catalog operations.
+    #[must_use]
+    pub fn new(cluster: &'a dyn zeabur_kube::Cluster) -> Self {
+        Self {
+            cluster,
+            confirmed: None,
+        }
+    }
+
+    /// Observe only acknowledged writes. A later error can discard the engine's step result.
+    #[must_use]
+    pub fn observing(mut self, confirmed: &'a WriteObserver<'a>) -> Self {
+        self.confirmed = Some(confirmed);
+        self
+    }
+}
 
 impl std::fmt::Debug for PersonCluster<'_> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -48,13 +71,17 @@ impl PersonCluster<'_> {
             body,
             dry_run,
         };
-        let written = self.0.write(&request).await.map_err(from_zeabur)?;
-        Ok(Written {
+        let written = self.cluster.write(&request).await.map_err(from_zeabur)?;
+        let result = Written {
             uid: written.uid,
             resource_version: written.resource_version,
             generation: written.generation,
             warnings: written.warnings,
-        })
+        };
+        if !dry_run && let Some(confirmed) = self.confirmed {
+            confirmed(&request.target, &result);
+        }
+        Ok(result)
     }
 
     async fn apply_as(
@@ -87,11 +114,11 @@ impl PersonCluster<'_> {
 
 impl Cluster for PersonCluster<'_> {
     async fn version(&self) -> Result<String, ClusterError> {
-        self.0.version().await.map_err(from_zeabur)
+        self.cluster.version().await.map_err(from_zeabur)
     }
 
     async fn served_resources(&self) -> Result<Vec<ServedResource>, ClusterError> {
-        let served = self.0.served_resources().await.map_err(from_zeabur)?;
+        let served = self.cluster.served_resources().await.map_err(from_zeabur)?;
         Ok(served
             .into_iter()
             .map(|r| ServedResource {
@@ -111,7 +138,7 @@ impl Cluster for PersonCluster<'_> {
         namespace: Option<&str>,
         name: &str,
     ) -> Result<Option<DynamicObject>, ClusterError> {
-        self.0
+        self.cluster
             .find_object(&resource_ref(resource), namespace, name)
             .await
             .map_err(from_zeabur)
@@ -125,7 +152,7 @@ impl Cluster for PersonCluster<'_> {
     ) -> Result<Vec<DynamicObject>, ClusterError> {
         let selector = Selector::parse(label_selector)?;
         let objects = self
-            .0
+            .cluster
             .list_objects(&resource_ref(resource), namespace)
             .await
             .map_err(from_zeabur)?
@@ -144,7 +171,7 @@ impl Cluster for PersonCluster<'_> {
     ) -> Result<Vec<ObjectMeta>, ClusterError> {
         let selector = Selector::parse(label_selector)?;
         let listed = self
-            .0
+            .cluster
             .list_metadata(&resource_ref(resource), namespace)
             .await
             .map_err(from_zeabur)?
@@ -158,14 +185,14 @@ impl Cluster for PersonCluster<'_> {
         name: &str,
     ) -> Result<Option<BTreeMap<String, Vec<u8>>>, ClusterError> {
         let found = self
-            .0
+            .cluster
             .find_object(&ResourceRef::of::<Secret>(), Some(namespace), name)
             .await
             .map_err(from_zeabur)?;
         if found.is_none() {
             return Ok(None);
         }
-        match self.0.reveal_secret(namespace, name).await {
+        match self.cluster.reveal_secret(namespace, name).await {
             Ok(values) => Ok(Some(values)),
             Err(zeabur_kube::ClusterError::Status(s)) if s.code == 404 => Ok(None),
             Err(e) => Err(from_zeabur(e)),
