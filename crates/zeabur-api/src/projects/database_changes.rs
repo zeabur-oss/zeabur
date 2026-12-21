@@ -37,13 +37,11 @@ use zeabur_kube::k8s_openapi::api::core::v1::{Secret, ServiceAccount};
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_kube::{Cluster, ClusterExt as _};
 use zeabur_model::kernel::names::LABEL_DATABASE;
-use zeabur_model::kernel::quantity::bytes;
-use zeabur_model::kernel::s3::is_bucket_name;
 use zeabur_modules::database_backups::{
-    MAX_KEEP_DAYS, Names, Target, Time, current_target, own_backups, own_schedule,
-    region_in_secret, secret_keys,
+    KeysSecret, Names, Target, Time, check_target, current_target, own_backups, own_schedule,
+    region_entry, region_in_secret, secret_keys,
 };
-use zeabur_modules::databases::{Database, Engine};
+use zeabur_modules::databases::{Database, Engine, check_storage};
 use zeabur_modules::merge_patch::{Json as Value, Object, diff, object, spec_of};
 use zeabur_modules::{cloudnative_pg, dragonfly, mariadb_operator, moco, percona_mongodb};
 use zeabur_plan::{Change, CopyS3KeysChange, DataEdit, DataKind, Draft, ResourceRef};
@@ -269,36 +267,28 @@ where
     )
 }
 
-/// What the person may know of the keys Secret.
-#[derive(Debug, Clone, Copy)]
-struct Keys {
-    exist: bool,
-    /// It holds the region; Secrets made before regions were saved do not.
-    region_saved: bool,
-}
-
 /// The keys Secret, read as the person. A Secret the person may not read is taken to exist and
 /// to hold the region, as Zeabur writes it.
 async fn keys_of(
     cluster: &dyn Cluster,
     project: &str,
     database: &Database,
-) -> Result<Keys, ApiError> {
+) -> Result<KeysSecret, ApiError> {
     let name = Names::of(&database.name).secret;
     let region = secret_keys(database.engine).and_then(|k| k.region);
     match cluster.find::<Secret>(Some(project), &name).await {
-        Ok(Some(secret)) => Ok(Keys {
+        Ok(Some(secret)) => Ok(KeysSecret {
             exist: true,
             region_saved: region.is_some_and(|key| {
                 secret.data.is_some_and(|d| d.contains_key(key))
                     || secret.string_data.is_some_and(|d| d.contains_key(key))
             }),
         }),
-        Ok(None) => Ok(Keys {
+        Ok(None) => Ok(KeysSecret {
             exist: false,
             region_saved: false,
         }),
-        Err(e) if e.is_refused() => Ok(Keys {
+        Err(e) if e.is_refused() => Ok(KeysSecret {
             exist: true,
             region_saved: true,
         }),
@@ -339,67 +329,13 @@ fn target_of(form: &DatabaseBackupsForm) -> Target {
     }
 }
 
-/// An `http` or `https` URL with a host.
-fn is_endpoint(endpoint: &str) -> bool {
-    endpoint
-        .strip_prefix("https://")
-        .or_else(|| endpoint.strip_prefix("http://"))
-        .and_then(|rest| rest.chars().next())
-        .is_some_and(|c| c != '/' && !c.is_whitespace())
-}
-
-/// Refuses a target the operators cannot use; empty keys need a keys Secret to keep.
-fn check(target: &Target, keys: Keys) -> Result<(), ApiError> {
-    if !is_endpoint(target.endpoint.trim()) {
-        return Err(refused(format!(
-            "{:?} is not an http or https URL.",
-            target.endpoint.trim()
-        )));
-    }
-    if !is_bucket_name(target.bucket.trim()) {
-        return Err(refused(format!(
-            "{:?} is not a bucket name: 3 to 63 lower-case letters, digits, dots and hyphens.",
-            target.bucket.trim()
-        )));
-    }
-    if target.needs_keys() && !target.keeps_keys(keys.exist) {
-        return Err(refused(
-            "The backups need both keys of the bucket.".to_owned(),
-        ));
-    }
-    if target.time.day > 6 || target.time.minute >= 24 * 60 {
-        return Err(refused(
-            "The time is a day from 0 to 6 and a minute before midnight.".to_owned(),
-        ));
-    }
-    if !(1..=MAX_KEEP_DAYS).contains(&target.keep_days) {
-        return Err(refused(format!(
-            "Keep 1 to {MAX_KEEP_DAYS} days of backups."
-        )));
-    }
-    Ok(())
-}
-
-/// The region the keys Secret gets, unless a kept Secret keeps its own.
-fn region_entry(database: &Database, target: &Target, keys: Keys) -> Vec<(String, String)> {
-    let Some(key) = secret_keys(database.engine).and_then(|k| k.region) else {
-        return Vec::new();
-    };
-    let region = target.region.trim();
-    if keys.exist && region_in_secret(database.engine) && region.is_empty() {
-        return Vec::new();
-    }
-    let region = if region.is_empty() {
-        "us-east-1"
-    } else {
-        region
-    };
-    vec![(key.to_owned(), region.to_owned())]
-}
-
 /// The keys Secret's writes: none when it stays, else typed keys, or the keys of a destination.
 /// Where the Secret holds the region, an empty region keeps the one it has.
-fn key_writes(database: &Database, target: &Target, keys: Keys) -> Result<Vec<Change>, ApiError> {
+fn key_writes(
+    database: &Database,
+    target: &Target,
+    keys: KeysSecret,
+) -> Result<Vec<Change>, ApiError> {
     let Some(names) = secret_keys(database.engine) else {
         return Ok(Vec::new());
     };
@@ -504,7 +440,7 @@ pub(crate) async fn backups(
     let database = find_backed_up(cluster, project, engine, &name).await?;
     let keys = keys_of(cluster, project, &database).await?;
     let target = target_of(&form);
-    check(&target, keys)?;
+    check_target(&target, keys).map_err(refused)?;
     let current = own_backups(&database).then(|| current_target(&database));
     let name = database.name.as_str();
     let names = Names::of(name);
@@ -740,20 +676,6 @@ pub(crate) async fn remove(
     }])))
 }
 
-/// Refuses a storage that does not parse, is zero, or is smaller than `current`.
-pub(super) fn check_storage(current: Option<&str>, next: &str) -> Result<(), ApiError> {
-    let wanted = bytes(next)
-        .filter(|b| *b > 0)
-        .ok_or_else(|| refused(format!("{next:?} is not a storage size such as 10Gi.")))?;
-    match current.and_then(bytes) {
-        Some(now) if wanted < now => Err(refused(format!(
-            "The storage cannot shrink from {} to {next}.",
-            current.unwrap_or_default()
-        ))),
-        _ => Ok(()),
-    }
-}
-
 /// The edit that gives the database of `form` its members, their resources and storage, read as
 /// the person. A Dragonfly's storage stays: the operator keeps its claim template.
 #[utoipa::path(post, path = "/api/v1/projects/{project}/databases/{engine}/{name}/shape/plan", tag = "projects",
@@ -773,7 +695,7 @@ pub(crate) async fn shape(
         return Err(refused("A database has at least one member.".to_owned()));
     }
     let storage = form.storage.trim();
-    check_storage(database.storage.as_deref(), storage)?;
+    check_storage(database.storage.as_deref(), storage).map_err(refused)?;
     let resources: Option<Value> = form
         .resources
         .as_ref()
@@ -908,27 +830,4 @@ pub(crate) async fn per_thread_caches(
         Ok(())
     })?;
     Ok(Json(Draft::of(edit.into_iter().collect())))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn an_endpoint_is_http_or_https_with_a_host() {
-        assert!(is_endpoint("https://s3.example.com"));
-        assert!(is_endpoint("http://10.0.0.1:9000/"));
-        assert!(!is_endpoint("s3.example.com"));
-        assert!(!is_endpoint("https:///bucket"));
-        assert!(!is_endpoint("https://"));
-    }
-
-    #[test]
-    fn a_storage_only_grows() {
-        assert!(check_storage(Some("10Gi"), "20Gi").is_ok());
-        assert!(check_storage(None, "1Gi").is_ok());
-        assert!(check_storage(Some("10Gi"), "5Gi").is_err());
-        assert!(check_storage(Some("10Gi"), "0").is_err());
-        assert!(check_storage(Some("10Gi"), "big").is_err());
-    }
 }

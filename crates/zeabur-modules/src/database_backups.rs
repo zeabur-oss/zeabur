@@ -3,6 +3,8 @@
 //! The names Zeabur gives the objects, the time as cron, the keys Secret's keys, and the form as
 //! the backups are now. Each engine's objects are in its own module's `writes`.
 
+use zeabur_model::kernel::s3::is_bucket_name;
+
 use crate::backups::Schedule;
 use crate::databases::{Database, Engine};
 use crate::percona_mongodb;
@@ -320,9 +322,89 @@ pub const fn region_in_secret(engine: Engine) -> bool {
     matches!(engine, Engine::Postgresql | Engine::Mysql)
 }
 
+/// What the person may know of the keys Secret.
+#[derive(Debug, Clone, Copy)]
+pub struct KeysSecret {
+    /// The Secret exists.
+    pub exist: bool,
+    /// It holds the region; Secrets made before regions were saved do not.
+    pub region_saved: bool,
+}
+
+/// An `http` or `https` URL with a host.
+#[must_use]
+pub fn is_endpoint(endpoint: &str) -> bool {
+    endpoint
+        .strip_prefix("https://")
+        .or_else(|| endpoint.strip_prefix("http://"))
+        .and_then(|rest| rest.chars().next())
+        .is_some_and(|c| c != '/' && !c.is_whitespace())
+}
+
+/// Refuses a target the operators cannot use; empty keys need a keys Secret to keep.
+///
+/// # Errors
+///
+/// The sentence that says what the target gets wrong.
+pub fn check_target(target: &Target, keys: KeysSecret) -> Result<(), String> {
+    if !is_endpoint(target.endpoint.trim()) {
+        return Err(format!(
+            "{:?} is not an http or https URL.",
+            target.endpoint.trim()
+        ));
+    }
+    if !is_bucket_name(target.bucket.trim()) {
+        return Err(format!(
+            "{:?} is not a bucket name: 3 to 63 lower-case letters, digits, dots and hyphens.",
+            target.bucket.trim()
+        ));
+    }
+    if target.needs_keys() && !target.keeps_keys(keys.exist) {
+        return Err("The backups need both keys of the bucket.".to_owned());
+    }
+    if target.time.day > 6 || target.time.minute >= 24 * 60 {
+        return Err("The time is a day from 0 to 6 and a minute before midnight.".to_owned());
+    }
+    if !(1..=MAX_KEEP_DAYS).contains(&target.keep_days) {
+        return Err(format!("Keep 1 to {MAX_KEEP_DAYS} days of backups."));
+    }
+    Ok(())
+}
+
+/// The region the keys Secret gets, unless a kept Secret keeps its own.
+#[must_use]
+pub fn region_entry(
+    database: &Database,
+    target: &Target,
+    keys: KeysSecret,
+) -> Vec<(String, String)> {
+    let Some(key) = secret_keys(database.engine).and_then(|k| k.region) else {
+        return Vec::new();
+    };
+    let region = target.region.trim();
+    if keys.exist && region_in_secret(database.engine) && region.is_empty() {
+        return Vec::new();
+    }
+    let region = if region.is_empty() {
+        "us-east-1"
+    } else {
+        region
+    };
+    vec![(key.to_owned(), region.to_owned())]
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_endpoint_is_http_or_https_with_a_host() {
+        assert!(is_endpoint("https://s3.example.com"));
+        assert!(is_endpoint("http://10.0.0.1:9000/"));
+        assert!(!is_endpoint("s3.example.com"));
+        assert!(!is_endpoint("https:///bucket"));
+        assert!(!is_endpoint("https://"));
+    }
 
     #[test]
     fn a_time_is_cron_and_reads_back() {
