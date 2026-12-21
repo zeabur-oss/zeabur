@@ -24,9 +24,51 @@ use serde::{Deserialize, Serialize};
     reason = "a plan's working object is a Value edited by JSON Patch"
 )]
 use serde_json::Value;
+use zeabur_graph::Workload;
 use zeabur_model::{WorkloadKind, WorkloadRef};
 
 use crate::json::{ReadError, list_at, meta_of, read_at};
+
+/// A namespace's `ReplicaSets` and `ControllerRevisions`, read once.
+#[derive(Debug)]
+pub struct History {
+    replica_sets: Vec<ReplicaSet>,
+    revisions: Vec<ControllerRevision>,
+}
+
+impl History {
+    /// What was read.
+    #[must_use]
+    pub const fn new(replica_sets: Vec<ReplicaSet>, revisions: Vec<ControllerRevision>) -> Self {
+        Self {
+            replica_sets,
+            revisions,
+        }
+    }
+
+    /// The releases of `workload`, newest first.
+    ///
+    /// # Errors
+    ///
+    /// When a template does not read.
+    pub fn of(&self, workload: Workload<'_>, pods: &[Pod]) -> Result<Vec<Release>, ReadError> {
+        let object = match workload {
+            Workload::Deployment(o) => serde_json::to_value(o),
+            Workload::StatefulSet(o) => serde_json::to_value(o),
+            Workload::DaemonSet(o) => serde_json::to_value(o),
+            Workload::CronJob(o) => serde_json::to_value(o),
+            Workload::Job(o) => serde_json::to_value(o),
+        }
+        .unwrap_or_default();
+        releases(
+            &workload.reference(),
+            &object,
+            &self.replica_sets,
+            &self.revisions,
+            pods,
+        )
+    }
+}
 
 #[expect(
     clippy::disallowed_types,

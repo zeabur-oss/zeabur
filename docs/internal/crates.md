@@ -37,8 +37,9 @@ flowchart BT
   gaps[zeabur-gaps] --> graph
   plan[zeabur-plan] --> graph
   release[zeabur-release]
+  timeline[zeabur-timeline] --> gaps & plan
   recommend[zeabur-catalog] --> kube
-  api[zeabur-api] --> kube & gaps & plan & release & recommend & modules
+  api[zeabur-api] --> kube & gaps & plan & timeline & release & recommend & modules
   zeabur([zeabur]) --> api & ui & auth
   local[zeabur-local] --> api & ui
   zeaburctl([zeaburctl]) --> local
@@ -62,12 +63,13 @@ Arrows point from a crate to what it may depend on (transitive edges omitted).
 | 3 | [`zeabur-release`](../../crates/zeabur-release) | template snapshots, overlays and revision history |
 | 3 | [`zeabur-plan`](../../crates/zeabur-plan) | change plans, minimal apply bodies, impact |
 | 3 | [`zeabur-catalog`](../../crates/zeabur-catalog) | capability detection, install guides and templates from the Zeabur Catalog API |
-| 4 | [`zeabur-api`](../../crates/zeabur-api) | the HTTP API and its OpenAPI document |
-| 5 | [`zeabur-local`](../../crates/zeabur-local) | the local service: the API with a person's kubeconfig and the web interface on a loopback port, as `zeaburctl ui` starts it |
-| 5 | [`zeabur`](../../crates/zeabur) | **binary**: the in-cluster server |
-| 6 | [`zeaburctl`](../../crates/zeaburctl) | **binary**: the command-line tool |
-| 6 | [`zeabur-test-support`](../../crates/zeabur-test-support) | test helpers: loading the fixture cases, the cluster tests' sandbox |
-| 7 | [`xtask`](../../xtask) | **binary**, not shipped: development tasks run as `cargo xtask`: the development cluster (`scripts/dev-cluster.sh`) and Zeabur Proxy's canary (`scripts/e2e-proxy.sh`) |
+| 4 | [`zeabur-timeline`](../../crates/zeabur-timeline) | a service's or a project's timeline, assembled from releases, field managers' writes, warnings and terminations |
+| 5 | [`zeabur-api`](../../crates/zeabur-api) | the HTTP API and its OpenAPI document |
+| 6 | [`zeabur-local`](../../crates/zeabur-local) | the local service: the API with a person's kubeconfig and the web interface on a loopback port, as `zeaburctl ui` starts it |
+| 6 | [`zeabur`](../../crates/zeabur) | **binary**: the in-cluster server |
+| 7 | [`zeaburctl`](../../crates/zeaburctl) | **binary**: the command-line tool |
+| 7 | [`zeabur-test-support`](../../crates/zeabur-test-support) | test helpers: loading the fixture cases, the cluster tests' sandbox |
+| 8 | [`xtask`](../../xtask) | **binary**, not shipped: development tasks run as `cargo xtask`: the development cluster (`scripts/dev-cluster.sh`) and Zeabur Proxy's canary (`scripts/e2e-proxy.sh`) |
 
 Every crate has a README that is also its crate-level documentation (`cargo doc --open`).
 

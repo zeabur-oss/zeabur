@@ -12,7 +12,7 @@ use crate::error::{ApiError, Problems, project_read, read_problem};
 use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Person};
 use crate::projects::snapshot;
-use crate::projects::writes::releases::History;
+use crate::projects::writes::releases::read_history;
 
 /// A workload's releases.
 #[derive(Debug, Clone, Serialize, ToSchema)]
@@ -54,7 +54,7 @@ pub(crate) async fn releases(
     if matches!(workload_kind, WorkloadKind::Job | WorkloadKind::CronJob) {
         return Ok(Json(ReleaseList { items: Vec::new() }));
     }
-    let history = History::read(cluster.as_ref(), &project).await?;
+    let history = read_history(cluster.as_ref(), &project).await?;
     Ok(Json(ReleaseList {
         items: history.of(workload, &snapshot.pods)?,
     }))

@@ -1,0 +1,774 @@
+//! What changed, and what went wrong, in a service or a project, newest first: one timeline read
+//! from what the cluster keeps, with no store of Zeabur's own.
+//!
+//! # Sources
+//!
+//! - **Releases**: a Deployment's `ReplicaSets` and a StatefulSet's or DaemonSet's
+//!   `ControllerRevisions` [k8s-deployment-history], each with its creation time, images and
+//!   `kubernetes.io/change-cause` (`zeabur_plan::releases`).
+//! - **Writes**: the workload's `metadata.managedFields` [k8s-ssa-fields]. Each entry names a field
+//!   manager (`zeabur` for Zeabur's plans, `helm`, `argocd-controller`, `kubectl-edit`,
+//!   `kube-controller-manager` writing `scale` for a `HorizontalPodAutoscaler` [k8s-hpa]), the
+//!   fields it owns and the time of its *last* write. So one manager is one entry at its latest
+//!   write: earlier writes by the same manager are not kept by Kubernetes, and the person behind a
+//!   manager is not recorded at all. Status writes are left out.
+//! - **Warnings**: the namespace's `Warning` events about the workload, its pods and its
+//!   `ReplicaSets`, folded by reason: a crash loop, an eviction, a pod that cannot be scheduled
+//!   (with the scheduler's reason), an image that cannot be pulled, a failing probe, a replica the
+//!   controller could not create. Events last an hour by default [k8s-event-ttl].
+//! - **Terminations**: the last termination of each container the pods report
+//!   (`lastState.terminated`, `state.terminated`), out-of-memory kills included; a normal exit of a
+//!   Job's container is left out.
+//!
+//! # Reverting
+//!
+//! A release that is running now carries the plan that returns to the release before it (the
+//! `rollback` change). A write carries none: `managedFields` keep who owns a field, not the value
+//! it held before, so its inverse cannot be computed.
+//!
+//! [k8s-deployment-history]: https://kubernetes.io/docs/concepts/workloads/controllers/deployment/#checking-rollout-history-of-a-deployment
+//! [k8s-ssa-fields]: https://kubernetes.io/docs/reference/using-api/server-side-apply/#field-management
+//! [k8s-hpa]: https://kubernetes.io/docs/tasks/run-application/horizontal-pod-autoscale/
+//! [k8s-event-ttl]: https://kubernetes.io/docs/reference/command-line-tools-reference/kube-apiserver/
+//! [kubelet-events]: https://github.com/kubernetes/kubernetes/blob/v1.34.0/pkg/kubelet/events/event.go
+
+use std::collections::BTreeMap;
+
+use k8s_openapi::api::core::v1::Pod;
+use k8s_openapi::apimachinery::pkg::apis::meta::v1::ManagedFieldsEntry;
+use k8s_openapi::jiff::Timestamp;
+use serde::Serialize;
+use zeabur_core::problem::Status;
+use zeabur_graph::fields::{Fields, Step};
+use zeabur_graph::{Snapshot, Workload};
+use zeabur_model::kernel::names::CATALOG_FIELD_MANAGER;
+use zeabur_model::{Message, ObjectReference, WorkloadKind, WorkloadRef};
+use zeabur_plan::json::ReadError;
+use zeabur_plan::releases::History;
+use zeabur_plan::{Change, PlanRequest, Release};
+
+/// How many entries a timeline holds at most.
+pub const LIMIT: usize = 200;
+
+/// What an entry records.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "camelCase")]
+pub enum EntryKind {
+    /// A new pod template: a release.
+    Release,
+    /// A field manager's last write to the workload.
+    Write,
+    /// `Warning` events of one reason.
+    Warning,
+    /// A container that stopped.
+    Termination,
+}
+
+/// The tool behind a field manager, by its name.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "camelCase")]
+pub enum ManagerTool {
+    /// Zeabur's plans.
+    Zeabur,
+    /// Helm.
+    Helm,
+    /// Argo CD.
+    ArgoCd,
+    /// Flux.
+    Flux,
+    /// kubectl.
+    Kubectl,
+    /// A `HorizontalPodAutoscaler` (kube-controller-manager writing `scale`).
+    Autoscaler,
+    /// Another Kubernetes controller.
+    Controller,
+    /// Anything else.
+    Other,
+}
+
+/// Who wrote, as far as `managedFields` say.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "camelCase")]
+pub struct Writer {
+    /// The field manager.
+    pub manager: String,
+    /// The tool it is.
+    pub tool: ManagerTool,
+    /// `Apply` or `Update`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub operation: Option<String>,
+    /// The subresource written, such as `scale`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub subresource: Option<String>,
+}
+
+/// A release, as an entry names it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "camelCase")]
+pub struct ReleaseRef {
+    /// Its number.
+    pub revision: i64,
+    /// The `ReplicaSet` or `ControllerRevision`.
+    pub name: String,
+    /// Its images.
+    pub images: Vec<String>,
+    /// `kubernetes.io/change-cause`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub change_cause: Option<String>,
+    /// It runs now.
+    pub current: bool,
+}
+
+/// One thing that happened.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "camelCase")]
+pub struct TimelineEntry {
+    /// When: the release's creation, the write, the last event, the termination.
+    pub at: Timestamp,
+    /// What it records.
+    pub kind: EntryKind,
+    /// The workload.
+    pub workload: WorkloadRef,
+    /// What happened, in one sentence: `timeline.release`, `timeline.write.<tool>`,
+    /// `timeline.warning.<crashLoop|evicted|imagePull|probe|failedCreate|other>`,
+    /// `timeline.warning.unschedulable.<claimMissing|claimUnbound|cpu|memory|placement|other>`,
+    /// `timeline.termination.<oomKilled|exited>`. A warning names the service and, when it is
+    /// about a pod, the replica; the component's own words are in `note`, not in the sentence.
+    pub message: Message,
+    /// Who wrote, for a write.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub writer: Option<Writer>,
+    /// The fields the manager owns, for a write.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub fields: Vec<String>,
+    /// The release.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub release: Option<ReleaseRef>,
+    /// How many times, for warnings.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub count: Option<i32>,
+    /// The objects and fields it rests on: the events, the pod's container status.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub evidence: Vec<ObjectReference>,
+    /// The changes that undo it, to send to `plan`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub revert: Option<PlanRequest>,
+}
+
+/// A timeline.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "camelCase")]
+pub struct Timeline {
+    /// `projects/<project>/timeline` or `projects/<project>/services/<kind>/<name>/timeline`.
+    pub id: String,
+    /// Newest first, at most 200.
+    pub items: Vec<TimelineEntry>,
+    /// Older entries were left out.
+    pub truncated: bool,
+    /// Reads the person was refused; their entries are missing.
+    pub errors: Vec<Status>,
+}
+
+fn tool(entry: &ManagedFieldsEntry) -> ManagerTool {
+    let manager = entry.manager.as_deref().unwrap_or_default();
+    match manager {
+        m if m == zeabur_model::adapters::FIELD_MANAGER || m == CATALOG_FIELD_MANAGER => {
+            ManagerTool::Zeabur
+        }
+        "helm" => ManagerTool::Helm,
+        "helm-controller" | "kustomize-controller" => ManagerTool::Flux,
+        m if m.starts_with("argocd") => ManagerTool::ArgoCd,
+        m if m.starts_with("kubectl") => ManagerTool::Kubectl,
+        "kube-controller-manager" if entry.subresource.as_deref() == Some("scale") => {
+            ManagerTool::Autoscaler
+        }
+        "kube-controller-manager" | "kube-scheduler" | "kubelet" => ManagerTool::Controller,
+        _ => ManagerTool::Other,
+    }
+}
+
+const fn workload_api_version(kind: WorkloadKind) -> &'static str {
+    match kind {
+        WorkloadKind::CronJob | WorkloadKind::Job => "batch/v1",
+        WorkloadKind::DaemonSet | WorkloadKind::Deployment | WorkloadKind::StatefulSet => "apps/v1",
+    }
+}
+
+const fn tool_key(tool: ManagerTool) -> &'static str {
+    match tool {
+        ManagerTool::Zeabur => "zeabur",
+        ManagerTool::Helm => "helm",
+        ManagerTool::ArgoCd => "argoCd",
+        ManagerTool::Flux => "flux",
+        ManagerTool::Kubectl => "kubectl",
+        ManagerTool::Autoscaler => "autoscaler",
+        ManagerTool::Controller => "controller",
+        ManagerTool::Other => "other",
+    }
+}
+
+/// The fields a `fieldsV1` trie owns, to two levels under `spec` and one under `metadata`.
+fn owned_fields(trie: &Fields) -> Vec<String> {
+    let mut out = Vec::new();
+    for top in ["metadata", "spec"] {
+        let Some(node) = trie.get(&Step::field(top)) else {
+            continue;
+        };
+        for key in node.names() {
+            let deeper: Vec<&str> = node
+                .get(&Step::field(key))
+                .map(Fields::names)
+                .into_iter()
+                .flatten()
+                .collect();
+            if top == "spec" && !deeper.is_empty() && key != "template" {
+                out.extend(deeper.into_iter().map(|d| format!("spec.{key}.{d}")));
+            } else {
+                out.push(format!("{top}.{key}"));
+            }
+        }
+    }
+    out
+}
+
+/// Each field manager's last write to `workload`. An entry whose fields do not read is still a
+/// write, without fields, and its error goes to `unreadable`.
+fn writes(workload: Workload<'_>, unreadable: &mut Vec<Status>) -> Vec<TimelineEntry> {
+    let me = workload.reference();
+    workload
+        .meta()
+        .managed_fields
+        .iter()
+        .flatten()
+        .filter(|entry| entry.subresource.as_deref() != Some("status"))
+        .filter_map(|entry| {
+            let at = entry.time.as_ref()?.0;
+            let manager = entry.manager.clone()?;
+            let tool = tool(entry);
+            let fields = match Fields::of(entry) {
+                Ok(trie) => owned_fields(&trie),
+                Err(error) => {
+                    unreadable.push(Status::invalid_field(
+                        workload_api_version(me.kind),
+                        me.kind.as_str(),
+                        &me.name,
+                        "metadata.managedFields",
+                        &error,
+                    ));
+                    Vec::new()
+                }
+            };
+            Some(TimelineEntry {
+                at,
+                kind: EntryKind::Write,
+                workload: me.clone(),
+                message: Message::new(&format!("timeline.write.{}", tool_key(tool)))
+                    .with("manager", manager.clone())
+                    .with("fields", fields.join(", ")),
+                writer: Some(Writer {
+                    manager,
+                    tool,
+                    operation: entry.operation.clone(),
+                    subresource: entry.subresource.clone(),
+                }),
+                fields,
+                release: None,
+                count: None,
+                evidence: vec![ObjectReference::field(
+                    me.kind.as_str(),
+                    &me.name,
+                    "metadata.managedFields".to_owned(),
+                )],
+                revert: None,
+            })
+        })
+        .collect()
+}
+
+fn releases(workload: &WorkloadRef, releases: &[Release]) -> Vec<TimelineEntry> {
+    releases
+        .iter()
+        .enumerate()
+        .filter_map(|(index, release)| {
+            let before = releases.get(index + 1);
+            let revert = before
+                .filter(|_| release.current)
+                .map(|before| PlanRequest {
+                    changes: vec![Change::Rollback {
+                        workload: workload.clone(),
+                        revision: before.revision,
+                    }],
+                });
+            let mut message = Message::new("timeline.release")
+                .with("revision", release.revision.to_string())
+                .with("images", release.images.join(", "));
+            if let Some(cause) = &release.change_cause {
+                message = message.with("changeCause", cause.clone());
+            }
+            Some(TimelineEntry {
+                at: release.created_at?,
+                kind: EntryKind::Release,
+                workload: workload.clone(),
+                message,
+                writer: None,
+                fields: Vec::new(),
+                release: Some(ReleaseRef {
+                    revision: release.revision,
+                    name: release.name.clone(),
+                    images: release.images.clone(),
+                    change_cause: release.change_cause.clone(),
+                    current: release.current,
+                }),
+                count: None,
+                evidence: vec![ObjectReference::object(
+                    if workload.kind == WorkloadKind::Deployment {
+                        "ReplicaSet"
+                    } else {
+                        "ControllerRevision"
+                    },
+                    &release.name,
+                )],
+                revert,
+            })
+        })
+        .collect()
+}
+
+/// Whether `pod` is named as a pod of `workload` or of one of its releases: the pods of earlier
+/// releases are gone, but their events remain.
+fn names_pod_of(workload: &WorkloadRef, releases: &[Release], pod: &str) -> bool {
+    let suffix_of = |prefix: &str| {
+        pod.strip_prefix(prefix)
+            .and_then(|rest| rest.strip_prefix('-'))
+    };
+    let generated = |rest: &str| rest.len() == 5 && rest.chars().all(|c| c.is_ascii_alphanumeric());
+    match workload.kind {
+        WorkloadKind::Deployment => releases
+            .iter()
+            .any(|r| suffix_of(&r.name).is_some_and(generated)),
+        WorkloadKind::StatefulSet => suffix_of(&workload.name)
+            .is_some_and(|rest| !rest.is_empty() && rest.chars().all(|c| c.is_ascii_digit())),
+        WorkloadKind::DaemonSet | WorkloadKind::Job => {
+            suffix_of(&workload.name).is_some_and(generated)
+        }
+        WorkloadKind::CronJob => suffix_of(&workload.name).is_some_and(|rest| {
+            rest.split_once('-').is_some_and(|(job, pod)| {
+                !job.is_empty() && job.chars().all(|c| c.is_ascii_digit()) && generated(pod)
+            })
+        }),
+    }
+}
+
+/// The sentence for a warning: its reason folded, and for a pod that cannot be scheduled what the
+/// scheduler says is short, as the diagnosis reads it. The kubelet gives `Failed` and `BackOff`
+/// to a pull and to a start alike [kubelet-events], so for those the waiting reason of the pod's
+/// containers tells which; the note is evidence only.
+fn warning_variant(event: &zeabur_gaps::Event, pods: &[&Pod]) -> String {
+    match event.reason.as_str() {
+        "Failed" | "BackOff" => waiting(event, pods),
+        "CrashLoopBackOff" => "crashLoop",
+        "Evicted" | "Preempted" => "evicted",
+        "FailedScheduling" => {
+            return format!("unschedulable.{}", zeabur_gaps::shortage(&event.note));
+        }
+        "ErrImagePull" | "ImagePullBackOff" | "InspectFailed" | "ErrImageNeverPull" => "imagePull",
+        "Unhealthy" => "probe",
+        "FailedCreate" => "failedCreate",
+        _ => "other",
+    }
+    .to_owned()
+}
+
+/// What the containers of the pod `event` is about wait for: an image or a restart.
+fn waiting(event: &zeabur_gaps::Event, pods: &[&Pod]) -> &'static str {
+    let mut reasons = event
+        .regarding
+        .as_ref()
+        .filter(|r| r.kind == "Pod")
+        .and_then(|r| {
+            pods.iter()
+                .find(|p| p.metadata.name.as_deref() == Some(r.name.as_str()))
+        })
+        .and_then(|p| p.status.as_ref())
+        .into_iter()
+        .flat_map(|s| {
+            let init = s.init_container_statuses.iter().flatten();
+            init.chain(s.container_statuses.iter().flatten())
+        })
+        .filter_map(|c| c.state.as_ref()?.waiting.as_ref()?.reason.as_deref());
+    reasons
+        .find_map(|reason| match reason {
+            "ErrImagePull" | "ImagePullBackOff" | "InvalidImageName" | "ErrImageNeverPull" => {
+                Some("imagePull")
+            }
+            "CrashLoopBackOff" => Some("crashLoop"),
+            _ => None,
+        })
+        .unwrap_or("other")
+}
+
+fn warnings(
+    workload: &WorkloadRef,
+    releases: &[Release],
+    events: &[zeabur_gaps::Event],
+    pods: &[&Pod],
+) -> Vec<TimelineEntry> {
+    let about = |event: &zeabur_gaps::Event| {
+        event
+            .regarding
+            .as_ref()
+            .is_some_and(|r| match r.kind.as_str() {
+                "Pod" => names_pod_of(workload, releases, &r.name),
+                "ReplicaSet" => releases.iter().any(|release| release.name == r.name),
+                kind => {
+                    WorkloadKind::parse(kind).is_some_and(|k| k == workload.kind)
+                        && r.name == workload.name
+                }
+            })
+    };
+    let mut folded: BTreeMap<&str, (Timestamp, i32, &zeabur_gaps::Event, Vec<ObjectReference>)> =
+        BTreeMap::new();
+    for event in events.iter().filter(|e| e.kind == "Warning" && about(e)) {
+        let Some(at) = event.last_seen else {
+            continue;
+        };
+        let entry = folded
+            .entry(event.reason.as_str())
+            .or_insert((at, 0, event, Vec::new()));
+        entry.1 = entry.1.saturating_add(event.count);
+        entry.3.push(event.origin.clone());
+        if at >= entry.0 {
+            entry.0 = at;
+            entry.2 = event;
+        }
+    }
+    folded
+        .into_values()
+        .map(|(at, count, latest, evidence)| {
+            let mut message = Message::new(&format!(
+                "timeline.warning.{}",
+                warning_variant(latest, pods)
+            ))
+            .with("service", workload.name.clone())
+            .with("reason", latest.reason.clone())
+            .with("note", latest.note.clone())
+            .with("count", count.to_string());
+            if let Some(pod) = latest.regarding.as_ref().filter(|r| r.kind == "Pod") {
+                message = message.with("replica", pod.name.clone());
+            }
+            if let Some(claim) = zeabur_gaps::missing_claim(&latest.note) {
+                message = message.with("claim", claim);
+            }
+            TimelineEntry {
+                at,
+                kind: EntryKind::Warning,
+                workload: workload.clone(),
+                message,
+                writer: None,
+                fields: Vec::new(),
+                release: None,
+                count: Some(count),
+                evidence,
+                revert: None,
+            }
+        })
+        .collect()
+}
+
+fn terminations(workload: &WorkloadRef, pods: &[&Pod]) -> Vec<TimelineEntry> {
+    let mut out = Vec::new();
+    for pod in pods {
+        let name = pod.metadata.name.as_deref().unwrap_or_default();
+        let statuses = pod.status.as_ref().into_iter().flat_map(|s| {
+            s.container_statuses
+                .iter()
+                .flatten()
+                .map(|c| ("containerStatuses", c))
+                .chain(
+                    s.init_container_statuses
+                        .iter()
+                        .flatten()
+                        .map(|c| ("initContainerStatuses", c)),
+                )
+        });
+        for (list, status) in statuses {
+            let ended = [
+                ("lastState", status.last_state.as_ref()),
+                ("state", status.state.as_ref()),
+            ];
+            for (field, state) in ended {
+                let Some(terminated) = state.and_then(|s| s.terminated.as_ref()) else {
+                    continue;
+                };
+                if terminated.exit_code == 0 {
+                    continue;
+                }
+                let Some(at) = terminated.finished_at.as_ref() else {
+                    continue;
+                };
+                let reason = terminated.reason.clone().unwrap_or_default();
+                let variant = if reason == "OOMKilled" {
+                    "oomKilled"
+                } else {
+                    "exited"
+                };
+                out.push(TimelineEntry {
+                    at: at.0,
+                    kind: EntryKind::Termination,
+                    workload: workload.clone(),
+                    message: Message::new(&format!("timeline.termination.{variant}"))
+                        .with("service", workload.name.clone())
+                        .with("replica", name)
+                        .with("pod", name)
+                        .with("container", status.name.clone())
+                        .with("reason", reason)
+                        .with("exitCode", terminated.exit_code.to_string()),
+                    writer: None,
+                    fields: Vec::new(),
+                    release: None,
+                    count: None,
+                    evidence: vec![ObjectReference::field(
+                        "Pod",
+                        name,
+                        format!("status.{list}[name={}].{field}.terminated", status.name),
+                    )],
+                    revert: None,
+                });
+            }
+        }
+    }
+    out
+}
+
+/// What the timeline of one namespace is read from.
+#[derive(Debug)]
+pub struct Sources<'a> {
+    /// The namespace's objects.
+    pub snapshot: &'a Snapshot,
+    /// The namespace's events.
+    pub events: &'a [zeabur_gaps::Event],
+    /// The `ReplicaSets` and `ControllerRevisions`.
+    pub history: &'a History,
+}
+
+/// The entries of `workload`, unsorted. What does not read goes to `unreadable`.
+///
+/// # Errors
+///
+/// When a release's template does not read.
+pub fn of_workload(
+    sources: &Sources<'_>,
+    workload: Workload<'_>,
+    unreadable: &mut Vec<Status>,
+) -> Result<Vec<TimelineEntry>, ReadError> {
+    let me = workload.reference();
+    let held = if matches!(me.kind, WorkloadKind::Job | WorkloadKind::CronJob) {
+        Vec::new()
+    } else {
+        sources.history.of(workload, &sources.snapshot.pods)?
+    };
+    let pods: Vec<&Pod> = sources
+        .snapshot
+        .pods
+        .iter()
+        .filter(|p| {
+            zeabur_graph::pods_of(sources.snapshot, workload)
+                .iter()
+                .any(|s| Some(s.name.as_str()) == p.metadata.name.as_deref())
+        })
+        .collect();
+    let mut out = releases(&me, &held);
+    out.extend(writes(workload, unreadable));
+    out.extend(warnings(&me, &held, sources.events, &pods));
+    out.extend(terminations(&me, &pods));
+    Ok(out)
+}
+
+/// Newest first, then by kind, at most [`LIMIT`]; whether some were left out.
+#[must_use]
+pub fn newest(mut items: Vec<TimelineEntry>) -> (Vec<TimelineEntry>, bool) {
+    items.sort_by(|a, b| {
+        b.at.cmp(&a.at)
+            .then(a.kind.cmp(&b.kind))
+            .then(a.workload.cmp(&b.workload))
+    });
+    let truncated = items.len() > LIMIT;
+    items.truncate(LIMIT);
+    (items, truncated)
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    fn release(name: &str, revision: i64, current: bool) -> Release {
+        serde_json::from_value(
+            json!({"revision": revision, "name": name, "images": ["app:1"],
+            "createdAt": "2026-10-01T00:00:00Z", "current": current,
+            "pods": {"ready": 0, "total": 0}, "template": {}, "templateYaml": ""}),
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn a_pod_of_an_earlier_release_still_counts() {
+        let web = WorkloadRef {
+            kind: WorkloadKind::Deployment,
+            name: "web".to_owned(),
+        };
+        let held = [release("web-7d9f", 2, true), release("web-5c4b", 1, false)];
+        assert!(names_pod_of(&web, &held, "web-5c4b-x8k2p"));
+        assert!(!names_pod_of(&web, &held, "web-api-5c4b-x8k2p"));
+        let db = WorkloadRef {
+            kind: WorkloadKind::StatefulSet,
+            name: "db".to_owned(),
+        };
+        assert!(names_pod_of(&db, &[], "db-0"));
+        assert!(!names_pod_of(&db, &[], "db-backup-0"));
+    }
+
+    #[test]
+    fn only_the_running_release_reverts_to_the_one_before() {
+        let web = WorkloadRef {
+            kind: WorkloadKind::Deployment,
+            name: "web".to_owned(),
+        };
+        let held = [release("web-7d9f", 2, true), release("web-5c4b", 1, false)];
+        let entries = releases(&web, &held);
+        assert_eq!(
+            entries[0].revert,
+            Some(PlanRequest {
+                changes: vec![Change::Rollback {
+                    workload: web,
+                    revision: 1
+                }],
+            })
+        );
+        assert_eq!(entries[1].revert, None);
+    }
+
+    #[test]
+    fn a_manager_is_named_by_its_tool_and_owned_fields() {
+        let entry: ManagedFieldsEntry = serde_json::from_value(json!({
+            "manager": "kube-controller-manager", "operation": "Update", "subresource": "scale",
+            "time": "2026-10-01T00:00:00Z", "fieldsV1": {"f:spec": {"f:replicas": {}}}}))
+        .unwrap();
+        assert_eq!(tool(&entry), ManagerTool::Autoscaler);
+        let fields = json!({"f:metadata": {"f:labels": {"f:app": {}}},
+            "f:spec": {"f:replicas": {}, "f:template": {"f:spec": {}},
+                "f:strategy": {"f:type": {}}}});
+        assert_eq!(
+            owned_fields(&Fields::read(&fields).unwrap()),
+            [
+                "metadata.labels",
+                "spec.replicas",
+                "spec.strategy.type",
+                "spec.template"
+            ]
+        );
+    }
+
+    /// A write whose fields do not read still shows, without fields, and its error is reported.
+    #[test]
+    fn a_write_whose_fields_do_not_read_is_reported() {
+        let deployment: k8s_openapi::api::apps::v1::Deployment =
+            serde_json::from_value(json!({"metadata": {"name": "web", "managedFields": [{
+                "manager": "helm", "operation": "Update", "time": "2026-10-01T00:00:00Z",
+                "fieldsV1": {"f:spec": {"k:{\"name\":": {}}}}]}}))
+            .unwrap();
+        let mut unreadable = Vec::new();
+        let entries = writes(Workload::Deployment(&deployment), &mut unreadable);
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].fields, Vec::<String>::new());
+        assert_eq!(unreadable.len(), 1);
+    }
+
+    fn warning(reason: &str, note: &str, count: i32) -> zeabur_gaps::Event {
+        zeabur_gaps::Event {
+            origin: ObjectReference::object("Event", reason),
+            regarding: Some(ObjectReference::object("Pod", "editor-5c8d9-q2w3e")),
+            kind: "Warning".to_owned(),
+            reason: reason.to_owned(),
+            note: note.to_owned(),
+            count,
+            last_seen: Some("2026-10-01T12:00:00Z".parse().unwrap()),
+        }
+    }
+
+    #[test]
+    fn a_warning_names_the_service_and_replica_and_reads_the_scheduler_as_the_diagnosis_does() {
+        let editor = WorkloadRef {
+            kind: WorkloadKind::Deployment,
+            name: "editor".to_owned(),
+        };
+        let held = [release("editor-5c8d9", 1, true)];
+        let note =
+            "0/1 nodes are available: persistentvolumeclaim \"editor-data\" not found. not found";
+        let crashing: Pod = serde_json::from_value(json!({
+            "metadata": {"name": "editor-5c8d9-q2w3e"},
+            "status": {"containerStatuses": [{
+                "name": "editor", "image": "editor:1", "imageID": "", "ready": false,
+                "restartCount": 4,
+                "state": {"waiting": {"reason": "CrashLoopBackOff"}}}]}
+        }))
+        .unwrap();
+        let entries = warnings(
+            &editor,
+            &held,
+            &[
+                warning("FailedScheduling", note, 119),
+                warning(
+                    "BackOff",
+                    "Back-off restarting failed container editor",
+                    541,
+                ),
+            ],
+            &[&crashing],
+        );
+        let messages: Vec<_> = entries.iter().map(|e| &e.message).collect();
+        assert_eq!(messages[0].key, "timeline.warning.crashLoop");
+        assert_eq!(messages[0].params["service"], "editor");
+        assert_eq!(messages[0].params["replica"], "editor-5c8d9-q2w3e");
+        assert!(!messages[0].params.contains_key("object"));
+        assert_eq!(
+            messages[1].key,
+            "timeline.warning.unschedulable.claimMissing"
+        );
+        assert_eq!(messages[1].params["claim"], "editor-data");
+        assert_eq!(messages[1].params["note"], note);
+        assert_eq!(
+            warning_variant(
+                &warning(
+                    "FailedScheduling",
+                    "0/3 nodes are available: 3 Insufficient cpu.",
+                    1
+                ),
+                &[]
+            ),
+            "unschedulable.cpu"
+        );
+        let pull = warning("BackOff", "Back-off pulling image \"editor:2\"", 3);
+        let pulling: Pod = serde_json::from_value(json!({
+            "metadata": {"name": "editor-5c8d9-q2w3e"},
+            "status": {"containerStatuses": [{
+                "name": "editor", "image": "editor:2", "imageID": "", "ready": false,
+                "restartCount": 0,
+                "state": {"waiting": {"reason": "ImagePullBackOff"}}}]}
+        }))
+        .unwrap();
+        assert_eq!(warning_variant(&pull, &[&pulling]), "imagePull");
+        assert_eq!(warning_variant(&pull, &[]), "other");
+        assert_eq!(
+            warning_variant(&warning("FailedCreate", "exceeded quota: compute", 1), &[]),
+            "failedCreate"
+        );
+    }
+}

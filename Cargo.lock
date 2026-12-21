@@ -3890,6 +3890,7 @@ dependencies = [
  "zeabur-release",
  "zeabur-telemetry",
  "zeabur-test-support",
+ "zeabur-timeline",
  "zeabur-ui",
 ]
 
@@ -4252,6 +4253,21 @@ dependencies = [
  "tokio-rustls",
  "zeabur-core",
  "zeabur-kube",
+]
+
+[[package]]
+name = "zeabur-timeline"
+version = "0.3.14"
+dependencies = [
+ "k8s-openapi",
+ "serde",
+ "serde_json",
+ "utoipa",
+ "zeabur-core",
+ "zeabur-gaps",
+ "zeabur-graph",
+ "zeabur-model",
+ "zeabur-plan",
 ]
 
 [[package]]
