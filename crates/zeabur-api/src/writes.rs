@@ -832,7 +832,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_replacement_only_preflights_the_delete_but_other_namespaces_are_independent() {
-        let cluster = zeabur_kube::memory::MemoryCluster::new(Default::default());
+        let cluster = zeabur_kube::memory::MemoryCluster::default();
         let create = |namespace: &str| WriteRequest {
             target: ResourceRef::of::<Secret>().target(namespace, "shared"),
             body: WriteBody::Create(json!({"apiVersion":"v1", "kind":"Secret",
