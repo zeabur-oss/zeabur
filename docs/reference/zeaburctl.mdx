@@ -41,24 +41,27 @@ zeaburctl templates export miniflux --project shop --set domain=rss.example.com 
 | `up` | Uploads a folder to a service created from a folder and starts a build | Updates the service's Build and pushes the folder to the registry |
 | `components export` | Prints manifests or Helm commands to install Zeabur Catalog components | Doesn't connect to the cluster or change anything |
 | `templates export` | Prints the objects that deploying a Zeabur Catalog template into a project writes | Reads the cluster only to check the components the template needs; changes nothing |
-| `guide`, `guide <topic>` | Prints the steps and rules for a coding agent: the topics, or one topic, such as `deploy` | Doesn't connect to the cluster or change anything |
 | `telemetry status` | Shows whether `zeaburctl ui` sends events, and which setting decides it | Doesn't connect to the cluster or change anything |
 | `telemetry disable`, `telemetry enable` | Leaves or joins the experience program | Writes `telemetry: false` or `true` to `config.yaml` on this computer |
 | `telemetry reset` | Deletes the random ID that `zeaburctl ui` keeps for the experience program | Doesn't connect to the cluster or change anything |
-
-## Guide for coding agents
-
-`zeaburctl guide` prints the steps and rules that the `zeabur-oss` skill has an agent read, so they match the version you run. To add the skill, run `npx skills add zeabur-oss/zeabur`.
 
 ## Output and errors
 
 Every command writes its result to stdout and its progress to stderr. Add `--output json` to any command. `doctor` and `up` then print their result as JSON. Every command prints an error as one JSON object, the last line on stderr:
 
 ```json
-{"kind": "needs_input", "detail": "Name the service with --service.", "next": ["zeaburctl guide upload"]}
+{"kind": "needs_input", "detail": "Name the service with --service.", "next": ["https://oss.zeabur.com/docs/zeabur/deploy/upload.md"]}
 ```
 
-`kind` is `failed`, `invalid_command_line`, `unreachable`, `cannot_check` or `needs_input`. `cannot_check` means zeaburctl reached what it needs but can't run the check, such as a kubeconfig that can't be read or a read the cluster forbids. `next` lists commands to run next, and can be empty. Without `--output json`, an error is text on stderr that starts with `error:`.
+`kind` says what to do:
+
+- `failed`: The command ran and failed. Read `detail`.
+- `invalid_command_line`: An option or value is wrong. Fix the command line.
+- `unreachable`: zeaburctl can't reach the cluster or Zeabur Catalog. Check the network and the cluster.
+- `cannot_check`: zeaburctl reached what it needs but can't run the check, such as a kubeconfig that can't be read or a read the cluster forbids. Fix the kubeconfig or the rights.
+- `needs_input`: A value or a decision is missing. A coding agent asks the person for it and doesn't guess.
+
+`next` lists the docs pages to read next, as Markdown, and can be empty. It never holds a secret, a token or a one-time link. Without `--output json`, an error is text on stderr that starts with `error:`.
 
 `doctor` has exit codes of its own, listed below. Every other command exits with:
 

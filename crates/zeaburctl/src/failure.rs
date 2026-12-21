@@ -5,7 +5,6 @@ use std::process::ExitCode;
 use serde::Serialize;
 use zeabur_core::problem::{self, Problem};
 
-use crate::guide::Topic;
 use crate::output::{self, Format};
 
 /// What went wrong, for the `kind` field and the exit code.
@@ -37,14 +36,14 @@ impl Kind {
 }
 
 /// A failed command. As JSON on stderr it is `{"kind", "detail", "next"}`; `next` never holds a
-/// secret, a token or a link.
+/// secret, a token or a one-time link.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub(crate) struct Failure {
     /// What went wrong.
     pub kind: Kind,
     /// The message for the person or the agent.
     pub detail: String,
-    /// Commands to run next.
+    /// What to read or run next: the docs page for the command, as Markdown.
     pub next: Vec<String>,
 }
 
@@ -92,15 +91,10 @@ impl Failure {
         Self::new(kind, detail)
     }
 
-    /// Adds a command to run next.
-    pub(crate) fn with_next(mut self, command: impl Into<String>) -> Self {
-        self.next.push(command.into());
+    /// Adds what to read or run next.
+    pub(crate) fn with_next(mut self, next: impl Into<String>) -> Self {
+        self.next.push(next.into());
         self
-    }
-
-    /// Adds the guide topic that explains the command that failed.
-    pub(crate) fn with_guide(self, topic: Topic) -> Self {
-        self.with_next(format!("zeaburctl guide {}", topic.name()))
     }
 
     /// Writes the failure to stderr in `format`.
@@ -119,6 +113,7 @@ impl Failure {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::page;
 
     #[test]
     fn exit_codes_follow_the_shared_table() {
@@ -132,10 +127,10 @@ mod tests {
     #[test]
     fn a_failure_is_one_object_with_kind_detail_and_next() {
         let failure =
-            Failure::needs_input("Name the service with --service.").with_guide(Topic::Upload);
+            Failure::needs_input("Name the service with --service.").with_next(page::UPLOAD);
         assert_eq!(
             serde_json::to_string(&failure).unwrap(),
-            r#"{"kind":"needs_input","detail":"Name the service with --service.","next":["zeaburctl guide upload"]}"#
+            r#"{"kind":"needs_input","detail":"Name the service with --service.","next":["https://oss.zeabur.com/docs/zeabur/deploy/upload.md"]}"#
         );
     }
 

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Deploy from Git as an agent does, with kubectl and the person's kubeconfig only, as
-# `zeaburctl guide kubernetes` teaches (crates/zeaburctl/src/guide/kubernetes.md): push a commit to
+# "Use Zeabur OSS with kubectl" teaches (docs/deploy/kubectl.mdx): push a commit to
 # the branch a `Build` follows, wait for the `BuildRun` of that commit, then for the image and the
 # rollout, then read the URL from the Ingress and check that it serves the commit. Then a broken
 # commit while that release is healthy: the run fails, and its failed step and build pod logs are
@@ -179,7 +179,7 @@ spec:
         paths: [{path: /, pathType: Prefix, backend: {service: {name: $service, port: {number: 80}}}}]
 YAML
 
-# --- The guide's steps, with the person's kubeconfig only -------------------------------------------
+# --- The page's steps, with the person's kubeconfig only -------------------------------------------
 # Waits for the `BuildRun` of commit $1 to end ("Wait for a build"); prints its name and phase.
 build_of() {
   wait_for "$project" k wait "build/$service" --for=jsonpath='{.status.lastRunRevision}'="$1" --timeout=300s
@@ -191,8 +191,8 @@ build_of() {
   echo "$run $(k get buildrun "$run" -o jsonpath='{.status.phase}')"
 }
 
-# Checks that the service runs the image of run $1 ("Wait until the new build runs", "Is it
-# healthy") and that its URL serves $2.
+# Checks that the service runs the image of run $1 ("Wait until the new build runs") and that
+# its URL serves $2.
 serves() {
   local image host
   image=$(k get buildrun "$1" -o jsonpath='{.status.image}:{.status.tags[0]}')

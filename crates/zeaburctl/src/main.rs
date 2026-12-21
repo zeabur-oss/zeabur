@@ -16,10 +16,10 @@ mod components;
 mod doctor;
 mod failure;
 mod forward;
-mod guide;
 mod in_process;
 mod output;
 mod pack;
+mod page;
 mod telemetry;
 mod templates;
 mod ui;
@@ -32,14 +32,13 @@ use clap::error::ErrorKind;
 use clap::{Parser, Subcommand};
 
 use crate::failure::{Failure, Kind};
-use crate::guide::Topic;
 use crate::output::Format;
 
 /// Kubernetes made simple and secure by default.
 #[derive(Debug, Parser)]
 #[command(
     version,
-    after_help = "Agents: run `zeaburctl guide` for the steps and rules, then `zeaburctl guide <topic>`."
+    after_help = "Docs, as Markdown for agents: https://oss.zeabur.com/llms.txt"
 )]
 struct Args {
     /// How to print the result and errors. `json`: one JSON document on stdout, and an error as
@@ -79,8 +78,6 @@ enum Command {
     Components(components::ComponentsArgs),
     /// Print what deploying a Zeabur Catalog template into a project writes.
     Templates(templates::TemplatesArgs),
-    /// Print the steps and rules for an agent: the topics, or one topic.
-    Guide(guide::GuideArgs),
     /// Manage the ID that zeaburctl ui keeps for the experience program.
     Telemetry(telemetry::TelemetryArgs),
 }
@@ -100,10 +97,10 @@ async fn main() -> ExitCode {
     let check = (format == Format::Text)
         .then(update::Check::start)
         .flatten();
-    let topic = topic_of(&args.command);
+    let page = page_of(&args.command);
     let code = run(args.command, format).await.unwrap_or_else(|failure| {
-        let failure = match topic {
-            Some(topic) => failure.with_guide(topic),
+        let failure = match page {
+            Some(page) => failure.with_next(page),
             None => failure,
         };
         failure.report(format)
@@ -121,23 +118,19 @@ async fn run(command: Command, format: Format) -> Result<ExitCode, Failure> {
         Command::Up(up_args) => up::run(&up_args, format).await,
         Command::Components(components_args) => components::run(&components_args).await,
         Command::Templates(templates_args) => templates::run(&templates_args).await,
-        Command::Guide(guide_args) => {
-            guide::run(&guide_args);
-            Ok(())
-        }
         Command::Telemetry(telemetry_args) => telemetry::run(&telemetry_args),
     };
     done.map(|()| ExitCode::SUCCESS)
 }
 
-/// The guide topic that explains `command`, named in `next` when it fails.
-const fn topic_of(command: &Command) -> Option<Topic> {
+/// The docs page that explains `command`, named in `next` when it fails.
+const fn page_of(command: &Command) -> Option<&'static str> {
     match command {
-        Command::Doctor(_) => Some(Topic::Check),
-        Command::Up(_) => Some(Topic::Upload),
-        Command::Components(_) => Some(Topic::Components),
-        Command::Templates(_) => Some(Topic::Deploy),
-        Command::Ui(_) | Command::Guide(_) | Command::Telemetry(_) => None,
+        Command::Doctor(_) => Some(page::KUBECTL),
+        Command::Up(_) => Some(page::UPLOAD),
+        Command::Components(_) => Some(page::COMPONENTS),
+        Command::Templates(_) => Some(page::TEMPLATES),
+        Command::Ui(_) | Command::Telemetry(_) => None,
     }
 }
 
@@ -165,7 +158,7 @@ fn usage_failure(error: &clap::Error, json: bool) -> ExitCode {
         .join(" ");
     let detail = detail.strip_prefix("error: ").unwrap_or(&detail);
     Failure::new(kind, detail)
-        .with_next("zeaburctl guide")
+        .with_next(page::ZEABURCTL)
         .report(Format::Json)
 }
 

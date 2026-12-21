@@ -93,6 +93,14 @@ zeaburctl components export velero --format helm
 
 預設印出 K3s/RKE2 的 `HelmChart`，由叢集內建的 helm-controller 安裝。其他叢集用 `--format` 改成 `helm`、`flux` 或 `argocd`。元件要填的值會留成 `<名稱>`，先換成實際的值，再用 `kubectl apply --server-side --field-manager zeabur -f` 套用，或提交到 GitOps 儲存庫。指令說明見 [zeaburctl](../reference/zeaburctl.mdx#components-export)。
 
+保留匯出內容裡的 Namespace 物件，不要自己建立元件的 Namespace。`zeabur.com/platform: "true"` 標籤讓元件能通過專案的連線規則，`pod-security.kubernetes.io/*` 標籤則設定元件的 Pod Security 等級。如果 Namespace 已經存在，套用匯出的內容就會加上標籤。
+
+有些匯出內容包含元件自己的 chart 才會新增的物件類型，例如 cert-manager 的 `ClusterIssuer`。chart 裝好之前，對這些物件執行 `kubectl diff` 或 `kubectl apply` 會出現 `no matches for kind`。先套用其他物件，等到這個類型可以使用，再套用剩下的物件：
+
+```sh
+kubectl wait --for condition=established crd/clusterissuers.cert-manager.io
+```
+
 </Step>
 <Step>
 

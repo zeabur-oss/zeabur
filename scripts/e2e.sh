@@ -212,7 +212,7 @@ YAML
   wait_for "$project" kubectl -n "$project" rollout status deployment/token-up --timeout=900s
   kubectl -n "$project" delete deployment/token-up service/token-up builds.builder.zeabur.com/token-up \
     --ignore-not-found --wait >/dev/null
-  # A deploy from Git with the token's kubeconfig only, as `zeaburctl guide kubernetes` teaches.
+  # A deploy from Git with the token's kubeconfig only, as docs/deploy/kubectl.mdx teaches.
   "$root/scripts/e2e-git.sh" "$project" "$token_config"
 fi
 kubectl -n "$project" delete deployment/token-probe secret/token-probe deployment/token-web service/token-web --wait >/dev/null

@@ -41,7 +41,10 @@ mod tests {
         let report = report(&output);
         assert_eq!(report.kind, "needs_input");
         assert!(report.detail.contains("--service"), "{}", report.detail);
-        assert_eq!(report.next, ["zeaburctl guide upload"]);
+        assert_eq!(
+            report.next,
+            ["https://oss.zeabur.com/docs/zeabur/deploy/upload.md"]
+        );
     }
 
     #[test]
@@ -51,16 +54,17 @@ mod tests {
         let report = report(&output);
         assert_eq!(report.kind, "needs_input");
         assert!(report.detail.contains("--project"), "{}", report.detail);
-        assert_eq!(report.next, ["zeaburctl guide"]);
+        assert_eq!(
+            report.next,
+            ["https://oss.zeabur.com/docs/zeabur/reference/zeaburctl.md"]
+        );
     }
 
     #[test]
-    fn an_unknown_topic_exits_2_and_lists_the_topics() {
-        let output = run(&["guide", "nothing", "--output=json"]);
+    fn an_unknown_command_exits_2() {
+        let output = run(&["guide", "--output=json"]);
         assert_eq!(output.status.code(), Some(2));
-        let report = report(&output);
-        assert_eq!(report.kind, "invalid_command_line");
-        assert!(report.detail.contains("upload"), "{}", report.detail);
+        assert_eq!(report(&output).kind, "invalid_command_line");
     }
 
     #[test]
@@ -69,7 +73,10 @@ mod tests {
         assert_eq!(output.status.code(), Some(3));
         let doctor = report(&output);
         assert_eq!(doctor.kind, "cannot_check");
-        assert_eq!(doctor.next, ["zeaburctl guide check"]);
+        assert_eq!(
+            doctor.next,
+            ["https://oss.zeabur.com/docs/zeabur/deploy/kubectl.md"]
+        );
 
         let folder = tempfile::tempdir().unwrap();
         let folder = folder.path().to_str().unwrap();
@@ -85,13 +92,5 @@ mod tests {
         let stderr = String::from_utf8(output.stderr).unwrap();
         assert!(stderr.starts_with("error: "), "{stderr}");
         assert_eq!(stderr.lines().count(), 1, "{stderr}");
-    }
-
-    #[test]
-    fn the_guide_prints_to_stdout_and_exits_0() {
-        let output = run(&["guide"]);
-        assert_eq!(output.status.code(), Some(0));
-        let stdout = String::from_utf8(output.stdout).unwrap();
-        assert!(stdout.contains("zeaburctl guide <topic>"), "{stdout}");
     }
 }
