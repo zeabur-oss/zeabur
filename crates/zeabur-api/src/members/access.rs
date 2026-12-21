@@ -16,7 +16,7 @@
 //!
 //! An API token gets the same bindings as a member ([`Holder::Token`]), named
 //! `zeabur-api-token-<name>`, labelled [`TOKEN_LABEL`], for its ServiceAccount in
-//! [`API_TOKENS_NAMESPACE`]. A token is never an admin: admins sign in with passkeys only.
+//! `API_TOKENS_NAMESPACE`. A token is never an admin: admins sign in with passkeys only.
 //!
 //! A holder who is a Developer in at least one project also gets a `RoleBinding` named
 //! `zeabur-registry-<binding>` in the build registry's namespace to [`REGISTRY_ROLE`], so
