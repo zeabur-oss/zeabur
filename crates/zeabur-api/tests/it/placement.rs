@@ -31,6 +31,33 @@ mod tests {
         serde_json::to_vec(&file).unwrap()
     }
 
+    #[tokio::test]
+    async fn discovery_failure_is_visible_even_when_other_is_empty() {
+        let cluster = MemoryCluster::new(State {
+            discovery_error: Some(zeabur_kube::ClusterError::Transport("offline".to_owned())),
+            ..State::default()
+        });
+        cluster.update(|s| {
+            s.objects.insert(
+                "shop".to_owned(),
+                NamespaceObjects {
+                    namespace: "shop".to_owned(),
+                    ..NamespaceObjects::default()
+                },
+            );
+        });
+        let app = zeabur_api::router_with(
+            Arc::new(SingleCluster(Arc::new(cluster))),
+            zeabur_api::Options {
+                catalog: Some(Arc::new(Fixture(with_placement))),
+                ..zeabur_api::Options::default()
+            },
+        );
+        let (status, placement) = send(&app, "GET", "/api/v1/projects/shop/placement", None).await;
+        assert_eq!(status, StatusCode::OK, "{placement}");
+        assert_eq!(placement["errors"][0]["code"], 503, "{placement}");
+    }
+
     fn object(value: Value) -> DynamicObject {
         serde_json::from_value(value).unwrap()
     }

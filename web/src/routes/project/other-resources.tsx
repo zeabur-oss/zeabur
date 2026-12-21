@@ -2,6 +2,8 @@ import { useQuery } from "@tanstack/react-query"
 
 import type { Schemas } from "@/api/client"
 import { placementQuery } from "@/api/queries"
+import { Button } from "@zeabur-oss/design-system/components/button"
+import { Problem } from "@/components/problem"
 import { StatusDot } from "@/components/status"
 import { useT } from "@/i18n"
 import { kindName } from "@/i18n/kind-name"
@@ -23,8 +25,31 @@ export function OtherResources({
   onOpen: (key: string) => void
 }) {
   const t = useT()
-  const placement = useQuery(placementQuery(project)).data
-  if (!placement || placement.other.length === 0) return null
+  const query = useQuery(placementQuery(project))
+  const placement = query.data
+  const retry = (
+    <Button
+      size="sm"
+      variant="outline"
+      disabled={query.isFetching}
+      onClick={() => void query.refetch()}
+    >
+      {t("common.retry")}
+    </Button>
+  )
+  const warning = query.isError ? (
+    <Problem error={query.error} action={retry} />
+  ) : placement?.errors.length ? (
+    <div role="alert" className="flex flex-col items-start gap-2 text-sm">
+      {placement.errors.map((error, index) => (
+        <p key={index}>
+          {error.code} {error.reason} {error.message}
+        </p>
+      ))}
+      {retry}
+    </div>
+  ) : null
+  if (!placement || placement.other.length === 0) return warning
   const groups = new Map<string, Group>()
   for (const item of placement.other) {
     const key = `${item.apiVersion} ${item.object.kind}`
@@ -47,6 +72,7 @@ export function OtherResources({
         </h2>
         <p className="type-meta text-muted-foreground">{t("objects.other.description")}</p>
       </div>
+      {warning}
       <div className="flex flex-col gap-3">
         {[...groups.values()].map((g) => (
           <KindTable

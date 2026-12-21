@@ -69,7 +69,7 @@ pub(crate) async fn get(
     let mut served = if declarations.is_empty() {
         Vec::new()
     } else {
-        cluster.served_resources().await.unwrap_or_default()
+        discover(cluster.as_ref(), &mut unreadable).await
     };
     snapshot.declared = read(
         cluster.as_ref(),
@@ -81,8 +81,8 @@ pub(crate) async fn get(
     .await;
     super::owners::read(cluster.as_ref(), &mut snapshot).await;
     let mut placement = zeabur_graph::placement::place(&snapshot, &declarations);
-    if served.is_empty() && !placement.other.is_empty() {
-        served = cluster.served_resources().await.unwrap_or_default();
+    if declarations.is_empty() && !placement.other.is_empty() {
+        served = discover(cluster.as_ref(), &mut unreadable).await;
     }
     add_columns(
         cluster.as_ref(),
@@ -96,6 +96,29 @@ pub(crate) async fn get(
         placement,
         errors: unreadable,
     }))
+}
+
+async fn discover(cluster: &dyn Cluster, unreadable: &mut Vec<Status>) -> Vec<ServedResource> {
+    cluster.served_resources().await.unwrap_or_else(|error| {
+        unreadable.push(read_status(error));
+        Vec::new()
+    })
+}
+
+fn read_status(error: zeabur_kube::ClusterError) -> Status {
+    use zeabur_kube::ClusterError;
+    match error {
+        ClusterError::Status(status) => status,
+        ClusterError::Transport(_) => {
+            Status::new(503, "ServiceUnavailable", "Cannot reach kube-apiserver.")
+        }
+        ClusterError::Decode(_) => Status::new(
+            502,
+            "BadGateway",
+            "Cannot read the response from kube-apiserver.",
+        ),
+        ClusterError::InvalidName(_) => Status::new(404, "NotFound", "Invalid resource name."),
+    }
 }
 
 /// The served resource of the namespaced kind `api_version` `kind`, at that version.
@@ -136,8 +159,8 @@ async fn add_columns(
     for (api_version, kind, table) in tables {
         match table {
             Ok(Some(table)) => placement.add_table(&api_version, &kind, table),
-            Err(zeabur_kube::ClusterError::Status(status)) => unreadable.push(status),
-            Ok(None) | Err(_) => {}
+            Err(error) => unreadable.push(read_status(error)),
+            Ok(None) => {}
         }
     }
 }
@@ -192,14 +215,14 @@ async fn read(
                     object: value,
                 })
             })),
-            Err(zeabur_kube::ClusterError::Status(status)) => {
+            Err(error) => {
                 unreadable.push(crate::views::refused(
                     &resource.group,
                     &resource.resource,
-                    status,
+                    read_status(error),
                 ));
             }
-            Ok(None) | Err(_) => {}
+            Ok(None) => {}
         }
     }
     out
