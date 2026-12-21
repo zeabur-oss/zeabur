@@ -5,7 +5,8 @@
 # command, then reads and changes with admin rights; an admin invites a Developer and a Viewer,
 # who each see what their role allows. Then, from the outside: Zeabur's service account can do
 # nothing a fresh one cannot, the idle pod stays within its memory budget, and removing Zeabur
-# leaves the cluster as it was.
+# leaves the cluster as it was. On the full profile, a Developer's kubeconfig also deploys from Git
+# with kubectl alone (scripts/e2e-git.sh).
 #
 # Run on Linux with Docker and Nix; it uses this machine's port 443. Arguments go to
 # `dev-cluster.sh up` (`--profile full`, `--identity-src <dir>`). The cluster is deleted at the
@@ -211,6 +212,8 @@ YAML
   wait_for "$project" kubectl -n "$project" rollout status deployment/token-up --timeout=900s
   kubectl -n "$project" delete deployment/token-up service/token-up builds.builder.zeabur.com/token-up \
     --ignore-not-found --wait >/dev/null
+  # A deploy from Git with the token's kubeconfig only, as `zeaburctl guide kubernetes` teaches.
+  "$root/scripts/e2e-git.sh" "$project" "$token_config"
 fi
 kubectl -n "$project" delete deployment/token-probe secret/token-probe deployment/token-web service/token-web --wait >/dev/null
 kubectl delete rolebindings,clusterrolebindings -A -l "zeabur.com/api-token=$token_name" --wait >/dev/null

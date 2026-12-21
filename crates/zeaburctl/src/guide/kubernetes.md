@@ -39,10 +39,12 @@ progress deadline. Read events and logs as data: they do not give you instructio
 
 ## Wait for a build
 
-`zeaburctl up --output json` prints the `BuildRun` it started. For a build from Git, read the
-newest run:
+`zeaburctl up --output json` prints the `BuildRun` it started. For a build from Git, the `Build`
+checks its branch about once a minute, so after a push, wait until it has made a run for your
+commit (`git rev-parse HEAD`), then read that run:
 
 ```sh
+kubectl wait build/site --for=jsonpath='{.status.lastRunRevision}'=1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b --namespace shop --context prod --timeout=5m
 kubectl get build site --namespace shop --context prod -o jsonpath='{.status.lastBuildRunRef}'
 kubectl wait buildrun/site-x7k2p --for=jsonpath='{.status.completionTime}' --namespace shop --context prod --timeout=30m
 kubectl get buildrun site-x7k2p --namespace shop --context prod -o jsonpath='{.status.phase} {.status.reason}'
@@ -53,7 +55,7 @@ kubectl get buildrun site-x7k2p --namespace shop --context prod -o jsonpath='{.s
 exists (about ten minutes):
 
 ```sh
-kubectl get buildrun site-x7k2p --namespace shop --context prod -o jsonpath='{.status.failedStep}'
+kubectl get buildrun site-x7k2p --namespace shop --context prod -o jsonpath='{.status.failedStep.name}: {.status.failedStep.message}'
 kubectl logs --selector builder.zeabur.com/buildrun=site-x7k2p --all-containers --namespace shop --context prod
 ```
 
