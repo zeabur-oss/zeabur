@@ -26,13 +26,13 @@ spec:
     resources:
       requests: {storage: 10Gi}
   extraArgs:
-    # Caches stop at 128MiB instead of 60% of the limit.
-    memory.allowedBytes: 128MiB
+    # Caches follow the memory limit, so raising the limit raises them too.
+    memory.allowedPercent: "30"
     search.maxConcurrentRequests: "2"
     defaultParallelReaders: "2"
   resources:
     requests: {cpu: 50m, memory: 64Mi}
-    limits: {memory: 384Mi}
+    limits: {memory: 768Mi}
 ---
 # One collector per node, reading container logs.
 apiVersion: operator.victoriametrics.com/v1
