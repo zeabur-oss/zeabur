@@ -15,7 +15,7 @@ zeabur-core.workspace = true
 zeabur-gaps.workspace = true
 zeabur-http.workspace = true
 zeabur-graph.workspace = true
-zeabur-kube.workspace = true
+zeabur-kube = { workspace = true, features = ["openapi"] }
 zeabur-model = { workspace = true, features = ["openapi"] }
 zeabur-modules.workspace = true
 zeabur-release.workspace = true

@@ -4098,6 +4098,7 @@ dependencies = [
  "tower",
  "tower-http",
  "tracing",
+ "utoipa",
  "zeabur-core",
  "zeabur-kube",
  "zeabur-model",

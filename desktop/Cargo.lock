@@ -6900,6 +6900,7 @@ dependencies = [
  "tower",
  "tower-http 0.7.1",
  "tracing",
+ "utoipa",
  "zeabur-core",
  "zeabur-model",
 ]

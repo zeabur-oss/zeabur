@@ -14,6 +14,8 @@ workspace = true
 # The in-memory cluster for tests (`memory`), also used by the tests of the crates above and by
 # `zeabur-api`'s demo example; no shipped binary enables it.
 memory = []
+# `utoipa::ToSchema` for the file browser's answers, for the API's OpenAPI document.
+openapi = ["dep:utoipa"]
 
 [dependencies]
 base64.workspace = true
@@ -42,6 +44,7 @@ thiserror.workspace = true
 tower = { workspace = true, features = ["retry"] }
 tower-http.workspace = true
 tracing.workspace = true
+utoipa = { workspace = true, optional = true }
 # Already under kube's `ws` feature: the byte streams of `pods/exec`.
 tokio.workspace = true
 
