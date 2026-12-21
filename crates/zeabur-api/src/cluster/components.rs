@@ -91,7 +91,7 @@ use zeabur_catalog_engine::pod_security::Level;
 use zeabur_catalog_engine::progress::Progress;
 use zeabur_catalog_engine::steps::Step;
 use zeabur_core::message::Message;
-use zeabur_core::problem::{Denied, Kind, Problem};
+use zeabur_core::problem::{AppliedObject, Denied, Kind, Problem};
 use zeabur_kube::helm_controller::helmchartconfigs::HelmChartConfig;
 use zeabur_kube::helm_controller::helmcharts::HelmChart;
 use zeabur_kube::k8s_openapi::Resource as _;
@@ -644,9 +644,7 @@ pub(crate) async fn apply(
         }));
     }
     let installs = next.is_some_and(|s| completes_install(&request, &view, s));
-    let applied = apply_next(&PersonCluster(cluster.as_ref()), &plan)
-        .await
-        .map_err(write_problem)?;
+    let applied = apply_step(cluster.as_ref(), &plan).await?;
     if installs
         && applied.step.is_some()
         && let Some((listed, _)) = world.snapshot.components.get_key_value(&id)
@@ -839,7 +837,7 @@ impl World {
                 ),
             ))
         })?;
-        let facts = engine::facts::facts(&PersonCluster(cluster))
+        let facts = engine::facts::facts(&PersonCluster::new(cluster))
             .await
             .map_err(|e| read_problem(e, "the cluster's installed components"))?;
         if !facts
@@ -888,7 +886,7 @@ impl World {
         };
         let downloads = world.downloads(action, id).map_err(plan_problem)?;
         let manifests = self.catalog.manifests(downloads).await?;
-        let person = PersonCluster(cluster);
+        let person = PersonCluster::new(cluster);
         let mut asked = Request {
             action,
             component: id,
@@ -1370,12 +1368,49 @@ fn read_problem(error: EngineClusterError, what: &str) -> ApiError {
     ApiError::from(to_zeabur(error).into_problem(what))
 }
 
+// The engine returns only the failing operation on error. Retain acknowledgements
+// from this request, never the objects or their Secret values.
+async fn apply_step(
+    cluster: &dyn Cluster,
+    plan: &Plan,
+) -> Result<engine::apply::Applied, ApiError> {
+    let confirmed = std::sync::Mutex::new(Vec::new());
+    let person = PersonCluster::new(cluster);
+    let result = apply_next(
+        &person.observing(&|target, written| {
+            confirmed
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .push(AppliedObject {
+                    api_version: target.api_version.clone(),
+                    kind: target.kind.clone(),
+                    name: target.name.clone(),
+                    resource_version: written.resource_version.clone(),
+                    uid: written.uid.clone(),
+                    generation: written.generation,
+                });
+        }),
+        plan,
+    )
+    .await;
+    result.map_err(|error| {
+        let mut problem = write_problem(error);
+        problem.0.applied = confirmed
+            .into_inner()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        problem
+    })
+}
+
 /// The problem of a write the engine sent.
 fn write_problem(error: ApplyError) -> ApiError {
     match error {
         ApplyError::Missing(missing) => refusal(&missing),
         ApplyError::Write {
-            place, op, error, ..
+            place,
+            op,
+            error,
+            dry_run,
         } => {
             let verb = if matches!(op, Op::Delete(_)) {
                 "delete"
@@ -1389,8 +1424,25 @@ fn write_problem(error: ApplyError) -> ApiError {
                 place.namespace.as_deref(),
                 Some(&place.name),
             );
-            let what = format!("{} {}", place.resource.kind, place.name);
-            crate::error::read_problem(to_zeabur(error), &what, refused)
+            let phase = if dry_run { " (dry run)" } else { "" };
+            let what = format!("{} {}{phase}", place.resource.kind, place.name);
+            let uncertain = !dry_run
+                && matches!(
+                    &error,
+                    EngineClusterError::Transport(_) | EngineClusterError::Decode(_)
+                );
+            let mut problem = crate::error::read_problem(to_zeabur(error), &what, refused);
+            if uncertain {
+                problem.0.unknown = Some(AppliedObject {
+                    api_version: place.resource.api_version,
+                    kind: place.resource.kind,
+                    name: place.name,
+                    resource_version: None,
+                    uid: None,
+                    generation: None,
+                });
+            }
+            problem
         }
     }
 }

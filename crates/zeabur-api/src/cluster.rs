@@ -232,7 +232,7 @@ pub(crate) async fn capabilities(
     State(state): State<AppState>,
     Person(cluster): Person,
 ) -> Result<Json<CapabilityList>, ApiError> {
-    let read = zeabur_catalog_engine::facts::facts(&zeabur_catalog::cluster::PersonCluster(
+    let read = zeabur_catalog_engine::facts::facts(&zeabur_catalog::cluster::PersonCluster::new(
         cluster.as_ref(),
     ))
     .await

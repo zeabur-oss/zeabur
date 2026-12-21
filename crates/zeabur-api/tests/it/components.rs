@@ -1284,6 +1284,37 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_failed_chart_reports_the_namespace_already_written() {
+        for dry_run in [true, false] {
+            let cluster = cluster();
+            let app = app(&cluster, false);
+            cluster.update(|s| {
+                let failures = if dry_run {
+                    &mut s.admission_refusals
+                } else {
+                    &mut s.write_refusals
+                };
+                failures.insert(
+                    "HelmChart/cert-manager".to_owned(),
+                    Status::new(422, "Invalid", "chart refused"),
+                );
+            });
+            let (status, error) = call(&app, "apply", "install", &catalog_version()).await;
+            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{error}");
+            let writes = cluster.inspect(|s| s.writes.clone()).unwrap();
+            assert_eq!(writes.first().unwrap().target.kind, "Namespace");
+            assert_eq!(error["applied"][0]["kind"], "Namespace", "{error}");
+            assert_eq!(error["applied"][0]["name"], writes[0].target.name);
+            assert!(error["applied"][0]["uid"].is_string());
+            assert_eq!(error["applied"].as_array().unwrap().len(), 1);
+            assert_eq!(
+                error["detail"].as_str().unwrap().contains("dry run"),
+                dry_run
+            );
+        }
+    }
+
+    #[tokio::test]
     async fn a_delete_that_finds_the_object_gone_counts_as_done() {
         let cluster = cluster();
         let app = app(&cluster, false);
