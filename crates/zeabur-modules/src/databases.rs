@@ -27,6 +27,7 @@ use utoipa::ToSchema;
     reason = "a module reads any kind through the generic list path"
 )]
 use zeabur_kube::DynamicObject;
+use zeabur_model::kernel::quantity::bytes;
 use zeabur_model::readiness::{Condition, Readiness};
 use zeabur_model::{ServiceStatus, Status, StatusWord};
 
@@ -833,9 +834,36 @@ pub(crate) const fn by_members(members: i64, ready: i64) -> State {
     }
 }
 
+/// Refuses a storage that does not parse, is zero, or is smaller than `current`.
+///
+/// # Errors
+///
+/// The sentence that says what the storage gets wrong.
+pub fn check_storage(current: Option<&str>, next: &str) -> Result<(), String> {
+    let wanted = bytes(next)
+        .filter(|b| *b > 0)
+        .ok_or_else(|| format!("{next:?} is not a storage size such as 10Gi."))?;
+    match current.and_then(bytes) {
+        Some(now) if wanted < now => Err(format!(
+            "The storage cannot shrink from {} to {next}.",
+            current.unwrap_or_default()
+        )),
+        _ => Ok(()),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_storage_only_grows() {
+        assert!(check_storage(Some("10Gi"), "20Gi").is_ok());
+        assert!(check_storage(None, "1Gi").is_ok());
+        assert!(check_storage(Some("10Gi"), "5Gi").is_err());
+        assert!(check_storage(Some("10Gi"), "0").is_err());
+        assert!(check_storage(Some("10Gi"), "big").is_err());
+    }
 
     #[test]
     fn an_image_tag_is_read_without_registry_ports_or_digests() {

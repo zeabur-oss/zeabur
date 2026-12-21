@@ -11,12 +11,12 @@ use utoipa::ToSchema;
 use zeabur_core::problem::{Kind, Problem};
 use zeabur_kube::{Cluster, ClusterExt as _};
 use zeabur_model::kernel::s3::is_bucket_name;
+use zeabur_modules::databases::check_storage;
 use zeabur_modules::merge_patch::{diff, object, spec_of};
 use zeabur_modules::seaweedfs::{self, writes};
 use zeabur_plan::{Change, Draft, ResourceRef};
 
 use super::backups::read_all;
-use super::database_changes::check_storage;
 use super::volume_backups::{created, internal, missing, refused};
 use crate::error::{ApiError, Problems, get_read, read_problem};
 use crate::extract::{Json, Path};
@@ -168,7 +168,7 @@ pub(crate) async fn storage(
         .and_then(|r| r.get("storage"))
         .and_then(|s| s.as_str());
     let storage = form.storage.trim();
-    check_storage(current, storage)?;
+    check_storage(current, storage).map_err(refused)?;
     let mut after = before.clone();
     writes::grow(&mut after, storage);
     let patch = diff(
