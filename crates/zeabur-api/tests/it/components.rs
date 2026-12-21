@@ -2324,14 +2324,10 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_packaged_traefik_of_a_different_major_refuses_contributions() {
+    async fn a_packaged_traefik_of_an_older_major_takes_contributions() {
         let (cluster, app) = packaged(OLDER_PACKAGED_TRAEFIK);
-        let (status, problem) = call(&app, "plan", "install", "").await;
-        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
-        assert_eq!(
-            problem["fixKey"]["key"],
-            "problem.invalid.fix.componentPackagedChart"
-        );
+        let (status, plan) = call(&app, "plan", "install", "").await;
+        assert_eq!(status, StatusCode::OK, "{plan}");
         assert_eq!(cluster.inspect(|s| s.writes.len()), Some(0));
     }
 
