@@ -32,7 +32,7 @@
       "sonner": "2.0.8",
       "tailwindcss": "4.3.5",
       "typescript": "7.0.2",
-      "unplugin-icons": "24.0.0",
+      "unplugin-icons": "24.0.1",
       "vite": "8.4.4"
     }
   },
