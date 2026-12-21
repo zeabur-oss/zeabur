@@ -32,13 +32,14 @@ zeabur-gaps = 3
 zeabur-plan = 3
 zeabur-release = 3
 zeabur-catalog = 3
-zeabur-api = 4
-zeabur = 5
-zeabur-local = 5
-zeaburctl = 6
-zeabur-test-support = 6
+zeabur-timeline = 4
+zeabur-api = 5
+zeabur = 6
+zeabur-local = 6
+zeaburctl = 7
+zeabur-test-support = 7
 # Development tasks (`cargo xtask`); nothing depends on it.
-xtask = 7
+xtask = 8
 
 # Integrations with installed components (see zeabur-modules' README), also checked by
 # zeabur-oss-levels: only the composers may depend on a module crate, so the core crates
@@ -74,6 +75,7 @@ zeabur-catalog = { path = "crates/zeabur-catalog" }
 zeabur-modules = { path = "crates/zeabur-modules" }
 zeabur-release = { path = "crates/zeabur-release" }
 zeabur-plan = { path = "crates/zeabur-plan" }
+zeabur-timeline = { path = "crates/zeabur-timeline" }
 zeabur-api = { path = "crates/zeabur-api" }
 zeabur-local = { path = "crates/zeabur-local" }
 zeabur-ui = { path = "crates/zeabur-ui" }

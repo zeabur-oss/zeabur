@@ -6703,6 +6703,7 @@ dependencies = [
  "zeabur-plan",
  "zeabur-release",
  "zeabur-telemetry",
+ "zeabur-timeline",
 ]
 
 [[package]]
@@ -6992,6 +6993,20 @@ dependencies = [
  "tokio",
  "tracing",
  "zeabur-http",
+]
+
+[[package]]
+name = "zeabur-timeline"
+version = "0.3.14"
+dependencies = [
+ "k8s-openapi",
+ "serde",
+ "utoipa",
+ "zeabur-core",
+ "zeabur-gaps",
+ "zeabur-graph",
+ "zeabur-model",
+ "zeabur-plan",
 ]
 
 [[package]]
