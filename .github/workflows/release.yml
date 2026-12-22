@@ -2,8 +2,8 @@ name: Release
 
 # Tag vX.Y.Z or vX.Y.Z-<pre-release> on main: build each product (zeabur-build, zeaburctl-build,
 # desktop-build), smoke the server with zeaburctl, then push the images and the chart by digest, sign and
-# attest them, create the draft release with every file, and verify the draft. A maintainer
-# publishes the draft (docs/internal/releasing.md). Manual run: rehearse, which builds and smokes
+# attest them, create the draft release with every file, and verify the draft. The workflow then
+# publishes the verified release (docs/internal/releasing.md). Manual run: rehearse, which builds and smokes
 # every platform and publishes nothing.
 #
 # Zeabur's own steps are scripts/release-*.sh; the rest calls zeabur-oss-release directly. Zeabur
@@ -562,3 +562,25 @@ jobs:
           gh release download "$VERSION" --repo "$GITHUB_REPOSITORY" --dir downloaded \
             --pattern "zeaburctl-$VERSION-windows-amd64.zip"
           scripts/release-verify-windows.sh "$VERSION" downloaded
+
+  publish-release:
+    needs: verify
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      # The published event must start homebrew.yml, which GITHUB_TOKEN would suppress.
+      - name: Create a bot token
+        id: token
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ vars.ZEABUR_OSS_BOT_CLIENT_ID }}
+          private-key: ${{ secrets.ZEABUR_OSS_BOT_PRIVATE_KEY }}
+          repositories: zeabur
+          permission-contents: write
+      - name: Publish the verified draft
+        shell: bash
+        env:
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+        run: gh release edit "$VERSION" --repo "$GITHUB_REPOSITORY" --tag "$VERSION" --verify-tag --draft=false

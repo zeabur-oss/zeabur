@@ -8,8 +8,8 @@ shell, after `bun install`: Zeabur OSS's own steps are `scripts/release-*.sh`, a
 zeabur-oss release shares are `bun x zeabur-oss-release <command>` of `@zeabur-oss/release`
 (`package.json`, pinned in `bun.lock`), which pushes, signs and verifies images and charts, checks
 the `CHANGELOG.md` section, and writes and verifies `SHA256SUMS`. A manual run of the workflow
-rehearses: it checks, builds and smokes every platform, and publishes nothing. The draft
-release, with its title and notes, is made by the Release pull request workflow when it tags.
+rehearses: it checks, builds and smokes every platform, and publishes nothing. The release job creates a draft with all assets.
+The workflow publishes it automatically after verification on every platform.
 
 Jobs that are not per platform run on `ubuntu-26.04` (`attest` on `ubuntu-slim`). The platform
 builds run on GitHub's runners: Linux amd64 and arm64, macOS arm64, and Windows amd64 for Zeabur
@@ -30,6 +30,7 @@ until every package is built (see [Zeabur Desktop](#zeabur-desktop)).
 | `publish` job | once, tag only, after every build and `smoke` | Refuses when the release is already published. Its token cannot see a draft; the `release` job stops when the release is published. Pushes the images `zeabur` and `proxy`, then the chart with both pinned by digest, and signs them; stops when the chart would run any other image; records the debug and tools images the code pins in `digests.txt`, unsigned, and stops when the registry no longer serves either for both platforms (`release-default-images.sh`) and writes `published/subjects.json`, which `attest` attests. |
 | `release` job | once, tag only | Copies the assets that `release-assets.sh` lists into `assets/`, adds the signed `SHA256SUMS`, attests them and creates the draft release with them, its title and the `CHANGELOG.md` notes (`zeabur-oss-release draft`). A draft that an earlier run left is replaced. |
 | `verify` job, `scripts/release-verify.sh` | every platform | After the workflow has checked `SHA256SUMS` and each asset's attestation, checks that the draft has exactly the expected assets, each image and the chart as a user would, that the chart runs exactly the images in `digests.txt`, and that `digests.txt` names the debug and tools images the code pins (`crates/zeabur-api/src/settings.rs`), then installs the published chart on Linux (`release-smoke.sh`) or runs `zeaburctl` on macOS, where a Developer ID signature must be notarized (`spctl`), and checks Zeabur Desktop's `.dmg` the same way. On Windows, which has no dev shell, it runs `zeaburctl` from the draft's `.zip` and checks its Authenticode signature (`scripts/release-verify-windows.sh`); an unsigned file only warns. |
+| `publish-release` job | once, tag only | Publishes the draft after all verification jobs pass and triggers Homebrew. |
 
 The pins come from the releases of zeabur-oss/catalog and zeabur-oss/identity: the `SHA256SUMS` that
 each signed, checked with cosign. Their signer is that repository's own `release.yml` or, for their
@@ -175,16 +176,13 @@ not `sort -V`.
 5. Once **CI** has passed on the release pull request, merge it. zeabur-oss-bot tags the merge
    commit `v<version>`, which starts the **Release** run.
 6. Watch the **Release** run. When it succeeds, the images and the chart are in the registry (their
-   tags are public while the release is still a draft) and the draft release has every asset.
+   tags are public while the release is still a draft) and the GitHub release is public.
    The `verify` jobs have downloaded the draft's assets on fresh runners, checked every
    signature, checksum and attestation without a registry login, installed the published chart
    on a new k3s cluster on Linux amd64 and arm64, whose node pulled the published image, and run
    `zeaburctl` on macOS arm64.
-7. Check the draft: the notes, the asset list, the digests. Optionally install it on a cluster of
-   your own as [Install on an existing cluster](../install/existing-cluster.mdx) describes.
-8. Publish it: on the release page, **Edit → Publish release**, or
-   `gh release edit v0.1.1 --repo zeabur-oss/zeabur --draft=false`. Then download it once without signing in and repeat
-   the checks above against the public release.
+7. The `publish-release` job publishes the verified draft as zeabur-oss-bot to trigger
+   the Homebrew workflow. Check the public downloads without signing in.
 
 ## Milestones
 

@@ -149,6 +149,6 @@ awk '$(NF-1) == "index" { print $NF }' digests.txt
 
 維護者推送 `v<version>` tag 後，release workflow（本 repository 的 `release.yml`）建置 Linux、macOS 和 Windows 版本與 Zeabur Desktop、做 smoke test、發布映像檔和 chart，再以 Sigstore keyless 簽署映像檔、chart 和 checksum 清單，並為三者產生建置來源 attestation。
 
-Workflow 最後把檔案加到 GitHub release 草稿，維護者檢查後才公開。Releases 頁面上看得到的版本，才有可下載的檔案。
+Workflow 最後把檔案加到 GitHub release 草稿，所有平台都通過驗證後自動公開。Releases 頁面上看得到的版本，才有可下載的檔案。
 
 下載和驗證都不會動到叢集，用完的下載目錄可以直接刪掉。要移除已安裝的 Zeabur 開源版，見[移除流程](../leave/uninstall.mdx)。
