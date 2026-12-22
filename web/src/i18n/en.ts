@@ -4569,6 +4569,14 @@ export const en = {
   "group.stays": (service: string) => `${service} stays where it was.`,
   "group.invalid":
     "Use at most 63 characters: a–z, A–Z, 0–9, -, _ or ., starting and ending with a letter or digit.",
+  "part.images": "Container images",
+  "images.container": (name: string) => `Image for ${name}`,
+  "images.review": "Review image changes",
+  "images.secrets": "Image pull Secrets",
+  "images.hint":
+    "Enter Secret names from this project, separated by commas. All containers share them. Clear the field to remove the references.",
+  "images.invalid": "Use unique Secret names with lowercase letters, numbers, dots and hyphens.",
+  "images.unreadable": "Zeabur could not read the container images or registry settings.",
   "part.updates": "Automatic updates",
   "part.tasks": "Scheduled tasks",
   "part.schedule": "Schedule",

@@ -1,0 +1,37 @@
+import { expect, test } from "../fixtures"
+
+test("review a new image and its pull Secrets together", async ({ page }) => {
+  await page.goto("/projects/shop/services/Deployment/api?tab=settings#images")
+  const image = page.getByRole("textbox", { name: "Image for api" })
+  const secrets = page.getByRole("textbox", { name: "Image pull Secrets" })
+  const review = page.getByRole("button", { name: "Review image changes" })
+  await expect(image).toHaveValue("ghcr.io/example/shop-api:2.11.0")
+  await image.fill("ghcr.io/example/shop-api:2.12.0")
+  await secrets.fill("registry, registry")
+  await expect(review).toBeDisabled()
+  await secrets.fill("registry, backup")
+  const response = page.waitForResponse("**/projects/shop/plan")
+  await review.click()
+  const plan = await response
+  expect(plan.status()).toBe(200)
+  const body = await plan.text()
+  expect(body).toContain("ghcr.io/example/shop-api:2.12.0")
+  expect(body).toContain("imagePullSecrets")
+  expect(body).toContain("backup")
+  await expect(page.getByRole("dialog")).toBeVisible()
+  const apply = async () => {
+    const dialog = page.getByRole("dialog")
+    await dialog.getByRole("button", { name: /^Apply/ }).click({ timeout: 5000 })
+    await expect(dialog).toBeHidden()
+    await page.reload()
+  }
+  await apply()
+  await expect(image).toHaveValue("ghcr.io/example/shop-api:2.12.0")
+  await expect(secrets).toHaveValue("registry, backup")
+  await image.fill("ghcr.io/example/shop-api:2.11.0")
+  await secrets.clear()
+  await review.click()
+  await apply()
+  await expect(image).toHaveValue("ghcr.io/example/shop-api:2.11.0")
+  await expect(secrets).toHaveValue("")
+})
