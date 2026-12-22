@@ -3,7 +3,7 @@
 # commented on each night it keeps failing, closed when the job passes. A job that was skipped or
 # cancelled changes nothing. Every issue carries the label `ci`, created on first use, and only
 # open issues with that label are matched, so a person's issue of the same title is left alone. Run by the nightly-issues job of
-# .github/workflows/ci.yml with
+# .github/workflows/nightly.yml with
 #   RESULTS   the `needs` context as JSON ({"<job>": {"result": "success|failure|..."}})
 #   RUN_URL   the run's address
 #   GH_TOKEN  a token that may write issues

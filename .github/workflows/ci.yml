@@ -1,23 +1,20 @@
 name: CI
 
-# Each job runs scripts/ci/<job>.sh in the Nix dev shell, the same as locally, except docs, which
-# runs the website's check of docs/ (locally: bun scripts/docs-check.ts <this checkout> in the
-# website), and zeaburctl-windows, which runs zeaburctl's release scripts outside the shell. Pull
-# requests and pushes run lint, test, ui, desktop and docs, and zeaburctl-windows when a pull request
-# changes how zeaburctl builds. The merge queue runs the jobs that gate a merge on the commit about
-# to land. The nightly run runs everything, also fuzz and the canary, which are not in the merge
-# queue, and keeps main's caches for the merge queue's jobs. A failed nightly-only job (fuzz,
-# canary, e2e-full, zeaburctl-windows) opens or updates one issue (scripts/nightly-issues.sh),
-# and closes it when the job passes again. Jobs in the dev shell run on ubuntu-26.04, the cluster
-# jobs on ubuntu-26.04-arm, and the short jobs without Nix on ubuntu-slim.
+# Pull requests check the application and docs. The merge queue also exercises a cluster.
+# nightly.yml calls this workflow for the scheduled and manual full suite.
 on:
   push:
     branches: [main]
   pull_request:
   merge_group:
-  schedule:
-    - cron: "0 17 * * *"
-  workflow_dispatch:
+  workflow_call:
+    outputs:
+      windows-inputs:
+        description: Result of preparing the Windows build
+        value: ${{ jobs.zeaburctl-windows-inputs.result }}
+      windows:
+        description: Result of verifying the Windows archive
+        value: ${{ jobs.zeaburctl-windows.result }}
 
 permissions:
   contents: read
@@ -114,24 +111,6 @@ jobs:
       - name: Check desktop workspace
         run: nix develop .#desktop -c scripts/ci/desktop.sh
 
-  # Four to six minutes, set up included: nightly and by hand, not in the merge queue.
-  fuzz:
-    name: Fuzz tests
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-26.04
-    timeout-minutes: 120
-    steps:
-      - name: Check out source
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Set up Nix
-        uses: zeabur-oss/.github/actions/ci-setup@9e90898ebe0f151d11f50b79c8ce7982c62f5630 # main
-        with:
-          rust-cache: true
-      - name: Run fuzz targets
-        run: nix develop -c scripts/ci/fuzz.sh
-
   no-ui:
     name: Build without UI
     if: github.event_name == 'merge_group' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
@@ -191,43 +170,6 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
-  # The specs the default cluster skips (Git, upload and database deploys, which need Zeabur Builder
-  # and the database operators): nightly and by hand.
-  e2e-full:
-    name: Deployment scenarios
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-26.04-arm
-    timeout-minutes: 120
-    steps:
-      - name: Check out source
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Set up Nix
-        uses: zeabur-oss/.github/actions/ci-setup@9e90898ebe0f151d11f50b79c8ce7982c62f5630 # main
-        with:
-          rust-cache: true
-      - name: Exercise deployments
-        run: nix develop -c scripts/ci/e2e-full.sh
-
-  # Zeabur Proxy against the real VictoriaLogs: nightly and by hand.
-  canary:
-    name: Proxy with VictoriaLogs
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-26.04-arm
-    timeout-minutes: 120
-    steps:
-      - name: Check out source
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Set up Nix
-        uses: zeabur-oss/.github/actions/ci-setup@9e90898ebe0f151d11f50b79c8ce7982c62f5630 # main
-        with:
-          rust-cache: true
-      - name: Test proxy against VictoriaLogs
-        run: nix develop -c scripts/ci/canary.sh
-
   # zeaburctl for Windows as release.yml's zeaburctl-build builds it, unsigned, then run from its
   # archive as release.yml's verify runs it: nightly, by hand, and on a pull request that changes
   # how it builds. The build is outside the Nix shell, which has no Windows toolchain; this job
@@ -237,6 +179,9 @@ jobs:
     if: github.event_name == 'pull_request' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-26.04
     timeout-minutes: 30
+    permissions:
+      contents: read
+      pull-requests: read
     outputs:
       run: ${{ steps.changed.outputs.run }}
       version: ${{ steps.versions.outputs.version }}
@@ -244,7 +189,7 @@ jobs:
       cargo-auditable: ${{ steps.versions.outputs.cargo-auditable }}
     steps:
       - id: changed
-        name: Whether this run builds zeaburctl for Windows
+        name: Check for Windows build changes
         env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
@@ -257,7 +202,10 @@ jobs:
               case "$file" in
                 scripts/release-build-zeaburctl.sh | scripts/release-pack.sh | \
                   scripts/azure-signtool.sh | scripts/release-verify-windows.sh | \
-                  .github/workflows/release.yml | .github/workflows/ci.yml) run=true ;;
+                  .github/workflows/release.yml | .github/workflows/ci.yml)
+                  run=true
+                  break
+                  ;;
               esac
             done <<<"$files"
           fi
@@ -321,28 +269,6 @@ jobs:
       - name: Verify Windows archive
         run: scripts/release-verify-windows.sh "$VERSION" dist
 
-  # One issue for each failing nightly job, opened or updated while it fails, closed when it passes.
-  nightly-issues:
-    name: Update nightly issues
-    if: always() && github.event_name == 'schedule'
-    needs: [fuzz, canary, e2e-full, zeaburctl-windows-inputs, zeaburctl-windows]
-    runs-on: ubuntu-slim
-    timeout-minutes: 15
-    permissions:
-      contents: read
-      issues: write
-    steps:
-      - name: Check out source
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Reconcile nightly failures
-        env:
-          GH_TOKEN: ${{ github.token }}
-          RESULTS: ${{ toJSON(needs) }}
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        run: scripts/nightly-issues.sh
-
   docs:
     name: Documentation
     runs-on: ubuntu-26.04
@@ -360,12 +286,9 @@ jobs:
       - test
       - ui
       - desktop
-      - fuzz
-      - canary
       - no-ui
       - cluster
       - e2e
-      - e2e-full
       - zeaburctl-windows-inputs
       - zeaburctl-windows
       - docs

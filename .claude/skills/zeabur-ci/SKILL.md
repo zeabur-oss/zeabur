@@ -12,7 +12,7 @@ test or the code rather than retrying.
 
 ## Jobs
 
-The jobs of `.github/workflows/ci.yml`, each `nix develop -c scripts/ci/<job>.sh`: `lint`
+The jobs of `.github/workflows/ci.yml` and `.github/workflows/nightly.yml`, each `nix develop -c scripts/ci/<job>.sh`: `lint`
 (format, clippy, docs, cargo-deny, unsafe-report, levels, chart in a row), `test` and `ui` on every
 pull request; `no-ui`, `wording`, `cluster` (cluster tests, `zeaburctl doctor`,
 browser tests in local mode) and `e2e` (Zeabur and Zeabur Identity in a cluster,
