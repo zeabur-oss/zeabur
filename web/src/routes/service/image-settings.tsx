@@ -110,11 +110,14 @@ function ImageEditor({
   const [full, setFull] = useState(pinned)
   const defaultValue = pinned ? original : version
   const [value, setValue] = useState(defaultValue)
+  // Pull references belong to the Pod. Only the login fields reset with the registry host.
+  const [refs, setRefs] = useState(props.initial.secrets)
   const [generation, reset] = useState(0)
   const image = full ? value : withVersion(original, value)
   const problem = imageError(t, full, value)
   const server = repositoryOf(image).split("/")[0] ?? ""
   const cancel = () => {
+    setRefs(props.initial.secrets)
     setFull(pinned)
     setValue(defaultValue)
     reset((g) => g + 1)
@@ -169,6 +172,8 @@ function ImageEditor({
         key={JSON.stringify([generation, server])}
         {...props}
         container={{ name: container.name, image }}
+        refs={refs}
+        setRefs={setRefs}
         server={server}
         valid={!problem}
         cancel={cancel}
@@ -186,6 +191,8 @@ function imageError(t: Translate, full: boolean, value: string) {
 }
 
 type AccessProps = EditorProps & {
+  refs: string[]
+  setRefs: (refs: string[]) => void
   container: Container
   server: string
   valid: boolean
@@ -239,7 +246,7 @@ function AccessForm(props: AccessProps) {
   const [choice, choose] = useState("keep")
   const [username, setUser] = useState("")
   const [password, setPassword] = useState("")
-  const [refs, setRefs] = useState(initial.secrets)
+  const { refs, setRefs } = props
   const [name] = useState(
     () =>
       `${service.name.slice(0, 40).replace(/[.-]+$/, "")}-registry-${crypto.getRandomValues(new Uint32Array(1))[0]?.toString(16)}`,
