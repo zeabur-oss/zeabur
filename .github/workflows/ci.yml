@@ -31,22 +31,27 @@ env:
 
 jobs:
   lint:
+    name: Lint and static analysis
     runs-on: ubuntu-26.04
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: zeabur-oss/.github/actions/ci-setup@9e90898ebe0f151d11f50b79c8ce7982c62f5630 # main
+      - name: Set up Nix
+        uses: zeabur-oss/.github/actions/ci-setup@9e90898ebe0f151d11f50b79c8ce7982c62f5630 # main
         with:
           rust-cache: true
-      - run: nix develop -c bun install --frozen-lockfile
+      - name: Install dependencies
+        run: nix develop -c bun install --frozen-lockfile
       - parallel:
           - name: Static checks
             run: nix develop -c scripts/ci/lint.sh static
           - name: Cargo checks
             run: nix develop -c scripts/ci/lint.sh cargo
-      - if: always()
+      - name: Upload diagnostics
+        if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: unsafe-report
@@ -55,97 +60,126 @@ jobs:
           retention-days: 14
 
   test:
+    name: Rust tests
     runs-on: ubuntu-26.04
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: zeabur-oss/.github/actions/ci-setup@9e90898ebe0f151d11f50b79c8ce7982c62f5630 # main
+      - name: Set up Nix
+        uses: zeabur-oss/.github/actions/ci-setup@9e90898ebe0f151d11f50b79c8ce7982c62f5630 # main
         with:
           rust-cache: true
-      - run: nix develop -c scripts/ci/test.sh
+      - name: Run tests
+        run: nix develop -c scripts/ci/test.sh
 
   ui:
+    name: Web UI
     runs-on: ubuntu-26.04
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           # fallow audit compares HEAD with HEAD^.
           fetch-depth: 2
-      - uses: zeabur-oss/.github/actions/ci-setup@9e90898ebe0f151d11f50b79c8ce7982c62f5630 # main
+      - name: Set up Nix
+        uses: zeabur-oss/.github/actions/ci-setup@9e90898ebe0f151d11f50b79c8ce7982c62f5630 # main
         with:
           rust-cache: true
-      - run: nix develop -c scripts/ci/ui.sh
+      - name: Check web UI
+        run: nix develop -c scripts/ci/ui.sh
 
   # desktop/, its own Cargo workspace, with the main workspace's rules (scripts/check-desktop.sh).
   desktop:
+    name: Desktop app
     runs-on: ubuntu-26.04
     timeout-minutes: 120
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: zeabur-oss/.github/actions/ci-setup@9e90898ebe0f151d11f50b79c8ce7982c62f5630 # main
+      - name: Set up Nix
+        uses: zeabur-oss/.github/actions/ci-setup@9e90898ebe0f151d11f50b79c8ce7982c62f5630 # main
         with:
           rust-cache: true
-      - run: nix develop .#desktop -c scripts/ci/desktop.sh
+      - name: Check desktop workspace
+        run: nix develop .#desktop -c scripts/ci/desktop.sh
 
   # Four to six minutes, set up included: nightly and by hand, not in the merge queue.
   fuzz:
+    name: Fuzz tests
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-26.04
     timeout-minutes: 120
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: zeabur-oss/.github/actions/ci-setup@9e90898ebe0f151d11f50b79c8ce7982c62f5630 # main
+      - name: Set up Nix
+        uses: zeabur-oss/.github/actions/ci-setup@9e90898ebe0f151d11f50b79c8ce7982c62f5630 # main
         with:
           rust-cache: true
-      - run: nix develop -c scripts/ci/fuzz.sh
+      - name: Run fuzz targets
+        run: nix develop -c scripts/ci/fuzz.sh
 
   no-ui:
-    if: github.event_name != 'pull_request' && !(github.event_name == 'push' && github.ref_type == 'branch')
+    name: Build without UI
+    if: github.event_name == 'merge_group' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-26.04
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: zeabur-oss/.github/actions/ci-setup@9e90898ebe0f151d11f50b79c8ce7982c62f5630 # main
+      - name: Set up Nix
+        uses: zeabur-oss/.github/actions/ci-setup@9e90898ebe0f151d11f50b79c8ce7982c62f5630 # main
         with:
           rust-cache: true
-      - run: nix develop -c scripts/ci/no-ui.sh
+      - name: Build without embedded UI
+        run: nix develop -c scripts/ci/no-ui.sh
 
   cluster:
-    if: github.event_name != 'pull_request' && !(github.event_name == 'push' && github.ref_type == 'branch')
+    name: Cluster integration
+    if: github.event_name == 'merge_group' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-26.04-arm
     timeout-minutes: 120
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: zeabur-oss/.github/actions/ci-setup@9e90898ebe0f151d11f50b79c8ce7982c62f5630 # main
+      - name: Set up Nix
+        uses: zeabur-oss/.github/actions/ci-setup@9e90898ebe0f151d11f50b79c8ce7982c62f5630 # main
         with:
           rust-cache: true
-      - run: nix develop -c scripts/ci/cluster.sh
+      - name: Run cluster tests
+        run: nix develop -c scripts/ci/cluster.sh
 
   e2e:
-    if: github.event_name != 'pull_request' && !(github.event_name == 'push' && github.ref_type == 'branch')
+    name: End-to-end tests
+    if: github.event_name == 'merge_group' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-26.04-arm
     timeout-minutes: 120
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: zeabur-oss/.github/actions/ci-setup@9e90898ebe0f151d11f50b79c8ce7982c62f5630 # main
+      - name: Set up Nix
+        uses: zeabur-oss/.github/actions/ci-setup@9e90898ebe0f151d11f50b79c8ce7982c62f5630 # main
         with:
           rust-cache: true
-      - run: nix develop -c scripts/ci/e2e.sh
-      - if: always()
+      - name: Run end-to-end tests
+        run: nix develop -c scripts/ci/e2e.sh
+      - name: Upload diagnostics
+        if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: e2e-measurements
@@ -156,38 +190,47 @@ jobs:
   # The specs the default cluster skips (Git, upload and database deploys, which need Zeabur Builder
   # and the database operators): nightly and by hand.
   e2e-full:
+    name: Deployment scenarios
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-26.04-arm
     timeout-minutes: 120
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: zeabur-oss/.github/actions/ci-setup@9e90898ebe0f151d11f50b79c8ce7982c62f5630 # main
+      - name: Set up Nix
+        uses: zeabur-oss/.github/actions/ci-setup@9e90898ebe0f151d11f50b79c8ce7982c62f5630 # main
         with:
           rust-cache: true
-      - run: nix develop -c scripts/ci/e2e-full.sh
+      - name: Exercise deployments
+        run: nix develop -c scripts/ci/e2e-full.sh
 
   # Zeabur Proxy against the real VictoriaLogs: nightly and by hand.
   canary:
+    name: Proxy with VictoriaLogs
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-26.04-arm
     timeout-minutes: 120
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: zeabur-oss/.github/actions/ci-setup@9e90898ebe0f151d11f50b79c8ce7982c62f5630 # main
+      - name: Set up Nix
+        uses: zeabur-oss/.github/actions/ci-setup@9e90898ebe0f151d11f50b79c8ce7982c62f5630 # main
         with:
           rust-cache: true
-      - run: nix develop -c scripts/ci/canary.sh
+      - name: Test proxy against VictoriaLogs
+        run: nix develop -c scripts/ci/canary.sh
 
   # zeaburctl for Windows as release.yml's zeaburctl-build builds it, unsigned, then run from its
   # archive as release.yml's verify runs it: nightly, by hand, and on a pull request that changes
   # how it builds. The build is outside the Nix shell, which has no Windows toolchain; this job
   # prepares what it needs from the shell.
   zeaburctl-windows-inputs:
-    if: github.event_name != 'merge_group' && !(github.event_name == 'push' && github.ref_type == 'branch')
+    name: Prepare Windows CLI build
+    if: github.event_name == 'pull_request' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-26.04
     timeout-minutes: 30
     outputs:
@@ -215,17 +258,21 @@ jobs:
             done <<<"$files"
           fi
           echo "run=$run" >>"$GITHUB_OUTPUT"
-      - if: steps.changed.outputs.run == 'true'
+      - name: Check out source
+        if: steps.changed.outputs.run == 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - if: steps.changed.outputs.run == 'true'
+      - name: Set up Nix
+        if: steps.changed.outputs.run == 'true'
         uses: zeabur-oss/.github/actions/ci-setup@9e90898ebe0f151d11f50b79c8ce7982c62f5630 # main
-      - id: versions
+      - name: Read tool versions and build web assets
+        id: versions
         if: steps.changed.outputs.run == 'true'
         shell: bash
         run: nix develop .#desktop -c scripts/ci/desktop-inputs.sh | tee -a "$GITHUB_OUTPUT"
-      - if: steps.changed.outputs.run == 'true'
+      - name: Upload web assets
+        if: steps.changed.outputs.run == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: zeaburctl-windows-inputs
@@ -235,6 +282,7 @@ jobs:
           retention-days: 1
 
   zeaburctl-windows:
+    name: Windows CLI package
     needs: zeaburctl-windows-inputs
     if: needs.zeaburctl-windows-inputs.outputs.run == 'true'
     runs-on: windows-2025
@@ -247,24 +295,31 @@ jobs:
       RUSTUP_TOOLCHAIN: ${{ needs.zeaburctl-windows-inputs.outputs.toolchain }}
       ZEABUR_UI_DIST: ${{ github.workspace }}/web/dist
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      - name: Download web assets
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: zeaburctl-windows-inputs
           path: web/dist
-      - env:
+      - name: Install Rust and cargo-auditable
+        env:
           CARGO_AUDITABLE: ${{ needs.zeaburctl-windows-inputs.outputs.cargo-auditable }}
         run: |
           rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
           cargo install cargo-auditable --version "=$CARGO_AUDITABLE" --locked
-      - run: scripts/release-build-zeaburctl.sh compile "$VERSION" windows amd64 dist
-      - run: scripts/release-build-zeaburctl.sh package "$VERSION" windows amd64 dist
-      - run: scripts/release-verify-windows.sh "$VERSION" dist
+      - name: Compile zeaburctl
+        run: scripts/release-build-zeaburctl.sh compile "$VERSION" windows amd64 dist
+      - name: Package zeaburctl
+        run: scripts/release-build-zeaburctl.sh package "$VERSION" windows amd64 dist
+      - name: Verify Windows archive
+        run: scripts/release-verify-windows.sh "$VERSION" dist
 
   # One issue for each failing nightly job, opened or updated while it fails, closed when it passes.
   nightly-issues:
+    name: Update nightly issues
     if: always() && github.event_name == 'schedule'
     needs: [fuzz, canary, e2e-full, zeaburctl-windows-inputs, zeaburctl-windows]
     runs-on: ubuntu-slim
@@ -273,20 +328,24 @@ jobs:
       contents: read
       issues: write
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - env:
+      - name: Reconcile nightly failures
+        env:
           GH_TOKEN: ${{ github.token }}
           RESULTS: ${{ toJSON(needs) }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: scripts/nightly-issues.sh
 
   docs:
+    name: Documentation
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     steps:
-      - uses: zeabur-oss/website/.github/actions/docs-check@d7d810760c03ffba170217f919d06362fbc9f032 # main
+      - name: Validate documentation
+        uses: zeabur-oss/website/.github/actions/docs-check@d7d810760c03ffba170217f919d06362fbc9f032 # main
 
   release-dependencies:
     uses: zeabur-oss/.github/.github/workflows/release-check.yml@6ca074e8b4c52c23895d5b0d8bbe03c35539c0a2 # main
