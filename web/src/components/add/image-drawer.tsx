@@ -12,6 +12,7 @@ import { FormField } from "@/components/form-field"
 import { parseQuantity } from "@/lib/amount"
 import { PlanDrawer } from "@/components/plan/plan-drawer"
 import { PortNoteHint, useImageInspection } from "@/components/add/image-port"
+import { RegistryLoginFields, useRegistrySecrets } from "@/components/registry-login"
 import { Note, PortField, PublicUrlFields, Toggle } from "@/components/add/built-service"
 import { usePlanStep } from "@/components/plan/planner"
 import { SecurityProfileField } from "@/components/security-profile"
@@ -38,6 +39,7 @@ import {
   type ImageService,
   publishChoice,
 } from "@/model/image-service"
+import { loginComplete, newLogin, registryOf, type PullLogin } from "@/model/image-settings"
 import { imageProfile, type Profile } from "@/model/pod-security"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import {
@@ -57,10 +59,8 @@ interface Extras {
   volume: boolean
   mountPath: string
   volumeSize: string
-  registry: boolean
-  server: string
-  username: string
-  password: string
+  /** The private registry's login; none for a public image. */
+  login?: PullLogin
 }
 
 const newExtras = (volumeSize: string): Extras => ({
@@ -68,10 +68,6 @@ const newExtras = (volumeSize: string): Extras => ({
   volume: false,
   mountPath: "/data",
   volumeSize,
-  registry: false,
-  server: "",
-  username: "",
-  password: "",
 })
 
 /** "Docker image": a Deployment, and a Service, Ingress, volume and Secrets as the form asks, in
@@ -93,10 +89,11 @@ export function ImageDrawer({ project, onClose }: { project: string; onClose: ()
 
   const name = named ? form.name : form.image.trim() ? nameFromImage(form.image, taken) : ""
   const [typedPort, setTypedPort] = useState<string>()
-  const login = options.secrets && extras.registry ? registryLogin(extras) : undefined
+  const login = options.secrets ? extras.login : undefined
+  const pull = pullWith(login)
   const inspection = useImageInspection(project, {
     image: form.image.trim(),
-    registry: login,
+    ...pull,
   }).data
   const { security, picked, choose } = useImageSecurity(inspection)
   const portValue = shownPort(typedPort, inspection)
@@ -108,7 +105,6 @@ export function ImageDrawer({ project, onClose }: { project: string; onClose: ()
   const env = parseEnv(extras.env)
   const secrets = options.secrets
   const volume = options.volume && extras.volume
-  const registry = secrets && extras.registry
 
   const service = (): ImageService => ({
     ...form,
@@ -123,9 +119,7 @@ export function ImageDrawer({ project, onClose }: { project: string; onClose: ()
       ? [{ name: "data", mountPath: extras.mountPath.trim(), size: extras.volumeSize }]
       : undefined,
     replicas: volume ? 1 : form.replicas,
-    registry: registry
-      ? { server: extras.server.trim(), username: extras.username, password: extras.password }
-      : undefined,
+    pull,
   })
 
   const problems = {
@@ -136,8 +130,7 @@ export function ImageDrawer({ project, onClose }: { project: string; onClose: ()
     env: env.bad.length > 0,
     mountPath: volume && !MOUNT_PATH.test(extras.mountPath.trim()),
     volumeSize: volume && parseQuantity(extras.volumeSize) === undefined,
-    registry:
-      registry && [extras.server, extras.username, extras.password].some((v) => v.trim() === ""),
+    registry: login && !loginComplete(login),
   }
   const blocked = Object.values(problems).some(Boolean)
   const shown = (problem: unknown, text: () => string) => (tried && problem ? [text()] : [])
@@ -160,7 +153,8 @@ export function ImageDrawer({ project, onClose }: { project: string; onClose: ()
     void navigate({ to: "/projects/$project/create", params: { project } })
   }
 
-  const moreOpen = tried && (problems.env || problems.mountPath || problems.volumeSize)
+  const moreOpen =
+    tried && (problems.env || problems.mountPath || problems.volumeSize || problems.registry)
 
   return (
     <PlanDrawer
@@ -349,47 +343,13 @@ export function ImageDrawer({ project, onClose }: { project: string; onClose: ()
                 <Note>{t("add.noVolume")}</Note>
               )}
               {secrets ? (
-                <div className="flex flex-col gap-3">
-                  <Toggle
-                    checked={extras.registry}
-                    onChange={(on) => more({ registry: on })}
-                    label={t("add.registry")}
-                  />
-                  {registry ? (
-                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-                      <FormField
-                        label={t("add.registryServer")}
-                        errors={shown(problems.registry, () => t("add.problem.registry"))}
-                      >
-                        <Input
-                          size="sm"
-                          mono
-                          value={extras.server}
-                          placeholder="ghcr.io"
-                          autoComplete="off"
-                          onChange={(event) => more({ server: event.target.value })}
-                        />
-                      </FormField>
-                      <FormField label={t("add.registryUser")}>
-                        <Input
-                          size="sm"
-                          value={extras.username}
-                          autoComplete="off"
-                          onChange={(event) => more({ username: event.target.value })}
-                        />
-                      </FormField>
-                      <FormField label={t("add.registryPassword")}>
-                        <Input
-                          size="sm"
-                          type="password"
-                          value={extras.password}
-                          autoComplete="new-password"
-                          onChange={(event) => more({ password: event.target.value })}
-                        />
-                      </FormField>
-                    </div>
-                  ) : null}
-                </div>
+                <PrivateRegistry
+                  project={project}
+                  image={form.image}
+                  value={extras.login}
+                  tried={tried}
+                  onChange={(login) => more({ login })}
+                />
               ) : null}
               <SecurityProfileField
                 project={project}
@@ -405,10 +365,48 @@ export function ImageDrawer({ project, onClose }: { project: string; onClose: ()
   )
 }
 
-const registryLogin = ({ server, username, password }: Extras) =>
-  [server, username, password].every((v) => v.trim() !== "")
-    ? { server: server.trim(), username, password }
-    : undefined
+function pullWith(login: PullLogin | undefined): ImageService["pull"] {
+  if (!login || !loginComplete(login)) return undefined
+  return "secret" in login
+    ? { pullSecret: login.secret }
+    : { registry: { ...login, server: login.server.trim() } }
+}
+
+function PrivateRegistry({
+  project,
+  image,
+  value,
+  tried,
+  onChange,
+}: {
+  project: string
+  image: string
+  value: PullLogin | undefined
+  tried: boolean
+  onChange: (login: PullLogin | undefined) => void
+}) {
+  const t = useT()
+  const { saved } = useRegistrySecrets(project)
+  const server = image.trim() ? registryOf(image) : undefined
+  return (
+    <div className="flex flex-col gap-3">
+      <Toggle
+        checked={value !== undefined}
+        onChange={(on) => onChange(on ? newLogin(server) : undefined)}
+        label={t("add.registry")}
+      />
+      {value ? (
+        <RegistryLoginFields
+          value={value}
+          saved={saved}
+          server={server}
+          tried={tried}
+          onChange={onChange}
+        />
+      ) : null}
+    </div>
+  )
+}
 
 /** Strict when the image runs as a numeric user other than root, until the person chooses; and
  * why, while Zeabur chose. */

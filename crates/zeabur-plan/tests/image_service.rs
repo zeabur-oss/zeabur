@@ -39,6 +39,7 @@ mod tests {
             volumes: Vec::new(),
             replicas: 1,
             registry: None,
+            pull_secret: None,
             security: PodSecurityLevel::Baseline,
             command: Vec::new(),
             args: Vec::new(),
@@ -282,6 +283,19 @@ mod tests {
         assert_eq!(
             deployment["spec"]["template"]["spec"]["imagePullSecrets"],
             json!([{"name": "web-registry"}])
+        );
+    }
+
+    /// A login the project already has is pulled with as it is; no Secret is made.
+    #[test]
+    fn a_saved_registry_login_is_reused() {
+        let change = with(|c| c.pull_secret = Some("team-registry".to_owned()));
+        let plan = planned(change, None).unwrap();
+        assert!(created(&plan, "Secret").is_none());
+        let deployment = created(&plan, "Deployment").unwrap();
+        assert_eq!(
+            deployment["spec"]["template"]["spec"]["imagePullSecrets"],
+            json!([{"name": "team-registry"}])
         );
     }
 

@@ -98,6 +98,7 @@ const tabOfPart: Record<DraftPart, Page> = {
   variables: "variables",
   "display-name": "settings",
   build: "settings",
+  images: "settings",
   updates: "settings",
   schedule: "settings",
   compute: "settings",

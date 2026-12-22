@@ -81,6 +81,9 @@ pub struct ImageServiceChange {
     /// The registry login the image is pulled with, kept in the Secret `<name>-registry`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub registry: Option<RegistryLogin>,
+    /// The Secret of the project the image is pulled with, when there is no `registry`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pull_secret: Option<String>,
     /// `restricted`, or `baseline` for any other level.
     pub security: PodSecurityLevel,
     /// The container's command, when not the image's.
@@ -534,11 +537,12 @@ fn deployment(
     let stateful = !change.volumes.is_empty();
     let (mut pod, _) = security(change.security);
     pod.containers = vec![container];
-    pod.image_pull_secrets = change.registry.as_ref().map(|_| {
-        vec![LocalObjectReference {
-            name: format!("{name}-registry"),
-        }]
-    });
+    pod.image_pull_secrets = change
+        .registry
+        .as_ref()
+        .map(|_| format!("{name}-registry"))
+        .or_else(|| change.pull_secret.clone())
+        .map(|name| vec![LocalObjectReference { name }]);
     pod.init_containers = change
         .wait_for
         .as_ref()

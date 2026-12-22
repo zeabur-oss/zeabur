@@ -25,6 +25,7 @@ const modes = Object.keys(serviceModes) as ServiceMode[]
 const settingsParts = [
   "display-name",
   "build",
+  "images",
   "updates",
   "schedule",
   "storage",
@@ -56,6 +57,7 @@ export function servicePlace(place?: ServicePlace): {
       return { tab: serviceModes[place], mode: place }
     case "display-name":
     case "build":
+    case "images":
     case "updates":
     case "schedule":
     case "storage":

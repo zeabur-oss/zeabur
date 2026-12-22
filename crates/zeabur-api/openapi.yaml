@@ -14624,6 +14624,11 @@ components:
           format: int32
           description: "The port the app listens on. Left out: a worker, which takes no connections."
           minimum: 1
+        pullSecret:
+          type:
+          - string
+          - "null"
+          description: The Secret of the project the image is pulled with, when there is no `registry`.
         registry:
           oneOf:
           - $ref: "#/components/schemas/RegistryLogin"

@@ -2151,6 +2151,9 @@ export const en = {
     `${name} stops: no replicas run until you scale it up again.`,
   "confirm.resources": (pairs: [string, string][]) =>
     `${pairs.map(([label, value]) => `${label} ${value}`).join(", ")}.`,
+  "confirm.pullSecrets": (name: string, logins: string) =>
+    `${name} pulls its images with ${logins}.`,
+  "confirm.noPullSecrets": (name: string) => `${name} pulls its images without a registry login.`,
   "confirm.yamlAsIs":
     "Zeabur writes the YAML as it is: every field you changed takes effect at once.",
   "confirm.create": (kind: string, name: string) => `Create ${kind} ${name}.`,
@@ -4569,6 +4572,21 @@ export const en = {
   "group.stays": (service: string) => `${service} stays where it was.`,
   "group.invalid":
     "Use at most 63 characters: a–z, A–Z, 0–9, -, _ or ., starting and ending with a letter or digit.",
+  "part.images": "Container images",
+  "images.update": "Update version",
+  "images.fix": "Fix image or login",
+  "images.unreadable": "Zeabur could not read the container images or registry settings.",
+  "images.blocked": "Fix the image reference first.",
+  "registry.login": "Registry login",
+  "registry.new": "New login",
+  "registry.add": "Add a login",
+  "registry.remove": "Remove this login",
+  "images.busy": "Checking this image…",
+  "images.ok": "Zeabur can read this image.",
+  "images.denied":
+    "The registry refused access. Check the login and make sure it can read this image.",
+  "images.missing": "Image not found. Check the name and tag.",
+  "images.failed": "Could not check this image with the registry. You can still save.",
   "part.updates": "Automatic updates",
   "part.tasks": "Scheduled tasks",
   "part.schedule": "Schedule",

@@ -26,7 +26,8 @@ export interface ImageService {
   secretVariables: boolean
   volumes?: ServiceVolume[]
   replicas: number
-  registry?: { server: string; username: string; password: string }
+  /** The private registry's login: typed in, or a Secret of the project. */
+  pull?: Pick<Schemas.ImageServiceChange, "registry" | "pullSecret">
   security: Profile
   /** The container's command and arguments, when not the image's. */
   command?: string[]
@@ -176,7 +177,7 @@ export function imageChange(form: ImageService): Schemas.ImageServiceChange {
     secretVariables: form.secretVariables,
     volumes: form.volumes ?? [],
     replicas: form.replicas,
-    ...(form.registry ? { registry: form.registry } : {}),
+    ...form.pull,
     security: form.security,
     command: form.command ?? [],
     args: form.args ?? [],

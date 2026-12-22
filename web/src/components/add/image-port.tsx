@@ -10,15 +10,19 @@ import { Button } from "@zeabur-oss/design-system/components/button"
 
 const SETTLE_MS = 600
 
-/** The image's configuration, once the image (and its registry login) stops changing. */
-export function useImageInspection(project: string, request: Schemas.InspectRequest) {
-  const key = JSON.stringify(request)
+/** The key once it stops changing, so typing does not ask a registry at every key press. */
+export function useSettled(key: string): string {
   const [settled, setSettled] = useState(key)
   useEffect(() => {
     const timer = setTimeout(() => setSettled(key), SETTLE_MS)
     return () => clearTimeout(timer)
   }, [key])
-  const body = JSON.parse(settled) as Schemas.InspectRequest
+  return settled
+}
+
+/** The image's configuration, once the image (and its registry login) stops changing. */
+export function useImageInspection(project: string, request: Schemas.InspectRequest) {
+  const body = JSON.parse(useSettled(JSON.stringify(request))) as Schemas.InspectRequest
   return useQuery({
     ...imageInspectionQuery(project, body),
     enabled: imageProblem(body.image) === undefined,
