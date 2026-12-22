@@ -30,16 +30,47 @@ export function imageSettings(yaml: string, kind: string) {
 
 export type Images = NonNullable<ReturnType<typeof imageSettings>>
 
-export function secretNames(text: string) {
-  if (!text.trim()) return []
-  const names = text.split(",").map((name) => name.trim())
-  const label = /^[a-z0-9](?:[-a-z0-9]*[a-z0-9])?$/
-  if (
-    new Set(names).size !== names.length ||
-    names.some((name) => name.length > 253 || !name.split(".").every((part) => label.test(part)))
-  )
-    return undefined
-  return names
+export function imageVersion(image: string) {
+  const [name = ""] = image.split("@")
+  const colon = name.lastIndexOf(":")
+  const tagged = colon > name.lastIndexOf("/")
+  return {
+    repository: tagged ? name.slice(0, colon) : name,
+    version: tagged ? name.slice(colon + 1) : "latest",
+    pinned: image.includes("@"),
+  }
+}
+
+export function withVersion(original: string, value: string) {
+  const { repository, version } = imageVersion(original)
+  if (value === version) return original
+  return `${repository}:${value}`
+}
+
+export function registrySecrets(items: Schemas.SecretKeys[]) {
+  return items
+    .filter(({ keys }) => keys.includes(".dockerconfigjson") || keys.includes(".dockercfg"))
+    .map((s) => s.name)
+}
+
+export function createLogin(
+  name: string,
+  { server, username, password }: Schemas.RegistryLogin,
+): Schemas.Change {
+  const bytes = new TextEncoder().encode(`${username}:${password}`)
+  const auth = btoa(Array.from(bytes, (byte) => String.fromCharCode(byte)).join(""))
+  return {
+    op: "create",
+    object: {
+      apiVersion: "v1",
+      kind: "Secret",
+      metadata: { name },
+      type: "kubernetes.io/dockerconfigjson",
+      stringData: {
+        ".dockerconfigjson": JSON.stringify({ auths: { [server]: { username, password, auth } } }),
+      },
+    },
+  }
 }
 
 export function imageChanges(

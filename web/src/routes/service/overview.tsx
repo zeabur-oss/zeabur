@@ -401,7 +401,7 @@ function Summary({
         <StatusDetail project={project} service={service} explained={explained} onTab={onTab} />
         <WarningsNote warnings={warnings} onTab={onTab} />
         {status.unchecked ? <UncheckedNote onTab={onTab} /> : null}
-        <Facts project={project} service={service} />
+        <Facts project={project} service={service} onTab={onTab} />
       </SummaryCardMain>
       {isTask(service.kind) ? null : (
         <UsageGlance
@@ -471,7 +471,7 @@ function UncheckedNote({ onTab }: { onTab: OnTab }) {
 }
 
 /** What the service runs, which tool manages it and where its documentation is. */
-function Facts({ project, service }: { project: string; service: Service }) {
+function Facts({ project, service, onTab }: { project: string; service: Service; onTab: OnTab }) {
   const t = useT()
   const owners = useQuery({ ...projectQuery(project), select: (d) => d.owners ?? [] }).data ?? []
   const chain = ownerChain(service, owners)
@@ -495,6 +495,7 @@ function Facts({ project, service }: { project: string; service: Service }) {
           <CubeIcon aria-hidden="true" />
           <ImageRef image={service.image} />
           <CopyButton value={service.image} />
+          <ImageAction service={service} onTab={onTab} />
         </SummaryCardFact>
       ) : null}
       {service.provenance.tool ? (
@@ -546,6 +547,15 @@ function OwnerLink({ project, owner }: { project: string; owner: Owner }) {
 /** A documentation URL without its scheme and trailing slash: `oss.zeabur.com/catalog/…`. */
 function documentationLabel(url: string): string {
   return url.replace(/^https:\/\//, "").replace(/\/$/, "")
+}
+
+function ImageAction({ service, onTab }: { service: Service; onTab: OnTab }) {
+  const t = useT()
+  if (service.kind === "Job" || service.provenance.tool) return null
+  const failed = ["ImagePullBackOff", "ErrImagePull", "InvalidImageName"].includes(
+    statusOf(service).reason ?? "",
+  )
+  return <More onClick={() => onTab("images")}>{t(failed ? "images.fix" : "images.update")}</More>
 }
 
 /** Repository and tag each truncate in proportion to their length, so both stay in view. */

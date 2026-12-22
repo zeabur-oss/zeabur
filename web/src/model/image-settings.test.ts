@@ -1,6 +1,13 @@
 import { expect, test } from "bun:test"
 
-import { imageChanges, imageSettings, secretNames } from "@/model/image-settings"
+import {
+  imageChanges,
+  imageSettings,
+  imageVersion,
+  withVersion,
+  registrySecrets,
+  createLogin,
+} from "@/model/image-settings"
 
 const workload = { kind: "Deployment", name: "web" } as const
 const address = { name: "web", group: "apps", version: "v1", resource: "deployments" }
@@ -65,9 +72,32 @@ test("a scheduled service clears only its job template's references", () => {
     }),
   })
 })
-test("empty input clears references, malformed and duplicate names block review", () => {
-  expect(secretNames(" ")).toEqual([])
-  expect(secretNames("a, b.c-d")).toEqual(["a", "b.c-d"])
-  for (const text of ["a,a", "a,", "a..b", "A", "-name", "a".repeat(254)])
-    expect(secretNames(text)).toBeUndefined()
+test("version changes keep the registry port and leave an implicit latest alone", () => {
+  expect(withVersion("registry.test:5000/app:1", "2")).toBe("registry.test:5000/app:2")
+  expect(withVersion("nginx", "latest")).toBe("nginx")
+  expect(imageVersion("repo/app:1@sha256:abcdef").pinned).toBe(true)
+})
+test("only registry keys are offered as logins", () => {
+  expect(
+    registrySecrets([
+      { name: "public", keys: ["user"] },
+      { name: "new", keys: [".dockerconfigjson"] },
+      { name: "old", keys: [".dockercfg"] },
+    ]),
+  ).toEqual(["new", "old"])
+})
+test("save a registry login as a new Secret for the selected host", () => {
+  const login = { server: "ghcr.io", username: "user", password: "secret" }
+  expect(createLogin("web-registry", login)).toMatchObject({
+    op: "create",
+    object: {
+      metadata: { name: "web-registry" },
+      type: "kubernetes.io/dockerconfigjson",
+      stringData: {
+        ".dockerconfigjson": JSON.stringify({
+          auths: { "ghcr.io": { username: "user", password: "secret", auth: btoa("user:secret") } },
+        }),
+      },
+    },
+  })
 })
