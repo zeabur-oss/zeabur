@@ -12,7 +12,7 @@ test or the code rather than retrying.
 
 ## Jobs
 
-The jobs of `.github/workflows/ci.yml`, each `nix develop -c scripts/ci/<job>.sh`: `lint`
+The jobs of `.github/workflows/ci.yml` and `.github/workflows/nightly.yml`, each `nix develop -c scripts/ci/<job>.sh`: `lint`
 (format, clippy, docs, cargo-deny, unsafe-report, levels, chart in a row), `test` and `ui` on every
 pull request; `no-ui`, `wording`, `cluster` (cluster tests, `zeaburctl doctor`,
 browser tests in local mode) and `e2e` (Zeabur and Zeabur Identity in a cluster,
@@ -29,7 +29,7 @@ without publishing when run by hand. Its jobs are `prepare` (SemVer, changelog, 
 amd64: `scripts/release-build-zeaburctl.sh`, which runs `scripts/release-sign.sh` on macOS) and
 `desktop-build`, then `smoke` (`scripts/release-smoke.sh` on Linux), `publish`, `attest`, `release` (the draft release,
 created with the files `scripts/release-assets.sh` lists) and `verify` (`scripts/release-verify.sh` on the
-draft's assets). The steps call
+draft's assets), then `publish-release` after all platforms pass. The steps call
 `bun x zeabur-oss-release` (`@zeabur-oss/release`, `package.json`) to push, sign and verify. A failed release run:
 [RELEASE-RECOVERY.md](RELEASE-RECOVERY.md).
 

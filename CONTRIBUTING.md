@@ -68,7 +68,7 @@ Each CI job in `.github/workflows/ci.yml` runs `nix develop -c scripts/ci/<job>.
 on any Linux machine with Nix, and Docker for the cluster jobs: `nix develop -c scripts/ci/lint.sh`.
 A pull request runs `lint` (format, clippy, docs, cargo-deny, unsafe-report, levels and chart in a
 row), `test`, `ui` and `desktop`. The merge queue, the nightly run and a manual run add `no-ui`,
-`cluster` and `e2e`. The nightly run and a manual run also add `fuzz`, `canary` (Zeabur Proxy
+`cluster` and `e2e`. The Nightly workflow (`.github/workflows/nightly.yml`) calls CI on a schedule or by hand and adds `fuzz`, `canary` (Zeabur Proxy
 against VictoriaLogs) and `e2e-full` (the browser specs that need Zeabur Builder and the database
 operators). A nightly-only job (`fuzz`, `canary`, `e2e-full`) that fails opens or updates the issue
 "Nightly <job> failing" and closes it when the job passes again.
@@ -112,7 +112,9 @@ none; label the pull request `changelog: none` when its title is `feat`, `fix` o
 see no difference. The Changeset check enforces this. Keep each paragraph on one line: the section
 becomes the release body as it is.
 
-To release, run the Release pull request workflow, with `prerelease: rc` for a release candidate.
+The bot updates `release/next` from changesets on main. Review its dependency table and
+wait for the required checks. Edit the source changesets on main to change the notes.
+Run **Release pull request** manually for a version override or `prerelease: rc`.
 knope turns the change files into the next `CHANGELOG.md` section and sets the version in every
 file that `knope.toml` lists, and zeabur-oss-bot opens `chore(release): vX.Y.Z`. A new crate goes
 into that list, or CI on the release pull request stops at its lock file. Merging it tags the merge

@@ -2,9 +2,9 @@ name: Release
 
 # Tag vX.Y.Z or vX.Y.Z-<pre-release> on main: build each product (zeabur-build, zeaburctl-build,
 # desktop-build), smoke the server with zeaburctl, then push the images and the chart by digest, sign and
-# attest them, create the draft release with every file, and verify the draft. A maintainer
-# publishes the draft (docs/internal/releasing.md). Manual run: rehearse, which builds and smokes
-# every platform and publishes nothing.
+# attest them, create the draft release with every file, and verify the draft. The workflow then
+# publishes the verified release and updates Homebrew (docs/internal/releasing.md).
+# A manual run rehearses the build or updates only Homebrew for a public release.
 #
 # Zeabur's own steps are scripts/release-*.sh; the rest calls zeabur-oss-release directly. Zeabur
 # Desktop's packages and zeaburctl for Windows build outside Nix.
@@ -13,8 +13,13 @@ on:
     tags: ["v[0-9]*"]
   workflow_dispatch:
     inputs:
+      mode:
+        type: choice
+        description: Rehearse without publishing, or update Homebrew for an existing release
+        options: [rehearse, homebrew]
+        default: rehearse
       version:
-        description: "Version to rehearse, as in Cargo.toml (v0.1.1); a rehearsal never publishes"
+        description: "Version including the v prefix (v0.3.0 or v0.3.0-beta.1)"
         required: true
 
 permissions:
@@ -37,6 +42,7 @@ jobs:
   # need from the dev shell: the web pages, and the versions of the toolchain, Bun and
   # cargo-auditable.
   prepare:
+    if: inputs.mode != 'homebrew'
     runs-on: ubuntu-26.04
     timeout-minutes: 30
     defaults:
@@ -372,6 +378,7 @@ jobs:
 
   # Nothing is pushed until every platform and every Zeabur Desktop package is built.
   publish:
+    name: Push images and chart
     if: >-
       ${{ !cancelled() && github.event_name == 'push' && needs.zeabur-build.result == 'success' &&
           needs.zeaburctl-build.result == 'success' && needs.smoke.result == 'success' &&
@@ -483,6 +490,7 @@ jobs:
           subject-digest: ${{ matrix.digest }}
 
   release:
+    name: Create draft release
     if: >-
       ${{ !cancelled() && needs.publish.result == 'success' && needs.attest.result == 'success' &&
           needs.desktop-updater.result != 'failure' }}
@@ -519,7 +527,7 @@ jobs:
           docs: https://oss.zeabur.com/docs/zeabur/
 
   verify:
-    name: verify (${{ matrix.os }}-${{ matrix.arch }})
+    name: Verify draft (${{ matrix.os }}-${{ matrix.arch }})
     needs: release
     strategy:
       fail-fast: false
@@ -562,3 +570,148 @@ jobs:
           gh release download "$VERSION" --repo "$GITHUB_REPOSITORY" --dir downloaded \
             --pattern "zeaburctl-$VERSION-windows-amd64.zip"
           scripts/release-verify-windows.sh "$VERSION" downloaded
+
+  publish-release:
+    needs: verify
+    permissions:
+      contents: write
+    uses: zeabur-oss/.github/.github/workflows/publish-release.yml@89908012fba446e41eaf03cc7307ba319e2af913 # main
+
+  # Homebrew installs from public release URLs. Retry it independently of the build.
+  homebrew:
+    name: Generate Homebrew formula and cask
+    needs: publish-release
+    if: >-
+      ${{ !cancelled() && (needs.publish-release.result == 'success' ||
+          (github.event_name == 'workflow_dispatch' && inputs.mode == 'homebrew')) }}
+    defaults:
+      run:
+        shell: bash
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      - uses: zeabur-oss/.github/actions/ci-setup@9e90898ebe0f151d11f50b79c8ce7982c62f5630 # main
+      - name: Write the formula and the cask
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [[ $VERSION == v[0-9]* ]] || { echo "::error::Expected a release tag"; exit 1; }
+          [[ $(gh release view "$VERSION" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft) == false ]] || {
+            echo "::error::Homebrew requires a published release"
+            exit 1
+          }
+          gh release download "$VERSION" --repo "$GITHUB_REPOSITORY" --dir "$RUNNER_TEMP/sums" \
+            --pattern SHA256SUMS --pattern SHA256SUMS.sigstore.json
+          nix develop --command bun install --frozen-lockfile
+          nix develop --command bun scripts/homebrew.ts "$VERSION" "$RUNNER_TEMP/sums" "$RUNNER_TEMP/tap-files"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: homebrew
+          path: ${{ runner.temp }}/tap-files
+          if-no-files-found: error
+          overwrite: true
+
+  homebrew-check:
+    needs: homebrew
+    if: ${{ !cancelled() && needs.homebrew.result == 'success' }}
+    defaults:
+      run:
+        shell: bash
+    name: Test Homebrew (${{ matrix.runner }})
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-26, ubuntu-26.04]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    permissions: {}
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: homebrew
+          path: ${{ runner.temp }}/tap-files
+      # brew taps a repository's commits, so the copy is committed first.
+      - name: Tap a copy of the tap with the new files
+        run: |
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"
+            echo "$HOMEBREW_PREFIX/bin" >> "$GITHUB_PATH"
+          fi
+          git clone --quiet https://github.com/zeabur-oss/homebrew-tap.git "$RUNNER_TEMP/tap"
+          cp -R "$RUNNER_TEMP/tap-files/." "$RUNNER_TEMP/tap/"
+          git -C "$RUNNER_TEMP/tap" add -A
+          git -C "$RUNNER_TEMP/tap" -c user.name=ci -c user.email=ci@invalid commit --quiet --allow-empty -m check
+          brew tap zeabur-oss/tap "$RUNNER_TEMP/tap"
+          # audit loads the formula each one conflicts with, so trust the whole tap copy.
+          brew trust zeabur-oss/tap
+      - name: Install and test the formula
+        run: |
+          for file in "$RUNNER_TEMP"/tap-files/Formula/*.rb; do
+            name="zeabur-oss/tap/$(basename "$file" .rb)"
+            brew style "$name"
+            brew install "$name"
+            brew audit --strict "$name"
+            brew test "$name"
+          done
+      - name: Install Zeabur Desktop
+        if: runner.os == 'macOS'
+        run: |
+          # A release without the macOS app has no cask.
+          [[ -d "$RUNNER_TEMP/tap-files/Casks" ]] || exit 0
+          for file in "$RUNNER_TEMP"/tap-files/Casks/*.rb; do
+            name="zeabur-oss/tap/$(basename "$file" .rb)"
+            brew style --cask "$name"
+            brew install --cask "$name"
+            brew audit --strict --cask "$name"
+          done
+          spctl --assess --type execute -vv /Applications/Zeabur.app
+
+  homebrew-publish:
+    name: Update Homebrew tap
+    needs: homebrew-check
+    if: ${{ !cancelled() && needs.homebrew-check.result == 'success' }}
+    concurrency: homebrew-tap
+    defaults:
+      run:
+        shell: bash
+    runs-on: ubuntu-slim
+    timeout-minutes: 10
+    permissions: {}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: homebrew
+          path: ${{ runner.temp }}/tap-files
+      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        id: app
+        with:
+          client-id: ${{ vars.ZEABUR_OSS_BOT_CLIENT_ID }}
+          private-key: ${{ secrets.ZEABUR_OSS_BOT_PRIVATE_KEY }}
+          repositories: homebrew-tap
+          permission-contents: write
+      # The commit's author must match its sign-off (the DCO check). A plain push fails when main
+      # moved meanwhile; run the workflow again.
+      - env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          APP_SLUG: ${{ steps.app.outputs.app-slug }}
+        run: |
+          git clone --quiet "https://x-access-token:${GH_TOKEN}@github.com/zeabur-oss/homebrew-tap.git" "$RUNNER_TEMP/tap"
+          cd "$RUNNER_TEMP/tap"
+          cp -R "$RUNNER_TEMP/tap-files/." .
+          git add -A
+          if git diff --cached --quiet; then
+            echo "The tap already has ${VERSION}."
+            exit 0
+          fi
+          id="$(gh api "/users/${APP_SLUG}[bot]" --jq .id)"
+          git -c user.name="${APP_SLUG}[bot]" -c user.email="${id}+${APP_SLUG}[bot]@users.noreply.github.com" \
+            commit --quiet --signoff -m "zeabur ${VERSION}"
+          git push origin HEAD:main

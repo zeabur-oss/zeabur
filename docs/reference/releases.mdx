@@ -149,6 +149,6 @@ Copy each reference with the tool you mirror with, and keep its digest so the ch
 
 When a maintainer pushes a `v<version>` tag, the release workflow (this repository's `release.yml`) builds the Linux, macOS and Windows binaries and Zeabur Desktop, runs smoke tests, and publishes the image and chart. It then signs the image, chart, and checksum list with Sigstore keyless signing and generates build provenance attestations for all three.
 
-The workflow finishes by adding the files to a draft GitHub release. A maintainer checks the draft before publishing it. Downloadable files are available only for versions visible on the Releases page.
+The workflow finishes by adding the files to a draft GitHub release. The workflow publishes it automatically once all platforms pass verification. Downloadable files are available only for versions visible on the Releases page.
 
 Downloading and verifying files don't change the cluster. You can delete the download directory when you're done. To remove an installed copy of Zeabur OSS, see [Uninstall](../leave/uninstall.mdx).

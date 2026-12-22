@@ -11,10 +11,18 @@ on:
         default: ""
   push:
     branches: [main]
-    paths: [CHANGELOG.md, .github/workflows/release-pr.yml]
+    paths:
+      - .changeset/**
+      - CHANGELOG.md
+      - .github/workflows/release-pr.yml
+      - "**/Cargo.toml"
+      - "**/package.json"
+      - "**/flake.nix"
+      - xtask/pins/**
 
 permissions:
   contents: read
+  pull-requests: read
 
 concurrency:
   group: release-pr-${{ github.ref }}
@@ -22,7 +30,7 @@ concurrency:
 
 jobs:
   release-pr:
-    uses: zeabur-oss/.github/.github/workflows/release-pr.yml@9e90898ebe0f151d11f50b79c8ce7982c62f5630 # main
+    uses: zeabur-oss/.github/.github/workflows/release-pr.yml@89908012fba446e41eaf03cc7307ba319e2af913 # main
     with:
       version: ${{ inputs.version }}
       prerelease: ${{ inputs.prerelease }}

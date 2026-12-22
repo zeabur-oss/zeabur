@@ -1,6 +1,6 @@
 // The Homebrew formula for zeaburctl and the cask for Zeabur Desktop, which live in the
 // zeabur-oss/homebrew-tap repository (docs/internal/releasing.md#homebrew).
-// .github/workflows/homebrew.yml runs this when a release is published.
+// .github/workflows/release.yml runs this after publication or for a Homebrew-only retry.
 //
 //   bun scripts/homebrew.ts <version> <sums-dir> <out-dir>
 //

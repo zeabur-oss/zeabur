@@ -8,8 +8,8 @@ shell, after `bun install`: Zeabur OSS's own steps are `scripts/release-*.sh`, a
 zeabur-oss release shares are `bun x zeabur-oss-release <command>` of `@zeabur-oss/release`
 (`package.json`, pinned in `bun.lock`), which pushes, signs and verifies images and charts, checks
 the `CHANGELOG.md` section, and writes and verifies `SHA256SUMS`. A manual run of the workflow
-rehearses: it checks, builds and smokes every platform, and publishes nothing. The draft
-release, with its title and notes, is made by the Release pull request workflow when it tags.
+rehearses: it checks, builds and smokes every platform, and publishes nothing. The release job creates a draft with all assets.
+The workflow publishes it automatically after verification on every platform.
 
 Jobs that are not per platform run on `ubuntu-26.04` (`attest` on `ubuntu-slim`). The platform
 builds run on GitHub's runners: Linux amd64 and arm64, macOS arm64, and Windows amd64 for Zeabur
@@ -30,6 +30,7 @@ until every package is built (see [Zeabur Desktop](#zeabur-desktop)).
 | `publish` job | once, tag only, after every build and `smoke` | Refuses when the release is already published. Its token cannot see a draft; the `release` job stops when the release is published. Pushes the images `zeabur` and `proxy`, then the chart with both pinned by digest, and signs them; stops when the chart would run any other image; records the debug and tools images the code pins in `digests.txt`, unsigned, and stops when the registry no longer serves either for both platforms (`release-default-images.sh`) and writes `published/subjects.json`, which `attest` attests. |
 | `release` job | once, tag only | Copies the assets that `release-assets.sh` lists into `assets/`, adds the signed `SHA256SUMS`, attests them and creates the draft release with them, its title and the `CHANGELOG.md` notes (`zeabur-oss-release draft`). A draft that an earlier run left is replaced. |
 | `verify` job, `scripts/release-verify.sh` | every platform | After the workflow has checked `SHA256SUMS` and each asset's attestation, checks that the draft has exactly the expected assets, each image and the chart as a user would, that the chart runs exactly the images in `digests.txt`, and that `digests.txt` names the debug and tools images the code pins (`crates/zeabur-api/src/settings.rs`), then installs the published chart on Linux (`release-smoke.sh`) or runs `zeaburctl` on macOS, where a Developer ID signature must be notarized (`spctl`), and checks Zeabur Desktop's `.dmg` the same way. On Windows, which has no dev shell, it runs `zeaburctl` from the draft's `.zip` and checks its Authenticode signature (`scripts/release-verify-windows.sh`); an unsigned file only warns. |
+| `publish-release` job | once, tag only | Publishes the draft after all verification jobs pass and starts the Homebrew jobs. |
 
 The pins come from the releases of zeabur-oss/catalog and zeabur-oss/identity: the `SHA256SUMS` that
 each signed, checked with cosign. Their signer is that repository's own `release.yml` or, for their
@@ -120,13 +121,15 @@ its normal one and the other way round, as both install the same `zeaburctl` or 
 beta files stay at the newest pre-release, so after a normal release they can be older than the
 normal files.
 
-`scripts/homebrew.ts` writes the files; do not edit them in the tap by hand. Publishing a release
-starts `.github/workflows/homebrew.yml` (`release: published`), and the tag picks the channel. It
+`scripts/homebrew.ts` writes the files; do not edit them in the tap by hand. The Release workflow runs
+the Homebrew jobs after publishing the verified draft. The tag selects the channel. The workflow
 checks that the release workflow signed the release's `SHA256SUMS` for this tag, installs the
 files it wrote on macOS and Linux (and `spctl` must accept the app), and then zeabur-oss-bot
 commits them to the tap's `main`. Nothing is committed when a check fails or the tap already has
-the version. To redo it for a published release, run **Actions → Homebrew → Run workflow** with
-the version.
+the version. If Homebrew fails, the GitHub release is already public. Retry the failed jobs or
+choose **Actions → Release → Run workflow** on `main`, select `homebrew` and enter the published
+tag. This updates the tap without building or publishing the release again. The default mode,
+`rehearse`, never updates the tap.
 
 The workflow needs the `ZEABUR_OSS_BOT_CLIENT_ID` variable and the `ZEABUR_OSS_BOT_PRIVATE_KEY`
 secret to reach this repository, and the bot's GitHub App to be installed on the tap with
@@ -149,22 +152,17 @@ not `sort -V`.
 
 ## Publish a release
 
-1. Run **Actions → Release pull request → Run workflow** on `main`. Leave `version` empty to take
-   the one the change files give (before 1.0, `minor` is a patch bump), or give `v<version>`;
-   `prerelease: rc` makes `vX.Y.Z-rc.N`. knope turns the change files in `.changeset/` into the
-   `## <version> (<date>)` section of `CHANGELOG.md` and sets `Cargo.toml`; `bump` sets the other
-   manifests, `check` confirms them, and zeabur-oss-bot opens `chore(release): v<version>` from
-   `release/next`. That section becomes the release notes as it is, so keep each paragraph and
-   list item on one line, and edit `CHANGELOG.md` on that branch if it should read differently.
+1. Review the bot's `release/next` pull request. Knope refreshes the versions and changelog
+   when changesets land on main. Edit the source changesets on main, since the bot regenerates
+   this branch. For a version override or `prerelease: rc`, run **Release pull request** manually.
+   The next refresh preserves this choice. CI rechecks the dependency table before merge.
    A change file for a fixed vulnerability says `default: security`, which knope lists under
    `### Security` and releases as a patch. The update check in the interface and in `zeaburctl`
    looks for that heading to tell people their version has known security problems, as
    docs/reference/telemetry.mdx describes.
    The catalog commit in `flake.lock` is what the release embeds: it must carry a published
-   release tag, with its signed `SHA256SUMS`. `check` refuses a pin without a release tag, so
-   zeabur-oss-bot opens no release pull request until the catalog is released and the pin moved
-   to it. The pins in `xtask/pins` are not part of a release: they only choose what the
-   development cluster, the cluster tests and the release smoke install.
+   release tag with signed `SHA256SUMS`. The preview lists outdated pins, including those
+   in `xtask/pins`, which select versions for the development cluster and smoke tests.
 2. Rehearse: **Actions → Release → Run workflow** on `release/next` with the version, `v<version>`. It
    runs the three builds with their smoke tests and publishes nothing; the pins are
    not checked.
@@ -175,16 +173,13 @@ not `sort -V`.
 5. Once **CI** has passed on the release pull request, merge it. zeabur-oss-bot tags the merge
    commit `v<version>`, which starts the **Release** run.
 6. Watch the **Release** run. When it succeeds, the images and the chart are in the registry (their
-   tags are public while the release is still a draft) and the draft release has every asset.
+   tags are public while the release is still a draft) and the GitHub release is public.
    The `verify` jobs have downloaded the draft's assets on fresh runners, checked every
    signature, checksum and attestation without a registry login, installed the published chart
    on a new k3s cluster on Linux amd64 and arm64, whose node pulled the published image, and run
    `zeaburctl` on macOS arm64.
-7. Check the draft: the notes, the asset list, the digests. Optionally install it on a cluster of
-   your own as [Install on an existing cluster](../install/existing-cluster.mdx) describes.
-8. Publish it: on the release page, **Edit → Publish release**, or
-   `gh release edit v0.1.1 --repo zeabur-oss/zeabur --draft=false`. Then download it once without signing in and repeat
-   the checks above against the public release.
+7. Check the public downloads without signing in. The [Homebrew](#homebrew) jobs test the
+   published files on Linux and macOS before updating the tap.
 
 ## Milestones
 
@@ -283,7 +278,11 @@ version already exists.
   artifacts. Fix the cause (a package that is still private, or the check itself on `main`),
   then verify again as below.
 
-- **In `publish`, `attest`, `finish` or `release`**: look at what it left (`gh release view`, the packages' versions on
+- **In `publish-release`**: check the release page before retrying the failed job. Keep the
+  verified files and tag. If the release is public, run only [Homebrew](#homebrew).
+- **In Homebrew**: the release is public. Retry the failed jobs or run [Homebrew](#homebrew)
+  for that tag. Do not repeat the build.
+- **In `publish`, `attest` or `release`**: look at what it left (`gh release view`, the packages' versions on
   ghcr.io) before anything else. A draft can be deleted; image and chart versions already
   pushed have to be deleted in the package settings before the same version can be published
   again, and only if nobody can have pulled them yet. Otherwise release the next patch version.
