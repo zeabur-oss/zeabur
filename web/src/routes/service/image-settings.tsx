@@ -313,7 +313,7 @@ function AccessForm(props: AccessProps) {
         project={project}
         image={container.image}
         login={login}
-        names={existing ? [existing] : refs}
+        names={existing ? [existing] : [...refs, undefined]}
         disabled={!ready || !options.deploy}
       />
       <References
@@ -443,11 +443,12 @@ function References({
 async function checkImage(
   project: string,
   image: string,
-  names: string[],
+  names: (string | undefined)[],
   registry: RegistryLogin | undefined,
   signal: AbortSignal,
 ) {
-  const candidates = registry || !names.length ? [undefined] : names
+  // An explicit login tests only that login. Inherited references may belong to other registries.
+  const candidates = registry ? [undefined] : names
   for (const pullSecret of candidates) {
     const result = await inspectImage(
       project,
@@ -470,14 +471,14 @@ function AccessTest({
 }: {
   project: string
   image: string
-  names: string[]
+  names: (string | undefined)[]
   login?: RegistryLogin
   disabled: boolean
 }) {
   const t = useT()
   const [result, setResult] = useState<"busy" | "ok" | "missing" | "denied" | "failed">()
   const request = useRef<AbortController | null>(null)
-  const list = names.join(",")
+  const list = JSON.stringify(names)
   useEffect(() => {
     setResult(undefined)
     return () => request.current?.abort()

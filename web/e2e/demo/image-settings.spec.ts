@@ -37,11 +37,14 @@ test("update a version and save a registry login from the service overview", asy
   }
   await apply()
   await expect(tag).toHaveValue("2.12.0")
-  await section.getByText("Advanced", { exact: true }).click()
-  await section.getByRole("button", { name: /Remove api-registry-/ }).click()
   await section.getByRole("button", { name: "Change image", exact: true }).click()
   const reference = section.getByRole("textbox", { name: "Image", exact: true })
   await reference.fill("registry.example.com/team/api:3")
+  // The saved GHCR login has no entry for this public registry.
+  await inspect.click()
+  await expect(section.getByText("The registry returned this image’s configuration.")).toBeVisible()
+  await section.getByText("Advanced", { exact: true }).click()
+  await section.getByRole("button", { name: /Remove api-registry-/ }).click()
   await reference.fill("ghcr.io/example/shop-api:2.11.0")
   const restore = page.waitForRequest("**/projects/shop/plan")
   await review.click()
