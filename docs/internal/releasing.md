@@ -152,22 +152,17 @@ not `sort -V`.
 
 ## Publish a release
 
-1. Run **Actions → Release pull request → Run workflow** on `main`. Leave `version` empty to take
-   the one the change files give (before 1.0, `minor` is a patch bump), or give `v<version>`;
-   `prerelease: rc` makes `vX.Y.Z-rc.N`. knope turns the change files in `.changeset/` into the
-   `## <version> (<date>)` section of `CHANGELOG.md` and sets `Cargo.toml`; `bump` sets the other
-   manifests, `check` confirms them, and zeabur-oss-bot opens `chore(release): v<version>` from
-   `release/next`. That section becomes the release notes as it is, so keep each paragraph and
-   list item on one line, and edit `CHANGELOG.md` on that branch if it should read differently.
+1. Review the bot's `release/next` pull request. Knope refreshes the versions and changelog
+   when changesets land on main. Edit the source changesets on main, since the bot regenerates
+   this branch. For a version override or `prerelease: rc`, run **Release pull request** manually.
+   The next refresh preserves this choice. CI rechecks the dependency table before merge.
    A change file for a fixed vulnerability says `default: security`, which knope lists under
    `### Security` and releases as a patch. The update check in the interface and in `zeaburctl`
    looks for that heading to tell people their version has known security problems, as
    docs/reference/telemetry.mdx describes.
    The catalog commit in `flake.lock` is what the release embeds: it must carry a published
-   release tag, with its signed `SHA256SUMS`. `check` refuses a pin without a release tag, so
-   zeabur-oss-bot opens no release pull request until the catalog is released and the pin moved
-   to it. The pins in `xtask/pins` are not part of a release: they only choose what the
-   development cluster, the cluster tests and the release smoke install.
+   release tag with signed `SHA256SUMS`. The preview lists outdated pins, including those
+   in `xtask/pins`, which select versions for the development cluster and smoke tests.
 2. Rehearse: **Actions → Release → Run workflow** on `release/next` with the version, `v<version>`. It
    runs the three builds with their smoke tests and publishes nothing; the pins are
    not checked.

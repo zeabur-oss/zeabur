@@ -572,19 +572,10 @@ jobs:
           scripts/release-verify-windows.sh "$VERSION" downloaded
 
   publish-release:
-    name: Publish GitHub release
     needs: verify
-    if: github.event_name == 'push' && github.ref_type == 'tag'
-    runs-on: ubuntu-slim
-    timeout-minutes: 5
     permissions:
       contents: write
-    steps:
-      - name: Publish the verified draft
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh release edit "$VERSION" --repo "$GITHUB_REPOSITORY" --tag "$VERSION" --verify-tag --draft=false
+    uses: zeabur-oss/.github/.github/workflows/publish-release.yml@442e671a54e634544f1608c93ad1ed62f72e3ff6 # main
 
   # Homebrew installs from public release URLs. Retry it independently of the build.
   homebrew:

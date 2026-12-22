@@ -11,10 +11,18 @@ on:
         default: ""
   push:
     branches: [main]
-    paths: [CHANGELOG.md, .github/workflows/release-pr.yml]
+    paths:
+      - .changeset/**
+      - CHANGELOG.md
+      - .github/workflows/release-pr.yml
+      - "**/Cargo.toml"
+      - "**/package.json"
+      - "**/flake.nix"
+      - xtask/pins/**
 
 permissions:
   contents: read
+  pull-requests: read
 
 concurrency:
   group: release-pr-${{ github.ref }}
@@ -22,8 +30,9 @@ concurrency:
 
 jobs:
   release-pr:
-    uses: zeabur-oss/.github/.github/workflows/release-pr.yml@9e90898ebe0f151d11f50b79c8ce7982c62f5630 # main
+    uses: zeabur-oss/.github/.github/workflows/release-pr.yml@442e671a54e634544f1608c93ad1ed62f72e3ff6 # main
     with:
+      automatic: true
       version: ${{ inputs.version }}
       prerelease: ${{ inputs.prerelease }}
       # knope.toml takes the docs screenshots: about 16 minutes, on the runner shots.yml used.

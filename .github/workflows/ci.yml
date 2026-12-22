@@ -288,11 +288,15 @@ jobs:
     steps:
       - uses: zeabur-oss/website/.github/actions/docs-check@d7d810760c03ffba170217f919d06362fbc9f032 # main
 
+  release-dependencies:
+    uses: zeabur-oss/.github/.github/workflows/release-check.yml@442e671a54e634544f1608c93ad1ed62f72e3ff6 # main
+
   # The check rulesets require.
   ok:
     name: ci / ok
     if: always()
     needs:
+      - release-dependencies
       - lint
       - test
       - ui
