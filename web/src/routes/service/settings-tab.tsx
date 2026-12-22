@@ -114,16 +114,13 @@ export function SettingsTab({
               <BuildSection project={project} service={service} builds={builds} />
             </Part>
           ) : null}
-          {parts.includes("images") ? (
-            <Part id="images">
-              <ImageSection project={project} service={service} />
-            </Part>
-          ) : null}
-          {parts.includes("updates") ? (
-            <Part id="updates">
-              <ImageUpdates project={project} service={service} />
-            </Part>
-          ) : null}
+          {imageSections.map(([id, Section]) =>
+            parts.includes(id) ? (
+              <Part key={id} id={id}>
+                <Section project={project} service={service} />
+              </Part>
+            ) : null,
+          )}
           {parts.includes("schedule") ? (
             <Part id="schedule">
               <ScheduleSection project={project} service={service} />
@@ -159,21 +156,26 @@ export function SettingsTab({
   )
 }
 
+const imageSections = [
+  ["images", ImageSection, (service: Service) => service.kind !== "Job"],
+  // Built services deploy through their Build settings.
+  ["updates", ImageUpdates, (service: Service, built: boolean) => !built && service.imageUpdates],
+] as const
+
 function partsOf(service: Service, built: boolean): SettingsPart[] {
+  const task = isTask(service.kind)
   // A long-running service without a Build may connect a repository there.
   return [
     "display-name",
-    ...(built || !isTask(service.kind) ? (["build"] as const) : []),
-    ...(service.kind === "Job" ? [] : (["images"] as const)),
-    // A built service deploys its new builds, which the Build tab turns on.
-    ...(!built && service.imageUpdates ? (["updates"] as const) : []),
+    ...(built || !task ? (["build"] as const) : []),
+    ...imageSections.filter(([, , visible]) => visible(service, built)).map(([id]) => id),
     ...(service.schedule ? (["schedule"] as const) : []),
     "compute",
-    ...(isTask(service.kind) ? [] : (["health-checks"] as const)),
+    ...(task ? [] : (["health-checks"] as const)),
     "storage",
     // A Job's pod template can't change.
     ...(service.kind === "Job" ? [] : (["security"] as const)),
-    ...(isTask(service.kind) ? [] : (["tasks"] as const)),
+    ...(task ? [] : (["tasks"] as const)),
   ]
 }
 
