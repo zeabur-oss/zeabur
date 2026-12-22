@@ -575,7 +575,7 @@ jobs:
     needs: verify
     permissions:
       contents: write
-    uses: zeabur-oss/.github/.github/workflows/publish-release.yml@6ca074e8b4c52c23895d5b0d8bbe03c35539c0a2 # main
+    uses: zeabur-oss/.github/.github/workflows/publish-release.yml@89908012fba446e41eaf03cc7307ba319e2af913 # main
 
   # Homebrew installs from public release URLs. Retry it independently of the build.
   homebrew:

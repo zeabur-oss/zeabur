@@ -39,10 +39,14 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: ${{ github.event_name == 'merge_group' && '0' || '1' }}
       - name: Set up Nix
         uses: zeabur-oss/.github/actions/ci-setup@9e90898ebe0f151d11f50b79c8ce7982c62f5630 # main
         with:
           rust-cache: true
+      - name: Check release dependencies
+        if: github.head_ref == 'release/next' || github.event_name == 'merge_group'
+        uses: zeabur-oss/.github/actions/release-check@89908012fba446e41eaf03cc7307ba319e2af913 # main
       - name: Install dependencies
         run: nix develop -c bun install --frozen-lockfile
       - parallel:
@@ -73,7 +77,7 @@ jobs:
         with:
           rust-cache: true
       - name: Run tests
-        run: nix develop -c scripts/ci/test.sh
+        uses: zeabur-oss/.github/actions/ci-test@89908012fba446e41eaf03cc7307ba319e2af913 # main
 
   ui:
     name: Web UI
@@ -347,15 +351,11 @@ jobs:
       - name: Validate documentation
         uses: zeabur-oss/website/.github/actions/docs-check@d7d810760c03ffba170217f919d06362fbc9f032 # main
 
-  release-dependencies:
-    uses: zeabur-oss/.github/.github/workflows/release-check.yml@6ca074e8b4c52c23895d5b0d8bbe03c35539c0a2 # main
-
   # The check rulesets require.
   ok:
     name: ci / ok
     if: always()
     needs:
-      - release-dependencies
       - lint
       - test
       - ui
@@ -371,6 +371,10 @@ jobs:
       - docs
     runs-on: ubuntu-slim
     timeout-minutes: 5
+    permissions:
+      actions: read
     steps:
-      - if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
-        run: exit 1
+      - name: Report failed jobs
+        uses: zeabur-oss/.github/actions/ci-result@89908012fba446e41eaf03cc7307ba319e2af913 # main
+        with:
+          results: ${{ toJSON(needs) }}
