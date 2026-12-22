@@ -23,6 +23,29 @@
 
 use crate::{ResourceKind, WorkloadKind};
 
+/// The logical Kubernetes object addressed by a plan or write. Served versions
+/// share a key. A UID precondition separately identifies a particular instance.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct ObjectKey<'a> {
+    group: &'a str,
+    resource: &'a str,
+    namespace: &'a str,
+    name: &'a str,
+}
+
+impl<'a> ObjectKey<'a> {
+    /// Use the plural resource from discovery and an empty namespace for cluster scope.
+    #[must_use]
+    pub fn new(api_version: &'a str, resource: &'a str, namespace: &'a str, name: &'a str) -> Self {
+        Self {
+            group: crate::status::group_of(api_version),
+            resource,
+            namespace,
+            name,
+        }
+    }
+}
+
 /// `projects/<project>`.
 #[must_use]
 pub fn project(project: &str) -> String {
@@ -63,6 +86,25 @@ pub fn event(project: &str, name: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn object_keys_ignore_version_but_distinguish_group_resource_scope_and_name() {
+        let key = ObjectKey::new("example.io/v1", "widgets", "shop", "demo");
+        assert_eq!(
+            key,
+            ObjectKey::new("example.io/v2", "widgets", "shop", "demo")
+        );
+        assert_ne!(key, ObjectKey::new("v1", "widgets", "shop", "demo"));
+        assert_ne!(
+            key,
+            ObjectKey::new("example.io/v1", "tools", "shop", "demo")
+        );
+        assert_ne!(key, ObjectKey::new("example.io/v1", "widgets", "", "demo"));
+        assert_ne!(
+            key,
+            ObjectKey::new("example.io/v1", "widgets", "shop", "other")
+        );
+    }
 
     #[test]
     fn ids_are_lower_case_paths_and_kinds_parse_in_any_case() {

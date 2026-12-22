@@ -102,6 +102,87 @@ stringData:
         .await
     }
 
+    fn widget(group: &str) -> String {
+        format!("apiVersion: {group}/v1\nkind: Widget\nmetadata: {{name: demo}}\n")
+    }
+
+    #[tokio::test]
+    async fn two_served_versions_of_one_widget_are_a_duplicate() {
+        let cluster = cluster();
+        cluster.update(|s| {
+            for version in ["v1", "v2"] {
+                s.served.push(ServedResource::readable(
+                    "a.example",
+                    version,
+                    "widgets",
+                    "Widget",
+                    true,
+                ));
+            }
+        });
+        let first = widget("a.example");
+        let second = first.replace("/v1", "/v2");
+        let (status, problem) = plan(&app(&cluster), &creates(&[&first, &second])).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{problem}");
+        assert_eq!(problem["code"], "duplicate_object");
+    }
+
+    async fn widgets(first: &str, second: &str) -> (MemoryCluster, Router, Value, Value) {
+        let cluster = cluster();
+        cluster.update(|s| {
+            for group in [first, second] {
+                s.served.push(ServedResource::readable(
+                    group, "v1", "widgets", "Widget", true,
+                ));
+            }
+        });
+        let app = app(&cluster);
+        let request = creates(&[&widget(first), &widget(second)]);
+        let (status, planned) = plan(&app, &request).await;
+        assert_eq!(status, StatusCode::OK, "{planned}");
+        assert_eq!(
+            cluster.inspect(|s| (s.dry_runs, s.writes.len())),
+            Some((2, 0))
+        );
+        (cluster, app, request, planned)
+    }
+
+    #[tokio::test]
+    async fn apply_preflights_same_named_widgets_in_both_api_groups() {
+        for (first, second) in [("a.example", "b.example"), ("b.example", "a.example")] {
+            let (cluster, app, request, planned) = widgets(first, second).await;
+            let (status, answer) = apply(&app, &request, &planned).await;
+            assert_eq!(status, StatusCode::OK, "{answer}");
+            assert_eq!(
+                cluster.inspect(|s| (s.dry_runs, s.writes.len())),
+                Some((4, 2))
+            );
+            assert_eq!(
+                answer["applied"][0]["target"]["apiVersion"],
+                format!("{first}/v1")
+            );
+            assert_eq!(
+                answer["applied"][1]["target"]["apiVersion"],
+                format!("{second}/v1")
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn refusing_the_second_widget_after_preview_prevents_both_writes() {
+        let (cluster, app, request, planned) = widgets("a.example", "b.example").await;
+        let target = zeabur_kube::ResourceRef::new("b.example", "v1", "widgets", "Widget")
+            .target("shop", "demo");
+        cluster.update(|s| {
+            s.target_admission_refusals
+                .insert(target, refuse(422, "Invalid", "widget refused"));
+        });
+        let (status, problem) = apply(&app, &request, &planned).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
+        assert_eq!(problem["at"]["change"], 1);
+        assert_eq!(cluster.inspect(|s| s.writes.len()), Some(0));
+    }
+
     fn refuse(code: u16, reason: &str, message: &str) -> Status {
         Status::new(code, reason, message)
     }

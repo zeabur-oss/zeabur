@@ -16,6 +16,7 @@ use serde::{Deserialize, Serialize};
     reason = "a plan's working object is a Value edited by JSON Patch"
 )]
 use serde_json::Value;
+use zeabur_model::id::ObjectKey;
 use zeabur_model::{
     ImagePolicy, PodSecurityLevel, ProjectIcon, TaskConcurrency, UpdateWindow, WorkloadRef,
 };
@@ -1419,6 +1420,11 @@ pub struct Target {
 }
 
 impl Target {
+    pub(crate) fn object_key<'a>(&'a self, project: &'a str) -> ObjectKey<'a> {
+        let namespace = if self.namespaced() { project } else { "" };
+        ObjectKey::new(&self.api_version, &self.plural, namespace, &self.name)
+    }
+
     /// The object `name` of the k8s-openapi type `K`.
     #[must_use]
     pub fn of<K: k8s_openapi::Resource>(name: &str) -> Self {
