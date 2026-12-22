@@ -71,7 +71,15 @@ impl PersonCluster<'_> {
             body,
             dry_run,
         };
-        let written = self.cluster.write(&request).await.map_err(from_zeabur)?;
+        let written = if matches!(
+            request.body,
+            WriteBody::Apply(_) | WriteBody::ApplyAs { .. }
+        ) {
+            apply_when_serving(|| self.cluster.write(&request)).await
+        } else {
+            self.cluster.write(&request).await
+        }
+        .map_err(from_zeabur)?;
         let result = Written {
             uid: written.uid,
             resource_version: written.resource_version,
@@ -369,4 +377,77 @@ pub fn zeabur_status(status: KubeStatus) -> Status {
         })
     });
     zeabur
+}
+
+/// A chart can register admission before its webhook has an endpoint. Retry only that
+/// rejected apply, including preflight, without replaying earlier writes in the step.
+async fn apply_when_serving<T, F>(
+    mut apply: impl FnMut() -> F,
+) -> Result<T, zeabur_kube::ClusterError>
+where
+    F: Future<Output = Result<T, zeabur_kube::ClusterError>>,
+{
+    for _ in 0..30 {
+        match apply().await {
+            Err(zeabur_kube::ClusterError::Status(status))
+                if status.code == 500
+                    && status.message.contains("failed calling webhook")
+                    && status
+                        .message
+                        .contains("no endpoints available for service") =>
+            {
+                tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+            }
+            result => return result,
+        }
+    }
+    apply().await
+}
+
+#[cfg(test)]
+mod tests {
+    use zeabur_kube::ClusterError;
+
+    use super::{Status, apply_when_serving};
+
+    const UNAVAILABLE: &str = "failed calling webhook \"validator.longhorn.io\": no endpoints available for service \"longhorn-admission-webhook\"";
+
+    #[tokio::test]
+    async fn retries_until_the_webhook_has_an_endpoint() {
+        let mut calls = 0;
+        let result = apply_when_serving(|| {
+            calls += 1;
+            std::future::ready(if calls == 1 {
+                Err(ClusterError::Status(Status::new(
+                    500,
+                    "InternalError",
+                    UNAVAILABLE,
+                )))
+            } else {
+                Ok(calls)
+            })
+        })
+        .await;
+        assert_eq!(result.unwrap(), 2);
+    }
+
+    #[tokio::test]
+    async fn returns_other_refusals_immediately() {
+        for (code, message) in [
+            (403, UNAVAILABLE),
+            (500, "failed calling webhook: certificate expired"),
+            (500, "no endpoints available for service"),
+        ] {
+            let mut calls = 0;
+            let result = apply_when_serving(|| {
+                calls += 1;
+                std::future::ready(Err::<(), _>(ClusterError::Status(Status::new(
+                    code, "Error", message,
+                ))))
+            })
+            .await;
+            assert!(result.is_err());
+            assert_eq!(calls, 1);
+        }
+    }
 }

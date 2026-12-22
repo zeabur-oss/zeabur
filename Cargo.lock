@@ -3949,6 +3949,7 @@ dependencies = [
  "serde_json",
  "sha2",
  "thiserror",
+ "tokio",
  "utoipa",
  "zeabur-catalog-engine",
  "zeabur-catalog-format",
