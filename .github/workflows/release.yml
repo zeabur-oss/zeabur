@@ -619,6 +619,7 @@ jobs:
 
   homebrew-check:
     needs: homebrew
+    if: ${{ !cancelled() && needs.homebrew.result == 'success' }}
     defaults:
       run:
         shell: bash
@@ -676,6 +677,7 @@ jobs:
   homebrew-publish:
     name: Update Homebrew tap
     needs: homebrew-check
+    if: ${{ !cancelled() && needs.homebrew-check.result == 'success' }}
     concurrency: homebrew-tap
     defaults:
       run:
