@@ -1,6 +1,7 @@
+import { pullSecretsOf } from "@/model/pull-secrets"
 import type { Schemas } from "@/api/client"
 import type { Translate } from "@/i18n"
-import { fixed, type OpsOf, type SentencePlan } from "@/components/plan/ops/op"
+import { type OpsOf, type SentencePlan } from "@/components/plan/ops/op"
 
 /** The plan's field changes of one object. */
 export const fieldsOf = (
@@ -67,7 +68,16 @@ export const objectOps: OpsOf<
         : t("confirm.envImport", c.kind, c.name, c.workload.name),
     action: (t) => t("action.saveVariables"),
   },
-  edit: fixed("confirm.yamlAsIs", "action.saveYaml"),
+  edit: {
+    sentence: (t, c) => {
+      const logins = c.specOnly ? pullSecretsOf(c.yaml) : undefined
+      if (!logins) return t("confirm.yamlAsIs")
+      return logins.length > 0
+        ? t("confirm.pullSecrets", c.name, logins.join(t("common.sep")))
+        : t("confirm.noPullSecrets", c.name)
+    },
+    action: (t) => t("action.saveYaml"),
+  },
   create: {
     sentence: (t, c) => t("confirm.create", c.object?.kind ?? "", c.object?.metadata.name ?? ""),
     action: (t, c, _, risk) => {

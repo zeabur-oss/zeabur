@@ -779,6 +779,7 @@ impl<'a> Planner<'a> {
             volumes: Vec::new(),
             replicas: 1,
             registry: None,
+            pull_secret: None,
             security: change.security.unwrap_or(match change.build.method {
                 BuildMethod::Railpack => PodSecurityLevel::Restricted,
                 // The plan does not see the folder. The agent builds the folder's own Dockerfile

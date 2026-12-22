@@ -318,7 +318,10 @@ limits per container, with the largest node's allocatable beside them) and healt
 liveness and startup, each with its effect in an (i) and a preset on the Service's port; they stay in
 Settings because they also gate a rollout; the three share one card, a row each, with their fields
 in fixed columns). These forms have no buttons of their own: what is typed waits in the page's draft
-and is saved once from its bar. Storage is one list in the column's width (mount path, size, read-only,
+and is saved once from its bar. The images section has a field per container, its tag selected on
+focus, and Private registry: a switch and one row per login (`components/registry-login.tsx`, the
+same fields as a new Docker image service), which are the pod's `imagePullSecrets`. Zeabur reads an
+edited image from its registry by itself and says the result under the field. Storage is one list in the column's width (mount path, size, read-only,
 status); Edit turns the rows into fields in place: a size only grows, the mount path moves, read-only
 switches, a volume is removed with Undo (its claim and data stay), and Add a volume adds a row to the
 same list, its name, claim name and access mode behind Advanced. The list's edits go through the

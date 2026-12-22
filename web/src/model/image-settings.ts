@@ -3,6 +3,8 @@ import * as z from "zod/mini"
 
 import type { Schemas } from "@/api/client"
 import type { ObjectAddress } from "@/api/queries"
+import { repositoryOf } from "@/model/builds"
+import { pullSecretsYaml } from "@/model/pull-secrets"
 
 const template = z.object({
   template: z.object({
@@ -30,30 +32,38 @@ export function imageSettings(yaml: string, kind: string) {
 
 export type Images = NonNullable<ReturnType<typeof imageSettings>>
 
-export function imageVersion(image: string) {
-  const [name = ""] = image.split("@")
+/** Where the tag (and digest) of a reference starts: its end when it names none. */
+export function tagStart(image: string): number {
+  const at = image.indexOf("@")
+  const name = at < 0 ? image : image.slice(0, at)
   const colon = name.lastIndexOf(":")
-  const tagged = colon > name.lastIndexOf("/")
-  return {
-    repository: tagged ? name.slice(0, colon) : name,
-    version: tagged ? name.slice(colon + 1) : "latest",
-    pinned: image.includes("@"),
-  }
+  if (colon > name.lastIndexOf("/")) return colon + 1
+  return at < 0 ? image.length : at
 }
 
-export function withVersion(original: string, value: string) {
-  const { repository, version } = imageVersion(original)
-  if (value === version) return original
-  return `${repository}:${value}`
-}
+/** The registry's host as a login names it. */
+export const registryOf = (image: string) => repositoryOf(image).split("/")[0] ?? ""
 
-export function registrySecrets(items: Schemas.SecretKeys[]) {
+/** The project's Secrets that hold registry logins. */
+export function registrySecrets(items: readonly Schemas.SecretKeys[]) {
   return items
     .filter(({ keys }) => keys.includes(".dockerconfigjson") || keys.includes(".dockercfg"))
     .map((s) => s.name)
 }
 
-export function createLogin(
+/** What an image is pulled with: a Secret of the project, or a login typed in. */
+export type PullLogin = { secret: string } | Schemas.RegistryLogin
+
+export const newLogin = (server = ""): Schemas.RegistryLogin => ({
+  server,
+  username: "",
+  password: "",
+})
+
+export const loginComplete = (login: PullLogin) =>
+  "secret" in login || [login.server, login.username, login.password].every((v) => v.trim() !== "")
+
+function createLogin(
   name: string,
   { server, username, password }: Schemas.RegistryLogin,
 ): Schemas.Change {
@@ -67,38 +77,53 @@ export function createLogin(
       metadata: { name },
       type: "kubernetes.io/dockerconfigjson",
       stringData: {
-        ".dockerconfigjson": JSON.stringify({ auths: { [server]: { username, password, auth } } }),
+        ".dockerconfigjson": JSON.stringify({
+          auths: { [server.trim()]: { username, password, auth } },
+        }),
       },
     },
   }
 }
 
+/** `<service>-registry`, as a new service names it, or the first of `-2`, `-3`… not taken. */
+function freeName(base: string, taken: ReadonlySet<string>): string {
+  let name = base
+  for (let n = 2; taken.has(name); n++) name = `${base}-${n}`
+  return name
+}
+
+/** The changes that run `images` (by container) pulled with `logins`. A typed login becomes a new
+ * Secret; one no longer listed stays in the project. */
 export function imageChanges(
   workload: Schemas.WorkloadRef,
   { name, ...resource }: ObjectAddress,
   before: Images,
-  after: Images,
+  images: Readonly<Record<string, string>>,
+  logins: readonly PullLogin[],
+  secretNames: readonly string[],
 ): Schemas.Change[] {
   const changes: Schemas.Change[] = []
-  // A spec edit merges into the fetched object. Do it before per-container patches
-  // so it cannot undo an image change in the planner's working copy.
-  if (before.secrets.join(",") !== after.secrets.join(",")) {
-    const imagePullSecrets = after.secrets.length ? after.secrets.map((name) => ({ name })) : null
-    const spec = { template: { spec: { imagePullSecrets } } }
+  const taken = new Set([...secretNames, ...before.secrets])
+  const secrets = logins.map((login) => {
+    if ("secret" in login) return login.secret
+    const created = freeName(`${workload.name}-registry`, taken)
+    taken.add(created)
+    changes.push(createLogin(created, login))
+    return created
+  })
+  if (JSON.stringify(before.secrets) !== JSON.stringify(secrets)) {
     changes.push({
       op: "edit",
       name,
       resource,
       specOnly: true,
-      yaml: JSON.stringify({
-        spec: workload.kind === "CronJob" ? { jobTemplate: { spec } } : spec,
-      }),
+      yaml: pullSecretsYaml(workload.kind, secrets),
     })
   }
-  for (const { name: container, image } of after.containers) {
-    if (before.containers.find((c) => c.name === container)?.image !== image) {
-      changes.push({ op: "image", workload, container, image })
-    }
+  for (const { name: container, image } of before.containers) {
+    const wanted = images[container]
+    if (wanted !== undefined && wanted !== image)
+      changes.push({ op: "image", workload, container, image: wanted })
   }
   return changes
 }

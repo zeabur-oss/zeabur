@@ -3,101 +3,113 @@ import { expect, test } from "bun:test"
 import {
   imageChanges,
   imageSettings,
-  imageVersion,
-  withVersion,
+  loginComplete,
+  registryOf,
   registrySecrets,
-  createLogin,
+  tagStart,
 } from "@/model/image-settings"
+import { pullSecretsOf, pullSecretsYaml } from "@/model/pull-secrets"
 
 const workload = { kind: "Deployment", name: "web" } as const
 const address = { name: "web", group: "apps", version: "v1", resource: "deployments" }
-const containers = [
-  { name: "app", image: "app:1" },
-  { name: "proxy", image: "proxy:1" },
-]
-const before = { containers, secrets: ["old", "shared"] }
-const spec = {
-  template: {
-    spec: {
-      containers,
-      initContainers: [{ name: "init", image: "busybox" }],
-      imagePullSecrets: [{ name: "old" }, { name: "shared" }],
-    },
-  },
+const before = {
+  containers: [
+    { name: "web", image: "ghcr.io/acme/web:1" },
+    { name: "proxy", image: "nginx:1.29" },
+  ],
+  secrets: ["team"],
 }
-const updated = [{ name: "app", image: "app:2" }, ...containers.slice(1)]
+const same = { web: "ghcr.io/acme/web:1", proxy: "nginx:1.29" }
+const kept = [{ secret: "team" }]
+const typed = { server: " ghcr.io ", username: "né", password: "tökén" }
 
-test("reading a workload preserves both pull Secrets and ignores init containers", () => {
-  expect(imageSettings(JSON.stringify({ spec }), "Deployment")).toEqual(before)
-  expect(imageChanges(workload, address, before, before)).toEqual([])
+const specOf = (change: unknown) => JSON.parse((change as { yaml: string }).yaml).spec
+
+test("reads the containers and pull Secrets of a Deployment and a CronJob", () => {
+  const pod = `spec: {containers: [{name: web, image: "nginx:1"}], imagePullSecrets: [{name: team}]}`
+  const read = { containers: [{ name: "web", image: "nginx:1" }], secrets: ["team"] }
+  expect(imageSettings(`spec: {template: {${pod}}}`, "Deployment")).toEqual(read)
+  expect(imageSettings(`spec: {jobTemplate: {spec: {template: {${pod}}}}}`, "CronJob")).toEqual(
+    read,
+  )
   expect(imageSettings("spec: {}", "Deployment")).toBeUndefined()
 })
-test("an image alone only patches the named container", () => {
-  expect(imageChanges(workload, address, before, { ...before, containers: updated })).toEqual([
-    { op: "image", workload, container: "app", image: "app:2" },
-  ])
+
+test.each([
+  ["nginx:1.29", "1.29"],
+  ["registry.example.com:5000/a/b:v2", "v2"],
+  ["registry.example.com:5000/a/b", ""],
+  ["nginx:1@sha256:abc", "1@sha256:abc"],
+  ["nginx@sha256:abc", "@sha256:abc"],
+])("the tag of %s is selected to type over", (image, tag) => {
+  expect(image.slice(tagStart(image))).toBe(tag)
 })
-test("a combined plan edits only the Secret references before patching images", () => {
-  const changes = imageChanges(workload, address, before, {
-    containers: updated,
-    secrets: ["new", "shared"],
-  })
-  expect(changes).toEqual([
-    {
-      op: "edit",
-      resource: { group: "apps", version: "v1", resource: "deployments" },
-      name: "web",
-      specOnly: true,
-      yaml: JSON.stringify({
-        spec: { template: { spec: { imagePullSecrets: [{ name: "new" }, { name: "shared" }] } } },
-      }),
-    },
-    { op: "image", workload, container: "app", image: "app:2" },
-  ])
+
+test("a login starts with the registry the image names", () => {
+  expect(registryOf("ghcr.io/acme/web:1")).toBe("ghcr.io")
+  expect(registryOf("nginx")).toBe("docker.io")
 })
-test("a scheduled service clears only its job template's references", () => {
-  const cron = { kind: "CronJob", name: "web" } as const
-  expect(imageSettings(JSON.stringify({ spec: { jobTemplate: { spec } } }), cron.kind)).toEqual(
-    before,
-  )
-  const changes = imageChanges(cron, { ...address, group: "batch", resource: "cronjobs" }, before, {
-    containers,
-    secrets: [],
-  })
-  expect(changes).toHaveLength(1)
-  expect(changes[0]).toMatchObject({
-    op: "edit",
-    yaml: JSON.stringify({
-      spec: { jobTemplate: { spec: { template: { spec: { imagePullSecrets: null } } } } },
-    }),
-  })
-})
-test("version changes keep the registry port and leave an implicit latest alone", () => {
-  expect(withVersion("registry.test:5000/app:1", "2")).toBe("registry.test:5000/app:2")
-  expect(withVersion("nginx", "latest")).toBe("nginx")
-  expect(imageVersion("repo/app:1@sha256:abcdef").pinned).toBe(true)
-})
-test("only registry keys are offered as logins", () => {
+
+test("only Secrets that hold registry logins are offered", () => {
   expect(
     registrySecrets([
-      { name: "public", keys: ["user"] },
-      { name: "new", keys: [".dockerconfigjson"] },
-      { name: "old", keys: [".dockercfg"] },
-    ]),
-  ).toEqual(["new", "old"])
+      { name: "a", keys: [".dockerconfigjson"] },
+      { name: "b", keys: ["password"] },
+      { name: "c", keys: [".dockercfg"] },
+    ] as Parameters<typeof registrySecrets>[0]),
+  ).toEqual(["a", "c"])
 })
-test("save a registry login as a new Secret for the selected host", () => {
-  const login = { server: "ghcr.io", username: "user", password: "secret" }
-  expect(createLogin("web-registry", login)).toMatchObject({
-    op: "create",
-    object: {
-      metadata: { name: "web-registry" },
-      type: "kubernetes.io/dockerconfigjson",
-      stringData: {
-        ".dockerconfigjson": JSON.stringify({
-          auths: { "ghcr.io": { username: "user", password: "secret", auth: btoa("user:secret") } },
-        }),
-      },
-    },
+
+test("a login needs all three of its fields", () => {
+  expect(loginComplete({ secret: "team" })).toBe(true)
+  expect(loginComplete(typed)).toBe(true)
+  expect(loginComplete({ ...typed, password: " " })).toBe(false)
+})
+
+test("a new version changes only that container's image", () => {
+  const images = { ...same, web: "ghcr.io/acme/web:2" }
+  expect(imageChanges(workload, address, before, same, kept, [])).toEqual([])
+  expect(imageChanges(workload, address, before, images, kept, [])).toEqual([
+    { op: "image", workload, container: "web", image: "ghcr.io/acme/web:2" },
+  ])
+})
+
+test("typed logins become Secrets under free names, beside the logins that stay", () => {
+  const names = ["web-registry"]
+  const [first, second, edit] = imageChanges(
+    workload,
+    address,
+    before,
+    same,
+    [...kept, typed, typed],
+    names,
+  )
+  expect(first).toMatchObject({ op: "create", object: { metadata: { name: "web-registry-2" } } })
+  expect(second).toMatchObject({ op: "create", object: { metadata: { name: "web-registry-3" } } })
+  expect(specOf(edit).template.spec.imagePullSecrets).toEqual([
+    { name: "team" },
+    { name: "web-registry-2" },
+    { name: "web-registry-3" },
+  ])
+  const { stringData } = JSON.parse(JSON.stringify(first)).object
+  const { auths } = JSON.parse(stringData[".dockerconfigjson"])
+  expect(Buffer.from(auths["ghcr.io"].auth, "base64").toString()).toBe("né:tökén")
+})
+
+test("no logins clears the references of a Deployment and of a CronJob's template", () => {
+  const [edit] = imageChanges(workload, address, before, same, [], [])
+  expect(specOf(edit)).toEqual({ template: { spec: { imagePullSecrets: null } } })
+  const [task] = imageChanges({ kind: "CronJob", name: "web" }, address, before, same, [], [])
+  expect(specOf(task)).toEqual({
+    jobTemplate: { spec: { template: { spec: { imagePullSecrets: null } } } },
   })
+})
+
+test("a review reads back the logins an edit sets, and nothing from another edit", () => {
+  for (const kind of ["Deployment", "CronJob"]) {
+    expect(pullSecretsOf(pullSecretsYaml(kind, ["a", "b"]))).toEqual(["a", "b"])
+    expect(pullSecretsOf(pullSecretsYaml(kind, []))).toEqual([])
+  }
+  expect(pullSecretsOf('{"spec":{"replicas":2}}')).toBeUndefined()
+  expect(pullSecretsOf("spec:\n  replicas: 2")).toBeUndefined()
 })

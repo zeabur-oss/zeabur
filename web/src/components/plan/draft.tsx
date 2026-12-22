@@ -17,6 +17,8 @@ interface Scope {
 export interface Held {
   changes: Schemas.Change[]
   scope: Scope
+  /** The part they belong to, when their ops do not say. */
+  part?: DraftPart
   /** Why they cannot be saved yet. */
   blocked?: string
   /** An editor is open, so the bar shows even with nothing changed yet. */
@@ -77,17 +79,27 @@ export function useDraftState(): Draft {
     [],
   )
   const held = Object.values(holds)
-  const withHeld = () => [
-    ...changes.filter((c) => !held.some((h) => covers(h.scope, c))),
-    ...held.flatMap((h) => h.changes),
-  ]
+  const kept = changes.filter((c) => !held.some((h) => covers(h.scope, c)))
+  // An `edit` merges into the object as it was read, so it goes before changes of the same object
+  // that it would undo.
+  const withHeld = () =>
+    [...kept, ...held.flatMap((h) => h.changes)].toSorted(
+      (a, b) => Number(b.op === "edit") - Number(a.op === "edit"),
+    )
   const reset = () => {
     setHolds({})
     setChanges([])
     setGeneration((g) => g + 1)
   }
   const all = withHeld()
-  const parts = [...new Set(all.map(partOf).filter((p): p is DraftPart => p !== undefined))]
+  const parts = [
+    ...new Set(
+      [
+        ...kept.map(partOf),
+        ...held.flatMap((h) => h.changes.map((c) => h.part ?? partOf(c))),
+      ].filter((p): p is DraftPart => p !== undefined),
+    ),
+  ]
   return {
     changes,
     count: editCount(all),

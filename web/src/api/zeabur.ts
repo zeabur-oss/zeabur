@@ -1589,6 +1589,11 @@ export type ImageServiceChange = {
    * @nullable
    */
   port?: number | null
+  /**
+   * The Secret of the project the image is pulled with, when there is no `registry`.
+   * @nullable
+   */
+  pullSecret?: string | null
   registry?: RegistryLogin | null
   /**
    * How many pods run.

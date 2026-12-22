@@ -40,6 +40,7 @@ export const partOrder: DraftPart[] = [
   "networking",
   "variables",
   "display-name",
+  "images",
   "updates",
   "schedule",
   "compute",
@@ -124,9 +125,13 @@ export function mergeChanges(staged: readonly Change[], added: readonly Change[]
   return result
 }
 
-/** Edits, as a person counts them: each variable or key is one. */
+/** Edits, as a person counts them: each variable or key is one, and an object made for another
+ * edit to use is none. */
 export const editCount = (changes: readonly Change[]) =>
-  changes.reduce((n, c) => n + (c.op === "env" || c.op === "data" ? c.changes.length : 1), 0)
+  changes.reduce((n, c) => {
+    if (c.op === "create") return n
+    return n + (c.op === "env" || c.op === "data" ? c.changes.length : 1)
+  }, 0)
 
 /** The staged changes less those `dropped` stands for. */
 export function dropChanges(staged: readonly Change[], dropped: readonly Change[]): Change[] {
