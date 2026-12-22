@@ -30,7 +30,7 @@ until every package is built (see [Zeabur Desktop](#zeabur-desktop)).
 | `publish` job | once, tag only, after every build and `smoke` | Refuses when the release is already published. Its token cannot see a draft; the `release` job stops when the release is published. Pushes the images `zeabur` and `proxy`, then the chart with both pinned by digest, and signs them; stops when the chart would run any other image; records the debug and tools images the code pins in `digests.txt`, unsigned, and stops when the registry no longer serves either for both platforms (`release-default-images.sh`) and writes `published/subjects.json`, which `attest` attests. |
 | `release` job | once, tag only | Copies the assets that `release-assets.sh` lists into `assets/`, adds the signed `SHA256SUMS`, attests them and creates the draft release with them, its title and the `CHANGELOG.md` notes (`zeabur-oss-release draft`). A draft that an earlier run left is replaced. |
 | `verify` job, `scripts/release-verify.sh` | every platform | After the workflow has checked `SHA256SUMS` and each asset's attestation, checks that the draft has exactly the expected assets, each image and the chart as a user would, that the chart runs exactly the images in `digests.txt`, and that `digests.txt` names the debug and tools images the code pins (`crates/zeabur-api/src/settings.rs`), then installs the published chart on Linux (`release-smoke.sh`) or runs `zeaburctl` on macOS, where a Developer ID signature must be notarized (`spctl`), and checks Zeabur Desktop's `.dmg` the same way. On Windows, which has no dev shell, it runs `zeaburctl` from the draft's `.zip` and checks its Authenticode signature (`scripts/release-verify-windows.sh`); an unsigned file only warns. |
-| `publish-release` job | once, tag only | Publishes the draft after all verification jobs pass and triggers Homebrew. |
+| `publish-release` job | once, tag only | Publishes the draft after all verification jobs pass and starts the Homebrew jobs. |
 
 The pins come from the releases of zeabur-oss/catalog and zeabur-oss/identity: the `SHA256SUMS` that
 each signed, checked with cosign. Their signer is that repository's own `release.yml` or, for their
@@ -121,13 +121,15 @@ its normal one and the other way round, as both install the same `zeaburctl` or 
 beta files stay at the newest pre-release, so after a normal release they can be older than the
 normal files.
 
-`scripts/homebrew.ts` writes the files; do not edit them in the tap by hand. Publishing a release
-starts `.github/workflows/homebrew.yml` (`release: published`), and the tag picks the channel. It
+`scripts/homebrew.ts` writes the files; do not edit them in the tap by hand. The Release workflow runs
+the Homebrew jobs after publishing the verified draft. The tag selects the channel. The workflow
 checks that the release workflow signed the release's `SHA256SUMS` for this tag, installs the
 files it wrote on macOS and Linux (and `spctl` must accept the app), and then zeabur-oss-bot
 commits them to the tap's `main`. Nothing is committed when a check fails or the tap already has
-the version. To redo it for a published release, run **Actions → Homebrew → Run workflow** with
-the version.
+the version. If Homebrew fails, the GitHub release is already public. Retry the failed jobs or
+choose **Actions → Release → Run workflow** on `main`, select `homebrew` and enter the published
+tag. This updates the tap without building or publishing the release again. The default mode,
+`rehearse`, never updates the tap.
 
 The workflow needs the `ZEABUR_OSS_BOT_CLIENT_ID` variable and the `ZEABUR_OSS_BOT_PRIVATE_KEY`
 secret to reach this repository, and the bot's GitHub App to be installed on the tap with
@@ -181,8 +183,8 @@ not `sort -V`.
    signature, checksum and attestation without a registry login, installed the published chart
    on a new k3s cluster on Linux amd64 and arm64, whose node pulled the published image, and run
    `zeaburctl` on macOS arm64.
-7. The `publish-release` job publishes the verified draft as zeabur-oss-bot to trigger
-   the Homebrew workflow. Check the public downloads without signing in.
+7. Check the public downloads without signing in. The [Homebrew](#homebrew) jobs test the
+   published files on Linux and macOS before updating the tap.
 
 ## Milestones
 
@@ -281,7 +283,11 @@ version already exists.
   artifacts. Fix the cause (a package that is still private, or the check itself on `main`),
   then verify again as below.
 
-- **In `publish`, `attest`, `finish` or `release`**: look at what it left (`gh release view`, the packages' versions on
+- **In `publish-release`**: check the release page before retrying the failed job. Keep the
+  verified files and tag. If the release is public, run only [Homebrew](#homebrew).
+- **In Homebrew**: the release is public. Retry the failed jobs or run [Homebrew](#homebrew)
+  for that tag. Do not repeat the build.
+- **In `publish`, `attest` or `release`**: look at what it left (`gh release view`, the packages' versions on
   ghcr.io) before anything else. A draft can be deleted; image and chart versions already
   pushed have to be deleted in the package settings before the same version can be published
   again, and only if nobody can have pulled them yet. Otherwise release the next patch version.
