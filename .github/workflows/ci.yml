@@ -38,12 +38,12 @@ jobs:
           persist-credentials: false
           fetch-depth: ${{ github.event_name == 'merge_group' && '0' || '1' }}
       - name: Set up Nix
-        uses: zeabur-oss/.github/actions/ci-setup@9e90898ebe0f151d11f50b79c8ce7982c62f5630 # main
+        uses: zeabur-oss/.github/actions/ci-setup@04f6352ae505034516bbe14e08f1727367a897ec # main
         with:
           rust-cache: true
       - name: Check release dependencies
         if: github.head_ref == 'release/next' || github.event_name == 'merge_group'
-        uses: zeabur-oss/.github/actions/release-check@89908012fba446e41eaf03cc7307ba319e2af913 # main
+        uses: zeabur-oss/.github/actions/release-check@04f6352ae505034516bbe14e08f1727367a897ec # main
       - name: Install dependencies
         run: nix develop -c bun install --frozen-lockfile
       - parallel:
@@ -70,11 +70,11 @@ jobs:
         with:
           persist-credentials: false
       - name: Set up Nix
-        uses: zeabur-oss/.github/actions/ci-setup@9e90898ebe0f151d11f50b79c8ce7982c62f5630 # main
+        uses: zeabur-oss/.github/actions/ci-setup@04f6352ae505034516bbe14e08f1727367a897ec # main
         with:
           rust-cache: true
       - name: Run tests
-        uses: zeabur-oss/.github/actions/ci-test@89908012fba446e41eaf03cc7307ba319e2af913 # main
+        uses: zeabur-oss/.github/actions/ci-test@04f6352ae505034516bbe14e08f1727367a897ec # main
 
   ui:
     name: Web UI
@@ -88,7 +88,7 @@ jobs:
           # fallow audit compares HEAD with HEAD^.
           fetch-depth: 2
       - name: Set up Nix
-        uses: zeabur-oss/.github/actions/ci-setup@9e90898ebe0f151d11f50b79c8ce7982c62f5630 # main
+        uses: zeabur-oss/.github/actions/ci-setup@04f6352ae505034516bbe14e08f1727367a897ec # main
         with:
           rust-cache: true
       - name: Check web UI
@@ -105,7 +105,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Set up Nix
-        uses: zeabur-oss/.github/actions/ci-setup@9e90898ebe0f151d11f50b79c8ce7982c62f5630 # main
+        uses: zeabur-oss/.github/actions/ci-setup@04f6352ae505034516bbe14e08f1727367a897ec # main
         with:
           rust-cache: true
       - name: Check desktop workspace
@@ -122,7 +122,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Set up Nix
-        uses: zeabur-oss/.github/actions/ci-setup@9e90898ebe0f151d11f50b79c8ce7982c62f5630 # main
+        uses: zeabur-oss/.github/actions/ci-setup@04f6352ae505034516bbe14e08f1727367a897ec # main
         with:
           rust-cache: true
       - name: Build without embedded UI
@@ -139,7 +139,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Set up Nix
-        uses: zeabur-oss/.github/actions/ci-setup@9e90898ebe0f151d11f50b79c8ce7982c62f5630 # main
+        uses: zeabur-oss/.github/actions/ci-setup@04f6352ae505034516bbe14e08f1727367a897ec # main
         with:
           rust-cache: true
       - name: Run cluster tests
@@ -156,7 +156,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Set up Nix
-        uses: zeabur-oss/.github/actions/ci-setup@9e90898ebe0f151d11f50b79c8ce7982c62f5630 # main
+        uses: zeabur-oss/.github/actions/ci-setup@04f6352ae505034516bbe14e08f1727367a897ec # main
         with:
           rust-cache: true
       - name: Run end-to-end tests
@@ -217,7 +217,7 @@ jobs:
           persist-credentials: false
       - name: Set up Nix
         if: steps.changed.outputs.run == 'true'
-        uses: zeabur-oss/.github/actions/ci-setup@9e90898ebe0f151d11f50b79c8ce7982c62f5630 # main
+        uses: zeabur-oss/.github/actions/ci-setup@04f6352ae505034516bbe14e08f1727367a897ec # main
       - name: Read tool versions and build web assets
         id: versions
         if: steps.changed.outputs.run == 'true'
@@ -298,6 +298,6 @@ jobs:
       actions: read
     steps:
       - name: Report failed jobs
-        uses: zeabur-oss/.github/actions/ci-result@89908012fba446e41eaf03cc7307ba319e2af913 # main
+        uses: zeabur-oss/.github/actions/ci-result@04f6352ae505034516bbe14e08f1727367a897ec # main
         with:
           results: ${{ toJSON(needs) }}
