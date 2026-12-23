@@ -103,32 +103,34 @@ export function OverviewTab({
       />
       <Sheet>
         <Underway project={project} service={service} said={said} rollout={rollout} onTab={onTab} />
-        <div className="flex min-w-0 max-md:flex-col">
-          <div className="min-w-0 flex-1 divide-y divide-v2-border">
-            <Front
-              project={project}
-              service={service}
-              network={network}
-              trace={trace}
-              waiting={said.waiting}
-              troubled={new Set(addresses.map(({ route }) => route.address))}
-              onTab={onTab}
-            />
-            <ServiceFacts
-              project={project}
-              service={service}
-              routes={routes}
-              warnings={said.warnings.length}
-              onTab={onTab}
-            />
+        <div className="@container">
+          <div className="flex min-w-0 flex-col @3xl:flex-row">
+            <div className="min-w-0 flex-1 divide-y divide-v2-border">
+              <Front
+                project={project}
+                service={service}
+                network={network}
+                trace={trace}
+                waiting={said.waiting}
+                troubled={new Set(addresses.map(({ route }) => route.address))}
+                onTab={onTab}
+              />
+              <ServiceFacts
+                project={project}
+                service={service}
+                routes={routes}
+                warnings={said.warnings.length}
+                onTab={onTab}
+              />
+            </div>
+            {task ? null : (
+              <UsageGlance
+                project={project}
+                service={service}
+                action={<More onClick={() => onTab("usage")}>{t("tab.usage")}</More>}
+              />
+            )}
           </div>
-          {task ? null : (
-            <UsageGlance
-              project={project}
-              service={service}
-              action={<More onClick={() => onTab("usage")}>{t("tab.usage")}</More>}
-            />
-          )}
         </div>
       </Sheet>
       {service.kind === "CronJob" ? <TaskRuns project={project} service={service} /> : null}

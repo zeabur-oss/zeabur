@@ -217,7 +217,7 @@ export function UsageGlance({
   const scale = (value?: number) => (value === undefined ? undefined : value * pods)
   const replicas = service.pods.length
   return (
-    <div className="flex min-w-0 flex-col gap-5 border-t border-v2-border px-5 py-5 md:w-72 md:shrink-0 md:border-t-0 md:border-l">
+    <div className="flex min-w-0 flex-col gap-5 border-t border-v2-border px-5 py-5 @3xl:w-72 @3xl:shrink-0 @3xl:border-t-0 @3xl:border-l">
       <div className="flex items-center justify-between gap-2">
         <span className="type-meta text-muted-foreground">
           {t("usage.title")}
