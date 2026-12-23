@@ -30,7 +30,10 @@ use kube::api::TypeMeta;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use utoipa::ToSchema;
+use zeabur_catalog_engine::objects::CHART_NAMESPACE;
 use zeabur_core::problem::{Denied, Kind, Problem, Status};
+use zeabur_kube::helm_controller::helmchartconfigs::HelmChartConfig;
+use zeabur_kube::helm_controller::helmcharts::HelmChart;
 use zeabur_kube::k8s_openapi::api::apps::v1::{DaemonSet, Deployment};
 use zeabur_kube::k8s_openapi::api::core::v1::{ConfigMap, Namespace, Secret};
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
@@ -1859,12 +1862,79 @@ async fn compute(
     Ok(computed)
 }
 
+/// The catalog's Velero component can render just one location, named default. Both
+/// explicit settings and migrated inputs live in the same layer. An empty list hands
+/// the retained location to Backups. Recheck on apply before writing even the keys.
+#[expect(
+    clippy::disallowed_methods,
+    clippy::disallowed_types,
+    reason = "the component layer holds arbitrary Helm values"
+)]
+async fn check_location_owner(
+    cluster: &dyn Cluster,
+    writes: &[ClusterWrite],
+) -> Result<(), ApiError> {
+    let location = WriteTarget::of(
+        &v::LOCATIONS.resource(),
+        velero::server::DEFAULT,
+        v::LOCATION,
+    );
+    if !writes.iter().any(|w| w.target == location) {
+        return Ok(());
+    }
+    let namespace = Some(CHART_NAMESPACE);
+    let name = velero::server::DEFAULT;
+    let config = cluster
+        .find::<HelmChartConfig>(namespace, name)
+        .await
+        .map_err(|e| {
+            read_problem(
+                e,
+                "HelmChartConfig velero",
+                get_read("helm.cattle.io", "helmchartconfigs", namespace, name),
+            )
+        })?;
+    let configured = config
+        .as_ref()
+        .and_then(|c| c.spec.values.as_ref())
+        .and_then(|values| values.pointer("/configuration/backupStorageLocation"))
+        .and_then(Value::as_array)
+        .is_some_and(|locations| {
+            locations.iter().any(|l| {
+                l.get("name").and_then(Value::as_str).unwrap_or(v::LOCATION) == v::LOCATION
+            })
+        });
+    let chart = cluster
+        .find::<HelmChart>(namespace, name)
+        .await
+        .map_err(|e| {
+            read_problem(
+                e,
+                "HelmChart velero",
+                get_read("helm.cattle.io", "helmcharts", namespace, name),
+            )
+        })?;
+    let legacy = chart
+        .as_ref()
+        .and_then(|c| c.metadata.annotations.as_ref())
+        .and_then(|a| a.get(zeabur_catalog::migrate::INPUTS))
+        .is_some_and(|inputs| zeabur_catalog::migrate::has_velero_location(inputs));
+    if configured || legacy {
+        return Err(ApiError::from(Problem::new(
+            Kind::Conflict,
+            "The Velero component manages the default backup location. Change the destination in its settings, or set configuration.backupStorageLocation to [] there, wait for Helm to finish, then try again in Backups.",
+        )));
+    }
+    Ok(())
+}
+
 /// Works out what setting the backup location or Zeabur's schedule, pausing or resuming it,
 /// backing up now, restoring a project, or bringing back or moving its domains writes; writes
 /// nothing. The keys of a location never appear in the answer.
 #[utoipa::path(post, path = "/api/v1/cluster/backups/plan", tag = "cluster",
     operation_id = "planClusterBackups", request_body = BackupsPlanRequest,
     responses((status = 200, body = BackupsPlan),
+              Problems<409>,
               Problems<403>,
               Problems<404>,
               Problems<422>))]
@@ -1906,6 +1976,7 @@ pub(crate) async fn plan(
             Err(e) => copy.error = Some(e.0.to_status()),
         }
     }
+    check_location_owner(cluster.as_ref(), &computed.writes).await?;
     let restoring = restores(&request);
     let (backup, restore) = if !restoring {
         (made.clone(), None)
@@ -2030,6 +2101,7 @@ pub(crate) async fn apply(
     crate::writes::in_scope(&apply.writes, |w| {
         out_of_scope(&namespace, &apply.request, w)
     })?;
+    check_location_owner(cluster, &apply.writes).await?;
     // A restore of routes cannot see in its dry run a project that started serving one of the
     // hostnames since the plan, so they are checked again.
     if let BackupsPlanRequest::AttachDomains {
