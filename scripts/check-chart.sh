@@ -335,7 +335,8 @@ refuse "a public URL with a path" --set publicUrl=https://zeabur.example.test/ui
 refuse "an issuer with a trailing slash" --set issuer.url=https://identity.example.test/
 refuse "no domain where the nodes cannot be read" --set global.domain=
 refuse "a domain that is not a domain" --set global.domain=Example_Test
-refuse "no issuer without Zeabur Identity" --set identity.enabled=false
+refuse "conflicting issuers" --set identity.issuer=https://login.example.test --set issuer.url=https://identity.example.test
+refuse "no issuer without Zeabur Identity" --set identity.enabled=false --set issuer.clientSecret.existingSecret=client
 refuse "no client secret without Zeabur Identity" --set identity.enabled=false \
   --set issuer.url=https://identity.example.test
 refuse "a client Secret without its hash" --set issuer.clientSecret.existingSecret=zeabur-client
@@ -397,6 +398,10 @@ sum=$(printf %s "$secret" | sha256sum)
   fail "identity: the OAuthClient's secretHash is not the hash of the client secret Zeabur reads"
 expect identity "$out" '[select(.kind == "Deployment" and .metadata.name == "zeabur") | .spec.template.spec.containers[0].env[] | select(.name == "ZEABUR_PUBLIC_URL" or .name == "ZEABUR_ISSUER_URL") | .value] | join(",")' \
   "https://zeabur.example.test,https://identity.example.test"
+issuer_env='select(.kind == "Deployment" and .metadata.name == "zeabur") | .spec.template.spec.containers[0].env[] | select(.name == "ZEABUR_ISSUER_URL") | .value'
+expect custom "$(render -f "$chart/ci/minimal-values.yaml" --set identity.issuer=https://login.example.test)" "$issuer_env" https://login.example.test
+expect matching "$(render -f "$chart/ci/minimal-values.yaml" --set issuer.url=https://identity.example.test)" "$issuer_env" https://identity.example.test
+expect external "$(render -f "$chart/ci/full-values.yaml")" "$issuer_env" https://identity.example.test:8443
 expect identity "$out" '[select(.kind == "Ingress") | .metadata.annotations["cert-manager.io/cluster-issuer"] + " " + .spec.tls[0].hosts[0]] | sort | join(",")' \
   "letsencrypt identity.example.test,letsencrypt zeabur.example.test"
 expect full "$(render_all -f "$chart/ci/full-values.yaml")" '[select(.kind == "OAuthClient" or .metadata.namespace == "zeabur-identity")] | length' 0
