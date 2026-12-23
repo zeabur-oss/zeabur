@@ -96,3 +96,49 @@ describe("An opened component", () => {
     expect(markup).toMatch(/does not let you read/)
   })
 })
+
+test("a failed install shows its cause and workloads before the collapsed commands", () => {
+  const failure = "Helm Job helm-install-velero failed: no Pod"
+  const plan = componentPlan({
+    steps: [
+      {
+        component: "velero",
+        release: "velero",
+        state: "failed",
+        writes: [],
+        chart: {
+          job: { name: "helm-install-velero", namespace: "kube-system", failure },
+          workloads: 2,
+          readyWorkloads: 1,
+          deployedOutside: false,
+        },
+      },
+    ],
+  })
+  installs.set([
+    {
+      id: "velero",
+      name: "Velero",
+      action: "install",
+      values: {},
+      takeOver: [],
+      plan,
+      running: false,
+    },
+  ])
+  const markup = render(
+    new QueryClient(),
+    createElement(ComponentPlan, {
+      id: "velero",
+      name: "Velero",
+      installed: false,
+      onClose() {},
+    }),
+  )
+  expect(markup).toContain(failure)
+  expect(markup).toMatch(
+    /no Pod.*Workloads.*<details><summary[^>]*>Inspect Job with kubectl<\/summary>/s,
+  )
+  expect(markup).toContain("kubectl -n kube-system describe job helm-install-velero")
+  expect(markup).toContain("kubectl -n kube-system get pods -l job-name=helm-install-velero")
+})

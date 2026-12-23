@@ -656,7 +656,7 @@ function Step({
 function ChartState({ chart }: { chart: Schemas.ChartState }) {
   const { t, locale } = useI18n()
   const sep = t("common.sep")
-  const label = (key: "job" | "release" | "workloads") => (
+  const label = (key: "failure" | "job" | "release" | "workloads") => (
     <span className="text-muted-foreground">
       {t(`components.chart.${key}`)}
       {t("common.colon")}
@@ -666,13 +666,10 @@ function ChartState({ chart }: { chart: Schemas.ChartState }) {
   return (
     <div className="flex flex-col gap-1 type-meta">
       {chart.job?.failure ? (
-        <>
-          <p>{chart.job.failure}</p>
-          <Command text={`kubectl -n ${chart.job.namespace} describe job ${chart.job.name}`} />
-          <Command
-            text={`kubectl -n ${chart.job.namespace} get pods -l job-name=${chart.job.name}`}
-          />
-        </>
+        <p className="text-pretty break-words">
+          {label("failure")}
+          <span translate="no">{chart.job.failure}</span>
+        </p>
       ) : chart.job ? (
         <p>
           {label("job")}
@@ -705,6 +702,17 @@ function ChartState({ chart }: { chart: Schemas.ChartState }) {
       ) : null}
       {chart.deployedOutside ? (
         <p className="text-pretty text-muted-foreground">{t("components.chart.outside")}</p>
+      ) : null}
+      {chart.job?.failure ? (
+        <details>
+          <summary className="cursor-pointer text-sm">{t("components.chart.inspect")}</summary>
+          <div className="mt-2 flex flex-col gap-2">
+            <Command text={`kubectl -n ${chart.job.namespace} describe job ${chart.job.name}`} />
+            <Command
+              text={`kubectl -n ${chart.job.namespace} get pods -l job-name=${chart.job.name}`}
+            />
+          </div>
+        </details>
       ) : null}
     </div>
   )

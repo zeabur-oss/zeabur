@@ -1484,6 +1484,8 @@ export const en = {
   "components.state.waiting": "In progress",
   "components.state.ready": "Ready",
   "components.state.failed": "Failed",
+  "components.chart.failure": "Failure",
+  "components.chart.inspect": "Inspect Job with kubectl",
   "components.chart.job": "Install job",
   "components.chart.release": "Helm release",
   "components.chart.revision": (revision: number) => `revision ${revision}`,

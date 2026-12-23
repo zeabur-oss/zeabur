@@ -1361,6 +1361,8 @@ export const zhTW: Messages = {
   "components.state.waiting": "進行中",
   "components.state.ready": "就緒",
   "components.state.failed": "失敗",
+  "components.chart.failure": "失敗原因",
+  "components.chart.inspect": "用 kubectl 檢視安裝工作",
   "components.chart.job": "安裝工作",
   "components.chart.release": "Helm release",
   "components.chart.revision": (revision) => `第 ${revision} 版`,

@@ -1357,6 +1357,8 @@ export const zhCN: Messages = {
   "components.state.waiting": "进行中",
   "components.state.ready": "就绪",
   "components.state.failed": "失败",
+  "components.chart.failure": "失败原因",
+  "components.chart.inspect": "用 kubectl 查看安装任务",
   "components.chart.job": "安装任务",
   "components.chart.release": "Helm release",
   "components.chart.revision": (revision) => `第 ${revision} 版`,
