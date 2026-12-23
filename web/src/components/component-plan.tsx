@@ -703,18 +703,22 @@ function ChartState({ chart }: { chart: Schemas.ChartState }) {
       {chart.deployedOutside ? (
         <p className="text-pretty text-muted-foreground">{t("components.chart.outside")}</p>
       ) : null}
-      {chart.job?.failure ? (
-        <details>
-          <summary className="cursor-pointer text-sm">{t("components.chart.inspect")}</summary>
-          <div className="mt-2 flex flex-col gap-2">
-            <Command text={`kubectl -n ${chart.job.namespace} describe job ${chart.job.name}`} />
-            <Command
-              text={`kubectl -n ${chart.job.namespace} get pods -l job-name=${chart.job.name}`}
-            />
-          </div>
-        </details>
-      ) : null}
+      <JobCommands job={chart.job} />
     </div>
+  )
+}
+
+function JobCommands({ job }: { job: Schemas.ChartState["job"] }) {
+  const t = useT()
+  if (!job?.failure) return null
+  return (
+    <details>
+      <summary className="cursor-pointer text-sm">{t("components.chart.inspect")}</summary>
+      <div className="mt-2 flex flex-col gap-2">
+        <Command text={`kubectl -n ${job.namespace} describe job ${job.name}`} />
+        <Command text={`kubectl -n ${job.namespace} get pods -l job-name=${job.name}`} />
+      </div>
+    </details>
   )
 }
 
