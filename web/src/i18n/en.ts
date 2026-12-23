@@ -4332,6 +4332,8 @@ export const en = {
     "Send this to an admin. It grants only that permission, and only in this project.",
   "sentence.problem.conflict.fix.olderCrd": () =>
     "Upgrade the CRD where it was installed, then review the changes again.",
+  "sentence.problem.conflict.fix.storedVersionDropped": () =>
+    "Migrate the objects to a version that stays, remove the old version from the CRD's status.storedVersions, then review the changes again.",
   "sentence.problem.conflict.fix.inUse": () => "Delete them first, then remove it again.",
   "sentence.problem.conflict.fix.removeFirst": () => "Remove them first, then remove it again.",
   "sentence.problem.conflict.fix.alreadyExists": () =>
@@ -4404,6 +4406,8 @@ export const en = {
     p.name ? `${p.name} changed after you reviewed it.` : "It changed after you reviewed it.",
   "sentence.problem.summary.olderCrd": (p: P) =>
     `${p.component} needs ${p.crd} ${p.needed} or later. The cluster has ${p.found}, installed by another tool.`,
+  "sentence.problem.summary.storedVersionDropped": (p: P) =>
+    `The new ${p.crd} of ${p.component} no longer has ${p.versions}. The cluster may still store objects in it.`,
   "sentence.problem.summary.inUse": (p: P) =>
     p.more === "0" ? `${p.users} still use it.` : `${p.users} and ${p.more} more still use it.`,
   "sentence.problem.summary.already-exists": (p: P) =>

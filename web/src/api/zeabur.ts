@@ -5487,6 +5487,11 @@ export const InputState = {
 } as const
 
 /**
+ * The label and description in other languages.
+ */
+export type ComponentSecretLocales = { [key: string]: InputLocale }
+
+/**
  * A Secret key of a component in the plan. Its value stays on the server.
  */
 export type ComponentSecret = {
@@ -5498,6 +5503,13 @@ export type ComponentSecret = {
   generated: boolean
   /** The key, `namespace/name/key`, the key in `values.<component>.secrets`. */
   key: string
+  /**
+   * A short name for the field, in English. A catalog before v0.7.19 has none.
+   * @nullable
+   */
+  label?: string | null
+  /** The label and description in other languages. */
+  locales?: ComponentSecretLocales
   /** An install needs a value. */
   required: boolean
   /** Where the plan's value comes from. */

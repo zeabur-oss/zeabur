@@ -7,7 +7,7 @@ import type { Schemas } from "@/api/client"
 import { FormField } from "@/components/form-field"
 import { InputRow, NamespacesField, SwitchRow } from "@/components/input-field"
 import { Sheet } from "@/components/section"
-import { useT, type Translate } from "@/i18n"
+import { useI18n, useT, type Translate } from "@/i18n"
 import {
   isLayer,
   type Layer,
@@ -203,14 +203,18 @@ function SecretRow({
   onChange: (value: string) => void
 }) {
   const t = useT()
+  const { locale } = useI18n()
+  const words = secretWords(secret, locale)
   return (
     <div className="px-5 py-4">
       <FormField
         label={
           <>
-            <span className="font-mono" translate="no">
-              {secret.key.split("/").at(-1)}
-            </span>
+            {words.label ?? (
+              <span className="font-mono" translate="no">
+                {secret.key.split("/").at(-1)}
+              </span>
+            )}
             {secret.required ? (
               <span className="ml-2 type-meta text-muted-foreground">
                 {t("components.required")}
@@ -218,7 +222,7 @@ function SecretRow({
             ) : null}
           </>
         }
-        hint={hintOf(t, secret)}
+        hint={hintOf(t, secret, words.description)}
         errors={checked && secret.state === "missing" && !value ? [t("components.needsValue")] : []}
       >
         <Textarea
@@ -324,17 +328,25 @@ function problemsOfTheEditor(release: Schemas.ComponentRelease, values: Values) 
 const inputNames = (release: Schemas.ComponentRelease) =>
   Object.keys(release.schema.properties ?? {}).join(", ")
 
-/** The catalog's description, then where the value comes from when the field is empty. */
-function hintOf(t: Translate, secret: Schemas.ComponentSecret) {
+/** The label and description in `locale`, else in English. A catalog before v0.7.19 has no label. */
+function secretWords(secret: Schemas.ComponentSecret, locale: string) {
+  const local = secret.locales?.[locale]
+  return {
+    label: local?.label ?? secret.label,
+    description: local?.description ?? secret.description,
+  }
+}
+
+/** The description, then where the value comes from when the field is empty. */
+function hintOf(t: Translate, secret: Schemas.ComponentSecret, description: string) {
   const kept = secret.state === "kept"
   const generated = secret.generated && !kept
-  return [
-    secret.description,
+  const parts = [
+    description,
     kept ? t("components.keptSecret") : "",
     generated ? t("components.generatedSecret") : "",
   ]
-    .filter(Boolean)
-    .join(" ")
+  return t("common.sentences", parts)
 }
 
 /** Where each Secret key's value comes from. The steps show each release's layer. */

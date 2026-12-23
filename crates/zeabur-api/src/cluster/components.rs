@@ -77,7 +77,7 @@ use zeabur_catalog::api::{ComponentFile, Snapshot};
 use zeabur_catalog::cluster::{PersonCluster, resource_ref, target, to_zeabur};
 use zeabur_catalog::format::common::Generate;
 use zeabur_catalog::format::component::Release;
-use zeabur_catalog::templates::TemplateInput;
+use zeabur_catalog::templates::{InputLocale, TemplateInput};
 use zeabur_catalog::{InstallSource, Installation, migrate, zeabur};
 use zeabur_catalog_engine as engine;
 use zeabur_catalog_engine::apply::{ApplyError, apply_next};
@@ -493,6 +493,12 @@ pub struct ComponentSecret {
     pub key: String,
     /// What it is, in English, from the catalog.
     pub description: String,
+    /// A short name for the field, in English. A catalog before v0.7.19 has none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+    /// The label and description in other languages.
+    #[serde(default)]
+    pub locales: BTreeMap<String, InputLocale>,
     /// An install needs a value.
     pub required: bool,
     /// Zeabur makes a random value when none is given or kept.
@@ -1356,6 +1362,10 @@ fn secret_view(s: &SecretValue) -> ComponentSecret {
         component: s.component.clone(),
         key: secret_key(&s.secret),
         description: s.secret.description.trim().to_owned(),
+        label: s.secret.label.clone(),
+        locales: (s.secret.locales.iter())
+            .map(|(locale, words)| (locale.clone(), words.clone().into()))
+            .collect(),
         required: s.secret.required,
         generated: matches!(s.secret.generate, Some(Generate::Random { .. })),
         state: s.state,
@@ -1508,6 +1518,30 @@ fn plan_problem(error: PlanError) -> ApiError {
             problem.fix_for_occasion(
                 "Upgrade the CRD where it was installed, then review the changes again.",
                 Message::new("problem.conflict.fix.olderCrd"),
+            );
+            ApiError::from(problem)
+        }
+        PlanError::StoredVersionDropped {
+            component,
+            crd,
+            versions,
+        } => {
+            let versions = versions.join(", ");
+            let mut problem = Problem::new(
+                Kind::Conflict,
+                format!(
+                    "The new {crd} of {component} no longer has {versions}, and the cluster may \
+                     still store objects in it."
+                ),
+            );
+            problem.summary = Message::new("problem.summary.storedVersionDropped")
+                .with("component", component)
+                .with("crd", crd)
+                .with("versions", versions);
+            problem.fix_for_occasion(
+                "Migrate the objects to a version that stays, remove the old version from the \
+                 CRD's status.storedVersions, then review the changes again.",
+                Message::new("problem.conflict.fix.storedVersionDropped"),
             );
             ApiError::from(problem)
         }

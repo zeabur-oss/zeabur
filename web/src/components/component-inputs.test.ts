@@ -38,6 +38,7 @@ const secret = (key: string, required: boolean): Schemas.ComponentSecret => ({
   component: "longhorn",
   key: `keys/${key}`,
   description: `About ${key}.`,
+  locales: {},
   required,
   generated: false,
   state: required ? "missing" : "empty",
@@ -123,5 +124,13 @@ describe("The form of a release with inputs", () => {
     const ask = "Fill in"
     expect(render(release({}), false, [secret("token", true)])).toContain(ask)
     expect(render(release({ problems: ["csi.replicas: is refused"] }), true)).not.toContain(ask)
+  })
+
+  test("names a secret by its label, else by its key", () => {
+    const token = secret("token", true)
+    expect(render(release({}), false, [token])).toContain(">token<")
+    const named = render(release({}), false, [{ ...token, label: "OAuth client secret" }])
+    expect(named).toContain("OAuth client secret")
+    expect(named).not.toContain(">token<")
   })
 })

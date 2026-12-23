@@ -181,13 +181,7 @@ impl From<Input> for TemplateInput {
             locales: input
                 .locales
                 .into_iter()
-                .map(|(lang, l)| {
-                    let locale = InputLocale {
-                        label: l.label,
-                        description: l.description.trim().to_owned(),
-                    };
-                    (lang, locale)
-                })
+                .map(|(lang, l)| (lang, l.into()))
                 .collect(),
             group: input.group,
             required: input.required,
@@ -380,6 +374,15 @@ pub struct InputLocale {
     pub label: String,
     /// What to give.
     pub description: String,
+}
+
+impl From<input::InputLocale> for InputLocale {
+    fn from(words: input::InputLocale) -> Self {
+        Self {
+            label: words.label,
+            description: words.description.trim().to_owned(),
+        }
+    }
 }
 
 /// How to make a generated value: random bytes, then encoded.
@@ -862,13 +865,7 @@ fn read(
                 locales: g
                     .locales
                     .into_iter()
-                    .map(|(lang, l)| {
-                        let locale = InputLocale {
-                            label: l.label,
-                            description: l.description.trim().to_owned(),
-                        };
-                        (lang, locale)
-                    })
+                    .map(|(lang, l)| (lang, l.into()))
                     .collect(),
             })
             .collect(),

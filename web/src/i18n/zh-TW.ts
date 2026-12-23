@@ -3946,6 +3946,8 @@ export const zhTW: Messages = {
     "把下面的設定交給管理員。這份設定只授予這項權限，而且只在這個專案有效。",
   "sentence.problem.conflict.fix.olderCrd": () =>
     "請到當初安裝的地方升級這個 CRD，再檢查一次變更。",
+  "sentence.problem.conflict.fix.storedVersionDropped": () =>
+    "請先把這些物件轉換成新 CRD 仍支援的版本，從 CRD 的 status.storedVersions 移除舊版本，再檢查一次變更。",
   "sentence.problem.conflict.fix.inUse": () => "請先刪除這些物件，再試一次移除。",
   "sentence.problem.conflict.fix.removeFirst": () => "請先移除這些物件，再試一次移除。",
   "sentence.problem.conflict.fix.alreadyExists": () => "請先刪除這些物件，或部署到別的專案。",
@@ -4005,6 +4007,8 @@ export const zhTW: Messages = {
     p.name ? `${p.name} 在你檢查之後又有變更。` : "此物件在你檢查之後又有變更。",
   "sentence.problem.summary.olderCrd": (p) =>
     `${p.component} 需要 ${p.needed} 以上版本的 ${p.crd}，叢集裡的是別的工具裝的 ${p.found}。`,
+  "sentence.problem.summary.storedVersionDropped": (p) =>
+    `${p.component} 的新版 ${p.crd} 不再支援 ${p.versions}，叢集裡可能還有用這個版本儲存的物件。`,
   "sentence.problem.summary.inUse": (p) =>
     p.more === "0"
       ? `${p.users} 仍在使用此物件。`

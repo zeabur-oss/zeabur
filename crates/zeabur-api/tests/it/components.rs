@@ -1431,6 +1431,41 @@ mod tests {
         assert_eq!(problem["summary"]["params"]["needed"], "v1.7.0");
     }
 
+    /// Given an `HTTPRoute` CRD that Zeabur installed, whose stored versions have one that
+    /// Traefik's CRD lacks, when Traefik's install is planned, then it is refused with the version
+    /// to migrate.
+    #[tokio::test]
+    async fn a_crd_that_drops_a_stored_version_refuses_the_install() {
+        let cluster = cluster();
+        cluster.update(|s| {
+            s.dynamic
+                .retain(|o| o.metadata.name.as_deref() != Some("traefik"));
+        });
+        put(
+            &cluster,
+            json!({
+                "apiVersion": "apiextensions.k8s.io/v1", "kind": "CustomResourceDefinition",
+                "metadata": {"name": HTTP_ROUTE_CRD,
+                             "labels": {"app.kubernetes.io/managed-by": "zeabur",
+                                        "catalog.zeabur.com/component": "traefik"},
+                             "annotations": {"gateway.networking.k8s.io/bundle-version": "v1.0.0"}},
+                "spec": {"group": "gateway.networking.k8s.io", "scope": "Namespaced",
+                         "names": {"kind": "HTTPRoute", "plural": "httproutes"},
+                         "versions": [{"name": "v1alpha2", "served": true, "storage": true}]},
+                "status": {"storedVersions": ["v1alpha2"]},
+            }),
+        );
+        let (status, problem) =
+            call_for(&app(&cluster, false), "traefik", "plan", "install", "").await;
+        assert_eq!(status, StatusCode::CONFLICT, "{problem}");
+        assert_eq!(
+            problem["summary"]["key"],
+            "problem.summary.storedVersionDropped"
+        );
+        assert_eq!(problem["summary"]["params"]["crd"], HTTP_ROUTE_CRD);
+        assert_eq!(problem["summary"]["params"]["versions"], "v1alpha2");
+    }
+
     #[tokio::test]
     async fn a_component_helm_installed_is_not_installed_again() {
         let cluster = cluster();
