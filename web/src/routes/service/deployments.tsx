@@ -116,7 +116,6 @@ export function DeploymentsTab({
         ) : null}
         {!releases.isError &&
         !builds.isError &&
-        !builds.isPending &&
         !incompleteBuilds(builds.data?.errors ?? []) &&
         now.length === 0 ? (
           <NothingYet kind={service.kind} />

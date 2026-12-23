@@ -45,10 +45,10 @@ export function useServiceBuilds(project: string, service: Service) {
     ...buildsQuery(project),
     refetchInterval: (query) => (query.state.data?.building ? 5_000 : 30_000),
   })
-  const { error, isPending, isError } = query
+  const { error, isError } = query
   const data = isStatus(error, 401) || isStatus(error, 403) ? undefined : query.data
   const built = data ? builtContainers(service, data.builds) : []
-  return { builds: { data, error, isPending, isError }, built }
+  return { builds: { data, error, isError }, built }
 }
 
 /** Where one of the service's images is built from, and the actions on that build. */
