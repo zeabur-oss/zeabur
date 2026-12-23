@@ -152,14 +152,19 @@ type Lead =
   | { kind: "browser"; tls: boolean }
   | { kind: "verdict" }
 
+/** The domain's setup when it is what to say. A check that failed needs someone; a certificate
+ * being issued does not. */
+function openSetup({ domain, status }: Route) {
+  if (!domain || domain.setup === "valid") return undefined
+  return domain.setup === "pending" && status === "failed" ? undefined : domain
+}
+
 /** One conclusion: the record or certificate to fix first, else the browser's check where the
  * cluster could not tell, else the cluster's verdict. The rest waits in the checks. */
 function conclusion(route: Route, waiting: string | undefined): Lead {
   if (waiting) return { kind: "verdict" }
-  // A check that failed needs someone; a certificate being issued does not.
-  const failed = route.status === "failed" && route.domain?.setup === "pending"
-  if (route.domain && route.domain.setup !== "valid" && !failed)
-    return { kind: "setup", check: route.domain }
+  const check = openSetup(route)
+  if (check) return { kind: "setup", check }
   const tls = route.hops.some((h) => h.step === "certificate")
   const unverified = route.kind === "domain" && route.status === "unknown"
   if (unverified && checkUrl(route.address, tls) !== undefined) return { kind: "browser", tls }
