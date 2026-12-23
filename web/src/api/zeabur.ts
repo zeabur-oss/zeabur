@@ -3702,6 +3702,21 @@ export type ChannelsVerdict = {
 }
 
 /**
+ * The installer diagnosis, without raw logs or presentation text.
+ */
+export type ChartJobFailure = (typeof ChartJobFailure)[keyof typeof ChartJobFailure]
+
+export const ChartJobFailure = {
+  fieldConflict: "fieldConflict",
+  timeout: "timeout",
+  chartNotFound: "chartNotFound",
+  imagePull: "imagePull",
+  gone: "gone",
+  unreadable: "unreadable",
+  other: "other",
+} as const
+
+/**
  * A Job of helm-controller.
  */
 export type ChartJob = {
@@ -3711,8 +3726,11 @@ export type ChartJob = {
    * @nullable
    */
   failedAt?: string | null
+  failure?: ChartJobFailure | null
   /** Its name. */
   name: string
+  /** Namespace where helm-controller runs the Job. */
+  namespace: string
 }
 
 /**

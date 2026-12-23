@@ -96,3 +96,62 @@ describe("An opened component", () => {
     expect(markup).toMatch(/does not let you read/)
   })
 })
+
+function failedInstall(deployedOutside: boolean) {
+  const failure = "imagePull"
+  const plan = componentPlan({
+    steps: [
+      {
+        component: "velero",
+        release: "velero",
+        state: "failed",
+        writes: [],
+        chart: {
+          job: { name: "helm-install-velero", namespace: "kube-system", failure },
+          workloads: 2,
+          readyWorkloads: 1,
+          deployedOutside,
+          release: { revision: 1, status: deployedOutside ? "deployed" : "failed" },
+        },
+      },
+    ],
+  })
+  installs.set([
+    {
+      id: "velero",
+      name: "Velero",
+      action: "install",
+      values: {},
+      takeOver: [],
+      plan,
+      running: false,
+    },
+  ])
+  const markup = render(
+    new QueryClient(),
+    createElement(ComponentPlan, {
+      id: "velero",
+      name: "Velero",
+      installed: false,
+      onClose() {},
+    }),
+  )
+  return markup
+}
+
+test("a failed install shows the cause and links to troubleshooting without command recipes", () => {
+  const markup = failedInstall(false)
+  expect(markup).toContain("The installer could not pull its image")
+  expect(markup).toContain("Workloads")
+  expect(markup).toContain("/cluster/components/#troubleshoot-an-installation")
+  expect(markup).toContain("Try again")
+  expect(markup).not.toMatch(/kubectl|zeaburctl|<details|Flux or Argo CD/)
+})
+
+test("an external recovery keeps the failed install visible alongside the current release", () => {
+  const markup = failedInstall(true)
+  expect(markup).toContain("Deployed outside Zeabur")
+  expect(markup).toContain("Incomplete")
+  expect(markup).toContain("The installer could not pull its image")
+  expect(markup).toContain("Workloads")
+})

@@ -27,7 +27,7 @@ If a feature such as backups or notifications already works, but its component c
 
 Only someone allowed to do everything in the cluster (`cluster-admin`) can install here: Zeabur OSS hands each chart to the cluster's helm-controller, which installs it with full rights. The cluster must run helm-controller. K3s and RKE2 run it. On other clusters, the Zeabur OSS chart installs it with `helmController.enabled`; see [Install Zeabur OSS in an existing cluster](../install/existing-cluster.mdx#install-with-helm).
 
-If you manage the cluster with Flux or Argo CD, install the component through it instead. The install dialog shows the `zeaburctl components export` commands that print the component's manifests for Flux or Argo CD. Run one and commit its output to the repository the cluster reads, as [Install with zeaburctl](#install-with-zeaburctl) describes.
+If Flux or Argo CD manages the cluster, [export the manifests](#print-the-manifests-and-apply-them) and commit them to the repository it watches.
 
 <Steps>
 <Step>
@@ -73,9 +73,9 @@ Don't edit the component's `HelmChart`. Zeabur OSS writes it again with Zeabur C
 <Steps>
 <Step>
 
-### View the command
+### Choose a component
 
-When the **Add** menu, a template, a build setting or database backups need a missing component, a button such as **Install CloudNativePG** opens the same dialog as **Cluster** → **Components**. Install from there, or copy the `zeaburctl components export` command from its **Flux or Argo CD** section.
+Find the component ID under **Cluster** → **Components**. The examples use `velero`. Replace it with the ID of the component you want to install.
 
 </Step>
 <Step>
@@ -87,6 +87,8 @@ Use `zeaburctl components export` to print a component's manifest, or to print t
 ```sh
 zeaburctl components export velero > velero.yaml
 zeaburctl components export velero --format helm
+zeaburctl components export velero --format flux
+zeaburctl components export velero --format argocd
 ```
 
 To install several at once, list all their IDs, for example `zeaburctl components export zeabur-builder keel`. The output puts them one after another.
@@ -212,5 +214,19 @@ The URL must start with `https://`. The catalog only says which charts and image
 ## Common failures
 
 - The components page reports insufficient permissions: Give the cluster administrator the list of missing permissions shown on the page.
-- A step shows **Failed**: Its message says why. For a chart, also check the logs of the `helm-install-<name>` Job in `kube-system`.
-- The component still doesn't appear under **Installed** after installation: Check the logs for the `helm-install-<name>` Job in `kube-system` and whether the component's workloads have started.
+
+### Troubleshoot an installation
+
+The failed step shows the cause and time. Check the current release and ready workloads before trying again. If another tool deployed the release after the failure, check who manages it first. Retrying can overwrite that deployment.
+
+If the installer could not pull its image, check that the nodes can reach the registry and have access to the image. If the chart is missing, check the repository and version. For a field conflict, check which tool owns the field before changing its configuration.
+
+For timeouts or an unknown cause, an administrator with read access can inspect the installer. Find the current Job for the chart, then replace `helm-install-velero` with its name and `kube-system` with its namespace.
+
+```sh
+kubectl -n kube-system get jobs
+kubectl -n kube-system get pods -l job-name=helm-install-velero
+kubectl -n kube-system describe job helm-install-velero
+```
+
+Check the Pod status and the Job events. If the Pod has been removed, its logs may be gone. If access is denied, ask an administrator to check the Pod and its logs.

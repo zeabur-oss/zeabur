@@ -860,6 +860,8 @@ pub struct LogOptions {
     pub container: Option<String>,
     /// Only the last lines.
     pub tail_lines: Option<i64>,
+    /// Maximum bytes requested from the kubelet.
+    pub limit_bytes: Option<i64>,
     /// Only lines newer than this many seconds.
     pub since_seconds: Option<i64>,
     /// The previous instance of the container (after a restart).

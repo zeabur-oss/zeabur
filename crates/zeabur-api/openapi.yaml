@@ -9591,6 +9591,7 @@ components:
       type: object
       description: A Job of helm-controller.
       required:
+      - namespace
       - name
       properties:
         failedAt:
@@ -9601,9 +9602,28 @@ components:
           description: |-
             When it failed: the `lastTransitionTime` of its `Failed` condition; absent while it has
             not failed.
+        failure:
+          oneOf:
+          - $ref: "#/components/schemas/ChartJobFailure"
+            description: A diagnosis from the installer Pod, without its logs.
+          - type: "null"
         name:
           type: string
           description: Its name.
+        namespace:
+          type: string
+          description: Namespace where helm-controller runs the Job.
+    ChartJobFailure:
+      type: string
+      description: The installer diagnosis, without raw logs or presentation text.
+      enum:
+      - fieldConflict
+      - timeout
+      - chartNotFound
+      - imagePull
+      - gone
+      - unreadable
+      - other
     ChartState:
       type: object
       description: |-
