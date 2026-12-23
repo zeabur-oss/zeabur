@@ -3,7 +3,6 @@ import { Link } from "@tanstack/react-router"
 import type { ReactNode } from "react"
 import FileTextIcon from "~icons/ph/file-text"
 import TerminalWindowIcon from "~icons/ph/terminal-window"
-import WarningCircleFillIcon from "~icons/ph/warning-circle-fill"
 
 import type { Schemas } from "@/api/client"
 import { useLogsReadable } from "@/api/logs-access"
@@ -11,6 +10,7 @@ import { evidenceQuery, projectIncidentsQuery, queryClient } from "@/api/queries
 import { CopyText } from "@/components/copy-text"
 import { fixLead, originSentence } from "@/components/origin"
 import { Layers, Raw, type RawRow } from "@/components/problem"
+import { Entry, Section } from "@/components/section"
 import { Button, buttonVariants } from "@zeabur-oss/design-system/components/button"
 import { useSentence, useT, writeSentence, type Sentence, type Translate } from "@/i18n"
 import { openShell } from "@/lib/dock"
@@ -19,8 +19,7 @@ import { writeBundle } from "@/model/bundle"
 import { originOf } from "@/model/origin"
 import { isTask, statusOf, type Service } from "@/model/service"
 import { troubleTone } from "@/model/severity"
-import { cn } from "@/lib/utils"
-import { sameDiagnosis, type WrongPort } from "@/model/wrong-port"
+import type { WrongPort } from "@/model/wrong-port"
 import { PortOfferButton, wrongPortWords } from "@/components/wrong-port"
 import type { ServicePlace } from "@/routes/search"
 
@@ -141,65 +140,42 @@ function diagnosisText(
   ].join("\n")
 }
 
+/** The diagnoses of a service on a page about something else, such as its database. */
 export function Diagnoses({
   diagnoses,
   service,
   project,
-  also,
-  wrongPort,
 }: {
   diagnoses?: Diagnosis[]
   service: Service
   project: string
-  /** What the first cause also takes down, inside its own entry. */
-  also?: ReactNode
-  /** The app doesn't listen on its port: said in place of its failing traffic check. */
-  wrongPort?: WrongPort
 }) {
   const t = useT()
   if (!diagnoses || diagnoses.length === 0) return null
-  const warn = troubleTone(statusOf(service).health) === "warn"
   return (
-    <section
-      aria-labelledby="diagnoses-title"
-      className={cn(
-        "rounded-lg border",
-        warn ? "border-warn/30 bg-warn-soft/40" : "border-fail/30 bg-fail-soft/40",
-      )}
-    >
-      <h2 id="diagnoses-title" className="sr-only">
-        {t("diagnosis.title")}
-      </h2>
-      <ul className="flex flex-col">
-        {diagnoses.map((d, i) => (
-          <DiagnosisItem
-            key={`${d.kind}/${d.container ?? ""}/${d.cause.key}`}
-            d={d}
-            service={service}
-            project={project}
-            warn={warn}
-            also={i === 0 ? also : undefined}
-            wrongPort={wrongPort && sameDiagnosis(d, wrongPort.diagnosis) ? wrongPort : undefined}
-          />
-        ))}
-      </ul>
-    </section>
+    <Section id="attention" title={t("attention.title")} count={diagnoses.length}>
+      {diagnoses.map((d) => (
+        <DiagnosisEntry key={diagnosisKey(d)} d={d} service={service} project={project} />
+      ))}
+    </Section>
   )
 }
 
-function DiagnosisItem({
+export const diagnosisKey = (d: Diagnosis) => `${d.kind}/${d.container ?? ""}/${d.cause.key}`
+
+export function DiagnosisEntry({
   d,
   service,
   project,
-  warn,
   also,
   wrongPort,
 }: {
   d: Diagnosis
   service: Service
   project: string
-  warn: boolean
+  /** What the cause also takes down. */
   also?: ReactNode
+  /** The app doesn't listen on its port: said in place of its failing traffic check. */
   wrongPort?: WrongPort
 }) {
   const t = useT()
@@ -226,42 +202,30 @@ function DiagnosisItem({
     />
   )
   return (
-    <li
-      className={cn(
-        "flex gap-3 border-t px-4 py-3 text-sm first:border-t-0",
-        warn ? "border-warn/20" : "border-fail/20",
-      )}
-    >
-      <WarningCircleFillIcon
-        className={cn("mt-0.5 size-4 shrink-0", warn ? "text-warn" : "text-fail")}
-        aria-hidden="true"
-      />
-      <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-        <p className="font-medium">{words.cause}</p>
-        {where ? <p className="text-secondary">{where}</p> : null}
-        {d.incident ? <IncidentCause project={project} id={d.incident} /> : null}
-        <Layers
-          why={words.why}
-          also={also}
-          fix={words.fix}
-          fixLead={lead}
-          action={
-            <DiagnosisActions
-              d={d}
-              service={service}
-              project={project}
-              wrongPort={wrongPort}
-              copy={copy}
-              copyFirst={lead !== undefined}
-            />
-          }
-          evidence={d.evidence}
-          lastSeen={d.lastSeenAt}
-        >
-          {raw.length > 0 ? <Raw rows={raw} /> : null}
-        </Layers>
-      </div>
-    </li>
+    <Entry health={troubleTone(statusOf(service).health)} title={words.cause}>
+      {where ? <p className="text-secondary">{where}</p> : null}
+      {d.incident ? <IncidentCause project={project} id={d.incident} /> : null}
+      <Layers
+        why={words.why}
+        also={also}
+        fix={words.fix}
+        fixLead={lead}
+        action={
+          <DiagnosisActions
+            d={d}
+            service={service}
+            project={project}
+            wrongPort={wrongPort}
+            copy={copy}
+            copyFirst={lead !== undefined}
+          />
+        }
+        evidence={d.evidence}
+        lastSeen={d.lastSeenAt}
+      >
+        {raw.length > 0 ? <Raw rows={raw} /> : null}
+      </Layers>
+    </Entry>
   )
 }
 
@@ -327,14 +291,14 @@ function LogsAndTerminal({
       {logs ? (
         <Link
           {...serviceLink(project, service, { tab: "logs", pod })}
-          className={buttonVariants({ variant: "outline", size: "sm" })}
+          className={buttonVariants({ variant: "ghost", size: "sm" })}
         >
           <FileTextIcon aria-hidden="true" data-icon="inline-start" />
           {t("tab.logs")}
         </Link>
       ) : null}
       {runs ? (
-        <Button variant="outline" size="sm" onClick={() => openShell(project, service, pod)}>
+        <Button variant="ghost" size="sm" onClick={() => openShell(project, service, pod)}>
           <TerminalWindowIcon aria-hidden="true" data-icon="inline-start" />
           {t("tab.terminal")}
         </Button>

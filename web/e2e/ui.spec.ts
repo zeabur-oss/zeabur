@@ -325,10 +325,10 @@ test("the service page has eight tabs and an actions menu, and Logs follows a po
   await page.keyboard.press("Escape")
   await expect(tabs.getByRole("tab", { name: "Overview" })).toHaveAttribute("aria-selected", "true")
   const overview = page.getByRole("tabpanel", { name: "Overview" })
-  await expect(overview.getByRole("region", { name: "Status" })).toContainText("Source")
-  await overview.getByRole("button", { name: /^Replicas \d+\/\d+$/ }).click()
-  await expect(page.getByRole("dialog")).toContainText(pod)
-  await page.keyboard.press("Escape")
+  await expect(overview.getByRole("term").filter({ hasText: "Image" })).toBeVisible()
+  await expect(
+    overview.getByRole("region", { name: "Replicas" }).getByTitle(pod, { exact: true }),
+  ).toBeVisible()
   // A tab is never a header button too.
   await expect(header.getByRole("link", { name: "Logs", exact: true })).toHaveCount(0)
   await expect(header.getByRole("button", { name: "Restart" })).toBeEnabled()
@@ -941,7 +941,7 @@ test("a crash-looping service says why, with its fix and evidence", async ({ pag
   await page.goto(`${project}/services/Deployment/${failing}`)
   const diagnosis = page
     .getByRole("tabpanel", { name: "Overview" })
-    .getByRole("region", { name: "What's wrong" })
+    .getByRole("region", { name: "Needs attention" })
   await expect(diagnosis).toContainText(`${failing} keeps crashing and restarting.`, {
     timeout: 60_000,
   })

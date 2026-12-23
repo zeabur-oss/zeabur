@@ -126,7 +126,7 @@ export function StoreShell<Tab extends string>({
           <ShellTabList tabs={shown} label={tabsLabel} />
         </PageColumn>
       </header>
-      <PageColumn width="content" className={cn("mt-3", wide ? "mb-4 min-h-0 flex-1" : "mb-16")}>
+      <PageColumn width="content" className={cn("mt-4", wide ? "mb-4 min-h-0 flex-1" : "mb-16")}>
         <ShellPanels tab={tab} tabs={shown} />
         {children}
       </PageColumn>
@@ -222,9 +222,9 @@ function ShellTabList<Tab extends string>({
 }) {
   return (
     <TabRow>
-      <TabsList aria-label={label} className="w-full">
+      <TabsList aria-label={label} className="max-w-full">
         {tabs.map(({ id, icon: TabIcon, label, mark }) => (
-          <TabsTrigger key={id} value={id} className="flex-1">
+          <TabsTrigger key={id} value={id}>
             <TabIcon aria-hidden="true" className="max-sm:hidden" />
             <span className="relative">
               {label}

@@ -145,11 +145,18 @@ export interface PodFacts {
   lastExit?: { code: number; finished?: string }
 }
 
+/** A replica's name without its service's: what differs between the rows of one service. */
+export function shortPodName(service: Pick<Service, "kind">, pod: Pick<Pod, "name">): string {
+  const generated = service.kind === "Deployment" || service.kind === "DaemonSet"
+  return (generated ? pod.name.split("-").at(-1) : undefined) ?? pod.name
+}
+
 export type ReasonWord = Schemas.PodCause
 
 export const isTask = (kind: string) => kind === "Job" || kind === "CronJob"
 
-function podFacts(pod: Pod): PodFacts {
+/** Whether a pod runs, how often it restarted and how its last failed run ended. */
+export function podFacts(pod: Pod): PodFacts {
   const ended = (pod.containerStatuses ?? [])
     .map((c) => c.lastTermination)
     .filter((t): t is NonNullable<typeof t> => !!t && t.exitCode !== 0)

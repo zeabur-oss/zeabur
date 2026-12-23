@@ -6,6 +6,7 @@ import { historyQuery, usageQuery } from "@/api/queries"
 import { Hint, Panel, Segmented } from "@/components/bits"
 import { OpenComponentButton } from "@/components/component-installs"
 import { Refused } from "@/components/refused"
+import { Explain } from "@/components/section"
 import {
   useVolumeFills,
   VolumeFullNote,
@@ -41,7 +42,6 @@ import {
 } from "@/model/usage"
 import type { Guide } from "@/routes/service/history-chart"
 import { Meter } from "@zeabur-oss/design-system/components/meter"
-import { SummaryCardAside } from "@zeabur-oss/design-system/components/summary-card"
 import { useStorage } from "@/components/storage-class"
 import { canGrow } from "@/model/storage"
 import { resourceOf } from "@/lib/status"
@@ -196,7 +196,7 @@ function VolumesBlock({ project, service }: { project: string; service: Service 
   )
 }
 
-/** Live CPU and memory beside the service's status; its place is kept while metrics-server answers. */
+/** Live CPU and memory beside the service's address; its place is kept while metrics-server answers. */
 export function UsageGlance({
   project,
   service,
@@ -217,11 +217,11 @@ export function UsageGlance({
   const scale = (value?: number) => (value === undefined ? undefined : value * pods)
   const replicas = service.pods.length
   return (
-    <SummaryCardAside className="justify-start">
+    <div className="flex min-w-0 flex-col gap-5 border-t border-v2-border px-5 py-5 md:w-72 md:shrink-0 md:border-t-0 md:border-l">
       <div className="flex items-center justify-between gap-2">
-        <span className="flex items-center gap-1.5 type-meta text-muted-foreground">
-          <span className="size-1.5 rounded-full bg-ok" aria-hidden="true" />
+        <span className="type-meta text-muted-foreground">
           {t("usage.title")}
+          {replicas > 1 ? ` ${t("usage.acrossPods", replicas)}` : ""}
         </span>
         {action}
       </div>
@@ -229,6 +229,7 @@ export function UsageGlance({
         <TotalBlock
           key={kind}
           title={t(kind === "cpu" ? "resources.cpu" : "resources.memory")}
+          means={t(kind === "cpu" ? "explain.cpu" : "explain.memory")}
           used={sum?.[kind]}
           request={scale(requests[kind])}
           limit={scale(limits[kind])}
@@ -239,7 +240,7 @@ export function UsageGlance({
           pending={pending}
         />
       ))}
-    </SummaryCardAside>
+    </div>
   )
 }
 
@@ -271,6 +272,7 @@ function UsageBar({
 
 function TotalBlock({
   title,
+  means,
   used,
   request,
   limit,
@@ -281,6 +283,8 @@ function TotalBlock({
   pending = false,
 }: {
   title: string
+  /** What the resource is, for a page a first-time user reads. */
+  means?: string
   used?: number
   request?: number
   limit?: number
@@ -305,8 +309,8 @@ function TotalBlock({
     <div className="flex min-w-0 flex-col gap-2">
       <div className="flex items-baseline justify-between gap-2">
         <span className="type-meta text-muted-foreground">
-          {title}
-          {replicas > 1 ? ` ${t("usage.acrossPods", replicas)}` : ""}
+          {means ? <Explain means={means}>{title}</Explain> : title}
+          {replicas > 1 && !means ? ` ${t("usage.acrossPods", replicas)}` : ""}
         </span>
         <TotalFigure
           pending={pending}

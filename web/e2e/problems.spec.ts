@@ -150,9 +150,11 @@ test("a pod that runs again after a recent crash keeps the service failing, in p
     return body
   })
   await page.goto(servicePage)
-  const status = page.getByRole("region", { name: "Status" })
-  await expect(status.getByRole("heading", { level: 2 })).toContainText("Keeps crashing")
-  await expect(status.getByText("Running, 5 restarts, last exit 1, 4 minutes ago")).toBeVisible()
+  await expect(page.getByRole("region", { name: "Needs attention" })).toContainText(
+    "Keeps crashing",
+  )
+  const replicas = page.getByRole("region", { name: "Replicas" })
+  await expect(replicas.getByText("Running, 5 restarts, last exit 1, 4 minutes ago")).toBeVisible()
 })
 
 test("project settings say who to ask where the hint says no", async ({ page }) => {

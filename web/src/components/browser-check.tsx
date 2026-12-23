@@ -5,6 +5,7 @@ import { Button } from "@zeabur-oss/design-system/components/button"
 import { useT } from "@/i18n"
 import { useSeen } from "@/lib/in-view"
 import { store } from "@/lib/stores"
+import { severity } from "@/model/severity"
 import { CHECK_EVERY, check, checkUrl, due, type BrowserCheck } from "@/model/browser-check"
 
 const checks = store<ReadonlyMap<string, BrowserCheck>>(new Map())
@@ -28,7 +29,8 @@ export function useBrowserChecks(): (address: string, tls: boolean) => BrowserCh
 }
 
 /** Whether the person's browser reaches a domain the cluster could not check: once it is on
- * screen and the tab is visible, again at most once a minute or when asked. */
+ * screen and the tab is visible, again at most once a minute or when asked. What to do about one
+ * it does not reach is under "Needs attention". */
 export function BrowserCheckLine({ address, tls }: { address: string; tls: boolean }) {
   const t = useT()
   const [ref, seen] = useSeen<HTMLDivElement>()
@@ -56,7 +58,13 @@ export function BrowserCheckLine({ address, tls }: { address: string; tls: boole
       <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
         <span className="flex items-center gap-1.5 text-secondary" role="status">
           <StatusDot
-            health={state === "reachable" ? "ok" : state === "unreachable" ? "fail" : "idle"}
+            health={
+              state === "reachable"
+                ? "ok"
+                : state === "unreachable"
+                  ? severity.dnsElsewhere
+                  : "idle"
+            }
           />
           {t(`browserCheck.${state}`)}
         </span>
@@ -71,10 +79,7 @@ export function BrowserCheckLine({ address, tls }: { address: string; tls: boole
           </Button>
         ) : null}
       </span>
-      {state === "unreachable" ? (
-        <span className="type-meta text-secondary">{t("browserCheck.unreachableHint")}</span>
-      ) : null}
-      {state === "reachable" || state === "unreachable" ? (
+      {state === "reachable" ? (
         <span className="type-meta text-tertiary">{t("browserCheck.scope")}</span>
       ) : null}
     </div>

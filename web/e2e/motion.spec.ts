@@ -224,10 +224,10 @@ test("the dock rises from the bottom and sinks back before it hides", async ({ p
 
 test("a popover and a disclosure move on the popup and collapse timings", async ({ page }) => {
   await page.goto(`${project}/services/Deployment/${healthy}`)
-  const replicas = page.getByRole("button", { name: /^Replicas \d+\/\d+$/ })
-  await expect(replicas).toBeVisible()
+  const term = page.getByRole("button", { name: "Replicas", exact: true })
+  await expect(term).toBeVisible()
   const popover = '[data-slot="popover-content"]'
-  const opening = await frames(page, popover, () => replicas.click())
+  const opening = await frames(page, popover, () => term.click())
   expect(timings(opening)).toEqual(
     expect.arrayContaining([`opacity 250 ${curve}`, `scale 250 ${curve}`]),
   )

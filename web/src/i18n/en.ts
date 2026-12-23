@@ -1000,6 +1000,20 @@ export const en = {
     "Logs are deleted with the build's replica, ten minutes after the build finishes.",
   "builds.noLogsYet": "This step has not started yet.",
   "builds.emptyLog": "Nothing logged.",
+  "overview.address": "Address",
+  "overview.openSite": "Open website",
+  "overview.whoReaches": "Who can reach it",
+  "overview.clusterOnly": "Only services in the cluster",
+  "overview.nobody": "Nothing connects to it",
+  "overview.image": "Image",
+  "explain.replicas":
+    "How many copies of the program run at the same time. With two or more, the others keep serving when one fails.",
+  "explain.privateAddress":
+    "Other services in the cluster connect to this address. People outside can't open it.",
+  "explain.cpu":
+    "How much processor time the program uses. 1 core means one processor core that is always busy.",
+  "explain.memory":
+    "How much memory the program uses. When it needs more than its maximum, it is stopped and started again.",
   "overview.source": "Source",
   "overview.managedBy": "Managed by",
   "overview.createdBy": "Created by",
@@ -1012,15 +1026,11 @@ export const en = {
   "overview.warnings": "Warnings",
   "overview.recentWarnings": (n: number) => plural(n, "recent warning", "recent warnings"),
   "overview.seeDeployments": "See deployments",
-  "verdict.problem": (what: string) => `Problem: ${what}`,
-  "verdict.trouble.healthCheck": "Health check failing",
-  "verdict.trouble.quota": "Over the project's limit",
   "verdict.trouble.unreachable": (domain: string) => `${domain} can't be reached`,
   "verdict.trouble.notSetUp": (domain: string) => `${domain} isn't set up yet`,
   "verdict.trouble.elsewhere": (domain: string) => `${domain} points to another server`,
   "verdict.reach.seeRecord": "See the record to add",
   "verdict.reach.seeDetails": "See details",
-  "verdict.more": (n: number) => `${n} more`,
   "domain.valid": "Valid configuration",
   "domain.invalid": "Invalid configuration",
   "domain.pending": "Issuing certificate",
@@ -1074,7 +1084,7 @@ export const en = {
   "resources.memory": "Memory",
   "resources.requests": "Reserved",
   "resources.limits": "Maximum",
-  "connections.title": "Connections",
+  "connections.title": "Related services",
 
   // Logs
   "logs.noPods": "No replica is running",
@@ -2505,7 +2515,6 @@ export const en = {
   "net.viaGateway": (gateway: string, listener: string) =>
     `Gateway ${gateway}, listener ${listener}`,
   "net.gatewayHttps": "HTTPS comes from the Gateway's listener.",
-  "diagnosis.title": "What's wrong",
   "diagnosis.evidence": "Evidence",
   "diagnosis.replica": "Replica",
   "diagnosis.exitCode": "Exit code",
@@ -4483,7 +4492,6 @@ export const en = {
   "status.uncheckedHint":
     "No traffic check is set, so Running only means the container started, not that it can serve requests.",
   "status.addTrafficCheck": "Add a traffic check",
-  "status.private": "Private",
   "rollout.title": "Rollout",
   "rollout.ready": (ready: number, desired: number) => `${ready} of ${desired} new replicas ready`,
   "rollout.older": (n: number) =>

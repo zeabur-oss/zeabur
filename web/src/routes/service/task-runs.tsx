@@ -14,6 +14,7 @@ import type { Gate } from "@/components/gate"
 import { LoadingRows } from "@/components/page"
 import { usePlanner } from "@/components/plan/planner"
 import { Problem } from "@/components/problem"
+import { Section } from "@/components/section"
 import { Schedule } from "@/components/schedule"
 import { StatusDot } from "@/components/status"
 import { useT } from "@/i18n"
@@ -21,7 +22,6 @@ import { podLogsLink } from "@/lib/place"
 import type { Service } from "@/model/service"
 import { Badge } from "@zeabur-oss/design-system/components/badge"
 import { Button } from "@zeabur-oss/design-system/components/button"
-import { Container } from "@zeabur-oss/design-system/components/container"
 import { Tooltip } from "@zeabur-oss/design-system/components/tooltip"
 
 type Run = Schemas.TaskRun
@@ -42,42 +42,39 @@ export function TaskWhen({ schedule }: { schedule: Schemas.TaskSchedule }) {
 
 const RUNS_SHOWN = 10
 
-/** A CronJob's schedule, Run now, and its runs with their logs. */
-export function TaskRunsCard({ project, service }: { project: string; service: Service }) {
-  const t = useT()
+/** Pauses a CronJob's schedule, or runs it now. */
+export function TaskActions({ project, service }: { project: string; service: Service }) {
   const gate = useGate(project, "changeServices")
   const planner = usePlanner(project, undefined, true)
   const runs = useQuery(taskRunsQuery(project, service.name))
   const going = (runs.data?.runs ?? []).filter((run) => run.status === "running")
   return (
-    <Container
-      title={
-        <span className="flex min-w-0 items-center gap-3">
-          <span className="shrink-0">{t("tasks.runs")}</span>
-          {service.schedule ? <TaskWhen schedule={service.schedule} /> : null}
-        </span>
-      }
-      titleAction={
-        <span className="flex items-center gap-2">
-          <PauseButton service={service} gate={gate} planner={planner} />
-          <RunNowButton service={service} going={going} gate={gate} planner={planner} />
-        </span>
-      }
-      variant="list"
-    >
+    <>
+      <PauseButton service={service} gate={gate} planner={planner} />
+      <RunNowButton service={service} going={going} gate={gate} planner={planner} />
+      {planner.dialog}
+    </>
+  )
+}
+
+/** A CronJob's runs, with their logs. */
+export function TaskRuns({ project, service }: { project: string; service: Service }) {
+  const t = useT()
+  const runs = useQuery(taskRunsQuery(project, service.name))
+  return (
+    <Section id="runs" title={t("tasks.runs")}>
       {runs.isPending ? (
-        <div className="px-4 py-3">
+        <div className="px-5 py-3">
           <LoadingRows label={t("common.loading")} rows={2} />
         </div>
       ) : runs.isError ? (
-        <div className="px-4 py-3">
+        <div className="px-5 py-3">
           <Problem error={runs.error} />
         </div>
       ) : (
         <RunList project={project} service={service} runs={runs.data.runs} />
       )}
-      {planner.dialog}
-    </Container>
+    </Section>
   )
 }
 
@@ -178,15 +175,15 @@ function RunList({ project, service, runs }: { project: string; service: Service
   const logs = useLogsReadable(project)
   const [all, setAll] = useState(false)
   if (runs.length === 0)
-    return <p className="px-4 py-3 type-body text-secondary">{t("tasks.noRuns")}</p>
+    return <p className="px-5 py-3 type-body text-secondary">{t("tasks.noRuns")}</p>
   const shown = all ? runs : runs.slice(0, RUNS_SHOWN)
   return (
-    <ul className="flex max-h-96 flex-col divide-y divide-main overflow-y-auto">
+    <ul className="flex max-h-96 flex-col divide-y divide-v2-border overflow-y-auto">
       {shown.map((run) => (
         <RunRow key={run.name} project={project} service={service} run={run} logs={logs} />
       ))}
       {runs.length > RUNS_SHOWN && !all ? (
-        <li className="px-4 py-2">
+        <li className="px-5 py-2">
           <Button variant="ghost" size="sm" onClick={() => setAll(true)}>
             {t("tasks.allRuns", runs.length)}
           </Button>
@@ -210,7 +207,7 @@ function RunRow({
   const t = useT()
   const pod = run.pods.at(-1)
   return (
-    <li className="flex min-w-0 items-center gap-2.5 px-4 py-2.5">
+    <li className="flex min-w-0 items-center gap-2.5 px-5 py-2.5">
       <StatusDot health={run.health} />
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
         <span className="flex min-w-0 items-center gap-2 type-body">
