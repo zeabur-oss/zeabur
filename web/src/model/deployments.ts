@@ -21,7 +21,7 @@ export type HistoryRow =
   | ({ kind: "build"; at?: string } & BuildOf)
 
 export interface History {
-  /** The running release, then the builds under way. */
+  /** The running release, else the newest while the cluster names none, then the builds under way. */
   now: HistoryRow[]
   /** The other releases and builds, newest first. */
   earlier: HistoryRow[]
@@ -69,8 +69,9 @@ export function historyOf(
         ...made,
       })),
   ]
+  const running = releases.find(({ release }) => release.current) ?? oldestFirst.at(-1)
   const isNow = (row: HistoryRow) =>
-    row.kind === "release" ? row.row.release.current : !runFinished(row.run)
+    row.kind === "release" ? row.row === running : !runFinished(row.run)
   return {
     now: rows.filter(isNow),
     earlier: rows.filter((row) => !isNow(row)).toSorted((a, b) => time(b.at) - time(a.at)),

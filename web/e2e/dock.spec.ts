@@ -70,6 +70,7 @@ test("a service's terminal lives on while the person moves between services", as
   expect(sockets).toHaveLength(1)
 
   // The replica's Terminal shows the one already open.
+  await page.getByRole("tab", { name: "Overview", exact: true }).click()
   await page
     .getByRole("region", { name: "Replicas" })
     .getByRole("button", { name: /^Terminal of / })

@@ -109,4 +109,11 @@ describe("A service's history", () => {
     ).toEqual(["web-2", "run-failed", "web-1"])
     expect(history([], [failed])).toEqual({ now: [], earlier: ["run-failed"] })
   })
+
+  test("shows the newest release as now while the cluster names none as running", () => {
+    expect(history([release(2, image("b")), release(1, image("a"))], [])).toEqual({
+      now: ["web-2"],
+      earlier: ["web-1"],
+    })
+  })
 })
