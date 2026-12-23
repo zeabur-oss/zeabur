@@ -678,7 +678,6 @@ impl Planner<'_> {
             current: issued.object.clone(),
             operations: Vec::new(),
             deleted: true,
-            foreground: false,
         });
         Ok(())
     }

@@ -623,6 +623,7 @@ export const en = {
   "project.healthyOf": (healthy: number, total: number) => `${healthy}/${total} healthy`,
   "project.deleting": "Deleting…",
   "deletion.goes": "Goes with the project",
+  "deletion.addedLater": "Anything added after you opened this review is deleted too",
   "deletion.services": (names: string) => `Services: ${names}`,
   "deletion.database": (kind: string) => `Database (${kind})`,
   "deletion.dataDeleted": "Its data is deleted with it",
@@ -653,7 +654,7 @@ export const en = {
   "deleting.gone": "This project is deleted",
   "deleting.toProjects": "Back to projects",
   "deleting.body":
-    "Kubernetes deletes what's in the namespace, then the namespace itself. This usually takes a minute or two.",
+    "Kubernetes deletes what's in the namespace, then the namespace itself. This usually takes a few minutes.",
   "deleting.since": (ago: string) => `Started ${ago}.`,
   "deleting.count": (resource: string, count: number) => `${resource} (${count})`,
   "deleting.left": (list: string) => `Left: ${list}.`,

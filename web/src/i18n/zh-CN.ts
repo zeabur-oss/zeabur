@@ -569,6 +569,7 @@ export const zhCN: Messages = {
   "project.healthyOf": (healthy, total) => `${healthy}/${total} 正常`,
   "project.deleting": "正在删除…",
   "deletion.goes": "会一起删除",
+  "deletion.addedLater": "打开此页面之后才新增的内容也会一起删除",
   "deletion.services": (names) => `服务：${names}`,
   "deletion.database": (kind) => `数据库（${kind}）`,
   "deletion.dataDeleted": "数据会一起删除",
@@ -596,7 +597,7 @@ export const zhCN: Messages = {
   "deleting.gone": "此项目已删除",
   "deleting.toProjects": "返回项目列表",
   "deleting.body":
-    "Kubernetes 会先删除 Namespace 中的内容，再删除 Namespace 本身，通常需要一到两分钟。",
+    "Kubernetes 会先删除 Namespace 中的内容，再删除 Namespace 本身，通常需要几分钟。",
   "deleting.since": (ago) => `${ago}开始删除。`,
   "deleting.count": (resource, count) => `${resource}（${count}）`,
   "deleting.left": (list) => `还剩：${list}。`,

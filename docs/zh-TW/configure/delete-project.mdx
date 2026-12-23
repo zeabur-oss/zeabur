@@ -9,7 +9,7 @@ description: 刪除專案的 Namespace 和裡面的所有東西，先看清楚�
 
 ## 開始前
 
-- 你要能刪除這個 Namespace（`delete namespaces/<專案>`），也要能刪除裡面的資料庫物件。少了哪一項，檢查畫面會列出來，套用時叢集也會拒絕。
+- 你要能刪除這個 Namespace（`delete namespaces/<專案>`）。沒有這個權限時，檢查畫面會告訴你，套用時叢集也會拒絕。
 - Zeabur 開源版自己的 Namespace、`kube-` 開頭的系統 Namespace、平台元件（標了 `zeabur.com/platform=true` 的 Namespace）和 `zeabur-terminals` 都不能從這裡刪除。
 
 ## 檢查要刪的東西
@@ -19,7 +19,7 @@ description: 刪除專案的 Namespace 和裡面的所有東西，先看清楚�
 
 ### 看哪些會一起刪除
 
-按**刪除專案**後，檢查畫面分成兩部分。**會一起刪除**列出：
+按**刪除專案**後，檢查畫面分成兩部分。**會一起刪除**包含專案裡的所有內容，打開檢查畫面之後才新增的也算。畫面會列出：
 
 - 服務的名稱。
 - 每個資料庫和上次備份的時間。
@@ -64,19 +64,15 @@ kubectl -n shop get secret data-redis-0-backup -o jsonpath='{.data.RESTIC_PASSWO
 
 ## 刪除時發生什麼事
 
-Zeabur 開源版用你的身分照順序刪除：
+Zeabur 開源版用你的身分刪除 Namespace，Kubernetes 接著刪掉裡面的所有內容，最後才刪掉 Namespace 本身。這段時間 operator 會清理自己的資料庫。Zeabur 開源版也會刪掉你在這個專案開的工具 Pod。
 
-1. 先刪資料庫物件，例如 CloudNativePG 的 `Cluster`，讓 operator 有機會照自己的方式收尾。Zeabur 開源版最多等一分鐘讓資料庫消失。operator 沒有在執行時就無法收尾，專案會卡在刪除中，專案頁面會列出還沒刪掉的物件和各自的 finalizer。
-2. 再刪 Namespace，Kubernetes 接著刪掉裡面剩下的東西。
-3. 最後刪掉你在這個專案開的工具 Pod。
-
-刪除期間，專案列表會標**正在刪除…**，專案頁上方會說明還剩什麼。通常一兩分鐘就會消失。
+你可以先關掉頁面。刪除期間，專案列表會標**正在刪除…**，專案頁上方會說明還剩什麼。專案通常幾分鐘內就會消失。有 MySQL 或 MongoDB 資料庫的專案會比較久，因為 Kubernetes 要隔一段時間才會再檢查 Namespace 是否已經清空。
 
 ## 專案一直刪不掉
 
 Namespace 會等裡面每個物件的 finalizer 都移除才消失。每個 finalizer 由當初加上的控制器在清理完後移除。控制器沒在執行，物件就會一直留著。
 
-專案頁會列出還帶著 finalizer 的物件，以及檢視這些物件的指令。以專案 `shop` 為例：
+開始刪除五分鐘後，專案頁會列出還帶著 finalizer 的物件，以及檢視這些物件的指令。以專案 `shop` 為例：
 
 ```sh
 kubectl get namespace shop -o yaml
@@ -87,7 +83,7 @@ kubectl get clusters.postgresql.cnpg.io orders -n shop -o yaml
 
 ### 強制刪除
 
-控制器已經被移除，或一直清理不完時，在專案頁上方按**強制刪除**。只要有物件在等 finalizer，就會出現這個按鈕。控制器通常會自己處理完，多等一下比較保險；真的等不到，再強制刪除。
+控制器已經被移除，或一直清理不完時，在專案頁上方按**強制刪除**。開始刪除五分鐘後，如果還有物件在等 finalizer，就會出現這個按鈕。控制器通常會自己處理完，多等一下比較保險；真的等不到，再強制刪除。
 
 ![專案 archive 刪除中時頁面上方的提示：資料庫 ledger 的 finalizer cnpg.io/cleanup 卡住刪除，旁邊有強制刪除按鈕和檢視指令](../images/shots/project-deleting-held.avif)
 
@@ -128,7 +124,6 @@ Zeabur Builder 推送映像檔用的 registry 權杖，認的是儲存庫名稱�
 ## 用 kubectl 做同樣的事
 
 ```sh
-kubectl delete clusters.postgresql.cnpg.io --all -n shop   # 每種資料庫各一行，先刪資料庫
 kubectl delete namespace shop
 ```
 
@@ -137,5 +132,3 @@ kubectl delete namespace shop
 ```sh
 kubectl get pods -n zeabur-terminals -l zeabur.com/project=shop
 ```
-
-只執行 `kubectl delete namespace shop` 也會刪掉所有東西，差別在資料庫和其他物件同時刪除，operator 不一定來得及收尾。

@@ -362,7 +362,6 @@ pub(crate) fn delete_request(namespace: &str, pod: &Pod) -> WriteRequest {
         &zeabur_plan::Write::Delete {
             uid: pod.metadata.uid.clone(),
             resource_version: pod.metadata.resource_version.clone(),
-            foreground: false,
         },
     )
 }

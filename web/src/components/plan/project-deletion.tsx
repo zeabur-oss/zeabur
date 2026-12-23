@@ -228,6 +228,7 @@ function Deletion({
         {deletion.toolsPods.length > 0 ? (
           <p className="type-meta text-muted-foreground">{t("deletion.toolsPods")}</p>
         ) : null}
+        <p className="type-meta text-muted-foreground">{t("deletion.addedLater")}</p>
         <BackupAlerts backups={deletion.backups} />
       </section>
       <section className="flex flex-col gap-1" aria-labelledby="deletion-stays">

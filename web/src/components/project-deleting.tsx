@@ -1,5 +1,5 @@
-// A project whose Namespace is Terminating: what is left and, when finalizers hold objects, which
-// ones, how to look at them, and Force delete, a plan that removes those finalizers.
+// A project whose Namespace is Terminating: what is left and, when the deletion stalls, which
+// objects hold it, how to look at them, and Force delete, a plan that removes those finalizers.
 import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import CaretRightIcon from "~icons/ph/caret-right"
@@ -47,14 +47,14 @@ export function ProjectDeleting({ project, className }: { project: string; class
       </Alert>
     )
   const state = namespace.data?.deleting
-  const holding = (state?.finalizers.length ?? 0) > 0
+  const stalled = state?.stalled ?? false
   return (
-    <Alert variant={holding ? "warn" : "info"} role="status" className={className}>
+    <Alert variant={stalled ? "warn" : "info"} role="status" className={className}>
       <TrashIcon aria-hidden="true" />
       <AlertTitle>{t("deleting.title")}</AlertTitle>
       <AlertDescription>
         <p>{state ? progressText(t, locale, state) : t("deleting.body")}</p>
-        {state && holding ? <Held project={project} held={state.held} /> : null}
+        {state && stalled ? <Held project={project} held={state.held} /> : null}
       </AlertDescription>
     </Alert>
   )
