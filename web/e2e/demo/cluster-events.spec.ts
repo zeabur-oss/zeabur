@@ -11,15 +11,13 @@ test("the cluster's events start with warnings, and filters stay in the address"
   await page.getByRole("button", { name: "All", exact: true }).click()
   await expect(main).toContainText("SawCompletedJob")
 
-  await page.getByRole("searchbox", { name: "Search names and messages" }).fill("multi-attach")
+  await page.getByRole("searchbox", { name: "Filter events" }).fill("multi-attach")
   await expect(page).toHaveURL(/q=multi-attach/)
   await expect(main).toContainText("FailedAttachVolume")
   await expect(main).not.toContainText("SawCompletedJob")
 
   await page.reload()
-  await expect(page.getByRole("searchbox", { name: "Search names and messages" })).toHaveValue(
-    "multi-attach",
-  )
+  await expect(page.getByRole("searchbox", { name: "Filter events" })).toHaveValue("multi-attach")
   await expect(main).not.toContainText("SawCompletedJob")
 })
 

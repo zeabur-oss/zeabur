@@ -278,7 +278,7 @@ export const en = {
   "clusterEvents.anyNamespace": "All namespaces",
   "clusterEvents.anyKind": "All kinds",
   "clusterEvents.anyReason": "All reasons",
-  "clusterEvents.filter": "Search names and messages",
+  "clusterEvents.filter": "Filter events",
   "clusterEvents.clear": "Clear filters",
   "clusterEvents.none": "No events.",
   "clusterEvents.noMatch": "No events match.",

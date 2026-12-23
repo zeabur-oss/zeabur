@@ -265,7 +265,7 @@ export const zhCN: Messages = {
   "clusterEvents.anyNamespace": "所有 Namespace",
   "clusterEvents.anyKind": "所有类型",
   "clusterEvents.anyReason": "所有原因",
-  "clusterEvents.filter": "搜索名称或消息",
+  "clusterEvents.filter": "筛选事件",
   "clusterEvents.clear": "清除筛选",
   "clusterEvents.none": "没有事件。",
   "clusterEvents.noMatch": "没有匹配的事件。",

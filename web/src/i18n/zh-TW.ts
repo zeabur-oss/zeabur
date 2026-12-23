@@ -266,7 +266,7 @@ export const zhTW: Messages = {
   "clusterEvents.anyNamespace": "所有 Namespace",
   "clusterEvents.anyKind": "所有類型",
   "clusterEvents.anyReason": "所有原因",
-  "clusterEvents.filter": "搜尋名稱或訊息",
+  "clusterEvents.filter": "篩選事件",
   "clusterEvents.clear": "清除篩選",
   "clusterEvents.none": "沒有事件。",
   "clusterEvents.noMatch": "沒有符合的事件。",
