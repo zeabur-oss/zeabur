@@ -79,6 +79,10 @@ mod tests {
 
     /// Short stand-ins for the files of the manifest releases; the catalog's digests are
     /// replaced with theirs.
+    #[expect(
+        clippy::literal_string_with_formatting_args,
+        reason = "`{version}` is the catalog's placeholder"
+    )]
     fn files() -> Vec<(String, String)> {
         let mut files = vec![
             (format!("{SUC}/crd.yaml"), crd("plans.upgrade.cattle.io")),

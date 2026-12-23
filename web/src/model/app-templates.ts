@@ -68,14 +68,18 @@ export function groupWords(group: TemplateGroup, locale: string) {
 }
 
 /** Values to start the form with: all empty, but a required input that names a Secret starts
- * with a new Secret of the suggested name. */
+ * with a new Secret of the suggested name, and a switch with what it shows. */
 export const startValues = (template: AppTemplate) =>
   Object.fromEntries(
     shownInputs(template).map((i) => [
       i.name,
-      i.namesSecret && i.required ? suggestedSecretName(template, i) : "",
+      i.namesSecret && i.required ? suggestedSecretName(template, i) : unsetValue(i),
     ]),
   )
+
+/** The value of an input nobody set. A required switch without a default shows off, so it is off. */
+const unsetValue = ({ required, schema }: TemplateInput) =>
+  required && schema.type === "boolean" && schema.default == null ? "false" : ""
 
 /** A Secret of the project: its name and keys, never its values. */
 export type ProjectSecret = Schemas.SecretKeys
@@ -265,7 +269,9 @@ export function upgradeChanges(
 
 /** Values to start an upgrade's form with: what the install was given. */
 export const deployedValues = (template: AppTemplate, deployed: Schemas.DeployedTemplate) =>
-  Object.fromEntries(shownInputs(template).map((i) => [i.name, deployed.inputs[i.name] ?? ""]))
+  Object.fromEntries(
+    shownInputs(template).map((i) => [i.name, deployed.inputs[i.name] ?? unsetValue(i)]),
+  )
 
 /** The fields of the plan's objects that a person changed, each with whether the upgrade takes
  * the template's value. */

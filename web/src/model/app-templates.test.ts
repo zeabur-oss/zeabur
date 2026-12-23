@@ -271,6 +271,15 @@ describe("app templates", () => {
     )
   })
 
+  test("a required switch without a default is off, as it shows", () => {
+    const open = input({ name: "open", required: true, schema: { type: "boolean" } })
+    const app = template({ id: "app", inputs: [open] })
+    expect(startValues(app)).toEqual({ open: "false" })
+    expect(deployProblems(app, startValues(app), "", null, {}, []).blocked).toBe(false)
+    const optional = template({ id: "app", inputs: [{ ...open, required: false }] })
+    expect(startValues(optional)).toEqual({ open: "" })
+  })
+
   test("a required Secret input starts as a new Secret, an optional one as none", () => {
     const provider = input({
       name: "providerSecret",
