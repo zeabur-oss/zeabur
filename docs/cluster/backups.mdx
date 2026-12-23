@@ -102,7 +102,7 @@ Restoring takes three steps: restore the project, check its services and data, t
 
    If the original project still exists, click **New project from backup**. If it has been deleted, click **Restore**.
 
-4. Velero starts as soon as you apply the changes. Check **Restores** for the restore's status, source backup, and error and warning counts.
+4. Velero starts as soon as you apply the changes. If a deleted project was created again after your review, Velero keeps what is in it and restores only what is missing. Check **Restores** for the restore's status, source backup, and error and warning counts.
 
 </Step>
 <Step>

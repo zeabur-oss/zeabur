@@ -18,7 +18,7 @@ import {
   useObjectDraft,
   type SettingsPage,
 } from "./template-settings"
-import { ReleaseSettings, releaseBlocked } from "./template-history"
+import { ReleaseSettings } from "./template-history"
 import { releaseChanges, restorePlan } from "@/model/template-release"
 import { Segmented } from "@/components/bits"
 import { Readme } from "@/components/add/template-readme"
@@ -114,7 +114,7 @@ export function TemplateDrawer({ project, onClose }: { project: string; onClose:
   const footer = (
     <DrawerFooter
       page={page}
-      blocked={releaseBlocked(installed)}
+      blocked={installed?.releaseUnreadable ?? false}
       formId={picked ? formId : undefined}
       onBack={() => pick(undefined)}
       onClose={onClose}
@@ -432,7 +432,7 @@ function useReleaseForm(
       onRestore={setRestore}
     />
   )
-  if (releaseBlocked(installed)) return { override: controls }
+  if (installed?.releaseUnreadable) return { override: controls }
   if (restore && installed)
     return {
       override: (

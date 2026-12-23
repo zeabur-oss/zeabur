@@ -1038,12 +1038,15 @@ mod tests {
         assert_eq!(status, StatusCode::OK, "{gone}");
         assert_eq!(gone["items"], json!(["blog", "wiki"]));
 
-        let blog = json!({"op": "restore", "backup": "zeabur-all", "namespace": "blog"});
-        let (status, planned) = plan(&app, &blog).await;
-        assert_eq!(status, StatusCode::OK, "{planned}");
         cluster.update(|s| s.namespaces.push(namespace("blog", &json!({}))));
-        let (status, problem) = apply(&app, &blog, &planned).await;
-        assert_eq!(status, StatusCode::CONFLICT, "{problem}");
+        let (_, gone) = send(
+            &app,
+            "GET",
+            "/api/v1/cluster/backups/zeabur-all/deleted-projects",
+            None,
+        )
+        .await;
+        assert_eq!(gone["items"], json!(["wiki"]));
 
         let (planned, _) = applied(
             &app,
@@ -1054,8 +1057,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn domains_come_back_from_the_backup_unless_another_project_serves_them_at_plan_or_apply()
-    {
+    async fn domains_come_back_from_the_backup_unless_another_project_serves_them() {
         let cluster = with_shop();
         cluster.update(|s| {
             s.namespaces.push(namespace("shop-copy", &json!({})));
@@ -1100,21 +1102,16 @@ mod tests {
             .unwrap();
         assert_eq!(listed["resources"][0], "ingresses.networking.k8s.io");
 
-        let (status, planned) = plan(&app, &home).await;
-        assert_eq!(status, StatusCode::OK, "{planned}");
         cluster.update(|s| {
             let shop = s.objects.get_mut("shop").unwrap();
             shop.ingresses
                 .push(ingress("taken", "shop", "blog.example.com", &json!({})));
         });
-        let (status, problem) = apply(&app, &home, &planned).await;
-        assert_eq!(status, StatusCode::CONFLICT, "{problem}");
-        assert!(
-            problem["detail"]
-                .as_str()
-                .unwrap()
-                .contains("shop serves blog.example.com"),
-            "{problem}"
+        let (status, planned) = plan(&app, &home).await;
+        assert_eq!(status, StatusCode::OK, "{planned}");
+        assert_eq!(
+            planned["held"],
+            json!([{"host": "blog.example.com", "project": "shop"}])
         );
 
         let (status, problem) = plan(

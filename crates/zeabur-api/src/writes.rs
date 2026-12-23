@@ -6,10 +6,15 @@
 //! refused by kube-apiserver. A value the person never saw, such as a GitHub App's private key,
 //! travels sealed ([`Fill::Sealed`]) and bound to its object, its key, the person and an expiry.
 
+pub(crate) mod redact;
+pub(crate) mod refusals;
+mod run;
+
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use kube::api::TypeMeta;
+pub(crate) use run::{Step, after, run};
 use serde::{Deserialize, Serialize};
 #[expect(
     clippy::disallowed_types,
@@ -17,18 +22,16 @@ use serde::{Deserialize, Serialize};
 )]
 use serde_json::Value;
 use utoipa::ToSchema;
-use zeabur_core::problem::{Denied, Kind, Problem};
+use zeabur_core::problem::{AppliedObject, Kind, Problem};
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_kube::{
-    Cluster, ClusterError, Identity, ObjectTarget, Preconditions, ResourceRef, WriteBody,
-    WriteRequest, Written,
+    Cluster, Identity, ObjectTarget, Preconditions, ResourceRef, WriteBody, WriteRequest,
 };
-use zeabur_model::id::ObjectKey;
 use zeabur_plan::{FieldManager, Fill, Write};
 
 use crate::cluster::s3_destinations;
-use crate::error::{ApiError, read_problem};
+use crate::error::ApiError;
 use crate::handlers::AppState;
 use crate::sealing::{self as token, PlanKey, TokenError};
 
@@ -236,208 +239,6 @@ pub(crate) fn request(target: &ObjectTarget, write: &Write) -> WriteRequest {
         target: target.clone(),
         body: body(write),
         dry_run: false,
-    }
-}
-
-/// A write kube-apiserver refused, or whose answer was lost.
-#[derive(Debug)]
-pub(crate) struct Refused {
-    /// Which write, by its place in the list sent.
-    pub(crate) index: usize,
-    /// Whether the refusal came from a dry run. Earlier steps may already have succeeded.
-    pub(crate) dry_run: bool,
-    /// What kube-apiserver answered.
-    pub(crate) error: ClusterError,
-    /// What was written before it.
-    pub(crate) written: Vec<Written>,
-}
-
-/// Dry-runs every write of `requests`, then writes them in order, so a refusal in the dry run
-/// stops the apply before it changes anything.
-///
-/// kube-apiserver makes the `default` ServiceAccount of a new namespace on its own, and may be
-/// first; a creation of it that meets one is sent again as the patch that switches its token off.
-///
-/// # Errors
-///
-/// The first write refused or lost, with what was written before it.
-pub(crate) async fn send(
-    cluster: &dyn Cluster,
-    requests: &[WriteRequest],
-) -> Result<Vec<Written>, Refused> {
-    // An object deleted and made again, such as a binding whose role changes, cannot be tried
-    // before the deletion is real, so only each object's first write is tried.
-    let mut tried = std::collections::BTreeSet::new();
-    for (index, request) in requests.iter().enumerate() {
-        let target = &request.target;
-        let key = ObjectKey::new(
-            &target.api_version,
-            &target.plural,
-            &target.namespace,
-            &target.name,
-        );
-        if !tried.insert(key) {
-            continue;
-        }
-        let dry = WriteRequest {
-            dry_run: true,
-            ..request.clone()
-        };
-        if let Err(error) = write_once(cluster, &dry).await {
-            return Err(Refused {
-                index,
-                dry_run: true,
-                error,
-                written: Vec::new(),
-            });
-        }
-    }
-    let mut written = Vec::new();
-    for (index, request) in requests.iter().enumerate() {
-        match write_once(cluster, request).await {
-            Ok(answer) => written.push(answer),
-            Err(error) => {
-                return Err(Refused {
-                    index,
-                    dry_run: false,
-                    error,
-                    written,
-                });
-            }
-        }
-    }
-    Ok(written)
-}
-
-async fn write_once(
-    cluster: &dyn Cluster,
-    request: &WriteRequest,
-) -> Result<Written, ClusterError> {
-    let result = cluster.write(request).await;
-    let taken = matches!(&result, Err(e) if e.code() == Some(409));
-    if taken
-        && request.target.kind == "ServiceAccount"
-        && request.target.name == zeabur_plan::DEFAULT_ACCOUNT
-        && matches!(request.body, WriteBody::Create(_))
-    {
-        return cluster
-            .write(&WriteRequest {
-                body: WriteBody::JsonPatch(serde_json::json!([
-                    {"op": "add", "path": "/automountServiceAccountToken", "value": false}
-                ])),
-                ..request.clone()
-            })
-            .await;
-    }
-    result
-}
-
-/// The verb kube-apiserver checks for `body`.
-const fn verb(body: &WriteBody) -> &'static str {
-    match body {
-        WriteBody::Create(_) | WriteBody::CreateAs { .. } => "create",
-        WriteBody::Delete(_) => "delete",
-        WriteBody::JsonPatch(_)
-        | WriteBody::MergePatch(_)
-        | WriteBody::Apply(_)
-        | WriteBody::ApplyAs { .. }
-        | WriteBody::EphemeralContainers(_) => "patch",
-    }
-}
-
-/// The problem for `refused`, a refusal of one of `requests`: the object changed since the plan,
-/// the access the person lacks, and what was written before it.
-///
-/// A failed JSON Patch `test` is answered `422 Invalid` like any invalid object, and its message is
-/// not an interface; so on a `422` to a patch the object is read again, and a `test` that no
-/// longer holds is `409 changed`.
-pub(crate) async fn problem(
-    cluster: &dyn Cluster,
-    requests: &[WriteRequest],
-    refused: Refused,
-) -> ApiError {
-    let Some(request) = requests.get(refused.index) else {
-        return ApiError::from(refused.error.into_problem("a write"));
-    };
-    let target = &request.target;
-    let shown = if target.namespace.is_empty() {
-        format!("{} {}", target.kind, target.name)
-    } else {
-        format!("{} {} in {}", target.kind, target.name, target.namespace)
-    };
-    if let (ClusterError::Status(status), WriteBody::JsonPatch(operations)) =
-        (&refused.error, &request.body)
-        && status.code == 422
-        && moved(cluster, target, operations).await
-    {
-        let mut problem = Problem::new(
-            Kind::Changed,
-            format!("{shown} changed after the plan was made."),
-        );
-        problem.summary = problem.summary.with("name", &shown);
-        return ApiError::from(already_written(problem, requests, &refused.written));
-    }
-    let lost = refused.error.is_lost() && !refused.dry_run;
-    let verb = verb(&request.body);
-    let group = target
-        .api_version
-        .rsplit_once('/')
-        .map_or("", |(group, _)| group);
-    let mut problem = *read_problem(
-        refused.error,
-        &shown,
-        Denied::new(
-            verb,
-            group,
-            &target.plural,
-            (!target.namespace.is_empty()).then_some(target.namespace.as_str()),
-            (verb != "create").then_some(target.name.as_str()),
-        ),
-    )
-    .0;
-    if lost {
-        problem.detail = format!(
-            "The answer to the write of {shown} was lost, so it may or may not be written. {}",
-            problem.detail
-        );
-    }
-    ApiError::from(already_written(problem, requests, &refused.written))
-}
-
-fn already_written(
-    mut problem: Problem,
-    requests: &[WriteRequest],
-    written: &[Written],
-) -> Problem {
-    if !written.is_empty() {
-        let done: Vec<String> = requests
-            .iter()
-            .take(written.len())
-            .map(|r| format!("{} {}", r.target.kind, r.target.name))
-            .collect();
-        problem.detail = format!("{} Already written: {}.", problem.detail, done.join(", "));
-    }
-    problem
-}
-
-/// Whether `target` no longer holds a `test` of `operations`, read again as the person.
-#[expect(
-    clippy::disallowed_types,
-    reason = "a plan write carries the raw object of any kind"
-)]
-async fn moved(cluster: &dyn Cluster, target: &ObjectTarget, operations: &Value) -> bool {
-    let (group, version) = target
-        .api_version
-        .rsplit_once('/')
-        .unwrap_or(("", target.api_version.as_str()));
-    let resource = ResourceRef::new(group, version, &target.plural, &target.kind);
-    let namespace = (!target.namespace.is_empty()).then_some(target.namespace.as_str());
-    match cluster.get_object(&resource, namespace, &target.name).await {
-        Ok(Some(current)) => {
-            serde_json::to_value(&current).is_ok_and(|current| !tests_hold(operations, &current))
-        }
-        Ok(None) => true,
-        Err(_) => false,
     }
 }
 
@@ -716,7 +517,7 @@ pub(crate) fn open_sealed(
 async fn fill_copies(cluster: &dyn Cluster, writes: &mut [ClusterWrite]) -> Result<(), ApiError> {
     for write in writes {
         let values = match &write.fill {
-            None | Some(Fill::Sealed { .. }) => continue,
+            None | Some(Fill::Sealed { .. } | Fill::OwnerUid) => continue,
             Some(Fill::DeployKey) => {
                 return Err(refuse_fill(
                     &write.target,
@@ -764,7 +565,7 @@ fn refuse_fill(target: &WriteTarget, reason: &str) -> ApiError {
 ///
 /// # Errors
 ///
-/// What [`open_sealed`] refuses; the first write refused, as [`problem`] says it.
+/// What [`open_sealed`] and [`fill_copies`] refuse; what [`run()`] stops at.
 pub(crate) async fn apply(
     state: &AppState,
     cluster: &dyn Cluster,
@@ -781,33 +582,32 @@ pub(crate) async fn apply(
         open_sealed(&*plan_key(state)?, &person, (state.clock)(), &mut writes)?;
     }
     fill_copies(cluster, &mut writes).await?;
-    // kube-apiserver refuses a dry run in a namespace that does not exist yet, so a Namespace
-    // created is sent first, on its own.
-    let (namespaces, rest): (Vec<&ClusterWrite>, Vec<&ClusterWrite>) = writes
+    let applied = carry_out(cluster, &writes).await?;
+    Ok(applied
         .iter()
-        .partition(|w| w.target.is("", "namespaces") && matches!(w.write, Write::Create { .. }));
-    let split = namespaces.len();
-    let requests: Vec<_> = namespaces
-        .into_iter()
-        .chain(rest)
-        .map(|w| request(&w.target.object(), &w.write))
-        .collect();
-    let (first, second) = requests.split_at(split);
-    let mut written = match send(cluster, first).await {
-        Ok(written) => written,
-        Err(refused) => return Err(problem(cluster, first, refused).await),
-    };
-    if let Err(mut refused) = send(cluster, second).await {
-        // Report the refusal against the full list in send order, even on a second-step dry run.
-        refused.index += split;
-        written.append(&mut refused.written);
-        refused.written = written;
-        return Err(problem(cluster, &requests, refused).await);
-    }
-    Ok(writes
-        .iter()
-        .map(|w| format!("{}/{}", w.target.kind, w.target.name))
+        .map(|made| format!("{}/{}", made.kind, made.name))
         .collect())
+}
+
+/// Sends `writes` in order and returns what kube-apiserver confirmed.
+///
+/// # Errors
+///
+/// What [`run()`] stops at.
+pub(crate) async fn carry_out(
+    cluster: &dyn Cluster,
+    writes: &[ClusterWrite],
+) -> Result<Vec<AppliedObject>, ApiError> {
+    let steps: Vec<Step> = writes
+        .iter()
+        .map(|w| Step {
+            request: request(&w.target.object(), &w.write),
+            shown: w.target.shown(),
+            change: None,
+            owned: matches!(w.fill, Some(Fill::OwnerUid)),
+        })
+        .collect();
+    run(cluster, &steps).await
 }
 
 #[cfg(test)]
@@ -825,32 +625,6 @@ mod tests {
             groups: vec!["admins".to_owned()],
             ..Identity::default()
         }
-    }
-
-    #[tokio::test]
-    async fn a_replacement_only_preflights_the_delete_but_other_namespaces_are_independent() {
-        let cluster = zeabur_kube::memory::MemoryCluster::default();
-        let create = |namespace: &str| WriteRequest {
-            target: ResourceRef::of::<Secret>().target(namespace, "shared"),
-            body: WriteBody::Create(json!({"apiVersion":"v1", "kind":"Secret",
-                "metadata":{"namespace":namespace, "name":"shared"}})),
-            dry_run: false,
-        };
-        let existing = cluster.write(&create("first")).await.unwrap();
-        let delete = WriteRequest {
-            target: ResourceRef::of::<Secret>().target("first", "shared"),
-            body: WriteBody::Delete(Preconditions {
-                uid: existing.uid.clone(),
-                ..Preconditions::default()
-            }),
-            dry_run: false,
-        };
-        let written = send(&cluster, &[delete, create("first"), create("second")])
-            .await
-            .unwrap();
-        assert_eq!(cluster.inspect(|s| s.dry_runs), Some(2));
-        assert_eq!(written.len(), 3);
-        assert_ne!(written[1].uid, existing.uid);
     }
 
     fn secret(name: &str) -> ClusterWrite {

@@ -5,10 +5,6 @@ import { SwitchRow } from "@/components/input-field"
 import { Sheet } from "@/components/section"
 import { useT } from "@/i18n"
 
-export function releaseBlocked(installed?: DeployedTemplate) {
-  return installed?.releasePending || installed?.releaseRevision === 0
-}
-
 export function ReleaseSettings({
   installed,
   record,
@@ -34,10 +30,10 @@ export function ReleaseSettings({
         />
       </Sheet>
     )
-  if (releaseBlocked(installed))
+  if (installed.releaseUnreadable)
     return (
       <p role="alert" className="type-body">
-        {t("add.releaseBlocked")}
+        {t("add.releaseUnreadable")}
       </p>
     )
   const n = installed.releaseRevision
@@ -46,11 +42,6 @@ export function ReleaseSettings({
   return (
     <div className="flex flex-col gap-2">
       <p className="type-body">{t("add.releaseVersion", String(n))}</p>
-      {(installed.releaseLatest ?? n) > n ? (
-        <p role="alert" className="type-body">
-          {t("add.releaseFailed")}
-        </p>
-      ) : null}
       {history.length ? (
         <FormField label={t("add.releaseAction")}>
           <Select

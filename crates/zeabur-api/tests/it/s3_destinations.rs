@@ -207,7 +207,8 @@ mod tests {
                 .unwrap();
             assert_eq!(done, written);
             let detail = problem["detail"].as_str().unwrap();
-            let expected = format!("{}.", written.join(", "));
+            let expected = format!("{}.", written.join(", "))
+                .replace("ConfigMap r2", &format!("ConfigMap r2 in {NAMESPACE}"));
             assert_eq!(
                 detail
                     .split_once("Already written: ")
@@ -485,23 +486,6 @@ mod tests {
                 .as_str()
                 .unwrap()
                 .contains("aws_access_key_id=AKIA2")
-        );
-    }
-
-    #[tokio::test]
-    async fn a_copy_made_after_the_rotation_plan_stops_the_rotation() {
-        let cluster = cluster();
-        let app = app(&cluster);
-        copied_twice(&app).await;
-        let (status, planned) = send(&app, "POST", &format!("{BASE}/plan"), Some(&rotate())).await;
-        assert_eq!(status, StatusCode::OK, "{planned}");
-        applied(&app, "/api/v1/projects/shop", &copy("more-s3")).await;
-        let body = json!({"request": rotate(), "writes": planned["writes"]});
-        let (status, problem) = send(&app, "POST", &format!("{BASE}/apply"), Some(&body)).await;
-        assert_eq!(status, StatusCode::CONFLICT, "{problem}");
-        assert!(
-            problem["detail"].as_str().unwrap().contains("more-s3"),
-            "{problem}"
         );
     }
 

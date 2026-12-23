@@ -2882,7 +2882,7 @@ export const en = {
   "clusterBackups.goneBody": (source: string) =>
     `${source} no longer exists, so it comes back under its own name. Its domains come back in a last step, once you've checked it.`,
   "clusterBackups.copy.sameName": (source: string) =>
-    `${source} no longer exists, so the backup goes back under its own name.`,
+    `${source} no longer exists, so the backup goes back under its own name. If it is made again before you apply, what is in it is kept and only the rest is restored.`,
   "clusterBackups.copy.domainsLast": (routes: string) =>
     `Domains stay out of the restore (${routes}). Once you've checked the project, bring them back with "Bring domains back".`,
   "clusterBackups.copy.domainsLastAny":
@@ -3208,8 +3208,8 @@ export const en = {
   "add.restoreTitle": (n: string) => `Restore settings from v${n}`,
   "add.restoreNote":
     "Zeabur reads the saved Secret and deploys those settings as a new version. This does not restore volume data or generated passwords.",
-  "add.releaseBlocked": "Deployment is unfinished. Check the project resources before continuing.",
-  "add.releaseFailed": "The last deployment failed. Check the resources before retrying.",
+  "add.releaseUnreadable":
+    "Zeabur can't read this template's deployment history, so it can't update it here. Check that you can view ConfigMaps in this project.",
   "add.templateUpgrade": (name: string) => `Upgrade ${name}`,
   "add.templateCopy": "Deployment",
   "add.copyAction": "Deployment action",

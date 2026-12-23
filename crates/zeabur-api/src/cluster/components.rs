@@ -1413,8 +1413,10 @@ async fn apply_step(
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .push(AppliedObject {
+                    verb: "patch".to_owned(),
                     api_version: target.api_version.clone(),
                     kind: target.kind.clone(),
+                    namespace: (!target.namespace.is_empty()).then(|| target.namespace.clone()),
                     name: target.name.clone(),
                     resource_version: written.resource_version.clone(),
                     uid: written.uid.clone(),
@@ -1465,8 +1467,10 @@ fn write_problem(error: ApplyError) -> ApiError {
             let mut problem = crate::error::read_problem(to_zeabur(error), &what, refused);
             if uncertain {
                 problem.0.unknown = Some(AppliedObject {
+                    verb: verb.to_owned(),
                     api_version: place.resource.api_version,
                     kind: place.resource.kind,
+                    namespace: place.namespace,
                     name: place.name,
                     resource_version: None,
                     uid: None,

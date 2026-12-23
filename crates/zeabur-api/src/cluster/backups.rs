@@ -47,7 +47,7 @@ use zeabur_modules::velero::crd::{
 };
 use zeabur_modules::velero::{self, cluster as v};
 use zeabur_modules::{Reading, k8up};
-use zeabur_plan::{Fill, Write};
+use zeabur_plan::{FILLED_AT_APPLY, Fill, Write};
 
 use crate::cluster::restore_copy::{self, routes};
 use crate::cluster::{backup_download, s3_destinations};
@@ -1182,7 +1182,7 @@ async fn location_writes(
         let shown = annotated(v::credentials_secret(namespace, HIDDEN))?;
         // Keys copied from a destination are read again at apply, so the newest keys are written.
         let written = if destination.is_some() {
-            zeabur_plan::FILLED_AT_APPLY
+            FILLED_AT_APPLY
         } else {
             file.as_str()
         };
@@ -1317,10 +1317,7 @@ async fn backup_key_write(
         })?;
     let mut write = ClusterWrite::create(
         WriteTarget::of(&secrets(), namespace, v::BACKUP_KEY),
-        value(&v::backup_key_secret(
-            namespace,
-            zeabur_plan::FILLED_AT_APPLY,
-        ))?,
+        value(&v::backup_key_secret(namespace, FILLED_AT_APPLY))?,
         &value(&v::backup_key_secret(namespace, HIDDEN))?,
     );
     sealer.seal(
@@ -1477,6 +1474,7 @@ async fn restore_writes(
     let original = namespace_object(cluster, source).await?;
     let name = made.unwrap_or_default();
     let mut writes = Vec::new();
+    let mut owned = None;
     let into = match &original {
         None => None,
         Some(original) => {
@@ -1501,8 +1499,22 @@ async fn restore_writes(
                 &ResourceRef::of::<ConfigMap>(),
                 namespace,
                 name,
-                modifier,
+                modifier.clone(),
             ));
+            // Velero reads the resource modifier as it starts the restore, so the modifier is made
+            // first and gets its owner after.
+            let body = v::owned_by(name, FILLED_AT_APPLY);
+            let mut after = modifier.clone();
+            json_patch::merge(&mut after, &body);
+            owned = Some(ClusterWrite {
+                fill: Some(Fill::OwnerUid),
+                ..ClusterWrite::new(
+                    WriteTarget::of(&ResourceRef::of::<ConfigMap>(), namespace, name),
+                    Write::MergePatch { body },
+                    Some(&modifier),
+                    Some(&after),
+                )
+            });
             Some(into)
         }
     };
@@ -1515,6 +1527,7 @@ async fn restore_writes(
     });
     let object = value(&v::restore_object(namespace, name, backup, source, into))?;
     writes.push(create(&v::RESTORES.resource(), namespace, name, object));
+    writes.extend(owned);
     Ok(writes)
 }
 
@@ -2009,35 +2022,6 @@ const fn restores(request: &BackupsPlanRequest) -> bool {
     )
 }
 
-/// Makes the `Restore` `name` in `namespace` own the resource modifier `modifier`, so the garbage
-/// collector deletes it with the restore.
-async fn own_modifier(
-    state: &AppState,
-    cluster: &dyn Cluster,
-    namespace: &str,
-    name: &str,
-    modifier: &WriteTarget,
-) -> Result<(), ApiError> {
-    let restore: Option<VeleroRestore> = cluster
-        .find_object(&v::RESTORES.resource(), Some(namespace), name)
-        .await
-        .map_err(|e| {
-            read_problem(
-                e,
-                &format!("restore {name}"),
-                get_read(GROUP, "restores", Some(namespace), name),
-            )
-        })?
-        .map(typed)
-        .transpose()?;
-    let Some(Value::Array(operations)) = restore.as_ref().and_then(v::owned_by) else {
-        return Ok(());
-    };
-    let write = ClusterWrite::new(modifier.clone(), Write::Patch { operations }, None, None);
-    crate::writes::apply(state, cluster, vec![write]).await?;
-    Ok(())
-}
-
 /// Why `write` is not one a backups plan for `request` makes with Velero in `namespace`, if it
 /// is not.
 fn out_of_scope(
@@ -2055,12 +2039,19 @@ fn out_of_scope(
         &ResourceRef::of::<ConfigMap>(),
     ];
     let creates = matches!(write.write, Write::Create { .. });
+    let owns = matches!(
+        (&write.write, &write.fill),
+        (Write::MergePatch { body }, Some(Fill::OwnerUid))
+            if *body == v::owned_by(&target.name, FILLED_AT_APPLY)
+    ) && target.is("", "configmaps")
+        && matches!(request, BackupsPlanRequest::Restore { .. });
     let fits = if velero.iter().any(|r| target.is(&r.group, &r.resource)) {
         target.namespace == namespace
-            && matches!(
-                write.write,
-                Write::Create { .. } | Write::Patch { .. } | Write::Delete { .. }
-            )
+            && (owns
+                || matches!(
+                    write.write,
+                    Write::Create { .. } | Write::Patch { .. } | Write::Delete { .. }
+                ))
     } else if target.is("", "namespaces") {
         creates
             && matches!(request, BackupsPlanRequest::Restore { into: Some(into), .. } if into.trim() == target.name)
@@ -2102,46 +2093,9 @@ pub(crate) async fn apply(
         out_of_scope(&namespace, &apply.request, w)
     })?;
     check_location_owner(cluster, &apply.writes).await?;
-    // A restore of routes cannot see in its dry run a project that started serving one of the
-    // hostnames since the plan, so they are checked again.
-    if let BackupsPlanRequest::AttachDomains {
-        backup,
-        namespace: source,
-        to,
-    } = &apply.request
-        && !apply.writes.is_empty()
-    {
-        let hosts = backup_hosts(&state, cluster, backup, source).await?;
-        if let Some(held) = held_elsewhere(cluster, &hosts, to).await?.first() {
-            return Err(ApiError::from(Problem::new(
-                Kind::Conflict,
-                format!(
-                    "{} serves {}; move its domains first.",
-                    held.project, held.host
-                ),
-            )));
-        }
-    }
-    // A restore under the project's own name was planned while its namespace was gone; nothing
-    // it writes sees a namespace made since, so that is checked again.
-    if let BackupsPlanRequest::Restore {
-        namespace: source, ..
-    } = &apply.request
-        && created(&apply.writes, &ResourceRef::of::<Namespace>()).is_none()
-        && namespace_object(cluster, source).await?.is_some()
-    {
-        return Err(ApiError::from(Problem::new(
-            Kind::Changed,
-            format!("Namespace {source} was made after the plan was made; make the plan again."),
-        )));
-    }
     let backup = created(&apply.writes, &velero::BACKUPS.resource()).map(|t| t.name.clone());
     let restore = created(&apply.writes, &v::RESTORES.resource()).map(|t| t.name.clone());
-    let modifier = created(&apply.writes, &ResourceRef::of::<ConfigMap>()).cloned();
     let written = crate::writes::apply(&state, cluster, apply.writes).await?;
-    if let (Some(modifier), Some(name)) = (&modifier, &restore) {
-        own_modifier(&state, cluster, &namespace, name, modifier).await?;
-    }
     if matches!(
         apply.request,
         BackupsPlanRequest::Schedule { .. } | BackupsPlanRequest::Pause { paused: false }
@@ -2163,6 +2117,32 @@ pub(crate) async fn apply(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_restore_patches_a_config_map_only_to_name_its_owner() {
+        let request: BackupsPlanRequest = serde_json::from_value(serde_json::json!({
+            "op": "restore", "backup": "b", "namespace": "shop", "into": "shop-2"}))
+        .unwrap();
+        let patch = |body: Value| ClusterWrite {
+            fill: Some(Fill::OwnerUid),
+            ..ClusterWrite::new(
+                WriteTarget::of(&ResourceRef::of::<ConfigMap>(), "velero", "b-1"),
+                Write::MergePatch { body },
+                None,
+                None,
+            )
+        };
+        let owned = v::owned_by("b-1", FILLED_AT_APPLY);
+        assert_eq!(
+            out_of_scope("velero", &request, &patch(owned.clone())),
+            None
+        );
+        let mut more = owned;
+        json_patch::merge(&mut more, &serde_json::json!({"data": {"other": "x"}}));
+        assert!(out_of_scope("velero", &request, &patch(more)).is_some());
+        let another = v::owned_by("b-2", FILLED_AT_APPLY);
+        assert!(out_of_scope("velero", &request, &patch(another)).is_some());
+    }
 
     #[test]
     fn a_schedule_left_out_is_daily_at_three_kept_a_week() {
