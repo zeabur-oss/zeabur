@@ -222,9 +222,9 @@ function ShellTabList<Tab extends string>({
 }) {
   return (
     <TabRow>
-      <TabsList aria-label={label} className="max-w-full">
+      <TabsList aria-label={label} className="w-full">
         {tabs.map(({ id, icon: TabIcon, label, mark }) => (
-          <TabsTrigger key={id} value={id}>
+          <TabsTrigger key={id} value={id} className="flex-1">
             <TabIcon aria-hidden="true" className="max-sm:hidden" />
             <span className="relative">
               {label}

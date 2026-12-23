@@ -22,10 +22,10 @@ look-alikes; `src/styles/app.css` imports it and adds only this interface's layo
   that pod's logs.
 - **Bars** are `Meter` (a value on a track, a request as a mark) or `MeterStack` (parts of a
   whole); no bar of its own.
-- **Tabs** are the segmented `Tabs`, the only tab style; they stand at the column's left edge,
-  each with its icon (none on a phone, where a row that overflows scrolls with its far edge
-  faded), no counts. Vertical tabs are sidebar rows; a long page's parts are a `SectionNav`
-  beside it.
+- **Tabs** are the segmented `Tabs`, the only tab style; a service's seven tabs fill its column,
+  each with its icon (none on a phone, where the tabs also tighten so seven short labels fit; a row
+  that still overflows scrolls with its far edge faded), no counts. Vertical tabs are sidebar rows; a long page's parts are a
+  `SectionNav` beside it.
 - **Sections** (`components/section.tsx`) are how a page is divided: a `Section` is a title on
   the page, with its count and one action at the right, over one white `Sheet`. A sheet never
   holds another. Its rows are `Facts` (label, value, action) or `Entry` (a state's dot, a title,
