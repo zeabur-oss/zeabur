@@ -681,9 +681,6 @@ async fn apply_writes(
     };
     let mut writes = request.writes;
     in_scope(cluster.as_ref(), project, &writes).await?;
-    if class == PlanClass::DeleteProject {
-        return project_deletion::apply(&planner, cluster.as_ref(), project, &writes).await;
-    }
     check_takes(cluster.as_ref(), project, &mut writes).await?;
     fill(cluster.as_ref(), project, &mut writes).await?;
     if let Some(record) = &mut candidate {
@@ -700,6 +697,9 @@ async fn apply_writes(
         }
     }
     let applied = result?;
+    if class == PlanClass::DeleteProject {
+        project_deletion::delete_tools_pods(&planner, cluster.as_ref(), project).await;
+    }
     report_used(state, cluster.as_ref(), &changes.changes, request.via).await;
     Ok(applied)
 }

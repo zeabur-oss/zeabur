@@ -9,7 +9,7 @@ To stop showing a namespace in Zeabur OSS without deleting anything, use **Remov
 
 ## Before you start
 
-- You need permission to delete the namespace (`delete namespaces/<project>`) and the database objects in it. The review lists any permissions you lack, and the cluster also rejects the changes when you apply them.
+- You need permission to delete the namespace (`delete namespaces/<project>`). The review says so when you don't have it, and the cluster also rejects the deletion when you apply it.
 - Zeabur OSS's own namespace, system namespaces starting with `kube-`, platform components (namespaces labeled `zeabur.com/platform=true`), and `zeabur-terminals` can't be deleted here.
 
 ## Review what will be deleted
@@ -19,7 +19,7 @@ To stop showing a namespace in Zeabur OSS without deleting anything, use **Remov
 
 ### Check what goes with the project
 
-After you click **Delete project**, the review has two sections. **Goes with the project** lists:
+After you click **Delete project**, the review has two sections. **Goes with the project** covers everything in the project, including anything added after you opened the review. It lists:
 
 - The services, by name.
 - Each database, with the time of its last backup.
@@ -64,13 +64,9 @@ Enter the project name at the bottom, or click the name in the prompt to fill it
 
 ## What happens during deletion
 
-Zeabur OSS deletes objects using your identity, in this order:
+Zeabur OSS deletes the namespace using your identity. Kubernetes then deletes everything in it, and the namespace goes last. The operators clean up their databases meanwhile. Zeabur OSS also deletes the tool replicas you opened for the project.
 
-1. The database objects, such as CloudNativePG's `Cluster`, so each operator has a chance to run its cleanup. Zeabur OSS waits up to a minute for the databases to disappear. When an operator isn't running, its cleanup never happens and the project stays in deletion. The project page lists the remaining objects and their finalizers.
-2. The namespace. Kubernetes then deletes what's left in it.
-3. The tool replicas you opened for the project.
-
-During deletion, the project list shows **Deleting…**, and the top of the project page says what's left. The project usually disappears within a minute or two.
+You can close the page. During deletion, the project list shows **Deleting…**, and the top of the project page says what's left. The project usually disappears within a few minutes. A project with a MySQL or MongoDB database takes longer than one without: Kubernetes waits before it checks again whether the namespace is empty.
 
 ## The project won't finish deleting
 

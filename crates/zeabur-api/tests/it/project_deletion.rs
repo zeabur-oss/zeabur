@@ -1,6 +1,6 @@
 //! Deleting a project through the API, against an in-memory cluster: the plan says what goes and
-//! what stays; the apply deletes the database objects before the Namespace, as the person; Zeabur's
-//! own namespaces are refused; a missing right is told; a project being deleted says what holds
+//! what stays; the apply deletes only the Namespace, as the person; Zeabur's own namespaces are
+//! refused; a missing right is told; a project being deleted says what holds
 //! it, and a force deletion removes those finalizers as the person, without writing the Namespace.
 
 #[cfg(test)]
@@ -88,7 +88,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_project_with_a_database_goes_away_database_first() {
+    async fn a_project_with_a_database_goes_away_with_its_namespace() {
         let cluster = cluster(namespace("shop", &json!({})));
         let app = app(&cluster);
         let (status, plan) = send(
@@ -121,13 +121,7 @@ mod tests {
                     .collect()
             })
             .unwrap();
-        assert_eq!(
-            deleted,
-            [
-                ("Cluster".to_owned(), "db".to_owned()),
-                ("Namespace".to_owned(), "shop".to_owned()),
-            ]
-        );
+        assert_eq!(deleted, [("Namespace".to_owned(), "shop".to_owned())]);
         let (_, list) = send(&app, "GET", "/api/v1/projects", None).await;
         assert!(
             !list["items"]
@@ -140,9 +134,9 @@ mod tests {
     }
 
     /// Given a deletion plan, when a database is made in the project before the apply, then the
-    /// apply is refused with `409` and nothing is deleted: the review did not show its loss.
+    /// project is deleted all the same: the review says that everything in it goes.
     #[tokio::test]
-    async fn a_database_made_after_the_plan_refuses_the_deletion() {
+    async fn a_database_made_after_the_plan_goes_with_the_project() {
         let cluster = cluster(namespace("shop", &json!({})));
         let app = app(&cluster);
         let changes = json!([{"op": "deleteProject"}]);
@@ -160,6 +154,39 @@ mod tests {
             late.metadata.uid = Some("late-uid".to_owned());
             s.dynamic.push(late);
         });
+        let (status, applied) = send(
+            &app,
+            "POST",
+            "/api/v1/projects/shop/apply",
+            Some(&apply_body(&changes, &plan)),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{applied}");
+        assert_eq!(applied["applied"][0]["target"]["name"], "shop", "{applied}");
+    }
+
+    /// Given a deletion plan, when the project is deleted and made again under its name before the
+    /// apply, then the apply is refused: the review was of another project.
+    #[tokio::test]
+    async fn a_project_made_again_after_the_plan_is_not_deleted() {
+        let cluster = cluster(namespace("shop", &json!({})));
+        let app = app(&cluster);
+        let changes = json!([{"op": "deleteProject"}]);
+        let (status, plan) = send(
+            &app,
+            "POST",
+            "/api/v1/projects/shop/plan",
+            Some(&json!({"changes": changes})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{plan}");
+        cluster.update(|s| {
+            for namespace in &mut s.namespaces {
+                if namespace.metadata.name.as_deref() == Some("shop") {
+                    namespace.metadata.uid = Some("another-uid".to_owned());
+                }
+            }
+        });
         let (status, problem) = send(
             &app,
             "POST",
@@ -168,8 +195,7 @@ mod tests {
         )
         .await;
         assert_eq!(status, StatusCode::CONFLICT, "{problem}");
-        assert_eq!(problem["type"], "/problems/changed", "{problem}");
-        assert_eq!(cluster.inspect(|s| s.writes.len()), Some(0));
+        assert!(cluster.inspect(|s| s.writes.is_empty()).unwrap());
     }
 
     #[tokio::test]

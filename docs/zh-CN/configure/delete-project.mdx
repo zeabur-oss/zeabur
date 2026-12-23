@@ -9,7 +9,7 @@ description: 删除项目的 Namespace 和里面的所有内容，先看清楚�
 
 ## 开始前
 
-- 你要能删除这个 Namespace（`delete namespaces/<项目>`），也要能删除里面的数据库对象。少了哪一项，检查页面会列出来，应用时集群也会拒绝。
+- 你要能删除这个 Namespace（`delete namespaces/<项目>`）。没有这个权限时，检查页面会告诉你，应用时集群也会拒绝。
 - Zeabur 开源版自己的 Namespace、`kube-` 开头的系统 Namespace、平台组件（标有 `zeabur.com/platform=true` 的 Namespace）和 `zeabur-terminals` 都不能从这里删除。
 
 ## 检查要删除的内容
@@ -19,7 +19,7 @@ description: 删除项目的 Namespace 和里面的所有内容，先看清楚�
 
 ### 看哪些会一起删除
 
-点击**删除项目**后，检查页面分成两部分。**会一起删除**列出：
+点击**删除项目**后，检查页面分成两部分。**会一起删除**包含项目里的所有内容，打开检查页面之后才新增的也算。页面会列出：
 
 - 服务的名称。
 - 每个数据库和上次备份的时间。
@@ -64,13 +64,9 @@ kubectl -n shop get secret data-redis-0-backup -o jsonpath='{.data.RESTIC_PASSWO
 
 ## 删除时发生什么
 
-Zeabur 开源版用你的身份按顺序删除：
+Zeabur 开源版用你的身份删除 Namespace，Kubernetes 接着删掉里面的所有内容，最后才删掉 Namespace 本身。这段时间 operator 会清理自己的数据库。Zeabur 开源版也会删掉你在这个项目打开的工具 Pod。
 
-1. 先删除数据库对象，例如 CloudNativePG 的 `Cluster`，让 operator 有机会按自己的方式收尾。Zeabur 开源版最多等一分钟，让数据库消失。operator 没有在运行时就无法收尾，项目会卡在删除中，项目页面会列出还没删掉的对象和各自的 finalizer。
-2. 再删除 Namespace，Kubernetes 接着删掉里面剩下的内容。
-3. 最后删掉你在这个项目打开的工具 Pod。
-
-删除期间，项目列表会标**正在删除…**，项目页上方会说明还剩什么。通常一两分钟就会消失。
+你可以先关掉页面。删除期间，项目列表会标**正在删除…**，项目页上方会说明还剩什么。项目通常几分钟内就会消失。有 MySQL 或 MongoDB 数据库的项目会比较久，因为 Kubernetes 要隔一段时间才会再检查 Namespace 是否已经清空。
 
 ## 项目一直删不掉
 

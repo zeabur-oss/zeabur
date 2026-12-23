@@ -187,6 +187,7 @@ function Deletion({
         <h3 id="deletion-goes" className="type-label">
           {t("deletion.goes")}
         </h3>
+        <p className="type-meta text-muted-foreground">{t("deletion.everything")}</p>
         {deletion.services.length > 0 ? (
           <p className="type-meta text-muted-foreground">
             {t(

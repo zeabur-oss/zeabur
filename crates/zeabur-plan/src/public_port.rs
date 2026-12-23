@@ -193,7 +193,6 @@ impl<'a> Planner<'a> {
             current: to_json(&body)?,
             operations: Vec::new(),
             deleted: false,
-            foreground: false,
         });
         self.impact.insert(reference.clone());
         let data_store = self
@@ -266,7 +265,6 @@ impl<'a> Planner<'a> {
             current: object,
             operations: Vec::new(),
             deleted: true,
-            foreground: false,
         });
         Ok(())
     }

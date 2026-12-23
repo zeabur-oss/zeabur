@@ -567,7 +567,6 @@ impl Planner<'_> {
             current: to_json(body)?,
             operations: Vec::new(),
             deleted: false,
-            foreground: false,
         });
         Ok(())
     }

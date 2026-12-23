@@ -1,23 +1,17 @@
 //! The planner for deleting a project: its Namespace and everything in it, as
 //! `kubectl delete namespace <name>` does.
 //!
-//! - **The writes.** First a `DELETE` of each database object (CloudNativePG `Cluster`, Percona
-//!   `PerconaServerMongoDB`, …) with foreground propagation, then a `DELETE` of the Namespace, each
-//!   with preconditions on the object's `uid` and `resourceVersion` (the `delete` module). The
-//!   namespace controller then deletes every object in the namespace and removes the Namespace last
-//!   [k8s-ns-delete].
-//! - **Why databases go first.** An operator puts finalizers on its database objects and removes
-//!   them when it has cleaned up. If the namespace controller deletes the operator's other objects
-//!   in the same pass, or the operator does not run, the finalizers stay and the Namespace stays
-//!   `Terminating` [k8s-finalizers]. The API deletes the database objects, waits for them to go,
-//!   then deletes the Namespace. When a finalizer stays, the Namespace stays `Terminating`, and the
-//!   interface lists the objects that hold it.
-//! - **Why in the foreground.** With foreground propagation a database object stays until the
-//!   garbage collector has deleted the pods it owns [k8s-gc-foreground], so the wait for the object
-//!   is a wait for its pods too. A database pod can have a long grace period (1800s for
-//!   CloudNativePG), and the namespace controller checks a Namespace again only after half the
-//!   longest grace period of its pods, or at its 5-minute resync [k8s-ns-controller]. Without the
-//!   pods, the Namespace goes within seconds.
+//! - **The write.** One `DELETE` of the Namespace, with preconditions on its `uid` and
+//!   `resourceVersion` (the `delete` module). The namespace controller then deletes every object in
+//!   the namespace, also one added after the plan, and removes the Namespace last [k8s-ns-delete].
+//!   One write cannot stop halfway.
+//! - **Why databases do not go first.** An operator removes the finalizers of its database objects
+//!   while the Namespace is `Terminating`. An operator that does not run leaves them, whatever goes
+//!   first; the interface then lists the objects that hold the Namespace [k8s-finalizers].
+//! - **How long it takes.** The namespace controller checks a Namespace again only after half the
+//!   longest grace period of its pods, or at its 5-minute resync [k8s-ns-controller]. A database
+//!   pod can have a long grace period (300s for MOCO, 1800s for CloudNativePG), so the empty
+//!   Namespace can stay for some minutes.
 //! - **What goes and what stays** is told in one [`Warning::DeletesProject`]: the services, the
 //!   databases, the volumes and what their reclaim policy does with the data [k8s-reclaim], and the
 //!   person's tools pods for the project. It also tells where the project's backups are kept: a
@@ -47,7 +41,6 @@
 //! [k8s-ns-delete]: https://kubernetes.io/docs/tasks/administer-cluster/namespaces/#deleting-a-namespace
 //! [k8s-finalizers]: https://kubernetes.io/docs/concepts/overview/working-with-objects/finalizers/
 //! [k8s-reclaim]: https://kubernetes.io/docs/concepts/storage/persistent-volumes/#reclaiming
-//! [k8s-gc-foreground]: https://kubernetes.io/docs/concepts/architecture/garbage-collection/#foreground-deletion
 //! [k8s-ns-controller]: https://github.com/kubernetes/kubernetes/blob/master/pkg/controller/namespace/namespace_controller.go
 
 use std::collections::BTreeMap;
@@ -180,7 +173,7 @@ pub struct ProjectDeletion {
     pub namespace: String,
     /// Its services: workloads no other object controls.
     pub services: Vec<WorkloadRef>,
-    /// Its databases, deleted before the Namespace.
+    /// Its databases.
     pub databases: Vec<DatabaseDeletion>,
     /// Its volumes.
     pub volumes: Vec<VolumeDeletion>,
@@ -275,16 +268,13 @@ impl<'a> Planner<'a> {
             ));
         }
         let snapshot = self.input.snapshot;
-        for database in &deletion.databases {
-            let target = Target {
-                api_version: database.resource.api_version(),
-                kind: kind_text(&database.object)?,
-                plural: database.resource.resource.clone(),
-                name: meta_of(&database.object)?.name.unwrap_or_default(),
-            };
-            self.push_deletion(target, database.object.clone(), true);
-        }
-        self.push_deletion(Target::namespace(&name), object.clone(), false);
+        self.objects.push(Working {
+            target: Target::namespace(&name),
+            current: object.clone(),
+            original: Some(object.clone()),
+            operations: Vec::new(),
+            deleted: true,
+        });
 
         let services: Vec<WorkloadRef> = workloads(snapshot)
             .into_iter()
@@ -436,21 +426,6 @@ impl<'a> Planner<'a> {
         let name = meta.name.clone().unwrap_or_default();
         refuse_namespace(&name, &meta, deletion, &self.conventions.project_label)?;
         Ok((object, meta))
-    }
-
-    #[expect(
-        clippy::disallowed_types,
-        reason = "a plan's working object is a Value edited by JSON Patch"
-    )]
-    fn push_deletion(&mut self, target: Target, object: Value, foreground: bool) {
-        self.objects.push(Working {
-            target,
-            current: object.clone(),
-            original: Some(object),
-            operations: Vec::new(),
-            deleted: true,
-            foreground,
-        });
     }
 }
 

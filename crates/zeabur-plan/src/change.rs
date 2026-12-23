@@ -1531,12 +1531,6 @@ pub enum Write {
         /// all the time, such as a Node.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         resource_version: Option<String>,
-        /// Foreground propagation: the object stays until the garbage collector has deleted
-        /// what it owns [k8s-gc-foreground]. Background (the object goes at once) when false.
-        ///
-        /// [k8s-gc-foreground]: https://kubernetes.io/docs/concepts/architecture/garbage-collection/#foreground-deletion
-        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-        foreground: bool,
     },
     /// A server-side apply of the whole object as `field_manager`. A field another manager owns
     /// with another value fails the write with `409 Conflict` [k8s-ssa-conflicts], unless `take`

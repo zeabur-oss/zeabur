@@ -319,7 +319,6 @@ impl Planner<'_> {
             current: object,
             operations: Vec::new(),
             deleted: true,
-            foreground: false,
         });
         let this = ObjectName {
             kind: kind.clone(),
@@ -582,7 +581,6 @@ impl Planner<'_> {
             current: object,
             operations: Vec::new(),
             deleted: true,
-            foreground: false,
         });
         self.claim_data_warning(&ObjectName {
             kind: "PersistentVolumeClaim".to_owned(),
@@ -834,7 +832,6 @@ pub(crate) fn deletion(working: Working) -> Result<PlannedObject, PlanError> {
         write: Write::Delete {
             uid,
             resource_version: Some(resource_version),
-            foreground: working.foreground,
         },
         change: None,
         warnings: Vec::new(),
