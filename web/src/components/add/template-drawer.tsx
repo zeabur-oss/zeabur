@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query"
-import { useId, useState, type ReactNode } from "react"
+import { Children, useId, useState, type ReactNode } from "react"
 import ArrowLeftIcon from "~icons/ph/arrow-left"
 import ArrowSquareOutIcon from "~icons/ph/arrow-square-out"
 import CaretRightIcon from "~icons/ph/caret-right"
@@ -447,7 +447,7 @@ function useReleaseForm(
         </form>
       ),
     }
-  return { record, controls }
+  return installed ? { record, above: controls } : { record, folded: controls }
 }
 
 function useDeploymentSettings(
@@ -496,7 +496,7 @@ function DeployForm({
   const { settings, state } = useDeploymentSettings(id, project, template, installed, form, page)
   const release = useReleaseForm(id, template, installed, planner)
   if (release.override) return release.override
-  const { record, controls } = release
+  const { record, above, folded } = release
   const review = () => {
     setTried(true)
     if (problems.blocked || state.blocked) return
@@ -528,13 +528,13 @@ function DeployForm({
         }}
       >
         <About template={template} guideLink={readme.isError} />
-        {installed ? controls : null}
+        {above}
         <UpgradeBody installed={installed} fresh={fresh} />
         <Requirements template={template} issuer={domains.clusterIssuer} />
         <Risks template={template} />
         {readme.data ? <Guide readme={readme.data} /> : null}
         <DeploymentFields template={template} form={form}>
-          {installed ? null : controls}
+          {folded}
         </DeploymentFields>
       </form>
       {settings}
@@ -542,8 +542,7 @@ function DeployForm({
   )
 }
 
-/** The domain and the inputs to fill in, then the groups that a person can skip, folded unless one
- * holds a problem. */
+/** The domain and the inputs to fill in, then the groups that a person can skip. */
 function DeploymentFields({
   template,
   form,
@@ -554,14 +553,20 @@ function DeploymentFields({
   /** More for the folded part. */
   children?: ReactNode
 }) {
-  const t = useT()
   const { host, setTypedHost, shown, domains } = form
-  const [open, setOpen] = useState(false)
   const blocks = inputBlocks(template)
-  const skippable = blocks.filter(isSkippable)
-  const [first, ...groups] = blocks.filter((block) => !isSkippable(block))
-  const lead = first?.group ? undefined : first
-  const refused = skippable.some((b) => b.inputs.some((i) => shown?.inputs[i.name]))
+  const lead = blocks.find((block) => !block.group)
+  const groups = (skippable: boolean) =>
+    blocks
+      .filter((block) => block.group && isSkippable(block) === skippable)
+      .map((block) => (
+        <InputGroup key={block.group?.name} group={block.group}>
+          <BlockFields block={block} template={template} form={form} />
+        </InputGroup>
+      ))
+  const refused = blocks
+    .filter(isSkippable)
+    .some((b) => b.inputs.some((i) => shown?.inputs[i.name]))
   return (
     <fieldset className="flex min-w-0 flex-col gap-5">
       {template.needsDomain || lead ? (
@@ -579,30 +584,30 @@ function DeploymentFields({
           {lead ? <BlockFields block={lead} template={template} form={form} /> : null}
         </Sheet>
       ) : null}
-      {(lead || !first ? groups : [first, ...groups]).map((block) => (
-        <InputGroup key={block.group?.name} group={block.group}>
-          <BlockFields block={block} template={template} form={form} />
-        </InputGroup>
-      ))}
-      {skippable.length > 0 || children ? (
-        <Collapsible open={open || refused} onOpenChange={setOpen}>
-          <CollapsibleTrigger variant="disclosure">
-            <CaretRightIcon aria-hidden="true" />
-            {t("components.advanced")}
-          </CollapsibleTrigger>
-          <CollapsibleContent>
-            <div className="flex flex-col gap-5 pt-3">
-              {skippable.map((block) => (
-                <InputGroup key={block.group?.name} group={block.group}>
-                  <BlockFields block={block} template={template} form={form} />
-                </InputGroup>
-              ))}
-              {children}
-            </div>
-          </CollapsibleContent>
-        </Collapsible>
-      ) : null}
+      {groups(false)}
+      <Folded refused={refused}>
+        {groups(true)}
+        {children}
+      </Folded>
     </fieldset>
+  )
+}
+
+/** What most people skip, folded unless it holds a problem. */
+function Folded({ refused, children }: { refused: boolean; children: ReactNode }) {
+  const t = useT()
+  const [open, setOpen] = useState(false)
+  if (Children.toArray(children).length === 0) return null
+  return (
+    <Collapsible open={open || refused} onOpenChange={setOpen}>
+      <CollapsibleTrigger variant="disclosure">
+        <CaretRightIcon aria-hidden="true" />
+        {t("components.advanced")}
+      </CollapsibleTrigger>
+      <CollapsibleContent>
+        <div className="flex flex-col gap-5 pt-3">{children}</div>
+      </CollapsibleContent>
+    </Collapsible>
   )
 }
 

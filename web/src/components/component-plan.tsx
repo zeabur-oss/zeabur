@@ -300,6 +300,13 @@ function footerOf({
   }
 }
 
+/** An install that has not written anything yet, of a component with something to set. */
+const startsWithForm = (plan: Schemas.ComponentPlan | undefined, fields: Fields) =>
+  plan?.action === "install" && plan.steps.every((s) => s.state === "pending") && isOffered(fields)
+
+const needsValues = (plan: Schemas.ComponentPlan | undefined, fields: Fields) =>
+  isMissing(fields) && !plan?.done
+
 /** The values a component asks for: a first install starts with the form, which also shows while a
  * value is missing or the person changes them. Checking the changes plans with them. */
 function useInputs(
@@ -312,9 +319,8 @@ function useInputs(
   const [checked, setChecked] = useState(false)
   const [editing, setEditing] = useState(editFirst)
   const fields = useLastFields(shown)
-  const fresh = shown?.action === "install" && shown.steps.every((s) => s.state === "pending")
-  const first = fresh && !checked && isOffered(fields)
-  const wanted = editing || first || (isMissing(fields) && !shown?.done)
+  const first = !checked && startsWithForm(shown, fields)
+  const wanted = editing || first || needsValues(shown, fields)
   const asking = !running && wanted && !isEmpty(fields)
   const check = () => {
     onCheck(draft)

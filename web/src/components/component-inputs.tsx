@@ -80,10 +80,16 @@ const hasFields = (release: Schemas.ComponentRelease) =>
 
 /** Something to set before an install without knowing the chart. */
 export const isOffered = (fields: Fields) =>
-  fields.secrets.length > 0 || fields.releases.some(hasFields)
+  fields.secrets.some((s) => s.required) || fields.releases.some(hasFields)
 
-/** The settings and keys of each component, then every other value of its charts as YAML, folded
- * unless it is all there is or holds a problem. */
+/** What the form says first: a key is missing, or the defaults are enough. */
+const introOf = (fields: Fields) => {
+  if (fields.secrets.some((s) => s.state === "missing")) return "components.fillRequired"
+  return isMissing(fields) ? undefined : "components.defaultsWork"
+}
+
+/** The settings and required keys of each component, then the optional keys and every other value of
+ * its charts as YAML, folded unless they are all there is or hold a problem. */
 export function InputsForm({
   fields,
   values,
@@ -100,22 +106,29 @@ export function InputsForm({
 }) {
   const t = useT()
   const offered = isOffered(fields)
+  const intro = introOf(fields)
+  const required = fields.secrets.filter((s) => s.required)
+  const optional = fields.secrets.filter((s) => !s.required)
+  const secretRow = (secret: Schemas.ComponentSecret) => (
+    <SecretRow
+      key={`${secret.component}/${secret.key}`}
+      secret={secret}
+      value={givenSecret(values, secret) ?? ""}
+      checked={checked}
+      onChange={(value) => onChange(withSecret(values, secret, value))}
+    />
+  )
   const refused = checked && fields.releases.some((r) => problemsOfTheEditor(r, values).length > 0)
   const [open, setOpen] = useState(!offered)
   const components = [
-    ...new Set([...fields.releases.filter(hasFields), ...fields.secrets].map((f) => f.component)),
+    ...new Set([...fields.releases.filter(hasFields), ...required].map((f) => f.component)),
   ]
   const named = components.length > 1
   return (
     <div className="flex flex-col gap-5">
-      {offered ? (
-        <p className="type-body text-pretty text-secondary">
-          {t(isMissing(fields) ? "components.fillRequired" : "components.defaultsWork")}
-        </p>
-      ) : null}
+      {offered && intro ? <p className="type-body text-pretty text-secondary">{t(intro)}</p> : null}
       {components.map((component) => {
         const releases = fields.releases.filter((r) => r.component === component && hasFields(r))
-        const secrets = fields.secrets.filter((s) => s.component === component)
         return (
           <section key={component} className="flex flex-col gap-2">
             {named ? (
@@ -124,15 +137,7 @@ export function InputsForm({
               </h3>
             ) : null}
             <Sheet>
-              {secrets.map((secret) => (
-                <SecretRow
-                  key={secret.key}
-                  secret={secret}
-                  value={givenSecret(values, secret) ?? ""}
-                  checked={checked}
-                  onChange={(value) => onChange(withSecret(values, secret, value))}
-                />
-              ))}
+              {required.filter((s) => s.component === component).map(secretRow)}
               {releases.map((release) => (
                 <ReleaseFields
                   key={release.release}
@@ -153,6 +158,7 @@ export function InputsForm({
         </CollapsibleTrigger>
         <CollapsibleContent>
           <div className="flex flex-col gap-5 pt-3">
+            {optional.length > 0 ? <Sheet>{optional.map(secretRow)}</Sheet> : null}
             {fields.releases.map((release) => (
               <FormField
                 key={`${release.component}/${release.release}`}

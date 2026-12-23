@@ -34,13 +34,26 @@ const release = (patch: Partial<Schemas.ComponentRelease>): Schemas.ComponentRel
   ...patch,
 })
 
-const render = (shown: Schemas.ComponentRelease, checked = false) =>
+const secret = (key: string, required: boolean): Schemas.ComponentSecret => ({
+  component: "longhorn",
+  key: `keys/${key}`,
+  description: `About ${key}.`,
+  required,
+  generated: false,
+  state: required ? "missing" : "empty",
+})
+
+const render = (
+  shown: Schemas.ComponentRelease,
+  checked = false,
+  secrets: Schemas.ComponentSecret[] = [],
+) =>
   renderToStaticMarkup(
     createElement(
       QueryClientProvider,
       { client: new QueryClient() },
       createElement(InputsForm, {
-        fields: { releases: [shown], secrets: [] },
+        fields: { releases: [shown], secrets },
         values: {},
         checked,
         onChange: () => undefined,
@@ -98,5 +111,17 @@ describe("The form of a release with inputs", () => {
     expect(render(release({}))).not.toContain(yaml)
     expect(render(release({ inputs: [] }))).toContain(yaml)
     expect(render(release({ problems: ["other: is refused"] }), true)).toContain(yaml)
+  })
+
+  test("asks for a required key first, and folds the optional ones away", () => {
+    const html = render(release({}), false, [secret("token", true), secret("ca.crt", false)])
+    expect(html).toContain("About token.")
+    expect(html).not.toContain("About ca.crt.")
+  })
+
+  test("asks to fill in only what is missing, not a refused value", () => {
+    const ask = "Fill in"
+    expect(render(release({}), false, [secret("token", true)])).toContain(ask)
+    expect(render(release({ problems: ["csi.replicas: is refused"] }), true)).not.toContain(ask)
   })
 })
