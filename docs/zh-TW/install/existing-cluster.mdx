@@ -48,6 +48,8 @@ DOMAIN=203.0.113.10.sslip.io
 
 要用自己的網域，例如 `example.com`，把 `zeabur.example.com` 和 `identity.example.com`（或 `*.example.com`）指向 Ingress controller，再設定 `DOMAIN=example.com`。
 
+內建 Zeabur Identity 的簽發者網址預設為 `https://identity.<global.domain>`，可用 `identity.issuer` 自訂。若 Helm 提示設定衝突，請移除 `issuer.url` 或將它設為相同網址。使用外部提供者時，請設定 `identity.enabled: false` 並指定 `issuer.url`。下方的 `--issuer` 也要使用相同網址。
+
 </Step>
 <Step>
 
