@@ -96,6 +96,18 @@ export function CoverageState({ coverage }: { coverage: Coverage }) {
   )
 }
 
+/** What is backed up and by which tools, or what could not be read. */
+export function CoverageName({ coverage }: { coverage: Coverage }) {
+  const t = useT()
+  const { target, errors } = coverage
+  return [
+    target.kind === "namespace" ? t("backups.namespace") : target.name,
+    errors.length > 0
+      ? t("backups.unreadable", errors.map(subjectOf).join(", "))
+      : toolsOf(coverage).join(", ") || t("backups.unscheduled"),
+  ].join(t("common.sep"))
+}
+
 /** A target's backups; `detail` replaces the providers line, `action` follows the status. */
 export function CoverageRow({
   coverage,

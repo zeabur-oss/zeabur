@@ -20,22 +20,22 @@ export function BackupCoverage({ data }: { data?: Schemas.ClusterBackups }) {
     data && !isNotInstalled(data.error) && !unfinished(veleroProvider) ? data.verdict : undefined
   return (
     <Section id="backup-coverage" title={t("clusterBackups.coverage.title")}>
-      <div className="overflow-hidden rounded-lg border border-main bg-card">
+      <div className="overflow-hidden rounded-xl border border-v2-border bg-card">
         <table className="w-full text-left">
           <thead className="max-sm:sr-only">
-            <tr className="border-b border-main type-meta text-muted-foreground">
-              <th scope="col" className="px-4 py-2 font-normal sm:w-1/5">
+            <tr className="border-b border-v2-border type-meta text-muted-foreground">
+              <th scope="col" className="px-5 py-2 font-normal sm:w-1/5">
                 {t("clusterBackups.coverage.data")}
               </th>
-              <th scope="col" className="px-4 py-2 font-normal">
+              <th scope="col" className="px-5 py-2 font-normal">
                 {t("clusterBackups.coverage.method")}
               </th>
-              <th scope="col" className="px-4 py-2 font-normal sm:w-1/4">
+              <th scope="col" className="px-5 py-2 font-normal sm:w-1/4">
                 {t("clusterBackups.coverage.status")}
               </th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-main">
+          <tbody className="divide-y divide-v2-border">
             <Row
               data={t("clusterBackups.coverage.databases")}
               method={t("clusterBackups.coverage.databasesMethod")}
@@ -68,12 +68,12 @@ export function BackupCoverage({ data }: { data?: Schemas.ClusterBackups }) {
 
 function Row({ data, method, status }: { data: string; method: string; status: ReactNode }) {
   return (
-    <tr className="align-top max-sm:flex max-sm:flex-col max-sm:gap-1 max-sm:px-4 max-sm:py-3">
-      <th scope="row" className="type-body font-medium text-main sm:px-4 sm:py-3">
+    <tr className="align-top max-sm:flex max-sm:flex-col max-sm:gap-1 max-sm:px-5 max-sm:py-3">
+      <th scope="row" className="type-body font-medium text-main sm:px-5 sm:py-3">
         {data}
       </th>
-      <td className="type-meta text-muted-foreground sm:px-4 sm:py-3">{method}</td>
-      <td className="type-meta text-main sm:px-4 sm:py-3">{status}</td>
+      <td className="type-meta text-muted-foreground sm:px-5 sm:py-3">{method}</td>
+      <td className="type-meta text-main sm:px-5 sm:py-3">{status}</td>
     </tr>
   )
 }

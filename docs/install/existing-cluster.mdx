@@ -104,7 +104,7 @@ If the link has expired, `helm install` printed the command that issues another.
 
 ### Find your applications
 
-Go to **Projects**. The applications already in the cluster are under **Other namespaces**.
+Go to **Projects** and expand **Other namespaces** at the bottom. The applications already in the cluster are there.
 
 ![Other namespaces on the Projects page lists namespaces in the cluster that aren't projects yet](../images/shots/existing-namespaces.avif)
 
@@ -113,7 +113,7 @@ To keep one listed as a project, select **Use this namespace**, then review and 
 </Step>
 </Steps>
 
-Next, [invite members](../cluster/members.mdx) or [deploy your first service](../get-started/first-project.mdx). The install added cert-manager. For other components, see [View and install cluster components](../cluster/components.mdx). For admin accounts, session limits, and the sign-in options on **Settings**, see [Permissions](../reference/permissions.mdx#admin-accounts-and-regular-accounts).
+Next, [invite members](../cluster/members.mdx) or [deploy your first service](../get-started/first-project.mdx). The install added cert-manager. For other components, see [View and install cluster components](../cluster/components.mdx). For admin accounts, session limits, and the sign-in options under **Cluster** → **Settings**, see [Permissions](../reference/permissions.mdx#admin-accounts-and-regular-accounts).
 
 ## Give new services a public URL
 
@@ -130,7 +130,7 @@ helm upgrade zeabur oci://ghcr.io/zeabur-oss/charts/zeabur \
 
 With `--reset-then-reuse-values`, Helm starts from the new chart's defaults, including the image, then applies the values you set. With `--reuse-values`, Helm also keeps the old chart's defaults, and the image stays on the old version.
 
-You can list multiple application domains separated by commas; the first is the default. You can also change them later in the **Domains** section of the **Cluster** page, which checks DNS records and lists the records to add. See [Set up DNS records](../configure/dns.mdx). If `domains.suffixes` is empty and the domain is your own, enter the full domain by hand. New services' certificates come from the ClusterIssuer in `domains.clusterIssuer`, `letsencrypt` by default.
+You can list multiple application domains separated by commas; the first is the default. You can also change them later under **Cluster** → **Settings** → **Domains**, which checks DNS records and lists the records to add. See [Set up DNS records](../configure/dns.mdx). If `domains.suffixes` is empty and the domain is your own, enter the full domain by hand. New services' certificates come from the ClusterIssuer in `domains.clusterIssuer`, `letsencrypt` by default.
 
 ## If something goes wrong
 

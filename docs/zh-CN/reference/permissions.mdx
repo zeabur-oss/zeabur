@@ -137,7 +137,7 @@ zeabur-identityctl account-type alice admin     # 改回普通账号：regular
 
 ## 登录有效期
 
-默认情况下，普通账号闲置 1 小时后需要重新登录。管理员账号默认也是 1 小时，可以在设置页改为 15 分钟，启用 AAL3 时一律为 15 分钟。无论是否持续使用，登录 12 小时后都需要重新登录。
+默认情况下，普通账号闲置 1 小时后需要重新登录。管理员账号默认也是 1 小时，可以在**集群** → **设置** → **登录设置**改为 15 分钟，启用 AAL3 时一律为 15 分钟。无论是否持续使用，登录 12 小时后都需要重新登录。
 
 | 账号 | 令牌有效期 | 闲置多久后结束 | 最长有效期 |
 |---|---|---|---|
@@ -173,7 +173,7 @@ sessionPersistent: false
 
 ## 登录设置
 
-**设置**页的**登录设置**只影响管理员账号，不影响普通账号。配置保存在 Zeabur Identity 所在 Namespace 的 ConfigMap `zeabur-identity-settings` 中，Zeabur Identity 在每次登录和刷新令牌时读取，无需重启。
+**集群** → **设置**的**登录设置**只影响管理员账号，不影响普通账号。配置保存在 Zeabur Identity 所在 Namespace 的 ConfigMap `zeabur-identity-settings` 中，Zeabur Identity 在每次登录和刷新令牌时读取，无需重启。
 
 | 设置 | ConfigMap 的键和值 | 默认值 | 作用 |
 |---|---|---|---|
@@ -182,7 +182,7 @@ sessionPersistent: false
 
 安装时无法确定集群是供一个团队使用，还是由多个团队共用，因此一律默认为 1 小时。只有一个团队使用集群时，管理员通常就是唯一的用户，闲置时间与普通账号相同。多个团队共用集群时，记得改为 15 分钟。
 
-这两项没有对应的 Helm value，因为 Zeabur Identity 不在 Zeabur 开源版的 chart 中。在**设置**页修改，或用 kubectl 修改同一个 ConfigMap：
+这两项没有对应的 Helm value，因为 Zeabur Identity 不在 Zeabur 开源版的 chart 中。在**集群** → **设置**修改，或用 kubectl 修改同一个 ConfigMap：
 
 ```sh
 kubectl -n zeabur-identity create configmap zeabur-identity-settings --from-literal=teams=multiple

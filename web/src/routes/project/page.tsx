@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query"
 import { getRouteApi } from "@tanstack/react-router"
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import ArchiveIcon from "~icons/ph/archive"
 import ListBulletsIcon from "~icons/ph/list-bullets"
 import LightbulbIcon from "~icons/ph/lightbulb"
@@ -35,7 +35,7 @@ import { useT } from "@/i18n"
 import { useHistoryIndex, useLocationText } from "@/lib/history"
 import { PHONE, useMedia, WIDE } from "@/lib/media"
 import { useProjectSummary } from "@/lib/project-name"
-import { projectView } from "@/lib/stores"
+import { projectView, rememberProject } from "@/lib/stores"
 import { groupProblems, type ProblemGroup } from "@/model/attention"
 import { mapReadable } from "@/model/layout"
 import { suggestionsOf } from "@/model/overview"
@@ -57,6 +57,7 @@ const PROBLEMS_SHOWN_PHONE = 3
 
 export function ProjectPage() {
   const { project } = route.useParams()
+  useEffect(() => rememberProject(project), [project])
   return (
     <div className="flex min-h-full flex-1 flex-col">
       <ProjectData project={project}>

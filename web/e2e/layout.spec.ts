@@ -145,14 +145,15 @@ for (const width of [1440, 1960]) {
   })
 }
 
-test("every settings card starts its values at one left edge", async ({ page }) => {
+test("the cluster's settings start their values at one left edge", async ({ page }) => {
   await page.goto("/cluster/settings")
-  const cards = page.locator("main section")
+  // The other sections list things, they have no labelled values.
+  const sections = page.locator("main section").filter({ has: page.locator("dd") })
   await expect(
     page.getByRole("region", { name: "Usage history" }).locator("dd").first(),
   ).toBeVisible()
-  for (const card of await cards.all()) {
-    const lefts = await card
+  for (const section of await sections.all()) {
+    const lefts = await section
       .locator("dd, form")
       .evaluateAll((values) =>
         values.map((value) => Math.round(value.getBoundingClientRect().left)),

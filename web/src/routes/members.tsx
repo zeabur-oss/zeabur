@@ -2,9 +2,9 @@ import { useMutation, useQuery } from "@tanstack/react-query"
 import { useState } from "react"
 import { toast } from "sonner"
 import ArrowCounterClockwiseIcon from "~icons/ph/arrow-counter-clockwise"
+import CaretRightIcon from "~icons/ph/caret-right"
 import DotsThreeIcon from "~icons/ph/dots-three"
 import LinkSimpleIcon from "~icons/ph/link-simple"
-import MagnifyingGlassIcon from "~icons/ph/magnifying-glass"
 import ShieldWarningIcon from "~icons/ph/shield-warning"
 import TrashIcon from "~icons/ph/trash"
 import UserGearIcon from "~icons/ph/user-gear"
@@ -12,6 +12,7 @@ import UserPlusIcon from "~icons/ph/user-plus"
 import XIcon from "~icons/ph/x"
 
 import { membersQuery, refreshMembers, revokeInvitation } from "@/api/members"
+import { FilterField } from "@/components/filter-field"
 import { Ago } from "@/components/bits"
 import {
   AccessDialog,
@@ -31,6 +32,7 @@ import {
 import { Problem } from "@/components/problem"
 import { GatedMenuItem, GateTip, gateOf } from "@/components/gate"
 import { RefusedSome, Unusable } from "@/components/refused"
+import { ColumnNames, FoldedRows, PageState, Section, Sheet } from "@/components/section"
 import { useI18n, useT } from "@/i18n"
 import { formatAgo, formatTime } from "@/lib/format"
 import {
@@ -48,6 +50,11 @@ import {
 } from "@/model/members"
 import { Avatar } from "@zeabur-oss/design-system/components/avatar"
 import { Button } from "@zeabur-oss/design-system/components/button"
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@zeabur-oss/design-system/components/collapsible"
 import {
   Dialog,
   DialogClose,
@@ -90,7 +97,6 @@ export function MembersPage() {
   const close = () => setOpen(undefined)
   const data = members.data
   const ready = data ? linkState(data.setupLinks) === "ready" : false
-  const projectRoles = data?.projectRoles ?? false
   const manage = gateOf("changeMembers", data?.canManage, "cluster")
   const invite = (
     <Button size="sm" disabled={!ready} onClick={() => setOpen({ kind: "invite" })}>
@@ -98,16 +104,15 @@ export function MembersPage() {
       {t("members.invite")}
     </Button>
   )
-  // A member opened before a change is shown as the list now has them.
-  const current = (member: Member) =>
-    data?.items.find((m) => m.username === member.username) ?? member
 
   return (
-    <PageColumn gap="lg" className="mt-6 mb-12 md:mt-10">
+    <PageColumn gap="lg" className="mt-6 mb-12 md:mt-8">
       <PageHeader
         title={t("members.title")}
         actions={data?.installed ? <GateTip gate={manage}>{invite}</GateTip> : undefined}
-      />
+      >
+        {data?.installed ? <MembersState items={data.items} /> : null}
+      </PageHeader>
       {members.isPending ? (
         <Skeleton variant="card" className="h-50" />
       ) : members.isError ? (
@@ -115,19 +120,40 @@ export function MembersPage() {
       ) : (
         <MembersBody data={members.data} onOpen={setOpen} />
       )}
-      {open?.kind === "invite" ? (
-        <InviteDialog members={data?.items ?? []} projectRoles={projectRoles} onClose={close} />
-      ) : open?.kind === "details" ? (
-        <MemberPanel member={current(open.member)} onOpen={setOpen} onClose={close} />
-      ) : open?.kind === "access" ? (
-        <AccessDialog member={current(open.member)} projectRoles={projectRoles} onClose={close} />
-      ) : open?.kind === "link" ? (
-        <SetupLinkDialog member={current(open.member)} reset={open.reset} onClose={close} />
-      ) : open?.kind === "remove" ? (
-        <RemoveMember member={current(open.member)} onClose={close} />
+      {open && data ? (
+        <MemberDialog open={open} data={data} onOpen={setOpen} onClose={close} />
       ) : null}
     </PageColumn>
   )
+}
+
+/** What is open over the list. */
+function MemberDialog({
+  open,
+  data,
+  onOpen,
+  onClose,
+}: {
+  open: Open
+  data: Schemas.MembersView
+  onOpen: (open: Open) => void
+  onClose: () => void
+}) {
+  const { items, projectRoles } = data
+  if (open.kind === "invite")
+    return <InviteDialog members={items} projectRoles={projectRoles} onClose={onClose} />
+  // A member opened before a change is shown as the list now has them.
+  const member = items.find((m) => m.username === open.member.username) ?? open.member
+  switch (open.kind) {
+    case "details":
+      return <MemberPanel member={member} onOpen={onOpen} onClose={onClose} />
+    case "access":
+      return <AccessDialog member={member} projectRoles={projectRoles} onClose={onClose} />
+    case "link":
+      return <SetupLinkDialog member={member} reset={open.reset} onClose={onClose} />
+    case "remove":
+      return <RemoveMember member={member} onClose={onClose} />
+  }
 }
 
 function MembersBody({
@@ -145,7 +171,7 @@ function MembersBody({
         <>
           <LinksUnavailable links={data.setupLinks} />
           <ManageDenied hint={data.canManage} denied={t("members.denied")} />
-          <MemberList items={data.items} onOpen={onOpen} />
+          <MemberList items={data.items} projectRoles={data.projectRoles} onOpen={onOpen} />
         </>
       ) : (
         <Empty variant="outline">
@@ -170,58 +196,124 @@ function MembersBody({
   )
 }
 
-/** Every member, one line each; a filter above the table once there are many. */
-function MemberList({ items, onOpen }: { items: Member[]; onOpen: (open: Open) => void }) {
+/** Every member by how far their rights reach; a filter above once there are many. */
+function MemberList({
+  items,
+  projectRoles,
+  onOpen,
+}: {
+  items: Member[]
+  projectRoles: boolean
+  onOpen: (open: Open) => void
+}) {
   const t = useT()
   const [query, setQuery] = useState("")
   const layout = membersLayout(items.length)
   if (layout === "empty")
-    return <p className="text-sm text-muted-foreground">{t("members.none")}</p>
+    return (
+      <Sheet>
+        <p className="flex min-h-11 items-center px-5 type-body text-secondary">
+          {t("members.none")}
+        </p>
+      </Sheet>
+    )
   const shown = filterMembers(sortMembers(items), query)
+  const admins = shown.filter((m) => m.role === "admin")
+  const others = shown.filter((m) => m.role !== "admin")
   return (
-    <section className="flex flex-col gap-3" aria-label={t("members.title")}>
+    <>
       {layout === "table" ? (
-        <label className="flex h-8 w-full items-center gap-2 rounded-lg border bg-background px-2.5 focus-within:border-ring sm:w-64">
-          <MagnifyingGlassIcon className="size-4 text-muted-foreground" aria-hidden="true" />
-          <input
-            type="search"
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            aria-label={t("members.filter")}
-            placeholder={t("members.filter")}
-            className="w-full bg-transparent text-sm outline-none placeholder:text-muted-foreground"
-          />
-        </label>
+        <FilterField value={query} onChange={setQuery} label={t("members.filter")} />
       ) : null}
-      <div className="overflow-hidden rounded-xl border border-main bg-card text-sm">
-        <div
-          aria-hidden="true"
-          className="hidden grid-cols-member items-center gap-4 border-b border-main bg-table-head px-4 py-2 type-meta text-secondary md:grid"
-        >
-          <span>{t("members.column.name")}</span>
-          <span>{t("members.column.role")}</span>
-          <span>{t("members.column.signIn")}</span>
-          <span>{t("members.column.lastSignIn")}</span>
-          <span />
-        </div>
-        {shown.length === 0 ? (
-          <p className="px-4 py-3 text-muted-foreground">{t("members.noMatch")}</p>
-        ) : (
-          <ul className="divide-y divide-main">
-            {shown.map((member) => (
-              <MemberRow key={member.username} member={member} onOpen={onOpen} />
-            ))}
-          </ul>
-        )}
-      </div>
-    </section>
+      {shown.length === 0 ? (
+        <p className="type-body text-secondary">{t("members.noMatch")}</p>
+      ) : null}
+      <MemberGroup
+        id="members-admins"
+        title={t("members.admins")}
+        about={t("members.adminsAbout")}
+        members={admins}
+        onOpen={onOpen}
+      />
+      <MemberGroup
+        id="members-projects"
+        title={t(projectRoles ? "members.inProjects" : "members.title")}
+        about={projectRoles ? t("members.inProjectsAbout") : undefined}
+        members={others}
+        access
+        onOpen={onOpen}
+      />
+    </>
+  )
+}
+
+const MEMBERS_SHOWN = 20
+
+function MemberGroup({
+  id,
+  title,
+  about,
+  members,
+  access,
+  onOpen,
+}: {
+  id: string
+  title: string
+  about?: string
+  members: Member[]
+  /** Each row says its own rights; an admin's are the group's. */
+  access?: boolean
+  onOpen: (open: Open) => void
+}) {
+  const t = useT()
+  if (members.length === 0) return null
+  return (
+    <Section id={id} title={title} count={members.length} description={about}>
+      <ColumnNames className="hidden md:grid md:grid-cols-member">
+        <span>{t("members.column.name")}</span>
+        <span>{access ? t("members.column.role") : null}</span>
+        <span>{t("members.column.signIn")}</span>
+        <span>{t("members.column.lastSignIn")}</span>
+      </ColumnNames>
+      <FoldedRows items={members} limit={MEMBERS_SHOWN} keyOf={(m) => m.username}>
+        {(member) => <MemberRow member={member} access={access} onOpen={onOpen} />}
+      </FoldedRows>
+    </Section>
+  )
+}
+
+/** Who can sign in, and who is one lost device away from being locked out. */
+function MembersState({ items }: { items: Member[] }) {
+  const t = useT()
+  if (items.length === 0) return null
+  const single = items.filter((m) => !m.disabled && signInWarning(m) === "single")
+  return (
+    <Collapsible>
+      <PageState
+        sentence={t("members.state", items.length, items.filter((m) => m.role === "admin").length)}
+      >
+        {single.length > 0 ? (
+          <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            {t("members.single", single.length)}
+            <CollapsibleTrigger variant="disclosure">
+              <CaretRightIcon aria-hidden="true" />
+              {t("members.showWho")}
+            </CollapsibleTrigger>
+          </span>
+        ) : null}
+      </PageState>
+      <CollapsibleContent>
+        <p className="pt-1.5 type-body text-secondary">
+          {t("common.list", single.map(memberName))}
+        </p>
+      </CollapsibleContent>
+    </Collapsible>
   )
 }
 
 function SignInMethods({ member }: { member: Member }) {
   const t = useT()
-  const warning = signInWarning(member)
-  if (warning === "cannot")
+  if (signInWarning(member) === "cannot")
     return (
       <Tooltip content={t("members.noSignInHint")}>
         <span className="inline-flex items-center gap-1 text-warn-strong">
@@ -239,86 +331,67 @@ function SignInMethods({ member }: { member: Member }) {
   ]
   const listed = t("common.list", methods)
   return (
-    <Tooltip
-      content={
-        warning === "single" ? (
-          <>
-            {listed}
-            <br />
-            {t("members.oneSignInHint")}
-          </>
-        ) : (
-          listed
-        )
-      }
-    >
-      {warning === "single" ? (
-        <span className="inline-flex items-center gap-1 text-warn-strong">
-          <ShieldWarningIcon aria-hidden="true" className="size-3.5" />
-          {t("members.signInMethods", 1)}
-        </span>
-      ) : (
-        <span className="text-muted-foreground">
-          {t("members.signInMethods", signInMethods(member))}
-        </span>
-      )}
-    </Tooltip>
+    <span className="block truncate text-secondary" title={listed}>
+      {methods.length > 2 ? t("members.signInMethods", signInMethods(member)) : listed}
+    </span>
   )
 }
 
-function MemberRow({ member, onOpen }: { member: Member; onOpen: (open: Open) => void }) {
+function MemberRow({
+  member,
+  access: ownAccess,
+  onOpen,
+}: {
+  member: Member
+  access?: boolean
+  onOpen: (open: Open) => void
+}) {
   const t = useT()
   const accessLines = useAccessLines()
   const name = memberName(member)
-  const access = member.disabled ? [t("members.disabled")] : accessLines(member)
+  const access = member.disabled ? [t("members.disabled")] : ownAccess ? accessLines(member) : []
   return (
-    <li className="grid grid-cols-member-phone items-center gap-3 px-4 py-2.5 md:grid-cols-member md:gap-4">
-      <button
-        type="button"
-        onClick={() => onOpen({ kind: "details", member })}
-        className="flex min-w-0 items-center gap-3 text-left"
-      >
+    <div className="relative grid grid-cols-invitation-phone items-center gap-x-6 gap-y-1 px-5 py-2.5 type-body hover:bg-v2-surface-hover md:grid-cols-member">
+      <span className="flex min-w-0 items-center gap-3">
         <Avatar size="sm" shape="circle" name={name} />
         <span className="flex min-w-0 flex-col">
           <span className="flex min-w-0 items-baseline gap-1.5">
-            <span className="truncate font-medium hover:underline" title={name}>
+            <button
+              type="button"
+              onClick={() => onOpen({ kind: "details", member })}
+              className="truncate text-left text-sm font-medium text-main outline-none after:absolute after:inset-0 focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-ring"
+              title={name}
+            >
               {name}
-            </span>
+            </button>
             {member.you ? (
-              <span className="shrink-0 type-meta text-muted-foreground">{t("members.you")}</span>
+              <span className="shrink-0 type-meta text-secondary">{t("members.you")}</span>
             ) : null}
           </span>
-          <span
-            className="truncate font-mono text-xs text-muted-foreground max-md:hidden"
-            translate="no"
-          >
-            {member.username}
-          </span>
-          <span
-            className="truncate type-meta text-muted-foreground md:hidden"
-            title={t("common.list", access)}
-          >
-            {t("common.list", access)}
-          </span>
+          {name === member.username ? null : (
+            <span className="truncate type-meta text-secondary" translate="no">
+              {member.username}
+            </span>
+          )}
         </span>
-      </button>
-      <span className="flex min-w-0 flex-col text-muted-foreground max-md:hidden">
+      </span>
+      <span className="flex min-w-0 flex-col text-secondary max-md:order-last max-md:col-span-2 max-md:pl-10 max-md:type-meta">
         {access.map((line) => (
           <span key={line} className="truncate" title={line}>
             {line}
           </span>
         ))}
       </span>
-      <span className="whitespace-nowrap">
+      <span className="min-w-0 max-md:order-last max-md:col-span-2 max-md:pl-10 max-md:type-meta">
         <SignInMethods member={member} />
       </span>
-      <span className="max-md:hidden">
+      <span className="text-secondary max-md:hidden">
         {member.lastSignInAt ? <Ago iso={member.lastSignInAt} /> : <span>—</span>}
       </span>
-      <span className="flex justify-end">
+      <span className="relative z-1 -mr-2 flex justify-end">
         <MemberMenu member={member} onOpen={onOpen} />
       </span>
-    </li>
+    </div>
   )
 }
 
@@ -539,15 +612,14 @@ function Pending({ invitations }: { invitations: Invitation[] }) {
   })
   if (pending.length === 0) return null
   return (
-    <section className="flex flex-col gap-3">
-      <h2 className="type-heading">{t("members.pending")}</h2>
-      <ul className="divide-y divide-main overflow-hidden rounded-xl border border-main bg-card text-sm">
+    <Section id="members-pending" title={t("members.pending")} count={pending.length}>
+      <ul className="divide-y divide-v2-border">
         {pending.map((invitation) => (
           <li
             key={invitation.name}
-            className="grid grid-cols-invitation-phone items-center gap-x-4 gap-y-0.5 px-4 py-2.5 md:grid-cols-member"
+            className="grid grid-cols-invitation-phone items-center gap-x-6 gap-y-0.5 px-5 py-2.5 type-body md:grid-cols-member"
           >
-            <span className="truncate font-mono text-xs" translate="no">
+            <span className="truncate text-sm font-medium text-main" translate="no">
               {invitation.username}
             </span>
             <span className="text-muted-foreground max-md:col-start-1 max-md:row-start-2">
@@ -575,7 +647,11 @@ function Pending({ invitations }: { invitations: Invitation[] }) {
           </li>
         ))}
       </ul>
-      {revoke.isError ? <Problem error={revoke.error} /> : null}
-    </section>
+      {revoke.isError ? (
+        <div className="px-5 py-3">
+          <Problem error={revoke.error} />
+        </div>
+      ) : null}
+    </Section>
   )
 }

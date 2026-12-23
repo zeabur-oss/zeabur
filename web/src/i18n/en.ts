@@ -82,6 +82,7 @@ export const en = {
   "problem.raw": "Raw error",
   "problem.code": "HTTP status",
   "problem.reason": "Reason",
+  "problem.is": (name: string, word: string) => `${name}: ${word}`,
   "problem.message": "Message",
   "problem.title.bad-request": "The request is not valid",
   "problem.title.unauthenticated": "You are not signed in",
@@ -240,7 +241,6 @@ export const en = {
 
   "home.title": "Home",
   "home.status": "Status",
-  "home.rollingOut": (n: number) => `${n} rolling out`,
   "home.nodesReady": (ready: number, total: number) => `${ready}/${total} nodes ready`,
   "home.allProjects": "All projects",
   "home.warningsHour": "Warnings, 1 h",
@@ -279,6 +279,8 @@ export const en = {
   "cluster.available": (version: string) => `${version} available`,
   "cluster.patch": (version: string) => `Patch ${version}`,
   "cluster.nextMinor": (version: string) => `Next minor ${version}`,
+  "cluster.state.items": (n: number) =>
+    n === 1 ? "1 item needs attention." : `${n} items need attention.`,
   "cluster.allClear": "Nothing needs attention.",
   "cluster.more": (n: number) => `${n} more`,
   "cluster.fewer": "Fewer",
@@ -385,6 +387,7 @@ export const en = {
     "A project is a Kubernetes namespace shown in Zeabur. Create one on the Projects page, or use an existing namespace below.",
   "cluster.openProjects": "Open projects",
   "cluster.nodes": "Nodes",
+  "cluster.allNodes": "All nodes",
   "cluster.cpu": "CPU",
   "cluster.memory": "Memory",
   "cluster.disk": "Disk",
@@ -423,6 +426,7 @@ export const en = {
   "node.word.networkUnavailable": "No network",
   "node.word.memoryFull": "Memory nearly full",
   "node.word.diskFull": "Disk nearly full",
+  "node.reserved": "Takes only some replicas",
   "node.word.cordoned": "Cordoned",
   "node.word.reservedMemory": "Memory over-reserved",
   "node.word.reservedCpu": "CPU over-reserved",
@@ -458,12 +462,6 @@ export const en = {
   "cluster.metricsUnavailable": "metrics-server did not respond.",
   "cluster.noUsageYet": "No usage measured yet.",
   "cluster.partialPods": (n: number) => `Reserved amounts count the first ${n} replicas only.`,
-  "cluster.unscheduled": (n: number) => `${n} replicas waiting for a node`,
-  "cluster.warnings": "Warnings in the last hour",
-  "home.showWarnings": (n: number) => `Show ${plural(n, "warning", "warnings")}`,
-  "cluster.noWarnings": "No warnings in the last hour.",
-  "cluster.moreWarnings": (n: number) => `${n} more`,
-  "cluster.partialEvents": "Only the newest 5,000 events were read.",
   "cluster.noComponents":
     "No component from the catalog is installed yet. Pick one below to see how to install it.",
   "cluster.newerThanTested": "Newer than tested",
@@ -481,7 +479,6 @@ export const en = {
   "cluster.whatRequests": "what replicas reserve",
   "cluster.whatUpgrades": "the upgrade plans",
   "cluster.whatUsage": "node usage",
-  "cluster.whatWarnings": "the cluster's warnings",
   "cluster.whatComponents": "the installed components",
   "clusterUsage.title": "Resource usage",
   "clusterUsage.sort": "Sort by",
@@ -606,6 +603,14 @@ export const en = {
   "projects.view": "View",
   "projects.viewGrid": "Cards",
   "projects.viewList": "List",
+  "projects.failing": (first: string, n: number) =>
+    n > 1 ? `${first} and ${n - 1} more failing` : `${first} failing`,
+  "projects.notReady": (first: string, n: number) =>
+    n > 1 ? `${first} and ${n - 1} more not ready` : `${first} not ready`,
+  "projects.rolling": (first: string, n: number) =>
+    n > 1 ? `${first} and ${n - 1} more deploying` : `${first} deploying`,
+  "projects.otherAbout":
+    "Not projects in Zeabur yet. Turning one into a project does not change what runs in it.",
   "projects.columnName": "Name",
   "projects.filter": "Filter projects",
   "projects.noMatch": (query: string) => `No projects match “${query}”.`,
@@ -2758,7 +2763,7 @@ export const en = {
   "clusterBackups.coverage.volumes": "Volumes",
   "clusterBackups.coverage.volumesMethod": "K8up, to S3. Turn on in the service's settings.",
   "clusterBackups.coverage.project": "Whole project",
-  "clusterBackups.coverage.projectMethod": "Velero, to S3. Set up below.",
+  "clusterBackups.coverage.projectMethod": "Velero, to S3. Set up on this page.",
   "clusterBackups.coverage.installed": (name: string) => `${name} installed`,
   "clusterBackups.coverage.install": (name: string) => `Install ${name}`,
   "clusterBackups.coverage.unfinished": (name: string) => `${name}: installation incomplete`,
@@ -4190,6 +4195,17 @@ export const en = {
   "members.denied":
     "You don't have the rights to invite or change members. Ask a cluster administrator.",
   "members.filter": "Filter members",
+  "members.admins": "Admins",
+  "members.adminsAbout": "Can change the whole cluster and every project.",
+  "members.inProjects": "Project members",
+  "members.inProjectsAbout": "Can open only the projects they have a role in.",
+  "members.state": (people: number, admins: number) =>
+    `${people} ${people === 1 ? "member" : "members"}, ${admins} ${admins === 1 ? "admin" : "admins"}.`,
+  "members.single": (n: number) =>
+    n === 1
+      ? "1 member has only one way to sign in, and is locked out if it stops working."
+      : `${n} members have only one way to sign in, and are locked out if it stops working.`,
+  "members.showWho": "Show who",
   "members.none": "No one can sign in yet.",
   "members.noMatch": "No members match.",
   "members.you": "(you)",
@@ -4208,8 +4224,6 @@ export const en = {
   "members.passwordWithCode": "password and authenticator code",
   "members.noSignIn": "Can't sign in",
   "members.noSignInHint": "They can sign in once they open a setup link.",
-  "members.oneSignInHint":
-    "If they lose it, they're locked out. A second way to sign in is a backup.",
   "members.actions": (name: string) => `Actions for ${name}`,
   "members.newLink": "New setup link",
   "members.reset": "Reset after a lost device",
@@ -4996,15 +5010,13 @@ export const en = {
     "Zeabur couldn't read all of the cluster's state, so a problem may be missing here.",
   "home.lastKnown": "Last known",
   "home.adoptTitle": "Existing namespaces",
-  "home.showWarningsOf": (shown: number, total: number) => `Show ${shown} of ${total} warnings`,
-  "home.allWarnings": (n: number) => `All ${n} on the cluster page`,
   "home.affects": "Affects",
+  "home.openCluster": "View cluster",
   "home.inProgress": "In progress",
-  "home.problems": "What needs you",
   "home.clusterNotices": (n: number) =>
     n === 1
-      ? "1 cluster notice, nothing down because of it:"
-      : `${n} cluster notices, nothing down because of them:`,
+      ? "1 cluster notice, nothing down because of it."
+      : `${n} cluster notices, nothing down because of them.`,
   "origin.component": "Caused by a cluster component",
   "origin.component.hint":
     "A component the cluster runs for every project causes it, such as the ingress controller or cluster DNS.",
@@ -5012,8 +5024,6 @@ export const en = {
   "origin.zeabur.hint": "Zeabur itself causes it. Report it with the copied diagnosis.",
   "fixer.componentOwner": "This needs the component's owner.",
   "fixer.componentOwner.lead": "This needs the component's owner: ",
-  "incident.title": "In the cluster",
-  "incident.hint": "One cause takes down several services; fixing it fixes them all.",
   "incident.domains": (n: number) => plural(n, "domain", "domains"),
   "incident.nodesNotReady": (n: number) => `${n} nodes are not ready`,
   "incident.nodesNotReporting": (n: number) => `${n} nodes stopped reporting to the cluster`,

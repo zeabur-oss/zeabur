@@ -190,7 +190,7 @@ export const gitHubAppContinueSearch = z.object({ state: text })
 const projectSortKeys = ["health", "name"] as const
 export type ProjectSortKey = (typeof projectSortKeys)[number]
 
-/** The projects list on Home and Projects; only Projects has the filter. */
+/** The projects list. */
 export const projectsSearch = z.object({
   q: text,
   sort: choice(projectSortKeys),

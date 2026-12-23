@@ -3,12 +3,13 @@ import type { ReactNode } from "react"
 import FileTextIcon from "~icons/ph/file-text"
 
 import { useLogsReadable } from "@/api/logs-access"
-import { diagnosisAction, DiagnosisLine } from "@/components/diagnoses"
+import { type DiagnosisAction, diagnosisAction, DiagnosisLine } from "@/components/diagnoses"
 import { FixerLine } from "@/components/origin"
 import { ServiceIcon } from "@/components/service-icon"
-import { ServiceStatus } from "@/components/status"
+import { Entry } from "@/components/section"
+import { ServiceStatus, useStatusWord } from "@/components/status"
 import { buttonVariants } from "@zeabur-oss/design-system/components/button"
-import { useT } from "@/i18n"
+import { useSentence, useT } from "@/i18n"
 import { serviceLink } from "@/lib/place"
 import { originOf } from "@/model/origin"
 import { restartsOf, statusOf, worstPod, type Service } from "@/model/service"
@@ -110,5 +111,107 @@ export function ProblemRow({
         )}
       </div>
     </li>
+  )
+}
+
+/** One service in trouble in a page's Needs attention: the cause leads, then where it is, and one
+ * step that fixes it. */
+export function ProblemEntry({
+  project,
+  title,
+  service,
+}: {
+  project: string
+  /** The project's name as people know it; absent under that project. */
+  title?: string
+  service: Service
+}) {
+  const t = useT()
+  const write = useSentence()
+  const word = useStatusWord()
+  const status = statusOf(service)
+  const first = service.diagnoses?.[0]
+  return (
+    <Entry
+      health={status.health}
+      title={
+        <Link {...serviceLink(project, service)} className="hover:underline">
+          {first ? write(first.cause) : t("problem.is", service.name, word(status))}
+        </Link>
+      }
+      action={<ProblemSteps project={project} service={service} />}
+    >
+      <p className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-0.5 type-meta text-secondary">
+        {title ? (
+          <Link
+            to="/projects/$project"
+            params={{ project }}
+            className="max-w-full truncate hover:text-main hover:underline"
+            translate="no"
+          >
+            {title}
+          </Link>
+        ) : null}
+        <ProblemFacts service={service} />
+      </p>
+    </Entry>
+  )
+}
+
+/** Where the cause comes from, the restarts, and who fixes it. */
+function ProblemFacts({ service }: { service: Service }) {
+  const t = useT()
+  const word = useStatusWord()
+  const first = service.diagnoses?.[0]
+  const restarts = restartsOf(service)
+  return (
+    <>
+      {first ? (
+        <span>
+          {first.kind === "unexplained"
+            ? word(statusOf(service))
+            : t(`origin.${originOf(first).origin}`)}
+        </span>
+      ) : null}
+      {restarts > 0 ? <span>{t("pod.restarts", restarts)}</span> : null}
+      {first ? <FixerLine fixer={originOf(first).fixer} /> : null}
+    </>
+  )
+}
+
+/** The step that fixes it, and the logs beside it when that step is not the logs. */
+function ProblemSteps({ project, service }: { project: string; service: Service }) {
+  const t = useT()
+  const logs = useLogsReadable(project)
+  const pod = worstPod(service)?.name
+  const first = service.diagnoses?.[0]
+  const step: DiagnosisAction = first
+    ? diagnosisAction(first, logs)
+    : { tab: "events", pod, label: "diagnosis.action.events" }
+  return (
+    <>
+      {logs && step.tab !== "logs" ? (
+        <LogsLink project={project} service={service} pod={step.pod ?? pod} />
+      ) : null}
+      <Link
+        {...serviceLink(project, service, { tab: step.tab, pod: step.pod })}
+        className={buttonVariants({ variant: "outline", size: "sm" })}
+      >
+        {t(step.label)}
+      </Link>
+    </>
+  )
+}
+
+function LogsLink({ project, service, pod }: { project: string; service: Service; pod?: string }) {
+  const t = useT()
+  return (
+    <Link
+      {...serviceLink(project, service, { tab: "logs", pod })}
+      className={buttonVariants({ variant: "ghost", size: "sm" })}
+      aria-label={t("attention.logsOf", pod ?? service.name)}
+    >
+      {t("tab.logs")}
+    </Link>
   )
 }

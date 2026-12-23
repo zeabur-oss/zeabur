@@ -17,7 +17,10 @@ import {
   signInSettingQuery,
   setQueryData,
 } from "@/api/queries"
-import { Hint, Panel, Row, Rows, Segmented } from "@/components/bits"
+import { Hint, Row, Rows, Segmented } from "@/components/bits"
+import { usePages } from "@/components/gate"
+import { Notifications } from "@/components/notifications"
+import { Contents } from "@/components/part-nav"
 import { Problem } from "@/components/problem"
 import { RefusedKinds } from "@/components/refused"
 import { StatusPill } from "@/components/status"
@@ -27,17 +30,67 @@ import { Label } from "@zeabur-oss/design-system/components/label"
 import { Switch } from "@zeabur-oss/design-system/components/switch"
 import { useT } from "@/i18n"
 import { nameSourceOf } from "@/lib/cluster-name"
+import { DomainsSection } from "@/routes/cluster/domains"
 import { ClusterFrame } from "@/routes/cluster/frame"
+import { GitHubSettings } from "@/routes/cluster/github-app"
+import { IssuersSection } from "@/routes/cluster/issuers"
+import { PublicAddressesSection } from "@/routes/cluster/public-addresses"
+import { Section } from "@/routes/cluster/section"
 
-/** The cluster's own settings: its name, how people sign in, and where usage history is kept. */
+const contents = [
+  { id: "settings-cluster-name", title: "settings.clusterName" },
+  { id: "settings-sign-in", title: "settings.signIn" },
+  { id: "cluster-domains", title: "domains.title" },
+  { id: "cluster-public-addresses", title: "publicAddresses.title" },
+  { id: "cluster-certificates", title: "issuers.title" },
+  { id: "github-app", title: "githubApp.title" },
+  { id: "cluster-notifications", title: "notify.title" },
+  { id: "settings-metrics-store", title: "settings.metricsStore" },
+] as const
+
+const ids = contents.map((c) => c.id)
+
+/** What a person sets up once, one under the other, with the list of it at the left. */
 export function ClusterSettingsPage() {
+  const t = useT()
+  const github = usePages(["githubApp"]).open
+  const notifications = usePages(["notifications"]).open
   return (
     <ClusterFrame tab="settings">
-      <ClusterNamePanel />
-      <SignInPanel />
-      <MetricsStorePanel />
+      <Contents
+        label={t("cluster.settings")}
+        parts={ids}
+        name={(id) => t(contents.find((c) => c.id === id)?.title ?? "cluster.settings")}
+      >
+        <ClusterNamePanel />
+        <SignInPanel />
+        <DomainsSection />
+        <PublicAddressesSection />
+        <IssuersSection />
+        {github ? <GitHubSettings /> : null}
+        {notifications ? <NotificationsSection /> : null}
+        <MetricsStorePanel />
+      </Contents>
     </ClusterFrame>
   )
+}
+
+/** Where node, runtime-security and system alerts go. */
+function NotificationsSection() {
+  const t = useT()
+  return (
+    <Section
+      id="cluster-notifications"
+      title={t("notify.title")}
+      description={t("notify.clusterIntro")}
+    >
+      <Notifications />
+    </Section>
+  )
+}
+
+function Box({ children }: { children: ReactNode }) {
+  return <div className="rounded-xl border border-v2-border bg-card px-5 py-4">{children}</div>
 }
 
 type NameSetting = Schemas.ClusterNameSetting
@@ -47,19 +100,21 @@ function ClusterNamePanel() {
   const setting = useQuery(clusterNameQuery)
   const cluster = useQuery(clusterQuery)
   return (
-    <Panel id="settings-cluster-name" title={t("settings.clusterName")}>
-      {setting.data && cluster.data ? (
-        <NameForm
-          key={`${setting.data.name ?? ""}/${cluster.data.name}`}
-          setting={setting.data}
-          cluster={cluster.data}
-        />
-      ) : setting.isError || cluster.isError ? (
-        <Problem error={setting.error ?? cluster.error} />
-      ) : (
-        <p className="text-sm text-muted-foreground">…</p>
-      )}
-    </Panel>
+    <Section id="settings-cluster-name" title={t("settings.clusterName")}>
+      <Box>
+        {setting.data && cluster.data ? (
+          <NameForm
+            key={`${setting.data.name ?? ""}/${cluster.data.name}`}
+            setting={setting.data}
+            cluster={cluster.data}
+          />
+        ) : setting.isError || cluster.isError ? (
+          <Problem error={setting.error ?? cluster.error} />
+        ) : (
+          <p className="text-sm text-muted-foreground">…</p>
+        )}
+      </Box>
+    </Section>
   )
 }
 
@@ -137,19 +192,21 @@ function MetricsStorePanel() {
   const t = useT()
   const store = useQuery(metricsStoreQuery)
   return (
-    <Panel
+    <Section
       id="settings-metrics-store"
       title={t("settings.metricsStore")}
       action={<Hint label={t("settings.metricsStore")}>{t("settings.storeTenancy")}</Hint>}
     >
-      {store.data ? (
-        <StoreForm key={store.data.service} setting={store.data} />
-      ) : store.isError ? (
-        <Problem error={store.error} />
-      ) : (
-        <p className="text-sm text-muted-foreground">…</p>
-      )}
-    </Panel>
+      <Box>
+        {store.data ? (
+          <StoreForm key={store.data.service} setting={store.data} />
+        ) : store.isError ? (
+          <Problem error={store.error} />
+        ) : (
+          <p className="text-sm text-muted-foreground">…</p>
+        )}
+      </Box>
+    </Section>
   )
 }
 
@@ -338,15 +395,21 @@ function SignInPanel() {
   const t = useT()
   const setting = useQuery(signInSettingQuery)
   return (
-    <Panel id="settings-sign-in" title={t("settings.signIn")}>
-      {setting.data ? (
-        <SignInForm setting={setting.data} />
-      ) : setting.isError ? (
-        <Problem error={setting.error} />
-      ) : (
-        <p className="text-sm text-muted-foreground">…</p>
-      )}
-    </Panel>
+    <Section
+      id="settings-sign-in"
+      title={t("settings.signIn")}
+      description={t("settings.signInLead")}
+    >
+      <Box>
+        {setting.data ? (
+          <SignInForm setting={setting.data} />
+        ) : setting.isError ? (
+          <Problem error={setting.error} />
+        ) : (
+          <p className="text-sm text-muted-foreground">…</p>
+        )}
+      </Box>
+    </Section>
   )
 }
 
@@ -362,7 +425,6 @@ function SignInForm({ setting }: { setting: SignInSetting }) {
   const editable = !setting.canChange.denied && setting.errors.length === 0
   return (
     <div className="flex flex-col gap-4">
-      <p className="text-sm text-muted-foreground">{t("settings.signInLead")}</p>
       <RefusedKinds errors={setting.errors} line />
       <Rows>
         <TeamsRow setting={setting} editable={editable} save={save} />

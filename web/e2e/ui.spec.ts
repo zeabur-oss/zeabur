@@ -52,40 +52,36 @@ test("Home names the failing service across projects and lists the project", asy
   await expect(nav.getByRole("link", { name: "Home" })).toHaveAttribute("aria-current", "page")
   const status = page.getByRole("region", { name: "Status" })
   await expect(status).toContainText(/[1-9]\d* problems? needs? attention/)
-  await expect(status.getByRole("link").first()).toHaveAttribute("href", "/cluster")
 
-  const attention = page.getByRole("region", { name: "What needs you" })
-  const row = attention.getByRole("listitem").filter({ hasText: `${namespace}/${failing}` })
-  // The kubelet reports `CrashLoopBackOff`, `Error`, or briefly "Running" with its last exit.
-  await expect(row).toContainText("Keeps crashing")
-  await expect(row).toContainText(/CrashLoopBackOff|Error|last exit 1/)
-  // Grouped by where it comes from; who fixes it is said only when it is not the reader.
-  await expect(attention).toContainText("Errors in the app")
+  const attention = page.getByRole("region", { name: "Needs attention" })
+  // The list folds after its first problems.
+  await expect(attention.getByRole("listitem").first()).toBeVisible()
+  const more = attention.getByRole("button", { name: /more$/ })
+  if (await more.isVisible()) await more.click()
+  const row = attention
+    .getByRole("listitem")
+    .filter({ has: page.getByRole("link", { name: new RegExp(`^${failing}\\b`) }) })
+  await expect(row).toContainText("Errors in the app")
+  await expect(row.getByRole("link", { name: namespace, exact: true })).toHaveAttribute(
+    "href",
+    `/projects/${namespace}`,
+  )
+  // Who fixes it is said only when it is not the reader.
   await expect(row).not.toContainText("cluster administrator")
-  if (!namespace.startsWith("kube-")) {
-    const projectSection = page.getByRole("region", { name: "Projects", exact: true })
-    const projectsTop = present(await projectSection.boundingBox(), "Projects section").y
-    const problemsTop = present(await attention.boundingBox(), "Problems section").y
-    expect(projectsTop).toBeLessThan(problemsTop)
-    // Failing projects sort first.
-    const projects = page.getByRole("list", { name: "Projects" })
-    await expect(
-      projects.getByRole("link", { name: new RegExp(`^${namespace}\\b`) }).first(),
-    ).toBeVisible()
-    const cards = await projects.getByRole("listitem").allInnerTexts()
-    const mine = cards.findIndex((text) => text.includes(namespace))
-    for (const text of cards.slice(0, mine)) {
-      const [healthy, total] = (text.match(/(\d+)\/(\d+) healthy/) ?? []).slice(1).map(Number)
-      expect(healthy).toBeLessThan(total ?? 0)
-    }
-  }
+  const projects = page.getByRole("region", { name: "Projects", exact: true })
+  await expect(projects.getByRole("link").first()).toBeVisible()
+  const problemsTop = present(await attention.boundingBox(), "Problems section").y
+  const projectsTop = present(await projects.boundingBox(), "Projects section").y
+  expect(problemsTop).toBeLessThan(projectsTop)
+  await expect(page.getByRole("region", { name: /warnings/i })).toHaveCount(0)
 
-  await row.getByRole("link", { name: new RegExp(`^Logs of ${failing}`) }).click()
+  await row.getByRole("link", { name: /logs/i }).click()
   await expect(page).toHaveURL(new RegExp(`/services/Deployment/${failing}\\?.*tab=logs`))
   await expect(page.getByRole("tab", { name: "Logs" })).toHaveAttribute("aria-selected", "true")
 
   await page.goto("/projects")
   if (namespace.startsWith("kube-")) {
+    await openOthers(page)
     await page.getByRole("switch", { name: "Show system namespaces" }).click()
   }
   await expect(
@@ -185,7 +181,8 @@ test("the cluster page shows the cluster itself, and its components on their own
     nodes.getByRole("list", { name: "Nodes" }).getByRole("listitem").first(),
   ).toContainText(/Ready|Not ready|Cordoned|Out of|nearly full|over-reserved|No network|Unknown/)
   await expect(nodes.getByRole("img", { name: /^CPU/ }).first()).toBeVisible()
-  await expect(page.getByRole("region", { name: "Warnings in the last hour" })).toBeVisible()
+  // What is set once is in Settings.
+  await expect(page.getByRole("region", { name: "Domains" })).toHaveCount(0)
 
   await page.getByRole("tab", { name: "Components" }).click()
   await expect(page).toHaveURL(/\/cluster\/components$/)
@@ -196,6 +193,30 @@ test("the cluster page shows the cluster itself, and its components on their own
   )
   await page.goBack()
   await expect(page).toHaveURL(/\/cluster$/)
+})
+
+test("the cluster settings are one page, and the old addresses open their section", async ({
+  page,
+}) => {
+  await page.goto("/cluster")
+  await page.getByRole("tab", { name: "Settings" }).click()
+  await expect(page).toHaveURL(/\/cluster\/settings$/)
+  const contents = page.getByRole("main").getByRole("navigation", { name: "Settings" })
+  await contents.getByRole("link", { name: "Domains" }).click()
+  await expect(page.getByRole("region", { name: "Domains" })).toBeInViewport()
+  await expect(contents.getByRole("link", { name: "Domains" })).toHaveAttribute(
+    "aria-current",
+    "location",
+  )
+
+  await page.goto("/cluster/notifications")
+  await expect(page).toHaveURL(/\/cluster\/settings#cluster-notifications$/)
+  await expect(page.getByRole("region", { name: "Notifications", exact: true })).toBeInViewport()
+
+  // GitHub sends the browser back to this address with its answer.
+  await page.goto("/cluster/github-app?project=shop")
+  await expect(page).toHaveURL(/\/cluster\/settings\?project=shop#github-app$/)
+  await expect(page.getByRole("region", { name: "GitHub App" })).toBeInViewport()
 })
 
 test("the project page puts the failing service first, with a link to its failing pod's logs", async ({
@@ -1144,11 +1165,18 @@ test("a ready-made policy is undone from its toast, and deleted from Objects onc
   expect(gone.status()).toBe(404)
 })
 
+/** The namespaces that are no projects are folded once there are projects. */
+async function openOthers(page: Page) {
+  const fold = page.getByRole("button", { name: /^Other namespaces/ })
+  if ((await fold.getAttribute("aria-expanded")) === "false") await fold.click()
+}
+
 test("a namespace is adopted, named, and let go, through plans", async ({ page }) => {
   // Set by scripts/e2e-ui.sh; the demo server has no such namespace.
   const other = env("ZEABUR_E2E_ADOPT")
   test.skip(!other, "ZEABUR_E2E_ADOPT is not set")
   await page.goto("/projects")
+  await openOthers(page)
   const row = page.getByRole("listitem").filter({ hasText: other })
   await row.getByRole("button", { name: `More for ${other}` }).click()
   await page.getByRole("menuitem", { name: "Use this namespace" }).click()
@@ -1184,6 +1212,7 @@ test("a namespace is adopted, named, and let go, through plans", async ({ page }
     "Nothing in it is deleted.",
   )
   await page.goto("/projects")
+  await openOthers(page)
   await expect(
     page
       .getByRole("listitem")

@@ -35,18 +35,18 @@ import { route as settings } from "@/routes/settings.route"
 //
 //   /                                          Home: what needs you, grouped by where it comes
 //                                              from, then the projects
-//   /cluster                                   the cluster: version, attention, nodes, warnings
+//   /cluster                                   the cluster: version, attention, nodes, usage
 //   /cluster/backups                           Velero's backups: where they go, the schedule, each
 //                                              run
-//   /cluster/notifications                     where node and runtime-security alerts go
 //   /cluster/components                        installed components and the catalogue
-//   /cluster/github-app                        the cluster's GitHub App, and where GitHub sends the
-//                                              browser back after making it (?project=… offers
-//                                              the way back to that project's Git form)
+//   /cluster/github-app                        where GitHub sends the browser back after making
+//                                              the App; opens Settings (?project=… offers the way
+//                                              back to that project's Git form)
 //   /cluster/github-app/continue               sends the App's manifest to GitHub (?state=…); the
 //                                              server lets this page's forms go to GitHub
-//   /cluster/settings                          the cluster's name, sign-in and usage history
-//                                              store, for those who may change one
+//   /cluster/settings                          what is set up once, one long page with #anchors:
+//                                              name, sign-in, domains, addresses, certificates,
+//                                              GitHub, notifications, usage history
 //   /projects                                  every project and namespace
 //   /projects/$project                         the project: its problems, then its services as a
 //                                              map or a list (?view=map|list, ?service=… quick look)

@@ -249,25 +249,6 @@ export const upgradesQuery = queryOptions({
   retryOnMount: false,
 })
 
-export const clusterWarningsQuery = queryOptions({
-  queryKey: ["cluster", "warnings"],
-  queryFn: async ({ signal }) =>
-    await zeabur.listClusterEvents(
-      { type: "Warning", sinceSeconds: 3600, scope: "cluster" },
-      { signal },
-    ),
-  refetchInterval: CLUSTER_POLL,
-  refetchIntervalInBackground: false,
-})
-
-export const recentWarningsQuery = queryOptions({
-  queryKey: ["cluster", "warnings", "counted"],
-  queryFn: async ({ signal }) =>
-    await zeabur.listClusterEvents({ type: "Warning", sinceSeconds: 3600, limit: 500 }, { signal }),
-  refetchInterval: CLUSTER_POLL,
-  refetchIntervalInBackground: false,
-})
-
 /** How often an open page reads the running version again, so an upgrade or a changed
  * `updateCheck` reaches it without a reload. */
 export const ZEABUR_EVERY = 60 * 60_000
