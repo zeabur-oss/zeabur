@@ -124,7 +124,6 @@ Databases' and volumes' own S3 backups also remain. In a new project, you can [r
 ## Do the same with kubectl
 
 ```sh
-kubectl delete clusters.postgresql.cnpg.io --all -n shop   # one line per database; delete the database first
 kubectl delete namespace shop
 ```
 
@@ -133,5 +132,3 @@ List the tool replicas for `shop` in `zeabur-terminals`, then delete them one by
 ```sh
 kubectl get pods -n zeabur-terminals -l zeabur.com/project=shop
 ```
-
-`kubectl delete namespace shop` alone also deletes everything. The difference is that databases are deleted at the same time as the other objects, and their operators may not have time to clean up.

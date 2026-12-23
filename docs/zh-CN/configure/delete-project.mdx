@@ -124,7 +124,6 @@ Zeabur Builder 推送镜像用的 registry 令牌，认的是仓库名称，也�
 ## 用 kubectl 做同样的事
 
 ```sh
-kubectl delete clusters.postgresql.cnpg.io --all -n shop   # 每种数据库各一行，先删数据库
 kubectl delete namespace shop
 ```
 
@@ -133,5 +132,3 @@ kubectl delete namespace shop
 ```sh
 kubectl get pods -n zeabur-terminals -l zeabur.com/project=shop
 ```
-
-只运行 `kubectl delete namespace shop` 也会删掉所有内容，差别在于数据库和其他对象同时删除，operator 不一定来得及收尾。

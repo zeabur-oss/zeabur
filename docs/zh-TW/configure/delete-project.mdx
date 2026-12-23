@@ -124,7 +124,6 @@ Zeabur Builder 推送映像檔用的 registry 權杖，認的是儲存庫名稱�
 ## 用 kubectl 做同樣的事
 
 ```sh
-kubectl delete clusters.postgresql.cnpg.io --all -n shop   # 每種資料庫各一行，先刪資料庫
 kubectl delete namespace shop
 ```
 
@@ -133,5 +132,3 @@ kubectl delete namespace shop
 ```sh
 kubectl get pods -n zeabur-terminals -l zeabur.com/project=shop
 ```
-
-只執行 `kubectl delete namespace shop` 也會刪掉所有東西，差別在資料庫和其他物件同時刪除，operator 不一定來得及收尾。
