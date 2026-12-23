@@ -109,7 +109,8 @@ function Answer({
     )
   }
   const { items, totalSize, partial } = events.data
-  if (items.length === 0) return <NoEvents title={empty} filtered={filtered} onClear={onClear} />
+  if (items.length === 0)
+    return <NoEvents title={empty} filtered={filtered} partial={partial} onClear={onClear} />
   return (
     <div className={cn("@container flex flex-col gap-3", events.isPlaceholderData && "opacity-60")}>
       <Sheet>
@@ -213,14 +214,17 @@ function EventObject({ event }: { event: ClusterEvent }) {
   )
 }
 
-/** An empty list is not proof that nothing happened, so it says how long Kubernetes keeps events. */
+/** An empty list is not proof that nothing happened, so it says what it cannot hold: events
+ * Kubernetes no longer keeps, and those past the limit of one read. */
 function NoEvents({
   title,
   filtered,
+  partial,
   onClear,
 }: {
   title: string
   filtered: boolean
+  partial: boolean
   onClear: () => void
 }) {
   const t = useT()
@@ -231,7 +235,12 @@ function NoEvents({
           <Illustration kind={filtered ? "no-results" : "empty"} seed="cluster-events" />
         </EmptyMedia>
         <EmptyTitle>{title}</EmptyTitle>
-        <EmptyDescription>{t("clusterEvents.kept")}</EmptyDescription>
+        <EmptyDescription>
+          {t("common.sentences", [
+            partial ? t("clusterEvents.partial") : undefined,
+            t("clusterEvents.kept"),
+          ])}
+        </EmptyDescription>
       </EmptyHeader>
       {filtered ? (
         <EmptyContent>

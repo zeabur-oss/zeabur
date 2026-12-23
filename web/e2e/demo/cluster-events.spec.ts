@@ -37,6 +37,17 @@ test("an event links to its service, and an empty list says how long events are 
   await expect(main).toContainText("BackOff")
 })
 
+test("an empty list says when not every event was read", async ({ page }) => {
+  await page.route("**/api/v1/cluster/events?*", async (route) => {
+    const response = await route.fetch()
+    await route.fulfill({ response, json: { ...(await response.json()), partial: true } })
+  })
+  await page.goto("/cluster/events?reason=Nothing")
+  const main = page.getByRole("main")
+  await expect(main).toContainText("No events match.")
+  await expect(main).toContainText("some may be missing")
+})
+
 test("only Refresh reads the events again", async ({ page }) => {
   let reads = 0
   page.on("request", (request) => {
