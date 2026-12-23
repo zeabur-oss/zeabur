@@ -3706,8 +3706,15 @@ export type ChartJob = {
    * @nullable
    */
   failedAt?: string | null
+  /**
+   * A diagnosis from the installer Pod, without its logs.
+   * @nullable
+   */
+  failure?: string | null
   /** Its name. */
   name: string
+  /** Namespace where helm-controller runs the Job. */
+  namespace: string
 }
 
 /**

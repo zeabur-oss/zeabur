@@ -66,6 +66,7 @@ impl LogQuery {
         LogOptions {
             container: self.container.clone(),
             tail_lines: Some(self.tail_lines.unwrap_or(500)),
+            limit_bytes: None,
             since_seconds: self.since_seconds,
             previous: self.previous,
             timestamps: self.timestamps,

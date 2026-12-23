@@ -493,7 +493,7 @@ mod tests {
         let job = json!({
             "apiVersion": "batch/v1",
             "kind": "Job",
-            "metadata": {"name": "helm-install-cert-manager", "namespace": "kube-system",
+            "metadata": {"name": "helm-install-cert-manager", "uid": "current", "namespace": "kube-system",
                          "creationTimestamp": "2030-01-01T00:00:00Z"},
             "status": {"conditions": [
                 {"type": "SuccessCriteriaMet", "status": "True"},
@@ -669,7 +669,7 @@ mod tests {
         let job = json!({
             "apiVersion": "batch/v1",
             "kind": "Job",
-            "metadata": {"name": "helm-install-cert-manager", "namespace": "kube-system",
+            "metadata": {"name": "helm-install-cert-manager", "uid": "current", "namespace": "kube-system",
                          "creationTimestamp": "2030-01-01T00:00:00Z"},
             "status": {"conditions": [
                 {"type": "FailureTarget", "status": "True"},
@@ -710,10 +710,10 @@ mod tests {
         let (_, plan) = call(&app, "plan", "install", "").await;
         assert_eq!(states(&plan), ["cert-manager failed", "issuers pending"]);
         let chart = &plan["steps"][0]["chart"];
-        assert_eq!(
-            chart["job"],
-            json!({"name": "helm-install-cert-manager", "failedAt": "2030-01-01T00:05:00Z"})
-        );
+        assert_eq!(chart["job"]["name"], "helm-install-cert-manager");
+        assert_eq!(chart["job"]["namespace"], "kube-system");
+        assert_eq!(chart["job"]["failedAt"], "2030-01-01T00:05:00Z");
+        assert!(chart["job"]["failure"].as_str().unwrap().contains("no Pod"));
         assert_eq!(
             chart["release"],
             json!({"revision": 1, "status": "failed", "changedAt": "2030-01-01T00:04:50Z"})
@@ -723,6 +723,51 @@ mod tests {
             (&json!(1), &json!(0))
         );
         assert_eq!(chart["deployedOutside"], false);
+    }
+
+    #[tokio::test]
+    async fn installer_diagnostics_only_use_the_current_jobs_pods_and_never_echo_logs() {
+        let cluster = cluster();
+        let app = app(&cluster, false);
+        call(&app, "apply", "install", &catalog_version()).await;
+        chart_failed(&cluster, &[(1, "failed", 1_893_456_290)], false);
+        let installer = |uid: &str| {
+            put(
+                &cluster,
+                json!({
+                    "apiVersion":"v1","kind":"Pod",
+                    "metadata":{"name":uid, "namespace":"kube-system",
+                        "labels":{"job-name":"helm-install-cert-manager"},
+                        "ownerReferences":[{"apiVersion":"batch/v1","kind":"Job","controller":true,
+                          "name":"helm-install-cert-manager","uid":uid}]},
+                    "status":{"phase":"Failed"}
+                }),
+            );
+            cluster.update(|s| {
+                s.logs.insert(
+                    format!("kube-system/{uid}"),
+                    r#"conflict with "private-manager": private-value"#.to_owned(),
+                );
+            });
+        };
+        let diagnosis = |plan: &Value| {
+            assert!(!plan.to_string().contains("private-"));
+            let chart = &plan["steps"][0]["chart"];
+            assert_eq!(chart["release"]["status"], "failed");
+            assert_eq!(chart["workloads"], 1);
+            chart["job"]["failure"].as_str().unwrap().to_owned()
+        };
+        installer("previous");
+        let (_, plan) = call(&app, "plan", "install", "").await;
+        assert!(diagnosis(&plan).contains("no Pod"));
+        installer("current");
+        let (_, plan) = call(&app, "plan", "install", "").await;
+        assert!(diagnosis(&plan).contains("another field manager"));
+        cluster.update(|s| {
+            s.forbidden_in_namespaces.insert("pods/log".to_owned());
+        });
+        let (_, plan) = call(&app, "plan", "install", "").await;
+        assert!(diagnosis(&plan).contains("cannot be read"));
     }
 
     #[tokio::test]

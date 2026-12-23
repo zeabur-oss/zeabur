@@ -1052,6 +1052,9 @@ impl Cluster for MemoryCluster {
         Box::pin(async move {
             let key = format!("{namespace}/{pod}");
             let state = self.allowed(Some(namespace))?;
+            if state.forbidden_in_namespaces.contains("pods/log") {
+                return Err(forbidden("pods/log"));
+            }
             let exists = state.objects.get(namespace).is_some_and(|o| {
                 o.pods
                     .iter()

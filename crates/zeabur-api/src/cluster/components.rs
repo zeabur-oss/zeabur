@@ -84,6 +84,7 @@ use zeabur_catalog_engine::cluster::ClusterError as EngineClusterError;
 use zeabur_catalog_engine::facts::Facts;
 use zeabur_catalog_engine::inputs::{InputState, ReleaseSettings, SecretValue, Values, secret_key};
 use zeabur_catalog_engine::install::{Refusal, Warning};
+use zeabur_catalog_engine::job_failure::{self, Cause};
 use zeabur_catalog_engine::plan::{
     Action, Check, Op, Place, Plan, PlanError, Request, StepPlan, Write, holds,
 };
@@ -96,11 +97,11 @@ use zeabur_kube::helm_controller::helmchartconfigs::HelmChartConfig;
 use zeabur_kube::helm_controller::helmcharts::HelmChart;
 use zeabur_kube::k8s_openapi::Resource as _;
 use zeabur_kube::k8s_openapi::api::batch::v1::Job;
-use zeabur_kube::k8s_openapi::api::core::v1::Secret;
+use zeabur_kube::k8s_openapi::api::core::v1::{Pod, Secret};
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_kube::{
-    Cluster, ClusterError, ClusterExt, DynamicObject, FIELD_MANAGER, NamespaceObjects,
+    Cluster, ClusterError, ClusterExt, DynamicObject, FIELD_MANAGER, LogOptions, NamespaceObjects,
     ObjectTarget, ResourceRef,
 };
 use zeabur_model::PodSecurityLevel;
@@ -300,6 +301,11 @@ pub struct ChartState {
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ChartJob {
+    /// Namespace where helm-controller runs the Job.
+    pub namespace: String,
+    /// A diagnosis from the installer Pod, without its logs.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub failure: Option<String>,
     /// Its name.
     pub name: String,
     /// When it failed: the `lastTransitionTime` of its `Failed` condition; absent while it has
@@ -1167,7 +1173,8 @@ async fn chart_of(cluster: &dyn Cluster, step: &StepPlan) -> Result<Option<Chart
         Some(job) => cluster
             .find::<Job>(Some(namespace), job)
             .await
-            .map_err(|e| read_failed(e, &format!("Job {job}")))?,
+            .ok()
+            .flatten(),
         None => None,
     };
     let target = chart.spec.target_namespace.as_deref().unwrap_or(namespace);
@@ -1179,13 +1186,62 @@ async fn chart_of(cluster: &dyn Cluster, step: &StepPlan) -> Result<Option<Chart
         .namespace_workloads(target)
         .await
         .map_err(|e| read_failed(e, &format!("workloads of {target}")))?;
-    Ok(Some(chart_state(
-        name,
-        target,
-        job.as_ref(),
-        &records,
-        &workloads,
-    )))
+    let mut state = chart_state(name, target, job.as_ref(), &records, &workloads);
+    if let (Some(job), Some(view)) = (&job, &mut state.job)
+        && job
+            .status
+            .iter()
+            .flat_map(|s| s.conditions.iter().flatten())
+            .any(|c| c.type_ == "Failed" && c.status == "True")
+    {
+        let cause = installer_cause(cluster, namespace, job).await;
+        view.failure = Some(job_failure::describe(
+            &view.name,
+            None,
+            view.failed_at,
+            cause,
+        ));
+    }
+    Ok(Some(state))
+}
+
+/// A replacement Job can reuse a name while the previous Job's Pods still exist.
+/// Keep only a category, even when kube-apiserver refuses the log read.
+async fn installer_cause(cluster: &dyn Cluster, namespace: &str, job: &Job) -> Cause {
+    let Some(uid) = job.metadata.uid.as_deref() else {
+        return Cause::Unreadable;
+    };
+    let Ok(mut pods) = cluster.list::<Pod>(Some(namespace)).await else {
+        return Cause::Unreadable;
+    };
+    pods.retain(|p| {
+        p.metadata
+            .owner_references
+            .iter()
+            .flatten()
+            .any(|r| r.controller == Some(true) && r.kind == "Job" && r.uid == uid)
+    });
+    let pod = job_failure::newest(&pods);
+    let log = match pod
+        .filter(|p| !job_failure::image_pull_failed(p))
+        .and_then(|p| p.metadata.name.as_deref())
+    {
+        Some(name) => cluster
+            .pod_logs(
+                namespace,
+                name,
+                &LogOptions {
+                    container: Some("helm".to_owned()),
+                    tail_lines: Some(100),
+                    limit_bytes: Some(16 * 1024),
+                    ..LogOptions::default()
+                },
+            )
+            .await
+            .ok(),
+        None => None,
+    };
+    job_failure::decide(pod, log.as_deref())
 }
 
 fn read_failed(error: ClusterError, what: &str) -> ApiError {
@@ -1203,13 +1259,9 @@ fn chart_state(
 ) -> ChartState {
     let job = job.map(|job| ChartJob {
         name: job.metadata.name.clone().unwrap_or_default(),
-        failed_at: job
-            .status
-            .as_ref()
-            .and_then(|s| s.conditions.as_ref())
-            .and_then(|c| c.iter().find(|c| c.type_ == "Failed" && c.status == "True"))
-            .and_then(|c| c.last_transition_time.as_ref())
-            .map(|t| t.0),
+        namespace: job.metadata.namespace.clone().unwrap_or_default(),
+        failure: None,
+        failed_at: job_failure::condition(job).1,
     });
     let release = records
         .iter()

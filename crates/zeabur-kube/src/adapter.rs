@@ -340,6 +340,7 @@ fn log_params(options: &LogOptions, follow: bool) -> LogParams {
         container: options.container.clone(),
         follow,
         tail_lines: options.tail_lines,
+        limit_bytes: options.limit_bytes,
         since_seconds: options.since_seconds,
         previous: options.previous,
         timestamps: options.timestamps,

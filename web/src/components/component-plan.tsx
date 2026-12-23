@@ -665,7 +665,15 @@ function ChartState({ chart }: { chart: Schemas.ChartState }) {
   const at = (iso: string) => formatTime(iso, locale)
   return (
     <div className="flex flex-col gap-1 type-meta">
-      {chart.job ? (
+      {chart.job?.failure ? (
+        <>
+          <p>{chart.job.failure}</p>
+          <Command text={`kubectl -n ${chart.job.namespace} describe job ${chart.job.name}`} />
+          <Command
+            text={`kubectl -n ${chart.job.namespace} get pods -l job-name=${chart.job.name}`}
+          />
+        </>
+      ) : chart.job ? (
         <p>
           {label("job")}
           <span className="font-mono" translate="no">
