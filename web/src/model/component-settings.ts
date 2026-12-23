@@ -27,60 +27,27 @@ export function settingFields(schema: Layer, path: string[] = []): SettingField[
   )
 }
 
-const childOf = (node: unknown, key: string): unknown => {
-  if (Array.isArray(node)) return node[Number(key)]
-  return isLayer(node) ? node[key] : undefined
-}
+const childOf = (node: unknown, key: string) => (isLayer(node) ? node[key] : undefined)
 
-/** The value at `path` of the person's layer alone. A key indexes a list. */
-export const ownValue = (layer: Layer, path: string[]) => path.reduce(childOf, layer as unknown)
+/** The value at `path` of a layer, or of the catalog's values. */
+export const valueIn = (values: Layer, path: string[]) => path.reduce(childOf, values as unknown)
 
-/** The value at `path`: the person's layer over the catalog's. Helm replaces a list whole, so a
- * list of the layer hides each item of the catalog's. */
-export function valueAt(layer: Layer, catalog: Layer, path: string[]): unknown {
-  const [key, ...rest] = path
-  if (key === undefined) return undefined
-  const own = childOf(layer, key) ?? undefined
-  const base = childOf(catalog, key)
-  if (own === undefined) return rest.reduce(childOf, base)
-  if (rest.length > 0 && isLayer(own) && isLayer(base)) return valueAt(own, base, rest)
-  return rest.reduce(childOf, own)
-}
+/** Whether `path` goes into a list. Helm replaces a list whole, so a field for one item would have
+ * to write all of them: the YAML editor has those. */
+export const entersList = (values: Layer, path: string[]) =>
+  path.some((_, i) => Array.isArray(valueIn(values, path.slice(0, i))))
 
-/** The value that holds at `path` when the person's own value there is taken out. */
-export function valueWithoutOwn(layer: Layer, catalog: Layer, path: string[]) {
-  const rest = ownValue(layer, path) == null ? layer : withValue(layer, catalog, path, undefined)
-  return valueAt(rest, catalog, path)
-}
+/** `layer` with `value` at `path`, making the maps on the way. An `undefined` value takes the key
+ * out, and the maps it leaves empty. */
+export const withValue = (layer: Layer, path: string[], value: unknown): Layer =>
+  (placed(layer, path, value) ?? {}) as Layer
 
-/** `layer` with `value` at `path`, making the maps on the way. A list on the way that the layer
- * lacks is the catalog's, whole, as Helm replaces it. An `undefined` value takes the key out, and
- * the maps it leaves empty. In a list of the layer it puts the catalog's value back, and takes
- * out a list that is the catalog's again. */
-export const withValue = (layer: Layer, catalog: Layer, path: string[], value: unknown): Layer =>
-  (placed(layer, catalog, path, value) ?? {}) as Layer
-
-function placed(node: unknown, catalog: unknown, path: string[], value: unknown): unknown {
+function placed(node: unknown, path: string[], value: unknown): unknown {
   const [key, ...rest] = path
   if (key === undefined) return value
-  if (Array.isArray(node ?? catalog)) return placedInList(node, catalog, path, value)
   const map = isLayer(node) ? node : {}
-  const child = placed(map[key], childOf(catalog, key), rest, value)
+  const child = placed(map[key], rest, value)
   if (child !== undefined) return { ...map, [key]: child }
   const { [key]: _, ...others } = map
   return Object.keys(others).length > 0 ? others : undefined
-}
-
-function placedInList(node: unknown, catalog: unknown, path: string[], value: unknown): unknown {
-  const [key, ...rest] = path
-  const index = Number(key)
-  const set = value ?? path.reduce(childOf, catalog)
-  const own = (node ?? catalog) as unknown[]
-  // A list of the layer that is too short takes the catalog's items up to the index.
-  const missing =
-    Array.isArray(catalog) && set !== undefined ? catalog.slice(own.length, index + 1) : []
-  const list = [...own, ...missing].map((item, i) =>
-    i === index ? (placed(item, undefined, rest, set) ?? {}) : item,
-  )
-  return JSON.stringify(list) === JSON.stringify(catalog) ? undefined : list
 }

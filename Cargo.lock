@@ -15,7 +15,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "df3ca8d1551af9c10613a1d38022524dc2ea76206f87b36e9d273bbe8e3e8d05"
 dependencies = [
  "cfg-if",
- "getrandom 0.3.4",
  "getrandom 0.4.4",
  "once_cell",
  "serde",
@@ -3097,7 +3096,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.3.4",
+ "getrandom 0.4.4",
  "once_cell",
  "rustix",
  "windows-sys 0.61.2",
@@ -3968,7 +3967,7 @@ dependencies = [
 [[package]]
 name = "zeabur-catalog-engine"
 version = "0.7.19"
-source = "git+https://github.com/zeabur-oss/catalog?rev=31525f406e553ea365dfbf516c3c0af5af3aa05d#31525f406e553ea365dfbf516c3c0af5af3aa05d"
+source = "git+https://github.com/zeabur-oss/catalog?rev=6c2ab524c2042a86ca80f79c5120b1e7389b6700#6c2ab524c2042a86ca80f79c5120b1e7389b6700"
 dependencies = [
  "base64 0.23.1",
  "jsonschema",
@@ -3987,7 +3986,7 @@ dependencies = [
 [[package]]
 name = "zeabur-catalog-format"
 version = "0.7.19"
-source = "git+https://github.com/zeabur-oss/catalog?rev=31525f406e553ea365dfbf516c3c0af5af3aa05d#31525f406e553ea365dfbf516c3c0af5af3aa05d"
+source = "git+https://github.com/zeabur-oss/catalog?rev=6c2ab524c2042a86ca80f79c5120b1e7389b6700#6c2ab524c2042a86ca80f79c5120b1e7389b6700"
 dependencies = [
  "json-patch 6.0.0",
  "regex",

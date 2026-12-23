@@ -9,12 +9,11 @@ import { InputRow, NamespacesField, SwitchRow } from "@/components/input-field"
 import { Sheet } from "@/components/section"
 import { useI18n, useT, type Translate } from "@/i18n"
 import {
+  entersList,
   isLayer,
-  type Layer,
-  ownValue,
   settingFields,
-  valueAt,
-  valueWithoutOwn,
+  type Layer,
+  valueIn,
   withValue,
 } from "@/model/component-settings"
 import { inputProblem, textOf, valueOf } from "@/model/inputs"
@@ -37,7 +36,10 @@ export type Fields = {
 }
 
 export const fieldsOf = (plan: Schemas.ComponentPlan): Fields => ({
-  releases: plan.releases,
+  releases: plan.releases.map((release) => ({
+    ...release,
+    inputs: release.inputs.filter(({ path }) => !entersList(release.catalog, path)),
+  })),
   secrets: plan.secrets,
 })
 
@@ -256,10 +258,10 @@ function ReleaseFields({
   if (!isLayer(given)) return null
   const { catalog } = release
   const set = (path: string[], value: unknown) =>
-    onChange(withLayer(values, release, withValue(given, catalog, path, value)))
+    onChange(withLayer(values, release, withValue(given, path, value)))
   if (release.inputs.length === 0)
     return settingFields(release.schema).map((field) => {
-      const value = valueAt(given, catalog, field.path)
+      const value = valueIn(given, field.path) ?? valueIn(catalog, field.path)
       const name = field.path.join(".")
       const label = (
         <span className="type-mono" translate="no">
@@ -308,8 +310,8 @@ function fieldOf(
   given: Layer,
   { input, path }: Schemas.ReleaseInput,
 ) {
-  const text = textOf(ownValue(given, path))
-  const held = release.inline ? input.schema.default : valueWithoutOwn(given, release.catalog, path)
+  const text = textOf(valueIn(given, path))
+  const held = release.inline ? input.schema.default : valueIn(release.catalog, path)
   const fallback = textOf(held)
   return { text, fallback, problem: inputProblem(input, text || fallback) }
 }

@@ -15,7 +15,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "df3ca8d1551af9c10613a1d38022524dc2ea76206f87b36e9d273bbe8e3e8d05"
 dependencies = [
  "cfg-if",
- "getrandom 0.3.4",
  "getrandom 0.4.4",
  "once_cell",
  "serde",
@@ -4373,7 +4372,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "969cde0349344dbbf58b5f9badbfb8f806db13969364eb8007c057ef687007d9"
 dependencies = [
  "annotate-snippets",
- "base64 0.21.7",
+ "base64 0.23.1",
  "encoding_rs_io",
  "granit-parser 2.2.0",
  "nohash-hasher",
@@ -4390,7 +4389,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cc57e92db721674b093ae5f4381b58270e51703cb03c967c9b9cbb3a3195fe58"
 dependencies = [
  "annotate-snippets",
- "base64 0.21.7",
+ "base64 0.23.1",
  "encoding_rs_io",
  "granit-parser 3.0.1",
  "nohash-hasher",
@@ -5292,7 +5291,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.3.4",
+ "getrandom 0.4.4",
  "once_cell",
  "rustix",
  "windows-sys 0.61.2",
@@ -6753,8 +6752,8 @@ dependencies = [
 
 [[package]]
 name = "zeabur-catalog-engine"
-version = "0.5.6"
-source = "git+https://github.com/zeabur-oss/catalog?rev=f0050a745b4ccd9f271fc14eaacdb078735c890f#f0050a745b4ccd9f271fc14eaacdb078735c890f"
+version = "0.7.19"
+source = "git+https://github.com/zeabur-oss/catalog?rev=6c2ab524c2042a86ca80f79c5120b1e7389b6700#6c2ab524c2042a86ca80f79c5120b1e7389b6700"
 dependencies = [
  "base64 0.23.1",
  "jsonschema",
@@ -6772,8 +6771,8 @@ dependencies = [
 
 [[package]]
 name = "zeabur-catalog-format"
-version = "0.5.6"
-source = "git+https://github.com/zeabur-oss/catalog?rev=f0050a745b4ccd9f271fc14eaacdb078735c890f#f0050a745b4ccd9f271fc14eaacdb078735c890f"
+version = "0.7.19"
+source = "git+https://github.com/zeabur-oss/catalog?rev=6c2ab524c2042a86ca80f79c5120b1e7389b6700#6c2ab524c2042a86ca80f79c5120b1e7389b6700"
 dependencies = [
  "json-patch 6.0.0",
  "regex",
