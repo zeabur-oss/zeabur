@@ -1393,11 +1393,18 @@ export const zhCN: Messages = {
   "components.needsValue": "请填写这一项。",
   "components.keptSecret": "上次安装时已设置。粘贴新的值就会替换。",
   "components.generatedSecret": "留空时，Zeabur 会生成随机值。",
+  "components.defaultsWork": "保持默认值就能安装，之后随时可以回来修改。",
+  "components.fillRequired": "请先填好必填的项目。",
+  "components.advanced": "高级设置",
+  "components.yaml": "其他设置（YAML）",
+  "components.useDefault": "恢复默认值",
+  "components.notSet": "使用默认值",
+  "components.next": "下一步",
   "components.check": "检查变更",
   "components.changeValues": "修改设置值",
   "components.noNamespaces": "没有可以选择的 Namespace。",
   "components.releaseHint":
-    "叠加在 Catalog 设置值之上的 Helm 设置值，用 YAML 编写。Zeabur 会写入同名 HelmChartConfig 的 spec.values，也可以用 kubectl 修改。",
+    "用 YAML 覆盖 Helm chart 的其他设置值。这些值保存在集群的 HelmChartConfig，也可以用 kubectl 修改。",
   "components.inputsHint": (names) =>
     `输入项 ${names} 的值，用 YAML 编写，例如 storageClass: fast。Zeabur 会用这些值修改这个 release 的对象，并记在对象的注解里。`,
   "components.value.set": "已设置",
@@ -2931,6 +2938,8 @@ export const zhCN: Messages = {
   "add.templateInputEmpty": "此栏必填。",
   "add.templateInputInvalid": (pattern) => `格式不符（${pattern}）。`,
   "add.templateInputChoice": "请从选项中选一个。",
+  "add.templateInputBoolean": "值必须是 true 或 false。",
+  "add.templateInputList": '值必须是列表，例如 ["a", "b"]。',
   "add.templateInputNumber": (min, max) =>
     min !== undefined && max !== undefined
       ? `请填 ${min} 到 ${max} 的整数。`
@@ -2942,12 +2951,12 @@ export const zhCN: Messages = {
   "add.templateInputLength": (n) => `最多 ${n} 个字符。`,
   "add.templateInputUnset": "不指定",
   "add.templateInputDefault": (value) => `留空时使用 ${value}。`,
+  "add.templateInputPick": "请选择",
   "add.templateOptional": "选填",
   "add.createTemplateSecrets": "创建模板机密变量",
   "add.secretBeforeUpgrade":
     "请先创建新的机密变量，再检查模板更新。取消更新后，已创建的机密变量仍会保留在项目中。",
   "add.templateSecretHint": "你的密钥会保存为这个项目的机密变量。可以选现有的，或在这里新建。",
-  "add.templateSecretValue": "值",
   "add.templateRisks": (n) => `注意事项（${n}）`,
   "add.templateRisksBody": "这些说明由模板作者撰写。",
   "add.templateRiskFix": "处理方式",
@@ -3923,6 +3932,8 @@ export const zhCN: Messages = {
     "把下面的配置交给管理员。这份配置只授予这项权限，而且只在这个项目有效。",
   "sentence.problem.conflict.fix.olderCrd": () =>
     "请到当初安装的地方升级这个 CRD，再检查一次变更。",
+  "sentence.problem.conflict.fix.storedVersionDropped": () =>
+    "请先把这些对象转换成新 CRD 仍支持的版本，从 CRD 的 status.storedVersions 移除旧版本，再检查一次变更。",
   "sentence.problem.conflict.fix.inUse": () => "请先删除这些对象，再重试移除。",
   "sentence.problem.conflict.fix.removeFirst": () => "请先移除这些对象，再重试移除。",
   "sentence.problem.conflict.fix.alreadyExists": () => "请先删除这些对象，或部署到其他项目。",
@@ -3981,6 +3992,8 @@ export const zhCN: Messages = {
     p.name ? `${p.name} 在你检查之后又有了改动。` : "此对象在你检查之后又有了改动。",
   "sentence.problem.summary.olderCrd": (p) =>
     `${p.component} 需要 ${p.needed} 及以上版本的 ${p.crd}，集群里的是其他工具装的 ${p.found}。`,
+  "sentence.problem.summary.storedVersionDropped": (p) =>
+    `${p.component} 的新版 ${p.crd} 不再支持 ${p.versions}，集群里可能还有用这个版本存储的对象。`,
   "sentence.problem.summary.inUse": (p) =>
     p.more === "0"
       ? `${p.users} 仍在使用此对象。`

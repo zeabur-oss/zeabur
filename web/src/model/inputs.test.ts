@@ -1,0 +1,38 @@
+import { describe, expect, test } from "bun:test"
+
+import { inputProblem, itemsOf, textOf, valueOf, type TemplateInput } from "@/model/inputs"
+
+const list: TemplateInput = {
+  name: "watch",
+  description: "",
+  required: true,
+  schema: { type: "array", items: { type: "string", format: "namespace" } },
+}
+
+describe("the text of an input's value", () => {
+  test("reads back as the value it stands for", () => {
+    for (const [type, value] of [
+      ["boolean", false],
+      ["integer", 3],
+      ["string", "3"],
+      ["array", ["a", "b"]],
+    ] as const)
+      expect(valueOf({ type }, textOf(value))).toEqual(value)
+  })
+
+  test("of an integer may have zeros in front", () => {
+    expect(valueOf({ type: "integer" }, "02")).toBe(2)
+  })
+
+  test("of the wrong type stays a text for the server to refuse", () => {
+    expect(valueOf({ type: "integer" }, "three")).toBe("three")
+  })
+
+  test("a list gives its items, and another text is refused", () => {
+    expect(itemsOf('["a","b"]')).toEqual(["a", "b"])
+    expect(itemsOf("")).toEqual([])
+    expect(inputProblem(list, '["a"]')).toBeUndefined()
+    expect(inputProblem(list, "a")).toBe("invalid")
+    expect(inputProblem(list, "")).toBe("empty")
+  })
+})

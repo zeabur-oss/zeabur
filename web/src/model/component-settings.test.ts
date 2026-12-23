@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 
-import { settingFields, valueAt, withValue } from "@/model/component-settings"
+import { entersList, settingFields, valueIn, withValue } from "@/model/component-settings"
 
 const schema = {
   type: "object",
@@ -26,10 +26,9 @@ describe("component settings", () => {
     ])
   })
 
-  test("reads the person's value over the catalog's", () => {
-    const catalog = { rbac: { clusterWide: true } }
-    expect(valueAt({}, catalog, ["rbac", "clusterWide"])).toBe(true)
-    expect(valueAt({ rbac: { clusterWide: false } }, catalog, ["rbac", "clusterWide"])).toBe(false)
+  test("reads a value, and nothing where a map is missing", () => {
+    expect(valueIn({ rbac: { clusterWide: false } }, ["rbac", "clusterWide"])).toBe(false)
+    expect(valueIn({}, ["rbac", "clusterWide"])).toBeUndefined()
   })
 
   test("writes a nested value and keeps the rest of the layer", () => {
@@ -38,5 +37,22 @@ describe("component settings", () => {
       rbac: { create: true, clusterWide: false },
       other: true,
     })
+  })
+
+  test("takes a value out, and the maps it leaves empty", () => {
+    const layer = { persistence: { defaultClass: true }, other: { a: 1, b: 2 } }
+    expect(withValue(layer, ["persistence", "defaultClass"], undefined)).toEqual({
+      other: { a: 1, b: 2 },
+    })
+    expect(withValue(layer, ["other", "a"], undefined)).toEqual({
+      persistence: { defaultClass: true },
+      other: { b: 2 },
+    })
+  })
+
+  test("knows a path that goes into a list, and not one to a list", () => {
+    const catalog = { stores: [{ size: 1 }], watchNamespaces: ["a"] }
+    expect(entersList(catalog, ["stores", "0", "size"])).toBe(true)
+    expect(entersList(catalog, ["watchNamespaces"])).toBe(false)
   })
 })

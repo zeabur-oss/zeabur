@@ -16,6 +16,33 @@ if ! kubectl get crd httproutes.gateway.networking.k8s.io >/dev/null 2>&1; then
   kubectl apply --server-side -f https://github.com/kubernetes-sigs/gateway-api/releases/download/v1.7.0/standard-install.yaml
 fi
 
+# traefik-crds
+kubectl apply --server-side -f https://raw.githubusercontent.com/traefik/traefik-helm-chart/v43.3.0/traefik/crds/hub.traefik.io_accesscontrolpolicies.yaml
+kubectl apply --server-side -f https://raw.githubusercontent.com/traefik/traefik-helm-chart/v43.3.0/traefik/crds/hub.traefik.io_aiservices.yaml
+kubectl apply --server-side -f https://raw.githubusercontent.com/traefik/traefik-helm-chart/v43.3.0/traefik/crds/hub.traefik.io_apiauths.yaml
+kubectl apply --server-side -f https://raw.githubusercontent.com/traefik/traefik-helm-chart/v43.3.0/traefik/crds/hub.traefik.io_apibundles.yaml
+kubectl apply --server-side -f https://raw.githubusercontent.com/traefik/traefik-helm-chart/v43.3.0/traefik/crds/hub.traefik.io_apicatalogitems.yaml
+kubectl apply --server-side -f https://raw.githubusercontent.com/traefik/traefik-helm-chart/v43.3.0/traefik/crds/hub.traefik.io_apiplans.yaml
+kubectl apply --server-side -f https://raw.githubusercontent.com/traefik/traefik-helm-chart/v43.3.0/traefik/crds/hub.traefik.io_apiportalauths.yaml
+kubectl apply --server-side -f https://raw.githubusercontent.com/traefik/traefik-helm-chart/v43.3.0/traefik/crds/hub.traefik.io_apiportals.yaml
+kubectl apply --server-side -f https://raw.githubusercontent.com/traefik/traefik-helm-chart/v43.3.0/traefik/crds/hub.traefik.io_apiratelimits.yaml
+kubectl apply --server-side -f https://raw.githubusercontent.com/traefik/traefik-helm-chart/v43.3.0/traefik/crds/hub.traefik.io_apis.yaml
+kubectl apply --server-side -f https://raw.githubusercontent.com/traefik/traefik-helm-chart/v43.3.0/traefik/crds/hub.traefik.io_apiversions.yaml
+kubectl apply --server-side -f https://raw.githubusercontent.com/traefik/traefik-helm-chart/v43.3.0/traefik/crds/hub.traefik.io_contentitems.yaml
+kubectl apply --server-side -f https://raw.githubusercontent.com/traefik/traefik-helm-chart/v43.3.0/traefik/crds/hub.traefik.io_managedapplications.yaml
+kubectl apply --server-side -f https://raw.githubusercontent.com/traefik/traefik-helm-chart/v43.3.0/traefik/crds/hub.traefik.io_managedsubscriptions.yaml
+kubectl apply --server-side -f https://raw.githubusercontent.com/traefik/traefik-helm-chart/v43.3.0/traefik/crds/hub.traefik.io_uplinks.yaml
+kubectl apply --server-side -f https://raw.githubusercontent.com/traefik/traefik-helm-chart/v43.3.0/traefik/crds/traefik.io_ingressroutes.yaml
+kubectl apply --server-side -f https://raw.githubusercontent.com/traefik/traefik-helm-chart/v43.3.0/traefik/crds/traefik.io_ingressroutetcps.yaml
+kubectl apply --server-side -f https://raw.githubusercontent.com/traefik/traefik-helm-chart/v43.3.0/traefik/crds/traefik.io_ingressrouteudps.yaml
+kubectl apply --server-side -f https://raw.githubusercontent.com/traefik/traefik-helm-chart/v43.3.0/traefik/crds/traefik.io_middlewares.yaml
+kubectl apply --server-side -f https://raw.githubusercontent.com/traefik/traefik-helm-chart/v43.3.0/traefik/crds/traefik.io_middlewaretcps.yaml
+kubectl apply --server-side -f https://raw.githubusercontent.com/traefik/traefik-helm-chart/v43.3.0/traefik/crds/traefik.io_serverstransports.yaml
+kubectl apply --server-side -f https://raw.githubusercontent.com/traefik/traefik-helm-chart/v43.3.0/traefik/crds/traefik.io_serverstransporttcps.yaml
+kubectl apply --server-side -f https://raw.githubusercontent.com/traefik/traefik-helm-chart/v43.3.0/traefik/crds/traefik.io_tlsoptions.yaml
+kubectl apply --server-side -f https://raw.githubusercontent.com/traefik/traefik-helm-chart/v43.3.0/traefik/crds/traefik.io_tlsstores.yaml
+kubectl apply --server-side -f https://raw.githubusercontent.com/traefik/traefik-helm-chart/v43.3.0/traefik/crds/traefik.io_traefikservices.yaml
+
 # traefik
 cat > traefik-values.yaml <<'ZEABUR_VALUES'
 accessLog:
@@ -50,7 +77,7 @@ gatewayClass:
   name: traefik
 image:
   repository: traefik
-  tag: v3.8.0@sha256:00c9734983e74ae35a1fc18eaee9e9da13f3dde95c4e45b3b8c3b60e0dbd2d17
+  tag: v3.8.1@sha256:e7db1d52872c35deece0a5094549bd49ff8f63f940b88b92b9fc6a48a80c729a
 providers:
   kubernetesCRD:
     allowCrossNamespace: false

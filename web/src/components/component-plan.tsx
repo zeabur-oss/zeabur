@@ -13,6 +13,7 @@ import {
   InputsReview,
   isEmpty,
   isMissing,
+  isOffered,
   type Fields,
   type Values,
 } from "@/components/component-inputs"
@@ -254,7 +255,9 @@ function PlanDialog({
           values={form.draft}
           checked={form.checked}
           onChange={form.setDraft}
-        />
+        >
+          <GitOpsExport id={id} action={action} plan={shown} />
+        </InputsForm>
       ) : null}
       <PlanContent
         name={name}
@@ -264,7 +267,7 @@ function PlanDialog({
         onTakeOver={takeOverOf}
       />
       {error ? <Problem error={error} /> : null}
-      <GitOpsExport id={id} action={action} plan={shown} />
+      {form.asking ? null : <GitOpsExport id={id} action={action} plan={shown} />}
     </Frame>
   )
 }
@@ -282,7 +285,7 @@ function footerOf({
 }: {
   shown: Schemas.ComponentPlan | undefined
   running: boolean
-  form: { asking: boolean; check: () => void }
+  form: { asking: boolean; first: boolean; check: () => void }
   onEdit?: () => void
   onRemove?: () => void
 }) {
@@ -291,13 +294,21 @@ function footerOf({
   return {
     plan: form.asking ? undefined : shown,
     onCheck: form.asking ? form.check : undefined,
+    first: form.first,
     onEdit: idle ? onEdit : undefined,
     onRemove: !running && written ? onRemove : undefined,
   }
 }
 
-/** The values a component asks for: the form shows while one is missing or the person changes
- * them, and checking the changes plans with them. */
+/** An install that has not written anything yet, of a component with something to set. */
+const startsWithForm = (plan: Schemas.ComponentPlan | undefined, fields: Fields) =>
+  plan?.action === "install" && plan.steps.every((s) => s.state === "pending") && isOffered(fields)
+
+const needsValues = (plan: Schemas.ComponentPlan | undefined, fields: Fields) =>
+  isMissing(fields) && !plan?.done
+
+/** The values a component asks for: a first install starts with the form, which also shows while a
+ * value is missing or the person changes them. Checking the changes plans with them. */
 function useInputs(
   shown: Schemas.ComponentPlan | undefined,
   running: boolean,
@@ -308,7 +319,8 @@ function useInputs(
   const [checked, setChecked] = useState(false)
   const [editing, setEditing] = useState(editFirst)
   const fields = useLastFields(shown)
-  const wanted = editing || (isMissing(fields) && !shown?.done)
+  const first = !checked && startsWithForm(shown, fields)
+  const wanted = editing || first || needsValues(shown, fields)
   const asking = !running && wanted && !isEmpty(fields)
   const check = () => {
     onCheck(draft)
@@ -316,7 +328,7 @@ function useInputs(
     setEditing(false)
   }
   const edit = asking || isEmpty(fields) ? undefined : () => setEditing(true)
-  return { fields, draft, setDraft, checked, asking, check, edit }
+  return { fields, draft, setDraft, checked, asking, first: first && !editing, check, edit }
 }
 
 /** The releases and Secret keys of the last plan, kept while a new plan loads. */
@@ -390,6 +402,7 @@ function Footer({
   onClose,
   onStart,
   onCheck,
+  first,
   onEdit,
   onRemove,
 }: {
@@ -399,6 +412,8 @@ function Footer({
   onClose: () => void
   onStart: (version: string) => void
   onCheck?: () => void
+  /** The form of a first install, which has no changes to check yet. */
+  first?: boolean
   onEdit?: () => void
   onRemove?: () => void
 }) {
@@ -428,7 +443,7 @@ function Footer({
       ) : null}
       {onCheck ? (
         <Button size="sm" onClick={onCheck}>
-          {t("components.check")}
+          {t(first ? "components.next" : "components.check")}
         </Button>
       ) : (
         <StartButton

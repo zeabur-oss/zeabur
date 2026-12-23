@@ -79,8 +79,12 @@ mod tests {
 
     /// Short stand-ins for the files of the manifest releases; the catalog's digests are
     /// replaced with theirs.
+    #[expect(
+        clippy::literal_string_with_formatting_args,
+        reason = "`{version}` is the catalog's placeholder"
+    )]
     fn files() -> Vec<(String, String)> {
-        vec![
+        let mut files = vec![
             (format!("{SUC}/crd.yaml"), crd("plans.upgrade.cattle.io")),
             (
                 format!("{SUC}/system-upgrade-controller.yaml"),
@@ -104,7 +108,24 @@ mod tests {
                     .to_owned(),
                 crd(HTTP_ROUTE_CRD) + GATEWAY_API_VERSION,
             ),
-        ]
+        ];
+        // Each file of `traefik-crds` is `<group>_<plural>.yaml`.
+        let traefik: Value = serde_json::from_slice(&fixture("traefik")).unwrap();
+        let release = traefik["declaration"]["releases"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["name"] == "traefik-crds")
+            .unwrap();
+        let version = release["version"].as_str().unwrap();
+        files.extend(release["urls"].as_array().unwrap().iter().map(|url| {
+            let url = url.as_str().unwrap().replace("{version}", version);
+            let file = url.rsplit('/').next().unwrap();
+            let (group, plural) = file.trim_end_matches(".yaml").split_once('_').unwrap();
+            let text = crd(&format!("{plural}.{group}"));
+            (url, text)
+        }));
+        files
     }
 
     /// The fixture's Zeabur Catalog with the components of `FIXTURES` and no templates, or no
@@ -1429,6 +1450,41 @@ mod tests {
         assert_eq!(problem["summary"]["params"]["crd"], HTTP_ROUTE_CRD);
         assert_eq!(problem["summary"]["params"]["found"], "v1.0.0");
         assert_eq!(problem["summary"]["params"]["needed"], "v1.7.0");
+    }
+
+    /// Given an `HTTPRoute` CRD that Zeabur installed, whose stored versions have one that
+    /// Traefik's CRD lacks, when Traefik's install is planned, then it is refused with the version
+    /// to migrate.
+    #[tokio::test]
+    async fn a_crd_that_drops_a_stored_version_refuses_the_install() {
+        let cluster = cluster();
+        cluster.update(|s| {
+            s.dynamic
+                .retain(|o| o.metadata.name.as_deref() != Some("traefik"));
+        });
+        put(
+            &cluster,
+            json!({
+                "apiVersion": "apiextensions.k8s.io/v1", "kind": "CustomResourceDefinition",
+                "metadata": {"name": HTTP_ROUTE_CRD,
+                             "labels": {"app.kubernetes.io/managed-by": "zeabur",
+                                        "catalog.zeabur.com/component": "traefik"},
+                             "annotations": {"gateway.networking.k8s.io/bundle-version": "v1.0.0"}},
+                "spec": {"group": "gateway.networking.k8s.io", "scope": "Namespaced",
+                         "names": {"kind": "HTTPRoute", "plural": "httproutes"},
+                         "versions": [{"name": "v1alpha2", "served": true, "storage": true}]},
+                "status": {"storedVersions": ["v1alpha2"]},
+            }),
+        );
+        let (status, problem) =
+            call_for(&app(&cluster, false), "traefik", "plan", "install", "").await;
+        assert_eq!(status, StatusCode::CONFLICT, "{problem}");
+        assert_eq!(
+            problem["summary"]["key"],
+            "problem.summary.storedVersionDropped"
+        );
+        assert_eq!(problem["summary"]["params"]["crd"], HTTP_ROUTE_CRD);
+        assert_eq!(problem["summary"]["params"]["versions"], "v1alpha2");
     }
 
     #[tokio::test]

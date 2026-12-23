@@ -34,11 +34,11 @@ If you manage the cluster with Flux or Argo CD, install the component through it
 
 ### Review the steps
 
-Click **Install** on a component card. The dialog lists each step and the objects it writes; click an object to see its YAML. When the component needs another one the cluster lacks, that one comes first. Nothing is written yet.
+Click **Install** on a component card. When the component has settings, the dialog shows them first, with the values they start with. The defaults work for most clusters, so you can click **Next** right away. The dialog then lists each step and the objects it writes; click an object to see its YAML. When the component needs another one the cluster lacks, that one comes first. Nothing is written yet.
 
-Under **Values**, each chart of the component has a YAML field for the values you set on top of Zeabur Catalog's, such as `{resources: {limits: {memory: 512Mi}}}`. Zeabur OSS writes them to `spec.values` of the `HelmChartConfig` with the chart's name. A value that you set there with `kubectl` stays when Zeabur OSS installs the component again. If you save the same key under **Values**, your value from **Values** replaces it. Each Secret value the component needs has its own field, with Zeabur Catalog's description below it.
+Under **Advanced**, each chart of the component has a YAML field for the values you set on top of Zeabur Catalog's, such as `{resources: {limits: {memory: 512Mi}}}`. Zeabur OSS writes them to `spec.values` of the `HelmChartConfig` with the chart's name. A value that you set there with `kubectl` stays when Zeabur OSS installs the component again. If you save the same key in the form, the form's value replaces it. Each required Secret value has its own field at the top of the form, and the optional ones are here, with Zeabur Catalog's description below them.
 
-Above the YAML field, each yes-or-no setting of the chart has a switch, and each list of namespaces, such as `watchNamespaces` of SeaweedFS Operator, has a checkbox for each namespace. They change the same values as the YAML field.
+The settings above **Advanced** change the same values as the YAML field. A yes-or-no setting has a switch, and a list of namespaces, such as `watchNamespaces` of SeaweedFS Operator, has a checkbox for each namespace. Choose **Use the default** to go back to Zeabur Catalog's value.
 
 The component's namespaces get the Pod Security level that Zeabur Catalog declares for it. If Pods already in a namespace break that level, such as another component's Pods in a shared namespace, the namespace keeps its level, and its object in the step shows the cluster's warning.
 
@@ -58,13 +58,13 @@ If the dialog says the component is already installed and not by Zeabur OSS, Zea
 
 ## Change a component's values
 
-To change the values of a component Zeabur OSS installed, click **Manage** on its card and edit **Values**, or set them with `kubectl` in `spec.values` of the `HelmChartConfig` with the chart's name in `kube-system`:
+To change the values of a component Zeabur OSS installed, click **Manage** on its card, then **Change values**, or set them with `kubectl` in `spec.values` of the `HelmChartConfig` with the chart's name in `kube-system`:
 
 ```sh
 kubectl edit helmchartconfig <chart> -n kube-system
 ```
 
-helm-controller merges `spec.values` over the `HelmChart`'s values. Zeabur OSS keeps the `HelmChartConfig`: a value set there stays when Zeabur OSS installs or upgrades the component, and the **Values** field shows it.
+helm-controller merges `spec.values` over the `HelmChart`'s values. Zeabur OSS keeps the `HelmChartConfig`: a value set there stays when Zeabur OSS installs or upgrades the component, and the form shows it.
 
 Don't edit the component's `HelmChart`. Zeabur OSS writes it again with Zeabur Catalog's values on the next install or upgrade. If kubectl or another tool changed a field that Zeabur OSS writes, the step shows **Failed**, and the dialog lists each field with the tool that set it, its value now and the value Zeabur OSS writes. Move a change you want to keep into the `HelmChartConfig` first. Then click **Take over fields** and install, and Zeabur OSS writes its values. If Flux or Argo CD set the field, it writes the field back when it syncs, so change it in the repository it syncs from instead.
 

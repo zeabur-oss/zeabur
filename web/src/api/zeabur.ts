@@ -5216,6 +5216,193 @@ export type ComponentCheck = {
 }
 
 /**
+ * The encoding of a generated value.
+ */
+export type Encoding = (typeof Encoding)[keyof typeof Encoding]
+
+export const Encoding = {
+  base64url: "base64url",
+  hex: "hex",
+} as const
+
+/**
+ * How to make a generated value: random bytes, then encoded.
+ */
+export type Generated = {
+  /**
+   * How many random bytes, 12 to 64.
+   * @minimum 0
+   */
+  bytes: number
+  /** How to encode them. */
+  encoding: Encoding
+}
+
+/**
+ * An input's words in one language.
+ */
+export type InputLocale = {
+  /** What to give. */
+  description: string
+  /** A short name for the field. */
+  label: string
+}
+
+/**
+ * A string, an integer or a boolean.
+ */
+export type InputScalar = boolean | number | string
+
+/**
+ * The value of an input.
+ */
+export type InputValue = InputScalar | InputScalar[]
+
+/**
+ * What a string in an input's list is.
+ */
+export type InputItemFormat = (typeof InputItemFormat)[keyof typeof InputItemFormat]
+
+export const InputItemFormat = {
+  namespace: "namespace",
+} as const
+
+/**
+ * The JSON type of an item of an input's list.
+ */
+export type InputItemType = (typeof InputItemType)[keyof typeof InputItemType]
+
+export const InputItemType = {
+  string: "string",
+  integer: "integer",
+  boolean: "boolean",
+} as const
+
+/**
+ * The JSON Schema of an item of an input's list.
+ */
+export type InputItems = {
+  format?: InputItemFormat | null
+  /** The JSON type. */
+  type: InputItemType
+}
+
+/**
+ * The JSON type of an input's value.
+ */
+export type InputType = (typeof InputType)[keyof typeof InputType]
+
+export const InputType = {
+  string: "string",
+  integer: "integer",
+  boolean: "boolean",
+  array: "array",
+} as const
+
+/**
+ * The JSON Schema of an input's value, with the keywords the catalogue uses.
+ */
+export type InputSchema = {
+  default?: InputValue | null
+  /**
+   * The values it may take, in the order a form lists them.
+   * @nullable
+   */
+  enum?: InputScalar[] | null
+  items?: InputItems | null
+  /**
+   * The most characters a string has.
+   * @minimum 0
+   * @nullable
+   */
+  maxLength?: number | null
+  /**
+   * The largest integer.
+   * @nullable
+   */
+  maximum?: number | null
+  /**
+   * The smallest integer.
+   * @nullable
+   */
+  minimum?: number | null
+  /**
+   * A regular expression a string matches (RE2 syntax, not anchored).
+   * @nullable
+   */
+  pattern?: string | null
+  /** The JSON type. */
+  type: InputType
+}
+
+/**
+ * A key of a Secret.
+ */
+export type SecretKey = {
+  /** The key. */
+  key: string
+  /** The Secret's name. */
+  name: string
+}
+
+/**
+ * The label and description in other languages (`zh-TW`, `zh-CN`).
+ */
+export type TemplateInputLocales = { [key: string]: InputLocale }
+
+/**
+ * An input of a template.
+ */
+export type TemplateInput = {
+  /** The catalogue's description, in English. */
+  description: string
+  generate?: Generated | null
+  /**
+   * The `name` of the group the form shows it in; absent for the first block.
+   * @nullable
+   */
+  group?: string | null
+  /**
+   * A short name for the field, in English, for an input a person gives.
+   * @nullable
+   */
+  label?: string | null
+  /** The label and description in other languages (`zh-TW`, `zh-CN`). */
+  locales?: TemplateInputLocales
+  /** Its name (`adminEmail`). */
+  name: string
+  /**
+   * The value is the name of a Secret in the project that the objects read: a patch replaces
+   * a `secretKeyRef` name or a secret volume's `secretName` with it. A form offers the
+   * project's Secrets that hold its `secretKeys`, or makes a new one.
+   */
+  namesSecret?: boolean
+  /** A deploy must give it. */
+  required: boolean
+  /** What a value is. */
+  schema: InputSchema
+  secret?: SecretKey | null
+  /**
+   * For an input that names a Secret: the keys the objects read from it, sorted. Empty when
+   * they read the whole Secret, as a volume without `items` does.
+   */
+  secretKeys?: string[]
+}
+
+/**
+ * An input of a release, and where a form reads and writes its value.
+ */
+export type ReleaseInput = {
+  /** The input. */
+  input: TemplateInput
+  /**
+   * The keys to its value in `layer`, else in `catalog`. A key indexes a list where the value
+   * there is one.
+   */
+  path: string[]
+}
+
+/**
  * The schema of each value, by name.
  */
 export type ValuesSchemaProperties = { [key: string]: { [key: string]: unknown } }
@@ -5254,6 +5441,11 @@ export type ComponentRelease = {
   /** An inline release: its values are its inputs', which patch its objects, not Helm values. */
   inline: boolean
   /**
+   * The values a form shows a field for. A release without inputs has none, and its `schema`
+   * says what a form can show.
+   */
+  inputs: ReleaseInput[]
+  /**
    * The person's layer: the given one, else the one on the cluster, with the values Zeabur
    * generates.
    */
@@ -5288,6 +5480,11 @@ export const InputState = {
 } as const
 
 /**
+ * The label and description in other languages.
+ */
+export type ComponentSecretLocales = { [key: string]: InputLocale }
+
+/**
  * A Secret key of a component in the plan. Its value stays on the server.
  */
 export type ComponentSecret = {
@@ -5299,6 +5496,13 @@ export type ComponentSecret = {
   generated: boolean
   /** The key, `namespace/name/key`, the key in `values.<component>.secrets`. */
   key: string
+  /**
+   * A short name for the field, in English. A catalog before v0.7.20 has none.
+   * @nullable
+   */
+  label?: string | null
+  /** The label and description in other languages. */
+  locales?: ComponentSecretLocales
   /** An install needs a value. */
   required: boolean
   /** Where the plan's value comes from. */
@@ -7590,16 +7794,6 @@ export type DrainPreview = {
 }
 
 /**
- * The encoding of a generated value.
- */
-export type Encoding = (typeof Encoding)[keyof typeof Encoding]
-
-export const Encoding = {
-  base64url: "base64url",
-  hex: "hex",
-} as const
-
-/**
  * The Service port that a public port opens.
  */
 export type OpenedPort = {
@@ -8244,19 +8438,6 @@ export type GatewayView = {
 }
 
 /**
- * How to make a generated value: random bytes, then encoded.
- */
-export type Generated = {
-  /**
-   * How many random bytes, 12 to 64.
-   * @minimum 0
-   */
-  bytes: number
-  /** How to encode them. */
-  encoding: Encoding
-}
-
-/**
  * The App, without its keys.
  */
 export type GitHubAppView = {
@@ -8707,67 +8888,6 @@ export type IncidentList = {
   errors: Status[]
   /** The incidents, sorted by id. */
   items: Incident[]
-}
-
-/**
- * An input's words in one language.
- */
-export type InputLocale = {
-  /** What to give. */
-  description: string
-  /** A short name for the field. */
-  label: string
-}
-
-/**
- * The value of an input.
- */
-export type InputValue = boolean | number | string
-
-/**
- * The JSON type of an input's value.
- */
-export type InputType = (typeof InputType)[keyof typeof InputType]
-
-export const InputType = {
-  string: "string",
-  integer: "integer",
-  boolean: "boolean",
-} as const
-
-/**
- * The JSON Schema of an input's value, with the keywords the catalogue uses.
- */
-export type InputSchema = {
-  default?: InputValue | null
-  /**
-   * The values it may take, in the order a form lists them.
-   * @nullable
-   */
-  enum?: InputValue[] | null
-  /**
-   * The most characters a string has.
-   * @minimum 0
-   * @nullable
-   */
-  maxLength?: number | null
-  /**
-   * The largest integer.
-   * @nullable
-   */
-  maximum?: number | null
-  /**
-   * The smallest integer.
-   * @nullable
-   */
-  minimum?: number | null
-  /**
-   * A regular expression a string matches (RE2 syntax, not anchored).
-   * @nullable
-   */
-  pattern?: string | null
-  /** The JSON type. */
-  type: InputType
 }
 
 /**
@@ -12634,16 +12754,6 @@ export type S3DestinationsPlan = {
 }
 
 /**
- * A key of a Secret.
- */
-export type SecretKey = {
-  /** The key. */
-  key: string
-  /** The Secret's name. */
-  name: string
-}
-
-/**
  * The keys of one Secret, without its values.
  */
 export type SecretKeys = {
@@ -12949,50 +13059,6 @@ export type TemplateGroup = {
   locales?: TemplateGroupLocales
   /** Its name (`email`). */
   name: string
-}
-
-/**
- * The label and description in other languages (`zh-TW`, `zh-CN`).
- */
-export type TemplateInputLocales = { [key: string]: InputLocale }
-
-/**
- * An input of a template.
- */
-export type TemplateInput = {
-  /** The catalogue's description, in English. */
-  description: string
-  generate?: Generated | null
-  /**
-   * The `name` of the group the form shows it in; absent for the first block.
-   * @nullable
-   */
-  group?: string | null
-  /**
-   * A short name for the field, in English, for an input a person gives.
-   * @nullable
-   */
-  label?: string | null
-  /** The label and description in other languages (`zh-TW`, `zh-CN`). */
-  locales?: TemplateInputLocales
-  /** Its name (`adminEmail`). */
-  name: string
-  /**
-   * The value is the name of a Secret in the project that the objects read: a patch replaces
-   * a `secretKeyRef` name or a secret volume's `secretName` with it. A form offers the
-   * project's Secrets that hold its `secretKeys`, or makes a new one.
-   */
-  namesSecret?: boolean
-  /** A deploy must give it. */
-  required: boolean
-  /** What a value is. */
-  schema: InputSchema
-  secret?: SecretKey | null
-  /**
-   * For an input that names a Secret: the keys the objects read from it, sorted. Empty when
-   * they read the whole Secret, as a volume without `items` does.
-   */
-  secretKeys?: string[]
 }
 
 /**

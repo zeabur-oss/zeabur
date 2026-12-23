@@ -1,0 +1,87 @@
+// The inputs of a template or of a component's release: their words, and their values as text. A
+// form keeps each value as the text a deploy sends: a string as it is, and any other value as
+// JSON. The empty text is no value.
+import type { Schemas } from "@/api/client"
+
+export type TemplateInput = Schemas.TemplateInput
+type InputSchema = Schemas.InputSchema
+
+/** The input's label and description in `locale`, else in English. */
+export function inputWords(input: TemplateInput, locale: string) {
+  const local = input.locales?.[locale]
+  return {
+    label: local?.label ?? input.label ?? input.name,
+    description: local?.description ?? input.description,
+  }
+}
+
+/** The text of a value. */
+export function textOf(value: unknown): string {
+  if (value == null) return ""
+  return typeof value === "string" ? value : JSON.stringify(value)
+}
+
+/** The value a text stands for; a text that is no value of the type stays, for the server to
+ * refuse. */
+export function valueOf(schema: InputSchema, text: string): unknown {
+  if (schema.type === "string") return text
+  if (schema.type === "integer" && /^-?\d+$/.test(text)) return Number(text)
+  try {
+    return JSON.parse(text)
+  } catch {
+    return text
+  }
+}
+
+/** The items of a list's text, each as text; `undefined` when it is no list. */
+export function itemsOf(text: string): string[] | undefined {
+  if (text === "") return []
+  try {
+    const items: unknown = JSON.parse(text)
+    return Array.isArray(items) ? items.map(textOf) : undefined
+  } catch {
+    return undefined
+  }
+}
+
+/** Why a value is refused: a required one left empty, or one its schema refuses. A pattern
+ * JavaScript cannot read is left to the server. */
+export function inputProblem(input: TemplateInput, value: string): "empty" | "invalid" | undefined {
+  if (value === "") return input.required ? "empty" : undefined
+  return refused(input.schema, value) ? "invalid" : undefined
+}
+
+function refused(schema: InputSchema, value: string): boolean {
+  if (schema.enum && !schema.enum.some((choice) => String(choice) === value)) return true
+  switch (schema.type) {
+    case "boolean":
+      return value !== "true" && value !== "false"
+    case "integer":
+      return integerRefused(schema, value)
+    case "string":
+      return stringRefused(schema, value)
+    case "array":
+      return itemsOf(value) === undefined
+  }
+  return false
+}
+
+function integerRefused(schema: InputSchema, value: string) {
+  if (!/^-?\d+$/.test(value)) return true
+  const n = Number(value)
+  return (
+    (schema.minimum != null && n < schema.minimum) || (schema.maximum != null && n > schema.maximum)
+  )
+}
+
+function stringRefused(schema: InputSchema, value: string) {
+  if (schema.maxLength != null && [...value].length > schema.maxLength) return true
+  if (schema.pattern == null) return false
+  let pattern: RegExp
+  try {
+    pattern = new RegExp(schema.pattern, "u")
+  } catch {
+    return false
+  }
+  return !pattern.test(value)
+}

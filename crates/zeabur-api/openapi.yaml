@@ -10467,6 +10467,7 @@ components:
       - component
       - release
       - schema
+      - inputs
       - inline
       - catalog
       - layer
@@ -10488,6 +10489,13 @@ components:
         inline:
           type: boolean
           description: "An inline release: its values are its inputs', which patch its objects, not Helm values."
+        inputs:
+          type: array
+          items:
+            $ref: "#/components/schemas/ReleaseInput"
+          description: |-
+            The values a form shows a field for. A release without inputs has none, and its `schema`
+            says what a form can show.
         layer:
           type: object
           description: |-
@@ -10566,6 +10574,18 @@ components:
         key:
           type: string
           description: The key, `namespace/name/key`, the key in `values.<component>.secrets`.
+        label:
+          type:
+          - string
+          - "null"
+          description: A short name for the field, in English. A catalog before v0.7.20 has none.
+        locales:
+          type: object
+          description: The label and description in other languages.
+          additionalProperties:
+            $ref: "#/components/schemas/InputLocale"
+          propertyNames:
+            type: string
         required:
           type: boolean
           description: An install needs a value.
@@ -14834,6 +14854,32 @@ components:
       - appProtocol
       - name
       - protocol
+    InputItemFormat:
+      type: string
+      description: What a string in an input's list is.
+      enum:
+      - namespace
+    InputItemType:
+      type: string
+      description: The JSON type of an item of an input's list.
+      enum:
+      - string
+      - integer
+      - boolean
+    InputItems:
+      type: object
+      description: The JSON Schema of an item of an input's list.
+      required:
+      - type
+      properties:
+        format:
+          oneOf:
+          - $ref: "#/components/schemas/InputItemFormat"
+            description: What a string is.
+          - type: "null"
+        type:
+          $ref: "#/components/schemas/InputItemType"
+          description: The JSON type.
     InputLocale:
       type: object
       description: An input's words in one language.
@@ -14847,6 +14893,16 @@ components:
         label:
           type: string
           description: A short name for the field.
+    InputScalar:
+      oneOf:
+      - type: boolean
+        description: "`true` or `false`."
+      - type: integer
+        format: int64
+        description: An integer.
+      - type: string
+        description: A string.
+      description: A string, an integer or a boolean.
     InputSchema:
       type: object
       description: The JSON Schema of an input's value, with the keywords the catalogue uses.
@@ -14863,8 +14919,13 @@ components:
           - array
           - "null"
           items:
-            $ref: "#/components/schemas/InputValue"
+            $ref: "#/components/schemas/InputScalar"
           description: The values it may take, in the order a form lists them.
+        items:
+          oneOf:
+          - $ref: "#/components/schemas/InputItems"
+            description: What each item of an array is.
+          - type: "null"
         maxLength:
           type:
           - integer
@@ -14908,15 +14969,15 @@ components:
       - string
       - integer
       - boolean
+      - array
     InputValue:
       oneOf:
-      - type: boolean
-        description: "`true` or `false`."
-      - type: integer
-        format: int64
-        description: An integer.
-      - type: string
-        description: A string.
+      - $ref: "#/components/schemas/InputScalar"
+        description: One value.
+      - type: array
+        items:
+          $ref: "#/components/schemas/InputScalar"
+        description: The items of a list.
       description: The value of an input.
     InspectRequest:
       type: object
@@ -21346,6 +21407,23 @@ components:
           type: string
           format: date
           description: Its first release.
+    ReleaseInput:
+      type: object
+      description: An input of a release, and where a form reads and writes its value.
+      required:
+      - input
+      - path
+      properties:
+        input:
+          $ref: "#/components/schemas/TemplateInput"
+          description: The input.
+        path:
+          type: array
+          items:
+            type: string
+          description: |-
+            The keys to its value in `layer`, else in `catalog`. A key indexes a list where the value
+            there is one.
     ReleaseRef:
       type: object
       description: A release, as an entry names it.

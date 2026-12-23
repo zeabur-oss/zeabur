@@ -4,10 +4,10 @@
 import type { Schemas } from "@/api/client"
 import { secretName } from "@/model/env-sources"
 import { hostProblem } from "@/model/image-service"
+import { inputProblem, type TemplateInput } from "@/model/inputs"
 
 type Change = Schemas.Change
 export type AppTemplate = Schemas.TemplateView
-export type TemplateInput = Schemas.TemplateInput
 export type TemplateRisk = Schemas.TemplateRisk
 export type TemplateGroup = Schemas.TemplateGroup
 
@@ -54,6 +54,10 @@ export function inputBlocks(template: AppTemplate): InputBlock[] {
   return blocks.filter((b) => b.inputs.length > 0)
 }
 
+/** A group that a person can skip: every input has a default or may stay empty. */
+export const isSkippable = (block: InputBlock) =>
+  !!block.group && block.inputs.every((i) => !i.required)
+
 /** A group's label and description in `locale`, else in English. */
 export function groupWords(group: TemplateGroup, locale: string) {
   const local = group.locales?.[locale]
@@ -64,14 +68,18 @@ export function groupWords(group: TemplateGroup, locale: string) {
 }
 
 /** Values to start the form with: all empty, but a required input that names a Secret starts
- * with a new Secret of the suggested name. */
+ * with a new Secret of the suggested name, and a switch with what it shows. */
 export const startValues = (template: AppTemplate) =>
   Object.fromEntries(
     shownInputs(template).map((i) => [
       i.name,
-      i.namesSecret && i.required ? suggestedSecretName(template, i) : "",
+      i.namesSecret && i.required ? suggestedSecretName(template, i) : unsetValue(i),
     ]),
   )
+
+/** The value of an input nobody set. A required switch without a default shows off, so it is off. */
+const unsetValue = ({ required, schema }: TemplateInput) =>
+  required && schema.type === "boolean" && schema.default == null ? "false" : ""
 
 /** A Secret of the project: its name and keys, never its values. */
 export type ProjectSecret = Schemas.SecretKeys
@@ -110,15 +118,6 @@ export const heldSecrets = (input: TemplateInput, secrets: readonly ProjectSecre
     .filter((s) => (input.secretKeys ?? []).every((k) => s.keys.includes(k)))
     .map((s) => s.name)
 
-/** The input's label and description in `locale`, else in English. */
-export function inputWords(input: TemplateInput, locale: string) {
-  const local = input.locales?.[locale]
-  return {
-    label: local?.label ?? input.label ?? input.name,
-    description: local?.description ?? input.description,
-  }
-}
-
 /** What the application is, in `locale`, else in English. */
 export const taglineWords = (template: AppTemplate, locale: string) =>
   template.taglineLocales?.[locale] ?? template.tagline
@@ -137,48 +136,6 @@ export function riskWords(risk: TemplateRisk, locale: string) {
     mitigation: local?.mitigation ?? risk.mitigation,
     english: !local,
   }
-}
-
-/** Why a value is refused: a required one left empty, or one its schema refuses. A pattern
- * JavaScript cannot read is left to the server. */
-export function inputProblem(input: TemplateInput, value: string): "empty" | "invalid" | undefined {
-  if (value === "") return input.required ? "empty" : undefined
-  return refused(input.schema, value) ? "invalid" : undefined
-}
-
-type InputSchema = Schemas.InputSchema
-
-function refused(schema: InputSchema, value: string): boolean {
-  if (schema.enum && !schema.enum.some((choice) => String(choice) === value)) return true
-  switch (schema.type) {
-    case "boolean":
-      return value !== "true" && value !== "false"
-    case "integer":
-      return integerRefused(schema, value)
-    case "string":
-      return stringRefused(schema, value)
-  }
-  return false
-}
-
-function integerRefused(schema: InputSchema, value: string) {
-  if (!/^-?\d+$/.test(value)) return true
-  const n = Number(value)
-  return (
-    (schema.minimum != null && n < schema.minimum) || (schema.maximum != null && n > schema.maximum)
-  )
-}
-
-function stringRefused(schema: InputSchema, value: string) {
-  if (schema.maxLength != null && [...value].length > schema.maxLength) return true
-  if (schema.pattern == null) return false
-  let pattern: RegExp
-  try {
-    pattern = new RegExp(schema.pattern, "u")
-  } catch {
-    return false
-  }
-  return !pattern.test(value)
 }
 
 /** Why the name of a new Secret is refused: empty, not a name Kubernetes takes, or the name of a
@@ -229,6 +186,16 @@ export function deployProblems(
     Object.values(emptyKeys).some((keys) => keys.length > 0)
   return { domain, inputs, emptyKeys, blocked }
 }
+
+/** Whether a deploy is refused for a group a person can skip: a value, or an empty key of a new
+ * Secret. */
+export const skippableRefused = (
+  blocks: InputBlock[],
+  { inputs, emptyKeys }: Pick<ReturnType<typeof deployProblems>, "inputs" | "emptyKeys">,
+) =>
+  blocks
+    .filter(isSkippable)
+    .some((b) => b.inputs.some((i) => inputs[i.name] || emptyKeys[i.name]?.length))
 
 /** The names of the Secrets a plan generates values in, as the server rendered them. */
 export const generatedSecrets = (objects: readonly Schemas.PlannedObject[]) => [
@@ -312,7 +279,9 @@ export function upgradeChanges(
 
 /** Values to start an upgrade's form with: what the install was given. */
 export const deployedValues = (template: AppTemplate, deployed: Schemas.DeployedTemplate) =>
-  Object.fromEntries(shownInputs(template).map((i) => [i.name, deployed.inputs[i.name] ?? ""]))
+  Object.fromEntries(
+    shownInputs(template).map((i) => [i.name, deployed.inputs[i.name] ?? unsetValue(i)]),
+  )
 
 /** The fields of the plan's objects that a person changed, each with whether the upgrade takes
  * the template's value. */

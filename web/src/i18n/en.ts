@@ -1526,11 +1526,19 @@ export const en = {
   "components.needsValue": "Fill this in.",
   "components.keptSecret": "Set at the last install. Paste a new value to replace it.",
   "components.generatedSecret": "Leave it empty and Zeabur makes a random value.",
+  "components.defaultsWork":
+    "The defaults are enough to install. You can change these settings later.",
+  "components.fillRequired": "Fill in the required fields first.",
+  "components.advanced": "Advanced",
+  "components.yaml": "Other settings (YAML)",
+  "components.useDefault": "Use the default",
+  "components.notSet": "Default",
+  "components.next": "Next",
   "components.check": "Review changes",
   "components.changeValues": "Change values",
   "components.noNamespaces": "No namespaces to choose from.",
   "components.releaseHint":
-    "Helm values over the catalog's, in YAML. Zeabur writes them to spec.values of the HelmChartConfig with the same name, where kubectl can change them too.",
+    "Override other values of the Helm chart in YAML. They are kept in the cluster's HelmChartConfig, where kubectl can change them too.",
   "components.inputsHint": (names: string) =>
     `Values of the inputs ${names}, in YAML, such as storageClass: fast. Zeabur patches the release's objects with them and keeps them in an annotation on those objects.`,
   "components.value.set": "Set",
@@ -3228,6 +3236,8 @@ export const en = {
   "add.templateInputInvalid": (pattern: string) =>
     `Doesn't match the expected format (${pattern}).`,
   "add.templateInputChoice": "Pick one of the choices.",
+  "add.templateInputBoolean": "The value must be true or false.",
+  "add.templateInputList": 'The value must be a list, such as ["a", "b"].',
   "add.templateInputNumber": (min?: number, max?: number) =>
     min !== undefined && max !== undefined
       ? `Enter a whole number from ${min} to ${max}.`
@@ -3239,13 +3249,13 @@ export const en = {
   "add.templateInputLength": (n: number) => `Use at most ${n} characters.`,
   "add.templateInputUnset": "Not set",
   "add.templateInputDefault": (value: string) => `Left empty, it becomes ${value}.`,
+  "add.templateInputPick": "Choose one",
   "add.templateOptional": "Optional",
   "add.createTemplateSecrets": "Create template secrets",
   "add.secretBeforeUpgrade":
     "Create the new secrets first, then review the upgrade. The secrets remain in the project if you cancel the upgrade.",
   "add.templateSecretHint":
     "Your key is saved as a secret in this project. Pick one or create it here.",
-  "add.templateSecretValue": "Value",
   "add.templateRisks": (n: number) => `Before you deploy: ${plural(n, "thing", "things")} to know`,
   "add.templateRisksBody": "The template's author wrote these notes.",
   "add.templateRiskFix": "What to do",
@@ -4326,6 +4336,8 @@ export const en = {
     "Send this to an admin. It grants only that permission, and only in this project.",
   "sentence.problem.conflict.fix.olderCrd": () =>
     "Upgrade the CRD where it was installed, then review the changes again.",
+  "sentence.problem.conflict.fix.storedVersionDropped": () =>
+    "Migrate the objects to a version that stays, remove the old version from the CRD's status.storedVersions, then review the changes again.",
   "sentence.problem.conflict.fix.inUse": () => "Delete them first, then remove it again.",
   "sentence.problem.conflict.fix.removeFirst": () => "Remove them first, then remove it again.",
   "sentence.problem.conflict.fix.alreadyExists": () =>
@@ -4398,6 +4410,8 @@ export const en = {
     p.name ? `${p.name} changed after you reviewed it.` : "It changed after you reviewed it.",
   "sentence.problem.summary.olderCrd": (p: P) =>
     `${p.component} needs ${p.crd} ${p.needed} or later. The cluster has ${p.found}, installed by another tool.`,
+  "sentence.problem.summary.storedVersionDropped": (p: P) =>
+    `The new ${p.crd} of ${p.component} no longer has ${p.versions}. The cluster may still store objects in it.`,
   "sentence.problem.summary.inUse": (p: P) =>
     p.more === "0" ? `${p.users} still use it.` : `${p.users} and ${p.more} more still use it.`,
   "sentence.problem.summary.already-exists": (p: P) =>
