@@ -2,6 +2,42 @@
 
 All notable changes to Zeabur. Versions follow [Semantic Versioning](https://semver.org/); before 1.0.0, a minor or patch release may break the API. Each section comes from the change files in `.changeset/` (CONTRIBUTING.md, "Releases").
 
+## 0.3.15 (2026-12-23)
+
+### Fixes
+
+#### Apply checks same-named objects in different Kubernetes API groups
+
+When two objects share a resource name, namespace and plural in different API groups, Zeabur now dry-runs both before writing either. If admission rules change after preview, a refusal of the second object stops the batch before the first write.
+
+#### Failed component changes report the objects already written
+
+When a component step fails, the API returns the confirmed writes in the problem’s applied field. It identifies dry runs in the error detail and reports writes with an uncertain outcome separately.
+
+#### The zeabur-oss skill sends build and sign-in tasks to the Zeabur Builder and Zeabur Identity skills
+
+For builds and for users, passkeys and sign-in clients, the `zeabur-oss` skill now points the agent to the Zeabur Builder and Zeabur Identity skills on GitHub, which hold the rules for those tasks. The agent reads them like a docs page, so you add only `zeabur-oss/zeabur`. Inviting members and giving them projects stays with the Members page of Zeabur OSS.
+
+#### Zeabur Identity finishes its requests before it restarts
+
+Zeabur now installs Zeabur Identity v0.3.16. Requests and background tasks get 20 seconds to finish when Identity shuts down. If a worker that sign-in needs stops, Identity exits so that Kubernetes restarts it. Run `helm upgrade` to move Zeabur Identity to it.
+
+#### Component installs wait for admission webhooks to start
+
+When a chart registers a webhook before its service has an endpoint, Zeabur retries the affected apply up to 30 times. This lets Longhorn finish creating its local storage class without a second click on Install.
+
+#### Other resources shows incomplete reads
+
+If Kubernetes discovery or a resource query fails, the project page keeps available rows and offers a retry even when there are no rows to show.
+
+#### The container file browser's mount rules live in the Kubernetes library
+
+What a container's mounts show and refuse (Secret volumes, the kernel's paths, read-only mounts, mount points) and the file listing and preview now sit in `zeabur-kube`, beside the commands that read the files. The routes keep reading the request, the access check, and writing the response. Nothing changes for people using the file browser.
+
+#### Change a service's image version and registry login in Settings
+
+Choose Update version in Overview, or open Settings, and type the new version over the tag. Turn on Private registry to pick a login the project already has or to add one. Zeabur checks that it can read the image as you type. A new Docker image service can also use a saved login.
+
 ## 0.3.14 (2026-12-21)
 
 ### Features
