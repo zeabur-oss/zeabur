@@ -53,7 +53,7 @@ Choose **Edit as YAML** in the service settings or expand **All objects** to edi
 
 Switch from **Full YAML** to **JSON Patch** to inspect or edit the generated operations. Keep the name test before an edit to a named list item. Use **Pin current value** to keep a setting even when it matches the preview, or **Restore template default** to follow the template again.
 
-Expand **Export Kustomize project** to download the rendered base and its patches. Extract the ZIP and run `kubectl kustomize overlay` to inspect the result. The archive can contain sensitive inputs. Export is unavailable for manifests of kind Secret. Secrets generated separately during deployment are absent from the archive.
+To apply the template with your own tools instead, [export its YAML with `zeaburctl`](#export-the-yaml-and-apply-it). The export has the template's defaults and the values you pass. It doesn't include YAML edits you make in this form.
 
 ![Miniflux deployment form with a public domain field and a note that passwords are stored in the miniflux-secrets secret](../images/shots/template-form.avif)
 

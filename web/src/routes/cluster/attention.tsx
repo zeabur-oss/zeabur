@@ -9,6 +9,7 @@ import CaretRightIcon from "~icons/ph/caret-right"
 
 import { isStatus, isUnreachable, type Schemas } from "@/api/client"
 import { capabilitiesQuery, nodesQuery, upgradesQuery } from "@/api/queries"
+import { DocsLink } from "@/components/docs-link"
 import { Entry } from "@/components/section"
 import { buttonVariants } from "@zeabur-oss/design-system/components/button"
 import { useT } from "@/i18n"
@@ -235,6 +236,9 @@ export function skewItem(
   }
 }
 
+/** Freeing a disk takes steps on the node, which the docs have. */
+const DISK = new Set<Schemas.NodeIssueGroup["kind"]>(["diskFull", "diskPressure"])
+
 /** The server's node issue groups, one item each. */
 function nodeItems(
   t: Translate,
@@ -267,7 +271,18 @@ function nodeItems(
               note: i.share != null ? percent(i.share) : undefined,
             }))
           : undefined,
-      link: nodesLink,
+      link: DISK.has(group.kind) ? (
+        <>
+          <span className="flex px-1.5">
+            <DocsLink page="cluster/nodes" anchor={t("node.diskDocsAnchor")}>
+              {t("node.diskDocs")}
+            </DocsLink>
+          </span>
+          {nodesLink}
+        </>
+      ) : (
+        nodesLink
+      ),
       nodes: group.issues.map((i) => i.node),
       problem: group.problem,
     })

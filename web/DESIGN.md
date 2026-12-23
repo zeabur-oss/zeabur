@@ -99,7 +99,8 @@ Kubernetes is one deliberate step further. Decide a feature's layer before its p
   actions through the existing controls and review plans, with the same permissions and
   warnings. Link advanced troubleshooting to the relevant section of the docs. Remove
   details that do not affect the decision instead of hiding them behind a disclosure.
-  Commands belong where someone explicitly asks for a terminal or an export.
+  Commands belong where someone explicitly asks for a terminal. Exports for other tools are in
+  the docs, behind one link.
 - **Everyday comes first and alone.** The sidebar leads with Home and Projects; Cluster,
   Members and Settings are in a Manage group after them. A project's sidebar lists Overview and Settings,
   then its services, with Objects under Advanced. A service has seven tabs under the names Zeabur uses:

@@ -330,6 +330,8 @@ export const zhTW: Messages = {
   "node.diskFull.warn": "到 90% 時 kubelet 會開始停掉副本來騰出空間。",
   "node.diskFull.fail": "kubelet 即將停掉副本來騰出空間。",
   "node.diskFull.fix": "刪除不需要的舊日誌或磁碟區，或加大磁碟。",
+  "node.diskDocs": "如何釋放空間",
+  "node.diskDocsAnchor": "常見失敗",
   "node.cordoned": (n, node) => (n === 1 ? `${node} 已停止排程` : `${n} 個節點已停止排程`),
   "node.cordoned.why": "新的副本不會再放到此節點，執行中的副本會繼續執行。",
   "node.cordoned.fix": (n, node) =>
@@ -2868,12 +2870,8 @@ export const zhTW: Messages = {
   "add.patchError": "請檢查修補路徑、操作順序與 test 條件。",
   "add.pinValue": "固定目前值",
   "add.followTemplate": "還原範本預設值",
-  "add.exportKustomize": "匯出 Kustomize 專案",
-  "add.exportSecret": "範本包含 Secret，無法匯出。",
-  "add.exportNotice":
-    "包含輸入值與編輯後的設定，可能含有敏感資料。另行產生的 Secret 不會匯出。解壓縮後執行 kubectl kustomize overlay。",
-  "add.exportZip": "下載 ZIP",
-  "add.exportFailed": "無法匯出此專案。",
+  "add.exportDocs": "匯出 YAML，自行套用",
+  "add.exportDocsAnchor": "匯出-yaml-再套用",
   "add.editYaml": "以 YAML 編輯",
   "add.planImage": (name) => `部署 ${name}`,
   "add.viewer": (project) => `你在 ${project} 只能檢視，不能新增服務。需要開發者或管理員角色。`,
@@ -3982,7 +3980,7 @@ export const zhTW: Messages = {
   "sentence.problem.invalid.fix.ephemeralContainers": () =>
     "請叢集管理員開啟臨時容器（Kubernetes 1.23 起預設開啟），或改用附 shell 的映像檔。",
   "sentence.problem.invalid.fix.componentUnsupported": () =>
-    "改用 Helm、Flux 或 Argo CD 安裝。zeaburctl components export 會印出要套用的內容。",
+    "這個叢集無法從這裡安裝。其他安裝方式請見文件「檢視與安裝叢集元件」。",
   "sentence.problem.invalid.fix.componentValue": (p) => `填好 ${p.input} 後，再檢查一次變更。`,
   "sentence.problem.invalid.fix.componentElsewhere": () => "請從此叢集可用的元件中選擇。",
   "sentence.problem.invalid.fix.templateUpgrade": () =>

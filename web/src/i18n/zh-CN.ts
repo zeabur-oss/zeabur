@@ -329,6 +329,8 @@ export const zhCN: Messages = {
   "node.diskFull.warn": "到 90% 时 kubelet 会开始停掉副本来腾出空间。",
   "node.diskFull.fail": "kubelet 即将停掉副本来腾出空间。",
   "node.diskFull.fix": "删除不需要的旧日志或卷，或扩大磁盘。",
+  "node.diskDocs": "如何释放空间",
+  "node.diskDocsAnchor": "常见问题",
   "node.cordoned": (n, node) => (n === 1 ? `${node} 已停止调度` : `${n} 个节点已停止调度`),
   "node.cordoned.why": "新的副本不会再放到此节点，运行中的副本会继续运行。",
   "node.cordoned.fix": (n, node) =>
@@ -2857,12 +2859,8 @@ export const zhCN: Messages = {
   "add.patchError": "请检查补丁路径、操作顺序和 test 条件。",
   "add.pinValue": "固定当前值",
   "add.followTemplate": "还原模板默认值",
-  "add.exportKustomize": "导出 Kustomize 项目",
-  "add.exportSecret": "模板包含 Secret，无法导出。",
-  "add.exportNotice":
-    "包含输入值和编辑后的配置，可能含有敏感数据。单独生成的 Secret 不会导出。解压后运行 kubectl kustomize overlay。",
-  "add.exportZip": "下载 ZIP",
-  "add.exportFailed": "无法导出此项目。",
+  "add.exportDocs": "导出 YAML，自行应用",
+  "add.exportDocsAnchor": "导出-yaml-再应用",
   "add.editYaml": "以 YAML 编辑",
   "add.planImage": (name) => `部署 ${name}`,
   "add.viewer": (project) => `你在 ${project} 只能查看，不能新建服务。需要开发者或管理员角色。`,
@@ -3965,7 +3963,7 @@ export const zhCN: Messages = {
   "sentence.problem.invalid.fix.ephemeralContainers": () =>
     "请集群管理员开启临时容器（Kubernetes 1.23 起默认开启），或改用带 shell 的镜像。",
   "sentence.problem.invalid.fix.componentUnsupported": () =>
-    "改用 Helm、Flux 或 Argo CD 安装。zeaburctl components export 会打印出要应用的内容。",
+    "此集群无法从这里安装。其他安装方式请参阅文档“查看与安装集群组件”。",
   "sentence.problem.invalid.fix.componentValue": (p) => `填好 ${p.input} 后，再检查一次变更。`,
   "sentence.problem.invalid.fix.componentElsewhere": () => "请从此集群可用的组件中选择。",
   "sentence.problem.invalid.fix.templateUpgrade": () =>

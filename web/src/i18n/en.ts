@@ -361,6 +361,8 @@ export const en = {
   "node.diskFull.warn": "From 90% the kubelet stops replicas to free space.",
   "node.diskFull.fail": "The kubelet is about to stop replicas to free space.",
   "node.diskFull.fix": "Delete old logs or volumes you no longer need, or grow the disk.",
+  "node.diskDocs": "How to free space",
+  "node.diskDocsAnchor": "common-failures",
   "node.cordoned": (n: number, node: string) =>
     n === 1 ? `${node} is cordoned` : `${n} nodes are cordoned`,
   "node.cordoned.why": "New replicas are not placed there; the running ones stay.",
@@ -3153,12 +3155,8 @@ export const en = {
   "add.patchError": "Check the patch paths, operation order and tests.",
   "add.pinValue": "Pin current value",
   "add.followTemplate": "Restore template default",
-  "add.exportKustomize": "Export Kustomize project",
-  "add.exportSecret": "Export is unavailable because the template contains a Secret.",
-  "add.exportNotice":
-    "Includes inputs and edited manifests, which may contain sensitive data. Generated Secrets are excluded. Run kubectl kustomize overlay after extracting.",
-  "add.exportZip": "Download ZIP",
-  "add.exportFailed": "Could not export this project.",
+  "add.exportDocs": "Export the YAML and apply it yourself",
+  "add.exportDocsAnchor": "export-the-yaml-and-apply-it",
   "add.editYaml": "Edit as YAML",
   "add.planImage": (name: string) => `Deploy ${name}`,
   "add.viewer": (project: string) =>
@@ -4382,7 +4380,7 @@ export const en = {
   "sentence.problem.invalid.fix.ephemeralContainers": () =>
     "Ask a cluster administrator to turn on ephemeral containers (on by default since Kubernetes 1.23), or use an image with a shell.",
   "sentence.problem.invalid.fix.componentUnsupported": () =>
-    "Install it with Helm, Flux or Argo CD. zeaburctl components export prints what to apply.",
+    "This cluster can't install it from here. For other ways, see “View and install cluster components” in the docs.",
   "sentence.problem.invalid.fix.componentValue": (p: P) =>
     `Fill in ${p.input}, then check the changes again.`,
   "sentence.problem.invalid.fix.componentElsewhere": () =>
