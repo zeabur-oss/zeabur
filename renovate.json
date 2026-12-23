@@ -41,6 +41,21 @@
       "groupName": "web (non-major)"
     },
     {
+      "description": "Wait for published releases, including Catalog's API and bundle archives.",
+      "matchManagers": [
+        "cargo"
+      ],
+      "matchDatasources": [
+        "github-tags"
+      ],
+      "matchPackageNames": [
+        "zeabur-oss/catalog",
+        "zeabur-oss/builder",
+        "zeabur-oss/identity"
+      ],
+      "overrideDatasource": "github-releases"
+    },
+    {
       "description": "Zeabur Catalog's release tag: the format crate in Cargo.toml and the flake input that zeabur-catalog embeds move together.",
       "matchPackageNames": [
         "zeabur-oss/catalog",
@@ -76,7 +91,7 @@
         "- name: identity\\n\\s+version: (?<currentValue>[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.-]+)?)"
       ],
       "depNameTemplate": "zeabur-oss/identity",
-      "datasourceTemplate": "github-tags",
+      "datasourceTemplate": "github-releases",
       "extractVersionTemplate": "^v(?<version>.+)$"
     },
     {
@@ -89,19 +104,22 @@
         "(?<currentValue>v[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.-]+)?)"
       ],
       "depNameTemplate": "zeabur-oss/builder",
-      "datasourceTemplate": "github-tags"
+      "datasourceTemplate": "github-releases"
     },
     {
       "customType": "regex",
-      "description": "Zeabur Catalog release tag of the flake input that zeabur-catalog embeds.",
+      "description": "Catalog source, API and bundle use the same release.",
       "managerFilePatterns": [
         "/^flake\\.nix$/"
       ],
       "matchStrings": [
-        "\"github:zeabur-oss/catalog/(?<currentValue>v[0-9]+\\.[0-9]+\\.[0-9]+)\""
+        "zeabur-oss/catalog/(?:releases/download/)?(?<currentValue>v[0-9]+\\.[0-9]+\\.[0-9]+)"
       ],
       "depNameTemplate": "zeabur-oss/catalog",
-      "datasourceTemplate": "github-tags"
+      "datasourceTemplate": "github-releases"
     }
+  ],
+  "gitIgnoredAuthors": [
+    "349476329+zeabur-oss-bot[bot]@users.noreply.github.com"
   ]
 }
