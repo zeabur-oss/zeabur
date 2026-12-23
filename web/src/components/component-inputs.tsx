@@ -35,11 +35,9 @@ export type Fields = {
   secrets: Schemas.ComponentSecret[]
 }
 
-export const fieldsOf = (plan: Schemas.ComponentPlan): Fields => ({
-  releases: plan.releases.map((release) => ({
-    ...release,
-    inputs: release.inputs.filter(({ path }) => !entersList(release.catalog, path)),
-  })),
+/** The plan's own arrays: the dialog compares them to tell a new plan. */
+export const fieldsOf = (plan: Fields): Fields => ({
+  releases: plan.releases,
   secrets: plan.secrets,
 })
 
@@ -76,9 +74,13 @@ const withSecret = (values: Values, secret: Schemas.ComponentSecret, value: stri
   },
 })
 
+/** The inputs that get a row; the YAML editor has a value inside a list. */
+const rowsOf = (release: Schemas.ComponentRelease) =>
+  release.inputs.filter(({ path }) => !entersList(release.catalog, path))
+
 /** Whether a form can show the release as fields, and not only as YAML. */
 const hasFields = (release: Schemas.ComponentRelease) =>
-  release.inputs.length > 0 || settingFields(release.schema).length > 0
+  rowsOf(release).length > 0 || settingFields(release.schema).length > 0
 
 /** Something to set before an install without knowing the chart. */
 export const isOffered = (fields: Fields) =>
@@ -259,7 +261,8 @@ function ReleaseFields({
   const { catalog } = release
   const set = (path: string[], value: unknown) =>
     onChange(withLayer(values, release, withValue(given, path, value)))
-  if (release.inputs.length === 0)
+  const rows = rowsOf(release)
+  if (rows.length === 0)
     return settingFields(release.schema).map((field) => {
       const value = valueIn(given, field.path) ?? valueIn(catalog, field.path)
       const name = field.path.join(".")
@@ -287,7 +290,7 @@ function ReleaseFields({
         </div>
       )
     })
-  return release.inputs.map((releaseInput) => {
+  return rows.map((releaseInput) => {
     const { input, path } = releaseInput
     const { text, fallback, problem } = fieldOf(release, given, releaseInput)
     return (
@@ -320,7 +323,7 @@ function fieldOf(
 function problemsOfTheEditor(release: Schemas.ComponentRelease, values: Values) {
   const given = givenLayer(values, release) ?? release.layer
   if (!isLayer(given)) return release.problems
-  const said = release.inputs
+  const said = rowsOf(release)
     .filter((input) => fieldOf(release, given, input).problem)
     .map(({ path }) => `${path.join(".")}: `)
   return release.problems.filter((problem) => !said.some((path) => problem.startsWith(path)))

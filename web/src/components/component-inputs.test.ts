@@ -5,7 +5,7 @@ import { createElement } from "react"
 import { renderToStaticMarkup } from "react-dom/server"
 
 import type { Schemas } from "@/api/client"
-import { InputsForm } from "@/components/component-inputs"
+import { fieldsOf, InputsForm } from "@/components/component-inputs"
 
 const input = (
   name: string,
@@ -132,5 +132,11 @@ describe("The form of a release with inputs", () => {
     const named = render(release({}), false, [{ ...token, label: "OAuth client secret" }])
     expect(named).toContain("OAuth client secret")
     expect(named).not.toContain(">token<")
+  })
+
+  test("gives the plan's own arrays, so a render of the same plan changes nothing", () => {
+    const plan = { releases: [release({})], secrets: [secret("token", true)] }
+    expect(fieldsOf(plan).releases).toBe(plan.releases)
+    expect(fieldsOf(plan).secrets).toBe(plan.secrets)
   })
 })
