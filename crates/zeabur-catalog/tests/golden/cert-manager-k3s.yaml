@@ -27,7 +27,7 @@ spec:
     cainjector:
       image:
         repository: quay.io/jetstack/cert-manager-cainjector
-        tag: v1.21.3@sha256:083d0e906f8eb44e255fe4ff817ae54e49f9ed82e22f1011bb4e9e4f4b8a641f
+        tag: v1.22.0@sha256:bdadc8b553f396f148ad62586b573f8faf47a1e4fc4891114374e1ac387aa7ca
       resources:
         limits:
           memory: 128Mi
@@ -44,7 +44,7 @@ spec:
     enableCertificateOwnerRef: true
     image:
       repository: quay.io/jetstack/cert-manager-controller
-      tag: v1.21.3@sha256:9f4f96a33c7774cef24466fcd85031997531a03a8d117f151126baa8d1290dcc
+      tag: v1.22.0@sha256:cf1702d844d598bb53e8a4dd4effe4f841b3794859283f82fb8f450dd0e46802
     prometheus:
       enabled: true
       servicemonitor:
@@ -58,7 +58,7 @@ spec:
     startupapicheck:
       image:
         repository: quay.io/jetstack/cert-manager-startupapicheck
-        tag: v1.21.3@sha256:1c519d4afca1413d1e4ccd78bdc756184418ab55a34569a3b3de39d32f9974e1
+        tag: v1.22.0@sha256:311055fc234654f6a1fa2d2ab3056e4e50c78bd5bad8874122da53ff19cb151b
       resources:
         limits:
           memory: 64Mi
@@ -68,14 +68,14 @@ spec:
     webhook:
       image:
         repository: quay.io/jetstack/cert-manager-webhook
-        tag: v1.21.3@sha256:055ac8e9de6a0ba6763794838fe38944acc650f68ebe1b01dd8be079e580f458
+        tag: v1.22.0@sha256:22153db422d5069ee492b77d62891e4b8b9ab9dd11f18eaee0ff24d4af89ee5b
       resources:
         limits:
           memory: 64Mi
         requests:
           cpu: 10m
           memory: 24Mi
-  version: v1.21.3
+  version: v1.22.0
 ---
 # issuers (namespace cert-manager)
 # Try here first; production rate limits are far lower. Staging
