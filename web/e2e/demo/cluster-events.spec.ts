@@ -48,6 +48,24 @@ test("an empty list says when not every event was read", async ({ page }) => {
   await expect(main).toContainText("some may be missing")
 })
 
+test("without the right to list events, the tab names it and the other tabs stay", async ({
+  page,
+}) => {
+  await page.route("**/api/v1/cluster/events*", (route) =>
+    route.fulfill({
+      status: 403,
+      contentType: "application/problem+json",
+      json: { title: "Forbidden", status: 403 },
+    }),
+  )
+  await page.goto("/cluster")
+  await page.getByRole("tab", { name: "Events" }).click()
+  await page.getByRole("button", { name: "Details" }).click()
+  await expect(page.getByRole("main")).toContainText("list events.events.k8s.io")
+  await expect(page.getByRole("button", { name: "Copy ClusterRole" })).toBeEnabled()
+  await expect(page.getByRole("tab", { name: "Overview" })).toBeVisible()
+})
+
 test("only Refresh reads the events again", async ({ page }) => {
   let reads = 0
   page.on("request", (request) => {

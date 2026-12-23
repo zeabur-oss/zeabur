@@ -16,7 +16,6 @@ const pagesByRoute: Record<string, Page[]> = {
   "/cluster": clusterPages,
   "/cluster/backups": ["backups"],
   "/cluster/components": ["components"],
-  "/cluster/events": ["events"],
   "/cluster/github-app/continue": ["githubApp"],
   "/members": ["members"],
 }
