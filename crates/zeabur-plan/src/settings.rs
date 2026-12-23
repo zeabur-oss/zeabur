@@ -542,7 +542,6 @@ impl<'a> Planner<'a> {
                 current: body,
                 operations: Vec::new(),
                 deleted: false,
-                foreground: false,
             },
         );
         let (index, container_pointer) = self.container_slot(found, &target)?;

@@ -83,11 +83,7 @@ pub(crate) fn delete_params(preconditions: &Preconditions, dry_run: bool) -> Del
             resource_version: preconditions.resource_version.clone(),
         }),
         grace_period_seconds: preconditions.grace_period_seconds,
-        ..if preconditions.foreground {
-            DeleteParams::foreground()
-        } else {
-            DeleteParams::background()
-        }
+        ..DeleteParams::background()
     }
 }
 
@@ -223,7 +219,6 @@ mod tests {
             uid: Some("u-1".to_owned()),
             resource_version: Some("42".to_owned()),
             grace_period_seconds: None,
-            foreground: false,
         };
         let body = |dry_run| serde_json::to_value(delete_params(&preconditions, dry_run)).unwrap();
         let options = body(false);
@@ -234,23 +229,6 @@ mod tests {
         );
         assert_eq!(options.get("dryRun"), None);
         assert_eq!(body(true)["dryRun"], serde_json::json!(["All"]));
-    }
-
-    #[test]
-    fn a_foreground_deletion_asks_for_foreground_propagation() {
-        let preconditions = Preconditions {
-            uid: Some("u-1".to_owned()),
-            resource_version: Some("42".to_owned()),
-            grace_period_seconds: None,
-            foreground: true,
-        };
-        assert_eq!(
-            serde_json::to_value(delete_params(&preconditions, false)).unwrap(),
-            serde_json::json!({
-                "propagationPolicy": "Foreground",
-                "preconditions": { "uid": "u-1", "resourceVersion": "42" },
-            })
-        );
     }
 
     #[test]

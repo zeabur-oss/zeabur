@@ -15,8 +15,12 @@
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use zeabur_kube::k8s_openapi::api::core::v1::NamespaceStatus;
-use zeabur_kube::k8s_openapi::jiff::Timestamp;
+use zeabur_kube::k8s_openapi::jiff::{SignedDuration, Timestamp};
 use zeabur_kube::{Cluster, DynamicObject, ResourceRef};
+
+/// How long the controllers may take to clean up before the deletion counts as stalled. The
+/// namespace controller looks at the Namespace again within this time.
+const CLEANUP: SignedDuration = SignedDuration::from_mins(5);
 
 /// A project whose Namespace is being deleted.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
@@ -30,6 +34,9 @@ pub struct ProjectDeleting {
     pub finalizers: Vec<RemainingFinalizer>,
     /// The objects with finalizers the person could read.
     pub held: Vec<HeldObject>,
+    /// Finalizers still hold objects back after the time a controller normally needs to clean up.
+    /// Before that, finalizers are part of a normal deletion.
+    pub stalled: bool,
 }
 
 /// Objects of one resource that are left.
@@ -80,6 +87,7 @@ pub(super) async fn read(
     cluster: &dyn Cluster,
     project: &str,
     namespace: &DynamicObject,
+    now: Timestamp,
 ) -> Option<ProjectDeleting> {
     let since = namespace.metadata.deletion_timestamp.as_ref()?.0;
     let remaining = remaining(&condition(namespace, "NamespaceContentRemaining"));
@@ -99,8 +107,10 @@ pub(super) async fn read(
             })
             .collect()
     };
+    let stalled = !finalizers.is_empty() && now.duration_since(since) >= CLEANUP;
     Some(ProjectDeleting {
         started_at: since,
+        stalled,
         remaining,
         finalizers,
         held,

@@ -380,7 +380,6 @@ async fn plan_remove(cluster: &dyn Cluster, pod: String) -> Result<NodeShellPlan
     let delete = Write::Delete {
         uid: found.metadata.uid.clone(),
         resource_version: None,
-        foreground: false,
     };
     Ok(NodeShellPlan {
         op: "remove".to_owned(),
@@ -536,7 +535,6 @@ const fn delete_now(uid: Option<String>) -> WriteBody {
         uid,
         resource_version: None,
         grace_period_seconds: Some(0),
-        foreground: false,
     })
 }
 

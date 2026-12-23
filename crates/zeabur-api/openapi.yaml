@@ -177,6 +177,11 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
+        "409":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
         "422":
           content:
             application/problem+json:
@@ -19178,13 +19183,6 @@ components:
         required:
         - type
         properties:
-          foreground:
-            type: boolean
-            description: |-
-              Foreground propagation: the object stays until the garbage collector has deleted
-              what it owns [k8s-gc-foreground]. Background (the object goes at once) when false.
-
-              [k8s-gc-foreground]: https://kubernetes.io/docs/concepts/architecture/garbage-collection/#foreground-deletion
           resourceVersion:
             type:
             - string
@@ -20188,6 +20186,7 @@ components:
       - remaining
       - finalizers
       - held
+      - stalled
       properties:
         finalizers:
           type: array
@@ -20204,6 +20203,11 @@ components:
           items:
             $ref: "#/components/schemas/RemainingContent"
           description: What is left, by resource, as the namespace controller counts it.
+        stalled:
+          type: boolean
+          description: |-
+            Finalizers still hold objects back after the time a controller normally needs to clean up.
+            Before that, finalizers are part of a normal deletion.
         startedAt:
           type: string
           format: date-time
@@ -20229,7 +20233,7 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/DatabaseDeletion"
-          description: Its databases, deleted before the Namespace.
+          description: Its databases.
         namespace:
           type: string
           description: The project's Namespace.

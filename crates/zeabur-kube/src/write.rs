@@ -12,10 +12,9 @@
 //! - **A deletion** is a `DELETE` with `DeleteOptions` in its body [k8s-delete-options]:
 //!   `propagationPolicy: Background`, as `kubectl delete` does by default, so kube-apiserver
 //!   removes the object at once and the garbage collector removes what it owns (a Deployment's
-//!   ReplicaSets and their Pods) afterwards [k8s-gc], or `Foreground` when asked, so the object
-//!   stays until what it owns is gone; and `preconditions` on its `uid` and `resourceVersion`, so
-//!   an object changed or replaced since it was read is refused with `409 Conflict` instead of
-//!   deleted.
+//!   ReplicaSets and their Pods) afterwards [k8s-gc]; and `preconditions` on its `uid` and
+//!   `resourceVersion`, so an object changed or replaced since it was read is refused with `409
+//!   Conflict` instead of deleted.
 //! - Creations and patches name `fieldManager=zeabur`, so `managedFields` records Zeabur as the one
 //!   who changed those fields [k8s-field-manager], and ask for `fieldValidation=Strict`: a field
 //!   the object's schema does not know fails the request instead of being dropped silently

@@ -1,12 +1,10 @@
-//! Deleting a project on a real cluster, as the person: a project with a database goes away, the
-//! database object first, then the Namespace, as `kubectl delete namespace` does. The person's
-//! Role in the namespace names the Namespace itself, which kube-apiserver authorises as a request
-//! in that namespace.
+//! Deleting a project on a real cluster, as the person: a project with a database goes away with
+//! one deletion of its Namespace, as `kubectl delete namespace` does. The person's Role in the
+//! namespace names the Namespace itself, which kube-apiserver authorises as a request in that
+//! namespace, and gives no right to delete the database object.
 //!
 //! Where CloudNativePG is not installed (the bare profile), a stand-in for its `Cluster` CRD is
-//! made and deleted with the sandbox (`cnpg.rs`). A running pod the `Cluster` owns has
-//! CloudNativePG's grace period (1800s) and, like PostgreSQL, takes some seconds to stop, so a
-//! Namespace deleted while it is still there waits for the namespace controller's 5-minute resync.
+//! made and deleted with the sandbox (`cnpg.rs`).
 //!
 //! A project held by a finalizer no controller removes is force deleted by a person whose rights
 //! come from a ClusterRole, since the namespace controller deletes the Roles inside the project.
@@ -16,7 +14,7 @@ use std::time::Duration;
 use axum::http::StatusCode;
 use kube::api::{Api, DeleteParams, DynamicObject, Patch, PatchParams, PostParams};
 use serde_json::json;
-use zeabur_kube::k8s_openapi::api::core::v1::{ConfigMap, Namespace, Pod};
+use zeabur_kube::k8s_openapi::api::core::v1::{ConfigMap, Namespace};
 use zeabur_kube::k8s_openapi::api::rbac::v1::{ClusterRole, ClusterRoleBinding};
 use zeabur_test_support::sandbox::{PERSON, Sandbox, create};
 
@@ -25,8 +23,6 @@ use crate::common::{app, plan_and_apply};
 
 /// Long enough for the namespace controller to empty a namespace.
 const WAIT: Duration = Duration::from_secs(180);
-/// Well below the namespace controller's 5-minute resync.
-const PROMPT: Duration = Duration::from_secs(90);
 
 #[tokio::test]
 #[ignore = "needs a disposable cluster"]
@@ -39,7 +35,7 @@ async fn a_project_with_a_database_goes_away() {
             {"apiGroups": ["", "apps", "batch", "networking.k8s.io", "events.k8s.io"],
              "resources": ["*"], "verbs": ["get", "list"]},
             {"apiGroups": ["postgresql.cnpg.io"], "resources": ["clusters"],
-             "verbs": ["get", "list", "watch", "delete"]},
+             "verbs": ["get", "list"]},
             {"apiGroups": [""], "resources": ["namespaces"], "verbs": ["get", "delete"]}
         ]),
     )
@@ -55,9 +51,6 @@ async fn a_project_with_a_database_goes_away() {
         .await
         .unwrap();
     cnpg::stand_ins(&sandbox, &["Cluster"]).await;
-    // The apply waits at most a minute for the Cluster to go, and the collector may not watch a
-    // stand-in made a moment ago for longer than that.
-    cnpg::collected(&sandbox, "Cluster").await;
     let clusters = cnpg::objects(&sandbox, "Cluster");
     let database: DynamicObject = serde_json::from_value(json!({
         "apiVersion": "postgresql.cnpg.io/v1", "kind": "Cluster",
@@ -65,40 +58,10 @@ async fn a_project_with_a_database_goes_away() {
         "spec": {"instances": 1, "storage": {"size": "1Gi"}}
     }))
     .unwrap();
-    let database = clusters
+    clusters
         .create(&PostParams::default(), &database)
         .await
         .unwrap();
-    let pods = Api::<Pod>::namespaced(admin.clone(), &ns);
-    create(
-        &pods,
-        json!({"metadata": {"name": "db-1", "ownerReferences": [{
-                   "apiVersion": "postgresql.cnpg.io/v1", "kind": "Cluster", "name": "db",
-                   "uid": database.metadata.uid, "controller": true,
-                   "blockOwnerDeletion": true}]},
-               "spec": {"terminationGracePeriodSeconds": 1800,
-                        "containers": [{"name": "db", "image": "busybox:1.37",
-                            "command": ["sh", "-c",
-                                "trap 'sleep 20; exit 0' TERM; while true; do sleep 1; done"]}]}}),
-    )
-    .await;
-    let deadline = tokio::time::Instant::now() + WAIT;
-    while pods
-        .get("db-1")
-        .await
-        .unwrap()
-        .status
-        .and_then(|s| s.phase)
-        .as_deref()
-        != Some("Running")
-    {
-        assert!(
-            tokio::time::Instant::now() < deadline,
-            "the database pod is not running"
-        );
-        tokio::time::sleep(Duration::from_secs(1)).await;
-    }
-
     let app = app(sandbox.user());
     // RBAC follows the Role's change within moments; plan until the plan sees the right.
     let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
@@ -116,12 +79,8 @@ async fn a_project_with_a_database_goes_away() {
         .iter()
         .filter_map(|a| a["target"]["kind"].as_str())
         .collect();
-    assert_eq!(kinds, ["Cluster", "Namespace"], "{applied}");
-    assert!(
-        pods.get_opt("db-1").await.unwrap().is_none(),
-        "the Namespace was deleted before the database pod was gone"
-    );
-    gone(&namespaces, &ns, PROMPT).await;
+    assert_eq!(kinds, ["Namespace"], "{applied}");
+    gone(&namespaces, &ns, WAIT).await;
 }
 
 /// Waits until `namespace` is gone, for at most `wait`.

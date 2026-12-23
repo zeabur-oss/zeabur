@@ -48,7 +48,7 @@ clusterName: ""
 
 issuer:
   # Zeabur Identity's public URL (its issuer), exactly as Zeabur Identity's discovery document states it.
-  # Empty: the Zeabur Identity this chart installs.
+  # With bundled Identity, leave this empty or match identity.issuer (default: https://identity.<global.domain>).
   url: ""
   # The client's ID at the issuer.
   clientId: zeabur

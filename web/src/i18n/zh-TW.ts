@@ -571,6 +571,7 @@ export const zhTW: Messages = {
   "project.healthyOf": (healthy, total) => `${healthy}/${total} 正常`,
   "project.deleting": "正在刪除…",
   "deletion.goes": "會一起刪除",
+  "deletion.addedLater": "打開此畫面之後才新增的內容也會一起刪除",
   "deletion.services": (names) => `服務：${names}`,
   "deletion.database": (kind) => `資料庫（${kind}）`,
   "deletion.dataDeleted": "資料會一起刪除",
@@ -598,7 +599,7 @@ export const zhTW: Messages = {
   "deleting.gone": "此專案已刪除",
   "deleting.toProjects": "回到專案列表",
   "deleting.body":
-    "Kubernetes 會先刪除 Namespace 中的物件，再刪除 Namespace 本身，通常需要一到兩分鐘。",
+    "Kubernetes 會先刪除 Namespace 中的物件，再刪除 Namespace 本身，通常需要幾分鐘。",
   "deleting.since": (ago) => `${ago}開始刪除。`,
   "deleting.count": (resource, count) => `${resource}（${count}）`,
   "deleting.left": (list) => `還剩：${list}。`,

@@ -266,7 +266,6 @@ impl Planner<'_> {
             current: body,
             operations: Vec::new(),
             deleted: false,
-            foreground: false,
         });
         Ok(())
     }

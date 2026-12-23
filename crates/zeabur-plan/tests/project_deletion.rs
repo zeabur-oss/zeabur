@@ -1,6 +1,6 @@
-//! Deleting a project: the database objects go first, then the Namespace, each pinned to the
-//! object as read; the plan says what goes and what happens to each volume's data; Zeabur's own
-//! and the system's namespaces are refused. A force deletion removes the finalizers only of the
+//! Deleting a project: one deletion of the Namespace, pinned to the object as read, also when the
+//! project has a database; the plan says what goes and what happens to each volume's data; Zeabur's
+//! own and the system's namespaces are refused. A force deletion removes the finalizers only of the
 //! project's objects already being deleted, and never writes the Namespace.
 
 #![allow(
@@ -19,7 +19,7 @@ mod tests {
     use zeabur_plan::{
         BackupDeletion, BackupFate, BackupKind, BackupStore, Change, DeletionInput, HeldBy,
         ObjectName, Plan, PlanError, PlanRequest, ProjectBackup, ProjectDeletion, ProjectObject,
-        ResourceRef, VolumeDeletion, Warning, Write, plan,
+        ResourceRef, Target, VolumeDeletion, Warning, Write, plan,
     };
 
     fn namespace(name: &str, labels: &Value) -> Value {
@@ -112,38 +112,19 @@ mod tests {
     }
 
     #[test]
-    fn the_databases_go_in_the_foreground_before_the_namespace_each_pinned_to_the_object_read() {
+    fn a_project_with_a_database_is_one_deletion_of_the_namespace_pinned_to_the_object_read() {
         let plan = planned(&shop(), &snapshot(), &deletion()).unwrap();
-        let writes: Vec<(&str, &str, &Write)> = plan
-            .objects
-            .iter()
-            .map(|o| (o.target.kind.as_str(), o.target.name.as_str(), &o.write))
-            .collect();
+        let [namespace] = plan.objects.as_slice() else {
+            panic!("{:?}", plan.objects);
+        };
+        assert_eq!(namespace.target, Target::namespace("shop"));
         assert_eq!(
-            writes,
-            [
-                (
-                    "Cluster",
-                    "db",
-                    &Write::Delete {
-                        uid: Some("db-uid".to_owned()),
-                        resource_version: Some("40".to_owned()),
-                        foreground: true,
-                    }
-                ),
-                (
-                    "Namespace",
-                    "shop",
-                    &Write::Delete {
-                        uid: Some("ns-uid".to_owned()),
-                        resource_version: Some("7".to_owned()),
-                        foreground: false,
-                    }
-                ),
-            ]
+            namespace.write,
+            Write::Delete {
+                uid: Some("ns-uid".to_owned()),
+                resource_version: Some("7".to_owned()),
+            }
         );
-        assert!(plan.objects[0].target.namespaced());
-        assert!(!plan.objects[1].target.namespaced());
     }
 
     #[test]

@@ -2307,13 +2307,6 @@ export type PlannedWrite =
     }
   | {
       /**
-       * Foreground propagation: the object stays until the garbage collector has deleted
-       * what it owns [k8s-gc-foreground]. Background (the object goes at once) when false.
-       *
-       * [k8s-gc-foreground]: https://kubernetes.io/docs/concepts/architecture/garbage-collection/#foreground-deletion
-       */
-      foreground?: boolean
-      /**
        * The object's `metadata.resourceVersion`; absent for an object whose status changes
        * all the time, such as a Node.
        * @nullable
@@ -4698,7 +4691,7 @@ export type VolumeDeletion = {
 export type ProjectDeletion = {
   /** The project's backups, and where each is kept. */
   backups: BackupDeletion[]
-  /** Its databases, deleted before the Namespace. */
+  /** Its databases. */
   databases: DatabaseDeletion[]
   /** The project's Namespace. */
   namespace: string
@@ -11583,6 +11576,11 @@ export type ProjectDeleting = {
   held: HeldObject[]
   /** What is left, by resource, as the namespace controller counts it. */
   remaining: RemainingContent[]
+  /**
+   * Finalizers still hold objects back after the time a controller normally needs to clean up.
+   * Before that, finalizers are part of a normal deletion.
+   */
+  stalled: boolean
   /** When the deletion started. */
   startedAt: string
 }

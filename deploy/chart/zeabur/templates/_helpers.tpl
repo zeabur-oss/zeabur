@@ -59,16 +59,16 @@ https://zeabur.{{ include "zeabur.domain" . }}
 {{- end -}}
 {{- end -}}
 
-{{/* issuer.url, else the Zeabur Identity this chart installs. */}}
+{{/* Use the same issuer as the bundled Identity chart. */}}
 {{- define "zeabur.issuerUrl" -}}
-{{- if .Values.issuer.url -}}
-{{- .Values.issuer.url -}}
-{{- else if .Values.identity.issuer -}}
-{{- .Values.identity.issuer -}}
-{{- else if .Values.identity.enabled -}}
-https://identity.{{ include "zeabur.domain" . }}
+{{- if .Values.identity.enabled -}}
+{{- $issuer := include "identity.issuer" .Subcharts.identity -}}
+{{- if and .Values.issuer.url (ne .Values.issuer.url $issuer) -}}
+{{- fail (printf "issuer.url conflicts with identity.issuer (%s). Remove issuer.url or set it to %s." $issuer $issuer) -}}
+{{- end -}}
+{{- $issuer -}}
 {{- else -}}
-{{- fail "issuer.url is required when identity.enabled is false" -}}
+{{- required "issuer.url is required when identity.enabled is false" .Values.issuer.url -}}
 {{- end -}}
 {{- end -}}
 

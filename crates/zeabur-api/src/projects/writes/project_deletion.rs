@@ -1,4 +1,4 @@
-//! Deleting a project (`deleteProject`): what its plan reads, and the order its apply writes in.
+//! Deleting a project (`deleteProject`): what its plan reads.
 //! See `zeabur_plan::ProjectDeletion` for what the plan says.
 //!
 //! The plan reads as the person: the Namespace, the objects in it, the database objects of each
@@ -8,43 +8,35 @@
 //! A read the person may not make leaves its part out; a refused read of database objects is told
 //! as a right the person lacks.
 //!
-//! The apply dry-runs every write, then deletes the database objects in the foreground, waits up
-//! to [`DATABASE_WAIT`] for them and their pods to go, deletes the Namespace, and
-//! last deletes the person's tools pods for the project with Zeabur's service account. The wait
-//! ends early when they are gone; past the deadline the Namespace is deleted all the
-//! same, and the namespace controller deletes what is left.
+//! The apply deletes the Namespace, as any other plan's write, then the person's tools pods for the
+//! project with Zeabur's service account.
 //!
 //! A force deletion (`forceDeleteProject`) reads, as the person, the Namespace and the objects
 //! with finalizers the namespace controller waits on (the `namespace::deleting` module). Its plan
 //! patches only those objects and is applied like any other.
 
 use std::collections::BTreeMap;
-use std::time::Duration;
 
-use futures_util::StreamExt as _;
 use zeabur_core::problem::{Denied, Kind, Problem};
 use zeabur_kube::k8s_openapi::api::core::v1::{PersistentVolumeSpec, Pod};
 use zeabur_kube::k8s_openapi::api::storage::v1::StorageClass;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
-use zeabur_kube::{Cluster, ClusterError, ClusterExt as _, ResourceRef, WriteRequest};
+use zeabur_kube::{Cluster, ClusterError, ClusterExt as _, ResourceRef};
 use zeabur_modules::databases::PROVIDERS;
 use zeabur_modules::{Reading, k8up, velero};
-use zeabur_plan::json::{meta_of, read_at};
+use zeabur_plan::json::read_at;
 use zeabur_plan::terminal::{self as plans, ToolsScope};
 use zeabur_plan::{
     BackupKind, BackupStore, DeletionInput, Input, Plan, PlanRequest, ProjectBackup, ProjectObject,
-    Reads, Target, Warning,
+    Reads, Warning,
 };
 
+use super::plan_problem;
 use super::terminal::{self, Planner};
-use super::{Applied, ReviewedWrite, plan_problem, refusal, refused, write_request};
 use crate::error::{ApiError, get_read, project_read, read_problem};
 use crate::projects::namespace::held_objects;
 use crate::projects::snapshot;
 use crate::settings::Settings;
-
-/// The longest the apply waits for the database objects to go before it deletes the Namespace.
-const DATABASE_WAIT: Duration = Duration::from_secs(60);
 
 /// Zeabur's own namespaces, which are never deleted as a project: its own, its members', its
 /// terminals'.
@@ -121,17 +113,11 @@ pub(super) async fn compute(
         request,
     )
     .map_err(plan_problem)?;
-    let mut wanted = vec![Denied::new("delete", "", "namespaces", None, Some(project))];
-    for database in &deletion.databases {
-        wanted.push(Denied::new(
-            "delete",
-            &database.resource.group,
-            &database.resource.resource,
-            Some(project),
-            meta_of(&database.object)?.name.as_deref(),
-        ));
-    }
-    let mut missing = terminal::denied(cluster, wanted).await;
+    let mut missing = terminal::denied(
+        cluster,
+        vec![Denied::new("delete", "", "namespaces", None, Some(project))],
+    )
+    .await;
     missing.extend(unreadable);
     if !missing.is_empty() {
         plan.warnings
@@ -513,124 +499,9 @@ async fn tools_pods(planner: &Planner<'_>, cluster: &dyn Cluster, project: &str)
         .collect()
 }
 
-/// Carries out a project's deletion plan, in the order the module says.
-pub(super) async fn apply(
-    planner: &Planner<'_>,
-    cluster: &dyn Cluster,
-    project: &str,
-    writes: &[ReviewedWrite],
-) -> Result<Vec<Applied>, ApiError> {
-    refuse_unreviewed(cluster, project, writes).await?;
-    let requests: Vec<(&Target, WriteRequest)> = writes
-        .iter()
-        .map(|w| (&w.target, write_request(project, &w.target, &w.write)))
-        .collect();
-    for (target, write) in &requests {
-        let dry = WriteRequest {
-            dry_run: true,
-            ..write.clone()
-        };
-        if let Err(error) = cluster.write(&dry).await {
-            let problem = refused(cluster, project, target, write, error).await;
-            return Err(ApiError::from(refusal(problem, writes, target, &[])));
-        }
-    }
-    let (databases, namespace): (Vec<_>, Vec<_>) = requests
-        .into_iter()
-        .partition(|(target, _)| target.namespaced());
-    let mut applied = Vec::new();
-    for (target, write) in &databases {
-        write_one(cluster, project, writes, target, write, &mut applied).await?;
-    }
-    let pending: Vec<&(&Target, WriteRequest)> = databases.iter().collect();
-    wait_gone(cluster, project, &pending).await;
-    for (target, write) in &namespace {
-        write_one(cluster, project, writes, target, write, &mut applied).await?;
-    }
-    delete_tools_pods(planner, cluster, project).await;
-    Ok(applied)
-}
-
-/// Refuses when the project has a database object the reviewed writes do not delete: one made
-/// after the plan, whose loss the review did not show.
-async fn refuse_unreviewed(
-    cluster: &dyn Cluster,
-    project: &str,
-    writes: &[ReviewedWrite],
-) -> Result<(), ApiError> {
-    let reviewed = |database: &ProjectObject| -> Result<bool, ApiError> {
-        let name = meta_of(&database.object)?.name.unwrap_or_default();
-        Ok(writes.iter().any(|w| {
-            let group = w.target.api_version.rsplit_once('/').map_or("", |(g, _)| g);
-            group == database.resource.group
-                && w.target.plural == database.resource.resource
-                && w.target.name == name
-        }))
-    };
-    let mut unreadable = Vec::new();
-    let databases = databases(cluster, project, &mut unreadable).await?;
-    let mut unreviewed = None;
-    for database in &databases {
-        if !reviewed(database)? {
-            unreviewed = Some(database);
-            break;
-        }
-    }
-    let Some(database) = unreviewed else {
-        return Ok(());
-    };
-    Err(ApiError::from(Problem::new(
-        Kind::Changed,
-        format!(
-            "{} {} was made in project {project} after the plan, so the review does not show its loss. Plan the deletion again.",
-            read_at::<String>(&database.object, "/kind")?.unwrap_or_default(),
-            meta_of(&database.object)?.name.unwrap_or_default()
-        ),
-    )))
-}
-
-async fn write_one(
-    cluster: &dyn Cluster,
-    project: &str,
-    writes: &[ReviewedWrite],
-    target: &Target,
-    write: &WriteRequest,
-    applied: &mut Vec<Applied>,
-) -> Result<(), ApiError> {
-    match cluster.write(write).await {
-        Ok(written) => {
-            applied.push(Applied::of(target.clone(), written));
-            Ok(())
-        }
-        Err(error)
-            if error.is_not_found() && matches!(write.body, zeabur_kube::WriteBody::Delete(_)) =>
-        {
-            Ok(())
-        }
-        Err(error) => {
-            let problem = refused(cluster, project, target, write, error).await;
-            Err(ApiError::from(refusal(problem, writes, target, applied)))
-        }
-    }
-}
-
-/// Waits until each of `deleted` is gone, or [`DATABASE_WAIT`] has passed. A failed watch ends
-/// the wait for that object.
-async fn wait_gone(cluster: &dyn Cluster, project: &str, deleted: &[&(&Target, WriteRequest)]) {
-    let gone = async {
-        for (target, write) in deleted {
-            let resource = write.target.resource();
-            let mut states =
-                cluster.watch_object(&resource, Some(project), &target.name, DATABASE_WAIT);
-            while let Some(Ok(Some(_))) = states.next().await {}
-        }
-    };
-    let _elapsed = tokio::time::timeout(DATABASE_WAIT, gone).await;
-}
-
 /// Deletes the person's tools pods for `project`; a pod that cannot be deleted stops at its
 /// deadline.
-async fn delete_tools_pods(planner: &Planner<'_>, cluster: &dyn Cluster, project: &str) {
+pub(super) async fn delete_tools_pods(planner: &Planner<'_>, cluster: &dyn Cluster, project: &str) {
     let Some(zeabur) = planner.zeabur else {
         return;
     };
