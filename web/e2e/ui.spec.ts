@@ -285,10 +285,6 @@ test("the services list filters, sorts, and leads from a pod to its logs", async
 
 test("the replica list on the service page opens a pod's YAML with Delete", async ({ page }) => {
   await page.goto(`${project}/services/Deployment/${healthy}`)
-  await page
-    .getByRole("button", { name: /^Replicas \d+\/\d+$/ })
-    .first()
-    .click()
   await page.getByRole("link", { name: `YAML of ${pod}` }).click()
   await expect(page).toHaveURL(new RegExp(`object=core%2Fv1%2Fpods%2F${pod}`))
   const sheet = page.getByRole("dialog")

@@ -308,10 +308,7 @@ function TotalBlock({
   return (
     <div className="flex min-w-0 flex-col gap-2">
       <div className="flex items-baseline justify-between gap-2">
-        <span className="type-meta text-muted-foreground">
-          {means ? <Explain means={means}>{title}</Explain> : title}
-          {replicas > 1 && !means ? ` ${t("usage.acrossPods", replicas)}` : ""}
-        </span>
+        <TotalTitle title={title} means={means} replicas={replicas} />
         <TotalFigure
           pending={pending}
           used={showUsage ? used : undefined}
@@ -332,6 +329,25 @@ function TotalBlock({
         sampled={showUsage && measuredPods < replicas ? [measuredPods, replicas] : undefined}
       />
     </div>
+  )
+}
+
+/** A total's name: explained under a heading that counts the replicas, else with their count. */
+function TotalTitle({
+  title,
+  means,
+  replicas,
+}: {
+  title: string
+  means?: string
+  replicas: number
+}) {
+  const t = useT()
+  return (
+    <span className="type-meta text-muted-foreground">
+      {means ? <Explain means={means}>{title}</Explain> : title}
+      {replicas > 1 && !means ? ` ${t("usage.acrossPods", replicas)}` : ""}
+    </span>
   )
 }
 

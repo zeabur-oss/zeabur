@@ -39,25 +39,8 @@ import { Tooltip } from "@zeabur-oss/design-system/components/tooltip"
 
 type OnTab = (place: ServicePlace) => void
 
-/** What needs someone, then how the service is reached, what it runs on and what it works with. */
-export function OverviewTab({
-  project,
-  service,
-  services,
-  network,
-  edges,
-  events,
-  onTab,
-}: {
-  project: string
-  service: Service
-  services: Service[]
-  network: Network
-  edges: Edge[]
-  events: Event[]
-  onTab: OnTab
-}) {
-  const t = useT()
+/** How the service stands: its release, its addresses, and what the page says of them. */
+function useStanding(project: string, service: Service, events: Event[]) {
   const task = isTask(service.kind)
   const rollout = useQuery({
     ...rolloutQuery(project, service.kind, service.name),
@@ -81,6 +64,31 @@ export function OverviewTab({
     return browser(address, route?.hops.some((h) => h.step === "certificate") ?? false)
   }
   const addresses = addressTroubles(routes, said.waiting, checks)
+  return { rollout: rollout.data, trace, said, addresses }
+}
+
+/** What needs someone, then how the service is reached, what it runs on and what it works with. */
+export function OverviewTab({
+  project,
+  service,
+  services,
+  network,
+  edges,
+  events,
+  onTab,
+}: {
+  project: string
+  service: Service
+  services: Service[]
+  network: Network
+  edges: Edge[]
+  events: Event[]
+  onTab: OnTab
+}) {
+  const t = useT()
+  const task = isTask(service.kind)
+  const { rollout, trace, said, addresses } = useStanding(project, service, events)
+  const routes = trace.data?.routes ?? []
   const status = statusOf(service)
   return (
     <div className="flex flex-col gap-8">
@@ -88,19 +96,13 @@ export function OverviewTab({
         project={project}
         service={service}
         said={said}
-        rollout={rollout.data}
+        rollout={rollout}
         addresses={addresses}
         diagnoses={trace.data?.diagnoses ?? []}
         onTab={onTab}
       />
       <Sheet>
-        <Underway
-          project={project}
-          service={service}
-          said={said}
-          rollout={rollout.data}
-          onTab={onTab}
-        />
+        <Underway project={project} service={service} said={said} rollout={rollout} onTab={onTab} />
         <div className="flex min-w-0 max-md:flex-col">
           <div className="min-w-0 flex-1 divide-y divide-v2-border">
             <Front

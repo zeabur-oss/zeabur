@@ -175,8 +175,7 @@ function Domains({
       onSetup={() => onTab("networking")}
     />
   )
-  const broken =
-    first.status === "failed" || first.domain?.setup === "invalid" || waiting.has(first.address)
+  const broken = troubled.has(first.address) || waiting.has(first.address)
   const wildcard = first.address.includes("*")
   return (
     <>
