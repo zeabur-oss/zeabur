@@ -103,6 +103,7 @@
               libavif
 
               # Kubernetes integration tests
+              go-containerregistry # crane
               k3d
               kubectl
 
