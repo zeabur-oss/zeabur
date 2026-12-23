@@ -297,7 +297,11 @@ export function ProjectCells({
       <Sheet>
         <ul
           aria-label={label}
-          className="-mr-px -mb-px grid grid-cols-1 @2xl:grid-cols-2 @5xl:grid-cols-3"
+          className={cn(
+            "-mr-px -mb-px grid grid-cols-1",
+            projects.length > 1 && "@2xl:grid-cols-2",
+            projects.length > 2 && "@5xl:grid-cols-3",
+          )}
         >
           {projects.map((project) => (
             <SeenProject key={project.name} project={project} list={false} offline={offline} />
