@@ -231,7 +231,6 @@ export const zhCN: Messages = {
 
   "home.title": "首页",
   "home.status": "状态",
-  "home.rollingOut": (n) => `${n} 个正在部署`,
   "home.nodesReady": (ready, total) => `${ready}/${total} 个节点就绪`,
   "home.allProjects": "所有项目",
   "home.warningsHour": "警告（1 小时）",
@@ -4517,8 +4516,6 @@ export const zhCN: Messages = {
   "origin.zeabur.hint": "这是 Zeabur 本身的问题。反馈时请附上复制的诊断。",
   "fixer.componentOwner": "这需要组件负责人处理。",
   "fixer.componentOwner.lead": "这需要组件负责人处理：",
-  "incident.title": "集群",
-  "incident.hint": "这些服务因同一个原因停摆，解决此原因后，这些服务会一起恢复。",
   "incident.domains": (n) => `${n} 个域名`,
   "incident.nodesNotReady": (n) => `${n} 个节点未就绪`,
   "incident.nodesNotReporting": (n) => `${n} 个节点不再向集群报告`,

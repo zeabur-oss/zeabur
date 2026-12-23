@@ -104,7 +104,7 @@ Zeabur 開源版用 helm-controller 安裝元件，K3s 和 RKE2 都內建。其�
 
 ### 找到原本的應用程式
 
-進入**專案**。叢集裡原本的應用程式在**其他 Namespace**。
+進入**專案**，展開最下面的**其他 Namespace**，叢集裡原本的應用程式就在這裡。
 
 ![「專案」頁的「其他 Namespace」列出叢集裡還不是專案的 Namespace](../images/shots/existing-namespaces.avif)
 
@@ -113,7 +113,7 @@ Zeabur 開源版用 helm-controller 安裝元件，K3s 和 RKE2 都內建。其�
 </Step>
 </Steps>
 
-接下來可以[邀請成員](../cluster/members.mdx)，或[部署第一個服務](../get-started/first-project.mdx)。安裝時已經加上 cert-manager，其他元件的安裝方式見[檢視與安裝叢集元件](../cluster/components.mdx)。管理員帳號、登入時限和**設定**頁的登入選項，見[權限](../reference/permissions.mdx#管理員帳號和一般帳號)。
+接下來可以[邀請成員](../cluster/members.mdx)，或[部署第一個服務](../get-started/first-project.mdx)。安裝時已經加上 cert-manager，其他元件的安裝方式見[檢視與安裝叢集元件](../cluster/components.mdx)。管理員帳號、登入時限和**叢集** → **設定**的登入選項，見[權限](../reference/permissions.mdx#管理員帳號和一般帳號)。
 
 ## 讓新服務有公開網址
 
@@ -130,7 +130,7 @@ helm upgrade zeabur oci://ghcr.io/zeabur-oss/charts/zeabur \
 
 加上 `--reset-then-reuse-values`，Helm 會先套用新版 chart 的預設值（包含映像檔），再套回你設定過的值。改用 `--reuse-values` 時，Helm 連舊版 chart 的預設值也一起保留，映像檔就停在舊版。
 
-可以用逗號列出多個應用程式網域，預設用第一個。之後也能在**叢集**頁的**網域**區塊修改，那裡會檢查 DNS 紀錄並列出要新增的紀錄，做法見[設定 DNS 紀錄](../configure/dns.mdx)。用自己的網域又留空 `domains.suffixes` 時，要手填完整網域。新服務的憑證由 `domains.clusterIssuer` 指定的 ClusterIssuer 核發，預設是 `letsencrypt`。
+可以用逗號列出多個應用程式網域，預設用第一個。之後也能在**叢集** → **設定**的**網域**區塊修改，那裡會檢查 DNS 紀錄並列出要新增的紀錄，做法見[設定 DNS 紀錄](../configure/dns.mdx)。用自己的網域又留空 `domains.suffixes` 時，要手填完整網域。新服務的憑證由 `domains.clusterIssuer` 指定的 ClusterIssuer 核發，預設是 `letsencrypt`。
 
 ## 遇到問題
 

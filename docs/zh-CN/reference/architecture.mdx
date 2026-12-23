@@ -72,7 +72,7 @@ Zeabur 开源版没有自己的数据库。数据库是 operator 的 CR，从 Gi
 - 成员权限：Kubernetes 的 RoleBinding 和 ClusterRoleBinding。
 - 已添加的 S3 目的地：`zeabur-s3-destinations` Namespace 中的 ConfigMap 和 Secret。
 - kubectl 终端的 tools Pod：位于 `zeabur-terminals` Namespace，只有 Zeabur 开源版的 ServiceAccount 能在其中创建和使用 Pod。
-- 登录设置：Zeabur Identity 所在 Namespace 中的 `zeabur-identity-settings` ConfigMap。**设置**页面写入，Zeabur Identity 读取，见[登录设置](./permissions.mdx#登录设置)。
+- 登录设置：Zeabur Identity 所在 Namespace 中的 `zeabur-identity-settings` ConfigMap。**集群** → **设置**写入，Zeabur Identity 读取，见[登录设置](./permissions.mdx#登录设置)。
 - 登录会话：只保存在服务器进程的内存中，默认在空闲过久（最多 1 小时）或登录满 12 小时后结束，见[登录能维持多久](./permissions.mdx#登录有效期)。chart 使用单副本和 `Recreate` 策略，Zeabur 开源版重启后，所有人都需要重新登录。
 
 终端会用到临时 Pod 和内存中的 kubeconfig，权限和存活时间见[安全性](./security.mdx#终端)。

@@ -227,10 +227,10 @@ test("an admin invites a Developer and a Viewer, who each get what their role al
     expect(await logHistory(first)).toBe("unreadable")
 
     await viewer.goto("/cluster")
-    const warnings = viewer.getByRole("region", { name: "Warnings in the last hour" })
-    await expect(
-      warnings.getByText("Seeing the cluster's warnings needs more rights."),
-    ).toBeVisible({ timeout: 30_000 })
+    const usage = viewer.getByRole("region", { name: "Resource usage" })
+    await expect(usage.getByText("Seeing what each namespace uses needs more rights.")).toBeVisible(
+      { timeout: 30_000 },
+    )
     await viewer
       .getByRole("button", { name: /^Cluster .*, signed in as / })
       .first()

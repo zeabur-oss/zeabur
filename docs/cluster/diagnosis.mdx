@@ -3,17 +3,17 @@ title: Understand status, warnings, and diagnoses
 description: When a service is down or the cluster has a problem, where to look for the cause, which Kubernetes data each screen reads, and how to query the same content with kubectl.
 ---
 
-When a service has a problem, start with **What needs you** on **Home**, then open the service's **Overview** and read **Needs attention**. These screens only read the cluster. They don't change anything. Each item includes **Fix** or **What to do**. The step to review changes appears only when you change a setting.
+When a service has a problem, start with **Needs attention** on **Home**, then open the service's **Overview** and read **Needs attention**. These screens only read the cluster. They don't change anything. Each item includes **Fix** or **What to do**. The step to review changes appears only when you change a setting.
 
 The sections below say where each screen is, what it reads, and how to query the same data with kubectl. Zeabur OSS reads with your rights. Anything it can't read is explained on the screen, for example **Some checks need rights you don't have.**
 
 ## Home: which services are down
 
-**What needs you** on **Home** lists the services that currently have a problem. Problems with the same cause are grouped together, for example 25 services all stuck because the same image can't be pulled.
+**Needs attention** on **Home** lists every current problem, worst first, each with its cause and the next step.
 
-![Home groups problems by cause, with links to events or logs](../images/shots/home-problems.avif)
+![Home lists each problem with its cause and the next step](../images/shots/home-problems.avif)
 
-If the cause is on the cluster side, the screen labels it **Cluster** and shows **Caused by** and **Affects**: how many services, domains, and projects are affected. Fix that cause and those services recover together. Zeabur OSS treats these situations as cluster problems:
+If the cause is on the cluster side, Home lists it once, with the services and domains it **Affects**. Fix that cause and those services recover together. Zeabur OSS treats these situations as cluster problems:
 
 | Cause | How Zeabur OSS decides | What it affects |
 | --- | --- | --- |
@@ -95,16 +95,12 @@ kubectl describe node <node-name>
 
 `describe node`'s `Conditions` includes `MemoryPressure`, `DiskPressure`, and `Ready`. Zeabur OSS works out version support windows and new component versions by comparing against Zeabur Catalog. kubectl has no matching command.
 
-## Warnings in the last hour
-
-**Warnings in the last hour** on **Cluster** → **Overview** lists the cluster's own `Warning` events: events with no Namespace, events about nodes, and events in Namespaces that start with `kube-`, such as `kube-system`. Project events aren't here. They're on the **Warnings** and **Events** tabs of the service **Overview**. When there are too many events, Zeabur OSS reads only the latest 5,000, and the screen says **Only the newest 5,000 events were read.**
+Events of the cluster itself, such as those about nodes or `kube-system`, are not listed in Zeabur OSS. Query the warnings with kubectl. Kubernetes keeps events for one hour by default:
 
 ```sh
 kubectl get events -A --field-selector type=Warning,involvedObject.kind=Node
 kubectl -n kube-system get events --field-selector type=Warning --sort-by=.lastTimestamp
 ```
-
-Kubernetes keeps events for one hour by default. kubectl can't retrieve earlier events either.
 
 ## Runtime alerts (Falco)
 

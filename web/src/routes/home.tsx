@@ -1,6 +1,6 @@
 import { useQueries, useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
-import { useEffect } from "react"
+import { useEffect, useState } from "react"
 
 import { isStatus, isUnreachable, type Schemas } from "@/api/client"
 import {
@@ -61,6 +61,7 @@ export function HomePage() {
   const items = readable(projects.data?.items ?? [])
   const adopted = items.filter((p) => p.adopted)
   const problems = useProblems(adopted)
+  const reading = useFirstRead(projects.isPending || problems.pending)
   useEffect(() => {
     if (projects.data)
       rememberKnown({
@@ -93,20 +94,28 @@ export function HomePage() {
       >
         <StateLine
           adopted={adopted}
-          pending={projects.isPending || problems.pending}
+          pending={reading}
           failed={projects.isError}
           problems={problems}
         />
       </PageHeader>
-      {projects.isPending ? (
-        <LoadingRows label={t("common.loading")} rows={4} />
-      ) : projects.isError ? (
+      {projects.isError ? (
         <ProjectsUnread error={projects.error} />
+      ) : reading ? (
+        <LoadingRows label={t("common.loading")} rows={4} />
       ) : (
         <Body items={items} adopted={adopted} problems={problems} />
       )}
     </PageColumn>
   )
+}
+
+/** Whether the page still waits for its first complete read. The problems stand above the projects,
+ * so nothing shows before they are known; later reads change the page in place. */
+function useFirstRead(pending: boolean) {
+  const [read, setRead] = useState(!pending)
+  if (!read && !pending) setRead(true)
+  return !read && pending
 }
 
 interface BodyProps {
@@ -217,7 +226,7 @@ interface ListedProblem {
 }
 
 interface Problems {
-  /** Still reading the documents of the projects in trouble. */
+  /** Still reading what the list is made of. */
   pending: boolean
   /** Cluster warnings that take nothing down yet: a count and a link. */
   notices: number
@@ -233,6 +242,7 @@ interface Problems {
 /** Every problem once: a cause in the cluster shows once, with the services it takes down. */
 function useProblems(adopted: ProjectItem[]): Problems {
   const attention = useAttention()
+  const nodesRead = useQuery(nodesQuery)
   const incidentList = useQuery(clusterIncidentsQuery)
   const incidents = incidentList.data?.items ?? []
   const { found, pending, unchecked } = useTroubledServices(adopted)
@@ -253,7 +263,7 @@ function useProblems(adopted: ProjectItem[]): Problems {
     })),
   ].toSorted((a, b) => healthRank[a.health] - healthRank[b.health])
   return {
-    pending: pending || incidentList.isPending || attention.pending,
+    pending: pending || incidentList.isPending || nodesRead.isPending,
     notices,
     list,
     rolling,
@@ -368,7 +378,6 @@ const titleOf = (projects: ProjectItem[], name: string) =>
 
 function ProblemsSection({ problems, adopted }: { problems: Problems; adopted: ProjectItem[] }) {
   const t = useT()
-  if (problems.pending) return null
   if (problems.list.length === 0) return <Unchecked problems={problems} />
   return (
     <Section id="home-problems" title={t("attention.title")} count={problems.list.length}>
@@ -390,7 +399,7 @@ function ProblemsSection({ problems, adopted }: { problems: Problems; adopted: P
 
 function RollingSection({ problems, adopted }: { problems: Problems; adopted: ProjectItem[] }) {
   const t = useT()
-  if (problems.pending || problems.rolling.length === 0) return null
+  if (problems.rolling.length === 0) return null
   return (
     <Section id="home-progress" title={t("home.inProgress")} count={problems.rolling.length}>
       <FoldedRows items={problems.rolling} limit={ROLLING_SHOWN} keyOf={(f) => f.service.id}>

@@ -169,10 +169,14 @@ function Installed({ data }: { data: Data }) {
       <RestoreList restores={data.restores} gate={restoreGate} onPlan={open} />
     </>
   )
+  const schedule = <ScheduleSection data={data} gate={gate} onPlan={open} />
+  const located = mainLocation(data) !== undefined
   const setup = (
     <>
-      <ScheduleSection data={data} gate={gate} onPlan={open} />
+      {located ? schedule : null}
       <LocationSection data={data} gate={gate} onPlan={open} />
+      {/* A schedule needs a location first. */}
+      {located ? null : schedule}
       <S3DestinationsSection />
       <BackupCoverage data={data} />
     </>

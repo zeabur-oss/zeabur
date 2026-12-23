@@ -109,78 +109,20 @@ function NodeList({ data, skew }: { data: Schemas.NodeList; skew: readonly Schem
   const [sort, setSort] = useState<Sort>("worst")
   const [all, setAll] = useState(false)
   const large = nodes.length > LIST_AT
-  const disk = data.totals.disk != null || nodes.some((node) => node.disk)
-  const columns = disk ? "@3xl:grid-cols-node-disk" : "@3xl:grid-cols-node"
   const needle = query.trim().toLowerCase()
-  const matching = needle
-    ? nodes.filter(
-        (node) =>
-          node.name.toLowerCase().includes(needle) ||
-          node.roles.some((role) => role.toLowerCase().includes(needle)),
-      )
-    : nodes
-  const sorted = matching.toSorted(sorters(data.worstFirst)[sort])
-  const shown = large && !all ? sorted.slice(0, ROWS_SHOWN) : sorted
+  const sorted = nodes
+    .filter((node) => [node.name, ...node.roles].some((s) => s.toLowerCase().includes(needle)))
+    .toSorted(sorters(data.worstFirst)[sort])
+  const shown = all ? sorted : sorted.slice(0, ROWS_SHOWN)
   return (
     <div className="flex flex-col gap-3">
-      {large ? (
-        <div className="flex flex-wrap items-center gap-2">
-          <Segmented
-            label={t("cluster.sortNodes")}
-            value={sort}
-            onChange={setSort}
-            options={[
-              { value: "worst", label: t("cluster.sortWorst") },
-              { value: "name", label: t("cluster.sortName") },
-              { value: "memory", label: t("cluster.memory") },
-              { value: "disk", label: t("cluster.disk") },
-            ]}
-          />
-          <FilterField value={query} onChange={setQuery} label={t("cluster.filterNodes")} />
-        </div>
-      ) : null}
-      {needle && matching.length === 0 ? (
+      {large ? <NodeFilters query={query} onQuery={setQuery} sort={sort} onSort={setSort} /> : null}
+      {sorted.length === 0 && needle ? (
         <p className="type-meta text-secondary">{t("cluster.noNodeMatch", query.trim())}</p>
       ) : (
-        <div className="@container">
-          <Sheet>
-            <ColumnNames className={cn("hidden @3xl:grid", columns)}>
-              <span>{t("cluster.nodes")}</span>
-              <span>{t("cluster.cpu")}</span>
-              <span>{t("cluster.memory")}</span>
-              {disk ? <span>{t("cluster.disk")}</span> : null}
-              <span>{t("cluster.pods")}</span>
-              <span />
-            </ColumnNames>
-            {needle || nodes.length === 1 ? null : (
-              <div className={cn("grid grid-cols-2 gap-x-6 gap-y-4 px-5 py-4", columns)}>
-                <p className="text-sm font-medium text-main @max-3xl:col-span-2">
-                  {t("cluster.allNodes")}
-                  <span className="block type-meta font-normal text-secondary">
-                    {t("home.nodesReady", readyNodes(nodes), nodes.length)}
-                  </span>
-                </p>
-                <ClusterTotals data={data} named />
-              </div>
-            )}
-            <ul aria-label={t("cluster.nodes")} className="divide-y divide-v2-border">
-              {shown.map((node) => (
-                <NodeRow
-                  key={node.id}
-                  node={node}
-                  skew={skew.find((s) => s.node === node.name)}
-                  metrics={data.metrics}
-                  thresholds={data.thresholds}
-                  columns={columns}
-                  disk={disk}
-                />
-              ))}
-            </ul>
-            <ApiServerRow />
-          </Sheet>
-        </div>
+        <NodeSheet data={data} nodes={shown} skew={skew} totals={!needle && nodes.length > 1} />
       )}
-      {large && sorted.length > ROWS_SHOWN ? (
+      {sorted.length > ROWS_SHOWN ? (
         <div>
           <Button variant="ghost" size="sm" onClick={() => setAll(!all)} aria-expanded={all}>
             <CaretDownIcon aria-hidden="true" data-icon="inline-start" />
@@ -189,6 +131,92 @@ function NodeList({ data, skew }: { data: Schemas.NodeList; skew: readonly Schem
         </div>
       ) : null}
       <Notes data={data} />
+    </div>
+  )
+}
+
+function NodeFilters({
+  query,
+  onQuery,
+  sort,
+  onSort,
+}: {
+  query: string
+  onQuery: (query: string) => void
+  sort: Sort
+  onSort: (sort: Sort) => void
+}) {
+  const t = useT()
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <Segmented
+        label={t("cluster.sortNodes")}
+        value={sort}
+        onChange={onSort}
+        options={[
+          { value: "worst", label: t("cluster.sortWorst") },
+          { value: "name", label: t("cluster.sortName") },
+          { value: "memory", label: t("cluster.memory") },
+          { value: "disk", label: t("cluster.disk") },
+        ]}
+      />
+      <FilterField value={query} onChange={onQuery} label={t("cluster.filterNodes")} />
+    </div>
+  )
+}
+
+/** The nodes in shared columns, under what they hold together. */
+function NodeSheet({
+  data,
+  nodes,
+  skew,
+  totals,
+}: {
+  data: Schemas.NodeList
+  nodes: readonly NodeView[]
+  skew: readonly Schemas.NodeSkew[]
+  totals: boolean
+}) {
+  const t = useT()
+  const disk = data.totals.disk != null || data.items.some((node) => node.disk)
+  const columns = disk ? "@3xl:grid-cols-node-disk" : "@3xl:grid-cols-node"
+  return (
+    <div className="@container">
+      <Sheet>
+        <ColumnNames className={cn("hidden @3xl:grid", columns)}>
+          <span>{t("cluster.nodes")}</span>
+          <span>{t("cluster.cpu")}</span>
+          <span>{t("cluster.memory")}</span>
+          {disk ? <span>{t("cluster.disk")}</span> : null}
+          <span>{t("cluster.pods")}</span>
+          <span />
+        </ColumnNames>
+        {totals ? (
+          <div className={cn("grid grid-cols-2 gap-x-6 gap-y-4 px-5 py-4", columns)}>
+            <p className="text-sm font-medium text-main @max-3xl:col-span-2">
+              {t("cluster.allNodes")}
+              <span className="block type-meta font-normal text-secondary">
+                {t("home.nodesReady", readyNodes(data.items), data.items.length)}
+              </span>
+            </p>
+            <ClusterTotals data={data} named />
+          </div>
+        ) : null}
+        <ul aria-label={t("cluster.nodes")} className="divide-y divide-v2-border">
+          {nodes.map((node) => (
+            <NodeRow
+              key={node.id}
+              node={node}
+              skew={skew.find((s) => s.node === node.name)}
+              metrics={data.metrics}
+              thresholds={data.thresholds}
+              columns={columns}
+              disk={disk}
+            />
+          ))}
+        </ul>
+        <ApiServerRow />
+      </Sheet>
     </div>
   )
 }

@@ -71,6 +71,12 @@ function ProjectName({ project }: { project: ProjectItem }) {
 
 const quiet = "type-meta text-secondary"
 
+function worstOf(health: NonNullable<ProjectItem["health"]>): Health {
+  if (health.failing > 0) return "fail"
+  if (health.warning > 0) return "warn"
+  return health.progressing > 0 ? "progress" : "ok"
+}
+
 /** How many of the project's services are fine, or why that is not known. */
 function ProjectHealth({ project }: { project: ProjectItem }) {
   const t = useT()
@@ -85,8 +91,7 @@ function ProjectHealth({ project }: { project: ProjectItem }) {
   if (!project.services || !h)
     return <span className={quiet}>{project.read === "failed" ? t("projects.notRead") : "—"}</span>
   if (h.services === 0) return <span className={quiet}>{t("home.noServices")}</span>
-  const health: Health =
-    h.failing > 0 ? "fail" : h.warning > 0 ? "warn" : h.progressing > 0 ? "progress" : "ok"
+  const health = worstOf(h)
   return (
     <span
       className={cn(

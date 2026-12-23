@@ -3,7 +3,7 @@ import type { ReactNode } from "react"
 import FileTextIcon from "~icons/ph/file-text"
 
 import { useLogsReadable } from "@/api/logs-access"
-import { diagnosisAction, DiagnosisLine } from "@/components/diagnoses"
+import { type DiagnosisAction, diagnosisAction, DiagnosisLine } from "@/components/diagnoses"
 import { FixerLine } from "@/components/origin"
 import { ServiceIcon } from "@/components/service-icon"
 import { Entry } from "@/components/section"
@@ -129,17 +129,8 @@ export function ProblemEntry({
   const t = useT()
   const write = useSentence()
   const word = useStatusWord()
-  const logs = useLogsReadable(project)
   const status = statusOf(service)
   const first = service.diagnoses?.[0]
-  const action = first ? diagnosisAction(first, logs) : undefined
-  const pod = action?.pod ?? worstPod(service)?.name
-  const restarts = restartsOf(service)
-  const explained = first && first.kind !== "unexplained"
-  const facts = [
-    explained ? t(`origin.${originOf(first).origin}`) : first ? word(status) : "",
-    restarts > 0 ? t("pod.restarts", restarts) : "",
-  ].filter(Boolean)
   return (
     <Entry
       health={status.health}
@@ -148,25 +139,7 @@ export function ProblemEntry({
           {first ? write(first.cause) : t("problem.is", service.name, word(status))}
         </Link>
       }
-      action={
-        <>
-          {logs && action?.tab !== "logs" ? (
-            <Link
-              {...serviceLink(project, service, { tab: "logs", pod })}
-              className={buttonVariants({ variant: "ghost", size: "sm" })}
-              aria-label={t("attention.logsOf", pod ?? service.name)}
-            >
-              {t("tab.logs")}
-            </Link>
-          ) : null}
-          <Link
-            {...serviceLink(project, service, action ?? { tab: "events", pod })}
-            className={buttonVariants({ variant: "outline", size: "sm" })}
-          >
-            {t(action?.label ?? "diagnosis.action.events")}
-          </Link>
-        </>
-      }
+      action={<ProblemSteps project={project} service={service} />}
     >
       <p className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-0.5 type-meta text-secondary">
         {title ? (
@@ -179,11 +152,66 @@ export function ProblemEntry({
             {title}
           </Link>
         ) : null}
-        {facts.map((fact) => (
-          <span key={fact}>{fact}</span>
-        ))}
-        {first ? <FixerLine fixer={originOf(first).fixer} /> : null}
+        <ProblemFacts service={service} />
       </p>
     </Entry>
+  )
+}
+
+/** Where the cause comes from, the restarts, and who fixes it. */
+function ProblemFacts({ service }: { service: Service }) {
+  const t = useT()
+  const word = useStatusWord()
+  const first = service.diagnoses?.[0]
+  const restarts = restartsOf(service)
+  return (
+    <>
+      {first ? (
+        <span>
+          {first.kind === "unexplained"
+            ? word(statusOf(service))
+            : t(`origin.${originOf(first).origin}`)}
+        </span>
+      ) : null}
+      {restarts > 0 ? <span>{t("pod.restarts", restarts)}</span> : null}
+      {first ? <FixerLine fixer={originOf(first).fixer} /> : null}
+    </>
+  )
+}
+
+/** The step that fixes it, and the logs beside it when that step is not the logs. */
+function ProblemSteps({ project, service }: { project: string; service: Service }) {
+  const t = useT()
+  const logs = useLogsReadable(project)
+  const pod = worstPod(service)?.name
+  const first = service.diagnoses?.[0]
+  const step: DiagnosisAction = first
+    ? diagnosisAction(first, logs)
+    : { tab: "events", pod, label: "diagnosis.action.events" }
+  return (
+    <>
+      {logs && step.tab !== "logs" ? (
+        <LogsLink project={project} service={service} pod={step.pod ?? pod} />
+      ) : null}
+      <Link
+        {...serviceLink(project, service, { tab: step.tab, pod: step.pod })}
+        className={buttonVariants({ variant: "outline", size: "sm" })}
+      >
+        {t(step.label)}
+      </Link>
+    </>
+  )
+}
+
+function LogsLink({ project, service, pod }: { project: string; service: Service; pod?: string }) {
+  const t = useT()
+  return (
+    <Link
+      {...serviceLink(project, service, { tab: "logs", pod })}
+      className={buttonVariants({ variant: "ghost", size: "sm" })}
+      aria-label={t("attention.logsOf", pod ?? service.name)}
+    >
+      {t("tab.logs")}
+    </Link>
   )
 }

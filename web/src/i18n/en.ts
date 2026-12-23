@@ -241,7 +241,6 @@ export const en = {
 
   "home.title": "Home",
   "home.status": "Status",
-  "home.rollingOut": (n: number) => `${n} rolling out`,
   "home.nodesReady": (ready: number, total: number) => `${ready}/${total} nodes ready`,
   "home.allProjects": "All projects",
   "home.warningsHour": "Warnings, 1 h",
@@ -4999,8 +4998,6 @@ export const en = {
   "origin.zeabur.hint": "Zeabur itself causes it. Report it with the copied diagnosis.",
   "fixer.componentOwner": "This needs the component's owner.",
   "fixer.componentOwner.lead": "This needs the component's owner: ",
-  "incident.title": "In the cluster",
-  "incident.hint": "One cause takes down several services; fixing it fixes them all.",
   "incident.domains": (n: number) => plural(n, "domain", "domains"),
   "incident.nodesNotReady": (n: number) => `${n} nodes are not ready`,
   "incident.nodesNotReporting": (n: number) => `${n} nodes stopped reporting to the cluster`,

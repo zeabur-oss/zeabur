@@ -232,7 +232,6 @@ export const zhTW: Messages = {
 
   "home.title": "首頁",
   "home.status": "狀態",
-  "home.rollingOut": (n) => `${n} 個正在部署`,
   "home.nodesReady": (ready, total) => `${ready}/${total} 個節點就緒`,
   "home.allProjects": "所有專案",
   "home.warningsHour": "警告（1 小時）",
@@ -4539,8 +4538,6 @@ export const zhTW: Messages = {
   "origin.zeabur.hint": "這是 Zeabur 本身的問題。回報時請附上複製的診斷。",
   "fixer.componentOwner": "這需要元件負責人處理。",
   "fixer.componentOwner.lead": "這需要元件負責人處理：",
-  "incident.title": "叢集",
-  "incident.hint": "這些服務因同一個原因停擺，解決此原因後，這些服務會一起恢復。",
   "incident.domains": (n) => `${n} 個網域`,
   "incident.nodesNotReady": (n) => `${n} 個節點未就緒`,
   "incident.nodesNotReporting": (n) => `${n} 個節點不再回報給叢集`,

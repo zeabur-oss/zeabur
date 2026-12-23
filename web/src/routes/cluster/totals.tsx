@@ -53,7 +53,6 @@ function Total({
   describe?: (requests: string, allocatable: string) => string
 }) {
   const t = useT()
-  const { percent } = useQuantityFormat()
   const say = describe ?? ((r: string, a: string) => t("cluster.requestedOf", r, a))
   const bar = gaugeFill({ whole, allocatable, requests, usage, limits: thresholds, tight })
   const used = usage !== undefined ? t("cluster.usedOf", format(usage), format(whole)) : ""
@@ -66,9 +65,7 @@ function Total({
     <div className="flex min-w-0 flex-col gap-2">
       <div className="flex items-baseline justify-between gap-2">
         <span className={cn("type-meta text-secondary", named && "@3xl:sr-only")}>{title}</span>
-        {bar.lead !== undefined ? (
-          <span className={cn("type-figure", figureTone(bar.health))}>{percent(bar.lead)}</span>
-        ) : null}
+        <TotalFigure bar={bar} />
       </div>
       <div className="relative">
         <Meter value={bar.lead} mark={bar.mark} tone={meterTone[bar.health]} label={label} />
@@ -77,6 +74,12 @@ function Total({
       <TotalCaption caption={caption} bar={bar} />
     </div>
   )
+}
+
+function TotalFigure({ bar }: { bar: GaugeFill }) {
+  const { percent } = useQuantityFormat()
+  if (bar.lead === undefined) return null
+  return <span className={cn("type-figure", figureTone(bar.health))}>{percent(bar.lead)}</span>
 }
 
 /** Under a total's bar: what is used or reserved, and the share reserved. */

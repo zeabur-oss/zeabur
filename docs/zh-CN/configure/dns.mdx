@@ -22,11 +22,11 @@ Let's Encrypt 通过 HTTP-01 验证签发 HTTPS 证书，每个网址单独签�
 
 ## 在 Zeabur 开源版查看要添加的记录
 
-打开**集群**页的**域名**区域，每个应用域名下都列出了要添加的记录，包括类型、名称和值，旁边有复制按钮，也会显示当前是否已解析到集群。到 DNS 提供商处添加记录后，回来点击**重新检查**。
+打开**集群** → **设置**的**域名**区域，每个应用域名下都列出了要添加的记录，包括类型、名称和值，旁边有复制按钮，也会显示当前是否已解析到集群。到 DNS 提供商处添加记录后，回来点击**重新检查**。
 
 刚开始配置时，TTL 使用 300 秒，填错后修改能更快生效。确认无误后可以再延长。
 
-![集群页的域名区域，列出应用域名 apps.example.com，标明已指向此集群，并有重新检查和编辑按钮](../images/shots/cluster-domains.avif)
+![集群设置的域名区域，列出应用域名 apps.example.com，标明已指向此集群，并有重新检查和编辑按钮](../images/shots/cluster-domains.avif)
 
 ## 在 DNS 提供商处添加记录
 
@@ -135,7 +135,7 @@ web-shop.203-0-113-7.sslip.io
 
 DNS 记录位于集群外，Zeabur 开源版不会写入任何对象，只读取两项信息来列出需要添加的记录。
 
-应用域名：安装时填写的值是 Helm chart 的 `domains.suffixes`。如果在**集群**页修改过，新的列表会保存在 Zeabur 开源版 Namespace 的配置文件 `zeabur-settings` 中，键为 `domain-suffixes`，每行一个域名：
+应用域名：安装时填写的值是 Helm chart 的 `domains.suffixes`。如果在**集群** → **设置**中修改过，新的列表会保存在 Zeabur 开源版 Namespace 的配置文件 `zeabur-settings` 中，键为 `domain-suffixes`，每行一个域名：
 
 ```sh
 kubectl -n zeabur get configmap zeabur-settings -o jsonpath='{.data.domain-suffixes}'
@@ -153,7 +153,7 @@ kubectl get ingress -A
 
 ## 确认结果
 
-**集群**页的**域名**区域会显示每个应用域名当前是否已解析到集群，修改记录后点击**重新检查**。在自己的电脑上用 `dig` 查询应用域名下的任意名称：
+**集群** → **设置**的**域名**区域会显示每个应用域名当前是否已解析到集群，修改记录后点击**重新检查**。在自己的电脑上用 `dig` 查询应用域名下的任意名称：
 
 ```sh
 dig +short anything.apps.example.com

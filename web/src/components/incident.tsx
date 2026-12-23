@@ -69,45 +69,21 @@ export function IncidentEntry({
   const write = useSentence()
   const first = group.incidents[0]
   if (!first) return null
-  const many = group.incidents.length > 1
-  const unknown = first.cause.params?.status === "Unknown"
-  const where =
-    first.kind === "nodeNotReady" ? (
-      <Link
-        to="/cluster"
-        hash="cluster-nodes"
-        className={buttonVariants({ variant: "outline", size: "sm" })}
-      >
-        {t("cluster.nodes")}
-      </Link>
-    ) : (
-      <Link to="/cluster/components" className={buttonVariants({ variant: "outline", size: "sm" })}>
-        {t("settings.components")}
-      </Link>
-    )
-  const since = group.incidents
-    .map((i) => i.startedAt)
-    .filter((s): s is string => !!s)
-    .toSorted()[0]
-  const serviceLinkOf = (s: Affected) => (
-    <Link {...serviceLink(s.project, s)} className="text-foreground hover:underline" translate="no">
-      {showProject ? `${s.project}/${s.name}` : s.name}
-    </Link>
-  )
+  const count = group.incidents.length
+  const many = count > 1
+  const words =
+    first.cause.params?.status === "Unknown"
+      ? "incident.nodesNotReporting"
+      : "incident.nodesNotReady"
+  const since = group.incidents.flatMap((i) => i.startedAt ?? []).toSorted()[0]
   return (
     <Entry
       health="fail"
-      title={
-        many
-          ? unknown
-            ? t("incident.nodesNotReporting", group.incidents.length)
-            : t("incident.nodesNotReady", group.incidents.length)
-          : write(first.cause)
-      }
+      title={many ? t(words, count) : write(first.cause)}
       action={
         <span className="flex items-center gap-3 type-meta text-secondary">
           {since ? <Ago iso={since} /> : null}
-          {where}
+          <IncidentPlace incident={first} />
         </span>
       }
     >
@@ -117,7 +93,7 @@ export function IncidentEntry({
       </span>
       {many ? (
         <Members
-          label={t("cluster.showMembers", group.incidents.length)}
+          label={t("cluster.showMembers", count)}
           items={group.incidents.map((i) => ({
             key: i.id,
             node: <span translate="no">{i.cause.params?.node ?? i.id}</span>,
@@ -125,38 +101,59 @@ export function IncidentEntry({
           }))}
         />
       ) : null}
-      {group.services.length > 0 && group.services.length <= NAMED ? (
-        <span className="type-meta text-muted-foreground">
-          {t("home.affects")}
-          {t("common.colon")}
-          {group.services.map((s, i) => (
-            <span key={s.id}>
-              {i > 0 ? t("common.sep") : null}
-              {serviceLinkOf(s)}
-            </span>
-          ))}
-          {group.domains > 0 ? (
-            <>
-              {t("common.sep")}
-              {t("incident.domains", group.domains)}
-            </>
-          ) : null}
-        </span>
-      ) : null}
-      {group.services.length > NAMED ? (
-        <Members
-          label={[
-            showProject
-              ? t("incident.servicesIn", group.services.length, group.projects)
-              : t("incident.services", group.services.length),
-            group.domains > 0 ? t("incident.domains", group.domains) : "",
-          ]
-            .filter(Boolean)
-            .join(t("common.sep"))}
-          items={group.services.map((s) => ({ key: s.id, node: serviceLinkOf(s) }))}
-        />
-      ) : null}
+      <IncidentReach group={group} showProject={showProject} />
     </Entry>
+  )
+}
+
+function IncidentPlace({ incident }: { incident: Incident }) {
+  const t = useT()
+  const className = buttonVariants({ variant: "outline", size: "sm" })
+  return incident.kind === "nodeNotReady" ? (
+    <Link to="/cluster" hash="cluster-nodes" className={className}>
+      {t("cluster.nodes")}
+    </Link>
+  ) : (
+    <Link to="/cluster/components" className={className}>
+      {t("settings.components")}
+    </Link>
+  )
+}
+
+/** The services and domains it takes down: a few by name, more behind a disclosure. */
+function IncidentReach({ group, showProject }: { group: IncidentGroup; showProject: boolean }) {
+  const t = useT()
+  const { services } = group
+  if (services.length === 0) return null
+  const domains = group.domains > 0 ? t("incident.domains", group.domains) : undefined
+  const link = (s: Affected) => (
+    <Link {...serviceLink(s.project, s)} className="text-foreground hover:underline" translate="no">
+      {showProject ? `${s.project}/${s.name}` : s.name}
+    </Link>
+  )
+  if (services.length > NAMED) {
+    const label = showProject
+      ? t("incident.servicesIn", services.length, group.projects)
+      : t("incident.services", services.length)
+    return (
+      <Members
+        label={domains ? `${label}${t("common.sep")}${domains}` : label}
+        items={services.map((s) => ({ key: s.id, node: link(s) }))}
+      />
+    )
+  }
+  return (
+    <span className="type-meta text-muted-foreground">
+      {t("home.affects")}
+      {t("common.colon")}
+      {services.map((s, i) => (
+        <span key={s.id}>
+          {i > 0 ? t("common.sep") : null}
+          {link(s)}
+        </span>
+      ))}
+      {domains ? `${t("common.sep")}${domains}` : null}
+    </span>
   )
 }
 

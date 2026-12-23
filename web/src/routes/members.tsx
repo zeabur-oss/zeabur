@@ -97,7 +97,6 @@ export function MembersPage() {
   const close = () => setOpen(undefined)
   const data = members.data
   const ready = data ? linkState(data.setupLinks) === "ready" : false
-  const projectRoles = data?.projectRoles ?? false
   const manage = gateOf("changeMembers", data?.canManage, "cluster")
   const invite = (
     <Button size="sm" disabled={!ready} onClick={() => setOpen({ kind: "invite" })}>
@@ -105,9 +104,6 @@ export function MembersPage() {
       {t("members.invite")}
     </Button>
   )
-  // A member opened before a change is shown as the list now has them.
-  const current = (member: Member) =>
-    data?.items.find((m) => m.username === member.username) ?? member
 
   return (
     <PageColumn gap="lg" className="mt-6 mb-12 md:mt-8">
@@ -124,19 +120,40 @@ export function MembersPage() {
       ) : (
         <MembersBody data={members.data} onOpen={setOpen} />
       )}
-      {open?.kind === "invite" ? (
-        <InviteDialog members={data?.items ?? []} projectRoles={projectRoles} onClose={close} />
-      ) : open?.kind === "details" ? (
-        <MemberPanel member={current(open.member)} onOpen={setOpen} onClose={close} />
-      ) : open?.kind === "access" ? (
-        <AccessDialog member={current(open.member)} projectRoles={projectRoles} onClose={close} />
-      ) : open?.kind === "link" ? (
-        <SetupLinkDialog member={current(open.member)} reset={open.reset} onClose={close} />
-      ) : open?.kind === "remove" ? (
-        <RemoveMember member={current(open.member)} onClose={close} />
+      {open && data ? (
+        <MemberDialog open={open} data={data} onOpen={setOpen} onClose={close} />
       ) : null}
     </PageColumn>
   )
+}
+
+/** What is open over the list. */
+function MemberDialog({
+  open,
+  data,
+  onOpen,
+  onClose,
+}: {
+  open: Open
+  data: Schemas.MembersView
+  onOpen: (open: Open) => void
+  onClose: () => void
+}) {
+  const { items, projectRoles } = data
+  if (open.kind === "invite")
+    return <InviteDialog members={items} projectRoles={projectRoles} onClose={onClose} />
+  // A member opened before a change is shown as the list now has them.
+  const member = items.find((m) => m.username === open.member.username) ?? open.member
+  switch (open.kind) {
+    case "details":
+      return <MemberPanel member={member} onOpen={onOpen} onClose={onClose} />
+    case "access":
+      return <AccessDialog member={member} projectRoles={projectRoles} onClose={onClose} />
+    case "link":
+      return <SetupLinkDialog member={member} reset={open.reset} onClose={onClose} />
+    case "remove":
+      return <RemoveMember member={member} onClose={onClose} />
+  }
 }
 
 function MembersBody({
