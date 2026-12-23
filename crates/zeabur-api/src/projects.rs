@@ -234,8 +234,9 @@ async fn health_of(cluster: Arc<dyn Cluster>, project: String, now: Timestamp) -
     let (snapshot, _) = snapshot(objects, now);
     let mut projection = zeabur_graph::project(&snapshot);
     if !projection.services.is_empty() {
-        let _build_error =
-            builds::built_images(cluster.as_ref(), &project, &mut projection.services, now).await;
+        // Counts and summaries use workload health on a partial read;
+        // the project detail reports the read error.
+        builds::apply_build_status(cluster.as_ref(), &project, &mut projection.services, now).await;
     }
     let databases = databases.map_or_else(|_| Vec::new(), |found| found.items);
     let services = projection
@@ -418,7 +419,7 @@ pub(crate) async fn read(
     let mut policy_unreadable = Vec::new();
     let (nodes_unreadable, build_error, network_policy) = futures_util::join!(
         node_addresses(cluster, &snapshot, &mut projection.endpoints),
-        builds::built_images(cluster, project, &mut projection.services, now),
+        builds::apply_build_status(cluster, project, &mut projection.services, now),
         network_policy::extension(
             cluster,
             &snapshot,

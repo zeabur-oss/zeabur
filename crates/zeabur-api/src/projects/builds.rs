@@ -108,13 +108,14 @@ fn over_ssh(url: &str) -> bool {
 }
 
 /// `build` with what its problem and its newest run in `runs` (newest first) say.
-fn judged(build: ZeaburBuilderBuild, runs: &[ProjectBuildRun]) -> ProjectBuild {
-    let newest = runs.iter().map(|r| &r.run).find(|r| r.build == build.name);
+/// Without a readable run list, a retry may already be clearing the reported problem.
+fn judged(build: ZeaburBuilderBuild, runs: Option<&[ProjectBuildRun]>) -> ProjectBuild {
+    let newest = runs.and_then(|runs| runs.iter().map(|r| &r.run).find(|r| r.build == build.name));
     // A run under way may clear the problem, so it does not count until the run ends.
     let reason = build
         .problem
         .as_ref()
-        .filter(|_| newest.is_none_or(finished))
+        .filter(|_| runs.is_some() && newest.is_none_or(finished))
         .and_then(|p| p.reason.as_deref());
     let rejected_credentials =
         (reason == Some("AuthFailed") && build.credentials.is_some()).then(|| {
@@ -260,7 +261,7 @@ async fn sources(cluster: &dyn Cluster, project: &str, now: Timestamp) -> Result
 
 /// Keep workload diagnoses intact when either list is incomplete. A missing Builder
 /// installation is normal, but a missing run API alongside served Builds is partial.
-pub(crate) async fn built_images(
+pub(crate) async fn apply_build_status(
     cluster: &dyn Cluster,
     project: &str,
     services: &mut [zeabur_model::Service],
@@ -458,7 +459,7 @@ async fn read(
     let builds: Vec<ProjectBuild> = sources
         .builds
         .into_iter()
-        .map(|build| judged(build, &runs))
+        .map(|build| judged(build, complete.then_some(runs.as_slice())))
         .collect();
     // Every member may read `ClusterBuilder`s (`zeabur-member`); a person who cannot is not
     // offered the agent, and the form says nothing more.
@@ -532,7 +533,7 @@ mod tests {
                 "gitUrl": url, "credentials": {"name": "web-git", "own": true},
                 "problem": problem("AuthFailed"),
             }));
-            judged(b, &[]).rejected_credentials
+            judged(b, Some(&[])).rejected_credentials
         };
         assert_eq!(
             refused("git@github.com:a/b.git"),
@@ -547,7 +548,7 @@ mod tests {
             Some(RejectedCredentials::Token)
         );
         let anonymous = build(&json!({"gitUrl": "git@h:a", "problem": problem("AuthFailed")}));
-        assert_eq!(judged(anonymous, &[]).rejected_credentials, None);
+        assert_eq!(judged(anonymous, Some(&[])).rejected_credentials, None);
     }
 
     #[test]
@@ -557,7 +558,7 @@ mod tests {
             "problem": problem("AuthFailed"),
         }));
         assert_eq!(
-            judged(b, &[run(Some("Building"), None, None)]).rejected_credentials,
+            judged(b, Some(&[run(Some("Building"), None, None)])).rejected_credentials,
             None
         );
     }
@@ -565,17 +566,17 @@ mod tests {
     #[test]
     fn out_of_memory_comes_from_the_problem_or_the_failed_run() {
         let failed = run(Some("Failed"), Some("OutOfMemory"), None);
-        assert!(judged(build(&json!({})), &[failed]).out_of_memory);
+        assert!(judged(build(&json!({})), Some(&[failed])).out_of_memory);
         let other = run(Some("Failed"), Some("BuildFailed"), None);
-        assert!(!judged(build(&json!({})), &[other]).out_of_memory);
+        assert!(!judged(build(&json!({})), Some(&[other])).out_of_memory);
         let problem = build(&json!({"problem": problem("OutOfMemory")}));
-        assert!(judged(problem, &[]).out_of_memory);
+        assert!(judged(problem, Some(&[])).out_of_memory);
     }
 
     #[test]
     fn building_covers_runs_new_builds_and_fresh_rebuild_requests() {
         let now: Timestamp = "2026-10-23T08:01:00Z".parse().unwrap();
-        let built = |extra: &Value| vec![judged(build(extra), &[])];
+        let built = |extra: &Value| vec![judged(build(extra), Some(&[]))];
         let done = run(Some("Succeeded"), None, Some("2026-10-23T07:00:00Z"));
         let image = json!({"latestImage": "r/web:1"});
         assert!(!building(&built(&image), std::slice::from_ref(&done), now));

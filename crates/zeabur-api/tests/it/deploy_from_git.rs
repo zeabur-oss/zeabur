@@ -419,6 +419,23 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn unreadable_runs_do_not_revive_a_previous_memory_failure() {
+        let cluster = cluster();
+        let status = json!({"conditions": [{"type": "BuilderReady", "status": "False",
+            "reason": "OutOfMemory", "lastTransitionTime": "2026-10-23T08:00:00Z"}]});
+        waiting_service_with(&cluster, Some("Building"), Some(&status));
+        let initial = build_views(&cluster, None).await;
+        assert_eq!(initial["builds"][0]["problem"]["reason"], "OutOfMemory");
+        assert_eq!(initial["builds"][0]["outOfMemory"], false);
+        cluster.update(|s| {
+            s.forbidden_in_namespaces
+                .insert("buildruns.builder.zeabur.com".to_owned());
+        });
+        let refused = build_views(&cluster, Some(403)).await;
+        assert_eq!(refused["builds"][0]["outOfMemory"], false);
+    }
+
+    #[tokio::test]
     async fn build_relist_distinguishes_incomplete_history_from_an_empty_list() {
         let cluster = cluster();
         waiting_service(&cluster, Some("Building"));
