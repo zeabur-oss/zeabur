@@ -17,9 +17,9 @@ mod tests {
     use zeabur_graph::Snapshot;
     use zeabur_model::{Tool, WorkloadKind, WorkloadRef};
     use zeabur_plan::{
-        BackupDeletion, BackupFate, BackupKind, BackupStore, Change, DatabaseDeletion,
-        DeletionInput, HeldBy, ObjectName, Plan, PlanError, PlanRequest, ProjectBackup,
-        ProjectDeletion, ProjectObject, ResourceRef, Target, VolumeDeletion, Warning, Write, plan,
+        BackupDeletion, BackupFate, BackupKind, BackupStore, Change, DeletionInput, HeldBy,
+        ObjectName, Plan, PlanError, PlanRequest, ProjectBackup, ProjectDeletion, ProjectObject,
+        ResourceRef, Target, VolumeDeletion, Warning, Write, plan,
     };
 
     fn namespace(name: &str, labels: &Value) -> Value {
