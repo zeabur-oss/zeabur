@@ -338,7 +338,7 @@ export const en = {
   "node.diskPressure.why":
     "The kubelet is removing unused images and stopping replicas to free space; new replicas cannot start.",
   "node.diskPressure.fix":
-    "Free space: remove unused images (crictl rmi --prune), old logs or volumes, or grow the disk.",
+    "Free space: delete old logs or volumes you no longer need, or grow the disk.",
   "node.pidPressure": (n: number, node: string) =>
     n === 1 ? `${node} is running out of processes` : `${n} nodes are running out of processes`,
   "node.pidPressure.why": "New processes and replicas may fail to start.",
@@ -360,8 +360,7 @@ export const en = {
     n === 1 ? `${node}: disk ${share} full` : `${n} nodes have disks nearly full (up to ${share})`,
   "node.diskFull.warn": "From 90% the kubelet stops replicas to free space.",
   "node.diskFull.fail": "The kubelet is about to stop replicas to free space.",
-  "node.diskFull.fix":
-    "Remove unused images (crictl rmi --prune), old logs or volumes, or grow the disk.",
+  "node.diskFull.fix": "Delete old logs or volumes you no longer need, or grow the disk.",
   "node.cordoned": (n: number, node: string) =>
     n === 1 ? `${node} is cordoned` : `${n} nodes are cordoned`,
   "node.cordoned.why": "New replicas are not placed there; the running ones stay.",
@@ -444,7 +443,8 @@ export const en = {
   "node.draining": (n: number, node: string) =>
     n === 1 ? `Replicas are moving off ${node}` : `Replicas are moving off ${n} nodes`,
   "node.draining.why": "Their services start them again on other nodes.",
-  "node.draining.fix": "They move while kubectl drain runs. If it stopped, run it again.",
+  "node.draining.fix":
+    "If replicas stop moving, select Move replicas off in the node's menu again.",
   "cluster.cores": (n: string) => `${n} cores`,
   "cluster.requestedOf": (requested: string, allocatable: string) =>
     `${requested} of ${allocatable} reserved`,
@@ -624,7 +624,6 @@ export const en = {
   "project.events": "Events",
   "project.noServices": "No services yet",
   "project.ungrouped": "Ungrouped",
-  "project.seeObjects": "View all objects",
   "project.healthyOf": (healthy: number, total: number) => `${healthy}/${total} healthy`,
   "project.deleting": "Deleting…",
   "deletion.goes": "Goes with the project",
@@ -663,12 +662,15 @@ export const en = {
   "deleting.since": (ago: string) => `Started ${ago}.`,
   "deleting.count": (resource: string, count: number) => `${resource} (${count})`,
   "deleting.left": (list: string) => `Left: ${list}.`,
-  "deleting.held":
-    "These objects wait for their finalizers. The controller that added each finalizer removes it after its cleanup.",
+  "deleting.slow": "The deletion is taking longer than usual.",
+  "deleting.held": "Still waiting for these to finish cleaning up:",
+  "deleting.heldUnread":
+    "You can't see what is still cleaning up. Ask a cluster administrator to open this page.",
   "deleting.forceHint":
-    "A controller usually finishes on its own, so waiting longer is safer. Force delete only when it can't finish.",
+    "Cleanup usually finishes on its own, so waiting longer is safer. Force delete only when it can't finish.",
   "deleting.force": "Force delete",
-  "deleting.commandsLabel": "View with kubectl",
+  "deleting.docs": "Why a project isn't deleted yet",
+  "deleting.docsAnchor": "the-project-wont-finish-deleting",
 
   // Overview
   "attention.title": "Needs attention",
@@ -1660,8 +1662,7 @@ export const en = {
     "This permission also lets you change the namespace's other labels, including its Pod Security levels (pod-security.kubernetes.io/*). Kubernetes can't limit it to one label.",
   "access.role": "A ClusterRole limited to this namespace with resourceNames:",
   "access.roleLabel": "ClusterRole and binding",
-  "access.kubectl": "Or an admin can run:",
-  "access.kubectlLabel": "kubectl command",
+  "access.orThey": "Or ask them to make this change in Zeabur.",
   "projectSettings.description": "Description",
   "projectSettings.icon": "Icon",
   "projectSettings.tooLong": (max: number) => `Use at most ${max} characters.`,
@@ -2032,8 +2033,8 @@ export const en = {
   "warn.staysNotSelected": (object: string) => `${object} stays: not selected`,
   "warn.staysDatabase": (object: string, database: string) =>
     `${object} stays: database ${database} uses it`,
-  "warn.madeUnlisted": (label: string) =>
-    `Zeabur could not list everything it made for this database, so some objects may stay. Remove them with kubectl delete -l ${label}.`,
+  "warn.madeUnlisted":
+    "You can't list everything Zeabur made for this database, so some objects may stay. Ask a cluster administrator to delete what is left.",
   "warn.podReplaced": (pod: string, owner: string) =>
     `${owner} starts a new replica in place of ${pod}`,
   "warn.claimDataDeleted": (claim: string, volume: string) =>
@@ -3176,7 +3177,6 @@ export const en = {
   "add.card.mariadb": "MySQL-compatible",
   "add.card.dragonfly": "Redis-compatible cache",
   "add.card.objectStorage": "S3-compatible file storage",
-  "add.otherWays": "Other ways",
   "add.palette.image": (project: string) => `Deploy an image in ${project}`,
   "add.palette.database": (engine: string, project: string) => `New ${engine} in ${project}`,
   "add.git": "Deploy from Git",
@@ -4689,7 +4689,7 @@ export const en = {
   "confirm.certificateOwn": (host: string) => `Use your own certificate for ${host}.`,
   "action.useCertificate": "Use certificate",
   "warn.httpOnlyWildcard": (host: string) =>
-    `${host} is HTTP only: a wildcard certificate needs an issuer with DNS-01. Create one with kubectl, then choose it`,
+    `${host} is HTTP only: a wildcard certificate needs an issuer with DNS-01. Ask a cluster administrator to add one, then choose it`,
   "warn.ownCertificate": (host: string, date: string) =>
     `${host} uses your certificate. It expires on ${date}; replace it before then`,
   "warn.issuerShared": (route: string, issuer: string, hosts: string) =>
@@ -4776,8 +4776,9 @@ export const en = {
   "issuers.title": "Certificates",
   "issuers.wildcardsBy": (issuer: string) =>
     `Wildcard domains can get certificates from ${issuer}.`,
-  "issuers.noWildcards":
-    "No issuer signs wildcard domains yet. Create a DNS-01 issuer with kubectl to use domains such as *.example.com.",
+  "issuers.noWildcards": "No issuer signs wildcard domains such as *.example.com yet.",
+  "issuers.docs": "Add an issuer for wildcard domains",
+  "issuers.docsAnchor": "create-an-issuer-for-wildcard-domains",
   "issuers.notInstalled": "cert-manager isn't installed, so domains get no HTTPS certificates.",
   "issuers.install": "Install it",
   "issuers.ready.ready": "Ready",
@@ -4983,10 +4984,6 @@ export const en = {
   "project.resources": "Resources",
   "project.activity": "Activity",
   "project.next.title": "Deploy the first service",
-  "project.next.body":
-    "A service shows up here as soon as a workload runs in this project: a Deployment, StatefulSet, DaemonSet, Job or CronJob.",
-  "project.next.command": "Try it with a sample web server",
-  "project.next.after": "Run it with kubectl, or apply your own YAML. The page updates by itself.",
   "freshness.failed": "Couldn't refresh",
   "freshness.justNow": "Updated just now",
   "freshness.ago": (count: number, unit: "minute" | "hour" | "day") =>

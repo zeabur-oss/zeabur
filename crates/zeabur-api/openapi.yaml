@@ -3117,7 +3117,7 @@ paths:
       - projects
       summary: |-
         The role to ask an administrator for, so you may adopt or release the namespace and change its
-        details, and the `kubectl` commands that do the same. Nothing is written.
+        details. Nothing is written.
       operationId: getNamespaceAccessRequest
       parameters:
       - name: project
@@ -16394,20 +16394,12 @@ components:
       description: The role and the commands to ask for.
       required:
       - role
-      - adopt
-      - unadopt
       properties:
-        adopt:
-          type: string
-          description: The command that makes the namespace a project.
         role:
           type: string
           description: |-
             A `ClusterRole` and its `ClusterRoleBinding` (or `ClusterRoleBinding` to a service account
             when you are one), as YAML ready to apply.
-        unadopt:
-          type: string
-          description: The command that stops showing the namespace as a project.
     NamespaceUsage:
       type: object
       description: One namespace's pods together.

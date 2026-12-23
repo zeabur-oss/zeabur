@@ -1,25 +1,19 @@
 // A project whose Namespace is Terminating: what is left and, when the deletion stalls, which
-// objects hold it, how to look at them, and Force delete, a plan that removes those finalizers.
+// objects hold it and Force delete, a plan that removes their finalizers.
 import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
-import CaretRightIcon from "~icons/ph/caret-right"
 import TrashIcon from "~icons/ph/trash"
 
 import type { Schemas } from "@/api/client"
 import { namespaceQuery } from "@/api/queries"
+import { DocsLink } from "@/components/docs-link"
 import { usePlanner } from "@/components/plan/planner"
-import { YamlBlock } from "@/components/yaml"
 import { Alert, AlertDescription, AlertTitle } from "@zeabur-oss/design-system/components/alert"
 import { Button } from "@zeabur-oss/design-system/components/button"
-import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-} from "@zeabur-oss/design-system/components/collapsible"
 import { useI18n, useT, type Translate } from "@/i18n"
 import { formatAgo } from "@/lib/format"
 import { useProjectSummary } from "@/lib/project-name"
-import { deletingCommands } from "@/model/project-deletion"
+import { heldKind } from "@/model/project-deletion"
 
 const POLL_MS = 5_000
 
@@ -60,30 +54,46 @@ export function ProjectDeleting({ project, className }: { project: string; class
   )
 }
 
-/** Why the project is held, Force delete when Zeabur can lift it, and the kubectl commands. */
+/** What the project waits for and Force delete; without objects to name, who can see them. */
 function Held({ project, held }: { project: string; held: Schemas.HeldObject[] }) {
   const t = useT()
-  const forcible = held.length > 0
+  if (held.length === 0) return <p>{t("deleting.heldUnread")}</p>
   return (
-    <>
-      <p>
-        {t("deleting.held")}
-        {forcible ? `${t("common.gap")}${t("deleting.forceHint")}` : ""}
-      </p>
-      <div className="mt-3 flex min-w-0 flex-col items-start gap-2">
-        {forcible ? <ForceDelete project={project} /> : null}
-        <HeldObjects project={project} held={held} />
+    <div className="mt-3 flex min-w-0 flex-col gap-3">
+      <div className="flex min-w-0 flex-col gap-1">
+        <div>{t("deleting.held")}</div>
+        <ul className="flex min-w-0 flex-col gap-0.5">
+          {held.map((h) => (
+            <li
+              key={`${h.resource}.${h.group}/${h.name}`}
+              className="break-words font-medium text-foreground"
+              translate="no"
+            >
+              {heldKind(h)} {h.name}
+            </li>
+          ))}
+        </ul>
       </div>
-    </>
+      <div>{t("deleting.forceHint")}</div>
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        <ForceDelete project={project} />
+        <span className="flex">
+          <DocsLink page="configure/delete-project" anchor={t("deleting.docsAnchor")}>
+            {t("deleting.docs")}
+          </DocsLink>
+        </span>
+      </div>
+    </div>
   )
 }
 
 function progressText(t: Translate, locale: string, state: Schemas.ProjectDeleting): string {
-  const left = state.remaining.map((r) =>
+  const named = state.stalled && state.held.length > 0
+  const left = (named ? [] : state.remaining).map((r) =>
     t("deleting.count", r.group ? `${r.resource}.${r.group}` : r.resource, r.count),
   )
   return [
-    t("deleting.body"),
+    t(state.stalled ? "deleting.slow" : "deleting.body"),
     t("deleting.since", formatAgo(state.startedAt, locale)),
     left.length > 0 ? t("deleting.left", t("common.list", left)) : "",
   ]
@@ -110,33 +120,5 @@ function ForceDelete({ project }: { project: string }) {
       </Button>
       {planner.dialog}
     </>
-  )
-}
-
-function HeldObjects({ project, held }: { project: string; held: Schemas.HeldObject[] }) {
-  const t = useT()
-  return (
-    <Collapsible className="w-full min-w-0">
-      <CollapsibleTrigger variant="disclosure">
-        <CaretRightIcon aria-hidden="true" />
-        {t("deleting.commandsLabel")}
-      </CollapsibleTrigger>
-      <CollapsibleContent>
-        <div className="flex min-w-0 flex-col gap-2 pt-2">
-          <ul className="flex flex-col gap-0.5 type-mono">
-            {held.map((h) => (
-              <li key={`${h.resource}.${h.group}/${h.name}`} className="truncate" translate="no">
-                {h.kind} {h.name}
-                <span className="text-muted-foreground">
-                  {t("common.sep")}
-                  {h.finalizers.join(", ")}
-                </span>
-              </li>
-            ))}
-          </ul>
-          <YamlBlock yaml={deletingCommands(project, held)} label={t("deleting.commandsLabel")} />
-        </div>
-      </CollapsibleContent>
-    </Collapsible>
   )
 }

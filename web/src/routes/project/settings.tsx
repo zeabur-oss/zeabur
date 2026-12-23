@@ -154,7 +154,6 @@ function ProjectDetails({ namespace }: { namespace: Schemas.ProjectNamespace }) 
       {help ? (
         <AccessDialog
           namespace={namespace.name}
-          adopted={namespace.adopted}
           manage={false}
           guarded={namespace.labelsGuarded}
           onClose={() => setHelp(false)}

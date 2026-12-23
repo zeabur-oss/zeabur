@@ -5,6 +5,7 @@ import { Link } from "@tanstack/react-router"
 import type { Schemas } from "@/api/client"
 import { clusterIssuersQuery } from "@/api/queries"
 import { StatusPill } from "@/components/status"
+import { DocsLink } from "@/components/docs-link"
 import { Unusable } from "@/components/refused"
 import { useT } from "@/i18n"
 import { solverLabel } from "@/model/cluster-issuers"
@@ -44,6 +45,13 @@ export function IssuersSection() {
           : wildcard
             ? t("issuers.wildcardsBy", wildcard.name)
             : t("issuers.noWildcards")
+      }
+      action={
+        installed && !wildcard ? (
+          <DocsLink page="configure/domains" anchor={t("issuers.docsAnchor")}>
+            {t("issuers.docs")}
+          </DocsLink>
+        ) : undefined
       }
     >
       {installed ? (

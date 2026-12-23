@@ -13,12 +13,10 @@ import { Problem } from "@/components/problem"
  * `guarded`: the policy keeps a plain patch to the project's details. */
 export function NamespaceAccess({
   namespace,
-  adopted,
   manage,
   guarded,
 }: {
   namespace: string
-  adopted: boolean
   manage: boolean
   guarded: boolean
 }) {
@@ -26,7 +24,11 @@ export function NamespaceAccess({
   const request = useQuery(namespaceAccessQuery(namespace, manage))
   return (
     <div className="flex min-w-0 flex-col gap-3 text-sm">
-      <p>{manage ? t("access.askManage", namespace) : t("access.ask", namespace)}</p>
+      <p>
+        {manage ? t("access.askManage", namespace) : t("access.ask", namespace)}
+        {t("common.gap")}
+        {t("access.orThey")}
+      </p>
       {guarded && !manage ? (
         <p className="text-muted-foreground">{t("access.detailsOnly")}</p>
       ) : (
@@ -40,11 +42,6 @@ export function NamespaceAccess({
         <>
           <p className="text-muted-foreground">{t("access.role")}</p>
           <YamlBlock yaml={request.data.role} label={t("access.roleLabel")} />
-          <p className="text-muted-foreground">{t("access.kubectl")}</p>
-          <YamlBlock
-            yaml={`${adopted ? request.data.unadopt : request.data.adopt}\n`}
-            label={t("access.kubectlLabel")}
-          />
         </>
       ) : null}
     </div>

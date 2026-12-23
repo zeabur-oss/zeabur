@@ -958,7 +958,7 @@ function accessWarning(
 ): string {
   switch (warning.type) {
     case "madeUnlisted":
-      return t("warn.madeUnlisted", warning.label)
+      return t("warn.madeUnlisted")
     case "taskImageCopied":
       return t("warn.taskImageCopied", warning.from.name, warning.image)
     case "permanentRedirect":

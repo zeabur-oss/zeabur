@@ -72,7 +72,7 @@ Zeabur 开源版用你的身份删除 Namespace，Kubernetes 接着删掉里面�
 
 Namespace 会等里面每个对象的 finalizer 都移除后才消失。每个 finalizer 由当初加上的控制器在清理完成后移除。控制器没有在运行，对象就会一直留着。
 
-开始删除五分钟后，项目页会列出还带着 finalizer 的对象，以及查看这些对象的命令。以项目 `shop` 为例：
+开始删除五分钟后，项目页会列出还带着 finalizer 的对象。想知道各对象在等什么，可以查看 Namespace 和对象。以项目 `shop` 为例：
 
 ```sh
 kubectl get namespace shop -o yaml
@@ -85,7 +85,7 @@ kubectl get clusters.postgresql.cnpg.io orders -n shop -o yaml
 
 控制器已经被移除，或一直清理不完时，在项目页上方点击**强制删除**。开始删除五分钟后，如果还有对象在等待 finalizer，就会出现这个按钮。控制器通常会自己处理完，多等一会儿更稳妥；确实等不到，再强制删除。
 
-![项目 archive 删除中时页面上方的提示：数据库 ledger 的 finalizer cnpg.io/cleanup 卡住删除，旁边有强制删除按钮和查看命令](../images/shots/project-deleting-held.avif)
+![项目 archive 删除中时页面上方的提示：还在等数据库 ledger 完成清理，下方有强制删除按钮和本页链接](../images/shots/project-deleting-held.avif)
 
 检查页面会列出每个对象和要移除的 finalizer。强制删除会：
 

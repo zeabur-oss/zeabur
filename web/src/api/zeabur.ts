@@ -9679,15 +9679,11 @@ export type MetricsStoreSetting = {
  * The role and the commands to ask for.
  */
 export type NamespaceAccessRequest = {
-  /** The command that makes the namespace a project. */
-  adopt: string
   /**
    * A `ClusterRole` and its `ClusterRoleBinding` (or `ClusterRoleBinding` to a service account
    * when you are one), as YAML ready to apply.
    */
   role: string
-  /** The command that stops showing the namespace as a project. */
-  unadopt: string
 }
 
 /**
@@ -16028,7 +16024,7 @@ export const getGetNamespaceAccessRequestUrl = (
 
 /**
  * @summary The role to ask an administrator for, so you may adopt or release the namespace and change its
-details, and the `kubectl` commands that do the same. Nothing is written.
+details. Nothing is written.
  */
 export const getNamespaceAccessRequest = async (
   project: ProjectName,

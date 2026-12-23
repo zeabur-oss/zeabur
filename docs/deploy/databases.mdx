@@ -748,6 +748,12 @@ To remove only the app's connection, select **Disconnect** from the service's ac
 
 To delete a database, select **Delete database** from **More** in the top-right corner. Before applying, review the deletion list, services still using the database, and the volumes' reclaim policies. Backups in S3 remain and are handled by the destination's lifecycle policy.
 
+If you can't list everything Zeabur OSS made for the database, the review says some objects may stay. A cluster administrator can find them by the database's label, check them, and delete them. For the database `orders` in the project `shop`:
+
+```sh
+kubectl -n shop get secret,configmap,job,cronjob -l zeabur.com/database=orders
+```
+
 <Callout type="warn">
 Deleting a database removes the running database and may delete its volumes and data. First, confirm that you've completed a backup or export and that all services have switched to the database you want to keep.
 </Callout>

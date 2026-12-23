@@ -12,7 +12,7 @@
 use axum::extract::RawQuery;
 use serde::Serialize;
 use utoipa::ToSchema;
-use zeabur_core::names::{LABEL_PROJECT, MANAGE_VERB};
+use zeabur_core::names::MANAGE_VERB;
 
 use crate::error::ApiError;
 use crate::extract::{Json, Path};
@@ -26,10 +26,6 @@ pub struct NamespaceAccessRequest {
     /// A `ClusterRole` and its `ClusterRoleBinding` (or `ClusterRoleBinding` to a service account
     /// when you are one), as YAML ready to apply.
     pub role: String,
-    /// The command that makes the namespace a project.
-    pub adopt: String,
-    /// The command that stops showing the namespace as a project.
-    pub unadopt: String,
 }
 
 /// The query of [`get`] (for the description; parsed by hand like the other queries).
@@ -66,16 +62,8 @@ pub(crate) fn patch_role(namespace: &str, username: &str, manage: bool) -> Strin
     })
 }
 
-/// The `kubectl label` commands that adopt a namespace and release it.
-fn commands(namespace: &str) -> (String, String) {
-    (
-        format!("kubectl label namespace {namespace} {LABEL_PROJECT}=true"),
-        format!("kubectl label namespace {namespace} {LABEL_PROJECT}-"),
-    )
-}
-
 /// The role to ask an administrator for, so you may adopt or release the namespace and change its
-/// details, and the `kubectl` commands that do the same. Nothing is written.
+/// details. Nothing is written.
 #[utoipa::path(get, path = "/api/v1/projects/{project}/namespace-access", tag = "projects",
     operation_id = "getNamespaceAccessRequest",
     params(("project" = crate::rules::ProjectName, Path, description = "The project's namespace"),
@@ -92,28 +80,14 @@ pub(crate) async fn get(
         .whoami()
         .await
         .map_err(|e| ApiError::from(e.into_problem("your identity")))?;
-    let (adopt, unadopt) = commands(&project);
     Ok(Json(NamespaceAccessRequest {
         role: patch_role(&project, &identity.username, manage),
-        adopt,
-        unadopt,
     }))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn the_commands_add_and_remove_the_one_label() {
-        assert_eq!(
-            commands("shop"),
-            (
-                "kubectl label namespace shop zeabur.com/project=true".to_owned(),
-                "kubectl label namespace shop zeabur.com/project-".to_owned()
-            )
-        );
-    }
 
     #[test]
     fn the_role_patches_this_namespace_only_and_manage_adds_its_verb() {

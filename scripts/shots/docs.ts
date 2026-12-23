@@ -882,7 +882,6 @@ test.describe(() => {
     await page.goto("/projects/archive", { waitUntil: "networkidle" })
     const alert = page.locator('main [data-slot="alert"]').first()
     await expect(alert.locator('button[data-slot="button"]')).toBeVisible()
-    await alert.locator('[data-slot="collapsible-trigger"]').click()
     await shot({ clip: 'main [data-slot="alert"]' })
   })
   test("project-force-delete-review", async ({ page, shot }) => {
