@@ -204,7 +204,6 @@ impl Planner<'_> {
             current: namespace,
             operations: Vec::new(),
             deleted: false,
-            foreground: false,
         });
         self.objects.push(Working {
             target: Target::of::<ServiceAccount>(DEFAULT_ACCOUNT),
@@ -220,7 +219,6 @@ impl Planner<'_> {
             })?,
             operations: Vec::new(),
             deleted: false,
-            foreground: false,
         });
         if self.input.cluster.platform_namespaces {
             self.objects.push(Working {
@@ -229,7 +227,6 @@ impl Planner<'_> {
                 current: serde_json::to_value(project_policy(&name)).unwrap_or_default(),
                 operations: Vec::new(),
                 deleted: false,
-                foreground: false,
             });
         }
         Ok(())

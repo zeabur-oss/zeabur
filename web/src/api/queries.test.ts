@@ -2,10 +2,45 @@ import { afterEach, expect, setSystemTime, spyOn, test } from "bun:test"
 import { QueryClient } from "@tanstack/react-query"
 
 import type { Schemas } from "@/api/client"
-import { ZEABUR_EVERY, projectQuery, withoutOwnedJobs, zeaburQuery } from "@/api/queries"
-import { fetching, ownerReference, service } from "@/test/fixtures"
+import {
+  ZEABUR_EVERY,
+  buildsQuery,
+  projectQuery,
+  withoutOwnedJobs,
+  zeaburQuery,
+} from "@/api/queries"
+import { buildRun, projectBuilds, fetching, ownerReference, service } from "@/test/fixtures"
 
 afterEach(() => setSystemTime())
+
+test("a failed refresh leaves stale history until the next authorized list", async () => {
+  const client = new QueryClient()
+  const query = { ...buildsQuery("shop"), retry: false, staleTime: 0 }
+  const full = projectBuilds({ error: undefined, runs: [buildRun()] })
+  let response = Response.json(full)
+  const fetched = spyOn(globalThis, "fetch").mockImplementation(fetching(() => response))
+  try {
+    await client.query(query)
+    response = new Response(null, { status: 503 })
+    await expect(client.query(query)).rejects.toThrow()
+    expect(client.getQueryState(query.queryKey)?.status).toBe("error")
+    expect(client.getQueryData(query.queryKey)?.runs).toHaveLength(1)
+    response = Response.json(full)
+    expect((await client.query(query)).runs).toHaveLength(1)
+    response = Response.json(
+      projectBuilds({
+        error: undefined,
+        errors: [{ code: 403, reason: "Forbidden", message: "buildruns forbidden" }],
+      }),
+    )
+    await client.query(query)
+    expect(client.getQueryData(query.queryKey)?.runs).toEqual([])
+    response = Response.json(projectBuilds({ error: undefined }))
+    expect((await client.query(query)).errors).toEqual([])
+  } finally {
+    fetched.mockRestore()
+  }
+})
 
 test("an open page learns of an upgrade without a reload", async () => {
   let version = "0.1.1"

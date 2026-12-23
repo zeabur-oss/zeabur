@@ -77,6 +77,7 @@ use zeabur_catalog::api::{ComponentFile, Snapshot};
 use zeabur_catalog::cluster::{PersonCluster, resource_ref, target, to_zeabur};
 use zeabur_catalog::format::common::Generate;
 use zeabur_catalog::format::component::Release;
+use zeabur_catalog::templates::{InputLocale, TemplateInput};
 use zeabur_catalog::{InstallSource, Installation, migrate, zeabur};
 use zeabur_catalog_engine as engine;
 use zeabur_catalog_engine::apply::{ApplyError, apply_next};
@@ -476,6 +477,9 @@ pub struct ComponentRelease {
     /// inline release one property per input.
     #[schema(value_type = ValuesSchema)]
     pub schema: Map<String, ChartValue>,
+    /// The values a form shows a field for. A release without inputs has none, and its `schema`
+    /// says what a form can show.
+    pub inputs: Vec<ReleaseInput>,
     /// An inline release: its values are its inputs', which patch its objects, not Helm values.
     pub inline: bool,
     /// The catalog's values, which the layer goes over.
@@ -494,6 +498,17 @@ pub struct ComponentRelease {
     pub write: bool,
 }
 
+/// An input of a release, and where a form reads and writes its value.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ReleaseInput {
+    /// The input.
+    pub input: TemplateInput,
+    /// The keys to its value in `layer`, else in `catalog`. A key indexes a list where the value
+    /// there is one.
+    pub path: Vec<String>,
+}
+
 /// A Secret key of a component in the plan. Its value stays on the server.
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
@@ -504,6 +519,12 @@ pub struct ComponentSecret {
     pub key: String,
     /// What it is, in English, from the catalog.
     pub description: String,
+    /// A short name for the field, in English. A catalog before v0.7.20 has none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+    /// The label and description in other languages.
+    #[serde(default)]
+    pub locales: BTreeMap<String, InputLocale>,
     /// An install needs a value.
     pub required: bool,
     /// Zeabur makes a random value when none is given or kept.
@@ -1396,6 +1417,12 @@ fn release_view(r: &ReleaseSettings) -> ComponentRelease {
         component: r.component.clone(),
         release: r.release.clone(),
         schema: r.schema.clone(),
+        inputs: (r.inputs.iter())
+            .map(|i| ReleaseInput {
+                input: i.input.clone().into(),
+                path: i.path.clone(),
+            })
+            .collect(),
         inline: r.inline,
         catalog: r.catalog.clone(),
         layer: r.layer.clone(),
@@ -1411,6 +1438,10 @@ fn secret_view(s: &SecretValue) -> ComponentSecret {
         component: s.component.clone(),
         key: secret_key(&s.secret),
         description: s.secret.description.trim().to_owned(),
+        label: s.secret.label.clone(),
+        locales: (s.secret.locales.iter())
+            .map(|(locale, words)| (locale.clone(), words.clone().into()))
+            .collect(),
         required: s.secret.required,
         generated: matches!(s.secret.generate, Some(Generate::Random { .. })),
         state: s.state,
@@ -1563,6 +1594,30 @@ fn plan_problem(error: PlanError) -> ApiError {
             problem.fix_for_occasion(
                 "Upgrade the CRD where it was installed, then review the changes again.",
                 Message::new("problem.conflict.fix.olderCrd"),
+            );
+            ApiError::from(problem)
+        }
+        PlanError::StoredVersionDropped {
+            component,
+            crd,
+            versions,
+        } => {
+            let versions = versions.join(", ");
+            let mut problem = Problem::new(
+                Kind::Conflict,
+                format!(
+                    "The new {crd} of {component} no longer has {versions}, and the cluster may \
+                     still store objects in it."
+                ),
+            );
+            problem.summary = Message::new("problem.summary.storedVersionDropped")
+                .with("component", component)
+                .with("crd", crd)
+                .with("versions", versions);
+            problem.fix_for_occasion(
+                "Migrate the objects to a version that stays, remove the old version from the \
+                 CRD's status.storedVersions, then review the changes again.",
+                Message::new("problem.conflict.fix.storedVersionDropped"),
             );
             ApiError::from(problem)
         }

@@ -12,11 +12,11 @@ import {
   groupWords,
   heldSecrets,
   inputBlocks,
-  inputProblem,
-  inputWords,
+  isSkippable,
   licenseNames,
   listed,
   riskWords,
+  skippableRefused,
   startSecrets,
   startValues,
   suggestedSecretName,
@@ -27,8 +27,8 @@ import {
   templateReview,
   upgradeChanges,
   type AppTemplate,
-  type TemplateInput,
 } from "@/model/app-templates"
+import { inputProblem, inputWords, type TemplateInput } from "@/model/inputs"
 import { kubeObject } from "@/test/fixtures"
 
 /** The words cases of the catalog's `conformance/template/`; the Nix dev shell sets the directory. */
@@ -235,8 +235,26 @@ describe("app templates", () => {
       ["resources", ["memory"]],
       ["email", ["smtpHost", "smtpPort"]],
     ])
+    const skippable = inputBlocks(shown).filter(isSkippable)
+    expect(skippable.map((b) => b.group?.name)).toEqual(["resources"])
     expect(groupWords(email, "zh-TW")).toEqual({ label: "寄信", description: "SMTP 伺服器。" })
     expect(groupWords(email, "zh-CN").label).toBe("Email")
+  })
+
+  test("an empty key of a new Secret in a group a person can skip shows the group", () => {
+    const ca = input({ name: "ca", group: "tls", namesSecret: true, secretKeys: ["ca.crt"] })
+    const app = template({
+      id: "app",
+      groups: [{ name: "tls", label: "TLS", description: "The CA." }],
+      inputs: [ca],
+    })
+    const refusedWith = (crt: string) =>
+      skippableRefused(
+        inputBlocks(app),
+        deployProblems(app, { ca: "app-ca" }, "", null, { ca: { "ca.crt": crt } }, []),
+      )
+    expect(refusedWith("")).toBe(true)
+    expect(refusedWith("x")).toBe(false)
   })
 
   test("a template without groups is one block in the catalog's order, required first", () => {
@@ -268,6 +286,15 @@ describe("app templates", () => {
     expect(suggestedSecretName(template({ id: "dify" }), input({ name: "storageCASecret" }))).toBe(
       "dify-storage-ca",
     )
+  })
+
+  test("a required switch without a default is off, as it shows", () => {
+    const open = input({ name: "open", required: true, schema: { type: "boolean" } })
+    const app = template({ id: "app", inputs: [open] })
+    expect(startValues(app)).toEqual({ open: "false" })
+    expect(deployProblems(app, startValues(app), "", null, {}, []).blocked).toBe(false)
+    const optional = template({ id: "app", inputs: [{ ...open, required: false }] })
+    expect(startValues(optional)).toEqual({ open: "" })
   })
 
   test("a required Secret input starts as a new Secret, an optional one as none", () => {

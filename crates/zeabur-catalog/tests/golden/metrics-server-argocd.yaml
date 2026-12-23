@@ -37,7 +37,7 @@ spec:
         - --metric-resolution=15s
         image:
           repository: registry.k8s.io/metrics-server/metrics-server
-          tag: v0.9.1@sha256:9b0ba1926e1d3089673f45461c3c1416109dea33b3ba3434048defd380df329b
+          tag: v0.9.2@sha256:4d9d1c00911c693b5c17f5306c76955822a9c4b822ae6e8d37ff6829b5eadbd1
         resources:
           limits:
             memory: 128Mi

@@ -20,6 +20,32 @@ metadata:
 ---
 # gateway-api-crds: apply with `kubectl apply --server-side -f`, or vendor into your repository:
 #   https://github.com/kubernetes-sigs/gateway-api/releases/download/v1.7.0/standard-install.yaml
+# traefik-crds: apply with `kubectl apply --server-side -f`, or vendor into your repository:
+#   https://raw.githubusercontent.com/traefik/traefik-helm-chart/v43.3.0/traefik/crds/hub.traefik.io_accesscontrolpolicies.yaml
+#   https://raw.githubusercontent.com/traefik/traefik-helm-chart/v43.3.0/traefik/crds/hub.traefik.io_aiservices.yaml
+#   https://raw.githubusercontent.com/traefik/traefik-helm-chart/v43.3.0/traefik/crds/hub.traefik.io_apiauths.yaml
+#   https://raw.githubusercontent.com/traefik/traefik-helm-chart/v43.3.0/traefik/crds/hub.traefik.io_apibundles.yaml
+#   https://raw.githubusercontent.com/traefik/traefik-helm-chart/v43.3.0/traefik/crds/hub.traefik.io_apicatalogitems.yaml
+#   https://raw.githubusercontent.com/traefik/traefik-helm-chart/v43.3.0/traefik/crds/hub.traefik.io_apiplans.yaml
+#   https://raw.githubusercontent.com/traefik/traefik-helm-chart/v43.3.0/traefik/crds/hub.traefik.io_apiportalauths.yaml
+#   https://raw.githubusercontent.com/traefik/traefik-helm-chart/v43.3.0/traefik/crds/hub.traefik.io_apiportals.yaml
+#   https://raw.githubusercontent.com/traefik/traefik-helm-chart/v43.3.0/traefik/crds/hub.traefik.io_apiratelimits.yaml
+#   https://raw.githubusercontent.com/traefik/traefik-helm-chart/v43.3.0/traefik/crds/hub.traefik.io_apis.yaml
+#   https://raw.githubusercontent.com/traefik/traefik-helm-chart/v43.3.0/traefik/crds/hub.traefik.io_apiversions.yaml
+#   https://raw.githubusercontent.com/traefik/traefik-helm-chart/v43.3.0/traefik/crds/hub.traefik.io_contentitems.yaml
+#   https://raw.githubusercontent.com/traefik/traefik-helm-chart/v43.3.0/traefik/crds/hub.traefik.io_managedapplications.yaml
+#   https://raw.githubusercontent.com/traefik/traefik-helm-chart/v43.3.0/traefik/crds/hub.traefik.io_managedsubscriptions.yaml
+#   https://raw.githubusercontent.com/traefik/traefik-helm-chart/v43.3.0/traefik/crds/hub.traefik.io_uplinks.yaml
+#   https://raw.githubusercontent.com/traefik/traefik-helm-chart/v43.3.0/traefik/crds/traefik.io_ingressroutes.yaml
+#   https://raw.githubusercontent.com/traefik/traefik-helm-chart/v43.3.0/traefik/crds/traefik.io_ingressroutetcps.yaml
+#   https://raw.githubusercontent.com/traefik/traefik-helm-chart/v43.3.0/traefik/crds/traefik.io_ingressrouteudps.yaml
+#   https://raw.githubusercontent.com/traefik/traefik-helm-chart/v43.3.0/traefik/crds/traefik.io_middlewares.yaml
+#   https://raw.githubusercontent.com/traefik/traefik-helm-chart/v43.3.0/traefik/crds/traefik.io_middlewaretcps.yaml
+#   https://raw.githubusercontent.com/traefik/traefik-helm-chart/v43.3.0/traefik/crds/traefik.io_serverstransports.yaml
+#   https://raw.githubusercontent.com/traefik/traefik-helm-chart/v43.3.0/traefik/crds/traefik.io_serverstransporttcps.yaml
+#   https://raw.githubusercontent.com/traefik/traefik-helm-chart/v43.3.0/traefik/crds/traefik.io_tlsoptions.yaml
+#   https://raw.githubusercontent.com/traefik/traefik-helm-chart/v43.3.0/traefik/crds/traefik.io_tlsstores.yaml
+#   https://raw.githubusercontent.com/traefik/traefik-helm-chart/v43.3.0/traefik/crds/traefik.io_traefikservices.yaml
 apiVersion: helm.cattle.io/v1
 kind: HelmChart
 metadata:
@@ -66,7 +92,7 @@ spec:
       name: traefik
     image:
       repository: traefik
-      tag: v3.8.0@sha256:00c9734983e74ae35a1fc18eaee9e9da13f3dde95c4e45b3b8c3b60e0dbd2d17
+      tag: v3.8.1@sha256:e7db1d52872c35deece0a5094549bd49ff8f63f940b88b92b9fc6a48a80c729a
     providers:
       kubernetesCRD:
         allowCrossNamespace: false

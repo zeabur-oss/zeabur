@@ -48,6 +48,8 @@ DOMAIN=203.0.113.10.sslip.io
 
 To use your own domain, such as `example.com`, point `zeabur.example.com` and `identity.example.com`, or `*.example.com`, at the Ingress controller, and set `DOMAIN=example.com`.
 
+With bundled Zeabur Identity, set `identity.issuer` to change the default issuer (`https://identity.<global.domain>`). If Helm reports a conflict, remove `issuer.url` or set it to the same URL. For an external provider, set `identity.enabled: false` and specify `issuer.url`. Use the same URL for `--issuer` below.
+
 </Step>
 <Step>
 

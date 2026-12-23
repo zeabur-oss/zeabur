@@ -51,6 +51,23 @@ const MOVED: &[(&str, &str, &str, &str)] = &[
     ("velero", "velero", "fileBackup", "deployNodeAgent"),
 ];
 
+/// Whether migrating the old Velero inputs would configure a backup location.
+#[must_use]
+#[expect(
+    clippy::disallowed_types,
+    reason = "legacy Helm inputs mix strings and booleans"
+)]
+pub fn has_velero_location(annotation: &str) -> bool {
+    let Ok(old) = serde_json::from_str::<Map<String, Value>>(annotation) else {
+        return false;
+    };
+    MOVED.iter().any(|(component, _, input, path)| {
+        *component == "velero"
+            && path.starts_with("configuration.backupStorageLocation.")
+            && old.contains_key(*input)
+    })
+}
+
 /// `layer`, the person's layer of `release` of `file`, with the values of `annotation` that it
 /// does not set.
 ///

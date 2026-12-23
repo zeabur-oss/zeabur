@@ -1,0 +1,57 @@
+name: Renovate locks
+
+on:
+  pull_request:
+    paths: [Cargo.toml, flake.nix, deploy/chart/zeabur/Chart.yaml, xtask/pins/zeabur-builder]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: renovate-locks-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  locks:
+    if: >-
+      github.actor == 'renovate[bot]' &&
+      github.event.pull_request.user.login == 'renovate[bot]' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      contains(fromJSON('["renovate/zeabur-catalog","renovate/zeabur-builder","renovate/zeabur-identity"]'), github.head_ref)
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: zeabur-oss/.github/actions/ci-setup@04f6352ae505034516bbe14e08f1727367a897ec # main
+      # Renovate updates the root Cargo.lock. Refresh only changed flake inputs
+      # and reconcile the desktop workspace without upgrading unrelated crates.
+      - id: locks
+        run: |
+          nix flake lock
+          nix develop -c cargo update --workspace --manifest-path desktop/Cargo.toml
+          git add flake.lock desktop/Cargo.lock
+          if ! git diff --cached --quiet; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+      # The app's push starts CI on the repaired branch and cannot trigger this job again.
+      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        if: steps.locks.outputs.changed
+        id: app
+        with:
+          client-id: ${{ vars.ZEABUR_OSS_BOT_CLIENT_ID }}
+          private-key: ${{ secrets.ZEABUR_OSS_BOT_PRIVATE_KEY }}
+          permission-contents: write
+      - if: steps.locks.outputs.changed
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          APP_SLUG: ${{ steps.app.outputs.app-slug }}
+          BRANCH: ${{ github.head_ref }}
+        run: |
+          id="$(gh api "/users/${APP_SLUG}[bot]" --jq .id)"
+          # Only generated locks are staged. Leave formatting to CI, which installs Bun dependencies.
+          git -c core.hooksPath=/dev/null -c user.name="${APP_SLUG}[bot]" -c user.email="${id}+${APP_SLUG}[bot]@users.noreply.github.com" \
+            commit -s -m "chore(deps): sync release lock files"
+          git -c 'credential.helper=!gh auth git-credential' push origin "HEAD:refs/heads/$BRANCH"

@@ -233,7 +233,11 @@ async fn health_of(cluster: Arc<dyn Cluster>, project: String, now: Timestamp) -
     };
     let (snapshot, _) = snapshot(objects, now);
     let mut projection = zeabur_graph::project(&snapshot);
-    builds::built_images(cluster.as_ref(), &project, &mut projection.services, now).await;
+    if !projection.services.is_empty() {
+        // Counts and summaries use workload health on a partial read;
+        // the project detail reports the read error.
+        builds::apply_build_status(cluster.as_ref(), &project, &mut projection.services, now).await;
+    }
     let databases = databases.map_or_else(|_| Vec::new(), |found| found.items);
     let services = projection
         .services
@@ -413,9 +417,9 @@ pub(crate) async fn read(
         service.diagnoses = namespace.diagnose(service);
     }
     let mut policy_unreadable = Vec::new();
-    let (nodes_unreadable, (), network_policy) = futures_util::join!(
+    let (nodes_unreadable, build_error, network_policy) = futures_util::join!(
         node_addresses(cluster, &snapshot, &mut projection.endpoints),
-        builds::built_images(cluster, project, &mut projection.services, now),
+        builds::apply_build_status(cluster, project, &mut projection.services, now),
         network_policy::extension(
             cluster,
             &snapshot,
@@ -424,6 +428,7 @@ pub(crate) async fn read(
         ),
     );
     unreadable.extend(nodes_unreadable);
+    unreadable.extend(build_error);
     unreadable.extend(policy_unreadable);
     for service in &mut projection.services {
         service.verdict = Some(crate::services::verdict::of(service, now));

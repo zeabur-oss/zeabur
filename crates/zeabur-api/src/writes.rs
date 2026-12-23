@@ -159,7 +159,6 @@ impl ClusterWrite {
             Write::Delete {
                 uid,
                 resource_version,
-                foreground: false,
             },
             None,
             None,
@@ -222,12 +221,10 @@ pub(crate) fn body(write: &Write) -> WriteBody {
         Write::Delete {
             uid,
             resource_version,
-            foreground,
         } => WriteBody::Delete(Preconditions {
             uid: uid.clone(),
             resource_version: resource_version.clone(),
             grace_period_seconds: None,
-            foreground: *foreground,
         }),
     }
 }

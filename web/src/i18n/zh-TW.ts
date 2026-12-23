@@ -570,6 +570,7 @@ export const zhTW: Messages = {
   "project.healthyOf": (healthy, total) => `${healthy}/${total} 正常`,
   "project.deleting": "正在刪除…",
   "deletion.goes": "會一起刪除",
+  "deletion.addedLater": "打開此畫面之後才新增的內容也會一起刪除",
   "deletion.services": (names) => `服務：${names}`,
   "deletion.database": (kind) => `資料庫（${kind}）`,
   "deletion.dataDeleted": "資料會一起刪除",
@@ -597,7 +598,7 @@ export const zhTW: Messages = {
   "deleting.gone": "此專案已刪除",
   "deleting.toProjects": "回到專案列表",
   "deleting.body":
-    "Kubernetes 會先刪除 Namespace 中的物件，再刪除 Namespace 本身，通常需要一到兩分鐘。",
+    "Kubernetes 會先刪除 Namespace 中的物件，再刪除 Namespace 本身，通常需要幾分鐘。",
   "deleting.since": (ago) => `${ago}開始刪除。`,
   "deleting.count": (resource, count) => `${resource}（${count}）`,
   "deleting.left": (list) => `還剩：${list}。`,
@@ -772,6 +773,8 @@ export const zhTW: Messages = {
   "builds.agent.freshHint":
     "每次建置都會請模型重寫 Dockerfile，並消耗 token。關閉時沿用已儲存的 Dockerfile。",
   "builds.deploy": "部署最新版",
+  "builds.incomplete": "建置紀錄不完整，服務狀態可能未反映最新的建置結果。",
+  "builds.stale": "無法更新建置紀錄，目前顯示上次成功讀取的資料。",
   "builds.rebuild": "重新建置",
   "builds.word.waitingUpload": "等待上傳",
   "builds.waitingUpload": (service) => `上傳資料夾或壓縮檔後，${service} 就會開始建置。`,
@@ -1403,11 +1406,18 @@ export const zhTW: Messages = {
   "components.needsValue": "請填寫這一項。",
   "components.keptSecret": "上次安裝時已設定。貼上新的值就會取代。",
   "components.generatedSecret": "留空時，Zeabur 會產生隨機值。",
+  "components.defaultsWork": "維持預設值就能安裝，之後隨時可以回來修改。",
+  "components.fillRequired": "請先填好必填的項目。",
+  "components.advanced": "進階設定",
+  "components.yaml": "其他設定（YAML）",
+  "components.useDefault": "恢復預設值",
+  "components.notSet": "使用預設值",
+  "components.next": "下一步",
   "components.check": "檢查變更",
   "components.changeValues": "修改設定值",
   "components.noNamespaces": "沒有可以選擇的 Namespace。",
   "components.releaseHint":
-    "疊在 Catalog 設定值之上的 Helm 設定值，用 YAML 撰寫。Zeabur 會寫進同名 HelmChartConfig 的 spec.values，也可以用 kubectl 修改。",
+    "用 YAML 覆寫 Helm chart 的其他設定值。這些值存在叢集的 HelmChartConfig，也可以用 kubectl 修改。",
   "components.inputsHint": (names) =>
     `輸入項 ${names} 的值，用 YAML 撰寫，例如 storageClass: fast。Zeabur 會用這些值修改這個 release 的物件，並記在物件的註解裡。`,
   "components.value.set": "已設定",
@@ -2947,6 +2957,8 @@ export const zhTW: Messages = {
   "add.templateInputEmpty": "此欄必填。",
   "add.templateInputInvalid": (pattern) => `格式不符（${pattern}）。`,
   "add.templateInputChoice": "請從選項中選一個。",
+  "add.templateInputBoolean": "值必須是 true 或 false。",
+  "add.templateInputList": '值必須是清單，例如 ["a", "b"]。',
   "add.templateInputNumber": (min, max) =>
     min !== undefined && max !== undefined
       ? `請填 ${min} 到 ${max} 的整數。`
@@ -2958,12 +2970,12 @@ export const zhTW: Messages = {
   "add.templateInputLength": (n) => `最多 ${n} 個字元。`,
   "add.templateInputUnset": "不指定",
   "add.templateInputDefault": (value) => `留空時使用 ${value}。`,
+  "add.templateInputPick": "請選擇",
   "add.templateOptional": "選填",
   "add.createTemplateSecrets": "建立範本機密變數",
   "add.secretBeforeUpgrade":
     "請先建立新的機密變數，再檢查範本更新。取消更新後，已建立的機密變數仍會保留在專案中。",
   "add.templateSecretHint": "你的金鑰會存成這個專案的機密變數。可以選現有的，或在這裡新增。",
-  "add.templateSecretValue": "值",
   "add.templateRisks": (n) => `注意事項（${n}）`,
   "add.templateRisksBody": "這些說明由範本作者撰寫。",
   "add.templateRiskFix": "處理方式",
@@ -3945,6 +3957,8 @@ export const zhTW: Messages = {
     "把下面的設定交給管理員。這份設定只授予這項權限，而且只在這個專案有效。",
   "sentence.problem.conflict.fix.olderCrd": () =>
     "請到當初安裝的地方升級這個 CRD，再檢查一次變更。",
+  "sentence.problem.conflict.fix.storedVersionDropped": () =>
+    "請先把這些物件轉換成新 CRD 仍支援的版本，從 CRD 的 status.storedVersions 移除舊版本，再檢查一次變更。",
   "sentence.problem.conflict.fix.inUse": () => "請先刪除這些物件，再試一次移除。",
   "sentence.problem.conflict.fix.removeFirst": () => "請先移除這些物件，再試一次移除。",
   "sentence.problem.conflict.fix.alreadyExists": () => "請先刪除這些物件，或部署到別的專案。",
@@ -4004,6 +4018,8 @@ export const zhTW: Messages = {
     p.name ? `${p.name} 在你檢查之後又有變更。` : "此物件在你檢查之後又有變更。",
   "sentence.problem.summary.olderCrd": (p) =>
     `${p.component} 需要 ${p.needed} 以上版本的 ${p.crd}，叢集裡的是別的工具裝的 ${p.found}。`,
+  "sentence.problem.summary.storedVersionDropped": (p) =>
+    `${p.component} 的新版 ${p.crd} 不再支援 ${p.versions}，叢集裡可能還有用這個版本儲存的物件。`,
   "sentence.problem.summary.inUse": (p) =>
     p.more === "0"
       ? `${p.users} 仍在使用此物件。`

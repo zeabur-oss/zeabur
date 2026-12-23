@@ -9,7 +9,7 @@ import { LoadingRows } from "@/components/page"
 import { GateTip, useHereGate } from "@/components/gate"
 import { usePlanner } from "@/components/plan/planner"
 import { Problem } from "@/components/problem"
-import { RefusedSome } from "@/components/refused"
+import { RefusedSome, Unusable } from "@/components/refused"
 import { FoldedRows, Section } from "@/components/section"
 import { StatusDot, StatusPill } from "@/components/status"
 import { YamlDiff } from "@/components/yaml"
@@ -114,7 +114,9 @@ export function DeploymentsTab({
             <Problem error={releases.error} />
           </div>
         ) : null}
-        {!releases.isError && now.length === 0 ? <NothingYet kind={service.kind} /> : null}
+        {!releases.isError && !builds.incomplete && now.length === 0 ? (
+          <NothingYet kind={service.kind} />
+        ) : null}
         <FoldedRows items={now} limit={SHOWN} keyOf={rowKey}>
           {row}
         </FoldedRows>
@@ -130,7 +132,7 @@ export function DeploymentsTab({
           onTab={onTab}
         />
       ))}
-      <UnreadBuilds error={builds.error} status={builds.data?.error} />
+      <UnreadBuilds error={builds.error} errors={builds.errors} />
       <Earlier rows={earlier} truncated={timeline.data?.truncated}>
         {row}
       </Earlier>
@@ -141,6 +143,16 @@ export function DeploymentsTab({
       />
       {planner.dialog}
     </div>
+  )
+}
+
+function UnreadBuilds({ error, errors }: { error: unknown; errors: Schemas.Status[] }) {
+  if (error) return <Problem error={error} />
+  return (
+    <>
+      <RefusedSome errors={errors} />
+      <Unusable errors={errors} />
+    </>
   )
 }
 
@@ -183,12 +195,6 @@ const rowKey = (entry: HistoryRow) =>
 
 const isNewest = (runs: readonly BuildRun[], { build, run }: BuildOf) =>
   runsOf(runs, build)[0]?.name === run.name
-
-/** Why builds are missing from the page. A cluster without Zeabur Builder has none to miss. */
-function UnreadBuilds({ error, status }: { error: unknown; status?: Schemas.Status | null }) {
-  if (error) return <Problem error={error} />
-  return status && status.code !== 404 ? <RefusedSome errors={[status]} /> : null
-}
 
 function Row({
   health,

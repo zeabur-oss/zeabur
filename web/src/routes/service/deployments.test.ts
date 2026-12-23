@@ -5,18 +5,20 @@ import { createElement } from "react"
 import { renderToStaticMarkup } from "react-dom/server"
 
 import type { Schemas } from "@/api/client"
-import { releasesQuery, serviceTimelineQuery } from "@/api/queries"
+import { buildsQuery, releasesQuery, serviceTimelineQuery } from "@/api/queries"
 import { activityOf, releasesOf } from "@/model/changes"
 import type { Event } from "@/model/service"
-import { origin, service } from "@/test/fixtures"
+import { origin, projectBuilds, service } from "@/test/fixtures"
 import { DeploymentsTab } from "@/routes/service/deployments"
 
 function emptyTab(
   kind: Schemas.WorkloadKind,
   name: string,
   timeline: Schemas.TimelineEntry[] = [],
+  builds?: Schemas.ProjectBuilds,
 ): string {
   const client = new QueryClient()
+  if (builds) client.setQueryData(buildsQuery("shop").queryKey, builds)
   client.setQueryData(releasesQuery("shop", kind, name).queryKey, { items: [] })
   client.setQueryData(serviceTimelineQuery("shop", kind, name).queryKey, {
     id: name,
@@ -48,6 +50,23 @@ describe("An empty Deployments tab", () => {
 
   test("says Jobs and CronJobs keep no releases", () => {
     expect(emptyTab("CronJob", "nightly")).toMatch(/Jobs and CronJobs keep no releases\./)
+  })
+
+  test("warns when the run list could not be read even without any rows", () => {
+    const builds = projectBuilds({
+      error: undefined,
+      errors: [
+        {
+          code: 422,
+          reason: "Invalid",
+          message: "invalid history",
+          details: { kind: "buildruns", group: "builder.zeabur.com" },
+        },
+      ],
+    })
+    const html = emptyTab("Deployment", "worker", [], builds)
+    expect(html).toContain("Zeabur cannot read some objects")
+    expect(html).not.toContain("a new deployment shows up here")
   })
 
   test("still shows the service's recent activity", () => {

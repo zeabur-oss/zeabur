@@ -328,8 +328,6 @@ pub(crate) struct Working {
     pub(crate) operations: Vec<Value>,
     /// The write deletes the object.
     pub(crate) deleted: bool,
-    /// The deletion propagates in the foreground ([`Write::Delete`]).
-    pub(crate) foreground: bool,
 }
 
 #[expect(
@@ -855,7 +853,6 @@ impl<'a> Planner<'a> {
             original: Some(object),
             operations: Vec::new(),
             deleted: false,
-            foreground: false,
         });
         self.objects.len() - 1
     }

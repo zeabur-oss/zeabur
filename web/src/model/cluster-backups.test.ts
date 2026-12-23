@@ -179,7 +179,7 @@ describe("a plan's lines", () => {
   const write = (kind: string, name: string, namespace?: string) =>
     ({
       target: { apiVersion: "v1", kind, plural: "", name, namespace },
-      write: { type: "delete", foreground: false },
+      write: { type: "delete" },
     }) as Schemas.ClusterWrite
 
   test("name the CA certificate apart from the storage keys", () => {

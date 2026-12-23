@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query"
-import { useId, useState, type ReactNode } from "react"
+import { Children, useId, useState, type ReactNode } from "react"
 import ArrowLeftIcon from "~icons/ph/arrow-left"
 import ArrowSquareOutIcon from "~icons/ph/arrow-square-out"
 import CaretRightIcon from "~icons/ph/caret-right"
@@ -23,7 +23,9 @@ import { releaseChanges, restorePlan } from "@/model/template-release"
 import { Segmented } from "@/components/bits"
 import { Readme } from "@/components/add/template-readme"
 import { FormField, TrimmedInput } from "@/components/form-field"
+import { InputField, InputRow, type InputProblem } from "@/components/input-field"
 import { InstallAlert } from "@/components/install-alert"
+import { Sheet } from "@/components/section"
 import { PlanDrawer } from "@/components/plan/plan-drawer"
 import { usePlanStep, type PlanStepState } from "@/components/plan/planner"
 import { useI18n, useT, type Translate } from "@/i18n"
@@ -33,7 +35,6 @@ import {
   deployedValues,
   emptySecret,
   heldSecrets,
-  newSecretProblem,
   startSecrets,
   suggestedSecretName,
   type NewSecrets,
@@ -43,8 +44,10 @@ import {
   missing,
   groupWords,
   inputBlocks,
+  isSkippable,
+  skippableRefused,
+  type InputBlock,
   startValues,
-  inputWords,
   riskWords,
   summaryWords,
   taglineWords,
@@ -52,10 +55,10 @@ import {
   templateReview,
   type AppTemplate,
   type TemplateGroup,
-  type TemplateInput,
   licenseNames,
 } from "@/model/app-templates"
 import { suggestedHost } from "@/model/image-service"
+import { inputWords, textOf, type TemplateInput } from "@/model/inputs"
 import type { DeployedTemplate, TemplateReadme } from "@/api/zeabur"
 import { Alert, AlertDescription } from "@zeabur-oss/design-system/components/alert"
 import { Button } from "@zeabur-oss/design-system/components/button"
@@ -370,6 +373,11 @@ function TemplateRow({
   const { locale } = useI18n()
   const q = useQuantityFormat()
   const absent = missing(template)
+  const needs = t(
+    "add.templateNeeds",
+    q.cpu(millicoresOf(template.requests) ?? 0),
+    q.memory(memoryOf(template.requests) ?? 0),
+  )
   return (
     <button
       type="button"
@@ -378,20 +386,17 @@ function TemplateRow({
       onClick={() => onPick(template.id)}
     >
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <span className="text-sm font-medium text-main" translate="no">
-          {template.name}
+        <span className="flex flex-wrap items-baseline justify-between gap-x-3">
+          <span className="text-sm font-medium text-main" translate="no">
+            {template.name}
+          </span>
+          <span className="type-meta text-muted-foreground max-sm:hidden">{needs}</span>
         </span>
         <span className="type-body text-secondary">{taglineWords(template, locale)}</span>
         {deployed ? (
           <span className="type-meta text-muted-foreground">{t("add.templateDeployed")}</span>
         ) : null}
-        <span className="type-meta text-muted-foreground">
-          {t(
-            "add.templateNeeds",
-            q.cpu(millicoresOf(template.requests) ?? 0),
-            q.memory(memoryOf(template.requests) ?? 0),
-          )}
-        </span>
+        <span className="type-meta text-muted-foreground sm:hidden">{needs}</span>
         {absent.length > 0 ? (
           <span className="type-meta text-warn-strong">
             {t(
@@ -443,7 +448,7 @@ function useReleaseForm(
         </form>
       ),
     }
-  return { record, controls }
+  return installed ? { record, above: controls } : { record, folded: controls }
 }
 
 function useDeploymentSettings(
@@ -492,7 +497,7 @@ function DeployForm({
   const { settings, state } = useDeploymentSettings(id, project, template, installed, form, page)
   const release = useReleaseForm(id, template, installed, planner)
   if (release.override) return release.override
-  const { record, controls } = release
+  const { record, above, folded } = release
   const review = () => {
     setTried(true)
     if (problems.blocked || state.blocked) return
@@ -524,77 +529,139 @@ function DeployForm({
         }}
       >
         <About template={template} guideLink={readme.isError} />
-        {controls}
+        {above}
         <UpgradeBody installed={installed} fresh={fresh} />
         <Requirements template={template} issuer={domains.clusterIssuer} />
         <Risks template={template} />
         {readme.data ? <Guide readme={readme.data} /> : null}
-        <DeploymentFields template={template} form={form} />
+        <DeploymentFields template={template} form={form}>
+          {folded}
+        </DeploymentFields>
       </form>
       {settings}
     </>
   )
 }
 
+/** The domain and the inputs to fill in, then the groups that a person can skip. */
 function DeploymentFields({
   template,
   form,
+  children,
 }: {
   template: AppTemplate
   form: ReturnType<typeof useDeployInputs>
+  /** More for the folded part. */
+  children?: ReactNode
 }) {
-  const { values, setValues, fresh, setFresh, host, setTypedHost, secrets, shown, domains } = form
+  const { host, setTypedHost, shown, domains } = form
+  const blocks = inputBlocks(template)
+  const lead = blocks.find((block) => !block.group)
+  const groups = (skippable: boolean) =>
+    blocks
+      .filter((block) => block.group && isSkippable(block) === skippable)
+      .map((block) => (
+        <InputGroup key={block.group?.name} group={block.group}>
+          <BlockFields block={block} template={template} form={form} />
+        </InputGroup>
+      ))
+  const refused = shown !== undefined && skippableRefused(blocks, shown)
   return (
-    <fieldset className="flex min-w-0 flex-col gap-4">
-      {template.needsDomain ? (
-        <DomainField
-          host={host}
-          domains={domains}
-          problem={shown?.domain}
-          onChange={setTypedHost}
-        />
+    <fieldset className="flex min-w-0 flex-col gap-5">
+      {template.needsDomain || lead ? (
+        <Sheet>
+          {template.needsDomain ? (
+            <div className="px-5 py-4">
+              <DomainField
+                host={host}
+                domains={domains}
+                problem={shown?.domain}
+                onChange={setTypedHost}
+              />
+            </div>
+          ) : null}
+          {lead ? <BlockFields block={lead} template={template} form={form} /> : null}
+        </Sheet>
       ) : null}
-      {inputBlocks(template).map((block, _, blocks) => {
-        const fields = block.inputs.map((input) => {
-          const setValue = (value: string) => setValues((v) => ({ ...v, [input.name]: value }))
-          return input.namesSecret ? (
-            <SecretField
-              key={input.name}
-              template={template}
-              input={input}
-              value={values[input.name] ?? ""}
-              fresh={fresh[input.name]}
-              secrets={secrets}
-              problem={shown?.inputs[input.name]}
-              emptyKeys={shown?.emptyKeys[input.name] ?? []}
-              onChange={(value, keys) => {
-                setValue(value)
-                setFresh((f) => ({
-                  ...Object.fromEntries(Object.entries(f).filter(([name]) => name !== input.name)),
-                  ...(keys ? { [input.name]: keys } : {}),
-                }))
-              }}
-            />
-          ) : (
-            <InputField
-              key={input.name}
-              input={input}
-              value={values[input.name] ?? ""}
-              problem={shown?.inputs[input.name]}
-              onChange={setValue}
-            />
-          )
-        })
-        return block.group && blocks.length > 1 ? (
-          <InputGroup key={block.group.name} group={block.group}>
-            {fields}
-          </InputGroup>
-        ) : (
-          fields
-        )
-      })}
+      {groups(false)}
+      <Folded refused={refused}>
+        {groups(true)}
+        {children}
+      </Folded>
     </fieldset>
   )
+}
+
+/** What most people skip, folded unless it holds a problem. */
+function Folded({ refused, children }: { refused: boolean; children: ReactNode }) {
+  const t = useT()
+  const [open, setOpen] = useState(false)
+  if (Children.toArray(children).length === 0) return null
+  return (
+    <Collapsible open={open || refused} onOpenChange={setOpen}>
+      <CollapsibleTrigger variant="disclosure">
+        <CaretRightIcon aria-hidden="true" />
+        {t("components.advanced")}
+      </CollapsibleTrigger>
+      <CollapsibleContent>
+        <div className="flex flex-col gap-5 pt-3">{children}</div>
+      </CollapsibleContent>
+    </Collapsible>
+  )
+}
+
+/** A block's inputs as rows of a sheet: a field for each one to fill in, and a setting that shows
+ * the value that holds for the others. */
+function BlockFields({
+  block,
+  template,
+  form,
+}: {
+  block: InputBlock
+  template: AppTemplate
+  form: ReturnType<typeof useDeployInputs>
+}) {
+  const { values, setValues, fresh, setFresh, secrets, shown } = form
+  return block.inputs.map((input) => {
+    const value = values[input.name] ?? ""
+    const problem = shown?.inputs[input.name]
+    const setValue = (next: string) => setValues((v) => ({ ...v, [input.name]: next }))
+    if (!input.required && !input.namesSecret)
+      return (
+        <InputRow
+          key={input.name}
+          input={input}
+          value={value}
+          fallback={textOf(input.schema.default)}
+          problem={problem}
+          onChange={setValue}
+        />
+      )
+    return (
+      <div key={input.name} className="px-5 py-4">
+        {input.namesSecret ? (
+          <SecretField
+            template={template}
+            input={input}
+            value={value}
+            fresh={fresh[input.name]}
+            secrets={secrets}
+            problem={problem}
+            emptyKeys={shown?.emptyKeys[input.name] ?? []}
+            onChange={(next, keys) => {
+              setValue(next)
+              setFresh((f) => ({
+                ...Object.fromEntries(Object.entries(f).filter(([name]) => name !== input.name)),
+                ...(keys ? { [input.name]: keys } : {}),
+              }))
+            }}
+          />
+        ) : (
+          <InputField input={input} value={value} problem={problem} onChange={setValue} />
+        )}
+      </div>
+    )
+  })
 }
 
 function withoutCreated(current: NewSecrets, key: string, reviewed: NewSecrets) {
@@ -860,77 +927,21 @@ function Risks({ template }: { template: AppTemplate }) {
 }
 
 /** A group of the template's inputs, under its label and description. */
-function InputGroup({ group, children }: { group: TemplateGroup; children: ReactNode }) {
+function InputGroup({ group, children }: { group?: TemplateGroup; children: ReactNode }) {
   const { locale } = useI18n()
-  const words = groupWords(group, locale)
   const id = useId()
+  if (!group) return null
+  const words = groupWords(group, locale)
   return (
-    <fieldset aria-describedby={id} className="flex min-w-0 flex-col gap-4 pt-2">
-      <legend className="float-left w-full type-heading text-main">{words.label}</legend>
-      <p id={id} className="-mt-3 type-meta text-muted-foreground">
+    <fieldset aria-describedby={id} className="flex min-w-0 flex-col gap-2">
+      <legend className="float-left w-full font-medium">{words.label}</legend>
+      <p id={id} className="-mt-1 type-meta text-muted-foreground">
         {words.description}
       </p>
-      {children}
+      <Sheet>{children}</Sheet>
     </fieldset>
   )
 }
-
-function InputField({
-  input,
-  value,
-  problem,
-  onChange,
-}: {
-  input: TemplateInput
-  value: string
-  problem?: InputProblem
-  onChange: (value: string) => void
-}) {
-  const t = useT()
-  const { locale } = useI18n()
-  const words = inputWords(input, locale)
-  const fallback = input.schema.default == null ? undefined : String(input.schema.default)
-  const choices = inputChoices(input, fallback, t)
-  return (
-    <FormField
-      label={
-        <span className="flex items-center gap-2">
-          <span>{words.label}</span>
-          {input.required ? null : (
-            <span className="font-normal text-muted-foreground">{t("add.templateOptional")}</span>
-          )}
-        </span>
-      }
-      hint={
-        fallback === undefined
-          ? words.description
-          : `${words.description} ${t("add.templateInputDefault", fallback)}`
-      }
-      errors={inputErrors(input, value, problem, t)}
-    >
-      {choices ? (
-        <Select
-          size="sm"
-          value={value || (fallback ?? "")}
-          onValueChange={onChange}
-          items={choices}
-        />
-      ) : (
-        <TrimmedInput
-          size="sm"
-          mono
-          value={value}
-          placeholder={fallback}
-          autoComplete="off"
-          spellCheck={false}
-          onValue={onChange}
-        />
-      )}
-    </FormField>
-  )
-}
-
-type InputProblem = ReturnType<typeof newSecretProblem>
 
 function secretChoices(
   input: TemplateInput,
@@ -1037,8 +1048,11 @@ function SecretField({
           {keys.map((key) => (
             <FormField
               key={key}
-              label={t("add.templateSecretValue")}
-              hint={<span className="font-mono">{key}</span>}
+              label={
+                <span className="font-mono" translate="no">
+                  {key}
+                </span>
+              }
               errors={emptyKeys.includes(key) ? [t("add.templateInputEmpty")] : []}
             >
               <Input
@@ -1054,31 +1068,4 @@ function SecretField({
       ) : null}
     </div>
   )
-}
-
-/** The select's items for an input with choices; an optional one without a default can be unset. */
-function inputChoices(input: TemplateInput, fallback: string | undefined, t: Translate) {
-  const choices = input.schema.enum ?? (input.schema.type === "boolean" ? [true, false] : undefined)
-  if (!choices) return undefined
-  const items = choices.map((choice) => ({ value: String(choice), label: String(choice) }))
-  if (input.required || fallback !== undefined) return items
-  return [{ value: "", label: t("add.templateInputUnset") }, ...items]
-}
-
-function inputErrors(input: TemplateInput, value: string, problem: InputProblem, t: Translate) {
-  if (problem === "empty") return [t("add.templateInputEmpty")]
-  if (problem === "taken") return [t("add.copyTaken")]
-  if (problem === "invalid") return [expected(input, value, t)]
-  return []
-}
-
-/** What a value must look like, for a value its schema refuses. */
-function expected(input: TemplateInput, value: string, t: Translate) {
-  const schema = input.schema
-  if (schema.enum || schema.type === "boolean") return t("add.templateInputChoice")
-  if (schema.type === "integer")
-    return t("add.templateInputNumber", schema.minimum ?? undefined, schema.maximum ?? undefined)
-  if (schema.maxLength != null && [...value].length > schema.maxLength)
-    return t("add.templateInputLength", schema.maxLength)
-  return t("add.templateInputInvalid", schema.pattern ?? "")
 }

@@ -1,9 +1,8 @@
-import { useId } from "react"
-import { Switch } from "@zeabur-oss/design-system/components/switch"
 import { Select } from "@zeabur-oss/design-system/components/select"
-import { Label } from "@zeabur-oss/design-system/components/label"
 import type { DeployedTemplate } from "@/api/zeabur"
 import { FormField } from "@/components/form-field"
+import { SwitchRow } from "@/components/input-field"
+import { Sheet } from "@/components/section"
 import { useT } from "@/i18n"
 
 export function releaseBlocked(installed?: DeployedTemplate) {
@@ -24,16 +23,16 @@ export function ReleaseSettings({
   onRestore: (value: number) => void
 }) {
   const t = useT()
-  const id = useId()
   if (!installed)
     return (
-      <div className="flex flex-col gap-1">
-        <div className="flex items-center gap-2">
-          <Switch size="sm" id={id} checked={record} onCheckedChange={onRecord} />
-          <Label htmlFor={id}>{t("add.recordRelease")}</Label>
-        </div>
-        <p className="type-meta text-secondary">{t("add.recordNote")}</p>
-      </div>
+      <Sheet>
+        <SwitchRow
+          label={t("add.recordRelease")}
+          description={t("add.recordNote")}
+          checked={record}
+          onChange={onRecord}
+        />
+      </Sheet>
     )
   if (releaseBlocked(installed))
     return (

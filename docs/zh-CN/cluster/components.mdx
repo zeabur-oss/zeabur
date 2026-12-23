@@ -34,11 +34,11 @@ description: 查看集群安装了哪些组件、状态如何、还缺什么，�
 
 ### 检查步骤
 
-在组件卡片上点击**安装**，弹窗会列出每个步骤和各自要写入的对象，点击对象可以查看 YAML。如果集群缺少这个组件依赖的其他组件，会先安装缺少的组件。此时还不会写入任何内容。
+在组件卡片上点击**安装**。有设置的组件会先显示设置和默认值，多数集群用默认值就可以，直接点击**下一步**。接着弹窗会列出每个步骤和各自要写入的对象，点击对象可以查看 YAML。如果集群缺少这个组件依赖的其他组件，会先安装缺少的组件。此时还不会写入任何内容。
 
-**设置值**中，组件的每个 chart 有一个 YAML 字段，填写要覆盖 Zeabur Catalog 的值，例如 `{resources: {limits: {memory: 512Mi}}}`。Zeabur OSS 会把这些值写入同名 `HelmChartConfig` 的 `spec.values`。你用 `kubectl` 在那里设置的值，Zeabur OSS 再次安装组件时会保留。如果你在**设置值**中保存了同一个键，会以**设置值**中的值为准。组件需要的每个 Secret 值各有一个字段，下方有 Zeabur Catalog 的说明。
+**高级设置**中，组件的每个 chart 有一个 YAML 字段，填写要覆盖 Zeabur Catalog 的值，例如 `{resources: {limits: {memory: 512Mi}}}`。Zeabur OSS 会把这些值写入同名 `HelmChartConfig` 的 `spec.values`。你用 `kubectl` 在那里设置的值，Zeabur OSS 再次安装组件时会保留。如果你在表单中保存了同一个键，会以表单的值为准。必填的 Secret 值在表单上方各有一个字段，选填的收在这里，下方都有 Zeabur Catalog 的说明。
 
-YAML 字段上方，chart 的每个是非设置各有一个开关；每个 Namespace 列表（例如 SeaweedFS Operator 的 `watchNamespaces`）会列出各个 Namespace 供你勾选。它们修改的是和 YAML 字段同一份设置值。
+**高级设置**上方的设置，修改的是和 YAML 字段同一份设置值。是非设置是开关；Namespace 列表（例如 SeaweedFS Operator 的 `watchNamespaces`）会列出各个 Namespace 供你勾选。点击**恢复默认值**会改回 Zeabur Catalog 的值。
 
 组件的命名空间会设置为 Zeabur Catalog 为组件声明的 Pod Security 等级。如果命名空间中已有 Pod 不符合这个等级，例如共享命名空间中其他组件的 Pod，命名空间会保持原来的等级，步骤中的这个对象会显示集群的警告。
 
@@ -58,13 +58,13 @@ YAML 字段上方，chart 的每个是非设置各有一个开关；每个 Names
 
 ## 修改组件的设置值
 
-要修改 Zeabur OSS 安装的组件的设置值，请点击组件卡片上的**管理**，修改**设置值**；或用 `kubectl` 修改 `kube-system` 中与 chart 同名的 `HelmChartConfig` 的 `spec.values`：
+要修改 Zeabur OSS 安装的组件的设置值，请点击组件卡片上的**管理**，再点击**修改设置值**；或用 `kubectl` 修改 `kube-system` 中与 chart 同名的 `HelmChartConfig` 的 `spec.values`：
 
 ```sh
 kubectl edit helmchartconfig <chart> -n kube-system
 ```
 
-helm-controller 会把 `spec.values` 叠加在 `HelmChart` 的设置值之上。Zeabur OSS 不会改掉这个 `HelmChartConfig`：在那里设置的值，Zeabur OSS 安装或升级组件时会保留，**设置值**字段也会显示它。
+helm-controller 会把 `spec.values` 叠加在 `HelmChart` 的设置值之上。Zeabur OSS 不会改掉这个 `HelmChartConfig`：在那里设置的值，Zeabur OSS 安装或升级组件时会保留，表单也会显示它。
 
 不要直接修改组件的 `HelmChart`。下次安装或升级时，Zeabur OSS 会用 Zeabur Catalog 的设置值重新写入它。如果 kubectl 或其他工具改过 Zeabur OSS 要写入的字段，那一步会显示**失败**，对话框会列出每个字段、设置它的工具、当前的值，以及 Zeabur OSS 要写入的值。想保留的修改，请先移到 `HelmChartConfig`。然后点击**接管字段**再安装，Zeabur OSS 会写入自己的值。如果字段是 Flux 或 Argo CD 设置的，它同步时会再写回去，请修改它同步的仓库。
 

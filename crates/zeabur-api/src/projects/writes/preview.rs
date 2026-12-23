@@ -686,7 +686,6 @@ mod tests {
         let delete = Write::Delete {
             uid: None,
             resource_version: Some("1".to_owned()),
-            foreground: false,
         };
         let patch = Write::Patch {
             operations: Vec::new(),

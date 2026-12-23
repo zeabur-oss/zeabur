@@ -386,6 +386,84 @@ mod tests {
             .unwrap()
     }
 
+    async fn build_views(cluster: &MemoryCluster, code: Option<u64>) -> Value {
+        let api = app(cluster);
+        let mut builds = Value::Null;
+        for path in ["builds", "", "services/deployment/site"] {
+            let url = format!("/api/v1/projects/shop/{path}");
+            let (status, doc) = send(&api, "GET", url.trim_end_matches('/'), None).await;
+            assert_eq!(status, StatusCode::OK, "{doc}");
+            let errors = doc["errors"].as_array().unwrap();
+            assert_eq!(
+                errors.first().and_then(|e| e["code"].as_u64()),
+                code,
+                "{doc}"
+            );
+            if code.is_some() {
+                assert_eq!(errors[0]["details"]["kind"], "buildruns");
+            }
+            if path == "builds" {
+                builds = doc;
+            } else if code.is_some() {
+                let service = if path.is_empty() {
+                    &doc["services"][0]
+                } else {
+                    &doc
+                };
+                assert_eq!(service["name"], "site", "{doc}");
+                assert_ne!(service["status"]["word"], "building");
+                assert_ne!(service["status"]["reason"], "BuildFailed");
+            }
+        }
+        builds
+    }
+
+    #[tokio::test]
+    async fn unreadable_runs_do_not_revive_a_previous_memory_failure() {
+        let cluster = cluster();
+        let status = json!({"conditions": [{"type": "BuilderReady", "status": "False",
+            "reason": "OutOfMemory", "lastTransitionTime": "2026-10-23T08:00:00Z"}]});
+        waiting_service_with(&cluster, Some("Building"), Some(&status));
+        let initial = build_views(&cluster, None).await;
+        assert_eq!(initial["builds"][0]["problem"]["reason"], "OutOfMemory");
+        assert_eq!(initial["builds"][0]["outOfMemory"], false);
+        cluster.update(|s| {
+            s.forbidden_in_namespaces
+                .insert("buildruns.builder.zeabur.com".to_owned());
+        });
+        let refused = build_views(&cluster, Some(403)).await;
+        assert_eq!(refused["builds"][0]["outOfMemory"], false);
+    }
+
+    #[tokio::test]
+    async fn build_relist_distinguishes_incomplete_history_from_an_empty_list() {
+        let cluster = cluster();
+        waiting_service(&cluster, Some("Building"));
+        let initial = build_views(&cluster, None).await;
+        assert_eq!(initial["runs"][0]["name"], "site-x1");
+        let key = "buildruns.builder.zeabur.com";
+        cluster.update(|s| {
+            s.forbidden_in_namespaces.insert(key.to_owned());
+        });
+        let refused = build_views(&cluster, Some(403)).await;
+        assert_eq!(refused["runs"], json!([]));
+        assert_eq!(refused["builds"][0]["name"], "site");
+        cluster.update(|s| {
+            s.forbidden_in_namespaces.remove(key);
+        });
+        assert_eq!(build_views(&cluster, None).await["runs"], initial["runs"]);
+        cluster.update(|s| s.dynamic.last_mut().unwrap().data["spec"] = json!({}));
+        let malformed = build_views(&cluster, Some(422)).await;
+        assert_eq!(malformed["runs"], json!([]));
+        cluster.update(|s| {
+            s.dynamic.pop();
+        });
+        let empty = build_views(&cluster, None).await;
+        assert_eq!(empty["runs"], json!([]));
+        assert_eq!(empty["building"], true);
+        assert_eq!(site(&cluster).await["status"]["word"], "building");
+    }
+
     /// Before its first image, a service built from Git is building, with nothing else diagnosed;
     /// when the build fails, the service fails with the build.
     #[tokio::test]
@@ -478,56 +556,115 @@ mod tests {
         assert_eq!(service["status"]["word"], "building", "{service}");
     }
 
+    const BUILT: &str = "zot.zot.svc:5000/shop/site:main-1-abc@sha256:00";
+
+    fn running(problem: Option<(&str, &str)>) -> MemoryCluster {
+        let cluster = cluster();
+        let deployment: Deployment = serde_json::from_value(json!({
+            "metadata": {"name": "site", "namespace": "shop", "labels": {"app": "site"}},
+            "spec": {"replicas": 1, "selector": {"matchLabels": {"app": "site"}},
+                     "template": {"metadata": {"labels": {"app": "site"}},
+                                  "spec": {"containers": [{"name": "site", "image": BUILT}]}}},
+            "status": {"replicas": 1, "readyReplicas": 1, "availableReplicas": 1,
+                       "updatedReplicas": 1,
+                       "conditions": [{"type": "Available", "status": "True"}]}
+        }))
+        .unwrap();
+        let pod: Pod = serde_json::from_value(json!({
+            "metadata": {"name": "site-1", "namespace": "shop", "labels": {"app": "site"}},
+            "spec": {"containers": [{"name": "site", "image": BUILT}]},
+            "status": {"phase": "Running", "conditions": [{"type": "Ready", "status": "True"}],
+                "containerStatuses": [{"name": "site", "image": BUILT, "imageID": "",
+                    "ready": true, "restartCount": 0,
+                    "state": {"running": {"startedAt": "2026-10-23T08:00:00Z"}}}]}
+        }))
+        .unwrap();
+        let mut conditions = vec![
+            json!({"type": "Ready", "status": "True", "reason": "Succeeded",
+                    "lastTransitionTime": "2026-10-23T08:00:00Z"}),
+        ];
+        if let Some((reason, since)) = problem {
+            conditions.push(
+                json!({"type": "SourceReady", "status": "False", "reason": reason,
+                    "message": "github.com refused the key for `git`",
+                    "lastTransitionTime": since}),
+            );
+        }
+        cluster.update(|s| {
+            let objects = s.objects.get_mut("shop").unwrap();
+            objects.deployments.push(deployment);
+            objects.pods.push(pod);
+            let mut build = build();
+            build["metadata"]["namespace"] = json!("shop");
+            build["status"] = json!({"latestImage": BUILT, "conditions": conditions});
+            s.dynamic.push(serde_json::from_value(build).unwrap());
+        });
+        cluster
+    }
+
+    #[tokio::test]
+    async fn tied_runs_use_the_builders_order_for_history_and_diagnosis() {
+        fn attempt(
+            build: &str,
+            name: &str,
+            sequence: &str,
+            failed: bool,
+        ) -> zeabur_kube::DynamicObject {
+            let status = if failed {
+                json!({"phase":"Failed","reason":"OutOfMemory"})
+            } else {
+                json!({"phase":"Succeeded"})
+            };
+            serde_json::from_value(json!({
+                "apiVersion":"builder.zeabur.com/v1alpha1","kind":"BuildRun",
+                "metadata":{"name":name,"namespace":"shop","creationTimestamp":"2026-10-22T01:00:00Z",
+                    "annotations":{"builder.zeabur.com/build-generation":"1",
+                                   "builder.zeabur.com/run-sequence":sequence}},
+                "spec":{"buildRef":build,"revision":"1ce75d01b6978863647da42557a707a479da3a51"},
+                "status":status
+            })).unwrap()
+        }
+        for failed in [true, false] {
+            let mut runs = [
+                attempt("site", "site-z", "9", !failed),
+                attempt("site", "site-a", "10", failed),
+                attempt("other", "other-x", "99", false),
+            ];
+            let mut legacy = attempt("site", "site-zz", "11", true);
+            legacy.metadata.annotations = None;
+            for _ in 0..2 {
+                let cluster = running(None);
+                cluster.update(|s| {
+                    s.dynamic.extend(runs.clone());
+                    s.dynamic.push(legacy.clone());
+                });
+                let (status, doc) =
+                    send(&app(&cluster), "GET", "/api/v1/projects/shop/builds", None).await;
+                assert_eq!(status, StatusCode::OK, "{doc}");
+                let names = doc["runs"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|r| r["name"].as_str().unwrap())
+                    .collect::<Vec<_>>();
+                assert_eq!(names, ["other-x", "site-a", "site-z", "site-zz"]);
+                assert_eq!(doc["builds"][0]["outOfMemory"], failed);
+                assert_eq!(doc["builds"][0]["latestImage"], BUILT);
+                let service = site(&cluster).await;
+                assert_eq!(
+                    service["status"]["health"],
+                    if failed { "fail" } else { "ok" }
+                );
+                runs.reverse();
+            }
+        }
+    }
+
     /// A service that runs its built image fails with the build once the source cannot be read,
     /// such as a deploy key taken off the repository, and keeps its replicas; a timeout that may
     /// clear by itself changes nothing yet.
     #[tokio::test]
     async fn a_running_service_whose_source_fails_fails_with_the_build() {
-        const BUILT: &str = "zot.zot.svc:5000/shop/site:main-1-abc@sha256:00";
-        let running = |problem: Option<(&str, &str)>| {
-            let cluster = cluster();
-            let deployment: Deployment = serde_json::from_value(json!({
-                "metadata": {"name": "site", "namespace": "shop", "labels": {"app": "site"}},
-                "spec": {"replicas": 1, "selector": {"matchLabels": {"app": "site"}},
-                         "template": {"metadata": {"labels": {"app": "site"}},
-                                      "spec": {"containers": [{"name": "site", "image": BUILT}]}}},
-                "status": {"replicas": 1, "readyReplicas": 1, "availableReplicas": 1,
-                           "updatedReplicas": 1,
-                           "conditions": [{"type": "Available", "status": "True"}]}
-            }))
-            .unwrap();
-            let pod: Pod = serde_json::from_value(json!({
-                "metadata": {"name": "site-1", "namespace": "shop", "labels": {"app": "site"}},
-                "spec": {"containers": [{"name": "site", "image": BUILT}]},
-                "status": {"phase": "Running", "conditions": [{"type": "Ready", "status": "True"}],
-                    "containerStatuses": [{"name": "site", "image": BUILT, "imageID": "",
-                        "ready": true, "restartCount": 0,
-                        "state": {"running": {"startedAt": "2026-10-23T08:00:00Z"}}}]}
-            }))
-            .unwrap();
-            let mut conditions = vec![
-                json!({"type": "Ready", "status": "True", "reason": "Succeeded",
-                    "lastTransitionTime": "2026-10-23T08:00:00Z"}),
-            ];
-            if let Some((reason, since)) = problem {
-                conditions.push(
-                    json!({"type": "SourceReady", "status": "False", "reason": reason,
-                    "message": "github.com refused the key for `git`",
-                    "lastTransitionTime": since}),
-                );
-            }
-            cluster.update(|s| {
-                let objects = s.objects.get_mut("shop").unwrap();
-                objects.deployments.push(deployment);
-                objects.pods.push(pod);
-                let mut build = build();
-                build["metadata"]["namespace"] = json!("shop");
-                build["status"] = json!({"latestImage": BUILT, "conditions": conditions});
-                s.dynamic.push(serde_json::from_value(build).unwrap());
-            });
-            cluster
-        };
-
         let service = site(&running(None)).await;
         assert_eq!(service["status"]["health"], "ok", "{service}");
 

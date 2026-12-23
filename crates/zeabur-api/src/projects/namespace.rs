@@ -138,7 +138,7 @@ pub(crate) async fn get(
                 format!("There is no {what}."),
             ))
         })?;
-    let deleting = deleting::read(cluster.as_ref(), &project, &namespace).await;
+    let deleting = deleting::read(cluster.as_ref(), &project, &namespace, (state.clock)()).await;
     let capacity = super::writes::node_capacity(cluster.as_ref()).await;
     let metadata = namespace.metadata;
     let guarded = state.settings.identity.project_roles;

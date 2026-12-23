@@ -34,11 +34,11 @@ description: 檢視叢集裝了哪些元件、狀態如何、還缺什麼，再�
 
 ### 檢查步驟
 
-在元件卡片按**安裝**，視窗會列出每個步驟和各自要寫入的物件，按物件可以看 YAML。叢集缺少這個元件需要的其他元件時，會先安裝缺少的元件。這時還不會寫入任何東西。
+在元件卡片按**安裝**。有設定的元件會先顯示設定和預設值，多數叢集用預設值就可以，直接按**下一步**。接著視窗會列出每個步驟和各自要寫入的物件，按物件可以看 YAML。叢集缺少這個元件需要的其他元件時，會先安裝缺少的元件。這時還不會寫入任何東西。
 
-**設定值**裡，元件的每個 chart 有一個 YAML 欄位，填你要蓋過 Zeabur Catalog 的值，例如 `{resources: {limits: {memory: 512Mi}}}`。Zeabur OSS 會把這些值寫進同名 `HelmChartConfig` 的 `spec.values`。你用 `kubectl` 在那裡設的值，Zeabur OSS 再次安裝元件時會保留。如果你在**設定值**裡存了同一個鍵，會以**設定值**裡的值為準。元件需要的每個 Secret 值各有一欄，下方有 Zeabur Catalog 的說明。
+**進階設定**裡，元件的每個 chart 有一個 YAML 欄位，填你要蓋過 Zeabur Catalog 的值，例如 `{resources: {limits: {memory: 512Mi}}}`。Zeabur OSS 會把這些值寫進同名 `HelmChartConfig` 的 `spec.values`。你用 `kubectl` 在那裡設的值，Zeabur OSS 再次安裝元件時會保留。如果你在表單裡存了同一個鍵，會以表單的值為準。必填的 Secret 值在表單上方各有一欄，選填的收在這裡，下方都有 Zeabur Catalog 的說明。
 
-YAML 欄位上方，chart 的每個是非設定各有一個開關；每個 Namespace 清單（例如 SeaweedFS Operator 的 `watchNamespaces`）會列出各個 Namespace 讓你勾選。它們改的是和 YAML 欄位同一份設定值。
+**進階設定**上方的設定，改的是和 YAML 欄位同一份設定值。是非設定是開關；Namespace 清單（例如 SeaweedFS Operator 的 `watchNamespaces`）會列出各個 Namespace 讓你勾選。按**恢復預設值**會改回 Zeabur Catalog 的值。
 
 元件的命名空間會設成 Zeabur Catalog 為元件宣告的 Pod Security 等級。如果命名空間裡已有 Pod 不符合這個等級，例如共用命名空間裡其他元件的 Pod，命名空間會維持原本的等級，步驟裡的這個物件會顯示叢集的警告。
 
@@ -58,13 +58,13 @@ YAML 欄位上方，chart 的每個是非設定各有一個開關；每個 Names
 
 ## 修改元件的設定值
 
-要修改 Zeabur OSS 安裝的元件的設定值，請按元件卡片上的**管理**，改**設定值**；或用 `kubectl` 改 `kube-system` 裡和 chart 同名的 `HelmChartConfig` 的 `spec.values`：
+要修改 Zeabur OSS 安裝的元件的設定值，請按元件卡片上的**管理**，再按**修改設定值**；或用 `kubectl` 改 `kube-system` 裡和 chart 同名的 `HelmChartConfig` 的 `spec.values`：
 
 ```sh
 kubectl edit helmchartconfig <chart> -n kube-system
 ```
 
-helm-controller 會把 `spec.values` 疊在 `HelmChart` 的設定值上面。Zeabur OSS 不會改掉這個 `HelmChartConfig`：在那裡設的值，Zeabur OSS 安裝或升級元件時會保留，**設定值**欄位也會顯示它。
+helm-controller 會把 `spec.values` 疊在 `HelmChart` 的設定值上面。Zeabur OSS 不會改掉這個 `HelmChartConfig`：在那裡設的值，Zeabur OSS 安裝或升級元件時會保留，表單也會顯示它。
 
 不要直接改元件的 `HelmChart`。下次安裝或升級時，Zeabur OSS 會用 Zeabur Catalog 的設定值重新寫入它。如果 kubectl 或其他工具改過 Zeabur OSS 要寫入的欄位，那一步會顯示**失敗**，對話框會列出每個欄位、設定它的工具、目前的值，以及 Zeabur OSS 要寫入的值。想保留的修改，請先搬到 `HelmChartConfig`。接著按**接管欄位**再安裝，Zeabur OSS 會寫入自己的值。如果欄位是 Flux 或 Argo CD 設的，它同步時會再寫回去，請改它同步的儲存庫。
 
