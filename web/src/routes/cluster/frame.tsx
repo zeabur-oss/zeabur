@@ -17,6 +17,7 @@ import { resourceOf } from "@/lib/status"
 
 const paths = {
   overview: "/cluster",
+  events: "/cluster/events",
   backups: "/cluster/backups",
   components: "/cluster/components",
   settings: "/cluster/settings",
@@ -39,6 +40,7 @@ export function ClusterFrame({ tab, children }: { tab: ClusterTab; children: Rea
           <Heading />
           <TabsList aria-label={t("cluster.tabs")}>
             <TabsTrigger value="overview">{t("cluster.overview")}</TabsTrigger>
+            <TabsTrigger value="events">{t("clusterEvents.title")}</TabsTrigger>
             <TabsTrigger value="backups">{t("cluster.backups")}</TabsTrigger>
             <TabsTrigger value="components">{t("settings.components")}</TabsTrigger>
             <TabsTrigger value="settings">{t("cluster.settings")}</TabsTrigger>

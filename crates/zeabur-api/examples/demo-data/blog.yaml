@@ -171,6 +171,7 @@ metadata:
   creationTimestamp: now-1d1h55m
   labels:
     app: web
+    pod-template-hash: 6d5f9c7b8
   name: web-6d5f9c7b8-p4k2z
   namespace: blog
   ownerReferences:
@@ -232,6 +233,7 @@ metadata:
   creationTimestamp: now-1d3h43m
   labels:
     app: docs
+    pod-template-hash: 5b7c9d8f6
   name: docs-5b7c9d8f6-m2x4q
   namespace: blog
   ownerReferences:

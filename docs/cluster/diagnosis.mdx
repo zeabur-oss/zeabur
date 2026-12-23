@@ -95,12 +95,26 @@ kubectl describe node <node-name>
 
 `describe node`'s `Conditions` includes `MemoryPressure`, `DiskPressure`, and `Ready`. Zeabur OSS works out version support windows and new component versions by comparing against Zeabur Catalog. kubectl has no matching command.
 
-Events of the cluster itself, such as those about nodes or `kube-system`, are not listed in Zeabur OSS. Query the warnings with kubectl. Kubernetes keeps events for one hour by default:
+## Events in the whole cluster
+
+**Cluster** → **Events** lists the Kubernetes events of the whole cluster, newest first. Use it to find the cause of a problem outside your projects, such as why a replica in `kube-system` can't be placed on a node. It shows only warnings by default. Switch to **All** to see normal events too.
+
+![The cluster's Events tab shows each warning with its object and count](../images/shots/cluster-events.avif)
+
+- Filter by namespace, object kind or reason, or search object names and messages. The URL includes the filters, so you can share the filtered list with a colleague.
+- When Zeabur OSS knows which service an object belongs to, the service's name links to that service's events.
+- The list doesn't update automatically. Click **Refresh** to get the latest events.
+
+The page lists up to 500 events at a time. When more match, narrow the filters to find older ones. Opening the page needs permission to list `events.k8s.io` events in the whole cluster.
+
+To see the same data with kubectl:
 
 ```sh
-kubectl get events -A --field-selector type=Warning,involvedObject.kind=Node
-kubectl -n kube-system get events --field-selector type=Warning --sort-by=.lastTimestamp
+kubectl get events -A --field-selector type=Warning --sort-by=.lastTimestamp
+kubectl -n kube-system get events --sort-by=.lastTimestamp
 ```
+
+Kubernetes keeps events for one hour by default, and kubectl can't retrieve earlier ones either. An empty list doesn't mean nothing went wrong before that.
 
 ## Runtime alerts (Falco)
 

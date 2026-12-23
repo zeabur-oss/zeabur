@@ -187,6 +187,17 @@ export const gitHubAppSearch = z.object({
 
 export const gitHubAppContinueSearch = z.object({ state: text })
 
+/** Cluster → Events. The server filters, so each of these is part of what it is asked. */
+export const clusterEventsSearch = z.object({
+  /** Absent: warnings only. */
+  type: choice(["all"]),
+  namespace: text,
+  kind: text,
+  reason: text,
+  q: text,
+})
+export type ClusterEventsSearch = z.output<typeof clusterEventsSearch>
+
 const projectSortKeys = ["health", "name"] as const
 export type ProjectSortKey = (typeof projectSortKeys)[number]
 

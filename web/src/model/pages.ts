@@ -5,6 +5,7 @@ export type { Page }
 /** The pages under the Cluster area. */
 export const clusterPages: Page[] = [
   "overview",
+  "events",
   "backups",
   "notifications",
   "githubApp",

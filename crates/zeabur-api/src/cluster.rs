@@ -15,7 +15,7 @@
 //! | `GET /cluster/nodes` | nodes; pods, node metrics and the metrics store when allowed | `list nodes`; `list pods` (all namespaces) for requests; `list nodes.metrics.k8s.io` for usage; `list pods.metrics.k8s.io` and `list namespaces` for the memory split; `get` on the metrics store's `services/proxy` for disks |
 //! | `GET /cluster/usage` | pods, all namespaces; pod metrics and namespaces when allowed | `list pods` (all namespaces); `list pods.metrics.k8s.io` for usage; `list namespaces` to tell projects apart (see [`usage`]) |
 //! | `GET /cluster/health` | `/readyz?verbose`; the scheduler's and controller manager's leases when allowed | nothing: every signed-in person (`system:public-info-viewer`); `get leases.coordination.k8s.io` in `kube-system` adds the leases |
-//! | `GET /cluster/events` | `events.k8s.io` events, all namespaces (`scope=cluster` keeps those about the cluster) | `list events.events.k8s.io` |
+//! | `GET /cluster/events` | `events.k8s.io` events, all namespaces; pods when allowed | `list events.events.k8s.io`; `list pods` (all namespaces) to name the service of a pod |
 //! | `GET /cluster/alerts` | Falco's `ClusterPolicyReport`s (`zeabur_modules::falco`) | `list clusterpolicyreports.wgpolicyk8s.io`; refused or not installed is a state, not an error |
 //! | `GET /cluster/config-reload` | Deployments' metadata, all namespaces; Reloader's Deployment | nothing: `unknown` when refused (see [`config_reload`]) |
 //! | `GET /cluster/capabilities` | CRDs, APIServices, classes, `HelmChart`s, Helm release Secrets' labels, workloads | all of them: in practice a cluster administrator |
@@ -79,7 +79,7 @@ pub mod upgrade;
 pub mod usage;
 pub(crate) mod zeabur;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use axum::extract::{RawQuery, State};
 use axum::http::HeaderMap;
@@ -87,9 +87,10 @@ use capacity::Amount;
 use zeabur_catalog::versions::{self, Inputs, PlanStatus};
 use zeabur_core::problem::{Denied, Kind, Problem, Status};
 use zeabur_kube::k8s_openapi::api::core::v1::Node;
+use zeabur_kube::k8s_openapi::api::events::v1::Event;
 use zeabur_kube::k8s_openapi::apimachinery::pkg::api::resource::Quantity;
 use zeabur_kube::k8s_openapi::jiff::tz::TimeZone;
-use zeabur_kube::{ClusterError, ClusterExt as _, DynamicObject};
+use zeabur_kube::{ClusterError, ClusterExt as _, DynamicObject, PodWorkload};
 use zeabur_model::readiness::{self, Condition, GenericStatus};
 use zeabur_model::{Health, ObjectReference, ResourceList};
 use zeabur_modules::Reading;
@@ -101,8 +102,8 @@ use crate::projects::events::{EventKey, event_key, event_view, last_seen, newest
 use crate::query::{EventQuery, LimitParams};
 use crate::settings::cluster_name;
 use crate::views::{
-    CapabilityList, Cluster, ClusterEventList, ClusterHealth, DiskUsage, MetricsState, NodeList,
-    NodeTotals, NodeView, PodScan, Taint, UpgradeExtensions, Upgrades,
+    CapabilityList, Cluster, ClusterEventList, ClusterEventView, ClusterHealth, DiskUsage,
+    MetricsState, NodeList, NodeTotals, NodeView, PodScan, Taint, UpgradeExtensions, Upgrades,
 };
 
 /// The most pods or events a cluster-wide read takes.
@@ -515,7 +516,7 @@ fn pod_memory(
     let (Some(pods), Some(samples), Some(namespaces)) = (pods, samples, namespaces) else {
         return Ok(None);
     };
-    let projects: std::collections::BTreeSet<String> = namespaces
+    let projects: BTreeSet<String> = namespaces
         .into_iter()
         .filter(|n| {
             n.metadata
@@ -787,30 +788,101 @@ pub(crate) struct ClusterEventParams {
     r#type: Option<String>,
     /// Only events that last happened within this many seconds.
     since_seconds: Option<i64>,
-    /// `cluster`: only events about the cluster itself (no namespace, a Node, or a `kube-`
-    /// namespace); `all`, the default: every event.
-    scope: Option<String>,
+    /// Only events in this namespace.
+    namespace: Option<String>,
+    /// Only events about objects of this kind (`Pod`, `Node`; any case).
+    kind: Option<String>,
+    /// Only events with this reason (`BackOff`; any case).
+    reason: Option<String>,
+    /// Only events with this text in the object's name, the reason or the note (any case).
+    text: Option<String>,
 }
 
-/// Whether an event is about the cluster itself rather than a project: it has no namespace, it
-/// regards a Node, or it lives in a `kube-` namespace (`kube-system`, `kube-public`,
-/// `kube-node-lease`), where Kubernetes and the distribution run their own components.
-fn about_the_cluster(event: &zeabur_kube::k8s_openapi::api::events::v1::Event) -> bool {
-    let namespace = event.metadata.namespace.as_deref().unwrap_or_default();
-    namespace.is_empty()
-        || namespace.starts_with("kube-")
-        || event
-            .regarding
-            .as_ref()
-            .and_then(|r| r.kind.as_deref())
-            .is_some_and(|kind| kind == "Node")
+/// What a list of the cluster's events keeps, besides their type.
+struct ClusterEventFilter {
+    /// Unix seconds; events last seen before it are left out.
+    cutoff: Option<i64>,
+    namespace: Option<String>,
+    kind: Option<String>,
+    reason: Option<String>,
+    /// In lower case.
+    text: Option<String>,
 }
 
-/// Events of every namespace, the newest `limit` of them (100 by default), optionally only
-/// warnings, only recent ones and only those about the cluster itself: the cluster overview asks
-/// for the last hour's warnings with `scope=cluster`, leaving projects' events to their pages.
-/// An event about a pod from before the pod last became Ready is left out: it is the pod's
-/// start-up, and the project's events keep it.
+impl ClusterEventFilter {
+    fn keeps(&self, event: &Event) -> bool {
+        let regarding = event.regarding.as_ref();
+        let name = regarding.and_then(|r| r.name.as_deref());
+        let reason = event.reason.as_deref();
+        let same = |wanted: Option<&String>, value: Option<&str>| {
+            wanted.is_none_or(|w| value.is_some_and(|v| v.eq_ignore_ascii_case(w)))
+        };
+        self.cutoff
+            .is_none_or(|cutoff| last_seen(event).is_some_and(|t| t.as_second() >= cutoff))
+            && same(self.namespace.as_ref(), event.metadata.namespace.as_deref())
+            && same(
+                self.kind.as_ref(),
+                regarding.and_then(|r| r.kind.as_deref()),
+            )
+            && same(self.reason.as_ref(), reason)
+            && self.text.as_ref().is_none_or(|text| {
+                [name, reason, event.note.as_deref()]
+                    .into_iter()
+                    .flatten()
+                    .any(|part| part.to_lowercase().contains(text))
+            })
+    }
+}
+
+/// The service an event is about: the workload itself, or the one its pod runs for. `None` for
+/// any other object, and for a pod that is gone or may not be read.
+fn service_of(
+    event: &Event,
+    workloads: &BTreeMap<(String, String), PodWorkload>,
+) -> Option<ObjectReference> {
+    let regarding = event.regarding.as_ref()?;
+    let namespace = regarding
+        .namespace
+        .as_deref()
+        .or(event.metadata.namespace.as_deref())?;
+    let name = regarding.name.as_deref()?;
+    let (kind, name) = match regarding.kind.as_deref()? {
+        "Pod" => {
+            let workload = workloads.get(&(namespace.to_owned(), name.to_owned()))?;
+            (workload.kind.as_str(), workload.name.as_str())
+        }
+        kind => (kind, name),
+    };
+    let api_version = match kind {
+        "Deployment" | "StatefulSet" | "DaemonSet" => "apps/v1",
+        "Job" | "CronJob" => "batch/v1",
+        _ => return None,
+    };
+    Some(ObjectReference::complete(
+        api_version,
+        kind,
+        Some(namespace),
+        name,
+    ))
+}
+
+/// The read of `GET /cluster/events` that decides whether the page opens.
+fn events_reads() -> Vec<Denied> {
+    vec![list_read("events.k8s.io", "events", None)]
+}
+
+/// Whether the person may open the cluster's events: see [`crate::head`].
+#[utoipa::path(head, path = "/api/v1/cluster/events", tag = "cluster",
+    operation_id = "checkClusterEvents", responses((status = 200, description = "The person may open the page."), (status = 403, description = "None of its reads is allowed."), (status = 503, description = "Whether it is allowed could not be checked.")))]
+pub(crate) async fn events_head(Person(cluster): Person) -> axum::http::StatusCode {
+    crate::head::status(cluster.as_ref(), &events_reads()).await
+}
+
+/// Events of every namespace, the newest `limit` of them (100 by default), for finding a cause:
+/// every event Kubernetes still holds, those of a pod's start-up included.
+///
+/// The filters apply before `limit`, so a filtered list reaches further back. `namespaces`,
+/// `kinds` and `reasons` say what the events of the type asked for can be filtered by.
 ///
 /// At most 5,000 events are read (`partial` says when there were more); `totalSize` counts every
 /// event read that matched, also those past the limit.
@@ -823,18 +895,17 @@ pub(crate) async fn events(
     Person(cluster): Person,
     RawQuery(query): RawQuery,
 ) -> Result<Json<ClusterEventList>, ApiError> {
-    let query = EventQuery::parse(query.as_deref(), &["type", "sinceSeconds", "scope"])?;
-    let kind = query.filters.get("type").map(|t| t.to_ascii_lowercase());
-    let cluster_only = match query.filters.get("scope").map(String::as_str) {
-        None | Some("all") => false,
-        Some("cluster") => true,
-        Some(other) => {
-            return Err(ApiError::from(Problem::new(
-                Kind::BadRequest,
-                format!("`scope` must be `cluster` or `all`, not {other:?}."),
-            )));
-        }
-    };
+    let mut query = EventQuery::parse(
+        query.as_deref(),
+        &[
+            "type",
+            "sinceSeconds",
+            "namespace",
+            "kind",
+            "reason",
+            "text",
+        ],
+    )?;
     let since = match query.filters.get("sinceSeconds") {
         None => None,
         Some(text) => Some(text.parse::<i64>().ok().filter(|&s| s > 0).ok_or_else(|| {
@@ -843,6 +914,14 @@ pub(crate) async fn events(
                 format!("`sinceSeconds` must be a positive whole number, not {text:?}."),
             ))
         })?),
+    };
+    let event_type = query.filters.remove("type");
+    let filter = ClusterEventFilter {
+        cutoff: since.map(|s| (state.clock)().as_second().saturating_sub(s)),
+        namespace: query.filters.remove("namespace"),
+        kind: query.filters.remove("kind"),
+        reason: query.filters.remove("reason"),
+        text: query.filters.remove("text").map(|t| t.to_lowercase()),
     };
     let (read, pods) = futures_util::join!(
         cluster.cluster_events(WIDE_LIMIT),
@@ -856,64 +935,56 @@ pub(crate) async fn events(
             list_read("events.k8s.io", "events", None),
         )
     })?;
-    // Without the pods, every event stays.
-    let ready_since: BTreeMap<(String, String), _> = pods
+    // Without the pods, their events name no service.
+    let workloads: BTreeMap<(String, String), PodWorkload> = pods
         .map_or_else(|_| Vec::new(), |read| read.pods)
         .into_iter()
-        .filter_map(|pod| Some(((pod.namespace, pod.name), pod.ready_since?)))
+        .filter_map(|pod| Some(((pod.namespace, pod.name), pod.workload?)))
         .collect();
-    let started = |e: &zeabur_kube::k8s_openapi::api::events::v1::Event| {
-        let Some(regarding) = e
-            .regarding
-            .as_ref()
-            .filter(|r| r.kind.as_deref() == Some("Pod"))
-        else {
-            return false;
-        };
-        let key = (
-            regarding
-                .namespace
-                .clone()
-                .or_else(|| e.metadata.namespace.clone())
-                .unwrap_or_default(),
-            regarding.name.clone().unwrap_or_default(),
-        );
-        zeabur_gaps::before_ready(last_seen(e), ready_since.get(&key).copied())
-    };
-    let cutoff = since.map(|s| (state.clock)().as_second().saturating_sub(s));
-    let mut keyed: Vec<(EventKey, crate::views::EventView)> = read
+    let of_type: Vec<&Event> = read
         .events
         .iter()
         .filter(|e| {
-            kind.as_ref().is_none_or(|k| {
+            event_type.as_ref().is_none_or(|wanted| {
                 e.type_
                     .as_deref()
-                    .is_some_and(|t| t.eq_ignore_ascii_case(k))
+                    .is_some_and(|t| t.eq_ignore_ascii_case(wanted))
             })
         })
-        .filter(|e| {
-            cutoff.is_none_or(|cutoff| last_seen(e).is_some_and(|t| t.as_second() >= cutoff))
-        })
-        .filter(|e| !cluster_only || about_the_cluster(e))
-        .filter(|e| !started(e))
-        .map(|e| {
+        .collect();
+    let distinct = |value: fn(&Event) -> Option<&String>| -> Vec<String> {
+        of_type
+            .iter()
+            .filter_map(|e| value(e))
+            .filter(|v| !v.is_empty())
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .cloned()
+            .collect()
+    };
+    let mut matched: Vec<(EventKey, &Event)> = of_type
+        .iter()
+        .filter(|e| filter.keeps(e))
+        .map(|&e| {
             let namespace = e.metadata.namespace.as_deref().unwrap_or_default();
             let (time, name) = event_key(e);
-            (
-                (time, format!("{namespace}/{name}")),
-                event_view(namespace, e),
-            )
+            ((time, format!("{namespace}/{name}")), e)
         })
         .collect();
-    keyed.sort_by(|a, b| newest_first(&a.0, &b.0));
-    let total_size = keyed.len();
+    matched.sort_by(|a, b| newest_first(&a.0, &b.0));
     Ok(Json(ClusterEventList {
-        items: keyed
+        total_size: matched.len(),
+        items: matched
             .into_iter()
             .take(query.limit)
-            .map(|(_, view)| view)
+            .map(|(_, e)| ClusterEventView {
+                event: event_view(e.metadata.namespace.as_deref().unwrap_or_default(), e),
+                service: service_of(e, &workloads),
+            })
             .collect(),
-        total_size,
+        namespaces: distinct(|e| e.metadata.namespace.as_ref()),
+        kinds: distinct(|e| e.regarding.as_ref()?.kind.as_ref()),
+        reasons: distinct(|e| e.reason.as_ref()),
         partial: read.truncated,
     }))
 }

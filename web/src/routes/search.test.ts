@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 
-import { servicePlace, databaseSearch, serviceSearch } from "@/routes/search"
+import { clusterEventsSearch, servicePlace, databaseSearch, serviceSearch } from "@/routes/search"
 
 describe("service places", () => {
   test("a place names its tab, and a part of Settings its anchor", () => {
@@ -41,5 +41,13 @@ describe("database places", () => {
       pod: "pg-1",
     })
     expect(databaseSearch.parse({ tab: "deployments" })).toEqual({})
+  })
+})
+
+describe("the cluster's events", () => {
+  test("filters are kept; an unknown type falls back to warnings", () => {
+    const search = { type: "all", namespace: "shop", kind: "Pod", reason: "BackOff", q: "web" }
+    expect(clusterEventsSearch.parse(search)).toEqual(search as typeof search & { type: "all" })
+    expect(clusterEventsSearch.parse({ type: "nonsense" }).type).toBeUndefined()
   })
 })

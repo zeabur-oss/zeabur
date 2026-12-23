@@ -815,14 +815,33 @@ pub struct UpgradeExtensions {
     pub system_upgrade_controller: Option<zeabur_modules::system_upgrade_controller::Upgrades>,
 }
 
+/// One event of the whole cluster.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ClusterEventView {
+    /// The event.
+    #[serde(flatten)]
+    pub event: EventView,
+    /// The service the event is about: the workload itself, or the one its pod runs for. Absent
+    /// for any other object, and for a pod that is gone or may not be read.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub service: Option<ObjectReference>,
+}
+
 /// Events of the whole cluster, the newest `limit` of them.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ClusterEventList {
     /// Newest first (by `lastSeenAt`, events without one last), then by namespace and name.
-    pub items: Vec<EventView>,
+    pub items: Vec<ClusterEventView>,
     /// How many events matched, also those past `limit`.
     pub total_size: usize,
+    /// The namespaces with events of the type asked for, whatever the other filters; sorted.
+    pub namespaces: Vec<String>,
+    /// The kinds of the objects those events are about; sorted.
+    pub kinds: Vec<String>,
+    /// Their reasons; sorted.
+    pub reasons: Vec<String>,
     /// `true` when the cluster holds more events than Zeabur read (5,000): older ones may be
     /// missing.
     pub partial: bool,

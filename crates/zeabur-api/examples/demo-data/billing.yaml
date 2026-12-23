@@ -306,6 +306,7 @@ metadata:
   creationTimestamp: now-20h31m
   labels:
     app: api
+    pod-template-hash: 5b7d9
   name: api-5b7d9-c3v8n
   namespace: billing
   ownerReferences:
@@ -336,6 +337,7 @@ metadata:
   creationTimestamp: now-20h40m
   labels:
     app: api
+    pod-template-hash: 5b7d9
   name: api-5b7d9-m1x4q
   namespace: billing
   ownerReferences:

@@ -344,6 +344,7 @@ metadata:
   creationTimestamp: now-1d7h7m
   labels:
     app: talker
+    pod-template-hash: 7d9c6b5f4
   name: talker-7d9c6b5f4-k8m2p
   namespace: lab
   ownerReferences:
@@ -374,6 +375,7 @@ metadata:
   creationTimestamp: now-1d9h47m
   labels:
     app: crasher
+    pod-template-hash: 6949b848bd
   name: crasher-6949b848bd-mv6fd
   namespace: lab
   ownerReferences:
@@ -411,6 +413,7 @@ metadata:
   creationTimestamp: now-1h58m
   labels:
     app: editor
+    pod-template-hash: 5c8d9f7b6
   name: editor-5c8d9f7b6-q2w3e
   namespace: lab
   ownerReferences:
@@ -438,6 +441,7 @@ metadata:
   creationTimestamp: now-1d5h34m
   labels:
     app: hello
+    pod-template-hash: 5f7b8c9d6
   name: hello-5f7b8c9d6-x4z7c
   namespace: lab
   ownerReferences:
@@ -498,6 +502,7 @@ metadata:
   creationTimestamp: now-1d15h21m
   labels:
     app: storefront
+    pod-template-hash: 6d8f7c9b5
   name: storefront-6d8f7c9b5-r4t6y
   namespace: lab
   ownerReferences:

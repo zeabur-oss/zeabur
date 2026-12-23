@@ -467,12 +467,12 @@ paths:
       tags:
       - cluster
       summary: |-
-        Events of every namespace, the newest `limit` of them (100 by default), optionally only
-        warnings, only recent ones and only those about the cluster itself: the cluster overview asks
-        for the last hour's warnings with `scope=cluster`, leaving projects' events to their pages.
-        An event about a pod from before the pod last became Ready is left out: it is the pod's
-        start-up, and the project's events keep it.
+        Events of every namespace, the newest `limit` of them (100 by default), for finding a cause:
+        every event Kubernetes still holds, those of a pod's start-up included.
       description: |-
+        The filters apply before `limit`, so a filtered list reaches further back. `namespaces`,
+        `kinds` and `reasons` say what the events of the type asked for can be filtered by.
+
         At most 5,000 events are read (`partial` says when there were more); `totalSize` counts every
         event read that matched, also those past the limit.
       operationId: listClusterEvents
@@ -490,11 +490,29 @@ paths:
         schema:
           type: integer
           format: int64
-      - name: scope
+      - name: namespace
         in: query
-        description: |-
-          `cluster`: only events about the cluster itself (no namespace, a Node, or a `kube-`
-          namespace); `all`, the default: every event.
+        description: Only events in this namespace.
+        required: false
+        schema:
+          type: string
+      - name: kind
+        in: query
+        description: Only events about objects of this kind (`Pod`, `Node`; any case).
+        required: false
+        schema:
+          type: string
+      - name: reason
+        in: query
+        description: Only events with this reason (`BackOff`; any case).
+        required: false
+        schema:
+          type: string
+      - name: text
+        in: query
+        description: >-
+          Only events with this text in the object's name, the reason or the note (any
+          case).
         required: false
         schema:
           type: string
@@ -523,6 +541,18 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
+    head:
+      tags:
+      - cluster
+      summary: "Whether the person may open the cluster's events: see [`crate::head`]."
+      operationId: checkClusterEvents
+      responses:
+        "200":
+          description: The person may open the page.
+        "403":
+          description: None of its reads is allowed.
+        "503":
+          description: Whether it is allowed could not be checked.
   /api/v1/cluster/gaps:
     get:
       tags:
@@ -9949,24 +9979,58 @@ components:
       required:
       - items
       - totalSize
+      - namespaces
+      - kinds
+      - reasons
       - partial
       properties:
         items:
           type: array
           items:
-            $ref: "#/components/schemas/EventView"
+            $ref: "#/components/schemas/ClusterEventView"
           description: >-
             Newest first (by `lastSeenAt`, events without one last), then by namespace and
             name.
+        kinds:
+          type: array
+          items:
+            type: string
+          description: The kinds of the objects those events are about; sorted.
+        namespaces:
+          type: array
+          items:
+            type: string
+          description: >-
+            The namespaces with events of the type asked for, whatever the other filters;
+            sorted.
         partial:
           type: boolean
           description: |-
             `true` when the cluster holds more events than Zeabur read (5,000): older ones may be
             missing.
+        reasons:
+          type: array
+          items:
+            type: string
+          description: Their reasons; sorted.
         totalSize:
           type: integer
           description: How many events matched, also those past `limit`.
           minimum: 0
+    ClusterEventView:
+      allOf:
+      - $ref: "#/components/schemas/EventView"
+        description: The event.
+      - type: object
+        properties:
+          service:
+            oneOf:
+            - $ref: "#/components/schemas/ObjectReference"
+              description: |-
+                The service the event is about: the workload itself, or the one its pod runs for. Absent
+                for any other object, and for a pod that is gone or may not be read.
+            - type: "null"
+      description: One event of the whole cluster.
     ClusterHealth:
       type: object
       description: >-

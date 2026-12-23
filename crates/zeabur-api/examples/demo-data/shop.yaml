@@ -456,6 +456,7 @@ metadata:
   creationTimestamp: now-21h40m
   labels:
     app: web
+    pod-template-hash: 7c9d8
   name: web-7c9d8-abcde
   namespace: shop
   ownerReferences:
@@ -486,6 +487,7 @@ metadata:
   creationTimestamp: now-1d10h12m
   labels:
     app: error-pages
+    pod-template-hash: 5d4f7
   name: error-pages-5d4f7-k2m9x
   namespace: shop
   ownerReferences:
@@ -516,6 +518,7 @@ metadata:
   creationTimestamp: now-22h5m
   labels:
     app: web
+    pod-template-hash: 7c9d8
   name: web-7c9d8-fghij
   namespace: shop
   ownerReferences:
@@ -546,6 +549,7 @@ metadata:
   creationTimestamp: now-20h26m
   labels:
     app: api
+    pod-template-hash: 5f6b7
   name: api-5f6b7-k2m4p
   namespace: shop
   ownerReferences:
@@ -576,6 +580,7 @@ metadata:
   creationTimestamp: now-20h43m
   labels:
     app: api
+    pod-template-hash: 5f6b7
   name: api-5f6b7-q8r1s
   namespace: shop
   ownerReferences:
@@ -606,6 +611,7 @@ metadata:
   creationTimestamp: now-21h2m
   labels:
     app: api
+    pod-template-hash: 5f6b7
   name: api-5f6b7-x9z3t
   namespace: shop
   ownerReferences:
@@ -636,6 +642,7 @@ metadata:
   creationTimestamp: now-1d2h9m
   labels:
     app: worker
+    pod-template-hash: 84c2d
   name: worker-84c2d-h7j6k
   namespace: shop
   ownerReferences:
@@ -672,6 +679,7 @@ metadata:
   creationTimestamp: now-1d2h20m
   labels:
     app: worker
+    pod-template-hash: 84c2d
   name: worker-84c2d-w2e5r
   namespace: shop
   ownerReferences:
