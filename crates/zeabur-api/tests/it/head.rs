@@ -10,6 +10,7 @@ mod tests {
 
     const BACKUPS: &str = "/api/v1/cluster/backups";
     const NODES: &str = "/api/v1/cluster/nodes";
+    const EVENTS: &str = "/api/v1/cluster/events";
     const MEMBERS: &str = "/api/v1/members";
 
     fn refusing(rights: &[&str]) -> MemoryCluster {
@@ -47,6 +48,14 @@ mod tests {
         assert_eq!(status, StatusCode::FORBIDDEN);
         let (status, _) = send(&app, "HEAD", MEMBERS, None).await;
         assert_eq!(status, StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn head_of_the_events_follows_the_cluster_wide_events_read() {
+        let (status, _) = send(&app(&refusing(&["list nodes"])), "HEAD", EVENTS, None).await;
+        assert_eq!(status, StatusCode::OK);
+        let (status, _) = send(&app(&refusing(&["list events"])), "HEAD", EVENTS, None).await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
     }
 
     #[tokio::test]

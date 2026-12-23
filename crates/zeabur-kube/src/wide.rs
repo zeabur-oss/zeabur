@@ -19,12 +19,13 @@
 use std::collections::BTreeMap;
 
 use k8s_openapi::api::events::v1::Event;
-use k8s_openapi::jiff::Timestamp;
 use kube::api::ListParams;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 
-use crate::port::{ClusterError, ClusterEvents, ClusterPod, ClusterPods, ContainerResources};
+use crate::port::{
+    ClusterError, ClusterEvents, ClusterPod, ClusterPods, ContainerResources, PodWorkload,
+};
 
 /// The annotation the kubelet puts on a static pod's mirror pod.
 pub(crate) const MIRROR: &str = "kubernetes.io/config.mirror";
@@ -111,6 +112,8 @@ struct RawMeta {
     #[serde(default)]
     owner_references: Vec<RawOwner>,
     #[serde(default)]
+    labels: BTreeMap<String, String>,
+    #[serde(default)]
     annotations: BTreeMap<String, String>,
     #[serde(default)]
     deletion_timestamp: Option<String>,
@@ -121,7 +124,24 @@ struct RawOwner {
     #[serde(default)]
     kind: String,
     #[serde(default)]
+    name: String,
+    #[serde(default)]
     controller: Option<bool>,
+}
+
+impl RawOwner {
+    fn workload(&self, template_hash: Option<&String>) -> PodWorkload {
+        let deployment = template_hash
+            .filter(|_| self.kind == "ReplicaSet")
+            .and_then(|hash| self.name.strip_suffix(hash.as_str())?.strip_suffix('-'));
+        let (kind, name) = deployment.map_or((self.kind.as_str(), self.name.as_str()), |name| {
+            ("Deployment", name)
+        });
+        PodWorkload {
+            kind: kind.to_owned(),
+            name: name.to_owned(),
+        }
+    }
 }
 
 #[derive(Deserialize, Default)]
@@ -176,19 +196,6 @@ struct RawResources {
 struct RawPodStatus {
     #[serde(default)]
     phase: Option<String>,
-    #[serde(default)]
-    conditions: Vec<RawCondition>,
-}
-
-#[derive(Deserialize, Default)]
-#[serde(rename_all = "camelCase")]
-struct RawCondition {
-    #[serde(default, rename = "type")]
-    type_: String,
-    #[serde(default)]
-    status: String,
-    #[serde(default)]
-    last_transition_time: Option<Timestamp>,
 }
 
 impl ClusterPod {
@@ -219,10 +226,12 @@ impl From<RawPod> for ClusterPod {
             .metadata
             .owner_references
             .into_iter()
-            .find(|o| o.controller == Some(true))
-            .map(|o| o.kind);
+            .find(|o| o.controller == Some(true));
         Self {
-            controller,
+            workload: controller
+                .as_ref()
+                .map(|o| o.workload(raw.metadata.labels.get("pod-template-hash"))),
+            controller: controller.map(|o| o.kind),
             mirror: raw.metadata.annotations.contains_key(MIRROR),
             terminating: raw.metadata.deletion_timestamp.is_some(),
             claims: raw
@@ -235,12 +244,6 @@ impl From<RawPod> for ClusterPod {
             namespace: raw.metadata.namespace,
             name: raw.metadata.name,
             node_name: raw.spec.node_name.filter(|n| !n.is_empty()),
-            ready_since: raw
-                .status
-                .conditions
-                .iter()
-                .find(|c| c.type_ == "Ready" && c.status == "True")
-                .and_then(|c| c.last_transition_time),
             phase: raw.status.phase,
             containers: raw.spec.containers.into_iter().map(container).collect(),
             init_containers: raw
@@ -394,7 +397,32 @@ mod tests {
         })))
         .unwrap();
         assert_eq!(pod.controller.as_deref(), Some("DaemonSet"));
+        assert_eq!(pod.workload.unwrap().name, "canal");
         assert!(pod.mirror && pod.terminating);
         assert_eq!(pod.claims, ["data-0"]);
+    }
+
+    #[test]
+    fn a_pod_of_a_deployment_runs_for_the_deployment() {
+        let workload = |labels: serde_json::Value| {
+            let pod = slim_pod(&pod(serde_json::json!({
+                "metadata": {"name": "web-5d4f-x", "namespace": "shop", "labels": labels,
+                    "ownerReferences": [{"apiVersion": "apps/v1", "kind": "ReplicaSet",
+                        "name": "web-5d4f", "uid": "1", "controller": true}]},
+                "spec": {"containers": []}
+            })))
+            .unwrap();
+            let workload = pod.workload.unwrap();
+            (workload.kind, workload.name)
+        };
+        assert_eq!(
+            workload(serde_json::json!({"pod-template-hash": "5d4f"})),
+            ("Deployment".to_owned(), "web".to_owned())
+        );
+        // A ReplicaSet of its own has no Deployment behind it.
+        assert_eq!(
+            workload(serde_json::json!({})),
+            ("ReplicaSet".to_owned(), "web-5d4f".to_owned())
+        );
     }
 }

@@ -15,6 +15,8 @@
   --grid-template-columns-side-nav: 10rem minmax(0, 1fr);
   --grid-template-columns-pairs: auto 1fr;
   --grid-template-columns-event: 0.75rem minmax(0, 1fr) auto;
+  --grid-template-columns-cluster-event: 0.5rem minmax(0, 2fr) minmax(0, 1fr) 3rem 6rem;
+  --grid-template-columns-cluster-event-phone: 0.5rem minmax(0, 1fr) auto;
   --grid-template-columns-variable: minmax(10rem, 14rem) 1fr;
   --grid-template-columns-variable-actions: minmax(10rem, 14rem) 1fr auto;
   --grid-template-columns-variable-edit: minmax(10rem, 14rem) 1fr 4rem auto;

@@ -186,6 +186,7 @@ metadata:
   creationTimestamp: now-19h55m
   labels:
     app: api
+    pod-template-hash: 6f5d4
   name: api-6f5d4-a8b2c
   namespace: payments
   ownerReferences:
@@ -216,6 +217,7 @@ metadata:
   creationTimestamp: now-20h4m
   labels:
     app: api
+    pod-template-hash: 6f5d4
   name: api-6f5d4-d4e6f
   namespace: payments
   ownerReferences:
@@ -246,6 +248,7 @@ metadata:
   creationTimestamp: now-20h20m
   labels:
     app: api
+    pod-template-hash: 6f5d4
   name: api-6f5d4-g7h9j
   namespace: payments
   ownerReferences:
@@ -277,6 +280,7 @@ metadata:
   creationTimestamp: now-1d5h33m
   labels:
     app: webhooks
+    pod-template-hash: 8c2e1
   name: webhooks-8c2e1-k5l7m
   namespace: payments
   ownerReferences:
@@ -307,6 +311,7 @@ metadata:
   creationTimestamp: now-1d5h41m
   labels:
     app: webhooks
+    pod-template-hash: 8c2e1
   name: webhooks-8c2e1-n3p6q
   namespace: payments
   ownerReferences:

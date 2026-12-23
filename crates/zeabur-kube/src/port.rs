@@ -621,8 +621,6 @@ pub struct ClusterPod {
     pub node_name: Option<String>,
     /// `status.phase`.
     pub phase: Option<String>,
-    /// When its `Ready` condition last turned `True`, while it is Ready.
-    pub ready_since: Option<k8s_openapi::jiff::Timestamp>,
     /// Its regular containers.
     pub containers: Vec<ContainerResources>,
     /// Its init containers, in order; sidecars are marked.
@@ -634,6 +632,13 @@ pub struct ClusterPod {
     /// The kind of its controller (`ReplicaSet`, `DaemonSet`, …), from the owner reference marked
     /// `controller`; `None` for a pod nothing recreates.
     pub controller: Option<String>,
+    /// The workload it runs for: its controller, or the Deployment behind its `ReplicaSet`.
+    ///
+    /// A `ReplicaSet` of a Deployment is named `<deployment>-<hash>`, with the hash also in the
+    /// pod's `pod-template-hash` label [deployment].
+    ///
+    /// [deployment]: https://kubernetes.io/docs/concepts/workloads/controllers/deployment/#pod-template-hash-label
+    pub workload: Option<PodWorkload>,
     /// A mirror pod: the kubelet's copy of a static pod (annotation
     /// `kubernetes.io/config.mirror`).
     pub mirror: bool,
@@ -641,6 +646,15 @@ pub struct ClusterPod {
     pub terminating: bool,
     /// The `PersistentVolumeClaim`s its volumes name.
     pub claims: Vec<String>,
+}
+
+/// The workload a pod runs for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PodWorkload {
+    /// Its kind (`Deployment`, `StatefulSet`, …).
+    pub kind: String,
+    /// Its name, in the pod's namespace.
+    pub name: String,
 }
 
 /// The requests and limits of one container, as Kubernetes quantities (`250m`, `512Mi`).

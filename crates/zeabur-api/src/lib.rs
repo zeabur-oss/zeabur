@@ -221,6 +221,7 @@ macro_rules! handlers {
             cluster::health,
             cluster::upgrades,
             cluster::events,
+            cluster::events_head,
             alerts::cluster,
             gaps::cluster,
             incidents::cluster,

@@ -4381,16 +4381,29 @@ export type EventView = {
 }
 
 /**
+ * One event of the whole cluster.
+ */
+export type ClusterEventView = EventView & {
+  service?: ObjectReference | null
+}
+
+/**
  * Events of the whole cluster, the newest `limit` of them.
  */
 export type ClusterEventList = {
   /** Newest first (by `lastSeenAt`, events without one last), then by namespace and name. */
-  items: EventView[]
+  items: ClusterEventView[]
+  /** The kinds of the objects those events are about; sorted. */
+  kinds: string[]
+  /** The namespaces with events of the type asked for, whatever the other filters; sorted. */
+  namespaces: string[]
   /**
    * `true` when the cluster holds more events than Zeabur read (5,000): older ones may be
    * missing.
    */
   partial: boolean
+  /** Their reasons; sorted. */
+  reasons: string[]
   /**
    * How many events matched, also those past `limit`.
    * @minimum 0
@@ -13746,11 +13759,14 @@ export type ListClusterEventsParams = {
   type?: string
   /** Only events that last happened within this many seconds. */
   sinceSeconds?: number
-  /**
-   * `cluster`: only events about the cluster itself (no namespace, a Node, or a `kube-`
-   * namespace); `all`, the default: every event.
-   */
-  scope?: string
+  /** Only events in this namespace. */
+  namespace?: string
+  /** Only events about objects of this kind (`Pod`, `Node`; any case). */
+  kind?: string
+  /** Only events with this reason (`BackOff`; any case). */
+  reason?: string
+  /** Only events with this text in the object's name, the reason or the note (any case). */
+  text?: string
   /**
    * The most events to return, newest first: 100 by default, at most 500 (a larger value is
    * lowered to 500).
@@ -14395,13 +14411,13 @@ export const getListClusterEventsUrl = (params?: ListClusterEventsParams) => {
 }
 
 /**
+ * The filters apply before `limit`, so a filtered list reaches further back. `namespaces`,
+ * `kinds` and `reasons` say what the events of the type asked for can be filtered by.
+ *
  * At most 5,000 events are read (`partial` says when there were more); `totalSize` counts every
  * event read that matched, also those past the limit.
- * @summary Events of every namespace, the newest `limit` of them (100 by default), optionally only
-warnings, only recent ones and only those about the cluster itself: the cluster overview asks
-for the last hour's warnings with `scope=cluster`, leaving projects' events to their pages.
-An event about a pod from before the pod last became Ready is left out: it is the pod's
-start-up, and the project's events keep it.
+ * @summary Events of every namespace, the newest `limit` of them (100 by default), for finding a cause:
+every event Kubernetes still holds, those of a pod's start-up included.
  */
 export const listClusterEvents = async (
   params?: ListClusterEventsParams,
@@ -14410,6 +14426,22 @@ export const listClusterEvents = async (
   return zeaburFetch<ClusterEventList>(getListClusterEventsUrl(params), {
     ...options,
     method: "GET",
+  })
+}
+
+export const getCheckClusterEventsUrl = () => {
+  return `/api/v1/cluster/events`
+}
+
+/**
+ * @summary Whether the person may open the cluster's events: see [`crate::head`].
+ */
+export const checkClusterEvents = async (
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<void> => {
+  return zeaburFetch<void>(getCheckClusterEventsUrl(), {
+    ...options,
+    method: "HEAD",
   })
 }
 

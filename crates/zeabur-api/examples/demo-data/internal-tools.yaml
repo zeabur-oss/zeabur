@@ -245,6 +245,7 @@ metadata:
   creationTimestamp: now-22h44m
   labels:
     app: wiki
+    pod-template-hash: 5c6d7
   name: wiki-5c6d7-r2s4t
   namespace: internal-tools
   ownerReferences:
@@ -275,6 +276,7 @@ metadata:
   creationTimestamp: now-22h24m
   labels:
     app: chat
+    pod-template-hash: 5c6d7
   name: chat-5c6d7-r2s4t
   namespace: internal-tools
   ownerReferences:
@@ -305,6 +307,7 @@ metadata:
   creationTimestamp: now-1d3h28m
   labels:
     app: grafana
+    pod-template-hash: 5c6d7
   name: grafana-5c6d7-r2s4t
   namespace: internal-tools
   ownerReferences:

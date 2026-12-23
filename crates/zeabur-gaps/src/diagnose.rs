@@ -867,8 +867,7 @@ fn ready_since(pod: &Pod) -> Option<Timestamp> {
 ///
 /// Such an event is the pod's start-up, not its state. `lastTransitionTime` has whole seconds,
 /// so an event within that second counts as before.
-#[must_use]
-pub fn before_ready(seen: Option<Timestamp>, since: Option<Timestamp>) -> bool {
+fn before_ready(seen: Option<Timestamp>, since: Option<Timestamp>) -> bool {
     since.is_some_and(|since| seen.is_none_or(|seen| seen.as_second() <= since.as_second()))
 }
 

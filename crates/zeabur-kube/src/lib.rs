@@ -74,8 +74,8 @@ pub use port::{
     Answer, Cluster, ClusterError, ClusterEvents, ClusterExt, ClusterPod, ClusterPods,
     ContainerResources, ExecRequest, ExecSession, ExecStream, ExitStatus, FIELD_MANAGER,
     GatewayRef, Identity, IssuedToken, LogLines, LogOptions, NamespaceObjects, ObjectStates,
-    ObjectTarget, Preconditions, RawList, Resize, SecretSummary, ServicePort, TerminalSize,
-    Unreadable, WriteBody, WriteRequest, Written,
+    ObjectTarget, PodWorkload, Preconditions, RawList, Resize, SecretSummary, ServicePort,
+    TerminalSize, Unreadable, WriteBody, WriteRequest, Written,
 };
 use secrecy::{ExposeSecret as _, SecretString};
 

@@ -60,6 +60,7 @@ metadata:
   creationTimestamp: now-6m
   labels:
     app.kubernetes.io/name: checkout
+    pod-template-hash: 7b9d8c6f5
   name: checkout-7b9d8c6f5-k2m4p
   namespace: lab
   ownerReferences:

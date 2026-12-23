@@ -1,4 +1,10 @@
-import { QueryClient, queryOptions, type DataTag, type QueryKey } from "@tanstack/react-query"
+import {
+  keepPreviousData,
+  QueryClient,
+  queryOptions,
+  type DataTag,
+  type QueryKey,
+} from "@tanstack/react-query"
 
 import { ApiError, type Schemas } from "@/api/client"
 import * as zeabur from "@/api/zeabur"
@@ -241,6 +247,28 @@ export const clusterHealthQuery = queryOptions({
   refetchIntervalInBackground: false,
   retryOnMount: false,
 })
+
+/** The cluster's events, read when the page opens and when the person asks again. */
+export const clusterEventsQuery = ({
+  type,
+  q,
+  ...filters
+}: {
+  /** Absent: warnings only. */
+  type?: "all"
+  namespace?: string
+  kind?: string
+  reason?: string
+  q?: string
+}) => {
+  const params = { ...filters, type: type === "all" ? undefined : "warning", text: q, limit: 500 }
+  return queryOptions({
+    queryKey: ["cluster", "events", params],
+    queryFn: async ({ signal }) => await zeabur.listClusterEvents(params, { signal }),
+    placeholderData: keepPreviousData,
+    retryOnMount: false,
+  })
+}
 
 export const upgradesQuery = queryOptions({
   queryKey: ["cluster", "upgrades"],

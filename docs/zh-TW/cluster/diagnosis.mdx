@@ -93,12 +93,26 @@ kubectl describe node <節點名稱>
 
 `describe node` 的 `Conditions` 有 `MemoryPressure`、`DiskPressure` 和 `Ready`。版本的支援期限和元件的新版本，是 Zeabur 開源版對照 Zeabur Catalog 得出的，kubectl 沒有對應的指令。
 
-叢集本身的事件，例如關於節點或 `kube-system` 的事件，Zeabur 開源版不會列出，用 kubectl 查警告。Kubernetes 預設只保留一小時的事件：
+## 整個叢集的事件
+
+**叢集** → **事件**列出整個叢集的 Kubernetes 事件，最新的在最上面，適合用來查專案以外的問題，例如 `kube-system` 裡的副本為什麼一直等不到節點。預設只列警告，切到**全部**可以一起看一般事件。
+
+![叢集的事件分頁列出每筆警告、相關的物件和次數](../images/shots/cluster-events.avif)
+
+- 用 Namespace、物件類型或原因篩選，也可以搜尋物件名稱和訊息。篩選條件會留在網址裡，可以直接把網址傳給同事。
+- Zeabur 開源版找得到物件所屬的服務時，會列出服務名稱，點進去就是那個服務的事件。
+- 清單不會自動更新，按**重新整理**讀取最新的事件。
+
+一次最多列出 500 筆，符合的事件更多時，縮小篩選範圍可以找到更早的。查看這一頁需要列出整個叢集 `events.k8s.io` 事件的權限。
+
+用 kubectl 查同樣的資料：
 
 ```sh
-kubectl get events -A --field-selector type=Warning,involvedObject.kind=Node
-kubectl -n kube-system get events --field-selector type=Warning --sort-by=.lastTimestamp
+kubectl get events -A --field-selector type=Warning --sort-by=.lastTimestamp
+kubectl -n kube-system get events --sort-by=.lastTimestamp
 ```
+
+Kubernetes 預設只保留一小時的事件，更早的事件 kubectl 也查不到。清單是空的，不表示更早以前沒有出過問題。
 
 ## 執行期警示（Falco）
 

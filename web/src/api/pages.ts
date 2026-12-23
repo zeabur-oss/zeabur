@@ -6,10 +6,18 @@ import * as zeabur from "@/api/zeabur"
 
 /** The administrator pages. Each is opened by the server's answer to a HEAD request on the page's
  * own endpoint (RFC 9110 section 9.3.2): 200 when the person may read any of what the page lists. */
-export type Page = "overview" | "backups" | "notifications" | "githubApp" | "components" | "members"
+export type Page =
+  | "overview"
+  | "events"
+  | "backups"
+  | "notifications"
+  | "githubApp"
+  | "components"
+  | "members"
 
 const heads: Record<Page, () => Promise<void>> = {
   overview: () => zeabur.checkClusterNodes(),
+  events: () => zeabur.checkClusterEvents(),
   backups: () => zeabur.checkClusterBackups(),
   notifications: () => zeabur.checkClusterNotifications(),
   githubApp: () => zeabur.checkGitHubApp(),

@@ -10,6 +10,7 @@
   "ignoreExports": [
     { "file": "src/api/zeabur.ts", "exports": ["*"] },
     { "file": "src/routes/cluster/backups.tsx", "exports": ["BackupsPage"] },
+    { "file": "src/routes/cluster/events.tsx", "exports": ["EventsPage"] },
     { "file": "src/routes/cluster/components.tsx", "exports": ["ComponentsPage"] },
     { "file": "src/routes/cluster/settings.tsx", "exports": ["ClusterSettingsPage"] },
     { "file": "src/routes/cluster/github-app.tsx", "exports": ["GitHubAppContinuePage"] },

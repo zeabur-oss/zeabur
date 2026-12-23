@@ -5,6 +5,7 @@ export type { Page }
 /** The pages under the Cluster area. */
 export const clusterPages: Page[] = [
   "overview",
+  "events",
   "backups",
   "notifications",
   "githubApp",
@@ -15,6 +16,7 @@ const pagesByRoute: Record<string, Page[]> = {
   "/cluster": clusterPages,
   "/cluster/backups": ["backups"],
   "/cluster/components": ["components"],
+  "/cluster/events": ["events"],
   "/cluster/github-app/continue": ["githubApp"],
   "/members": ["members"],
 }

@@ -75,6 +75,11 @@ test.describe(() => {
     await shot({ clip: "#cluster-nodes" })
   })
 })
+test("cluster-events", async ({ page, shot }) => {
+  await page.goto("/cluster/events", { waitUntil: "networkidle" })
+  await expect(page.locator('main a[href*="mode=events"]').first()).toBeVisible()
+  await shot({ clip: "main" })
+})
 test("cluster-components", async ({ page, shot }) => {
   await page.goto("/cluster/components", { waitUntil: "networkidle" })
   await expect(page.locator('[aria-labelledby="components-catalogue"] li').first()).toBeVisible()
