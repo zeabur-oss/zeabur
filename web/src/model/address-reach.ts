@@ -20,8 +20,8 @@ export function reachOf(route: Route, checks: Checks): Reach {
   if (route.status === "ok") return said("reachable")
   const setup = route.domain?.setup
   if (setup === "invalid") return said("invalid")
-  if (setup === "pending") return said("issuing")
   if (route.status === "failed") return said("unreachable")
+  if (setup === "pending") return said("issuing")
   const browser = checks(route.address)?.state
   if (browser === "reachable") return said("reachable", true)
   if (setup === "elsewhere") return said("elsewhere")

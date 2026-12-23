@@ -47,6 +47,10 @@ describe("reachOf", () => {
     expect(reachOf(shop, browser("unreachable")).as).toBe("issuing")
   })
 
+  test("a check that failed is said even while the certificate is issuing", () => {
+    expect(reachOf(route("shop.example.com", "failed", issuing), none).as).toBe("unreachable")
+  })
+
   test("the cluster reaching a domain outweighs what its setup says", () => {
     expect(reachOf(route("shop.example.com", "ok", issuing), none).as).toBe("reachable")
   })
