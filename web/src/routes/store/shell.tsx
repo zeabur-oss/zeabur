@@ -126,7 +126,7 @@ export function StoreShell<Tab extends string>({
           <ShellTabList tabs={shown} label={tabsLabel} />
         </PageColumn>
       </header>
-      <PageColumn width="content" className={cn("mt-3", wide ? "mb-4 min-h-0 flex-1" : "mb-16")}>
+      <PageColumn width="content" className={cn("mt-4", wide ? "mb-4 min-h-0 flex-1" : "mb-16")}>
         <ShellPanels tab={tab} tabs={shown} />
         {children}
       </PageColumn>
