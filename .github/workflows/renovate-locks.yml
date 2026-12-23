@@ -51,6 +51,7 @@ jobs:
           BRANCH: ${{ github.head_ref }}
         run: |
           id="$(gh api "/users/${APP_SLUG}[bot]" --jq .id)"
-          git -c user.name="${APP_SLUG}[bot]" -c user.email="${id}+${APP_SLUG}[bot]@users.noreply.github.com" \
+          # Only generated locks are staged. Leave formatting to CI, which installs Bun dependencies.
+          git -c core.hooksPath=/dev/null -c user.name="${APP_SLUG}[bot]" -c user.email="${id}+${APP_SLUG}[bot]@users.noreply.github.com" \
             commit -s -m "chore(deps): sync release lock files"
           git -c 'credential.helper=!gh auth git-credential' push origin "HEAD:refs/heads/$BRANCH"
