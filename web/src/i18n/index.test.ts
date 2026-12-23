@@ -116,10 +116,10 @@ describe("lists in Chinese", () => {
 })
 
 describe("zh-TW sentences", () => {
-  test("a relative time that starts with a number keeps a space after the particle", async () => {
+  test("keep a space before a Latin word and none before a Han one", async () => {
     const { zhTW } = await import("@/i18n/zh-TW")
-    const since = zhTW["builds.since"] as (ago: string, commit: string) => string
-    expect(since("3 天前", "3f9a1c2")).toBe("最近一次建置在 3 天前開始，來自 3f9a1c2")
-    expect(since("昨天", "")).toBe("最近一次建置在昨天開始")
+    const see = zhTW["refused.see"] as (what: string) => string
+    expect(see("Pod")).toBe("檢視 Pod")
+    expect(see("副本")).toBe("檢視副本")
   })
 })

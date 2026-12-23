@@ -464,13 +464,14 @@ export function RunPhases({
   run,
   build,
   newest,
-  rawLog,
+  children,
 }: {
   project: string
   run: BuildRun
   build: Build
   newest: boolean
-  rawLog: ReactNode
+  /** Under the steps, once open. */
+  children?: ReactNode
 }) {
   const t = useT()
   const finished = runFinished(run)
@@ -483,7 +484,9 @@ export function RunPhases({
   // Closed details stop polling, so the list's summary is the newer one then.
   return (
     <div className="mt-2 flex min-w-0 flex-col gap-3">
-      <Progress phases={open ? (detail.data?.phases ?? run.phases) : run.phases} run={run} />
+      {open || run.phase !== "Succeeded" ? (
+        <Progress phases={open ? (detail.data?.phases ?? run.phases) : run.phases} run={run} />
+      ) : null}
       <Button
         variant="ghost"
         size="xs"
@@ -497,7 +500,7 @@ export function RunPhases({
       {open ? (
         <>
           <PhaseList detail={detail} run={run} build={build} finished={finished} />
-          {rawLog}
+          {children}
         </>
       ) : null}
     </div>

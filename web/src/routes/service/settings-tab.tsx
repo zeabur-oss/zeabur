@@ -111,7 +111,12 @@ export function SettingsTab({
           </Part>
           {parts.includes("build") ? (
             <Part id="build">
-              <BuildSection project={project} service={service} builds={builds} />
+              <BuildSection
+                project={project}
+                service={service}
+                builds={builds}
+                keelWebhook={data?.keelWebhook ?? ""}
+              />
             </Part>
           ) : null}
           {imageSections.map(([id, Section]) =>

@@ -32,7 +32,7 @@ function emptyTab(
         project: "shop",
         service: service({ kind, name }),
         events: [],
-        onEvents: () => {},
+        onTab: () => {},
       }),
     ),
   )

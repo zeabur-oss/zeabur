@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query"
-import { useState, type ReactNode } from "react"
+import { Fragment, useState, type ReactNode } from "react"
 
 import * as zeabur from "@/api/zeabur"
 import { creatableQuery } from "@/api/queries"
@@ -15,6 +15,7 @@ import { imageOptions, parseEnv, rightsOf } from "@/model/image-service"
 import type { Gate } from "@/components/gate"
 import type { Service } from "@/model/service"
 import { BuildSource } from "@/routes/service/build-source"
+import { BuildSwitches } from "@/routes/service/build-switches"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import { Input } from "@zeabur-oss/design-system/components/input"
 import { SectionHeader } from "@zeabur-oss/design-system/components/section-header"
@@ -26,10 +27,12 @@ export function BuildSection({
   project,
   service,
   builds,
+  keelWebhook,
 }: {
   project: string
   service: Service
   builds: Build[]
+  keelWebhook: string
 }) {
   const t = useT()
   const gate = useGate(project, "build")
@@ -49,18 +52,25 @@ export function BuildSection({
       />
       <GateNote gate={gate} />
       {builds.map((build) => (
-        <BuildOptionsForm
-          key={build.name}
-          project={project}
-          build={build}
-          named={builds.length > 1}
-          disabled={!gate.open}
-          stop={
-            build.name === service.name ? (
-              <StopBuilding project={project} service={service} gate={gate} />
-            ) : null
-          }
-        />
+        <Fragment key={build.name}>
+          <BuildSwitches
+            project={project}
+            service={service}
+            build={build}
+            keelWebhook={keelWebhook}
+          />
+          <BuildOptionsForm
+            project={project}
+            build={build}
+            named={builds.length > 1}
+            disabled={!gate.open}
+            stop={
+              build.name === service.name ? (
+                <StopBuilding project={project} service={service} gate={gate} />
+              ) : null
+            }
+          />
+        </Fragment>
       ))}
       {sourced ? (
         <BuildSource project={project} service={service} build={own} secrets={secrets} />

@@ -3,6 +3,7 @@ import { lazy, Suspense, type ReactNode } from "react"
 import type { Schemas } from "@/api/client"
 import { Segmented } from "@/components/bits"
 import { refusedAmong, RefusedKinds } from "@/components/refused"
+import { SectionHeader } from "@zeabur-oss/design-system/components/section-header"
 import { Skeleton } from "@zeabur-oss/design-system/components/skeleton"
 import { useT } from "@/i18n"
 import { openShell } from "@/lib/dock"
@@ -98,18 +99,23 @@ export function Events({
   events,
   pod,
   unreadable,
+  views,
   onPod,
 }: {
   events: Event[]
   pod?: string
   unreadable: Schemas.Status[]
+  /** Switches back to the deployments. */
+  views?: ReactNode
   onPod: (pod?: string) => void
 }) {
+  const t = useT()
   return (
-    <div className="flex flex-col gap-4">
+    <section aria-label={t("tab.events")} className="flex flex-col gap-3">
+      {views ? <SectionHeader id="events" title={t("tab.events")} action={views} /> : null}
       <RefusedKinds errors={refusedAmong(unreadable, refusedPlaces.events)} />
       <EventsTab events={events} pod={pod} onClearPod={() => onPod(undefined)} />
-    </div>
+    </section>
   )
 }
 

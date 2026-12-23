@@ -310,7 +310,7 @@ function BuildEntry({
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
         {why ? <p className="min-w-0 flex-1 basis-60 wrap-anywhere text-secondary">{why}</p> : null}
         {waiting && upload ? <UploadAction project={project} build={upload} primary /> : null}
-        <More onClick={() => onTab("builds")}>{t("overview.seeBuild")}</More>
+        <More onClick={() => onTab("deployments")}>{t("overview.seeBuild")}</More>
       </div>
       {upload ? <UploadProgress project={project} build={upload} /> : null}
     </Entry>

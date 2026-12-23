@@ -3,7 +3,6 @@ import type { Service } from "@/model/service"
 
 export type Build = Schemas.ProjectBuild
 export type BuildRun = Schemas.ProjectBuildRun
-export type Builds = Schemas.ProjectBuilds
 export type BuildStep = Schemas.BuildStep
 export type BuildPhase = Schemas.BuildPhase
 export type PhaseState = Schemas.PhaseState
@@ -26,8 +25,8 @@ export function repositoryOf(image: string): string {
   return rest.length === 0 ? `docker.io/library/${name}` : `docker.io/${name}`
 }
 
-const digestOf = (image: string) => image.match(/@(sha256:[0-9a-f]{64})$/)?.[1]
-const tagOf = (image: string) => {
+export const digestOf = (image: string) => image.match(/@(sha256:[0-9a-f]{64})$/)?.[1]
+export const tagOf = (image: string) => {
   const name = image.split("@")[0] ?? image
   const slash = name.lastIndexOf("/")
   const colon = name.lastIndexOf(":")
