@@ -12,6 +12,7 @@
 @theme {
   --container-content: 60rem;
   --grid-template-columns-settings: 12rem 1fr;
+  --grid-template-columns-side-nav: 10rem minmax(0, 1fr);
   --grid-template-columns-pairs: auto 1fr;
   --grid-template-columns-event: 0.75rem minmax(0, 1fr) auto;
   --grid-template-columns-variable: minmax(10rem, 14rem) 1fr;
@@ -22,7 +23,7 @@
   --grid-template-columns-warning: minmax(10rem, 1fr) minmax(0, 2fr) auto;
   --grid-template-columns-node: minmax(0, 1.75fr) repeat(3, minmax(0, 1fr)) 4rem;
   --grid-template-columns-node-disk: minmax(0, 1.75fr) repeat(4, minmax(0, 1fr)) 4rem;
-  --grid-template-columns-project: minmax(0, 5fr) minmax(0, 4fr) minmax(0, 3fr);
+  --grid-template-columns-project: minmax(0, 5fr) minmax(0, 4fr) 7rem minmax(0, 3fr);
   --grid-template-columns-project-phone: minmax(0, 1fr) auto;
   --grid-template-columns-usage: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr) 4rem;
   --grid-template-columns-usage-phone: minmax(0, 1fr) minmax(0, 1fr);

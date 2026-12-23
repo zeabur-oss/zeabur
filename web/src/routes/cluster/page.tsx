@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
+import CaretRightIcon from "~icons/ph/caret-right"
 
 import { isStatus, isUnreachable, type Schemas } from "@/api/client"
 import { clusterAlertsQuery, clusterGapsQuery, clusterWarningsQuery } from "@/api/queries"
@@ -8,19 +9,19 @@ import { Unusable } from "@/components/refused"
 import { folded, hasNews } from "@/model/alerts"
 import { Ago } from "@/components/bits"
 import { GapList } from "@/components/gaps"
-import { LoadingRows } from "@/components/page"
 import { Problem } from "@/components/problem"
 import { FoldedRows, PageState, Sheet } from "@/components/section"
 import { StatusDot } from "@/components/status"
-import { NotRead } from "@/components/unreachable"
 import { useT } from "@/i18n"
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@zeabur-oss/design-system/components/collapsible"
 import { ClusterFrame } from "@/routes/cluster/frame"
 import { Forbidden } from "@/routes/cluster/forbidden"
 import { AttentionEntry, useAttention } from "@/routes/cluster/attention"
-import { DomainsSection } from "@/routes/cluster/domains"
-import { PublicAddressesSection } from "@/routes/cluster/public-addresses"
 import { HealthSection } from "@/routes/cluster/health"
-import { IssuersSection } from "@/routes/cluster/issuers"
 import { NodesSection } from "@/routes/cluster/nodes"
 import { UsageSection } from "@/routes/cluster/usage"
 import { Section } from "@/routes/cluster/section"
@@ -33,11 +34,8 @@ export function ClusterPage() {
       <HealthSection />
       <NodesSection />
       <UsageSection />
-      <WarningsSection />
-      <DomainsSection />
-      <PublicAddressesSection />
-      <IssuersSection />
       <NodeAlerts />
+      <WarningsSection />
     </ClusterFrame>
   )
 }
@@ -112,59 +110,70 @@ function Attention() {
 const WARNINGS_SHOWN = 20
 const WARNINGS_FIRST = 5
 
+/** The last hour's warnings, folded: most pass by themselves. Nothing when there are none. */
 function WarningsSection() {
   const t = useT()
   const warnings = useQuery(clusterWarningsQuery)
   const data = warnings.data
-  const total = data?.totalSize ?? 0
+  if (warnings.isPending || (warnings.isError && isUnreachable(warnings.error))) return null
+  if (data?.items.length === 0) return null
   return (
-    <Section id="cluster-warnings" title={t("cluster.warnings")} count={data ? total : undefined}>
-      {warnings.isPending ? (
-        <LoadingRows label={t("common.loading")} rows={2} />
-      ) : warnings.isError ? (
-        isUnreachable(warnings.error) ? (
-          <NotRead />
-        ) : isStatus(warnings.error, 403) ? (
-          <Forbidden
-            error={warnings.error}
-            what={t("cluster.whatWarnings")}
-            missing={[{ group: "events.k8s.io", resources: ["events"] }]}
-            role="overview"
-          />
-        ) : (
-          <Problem error={warnings.error} />
-        )
-      ) : data && data.items.length === 0 ? (
-        <Sheet>
-          <p className="flex min-h-11 items-center gap-3 px-5 type-body text-secondary">
-            <StatusDot health="ok" />
-            {t("cluster.noWarnings")}
-          </p>
-        </Sheet>
-      ) : data ? (
-        <>
-          <Sheet>
-            <FoldedRows
-              items={data.items.slice(0, WARNINGS_SHOWN)}
-              limit={WARNINGS_FIRST}
-              keyOf={(event) => event.id}
-            >
-              {(event) => <WarningRow event={event} />}
-            </FoldedRows>
-          </Sheet>
-          {total > WARNINGS_SHOWN || data.partial ? (
-            <p className="type-meta text-secondary">
-              {[
-                total > WARNINGS_SHOWN ? t("cluster.moreWarnings", total - WARNINGS_SHOWN) : "",
-                data.partial ? t("cluster.partialEvents") : "",
-              ]
-                .filter(Boolean)
-                .join(t("common.sep"))}
-            </p>
-          ) : null}
-        </>
+    <Collapsible defaultOpen={warnings.isError}>
+      <section id="cluster-warnings" aria-labelledby="cluster-warnings-title">
+        <h2 id="cluster-warnings-title">
+          <CollapsibleTrigger variant="disclosure">
+            <CaretRightIcon aria-hidden="true" />
+            {t("cluster.warnings")}
+            {data ? (
+              <span className="type-meta text-tertiary tabular-nums">{data.totalSize}</span>
+            ) : null}
+          </CollapsibleTrigger>
+        </h2>
+        <CollapsibleContent>
+          <div className="flex flex-col gap-3 pt-3">
+            {data ? <WarningList data={data} /> : <WarningsUnread error={warnings.error} />}
+          </div>
+        </CollapsibleContent>
+      </section>
+    </Collapsible>
+  )
+}
+
+function WarningsUnread({ error }: { error: unknown }) {
+  const t = useT()
+  if (!isStatus(error, 403)) return <Problem error={error} />
+  return (
+    <Forbidden
+      error={error}
+      what={t("cluster.whatWarnings")}
+      missing={[{ group: "events.k8s.io", resources: ["events"] }]}
+      role="overview"
+    />
+  )
+}
+
+function WarningList({ data }: { data: Schemas.ClusterEventList }) {
+  const t = useT()
+  const more = data.totalSize - WARNINGS_SHOWN
+  const notes = [
+    more > 0 ? t("cluster.moreWarnings", more) : "",
+    data.partial ? t("cluster.partialEvents") : "",
+  ].filter(Boolean)
+  return (
+    <>
+      <Sheet>
+        <FoldedRows
+          items={data.items.slice(0, WARNINGS_SHOWN)}
+          limit={WARNINGS_FIRST}
+          keyOf={(event) => event.id}
+        >
+          {(event) => <WarningRow event={event} />}
+        </FoldedRows>
+      </Sheet>
+      {notes.length > 0 ? (
+        <p className="type-meta text-secondary">{notes.join(t("common.sep"))}</p>
       ) : null}
-    </Section>
+    </>
   )
 }
 

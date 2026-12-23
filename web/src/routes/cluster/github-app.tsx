@@ -1,4 +1,4 @@
-// Cluster → GitHub: the App Zeabur Builder builds private GitHub repositories with, made through
+// Cluster → Settings → GitHub: the App Zeabur Builder builds private GitHub repositories with, made through
 // GitHub's manifest flow, and which projects may use each installation.
 import { useMutation, useQuery } from "@tanstack/react-query"
 import { getRouteApi, useNavigate } from "@tanstack/react-router"
@@ -31,8 +31,8 @@ import {
   webhookProblem,
 } from "@/model/github-app"
 import type { Gate } from "@/components/gate"
-import { ClusterFrame } from "@/routes/cluster/frame"
 import { FormButtons, Section } from "@/routes/cluster/section"
+import { SettingsFrame } from "@/routes/cluster/settings-frame"
 import { Alert, AlertDescription } from "@zeabur-oss/design-system/components/alert"
 import { Button, buttonVariants } from "@zeabur-oss/design-system/components/button"
 import { Checkbox } from "@zeabur-oss/design-system/components/checkbox"
@@ -68,13 +68,13 @@ function GitHubAppSection({ project }: { project?: string }) {
     <Section
       id="github-app"
       title={t("githubApp.title")}
+      description={t("githubApp.body")}
       action={
         data.app?.installUrl ? (
           <External href={data.app.installUrl}>{t("githubApp.install")}</External>
         ) : null
       }
     >
-      <p className="type-meta text-muted-foreground">{t("githubApp.body")}</p>
       {data.app ? (
         <AppDetails data={data} gate={gate} />
       ) : (
@@ -99,7 +99,7 @@ function NoApp({ data, gate, project }: { data: Schemas.GitHubApp; gate: Gate; p
   if (creating)
     return <CreateForm gate={gate} project={project} onCancel={() => setCreating(false)} />
   return (
-    <div className="flex flex-wrap items-center justify-between gap-3">
+    <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-v2-border bg-card px-5 py-4">
       <p className="type-body">{t("githubApp.none")}</p>
       <GateTip gate={gate}>
         <Button size="sm" variant="outline" onClick={() => setCreating(true)}>
@@ -425,16 +425,16 @@ function rememberedProject(): string | undefined {
   }
 }
 
-/** Cluster → GitHub: the App, and where GitHub sends the browser back after making it. */
+/** Cluster → Settings → GitHub: the App, and where GitHub sends the browser back after making it. */
 export function GitHubAppPage() {
   const { code, state, ...search } = callbackRoute.useSearch()
   const project = search.project ?? (code ? rememberedProject() : undefined)
   return (
-    <ClusterFrame tab="github">
+    <SettingsFrame page="github">
       {project ? <BackToProject project={project} /> : null}
       <Callback code={code} state={state} project={project} />
       <GitHubAppSection project={project} />
-    </ClusterFrame>
+    </SettingsFrame>
   )
 }
 
@@ -486,7 +486,7 @@ function BackToProject({ project }: { project: string }) {
 
 const continueRoute = getRouteApi("/cluster/github-app/continue")
 
-/** Cluster → GitHub, between the form and GitHub: sends the manifest to GitHub. Only this page
+/** Cluster → Settings → GitHub, between the form and GitHub: sends the manifest to GitHub. Only this page
  * may post forms to GitHub, so the way here loads a new page. */
 export function GitHubAppContinuePage() {
   const t = useT()
@@ -494,7 +494,7 @@ export function GitHubAppContinuePage() {
   const form = useQuery({ ...manifestFormQuery(state), enabled: state !== "" })
   const expired = state === "" || (form.error instanceof ApiError && form.error.status === 400)
   return (
-    <ClusterFrame tab="github">
+    <SettingsFrame page="github">
       <Section id="github-app" title={t("githubApp.title")}>
         {expired ? (
           <Expired />
@@ -504,7 +504,7 @@ export function GitHubAppContinuePage() {
           <ManifestForm form={form.data} />
         ) : null}
       </Section>
-    </ClusterFrame>
+    </SettingsFrame>
   )
 }
 

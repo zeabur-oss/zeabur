@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
-import { useState, type ReactNode } from "react"
+import { useState } from "react"
 import ArrowSquareOutIcon from "~icons/ph/arrow-square-out"
 import CaretDownIcon from "~icons/ph/caret-down"
 import CaretUpDownIcon from "~icons/ph/caret-up-down"
@@ -13,7 +13,7 @@ import { cached, projectQuery } from "@/api/queries"
 import { FilterField } from "@/components/filter-field"
 import { ColumnNames, Sheet } from "@/components/section"
 import { ProjectGlyph } from "@/components/shell/project-glyph"
-import { StatusDot } from "@/components/status"
+import { StatusDot, StatusPill } from "@/components/status"
 import { useT } from "@/i18n"
 import { useSeen } from "@/lib/in-view"
 import type { ProjectSortKey, ProjectsSearch } from "@/routes/search"
@@ -100,32 +100,40 @@ function ProjectHealth({ project }: { project: ProjectItem }) {
   )
 }
 
-const NAMED = 3
+const troubles = [
+  ["fail", "projects.failing"],
+  ["warn", "projects.notReady"],
+  ["progress", "projects.rolling"],
+] as const
 
-/** Which services are not fine, else what the project says of itself. */
-function ProjectNote({ project, className }: { project: ProjectItem; className?: string }) {
+/** The services in the worst state: the first by name, and how many there are. */
+function ProjectTrouble({ project }: { project: ProjectItem }) {
   const t = useT()
-  const names = (health: Health) => {
-    const found = (project.services ?? []).filter((s) => s.health === health).map((s) => s.name)
-    if (found.length === 0) return ""
-    const named = t("common.list", found.slice(0, NAMED))
-    return found.length > NAMED ? `${named} ${t("attention.more", found.length - NAMED)}` : named
+  if (project.deleting) return null
+  const services = project.services ?? []
+  for (const [health, words] of troubles) {
+    const names = services.filter((s) => s.health === health).map((s) => s.name)
+    const [first] = names
+    if (first)
+      return (
+        <StatusPill health={health} size="sm" dot={false} className="max-w-full min-w-0">
+          <span className="min-w-0 truncate" title={t("common.list", names)}>
+            {t(words, first, names.length)}
+          </span>
+        </StatusPill>
+      )
   }
-  const failing = names("fail")
-  const waiting = names("warn")
-  const rolling = names("progress")
-  const text =
-    [
-      failing ? t("projects.failing", failing) : "",
-      waiting ? t("projects.notReady", waiting) : "",
-      rolling ? t("projects.rolling", rolling) : "",
-    ]
-      .filter(Boolean)
-      .join(t("common.sep")) || project.description
-  if (!text) return null
+  return null
+}
+
+const inTrouble = (project: ProjectItem) =>
+  !project.deleting && (project.services ?? []).some((s) => troubles.some(([h]) => h === s.health))
+
+function ProjectDescription({ project }: { project: ProjectItem }) {
+  if (!project.description) return null
   return (
-    <span className={cn("block truncate", quiet, className)} title={text}>
-      {text}
+    <span className={cn("block truncate pl-6.5", quiet)} title={project.description}>
+      {project.description}
     </span>
   )
 }
@@ -154,43 +162,48 @@ function ProjectAddress({ document, documentPending }: Omit<RowProps, "project">
   return <span className={quiet}>—</span>
 }
 
-function ProjectCell({ project, document, documentPending }: RowProps) {
+function ProjectCell({ project, document, documentPending, brief }: RowProps & { brief: boolean }) {
   return (
     <div className="relative flex h-full min-w-0 flex-col gap-2 border-r border-b border-v2-border px-5 py-4 hover:bg-v2-surface-hover">
       <span className="flex min-w-0 items-center gap-3">
         <ProjectName project={project} />
         <ProjectHealth project={project} />
       </span>
+      <ProjectDescription project={project} />
       <span className="flex min-w-0 pl-6.5">
         <ProjectAddress document={document} documentPending={documentPending} />
       </span>
-      <ProjectNote project={project} className="pl-6.5" />
+      {brief || !inTrouble(project) ? null : (
+        <span className="flex min-w-0 pl-6.5">
+          <ProjectTrouble project={project} />
+        </span>
+      )}
     </div>
   )
 }
 
-function ProjectRow({ project, document, documentPending, bare }: RowProps & { bare: boolean }) {
+function ProjectRow({ project, document, documentPending }: RowProps) {
   const t = useT()
   const restarts = restartsIn(project)
   return (
     <div className="relative grid min-h-13 grid-cols-project-phone items-center gap-x-6 gap-y-1 px-5 py-2.5 hover:bg-v2-surface-hover @2xl:grid-cols-project">
       <span className="flex min-w-0 flex-col gap-0.5">
         <ProjectName project={project} />
-        {bare ? null : <ProjectNote project={project} className="pl-6.5" />}
+        <ProjectDescription project={project} />
       </span>
       <span className="flex min-w-0 @max-2xl:col-span-2 @max-2xl:row-start-2 @max-2xl:pl-6.5">
         <ProjectAddress document={document} documentPending={documentPending} />
       </span>
-      <span className="flex min-w-0 items-center gap-3 @max-2xl:col-start-2 @max-2xl:row-start-1">
-        <span className="@2xl:min-w-24">
-          <ProjectHealth project={project} />
-        </span>
-        {restarts ? (
-          <span className={cn("truncate @max-2xl:hidden", quiet)}>
-            {t("pod.restarts", restarts)}
-          </span>
-        ) : null}
+      <span className="@max-2xl:col-start-2 @max-2xl:row-start-1">
+        <ProjectHealth project={project} />
       </span>
+      {inTrouble(project) ? (
+        <span className="flex min-w-0 @max-2xl:col-span-2 @max-2xl:pl-6.5">
+          <ProjectTrouble project={project} />
+        </span>
+      ) : restarts ? (
+        <span className={cn("truncate @max-2xl:hidden", quiet)}>{t("pod.restarts", restarts)}</span>
+      ) : null}
     </div>
   )
 }
@@ -248,17 +261,16 @@ function ProjectViewSwitch() {
 
 /** A project's document, read once its row comes near the viewport: a page of many projects
  * reads only the ones a person can see. */
-export function SeenProject({
+function SeenProject({
   project,
   list,
   offline,
-  children,
+  brief = false,
 }: {
   project: ProjectItem
   list: boolean
   offline?: boolean
-  /** Under the row, in place of its note. */
-  children?: ReactNode
+  brief?: boolean
 }) {
   const [ref, seen] = useSeen<HTMLLIElement>()
   const document = useQuery({
@@ -272,12 +284,11 @@ export function SeenProject({
   }
   return list ? (
     <li ref={ref}>
-      <ProjectRow {...props} bare={children != null} />
-      {children}
+      <ProjectRow {...props} />
     </li>
   ) : (
     <li ref={ref} className="min-w-0">
-      <ProjectCell {...props} />
+      <ProjectCell {...props} brief={brief} />
     </li>
   )
 }
@@ -287,10 +298,13 @@ export function ProjectCells({
   projects,
   label,
   offline,
+  brief,
 }: {
   projects: readonly ProjectItem[]
   label: string
   offline?: boolean
+  /** The page lists the problems itself, so a cell does not name the services in trouble. */
+  brief?: boolean
 }) {
   return (
     <div className="@container">
@@ -304,7 +318,13 @@ export function ProjectCells({
           )}
         >
           {projects.map((project) => (
-            <SeenProject key={project.name} project={project} list={false} offline={offline} />
+            <SeenProject
+              key={project.name}
+              project={project}
+              list={false}
+              offline={offline}
+              brief={brief}
+            />
           ))}
         </ul>
       </Sheet>

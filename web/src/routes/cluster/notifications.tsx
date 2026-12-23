@@ -1,14 +1,20 @@
-// Cluster → Notifications: where node, runtime-security and system alerts go.
+// Cluster → Settings → Notifications: where node, runtime-security and system alerts go.
 import { Notifications } from "@/components/notifications"
 import { useT } from "@/i18n"
-import { ClusterFrame } from "@/routes/cluster/frame"
+import { Section } from "@/routes/cluster/section"
+import { SettingsFrame } from "@/routes/cluster/settings-frame"
 
 export function NotificationsPage() {
   const t = useT()
   return (
-    <ClusterFrame tab="notifications">
-      <p className="type-body text-secondary">{t("notify.clusterIntro")}</p>
-      <Notifications />
-    </ClusterFrame>
+    <SettingsFrame page="notifications">
+      <Section
+        id="cluster-notifications"
+        title={t("notify.title")}
+        description={t("notify.clusterIntro")}
+      >
+        <Notifications />
+      </Section>
+    </SettingsFrame>
   )
 }

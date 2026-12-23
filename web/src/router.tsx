@@ -7,6 +7,7 @@ import {
 import { RouteError, RoutePending } from "@/components/route-states"
 import { route as account } from "@/routes/account.route"
 import { route as clusterBackups } from "@/routes/cluster/backups.route"
+import { route as clusterDomains } from "@/routes/cluster/domains.route"
 import { route as components } from "@/routes/cluster/components.route"
 import {
   continueRoute as gitHubAppContinue,
@@ -35,9 +36,11 @@ import { route as settings } from "@/routes/settings.route"
 //
 //   /                                          Home: what needs you, grouped by where it comes
 //                                              from, then the projects
-//   /cluster                                   the cluster: version, attention, nodes, warnings
+//   /cluster                                   the cluster: version, attention, nodes, usage
 //   /cluster/backups                           Velero's backups: where they go, the schedule, each
 //                                              run
+//   /cluster/domains                           domains for new services, public addresses and
+//                                              certificates; under Settings, like the next two
 //   /cluster/notifications                     where node and runtime-security alerts go
 //   /cluster/components                        installed components and the catalogue
 //   /cluster/github-app                        the cluster's GitHub App, and where GitHub sends the
@@ -77,6 +80,7 @@ export const router = createRouter({
     cluster.addChildren([
       clusterOverview,
       clusterBackups,
+      clusterDomains,
       clusterNotifications,
       clusterSettings,
       components,

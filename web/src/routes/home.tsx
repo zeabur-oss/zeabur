@@ -1,7 +1,6 @@
 import { useQueries, useQuery } from "@tanstack/react-query"
-import { getRouteApi, Link } from "@tanstack/react-router"
+import { Link } from "@tanstack/react-router"
 import { useEffect } from "react"
-import CaretRightIcon from "~icons/ph/caret-right"
 
 import { isStatus, isUnreachable, type Schemas } from "@/api/client"
 import {
@@ -10,7 +9,6 @@ import {
   nodesQuery,
   projectQuery,
   projectsQuery,
-  recentWarningsQuery,
   upgradesQuery,
 } from "@/api/queries"
 import { Ago } from "@/components/bits"
@@ -23,14 +21,8 @@ import { groupIncidents, type IncidentGroup } from "@/model/incidents"
 import { ProblemEntry } from "@/components/problem-row"
 import { StatusDot, useStatusWord } from "@/components/status"
 import { UnreachableBanner, useReachability } from "@/components/unreachable"
-import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-} from "@zeabur-oss/design-system/components/collapsible"
 import { Skeleton } from "@zeabur-oss/design-system/components/skeleton"
 import { useT } from "@/i18n"
-import { kindName } from "@/i18n/kind-name"
 import { lastKnown, rememberKnown } from "@/lib/last-known"
 import { serviceLink } from "@/lib/place"
 import { openedProjects } from "@/lib/stores"
@@ -41,12 +33,10 @@ import {
   healthRank,
   needsAttention,
   statusOf,
-  type Event,
   type Health,
   type Service,
 } from "@/model/service"
-import { severity } from "@/model/severity"
-import { ProjectCells, SeenProject } from "@/components/project-card"
+import { ProjectCells } from "@/components/project-card"
 import { AttentionEntry, useAttention, type ClusterItem } from "@/routes/cluster/attention"
 import { Forbidden } from "@/routes/cluster/forbidden"
 import { useUpgradeBadge } from "@/routes/cluster/upgrade"
@@ -58,12 +48,9 @@ import { PageColumn } from "@zeabur-oss/design-system/components/page-column"
 
 type ProjectItem = Schemas.ProjectSummary
 
-const homeRoute = getRouteApi("/")
-
 const PROJECTS_SHOWN = 6
 const PROBLEMS_SHOWN = 5
 const ROLLING_SHOWN = 3
-const WARNINGS_SHOWN = 5
 /** Namespaces offered for adoption on an empty Home. */
 const OFFERED = 5
 
@@ -74,8 +61,6 @@ export function HomePage() {
   const items = readable(projects.data?.items ?? [])
   const adopted = items.filter((p) => p.adopted)
   const problems = useProblems(adopted)
-  // For comparing the two directions; goes away with the one not chosen.
-  const all = homeRoute.useSearch().view === "all"
   useEffect(() => {
     if (projects.data)
       rememberKnown({
@@ -93,7 +78,6 @@ export function HomePage() {
         <LastKnown />
       </PageColumn>
     )
-  const Body = all ? ProjectsFirst : ProblemsFirst
   return (
     <PageColumn gap="lg" className="mt-6 mb-12 md:mt-8">
       <PageHeader
@@ -131,8 +115,8 @@ interface BodyProps {
   problems: Problems
 }
 
-/** Direction A: what needs a person, then the projects opened last, then the machines. */
-function ProblemsFirst({ items, adopted, problems }: BodyProps) {
+/** What needs a person, then the projects opened last, then the machines. */
+function Body({ items, adopted, problems }: BodyProps) {
   const t = useT()
   const opened = openedProjects.useValue()
   const place = (p: ProjectItem) => {
@@ -151,67 +135,11 @@ function ProblemsFirst({ items, adopted, problems }: BodyProps) {
       ) : (
         <section aria-labelledby="home-projects" className="flex flex-col gap-3">
           <ProjectsHeader total={adopted.length} />
-          <ProjectCells projects={shown} label={t("shell.projects")} />
+          <ProjectCells projects={shown} label={t("shell.projects")} brief />
         </section>
       )}
       <ClusterSection notices={problems.notices} />
-      <WarningsSection adopted={adopted} />
     </>
-  )
-}
-
-const PROJECTS_LISTED = 20
-
-/** Direction B: every project with its own problems under it, and the cluster beside them. */
-function ProjectsFirst({ items, adopted, problems }: BodyProps) {
-  const t = useT()
-  const shared = problems.list.filter((p) => !p.project)
-  const shown = adopted.toSorted(byProjectHealth).slice(0, PROJECTS_LISTED)
-  return (
-    <div className="@container">
-      <div className="overview-columns">
-        <div className="flex min-w-0 flex-col gap-8">
-          <ProblemsSection problems={{ ...problems, list: shared }} adopted={adopted} />
-          {adopted.length === 0 ? (
-            <Offered items={items} />
-          ) : (
-            <section aria-labelledby="home-projects" className="@container flex flex-col gap-3">
-              <ProjectsHeader total={adopted.length} />
-              <Sheet>
-                <ul aria-label={t("shell.projects")} className="divide-y divide-v2-border">
-                  {shown.map((project) => (
-                    <SeenProject key={project.name} project={project} list>
-                      {projectProblems(problems.list, project.name)}
-                    </SeenProject>
-                  ))}
-                </ul>
-              </Sheet>
-            </section>
-          )}
-        </div>
-        <div className="flex min-w-0 flex-col gap-8">
-          <ClusterSection notices={problems.notices} />
-          <RollingSection problems={problems} adopted={adopted} />
-          <WarningsSection adopted={adopted} />
-        </div>
-      </div>
-    </div>
-  )
-}
-
-function projectProblems(list: ListedProblem[], project: string) {
-  const problems = list.filter((p) => p.project === project)
-  if (problems.length === 0) return null
-  return (
-    <ul className="pb-2 pl-6.5">
-      {problems.map((problem) =>
-        problem.service ? (
-          <li key={problem.key}>
-            <ProblemEntry project={problem.project ?? ""} service={problem.service} />
-          </li>
-        ) : null,
-      )}
-    </ul>
   )
 }
 
@@ -571,13 +499,13 @@ function Unchecked({ problems, inset }: { problems: Problems; inset?: boolean })
 function Notices({ count }: { count: number }) {
   const t = useT()
   return (
-    <p className="flex flex-wrap items-center gap-2 px-5 py-3 type-meta text-secondary">
+    <Link
+      to="/cluster"
+      className="flex min-h-11 items-center gap-2 px-5 py-2.5 focus-inset type-meta text-secondary hover:bg-v2-surface-hover hover:text-main"
+    >
       <StatusDot health="warn" />
       {t("home.clusterNotices", count)}
-      <Link to="/cluster" className="text-foreground hover:underline">
-        {t("shell.cluster")}
-      </Link>
-    </p>
+    </Link>
   )
 }
 
@@ -599,161 +527,5 @@ function Offered({ items }: { items: ProjectItem[] }) {
       </div>
       <OtherNamespaces namespaces={otherNamespaces(items, false)} limit={OFFERED} />
     </section>
-  )
-}
-
-interface Folded {
-  key: string
-  namespace?: string
-  event: Event
-  count: number
-}
-
-/** A pod's warnings stay under the pod: the events read does not say which workload owns it. */
-function fold(events: Event[]): Folded[] {
-  const folded = new Map<string, Folded>()
-  for (const event of events) {
-    const namespace = event.origin.namespace ?? event.regarding?.namespace ?? undefined
-    const object = event.regarding ? `${event.regarding.kind}/${event.regarding.name}` : ""
-    const key = `${namespace ?? ""}/${object}/${event.reason}`
-    const seen = folded.get(key)
-    if (seen) seen.count += event.count
-    else folded.set(key, { key, namespace, event, count: event.count })
-  }
-  return [...folded.values()]
-}
-
-const workloadKinds = new Set(["Deployment", "StatefulSet", "DaemonSet", "Job", "CronJob"])
-
-/** The last hour's warnings, folded: most pass by themselves. Nothing when there are none. */
-function WarningsSection({ adopted }: { adopted: ProjectItem[] }) {
-  const t = useT()
-  const warnings = useQuery(recentWarningsQuery)
-  if (warnings.isPending || (warnings.isError && isStatus(warnings.error, 403))) return null
-  if (warnings.isError) return <Problem error={warnings.error} what={t("cluster.warnings")} />
-  const folded = fold(warnings.data.items)
-  if (folded.length === 0) return null
-  return <WarningList folded={folded} adopted={adopted} />
-}
-
-function WarningList({ folded, adopted }: { folded: Folded[]; adopted: ProjectItem[] }) {
-  const t = useT()
-  const services = new Map(
-    adopted.flatMap((p) => (p.services ?? []).map((s) => [`${p.name}/${s.kind}/${s.name}`, s])),
-  )
-  return (
-    <Collapsible>
-      <section aria-labelledby="home-warnings" className="flex flex-col gap-3">
-        <h2 id="home-warnings">
-          <CollapsibleTrigger variant="disclosure">
-            <CaretRightIcon aria-hidden="true" />
-            {t("cluster.warnings")}
-            <span className="type-meta text-tertiary tabular-nums">{folded.length}</span>
-          </CollapsibleTrigger>
-        </h2>
-        <CollapsibleContent>
-          <Sheet>
-            <ul className="divide-y divide-v2-border">
-              {folded.slice(0, WARNINGS_SHOWN).map((row) => (
-                <WarningRow key={row.key} row={row} services={services} />
-              ))}
-            </ul>
-            {folded.length > WARNINGS_SHOWN ? (
-              <Link
-                to="/cluster"
-                hash="cluster-warnings"
-                className="flex h-11 items-center px-5 focus-inset type-body text-secondary hover:bg-v2-surface-hover hover:text-main"
-              >
-                {t("home.allWarnings", folded.length)}
-              </Link>
-            ) : null}
-          </Sheet>
-        </CollapsibleContent>
-      </section>
-    </Collapsible>
-  )
-}
-
-function WarningRow({
-  row,
-  services,
-}: {
-  row: Folded
-  services: ReadonlyMap<string, Pick<Service, "kind" | "name">>
-}) {
-  return (
-    <li className="flex flex-wrap items-baseline gap-x-4 gap-y-0.5 px-5 py-2.5 md:grid md:grid-cols-warning">
-      <WarningTarget row={row} services={services} />
-      <span className="min-w-0 truncate" title={row.event.note}>
-        <span className="font-semibold" translate="no">
-          {row.event.reason}
-        </span>
-        {row.count > 1 ? <span className="type-meta text-secondary"> ×{row.count}</span> : null}
-        {row.event.note ? <span className="text-secondary"> {row.event.note}</span> : null}
-      </span>
-      <Ago iso={row.event.lastSeenAt} className="type-meta text-secondary" />
-    </li>
-  )
-}
-
-function WarningTarget({
-  row,
-  services,
-}: {
-  row: Folded
-  services: ReadonlyMap<string, Pick<Service, "kind" | "name">>
-}) {
-  const t = useT()
-  const regarding = row.event.regarding
-  const name = regarding?.name
-  const namespace = row.namespace
-  const service =
-    namespace && regarding && workloadKinds.has(regarding.kind)
-      ? services.get(`${namespace}/${regarding.kind}/${regarding.name}`)
-      : undefined
-  return (
-    <span className="flex min-w-0 items-center gap-1.5">
-      <StatusDot health={severity.warningEvent} className="shrink-0" />
-      {namespace && <WarningNamespace namespace={namespace} />}
-      {service && namespace ? (
-        <Link
-          {...serviceLink(namespace, service, { tab: "events" })}
-          className="min-w-0 truncate font-medium hover:underline"
-          translate="no"
-          title={name}
-        >
-          {name}
-        </Link>
-      ) : (
-        <span className="min-w-0 truncate font-medium" translate="no" title={name}>
-          {name}
-        </span>
-      )}
-      {regarding ? (
-        <span className="shrink-0 whitespace-nowrap type-meta text-secondary" translate="no">
-          {kindName(t, regarding.kind)}
-        </span>
-      ) : null}
-    </span>
-  )
-}
-
-function WarningNamespace({ namespace }: { namespace: string }) {
-  return (
-    <>
-      <Link
-        to="/projects/$project"
-        params={{ project: namespace }}
-        search={{ events: "all" }}
-        className="max-w-1/2 min-w-0 truncate type-meta text-secondary hover:text-foreground hover:underline"
-        translate="no"
-        title={namespace}
-      >
-        {namespace}
-      </Link>
-      <span aria-hidden="true" className="shrink-0 type-meta text-secondary">
-        /
-      </span>
-    </>
   )
 }

@@ -190,10 +190,6 @@ export const gitHubAppContinueSearch = z.object({ state: text })
 const projectSortKeys = ["health", "name"] as const
 export type ProjectSortKey = (typeof projectSortKeys)[number]
 
-/** `view=all` shows the second direction of Home. Only for comparing the two; goes away with the
- * one not chosen. */
-export const homeSearch = z.object({ view: choice(["all"]) })
-
 /** The projects list. */
 export const projectsSearch = z.object({
   q: text,

@@ -16,6 +16,7 @@
       "file": "src/routes/cluster/github-app.tsx",
       "exports": ["GitHubAppPage", "GitHubAppContinuePage"]
     },
+    { "file": "src/routes/cluster/domains-page.tsx", "exports": ["DomainsPage"] },
     { "file": "src/routes/cluster/notifications.tsx", "exports": ["NotificationsPage"] },
     { "file": "src/routes/cluster/page.tsx", "exports": ["ClusterPage"] },
     { "file": "src/routes/database/page.tsx", "exports": ["DatabasePage"] },

@@ -17,7 +17,7 @@ import {
   signInSettingQuery,
   setQueryData,
 } from "@/api/queries"
-import { Hint, Panel, Row, Rows, Segmented } from "@/components/bits"
+import { Hint, Row, Rows, Segmented } from "@/components/bits"
 import { Problem } from "@/components/problem"
 import { RefusedKinds } from "@/components/refused"
 import { StatusPill } from "@/components/status"
@@ -27,17 +27,22 @@ import { Label } from "@zeabur-oss/design-system/components/label"
 import { Switch } from "@zeabur-oss/design-system/components/switch"
 import { useT } from "@/i18n"
 import { nameSourceOf } from "@/lib/cluster-name"
-import { ClusterFrame } from "@/routes/cluster/frame"
+import { Section } from "@/routes/cluster/section"
+import { SettingsFrame } from "@/routes/cluster/settings-frame"
 
 /** The cluster's own settings: its name, how people sign in, and where usage history is kept. */
 export function ClusterSettingsPage() {
   return (
-    <ClusterFrame tab="settings">
+    <SettingsFrame page="general">
       <ClusterNamePanel />
       <SignInPanel />
       <MetricsStorePanel />
-    </ClusterFrame>
+    </SettingsFrame>
   )
+}
+
+function Box({ children }: { children: ReactNode }) {
+  return <div className="rounded-xl border border-v2-border bg-card px-5 py-4">{children}</div>
 }
 
 type NameSetting = Schemas.ClusterNameSetting
@@ -47,19 +52,21 @@ function ClusterNamePanel() {
   const setting = useQuery(clusterNameQuery)
   const cluster = useQuery(clusterQuery)
   return (
-    <Panel id="settings-cluster-name" title={t("settings.clusterName")}>
-      {setting.data && cluster.data ? (
-        <NameForm
-          key={`${setting.data.name ?? ""}/${cluster.data.name}`}
-          setting={setting.data}
-          cluster={cluster.data}
-        />
-      ) : setting.isError || cluster.isError ? (
-        <Problem error={setting.error ?? cluster.error} />
-      ) : (
-        <p className="text-sm text-muted-foreground">…</p>
-      )}
-    </Panel>
+    <Section id="settings-cluster-name" title={t("settings.clusterName")}>
+      <Box>
+        {setting.data && cluster.data ? (
+          <NameForm
+            key={`${setting.data.name ?? ""}/${cluster.data.name}`}
+            setting={setting.data}
+            cluster={cluster.data}
+          />
+        ) : setting.isError || cluster.isError ? (
+          <Problem error={setting.error ?? cluster.error} />
+        ) : (
+          <p className="text-sm text-muted-foreground">…</p>
+        )}
+      </Box>
+    </Section>
   )
 }
 
@@ -137,19 +144,21 @@ function MetricsStorePanel() {
   const t = useT()
   const store = useQuery(metricsStoreQuery)
   return (
-    <Panel
+    <Section
       id="settings-metrics-store"
       title={t("settings.metricsStore")}
       action={<Hint label={t("settings.metricsStore")}>{t("settings.storeTenancy")}</Hint>}
     >
-      {store.data ? (
-        <StoreForm key={store.data.service} setting={store.data} />
-      ) : store.isError ? (
-        <Problem error={store.error} />
-      ) : (
-        <p className="text-sm text-muted-foreground">…</p>
-      )}
-    </Panel>
+      <Box>
+        {store.data ? (
+          <StoreForm key={store.data.service} setting={store.data} />
+        ) : store.isError ? (
+          <Problem error={store.error} />
+        ) : (
+          <p className="text-sm text-muted-foreground">…</p>
+        )}
+      </Box>
+    </Section>
   )
 }
 
@@ -338,15 +347,21 @@ function SignInPanel() {
   const t = useT()
   const setting = useQuery(signInSettingQuery)
   return (
-    <Panel id="settings-sign-in" title={t("settings.signIn")}>
-      {setting.data ? (
-        <SignInForm setting={setting.data} />
-      ) : setting.isError ? (
-        <Problem error={setting.error} />
-      ) : (
-        <p className="text-sm text-muted-foreground">…</p>
-      )}
-    </Panel>
+    <Section
+      id="settings-sign-in"
+      title={t("settings.signIn")}
+      description={t("settings.signInLead")}
+    >
+      <Box>
+        {setting.data ? (
+          <SignInForm setting={setting.data} />
+        ) : setting.isError ? (
+          <Problem error={setting.error} />
+        ) : (
+          <p className="text-sm text-muted-foreground">…</p>
+        )}
+      </Box>
+    </Section>
   )
 }
 
@@ -362,7 +377,6 @@ function SignInForm({ setting }: { setting: SignInSetting }) {
   const editable = !setting.canChange.denied && setting.errors.length === 0
   return (
     <div className="flex flex-col gap-4">
-      <p className="text-sm text-muted-foreground">{t("settings.signInLead")}</p>
       <RefusedKinds errors={setting.errors} line />
       <Rows>
         <TeamsRow setting={setting} editable={editable} save={save} />

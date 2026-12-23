@@ -54,6 +54,7 @@ export function S3DestinationsSection() {
     <Section
       id="s3-destinations"
       title={t("s3d.title")}
+      description={t("s3d.body")}
       count={data.items.length > 0 ? data.items.length : undefined}
       action={
         <GateTip gate={gate}>
@@ -63,9 +64,8 @@ export function S3DestinationsSection() {
         </GateTip>
       }
     >
-      <p className="type-meta text-muted-foreground">{t("s3d.body")}</p>
       {data.items.length > 0 ? (
-        <ul className="flex flex-col divide-y divide-main rounded-lg border border-main bg-card">
+        <ul className="flex flex-col divide-y divide-v2-border rounded-xl border border-v2-border bg-card">
           {data.items.map((d) => (
             <DestinationRow
               key={d.name}
@@ -110,7 +110,7 @@ function DestinationRow({
   const t = useT()
   const where = [destination.bucket, destination.prefix].filter(Boolean).join("/")
   return (
-    <li className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1 px-4 py-2">
+    <li className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1 px-5 py-2.5">
       <div className="flex min-w-0 flex-1 flex-col">
         <span className="truncate type-body font-medium" translate="no">
           {destination.name}
