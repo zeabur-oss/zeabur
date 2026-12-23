@@ -654,20 +654,20 @@ export const en = {
   "deletion.restoreFromS3":
     "To get a database or volume back later, restore it from its S3 backup in a new project.",
   "deletion.restoreSteps": "How to restore from S3",
-  "deleting.title": "Deleting this project",
-  "deleting.gone": "This project is deleted",
+  "deleting.gone": (title: string) => `${title} is deleted`,
   "deleting.toProjects": "Back to projects",
-  "deleting.body":
-    "Kubernetes deletes what's in the namespace, then the namespace itself. This usually takes a few minutes.",
-  "deleting.since": (ago: string) => `Started ${ago}.`,
-  "deleting.count": (resource: string, count: number) => `${resource} (${count})`,
-  "deleting.left": (list: string) => `Left: ${list}.`,
-  "deleting.slow": "The deletion is taking longer than usual.",
-  "deleting.held": "Still waiting for these to finish cleaning up:",
+  "deleting.underWay":
+    "Deleting this project. This usually takes a few minutes, and you can leave this page.",
+  "deleting.since": (ago: string) => `Started ${ago}`,
+  "deleting.left": (count: number) => `${count} ${count === 1 ? "object" : "objects"} left`,
+  "deleting.slow": "Deleting this project is taking longer than usual.",
+  "deleting.held": "Still cleaning up",
+  "deleting.wait": "Cleanup usually finishes on its own, so waiting longer is safer.",
   "deleting.heldUnread":
     "You can't see what is still cleaning up. Ask a cluster administrator to open this page.",
+  "deleting.stuck": "If it can't finish",
   "deleting.forceHint":
-    "Cleanup usually finishes on its own, so waiting longer is safer. Force delete only when it can't finish.",
+    "Force delete skips the cleanup. Cloud disks and backups outside the cluster can stay behind, and you remove those yourself.",
   "deleting.force": "Force delete",
   "deleting.docs": "Why a project isn't deleted yet",
   "deleting.docsAnchor": "the-project-wont-finish-deleting",

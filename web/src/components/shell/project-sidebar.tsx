@@ -79,6 +79,10 @@ const pages: PageEntry[] = [
   { entry: "settings", to: "/projects/$project/settings", icon: GearSixIcon },
 ]
 
+/** A project being deleted has no settings to change. */
+const pagesOf = (summary?: Schemas.ProjectSummary) =>
+  summary?.deleting ? pages.filter((page) => page.entry !== "settings") : pages
+
 const advancedSection = remembered("zeabur.column.advanced", false)
 
 /** Past this many services only the groups with a problem start open. */
@@ -184,7 +188,7 @@ function ProjectNav({ project }: { project: string }) {
       </div>
       <SearchRow />
       <SidebarContent>
-        <SidebarGroup>{pages.map(pageRow)}</SidebarGroup>
+        <SidebarGroup>{pagesOf(summary).map(pageRow)}</SidebarGroup>
         <SidebarSection
           title={t("column.label")}
           action={<ServicesActions project={project} data={data} />}
@@ -244,6 +248,7 @@ function ServicesBody({
 }
 
 function ServicesActions({ project, data }: { project: string; data?: Project }) {
+  if (useProjectSummary(project)?.deleting) return null
   return (
     <>
       {data && data.services.length > 0 ? (

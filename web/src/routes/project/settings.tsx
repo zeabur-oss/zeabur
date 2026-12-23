@@ -1,6 +1,6 @@
 import { useForm } from "@tanstack/react-form"
 import { useQuery } from "@tanstack/react-query"
-import { getRouteApi, Link } from "@tanstack/react-router"
+import { getRouteApi, Link, Navigate } from "@tanstack/react-router"
 import { useState } from "react"
 import CaretDownIcon from "~icons/ph/caret-down"
 
@@ -15,12 +15,12 @@ import { LoadingRows } from "@/components/page"
 import { ProjectMembers } from "@/components/members/project-members"
 import { GateTip, useGates } from "@/components/gate"
 import { usePlanner } from "@/components/plan/planner"
-import { ProjectDeleting } from "@/components/project-deleting"
 import { Problem } from "@/components/problem"
 import { projectGlyphs } from "@/components/project-icon"
 import { useI18n, useT } from "@/i18n"
 import { watchSettings } from "@/components/shell/project-settings-nav"
 import { formatAgo } from "@/lib/format"
+import { useProjectSummary } from "@/lib/project-name"
 import { BuildLimits } from "@/routes/project/build-limits"
 import { NetworkSettings } from "@/routes/project/network-settings"
 import {
@@ -54,10 +54,11 @@ export function ProjectSettingsPage() {
   const t = useT()
   const namespace = useQuery(namespaceQuery(project))
   const data = namespace.data
+  const deleting = useProjectSummary(project)?.deleting
+  if (deleting) return <Navigate to="/projects/$project" params={{ project }} replace />
   return (
     <PageColumn width="content" gap="xl" className="mt-6 mb-20 md:mt-8">
       <PageHeader title={t("projectSettings.title")} />
-      <ProjectDeleting project={project} />
       {namespace.isPending ? (
         <LoadingRows label={t("common.loading")} rows={4} />
       ) : namespace.isError ? (
