@@ -93,6 +93,13 @@ Kubernetes is one deliberate step further. Decide a feature's layer before its p
 | **Adjusting** | digging in, tuning         |                | Suggestions, Activity, Settings | Settings' Health checks, Deployments' compare and roll back and its Events             |
 | **Expert**    | people who know Kubernetes | Cluster        | Objects, the kubectl terminal   | the terminal, Deployments' Events and Settings' YAML                                   |
 
+- **Subtract before adding.** Use Coolify and Dokploy as benchmarks for a first deployment.
+  Someone installing an app should see what happened and be able to act without learning
+  Kubernetes or opening a terminal. Show readiness or a diagnosis directly. Offer routine
+  actions through the existing controls and review plans, with the same permissions and
+  warnings. Link advanced troubleshooting to the relevant section of the docs. Remove
+  details that do not affect the decision instead of hiding them behind a disclosure.
+  Commands belong where someone explicitly asks for a terminal or an export.
 - **Everyday comes first and alone.** The sidebar leads with Home and Projects; Cluster,
   Members and Settings are in a Manage group after them. A project's sidebar lists Overview and Settings,
   then its services, with Objects under Advanced. A service has seven tabs under the names Zeabur uses:

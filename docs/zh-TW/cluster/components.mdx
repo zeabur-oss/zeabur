@@ -27,7 +27,7 @@ description: 檢視叢集裝了哪些元件、狀態如何、還缺什麼，再�
 
 只有能在叢集裡做任何事的人（`cluster-admin`）可以從這裡安裝：Zeabur 開源版會把每個 Chart 交給叢集的 helm-controller，由它用完整權限安裝。叢集要有 helm-controller，K3s 和 RKE2 都內建；其他叢集可以用 `helmController.enabled` 讓 Zeabur 開源版的 Chart 安裝一個，見[把 Zeabur 開源版裝進既有叢集](../install/existing-cluster.mdx#用-helm-安裝)。
 
-如果叢集用 Flux 或 Argo CD 管理，元件也交給 Flux 或 Argo CD 安裝。安裝對話框會列出印出 Flux 或 Argo CD manifest 的 `zeaburctl components export` 指令。執行其中一個，再照下面**用 zeaburctl 安裝**的步驟，把輸出提交到叢集讀取的儲存庫。
+若叢集由 Flux 或 Argo CD 管理，請[匯出 manifest](#印出-manifest-並套用)，再提交到它同步的儲存庫。
 
 <Steps>
 <Step>
@@ -73,9 +73,9 @@ helm-controller 會把 `spec.values` 疊在 `HelmChart` 的設定值上面。Zea
 <Steps>
 <Step>
 
-### 看要執行的指令
+### 選擇元件
 
-**新增**選單、範本、建置設定或資料庫備份缺少元件時，按**安裝 CloudNativePG** 這類按鈕會開啟和**叢集** → **元件**一樣的安裝視窗。可以直接在那裡安裝，或從**用 Flux 或 Argo CD**複製 `zeaburctl components export` 指令。
+在**叢集** → **元件**確認元件 ID。下列範例以 `velero` 為例，請換成要安裝的元件 ID。
 
 </Step>
 <Step>
@@ -87,6 +87,8 @@ helm-controller 會把 `spec.values` 疊在 `HelmChart` 的設定值上面。Zea
 ```sh
 zeaburctl components export velero > velero.yaml
 zeaburctl components export velero --format helm
+zeaburctl components export velero --format flux
+zeaburctl components export velero --format argocd
 ```
 
 一次要裝好幾個時，把 ID 都寫上，例如 `zeaburctl components export zeabur-builder keel`，內容會依序接在一起。
@@ -212,5 +214,19 @@ Zeabur 開源版下載不到目錄、手上也沒有存好的版本時，頁面�
 ## 常見失敗
 
 - 元件頁顯示權限不足：把畫面列出的缺少權限交給叢集管理員。
-- 步驟顯示**失敗**：看訊息。Chart 的話，也看 `kube-system` 裡 `helm-install-<名稱>` Job 的日誌。
-- 裝完一直沒出現在**已安裝**：看 `kube-system` 裡 `helm-install-<名稱>` Job 的日誌，以及元件的工作負載有沒有啟動。
+
+### 排查安裝問題
+
+先看失敗步驟的原因與時間，再確認目前的 Helm release 和就緒的工作負載。若有人在安裝失敗後透過其他方式部署，請先確認由誰管理。重試可能改動目前的部署。
+
+若安裝工作無法拉取映像檔，請確認節點能連上映像檔儲存庫，且有權限下載。若找不到 chart，請核對儲存庫和版本。若欄位衝突，先查明是哪個工具管理該欄位，再調整設定。
+
+若安裝逾時或原因不明，有讀取權限的管理員可以檢查安裝工作。先找出該 chart 目前的 Job，再將 `helm-install-velero` 和 `kube-system` 換成實際的名稱與命名空間。
+
+```sh
+kubectl -n kube-system get jobs
+kubectl -n kube-system get pods -l job-name=helm-install-velero
+kubectl -n kube-system describe job helm-install-velero
+```
+
+查看 Pod 狀態和 Job 事件。若 Pod 已移除，日誌可能已不存在。若權限不足，請叢集管理員協助查看 Pod 和日誌。

@@ -27,7 +27,7 @@ description: 查看集群安装了哪些组件、状态如何、还缺什么，�
 
 只有能在集群中执行任何操作的人（`cluster-admin`）可以在这里安装：Zeabur 开源版会把每个 Chart 交给集群的 helm-controller，由它以完整权限安装。集群需要有 helm-controller，K3s 和 RKE2 都已内置；其他集群可以用 `helmController.enabled` 让 Zeabur 开源版的 Chart 安装一个，见[将 Zeabur 开源版安装到已有集群](../install/existing-cluster.mdx#用-helm-安装)。
 
-如果集群用 Flux 或 Argo CD 管理，组件也交给 Flux 或 Argo CD 安装。安装对话框会列出输出 Flux 或 Argo CD manifest 的 `zeaburctl components export` 命令。运行其中一个，再按照下面**用 zeaburctl 安装**的步骤，把输出提交到集群读取的仓库。
+如果集群由 Flux 或 Argo CD 管理，请[导出 manifest](#输出-manifest-并应用)，再提交到它同步的仓库。
 
 <Steps>
 <Step>
@@ -73,9 +73,9 @@ helm-controller 会把 `spec.values` 叠加在 `HelmChart` 的设置值之上。
 <Steps>
 <Step>
 
-### 查看要运行的命令
+### 选择组件
 
-**新建**菜单、模板、构建设置或数据库备份缺少组件时，点击**安装 CloudNativePG** 这类按钮会打开和**集群** → **组件**一样的安装对话框。可以直接在那里安装，或从**用 Flux 或 Argo CD**复制 `zeaburctl components export` 命令。
+在**集群** → **组件**中确认组件 ID。以下示例使用 `velero`，请替换为要安装的组件 ID。
 
 </Step>
 <Step>
@@ -87,6 +87,8 @@ helm-controller 会把 `spec.values` 叠加在 `HelmChart` 的设置值之上。
 ```sh
 zeaburctl components export velero > velero.yaml
 zeaburctl components export velero --format helm
+zeaburctl components export velero --format flux
+zeaburctl components export velero --format argocd
 ```
 
 一次要装多个时，把 ID 都写上，例如 `zeaburctl components export zeabur-builder keel`，内容会依次接在一起。
@@ -212,5 +214,19 @@ Zeabur 开源版从 `https://oss-catalog.zeabur.com/v3/` 下载 Zeabur Catalog�
 ## 常见失败
 
 - 组件页显示权限不足：将页面列出的缺失权限交给集群管理员。
-- 步骤显示**失败**：查看消息。如果是 Chart，也查看 `kube-system` 中 `helm-install-<名称>` Job 的日志。
-- 安装后一直没有出现在**已安装**中：查看 `kube-system` 中 `helm-install-<名称>` Job 的日志，以及组件的工作负载是否已启动。
+
+### 排查安装问题
+
+先查看失败步骤的原因和时间，再确认当前 Helm release 和已就绪的工作负载。如果有人在安装失败后通过其他方式部署，请先确认由谁管理。重试可能改动当前部署。
+
+如果安装任务无法拉取镜像，请确认节点能连接镜像仓库并有下载权限。如果找不到 chart，请核对仓库和版本。如果字段冲突，请先查明由哪个工具管理此字段，再调整设置。
+
+如果安装超时或原因不明，有读取权限的管理员可以检查安装任务。先找出该 chart 当前的 Job，再将 `helm-install-velero` 和 `kube-system` 替换为实际的名称和命名空间。
+
+```sh
+kubectl -n kube-system get jobs
+kubectl -n kube-system get pods -l job-name=helm-install-velero
+kubectl -n kube-system describe job helm-install-velero
+```
+
+查看 Pod 状态和 Job 事件。如果 Pod 已移除，日志可能已不存在。如果权限不足，请集群管理员协助查看 Pod 和日志。

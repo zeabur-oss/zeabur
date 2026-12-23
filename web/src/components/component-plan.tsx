@@ -3,12 +3,10 @@
 import { useQuery } from "@tanstack/react-query"
 import { useEffect, useState } from "react"
 
-import CaretRightIcon from "~icons/ph/caret-right"
-
 import type { Schemas } from "@/api/client"
 import { planComponent } from "@/api/zeabur"
 import { reviewOnce } from "@/api/queries"
-import { Command } from "@/components/bits"
+import { DocsLink } from "@/components/docs-link"
 import {
   fieldsOf,
   InputsForm,
@@ -31,11 +29,6 @@ import { formatTime } from "@/lib/format"
 import { useNow } from "@/lib/page-visible"
 import { Alert, AlertDescription } from "@zeabur-oss/design-system/components/alert"
 import { Button } from "@zeabur-oss/design-system/components/button"
-import {
-  Collapsible,
-  CollapsibleTrigger,
-  CollapsibleContent,
-} from "@zeabur-oss/design-system/components/collapsible"
 
 const health = {
   pending: "idle",
@@ -108,7 +101,6 @@ export function ComponentPlan({
     )
   return (
     <PlanLoading
-      id={id}
       name={name}
       installed={installed}
       error={install.isError ? install.error : undefined}
@@ -147,14 +139,12 @@ export function PlanUnreadable({
 
 /** The install plan while it loads, or why it was refused. */
 function PlanLoading({
-  id,
   name,
   installed,
   error,
   onClose,
   onRemove,
 }: {
-  id: string
   name: string
   installed: boolean
   error: Error | undefined
@@ -180,14 +170,7 @@ function PlanLoading({
         </>
       }
     >
-      {error ? (
-        <div className="flex flex-col gap-5">
-          <Problem error={error} />
-          {installed ? null : <GitOpsExport id={id} action="install" />}
-        </div>
-      ) : (
-        <LoadingRows label={t("plan.planning")} rows={3} />
-      )}
+      {error ? <Problem error={error} /> : <LoadingRows label={t("plan.planning")} rows={3} />}
     </Frame>
   )
 }
@@ -237,7 +220,7 @@ function PlanDialog({
   return (
     <Frame
       title={t(titles[action], name)}
-      wide
+      wide={!singleChartFailure(shown)}
       onClose={onClose}
       footer={
         <Footer
@@ -271,8 +254,22 @@ function PlanDialog({
         onTakeOver={takeOverOf}
       />
       {error ? <Problem error={error} /> : null}
-      <GitOpsExport id={id} action={action} plan={shown} />
+      {offerGitOps(shown) ? (
+        <DocsLink page="cluster/components" anchor={t("components.gitopsAnchor")}>
+          {t("components.gitops")}
+        </DocsLink>
+      ) : null}
     </Frame>
+  )
+}
+
+function singleChartFailure(plan?: Schemas.ComponentPlan) {
+  return plan?.steps.length === 1 && !!plan.steps[0]?.chart?.job?.failure
+}
+
+function offerGitOps(plan?: Schemas.ComponentPlan) {
+  return (
+    plan?.action === "install" && !plan.done && plan.steps.every((step) => step.state === "pending")
   )
 }
 
@@ -390,6 +387,22 @@ const labels = {
   remove: ["settings.removeCommand", "components.removing"],
 } as const
 
+function recoveredOutside(plan?: Schemas.ComponentPlan) {
+  return plan?.action === "install" && plan.steps.some((step) => step.chart?.deployedOutside)
+}
+
+function footerLabels(
+  action: Schemas.ComponentAction,
+  running: boolean,
+  plan?: Schemas.ComponentPlan,
+) {
+  const [idle, busy] = labels[action]
+  if (running) return ["components.hide", busy] as const
+  if (action === "install" && plan?.steps.some((step) => step.state === "failed"))
+    return ["common.close", "common.retry"] as const
+  return ["plan.cancel", idle] as const
+}
+
 function Footer({
   action,
   plan,
@@ -416,12 +429,12 @@ function Footer({
         {t("common.close")}
       </Button>
     )
-  const install = action === "install"
-  const [idle, busy] = labels[action]
+  const [cancel, start] = footerLabels(action, running, plan)
+  const recovered = !running && recoveredOutside(plan)
   return (
     <>
-      <Button variant="ghost" size="sm" onClick={onClose}>
-        {t(running ? "components.hide" : "plan.cancel")}
+      <Button variant={recovered ? "default" : "ghost"} size="sm" onClick={onClose}>
+        {t(cancel)}
       </Button>
       {onRemove ? (
         <Button variant="outline" size="sm" onClick={onRemove}>
@@ -439,10 +452,10 @@ function Footer({
         </Button>
       ) : (
         <StartButton
-          install={install}
+          install={action === "install"}
           plan={plan}
           running={running}
-          label={t(running ? busy : idle)}
+          label={t(start)}
           onStart={onStart}
         />
       )}
@@ -466,36 +479,13 @@ function StartButton({
   return (
     <Button
       size="sm"
-      variant={install ? "default" : "destructive"}
+      variant={install ? (recoveredOutside(plan) ? "outline" : "default") : "destructive"}
       disabled={!plan || running}
       loading={running}
       onClick={() => plan && onStart(plan.catalogVersion)}
     >
       {label}
     </Button>
-  )
-}
-
-/** The commands that print the component for Flux or Argo CD, which Zeabur does not install
- * through, until the install is done. */
-function GitOpsExport({
-  id,
-  action,
-  plan,
-}: {
-  id: string
-  action: Schemas.ComponentAction
-  plan?: Schemas.ComponentPlan
-}) {
-  const t = useT()
-  if (action !== "install" || plan?.done) return null
-  return (
-    <section className="flex flex-col gap-2">
-      <h3 className="type-meta font-medium text-muted-foreground">{t("components.gitops")}</h3>
-      <p className="text-pretty text-muted-foreground">{t("components.gitopsHow")}</p>
-      <Command text={`zeaburctl components export ${id} --format flux`} />
-      <Command text={`zeaburctl components export ${id} --format argocd`} />
-    </section>
   )
 }
 
@@ -509,6 +499,7 @@ function PlanBody({
   onTakeOver?: (write: Schemas.ObjectWrite) => void
 }) {
   const t = useT()
+  const singleFailure = singleChartFailure(plan)
   return (
     <div className="flex flex-col gap-5">
       {plan.done ? (
@@ -561,13 +552,16 @@ function PlanBody({
         </Alert>
       ))}
       <section className="flex flex-col gap-2">
-        <h3 className="type-meta font-medium text-muted-foreground">{t("components.steps")}</h3>
+        {singleFailure ? null : (
+          <h3 className="type-meta font-medium text-muted-foreground">{t("components.steps")}</h3>
+        )}
         <ol className="flex flex-col">
           {plan.steps.map((step, i) => (
             <Step
               // A removal can write a release again first and delete it last.
               key={`${i}/${step.component}/${step.release}`}
               step={step}
+              singleFailure={singleFailure}
               removing={plan.action === "remove" ? name : undefined}
               onTakeOver={onTakeOver}
             />
@@ -605,10 +599,12 @@ function PlanBody({
  * one removed. */
 function Step({
   step,
+  singleFailure,
   removing,
   onTakeOver,
 }: {
   step: Schemas.ComponentStep
+  singleFailure: boolean
   removing?: string
   onTakeOver?: (write: Schemas.ObjectWrite) => void
 }) {
@@ -616,20 +612,10 @@ function Step({
   const rewrite = removing !== undefined && step.writes.some((w) => w.op === "apply")
   return (
     <li className="flex flex-col gap-2 border-t border-rule py-3 first:border-t-0">
-      <div className="flex items-center gap-3">
-        <span className="min-w-0 flex-1 font-medium" translate="no">
-          {step.component === step.release
-            ? step.component
-            : `${step.component}${t("common.sep")}${step.release}`}
-        </span>
-        <StatusPill health={health[step.state]} size="sm">
-          {t(`components.state.${step.state}`)}
-        </StatusPill>
-      </div>
+      <StepHeading step={step} singleFailure={singleFailure} />
       {rewrite ? (
         <p className="text-pretty text-muted-foreground">{t("components.rewrite", removing)}</p>
       ) : null}
-      {step.message ? <p className="text-pretty text-destructive">{step.message}</p> : null}
       {step.chart ? <ChartState chart={step.chart} /> : null}
       <ul className="flex flex-col gap-1">
         {step.writes.map((write) => {
@@ -658,46 +644,84 @@ function Step({
   )
 }
 
-/** What the cluster holds of a failed step's chart, each read on its own: helm-controller's Job,
- * the Helm release and the release's workloads. */
+function StepHeading({
+  step,
+  singleFailure,
+}: {
+  step: Schemas.ComponentStep
+  singleFailure: boolean
+}) {
+  const t = useT()
+  const chart = step.chart
+  const failure = chart?.job?.failure
+  const outside = chart?.deployedOutside
+  const cause = failure ? t(`components.chart.failure.${failure}`) : step.message
+  const summary = outside ? t("components.chart.outside") : cause
+  return (
+    <>
+      <div className="flex items-center justify-between gap-3">
+        {singleFailure ? (
+          <p className="font-medium">{summary}</p>
+        ) : (
+          <span className="min-w-0 font-medium" translate="no">
+            {step.component}
+            {step.component === step.release ? null : t("common.sep") + step.release}
+          </span>
+        )}
+        {outside ? (
+          <StatusPill health="warn" size="sm">
+            {t("components.chart.incomplete")}
+          </StatusPill>
+        ) : (
+          <StatusPill health={health[step.state]} size="sm">
+            {t(`components.state.${step.state}`)}
+          </StatusPill>
+        )}
+      </div>
+      {singleFailure ? null : <StepMessage message={summary} />}
+    </>
+  )
+}
+
+function StepMessage({ message }: { message?: string | null }) {
+  return message ? <p className="text-pretty text-destructive">{message}</p> : null
+}
+
+/** The last installer attempt and the live release can disagree after a manual recovery. */
 function ChartState({ chart }: { chart: Schemas.ChartState }) {
   const { t, locale } = useI18n()
   const { job, release } = chart
-  const failure = job?.failure
   return (
-    <div className="flex min-w-0 flex-col gap-1 type-meta">
-      {failure ? (
-        <p className="text-sm font-medium text-destructive">
-          {t(`components.chart.failure.${failure}`)}
-        </p>
+    <div className="flex flex-col gap-3">
+      {job?.failedAt ? (
+        <p className="type-meta text-muted-foreground">{formatTime(job.failedAt, locale)}</p>
       ) : null}
-      <div className="flex flex-wrap gap-x-4 gap-y-1 text-muted-foreground">
-        {job && !failure ? (
-          <span className="break-all">
-            {t("components.chart.job")}
-            {t("common.colon")}
-            <span className="font-mono" translate="no">
+      <dl className="grid grid-cols-pairs gap-x-4 gap-y-1 type-meta">
+        {job && !job.failure ? (
+          <>
+            <dt className="text-muted-foreground">{t("components.chart.job")}</dt>
+            <dd className="font-mono break-all" translate="no">
               {job.name}
-            </span>
-          </span>
+            </dd>
+          </>
         ) : null}
-        {job?.failedAt ? (
-          <span>{t("components.chart.failedAt", formatTime(job.failedAt, locale))}</span>
+        {chart.deployedOutside && job?.failure ? (
+          <>
+            <dt className="text-muted-foreground">{t("components.chart.job")}</dt>
+            <dd>{t(`components.chart.failure.${job.failure}`)}</dd>
+          </>
         ) : null}
         <ReleaseStatus release={release} />
         {chart.workloads > 0 ? (
-          <span>
-            {t("components.chart.workloads")}{" "}
-            {t("components.chart.ready", chart.readyWorkloads, chart.workloads)}
-          </span>
+          <>
+            <dt className="text-muted-foreground">{t("components.chart.workloads")}</dt>
+            <dd>{t("components.chart.ready", chart.readyWorkloads, chart.workloads)}</dd>
+          </>
         ) : null}
-      </div>
-      {chart.deployedOutside ? (
-        <p className="type-meta text-pretty text-muted-foreground">
-          {t("components.chart.outside")}
-        </p>
-      ) : null}
-      <JobCommands job={job} />
+      </dl>
+      <DocsLink page="cluster/components" anchor={t("components.chart.anchor")}>
+        {t("components.chart.help")}
+      </DocsLink>
     </div>
   )
 }
@@ -705,44 +729,24 @@ function ChartState({ chart }: { chart: Schemas.ChartState }) {
 function ReleaseStatus({ release }: { release: Schemas.ChartState["release"] }) {
   const { t, locale } = useI18n()
   if (!release) return null
+  const status =
+    release.status === "failed"
+      ? t("components.state.failed")
+      : release.status === "deployed"
+        ? t("components.chart.deployed")
+        : release.status
   return (
-    <span>
-      {t("components.chart.release")} {t("components.chart.revision", release.revision)}
-      {t("common.sep")}
-      {release.status === "failed" ? (
-        t("components.state.failed")
-      ) : (
-        <span translate="no">{release.status}</span>
-      )}
-      {release.changedAt
-        ? `${t("common.sep")}${t("components.chart.changedAt", formatTime(release.changedAt, locale))}`
-        : null}
-    </span>
-  )
-}
-
-function JobCommands({ job }: { job: Schemas.ChartState["job"] }) {
-  const t = useT()
-  if (!job?.failure) return null
-  return (
-    <Collapsible className="mt-2 min-w-0">
-      <CollapsibleTrigger variant="disclosure">
-        <CaretRightIcon aria-hidden="true" />
-        {t("components.chart.inspect")}
-      </CollapsibleTrigger>
-      <CollapsibleContent>
-        <div className="flex min-w-0 flex-col gap-3 pt-2">
-          <div className="flex flex-col gap-1">
-            <p className="text-muted-foreground">{t("components.chart.pods")}</p>
-            <Command text={`kubectl -n ${job.namespace} get pods -l job-name=${job.name}`} />
-          </div>
-          <div className="flex flex-col gap-1">
-            <p className="text-muted-foreground">{t("components.chart.events")}</p>
-            <Command text={`kubectl -n ${job.namespace} describe job ${job.name}`} />
-          </div>
-        </div>
-      </CollapsibleContent>
-    </Collapsible>
+    <>
+      <dt className="text-muted-foreground">{t("components.chart.release")}</dt>
+      <dd>
+        {t("components.chart.revision", release.revision)}
+        {t("common.sep")}
+        {status}
+        {release.changedAt
+          ? `${t("common.sep")}${t("components.chart.changedAt", formatTime(release.changedAt, locale))}`
+          : null}
+      </dd>
+    </>
   )
 }
 
