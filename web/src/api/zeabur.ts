@@ -5504,7 +5504,7 @@ export type ComponentSecret = {
   /** The key, `namespace/name/key`, the key in `values.<component>.secrets`. */
   key: string
   /**
-   * A short name for the field, in English. A catalog before v0.7.19 has none.
+   * A short name for the field, in English. A catalog before v0.7.20 has none.
    * @nullable
    */
   label?: string | null

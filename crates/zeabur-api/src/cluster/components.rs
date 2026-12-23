@@ -493,7 +493,7 @@ pub struct ComponentSecret {
     pub key: String,
     /// What it is, in English, from the catalog.
     pub description: String,
-    /// A short name for the field, in English. A catalog before v0.7.19 has none.
+    /// A short name for the field, in English. A catalog before v0.7.20 has none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub label: Option<String>,
     /// The label and description in other languages.
