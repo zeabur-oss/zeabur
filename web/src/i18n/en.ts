@@ -838,6 +838,9 @@ export const en = {
   "builds.agent.freshHint":
     "Each build asks the model for a new Dockerfile and uses tokens. When off, builds reuse the saved one.",
   "builds.deploy": "Deploy newest",
+  "builds.incomplete":
+    "Build history is incomplete. Service health may not reflect the latest build.",
+  "builds.stale": "Build history could not be refreshed. Showing the last successful read.",
   "builds.rebuild": "Build again",
   "builds.word.waitingUpload": "Waiting for upload",
   "builds.waitingUpload": (service: string) =>

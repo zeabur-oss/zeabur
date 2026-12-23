@@ -108,13 +108,14 @@ fn over_ssh(url: &str) -> bool {
 }
 
 /// `build` with what its problem and its newest run in `runs` (newest first) say.
-fn judged(build: ZeaburBuilderBuild, runs: &[ProjectBuildRun]) -> ProjectBuild {
-    let newest = runs.iter().map(|r| &r.run).find(|r| r.build == build.name);
+/// Without a readable run list, a retry may already be clearing the reported problem.
+fn judged(build: ZeaburBuilderBuild, runs: Option<&[ProjectBuildRun]>) -> ProjectBuild {
+    let newest = runs.and_then(|runs| runs.iter().map(|r| &r.run).find(|r| r.build == build.name));
     // A run under way may clear the problem, so it does not count until the run ends.
     let reason = build
         .problem
         .as_ref()
-        .filter(|_| newest.is_none_or(finished))
+        .filter(|_| runs.is_some() && newest.is_none_or(finished))
         .and_then(|p| p.reason.as_deref());
     let rejected_credentials =
         (reason == Some("AuthFailed") && build.credentials.is_some()).then(|| {
@@ -211,42 +212,74 @@ pub(crate) async fn get(
     .map_err(|e| ApiError::from(e.into_problem(&format!("builds of {project}"))))
 }
 
-/// Gives each service that runs a built image its build's status (see
-/// [`zeabur_builder::built_image`]). Without Zeabur Builder, or when its objects cannot be read,
-/// the services stay as they are.
-pub(crate) async fn built_images(
-    cluster: &dyn Cluster,
-    project: &str,
-    services: &mut [zeabur_model::Service],
-    now: Timestamp,
-) {
-    if services.is_empty() {
-        return;
+/// The Build supplies the source and last good image independently of run history.
+/// Only a complete run list can establish the newest attempt or its absence.
+struct Sources {
+    builds: Vec<ZeaburBuilderBuild>,
+    runs: Result<Vec<BuildRun>, Status>,
+}
+
+fn read_error(read: &zeabur_modules::Read, error: ClusterError) -> Status {
+    let status = match error {
+        ClusterError::Status(status) => status,
+        ClusterError::Decode(_) => {
+            Status::from_code(422, "The cluster returned invalid build data.")
+        }
+        ClusterError::Transport(_) => Status::from_code(503, "The cluster could not be reached."),
+        ClusterError::InvalidName(_) => Status::not_found(read.group, read.resource),
+    };
+    zeabur_kube::Unreadable {
+        resource: read.resource().key(),
+        status,
     }
+    .into()
+}
+
+async fn sources(cluster: &dyn Cluster, project: &str, now: Timestamp) -> Result<Sources, Status> {
     let (builds, runs) = futures_util::join!(
         crate::cluster::modules::read_in(cluster, &BUILDS, Some(project)),
         crate::cluster::modules::read_in(cluster, &BUILD_RUNS, Some(project)),
     );
-    let Ok(Reading::Objects(builds)) = builds else {
-        return;
+    let builds = match builds.map_err(|e| read_error(&BUILDS, e))? {
+        Reading::Objects(objects) => {
+            zeabur_modules::try_parsed_all(&objects).map_err(|e| read_error(&BUILDS, e))?
+        }
+        Reading::NotInstalled(status) | Reading::Refused(status) => return Err(status),
     };
-    let Ok(builds) = zeabur_modules::try_parsed_all(&builds) else {
-        return;
-    };
-    let builds = zeabur_builder::builds(&builds, Some(now));
-    if builds.is_empty() {
-        return;
-    }
     let runs = match runs {
-        Ok(Reading::Objects(runs)) => match zeabur_modules::try_parsed_all(&runs) {
-            Ok(runs) => zeabur_builder::runs(&runs),
-            Err(_) => return,
-        },
-        _ => Vec::new(),
+        Ok(Reading::Objects(objects)) => {
+            zeabur_modules::try_parsed_all(&objects).map_err(|e| read_error(&BUILD_RUNS, e))
+        }
+        Ok(Reading::NotInstalled(status) | Reading::Refused(status)) => Err(status),
+        Err(e) => Err(read_error(&BUILD_RUNS, e)),
+    };
+    Ok(Sources {
+        builds: zeabur_builder::builds(&builds, Some(now)),
+        runs,
+    })
+}
+
+/// Keep workload diagnoses intact when either list is incomplete. A missing Builder
+/// installation is normal, but a missing run API alongside served Builds is partial.
+pub(crate) async fn apply_build_status(
+    cluster: &dyn Cluster,
+    project: &str,
+    services: &mut [zeabur_model::Service],
+    now: Timestamp,
+) -> Option<Status> {
+    let sources = match sources(cluster, project, now).await {
+        Ok(sources) => sources,
+        Err(status) if status.is_not_found() => return None,
+        Err(status) => return Some(status),
+    };
+    let runs = match sources.runs {
+        Ok(objects) => zeabur_builder::runs(&objects),
+        Err(status) => return Some(status),
     };
     for service in services {
-        zeabur_builder::built_image(service, &builds, &runs);
+        zeabur_builder::built_image(service, &sources.builds, &runs);
     }
+    None
 }
 
 /// The last lines of a container's log a run's phases read.
@@ -396,23 +429,21 @@ async fn read(
         keel_webhook: zeabur_plan::KEEL_WEBHOOK.to_owned(),
         errors: Vec::new(),
     };
-    let builds = match crate::cluster::modules::read_in(cluster, &BUILDS, Some(project)).await? {
-        Reading::Objects(objects) => objects,
-        Reading::NotInstalled(absent) => return Ok(answer(absent)),
-        Reading::Refused(refusal) => {
-            let mut out = answer(refusal.clone());
-            out.errors.push(refusal);
+    let sources = match sources(cluster, project, now).await {
+        Ok(sources) => sources,
+        Err(status) => {
+            let mut out = answer(status.clone());
+            if !status.is_not_found() {
+                out.errors.push(status);
+            }
             return Ok(out);
         }
     };
-    let runs = match crate::cluster::modules::read_in(cluster, &BUILD_RUNS, Some(project)).await? {
-        Reading::Objects(objects) => objects,
-        Reading::NotInstalled(_) => Vec::new(),
-        Reading::Refused(refusal) => {
-            unreadable.push(refusal);
-            Vec::new()
-        }
-    };
+    let complete = sources.runs.is_ok();
+    let objects = sources.runs.unwrap_or_else(|status| {
+        unreadable.push(status);
+        Vec::new()
+    });
     let pods: Vec<Pod> = match cluster.list(Some(project)).await {
         Ok(pods) => pods,
         Err(error) => {
@@ -421,16 +452,15 @@ async fn read(
             Vec::new()
         }
     };
-    let objects: Vec<BuildRun> = zeabur_modules::try_parsed_all(&runs)?;
     let runs = zeabur_builder::runs(&objects)
         .into_iter()
         .map(|run| with_pod(run, &objects, &pods))
         .collect::<Vec<_>>();
-    let builds: Vec<ProjectBuild> =
-        zeabur_builder::builds(&zeabur_modules::try_parsed_all(&builds)?, Some(now))
-            .into_iter()
-            .map(|build| judged(build, &runs))
-            .collect();
+    let builds: Vec<ProjectBuild> = sources
+        .builds
+        .into_iter()
+        .map(|build| judged(build, complete.then_some(runs.as_slice())))
+        .collect();
     // Every member may read `ClusterBuilder`s (`zeabur-member`); a person who cannot is not
     // offered the agent, and the form says nothing more.
     let agent = match crate::cluster::modules::read_in(cluster, &CLUSTER_BUILDERS, None).await? {
@@ -443,7 +473,7 @@ async fn read(
         error: None,
         agent,
         component: component(),
-        building: building(&builds, &runs, now),
+        building: complete && building(&builds, &runs, now),
         builds,
         runs,
         keel_webhook: zeabur_plan::KEEL_WEBHOOK.to_owned(),
@@ -503,7 +533,7 @@ mod tests {
                 "gitUrl": url, "credentials": {"name": "web-git", "own": true},
                 "problem": problem("AuthFailed"),
             }));
-            judged(b, &[]).rejected_credentials
+            judged(b, Some(&[])).rejected_credentials
         };
         assert_eq!(
             refused("git@github.com:a/b.git"),
@@ -518,7 +548,7 @@ mod tests {
             Some(RejectedCredentials::Token)
         );
         let anonymous = build(&json!({"gitUrl": "git@h:a", "problem": problem("AuthFailed")}));
-        assert_eq!(judged(anonymous, &[]).rejected_credentials, None);
+        assert_eq!(judged(anonymous, Some(&[])).rejected_credentials, None);
     }
 
     #[test]
@@ -528,7 +558,7 @@ mod tests {
             "problem": problem("AuthFailed"),
         }));
         assert_eq!(
-            judged(b, &[run(Some("Building"), None, None)]).rejected_credentials,
+            judged(b, Some(&[run(Some("Building"), None, None)])).rejected_credentials,
             None
         );
     }
@@ -536,17 +566,17 @@ mod tests {
     #[test]
     fn out_of_memory_comes_from_the_problem_or_the_failed_run() {
         let failed = run(Some("Failed"), Some("OutOfMemory"), None);
-        assert!(judged(build(&json!({})), &[failed]).out_of_memory);
+        assert!(judged(build(&json!({})), Some(&[failed])).out_of_memory);
         let other = run(Some("Failed"), Some("BuildFailed"), None);
-        assert!(!judged(build(&json!({})), &[other]).out_of_memory);
+        assert!(!judged(build(&json!({})), Some(&[other])).out_of_memory);
         let problem = build(&json!({"problem": problem("OutOfMemory")}));
-        assert!(judged(problem, &[]).out_of_memory);
+        assert!(judged(problem, Some(&[])).out_of_memory);
     }
 
     #[test]
     fn building_covers_runs_new_builds_and_fresh_rebuild_requests() {
         let now: Timestamp = "2026-10-23T08:01:00Z".parse().unwrap();
-        let built = |extra: &Value| vec![judged(build(extra), &[])];
+        let built = |extra: &Value| vec![judged(build(extra), Some(&[]))];
         let done = run(Some("Succeeded"), None, Some("2026-10-23T07:00:00Z"));
         let image = json!({"latestImage": "r/web:1"});
         assert!(!building(&built(&image), std::slice::from_ref(&done), now));

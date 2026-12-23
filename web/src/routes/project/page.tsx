@@ -23,7 +23,7 @@ import { ProjectDeleting } from "@/components/project-deleting"
 import { GapList } from "@/components/gaps"
 import { IncidentRow, isTakenDown, takenDown } from "@/components/incident"
 import { ProblemGroupRow } from "@/routes/project/problem-group"
-import { refusedAmong, RefusedKinds } from "@/components/refused"
+import { BuildWarning, refusedAmong, RefusedKinds } from "@/components/refused"
 import { StatusPill } from "@/components/status"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@zeabur-oss/design-system/components/card"
@@ -117,6 +117,7 @@ function ProjectBody({
   return (
     <>
       <Header project={project} data={data} view={empty ? undefined : view} />
+      <BuildWarning errors={unreadable} />
       {empty ? (
         deleting ? null : (
           <NextStep project={project} />

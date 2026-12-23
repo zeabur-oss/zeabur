@@ -772,6 +772,8 @@ export const zhCN: Messages = {
   "builds.agent.freshHint":
     "每次构建都会请模型重写 Dockerfile，并消耗 token。关闭时沿用已保存的 Dockerfile。",
   "builds.deploy": "部署最新版",
+  "builds.incomplete": "构建记录不完整，服务状态可能未反映最新的构建结果。",
+  "builds.stale": "无法更新构建记录，当前显示上次成功读取的数据。",
   "builds.rebuild": "重新构建",
   "builds.word.waitingUpload": "等待上传",
   "builds.waitingUpload": (service) => `上传文件夹或压缩包后，${service} 就会开始构建。`,

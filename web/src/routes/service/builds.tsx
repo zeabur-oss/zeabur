@@ -8,7 +8,7 @@ import GitBranchIcon from "~icons/ph/git-branch"
 import RocketLaunchIcon from "~icons/ph/rocket-launch"
 import UploadSimpleIcon from "~icons/ph/upload-simple"
 
-import { toProblem } from "@/api/client"
+import { isStatus, toProblem } from "@/api/client"
 import { buildsQuery } from "@/api/queries"
 import * as zeabur from "@/api/zeabur"
 import { useGitRepository } from "@/components/add/git-repository"
@@ -16,6 +16,7 @@ import { CopyButton, More } from "@/components/bits"
 import { FormField } from "@/components/form-field"
 import { GateTip, useHereGate } from "@/components/gate"
 import { usePlanner } from "@/components/plan/planner"
+import { incompleteBuilds } from "@/components/refused"
 import { Entry, Fact, Facts, Section } from "@/components/section"
 import { UploadFolderDrawer, UploadProgress } from "@/components/upload-folder"
 import { useT } from "@/i18n"
@@ -41,12 +42,17 @@ import { Tooltip } from "@zeabur-oss/design-system/components/tooltip"
 
 /** The service's builds, when a Zeabur Builder `Build` makes one of its images. */
 export function useServiceBuilds(project: string, service: Service) {
-  const builds = useQuery({
+  const query = useQuery({
     ...buildsQuery(project),
     refetchInterval: (query) => (query.state.data?.building ? 5_000 : 30_000),
   })
-  const built = builds.data ? builtContainers(service, builds.data.builds) : []
-  return { builds, built }
+  const { error, isError } = query
+  const data = isStatus(error, 401) || isStatus(error, 403) ? undefined : query.data
+  const built = data ? builtContainers(service, data.builds) : []
+  const errors = data?.errors ?? []
+  const stale = isError && !!data
+  const incomplete = isError || incompleteBuilds(errors)
+  return { builds: { data, error, errors, stale, incomplete }, built }
 }
 
 /** Where one of the service's images is built from, and the actions on that build. */
