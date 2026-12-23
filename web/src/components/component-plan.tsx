@@ -3,6 +3,8 @@
 import { useQuery } from "@tanstack/react-query"
 import { useEffect, useState } from "react"
 
+import CaretRightIcon from "~icons/ph/caret-right"
+
 import type { Schemas } from "@/api/client"
 import { planComponent } from "@/api/zeabur"
 import { reviewOnce } from "@/api/queries"
@@ -29,6 +31,11 @@ import { formatTime } from "@/lib/format"
 import { useNow } from "@/lib/page-visible"
 import { Alert, AlertDescription } from "@zeabur-oss/design-system/components/alert"
 import { Button } from "@zeabur-oss/design-system/components/button"
+import {
+  Collapsible,
+  CollapsibleTrigger,
+  CollapsibleContent,
+} from "@zeabur-oss/design-system/components/collapsible"
 
 const health = {
   pending: "idle",
@@ -655,56 +662,62 @@ function Step({
  * the Helm release and the release's workloads. */
 function ChartState({ chart }: { chart: Schemas.ChartState }) {
   const { t, locale } = useI18n()
-  const sep = t("common.sep")
-  const label = (key: "failure" | "job" | "release" | "workloads") => (
-    <span className="text-muted-foreground">
-      {t(`components.chart.${key}`)}
-      {t("common.colon")}
-    </span>
-  )
-  const at = (iso: string) => formatTime(iso, locale)
+  const { job, release } = chart
+  const failure = job?.failure
   return (
-    <div className="flex flex-col gap-1 type-meta">
-      {chart.job?.failure ? (
-        <p className="text-pretty break-words">
-          {label("failure")}
-          <span translate="no">{chart.job.failure}</span>
+    <div className="flex min-w-0 flex-col gap-1 type-meta">
+      {failure ? (
+        <p className="text-sm font-medium text-destructive">
+          {t(`components.chart.failure.${failure}`)}
         </p>
-      ) : chart.job ? (
-        <p>
-          {label("job")}
-          <span className="font-mono" translate="no">
-            {chart.job.name}
+      ) : null}
+      <div className="flex flex-wrap gap-x-4 gap-y-1 text-muted-foreground">
+        {job && !failure ? (
+          <span className="break-all">
+            {t("components.chart.job")}
+            {t("common.colon")}
+            <span className="font-mono" translate="no">
+              {job.name}
+            </span>
           </span>
-          {chart.job.failedAt
-            ? `${sep}${t("components.chart.failedAt", at(chart.job.failedAt))}`
-            : null}
-        </p>
-      ) : null}
-      {chart.release ? (
-        <p>
-          {label("release")}
-          {t("components.chart.revision", chart.release.revision)}
-          {sep}
-          <span className="font-mono" translate="no">
-            {chart.release.status}
+        ) : null}
+        {job?.failedAt ? (
+          <span>{t("components.chart.failedAt", formatTime(job.failedAt, locale))}</span>
+        ) : null}
+        <ReleaseStatus release={release} />
+        {chart.workloads > 0 ? (
+          <span>
+            {t("components.chart.workloads")}{" "}
+            {t("components.chart.ready", chart.readyWorkloads, chart.workloads)}
           </span>
-          {chart.release.changedAt
-            ? `${sep}${t("components.chart.changedAt", at(chart.release.changedAt))}`
-            : null}
-        </p>
-      ) : null}
-      {chart.workloads > 0 ? (
-        <p>
-          {label("workloads")}
-          {t("components.chart.ready", chart.readyWorkloads, chart.workloads)}
-        </p>
-      ) : null}
+        ) : null}
+      </div>
       {chart.deployedOutside ? (
-        <p className="text-pretty text-muted-foreground">{t("components.chart.outside")}</p>
+        <p className="type-meta text-pretty text-muted-foreground">
+          {t("components.chart.outside")}
+        </p>
       ) : null}
-      <JobCommands job={chart.job} />
+      <JobCommands job={job} />
     </div>
+  )
+}
+
+function ReleaseStatus({ release }: { release: Schemas.ChartState["release"] }) {
+  const { t, locale } = useI18n()
+  if (!release) return null
+  return (
+    <span>
+      {t("components.chart.release")} {t("components.chart.revision", release.revision)}
+      {t("common.sep")}
+      {release.status === "failed" ? (
+        t("components.state.failed")
+      ) : (
+        <span translate="no">{release.status}</span>
+      )}
+      {release.changedAt
+        ? `${t("common.sep")}${t("components.chart.changedAt", formatTime(release.changedAt, locale))}`
+        : null}
+    </span>
   )
 }
 
@@ -712,13 +725,24 @@ function JobCommands({ job }: { job: Schemas.ChartState["job"] }) {
   const t = useT()
   if (!job?.failure) return null
   return (
-    <details>
-      <summary className="cursor-pointer text-sm">{t("components.chart.inspect")}</summary>
-      <div className="mt-2 flex flex-col gap-2">
-        <Command text={`kubectl -n ${job.namespace} describe job ${job.name}`} />
-        <Command text={`kubectl -n ${job.namespace} get pods -l job-name=${job.name}`} />
-      </div>
-    </details>
+    <Collapsible className="mt-2 min-w-0">
+      <CollapsibleTrigger variant="disclosure">
+        <CaretRightIcon aria-hidden="true" />
+        {t("components.chart.inspect")}
+      </CollapsibleTrigger>
+      <CollapsibleContent>
+        <div className="flex min-w-0 flex-col gap-3 pt-2">
+          <div className="flex flex-col gap-1">
+            <p className="text-muted-foreground">{t("components.chart.pods")}</p>
+            <Command text={`kubectl -n ${job.namespace} get pods -l job-name=${job.name}`} />
+          </div>
+          <div className="flex flex-col gap-1">
+            <p className="text-muted-foreground">{t("components.chart.events")}</p>
+            <Command text={`kubectl -n ${job.namespace} describe job ${job.name}`} />
+          </div>
+        </div>
+      </CollapsibleContent>
+    </Collapsible>
   )
 }
 

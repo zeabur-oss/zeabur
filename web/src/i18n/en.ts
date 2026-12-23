@@ -1484,8 +1484,19 @@ export const en = {
   "components.state.waiting": "In progress",
   "components.state.ready": "Ready",
   "components.state.failed": "Failed",
-  "components.chart.failure": "Failure",
-  "components.chart.inspect": "Inspect Job with kubectl",
+  "components.chart.failure.imagePull": "The cluster could not pull the install Job’s image.",
+  "components.chart.failure.fieldConflict":
+    "Helm could not update a field managed by another controller or tool.",
+  "components.chart.failure.timeout": "Helm timed out waiting for the release to become ready.",
+  "components.chart.failure.chartNotFound":
+    "The repository does not contain the requested chart or version.",
+  "components.chart.failure.gone": "The install Pod is gone, so the cause is no longer available.",
+  "components.chart.failure.unreadable":
+    "Could not read the install Pod or its logs. Check your access to pods and pods/log.",
+  "components.chart.failure.other": "Helm installation failed. Check the install Job’s events.",
+  "components.chart.inspect": "Inspect with kubectl",
+  "components.chart.pods": "Check Pod status",
+  "components.chart.events": "Inspect the install Job and its events",
   "components.chart.job": "Install job",
   "components.chart.release": "Helm release",
   "components.chart.revision": (revision: number) => `revision ${revision}`,

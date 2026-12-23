@@ -297,6 +297,26 @@ pub struct ChartState {
     pub deployed_outside: bool,
 }
 
+/// The installer diagnosis, without raw logs or presentation text.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum ChartJobFailure {
+    /// Another manager owns a field Helm needs to write.
+    FieldConflict,
+    /// Helm timed out waiting for the release.
+    Timeout,
+    /// The requested chart or version was not found.
+    ChartNotFound,
+    /// The installer image could not be pulled.
+    ImagePull,
+    /// No Pod of this Job remains.
+    Gone,
+    /// The Pod or its log could not be read.
+    Unreadable,
+    /// No more specific diagnosis is available.
+    Other,
+}
+
 /// A Job of helm-controller.
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
@@ -305,7 +325,7 @@ pub struct ChartJob {
     pub namespace: String,
     /// A diagnosis from the installer Pod, without its logs.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub failure: Option<String>,
+    pub failure: Option<ChartJobFailure>,
     /// Its name.
     pub name: String,
     /// When it failed: the `lastTransitionTime` of its `Failed` condition; absent while it has
@@ -1195,12 +1215,20 @@ async fn chart_of(cluster: &dyn Cluster, step: &StepPlan) -> Result<Option<Chart
             .any(|c| c.type_ == "Failed" && c.status == "True")
     {
         let cause = installer_cause(cluster, namespace, job).await;
-        view.failure = Some(job_failure::describe(
-            &view.name,
-            None,
-            view.failed_at,
-            cause,
-        ));
+        #[expect(
+            clippy::wildcard_enum_match_arm,
+            reason = "new catalog causes fall back to the generic diagnosis"
+        )]
+        let failure = match cause {
+            Cause::FieldConflict => ChartJobFailure::FieldConflict,
+            Cause::Timeout => ChartJobFailure::Timeout,
+            Cause::ChartNotFound => ChartJobFailure::ChartNotFound,
+            Cause::ImagePull => ChartJobFailure::ImagePull,
+            Cause::Gone => ChartJobFailure::Gone,
+            Cause::Unreadable => ChartJobFailure::Unreadable,
+            _ => ChartJobFailure::Other,
+        };
+        view.failure = Some(failure);
     }
     Ok(Some(state))
 }

@@ -98,7 +98,7 @@ describe("An opened component", () => {
 })
 
 test("a failed install shows its cause and workloads before the collapsed commands", () => {
-  const failure = "Helm Job helm-install-velero failed: no Pod"
+  const failure = "imagePull"
   const plan = componentPlan({
     steps: [
       {
@@ -135,10 +135,7 @@ test("a failed install shows its cause and workloads before the collapsed comman
       onClose() {},
     }),
   )
-  expect(markup).toContain(failure)
-  expect(markup).toMatch(
-    /no Pod.*Workloads.*<details><summary[^>]*>Inspect Job with kubectl<\/summary>/s,
-  )
-  expect(markup).toContain("kubectl -n kube-system describe job helm-install-velero")
-  expect(markup).toContain("kubectl -n kube-system get pods -l job-name=helm-install-velero")
+  expect(markup).toContain("The cluster could not pull the install Job")
+  expect(markup).toMatch(/Workloads.*aria-expanded="false".*Inspect with kubectl/s)
+  expect(markup).not.toContain("kubectl -n")
 })

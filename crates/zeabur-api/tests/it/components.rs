@@ -713,7 +713,7 @@ mod tests {
         assert_eq!(chart["job"]["name"], "helm-install-cert-manager");
         assert_eq!(chart["job"]["namespace"], "kube-system");
         assert_eq!(chart["job"]["failedAt"], "2030-01-01T00:05:00Z");
-        assert!(chart["job"]["failure"].as_str().unwrap().contains("no Pod"));
+        assert_eq!(chart["job"]["failure"], "gone");
         assert_eq!(
             chart["release"],
             json!({"revision": 1, "status": "failed", "changedAt": "2030-01-01T00:04:50Z"})
@@ -759,15 +759,15 @@ mod tests {
         };
         installer("previous");
         let (_, plan) = call(&app, "plan", "install", "").await;
-        assert!(diagnosis(&plan).contains("no Pod"));
+        assert_eq!(diagnosis(&plan), "gone");
         installer("current");
         let (_, plan) = call(&app, "plan", "install", "").await;
-        assert!(diagnosis(&plan).contains("another field manager"));
+        assert_eq!(diagnosis(&plan), "fieldConflict");
         cluster.update(|s| {
             s.forbidden_in_namespaces.insert("pods/log".to_owned());
         });
         let (_, plan) = call(&app, "plan", "install", "").await;
-        assert!(diagnosis(&plan).contains("cannot be read"));
+        assert_eq!(diagnosis(&plan), "unreadable");
     }
 
     #[tokio::test]
