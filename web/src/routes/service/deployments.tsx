@@ -9,7 +9,7 @@ import { LoadingRows } from "@/components/page"
 import { GateTip, useHereGate } from "@/components/gate"
 import { usePlanner } from "@/components/plan/planner"
 import { Problem } from "@/components/problem"
-import { incompleteBuilds, RefusedSome, Unusable } from "@/components/refused"
+import { RefusedSome, Unusable } from "@/components/refused"
 import { FoldedRows, Section } from "@/components/section"
 import { StatusDot, StatusPill } from "@/components/status"
 import { YamlDiff } from "@/components/yaml"
@@ -114,10 +114,7 @@ export function DeploymentsTab({
             <Problem error={releases.error} />
           </div>
         ) : null}
-        {!releases.isError &&
-        !builds.isError &&
-        !incompleteBuilds(builds.data?.errors ?? []) &&
-        now.length === 0 ? (
+        {!releases.isError && !builds.incomplete && now.length === 0 ? (
           <NothingYet kind={service.kind} />
         ) : null}
         <FoldedRows items={now} limit={SHOWN} keyOf={rowKey}>
@@ -135,9 +132,7 @@ export function DeploymentsTab({
           onTab={onTab}
         />
       ))}
-      {builds.isError ? <Problem error={builds.error} /> : null}
-      <RefusedSome errors={builds.data?.errors ?? []} />
-      <Unusable errors={builds.data?.errors} />
+      <UnreadBuilds error={builds.error} errors={builds.errors} />
       <Earlier rows={earlier} truncated={timeline.data?.truncated}>
         {row}
       </Earlier>
@@ -148,6 +143,16 @@ export function DeploymentsTab({
       />
       {planner.dialog}
     </div>
+  )
+}
+
+function UnreadBuilds({ error, errors }: { error: unknown; errors: Schemas.Status[] }) {
+  if (error) return <Problem error={error} />
+  return (
+    <>
+      <RefusedSome errors={errors} />
+      <Unusable errors={errors} />
+    </>
   )
 }
 

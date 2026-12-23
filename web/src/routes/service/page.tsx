@@ -376,8 +376,8 @@ function ServiceView({
         banner={
           <>
             <BuildWarning
-              stale={serviceBuilds.builds.isError && !!serviceBuilds.builds.data}
-              errors={[...unreadable, ...(serviceBuilds.builds.data?.errors ?? [])]}
+              stale={serviceBuilds.builds.stale}
+              errors={[...unreadable, ...serviceBuilds.builds.errors]}
             />
             <RefusedSome errors={refusedElsewhere(unreadable, inServiceTabs)} />
           </>
