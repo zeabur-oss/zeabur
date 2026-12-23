@@ -1215,11 +1215,7 @@ async fn installer_cause(cluster: &dyn Cluster, namespace: &str, job: &Job) -> C
         return Cause::Unreadable;
     };
     pods.retain(|p| {
-        p.metadata
-            .owner_references
-            .iter()
-            .flatten()
-            .any(|r| r.controller == Some(true) && r.kind == "Job" && r.uid == uid)
+        zeabur_graph::controller_of(&p.metadata).is_some_and(|r| r.kind == "Job" && r.uid == uid)
     });
     let pod = job_failure::newest(&pods);
     let log = match pod
