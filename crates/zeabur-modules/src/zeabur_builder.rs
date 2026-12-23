@@ -561,8 +561,18 @@ fn read_build(build: &Build, now: Option<Timestamp>) -> ZeaburBuilderBuild {
 /// The `BuildRun`s, newest first.
 #[must_use]
 pub fn runs(objects: &[BuildRun]) -> Vec<ZeaburBuilderRun> {
-    let mut out: Vec<ZeaburBuilderRun> = objects
-        .iter()
+    // Sequence numbers belong to one Build. Group timestamp ties by Build before
+    // comparing attempts, so the order stays transitive across the whole project.
+    let mut ordered: Vec<_> = objects.iter().collect();
+    ordered.sort_unstable_by(|a, b| {
+        b.metadata
+            .creation_timestamp
+            .cmp(&a.metadata.creation_timestamp)
+            .then_with(|| a.spec.build_ref.cmp(&b.spec.build_ref))
+            .then_with(|| build_run::creation_order(b).cmp(&build_run::creation_order(a)))
+    });
+    ordered
+        .into_iter()
         .cloned()
         .filter_map(|run| {
             let BuildRun {
@@ -592,9 +602,7 @@ pub fn runs(objects: &[BuildRun]) -> Vec<ZeaburBuilderRun> {
                 }),
             })
         })
-        .collect();
-    out.sort_by(|a, b| (b.created_at, &b.name).cmp(&(a.created_at, &a.name)));
-    out
+        .collect()
 }
 
 /// The reason a service shows when the build of its image failed.
