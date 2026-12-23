@@ -21,7 +21,7 @@ use axum::http::StatusCode;
 use axum::response::Response;
 use serde::Serialize;
 use utoipa::ToSchema;
-use zeabur_kube::{Cluster, WriteRequest};
+use zeabur_kube::Cluster;
 use zeabur_plan::terminal::ToolsScope;
 use zeabur_plan::{Plan, Warning, Write};
 
@@ -190,31 +190,17 @@ pub(crate) async fn plan(
               Problems<403>,
               Problems<409>,
               Problems<422>))]
-#[expect(
-    clippy::disallowed_methods,
-    reason = "write bodies and JSON Patch operations are raw JSON"
-)]
 pub(crate) async fn apply(
     State(state): State<AppState>,
     Person(cluster): Person,
     Credential(handoff): Credential,
 ) -> Result<Json<ClusterToolsApplied>, ApiError> {
     let (zeabur, computed) = computed(&state, cluster.as_ref(), handoff).await?;
-    let requests: Vec<WriteRequest> = computed
-        .writes()
-        .iter()
-        .map(|w| crate::writes::request(&w.target.object(), &w.write))
-        .collect();
-    let written = match crate::writes::send(zeabur.as_ref(), &requests).await {
-        Ok(written) => written,
-        Err(refused) => {
-            return Err(crate::writes::problem(zeabur.as_ref(), &requests, refused).await);
-        }
-    };
-    let pod = written
-        .iter()
-        .find_map(|w| w.object.as_ref()?.pointer("/metadata/name")?.as_str())
-        .map_or(computed.pod, str::to_owned);
+    let applied = crate::writes::carry_out(zeabur.as_ref(), &computed.writes()).await?;
+    let pod = applied
+        .into_iter()
+        .next()
+        .map_or(computed.pod, |made| made.name);
     Ok(Json(ClusterToolsApplied {
         pod,
         namespace: computed.namespace,

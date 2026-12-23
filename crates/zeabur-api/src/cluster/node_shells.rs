@@ -474,8 +474,7 @@ fn out_of_scope(write: &ClusterWrite, person: &str) -> Option<&'static str> {
 }
 
 /// Carries out the writes of a plan, sent back unchanged: checks each is one a node shell plan
-/// makes, dry-runs every write, then writes. The namespace goes first, on its own: until it lets
-/// privileged pods in, kube-apiserver refuses the pod even in a dry run.
+/// makes, then sends them.
 #[utoipa::path(post, path = "/api/v1/cluster/node-shells/apply", tag = "cluster",
     operation_id = "applyNodeShell", request_body = NodeShellApply,
     responses((status = 200, body = NodeShellApplied),
@@ -516,17 +515,7 @@ pub(crate) async fn apply(
         namespace: NAMESPACE.to_owned(),
         node,
     };
-    let (namespace, rest): (Vec<&ClusterWrite>, Vec<&ClusterWrite>) =
-        writes.iter().partition(|w| w.target.is("", "namespaces"));
-    for step in [&namespace, &rest] {
-        let requests: Vec<WriteRequest> = step
-            .iter()
-            .map(|w| crate::writes::request(&w.target.object(), &w.write))
-            .collect();
-        if let Err(refused) = crate::writes::send(cluster, &requests).await {
-            return Err(crate::writes::problem(cluster, &requests, refused).await);
-        }
-    }
+    crate::writes::carry_out(cluster, &writes).await?;
     Ok(Json(applied))
 }
 

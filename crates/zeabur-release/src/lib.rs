@@ -238,45 +238,22 @@ impl Revision {
     }
 }
 
-/// Public, non-sensitive index. Only successful attempts are rollback targets.
+/// Public, non-sensitive index: every revision an apply set out to write, the last one active.
+///
+/// It is written before the revision's objects, so a revision can be only partly applied. The next
+/// upgrade or rollback starts from it all the same.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Index {
-    /// Last successfully applied revision, or zero before first success.
+    /// The last revision, or zero before the first.
     pub active: u32,
-    /// Highest allocated revision including failed attempts.
-    pub latest: u32,
-    /// Candidate digest while the outcome remains unknown.
-    pub pending: Option<String>,
-    /// Successful revisions and their compressed digests.
+    /// The revisions and their compressed digests.
     pub history: BTreeMap<u32, String>,
 }
 impl Index {
-    /// Reserve a fresh number without advancing the active version.
-    ///
-    /// # Errors
-    /// Refuses overlap, stale plans or an exhausted counter.
-    pub fn reserve(&mut self, expected: u32, digest: String) -> Result<(), ReleaseError> {
-        if self.pending.is_some() || self.active != expected || self.latest < self.active {
-            return Err(ReleaseError::Stale);
-        }
-        self.latest = self.latest.checked_add(1).ok_or(ReleaseError::Stale)?;
-        self.pending = Some(digest);
-        Ok(())
-    }
-    /// Publish only after all application writes succeeded.
-    ///
-    /// # Errors
-    /// Refuses to finish another reservation.
-    pub fn finish(&mut self, n: u32, success: bool) -> Result<(), ReleaseError> {
-        if self.latest != n {
-            return Err(ReleaseError::Stale);
-        }
-        let digest = self.pending.take().ok_or(ReleaseError::Stale)?;
-        if success {
-            self.active = n;
-            self.history.insert(n, digest);
-        }
-        Ok(())
+    /// Makes `n` the active revision.
+    pub fn record(&mut self, n: u32, digest: String) {
+        self.active = n;
+        self.history.insert(n, digest);
     }
 }
 
@@ -411,19 +388,14 @@ mod tests {
         assert_ne!(other.name(), first.id.name());
         assert!(Revision::decode(&bytes, &other, 1, &checksum(&bytes)).is_err());
     }
+    /// An index an earlier version left waiting for an answer no longer blocks an upgrade.
     #[test]
-    fn failures_do_not_advance_active_or_reuse_numbers() {
-        let mut index = Index::default();
-        index.reserve(0, "first".into()).unwrap();
-        assert_eq!(index.reserve(0, "race".into()), Err(ReleaseError::Stale));
-        index.finish(1, true).unwrap();
-        index.reserve(1, "second".into()).unwrap();
-        index.finish(2, false).unwrap();
-        assert_eq!(index.active, 1);
-        assert!(!index.history.contains_key(&2));
-        index.reserve(1, "third".into()).unwrap();
-        assert_eq!(index.latest, 3);
-        assert!(index.finish(2, true).is_err());
+    fn an_index_left_unfinished_reads_as_its_active_revision() {
+        let index: Index = serde_json::from_value(
+            json!({"active": 1, "latest": 2, "pending": "digest-2", "history": {"1": "digest-1"}}),
+        )
+        .unwrap();
+        assert_eq!((index.active, index.history.len()), (1, 1));
     }
     #[test]
     fn rollback_requires_the_same_inventory_and_creates_a_new_revision() {

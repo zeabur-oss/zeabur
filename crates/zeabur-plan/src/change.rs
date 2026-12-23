@@ -1746,8 +1746,10 @@ pub enum RandomEncoding {
     Hex,
 }
 
-/// What a plan stands in for in the `stringData` of a Secret it writes, which the apply fills
-/// in: a value the server makes, or one it reads as the person. The plan never holds it.
+/// What a plan stands in for in a write, which the apply fills in. The plan never holds it.
+///
+/// It is a value of a Secret's `stringData` that the server makes or reads as the person, or the
+/// `uid` of an object an earlier write makes.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(tag = "type", rename_all = "camelCase")]
@@ -1780,6 +1782,9 @@ pub enum Fill {
         /// The sealed values.
         sealed: String,
     },
+    /// The `uid` of the object the write names as its first owner, which an earlier write of the
+    /// plan makes.
+    OwnerUid,
 }
 
 /// The keys of an S3 destination a [`Fill`] copies.

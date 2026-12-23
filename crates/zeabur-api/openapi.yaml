@@ -820,8 +820,7 @@ paths:
       - cluster
       summary: |-
         Carries out the writes of a plan, sent back unchanged: checks each is one a node shell plan
-        makes, dry-runs every write, then writes. The namespace goes first, on its own: until it lets
-        privileged pods in, kube-apiserver refuses the pod even in a dry run.
+        makes, then sends them.
       operationId: applyNodeShell
       requestBody:
         content:
@@ -1232,8 +1231,7 @@ paths:
       - cluster
       summary: |-
         Carries out a destinations plan: checks each write is one a destination is made of, dry-runs
-        every write, then writes. A Namespace the plan creates is written before the others are
-        dry-run.
+        every write, then writes.
       operationId: applyS3Destinations
       requestBody:
         content:
@@ -1751,11 +1749,8 @@ paths:
       tags:
       - members
       summary: |-
-        Carries out a member plan: checks each write is one this change makes, dry-runs them, then
-        writes; then issues an API token the change asks for.
-      description: |-
-        A new member's `uid` is known only once they are made, so the writes from their invitation on
-        are dry-run and written after them, with that `uid` filled in.
+        Carries out a member plan: checks each write is one this change makes, sends them, then issues
+        an API token the change asks for.
       operationId: applyMemberChange
       requestBody:
         content:
@@ -6785,7 +6780,7 @@ components:
           description: Its `uid` after the write.
     AppliedObject:
       type: object
-      description: An object an apply wrote.
+      description: "A write of an apply: what it does to which object, and what kube-apiserver answered."
       required:
       - apiVersion
       - kind
@@ -6806,6 +6801,11 @@ components:
         name:
           type: string
           description: Its name.
+        namespace:
+          type:
+          - string
+          - "null"
+          description: Its namespace; absent for a cluster-scoped object.
         resourceVersion:
           type:
           - string
@@ -6816,6 +6816,9 @@ components:
           - string
           - "null"
           description: Its `uid` after the write.
+        verb:
+          type: string
+          description: "The verb kube-apiserver checks the write as: `create`, `patch` or `delete`."
     ApplyRequest:
       type: object
       description: The writes of a plan to carry out.
@@ -12204,17 +12207,7 @@ components:
             type: integer
             format: int32
             minimum: 0
-          description: Older successful revisions available for review.
-        releaseLatest:
-          type:
-          - integer
-          - "null"
-          format: int32
-          description: Last allocated attempt, including an interrupted or failed deployment.
-          minimum: 0
-        releasePending:
-          type: boolean
-          description: A write is underway or was interrupted.
+          description: Older revisions that can be restored.
         releaseRevision:
           type:
           - integer
@@ -12222,6 +12215,9 @@ components:
           format: int32
           description: Current release revision, when the project keeps release records.
           minimum: 0
+        releaseUnreadable:
+          type: boolean
+          description: The release records cannot be read, so the template cannot be upgraded here.
         revision:
           type:
           - string
@@ -13001,6 +12997,24 @@ components:
         protocol:
           type: string
           description: "`TCP`, `UDP` or `SCTP`, as a container port names it."
+    FailedWrite:
+      type: object
+      description: The write an apply stopped at.
+      required:
+      - step
+      - dryRun
+      - object
+      properties:
+        dryRun:
+          type: boolean
+          description: Whether kube-apiserver refused its dry run, so it was not sent.
+        object:
+          $ref: "#/components/schemas/AppliedObject"
+          description: The write.
+        step:
+          type: integer
+          description: Its place in the plan's writes, from 0.
+          minimum: 0
     FailingCheck:
       type: object
       description: A readiness check that failed.
@@ -13526,9 +13540,22 @@ components:
             type: string
             enum:
             - sealed
+      - type: object
+        description: |-
+          The `uid` of the object the write names as its first owner, which an earlier write of the
+          plan makes.
+        required:
+        - type
+        properties:
+          type:
+            type: string
+            enum:
+            - ownerUid
       description: |-
-        What a plan stands in for in the `stringData` of a Secret it writes, which the apply fills
-        in: a value the server makes, or one it reads as the person. The plan never holds it.
+        What a plan stands in for in a write, which the apply fills in. The plan never holds it.
+
+        It is a value of a Secret's `stringData` that the server makes or reads as the person, or the
+        `uid` of an object an earlier write makes.
     Finding:
       oneOf:
       - type: object
@@ -19833,6 +19860,11 @@ components:
           items:
             $ref: "#/components/schemas/Evidence"
           description: The objects and fields it rests on.
+        failed:
+          oneOf:
+          - $ref: "#/components/schemas/FailedWrite"
+            description: The write the apply stopped at. The writes after it were not sent.
+          - type: "null"
         fields:
           type: array
           items:

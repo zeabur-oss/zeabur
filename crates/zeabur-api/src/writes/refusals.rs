@@ -1,11 +1,15 @@
 //! What a refused write tells the person: a plan that moved on, the request refused, or a
-//! quota's or a policy's refusal (see [`super::admission`]).
+//! quota's or a policy's refusal (see [`crate::projects::writes::admission`]).
 
+use zeabur_core::message::Message;
 use zeabur_core::problem::{Denied, Kind, Problem};
-use zeabur_kube::{Cluster, ClusterError, WriteBody, WriteRequest};
+use zeabur_kube::{Cluster, ClusterError, ClusterExt as _, WriteBody, WriteRequest};
 
-/// The problem for a refused write of `target`, reading the object again when kube-apiserver
-/// answers `422`.
+use super::redact;
+use crate::projects::writes::admission;
+
+/// The problem for a refused `write` of the object `what`, reading the object again when
+/// kube-apiserver answers `422`.
 ///
 /// A failed JSON Patch `test` is answered `422 Invalid` like any invalid object
 /// [k8s-patch-handler], and its message is not an interface. So on a `422` to a patch, its `test`
@@ -15,15 +19,14 @@ use zeabur_kube::{Cluster, ClusterError, WriteBody, WriteRequest};
 /// `policy-denied` ([`crate::projects::writes::admission`]).
 ///
 /// [k8s-patch-handler]: https://github.com/kubernetes/kubernetes/blob/master/staging/src/k8s.io/apiserver/pkg/endpoints/handlers/patch.go
-pub(super) async fn refused(
+pub(crate) async fn refused(
     cluster: &dyn Cluster,
-    project: &str,
-    target: &zeabur_plan::Target,
+    what: &str,
     write: &WriteRequest,
     error: ClusterError,
 ) -> Problem {
     if matches!(write.body, WriteBody::EphemeralContainers(_)) && error.is_not_found() {
-        return ephemeral_containers_off(cluster, project, target).await;
+        return ephemeral_containers_off(cluster, what, write).await;
     }
     if let (
         ClusterError::Status(status),
@@ -31,28 +34,25 @@ pub(super) async fn refused(
     ) = (&error, &write.body)
         && status.code == 422
     {
-        let (group, version) = target
-            .api_version
-            .rsplit_once('/')
-            .unwrap_or(("", target.api_version.as_str()));
-        let resource = zeabur_kube::ResourceRef::new(group, version, &target.plural, &target.kind);
-        let namespace = target.namespaced().then_some(project);
-        if let Ok(Some(current)) = cluster.get_object(&resource, namespace, &target.name).await
+        let target = &write.target;
+        let resource = target.resource();
+        if let Ok(Some(current)) = cluster
+            .get_object(&resource, target.namespace(), &target.name)
+            .await
             && let Ok(current) = serde_json::to_value(&current)
         {
             return if crate::writes::tests_hold(operations, &current) {
-                error.into_problem(&format!("{} {}", target.kind, target.name))
+                error.into_problem(what)
             } else {
-                moved_on(target)
+                moved_on(what)
             };
         }
     }
-    let what = format!("{} {}", target.kind, target.name);
-    crate::projects::writes::admission::refine(
+    admission::refine(
         cluster,
-        project,
-        &what,
-        write_problem(error, target, write),
+        &write.target.namespace,
+        what,
+        write_problem(error, what, write),
     )
     .await
 }
@@ -64,13 +64,16 @@ pub(super) async fn refused(
 /// [k8s-ephemeral]: https://kubernetes.io/docs/concepts/workloads/pods/ephemeral-containers/
 async fn ephemeral_containers_off(
     cluster: &dyn Cluster,
-    namespace: &str,
-    target: &zeabur_plan::Target,
+    what: &str,
+    write: &WriteRequest,
 ) -> Problem {
-    let pods = zeabur_kube::ResourceRef::new("", "v1", "pods", "Pod");
-    let found = zeabur_kube::ClusterExt::find_object(cluster, &pods, Some(namespace), &target.name);
-    if found.await == Ok(None) {
-        return moved_on(target);
+    let target = &write.target;
+    let resource = target.resource();
+    let found = cluster
+        .find_object(&resource, target.namespace(), &target.name)
+        .await;
+    if found == Ok(None) {
+        return moved_on(what);
     }
     let mut problem = Problem::new(
         Kind::Invalid,
@@ -80,24 +83,23 @@ async fn ephemeral_containers_off(
     problem.fix_for_occasion(
         "Ask a cluster administrator to turn on ephemeral containers (on by default since \
          Kubernetes 1.23), or use an image with a shell.",
-        zeabur_core::message::Message::new("problem.invalid.fix.ephemeralContainers"),
+        Message::new("problem.invalid.fix.ephemeralContainers"),
     );
     problem
 }
 
 /// The `409` for an object that changed after its plan was made: one of the plan's
 /// preconditions failed.
-pub(super) fn moved_on(target: &zeabur_plan::Target) -> Problem {
-    let what = format!("{} {}", target.kind, target.name);
+fn moved_on(what: &str) -> Problem {
     let mut problem = Problem::new(
         Kind::Changed,
         format!("{what} changed after the plan was made."),
     );
-    problem.summary = problem.summary.with("name", &what);
+    problem.summary = problem.summary.with("name", what);
     problem
 }
 
-/// The problem for a refused write of `target`.
+/// The problem for a refused `write` of the object `what`.
 ///
 /// A create whose name is taken is answered `409 AlreadyExists`: the object is named as existing,
 /// whoever made it, since a plan made again would create it again. A plan's other preconditions
@@ -108,21 +110,14 @@ pub(super) fn moved_on(target: &zeabur_plan::Target) -> Problem {
 /// that was refused ([`denied`]).
 ///
 /// [k8s-patch]: https://github.com/kubernetes/kubernetes/blob/master/staging/src/k8s.io/apiserver/pkg/endpoints/handlers/patch.go
-pub(super) fn write_problem(
-    error: ClusterError,
-    target: &zeabur_plan::Target,
-    write: &WriteRequest,
-) -> Problem {
+fn write_problem(error: ClusterError, what: &str, write: &WriteRequest) -> Problem {
     if let ClusterError::Status(status) = &error
         && status.code == 409
         && status.reason == "AlreadyExists"
     {
         return Problem {
             kubernetes: Some(status.clone()),
-            ..super::creations::already_exist(
-                &format!("{} {}", target.kind, target.name),
-                &write.target.namespace,
-            )
+            ..already_exist(what, &write.target.namespace)
         };
     }
     let changed = match &error {
@@ -140,9 +135,9 @@ pub(super) fn write_problem(
         }
     };
     if changed {
-        return moved_on(target);
+        return moved_on(what);
     }
-    let mut problem = error.into_problem(&format!("{} {}", target.kind, target.name));
+    let mut problem = error.into_problem(what);
     if problem.kind == Kind::Forbidden {
         problem.deny(denied(write));
     }
@@ -155,18 +150,14 @@ pub(super) fn write_problem(
 /// subresource. A cluster-scoped object (the project's Namespace) names no namespace.
 ///
 /// [k8s-authz]: https://kubernetes.io/docs/reference/access-authn-authz/authorization/#determine-the-request-verb
-pub(super) fn denied(write: &WriteRequest) -> Denied {
+fn denied(write: &WriteRequest) -> Denied {
     let target = &write.target;
-    let (verb, name, subresource) = match write.body {
-        WriteBody::Create(_) | WriteBody::CreateAs { .. } => ("create", None, ""),
-        WriteBody::JsonPatch(_)
-        | WriteBody::MergePatch(_)
-        | WriteBody::Apply(_)
-        | WriteBody::ApplyAs { .. } => ("patch", Some(target.name.as_str()), ""),
-        WriteBody::EphemeralContainers(_) => {
-            ("patch", Some(target.name.as_str()), "/ephemeralcontainers")
-        }
-        WriteBody::Delete(_) => ("delete", Some(target.name.as_str()), ""),
+    let verb = verb(&write.body);
+    let name = (verb != "create").then_some(target.name.as_str());
+    let subresource = if matches!(write.body, WriteBody::EphemeralContainers(_)) {
+        "/ephemeralcontainers"
+    } else {
+        ""
     };
     Denied::new(
         verb,
@@ -177,6 +168,60 @@ pub(super) fn denied(write: &WriteRequest) -> Denied {
     )
 }
 
+/// The verb kube-apiserver's authorizers check for `body`.
+pub(crate) const fn verb(body: &WriteBody) -> &'static str {
+    match body {
+        WriteBody::Create(_) | WriteBody::CreateAs { .. } => "create",
+        WriteBody::Delete(_) => "delete",
+        WriteBody::JsonPatch(_)
+        | WriteBody::MergePatch(_)
+        | WriteBody::Apply(_)
+        | WriteBody::ApplyAs { .. }
+        | WriteBody::EphemeralContainers(_) => "patch",
+    }
+}
+
+/// The `409` for `objects` that already exist in the namespace `project`: a create never updates.
+pub(crate) fn already_exist(objects: &str, project: &str) -> Problem {
+    let mut problem = Problem::new(
+        Kind::AlreadyExists,
+        format!("{objects} already exist in project {project}."),
+    );
+    problem.summary = problem
+        .summary
+        .with("objects", objects)
+        .with("namespace", project);
+    problem.fix_for_occasion(
+        "Delete them first, or deploy into another project.",
+        Message::new("problem.conflict.fix.alreadyExists"),
+    );
+    problem
+}
+
+/// The field of a created object a refusal is about: the first field kube-apiserver names, or
+/// `metadata.name` for a name that is taken.
+pub(crate) fn refused_field(problem: &Problem) -> Option<String> {
+    problem
+        .fields
+        .first()
+        .map(|f| f.field.clone())
+        .or_else(|| (problem.kind == Kind::AlreadyExists).then(|| "metadata.name".to_owned()))
+}
+
+/// `problem` without any value a Secret of `writes` holds once written, as written or base64.
+pub(crate) fn without_values<'w>(
+    problem: Problem,
+    writes: impl Iterator<Item = &'w WriteRequest>,
+) -> Problem {
+    let mut values = Vec::new();
+    for write in writes {
+        if redact::is_secret(&write.target.api_version, &write.target.kind) {
+            redact::written_values(&write.body, &mut values);
+        }
+    }
+    redact::scrubbed(problem, values)
+}
+
 #[cfg(test)]
 mod tests {
     use serde_json::json;
@@ -184,6 +229,8 @@ mod tests {
     use zeabur_kube::{ClusterError, WriteBody, WriteRequest};
 
     use crate::projects::writes::write_request;
+
+    const WEB: &str = "Deployment web";
 
     fn target() -> zeabur_plan::Target {
         zeabur_plan::Target {
@@ -204,11 +251,8 @@ mod tests {
         )
     }
 
-    fn write_problem(
-        error: ClusterError,
-        target: &zeabur_plan::Target,
-    ) -> zeabur_core::problem::Problem {
-        super::write_problem(error, target, &patch())
+    fn write_problem(error: ClusterError) -> zeabur_core::problem::Problem {
+        super::write_problem(error, WEB, &patch())
     }
 
     fn answer(code: u16, reason: &str, message: &str) -> ClusterError {
@@ -234,7 +278,7 @@ mod tests {
             ),
             answer(409, "Conflict", "the object has been modified"),
         ] {
-            let problem = write_problem(error, &target());
+            let problem = write_problem(error);
             assert_eq!(problem.kind, Kind::Changed, "{problem:?}");
             assert_eq!(problem.summary.params["name"], "Deployment web");
         }
@@ -250,7 +294,7 @@ mod tests {
         };
         let problem = super::write_problem(
             answer(409, "AlreadyExists", "deployments \"web\" already exists"),
-            &target(),
+            WEB,
             &create,
         );
         assert_eq!(problem.kind, Kind::AlreadyExists);
@@ -266,12 +310,9 @@ mod tests {
 
     #[test]
     fn other_refusals_keep_kube_apiservers_answer() {
-        let invalid = write_problem(invalid_field("spec.replicas: Invalid value"), &target());
+        let invalid = write_problem(invalid_field("spec.replicas: Invalid value"));
         assert_ne!(invalid.kind, Kind::Changed);
-        let busy = write_problem(
-            answer(429, "TooManyRequests", "too many requests"),
-            &target(),
-        );
+        let busy = write_problem(answer(429, "TooManyRequests", "too many requests"));
         assert_eq!(busy.kind, Kind::TooManyRequests);
         assert_eq!(busy.denied, None);
     }
@@ -280,7 +321,7 @@ mod tests {
     #[test]
     fn a_403_names_the_request_that_was_refused() {
         let forbidden = || answer(403, "Forbidden", "no");
-        let problem = write_problem(forbidden(), &target());
+        let problem = write_problem(forbidden());
         assert_eq!(problem.kind, Kind::Forbidden);
         assert_eq!(
             problem.denied,
@@ -296,7 +337,7 @@ mod tests {
             body: WriteBody::Create(json!({})),
             ..patch()
         };
-        let denied = super::write_problem(forbidden(), &target(), &create)
+        let denied = super::write_problem(forbidden(), WEB, &create)
             .denied
             .unwrap();
         assert_eq!((denied.verb.as_str(), denied.name), ("create", None));
@@ -307,7 +348,7 @@ mod tests {
             },
             ..patch()
         };
-        let denied = super::write_problem(forbidden(), &target(), &core)
+        let denied = super::write_problem(forbidden(), WEB, &core)
             .denied
             .unwrap();
         assert_eq!(denied.group, "");
@@ -320,7 +361,7 @@ mod tests {
             },
         );
         assert_eq!(namespace.target.namespace, "");
-        let denied = super::write_problem(forbidden(), &target(), &namespace)
+        let denied = super::write_problem(forbidden(), WEB, &namespace)
             .denied
             .unwrap();
         assert_eq!(

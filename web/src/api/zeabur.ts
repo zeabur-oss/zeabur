@@ -604,7 +604,7 @@ export type Applied = {
 }
 
 /**
- * An object an apply wrote.
+ * A write of an apply: what it does to which object, and what kube-apiserver answered.
  */
 export type AppliedObject = {
   /** Its `apiVersion`. */
@@ -619,6 +619,11 @@ export type AppliedObject = {
   /** Its name. */
   name: string
   /**
+   * Its namespace; absent for a cluster-scoped object.
+   * @nullable
+   */
+  namespace?: string | null
+  /**
    * Its `resourceVersion` after the write.
    * @nullable
    */
@@ -628,6 +633,8 @@ export type AppliedObject = {
    * @nullable
    */
   uid?: string | null
+  /** The verb kube-apiserver checks the write as: `create`, `patch` or `delete`. */
+  verb?: string
 }
 
 /**
@@ -2239,8 +2246,10 @@ export type S3Keys = {
 }
 
 /**
- * What a plan stands in for in the `stringData` of a Secret it writes, which the apply fills
- * in: a value the server makes, or one it reads as the person. The plan never holds it.
+ * What a plan stands in for in a write, which the apply fills in. The plan never holds it.
+ *
+ * It is a value of a Secret's `stringData` that the server makes or reads as the person, or the
+ * `uid` of an object an earlier write makes.
  */
 export type Fill =
   | {
@@ -2267,6 +2276,9 @@ export type Fill =
       /** The sealed values. */
       sealed: string
       type: "sealed"
+    }
+  | {
+      type: "ownerUid"
     }
 
 /**
@@ -7176,6 +7188,21 @@ export type Evidence = ObjectReference & {
 }
 
 /**
+ * The write an apply stopped at.
+ */
+export type FailedWrite = {
+  /** Whether kube-apiserver refused its dry run, so it was not sent. */
+  dryRun: boolean
+  /** The write. */
+  object: AppliedObject
+  /**
+   * Its place in the plan's writes, from 0.
+   * @minimum 0
+   */
+  step: number
+}
+
+/**
  * The values it names, such as the container and the exit code.
  */
 export type MessageParams = { [key: string]: string }
@@ -7256,6 +7283,7 @@ export type Problem = {
   detail: string
   /** The objects and fields it rests on. */
   evidence?: Evidence[]
+  failed?: FailedWrite | null
   /** The fields kube-apiserver found invalid, so a form can mark them. */
   fields?: StatusCause[]
   /** What to do about it. */
@@ -7370,24 +7398,18 @@ export type DeployedTemplate = {
    */
   instance: string
   /**
-   * Older successful revisions available for review.
+   * Older revisions that can be restored.
    * @items.minimum 0
    */
   releaseHistory?: number[]
-  /**
-   * Last allocated attempt, including an interrupted or failed deployment.
-   * @minimum 0
-   * @nullable
-   */
-  releaseLatest?: number | null
-  /** A write is underway or was interrupted. */
-  releasePending?: boolean
   /**
    * Current release revision, when the project keeps release records.
    * @minimum 0
    * @nullable
    */
   releaseRevision?: number | null
+  /** The release records cannot be read, so the template cannot be upgraded here. */
+  releaseUnreadable?: boolean
   /**
    * The template's `revision` it was rendered from; absent for an install that does not
    * record it.
@@ -14601,8 +14623,7 @@ export const getApplyNodeShellUrl = () => {
 
 /**
  * @summary Carries out the writes of a plan, sent back unchanged: checks each is one a node shell plan
-makes, dry-runs every write, then writes. The namespace goes first, on its own: until it lets
-privileged pods in, kube-apiserver refuses the pod even in a dry run.
+makes, then sends them.
  */
 export const applyNodeShell = async (
   nodeShellApply: NodeShellApply,
@@ -14873,8 +14894,7 @@ export const getApplyS3DestinationsUrl = () => {
 
 /**
  * @summary Carries out a destinations plan: checks each write is one a destination is made of, dry-runs
-every write, then writes. A Namespace the plan creates is written before the others are
-dry-run.
+every write, then writes.
  */
 export const applyS3Destinations = async (
   s3DestinationsApply: S3DestinationsApply,
@@ -15240,10 +15260,8 @@ export const getApplyMemberChangeUrl = () => {
 }
 
 /**
- * A new member's `uid` is known only once they are made, so the writes from their invitation on
- * are dry-run and written after them, with that `uid` filled in.
- * @summary Carries out a member plan: checks each write is one this change makes, dry-runs them, then
-writes; then issues an API token the change asks for.
+ * @summary Carries out a member plan: checks each write is one this change makes, sends them, then issues
+an API token the change asks for.
  */
 export const applyMemberChange = async (
   memberApply: MemberApply,

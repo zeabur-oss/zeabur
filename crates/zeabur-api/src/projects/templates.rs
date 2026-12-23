@@ -411,13 +411,10 @@ pub(crate) struct DeployedTemplate {
     /// Current release revision, when the project keeps release records.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub release_revision: Option<u32>,
-    /// Last allocated attempt, including an interrupted or failed deployment.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub release_latest: Option<u32>,
-    /// A write is underway or was interrupted.
+    /// The release records cannot be read, so the template cannot be upgraded here.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
-    pub release_pending: bool,
-    /// Older successful revisions available for review.
+    pub release_unreadable: bool,
+    /// Older revisions that can be restored.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub release_history: Vec<u32>,
     /// The template's id (`miniflux`).
@@ -781,8 +778,7 @@ pub(crate) async fn deployed(
                 release_revision: annotation(super::writes::release_store::REV)
                     .and_then(|s| s.parse().ok()),
                 release_history: Vec::new(),
-                release_latest: None,
-                release_pending: false,
+                release_unreadable: false,
                 template: template.clone(),
                 instance: instance.clone(),
                 revision: annotation(REVISION_ANNOTATION).cloned(),
@@ -799,15 +795,13 @@ pub(crate) async fn deployed(
             project: project.clone(),
             instance: item.instance.clone(),
         };
-        let Ok((index, Some(_))) =
+        let Ok(Some((index, _))) =
             super::writes::release_store::current(cluster.as_ref(), &id).await
         else {
-            item.release_pending = true;
+            item.release_unreadable = true;
             continue;
         };
-        item.release_latest = Some(index.latest);
-        item.release_revision = Some(index.active);
-        item.release_pending = index.pending.is_some();
+        item.release_revision = (index.active > 0).then_some(index.active);
         item.release_history = index
             .history
             .into_keys()

@@ -57,7 +57,10 @@ export function MemberPlan({
     },
     onError: refreshMembers,
   })
-  const shown = plan.data?.writes ?? []
+  // A write with the same YAML on both sides only checks that the object is still there.
+  const shown = (plan.data?.writes ?? []).filter(
+    (write) => write.beforeYaml == null || write.beforeYaml !== write.afterYaml,
+  )
   const nothing = plan.data !== undefined && shown.length === 0
   const ready = plan.data && !plan.isFetching
   return (

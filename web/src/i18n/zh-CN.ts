@@ -2628,7 +2628,8 @@ export const zhCN: Messages = {
   "clusterBackups.copy.webhooks": (source) => `自动部署和 Git webhook 仍然会发到 ${source}。`,
   "clusterBackups.goneBody": (source) =>
     `${source} 已不存在，会以原来的名称还原。确认项目后，最后一步再接回域名。`,
-  "clusterBackups.copy.sameName": (source) => `${source} 已经不存在，备份会用原来的名称还原。`,
+  "clusterBackups.copy.sameName": (source) =>
+    `${source} 已经不存在，备份会用原来的名称还原。如果应用前又有人创建了同名项目，里面已有的内容会保留，只还原缺少的部分。`,
   "clusterBackups.copy.domainsLast": (routes) =>
     `域名不会跟着还原（${routes}）。确认项目无误后，再点“接回域名”。`,
   "clusterBackups.copy.domainsLastAny": "域名不会跟着还原。确认项目无误后，再点“接回域名”。",
@@ -2913,8 +2914,8 @@ export const zhCN: Messages = {
   "add.restoreTitle": (n) => `还原为 v${n} 的设置`,
   "add.restoreNote":
     "Zeabur 会读取该版本的 Secret，将当时的设置部署为新版本。卷数据和自动生成的密码不会还原。",
-  "add.releaseBlocked": "部署尚未完成。请先检查项目资源。",
-  "add.releaseFailed": "上次部署失败。请先检查资源再重试。",
+  "add.releaseUnreadable":
+    "无法读取这个模板的部署记录，所以不能在这里更新。请确认你能查看这个项目的 ConfigMap。",
   "add.templateUpgrade": (name) => `更新 ${name}`,
   "add.templateCopy": "部署项",
   "add.copyAction": "部署方式",

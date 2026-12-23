@@ -1,8 +1,10 @@
-//! Store release records using the caller's client. Only explicit upgrade and
-//! rollback requests read an individual release Secret. No Secret listing.
+//! The release records of a template: a Secret for each revision, and a ConfigMap that indexes
+//! them. Only an upgrade or a rollback reads a revision's Secret, as the person. No Secret listing.
 //!
-//! Reserve the index with a [conditional write] before touching workloads.
-//! If a reply is lost, leave the reservation in place for manual inspection.
+//! A record is two writes of the plan, before the template's objects: the Secret, then the index.
+//! The index is a [conditional write], so of two upgrades planned from one revision the second is
+//! refused before it touches a workload. An apply that stops after the index leaves the revision
+//! active and partly applied, and the next upgrade or rollback starts from it.
 //!
 //! [conditional write]: https://kubernetes.io/docs/reference/using-api/api-concepts/#updates-to-existing-resources
 #![expect(
@@ -21,8 +23,10 @@ use zeabur_catalog::templates::{INSTANCE_LABEL, annotate};
 use zeabur_catalog::{Catalog, Rendered};
 use zeabur_core::problem::{Kind, Problem};
 use zeabur_kube::k8s_openapi::api::core::v1::{ConfigMap, Secret};
-use zeabur_kube::{Cluster, ClusterExt as _, DynamicObject, ObjectTarget, WriteBody, WriteRequest};
-use zeabur_plan::{Change, PlanRequest};
+use zeabur_kube::{
+    Cluster, ClusterError, ClusterExt as _, DynamicObject, ObjectTarget, WriteRequest,
+};
+use zeabur_plan::{Change, PlanRequest, PlannedObject, Target, Write};
 use zeabur_release::{
     Base, Identity, Index, Overlay, ReleaseError as Error, Revision, TYPE, checksum,
 };
@@ -33,6 +37,9 @@ use crate::projects::templates;
 pub(crate) const REV: &str = "templates.zeabur.com/release";
 const HASH: &str = "templates.zeabur.com/release-digest";
 const OWNER: &str = "templates.zeabur.com/release-index";
+/// How many numbers a new revision tries, each step twice as far from the active one. An apply that
+/// stopped after its Secret leaves a number taken that no index names.
+const NUMBERS: u32 = 16;
 
 fn error(e: Error) -> ApiError {
     let kind = match e {
@@ -90,11 +97,9 @@ async fn load(
 }
 
 pub(in crate::projects) struct Candidate {
-    id: Identity,
-    index: Index,
-    version: Option<String>,
-    encoded: Vec<u8>,
     objects: BTreeMap<String, Value>,
+    /// The writes that record the revision.
+    pub(super) record: Vec<PlannedObject>,
 }
 impl Candidate {
     pub(in crate::projects) fn apply_to(&self, rendered: &mut Rendered) -> Result<(), ApiError> {
@@ -122,84 +127,101 @@ impl Candidate {
             }
         }
     }
-
-    fn secret(&self) -> WriteRequest {
-        let t = target(&self.id, Some(self.index.latest));
-        let body = json!({"apiVersion":"v1","kind":"Secret","type":TYPE,"immutable":true,
-            "metadata":{"namespace":self.id.project,"name":t.name,"labels":{(OWNER):self.id.name()}},
-            "data":{"release":STANDARD.encode(&self.encoded)}});
-        WriteRequest {
-            target: t,
-            body: WriteBody::Create(body),
-            dry_run: true,
-        }
-    }
-    fn reservation(&self) -> Result<WriteRequest, ApiError> {
-        let t = target(&self.id, None);
-        let value = serde_json::to_string(&self.index).map_err(|_e| invalid())?;
-        let body = if let Some(version) = &self.version {
-            WriteBody::JsonPatch(json!([
-                {"op":"test","path":"/metadata/resourceVersion","value":version},
-                {"op":"replace","path":"/data/index","value":value}
-            ]))
-        } else {
-            WriteBody::Create(json!({"apiVersion":"v1","kind":"ConfigMap",
-            "metadata":{"namespace":self.id.project,"name":t.name,"labels":{(OWNER):self.id.name()}},
-            "data":{"index":value}}))
-        };
-        Ok(WriteRequest {
-            target: t,
-            body,
-            dry_run: true,
-        })
-    }
-
-    pub(super) async fn begin(&mut self, cluster: &dyn Cluster) -> Result<(), ApiError> {
-        let mut reserve = self.reservation()?;
-        reserve.dry_run = false;
-        let version = write(cluster, &reserve).await?.ok_or_else(invalid)?;
-        self.version = Some(version);
-        let mut secret = self.secret();
-        secret.dry_run = false;
-        if let Err(failure) = write(cluster, &secret).await {
-            self.finish(cluster, false).await?;
-            return Err(failure);
-        }
-        Ok(())
-    }
-    pub(super) async fn finish(
-        &mut self,
-        cluster: &dyn Cluster,
-        success: bool,
-    ) -> Result<(), ApiError> {
-        self.index
-            .finish(self.index.latest, success)
-            .map_err(error)?;
-        let mut update = self.reservation()?;
-        update.dry_run = false;
-        write(cluster, &update).await?;
-        Ok(())
-    }
 }
 
-async fn write(cluster: &dyn Cluster, request: &WriteRequest) -> Result<Option<String>, ApiError> {
-    cluster.write(request).await.map(|written| written.resource_version).map_err(|e| {
-        // Admission errors may quote the entire Secret. Preserve the error kind only.
-        let problem = e.into_problem("release record");
-        ApiError::from(Problem::new(problem.kind, "Could not write the release record. Check Secret and ConfigMap permissions and the current revision."))
-    })
+/// The Secret that holds revision `n`.
+fn secret(id: &Identity, n: u32, encoded: &[u8]) -> (ObjectTarget, Write) {
+    let t = target(id, Some(n));
+    let body = json!({"apiVersion":"v1","kind":"Secret","type":TYPE,"immutable":true,
+        "metadata":{"namespace":id.project,"name":t.name,"labels":{(OWNER):id.name()}},
+        "data":{"release":STANDARD.encode(encoded)}});
+    (t, Write::Create { body })
 }
 
-pub(super) fn stamped(write: &super::ReviewedWrite) -> bool {
-    match &write.write {
-        zeabur_plan::Write::Create { body } | zeabur_plan::Write::Apply { body, .. } => body
-            .pointer("/metadata/annotations/templates.zeabur.com~1release")
-            .is_some(),
-        zeabur_plan::Write::Patch { .. }
-        | zeabur_plan::Write::MergePatch { .. }
-        | zeabur_plan::Write::Delete { .. }
-        | zeabur_plan::Write::EphemeralContainers { .. } => false,
-    }
+/// The write that takes the index from `held` to `index`.
+fn indexed(
+    id: &Identity,
+    index: &Index,
+    held: Option<&DynamicObject>,
+) -> Result<(ObjectTarget, Write), ApiError> {
+    let t = target(id, None);
+    let value = serde_json::to_string(index).map_err(|_e| invalid())?;
+    let write = if let Some(held) = held {
+        let version = held
+            .metadata
+            .resource_version
+            .as_ref()
+            .ok_or_else(invalid)?;
+        Write::Patch {
+            operations: vec![
+                json!({"op":"test","path":"/metadata/resourceVersion","value":version}),
+                json!({"op":"replace","path":"/data/index","value":value}),
+            ],
+        }
+    } else {
+        Write::Create {
+            body: json!({"apiVersion":"v1","kind":"ConfigMap",
+                "metadata":{"namespace":id.project,"name":t.name,"labels":{(OWNER):id.name()}},
+                "data":{"index":value}}),
+        }
+    };
+    Ok((t, write))
+}
+
+/// Dry-runs `write` of `t`, which is `held` now, and returns it as a plan shows it; `None` when an
+/// object it creates exists.
+async fn tried(
+    cluster: &dyn Cluster,
+    t: ObjectTarget,
+    write: Write,
+    held: Option<&DynamicObject>,
+) -> Result<Option<PlannedObject>, ApiError> {
+    let request = WriteRequest {
+        dry_run: true,
+        ..crate::writes::request(&t, &write)
+    };
+    let answer = match cluster.write(&request).await {
+        Ok(written) => written.object.ok_or_else(invalid)?,
+        Err(ClusterError::Status(status)) if status.reason == "AlreadyExists" => return Ok(None),
+        Err(e) => {
+            // Admission errors may quote the entire Secret. Preserve the error kind only.
+            let problem = e.into_problem("release record");
+            return Err(ApiError::from(Problem::new(
+                problem.kind,
+                "Could not write the release record. Check Secret and ConfigMap permissions and the current revision.",
+            )));
+        }
+    };
+    let held = held
+        .map(serde_json::to_value)
+        .transpose()
+        .map_err(|_e| invalid())?;
+    let mut planned = PlannedObject {
+        target: Target {
+            api_version: t.api_version,
+            kind: t.kind,
+            plural: t.plural,
+            name: t.name,
+        },
+        before: None,
+        after: None,
+        before_yaml: None,
+        after_yaml: None,
+        changes: Vec::new(),
+        owners: Vec::new(),
+        resource_version: None,
+        write,
+        change: None,
+        warnings: Vec::new(),
+        raw_before: None,
+        fills: Vec::new(),
+        after_from_dry_run: false,
+        conflicts: Vec::new(),
+    };
+    planned
+        .answered(held.as_ref(), &answer, &[])
+        .map_err(super::plan_problem)?;
+    Ok(Some(planned))
 }
 
 pub(super) fn requested(request: &PlanRequest) -> bool {
@@ -259,12 +281,13 @@ fn patches(edits: &BTreeMap<String, String>) -> Result<Overlay, ApiError> {
         .collect()
 }
 
+/// The index of `id` with its ConfigMap as read; `None` before the first revision.
 pub(in crate::projects) async fn current(
     cluster: &dyn Cluster,
     id: &Identity,
-) -> Result<(Index, Option<String>), ApiError> {
+) -> Result<Option<(Index, DynamicObject)>, ApiError> {
     let Some(object) = read(cluster, &target(id, None)).await? else {
-        return Ok((Index::default(), None));
+        return Ok(None);
     };
     if object.metadata.labels.as_ref().and_then(|l| l.get(OWNER)) != Some(&id.name()) {
         return Err(invalid());
@@ -278,8 +301,7 @@ pub(in crate::projects) async fn current(
         .and_then(|d| d.get("index"))
         .ok_or_else(invalid)?;
     let index: Index = serde_json::from_str(value).map_err(|_e| invalid())?;
-    let version = object.metadata.resource_version.ok_or_else(invalid)?;
-    Ok((index, Some(version)))
+    Ok(Some((index, object)))
 }
 
 pub(super) async fn prepare(
@@ -299,7 +321,7 @@ pub(super) async fn prepare(
                 &t.revision,
                 t.domain.as_deref(),
                 &t.inputs,
-                0,
+                None,
                 None,
                 Some(&t.edits),
             ),
@@ -308,7 +330,7 @@ pub(super) async fn prepare(
                 &t.revision,
                 t.domain.as_deref(),
                 &t.inputs,
-                t.release_revision.filter(|n| *n > 0).ok_or_else(invalid)?,
+                Some(t.release_revision.filter(|n| *n > 0).ok_or_else(invalid)?),
                 t.restore_revision,
                 None,
             ),
@@ -327,29 +349,64 @@ pub(super) async fn prepare(
             .ok_or_else(invalid)?
             .clone(),
     };
-    let (mut index, version) = current(cluster, &id).await?;
-    if edits.is_some() && index.active > 0 {
-        return Err(ApiError::from(Problem::new(
-            Kind::Conflict,
-            "This installation already has a deployment history. Upgrade it or choose a different instance name.",
-        )));
-    }
-    if index.pending.is_some() || index.active != expected {
+    let held = current(cluster, &id).await?;
+    let (mut index, held) = held.map_or_else(
+        || (Index::default(), None),
+        |(index, object)| (index, Some(object)),
+    );
+    let active = expected.unwrap_or(index.active);
+    if index.active != active {
         return Err(error(Error::Stale));
     }
     let base = snapshot(&rendered, revision, domain, inputs)?;
-    let number = index.latest.checked_add(1).ok_or_else(invalid)?;
-    let record = if let Some(edits) = edits {
-        Revision::new(id.clone(), number, base, patches(edits)?, None)
+    let previous = if edits.is_none() {
+        Some(load(cluster, &id, restore.unwrap_or(active), &index).await?)
     } else {
-        let previous = load(cluster, &id, restore.unwrap_or(expected), &index).await?;
-        previous.next(number, base, restore.is_some())
-    }
-    .map_err(error)?;
-    let mut objects = record.desired().map_err(error)?;
-    let encoded = record.encode().map_err(error)?;
+        None
+    };
+    let mut numbers = (0..NUMBERS).filter_map(|n| active.checked_add(1 << n));
+    let (number, record, encoded, saved) = loop {
+        let number = numbers.next().ok_or_else(invalid)?;
+        let record = match (&previous, edits) {
+            (Some(previous), _) => previous
+                .clone()
+                .next(number, base.clone(), restore.is_some()),
+            (None, edits) => Revision::new(
+                id.clone(),
+                number,
+                base.clone(),
+                patches(edits.ok_or_else(invalid)?)?,
+                None,
+            ),
+        }
+        .map_err(error)?;
+        let encoded = record.encode().map_err(error)?;
+        let (t, write) = secret(&id, number, &encoded);
+        if let Some(saved) = tried(cluster, t, write, None).await? {
+            break (number, record, encoded, saved);
+        }
+    };
     let digest = checksum(&encoded);
-    index.reserve(expected, digest.clone()).map_err(error)?;
+    index.record(number, digest.clone());
+    let (t, write) = indexed(&id, &index, held.as_ref())?;
+    let indexed = tried(cluster, t, write, held.as_ref())
+        .await?
+        .ok_or_else(|| error(Error::Stale))?;
+    Ok(Some(Candidate {
+        objects: marked(&record, &rendered, number, digest)?,
+        record: vec![saved, indexed],
+    }))
+}
+
+/// The objects `record` asks for, each marked as revision `number` and still the object the
+/// template `rendered`.
+fn marked(
+    record: &Revision,
+    rendered: &Rendered,
+    number: u32,
+    digest: String,
+) -> Result<BTreeMap<String, Value>, ApiError> {
+    let mut objects = record.desired().map_err(error)?;
     let marks = BTreeMap::from([
         (REV.to_owned(), number.to_string()),
         (HASH.to_owned(), digest),
@@ -366,14 +423,5 @@ pub(super) async fn prepare(
         }
         annotate(object, &marks);
     }
-    let candidate = Candidate {
-        id,
-        index,
-        version,
-        encoded,
-        objects,
-    };
-    write(cluster, &candidate.reservation()?).await?;
-    write(cluster, &candidate.secret()).await?;
-    Ok(Some(candidate))
+    Ok(objects)
 }

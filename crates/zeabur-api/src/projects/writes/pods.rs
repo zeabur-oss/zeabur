@@ -34,9 +34,9 @@ use zeabur_kube::{Cluster, ClusterExt as _, ClusterPod, WriteRequest};
 use zeabur_plan::{Change, Plan, PlanRequest, PlannedObject, Target, Write};
 
 use super::creations::without_secret_values;
-use super::refusals::refused;
 use crate::cluster::capacity::{Amount, bytes, millicores, pod_amounts};
 use crate::error::ApiError;
+use crate::writes::refusals::refused;
 
 /// A workload whose pods the plan adds.
 struct Added<'p> {
@@ -240,7 +240,7 @@ async fn admitted(
             Ok((pod, written.warnings))
         }
         Err(error) => {
-            let mut problem = refused(cluster, project, &target, &write, error).await;
+            let mut problem = refused(cluster, &super::shown(&target), &write, error).await;
             if !matches!(problem.kind, Kind::QuotaExceeded | Kind::PolicyDenied) {
                 return Ok((None, Vec::new()));
             }

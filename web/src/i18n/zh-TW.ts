@@ -2638,7 +2638,8 @@ export const zhTW: Messages = {
   "clusterBackups.copy.webhooks": (source) => `自動部署和 Git webhook 仍然會送到 ${source}。`,
   "clusterBackups.goneBody": (source) =>
     `${source} 已不存在，會以原本的名稱還原。確認專案後，最後一步再接回網域。`,
-  "clusterBackups.copy.sameName": (source) => `${source} 已經不存在，備份會用原本的名稱還原。`,
+  "clusterBackups.copy.sameName": (source) =>
+    `${source} 已經不存在，備份會用原本的名稱還原。如果套用前又有人建立了同名專案，裡面已有的內容會保留，只還原缺少的部分。`,
   "clusterBackups.copy.domainsLast": (routes) =>
     `網域不會跟著還原（${routes}）。確認專案無誤後，再按「接回網域」。`,
   "clusterBackups.copy.domainsLastAny": "網域不會跟著還原。確認專案無誤後，再按「接回網域」。",
@@ -2924,8 +2925,8 @@ export const zhTW: Messages = {
   "add.restoreTitle": (n) => `回復至 v${n} 的設定`,
   "add.restoreNote":
     "Zeabur 會讀取該版本的 Secret，將當時的設定部署為新版本。磁碟區資料和自動產生的密碼不會回復。",
-  "add.releaseBlocked": "部署尚未完成。請先檢查專案資源。",
-  "add.releaseFailed": "上次部署失敗。請先檢查資源再重試。",
+  "add.releaseUnreadable":
+    "無法讀取這個範本的部署紀錄，所以不能在這裡更新。請確認你能查看這個專案的 ConfigMap。",
   "add.templateUpgrade": (name) => `更新 ${name}`,
   "add.templateCopy": "部署項目",
   "add.copyAction": "部署方式",
