@@ -12,8 +12,7 @@ import {
   groupWords,
   heldSecrets,
   inputBlocks,
-  inputProblem,
-  inputWords,
+  isSkippable,
   licenseNames,
   listed,
   riskWords,
@@ -27,8 +26,8 @@ import {
   templateReview,
   upgradeChanges,
   type AppTemplate,
-  type TemplateInput,
 } from "@/model/app-templates"
+import { inputProblem, inputWords, type TemplateInput } from "@/model/inputs"
 import { kubeObject } from "@/test/fixtures"
 
 /** The words cases of the catalog's `conformance/template/`; the Nix dev shell sets the directory. */
@@ -235,6 +234,8 @@ describe("app templates", () => {
       ["resources", ["memory"]],
       ["email", ["smtpHost", "smtpPort"]],
     ])
+    const skippable = inputBlocks(shown).filter(isSkippable)
+    expect(skippable.map((b) => b.group?.name)).toEqual(["resources"])
     expect(groupWords(email, "zh-TW")).toEqual({ label: "寄信", description: "SMTP 伺服器。" })
     expect(groupWords(email, "zh-CN").label).toBe("Email")
   })

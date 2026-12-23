@@ -4,10 +4,10 @@
 import type { Schemas } from "@/api/client"
 import { secretName } from "@/model/env-sources"
 import { hostProblem } from "@/model/image-service"
+import { inputProblem, type TemplateInput } from "@/model/inputs"
 
 type Change = Schemas.Change
 export type AppTemplate = Schemas.TemplateView
-export type TemplateInput = Schemas.TemplateInput
 export type TemplateRisk = Schemas.TemplateRisk
 export type TemplateGroup = Schemas.TemplateGroup
 
@@ -53,6 +53,10 @@ export function inputBlocks(template: AppTemplate): InputBlock[] {
   ]
   return blocks.filter((b) => b.inputs.length > 0)
 }
+
+/** A group that a person can skip: every input has a default or may stay empty. */
+export const isSkippable = (block: InputBlock) =>
+  !!block.group && block.inputs.every((i) => !i.required)
 
 /** A group's label and description in `locale`, else in English. */
 export function groupWords(group: TemplateGroup, locale: string) {
@@ -110,15 +114,6 @@ export const heldSecrets = (input: TemplateInput, secrets: readonly ProjectSecre
     .filter((s) => (input.secretKeys ?? []).every((k) => s.keys.includes(k)))
     .map((s) => s.name)
 
-/** The input's label and description in `locale`, else in English. */
-export function inputWords(input: TemplateInput, locale: string) {
-  const local = input.locales?.[locale]
-  return {
-    label: local?.label ?? input.label ?? input.name,
-    description: local?.description ?? input.description,
-  }
-}
-
 /** What the application is, in `locale`, else in English. */
 export const taglineWords = (template: AppTemplate, locale: string) =>
   template.taglineLocales?.[locale] ?? template.tagline
@@ -137,48 +132,6 @@ export function riskWords(risk: TemplateRisk, locale: string) {
     mitigation: local?.mitigation ?? risk.mitigation,
     english: !local,
   }
-}
-
-/** Why a value is refused: a required one left empty, or one its schema refuses. A pattern
- * JavaScript cannot read is left to the server. */
-export function inputProblem(input: TemplateInput, value: string): "empty" | "invalid" | undefined {
-  if (value === "") return input.required ? "empty" : undefined
-  return refused(input.schema, value) ? "invalid" : undefined
-}
-
-type InputSchema = Schemas.InputSchema
-
-function refused(schema: InputSchema, value: string): boolean {
-  if (schema.enum && !schema.enum.some((choice) => String(choice) === value)) return true
-  switch (schema.type) {
-    case "boolean":
-      return value !== "true" && value !== "false"
-    case "integer":
-      return integerRefused(schema, value)
-    case "string":
-      return stringRefused(schema, value)
-  }
-  return false
-}
-
-function integerRefused(schema: InputSchema, value: string) {
-  if (!/^-?\d+$/.test(value)) return true
-  const n = Number(value)
-  return (
-    (schema.minimum != null && n < schema.minimum) || (schema.maximum != null && n > schema.maximum)
-  )
-}
-
-function stringRefused(schema: InputSchema, value: string) {
-  if (schema.maxLength != null && [...value].length > schema.maxLength) return true
-  if (schema.pattern == null) return false
-  let pattern: RegExp
-  try {
-    pattern = new RegExp(schema.pattern, "u")
-  } catch {
-    return false
-  }
-  return !pattern.test(value)
 }
 
 /** Why the name of a new Secret is refused: empty, not a name Kubernetes takes, or the name of a

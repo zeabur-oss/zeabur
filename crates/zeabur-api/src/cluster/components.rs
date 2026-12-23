@@ -77,6 +77,7 @@ use zeabur_catalog::api::{ComponentFile, Snapshot};
 use zeabur_catalog::cluster::{PersonCluster, resource_ref, target, to_zeabur};
 use zeabur_catalog::format::common::Generate;
 use zeabur_catalog::format::component::Release;
+use zeabur_catalog::templates::TemplateInput;
 use zeabur_catalog::{InstallSource, Installation, migrate, zeabur};
 use zeabur_catalog_engine as engine;
 use zeabur_catalog_engine::apply::{ApplyError, apply_next};
@@ -450,6 +451,9 @@ pub struct ComponentRelease {
     /// inline release one property per input.
     #[schema(value_type = ValuesSchema)]
     pub schema: Map<String, ChartValue>,
+    /// The values a form shows a field for. A release without inputs has none, and its `schema`
+    /// says what a form can show.
+    pub inputs: Vec<ReleaseInput>,
     /// An inline release: its values are its inputs', which patch its objects, not Helm values.
     pub inline: bool,
     /// The catalog's values, which the layer goes over.
@@ -466,6 +470,17 @@ pub struct ComponentRelease {
     pub problems: Vec<String>,
     /// The plan writes the layer.
     pub write: bool,
+}
+
+/// An input of a release, and where a form reads and writes its value.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ReleaseInput {
+    /// The input.
+    pub input: TemplateInput,
+    /// The keys to its value in `layer`, else in `catalog`. A key indexes a list where the value
+    /// there is one.
+    pub path: Vec<String>,
 }
 
 /// A Secret key of a component in the plan. Its value stays on the server.
@@ -1320,6 +1335,12 @@ fn release_view(r: &ReleaseSettings) -> ComponentRelease {
         component: r.component.clone(),
         release: r.release.clone(),
         schema: r.schema.clone(),
+        inputs: (r.inputs.iter())
+            .map(|i| ReleaseInput {
+                input: i.input.clone().into(),
+                path: i.path.clone(),
+            })
+            .collect(),
         inline: r.inline,
         catalog: r.catalog.clone(),
         layer: r.layer.clone(),

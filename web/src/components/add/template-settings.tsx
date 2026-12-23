@@ -2,7 +2,8 @@ import CaretRightIcon from "~icons/ph/caret-right"
 import { useEffect, useMemo, useState, lazy, Suspense } from "react"
 import { previewTemplate, type TemplateView, type TemplateChange } from "@/api/zeabur"
 import { Problem } from "@/components/problem"
-import { SettingRow, SettingRows } from "@/components/settings-rows"
+import { Sheet } from "@/components/section"
+import { SettingRow } from "@/components/settings-rows"
 import { useT } from "@/i18n"
 import type { Target, Overrides, Rendered, renderDraft } from "@/model/template-draft"
 import { Button } from "@zeabur-oss/design-system/components/button"
@@ -202,14 +203,14 @@ function Services({
   return (
     <>
       <h3 className="text-sm font-medium">{t("add.deployServices")}</h3>
-      <SettingRows>
+      <Sheet>
         {services.map((service) => {
           const notes = service.keys.flatMap((key) => draft?.notes[key] ?? [])
           const conflict = service.keys.some((key) => draft?.conflicts.includes(key))
           const label = serviceLabel(service.title, template)
           return (
             <SettingRow
-              className="max-sm:flex-row max-sm:items-center"
+              className="px-5 max-sm:flex-row max-sm:items-center"
               key={service.keys[0] ?? service.title}
               label={
                 <span translate="no" className="break-all">
@@ -237,7 +238,7 @@ function Services({
             </SettingRow>
           )
         })}
-      </SettingRows>
+      </Sheet>
     </>
   )
 }
@@ -252,11 +253,11 @@ function AllObjects({ draft, page, state }: { draft?: Rendered } & Props) {
       </CollapsibleTrigger>
       <CollapsibleContent>
         {draft ? (
-          <SettingRows>
+          <Sheet>
             {Object.keys(draft.objects).map((key) => (
               <SettingRow
                 key={key}
-                className="max-sm:flex-row max-sm:items-center"
+                className="px-5 max-sm:flex-row max-sm:items-center"
                 label={
                   <span translate="no" className="break-all">
                     {key.split("/").slice(-2).join("/")}
@@ -276,7 +277,7 @@ function AllObjects({ draft, page, state }: { draft?: Rendered } & Props) {
                 </Button>
               </SettingRow>
             ))}
-          </SettingRows>
+          </Sheet>
         ) : (
           <Loading />
         )}

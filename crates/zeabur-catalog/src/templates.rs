@@ -14,7 +14,9 @@ use serde_json::{Value, json};
 use utoipa::ToSchema;
 use zeabur_catalog_format::api::{Environment, TemplateFile};
 use zeabur_catalog_format::common::{self as format, Generate};
-use zeabur_catalog_format::input::{self, ApplyError, Input, Scalar, ValueProblem, ValueType};
+use zeabur_catalog_format::input::{
+    self, ApplyError, Input, ItemFormat, ItemType, Scalar, ValueProblem, ValueType,
+};
 use zeabur_catalog_format::template;
 use zeabur_kube::k8s_openapi::api::core::v1::Secret;
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
@@ -131,7 +133,7 @@ pub struct RiskLocale {
 }
 
 /// An input of a template.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct TemplateInput {
     /// Its name (`adminEmail`).
@@ -142,7 +144,7 @@ pub struct TemplateInput {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub label: Option<String>,
     /// The label and description in other languages (`zh-TW`, `zh-CN`).
-    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub locales: BTreeMap<String, InputLocale>,
     /// The `name` of the group the form shows it in; absent for the first block.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -161,24 +163,59 @@ pub struct TemplateInput {
     /// The value is the name of a Secret in the project that the objects read: a patch replaces
     /// a `secretKeyRef` name or a secret volume's `secretName` with it. A form offers the
     /// project's Secrets that hold its `secretKeys`, or makes a new one.
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub names_secret: bool,
     /// For an input that names a Secret: the keys the objects read from it, sorted. Empty when
     /// they read the whole Secret, as a volume without `items` does.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub secret_keys: Vec<String>,
 }
 
+impl From<Input> for TemplateInput {
+    /// The input as a form shows it: not generated, and not naming a Secret.
+    fn from(input: Input) -> Self {
+        Self {
+            name: input.name,
+            description: input.description.trim().to_owned(),
+            label: input.label,
+            locales: input
+                .locales
+                .into_iter()
+                .map(|(lang, l)| {
+                    let locale = InputLocale {
+                        label: l.label,
+                        description: l.description.trim().to_owned(),
+                    };
+                    (lang, locale)
+                })
+                .collect(),
+            group: input.group,
+            required: input.required,
+            schema: input.schema.into(),
+            generate: None,
+            secret: input.secret_ref.map(|s| SecretKey {
+                name: s.name,
+                key: s.key,
+            }),
+            names_secret: false,
+            secret_keys: Vec::new(),
+        }
+    }
+}
+
 /// The JSON Schema of an input's value, with the keywords the catalogue uses.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct InputSchema {
     /// The JSON type.
     #[serde(rename = "type")]
     pub kind: InputType,
+    /// What each item of an array is.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub items: Option<InputItems>,
     /// The values it may take, in the order a form lists them.
     #[serde(rename = "enum", skip_serializing_if = "Option::is_none")]
-    pub choices: Option<Vec<InputValue>>,
+    pub choices: Option<Vec<InputScalar>>,
     /// A regular expression a string matches (RE2 syntax, not anchored).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub pattern: Option<String>,
@@ -197,7 +234,7 @@ pub struct InputSchema {
 }
 
 /// The JSON type of an input's value.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum InputType {
     /// A string.
@@ -206,12 +243,56 @@ pub enum InputType {
     Integer,
     /// `true` or `false`.
     Boolean,
+    /// A list of values.
+    Array,
+}
+
+/// The JSON Schema of an item of an input's list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct InputItems {
+    /// The JSON type.
+    #[serde(rename = "type")]
+    pub kind: InputItemType,
+    /// What a string is.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub format: Option<InputItemFormat>,
+}
+
+/// The JSON type of an item of an input's list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum InputItemType {
+    /// A string.
+    String,
+    /// An integer.
+    Integer,
+    /// `true` or `false`.
+    Boolean,
+}
+
+/// What a string in an input's list is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum InputItemFormat {
+    /// The name of a namespace; the form is a project picker.
+    Namespace,
 }
 
 /// The value of an input.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(untagged)]
 pub enum InputValue {
+    /// One value.
+    Scalar(InputScalar),
+    /// The items of a list.
+    List(Vec<InputScalar>),
+}
+
+/// A string, an integer or a boolean.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(untagged)]
+pub enum InputScalar {
     /// `true` or `false`.
     Boolean(bool),
     /// An integer.
@@ -220,7 +301,33 @@ pub enum InputValue {
     String(String),
 }
 
-impl From<Scalar> for InputValue {
+impl From<input::InputValue> for InputValue {
+    fn from(value: input::InputValue) -> Self {
+        match value {
+            input::InputValue::Scalar(value) => Self::Scalar(value.into()),
+            input::InputValue::List(items) => {
+                Self::List(items.into_iter().map(InputScalar::from).collect())
+            }
+        }
+    }
+}
+
+impl From<input::ItemSchema> for InputItems {
+    fn from(schema: input::ItemSchema) -> Self {
+        Self {
+            kind: match schema.kind {
+                ItemType::String => InputItemType::String,
+                ItemType::Integer => InputItemType::Integer,
+                ItemType::Boolean => InputItemType::Boolean,
+            },
+            format: schema.format.map(|format| match format {
+                ItemFormat::Namespace => InputItemFormat::Namespace,
+            }),
+        }
+    }
+}
+
+impl From<Scalar> for InputScalar {
     fn from(value: Scalar) -> Self {
         match value {
             Scalar::Boolean(b) => Self::Boolean(b),
@@ -237,10 +344,12 @@ impl From<input::ValueSchema> for InputSchema {
                 ValueType::String => InputType::String,
                 ValueType::Integer => InputType::Integer,
                 ValueType::Boolean => InputType::Boolean,
+                ValueType::Array => InputType::Array,
             },
+            items: schema.items.map(InputItems::from),
             choices: schema
                 .choices
-                .map(|c| c.into_iter().map(InputValue::from).collect()),
+                .map(|c| c.into_iter().map(InputScalar::from).collect()),
             pattern: schema.pattern,
             max_length: schema.max_length,
             minimum: schema.minimum,
@@ -274,7 +383,7 @@ pub struct InputLocale {
 }
 
 /// How to make a generated value: random bytes, then encoded.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct Generated {
     /// How many random bytes, 12 to 64.
@@ -453,7 +562,9 @@ impl RenderError {
             ApplyError::Generated(input) => Self::Generated(input),
             ApplyError::Unknown(input) => Self::UnknownInput(input),
             ApplyError::Value { input, problem } => Self::Invalid { input, problem },
-            error @ (ApplyError::Target { .. } | ApplyError::Patch { .. }) => Self::Broken {
+            error @ (ApplyError::NoTarget(_)
+            | ApplyError::Target { .. }
+            | ApplyError::Patch { .. }) => Self::Broken {
                 template: template.to_owned(),
                 detail: error.to_string(),
             },
@@ -701,28 +812,8 @@ fn read(
             Ok(TemplateInput {
                 names_secret: secret_keys.is_some(),
                 secret_keys: secret_keys.unwrap_or_default(),
-                name: input.name,
-                description: input.description.trim().to_owned(),
-                label: input.label,
-                locales: input
-                    .locales
-                    .into_iter()
-                    .map(|(lang, l)| {
-                        let locale = InputLocale {
-                            label: l.label,
-                            description: l.description.trim().to_owned(),
-                        };
-                        (lang, locale)
-                    })
-                    .collect(),
-                group: input.group,
-                required: input.required,
-                schema: input.schema.into(),
                 generate,
-                secret: input.secret_ref.map(|s| SecretKey {
-                    name: s.name,
-                    key: s.key,
-                }),
+                ..TemplateInput::from(input)
             })
         })
         .collect::<Result<Vec<_>, _>>()?;
@@ -831,7 +922,9 @@ fn secret_keys(input: &Input, objects: &[Value]) -> Option<Vec<String>> {
     let mut named = false;
     let mut keys = BTreeSet::new();
     for patch in &input.patches {
-        let object = input::target(objects, &patch.target).and_then(|i| objects.get(i));
+        let object = (patch.target.as_ref())
+            .and_then(|target| input::target(objects, target))
+            .and_then(|i| objects.get(i));
         for operation in &patch.patch {
             let input::Operation::Replace { path, value } = operation else {
                 continue;
@@ -992,7 +1085,7 @@ fn render_source(
 fn values(
     inputs: &[Input],
     given: &BTreeMap<String, String>,
-) -> Result<BTreeMap<String, Scalar>, RenderError> {
+) -> Result<BTreeMap<String, input::InputValue>, RenderError> {
     given
         .iter()
         .filter(|(_, text)| !text.is_empty())
@@ -1024,7 +1117,7 @@ fn render_values(
     file: &zeabur_catalog_format::Template,
     manifests: &str,
     namespace: &str,
-    values: &BTreeMap<String, Scalar>,
+    values: &BTreeMap<String, input::InputValue>,
 ) -> Result<Rendered, RenderError> {
     let id = template.id.as_str();
     let broken = |detail: String| RenderError::Broken {
@@ -1270,7 +1363,7 @@ mod tests {
     #[serde(rename_all = "camelCase")]
     struct Recorded {
         namespace: String,
-        inputs: BTreeMap<String, Scalar>,
+        inputs: BTreeMap<String, input::InputValue>,
         objects: Vec<Value>,
     }
 
@@ -1437,7 +1530,7 @@ mod tests {
             let id = case["id"].as_str().unwrap();
             let file = complete(case["template"].clone());
             let options = &case["options"];
-            let values: BTreeMap<String, Scalar> =
+            let values: BTreeMap<String, input::InputValue> =
                 serde_json::from_value(options["inputs"].clone()).unwrap_or_default();
             let declared = file.template.clone();
             let source = Source {
