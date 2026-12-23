@@ -242,7 +242,7 @@ pub enum InputType {
 }
 
 /// The JSON Schema of an item of an input's list.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct InputItems {
     /// The JSON type.
@@ -251,6 +251,9 @@ pub struct InputItems {
     /// What a string is.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub format: Option<InputItemFormat>,
+    /// A regular expression each string matches, as `pattern` of the input.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pattern: Option<String>,
 }
 
 /// The JSON type of an item of an input's list.
@@ -317,6 +320,7 @@ impl From<input::ItemSchema> for InputItems {
             format: schema.format.map(|format| match format {
                 ItemFormat::Namespace => InputItemFormat::Namespace,
             }),
+            pattern: schema.pattern,
         }
     }
 }

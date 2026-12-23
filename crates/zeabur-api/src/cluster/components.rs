@@ -478,9 +478,10 @@ pub struct ComponentRelease {
 pub struct ReleaseInput {
     /// The input.
     pub input: TemplateInput,
-    /// The keys to its value in `layer`, else in `catalog`. A key indexes a list where the value
-    /// there is one.
-    pub path: Vec<String>,
+    /// The keys to each place of its value in `layer`, else in `catalog`: one or more, which a
+    /// form sets to the same value. A key indexes a list where the value there is one.
+    #[schema(min_items = 1)]
+    pub paths: Vec<Vec<String>>,
 }
 
 /// A Secret key of a component in the plan. Its value stays on the server.
@@ -1344,7 +1345,7 @@ fn release_view(r: &ReleaseSettings) -> ComponentRelease {
         inputs: (r.inputs.iter())
             .map(|i| ReleaseInput {
                 input: i.input.clone().into(),
-                path: i.path.clone(),
+                paths: i.paths.clone(),
             })
             .collect(),
         inline: r.inline,
