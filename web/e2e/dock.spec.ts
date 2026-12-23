@@ -69,11 +69,11 @@ test("a service's terminal lives on while the person moves between services", as
   // One connection all along: moving around neither closed nor reopened it.
   expect(sockets).toHaveLength(1)
 
-  // The header's Terminal opens another tab; asking again shows the one already open.
+  // The replica's Terminal shows the one already open.
   await page
-    .locator("main header")
+    .getByRole("region", { name: "Replicas" })
+    .getByRole("button", { name: /^Terminal of / })
     .first()
-    .getByRole("button", { name: "Terminal", exact: true })
     .click()
   await expect(dock(page).getByRole("tab")).toHaveCount(1)
 })

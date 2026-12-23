@@ -3,11 +3,11 @@ title: View logs, events, and usage, and open a terminal
 description: View service logs and Kubernetes events, check CPU and memory usage, and open a terminal or browse files in a replica.
 ---
 
-When a service has a problem, check the output in the **Logs** tab first. Then open the **Deployments** tab and switch to **Events** to see what Kubernetes did. Check the **Usage** tab to see whether the service needs more resources. To run commands in a replica, click **Terminal** at the top of the service page. To view or edit files in a volume, use the **Files** tab.
+When a service has a problem, check the output in the **Logs** tab first. Then open the **Deployments** tab and switch to **Events** to see what Kubernetes did. Check the **Usage** tab to see whether the service needs more resources. To run commands in a replica, click **Terminal** on the replica in **Overview**. To view or edit files in a volume, click **Files** there.
 
 ## Before you begin
 
-- Viewing logs, events, and usage requires permission to read the project. Opening a terminal or using the **Files** tab requires permission to run commands in replicas (`pods/exec`). Developers in the project have this permission.
+- Viewing logs, events, and usage requires permission to read the project. Opening a terminal or using **Files** requires permission to run commands in replicas (`pods/exec`). Developers in the project have this permission.
 - All of these features require a running replica. If the replica count is 0 or the replicas haven't started, the screen shows **No replica is running**.
 - Log **History** and usage **History** require additional storage services in the cluster. See the sections below.
 
@@ -56,7 +56,7 @@ If usage consistently exceeds reserved resources or a replica runs out of memory
 
 ### Open the terminal
 
-Open the service and click **Terminal** at the top of the page. The terminal opens at the bottom of the page and connects to the selected replica. You can also open it from the service's **More** menu or search.
+Open the service's **Overview** and click **Terminal** on a replica. The terminal opens at the bottom of the page and connects to that replica. You can also open it from **Logs** or search.
 
 </Step>
 <Step>
@@ -95,7 +95,7 @@ If you don't have `pods/exec` permission, the terminal shows a Role and RoleBind
 
 ## Browse files
 
-Open the service's **Files** tab and select a **Replica** and **Container** to browse files in the container. You can use **Upload**, **Download**, **New folder**, **Rename**, or **Delete**. Each location is labeled with its type:
+In the service's **Overview**, click **Files** on a replica to browse its files. If the replica has several containers, select a **Container**. You can use **Upload**, **Download**, **New folder**, **Rename**, or **Delete**. Each location is labeled with its type:
 
 | Type | After the replica is replaced |
 | --- | --- |
@@ -131,7 +131,7 @@ These examples use the project `demo` and Deployment `web`.
 
 `kubectl events --for` lists events for the Deployment itself. For replica events, use `kubectl -n demo events --for pod/<replica-name>`, or use `kubectl -n demo get events --sort-by=.lastTimestamp` to see events for the whole project.
 
-To let someone else open a terminal and use the **Files** tab, apply the same Role and RoleBinding shown in the interface:
+To let someone else open a terminal and use **Files**, apply the same Role and RoleBinding shown in the interface:
 
 ```yaml
 apiVersion: rbac.authorization.k8s.io/v1

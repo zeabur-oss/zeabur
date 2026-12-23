@@ -116,7 +116,7 @@ test("a Developer deploys a public repository from Git", async ({ page, browser 
           { timeout: 900_000, intervals: [10_000] },
         )
         .toBe(true)
-      await developer.goto(`${servicePage}?tab=builds`)
+      await developer.goto(`${servicePage}?tab=deployments`)
       await expect(developer.getByRole("main")).toContainText("Built")
       if (whoami) await expect(developer.getByRole("main")).toContainText("whoami.git@master")
     })

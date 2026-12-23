@@ -30,7 +30,7 @@ mode, one cluster-admin person):
 | `motion.spec.ts` | the promised motion: the design system's timings, reduced motion, no layout shift on Home, the system's theme from the first frame |
 | `click-feedback.spec.ts` | a click answers before its data or code arrives |
 | `dock.spec.ts` | the terminal dock under every page |
-| `files.spec.ts` | the Files tab, also of an image with no shell |
+| `files.spec.ts` | a replica's files, also of an image with no shell |
 | `log-history.spec.ts` | the states of log history, with Zeabur Proxy stubbed (local mode runs without it) |
 | `problems.spec.ts` | the states a test cluster does not reach on its own, stubbed |
 | `usage.spec.ts` | the usage and history pages in every state, stubbed |

@@ -3,16 +3,21 @@ import type { Page } from "@playwright/test"
 
 import { expect, test } from "./fixtures.ts"
 
-// The Files tab against e2e/manifests/files.yaml, which scripts/e2e-ui.sh applies.
+// A replica's files against e2e/manifests/files.yaml, which scripts/e2e-ui.sh applies.
 const namespace = `${process.env.ZEABUR_E2E_NAMESPACE ?? "zeabur-e2e"}-files`
 const project = `/projects/${encodeURIComponent(namespace)}`
 
-const panel = (page: Page) => page.getByRole("tabpanel", { name: "Files" })
+const panel = (page: Page) => page.getByRole("dialog", { name: "Files", exact: true })
 const volumes = (page: Page) => panel(page).getByRole("table", { name: "Volumes" })
 const folder = (page: Page, path: string) => panel(page).getByRole("table", { name: path })
 
 async function openFiles(page: Page, service: string) {
-  await page.goto(`${project}/services/Deployment/${service}?tab=files`)
+  await page.goto(`${project}/services/Deployment/${service}`)
+  await page
+    .getByRole("region", { name: "Replicas" })
+    .getByRole("button", { name: /^Files of / })
+    .first()
+    .click()
   await expect(volumes(page)).toBeVisible({ timeout: 30_000 })
 }
 

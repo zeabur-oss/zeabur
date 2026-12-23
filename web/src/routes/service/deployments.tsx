@@ -113,7 +113,7 @@ export function DeploymentsTab({
           <div className="px-5 py-4">
             <Problem error={releases.error} />
           </div>
-        ) : items.length === 0 ? (
+        ) : now.length === 0 ? (
           <p className="px-5 py-4 type-body text-secondary">
             {t(isTask(service.kind) ? "releases.noneTask" : "releases.none")}
           </p>

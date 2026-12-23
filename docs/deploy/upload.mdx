@@ -49,7 +49,7 @@ For **Build with**, choose **Railpack** to let the builder detect the language. 
 
 ### Review and apply
 
-Click **Review changes** and check the Deployment and Build. After you apply the changes, the page opens the service. The **Builds** tab shows the upload progress: getting permission, uploading, and starting the build. Keep the page open until the upload finishes.
+Click **Review changes** and check the Deployment and Build. After you apply the changes, the page opens the service. The **Deployments** tab shows the upload progress: getting permission, uploading, and starting the build. Keep the page open until the upload finishes.
 
 After the build succeeds, Keel updates the service to use the new image. **Auto-deploy new builds** is on by default.
 
@@ -58,7 +58,7 @@ After the build succeeds, Keel updates the service to use the new image. **Auto-
 
 ## Upload a new version
 
-In the service's **Builds** tab, click **Upload a folder** and choose the updated folder. Zeabur OSS reuses the service's build method and settings.
+In the service's **Deployments** tab, click **Upload a folder** and choose the updated folder. Zeabur OSS reuses the service's build method and settings.
 
 ## Upload with zeaburctl
 
@@ -72,7 +72,7 @@ If the service doesn't exist, the command creates it. In scripts or CI, `--servi
 
 ## Check the result
 
-After the upload finishes, a build appears in the **Builds** tab. Once it succeeds, **Overview** shows the service as ready. To check with kubectl:
+After the upload finishes, a build appears in the **Deployments** tab. Once it succeeds, **Overview** shows the service as ready. To check with kubectl:
 
 ```sh
 kubectl -n shop get build site
@@ -129,10 +129,10 @@ To upload a new version, change the annotation value, push the new content, then
 
 | What you see | What to do next |
 | --- | --- |
-| **Waiting for folder** | The upload hasn't started, or the page was closed during the upload. Click **Upload a folder** in **Builds**. |
+| **Waiting for folder** | The upload hasn't started, or the page was closed during the upload. Click **Upload a folder** in **Deployments**. |
 | **Zeabur Builder doesn't allow uploads** | Check that Zeabur Builder has `registry.tokenKey` configured and that you can read the `<service-name>-upload` secret. |
 | **Folder upload failed** | Click **Try again**. Tokens expire after 15 minutes, so Zeabur OSS requests a new one. |
-| **Folder uploaded, but the build hasn't started** | Click **Try again**. If it still fails, check the Build's status in **Builds**. |
+| **Folder uploaded, but the build hasn't started** | Click **Try again**. If it still fails, check the Build's status in **Deployments**. |
 | The build reports that the source couldn't be found | The registry may have removed the uploaded content. By default, the registry keeps only the 20 most recent uploads for each service. Upload the folder again. |
 
 ## Delete a service

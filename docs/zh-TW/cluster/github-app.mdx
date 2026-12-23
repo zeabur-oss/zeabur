@@ -137,7 +137,7 @@ spec:
 
 - **GitHub App** 區塊顯示 App 名稱和**在 GitHub 上開啟**，**已安裝的帳號**列出帳號和開放的專案。
 - `kubectl -n builder-system get secret github-app` 和 `kubectl -n builder-system get configmap github-app-installations -o yaml` 都找得到，ConfigMap 有你的安裝 ID。
-- 從私有儲存庫部署的服務，**建置**分頁的第一次建置成功。`kubectl -n shop get build web` 也看得到建置狀態。
+- 從私有儲存庫部署的服務，**部署紀錄**分頁的第一次建置成功。`kubectl -n shop get build web` 也看得到建置狀態。
 
 ## 遇到問題
 

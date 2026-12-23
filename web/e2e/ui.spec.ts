@@ -293,7 +293,7 @@ test("the replica list on the service page opens a pod's YAML with Delete", asyn
   await expect(sheet).toContainText(`${healthy} creates a new one`)
 })
 
-test("the service page has eight tabs and an actions menu, and Logs follows a pod", async ({
+test("the service page has its tabs and an actions menu, and Logs follows a pod", async ({
   page,
 }) => {
   await page.goto(`${project}/services/Deployment/${healthy}`)
@@ -307,7 +307,6 @@ test("the service page has eight tabs and an actions menu, and Logs follows a po
     "Usage",
     "Networking",
     "Variables",
-    "Files",
     "Settings",
   ])
   const header = page.locator("main header").first()
@@ -328,7 +327,10 @@ test("the service page has eight tabs and an actions menu, and Logs follows a po
   // A tab is never a header button too.
   await expect(header.getByRole("link", { name: "Logs", exact: true })).toHaveCount(0)
   await expect(header.getByRole("button", { name: "Restart" })).toBeEnabled()
-  await expect(header.getByRole("button", { name: "Terminal", exact: true })).toBeEnabled()
+  // A terminal and files belong to one replica, so they are on its row.
+  await expect(header.getByRole("button", { name: "Terminal", exact: true })).toHaveCount(0)
+  await expect(overview.getByRole("button", { name: `Terminal of ${pod}` })).toBeEnabled()
+  await expect(overview.getByRole("button", { name: `Files of ${pod}` })).toBeEnabled()
   const sections = page.getByRole("navigation", { name: "Project sections" })
   await expect(sections.getByRole("link", { name: "Projects" })).toHaveAttribute(
     "href",
@@ -894,17 +896,17 @@ test("Deployments lists the releases and rolls back to one through a plan", asyn
     workload: { kind: "Deployment", name: editor },
   })
   const panel = page.getByRole("tabpanel", { name: "Deployments" })
-  const list = panel.getByRole("list", { name: "Deployment history" })
+  const now = panel.getByRole("region", { name: "Now" })
+  const earlier = panel.getByRole("region", { name: "Earlier" })
   // The Deployment controller writes the new ReplicaSet a moment after the apply.
   await expect(async () => {
     await page.reload()
-    await expect(list.getByRole("listitem").first()).toBeVisible()
-    expect(await list.getByRole("listitem").count()).toBeGreaterThan(1)
+    await expect(earlier.getByRole("button", { name: "Roll back" }).first()).toBeVisible()
   }).toPass({ timeout: 15_000 })
-  await expect(list).toContainText("Running")
-  await list.getByRole("button", { name: "Compare" }).first().click()
-  await expect(list.getByText(/^#\d+ → #\d+$/)).toBeVisible()
-  await list.getByRole("button", { name: "Roll back" }).first().click()
+  await expect(now).toContainText("Running")
+  await earlier.getByRole("button", { name: "Compare" }).first().click()
+  await expect(earlier.getByText(/^#\d+ → #\d+$/)).toBeVisible()
+  await earlier.getByRole("button", { name: "Roll back" }).first().click()
   await confirmPlan(
     page,
     new RegExp(`^Roll back ${editor} to #\\d+$`),

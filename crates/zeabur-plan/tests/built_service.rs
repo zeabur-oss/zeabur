@@ -1426,24 +1426,24 @@ mod tests {
     }
 
     const PUBLIC_URL: &str = "https://zeabur.example.com";
-    const BUILDS_TAB: &str =
-        "https://zeabur.example.com/projects/shop/services/Deployment/site?tab=builds";
+    const DEPLOYMENTS_TAB: &str =
+        "https://zeabur.example.com/projects/shop/services/Deployment/site?tab=deployments";
 
     /// With a public URL, a new service's `Build` links its commit statuses to the service's
-    /// Builds tab, beside the annotation that asks for an upload token.
+    /// Deployments tab, beside the annotation that asks for an upload token.
     #[test]
-    fn a_new_build_links_to_the_builds_tab() {
+    fn a_new_build_links_to_the_deployments_tab() {
         let plan = planned_at(git(), Some("zot:5000"), None, Some(PUBLIC_URL)).unwrap();
         let build = created(&plan, "Build").unwrap();
         assert_eq!(
             build["metadata"]["annotations"],
-            json!({"builder.zeabur.com/details-url": BUILDS_TAB})
+            json!({"builder.zeabur.com/details-url": DEPLOYMENTS_TAB})
         );
         let plan = planned_at(service(), Some("zot:5000"), None, Some(PUBLIC_URL)).unwrap();
         let build = created(&plan, "Build").unwrap();
         assert_eq!(
             build["metadata"]["annotations"],
-            json!({"builder.zeabur.com/details-url": BUILDS_TAB,
+            json!({"builder.zeabur.com/details-url": DEPLOYMENTS_TAB,
                    "builder.zeabur.com/upload-token-request": "up-1"})
         );
     }
@@ -1469,7 +1469,7 @@ mod tests {
     /// Zeabur set it, the next time its source is set; once linked, setting the same source
     /// again changes nothing.
     #[test]
-    fn setting_a_build_links_it_to_the_builds_tab() {
+    fn setting_a_build_links_it_to_the_deployments_tab() {
         let input = repository("https://github.com/acme/site", GitAccess::Public);
         let plan = on_cluster_at(
             set_build(input.clone()),
@@ -1481,7 +1481,7 @@ mod tests {
         .unwrap();
         assert_eq!(
             created(&plan, "Build").unwrap()["metadata"]["annotations"],
-            json!({"builder.zeabur.com/details-url": BUILDS_TAB})
+            json!({"builder.zeabur.com/details-url": DEPLOYMENTS_TAB})
         );
         let unlinked = served(build_of(input.clone()), "site", None);
         let plan = on_cluster_at(
@@ -1495,10 +1495,11 @@ mod tests {
         let build = after(&plan, "Build", "site").unwrap();
         assert_eq!(
             build["metadata"]["annotations"],
-            json!({"builder.zeabur.com/details-url": BUILDS_TAB})
+            json!({"builder.zeabur.com/details-url": DEPLOYMENTS_TAB})
         );
         let mut linked = unlinked;
-        linked["metadata"]["annotations"] = json!({"builder.zeabur.com/details-url": BUILDS_TAB});
+        linked["metadata"]["annotations"] =
+            json!({"builder.zeabur.com/details-url": DEPLOYMENTS_TAB});
         let again = on_cluster_at(
             set_build(input),
             running(LATEST, true),

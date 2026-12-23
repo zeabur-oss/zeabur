@@ -9,7 +9,7 @@ import { expect, test } from "./fixtures.ts"
 
 // Zeabur pages, from the demo.
 test("git-builds", async ({ page, shot }) => {
-  await page.goto("/projects/blog/services/Deployment/docs?tab=builds", {
+  await page.goto("/projects/blog/services/Deployment/docs?tab=deployments", {
     waitUntil: "networkidle",
   })
   await expect(page.locator("main h1")).toBeVisible()

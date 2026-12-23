@@ -148,7 +148,7 @@ test("a Developer deploys a private repository with a deploy key", async ({ page
           { timeout: 900_000, intervals: [10_000] },
         )
         .toBe(true)
-      await developer.goto(`${servicePath}?tab=builds`)
+      await developer.goto(`${servicePath}?tab=deployments`)
       const main = developer.getByRole("main")
       await expect(main).toContainText("Built")
       await expect(main).toContainText(/oss-private-git-demo\.git@main|\.git@main/)

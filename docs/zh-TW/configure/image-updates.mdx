@@ -8,7 +8,7 @@ description: 讓 Keel 把用映像檔部署的服務（例如 Redis 或 PostgreS
 ## 開始之前
 
 - 叢集裝了 Keel 元件。還沒安裝時，**自動更新**區段會顯示安裝按鈕，裝好後再回到服務的**設定**。
-- 服務是 Deployment、StatefulSet 或 DaemonSet，映像檔用標籤，例如 `7.2.4`、`8`、`1.27` 或 `latest`，不是摘要（digest）。從 Git 或上傳資料夾建置的服務，改用**建置**分頁的**新建置完成後自動部署**。
+- 服務是 Deployment、StatefulSet 或 DaemonSet，映像檔用標籤，例如 `7.2.4`、`8`、`1.27` 或 `latest`，不是摘要（digest）。從 Git 或上傳資料夾建置的服務，改用**設定** → **建置**的**新建置完成後自動部署**。
 - 從**新增** → **資料庫**建立的資料庫由各自的 operator 管理（PostgreSQL 是 CloudNativePG），沒有**自動更新**區段。要自動更新的 PostgreSQL，請用映像檔部署，例如 `postgres:16.4`。
 
 <Steps>

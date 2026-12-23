@@ -96,14 +96,14 @@ If you enter an HTTPS repository URL, Zeabur OSS connects using `git@host:path.g
 
 Select **Review changes** and check the service name, public domain, secrets, and Build.
 
-After applying the changes, open the service's **Builds** tab to check the build status and the **Steps** of each build: how long each step took, which came from the cache, and which failed. Open a step to read its output; **Raw log** has the full record. Until the first build finishes, the service's image tag is `pending`, and there's no version to run. Ten minutes after a build ends, its build replica and logs are deleted; the step list stays, without the output.
+After applying the changes, open the service's **Deployments** tab to check the build status, and select **Show details** for the steps of each build: how long each step took, which came from the cache, and which failed. Open a step to read its output; **Raw log** has the full record. Until the first build finishes, the service's image tag is `pending`, and there's no version to run. Ten minutes after a build ends, its build replica and logs are deleted; the step list stays, without the output.
 
 </Step>
 </Steps>
 
 ## Verify the result
 
-In **Builds**, check that an image has been built successfully, then go to **Overview** and check that the service is ready. If you enabled a public domain, open the address from **Networking** and check that the app loads.
+In **Deployments**, check that an image has been built successfully, then go to **Overview** and check that the service is ready. If you enabled a public domain, open the address from **Networking** and check that the app loads.
 
 Use kubectl to inspect the Build and individual builds:
 
@@ -115,15 +115,15 @@ kubectl -n shop get deployment web -o jsonpath='{.spec.template.spec.containers[
 
 The Build's `READY` is `True`, `REVISION` is the commit used for the build, and the `IMAGE` column added by `-o wide` shows the latest image. Each build is a BuildRun. Its `PHASE` progresses through `Pending`, `Planning`, and `Building`, then ends at `Succeeded` or `Failed`. `REASON` shows why a build failed. When the Deployment's image changes from `:pending` to the tag pushed by the Build, Keel has deployed the new version.
 
-![The service's Builds tab, showing the latest image and build history](../images/shots/git-builds.avif)
+![The service's Deployments tab, showing what runs now, the source and earlier builds](../images/shots/git-builds.avif)
 
 ## New commits and automatic deployment
 
 Zeabur Builder checks the branch every minute. When it finds a new commit, it builds a new image and notifies Keel when the build finishes. Keel then updates the service to use the new image. The build history shows what triggered each build, such as **New commit** or **Pushed**. For details on how the Builder detects new commits and connects to Git host webhooks, see the [Zeabur Builder documentation](https://oss.zeabur.com/docs/builder/).
 
-**Auto-deploy new builds** is on by default in the service's **Builds** tab. It controls whether a build goes live as soon as it finishes.
+**Auto-deploy new builds** is on by default under **Build** in the service's **Settings**. It controls whether a build goes live as soon as it finishes.
 
-To start a build now, select **Build again** in **Builds**, review the changes, and apply them. Zeabur Builder uses the branch's latest commit. To check the build result before it goes live, turn off **Auto-deploy new builds**. After the build succeeds, select **Deploy newest**, then review and apply the image change.
+To start a build now, select **Build again** in **Deployments**, review the changes, and apply them. Zeabur Builder uses the branch's latest commit. To check the build result before it goes live, turn off **Auto-deploy new builds**. After the build succeeds, select **Deploy newest**, then review and apply the image change.
 
 To change the build folder, Dockerfile, or build variables, go to **Build** in the service's **Settings**. Changes take effect on the next build.
 
@@ -131,9 +131,9 @@ To change the build folder, Dockerfile, or build variables, go to **Build** in t
 
 Use **Agent** for a repository that has no Dockerfile and that Railpack can't build. The first build asks a model to read the repository and write a Dockerfile, then builds it. Zeabur Builder saves that Dockerfile, and later builds reuse it without calling the model. When the repository has a Dockerfile of its own, the build uses it and doesn't call the model.
 
-**Agent** shows under **Build with** only after a cluster administrator sets up the agent in Zeabur Builder: the model, and how a build signs in to it. Each project also needs that sign-in, such as the Secret with the model key that the agent's settings name. Without it, the build stops and the **Builds** tab says what is missing. For the setup, see the [Zeabur Builder documentation](https://oss.zeabur.com/docs/builder/).
+**Agent** shows under **Build with** only after a cluster administrator sets up the agent in Zeabur Builder: the model, and how a build signs in to it. Each project also needs that sign-in, such as the Secret with the model key that the agent's settings name. Without it, the build stops and the **Deployments** tab says what is missing. For the setup, see the [Zeabur Builder documentation](https://oss.zeabur.com/docs/builder/).
 
-**Agent plan** in the **Builds** tab shows the newest plan: whether the model wrote the Dockerfile, the language and port it found, the variables the app reads, and the model tokens it used. Zeabur OSS shows tokens, not cost; your model provider's prices give the cost. When the model stops without a Dockerfile, the section says why and what to change, such as the root directory.
+**Agent plan** in a build's details shows its plan: whether the model wrote the Dockerfile, the language and port it found, the variables the app reads, and the model tokens it used. Zeabur OSS shows tokens, not cost; your model provider's prices give the cost. When the model stops without a Dockerfile, the section says why and what to change, such as the root directory.
 
 To have every build ask the model for a new Dockerfile, for example after the app's layout changed, turn on **Plan again on every build**. Each build then uses tokens. Turn it off to reuse the saved Dockerfile.
 
@@ -294,7 +294,7 @@ Zeabur Builder and Keel keep building and deploying after you remove Zeabur OSS.
 | What you see | What to do next |
 | --- | --- |
 | **Deploy from Git** says **Install … first** | Click it and run the commands it lists to install everything at once. To use another registry, an administrator sets `builds.registry` in the Zeabur OSS chart and installs Zeabur Builder from its own Helm chart. See the [Zeabur Builder docs](https://oss.zeabur.com/docs/builder/). |
-| Repository access is denied | If you're using a deploy key, select **Show deploy key** in **Builds** and check that you've added it to the correct repository. If you're using a token, check its read scope and expiration date. After fixing access, select **Build again**. |
+| Repository access is denied | If you're using a deploy key, select **Show deploy key** in **Deployments** and check that you've added it to the correct repository. If you're using a token, check its read scope and expiration date. After fixing access, select **Build again**. |
 | Branch or builder not found | Use the reason shown on the build page to check the repository branch and the corresponding Railpack or Dockerfile builder in the cluster. |
 | The build succeeded, but the service still uses the old image | Check **Auto-deploy new builds** and Keel's status, or select **Deploy newest** to apply the image manually. |
 | The container starts but doesn't respond | Check the service's **Logs** and confirm that the app listens on the port entered in the form. Then check the connection checks in **Networking**. |
