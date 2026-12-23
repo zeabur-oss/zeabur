@@ -6709,8 +6709,8 @@ dependencies = [
 
 [[package]]
 name = "zeabur-builder-api"
-version = "0.3.9"
-source = "git+https://github.com/zeabur-oss/builder?tag=v0.3.9#feabc43081b6481938076e65c8b357221d0f1fab"
+version = "0.3.10"
+source = "git+https://github.com/zeabur-oss/builder?tag=v0.3.10#13906847e748a83f0da6028914660c6ff582ff44"
 dependencies = [
  "jiff 0.2.46",
  "k8s-openapi",
@@ -6865,8 +6865,8 @@ dependencies = [
 
 [[package]]
 name = "zeabur-identity-api"
-version = "0.3.15"
-source = "git+https://github.com/zeabur-oss/identity?tag=v0.3.15#61599d3ca39d836de080cfbfebb329c890195397"
+version = "0.3.16"
+source = "git+https://github.com/zeabur-oss/identity?tag=v0.3.16#90d8f34e152d0f64e750ee870aba87edb56d15c3"
 dependencies = [
  "aws-lc-rs",
  "k8s-openapi",
