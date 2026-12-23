@@ -14,7 +14,7 @@ import { useI18n, useT } from "@/i18n"
 import { clearInput, openClusterKubectl, openKubectl, updateShell, type DockTab } from "@/lib/dock"
 import { formatAgo } from "@/lib/format"
 import { serverContainer, shellCommand, shellPod } from "@/model/databases"
-import type { Pod } from "@/model/service"
+import { shortPodName, type Pod } from "@/model/service"
 import { terminalUrl, toolsTerminalUrl } from "@/model/terminal"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import { Card, CardRow, SectionLabel } from "@zeabur-oss/design-system/components/card"
@@ -144,18 +144,23 @@ function PodShell({
       debug={debugName !== undefined}
       toolbar={
         <>
+          <span
+            aria-hidden={pods.length > 1}
+            className="px-1 text-xs text-secondary max-sm:sr-only"
+          >
+            {t("terminal.pod")}
+          </span>
           {pods.length > 1 ? (
             <Select
               size="sm"
               value={pod.name}
               onValueChange={(name) => updateShell(tab.id, { pod: name })}
               aria-label={t("terminal.pod")}
-              className="max-w-60"
-              items={pods.map((p) => ({ value: p.name, label: p.name }))}
+              items={pods.map((p) => ({ value: p.name, label: shortPodName(tab.service, p) }))}
             />
           ) : (
-            <span className="truncate font-mono" translate="no">
-              {pod.name}
+            <span className="truncate pr-1 font-mono text-xs" title={pod.name} translate="no">
+              {shortPodName(tab.service, pod)}
             </span>
           )}
           {several ? (
@@ -229,10 +234,13 @@ function DebugOffer({
     })
   }
   return (
-    <div className="flex min-h-0 flex-1 flex-col items-start gap-3 overflow-y-auto px-3 pb-3">
-      <p className="max-w-prose text-sm">
-        {ended ? t("terminal.debugEnded") : t("terminal.noShell")}
-      </p>
+    <Empty className="min-h-0 flex-1 overflow-y-auto">
+      <EmptyHeader>
+        <EmptyTitle>{t("terminal.noShell")}</EmptyTitle>
+        <EmptyDescription>
+          {t(ended ? "terminal.debugEnded" : "terminal.noShellBody")}
+        </EmptyDescription>
+      </EmptyHeader>
       {problem ? <Problem problem={problem} /> : null}
       {waiting && !problem && !ended ? (
         <output className="text-sm text-secondary">{t("terminal.debugStarting")}</output>
@@ -242,7 +250,7 @@ function DebugOffer({
         </Button>
       )}
       {dialog}
-    </div>
+    </Empty>
   )
 }
 
@@ -351,14 +359,16 @@ export function KubectlTab({ tab, shown, focus }: KubectlTabProps) {
     )
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4">
-      <div className="flex flex-wrap items-center gap-3">
-        <p className="min-w-0 max-w-prose flex-1 text-sm text-secondary">
-          {project === undefined ? t("clusterTools.about") : t("tools.about")}
-        </p>
+      <Empty className="flex-1">
+        <EmptyHeader>
+          <EmptyDescription>
+            {project === undefined ? t("clusterTools.about") : t("tools.about")}
+          </EmptyDescription>
+        </EmptyHeader>
         <Button size="sm" onClick={start} disabled={waiting}>
           {waiting ? t("tools.starting") : t("action.openToolsTerminal")}
         </Button>
-      </div>
+      </Empty>
       {failed ? <Problem problem={failed} /> : null}
       {pods.length > 0 ? <ToolsPods project={project} pods={pods} onOpen={attach} /> : null}
       {dialog}

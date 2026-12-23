@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query"
 import { useEffect, useState } from "react"
 
 import { nodeShellsQuery, type NodeShell } from "@/api/node-shells"
-import { Session } from "@/components/dock/session"
+import { EndedBar, Session } from "@/components/dock/session"
 import { LoadingRows } from "@/components/page"
 import { NodeShellDialog } from "@/components/node-shell"
 import { Problem } from "@/components/problem"
@@ -39,11 +39,6 @@ export function NodeShellTab({ tab, shown, focus }: NodeShellTabProps) {
         shown={shown}
         focus={focus}
         grant={false}
-        toolbar={
-          <span className="truncate font-mono" translate="no">
-            {`root@${tab.node}`}
-          </span>
-        }
         ended={<Ended pod={tab.pod} />}
         onReconnect={() => setAttempt(attempt + 1)}
       />
@@ -57,7 +52,7 @@ export function NodeShellTab({ tab, shown, focus }: NodeShellTabProps) {
 function Starting({ node, shell }: { node: string; shell: NodeShell }) {
   const t = useT()
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-3 py-3 text-sm">
+    <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto p-4 text-sm">
       <output className="text-secondary">{t("nodeShell.starting", node)}</output>
       {shell.reason && shell.reason !== "ContainerCreating" ? (
         <p className="text-warn-strong">
@@ -81,21 +76,21 @@ function Ended({ pod }: { pod: string }) {
   const [removing, setRemoving] = useState(false)
   const left = list.data?.shells.some((s) => s.name === pod)
   return (
-    <div
-      role="status"
-      className="mx-3 mb-2 flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-main bg-muted px-3 py-2"
-    >
-      <p className="min-w-0 flex-1 text-sm">
+    <>
+      <EndedBar
+        action={
+          left && !list.isFetching ? (
+            <Button size="sm" variant="outline" onClick={() => setRemoving(true)}>
+              {t("nodeShell.remove")}
+            </Button>
+          ) : null
+        }
+      >
         {list.isFetching ? t("nodeShell.ended") : left ? t("nodeShell.left") : t("nodeShell.gone")}
-      </p>
-      {left && !list.isFetching ? (
-        <Button size="sm" onClick={() => setRemoving(true)}>
-          {t("nodeShell.remove")}
-        </Button>
-      ) : null}
+      </EndedBar>
       {removing ? (
         <NodeShellDialog request={{ op: "remove", pod }} onClose={() => setRemoving(false)} />
       ) : null}
-    </div>
+    </>
   )
 }

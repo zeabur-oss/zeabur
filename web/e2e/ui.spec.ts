@@ -1014,6 +1014,9 @@ test("a service without a shell opens a debug terminal through a plan", async ({
     .click()
   const dock = page.getByRole("region", { name: "Terminal" })
   await expect(dock.getByText("This container has no shell")).toBeVisible({ timeout: 20_000 })
+  // The keyboard stays in the dock when the message takes the screen's place.
+  await page.keyboard.press("Tab")
+  await expect(dock.getByRole("button", { name: "Open debug terminal" })).toBeFocused()
   await dock.getByRole("button", { name: "Open debug terminal" }).click()
   const dialog = page.getByRole("dialog", { name: "Open debug terminal" })
   await expect(dialog).toContainText("Adds a debug container with a shell")

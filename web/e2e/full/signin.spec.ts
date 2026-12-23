@@ -62,7 +62,7 @@ test("a first admin enrols a passkey, signs in and acts with full rights", async
     const dock = page.getByRole("region", { name: "Terminal" })
     await expect(dock.getByRole("tab", { name: service })).toHaveAttribute("aria-selected", "true")
     const terminal = dock.getByRole("group", { name: "Terminal" })
-    await expect(dock.getByRole("status").filter({ hasText: "Connected" })).toBeVisible({
+    await expect(dock.getByText("Connected", { exact: true })).toBeVisible({
       timeout: 30_000,
     })
     await terminal.click()

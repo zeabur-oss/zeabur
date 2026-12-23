@@ -29,7 +29,14 @@ import { Button } from "@zeabur-oss/design-system/components/button"
 import { Skeleton } from "@zeabur-oss/design-system/components/skeleton"
 import { LoadingDots } from "@zeabur-oss/design-system/components/spinner"
 
+const stateWords = {
+  succeeded: "builds.state.succeeded",
+  failed: "builds.state.failed",
+  skipped: "builds.state.skipped",
+} as const
+
 function PhaseIcon({ state, className }: { state: PhaseState; className?: string }) {
+  const t = useT()
   const size = cn("size-4 shrink-0", className)
   if (state === "running")
     return (
@@ -37,13 +44,20 @@ function PhaseIcon({ state, className }: { state: PhaseState; className?: string
         <LoadingDots />
       </span>
     )
-  if (state === "succeeded")
-    return <CheckCircleIcon aria-hidden="true" className={cn(size, "text-ok")} />
-  if (state === "failed")
-    return <XCircleIcon aria-hidden="true" className={cn(size, "text-fail")} />
-  if (state === "skipped")
-    return <MinusCircleIcon aria-hidden="true" className={cn(size, "text-tertiary")} />
-  return <CircleDashedIcon aria-hidden="true" className={cn(size, "text-tertiary")} />
+  if (state === "waiting")
+    return <CircleDashedIcon aria-hidden="true" className={cn(size, "text-tertiary")} />
+  return (
+    <>
+      {state === "succeeded" ? (
+        <CheckCircleIcon aria-hidden="true" className={cn(size, "text-ok")} />
+      ) : state === "failed" ? (
+        <XCircleIcon aria-hidden="true" className={cn(size, "text-fail")} />
+      ) : (
+        <MinusCircleIcon aria-hidden="true" className={cn(size, "text-tertiary")} />
+      )}
+      <span className="sr-only">{t(stateWords[state])}</span>
+    </>
+  )
 }
 
 const took = (t: Translate, seconds: number | null | undefined) =>
@@ -495,6 +509,7 @@ export function RunPhases({
         onClick={() => setOpen(!open)}
       >
         {t(open ? "builds.hidePhases" : "builds.showPhases")}
+        {run.revision ? <span className="sr-only"> {shortSha(run.revision)}</span> : null}
         <Caret open={open} />
       </Button>
       {open ? (

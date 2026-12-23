@@ -146,7 +146,7 @@ export interface PodFacts {
 }
 
 /** A replica's name without its service's: what differs between the rows of one service. */
-export function shortPodName(service: Pick<Service, "kind">, pod: Pick<Pod, "name">): string {
+export function shortPodName(service: { kind: string }, pod: Pick<Pod, "name">): string {
   const generated = service.kind === "Deployment" || service.kind === "DaemonSet"
   return (generated ? pod.name.split("-").at(-1) : undefined) ?? pod.name
 }

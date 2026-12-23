@@ -157,7 +157,9 @@ beside the page, which scrolls on its own. There is no top bar and no breadcrumb
   sidebar is their navigation instead: Back, the title, General.
 - **Terminal dock** (`Dock`): the terminals live under the page, beside the sidebar, and outlive
   every page and service change: a terminal keeps its connection and what it printed until its
-  tab closes. A Terminal row at the sidebar's foot (Ctrl+\` anywhere, also from inside a
+  tab closes. It has one header row: the tabs, then the shown terminal's replica, Reconnect and
+  Hide. Below it is only the screen, a centered message when no terminal can open, or, once a
+  shell is over, one bar under what it printed with why and Reopen. A Terminal row at the sidebar's foot (Ctrl+\` anywhere, also from inside a
   terminal; a backtick alone still types) shows or hides it; ⌘K has Show terminal too. Its tabs
   are a tab list: a service's shell (named by the service, and the container when the replica has
   several), its debug container when the image has no shell, and the project's kubectl terminal

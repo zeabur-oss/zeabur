@@ -19,7 +19,7 @@ test.beforeAll(() => {
 
 const dock = (page: Page) => page.getByRole("region", { name: "Terminal" })
 const screen = (page: Page) => dock(page).getByRole("group", { name: "Terminal" })
-const connected = (page: Page) => dock(page).getByRole("status").filter({ hasText: "Connected" })
+const connected = (page: Page) => dock(page).getByText("Connected", { exact: true })
 const toggle = (page: Page) =>
   page.getByRole("navigation").getByRole("button", { name: /^Terminal( \d+)?$/ })
 const inTerminal = (page: Page) => page.evaluate(() => !!document.activeElement?.closest(".xterm"))

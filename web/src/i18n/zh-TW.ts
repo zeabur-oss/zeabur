@@ -872,6 +872,9 @@ export const zhTW: Messages = {
   "builds.stepName.export": "打包並推送映像檔",
   "builds.cachedSteps": (count, steps) => `${count} 個步驟沿用上次的結果：${steps}`,
   "builds.noOutput": "這個階段沒有輸出。",
+  "builds.state.succeeded": "已完成",
+  "builds.state.failed": "失敗",
+  "builds.state.skipped": "已略過",
   "builds.stepCached": "沿用上次結果",
   "builds.stepTook": (seconds) =>
     seconds < 10
@@ -1040,7 +1043,7 @@ export const zhTW: Messages = {
   "dock.close": (name) => `關閉 ${name}`,
   "dock.count": (count) => `${count} 個終端機`,
   "dock.emptyTitle": "沒有開啟的終端機",
-  "dock.emptyBody": "從服務的「日誌」分頁或「更多」選單開啟，也可以用搜尋。",
+  "dock.emptyBody": "服務「概覽」的每個副本旁都有「終端機」按鈕，也可以用搜尋開啟。",
   "dock.gone": "此服務已不在專案中。",
   "terminal.label": "終端機",
   "terminal.noPodsBody": "終端機在執行中的副本內開啟，副本啟動後即可使用。",
@@ -1050,8 +1053,9 @@ export const zhTW: Messages = {
   "terminal.reconnect": "重新連線",
   "terminal.exited": (code) => `已結束，結束碼 ${code}`,
   "terminal.ended": "已結束",
-  "terminal.noShell":
-    "此容器沒有 shell，精簡映像檔通常如此。除錯容器會在此副本中、應用程式旁加上一個 shell。",
+  "terminal.notOpened": "終端機沒有開啟",
+  "terminal.noShell": "此容器沒有 shell",
+  "terminal.noShellBody": "精簡映像檔通常不含 shell。除錯容器會在此副本中、應用程式旁加上一個。",
   "terminal.debugStarting": "正在啟動除錯容器…",
   "terminal.debugEnded": "除錯容器已結束。再開啟一個即可繼續。",
   "terminal.debugOpen": "已連線到除錯容器",

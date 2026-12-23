@@ -408,6 +408,7 @@ function AddressEntry({
         ) : (
           <Button variant="outline" size="sm" onClick={() => onTab("networking")}>
             {t(record ? "verdict.reach.seeRecord" : "verdict.reach.seeDetails")}
+            <span className="sr-only"> {route.address}</span>
           </Button>
         )}
       </div>

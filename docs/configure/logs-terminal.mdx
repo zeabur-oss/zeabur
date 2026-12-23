@@ -72,12 +72,12 @@ wget -qO- http://localhost:8080/healthz
 
 Files you change here stay only in this replica and disappear when it's replaced. Store data you need to keep in a [volume](./volumes.mdx).
 
-![A terminal at the bottom of the service page, with a Connected label and ls entered](../images/shots/terminal-connected.avif)
+![A terminal at the bottom of the service page, with ls entered](../images/shots/terminal-connected.avif)
 
 </Step>
 </Steps>
 
-The terminal closes automatically after 15 minutes without input or output. Click **Reconnect** to open it again.
+The terminal closes automatically after 15 minutes without input or output. Click **Reopen** to open it again.
 
 ### When the image has no shell
 
@@ -166,7 +166,7 @@ Set `name` under `subjects` to that person's Kubernetes username.
 
 ## Verify the result
 
-**Logs** shows the replica's output. With **Follow** enabled, new lines keep appearing. When the terminal connects, its label shows **Connected**, or **Connected to the debug container** for a debug container.
+**Logs** shows the replica's output. With **Follow** enabled, new lines keep appearing. The terminal is connected once its prompt appears. In a debug container, the top of the panel shows **Connected to the debug container**.
 
 ```sh
 kubectl -n demo get pod -l app.kubernetes.io/name=web -o jsonpath='{range .items[*]}{.metadata.name}{"\t"}{.spec.ephemeralContainers[*].name}{"\n"}{end}'
@@ -185,7 +185,7 @@ The first command lists each replica and its debug containers. Replicas where yo
 | **Log history isn't turned on** | Ask an administrator to enable `proxy.enabled` in the Helm chart. |
 | **History** stopped loading after the server nodes changed | Zeabur Proxy reaches kube-apiserver only at the addresses it had at install or the last upgrade. Ask an administrator to run `helm upgrade` again, as in [Common failures](../cluster/nodes.mdx#common-failures). |
 | **Live usage requires metrics-server.** | Click **Install**, or ask an administrator to install metrics-server. |
-| **Closed after 15 minutes without input or output.** | Click **Reconnect**. |
+| **Closed after 15 minutes without input or output.** | Click **Reopen**. |
 | The terminal doesn't respond and says permission is required | Give the Role and RoleBinding shown on the screen to an administrator to apply. |
 | **This image doesn't have tar.** | Click **Add a debug container** to read volumes through a debug container. |
 | The debug container stays in the replica | Kubernetes can't remove it. Restart the service to replace the replica. |

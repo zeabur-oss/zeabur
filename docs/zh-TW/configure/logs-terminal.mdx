@@ -72,12 +72,12 @@ wget -qO- http://localhost:8080/healthz
 
 在這裡改的檔案只留在這個副本，副本換掉就消失。要保留的資料放在[磁碟區](./volumes.mdx)。
 
-![服務頁下方的終端機，標籤顯示已連線，已輸入 ls](../images/shots/terminal-connected.avif)
+![服務頁下方的終端機，已輸入 ls](../images/shots/terminal-connected.avif)
 
 </Step>
 </Steps>
 
-15 分鐘沒有輸入或輸出，終端機會自動關閉，按**重新連線**就能再開。
+15 分鐘沒有輸入或輸出，終端機會自動關閉，按**重新開啟**就能再開。
 
 ### 映像檔沒有 shell 時
 
@@ -166,7 +166,7 @@ subjects:
 
 ## 確認結果
 
-**日誌**顯示副本的輸出，**持續追蹤**開著時新的行會一直出現。終端機連上時，標籤顯示**已連線**，除錯容器顯示**已連線到除錯容器**。
+**日誌**顯示副本的輸出，**持續追蹤**開著時新的行會一直出現。終端機出現提示字元，就是連上了。除錯容器連上時，面板上方顯示**已連線到除錯容器**。
 
 ```sh
 kubectl -n demo get pod -l app.kubernetes.io/name=web -o jsonpath='{range .items[*]}{.metadata.name}{"\t"}{.spec.ephemeralContainers[*].name}{"\n"}{end}'
@@ -185,7 +185,7 @@ kubectl auth can-i create pods/exec -n demo --as=alice@example.com
 | **還沒有開啟日誌歷史紀錄** | 請管理員在 Helm chart 開啟 `proxy.enabled`。 |
 | 伺服器節點換過之後，**歷史紀錄**讀不出來 | Zeabur Proxy 只連得到安裝或上次升級時的 kube-apiserver 位址。請管理員再執行一次 `helm upgrade`，做法見[常見失敗](../cluster/nodes.mdx#常見失敗)。 |
 | **即時用量需要 metrics-server。** | 按**安裝**，或請管理員安裝 metrics-server。 |
-| **15 分鐘沒有輸入或輸出，已關閉。** | 按**重新連線**。 |
+| **15 分鐘沒有輸入或輸出，已關閉。** | 按**重新開啟**。 |
 | 終端機沒有回應，寫著要權限 | 把畫面上的 Role 和 RoleBinding 交給管理員套用。 |
 | **這個映像檔沒有 tar。** | 按**加入除錯容器**，從除錯容器讀取磁碟區。 |
 | 除錯容器一直留在副本裡 | Kubernetes 無法移除除錯容器。重新啟動服務，換上新的副本。 |

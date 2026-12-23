@@ -230,7 +230,7 @@ function ServiceFacts({
       {image ? (
         <Fact label={t("overview.image")} action={<ImageAction service={service} onTab={onTab} />}>
           <ImageRef image={image} />
-          <CopyButton value={image} />
+          <CopyButton value={image} of={t("overview.image")} />
         </Fact>
       ) : null}
       {chain.length > 0 ? (

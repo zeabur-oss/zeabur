@@ -948,6 +948,9 @@ export const en = {
   "builds.cachedSteps": (count: number, steps: string) =>
     `${count} steps reused their last result: ${steps}`,
   "builds.noOutput": "This phase printed nothing.",
+  "builds.state.succeeded": "Done",
+  "builds.state.failed": "Failed",
+  "builds.state.skipped": "Skipped",
   "builds.stepCached": "Cached",
   "builds.stepTook": (seconds: number) =>
     seconds < 10
@@ -1136,7 +1139,8 @@ export const en = {
   "dock.close": (name: string) => `Close ${name}`,
   "dock.count": (count: number) => (count === 1 ? "1 terminal" : `${count} terminals`),
   "dock.emptyTitle": "No terminal open",
-  "dock.emptyBody": "Open one from a service's Logs tab or More menu, or from search.",
+  "dock.emptyBody":
+    "Each replica on a service's Overview has a Terminal button. You can also open one from search.",
   "dock.gone": "This service is no longer in the project.",
   "terminal.label": "Terminal",
   "terminal.noPodsBody":
@@ -1147,8 +1151,10 @@ export const en = {
   "terminal.reconnect": "Reconnect",
   "terminal.exited": (code: number) => `Exited with code ${code}`,
   "terminal.ended": "Ended",
-  "terminal.noShell":
-    "This container has no shell, as is common for slim images. A debug container adds one to this replica, beside the app.",
+  "terminal.notOpened": "The terminal didn't open",
+  "terminal.noShell": "This container has no shell",
+  "terminal.noShellBody":
+    "Slim images often leave it out. A debug container adds one to this replica, beside the app.",
   "terminal.debugStarting": "Starting the debug container…",
   "terminal.debugEnded": "The debug container has ended. Open another to continue.",
   "terminal.debugOpen": "Connected to the debug container",

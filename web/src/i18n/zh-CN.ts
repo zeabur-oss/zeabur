@@ -871,6 +871,9 @@ export const zhCN: Messages = {
   "builds.stepName.export": "打包并推送镜像",
   "builds.cachedSteps": (count, steps) => `${count} 个步骤沿用上次的结果：${steps}`,
   "builds.noOutput": "这个阶段没有输出。",
+  "builds.state.succeeded": "已完成",
+  "builds.state.failed": "失败",
+  "builds.state.skipped": "已跳过",
   "builds.stepCached": "沿用上次结果",
   "builds.stepTook": (seconds) =>
     seconds < 10
@@ -1037,7 +1040,7 @@ export const zhCN: Messages = {
   "dock.close": (name) => `关闭 ${name}`,
   "dock.count": (count) => `${count} 个终端`,
   "dock.emptyTitle": "没有打开的终端",
-  "dock.emptyBody": "从服务的“日志”标签页或“更多”菜单打开，也可以用搜索。",
+  "dock.emptyBody": "服务“概览”的每个副本旁都有“终端”按钮，也可以用搜索打开。",
   "dock.gone": "此服务已不在项目中。",
   "terminal.label": "终端",
   "terminal.noPodsBody": "终端在运行中的副本内打开，副本启动后即可使用。",
@@ -1047,8 +1050,9 @@ export const zhCN: Messages = {
   "terminal.reconnect": "重新连接",
   "terminal.exited": (code) => `已退出，退出码 ${code}`,
   "terminal.ended": "已结束",
-  "terminal.noShell":
-    "此容器没有 shell，精简镜像通常如此。调试容器会在此副本中、应用旁边加上一个 shell。",
+  "terminal.notOpened": "终端没有打开",
+  "terminal.noShell": "此容器没有 shell",
+  "terminal.noShellBody": "精简镜像通常不含 shell。调试容器会在此副本中、应用旁边加上一个。",
   "terminal.debugStarting": "正在启动调试容器…",
   "terminal.debugEnded": "调试容器已结束。再打开一个即可继续。",
   "terminal.debugOpen": "已连接到调试容器",

@@ -188,7 +188,7 @@ function Newest({
       <span className="truncate font-mono" title={latestImage} translate="no">
         {imageTag(latestImage)}
       </span>
-      <CopyButton value={latestImage} />
+      <CopyButton value={latestImage} of={imageTag(latestImage)} />
       {current ? <Badge variant="ok">{t("releases.current")}</Badge> : null}
     </Fact>
   )
