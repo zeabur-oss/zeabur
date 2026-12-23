@@ -9,7 +9,7 @@ import CaretRightIcon from "~icons/ph/caret-right"
 
 import { isStatus, isUnreachable, type Schemas } from "@/api/client"
 import { capabilitiesQuery, nodesQuery, upgradesQuery } from "@/api/queries"
-import { StatusDot } from "@/components/status"
+import { Entry } from "@/components/section"
 import { buttonVariants } from "@zeabur-oss/design-system/components/button"
 import { useT } from "@/i18n"
 import { useQuantityFormat } from "@/lib/quantity"
@@ -50,7 +50,7 @@ export interface Attention {
 }
 
 /** A node issue group's sentence: what, then what follows and the next step. */
-export function useIssueText() {
+function useIssueText() {
   const t = useT()
   const { percent } = useQuantityFormat()
   return (group: Schemas.NodeIssueGroup) => {
@@ -318,54 +318,35 @@ function useClusterAttention(): Attention {
   }
 }
 
-/** One cluster item: its dot, what, what follows and the fix, and the nodes behind a
- * disclosure when there are several. */
-export function AttentionRow({ item, inset = false }: { item: ClusterItem; inset?: boolean }) {
+/** One cluster item: what, what follows and the fix, and the nodes behind a disclosure when there
+ * are several. */
+export function AttentionEntry({ item }: { item: ClusterItem }) {
   const t = useT()
   return (
-    <li
-      className={
-        inset
-          ? "flex items-start gap-x-4 border-t border-rule px-4 py-3 first:border-t-0"
-          : "flex items-start gap-x-3 border-t border-rule py-2.5 first:border-t-0"
-      }
-    >
-      {inset ? (
-        <span className="flex h-5 w-4 shrink-0 items-center justify-center">
-          <StatusDot health={item.health} />
-        </span>
-      ) : (
-        <StatusDot health={item.health} className="mt-1.5 shrink-0" />
-      )}
-      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <span className="min-w-0 font-medium break-words">{item.text}</span>
-        {item.detail ? (
-          <span className="type-meta text-muted-foreground">{item.detail}</span>
-        ) : null}
-        {item.members ? (
-          <Collapsible>
-            <CollapsibleTrigger variant="disclosure">
-              <CaretRightIcon aria-hidden="true" />
-              {t("cluster.showMembers", item.members.length)}
-            </CollapsibleTrigger>
-            <CollapsibleContent>
-              <ul className="mt-1 flex max-h-60 flex-col overflow-y-auto type-meta">
-                {item.members.map((member) => (
-                  <li key={member.key} className="flex min-w-0 items-baseline gap-2 py-0.5">
-                    <span className="min-w-0 truncate" translate="no" title={member.label}>
-                      {member.label}
-                    </span>
-                    {member.note ? (
-                      <span className="shrink-0 text-muted-foreground">{member.note}</span>
-                    ) : null}
-                  </li>
-                ))}
-              </ul>
-            </CollapsibleContent>
-          </Collapsible>
-        ) : null}
-      </div>
-      {item.link ? <span className="flex shrink-0 self-center">{item.link}</span> : null}
-    </li>
+    <Entry health={item.health} title={item.text} action={item.link}>
+      {item.detail ? <p className="text-pretty text-secondary">{item.detail}</p> : null}
+      {item.members ? (
+        <Collapsible>
+          <CollapsibleTrigger variant="disclosure">
+            <CaretRightIcon aria-hidden="true" />
+            {t("cluster.showMembers", item.members.length)}
+          </CollapsibleTrigger>
+          <CollapsibleContent>
+            <ul className="mt-1 flex max-h-60 flex-col overflow-y-auto type-meta">
+              {item.members.map((member) => (
+                <li key={member.key} className="flex min-w-0 items-baseline gap-2 py-0.5">
+                  <span className="min-w-0 truncate" translate="no" title={member.label}>
+                    {member.label}
+                  </span>
+                  {member.note ? (
+                    <span className="shrink-0 text-secondary">{member.note}</span>
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+          </CollapsibleContent>
+        </Collapsible>
+      ) : null}
+    </Entry>
   )
 }

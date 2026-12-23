@@ -78,10 +78,13 @@ export function Fact({
 export function Entry({
   health,
   title,
+  action,
   children,
 }: {
   health: Health
   title: ReactNode
+  /** The next step, at the right edge; under the text on a phone. */
+  action?: ReactNode
   children?: ReactNode
 }) {
   return (
@@ -89,10 +92,54 @@ export function Entry({
       <span className="flex h-5 shrink-0 items-center">
         <StatusDot health={health} />
       </span>
-      <div className="flex min-w-0 flex-1 flex-col gap-1.5 type-body">
-        <p className="text-sm font-medium text-main">{title}</p>
-        {children}
+      <div className="flex min-w-0 flex-1 flex-col gap-x-6 gap-y-3 sm:flex-row sm:items-center">
+        <div className="flex min-w-0 flex-1 flex-col gap-1.5 type-body">
+          <p className="text-sm font-medium break-words text-main">{title}</p>
+          {children}
+        </div>
+        {action ? (
+          <div className="flex shrink-0 flex-wrap items-center gap-1.5 max-sm:flex-row-reverse max-sm:justify-end">
+            {action}
+          </div>
+        ) : null}
       </div>
+    </div>
+  )
+}
+
+/** The column names over a sheet's rows, each at its column's left edge. */
+export function ColumnNames({ className, children }: { className: string; children: ReactNode }) {
+  return (
+    <div
+      className={cn(
+        "min-h-9 items-center gap-x-6 px-5 type-meta whitespace-nowrap text-secondary",
+        className,
+      )}
+    >
+      {children}
+    </div>
+  )
+}
+
+/** The page's answer under its title: one sentence with its state, then facts beside it. */
+export function PageState({
+  health,
+  sentence,
+  children,
+}: {
+  health?: Health
+  sentence?: ReactNode
+  children?: ReactNode
+}) {
+  return (
+    <div className="flex min-h-5 min-w-0 flex-wrap items-center gap-x-4 gap-y-1 type-body text-secondary">
+      {sentence ? (
+        <p className="flex min-w-0 items-center gap-2 font-medium text-main">
+          {health ? <StatusDot health={health} /> : null}
+          <span className="min-w-0">{sentence}</span>
+        </p>
+      ) : null}
+      {children}
     </div>
   )
 }

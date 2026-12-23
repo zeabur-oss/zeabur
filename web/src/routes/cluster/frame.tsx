@@ -77,43 +77,25 @@ function Heading() {
   const name = useReachability().name
   const version = cluster.data?.kubernetesVersion
   return (
-    <PageHeader
-      title={t("cluster.title")}
-      actions={<OpenClusterKubectl />}
-      badges={
-        <>
-          {name ? (
-            <span
-              className={
-                cluster.data ? "font-medium text-main" : "font-medium text-muted-foreground"
-              }
-              translate="no"
-            >
-              {name}
-            </span>
-          ) : null}
-          {version ? (
-            <span className="type-mono text-muted-foreground" translate="no">
-              {cluster.data?.distribution && !version.includes(cluster.data.distribution)
-                ? `${cluster.data.distribution} ${version}`
-                : version}
-            </span>
-          ) : null}
-          {badge ? <StatusPill health={badge.health}>{badge.text}</StatusPill> : null}
-          <ZeaburVersionBadges />
-        </>
-      }
-      description={
-        data && (data.patch || data.nextMinor)
-          ? [
-              data.patch ? t("cluster.patch", data.patch) : "",
-              data.nextMinor ? t("cluster.nextMinor", data.nextMinor) : "",
-            ]
-              .filter(Boolean)
-              .join(t("common.sep"))
-          : undefined
-      }
-    >
+    <PageHeader title={t("cluster.title")} actions={<OpenClusterKubectl />}>
+      <div className="flex min-h-5 min-w-0 flex-wrap items-center gap-x-4 gap-y-1 type-meta text-secondary">
+        {name ? (
+          <span className={cluster.data ? "font-medium text-main" : "font-medium"} translate="no">
+            {name}
+          </span>
+        ) : null}
+        {version ? (
+          <span className="type-mono" translate="no">
+            {cluster.data?.distribution && !version.includes(cluster.data.distribution)
+              ? `${cluster.data.distribution} ${version}`
+              : version}
+          </span>
+        ) : null}
+        {badge ? <StatusPill health={badge.health}>{badge.text}</StatusPill> : null}
+        <ZeaburVersionBadges />
+        {data?.patch ? <span>{t("cluster.patch", data.patch)}</span> : null}
+        {data?.nextMinor ? <span>{t("cluster.nextMinor", data.nextMinor)}</span> : null}
+      </div>
       {plansRefused ? (
         <Forbidden
           what={t("cluster.whatUpgrades")}

@@ -5,8 +5,9 @@ import CaretRightIcon from "~icons/ph/caret-right"
 import type { Schemas } from "@/api/client"
 import { Ago } from "@/components/bits"
 import { fixLead } from "@/components/origin"
-import { StatusDot } from "@/components/status"
+import { Entry } from "@/components/section"
 import { useSentence, useT } from "@/i18n"
+import { buttonVariants } from "@zeabur-oss/design-system/components/button"
 import { serviceLink } from "@/lib/place"
 import { groupIncidents, serviceKey as key, type IncidentGroup } from "@/model/incidents"
 import {
@@ -43,7 +44,21 @@ export function IncidentRow({
   return group ? <IncidentGroupRow group={group} showProject={showProject} /> : null
 }
 
-export function IncidentGroupRow({
+function IncidentGroupRow({
+  group,
+  showProject = true,
+}: {
+  group: IncidentGroup
+  showProject?: boolean
+}) {
+  return (
+    <li className="border-t border-rule first:border-t-0">
+      <IncidentEntry group={group} showProject={showProject} />
+    </li>
+  )
+}
+
+export function IncidentEntry({
   group,
   showProject = true,
 }: {
@@ -58,11 +73,15 @@ export function IncidentGroupRow({
   const unknown = first.cause.params?.status === "Unknown"
   const where =
     first.kind === "nodeNotReady" ? (
-      <Link to="/cluster" hash="cluster-nodes" className="hover:text-foreground hover:underline">
+      <Link
+        to="/cluster"
+        hash="cluster-nodes"
+        className={buttonVariants({ variant: "outline", size: "sm" })}
+      >
         {t("cluster.nodes")}
       </Link>
     ) : (
-      <Link to="/cluster/components" className="hover:text-foreground hover:underline">
+      <Link to="/cluster/components" className={buttonVariants({ variant: "outline", size: "sm" })}>
         {t("settings.components")}
       </Link>
     )
@@ -76,67 +95,68 @@ export function IncidentGroupRow({
     </Link>
   )
   return (
-    <li className="flex flex-wrap items-start gap-x-3 gap-y-1 border-t border-rule px-4 py-3 first:border-t-0">
-      <StatusDot health="fail" className="mt-1.5" />
-      <div className="flex min-w-0 flex-1 basis-60 flex-col gap-1">
-        <span className="font-medium">
-          {many
-            ? unknown
-              ? t("incident.nodesNotReporting", group.incidents.length)
-              : t("incident.nodesNotReady", group.incidents.length)
-            : write(first.cause)}
+    <Entry
+      health="fail"
+      title={
+        many
+          ? unknown
+            ? t("incident.nodesNotReporting", group.incidents.length)
+            : t("incident.nodesNotReady", group.incidents.length)
+          : write(first.cause)
+      }
+      action={
+        <span className="flex items-center gap-3 type-meta text-secondary">
+          {since ? <Ago iso={since} /> : null}
+          {where}
         </span>
-        <span className="type-meta text-muted-foreground">
-          {fixLead(t, first.fault.fixer)}
-          {many ? t("incident.nodesNotReady.fix") : write(first.fix)}
-        </span>
-        {many ? (
-          <Members
-            label={t("cluster.showMembers", group.incidents.length)}
-            items={group.incidents.map((i) => ({
-              key: i.id,
-              node: <span translate="no">{i.cause.params?.node ?? i.id}</span>,
-              note: i.startedAt ? <Ago iso={i.startedAt} /> : null,
-            }))}
-          />
-        ) : null}
-        {group.services.length > 0 && group.services.length <= NAMED ? (
-          <span className="type-meta text-muted-foreground">
-            {t("home.affects")}
-            {t("common.colon")}
-            {group.services.map((s, i) => (
-              <span key={s.id}>
-                {i > 0 ? t("common.sep") : null}
-                {serviceLinkOf(s)}
-              </span>
-            ))}
-            {group.domains > 0 ? (
-              <>
-                {t("common.sep")}
-                {t("incident.domains", group.domains)}
-              </>
-            ) : null}
-          </span>
-        ) : null}
-        {group.services.length > NAMED ? (
-          <Members
-            label={[
-              showProject
-                ? t("incident.servicesIn", group.services.length, group.projects)
-                : t("incident.services", group.services.length),
-              group.domains > 0 ? t("incident.domains", group.domains) : "",
-            ]
-              .filter(Boolean)
-              .join(t("common.sep"))}
-            items={group.services.map((s) => ({ key: s.id, node: serviceLinkOf(s) }))}
-          />
-        ) : null}
-      </div>
-      <span className="flex items-center gap-3 type-meta text-muted-foreground">
-        {since ? <Ago iso={since} /> : null}
-        {where}
+      }
+    >
+      <span className="type-meta text-muted-foreground">
+        {fixLead(t, first.fault.fixer)}
+        {many ? t("incident.nodesNotReady.fix") : write(first.fix)}
       </span>
-    </li>
+      {many ? (
+        <Members
+          label={t("cluster.showMembers", group.incidents.length)}
+          items={group.incidents.map((i) => ({
+            key: i.id,
+            node: <span translate="no">{i.cause.params?.node ?? i.id}</span>,
+            note: i.startedAt ? <Ago iso={i.startedAt} /> : null,
+          }))}
+        />
+      ) : null}
+      {group.services.length > 0 && group.services.length <= NAMED ? (
+        <span className="type-meta text-muted-foreground">
+          {t("home.affects")}
+          {t("common.colon")}
+          {group.services.map((s, i) => (
+            <span key={s.id}>
+              {i > 0 ? t("common.sep") : null}
+              {serviceLinkOf(s)}
+            </span>
+          ))}
+          {group.domains > 0 ? (
+            <>
+              {t("common.sep")}
+              {t("incident.domains", group.domains)}
+            </>
+          ) : null}
+        </span>
+      ) : null}
+      {group.services.length > NAMED ? (
+        <Members
+          label={[
+            showProject
+              ? t("incident.servicesIn", group.services.length, group.projects)
+              : t("incident.services", group.services.length),
+            group.domains > 0 ? t("incident.domains", group.domains) : "",
+          ]
+            .filter(Boolean)
+            .join(t("common.sep"))}
+          items={group.services.map((s) => ({ key: s.id, node: serviceLinkOf(s) }))}
+        />
+      ) : null}
+    </Entry>
   )
 }
 

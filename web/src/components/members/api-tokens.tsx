@@ -21,8 +21,9 @@ import {
 import { Frame } from "@/components/members/frame"
 import { MemberPlan } from "@/components/members/member-plan"
 import { YamlBlock } from "@/components/yaml"
+import { Section } from "@/components/section"
 import { useI18n, useT } from "@/i18n"
-import { formatTime } from "@/lib/format"
+import { formatAgo, formatTime } from "@/lib/format"
 import { cn } from "@/lib/utils"
 import { DEFAULT_LIFETIME, expired, LIFETIMES, validName } from "@/model/api-tokens"
 import { chosenOf, grantsOf } from "@/model/members"
@@ -58,29 +59,28 @@ export function ApiTokenList({
   const [open, setOpen] = useState<Open>()
   const close = () => setOpen(undefined)
   return (
-    <section className="flex flex-col gap-3" aria-labelledby="api-tokens">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div className="flex min-w-0 flex-col gap-1">
-          <h2 id="api-tokens" className="type-heading">
-            {t("apiTokens.title")}
-          </h2>
-          <p className="type-meta text-muted-foreground">
-            {t(projectRoles ? "apiTokens.about" : "apiTokens.noProjectRoles")}
-          </p>
-        </div>
-        {projectRoles ? (
+    <Section
+      id="api-tokens"
+      title={t("apiTokens.title")}
+      count={tokens.length || undefined}
+      description={t(projectRoles ? "apiTokens.about" : "apiTokens.noProjectRoles")}
+      action={
+        projectRoles ? (
           <GateTip gate={manage}>
             <Button size="sm" variant="outline" onClick={() => setOpen({ step: "create" })}>
               <KeyIcon aria-hidden="true" data-icon="inline-start" />
               {t("apiTokens.create")}
             </Button>
           </GateTip>
-        ) : null}
-      </div>
+        ) : undefined
+      }
+    >
       {tokens.length === 0 ? (
-        <p className="text-sm text-muted-foreground">{t("apiTokens.none")}</p>
+        <p className="flex min-h-11 items-center px-5 py-2.5 type-body text-secondary">
+          {t("apiTokens.none")}
+        </p>
       ) : (
-        <ul className="divide-y divide-main overflow-hidden rounded-xl border border-main bg-card text-sm">
+        <ul className="divide-y divide-v2-border">
           {tokens.map((token) => (
             <TokenRow
               key={token.name}
@@ -93,7 +93,7 @@ export function ApiTokenList({
         </ul>
       )}
       {open ? <Opened open={open} onOpen={setOpen} onClose={close} /> : null}
-    </section>
+    </Section>
   )
 }
 
@@ -118,23 +118,30 @@ function TokenRow({
   const access = accessLines(accessOf(token))
   const late = token.expiresAt ? expired(token.expiresAt, Date.now()) : false
   const when = token.expiresAt
-    ? t(late ? "apiTokens.expired" : "apiTokens.expires", formatTime(token.expiresAt, locale))
+    ? late
+      ? t("apiTokens.expired", formatTime(token.expiresAt, locale))
+      : t("members.expires", formatAgo(token.expiresAt, locale))
     : ""
-  const whenTone = late ? "text-warn-strong" : "text-muted-foreground"
+  const exact = token.expiresAt ? formatTime(token.expiresAt, locale) : undefined
+  const whenTone = late ? "text-warn-strong" : "text-secondary"
   const by = token.createdBy ? t("apiTokens.by", token.createdBy) : ""
   return (
-    <li className="grid grid-cols-invitation-phone items-center gap-3 px-4 py-2.5 md:grid-cols-member md:gap-4">
+    <li className="grid grid-cols-invitation-phone items-center gap-x-6 px-5 py-2.5 type-body md:grid-cols-member">
       <span className="flex min-w-0 items-center gap-3">
-        <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground">
+        <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-muted text-secondary">
           <KeyIcon aria-hidden="true" className="size-3.5" />
         </span>
         <span className="flex min-w-0 flex-col">
-          <span className="truncate font-mono font-medium" translate="no" title={token.name}>
+          <span
+            className="truncate text-sm font-medium text-main"
+            translate="no"
+            title={token.name}
+          >
             {token.name}
           </span>
-          <span className="truncate type-meta text-muted-foreground max-md:hidden">{by}</span>
+          <span className="truncate type-meta text-secondary max-md:hidden">{by}</span>
           <span
-            className="truncate type-meta text-muted-foreground md:hidden"
+            className="truncate type-meta text-secondary md:hidden"
             title={t("common.list", access)}
           >
             {t("common.list", access)}
@@ -142,15 +149,17 @@ function TokenRow({
           <span className={cn("truncate type-meta md:hidden", whenTone)}>{when}</span>
         </span>
       </span>
-      <span className="flex min-w-0 flex-col text-muted-foreground max-md:hidden">
+      <span className="flex min-w-0 flex-col text-secondary max-md:hidden">
         {access.map((line) => (
           <span key={line} className="truncate" title={line}>
             {line}
           </span>
         ))}
       </span>
-      <span className={cn("max-md:hidden md:col-span-2", whenTone)}>{when}</span>
-      <span className="flex justify-end">
+      <span className={cn("max-md:hidden md:col-span-2", whenTone)} title={exact}>
+        {when}
+      </span>
+      <span className="-mr-2 flex justify-end">
         <Menu>
           <MenuTrigger
             render={

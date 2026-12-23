@@ -6,9 +6,10 @@ import { useLogsReadable } from "@/api/logs-access"
 import { diagnosisAction, DiagnosisLine } from "@/components/diagnoses"
 import { FixerLine } from "@/components/origin"
 import { ServiceIcon } from "@/components/service-icon"
-import { ServiceStatus } from "@/components/status"
+import { Entry } from "@/components/section"
+import { ServiceStatus, useStatusWord } from "@/components/status"
 import { buttonVariants } from "@zeabur-oss/design-system/components/button"
-import { useT } from "@/i18n"
+import { useSentence, useT } from "@/i18n"
 import { serviceLink } from "@/lib/place"
 import { originOf } from "@/model/origin"
 import { restartsOf, statusOf, worstPod, type Service } from "@/model/service"
@@ -110,5 +111,79 @@ export function ProblemRow({
         )}
       </div>
     </li>
+  )
+}
+
+/** One service in trouble in a page's Needs attention: the cause leads, then where it is, and one
+ * step that fixes it. */
+export function ProblemEntry({
+  project,
+  title,
+  service,
+}: {
+  project: string
+  /** The project's name as people know it; absent under that project. */
+  title?: string
+  service: Service
+}) {
+  const t = useT()
+  const write = useSentence()
+  const word = useStatusWord()
+  const logs = useLogsReadable(project)
+  const status = statusOf(service)
+  const first = service.diagnoses?.[0]
+  const action = first ? diagnosisAction(first, logs) : undefined
+  const pod = action?.pod ?? worstPod(service)?.name
+  const restarts = restartsOf(service)
+  const explained = first && first.kind !== "unexplained"
+  const facts = [
+    explained ? t(`origin.${originOf(first).origin}`) : first ? word(status) : "",
+    restarts > 0 ? t("pod.restarts", restarts) : "",
+  ].filter(Boolean)
+  return (
+    <Entry
+      health={status.health}
+      title={
+        <Link {...serviceLink(project, service)} className="hover:underline">
+          {first ? write(first.cause) : t("problem.is", service.name, word(status))}
+        </Link>
+      }
+      action={
+        <>
+          {logs && action?.tab !== "logs" ? (
+            <Link
+              {...serviceLink(project, service, { tab: "logs", pod })}
+              className={buttonVariants({ variant: "ghost", size: "sm" })}
+              aria-label={t("attention.logsOf", pod ?? service.name)}
+            >
+              {t("tab.logs")}
+            </Link>
+          ) : null}
+          <Link
+            {...serviceLink(project, service, action ?? { tab: "events", pod })}
+            className={buttonVariants({ variant: "outline", size: "sm" })}
+          >
+            {t(action?.label ?? "diagnosis.action.events")}
+          </Link>
+        </>
+      }
+    >
+      <p className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-0.5 type-meta text-secondary">
+        {title ? (
+          <Link
+            to="/projects/$project"
+            params={{ project }}
+            className="max-w-full truncate hover:text-main hover:underline"
+            translate="no"
+          >
+            {title}
+          </Link>
+        ) : null}
+        {facts.map((fact) => (
+          <span key={fact}>{fact}</span>
+        ))}
+        {first ? <FixerLine fixer={originOf(first).fixer} /> : null}
+      </p>
+    </Entry>
   )
 }

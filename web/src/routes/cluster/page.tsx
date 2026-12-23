@@ -1,7 +1,5 @@
 import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
-import { useState } from "react"
-import CaretDownIcon from "~icons/ph/caret-down"
 
 import { isStatus, isUnreachable, type Schemas } from "@/api/client"
 import { clusterAlertsQuery, clusterGapsQuery, clusterWarningsQuery } from "@/api/queries"
@@ -12,14 +10,13 @@ import { Ago } from "@/components/bits"
 import { GapList } from "@/components/gaps"
 import { LoadingRows } from "@/components/page"
 import { Problem } from "@/components/problem"
+import { FoldedRows, PageState, Sheet } from "@/components/section"
 import { StatusDot } from "@/components/status"
 import { NotRead } from "@/components/unreachable"
-import { Button } from "@zeabur-oss/design-system/components/button"
-import { Card, CardContent, CardHeader, CardTitle } from "@zeabur-oss/design-system/components/card"
 import { useT } from "@/i18n"
 import { ClusterFrame } from "@/routes/cluster/frame"
 import { Forbidden } from "@/routes/cluster/forbidden"
-import { AttentionRow, useAttention } from "@/routes/cluster/attention"
+import { AttentionEntry, useAttention } from "@/routes/cluster/attention"
 import { DomainsSection } from "@/routes/cluster/domains"
 import { PublicAddressesSection } from "@/routes/cluster/public-addresses"
 import { HealthSection } from "@/routes/cluster/health"
@@ -80,55 +77,40 @@ const ATTENTION_SHOWN = 5
 function Attention() {
   const t = useT()
   const { items, pending, checked, unreachable } = useAttention()
-  const [all, setAll] = useState(false)
   if (pending) return null
-  if (items.length === 0)
-    return (
-      <p className="flex items-center gap-2 text-muted-foreground">
-        <StatusDot health={checked ? "ok" : "idle"} />
-        {checked
-          ? t("cluster.allClear")
-          : unreachable
-            ? t("cluster.cannotCheck")
-            : t("cluster.notChecked")}
-      </p>
-    )
-  const shown = all ? items : items.slice(0, ATTENTION_SHOWN)
+  const [worst] = items
   return (
-    <section aria-labelledby="cluster-attention-title">
-      <Card size="sm">
-        <CardHeader>
-          <CardTitle>
-            <span className="flex items-baseline gap-2.5">
-              <h2 id="cluster-attention-title" className="type-heading">
-                {t("attention.title")}
-              </h2>
-              <span className="type-meta font-normal text-muted-foreground">{items.length}</span>
-            </span>
-          </CardTitle>
-        </CardHeader>
-        <CardContent>
-          <ul className="flex flex-col">
-            {shown.map((item) => (
-              <AttentionRow key={item.key} item={item} />
-            ))}
-          </ul>
-          {items.length > ATTENTION_SHOWN ? (
-            <Button variant="ghost" size="sm" onClick={() => setAll(!all)} aria-expanded={all}>
-              <CaretDownIcon aria-hidden="true" data-icon="inline-start" />
-              {all ? t("cluster.fewer") : t("cluster.more", items.length - ATTENTION_SHOWN)}
-            </Button>
-          ) : null}
-          {checked ? null : (
-            <p className="type-meta text-muted-foreground">{t("cluster.notChecked")}</p>
-          )}
-        </CardContent>
-      </Card>
-    </section>
+    <>
+      <PageState
+        health={worst?.health ?? (checked ? "ok" : "idle")}
+        sentence={
+          worst
+            ? t("cluster.state.items", items.length)
+            : checked
+              ? t("cluster.allClear")
+              : unreachable
+                ? t("cluster.cannotCheck")
+                : t("cluster.notChecked")
+        }
+      />
+      {worst ? (
+        <Section id="cluster-attention" title={t("attention.title")} count={items.length}>
+          <Sheet>
+            <FoldedRows items={items} limit={ATTENTION_SHOWN} keyOf={(item) => item.key}>
+              {(item) => <AttentionEntry item={item} />}
+            </FoldedRows>
+            {checked ? null : (
+              <p className="px-5 py-3 type-meta text-secondary">{t("cluster.notChecked")}</p>
+            )}
+          </Sheet>
+        </Section>
+      ) : null}
+    </>
   )
 }
 
 const WARNINGS_SHOWN = 20
+const WARNINGS_FIRST = 5
 
 function WarningsSection() {
   const t = useT()
@@ -153,19 +135,25 @@ function WarningsSection() {
           <Problem error={warnings.error} />
         )
       ) : data && data.items.length === 0 ? (
-        <p className="flex items-center gap-2 text-muted-foreground">
-          <StatusDot health="ok" />
-          {t("cluster.noWarnings")}
-        </p>
+        <Sheet>
+          <p className="flex min-h-11 items-center gap-3 px-5 type-body text-secondary">
+            <StatusDot health="ok" />
+            {t("cluster.noWarnings")}
+          </p>
+        </Sheet>
       ) : data ? (
         <>
-          <ul className="flex flex-col">
-            {data.items.slice(0, WARNINGS_SHOWN).map((event) => (
-              <WarningRow key={event.id} event={event} />
-            ))}
-          </ul>
+          <Sheet>
+            <FoldedRows
+              items={data.items.slice(0, WARNINGS_SHOWN)}
+              limit={WARNINGS_FIRST}
+              keyOf={(event) => event.id}
+            >
+              {(event) => <WarningRow event={event} />}
+            </FoldedRows>
+          </Sheet>
           {total > WARNINGS_SHOWN || data.partial ? (
-            <p className="type-meta text-muted-foreground">
+            <p className="type-meta text-secondary">
               {[
                 total > WARNINGS_SHOWN ? t("cluster.moreWarnings", total - WARNINGS_SHOWN) : "",
                 data.partial ? t("cluster.partialEvents") : "",
@@ -185,16 +173,14 @@ function WarningRow({ event }: { event: Schemas.EventView }) {
   const namespace = event.origin.namespace ?? event.regarding?.namespace
   const object = event.regarding ? `${event.regarding.kind}/${event.regarding.name}` : ""
   return (
-    <li className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 border-t border-rule py-2 first:border-t-0">
+    <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 px-5 py-2.5">
       <StatusDot health="warn" className="self-center" />
       <span className="font-medium" translate="no">
         {event.reason}
       </span>
-      {event.count > 1 ? (
-        <span className="type-meta text-muted-foreground">×{event.count}</span>
-      ) : null}
+      {event.count > 1 ? <span className="type-meta text-secondary">×{event.count}</span> : null}
       <span
-        className="w-full min-w-0 type-meta break-words text-muted-foreground sm:w-auto sm:flex-1 sm:truncate"
+        className="w-full min-w-0 type-meta break-words text-secondary sm:w-auto sm:flex-1 sm:truncate"
         title={event.note}
       >
         {namespace ? (
@@ -214,7 +200,7 @@ function WarningRow({ event }: { event: Schemas.EventView }) {
         </span>
         {event.note ? `${t("common.sep")}${event.note}` : null}
       </span>
-      <Ago iso={event.lastSeenAt} className="type-meta text-muted-foreground" />
-    </li>
+      <Ago iso={event.lastSeenAt} className="type-meta text-secondary" />
+    </div>
   )
 }

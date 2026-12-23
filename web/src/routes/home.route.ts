@@ -10,7 +10,7 @@ import {
   upgradesQuery,
 } from "@/api/queries"
 import { ensure, load } from "@/routes/load"
-import { projectsSearch } from "@/routes/search"
+import { homeSearch } from "@/routes/search"
 import { rootRoute } from "@/routes/root"
 
 /** Starts a read without waiting for it; the place on the page that uses it shows a failure. */
@@ -21,7 +21,7 @@ const start = (read: Promise<unknown>) => void read.catch(() => undefined)
 export const route = createRoute({
   getParentRoute: () => rootRoute,
   path: "/",
-  validateSearch: projectsSearch,
+  validateSearch: homeSearch,
   // The page opens with the projects; the rest starts at once and fills its own place.
   loader: () => {
     start(queryClient.query(clusterIncidentsQuery))

@@ -82,6 +82,7 @@ export const en = {
   "problem.raw": "Raw error",
   "problem.code": "HTTP status",
   "problem.reason": "Reason",
+  "problem.is": (name: string, word: string) => `${name}: ${word}`,
   "problem.message": "Message",
   "problem.title.bad-request": "The request is not valid",
   "problem.title.unauthenticated": "You are not signed in",
@@ -279,6 +280,8 @@ export const en = {
   "cluster.available": (version: string) => `${version} available`,
   "cluster.patch": (version: string) => `Patch ${version}`,
   "cluster.nextMinor": (version: string) => `Next minor ${version}`,
+  "cluster.state.items": (n: number) =>
+    n === 1 ? "1 item needs attention." : `${n} items need attention.`,
   "cluster.allClear": "Nothing needs attention.",
   "cluster.more": (n: number) => `${n} more`,
   "cluster.fewer": "Fewer",
@@ -385,6 +388,7 @@ export const en = {
     "A project is a Kubernetes namespace shown in Zeabur. Create one on the Projects page, or use an existing namespace below.",
   "cluster.openProjects": "Open projects",
   "cluster.nodes": "Nodes",
+  "cluster.allNodes": "All nodes",
   "cluster.cpu": "CPU",
   "cluster.memory": "Memory",
   "cluster.disk": "Disk",
@@ -423,6 +427,7 @@ export const en = {
   "node.word.networkUnavailable": "No network",
   "node.word.memoryFull": "Memory nearly full",
   "node.word.diskFull": "Disk nearly full",
+  "node.reserved": "Takes only some replicas",
   "node.word.cordoned": "Cordoned",
   "node.word.reservedMemory": "Memory over-reserved",
   "node.word.reservedCpu": "CPU over-reserved",
@@ -606,6 +611,11 @@ export const en = {
   "projects.view": "View",
   "projects.viewGrid": "Cards",
   "projects.viewList": "List",
+  "projects.failing": (names: string) => `Failing: ${names}`,
+  "projects.notReady": (names: string) => `Not ready: ${names}`,
+  "projects.rolling": (names: string) => `Deploying: ${names}`,
+  "projects.otherAbout":
+    "Not projects in Zeabur yet. Turning one into a project does not change what runs in it.",
   "projects.columnName": "Name",
   "projects.filter": "Filter projects",
   "projects.noMatch": (query: string) => `No projects match “${query}”.`,
@@ -4167,6 +4177,17 @@ export const en = {
   "members.denied":
     "You don't have the rights to invite or change members. Ask a cluster administrator.",
   "members.filter": "Filter members",
+  "members.admins": "Admins",
+  "members.adminsAbout": "Can change the whole cluster and every project.",
+  "members.inProjects": "Project members",
+  "members.inProjectsAbout": "Can open only the projects they have a role in.",
+  "members.state": (people: number, admins: number) =>
+    `${people} ${people === 1 ? "member" : "members"}, ${admins} ${admins === 1 ? "admin" : "admins"}.`,
+  "members.single": (n: number) =>
+    n === 1
+      ? "1 member has only one way to sign in, and is locked out if it stops working."
+      : `${n} members have only one way to sign in, and are locked out if it stops working.`,
+  "members.showWho": "Show who",
   "members.none": "No one can sign in yet.",
   "members.noMatch": "No members match.",
   "members.you": "(you)",
@@ -4972,6 +4993,7 @@ export const en = {
   "home.showWarningsOf": (shown: number, total: number) => `Show ${shown} of ${total} warnings`,
   "home.allWarnings": (n: number) => `All ${n} on the cluster page`,
   "home.affects": "Affects",
+  "home.openCluster": "View cluster",
   "home.inProgress": "In progress",
   "home.problems": "What needs you",
   "home.clusterNotices": (n: number) =>
