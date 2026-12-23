@@ -11576,6 +11576,11 @@ export type ProjectDeleting = {
   held: HeldObject[]
   /** What is left, by resource, as the namespace controller counts it. */
   remaining: RemainingContent[]
+  /**
+   * Finalizers still hold objects back after the time a controller normally needs to clean up.
+   * Before that, finalizers are part of a normal deletion.
+   */
+  stalled: boolean
   /** When the deletion started. */
   startedAt: string
 }

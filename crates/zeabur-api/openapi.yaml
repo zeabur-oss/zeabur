@@ -20181,6 +20181,7 @@ components:
       - remaining
       - finalizers
       - held
+      - stalled
       properties:
         finalizers:
           type: array
@@ -20197,6 +20198,11 @@ components:
           items:
             $ref: "#/components/schemas/RemainingContent"
           description: What is left, by resource, as the namespace controller counts it.
+        stalled:
+          type: boolean
+          description: |-
+            Finalizers still hold objects back after the time a controller normally needs to clean up.
+            Before that, finalizers are part of a normal deletion.
         startedAt:
           type: string
           format: date-time

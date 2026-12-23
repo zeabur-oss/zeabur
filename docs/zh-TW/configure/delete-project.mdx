@@ -72,7 +72,7 @@ Zeabur 開源版用你的身分刪除 Namespace，Kubernetes 接著刪掉裡面�
 
 Namespace 會等裡面每個物件的 finalizer 都移除才消失。每個 finalizer 由當初加上的控制器在清理完後移除。控制器沒在執行，物件就會一直留著。
 
-專案頁會列出還帶著 finalizer 的物件，以及檢視這些物件的指令。以專案 `shop` 為例：
+開始刪除五分鐘後，專案頁會列出還帶著 finalizer 的物件，以及檢視這些物件的指令。以專案 `shop` 為例：
 
 ```sh
 kubectl get namespace shop -o yaml
@@ -83,7 +83,7 @@ kubectl get clusters.postgresql.cnpg.io orders -n shop -o yaml
 
 ### 強制刪除
 
-控制器已經被移除，或一直清理不完時，在專案頁上方按**強制刪除**。只要有物件在等 finalizer，就會出現這個按鈕。控制器通常會自己處理完，多等一下比較保險；真的等不到，再強制刪除。
+控制器已經被移除，或一直清理不完時，在專案頁上方按**強制刪除**。開始刪除五分鐘後，如果還有物件在等 finalizer，就會出現這個按鈕。控制器通常會自己處理完，多等一下比較保險；真的等不到，再強制刪除。
 
 ![專案 archive 刪除中時頁面上方的提示：資料庫 ledger 的 finalizer cnpg.io/cleanup 卡住刪除，旁邊有強制刪除按鈕和檢視指令](../images/shots/project-deleting-held.avif)
 

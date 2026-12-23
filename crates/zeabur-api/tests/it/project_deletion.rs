@@ -11,6 +11,7 @@ mod tests {
     use serde_json::{Value, json};
     use zeabur_kube::k8s_openapi::api::apps::v1::Deployment;
     use zeabur_kube::k8s_openapi::api::core::v1::{Namespace, Service};
+    use zeabur_kube::k8s_openapi::jiff::Timestamp;
     use zeabur_kube::memory::{MemoryCluster, State};
     use zeabur_kube::{DynamicObject, NamespaceObjects, ServedResource};
 
@@ -408,6 +409,7 @@ mod tests {
                 "name": "db", "finalizers": ["cnpg.io/cleanup"]}]),
             "{ns}"
         );
+        assert_eq!(ns["deleting"]["stalled"], true, "{ns}");
         let (_, list) = send(&app, "GET", "/api/v1/projects", None).await;
         let shop = list["items"]
             .as_array()
@@ -420,6 +422,25 @@ mod tests {
         let (status, problem) =
             plan_and_apply(&app, "shop", json!([{"op": "deleteProject"}])).await;
         assert_eq!(status, StatusCode::CONFLICT, "{problem}");
+    }
+
+    /// Given a deletion that began a moment ago, when its database still has a finalizer, then it
+    /// is not stalled: the operator is cleaning up.
+    #[tokio::test]
+    async fn a_deletion_that_just_began_is_not_stalled_by_a_finalizer() {
+        let cluster = held();
+        cluster.update(|s| {
+            for namespace in &mut s.namespaces {
+                if let Some(since) = &mut namespace.metadata.deletion_timestamp {
+                    since.0 = Timestamp::now();
+                }
+            }
+        });
+        let app = app(&cluster);
+        let (status, ns) = send(&app, "GET", "/api/v1/projects/shop/namespace", None).await;
+        assert_eq!(status, StatusCode::OK, "{ns}");
+        assert_eq!(ns["deleting"]["held"][0]["name"], "db", "{ns}");
+        assert_eq!(ns["deleting"]["stalled"], false, "{ns}");
     }
 
     /// A project whose Namespace the database's finalizers hold.
