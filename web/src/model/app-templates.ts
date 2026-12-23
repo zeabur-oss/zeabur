@@ -187,6 +187,16 @@ export function deployProblems(
   return { domain, inputs, emptyKeys, blocked }
 }
 
+/** Whether a deploy is refused for a group a person can skip: a value, or an empty key of a new
+ * Secret. */
+export const skippableRefused = (
+  blocks: InputBlock[],
+  { inputs, emptyKeys }: Pick<ReturnType<typeof deployProblems>, "inputs" | "emptyKeys">,
+) =>
+  blocks
+    .filter(isSkippable)
+    .some((b) => b.inputs.some((i) => inputs[i.name] || emptyKeys[i.name]?.length))
+
 /** The names of the Secrets a plan generates values in, as the server rendered them. */
 export const generatedSecrets = (objects: readonly Schemas.PlannedObject[]) => [
   ...new Set(

@@ -45,6 +45,7 @@ import {
   groupWords,
   inputBlocks,
   isSkippable,
+  skippableRefused,
   type InputBlock,
   startValues,
   riskWords,
@@ -564,9 +565,7 @@ function DeploymentFields({
           <BlockFields block={block} template={template} form={form} />
         </InputGroup>
       ))
-  const refused = blocks
-    .filter(isSkippable)
-    .some((b) => b.inputs.some((i) => shown?.inputs[i.name]))
+  const refused = shown !== undefined && skippableRefused(blocks, shown)
   return (
     <fieldset className="flex min-w-0 flex-col gap-5">
       {template.needsDomain || lead ? (
