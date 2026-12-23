@@ -41,18 +41,19 @@ const DataEditor = lazy(() =>
 
 const kernel = ["/proc", "/sys", "/dev"]
 
-export function FilesTab({
+/** The files in a service's replicas, one container at a time. */
+export function ReplicaFiles({
   project,
   service,
-  pod: asked,
-  onPodChange,
+  first,
 }: {
   project: string
   service: Service
-  pod?: string
-  onPodChange: (pod?: string) => void
+  /** The replica to show first. */
+  first: string
 }) {
   const t = useT()
+  const [asked, setAsked] = useState(first)
   const pods = [
     ...service.pods.filter((p) => p.phase === "Running"),
     ...service.pods.filter((p) => p.phase !== "Running"),
@@ -72,7 +73,7 @@ export function FilesTab({
               size="sm"
               value={pod.name}
               items={pods.map((p) => ({ value: p.name, label: p.name }))}
-              onValueChange={(value) => onPodChange(value)}
+              onValueChange={setAsked}
               aria-label={t("files.replica")}
               translate="no"
             />

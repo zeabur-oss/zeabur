@@ -1,4 +1,4 @@
-# The Files tab's project, applied by scripts/e2e-ui.sh: a service with a claim, a Secret, a
+# The project of the files tests, applied by scripts/e2e-ui.sh: a service with a claim, a Secret, a
 # ConfigMap (also one key mounted as a file) and scratch space, and a distroless one (pause has no
 # tar) with a claim.
 apiVersion: v1
@@ -149,7 +149,7 @@ spec:
         - name: noshell
           image: registry.k8s.io/pause:3.10
 ---
-# Exits at once, so it crash-loops; the Files tab still shows what it mounts (#1082).
+# Exits at once, so it crash-loops; its files still show what it mounts (#1082).
 apiVersion: apps/v1
 kind: Deployment
 metadata:

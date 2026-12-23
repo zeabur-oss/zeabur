@@ -1,10 +1,11 @@
 import { useQuery } from "@tanstack/react-query"
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useRef, useState, type RefObject } from "react"
 import CaretDownIcon from "~icons/ph/caret-down"
 import CaretUpIcon from "~icons/ph/caret-up"
 import TerminalWindowIcon from "~icons/ph/terminal-window"
 
 import { projectQuery, toolsQuery } from "@/api/queries"
+import { ControlsSlot } from "@/components/dock/controls"
 import { NodeShellTab } from "@/components/dock/node-shell-tab"
 import { KubectlTab, ShellTab, ToolsPods } from "@/components/dock/tabs"
 import { useT } from "@/i18n"
@@ -58,6 +59,7 @@ export function TerminalDock() {
   const presence = usePresence<HTMLElement>(state.open && mounted)
   const [max, setMax] = useState(maxHeight)
   const bar = useRef<HTMLButtonElement>(null)
+  const [controls, setControls] = useState<HTMLElement | null>(null)
   const section = presence.props.ref
 
   useEffect(() => {
@@ -66,55 +68,14 @@ export function TerminalDock() {
     return () => window.removeEventListener("resize", onResize)
   }, [])
 
-  // Escape inside the terminal is the shell's (vi, less); elsewhere in the dock it folds it. A
-  // native listener, so an Escape that closes a dialog or a select opened from the dock stays
-  // theirs.
-  useEffect(() => {
-    const element = section.current
-    if (!element) return
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || event.defaultPrevented) return
-      if (event.target instanceof Element && event.target.closest(".xterm")) return
-      showDock(false)
-    }
-    element.addEventListener("keydown", onKey)
-    return () => element.removeEventListener("keydown", onKey)
-  }, [section])
+  useEscape(section)
 
-  // Folding it from inside moves the keyboard to the bar, not to the top of the page.
-  const wasOpen = useRef(state.open)
-  useEffect(() => {
-    if (wasOpen.current && !state.open && section.current?.contains(document.activeElement))
-      bar.current?.focus()
-    wasOpen.current = state.open
-  }, [state.open, section])
+  useFoldedFocus(state.open, section, bar)
 
   const active = state.tabs.some((tab) => tab.id === state.active)
     ? state.active
     : state.tabs[0]?.id
   const shown = Math.min(height, max)
-  const hide = (
-    <Tooltip
-      content={
-        <span className="flex items-center gap-2">
-          {t("dock.hide")}
-          <Kbd keys={dockShortcut} />
-        </span>
-      }
-    >
-      <Button
-        variant="muted"
-        size="icon-xs"
-        aria-label={t("dock.hide")}
-        aria-keyshortcuts="Control+`"
-        aria-controls="dock"
-        aria-expanded
-        onClick={() => showDock(false)}
-      >
-        <CaretDownIcon aria-hidden="true" />
-      </Button>
-    </Tooltip>
-  )
 
   return (
     <>
@@ -139,7 +100,7 @@ export function TerminalDock() {
                 <TerminalWindowIcon aria-hidden="true" className="size-3.5 shrink-0" />
                 {t("dock.label")}
               </span>
-              {hide}
+              <HideDock />
             </DockHeader>
             <NoTerminals />
           </>
@@ -159,22 +120,19 @@ export function TerminalDock() {
                   </DockTab>
                 ))}
               </DockTabList>
-              {hide}
+              <div ref={setControls} className="flex min-w-0 shrink-0 items-center gap-1" />
+              <HideDock />
             </DockHeader>
-            {state.tabs.map((tab) => {
-              const on = state.open && tab.id === active
-              return (
-                <DockPanel key={tab.id} value={tab.id}>
-                  {tab.kind === "shell" ? (
-                    <ShellTab tab={tab} shown={on} focus={state.focus} />
-                  ) : tab.kind === "node" ? (
-                    <NodeShellTab tab={tab} shown={on} focus={state.focus} />
-                  ) : (
-                    <KubectlTab tab={tab} shown={on} focus={state.focus} />
-                  )}
-                </DockPanel>
-              )
-            })}
+            <ControlsSlot value={controls}>
+              {state.tabs.map((tab) => {
+                const on = state.open && tab.id === active
+                return (
+                  <DockPanel key={tab.id} value={tab.id}>
+                    <TabBody tab={tab} shown={on} focus={state.focus} />
+                  </DockPanel>
+                )
+              })}
+            </ControlsSlot>
           </DockTabs>
         )}
       </Dock>
@@ -196,6 +154,67 @@ export function TerminalDock() {
       ) : null}
     </>
   )
+}
+
+function useFoldedFocus(
+  open: boolean,
+  section: RefObject<HTMLElement | null>,
+  bar: RefObject<HTMLButtonElement | null>,
+) {
+  // Folding it from inside moves the keyboard to the bar, not to the top of the page.
+  const wasOpen = useRef(open)
+  useEffect(() => {
+    if (wasOpen.current && !open && section.current?.contains(document.activeElement))
+      bar.current?.focus()
+    wasOpen.current = open
+  }, [open, section, bar])
+}
+
+function useEscape(section: RefObject<HTMLElement | null>) {
+  // Escape inside the terminal is the shell's (vi, less); elsewhere in the dock it folds it. A
+  // native listener, so an Escape that closes a dialog or a select opened from the dock stays
+  // theirs.
+  useEffect(() => {
+    const element = section.current
+    if (!element) return
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented) return
+      if (event.target instanceof Element && event.target.closest(".xterm")) return
+      showDock(false)
+    }
+    element.addEventListener("keydown", onKey)
+    return () => element.removeEventListener("keydown", onKey)
+  }, [section])
+}
+
+function HideDock() {
+  const t = useT()
+  return (
+    <Tooltip
+      content={
+        <span className="flex items-center gap-2">
+          {t("dock.hide")}
+          <Kbd keys={dockShortcut} />
+        </span>
+      }
+    >
+      <Button
+        variant="muted"
+        size="icon-xs"
+        aria-label={t("dock.hide")}
+        aria-keyshortcuts="Control+`"
+        onClick={() => showDock(false)}
+      >
+        <CaretDownIcon aria-hidden="true" />
+      </Button>
+    </Tooltip>
+  )
+}
+
+function TabBody({ tab, ...rest }: { tab: Tab; shown: boolean; focus: number }) {
+  if (tab.kind === "shell") return <ShellTab tab={tab} {...rest} />
+  if (tab.kind === "node") return <NodeShellTab tab={tab} {...rest} />
+  return <KubectlTab tab={tab} {...rest} />
 }
 
 function tabParts(tab: Tab, cluster: string): [string, string | undefined] {
@@ -243,13 +262,13 @@ function NoTerminals() {
   const pods = tools.data?.pods ?? []
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4">
-      <Empty size="inline">
+      <Empty className="flex-1">
         <EmptyHeader>
           <EmptyTitle>{t("dock.emptyTitle")}</EmptyTitle>
           <EmptyDescription>{t("dock.emptyBody")}</EmptyDescription>
         </EmptyHeader>
         {project && (service || tools.data?.available) ? (
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap justify-center gap-2">
             {project && service && !isTask(service.kind) ? (
               <Button size="sm" variant="outline" onClick={() => openShell(project, service)}>
                 {t("palette.openTerminal", service.name)}

@@ -117,6 +117,7 @@ export function RouteChecks({ route }: { route: Route }) {
       <CollapsibleTrigger variant="disclosure">
         <CaretRightIcon aria-hidden="true" />
         {t("trace.showChecks")}
+        <span className="sr-only"> {route.address}</span>
       </CollapsibleTrigger>
       <CollapsibleContent>
         <Hops route={route} />
@@ -142,7 +143,12 @@ function LeadLine({
   return (
     <span className="flex flex-wrap items-center gap-x-2">
       <DomainState check={lead.check} size="text-sm" />
-      {onSetup ? <More onClick={onSetup}>{t("verdict.reach.seeDetails")}</More> : null}
+      {onSetup ? (
+        <More onClick={onSetup}>
+          {t("verdict.reach.seeDetails")}
+          <span className="sr-only"> {route.address}</span>
+        </More>
+      ) : null}
     </span>
   )
 }

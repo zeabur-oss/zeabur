@@ -9,7 +9,7 @@ import { expect, test } from "./fixtures.ts"
 
 // Zeabur pages, from the demo.
 test("git-builds", async ({ page, shot }) => {
-  await page.goto("/projects/blog/services/Deployment/docs?tab=builds", {
+  await page.goto("/projects/blog/services/Deployment/docs?tab=deployments", {
     waitUntil: "networkidle",
   })
   await expect(page.locator("main h1")).toBeVisible()
@@ -765,17 +765,16 @@ test("release-compare", async ({ page, shot }) => {
     waitUntil: "networkidle",
   })
   await expect(page.locator("main h1")).toBeVisible()
-  await expect(page.locator('[data-slot="timeline-item"]:has(button)').first()).toBeVisible()
-  await page.locator('[data-slot="timeline-item"]').nth(2).locator("button").first().click()
-  await shot({ clip: ':nth-match([data-slot="timeline-item"], 3)' })
+  const first = "section[aria-labelledby=earlier] li:last-child"
+  await page.locator(first).locator("button").first().click()
+  await shot({ clip: first })
 })
 test("rollback-review", async ({ page, shot }) => {
   await page.goto("/projects/shop/services/Deployment/web?tab=deployments", {
     waitUntil: "networkidle",
   })
   await expect(page.locator("main h1")).toBeVisible()
-  await expect(page.locator('[data-slot="timeline-item"]:has(button)').first()).toBeVisible()
-  await page.locator('[data-slot="timeline-item"]').nth(2).locator("button:last-child").click()
+  await page.locator("section[aria-labelledby=earlier] li:last-child button").last().click()
   await expect(page.locator('[data-slot="dialog-content"] button:text-is("YAML")')).toBeVisible()
   await shot({ clip: '[data-slot="dialog-content"]' })
 })
@@ -792,7 +791,7 @@ test("service-usage", async ({ page, shot }) => {
 test("terminal-connected", async ({ page, shot }) => {
   await page.goto("/projects/lab/services/Deployment/talker", { waitUntil: "networkidle" })
   await expect(page.locator("main h1")).toBeVisible()
-  await page.locator("main button").nth(3).click()
+  await page.locator("section[aria-labelledby=replicas] li button").first().click()
   await expect(page.locator("#dock .xterm")).toBeVisible()
   await page.keyboard.press("l")
   await page.keyboard.press("s")
@@ -802,7 +801,7 @@ test("terminal-connected", async ({ page, shot }) => {
 test("terminal-no-shell", async ({ page, shot }) => {
   await page.goto("/projects/shop/services/Deployment/web", { waitUntil: "networkidle" })
   await expect(page.locator("main h1")).toBeVisible()
-  await page.locator("main button").nth(3).click()
+  await page.locator("section[aria-labelledby=replicas] li button").first().click()
   await expect(
     page.locator("#dock button[data-slot=button]:not([aria-label])").first(),
   ).toBeVisible()

@@ -8,7 +8,7 @@ description: 让 Keel 把用镜像部署的服务（例如 Redis 或 PostgreSQL�
 ## 开始之前
 
 - 集群已安装 Keel 组件。还没安装时，**自动更新**部分会显示安装按钮，安装完成后再回到服务的**设置**。
-- 服务是 Deployment、StatefulSet 或 DaemonSet，镜像使用标签，例如 `7.2.4`、`8`、`1.27` 或 `latest`，而不是摘要（digest）。从 Git 或上传文件夹构建的服务，改用**构建**选项卡中的**新构建完成后自动部署**。
+- 服务是 Deployment、StatefulSet 或 DaemonSet，镜像使用标签，例如 `7.2.4`、`8`、`1.27` 或 `latest`，而不是摘要（digest）。从 Git 或上传文件夹构建的服务，改用**设置** → **构建**中的**新构建完成后自动部署**。
 - 从**新建** → **数据库**创建的数据库由各自的 operator 管理（PostgreSQL 是 CloudNativePG），没有**自动更新**部分。要自动更新 PostgreSQL，请用镜像部署，例如 `postgres:16.4`。
 
 <Steps>

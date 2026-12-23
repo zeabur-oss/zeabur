@@ -166,7 +166,7 @@ pub struct PlanSettings<'a> {
     /// services are not built in this cluster.
     pub build_registry: Option<&'a str>,
     /// The URL people open Zeabur at (`--public-url`), without a trailing slash; `None`: a
-    /// `Build` Zeabur writes gets no link to its service's Builds tab.
+    /// `Build` Zeabur writes gets no link to its service's Deployments tab.
     pub public_url: Option<&'a str>,
 }
 

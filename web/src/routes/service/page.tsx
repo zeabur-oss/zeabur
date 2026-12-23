@@ -6,13 +6,10 @@ import ArrowClockwiseIcon from "~icons/ph/arrow-clockwise"
 import BracketsCurlyIcon from "~icons/ph/brackets-curly"
 import ChartBarIcon from "~icons/ph/chart-bar"
 import ClockCounterClockwiseIcon from "~icons/ph/clock-counter-clockwise"
-import FolderIcon from "~icons/ph/folder"
 import DotsThreeIcon from "~icons/ph/dots-three"
 import GearSixIcon from "~icons/ph/gear-six"
 import GlobeIcon from "~icons/ph/globe"
-import HammerIcon from "~icons/ph/hammer"
 import InfoIcon from "~icons/ph/info"
-import TerminalWindowIcon from "~icons/ph/terminal-window"
 import TextAlignLeftIcon from "~icons/ph/text-align-left"
 import CopyIcon from "~icons/ph/copy"
 import TrashIcon from "~icons/ph/trash"
@@ -48,14 +45,12 @@ import { Tooltip } from "@zeabur-oss/design-system/components/tooltip"
 import { useT, writeSentence } from "@/i18n"
 import type { Icon } from "@/lib/icon"
 import { edgesOf } from "@/model/connections"
-import { openShell } from "@/lib/dock"
 import { serviceLink } from "@/lib/place"
 import { buildDeletions } from "@/model/builds"
 import { writeBundle } from "@/model/bundle"
 import {
   serviceTitle,
   eventsFor,
-  isTask,
   serviceId,
   statusOf,
   type Project,
@@ -69,9 +64,8 @@ import {
   type ServicePlace,
   type ServiceTab as Page,
 } from "@/routes/search"
-import { BuildsTab, useServiceBuilds } from "@/routes/service/builds"
+import { useServiceBuilds } from "@/routes/service/builds"
 import { DeploymentsTab } from "@/routes/service/deployments"
-import { FilesTab } from "@/routes/service/files"
 import { NetworkingTab } from "@/routes/service/networking"
 import { OverviewTab } from "@/routes/service/overview"
 import { MetricsTab } from "@/routes/service/metrics"
@@ -84,11 +78,9 @@ const tabIcons: Record<Page, Icon> = {
   overview: InfoIcon,
   logs: TextAlignLeftIcon,
   deployments: ClockCounterClockwiseIcon,
-  builds: HammerIcon,
   usage: ChartBarIcon,
   networking: GlobeIcon,
   variables: BracketsCurlyIcon,
-  files: FolderIcon,
   settings: GearSixIcon,
 }
 
@@ -184,8 +176,7 @@ function ServiceView({
         ...previous,
         tab: next === "overview" ? undefined : next,
         mode: undefined,
-        pod:
-          next === "logs" || next === "deployments" || next === "files" ? previous.pod : undefined,
+        pod: next === "logs" || next === "deployments" ? previous.pod : undefined,
       }),
       hash: "",
     })
@@ -254,11 +245,7 @@ function ServiceView({
         })
     : undefined
   const id = `${service.kind}/${service.name}`
-  // Builds shows only for a service a Zeabur Builder Build makes an image of.
-  const built = serviceBuilds.built.length > 0
-  const shown = serviceTabs.filter(
-    (value) => (value !== "builds" || built || tab === "builds") && (value !== "logs" || logs),
-  )
+  const shown = serviceTabs.filter((value) => value !== "logs" || logs)
   const pendingIn = new Set(draft.parts.map((part) => tabOfPart[part]))
   const kept = (value: Page) => editing.includes(value) && opened.includes(value)
   const copyName = () =>
@@ -291,22 +278,26 @@ function ServiceView({
       />
     ),
     logs: () => <Logs project={project} service={service} pod={search.pod} onPodChange={setPod} />,
-    deployments: () => (
-      <div className="flex flex-col gap-6">
-        <ModeSwitch tab="deployments" mode={mode} onMode={setMode} />
-        {mode === "events" ? (
-          <Events events={mine} pod={search.pod} unreadable={unreadable} onPod={setPod} />
-        ) : (
-          <DeploymentsTab
-            project={project}
-            service={service}
-            events={mine}
-            onEvents={() => go("events")}
-          />
-        )}
-      </div>
-    ),
-    builds: () => <BuildsTab project={project} service={service} />,
+    deployments: () => {
+      const views = <ModeSwitch tab="deployments" mode={mode} onMode={setMode} />
+      return mode === "events" ? (
+        <Events
+          events={mine}
+          pod={search.pod}
+          unreadable={unreadable}
+          views={views}
+          onPod={setPod}
+        />
+      ) : (
+        <DeploymentsTab
+          project={project}
+          service={service}
+          events={mine}
+          views={views}
+          onTab={go}
+        />
+      )
+    },
     usage: () => <MetricsTab project={project} service={service} />,
     networking: () => (
       <div key={draft.generation} className="flex flex-col gap-6">
@@ -329,9 +320,6 @@ function ServiceView({
           refused={refusedAmong(unreadable, refusedPlaces.config)}
         />
       </div>
-    ),
-    files: () => (
-      <FilesTab project={project} service={service} pod={search.pod} onPodChange={setPod} />
     ),
     settings: () => (
       <SettingsTab
@@ -379,7 +367,6 @@ function ServiceView({
           <ServiceActions
             project={project}
             service={service}
-            pod={search.pod}
             onRestart={restart}
             onDelete={planDeletion}
             onCopyDiagnosis={() => void copyDiagnosis()}
@@ -420,7 +407,6 @@ function ServiceView({
 function ServiceActions({
   project,
   service,
-  pod,
   onRestart,
   onDelete,
   onCopyDiagnosis,
@@ -428,7 +414,6 @@ function ServiceActions({
 }: {
   project: string
   service: Service
-  pod?: string
   onRestart?: () => void
   onDelete: () => void
   onCopyDiagnosis: () => void
@@ -459,32 +444,6 @@ function ServiceActions({
           </GateTip>
         </>
       ) : null}
-      {isTask(service.kind) ? null : (
-        <>
-          <GateTip gate={gates("openTerminal")} className="max-sm:hidden">
-            <Button
-              variant="outline"
-              size="sm"
-              className="max-sm:hidden"
-              onClick={() => openShell(project, service, pod)}
-            >
-              <TerminalWindowIcon aria-hidden="true" data-icon="inline-start" />
-              {t("tab.terminal")}
-            </Button>
-          </GateTip>
-          <GateTip gate={gates("openTerminal")} className="sm:hidden">
-            <Button
-              variant="outline"
-              size="icon-sm"
-              className="sm:hidden"
-              aria-label={t("tab.terminal")}
-              onClick={() => openShell(project, service, pod)}
-            >
-              <TerminalWindowIcon aria-hidden="true" />
-            </Button>
-          </GateTip>
-        </>
-      )}
       <Menu>
         <MenuTrigger
           render={<Button variant="outline" size="icon-sm" aria-label={t("service.more")} />}

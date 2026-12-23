@@ -74,7 +74,16 @@ export function Ago({ iso, className }: { iso?: string | null; className?: strin
   )
 }
 
-export function CopyButton({ value, className }: { value: string; className?: string }) {
+export function CopyButton({
+  value,
+  of,
+  className,
+}: {
+  value: string
+  /** Named to a screen reader, where a page has several of these. */
+  of?: string
+  className?: string
+}) {
   const t = useT()
   const [copied, setCopied] = useState(false)
   const copy = async () => {
@@ -96,7 +105,7 @@ export function CopyButton({ value, className }: { value: string; className?: st
         event.stopPropagation()
         void copy()
       }}
-      aria-label={label}
+      aria-label={of ? `${label} ${of}` : label}
       title={label}
     >
       {copied ? <CheckIcon aria-hidden="true" /> : <CopyIcon aria-hidden="true" />}
@@ -243,7 +252,7 @@ export function Command({ text }: { text: string }) {
 }
 
 /** A small link-like button to the rest of something, such as another tab. */
-export function More({ onClick, children }: { onClick: () => void; children: string }) {
+export function More({ onClick, children }: { onClick: () => void; children: ReactNode }) {
   return (
     <button
       type="button"

@@ -8,7 +8,7 @@ A service deployed from a registry image can let Keel move it to new versions on
 ## Before you start
 
 - The cluster has the Keel component. When it is missing, the **Automatic updates** section shows a button to install it; come back to the service's **Settings** afterwards.
-- The service is a Deployment, StatefulSet or DaemonSet, and its image uses a tag such as `7.2.4`, `8`, `1.27` or `latest`, not a digest. A service built from Git or an uploaded folder uses **Auto-deploy new builds** in its **Builds** tab instead.
+- The service is a Deployment, StatefulSet or DaemonSet, and its image uses a tag such as `7.2.4`, `8`, `1.27` or `latest`, not a digest. A service built from Git or an uploaded folder uses **Auto-deploy new builds** under **Settings** → **Build** instead.
 - Databases created from **New** → **Database** are managed by their operator, such as CloudNativePG for PostgreSQL, and have no **Automatic updates** section. To update PostgreSQL with Keel, deploy it from an image such as `postgres:16.4`.
 
 <Steps>

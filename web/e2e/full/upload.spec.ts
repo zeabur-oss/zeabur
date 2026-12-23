@@ -80,7 +80,7 @@ test("a Developer uploads a folder and the service runs it", async ({ page, brow
         )
         .toBe(true)
       await developer.goto(
-        `/projects/${encodeURIComponent(project)}/services/Deployment/${name}?tab=builds`,
+        `/projects/${encodeURIComponent(project)}/services/Deployment/${name}?tab=deployments`,
       )
       const main = developer.getByRole("main")
       await expect(main).toContainText("Built")

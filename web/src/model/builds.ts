@@ -3,7 +3,6 @@ import type { Service } from "@/model/service"
 
 export type Build = Schemas.ProjectBuild
 export type BuildRun = Schemas.ProjectBuildRun
-export type Builds = Schemas.ProjectBuilds
 export type BuildStep = Schemas.BuildStep
 export type BuildPhase = Schemas.BuildPhase
 export type PhaseState = Schemas.PhaseState
@@ -26,8 +25,8 @@ export function repositoryOf(image: string): string {
   return rest.length === 0 ? `docker.io/library/${name}` : `docker.io/${name}`
 }
 
-const digestOf = (image: string) => image.match(/@(sha256:[0-9a-f]{64})$/)?.[1]
-const tagOf = (image: string) => {
+export const digestOf = (image: string) => image.match(/@(sha256:[0-9a-f]{64})$/)?.[1]
+export const tagOf = (image: string) => {
   const name = image.split("@")[0] ?? image
   const slash = name.lastIndexOf("/")
   const colon = name.lastIndexOf(":")
@@ -247,6 +246,29 @@ export function notReadyMessage(build: Build): string | undefined {
   return (
     build.conditions.find((c) => c.type === "Ready" && c.status === "False")?.message ?? undefined
   )
+}
+
+export interface SourceTrouble {
+  as: "retrying" | "builderMissing" | "sourceFailed" | "notReady"
+  /** The key the Git host refused. */
+  refused?: NonNullable<Build["rejectedCredentials"]>
+  message?: string
+}
+
+/** Why a new build cannot start. A run under way or failed speaks for itself. */
+export function sourceTrouble(build: Build, latest?: BuildRun): SourceTrouble | undefined {
+  const refused = build.rejectedCredentials ?? undefined
+  const problem = buildProblem(build, latest)
+  if (problem) return { as: troubleKind(problem), refused, message: problem.message ?? undefined }
+  const quiet = latest !== undefined && latest.phase !== "Succeeded"
+  const message = quiet ? undefined : notReadyMessage(build)
+  if (refused) return { as: "sourceFailed", refused, message }
+  return message ? { as: "notReady", message } : undefined
+}
+
+function troubleKind(problem: NonNullable<Build["problem"]>): SourceTrouble["as"] {
+  if (!problem.lasting) return "retrying"
+  return problem.condition === "BuilderReady" ? "builderMissing" : "sourceFailed"
 }
 
 /** The first words that say why a build failed: its own message, then the run's, then the

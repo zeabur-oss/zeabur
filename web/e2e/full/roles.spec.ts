@@ -185,16 +185,17 @@ test("an admin invites a Developer and a Viewer, who each get what their role al
 
     // Closed rather than missing, each naming the missing action and whom to ask.
     const header = viewer.locator("main header").first()
-    for (const [name, action] of [
-      ["Restart", "change services"],
-      ["Terminal", "open a terminal"],
+    const replicas = viewer.getByRole("region", { name: "Replicas" })
+    for (const { place, name, action } of [
+      { place: header, name: "Restart", action: "change services" },
+      { place: replicas, name: /^Terminal of /, action: "open a terminal" },
     ]) {
       const reason = `You don't have permission to ${action} here. Ask a project admin.`
       // Base UI's tooltip popup carries no tooltip role; it opens outside the app's root.
       const tip = viewer.locator("body > :not(#root)").getByText(reason, { exact: true })
-      const button = viewer.getByRole("button", { name, exact: true })
-      await expect(header.locator(button)).toBeDisabled({ timeout: 30_000 })
-      const closed = header.locator("span[tabindex='0']").filter({ has: button })
+      const button = place.getByRole("button", { name, exact: true }).first()
+      await expect(button).toBeDisabled({ timeout: 30_000 })
+      const closed = button.locator("xpath=ancestor::span[@tabindex='0'][1]")
       await expect(closed).toContainText(reason)
       await closed.hover()
       await expect(tip).toBeVisible()

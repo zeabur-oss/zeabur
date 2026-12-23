@@ -712,11 +712,12 @@ impl<'a> Planner<'a> {
         ))
     }
 
-    /// The Builds tab of the service `kind`/`name` in the project, when Zeabur has a public URL.
-    fn builds_tab(&self, kind: WorkloadKind, name: &str) -> Option<String> {
+    /// The Deployments tab of the service `kind`/`name` in the project, when Zeabur has a public
+    /// URL.
+    fn deployments_tab(&self, kind: WorkloadKind, name: &str) -> Option<String> {
         self.input.settings.public_url.map(|base| {
             format!(
-                "{}/projects/{}/services/{}/{name}?tab=builds",
+                "{}/projects/{}/services/{}/{name}?tab=deployments",
                 base.trim_end_matches('/'),
                 self.input.snapshot.namespace,
                 kind.as_str(),
@@ -795,7 +796,7 @@ impl<'a> Planner<'a> {
         for object in image_objects(&service, self.input.settings.cluster_issuer, Some(keel))? {
             self.create_object(&object, index)?;
         }
-        let details = self.builds_tab(WorkloadKind::Deployment, name);
+        let details = self.deployments_tab(WorkloadKind::Deployment, name);
         let build = change.build.build(name, repository, source, details);
         self.create_object(&to_json(&build)?, index)
     }
@@ -824,7 +825,7 @@ impl<'a> Planner<'a> {
         let existing = current.is_some();
         // The image it made last, which the container runs until the next build.
         let latest = current.and_then(|read| read.0.status.and_then(|s| s.latest_image));
-        let details = self.builds_tab(reference.kind, name);
+        let details = self.deployments_tab(reference.kind, name);
         let (pushes_to, build_changed) = if existing {
             self.update_build(
                 name,

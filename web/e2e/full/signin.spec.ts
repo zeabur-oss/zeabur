@@ -55,14 +55,14 @@ test("a first admin enrols a passkey, signs in and acts with full rights", async
     await page.goto(servicePage)
     await expect(page.getByRole("heading", { level: 1, name: service })).toBeVisible()
     await page
-      .locator("main header")
+      .getByRole("region", { name: "Replicas" })
+      .getByRole("button", { name: /^Terminal of / })
       .first()
-      .getByRole("button", { name: "Terminal", exact: true })
       .click()
     const dock = page.getByRole("region", { name: "Terminal" })
     await expect(dock.getByRole("tab", { name: service })).toHaveAttribute("aria-selected", "true")
     const terminal = dock.getByRole("group", { name: "Terminal" })
-    await expect(dock.getByRole("status").filter({ hasText: "Connected" })).toBeVisible({
+    await expect(dock.getByText("Connected", { exact: true })).toBeVisible({
       timeout: 30_000,
     })
     await terminal.click()

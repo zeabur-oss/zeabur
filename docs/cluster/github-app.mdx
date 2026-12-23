@@ -137,7 +137,7 @@ spec:
 
 - The **GitHub App** section shows the App name and **Open on GitHub**. **Installed on** lists the accounts and the projects they're granted to.
 - `kubectl -n builder-system get secret github-app` and `kubectl -n builder-system get configmap github-app-installations -o yaml` both find the objects, and the config file contains your installation ID.
-- For a service deployed from a private repository, the first build on the **Builds** tab succeeds. `kubectl -n shop get build web` shows its status too.
+- For a service deployed from a private repository, the first build on the **Deployments** tab succeeds. `kubectl -n shop get build web` shows its status too.
 
 ## Troubleshooting
 

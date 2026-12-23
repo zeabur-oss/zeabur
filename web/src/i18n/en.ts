@@ -785,7 +785,6 @@ export const en = {
   "tab.overview": "Overview",
   "tab.logs": "Logs",
   "tab.deployments": "Deployments",
-  "tab.builds": "Builds",
   "tab.networking": "Networking",
   "tab.variables": "Variables",
   "tab.settings": "Settings",
@@ -797,7 +796,6 @@ export const en = {
   "ops.restart": "Restart",
   "ops.later": "Arrives in a later version.",
   "overview.started": (ago: string) => `Started ${ago}`,
-  "builds.status": (build: string) => `Build ${build}`,
   "builds.word.pending": "Waiting to build",
   "builds.word.planning": "Planning",
   "builds.word.building": "Building",
@@ -814,19 +812,15 @@ export const en = {
     "The Git host refused the access token. Check that it can still read the repository.",
   "builds.showKey": "Show deploy key",
   "builds.defaultBranch": "default branch",
-  "builds.since": (ago: string, commit: string) =>
-    commit ? `Latest build started ${ago}, from ${commit}` : `Latest build started ${ago}`,
-  "builds.current": (service: string) => `${service} runs the newest image.`,
-  "builds.behind": (service: string, tag: string) =>
-    `A newer image is ready: ${tag}. ${service} runs an older one.`,
-  "builds.notBuilt": "Zeabur Builder doesn't build this service's image.",
-  "builds.noImage": "No image has been built yet.",
   "builds.suspended": "This Build is paused.",
-  "builds.image": "Newest",
-  "builds.container": "Container",
+  "builds.image": "Newest image",
+  "builds.auto": "Auto-deploy",
+  "builds.autoOn": "On. Each new build goes live as soon as it finishes.",
+  "builds.autoOff": "Off. New builds wait until you deploy them.",
+  "builds.settings": "Build settings",
+  "builds.notReady": "The build isn't ready",
   "builds.builder": "Builder",
   "builds.agent.title": "Agent plan",
-  "builds.agent.none": "No build has planned yet. The first build asks the model for a Dockerfile.",
   "builds.agent.from.agent": "The model wrote the Dockerfile in this build.",
   "builds.agent.from.previous":
     "This build reused the Dockerfile an earlier build saved. The model wasn't called.",
@@ -860,7 +854,6 @@ export const en = {
   "builds.keelUnavailable":
     "Auto-deploy needs the Keel component, which this cluster doesn't have and can't install on its Kubernetes version.",
   "builds.keelMissing": "Auto-deploy needs the Keel component, which this cluster doesn't have.",
-  "builds.history": "History",
   "imageUpdates.hint":
     "Update this service to new versions of its image automatically. Each update restarts the service.",
   "imageUpdates.versions": "Which versions",
@@ -955,6 +948,9 @@ export const en = {
   "builds.cachedSteps": (count: number, steps: string) =>
     `${count} steps reused their last result: ${steps}`,
   "builds.noOutput": "This phase printed nothing.",
+  "builds.state.succeeded": "Done",
+  "builds.state.failed": "Failed",
+  "builds.state.skipped": "Skipped",
   "builds.stepCached": "Cached",
   "builds.stepTook": (seconds: number) =>
     seconds < 10
@@ -972,8 +968,6 @@ export const en = {
       : `(${count} earlier lines are in the raw log)`,
   "builds.rawLog": "Raw log",
   "builds.hideRawLog": "Hide raw log",
-  "builds.details": "Details",
-  "builds.hideDetails": "Hide details",
   "builds.reason.PlanFailed":
     "Couldn't tell how to build this project. Upload the project's source, or add a Dockerfile to it.",
   "builds.reason.SourceFailed":
@@ -1076,6 +1070,8 @@ export const en = {
   "pod.yaml": "YAML",
   "pod.primary": "Primary",
   "pod.logsOf": (pod: string) => `Logs of ${pod}`,
+  "pod.terminalOf": (pod: string) => `Terminal of ${pod}`,
+  "pod.filesOf": (pod: string) => `Files of ${pod}`,
   "resources.title": "Resources",
   "resources.hint":
     "Reserved amounts and maximums from the replica template. Usage needs metrics-server.",
@@ -1143,7 +1139,8 @@ export const en = {
   "dock.close": (name: string) => `Close ${name}`,
   "dock.count": (count: number) => (count === 1 ? "1 terminal" : `${count} terminals`),
   "dock.emptyTitle": "No terminal open",
-  "dock.emptyBody": "Open one from a service's Logs tab or More menu, or from search.",
+  "dock.emptyBody":
+    "Each replica on a service's Overview has a Terminal button. You can also open one from search.",
   "dock.gone": "This service is no longer in the project.",
   "terminal.label": "Terminal",
   "terminal.noPodsBody":
@@ -1154,8 +1151,10 @@ export const en = {
   "terminal.reconnect": "Reconnect",
   "terminal.exited": (code: number) => `Exited with code ${code}`,
   "terminal.ended": "Ended",
-  "terminal.noShell":
-    "This container has no shell, as is common for slim images. A debug container adds one to this replica, beside the app.",
+  "terminal.notOpened": "The terminal didn't open",
+  "terminal.noShell": "This container has no shell",
+  "terminal.noShellBody":
+    "Slim images often leave it out. A debug container adds one to this replica, beside the app.",
   "terminal.debugStarting": "Starting the debug container…",
   "terminal.debugEnded": "The debug container has ended. Open another to continue.",
   "terminal.debugOpen": "Connected to the debug container",
@@ -2324,8 +2323,9 @@ export const en = {
   "yaml.delete": "Delete",
   "yaml.notDeletable": "Kubernetes creates this kind itself; delete the object that owns it.",
   "title.rollback": (service: string, revision: number) => `Roll back ${service} to #${revision}`,
-  "releases.noneTitle": "No releases to show",
   "releases.none": "Each time the image or a setting changes, a new deployment shows up here.",
+  "deployments.now": "Now",
+  "deployments.earlier": "Earlier",
   "releases.noneTask": "Jobs and CronJobs keep no releases.",
   "releases.current": "Running",
   "releases.compare": "Compare",
@@ -4512,14 +4512,11 @@ export const en = {
   "event.word.gaveUp": "Gave up",
   "event.word.evicted": "Moved off its machine",
   "event.word.outOfMemory": "Out of memory",
-  "changes.title": "Deployment history",
   "changes.release": (revision: number) => `Release #${revision}`,
-  "changes.lead.current": (revision: number) => `Running #${revision}`,
   "changes.warnings": (n: number) => plural(n, "warning", "warnings"),
   "changes.others": (n: number) => plural(n, "other change", "other changes"),
   "changes.activity": "Recent activity",
   "changes.seeEvents": "See events",
-  "changes.lead.deployed": "deployed",
   "settings.sections": "Settings of this service",
   "part.variables": "Variables",
   "part.networking": "Networking",
@@ -5132,10 +5129,10 @@ export const en = {
   "files.replica": "Replica",
   "files.replicaLabel": "Replica",
   "files.container": "Container",
-  "files.loading": "Reading the files",
   "files.notRunningTitle": "No replica is running",
   "files.notRunningBody":
     "Files are read through a running replica. Start one, or wait for the rollout; volumes keep their files meanwhile.",
+  "files.loading": "Reading the files",
   "files.stoppedTitle": (c: string) => `Container ${c} is not running`,
   "files.stoppedTitleWhy": (c: string, why: string) => `Container ${c} is not running (${why})`,
   "files.stoppedBody":

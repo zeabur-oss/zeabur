@@ -197,7 +197,7 @@ function Domains({
                   <span className="sr-only"> {t("common.newTab")}</span>
                 </a>
               )}
-              <CopyButton value={routeUrl(first)} />
+              <CopyButton value={routeUrl(first)} of={first.address} />
             </>
           )
         }
@@ -242,7 +242,7 @@ export function PrivateAddresses({ routes }: { routes: Route[] }) {
             <span className="truncate font-mono text-xs" translate="no" title={route.address}>
               {route.address}
             </span>
-            <CopyButton value={route.address} />
+            <CopyButton value={route.address} of={route.address} />
           </span>
         ))}
         {more > 0 ? <More onClick={() => setAll(true)}>{t("common.more", more)}</More> : null}
