@@ -22,7 +22,7 @@ import { describeDraft, DraftProvider, useDraftState, type Draft } from "@/compo
 import { GatedMenuItem, GateTip, useGates } from "@/components/gate"
 import { usePlanner } from "@/components/plan/planner"
 import { Problem } from "@/components/problem"
-import { refusedAmong, refusedElsewhere, RefusedSome } from "@/components/refused"
+import { BuildWarning, refusedAmong, refusedElsewhere, RefusedSome } from "@/components/refused"
 import { ServiceIcon } from "@/components/service-icon"
 import { ServiceStatus } from "@/components/status"
 import { Button } from "@zeabur-oss/design-system/components/button"
@@ -373,7 +373,15 @@ function ServiceView({
             onCopyName={() => void copyName()}
           />
         }
-        banner={<RefusedSome errors={refusedElsewhere(unreadable, inServiceTabs)} />}
+        banner={
+          <>
+            <BuildWarning
+              stale={serviceBuilds.builds.isError && !!serviceBuilds.builds.data}
+              errors={[...unreadable, ...(serviceBuilds.builds.data?.errors ?? [])]}
+            />
+            <RefusedSome errors={refusedElsewhere(unreadable, inServiceTabs)} />
+          </>
+        }
         tab={tab}
         tabs={tabs}
         tabsLabel={t("service.tabs")}

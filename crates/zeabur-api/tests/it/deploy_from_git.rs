@@ -386,6 +386,67 @@ mod tests {
             .unwrap()
     }
 
+    async fn build_views(cluster: &MemoryCluster, code: Option<u64>) -> Value {
+        let api = app(cluster);
+        let mut builds = Value::Null;
+        for path in ["builds", "", "services/deployment/site"] {
+            let url = format!("/api/v1/projects/shop/{path}");
+            let (status, doc) = send(&api, "GET", url.trim_end_matches('/'), None).await;
+            assert_eq!(status, StatusCode::OK, "{doc}");
+            let errors = doc["errors"].as_array().unwrap();
+            assert_eq!(
+                errors.first().and_then(|e| e["code"].as_u64()),
+                code,
+                "{doc}"
+            );
+            if code.is_some() {
+                assert_eq!(errors[0]["details"]["kind"], "buildruns");
+            }
+            if path == "builds" {
+                builds = doc;
+            } else if code.is_some() {
+                let service = if path.is_empty() {
+                    &doc["services"][0]
+                } else {
+                    &doc
+                };
+                assert_eq!(service["name"], "site", "{doc}");
+                assert_ne!(service["status"]["word"], "building");
+                assert_ne!(service["status"]["reason"], "BuildFailed");
+            }
+        }
+        builds
+    }
+
+    #[tokio::test]
+    async fn build_relist_distinguishes_incomplete_history_from_an_empty_list() {
+        let cluster = cluster();
+        waiting_service(&cluster, Some("Building"));
+        let initial = build_views(&cluster, None).await;
+        assert_eq!(initial["runs"][0]["name"], "site-x1");
+        let key = "buildruns.builder.zeabur.com";
+        cluster.update(|s| {
+            s.forbidden_in_namespaces.insert(key.to_owned());
+        });
+        let refused = build_views(&cluster, Some(403)).await;
+        assert_eq!(refused["runs"], json!([]));
+        assert_eq!(refused["builds"][0]["name"], "site");
+        cluster.update(|s| {
+            s.forbidden_in_namespaces.remove(key);
+        });
+        assert_eq!(build_views(&cluster, None).await["runs"], initial["runs"]);
+        cluster.update(|s| s.dynamic.last_mut().unwrap().data["spec"] = json!({}));
+        let malformed = build_views(&cluster, Some(422)).await;
+        assert_eq!(malformed["runs"], json!([]));
+        cluster.update(|s| {
+            s.dynamic.pop();
+        });
+        let empty = build_views(&cluster, None).await;
+        assert_eq!(empty["runs"], json!([]));
+        assert_eq!(empty["building"], true);
+        assert_eq!(site(&cluster).await["status"]["word"], "building");
+    }
+
     /// Before its first image, a service built from Git is building, with nothing else diagnosed;
     /// when the build fails, the service fails with the build.
     #[tokio::test]

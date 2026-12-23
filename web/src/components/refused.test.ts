@@ -6,7 +6,13 @@ import { renderToStaticMarkup } from "react-dom/server"
 
 import type { Problem as ProblemBody, Schemas } from "@/api/client"
 import { Problem } from "@/components/problem"
-import { Refused, refusedAmong, refusedElsewhere, RefusedKinds } from "@/components/refused"
+import {
+  BuildWarning,
+  Refused,
+  refusedAmong,
+  refusedElsewhere,
+  RefusedKinds,
+} from "@/components/refused"
 import { inServiceTabs, refusedPlaces } from "@/routes/project/data"
 import { resourceOf } from "@/lib/status"
 
@@ -38,6 +44,19 @@ const unreadable = (resource: string): Schemas.Status => {
     details: { kind, group: group.join(".") },
   }
 }
+
+test("an incomplete build read warns even without a service or run", () => {
+  const failed = unreadable("buildruns.builder.zeabur.com")
+  for (const code of [403, 422, 503]) {
+    expect(render(createElement(BuildWarning, { errors: [{ ...failed, code }] }))).toContain(
+      "Build history is incomplete",
+    )
+  }
+  expect(render(createElement(BuildWarning, { errors: [], stale: true }))).toContain(
+    "last successful read",
+  )
+  expect(render(createElement(BuildWarning, { errors: [] }))).toBe("")
+})
 
 describe("A refusal", () => {
   test("is a quiet line, while every other problem is an alert", () => {

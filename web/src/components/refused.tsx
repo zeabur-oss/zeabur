@@ -135,6 +135,30 @@ const resourceNames: Record<string, string> = {
   "events.events.k8s.io": "Events",
 }
 
+export function incompleteBuilds(errors: readonly Schemas.Status[]): boolean {
+  return errors.some(
+    (e) =>
+      e.details?.group === "builder.zeabur.com" &&
+      ["builds", "buildruns"].includes(e.details.kind ?? ""),
+  )
+}
+
+export function BuildWarning({
+  errors,
+  stale,
+}: {
+  errors: readonly Schemas.Status[]
+  stale?: boolean
+}) {
+  const t = useT()
+  if (!stale && !incompleteBuilds(errors)) return null
+  return (
+    <p role="status" className="type-body text-secondary">
+      {t(stale ? "builds.stale" : "builds.incomplete")}
+    </p>
+  )
+}
+
 const refusals = (errors: readonly Schemas.Status[]) => errors.filter(isRefused)
 
 export function refusedAmong(
