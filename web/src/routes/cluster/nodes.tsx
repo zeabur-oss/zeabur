@@ -200,7 +200,6 @@ function Notes({ data }: { data: Schemas.NodeList }) {
   if (data.metrics === "unavailable") lines.push(t("cluster.metricsUnavailable"))
   if (data.disk !== "available") lines.push(t(`cluster.diskState.${data.disk}`))
   if (data.podScan === "partial") lines.push(t("cluster.partialPods", data.podsScanned))
-  if (data.unscheduledPods > 0) lines.push(t("cluster.unscheduled", data.unscheduledPods))
   const podsRefused = data.podScan === "unreadable"
   const metricsRefused = data.metrics === "unreadable"
   return (

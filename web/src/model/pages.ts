@@ -14,10 +14,7 @@ export const clusterPages: Page[] = [
 const pagesByRoute: Record<string, Page[]> = {
   "/cluster": clusterPages,
   "/cluster/backups": ["backups"],
-  "/cluster/domains": ["overview"],
-  "/cluster/notifications": ["notifications"],
   "/cluster/components": ["components"],
-  "/cluster/github-app": ["githubApp"],
   "/cluster/github-app/continue": ["githubApp"],
   "/members": ["members"],
 }

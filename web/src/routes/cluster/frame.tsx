@@ -9,7 +9,6 @@ import { UnreachableBanner, useReachability } from "@/components/unreachable"
 import { Tabs, TabsList, TabsTrigger } from "@zeabur-oss/design-system/components/tabs"
 import { useT } from "@/i18n"
 import { Forbidden } from "@/routes/cluster/forbidden"
-import { useMayChangeSettings } from "@/routes/cluster/may-change"
 import { useUpgradeBadge } from "@/routes/cluster/upgrade"
 import { ZeaburVersionBadges } from "@/routes/cluster/zeabur-version"
 import { PageHeader } from "@zeabur-oss/design-system/components/page-header"
@@ -28,15 +27,10 @@ export type ClusterTab = keyof typeof paths
 export function ClusterFrame({ tab, children }: { tab: ClusterTab; children: ReactNode }) {
   const t = useT()
   const navigate = useNavigate()
-  const general = useMayChangeSettings()
   return (
     <Tabs
       value={tab}
-      onValueChange={(value) =>
-        void navigate({
-          to: value === "settings" && !general ? "/cluster/domains" : paths[value as ClusterTab],
-        })
-      }
+      onValueChange={(value) => void navigate({ to: paths[value as ClusterTab] })}
       variant="page"
       className="flex flex-col"
     >

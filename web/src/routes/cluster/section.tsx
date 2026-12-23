@@ -27,7 +27,12 @@ export function Section({
   ref?: Ref<HTMLElement>
 }) {
   return (
-    <section ref={ref} id={id} aria-labelledby={`${id}-title`} className="flex flex-col gap-3">
+    <section
+      ref={ref}
+      id={id}
+      aria-labelledby={`${id}-title`}
+      className="flex scroll-mt-6 flex-col gap-3"
+    >
       <SectionHeader
         id={`${id}-title`}
         title={title}

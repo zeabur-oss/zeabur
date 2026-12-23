@@ -12,12 +12,7 @@
     { "file": "src/routes/cluster/backups.tsx", "exports": ["BackupsPage"] },
     { "file": "src/routes/cluster/components.tsx", "exports": ["ComponentsPage"] },
     { "file": "src/routes/cluster/settings.tsx", "exports": ["ClusterSettingsPage"] },
-    {
-      "file": "src/routes/cluster/github-app.tsx",
-      "exports": ["GitHubAppPage", "GitHubAppContinuePage"]
-    },
-    { "file": "src/routes/cluster/domains-page.tsx", "exports": ["DomainsPage"] },
-    { "file": "src/routes/cluster/notifications.tsx", "exports": ["NotificationsPage"] },
+    { "file": "src/routes/cluster/github-app.tsx", "exports": ["GitHubAppContinuePage"] },
     { "file": "src/routes/cluster/page.tsx", "exports": ["ClusterPage"] },
     { "file": "src/routes/database/page.tsx", "exports": ["DatabasePage"] },
     { "file": "src/routes/home.tsx", "exports": ["HomePage"] },

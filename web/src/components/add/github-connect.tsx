@@ -104,8 +104,9 @@ function Action({
 function ClusterLink({ project, label }: { project: string; label: string }) {
   return (
     <Link
-      to="/cluster/github-app"
+      to="/cluster/settings"
       search={{ project }}
+      hash="github-app"
       onClick={() => adding.set(null)}
       className={buttonVariants({ size: "sm", variant: "outline" })}
     >

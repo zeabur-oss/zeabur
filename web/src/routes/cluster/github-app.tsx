@@ -31,8 +31,8 @@ import {
   webhookProblem,
 } from "@/model/github-app"
 import type { Gate } from "@/components/gate"
+import { ClusterFrame } from "@/routes/cluster/frame"
 import { FormButtons, Section } from "@/routes/cluster/section"
-import { SettingsFrame } from "@/routes/cluster/settings-frame"
 import { Alert, AlertDescription } from "@zeabur-oss/design-system/components/alert"
 import { Button, buttonVariants } from "@zeabur-oss/design-system/components/button"
 import { Checkbox } from "@zeabur-oss/design-system/components/checkbox"
@@ -402,7 +402,7 @@ function GrantForm({
   )
 }
 
-const callbackRoute = getRouteApi("/cluster/github-app")
+const settingsRoute = getRouteApi("/cluster/settings")
 
 // The project whose Git form led here, kept through GitHub's manifest flow, which takes the
 // browser to GitHub and back.
@@ -425,16 +425,16 @@ function rememberedProject(): string | undefined {
   }
 }
 
-/** Cluster → Settings → GitHub: the App, and where GitHub sends the browser back after making it. */
-export function GitHubAppPage() {
-  const { code, state, ...search } = callbackRoute.useSearch()
+/** The App, and what GitHub answers after making it: the page's search. */
+export function GitHubSettings() {
+  const { code, state, ...search } = settingsRoute.useSearch()
   const project = search.project ?? (code ? rememberedProject() : undefined)
   return (
-    <SettingsFrame page="github">
+    <>
       {project ? <BackToProject project={project} /> : null}
       <Callback code={code} state={state} project={project} />
       <GitHubAppSection project={project} />
-    </SettingsFrame>
+    </>
   )
 }
 
@@ -449,7 +449,8 @@ function Callback({ code, state, project }: { code?: string; state?: string; pro
         <AlertDescription>{t("githubApp.callback.missing")}</AlertDescription>
       </Alert>
     )
-  const back = () => void navigate({ to: "/cluster/github-app", search: { project } })
+  const back = () =>
+    void navigate({ to: "/cluster/settings", search: { project }, hash: "github-app" })
   return (
     <GitHubAppPlanDialog
       title={t("githubApp.plan.save")}
@@ -494,7 +495,7 @@ export function GitHubAppContinuePage() {
   const form = useQuery({ ...manifestFormQuery(state), enabled: state !== "" })
   const expired = state === "" || (form.error instanceof ApiError && form.error.status === 400)
   return (
-    <SettingsFrame page="github">
+    <ClusterFrame tab="settings">
       <Section id="github-app" title={t("githubApp.title")}>
         {expired ? (
           <Expired />
@@ -504,7 +505,7 @@ export function GitHubAppContinuePage() {
           <ManifestForm form={form.data} />
         ) : null}
       </Section>
-    </SettingsFrame>
+    </ClusterFrame>
   )
 }
 

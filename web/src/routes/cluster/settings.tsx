@@ -18,6 +18,9 @@ import {
   setQueryData,
 } from "@/api/queries"
 import { Hint, Row, Rows, Segmented } from "@/components/bits"
+import { usePages } from "@/components/gate"
+import { Notifications } from "@/components/notifications"
+import { Contents } from "@/components/part-nav"
 import { Problem } from "@/components/problem"
 import { RefusedKinds } from "@/components/refused"
 import { StatusPill } from "@/components/status"
@@ -27,17 +30,62 @@ import { Label } from "@zeabur-oss/design-system/components/label"
 import { Switch } from "@zeabur-oss/design-system/components/switch"
 import { useT } from "@/i18n"
 import { nameSourceOf } from "@/lib/cluster-name"
+import { DomainsSection } from "@/routes/cluster/domains"
+import { ClusterFrame } from "@/routes/cluster/frame"
+import { GitHubSettings } from "@/routes/cluster/github-app"
+import { IssuersSection } from "@/routes/cluster/issuers"
+import { PublicAddressesSection } from "@/routes/cluster/public-addresses"
 import { Section } from "@/routes/cluster/section"
-import { SettingsFrame } from "@/routes/cluster/settings-frame"
 
-/** The cluster's own settings: its name, how people sign in, and where usage history is kept. */
+const contents = [
+  { id: "settings-cluster-name", title: "settings.clusterName" },
+  { id: "settings-sign-in", title: "settings.signIn" },
+  { id: "cluster-domains", title: "domains.title" },
+  { id: "cluster-public-addresses", title: "publicAddresses.title" },
+  { id: "cluster-certificates", title: "issuers.title" },
+  { id: "github-app", title: "githubApp.title" },
+  { id: "cluster-notifications", title: "notify.title" },
+  { id: "settings-metrics-store", title: "settings.metricsStore" },
+] as const
+
+const ids = contents.map((c) => c.id)
+
+/** What a person sets up once, one under the other, with the list of it at the left. */
 export function ClusterSettingsPage() {
+  const t = useT()
+  const github = usePages(["githubApp"]).open
+  const notifications = usePages(["notifications"]).open
   return (
-    <SettingsFrame page="general">
-      <ClusterNamePanel />
-      <SignInPanel />
-      <MetricsStorePanel />
-    </SettingsFrame>
+    <ClusterFrame tab="settings">
+      <Contents
+        label={t("cluster.settings")}
+        parts={ids}
+        name={(id) => t(contents.find((c) => c.id === id)?.title ?? "cluster.settings")}
+      >
+        <ClusterNamePanel />
+        <SignInPanel />
+        <DomainsSection />
+        <PublicAddressesSection />
+        <IssuersSection />
+        {github ? <GitHubSettings /> : null}
+        {notifications ? <NotificationsSection /> : null}
+        <MetricsStorePanel />
+      </Contents>
+    </ClusterFrame>
+  )
+}
+
+/** Where node, runtime-security and system alerts go. */
+function NotificationsSection() {
+  const t = useT()
+  return (
+    <Section
+      id="cluster-notifications"
+      title={t("notify.title")}
+      description={t("notify.clusterIntro")}
+    >
+      <Notifications />
+    </Section>
   )
 }
 
