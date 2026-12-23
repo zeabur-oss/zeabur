@@ -113,11 +113,8 @@ export function DeploymentsTab({
           <div className="px-5 py-4">
             <Problem error={releases.error} />
           </div>
-        ) : now.length === 0 ? (
-          <p className="px-5 py-4 type-body text-secondary">
-            {t(isTask(service.kind) ? "releases.noneTask" : "releases.none")}
-          </p>
         ) : null}
+        {!releases.isError && now.length === 0 ? <NothingYet kind={service.kind} /> : null}
         <FoldedRows items={now} limit={SHOWN} keyOf={rowKey}>
           {row}
         </FoldedRows>
@@ -134,17 +131,9 @@ export function DeploymentsTab({
         />
       ))}
       <UnreadBuilds error={builds.error} status={builds.data?.error} />
-      {earlier.length > 0 ? (
-        <Section
-          id="earlier"
-          title={t("deployments.earlier")}
-          description={timeline.data?.truncated ? t("timeline.truncated") : undefined}
-        >
-          <FoldedRows items={earlier} limit={SHOWN} keyOf={rowKey}>
-            {row}
-          </FoldedRows>
-        </Section>
-      ) : null}
+      <Earlier rows={earlier} truncated={timeline.data?.truncated}>
+        {row}
+      </Earlier>
       <Activity
         activity={activityOf(events, timeline.data?.items)}
         health={statusOf(service).health}
@@ -152,6 +141,40 @@ export function DeploymentsTab({
       />
       {planner.dialog}
     </div>
+  )
+}
+
+function NothingYet({ kind }: { kind: Service["kind"] }) {
+  const t = useT()
+  return (
+    <p className="px-5 py-4 type-body text-secondary">
+      {t(isTask(kind) ? "releases.noneTask" : "releases.none")}
+    </p>
+  )
+}
+
+function Earlier({
+  rows,
+  truncated,
+  children,
+}: {
+  rows: HistoryRow[]
+  /** The timeline does not reach back to all of them. */
+  truncated?: boolean
+  children: (row: HistoryRow) => ReactNode
+}) {
+  const t = useT()
+  if (rows.length === 0) return null
+  return (
+    <Section
+      id="earlier"
+      title={t("deployments.earlier")}
+      description={truncated ? t("timeline.truncated") : undefined}
+    >
+      <FoldedRows items={rows} limit={SHOWN} keyOf={rowKey}>
+        {children}
+      </FoldedRows>
+    </Section>
   )
 }
 

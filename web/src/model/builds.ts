@@ -248,6 +248,29 @@ export function notReadyMessage(build: Build): string | undefined {
   )
 }
 
+export interface SourceTrouble {
+  as: "retrying" | "builderMissing" | "sourceFailed" | "notReady"
+  /** The key the Git host refused. */
+  refused?: NonNullable<Build["rejectedCredentials"]>
+  message?: string
+}
+
+/** Why a new build cannot start. A run under way or failed speaks for itself. */
+export function sourceTrouble(build: Build, latest?: BuildRun): SourceTrouble | undefined {
+  const refused = build.rejectedCredentials ?? undefined
+  const problem = buildProblem(build, latest)
+  if (problem) return { as: troubleKind(problem), refused, message: problem.message ?? undefined }
+  const quiet = latest !== undefined && latest.phase !== "Succeeded"
+  const message = quiet ? undefined : notReadyMessage(build)
+  if (refused) return { as: "sourceFailed", refused, message }
+  return message ? { as: "notReady", message } : undefined
+}
+
+function troubleKind(problem: NonNullable<Build["problem"]>): SourceTrouble["as"] {
+  if (!problem.lasting) return "retrying"
+  return problem.condition === "BuilderReady" ? "builderMissing" : "sourceFailed"
+}
+
 /** The first words that say why a build failed: its own message, then the run's, then the
  * resource's. */
 export function failureText(build: Build | undefined, run: BuildRun | undefined) {

@@ -96,9 +96,6 @@ export function OverviewTab({
   const task = isTask(service.kind)
   const { rollout, trace, said, addresses } = useStanding(project, service, events)
   const routes = trace.data?.routes ?? []
-  const status = statusOf(service)
-  /** The replica whose files are open. */
-  const [files, setFiles] = useState<string>()
   return (
     <div className="flex flex-col gap-8">
       <Attention
@@ -143,22 +140,41 @@ export function OverviewTab({
         </div>
       </Sheet>
       {service.kind === "CronJob" ? <TaskRuns project={project} service={service} /> : null}
-      {status.desired === undefined && service.pods.length === 0 ? null : (
-        <Replicas
-          project={project}
-          service={service}
-          onFiles={setFiles}
-          action={
-            service.kind === "Deployment" || service.kind === "StatefulSet" ? (
-              <More onClick={() => onTab("compute")}>{t("overview.replicaSettings")}</More>
-            ) : undefined
-          }
-        >
-          {status.unchecked ? <Unchecked onTab={onTab} /> : null}
-        </Replicas>
-      )}
+      <ReplicasAndFiles project={project} service={service} onTab={onTab} />
       <Alerts project={project} service={service} />
       <Related project={project} service={service} services={services} edges={edges} />
+    </div>
+  )
+}
+
+/** The replicas, and the files of the one whose Files is pressed. */
+function ReplicasAndFiles({
+  project,
+  service,
+  onTab,
+}: {
+  project: string
+  service: Service
+  onTab: OnTab
+}) {
+  const t = useT()
+  const [files, setFiles] = useState<string>()
+  const status = statusOf(service)
+  if (status.desired === undefined && service.pods.length === 0) return null
+  return (
+    <>
+      <Replicas
+        project={project}
+        service={service}
+        onFiles={setFiles}
+        action={
+          service.kind === "Deployment" || service.kind === "StatefulSet" ? (
+            <More onClick={() => onTab("compute")}>{t("overview.replicaSettings")}</More>
+          ) : undefined
+        }
+      >
+        {status.unchecked ? <Unchecked onTab={onTab} /> : null}
+      </Replicas>
       <Drawer
         open={files !== undefined}
         onOpenChange={(next) => {
@@ -174,7 +190,7 @@ export function OverviewTab({
           </Suspense>
         ) : null}
       </Drawer>
-    </div>
+    </>
   )
 }
 

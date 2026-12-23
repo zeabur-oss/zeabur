@@ -1,6 +1,6 @@
 // What a service is built from: its source, its newest image, and what is wrong with the source.
 import { useMutation, useQuery } from "@tanstack/react-query"
-import { useState, type ReactNode } from "react"
+import { useState } from "react"
 import ArrowClockwiseIcon from "~icons/ph/arrow-clockwise"
 import ArrowSquareOutIcon from "~icons/ph/arrow-square-out"
 import FolderSimpleIcon from "~icons/ph/folder-simple"
@@ -18,14 +18,13 @@ import { GateTip, useHereGate } from "@/components/gate"
 import { usePlanner } from "@/components/plan/planner"
 import { Entry, Fact, Facts, Section } from "@/components/section"
 import { UploadFolderDrawer, UploadProgress } from "@/components/upload-folder"
-import { useT, type Translate } from "@/i18n"
+import { useT } from "@/i18n"
 import {
   branchOf,
-  buildProblem,
   builtContainers,
-  notReadyMessage,
   runsLatest,
   runsOf,
+  sourceTrouble,
   shortSha,
   takesNewBuilds,
   type Build,
@@ -208,13 +207,8 @@ function SourceTrouble({
   build: Build
   latest?: BuildRun
   waiting: boolean
-}): ReactNode {
+}) {
   const t = useT()
-  const problem = buildProblem(build, latest)
-  const refused = build.rejectedCredentials
-  // A run under way or failed speaks for itself on its own row.
-  const quiet = latest && latest.phase !== "Succeeded"
-  const message = problem?.message ?? (quiet ? undefined : notReadyMessage(build))
   const progress = <UploadProgress project={project} build={build.name} />
   if (waiting)
     return (
@@ -225,34 +219,52 @@ function SourceTrouble({
     )
   return (
     <>
-      {problem || message || refused ? (
-        <Entry
-          health={problem?.lasting || refused ? "fail" : "progress"}
-          title={troubleWord(t, problem)}
-        >
-          {refused ? <Refused project={project} build={build} kind={refused} /> : null}
-          {message ? (
-            <p className="wrap-anywhere text-secondary" lang="en" translate="no">
-              {message}
-            </p>
-          ) : null}
-        </Entry>
-      ) : null}
+      <NotBuildable project={project} build={build} latest={latest} />
       {build.suspended ? <Entry health="warn" title={t("builds.suspended")} /> : null}
       <div className="px-5 pb-4 empty:hidden">{progress}</div>
     </>
   )
 }
 
-function troubleWord(t: Translate, problem: ReturnType<typeof buildProblem>) {
-  if (!problem) return t("builds.notReady")
-  if (!problem.lasting) return t("builds.word.retrying")
-  return t(
-    problem.condition === "BuilderReady"
-      ? "builds.word.builderMissing"
-      : "builds.word.sourceFailed",
+/** The refused key and what the Build says about its source or its builder. */
+function NotBuildable({
+  project,
+  build,
+  latest,
+}: {
+  project: string
+  build: Build
+  latest?: BuildRun
+}) {
+  const t = useT()
+  const trouble = sourceTrouble(build, latest)
+  if (!trouble) return null
+  const { as, refused, message } = trouble
+  return (
+    <Entry health={troubleTone[as]} title={t(troubleWord[as])}>
+      {refused ? <Refused project={project} build={build} kind={refused} /> : null}
+      {message ? (
+        <p className="wrap-anywhere text-secondary" lang="en" translate="no">
+          {message}
+        </p>
+      ) : null}
+    </Entry>
   )
 }
+
+const troubleTone = {
+  retrying: "progress",
+  builderMissing: "fail",
+  sourceFailed: "fail",
+  notReady: "progress",
+} as const
+
+const troubleWord = {
+  retrying: "builds.word.retrying",
+  builderMissing: "builds.word.builderMissing",
+  sourceFailed: "builds.word.sourceFailed",
+  notReady: "builds.notReady",
+} as const
 
 /** Where the Git host takes a deploy key for the repository, when Zeabur knows. */
 function DeployKeyPageLink({ url }: { url: string }) {

@@ -83,11 +83,8 @@ function ReplicaRow({
 }) {
   const t = useT()
   const { locale } = useI18n()
-  const logs = useLogsReadable(project)
   const facts = useStatusFacts()(undefined, pod.restarts > 0 ? podFacts(pod) : undefined)
   const word = plainReason(t, pod.cause) ?? t(pod.ready ? "pod.ready" : "pod.notReady")
-  const terminal = useGate(project, "openTerminal")
-  const button = buttonVariants({ variant: "ghost", size: "xs" })
   return (
     <div className="flex min-h-14 min-w-0 items-center gap-x-3 gap-y-1 px-5 py-2.5">
       <StatusDot health={pod.health} />
@@ -104,43 +101,64 @@ function ReplicaRow({
           {facts ? <span>{facts}</span> : null}
         </span>
       </div>
-      <span className="-mr-2 flex shrink-0 items-center">
-        {logs ? (
-          <Link
-            {...podLogsLink(project, service, pod.name)}
-            className={button}
-            aria-label={t("pod.logsOf", pod.name)}
-          >
-            <TextAlignLeftIcon aria-hidden="true" />
-            <span className="max-sm:hidden">{t("tab.logs")}</span>
-          </Link>
-        ) : null}
-        {isTask(service.kind) ? null : (
-          <GateTip gate={terminal}>
-            <Button
-              variant="ghost"
-              size="xs"
-              aria-label={t("pod.terminalOf", pod.name)}
-              onClick={() => openShell(project, service, pod.name)}
-            >
-              <TerminalWindowIcon aria-hidden="true" />
-              <span className="max-sm:hidden">{t("tab.terminal")}</span>
-            </Button>
-          </GateTip>
-        )}
-        <Button variant="ghost" size="xs" aria-label={t("pod.filesOf", pod.name)} onClick={onFiles}>
-          <FolderIcon aria-hidden="true" />
-          <span className="max-sm:hidden">{t("tab.files")}</span>
-        </Button>
-        <Link
-          {...podObjectLink(project, pod.name)}
-          className={button}
-          aria-label={t("yaml.label", pod.name)}
-        >
-          <BracketsCurlyIcon aria-hidden="true" />
-          <span className="max-sm:hidden">{t("pod.yaml")}</span>
-        </Link>
-      </span>
+      <ReplicaActions project={project} service={service} pod={pod} onFiles={onFiles} />
     </div>
+  )
+}
+
+/** The replica's logs, terminal, files and YAML; icons alone on a phone. */
+function ReplicaActions({
+  project,
+  service,
+  pod,
+  onFiles,
+}: {
+  project: string
+  service: Service
+  pod: Pod
+  onFiles: () => void
+}) {
+  const t = useT()
+  const logs = useLogsReadable(project)
+  const terminal = useGate(project, "openTerminal")
+  const button = buttonVariants({ variant: "ghost", size: "xs" })
+  return (
+    <span className="-mr-2 flex shrink-0 items-center">
+      {logs ? (
+        <Link
+          {...podLogsLink(project, service, pod.name)}
+          className={button}
+          aria-label={t("pod.logsOf", pod.name)}
+        >
+          <TextAlignLeftIcon aria-hidden="true" />
+          <span className="max-sm:hidden">{t("tab.logs")}</span>
+        </Link>
+      ) : null}
+      {isTask(service.kind) ? null : (
+        <GateTip gate={terminal}>
+          <Button
+            variant="ghost"
+            size="xs"
+            aria-label={t("pod.terminalOf", pod.name)}
+            onClick={() => openShell(project, service, pod.name)}
+          >
+            <TerminalWindowIcon aria-hidden="true" />
+            <span className="max-sm:hidden">{t("tab.terminal")}</span>
+          </Button>
+        </GateTip>
+      )}
+      <Button variant="ghost" size="xs" aria-label={t("pod.filesOf", pod.name)} onClick={onFiles}>
+        <FolderIcon aria-hidden="true" />
+        <span className="max-sm:hidden">{t("tab.files")}</span>
+      </Button>
+      <Link
+        {...podObjectLink(project, pod.name)}
+        className={button}
+        aria-label={t("yaml.label", pod.name)}
+      >
+        <BracketsCurlyIcon aria-hidden="true" />
+        <span className="max-sm:hidden">{t("pod.yaml")}</span>
+      </Link>
+    </span>
   )
 }

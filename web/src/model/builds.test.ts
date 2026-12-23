@@ -10,6 +10,7 @@ import {
   focusPhase,
   foldCached,
   notReadyMessage,
+  sourceTrouble,
   phaseWeights,
   reasonKey,
   repositoryOf,
@@ -173,6 +174,31 @@ describe("notReadyMessage", () => {
     expect(notReadyMessage(build({ conditions: said("False") }))).toBe("pushing failed")
     expect(notReadyMessage(build({ conditions: said("True") }))).toBeUndefined()
     expect(notReadyMessage(build({ conditions: [] }))).toBeUndefined()
+  })
+})
+
+describe("sourceTrouble", () => {
+  const waits = [{ type: "Ready", status: "False" as const, message: "waiting" }]
+
+  test("a refused key is said even when the Build names no problem", () => {
+    const refused = build({ rejectedCredentials: "deployKey" })
+    expect(sourceTrouble(refused)).toMatchObject({ as: "sourceFailed", refused: "deployKey" })
+  })
+
+  test("a Build without a refused key or a problem has none", () => {
+    expect(sourceTrouble(build({ rejectedCredentials: null, conditions: [] }))).toBeUndefined()
+  })
+
+  test("a Build that is not ready says why, unless its run says it", () => {
+    expect(sourceTrouble(build({ conditions: waits }))?.as).toBe("notReady")
+    expect(
+      sourceTrouble(build({ conditions: waits }), buildRun({ phase: "Failed" })),
+    ).toBeUndefined()
+  })
+
+  test("a missing builder is not the source's fault", () => {
+    const problem = { condition: "BuilderReady", lasting: true, message: "no builder" }
+    expect(sourceTrouble(build({ problem }))?.as).toBe("builderMissing")
   })
 })
 
