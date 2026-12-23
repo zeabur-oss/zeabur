@@ -623,8 +623,7 @@ export const en = {
   "project.healthyOf": (healthy: number, total: number) => `${healthy}/${total} healthy`,
   "project.deleting": "Deleting…",
   "deletion.goes": "Goes with the project",
-  "deletion.everything":
-    "Everything in the project goes, including anything added after you opened this review.",
+  "deletion.addedLater": "Anything added after you opened this review is deleted too",
   "deletion.services": (names: string) => `Services: ${names}`,
   "deletion.database": (kind: string) => `Database (${kind})`,
   "deletion.dataDeleted": "Its data is deleted with it",

@@ -569,7 +569,7 @@ export const zhCN: Messages = {
   "project.healthyOf": (healthy, total) => `${healthy}/${total} 正常`,
   "project.deleting": "正在删除…",
   "deletion.goes": "会一起删除",
-  "deletion.everything": "项目中的所有内容都会删除，包括打开此页面之后才新增的内容。",
+  "deletion.addedLater": "打开此页面之后才新增的内容也会一起删除",
   "deletion.services": (names) => `服务：${names}`,
   "deletion.database": (kind) => `数据库（${kind}）`,
   "deletion.dataDeleted": "数据会一起删除",

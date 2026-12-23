@@ -570,7 +570,7 @@ export const zhTW: Messages = {
   "project.healthyOf": (healthy, total) => `${healthy}/${total} 正常`,
   "project.deleting": "正在刪除…",
   "deletion.goes": "會一起刪除",
-  "deletion.everything": "專案裡的所有內容都會刪除，包含打開此畫面之後才新增的內容。",
+  "deletion.addedLater": "打開此畫面之後才新增的內容也會一起刪除",
   "deletion.services": (names) => `服務：${names}`,
   "deletion.database": (kind) => `資料庫（${kind}）`,
   "deletion.dataDeleted": "資料會一起刪除",
