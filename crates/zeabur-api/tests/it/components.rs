@@ -80,7 +80,7 @@ mod tests {
     /// Short stand-ins for the files of the manifest releases; the catalog's digests are
     /// replaced with theirs.
     fn files() -> Vec<(String, String)> {
-        vec![
+        let mut files = vec![
             (format!("{SUC}/crd.yaml"), crd("plans.upgrade.cattle.io")),
             (
                 format!("{SUC}/system-upgrade-controller.yaml"),
@@ -104,7 +104,24 @@ mod tests {
                     .to_owned(),
                 crd(HTTP_ROUTE_CRD) + GATEWAY_API_VERSION,
             ),
-        ]
+        ];
+        // Each file of `traefik-crds` is `<group>_<plural>.yaml`.
+        let traefik: Value = serde_json::from_slice(&fixture("traefik")).unwrap();
+        let release = traefik["declaration"]["releases"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["name"] == "traefik-crds")
+            .unwrap();
+        let version = release["version"].as_str().unwrap();
+        files.extend(release["urls"].as_array().unwrap().iter().map(|url| {
+            let url = url.as_str().unwrap().replace("{version}", version);
+            let file = url.rsplit('/').next().unwrap();
+            let (group, plural) = file.trim_end_matches(".yaml").split_once('_').unwrap();
+            let text = crd(&format!("{plural}.{group}"));
+            (url, text)
+        }));
+        files
     }
 
     /// The fixture's Zeabur Catalog with the components of `FIXTURES` and no templates, or no
