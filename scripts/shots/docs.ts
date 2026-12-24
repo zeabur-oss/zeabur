@@ -499,7 +499,7 @@ test("volume-add", async ({ page, shot }) => {
   })
   await page.locator("#storage button").first().click()
   await page.locator('[data-slot="dialog-content"] input').first().fill("/data")
-  await page.locator('[data-slot="dialog-content"] input').nth(1).fill("5Gi")
+  await page.locator('[data-slot="dialog-content"] [role=radio]').first().click()
   await shot({ clip: '[data-slot="dialog-content"]' })
 })
 test("domain-add", async ({ page, shot }) => {

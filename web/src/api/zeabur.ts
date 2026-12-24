@@ -3850,6 +3850,8 @@ export type LonghornVolume = {
   errors?: Status[]
   /** Its name. */
   name: string
+  /** The nodes that hold a healthy copy, by name. */
+  nodes?: string[]
   /** The `Volume`. */
   origin: ObjectReference
   /** The healthy copies, as Longhorn counts them. */
@@ -3873,12 +3875,18 @@ export type LonghornVolume = {
  */
 export type ClaimStorage = {
   /**
-   * The size it has (`status.capacity.storage`), once bound.
+   * The size it has (`status.capacity.storage`), once bound. No limit where `ignoresSize`.
    * @nullable
    */
   capacity?: string | null
   /** Its name. */
   claim: string
+  /**
+   * Its provisioner is known to ignore the size it asks for; absent when its provisioner is
+   * not known.
+   * @nullable
+   */
+  ignoresSize?: boolean | null
   longhorn?: LonghornVolume | null
   /**
    * The one node the PersistentVolume's node affinity names, by `kubernetes.io/hostname`.
@@ -3893,6 +3901,12 @@ export type ClaimStorage = {
    * @nullable
    */
   pinned?: boolean | null
+  /**
+   * The size it asks for (`spec.resources.requests.storage`): larger than `capacity` while the
+   * disk grows.
+   * @nullable
+   */
+  requested?: string | null
   /**
    * `spec.storageClassName`; absent when it names none.
    * @nullable
@@ -9604,8 +9618,19 @@ export const StorageKind = {
 export type StorageClassView = {
   /** `allowVolumeExpansion`: its claims may grow. */
   allowExpansion: boolean
+  /**
+   * How many nodes keep a copy of a volume's data, when the class says so.
+   * @minimum 0
+   * @nullable
+   */
+  copies?: number | null
   /** The cluster's default (`storageclass.kubernetes.io/is-default-class`). */
   default: boolean
+  /**
+   * The provisioner is known to ignore the size a claim asks for: its volumes have no limit of
+   * their own and share the free space of their node. `false` says only that this is not known.
+   */
+  ignoresSize: boolean
   /** What kind of disk it gives. */
   kind: StorageKind
   /** Its name. */
@@ -11453,7 +11478,7 @@ export type RiskCause = {
   /** The reason. */
   reason: RiskReason
   /**
-   * For `interrupts`, the restarted workloads that are interrupted; for `scaleToZero`, the
+   * For `interrupts`, the workloads that are interrupted; for `scaleToZero`, the
    * stopped workloads; empty otherwise.
    */
   workloads?: WorkloadRef[]

@@ -125,13 +125,13 @@ why. Add a row before introducing a new concept.
 | project | 專案 | 项目 | A project card or row names the project; its namespace, when the name differs, is on the Objects page |
 | service | 服務 | 服务 | |
 | cluster | 叢集 | 集群 | |
-| node | 節點 | 节点 | |
+| node | 節點 | 节点 | Where a sentence says where files are kept or what fails with a machine, as a disk's row does: server, 伺服器, 服务器 |
 | namespace | Namespace | Namespace | Kubernetes kind, as the dashboard writes it. Only where the namespace is what's chosen (use an existing namespace); a name kept by Kubernetes is a name, not a namespace |
 | replica (a Pod; also a database's server: CNPG `spec.instances`, a replica set's `size`) | 副本 | 副本 | Everywhere: a node's counts, the replica network, a terminal replica (終端機副本), a database's replicas (主要副本 for the primary). Never 成員, which names a person on the Members page, or 執行個體/实例. YAML and the Objects page say Pod |
 | container | 容器 | 容器 | |
 | server (a Kubernetes node) | 伺服器 | 服务器 | On the cluster pages. A sentence that means the K3s or RKE2 server role says control-plane server (控制平面伺服器／控制平面服务器); "node" stays in commands, YAML and names such as node port |
 | image | 映像檔 | 镜像 | |
-| volume | 磁碟區 | 卷 | What a service mounts. A sentence says 磁碟區 with the disk's name in parentheses, never "claim"; the PersistentVolume behind it is named as one |
+| volume | 磁碟區 | 卷 | The Kubernetes field. On a service's page and in its documentation, what keeps the files is a disk |
 | port | 連接埠 | 端口 | |
 | domain | 網域 | 域名 | |
 | environment variable; Variables tab | 環境變數 | 环境变量; tab 变量 | Tab names as on the dashboard |
@@ -143,7 +143,7 @@ why. Add a row before introducing a new concept.
 | Danger zone | 危險區域 | 危险区域 | |
 | secret (a Secret) | 機密變數 | 机密变量 | 密钥 is a key. The S3 "secret access key" keeps its name |
 | config file (a ConfigMap) | 設定檔 | 配置文件 | |
-| disk (a PersistentVolumeClaim) | 磁碟 | 磁盘 | The claim a volume is made from. What a service mounts is a volume (磁碟區／卷). The PersistentVolume behind it is named as one |
+| disk (a PersistentVolumeClaim) | 磁碟 | 磁盘 | What a service keeps its files on, never "claim" or "volume". The PersistentVolume behind it is named as one |
 | configuration | 設定 | 配置 | |
 | logs | 日誌 | 日志 | |
 | event | 事件 | 事件 | |

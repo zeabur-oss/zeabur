@@ -10087,10 +10087,19 @@ components:
           type:
           - string
           - "null"
-          description: The size it has (`status.capacity.storage`), once bound.
+          description: >-
+            The size it has (`status.capacity.storage`), once bound. No limit where
+            `ignoresSize`.
         claim:
           type: string
           description: Its name.
+        ignoresSize:
+          type:
+          - boolean
+          - "null"
+          description: |-
+            Its provisioner is known to ignore the size it asks for; absent when its provisioner is
+            not known.
         longhorn:
           oneOf:
           - $ref: "#/components/schemas/LonghornVolume"
@@ -10115,6 +10124,13 @@ components:
           description: |-
             Whether the PersistentVolume may be used only on some nodes (a required node affinity);
             absent when it could not be read or there is none yet.
+        requested:
+          type:
+          - string
+          - "null"
+          description: |-
+            The size it asks for (`spec.resources.requests.storage`): larger than `capacity` while the
+            disk grows.
         storageClass:
           type:
           - string
@@ -16400,6 +16416,11 @@ components:
         name:
           type: string
           description: Its name.
+        nodes:
+          type: array
+          items:
+            type: string
+          description: The nodes that hold a healthy copy, by name.
         origin:
           $ref: "#/components/schemas/ObjectReference"
           description: The `Volume`.
@@ -23052,7 +23073,7 @@ components:
           items:
             $ref: "#/components/schemas/WorkloadRef"
           description: |-
-            For `interrupts`, the restarted workloads that are interrupted; for `scaleToZero`, the
+            For `interrupts`, the workloads that are interrupted; for `scaleToZero`, the
             stopped workloads; empty otherwise.
     RiskLevel:
       type: string
@@ -24865,6 +24886,7 @@ components:
       - name
       - provisioner
       - kind
+      - ignoresSize
       - default
       - allowExpansion
       - reclaimPolicy
@@ -24872,9 +24894,21 @@ components:
         allowExpansion:
           type: boolean
           description: "`allowVolumeExpansion`: its claims may grow."
+        copies:
+          type:
+          - integer
+          - "null"
+          format: int32
+          description: How many nodes keep a copy of a volume's data, when the class says so.
+          minimum: 0
         default:
           type: boolean
           description: The cluster's default (`storageclass.kubernetes.io/is-default-class`).
+        ignoresSize:
+          type: boolean
+          description: |-
+            The provisioner is known to ignore the size a claim asks for: its volumes have no limit of
+            their own and share the free space of their node. `false` says only that this is not known.
         kind:
           $ref: "#/components/schemas/StorageKind"
           description: What kind of disk it gives.
