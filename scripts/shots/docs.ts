@@ -372,15 +372,6 @@ test("project-new", async ({ page, shot }) => {
   await page.locator('[data-slot="dialog-content"] input').first().fill("hello")
   await shot({ clip: '[data-slot="dialog-content"]' })
 })
-test("project-new-review", async ({ page, shot }) => {
-  await page.goto("/projects", { waitUntil: "networkidle" })
-  await expect(page.locator('[data-testid="new-project"]')).toBeVisible()
-  await page.locator('[data-testid="new-project"]').click()
-  await page.locator('[data-slot="dialog-content"] input').first().fill("hello")
-  await page.locator('[data-slot="dialog-content"] button[type="submit"]').click()
-  await expect(page.locator('[data-slot="dialog-content"] button:text-is("YAML")')).toBeVisible()
-  await shot({ clip: '[data-slot="dialog-content"]:has(button:text-is("YAML"))' })
-})
 // A project's settings (docs/zh-TW/configure/projects.mdx) and reading a config file or secret
 // (variables.mdx).
 test("project-details", async ({ page, shot }) => {
