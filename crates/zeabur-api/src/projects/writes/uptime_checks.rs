@@ -80,8 +80,11 @@ pub(super) async fn follow(
             with: None,
         });
         if may_create && let Some((url, name)) = check.renamed(request) {
-            // The new hostname may have a check already.
-            if !written(&name) && checks.iter().all(|other| other.name != name) {
+            // The new hostname may have a probe already, Zeabur's or not.
+            let taken = probes
+                .iter()
+                .any(|probe| probe.metadata.name.as_ref() == Some(&name));
+            if !taken && !written(&name) {
                 out.push(created(project, &name, &url)?);
             }
         }

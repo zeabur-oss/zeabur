@@ -243,6 +243,24 @@ mod tests {
         );
     }
 
+    /// Someone else's probe has the name the check would get.
+    #[tokio::test]
+    async fn a_domain_is_renamed_to_a_host_with_a_probe_of_its_own() {
+        let cluster = checked_shop(vec![ingress("web", &["shop.example.com"])]);
+        let taken = probe("store.example.com", &["https://store.example.com/health"]);
+        cluster.update(|s| {
+            s.dynamic
+                .push(serde_json::from_value(taken.clone()).unwrap())
+        });
+        let app = TestApi::new(&cluster).with_clock(now).router();
+        let rename = json!([{"op": "renameDomain", "from": "shop.example.com",
+            "to": "store.example.com", "route": {"kind": "Ingress", "name": "web"}}]);
+        planned_and_applied(&app, "shop", rename).await;
+        let mut names = probes(&cluster).await;
+        names.sort();
+        assert_eq!(names, ["mine", "store.example.com"]);
+    }
+
     /// A person wrote this one, for two sites and with a `/` at the end.
     #[tokio::test]
     async fn a_probe_that_checks_more_names_the_other_urls() {
