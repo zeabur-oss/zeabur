@@ -20,7 +20,7 @@ use zeabur_kube::Cluster;
 use zeabur_kube::files::browse::{
     FileList, FileMatches, FileMountKind, FilePreview, FileReader, FileReaderKind, Files, LIMITS,
     MAX_COPY, MAX_ENTRIES, MAX_MATCHES, MAX_PREVIEW, MAX_TRANSFER, Scope, file_list, file_matches,
-    file_preview, mark_files, mount_of, mounts_of, working_dir_of,
+    file_preview, is_kubelets, mark_files, mount_of, mounts_of, working_dir_of,
 };
 use zeabur_kube::files::{self, EntryKind, Failure, FileError, FilePath, Target, Transfer};
 use zeabur_kube::k8s_openapi::api::core::v1::Pod;
@@ -478,10 +478,12 @@ pub(crate) async fn search(
         })?;
     let place = Place::find(cluster, &project, &pod, query.container, query.via).await?;
     let folder = place.path(query.path.as_deref())?;
-    let found = files::search(place.target(), &folder, &text, MAX_MATCHES)
+    let mounts = &place.scope.mounts;
+    let hidden = |path: &FilePath| is_kubelets(mounts, path);
+    let found = files::search(place.target(), &folder, &text, MAX_MATCHES, hidden)
         .await
         .map_err(|e| place.problem(e, &folder))?;
-    Ok(Json(file_matches(&folder, found, &place.scope.mounts)))
+    Ok(Json(file_matches(&folder, found, mounts)))
 }
 
 /// Resolves `path` and checks it may be read: a file, outside a Secret's volume, also through

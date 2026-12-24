@@ -947,6 +947,7 @@ pub struct Found {
 }
 
 /// The entries below `folder` whose name contains `text` (ignoring case), at most `limit`.
+/// Those that `hidden` names are left out and do not count.
 ///
 /// It stops after `SEARCH_TIME` or `MAX_SEARCH_OUTPUT` and answers with what it has.
 ///
@@ -958,6 +959,7 @@ pub async fn search(
     folder: &FilePath,
     text: &str,
     limit: usize,
+    hidden: impl Fn(&FilePath) -> bool,
 ) -> Result<Found, FileError> {
     let command = search_command(folder, text);
     let ExecStream {
@@ -996,13 +998,23 @@ pub async fn search(
             }
         }
     }
-    let mut paths = parse_found(&found, folder);
-    let more = cut || paths.len() > limit;
-    paths.truncate(limit);
+    let (paths, over) = first_shown(parse_found(&found, folder), limit, hidden);
     Ok(Found {
         entries: entries_at(target, &paths).await?,
-        more,
+        more: cut || over,
     })
+}
+
+/// The first `limit` of `paths` that are not `hidden`, and whether there are more.
+fn first_shown(
+    mut paths: Vec<FilePath>,
+    limit: usize,
+    hidden: impl Fn(&FilePath) -> bool,
+) -> (Vec<FilePath>, bool) {
+    paths.retain(|path| !hidden(path));
+    let over = paths.len() > limit;
+    paths.truncate(limit);
+    (paths, over)
 }
 
 fn batches(paths: &[FilePath]) -> Vec<&[FilePath]> {
@@ -1632,6 +1644,23 @@ mod tests {
             parse_names(b"/./etc\0/./bin\0", &FilePath::root()),
             ["etc", "bin"]
         );
+    }
+
+    #[test]
+    fn a_hidden_path_takes_no_place_among_what_a_search_shows() {
+        let hidden = |p: &FilePath| p.as_str().starts_with("/config/..");
+        let found = |names: &[&str]| names.iter().map(|n| path(n)).collect::<Vec<_>>();
+        let all = found(&[
+            "/config/..data/a",
+            "/config/a",
+            "/config/..data/b",
+            "/config/b",
+        ]);
+        assert_eq!(
+            first_shown(all.clone(), 2, hidden),
+            (found(&["/config/a", "/config/b"]), false)
+        );
+        assert_eq!(first_shown(all, 1, hidden), (found(&["/config/a"]), true));
     }
 
     #[test]
