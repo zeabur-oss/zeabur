@@ -196,6 +196,16 @@ The cluster only stores the password's hash. If you forget the password, you mus
 
 Redirects run before password checks. If the source domain also has a redirect, visitors go straight to the destination without entering a password. To protect the destination, set a password on the destination's Ingress.
 
+## Check that a domain keeps answering
+
+In a domain's **⋯** menu, click **Uptime check**. If the panel asks for Prometheus Blackbox Exporter, install it first. It needs VictoriaMetrics, which also keeps the results. Then click **Turn on**, review the change, and apply it.
+
+The cluster opens the domain every minute and follows redirects. A 2xx response counts as an answer. The panel shows whether the domain answers now, its response time, the share of checks it answered in the last 7 days, and which half hours of the last 24 had a failed check. A domain that asks for a password always fails, so don't turn the check on for one.
+
+The check runs inside the cluster. It finds a stopped service, a broken route, or an expired certificate, but not a network problem between your visitors and the cluster. If the whole server is down, no check runs and no message is sent.
+
+To get a message after a domain hasn't answered for 2 minutes, turn on **Domain down** in one of the project's [notification channels](/docs/cluster/notifications).
+
 ## Rename domains, remove domains, and clean up DNS
 
 - Rename a domain: In its **⋯** menu, click **Edit domain**, enter the new name, click **Add to changes**, then review and apply from the bottom of the page. Next, configure DNS for the new domain. If you uploaded your own certificate, replace it with one that covers the new name.
@@ -206,7 +216,7 @@ For domain changes you haven't applied yet, click **Undo** in the row, or click 
 
 ## Verify the result
 
-In the service's **Networking** tab, under **Domains**, each domain's row shows whether it's reachable and, once it is, how long its certificate is valid. A service with more than one port also shows the port the domain uses. It also shows **Redirects** when it has a redirect, **Password protected** when a password is set, and **Some IPs only** when an allow list is set. To test it again, click **Check connection** in the row or in its **⋯** menu. The service's **Overview** tab shows the same status.
+In the service's **Networking** tab, under **Domains**, each domain's row shows whether it's reachable and, once it is, how long its certificate is valid. A service with more than one port also shows the port the domain uses. It also shows **Redirects** when it has a redirect, **Password protected** when a password is set, **Some IPs only** when an allow list is set, and **Uptime checked** when its uptime check is on. To test it again, click **Check connection** in the row or in its **⋯** menu. The service's **Overview** tab shows the same status.
 
 ## Troubleshooting
 

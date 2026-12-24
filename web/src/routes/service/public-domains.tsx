@@ -3,7 +3,7 @@ import { useState, type ReactNode } from "react"
 import PlusIcon from "~icons/ph/plus"
 
 import type { Schemas } from "@/api/client"
-import { traceQuery } from "@/api/queries"
+import { traceQuery, uptimeQuery } from "@/api/queries"
 import { checkFromBrowser } from "@/components/browser-check"
 import { DnsHint } from "@/components/domain-setup"
 import { FilterField } from "@/components/filter-field"
@@ -23,7 +23,8 @@ import {
 import type { stagedDomains } from "@/model/draft"
 import { isLongList } from "@/model/lists"
 import { overviewOf } from "@/model/overview"
-import { endpointsOf, publicRoutesOf, type Network, type Service } from "@/model/service"
+import { uptimeState } from "@/model/uptime"
+import { endpointsOf, hostUrl, publicRoutesOf, type Network, type Service } from "@/model/service"
 import { Group, GroupAction, GroupRow } from "@/routes/service/group"
 import { HostDialog } from "@/routes/service/domain-form"
 import { AddedDomain, DomainRow } from "@/routes/service/domain-row"
@@ -54,6 +55,19 @@ function openOf(chosen: string | undefined, entries: DomainEntry[], routes: Rout
   )?.host
 }
 
+/** What each domain's uptime check says; nothing for a domain without one. */
+function useUptime(project: string, entries: DomainEntry[]) {
+  const checked = entries.flatMap(({ host, https }) =>
+    host && !host.includes("*") ? [{ host, url: hostUrl({ host, https }) }] : [],
+  )
+  const urls = checked.map(({ url }) => url)
+  const { data } = useQuery({ ...uptimeQuery(project, urls), enabled: urls.length > 0 })
+  return (host: string) => {
+    const domain = data?.domains[checked.findIndex((entry) => entry.host === host)]
+    return data && domain?.check ? uptimeState(data, domain) : undefined
+  }
+}
+
 /** The domains' states, which one's DNS block is open, and checking one again. */
 function useDomainStates(project: string, service: Service, entries: DomainEntry[], on: boolean) {
   const [chosen, setChosen] = useState<string>()
@@ -61,6 +75,7 @@ function useDomainStates(project: string, service: Service, entries: DomainEntry
   const [checked, setChecked] = useState<string>()
   const trace = useQuery({ ...traceQuery(project, service.kind, service.name), enabled: on })
   const routes = trace.data?.routes.filter((r) => r.kind === "domain") ?? []
+  const uptimeOf = useUptime(project, entries)
   const open = openOf(chosen, entries, routes)
   const check = async (host: string) => {
     const route = routes.find((r) => r.address === host)
@@ -80,6 +95,7 @@ function useDomainStates(project: string, service: Service, entries: DomainEntry
       return {
         route,
         waiting: route && waitingOf(service, route),
+        uptime: host === undefined ? undefined : uptimeOf(host),
         loading: trace.isPending,
         checked: host !== undefined && checked === host,
         checking: host !== undefined && checking === host,
