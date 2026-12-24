@@ -46,7 +46,7 @@ use zeabur_graph::{Snapshot, Workload};
 use zeabur_model::kernel::names::CATALOG_FIELD_MANAGER;
 use zeabur_model::{Message, ObjectReference, WorkloadKind, WorkloadRef};
 use zeabur_plan::json::ReadError;
-use zeabur_plan::releases::History;
+use zeabur_plan::releases::{self, History};
 use zeabur_plan::{Change, PlanRequest, Release};
 
 /// How many entries a timeline holds at most.
@@ -333,7 +333,8 @@ fn changed_by(release: &Release) -> Vec<Message> {
         .unwrap_or_else(|| vec![Message::new("timeline.changed.deployed")])
 }
 
-/// The images `release` has at the place of others in the release before it.
+/// The images `release` put in place of others in the release before it. Empty when a template
+/// does not read: the entry still says that something was deployed.
 fn images_replaced(releases: &[Release], release: &Release) -> Vec<ImageChange> {
     if !release.earlier_revisions.is_empty() {
         return Vec::new();
@@ -342,14 +343,10 @@ fn images_replaced(releases: &[Release], release: &Release) -> Vec<ImageChange> 
     releases
         .iter()
         .find(|r| r.revision == number || r.earlier_revisions.contains(&number))
-        .filter(|before| before.images.len() == release.images.len())
+        .and_then(|before| releases::images_replaced(before, release).ok())
+        .unwrap_or_default()
         .into_iter()
-        .flat_map(|before| before.images.iter().zip(&release.images))
-        .filter(|(before, after)| before != after)
-        .map(|(before, after)| ImageChange {
-            before: before.clone(),
-            after: after.clone(),
-        })
+        .map(|(before, after)| ImageChange { before, after })
         .collect()
 }
 
@@ -801,12 +798,43 @@ mod tests {
         );
     }
 
+    /// A release whose containers have these names and images.
+    fn with_containers(revision: i64, containers: &[(&str, &str)]) -> Release {
+        let containers: Vec<_> = containers
+            .iter()
+            .map(|(name, image)| json!({"name": name, "image": image}))
+            .collect();
+        Release {
+            template: json!({"spec": {"containers": containers}}),
+            ..release(&format!("web-{revision}"), revision, false)
+        }
+    }
+
+    #[test]
+    fn an_image_is_replaced_in_the_container_of_the_same_name() {
+        let before = with_containers(1, &[("web", "web:1"), ("proxy", "proxy:1")]);
+        for (after, expected) in [
+            (vec![("proxy", "proxy:1"), ("web", "web:1")], vec![]),
+            (
+                vec![("log", "log:1"), ("web", "web:2"), ("proxy", "proxy:1")],
+                vec![("web:1", "web:2")],
+            ),
+        ] {
+            let after = with_containers(2, &after);
+            let replaced = images_replaced(&[after.clone(), before.clone()], &after);
+            let replaced: Vec<_> = replaced
+                .iter()
+                .map(|i| (i.before.as_str(), i.after.as_str()))
+                .collect();
+            assert_eq!(replaced, expected);
+        }
+    }
+
     #[test]
     fn a_release_used_again_does_not_say_its_last_change_at_its_first_time() {
-        let mut again = release("web-5c4b", 3, true);
-        again.images = vec!["app:0".to_owned()];
+        let mut again = with_containers(3, &[("app", "app:0")]);
         again.changed = Some(vec![Message::new("release.changed.image")]);
-        let held = [again.clone(), release("web-7d9f", 2, false)];
+        let held = [again.clone(), with_containers(2, &[("app", "app:1")])];
         assert_eq!(images_replaced(&held, &again).len(), 1);
         assert_eq!(changed_by(&again)[0].key, "release.changed.image");
         again.earlier_revisions = vec![1];
