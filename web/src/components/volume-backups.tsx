@@ -272,7 +272,8 @@ function SetUpBackups({
   )
 }
 
-function ScheduleDrawer({
+/** Sets up the backups of one volume. */
+export function ScheduleDrawer({
   project,
   claim,
   user,
