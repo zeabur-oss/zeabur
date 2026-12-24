@@ -59,8 +59,12 @@ test("Home reads the problems again when the person comes back to it, not on a t
   }).toPass()
 })
 
-/** Counts the reads of a project and of its problems, and serves the project as `moving` says. */
-async function countReads(page: Page, project: string, moving: () => boolean) {
+/** Counts the reads of a project and of its problems, and serves the project with `change`. */
+async function countReads(
+  page: Page,
+  project: string,
+  change: () => Partial<Schemas.ProjectDocument>,
+) {
   const reads = { project: 0, problems: 0 }
   const url = `/api/v1/projects/${project}`
   const document = (await (await page.request.get(url)).json()) as Schemas.ProjectDocument
@@ -71,7 +75,7 @@ async function countReads(page: Page, project: string, moving: () => boolean) {
   })
   await page.route(`**${url}`, async (route) => {
     reads.project += 1
-    await route.fulfill({ json: { ...document, inProgress: moving() } })
+    await route.fulfill({ json: { ...document, inProgress: false, ...change() } })
   })
   return reads
 }
@@ -81,7 +85,7 @@ test("a project's page reads again while something moves and stops when it is do
 }) => {
   await page.clock.install()
   let moving = true
-  const reads = await countReads(page, "internal-tools", () => moving)
+  const reads = await countReads(page, "internal-tools", () => ({ inProgress: moving }))
   await page.goto("/projects/internal-tools")
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible()
   const first = { ...reads }
@@ -101,11 +105,34 @@ test("a project's page reads again while something moves and stops when it is do
   expect(reads).toEqual(done)
 })
 
+test("a project's page reads on until the cluster answers in full", async ({ page }) => {
+  await page.clock.install()
+  let errors: Schemas.Status[] = [{ code: 503, reason: "ServiceUnavailable", message: "No answer" }]
+  const reads = await countReads(page, "internal-tools", () => ({ errors }))
+  await page.goto("/projects/internal-tools")
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible()
+  await expect(async () => {
+    await page.clock.runFor(5_000)
+    expect(reads.project).toBeGreaterThan(1)
+  }).toPass()
+
+  // A refusal stays: another read says the same.
+  errors = [{ code: 403, reason: "Forbidden", message: "Refused" }]
+  const before = reads.problems
+  await expect(async () => {
+    await page.clock.runFor(5_000)
+    expect(reads.problems).toBeGreaterThan(before)
+  }).toPass()
+  const done = { ...reads }
+  await page.clock.runFor("02:00")
+  expect(reads).toEqual(done)
+})
+
 test("a project's page where nothing moves reads again when the person comes back", async ({
   page,
 }) => {
   await page.clock.install()
-  const reads = await countReads(page, "internal-tools", () => false)
+  const reads = await countReads(page, "internal-tools", () => ({}))
   await page.goto("/projects/internal-tools")
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible()
   await expect.poll(() => reads.problems).toBe(1)

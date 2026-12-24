@@ -12,12 +12,19 @@ import {
 } from "@/api/queries"
 import { usePageVisible } from "@/lib/page-visible"
 
-const starting = (list?: { items: { status: { health: Schemas.Health } }[] }) =>
-  list?.items.some((item) => item.status.health === "progress") ?? false
+interface Read {
+  errors: Schemas.Status[]
+}
+
+/** Part of it got no answer, as opposed to a refusal: the next read may say what this one cannot. */
+const partlyFailed = (read?: Read) => read?.errors.some((error) => error.code >= 500) ?? false
+
+const starting = (list?: Read & { items: { status: { health: Schemas.Health } }[] }) =>
+  list?.items.some((item) => item.status.health === "progress") || partlyFailed(list)
 
 /**
  * Keeps an open project page up to date: every few seconds while something in the project is on
- * its way, just after a change made here and while the cluster does not answer, else only when the
+ * its way, just after a change made here and while the cluster does not answer in full, else only when the
  * person comes back to the tab.
  */
 export function ProjectUpdates({ project }: { project: string }) {
@@ -37,7 +44,9 @@ export function ProjectUpdates({ project }: { project: string }) {
     select: undefined,
     refetchOnWindowFocus: true,
     refetchInterval: ({ state }) =>
-      every(started || state.data?.inProgress || isUnreachable(state.error)),
+      every(
+        started || state.data?.inProgress || partlyFailed(state.data) || isUnreachable(state.error),
+      ),
   }).data
   const visible = usePageVisible()
 
