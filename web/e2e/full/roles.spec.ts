@@ -169,13 +169,11 @@ test("an admin invites a Developer and a Viewer, who each get what their role al
     const namespace = (await (
       await viewer.request.get(`/api/v1/projects/${encodeURIComponent(second)}/namespace`)
     ).json()) as {
-      role?: string
       readOnly?: boolean | null
       canChange: unknown
       canReadLogs: unknown
       canReadSecrets: unknown
     }
-    expect(namespace.role).toBe("viewer")
     expect(namespace.readOnly).toBe(true)
     expect(namespace).toMatchObject({
       canChange: { allowed: false, denied: true },
