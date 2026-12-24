@@ -2,9 +2,9 @@
 import { useQuery } from "@tanstack/react-query"
 import { useMemo, type ReactNode } from "react"
 
-import { toProblem, type Schemas } from "@/api/client"
+import { isStatus, toProblem, type Schemas } from "@/api/client"
 import { eventsQuery, projectQuery, projectsQuery, whoamiQuery } from "@/api/queries"
-import { LoadingRows } from "@/components/page"
+import { LoadingRows, MissingProject } from "@/components/page"
 import { Problem } from "@/components/problem"
 import { useT } from "@/i18n"
 import { withoutDatabases } from "@/model/database-parts"
@@ -58,6 +58,7 @@ function Unread({ project, error }: { project: string; error: unknown }) {
   const t = useT()
   const whoami = useQuery(whoamiQuery).data
   const summary = useQuery(projectsQuery).data?.items.find((p) => p.name === project)
+  if (isStatus(error, 404)) return <MissingProject project={project} />
   if (!lacksProjectRole(toProblem(error), whoami)) return <Problem error={error} />
   return (
     <Empty variant="outline">

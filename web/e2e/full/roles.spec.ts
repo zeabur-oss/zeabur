@@ -210,7 +210,7 @@ test("an admin invites a Developer and a Viewer, who each get what their role al
     await viewer.keyboard.press("Escape")
 
     await viewer.goto(`/projects/${encodeURIComponent(second)}`)
-    const add = viewer.getByRole("main").getByRole("button", { name: "New", exact: true })
+    const add = viewer.getByRole("main").getByRole("button", { name: "Create service" })
     await expect(add).toBeDisabled({ timeout: 30_000 })
 
     // Zeabur Proxy reads log history as the person; a Viewer may read it in no project.

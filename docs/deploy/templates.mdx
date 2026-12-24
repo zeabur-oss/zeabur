@@ -8,7 +8,7 @@ When you finish this page, the project has a new application, such as Miniflux, 
 ## Before you start
 
 - You need an existing project and permission to create services. Zeabur OSS creates the template's contents with your own permissions. Review changes lists any items you don't have permission to create.
-- Install the components the template requires. For example, templates that use PostgreSQL need CloudNativePG. The template list shows **Install first…** below each template that requires components.
+- Install the components the template requires. For example, templates that use PostgreSQL need CloudNativePG. The **Create service** page shows **Needs …, which isn't installed yet** below each template that requires components.
 - If the template needs a public domain, prepare a domain that points to the cluster's entry point. For templates that require HTTPS, a cluster administrator must set a certificate issuer first. See [Add public domains and HTTPS](../configure/domains.mdx).
 
 ## Deploy a template
@@ -18,7 +18,7 @@ When you finish this page, the project has a new application, such as Miniflux, 
 
 ### Choose an application
 
-Open **Add** → **App template**. Each template describes what it's for and how much CPU and memory it needs. Enter a name at the top to filter the list.
+Open **Create service** and find **Ready-made apps**. Each template describes what it's for and how much CPU and memory it needs. To find one, type its name in the search at the top.
 
 ![Application template list filtered by n8n, showing three templates with descriptions and CPU and memory requirements](../images/shots/template-list.avif)
 
@@ -79,7 +79,7 @@ After you apply the changes, the template's services and databases appear in the
 
 ## Upgrade a template
 
-A new version of Zeabur OSS can bring a newer revision of a template. To upgrade, open **Add** → **App template** in the project. The list marks each template already in the project with **Deployed in this project**. Choose the template. The form starts with the values the deployment was given. Click **Review changes**.
+A new version of Zeabur OSS can bring a newer revision of a template. To upgrade, open **Create service** in the project. The page marks each template already in the project with **Deployed in this project**. Choose the template. The form starts with the values the deployment was given. Click **Review changes**.
 
 The review lists **Fields that differ from the template**. These are usually fields that someone changed after the deploy, such as a service's CPU and memory. Each field keeps its current value. To use the template's value instead, click **Use the template's value** next to the field, and the review is made again. A field that the new revision no longer sets is removed, unless someone changed it.
 

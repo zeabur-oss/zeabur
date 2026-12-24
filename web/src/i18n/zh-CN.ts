@@ -67,6 +67,9 @@ export const zhCN: Messages = {
   "common.all": "全部",
   "common.close": "关闭",
   "common.copy": "复制",
+  "copy.refused": "浏览器不允许复制",
+  "copy.selected": "下方文字已选中，请自行复制。",
+  "copy.text": "要复制的文字",
   "common.copied": "已复制",
   "common.status": "状态",
   "common.sep": "，",
@@ -577,10 +580,13 @@ export const zhCN: Messages = {
   "projects.filter": "筛选项目",
   "projects.noMatch": (query) => `没有匹配“${query}”的项目。`,
 
+  "project.notFound": (name) => `找不到项目 ${name}`,
+  "project.back": "返回项目",
   "project.noRole": (name) => `你没有 ${name} 的访问权限`,
   "project.noRoleBody": "管理员可以在“成员”页面为你分配此项目的角色。",
   "project.sections": "项目页面",
   "project.entry.overview": "概览",
+  "project.entry.create": "创建服务",
   "project.services": "服务",
   "project.events": "事件",
   "project.noServices": "还没有服务",
@@ -738,7 +744,7 @@ export const zhCN: Messages = {
   "service.moreTabs": "显示更多标签页",
   "service.views": "视图",
   "service.delete": "删除服务",
-  "service.notFound": "找不到此服务。",
+  "service.notFound": "找不到此服务",
   "service.created": (date) => `创建于 ${date}`,
   "tab.overview": "概览",
   "tab.logs": "日志",
@@ -2064,6 +2070,8 @@ export const zhCN: Messages = {
     name
       ? `之后 ${name} 只收发此规则和其他连接规则允许的流量，集群会拦截其余流量。`
       : "之后集群会拦截连接规则没有允许的流量。",
+  "confirm.isolatesProject":
+    "其他项目之后无法连接到此项目的服务。项目内的服务和 Zeabur 组件不受影响。",
   "confirm.delete": (name: string) => `删除 ${name}。删除后无法恢复。`,
   "confirm.deleteDatabase": (name: string) =>
     `删除 ${name} 及其中的数据，无法恢复。对象存储中的备份会保留。`,
@@ -2832,10 +2840,16 @@ export const zhCN: Messages = {
   "notify.thing.job": "测试用 Job",
   "notify.thing.rules": "Zeabur 的告警规则",
 
-  "add.button": "新建",
-  "add.inProject": (project) => `在 ${project} 新建`,
+  // 创建服务
+  "createService.search": "搜索应用，或粘贴 Git 地址、镜像名称",
+  "createService.code": "部署你的代码",
+  "createService.apps": "现成的应用",
+  "createService.nothing": (query) =>
+    `找不到“${query}”。想运行 Docker 镜像，可以粘贴名称和版本，例如 acme/web:1.4。`,
+  "createService.yaml": "从 YAML 创建",
+  "createService.yamlHint": "粘贴 Kubernetes YAML，创建任何对象。",
+  "createService.yamlOpen": "打开编辑器",
   "add.image": "Docker 镜像",
-  "add.database": "数据库",
   "add.advanced": "高级",
   "add.yaml": "从 YAML 创建…",
   "add.imageTitle": "部署镜像",
@@ -2918,13 +2932,8 @@ export const zhCN: Messages = {
   "add.compose": "Docker Compose",
   "add.template": "应用模板",
   "add.templateGuide": "使用说明",
-  "add.templatesTitle": "应用模板",
-  "add.templatesBody": (project) =>
-    `可以直接部署到 ${project} 的应用。创建前会先让你确认要新建的对象。`,
-  "add.templateFilter": "筛选模板",
-  "add.templateNoMatch": (query) => `没有符合“${query}”的模板。`,
   "add.templateNeeds": (cpu, memory) => `需要 ${cpu} CPU、${memory} 内存`,
-  "add.installFirst": (names) => `需要先安装 ${names}`,
+  "add.installFirst": (names) => `需要 ${names}，目前还没安装`,
   "add.deployServices": "将部署的服务",
   "add.templateDefault": "使用模板默认值",
   "add.configureService": (name) => `设置 ${name}`,
@@ -2966,7 +2975,6 @@ export const zhCN: Messages = {
   "add.templateDeployed": "已部署在这个项目",
   "add.templateUpgradeBody":
     "Zeabur 会用这些值部署模板的最新版本。和模板不同的字段会保留当前的值，除非你在下一步选择模板的值。",
-  "add.templateBack": "所有模板",
   "add.templateMissingBody": (many) =>
     `此应用需要${many ? "这些组件" : "此组件"}才能运行。请先安装到集群，再回来部署。`,
   "add.templateUnknown": (names) =>
@@ -3236,7 +3244,7 @@ export const zhCN: Messages = {
   "db.onOneNode": "此集群只有一个节点，副本数默认为 1。",
   "db.planCreate": (name) => `创建数据库 ${name}`,
   "db.notInstalled": (engine) => `此集群没有安装 ${engine}。`,
-  "db.notFound": "此项目中找不到此数据库。",
+  "db.notFound": "此项目中找不到此数据库",
   "db.state.ready": "就绪",
   "db.state.progressing": "正在启动",
   "db.state.degraded": "部分异常",
@@ -3337,7 +3345,7 @@ export const zhCN: Messages = {
   "s3.noOperator": "要创建对象存储，请先安装 SeaweedFS Operator。",
   "s3.refused": "你没有读取对象存储的权限。",
   "s3.empty": "还没有对象存储。",
-  "s3.notFound": "此项目中找不到此对象存储。",
+  "s3.notFound": "此项目中找不到此对象存储",
   "s3.bucketCount": (count) => `${count} 个存储桶`,
   "s3.delete": "删除对象存储",
   "s3.fact.parts": "组成部分",
@@ -3405,7 +3413,7 @@ export const zhCN: Messages = {
   "db.backup.noRun": "还没有备份",
   "db.backup.setUp": "设置备份",
   "db.backup.setUpBody":
-    "还没有备份。设置 S3 位置后，默认每天自动备份。密钥会保存为此项目的机密变量。",
+    "此数据库还没有存放备份的位置。设置 S3 位置后，默认每天自动备份。密钥会保存为此项目的机密变量。",
   "db.backup.getBucket": "没有 S3 存储桶？用 Cloudflare R2 或 Backblaze B2 申请",
   "githubApp.title": "GitHub App",
   "githubApp.body":

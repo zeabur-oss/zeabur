@@ -1,0 +1,105 @@
+import type { Page, Route } from "@playwright/test"
+
+import type { Schemas } from "../../src/api/client"
+import { expect, test } from "../fixtures"
+
+/** Serves shop's Postgres as `change` makes it. */
+async function postgres(page: Page, change: (db: Schemas.Database) => Schemas.Database) {
+  await page.route("**/api/v1/projects/shop/databases", async (route: Route) => {
+    const response = await route.fetch()
+    const list = (await response.json()) as Schemas.ProjectDatabases
+    const items = list.items.map((db) => (db.name === "orders" ? change(db) : db))
+    await route.fulfill({ response, json: { ...list, items } })
+  })
+  await page.goto("/projects/shop/databases/postgresql/orders")
+}
+
+test("a project that does not exist says so and leads to the projects", async ({ page }) => {
+  await page.goto("/projects/nowhere")
+  const main = page.getByRole("main")
+  await expect(main).toContainText("There's no project named nowhere")
+  await main.getByRole("link", { name: "Back to projects" }).click()
+  await expect(page).toHaveURL(/\/projects$/)
+})
+
+test("a service that does not exist leads to its project", async ({ page }) => {
+  await page.goto("/projects/shop/services/Deployment/nothing")
+  const main = page.getByRole("main")
+  await expect(main).toContainText("This service doesn't exist")
+  await main.getByRole("link", { name: "Back to the project" }).click()
+  await expect(page).toHaveURL(/\/projects\/shop$/)
+})
+
+test("a database that starts says so once", async ({ page }) => {
+  await postgres(page, (db) => ({
+    ...db,
+    ready: 0,
+    status: { health: "progress", word: "rollingOut" },
+  }))
+  const main = page.getByRole("main")
+  await expect(main.getByText(/^Starting/)).toHaveCount(1)
+})
+
+test("a database without a place for backups does not deny the ones listed", async ({ page }) => {
+  await postgres(page, (db) => ({ ...db, backups: { ...db.backups, store: undefined } }))
+  await page.getByRole("tab", { name: "Backups" }).click()
+  const main = page.getByRole("main")
+  await expect(main).toContainText("no place to store backups yet")
+  await expect(main).not.toContainText("No backups yet")
+})
+
+test("a domain nobody checked has no mark of health", async ({ page }) => {
+  await page.goto("/projects/shop?view=list")
+  await page.getByRole("button", { name: /^Domains/ }).click()
+  const row = page.getByRole("dialog").getByRole("listitem").first()
+  await expect(row).toContainText("example.com")
+  await expect(row.locator(".text-ok, .bg-ok")).toHaveCount(0)
+})
+
+test("isolating a project says what it does to other projects", async ({ page }) => {
+  await page.goto("/projects/shop/settings")
+  await page.getByRole("button", { name: "Isolate", exact: true }).click()
+  const review = page.getByRole("dialog")
+  await expect(review).toContainText("Other projects can then no longer reach")
+  await expect(review.getByRole("button", { name: "Isolate", exact: true })).toBeVisible()
+})
+
+/** Makes the browser refuse to copy, as on a page without HTTPS. */
+const refuseCopies = (page: Page) =>
+  page.addInitScript(() => {
+    navigator.clipboard.writeText = () => Promise.reject(new DOMException("", "NotAllowedError"))
+  })
+
+test("a copy the browser refuses shows its text selected", async ({ page }) => {
+  await refuseCopies(page)
+  await page.goto("/projects/shop/services/Deployment/web")
+  await page.getByRole("button", { name: "More" }).last().click()
+  await page.getByRole("menuitem", { name: "Copy name for kubectl" }).click()
+  const field = page.getByRole("textbox", { name: "Text to copy" })
+  await expect(field).toHaveValue("deployment/web")
+  await expect(field).toBeFocused()
+  const selected = await field.evaluate((node: HTMLTextAreaElement) =>
+    node.value.slice(node.selectionStart, node.selectionEnd),
+  )
+  expect(selected).toBe("deployment/web")
+})
+
+test("an invitation whose copy the browser refuses is copied by hand", async ({ page }) => {
+  await refuseCopies(page)
+  await page.goto("/members")
+  await page.getByRole("button", { name: "Invite", exact: true }).click()
+  await page.getByRole("textbox", { name: "User name" }).fill("erin")
+  await page.getByRole("button", { name: "Review changes" }).click()
+  await page.getByRole("button", { name: "Invite erin" }).click()
+  const invitation = page.getByRole("dialog", { name: "Invite a member" })
+  await invitation.getByRole("button", { name: "Copy link" }).click()
+  const field = page.getByRole("textbox", { name: "Text to copy" })
+  await expect(field).toBeFocused()
+  await field.press("ControlOrMeta+c")
+  const refused = page.getByRole("dialog", { name: "Your browser didn't allow copying" })
+  await refused.getByText("Close", { exact: true }).click()
+  await expect(refused).toBeHidden()
+  await invitation.getByRole("button", { name: "Done" }).click()
+  await expect(invitation).toBeHidden()
+  await expect(page.getByText("You haven't copied the link yet")).toBeHidden()
+})

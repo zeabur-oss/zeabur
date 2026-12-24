@@ -7,6 +7,7 @@ import UserGearIcon from "~icons/ph/user-gear"
 
 import type { Schemas } from "@/api/client"
 import { publicAddressesQuery } from "@/api/queries"
+import { CopyField } from "@/components/copy-field"
 import { Command } from "@/components/bits"
 import { DocsLink } from "@/components/docs-link"
 import { FormField, TrimmedInput } from "@/components/form-field"
@@ -31,7 +32,6 @@ import { DEFAULT_LIFETIME, expired, LIFETIMES, validName } from "@/model/api-tok
 import { chosenOf, grantsOf } from "@/model/members"
 import type { Gate } from "@/components/gate"
 import { Button } from "@zeabur-oss/design-system/components/button"
-import { CopyInput } from "@zeabur-oss/design-system/components/copy-input"
 import { Menu, MenuContent, MenuTrigger } from "@zeabur-oss/design-system/components/menu"
 import { Select } from "@zeabur-oss/design-system/components/select"
 
@@ -481,7 +481,7 @@ function TokenShown({ issued, onClose }: { issued: Issued; onClose: () => void }
       }
     >
       <p>{t("apiTokens.shown.lead")}</p>
-      <CopyInput value={issued.token} copyLabel={t("apiTokens.shown.copy")} />
+      <CopyField value={issued.token} label={t("apiTokens.shown.copy")} />
       <p className="text-muted-foreground">
         {t("common.sentences", [
           t("apiTokens.expires", formatTime(issued.expiresAt, locale)),
