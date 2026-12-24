@@ -74,7 +74,8 @@ function External({
   )
 }
 
-function DeployFromGitHub({ project }: { project?: string }) {
+/** `asked` when a project's form led here to connect GitHub. */
+function DeployFromGitHub({ project, asked }: { project?: string; asked: boolean }) {
   const t = useT()
   // Back from installing on GitHub in another tab, the installation shows at once.
   const query = useQuery({ ...gitHubAppQuery, refetchOnWindowFocus: true })
@@ -93,7 +94,7 @@ function DeployFromGitHub({ project }: { project?: string }) {
         ) : data.app ? (
           <Accounts data={data} app={data.app} editable={!data.canChange.denied} />
         ) : (
-          <NoApp project={project} editable={!data.canChange.denied} />
+          <NoApp project={project} asked={asked} editable={!data.canChange.denied} />
         )}
       </SettingsGroup>
     </Anchor>
@@ -115,14 +116,22 @@ function AddAccount({ data }: { data: Schemas.GitHubApp }) {
   )
 }
 
-function NoApp({ project, editable }: { project?: string; editable: boolean }) {
+function NoApp({
+  project,
+  asked,
+  editable,
+}: {
+  project?: string
+  asked: boolean
+  editable: boolean
+}) {
   const t = useT()
   return (
     <SettingLine
       title={t("clusterSettings.github.none")}
       now={t("clusterSettings.github.noneHint")}
       button={t("clusterSettings.github.connect")}
-      startOpen={editable && project !== undefined}
+      startOpen={editable && asked}
       drawer={editable ? (close) => <ConnectDrawer project={project} onClose={close} /> : undefined}
     />
   )
@@ -458,11 +467,13 @@ function rememberedProject(): string | undefined {
 export function GitHubSettings() {
   const { code, state, ...search } = settingsRoute.useSearch()
   const project = search.project ?? (code ? rememberedProject() : undefined)
+  // On the way back from GitHub, the review of what it made comes first.
+  const asked = project !== undefined && !code && !state
   return (
     <>
       {project ? <BackToProject project={project} /> : null}
       <Callback code={code} state={state} project={project} />
-      <DeployFromGitHub project={project} />
+      <DeployFromGitHub project={project} asked={asked} />
     </>
   )
 }

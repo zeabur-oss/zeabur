@@ -85,3 +85,15 @@ test("a setting that can't be read says so, and offers no form", async ({ page }
   await expect(signIn).toContainText("You don't have permission to see this setting")
   await expect(signIn.getByRole("button")).toBeHidden()
 })
+
+test("only the way to GitHub opens the form that connects it, not the way back", async ({
+  page,
+}) => {
+  const form = page.getByRole("dialog", { name: "Connect GitHub" })
+  await page.goto("/cluster/settings?project=shop")
+  await expect(form).toBeVisible()
+  await page.goto("/cluster/settings?project=shop&code=c&state=s")
+  await expect(page.getByRole("dialog", { name: "Save the GitHub App" })).toBeVisible()
+  await expect(page.getByText("Deploy from GitHub", { exact: true })).toBeAttached()
+  await expect(form).toBeHidden()
+})
