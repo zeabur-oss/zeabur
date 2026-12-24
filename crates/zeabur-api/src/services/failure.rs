@@ -290,11 +290,15 @@ fn last_writes(names: &[(&str, &str)], snapshot: &Snapshot) -> Vec<Option<Change
     names
         .iter()
         .map(|&(kind, name)| {
-            let named = |meta: &&ObjectMeta| meta.name.as_deref() == Some(name);
+            let wanted = |meta: &&ObjectMeta| meta.name.as_deref() == Some(name);
             let meta = if kind == "Secret" {
-                snapshot.secrets.iter().map(|s| &s.metadata).find(named)
+                snapshot.secrets.iter().map(|s| &s.metadata).find(wanted)
             } else {
-                snapshot.config_maps.iter().map(|c| &c.metadata).find(named)
+                snapshot
+                    .config_maps
+                    .iter()
+                    .map(|c| &c.metadata)
+                    .find(wanted)
             };
             written(kind, meta?)
         })
@@ -310,6 +314,9 @@ fn before(
     oldest_replica: Option<Timestamp>,
     complete: bool,
 ) -> (Vec<ChangeBefore>, JustBefore, Option<PlanRequest>) {
+    // An object keeps only its last write, so one after the failure hides those before it.
+    let complete = complete
+        && since.is_none_or(|since| configuration.iter().all(|change| change.at <= since.at));
     let mut changes: Vec<(ChangeBefore, Option<PlanRequest>)> = entries
         .into_iter()
         .filter(TimelineEntry::is_change)
@@ -597,8 +604,8 @@ mod tests {
     }
 
     #[test]
-    fn a_change_after_the_failure_is_left_out() {
-        assert_eq!(said(&[121], true, 0, true), JustBefore::Nothing);
+    fn a_write_after_the_failure_hides_the_ones_before_it() {
+        assert_eq!(said(&[121], true, 0, true), JustBefore::Unclear);
     }
 
     #[test]
