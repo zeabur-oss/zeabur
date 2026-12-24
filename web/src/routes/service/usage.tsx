@@ -131,7 +131,7 @@ export function ServiceUsage({ project, service }: { project: string; service: S
       <Volumes project={project} service={service} />
       <Replicas service={service} live={live} />
       <HistoryMissing service={service} past={past} />
-      <div className="flex flex-col gap-1 type-meta text-secondary">
+      <div className="flex flex-col gap-1 type-meta text-secondary empty:hidden">
         {requests.state === "counted" ? <p>{t("usage.requestsSource")}</p> : null}
         <Sources live={live} past={past} />
       </div>
