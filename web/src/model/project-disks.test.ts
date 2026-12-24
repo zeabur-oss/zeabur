@@ -86,6 +86,12 @@ describe("the disks of a project", () => {
     ])
   })
 
+  test("keeps apart the replicas of two StatefulSets with a template of one name", () => {
+    const set = (name: string) => ({ ...mounting(name, "data"), kind: "StatefulSet" as const })
+
+    expect(disks([set("db"), set("redis")])).toHaveLength(2)
+  })
+
   test("puts a database's claims together and what nothing uses last", () => {
     const database = { name: "pg", claims: ["pg-1", "pg-2"] } as Database
     const found = disks([mounting("api", "files")], {
@@ -111,7 +117,7 @@ describe("the disks of a project", () => {
       measured: [usage("files", "fail"), usage("media", "ok")],
     })
 
-    expect(fullDisks(found).map((d) => d.key)).toEqual(["files"])
+    expect(fullDisks(found).flatMap((d) => d.disk.claims)).toEqual(["files"])
   })
 
   test("speaks of one server's room only when every disk shares it", () => {

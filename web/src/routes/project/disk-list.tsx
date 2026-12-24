@@ -130,7 +130,7 @@ function DiskItem(props: OneProps) {
         ) : (
           <span className="flex flex-col">
             <span>{room.room}</span>
-            {room.note ? <span>{room.note}</span> : null}
+            {shown.disk.unlimited && room.note ? <span>{room.note}</span> : null}
             <Place shown={shown} />
           </span>
         )

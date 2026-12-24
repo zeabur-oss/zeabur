@@ -2,7 +2,14 @@
 // that are left.
 import type { Schemas } from "@/api/client"
 import { listItems } from "@/lib/status"
-import { healthRank, claimsOf, type Claim, type Project, type Service } from "@/model/service"
+import {
+  claimsOf,
+  healthRank,
+  serviceTitle,
+  type Claim,
+  type Project,
+  type Service,
+} from "@/model/service"
 import { claimMounts, claimBehind, databaseFill, measuredBy, volumeFill } from "@/model/volume-use"
 import { diskOf, onlyServer, placeOf, sharesServer, type Disk } from "@/model/disk"
 import { classNamed, type ProjectStorage } from "@/model/storage"
@@ -61,7 +68,9 @@ function serviceDisks({ project, storage, usage }: ProjectDisksSource, names: st
       // Replicas the storage read does not list are still the service's.
       const behind = names.filter((name) => claimBehind(service, mount, name))
       const claims = [...new Set([...disk.claims, ...behind])].toSorted()
-      const key = claims.join()
+      // A StatefulSet's claims are its own, though others' templates have the same names.
+      const owner = service.kind === "StatefulSet" ? service.name : ""
+      const key = `${owner}/${claims.join()}`
       const shared = disks.get(key)
       if (shared) shared.users.push(service)
       else
@@ -137,7 +146,7 @@ function order(a: ProjectDisk, b: ProjectDisk): number {
   return (
     Number(a.kind === "unused") - Number(b.kind === "unused") ||
     healthRank[a.disk.fill?.health ?? "idle"] - healthRank[b.disk.fill?.health ?? "idle"] ||
-    a.key.localeCompare(b.key)
+    diskName(a, serviceTitle).localeCompare(diskName(b, serviceTitle))
   )
 }
 

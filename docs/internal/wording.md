@@ -136,6 +136,7 @@ why. Add a row before introducing a new concept.
 | environment variable; Variables tab | 環境變數 | 环境变量; tab 变量 | Tab names as on the dashboard |
 | Usage tab, resource usage | 用量 | 用量 | Dashboard's Usage tab |
 | Overview | 概覽 | 概览 | |
+| Data (a project's page for its disks) | 資料 | 数据 | The sidebar row and page title |
 | Settings | 設定 | 设置 | |
 | General (settings section) | 一般設定 | 通用设置 | |
 | Description | 描述 | 描述 | |
