@@ -52,7 +52,7 @@ pub struct ProblemList {
 }
 
 /// How many projects are read at the same time.
-const CONCURRENCY: usize = 8;
+pub(crate) const CONCURRENCY: usize = 8;
 
 /// Kinds of a project that say nothing about a problem, so a person who may not list them misses
 /// none.
@@ -330,14 +330,14 @@ pub(crate) async fn cluster(
     }))
 }
 
-struct Reads {
-    read: Vec<Arc<ProjectRead>>,
+pub(crate) struct Reads {
+    pub(crate) read: Vec<Arc<ProjectRead>>,
     /// The projects not read, or not all of them.
     unchecked: Vec<String>,
 }
 
 /// Reads every project among `namespaces`. One the person has no right to is left out.
-async fn read_projects(
+pub(crate) async fn read_projects(
     state: &AppState,
     cluster: &Arc<dyn Cluster>,
     namespaces: Vec<Namespace>,
