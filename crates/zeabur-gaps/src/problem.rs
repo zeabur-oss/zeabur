@@ -448,12 +448,6 @@ fn of_services(reach: &Reach<'_>, explained: &Explained) -> Vec<ListedProblem> {
             if !problem.services.contains(&service) {
                 problem.services.push(service);
             }
-            if diagnosis.kind == DiagnosisKind::Domain
-                && let Some(domain) = diagnosis.cause.params.get("address")
-                && !problem.domains.contains(domain)
-            {
-                problem.domains.push(domain.clone());
-            }
         }
     }
     let mut out: Vec<ListedProblem> = found.into_values().collect();
@@ -1280,15 +1274,18 @@ mod tests {
             addresses: &addresses,
         };
         let found = problems(&[], &[], &[], &[reach]);
-        let told: Vec<(&[String], Vec<&str>, bool)> = found
+        let told: Vec<(&str, Vec<&str>, bool)> = found
             .iter()
-            .map(|p| (p.domains.as_slice(), names(p), p.names_one))
+            .map(|p| {
+                let domain = p.diagnosis.cause.params["address"].as_str();
+                (domain, names(p), p.names_one)
+            })
             .collect();
         assert_eq!(
             told,
             [
-                (&["a.example.test".to_owned()][..], vec!["a"], false),
-                (&["b.example.test".to_owned()][..], vec!["a", "b"], false),
+                ("a.example.test", vec!["a"], false),
+                ("b.example.test", vec!["a", "b"], false),
             ]
         );
     }

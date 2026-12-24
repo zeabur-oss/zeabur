@@ -356,7 +356,10 @@ mod tests {
             assert_eq!(project["items"].as_array().unwrap().len(), 1, "{project}");
             let problem = &project["items"][0];
             assert_eq!(problem["diagnosis"]["severity"], severity);
-            assert_eq!(problem["domains"], json!(["shop.example.test"]));
+            assert_eq!(
+                problem["diagnosis"]["cause"]["params"]["address"],
+                "shop.example.test"
+            );
             assert_eq!(problem["services"][0]["name"], "web");
 
             let service = "/api/v1/projects/shop/services/deployment/web/trace";
