@@ -92,7 +92,6 @@ export function useDraftState(): Draft {
     setChanges([])
     setGeneration((g) => g + 1)
   }
-  const all = withHeld()
   const partsIn = (forms: Held[]) => [
     ...new Set(
       [
@@ -103,7 +102,10 @@ export function useDraftState(): Draft {
   ]
   return {
     changes,
-    count: editCount(all),
+    // An object a form makes is no edit of its own beside the others, but alone it is one.
+    count:
+      editCount(kept) +
+      held.reduce((n, h) => n + (h.changes.length && Math.max(editCount(h.changes), 1)), 0),
     parts: partsIn(held),
     said: held.flatMap((h) => h.said ?? []),
     unsaid: partsIn(held.filter((h) => !h.said)),

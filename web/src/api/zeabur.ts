@@ -8093,28 +8093,9 @@ export type Draft = {
 }
 
 /**
- * The drain flag that leaves Zeabur's terminal pods out.
+ * What a drain does to a service. An open set.
  */
-export type DrainPodSelector = string
-
-/**
- * A pod a `PodDisruptionBudget` keeps on the node.
- */
-export type RefusedPod = {
-  /** The `PodDisruptionBudget` that selects it. */
-  budget: string
-  /** The budget's `status.disruptionsAllowed`. */
-  disruptionsAllowed: number
-  /** The pod. */
-  name: string
-  /** The pod's namespace. */
-  namespace: string
-}
-
-/**
- * Why no other node can take a pod.
- */
-export type DrainStuckReason =
+export type DrainEffect =
   | {
       /** The PersistentVolumeClaim. */
       claim: string
@@ -8123,31 +8104,64 @@ export type DrainStuckReason =
       volume: string
     }
   | {
-      type: "nodeSelector"
+      type: "noOtherNode"
+    }
+  | {
+      /** The `PodDisruptionBudget`. */
+      budget: string
+      /** The budget's `status.disruptionsAllowed`. */
+      disruptionsAllowed: number
+      type: "held"
+    }
+  | {
+      type: "unmanaged"
+    }
+  | {
+      type: "interrupted"
     }
 
 /**
- * A pod that no other node can take.
+ * The drain flag that leaves Zeabur's terminal pods out.
  */
-export type StuckPod = {
-  /** The pod. */
+export type DrainPodSelector = string
+
+/**
+ * What pods run for: the workload that controls them, or a pod nothing controls.
+ */
+export type NodeWorkload = {
+  /** `Deployment`, `StatefulSet`, the kind of an operator's resource, or `Pod`. */
+  kind: string
+  /** The name. */
   name: string
-  /** The pod's namespace. */
+  /** The namespace. */
   namespace: string
-  /** Why. */
-  reason: DrainStuckReason
 }
 
 /**
- * What draining a node would meet now.
+ * A service with pods that a drain evicts.
+ */
+export type DrainedService = {
+  /** What happens to it, worst first. Empty when its replicas on other nodes keep running. */
+  effects: DrainEffect[]
+  /** Its pods on the node. */
+  pods: string[]
+  /** What the pods run for. */
+  workload: NodeWorkload
+}
+
+/**
+ * What draining a node would do to the services on it now.
  */
 export type DrainPreview = {
-  /** Reads the person was refused; the lists leave out what they would show. */
+  /** Reads the person was refused; what they would show is left out. */
   errors: Status[]
-  /** Pods whose eviction a `PodDisruptionBudget` refuses now. */
-  refused: RefusedPod[]
-  /** Pods that can be evicted but cannot start on another node. */
-  stuck: StuckPod[]
+  /**
+   * How much of the pods on the other nodes were read. Unless `complete`, no service has the
+   * `interrupted` effect, and whether it stops is not known.
+   */
+  podScan: PodScan
+  /** Each service a drain would move, the ones it hurts first. */
+  services: DrainedService[]
 }
 
 /**
@@ -9303,6 +9317,29 @@ export type KindColumns = {
 }
 
 /**
+ * What set a machine up. An open set.
+ */
+export type LeaveTool = (typeof LeaveTool)[keyof typeof LeaveTool]
+
+export const LeaveTool = {
+  zeatend: "zeatend",
+  distribution: "distribution",
+} as const
+
+/**
+ * A command that takes a removed machine out of the cluster. Without it the kubelet registers
+ * the node again at its next start.
+ */
+export type LeaveCommand = {
+  /** Whose command it is. The node does not say which one set the machine up. */
+  by: LeaveTool
+  /** The command to run on the machine. */
+  command: string
+  /** It also deletes the `local-path` volumes on the machine. */
+  deletesVolumes: boolean
+}
+
+/**
  * An account at an upstream provider, such as GitHub or Google, linked for everyday sign-in.
  */
 export type LinkedAccountView = {
@@ -10024,14 +10061,17 @@ export type MaintenanceApply = {
 }
 
 /**
- * Why removing a node may hurt. The plan shows each one; apply removes the node anyway.
+ * Why stopping or removing a node may hurt. The plan shows each one; apply goes on anyway.
  */
-export type RemovalWarning =
+export type MaintenanceWarning =
   | {
       type: "onlyNode"
     }
   | {
       type: "lastControlPlane"
+    }
+  | {
+      type: "noMajority"
     }
   | {
       /**
@@ -10050,12 +10090,9 @@ export type RemovalWarning =
       type: "podsLeft"
     }
   | {
-      /**
-       * How many.
-       * @minimum 0
-       */
-      pods: number
       type: "localVolumes"
+      /** What they run for. */
+      workloads: NodeWorkload[]
     }
 
 /**
@@ -10066,10 +10103,15 @@ export type MaintenancePlan = {
   action: NodeAction
   /** Whether the node is cordoned now. */
   cordoned: boolean
+  /**
+   * For `remove`, what to run on the machine afterwards; empty when the distribution is not
+   * one Zeabur knows, and for the other actions.
+   */
+  leave: LeaveCommand[]
   /** The node. */
   node: string
-  /** For `remove`, why removing it may hurt; empty for the other actions. */
-  warnings: RemovalWarning[]
+  /** Why it may hurt. `cordon` has only those about the machine being off, `uncordon` none. */
+  warnings: MaintenanceWarning[]
   /** The write; empty when the node already is as asked. */
   writes: ClusterWrite[]
 }
@@ -10849,6 +10891,46 @@ export type NodeManifest = {
   origin: ObjectReference
   /** The node as YAML, without its status and the server's bookkeeping. */
   yaml: string
+}
+
+/**
+ * A service with a replica on the node.
+ */
+export type NodeService = {
+  /** Its namespace is a project. `false` for what the cluster itself needs. */
+  project: boolean
+  /**
+   * Its replicas on this node.
+   * @minimum 0
+   */
+  replicas: number
+  service?: ObjectReference | null
+  /**
+   * Its replicas on every node.
+   * @minimum 0
+   */
+  total: number
+  usage?: ResourceList | null
+  /** What runs. */
+  workload: NodeWorkload
+}
+
+/**
+ * The services on a node.
+ */
+export type NodeServices = {
+  /** What else could not be read. */
+  errors: Status[]
+  /** `cluster/nodes/<node>/services`. */
+  id: string
+  /** Projects first, then what uses the most memory. */
+  items: NodeService[]
+  /**
+   * `unreadable` when the person may not list pods in all namespaces: `items` then has only
+   * the projects they may open.
+   */
+  podScan: PodScan
+  usageError?: Status | null
 }
 
 /**
@@ -12676,6 +12758,106 @@ export type ProjectRecommendations = {
   measured: MeasuredWorkload[]
   /** The Deployments and StatefulSets no autoscaler measures, which no controller owns. */
   unmeasured: UnmeasuredWorkload[]
+}
+
+/**
+ * Whether KEDA scales a workload by its rule now.
+ */
+export type ScalingState = (typeof ScalingState)[keyof typeof ScalingState]
+
+export const ScalingState = {
+  pending: "pending",
+  active: "active",
+  idle: "idle",
+  paused: "paused",
+  failed: "failed",
+} as const
+
+/**
+ * The `TriggerAuthentication` or `ClusterTriggerAuthentication` of a trigger.
+ */
+export type TriggerAuthenticationRef = {
+  /**
+   * Its kind; `TriggerAuthentication` when left out.
+   * @nullable
+   */
+  kind?: string | null
+  /** Its name. */
+  name: string
+}
+
+/**
+ * The scaler's settings.
+ */
+export type ScaleTriggerMetadata = { [key: string]: string }
+
+/**
+ * One trigger, whole, so that writing it back loses nothing.
+ */
+export type ScaleTrigger = {
+  authenticationRef?: TriggerAuthenticationRef | null
+  /** The scaler's settings. */
+  metadata: ScaleTriggerMetadata
+  /**
+   * `Utilization`, `AverageValue` or `Value`.
+   * @nullable
+   */
+  metricType?: string | null
+  /**
+   * Its name.
+   * @nullable
+   */
+  name?: string | null
+  /** The scaler: `cron`, `cpu`, `rabbitmq`, …. */
+  type: string
+  /**
+   * Whether the metric is read once for each polling interval.
+   * @nullable
+   */
+  useCachedMetrics?: boolean | null
+}
+
+/**
+ * How KEDA scales one workload.
+ */
+export type ScalingRule = {
+  /**
+   * The replicas while no trigger is active, when they are not `minimum`.
+   * @nullable
+   */
+  idle?: number | null
+  /** The most replicas. */
+  maximum: number
+  /**
+   * Why it does not, in KEDA's words.
+   * @nullable
+   */
+  message?: string | null
+  /** The fewest replicas while a trigger is active. */
+  minimum: number
+  /** The `ScaledObject`'s name. */
+  name: string
+  /** Whether it works. */
+  state: ScalingState
+  /** What asks for replicas, as the object has them. */
+  triggers: ScaleTrigger[]
+  /** The workload. */
+  workload: WorkloadRef
+}
+
+/**
+ * How KEDA scales a project's services.
+ */
+export type ProjectScaling = {
+  /** Whether the person may create a `ScaledObject` in the project. */
+  canCreate: AccessReview
+  error?: Status | null
+  /** The objects that do not read, so their rules are not known. */
+  errors: Status[]
+  /** `projects/{project}/scaling`. */
+  id: string
+  /** The rules, by workload. */
+  items: ScalingRule[]
 }
 
 /**
@@ -15248,8 +15430,8 @@ export const getPreviewNodeDrainUrl = (node: string) => {
 }
 
 /**
- * @summary What draining the node would meet: pods a `PodDisruptionBudget` refuses to evict now, and pods
-that no other node can take. Reads only; refused reads are in `errors`.
+ * @summary What draining the node would do to each service on it: which one stops, waits or cannot start
+elsewhere. Taints and free room are not checked. Reads only; refused reads are in `errors`.
  */
 export const previewNodeDrain = async (
   node: string,
@@ -15310,6 +15492,26 @@ export const getNodeManifest = async (
   options?: Parameters<typeof zeaburFetch>[1],
 ): Promise<NodeManifest> => {
   return zeaburFetch<NodeManifest>(getGetNodeManifestUrl(node), {
+    ...options,
+    method: "GET",
+  })
+}
+
+export const getListNodeServicesUrl = (node: string) => {
+  return `/api/v1/cluster/nodes/${encodeURIComponent(String(node))}/services`
+}
+
+/**
+ * Reads at most 5,000 pods. Without `list` on pods in all namespaces, only the projects the
+ * person may open are here and `podScan` is `unreadable`.
+ * @summary The services with a replica on this node, with how many of their replicas are here and the
+memory those use.
+ */
+export const listNodeServices = async (
+  node: string,
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<NodeServices> => {
+  return zeaburFetch<NodeServices>(getListNodeServicesUrl(node), {
     ...options,
     method: "GET",
   })
@@ -17758,6 +17960,25 @@ export const getProjectRecommendations = async (
   options?: Parameters<typeof zeaburFetch>[1],
 ): Promise<ProjectRecommendations> => {
   return zeaburFetch<ProjectRecommendations>(getGetProjectRecommendationsUrl(project), {
+    ...options,
+    method: "GET",
+  })
+}
+
+export const getGetProjectScalingUrl = (project: ProjectName) => {
+  return `/api/v1/projects/${encodeURIComponent(String(project))}/scaling`
+}
+
+/**
+ * @summary How KEDA scales the services of a project: the range of replicas, the triggers and whether the
+rule works. Always `200`: `error` says when the cluster does not serve `ScaledObject` or the
+person may not read it.
+ */
+export const getProjectScaling = async (
+  project: ProjectName,
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<ProjectScaling> => {
+  return zeaburFetch<ProjectScaling>(getGetProjectScalingUrl(project), {
     ...options,
     method: "GET",
   })
