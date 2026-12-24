@@ -57,6 +57,10 @@
 .focus-inset:focus-visible {
   outline-offset: -2px;
 }
+/* The chosen row shows where the keyboard is. */
+[role="grid"][aria-activedescendant]:focus-visible {
+  outline: none;
+}
 /* A hit area of at least 24 by 24 CSS px (WCAG 2.5.8) around a smaller control, centred on it, so
    the layout does not move. */
 @utility hit-area {

@@ -39,11 +39,13 @@ function Ask({
   return (
     <Dialog open onOpenChange={(open) => (open ? undefined : onClose())}>
       <DialogContent>
-        <DialogHeader closeLabel={t("common.close")}>
-          <DialogTitle className="wrap-anywhere">{title}</DialogTitle>
-          <DialogDescription>{children}</DialogDescription>
-          {problem ? <Problem problem={problem} /> : null}
-        </DialogHeader>
+        <div className="pb-5">
+          <DialogHeader closeLabel={t("common.close")}>
+            <DialogTitle className="wrap-anywhere">{title}</DialogTitle>
+            <DialogDescription>{children}</DialogDescription>
+            {problem ? <Problem problem={problem} /> : null}
+          </DialogHeader>
+        </div>
         <DialogFooter>{actions}</DialogFooter>
       </DialogContent>
     </Dialog>
@@ -129,7 +131,7 @@ export function DeleteDialog({
         </>
       }
     >
-      {risk ? <span className="mb-1 block text-main">{risk}</span> : null}
+      {risk ? <span className="mb-1 block">{risk}</span> : null}
       {counted.error ? null : counted.sentence}
     </Ask>
   )

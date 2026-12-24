@@ -2,6 +2,6 @@
 default: minor
 ---
 
-# A service's files have their own tab
+# Services and databases have a file manager
 
-**Files** on a service's page shows a replica's file system as the program sees it. It opens in the folder the program starts in, or at the disk for a database, and the replica and the path are in the address, so a link opens the same folder. A folder or file that comes from a disk, a config file or a secret says so on its row, and **Go to** lists them all. Files can be dropped on the list to upload them, and a file is viewed and edited in the same place. Editing or replacing a file keeps its owner and permissions.
+**Files** on the page of a service or a database shows a replica's file system as the program sees it, and works like the file manager of a computer. Files can be dragged into folders, dropped from the computer, cut, copied, pasted, renamed, previewed and edited, with the usual keys and right-click menus, and a move, a copy or a rename can be undone. The sidebar lists the disks, config files and secrets the replica mounts, a search looks through all folders below the open one, and a folder can be downloaded. When a name is already in use, the page asks whether to skip the file, keep both or replace it.

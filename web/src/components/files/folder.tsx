@@ -81,9 +81,7 @@ export function FolderView({
         onFolderMenu({ x: event.clientX, y: event.clientY })
       }}
       className={cn(
-        "min-h-0 flex-1 overflow-auto outline-none select-none",
-        // The row the keyboard is at shows it.
-        cursor < 0 && "focus-inset",
+        "min-h-0 flex-1 overflow-auto focus-inset select-none",
         dropping.over === folder && "bg-(--brand-soft)",
       )}
     >
