@@ -46,12 +46,12 @@ export function rowState(row: EnvRow): RowState {
 }
 
 /** An added row nothing has been typed in. */
-const blank = (row: EnvRow) => !row.was && row.name.trim() === "" && row.value === ""
+export const isBlank = (row: EnvRow) => !row.was && row.name.trim() === "" && row.value === ""
 
-const live = (row: EnvRow) => !row.removed && !blank(row)
+const live = (row: EnvRow) => !row.removed && !isBlank(row)
 
 export const editedCount = (rows: readonly EnvRow[]) =>
-  rows.filter((row) => !blank(row) && rowState(row) !== "same").length
+  rows.filter((row) => !isBlank(row) && rowState(row) !== "same").length
 
 /** What is wrong with each edited row's name; `taken` holds, by container, the names another
  * source (a database, Kubernetes) already sets. A row as stored has no problem. */
@@ -131,6 +131,24 @@ export function changesOf(
     ]
     return changes.length > 0 ? [{ container, changes }] : []
   })
+}
+
+/** The variables `changes` edit, by what happens to each; nothing when they edit anything else. */
+export function variableEdits(
+  changes: readonly Schemas.Change[],
+  service: { containers: { name: string; env: { name: string }[] }[] },
+) {
+  const edits = { added: [] as string[], changed: [] as string[], removed: [] as string[] }
+  for (const change of changes) {
+    if (change.op === "create") continue
+    if (change.op !== "env") return undefined
+    const own = service.containers.find((c) => c.name === change.container) ?? service.containers[0]
+    for (const { op, name } of change.changes) {
+      const kept = own?.env.some((env) => env.name === name)
+      edits[op === "remove" ? "removed" : kept ? "changed" : "added"].push(name)
+    }
+  }
+  return edits.added.length + edits.changed.length + edits.removed.length > 0 ? edits : undefined
 }
 
 /** The keys to write, by object: the value of each row moved into a key. A removed or
