@@ -95,8 +95,8 @@ test("a failure without a known cause shows the change before it and offers to u
   await expect(changes).toContainText("3.1.4 → 3.2.0")
   await expect(changes).toContainText("Config file crasher-config changed")
   const checks = drawer.getByRole("region", { name: "What was checked" })
-  await expect(checks).toContainText("Nothing was written before it stopped (exit code 2).")
-  await expect(checks).toContainText("vps-1 runs normally")
+  await expect(checks).toContainText("Nothing was logged before it stopped (exit code 2).")
+  await expect(checks).toContainText("vps-1 is ready")
   await expect(drawer.getByRole("button", { name: "Copy diagnosis" })).toBeVisible()
 })
 

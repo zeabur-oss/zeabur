@@ -932,8 +932,8 @@ export const zhCN: Messages = {
   "overview.seeDiagnosis": "查看诊断",
   "failure.title": "诊断",
   "failure.justBefore": (change, minutes) =>
-    minutes < 1 ? `开始异常前不到 1 分钟${change}` : `开始异常前 ${minutes} 分钟${change}`,
-  "failure.nothingBefore": "开始异常前 1 小时内没有变更记录。",
+    minutes < 1 ? `出现异常前不到 1 分钟，${change}` : `出现异常前 ${minutes} 分钟，${change}`,
+  "failure.nothingBefore": "出现异常前 1 小时内没有变更记录。",
   "failure.changes": "异常前的变更",
   "failure.checks": "已检查项目",
   "failure.topic.logs": "日志",
@@ -4806,15 +4806,16 @@ export const zhCN: Messages = {
   "sentence.timeline.changed.configMap": (p) => `变更配置文件 ${p.name}`,
   "sentence.timeline.changed.secret": (p) => `变更机密变量 ${p.name}`,
   "sentence.failure.check.logs.empty": (p) =>
-    `停止前没有输出${p.exitCode ? `，退出码 ${p.exitCode}` : ""}。`,
+    `停止前没有写入日志${p.exitCode ? `，退出码 ${p.exitCode}` : ""}。`,
   "sentence.failure.check.logs.written": (p) =>
-    `停止前的最后几行在日志里${p.exitCode ? `，退出码 ${p.exitCode}` : ""}。`,
+    `可以查看停止前的日志${p.exitCode ? `，退出码 ${p.exitCode}` : ""}。`,
   "sentence.failure.check.logs.notRead": () => "无法读取日志。",
-  "sentence.failure.check.config.fine": () => "镜像可正常下载，所需配置值都存在。",
+  "sentence.failure.check.config.fine": () => "镜像已下载，程序引用的配置值都存在。",
   "sentence.failure.check.memory.fine": (p) =>
-    `停止的原因不是内存用量${p.limit ? `，上限 ${p.limit}` : ""}。`,
-  "sentence.failure.check.node.fine": (p) => `${p.node} 运行正常，内存和磁盘充足。`,
-  "sentence.failure.check.node.trouble": (p) => `${p.node} 未就绪，或内存、磁盘、网络出了状况。`,
+    `没有迹象表明是因内存用量而停止${p.limit ? `，上限 ${p.limit}` : ""}。`,
+  "sentence.failure.check.node.fine": (p) => `${p.node} 已就绪，内存和磁盘还有空间。`,
+  "sentence.failure.check.node.trouble": (p) =>
+    `${p.node} 未就绪，或内存、磁盘空间不足，或网络异常。`,
   "sentence.failure.check.node.notRead": (p) => `无法读取 ${p.node} 的状态。`,
   "sentence.timeline.release": (p) =>
     `修订版本 #${p.revision}${p.images ? ` 使用 ${p.images}` : ""}${p.changeCause ? `（${p.changeCause}）` : ""}。`,

@@ -5317,18 +5317,18 @@ export const en = {
   "sentence.timeline.changed.configMap": (p: P) => `Config file ${p.name} changed`,
   "sentence.timeline.changed.secret": (p: P) => `Secret ${p.name} changed`,
   "sentence.failure.check.logs.empty": (p: P) =>
-    `Nothing was written before it stopped${p.exitCode ? ` (exit code ${p.exitCode})` : ""}.`,
+    `Nothing was logged before it stopped${p.exitCode ? ` (exit code ${p.exitCode})` : ""}.`,
   "sentence.failure.check.logs.written": (p: P) =>
     `The last lines before it stopped are in the logs${p.exitCode ? ` (exit code ${p.exitCode})` : ""}.`,
   "sentence.failure.check.logs.notRead": () => "The logs could not be read.",
   "sentence.failure.check.config.fine": () =>
-    "The image was downloaded, and everything the app reads exists.",
+    "The image was downloaded, and the settings the app refers to exist.",
   "sentence.failure.check.memory.fine": (p: P) =>
-    `It was not stopped for its memory use${p.limit ? ` (maximum ${p.limit})` : ""}.`,
+    `Nothing shows that it was stopped for its memory use${p.limit ? ` (maximum ${p.limit})` : ""}.`,
   "sentence.failure.check.node.fine": (p: P) =>
-    `${p.node} runs normally, with memory and disk to spare.`,
+    `${p.node} is ready, and has memory and disk space available.`,
   "sentence.failure.check.node.trouble": (p: P) =>
-    `${p.node} is not ready, or is short of memory, disk or network.`,
+    `${p.node} is not ready, is low on memory or disk space, or has a network problem.`,
   "sentence.failure.check.node.notRead": (p: P) => `The state of ${p.node} could not be read.`,
   "sentence.timeline.release": (p: P) =>
     `Release #${p.revision}${p.images ? ` runs ${p.images}` : ""}${p.changeCause ? ` (${p.changeCause})` : ""}.`,
