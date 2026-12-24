@@ -241,7 +241,7 @@ translation format, no JSON or PO files.
 
 ## Server sentences
 
-Diagnoses, gaps, traces and incidents (`diagnosis.*`, `gap.*`, `trace.*`, `incident.*`) arrive
+Diagnoses, gaps and traces (`diagnosis.*`, `gap.*`, `trace.*`) arrive
 from the API as a key and parameters, not prose. Their words are TypeScript functions in
 `web/src/i18n/server/{en,zh-TW,zh-CN}.ts`, one per key, named `sentence.<key>` and taking the
 parameters as strings. Problem sentences (`sentence.problem.*`, `sentence.members.*`,

@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test"
 
 import type { Schemas } from "@/api/client"
-import { groupIncidents } from "@/model/incidents"
 import {
   gaugeFill,
   diskShare,
@@ -80,60 +79,6 @@ describe("a volume's fill", () => {
     expect(missingReason({ items: [] }, [fill])).toBeUndefined()
     expect(missingReason({ items: [] }, [fill, undefined])).toBe("not-collected")
     expect(missingReason(refused, [undefined])).toBe("refused")
-  })
-})
-
-const incident = (
-  name: string,
-  more: Partial<Schemas.Incident> = {},
-  services: string[] = [],
-): Schemas.Incident => ({
-  id: `incidents/node/${name}`,
-  kind: "nodeNotReady",
-  cause: { key: "incident.nodeNotReady.cause", params: { node: name, status: "Unknown" } },
-  why: { key: "incident.nodeNotReady.why" },
-  fix: { key: "incident.nodeNotReady.fix", params: { node: name } },
-  fault: { layer: "cluster", fixer: "clusterAdmin" },
-  domains: [],
-  evidence: [],
-  projects: [],
-  services: services.map((s) => {
-    const [project = "", service = ""] = s.split("/")
-    return { id: `${project}/Deployment/${service}`, project, kind: "Deployment", name: service }
-  }) as Schemas.AffectedService[],
-  ...more,
-})
-
-describe("incidents", () => {
-  test("none, no groups; one is its own group", () => {
-    expect(groupIncidents([])).toEqual([])
-    expect(groupIncidents([incident("a", {}, ["shop/web"])])).toMatchObject([
-      { incidents: [{ id: "incidents/node/a" }], projects: 1 },
-    ])
-  })
-
-  test("25 nodes not reporting are one group, with each service once", () => {
-    const many = Array.from({ length: 25 }, (_, i) =>
-      incident(`n-${i}`, {}, [`p-${i % 12}/web`, "shop/db"]),
-    )
-    const [group, ...rest] = groupIncidents(many)
-    expect(rest).toEqual([])
-    expect(group?.incidents).toHaveLength(25)
-    expect(group?.services).toHaveLength(13)
-    expect(group?.projects).toBe(13)
-  })
-
-  test("not ready and not reporting stay apart, and each component is its own", () => {
-    const groups = groupIncidents([
-      incident("a"),
-      incident("b", {
-        cause: { key: "incident.nodeNotReady.cause", params: { node: "b", status: "False" } },
-      }),
-      incident("c"),
-      incident("x", { id: "incidents/component/cert-manager", kind: "componentDown" }),
-      incident("y", { id: "incidents/component/cluster-dns", kind: "componentDown" }),
-    ])
-    expect(groups.map((g) => g.incidents.length)).toEqual([2, 1, 1, 1])
   })
 })
 

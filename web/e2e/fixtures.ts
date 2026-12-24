@@ -43,4 +43,13 @@ export async function openReplicas(page: Page) {
   return page.getByRole("dialog", { name: "Replicas" })
 }
 
+/** Opens the terminal from the Logs tab's options, in the dock under the page. */
+export async function openTerminalFromLogs(page: Page) {
+  await page
+    .getByRole("tabpanel", { name: "Logs" })
+    .getByRole("button", { name: "Log options" })
+    .click()
+  await page.getByRole("menuitem", { name: "Open terminal" }).click()
+}
+
 export { expect }

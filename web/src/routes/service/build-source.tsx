@@ -8,8 +8,6 @@ import { FolderDrop, useFolder } from "@/components/add/folder-drop"
 import {
   AccessFields,
   AddDeployKey,
-  type DeployKeyReveal,
-  type GitSourceState,
   RepositoryFields,
   useDeployKeyReveal,
   useGitSource,
@@ -18,7 +16,8 @@ import { gitEntry, useGitChoice } from "@/components/add/menu"
 import { useGitHubSource } from "@/components/add/repository-field"
 import { FormField } from "@/components/form-field"
 import { PlanDrawer, ReviewFooter, ReviewForm } from "@/components/plan/plan-drawer"
-import { usePlanner, usePlanStep } from "@/components/plan/planner"
+import { usePlanStep } from "@/components/plan/planner"
+import { SettingRow } from "@/components/setting-rows"
 import { useT } from "@/i18n"
 import { branchOf, sourceContainer, type Build } from "@/model/builds"
 import {
@@ -38,8 +37,8 @@ import { Select } from "@zeabur-oss/design-system/components/select"
 
 type Choice = "git" | "folder"
 
-/** Settings → Build: what the service's Build reads, a Git repository or a folder from this
- * computer, changed with one `setBuild`. An uploaded folder's Build keeps its upload action. */
+/** What the service's Build reads, a Git repository or a folder from this computer, changed with one
+ * `setBuild`. An uploaded folder's Build keeps its upload action. */
 export function BuildSource({
   project,
   service,
@@ -57,36 +56,20 @@ export function BuildSource({
   const why = choice.gate.open && !choice.open ? gitEntry(choice, "git", t).why : undefined
   // Stays open after the apply turns the service into a Git one, to show its deploy key.
   const [open, setOpen] = useState<Choice>()
+  const form = { project, service, build, onClose: () => setOpen(undefined) }
   return (
-    <div className="flex flex-col gap-4 rounded-xl border border-v2-border bg-card p-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <SourceSummary build={build} why={why} />
-        {open === "git" ? null : (
-          <SourceActions project={project} build={build} disabled={!choice.open} onOpen={setOpen} />
-        )}
-      </div>
-      {open === "git" ? (
-        <Connect
-          project={project}
-          service={service}
-          build={build}
-          secrets={secrets}
-          onClose={() => setOpen(undefined)}
-        />
-      ) : null}
-      {open === "folder" ? (
-        <UploadSource
-          project={project}
-          service={service}
-          build={build}
-          onClose={() => setOpen(undefined)}
-        />
-      ) : null}
-    </div>
+    <SettingRow
+      label={t(build ? "buildSource.title" : "buildSource.fromSource")}
+      hint={<SourceSummary build={build} why={why} />}
+    >
+      <SourceActions project={project} build={build} disabled={!choice.open} onOpen={setOpen} />
+      {open === "git" ? <Connect {...form} secrets={secrets} /> : null}
+      {open === "folder" ? <UploadSource {...form} /> : null}
+    </SettingRow>
   )
 }
 
-/** The card's sentence for each source. */
+/** The row's sentence for each source. */
 const sourceHint = (build: Build | undefined) =>
   build?.gitUrl ? "buildSource.git" : build?.archive ? "buildSource.upload" : "buildSource.image"
 
@@ -95,10 +78,9 @@ function SourceSummary({ build, why }: { build?: Build; why?: string }) {
   const t = useT()
   const branch = build ? branchOf(build) : undefined
   return (
-    <div className="flex min-w-0 flex-col gap-0.5">
-      <h3 className="text-sm font-medium">{t("buildSource.title")}</h3>
+    <>
       {build?.gitUrl ? (
-        <p className="flex min-w-0 items-center gap-3 font-mono text-sm" translate="no">
+        <span className="flex min-w-0 items-center gap-3 type-mono text-main" translate="no">
           <span className="truncate">{build.gitUrl}</span>
           {branch ? (
             <span className="inline-flex shrink-0 items-center gap-1">
@@ -106,10 +88,10 @@ function SourceSummary({ build, why }: { build?: Build; why?: string }) {
               {branch}
             </span>
           ) : null}
-        </p>
+        </span>
       ) : null}
-      <p className="type-meta text-muted-foreground">{why || t(sourceHint(build))}</p>
-    </div>
+      <span className="block">{why || t(sourceHint(build))}</span>
+    </>
   )
 }
 
@@ -153,34 +135,6 @@ function SourceActions({
         </Button>
       )}
     </div>
-  )
-}
-
-/** After a deploy key's apply: its public key to add on the host. */
-function KeyAdded({
-  reveal,
-  git,
-  onClose,
-}: {
-  reveal: DeployKeyReveal
-  git: GitSourceState
-  onClose: () => void
-}) {
-  const t = useT()
-  return (
-    <>
-      <AddDeployKey
-        applying={false}
-        reveal={reveal}
-        host={git.keyHost}
-        page={git.repo?.deployKeyPage ?? undefined}
-      />
-      <div className="flex justify-end">
-        <Button type="button" size="sm" onClick={onClose}>
-          {t("gitSource.done")}
-        </Button>
-      </div>
-    </>
   )
 }
 
@@ -236,6 +190,24 @@ function MethodSelect({
   )
 }
 
+/** The review of a source. With a deploy key the drawer stays open after the apply, to show the
+ * key. */
+function useKeyedStep(project: string, build: string, withKey: boolean, onClose: () => void) {
+  const reveal = useDeployKeyReveal(project)
+  const [phase, setPhase] = useState<"form" | "applying" | "applied">("form")
+  const step = usePlanStep(
+    project,
+    () => (withKey ? setPhase("applying") : onClose()),
+    () => {
+      if (!withKey) return
+      setPhase("applied")
+      reveal.mutate(build)
+    },
+    () => setPhase("form"),
+  )
+  return { step, phase, reveal }
+}
+
 function Connect({
   project,
   service,
@@ -263,22 +235,16 @@ function Connect({
     directory: pathProblem(form.directory),
     dockerfile: pathProblem(form.dockerfile),
   }
-  const withKey = git.access === "deployKey"
-  const reveal = useDeployKeyReveal(project)
-  const [applied, setApplied] = useState(false)
-  const planner = usePlanner(
+  const { step, phase, reveal } = useKeyedStep(
     project,
-    () => {
-      if (!withKey) return onClose()
-      setApplied(true)
-      reveal.mutate(service.name)
-    },
-    true,
+    service.name,
+    git.access === "deployKey",
+    onClose,
   )
   const { run: review } = useAfterRead(git.problems.url === "pending", () => {
     setTried(true)
     if (Object.values(problems).some(Boolean)) return
-    planner.plan({
+    step.plan({
       title: t("title.gitSource", service.name),
       changes: [
         gitSourceChange(
@@ -290,35 +256,60 @@ function Connect({
     })
   })
 
-  if (applied) return <KeyAdded reveal={reveal} git={git} onClose={onClose} />
-
-  return (
-    <ReviewForm onReview={review}>
-      <RepositoryFields git={git} shown={shown} />
-      <MethodSelect project={project} value={form.method} onChange={(method) => set({ method })} />
-      {/* A Build's paths stay as its options above set them. */}
-      {build ? null : (
-        <PathFields
-          form={form}
-          onDirectory={(directory) => set({ directory })}
-          onDockerfile={(dockerfile) => set({ dockerfile })}
-          problems={problems}
-          shown={shown}
+  const drawer = {
+    step,
+    onClose,
+    title: t(build?.gitUrl ? "buildSource.changeGit" : "gitSource.open"),
+    description: t("add.gitAfter"),
+  }
+  if (phase !== "form")
+    return (
+      <PlanDrawer
+        {...drawer}
+        footer={
+          <div className="flex justify-end">
+            <Button size="sm" onClick={onClose}>
+              {t("gitSource.done")}
+            </Button>
+          </div>
+        }
+      >
+        <AddDeployKey
+          applying={phase === "applying"}
+          reveal={reveal}
+          host={git.keyHost}
+          page={git.repo?.deployKeyPage ?? undefined}
         />
-      )}
-      <ContainerField service={service} value={container} onChange={setContainer} />
-      <AccessFields git={git} shown={shown} tried={tried} savedToken={current.access === "token"} />
-      <Note>{t("add.gitAfter")}</Note>
-      <div className="flex justify-end gap-2">
-        <Button type="button" variant="ghost" size="sm" onClick={onClose}>
-          {t("plan.cancel")}
-        </Button>
-        <Button type="submit" size="sm">
-          {t("edit.review")}
-        </Button>
-      </div>
-      {planner.dialog}
-    </ReviewForm>
+      </PlanDrawer>
+    )
+  return (
+    <PlanDrawer {...drawer} footer={<ReviewFooter onCancel={onClose} onReview={review} />}>
+      <ReviewForm onReview={review}>
+        <RepositoryFields git={git} shown={shown} />
+        <MethodSelect
+          project={project}
+          value={form.method}
+          onChange={(method) => set({ method })}
+        />
+        {/* A Build's paths stay as its own options set them. */}
+        {build ? null : (
+          <PathFields
+            form={form}
+            onDirectory={(directory) => set({ directory })}
+            onDockerfile={(dockerfile) => set({ dockerfile })}
+            problems={problems}
+            shown={shown}
+          />
+        )}
+        <ContainerField service={service} value={container} onChange={setContainer} />
+        <AccessFields
+          git={git}
+          shown={shown}
+          tried={tried}
+          savedToken={current.access === "token"}
+        />
+      </ReviewForm>
+    </PlanDrawer>
   )
 }
 

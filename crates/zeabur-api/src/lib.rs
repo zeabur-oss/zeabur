@@ -57,13 +57,13 @@ mod handlers;
 mod head;
 pub mod identity;
 pub mod images;
-pub mod incidents;
 pub mod local;
 pub mod measure;
 pub mod members;
 pub mod notifications;
 pub mod page;
 pub mod pods;
+pub mod problems;
 pub mod projects;
 mod query;
 pub mod releases;
@@ -224,14 +224,14 @@ macro_rules! handlers {
             cluster::events_head,
             alerts::cluster,
             gaps::cluster,
-            incidents::cluster,
+            problems::cluster,
             projects::list,
             projects::get,
             projects::placement::get,
             projects::namespace::get,
             projects::gateways::list,
             gaps::project,
-            incidents::project,
+            problems::project,
             resources::objects::list,
             resources::objects::get,
             resources::creatable::list,

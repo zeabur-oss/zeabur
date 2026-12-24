@@ -219,6 +219,10 @@ pub struct Service {
     /// The user and groups its pods run as; absent when its template sets none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub run_as: Option<crate::RunAs>,
+    /// The security profile its template has the settings of, `restricted` or `baseline`; absent
+    /// when it has a mix of the two.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pod_security: Option<crate::PodSecurityLevel>,
     /// How a Deployment, StatefulSet or DaemonSet selects its pods (`spec.selector`); absent
     /// for a Job or CronJob.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -463,6 +467,7 @@ mod tests {
             config_reload: None,
             image_updates: None,
             run_as: None,
+            pod_security: None,
             selector: None,
             diagnoses: Vec::new(),
             role: ServiceRole::Worker,

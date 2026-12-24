@@ -53,12 +53,14 @@ test("service-variables", async ({ page, shot }) => {
   await expect(page.locator("main h1")).toBeVisible()
   await shot({ clip: "main" })
 })
+/** The group of the Settings tab that holds a setting. */
+const settingsGroup = (id: string) => `[role="tabpanel"] section:has(#${id})`
 test("service-storage", async ({ page, shot }) => {
   await page.goto("/projects/shop/services/StatefulSet/redis?tab=settings", {
     waitUntil: "networkidle",
   })
-  await expect(page.locator("section#storage")).toBeVisible()
-  await shot({ clip: "section#storage" })
+  await expect(page.locator("#storage")).toBeVisible()
+  await shot({ clip: settingsGroup("storage") })
 })
 test("service-networking", async ({ page, shot }) => {
   await page.goto("/projects/shop/services/Deployment/web?tab=networking", {
@@ -498,11 +500,10 @@ test("volume-add", async ({ page, shot }) => {
   await page.goto("/projects/shop/services/Deployment/web?tab=settings", {
     waitUntil: "networkidle",
   })
-  await expect(page.locator("#storage button").first()).toBeVisible()
   await page.locator("#storage button").first().click()
-  await page.locator("#storage input").first().fill("/data")
-  await page.locator("#storage input").nth(1).fill("5Gi")
-  await shot({ clip: "#storage" })
+  await page.locator('[data-slot="dialog-content"] input').first().fill("/data")
+  await page.locator('[data-slot="dialog-content"] input').nth(1).fill("5Gi")
+  await shot({ clip: '[data-slot="dialog-content"]' })
 })
 test("domain-add", async ({ page, shot }) => {
   await page.goto("/projects/shop/services/Deployment/web?tab=networking", {
@@ -573,7 +574,7 @@ async function pickImageUpdates(page: Page) {
   await page.goto("/projects/shop/services/StatefulSet/db?tab=settings", {
     waitUntil: "networkidle",
   })
-  const selects = page.locator('section#updates [data-slot="select-trigger"]')
+  const selects = page.locator('#updates [data-slot="select-trigger"]')
   await expect(selects.first()).toBeEnabled()
   // Off, Patch releases only, Patch and minor releases, …
   await pickOption(page, selects.nth(0), 2)
@@ -588,7 +589,7 @@ test.describe(() => {
   test.use({ demo: { ZEABUR_DEMO_KEEL: "1" } })
   test("image-updates", async ({ page, shot }) => {
     await pickImageUpdates(page)
-    await shot({ clip: "section#updates" })
+    await shot({ clip: settingsGroup("updates") })
   })
   test("image-updates-review", async ({ page, shot }) => {
     await pickImageUpdates(page)
@@ -604,7 +605,7 @@ test.describe(() => {
     await page.locator('[data-slot="dialog-content"] > div:last-child button:last-child').click()
     await expect(page.locator('[data-slot="dialog-content"]')).toHaveCount(0)
     await page.reload({ waitUntil: "networkidle" })
-    const policy = page.locator('section#updates [data-slot="select-trigger"]').first()
+    const policy = page.locator('#updates [data-slot="select-trigger"]').first()
     await expect(policy).toBeEnabled()
     await pickOption(page, policy, 0)
     await reviewDraft(page)
@@ -617,14 +618,14 @@ test("service-compute", async ({ page, shot }) => {
     waitUntil: "networkidle",
   })
   await expect(page.locator("main h1")).toBeVisible()
-  await shot({ clip: "section#compute" })
+  await shot({ clip: settingsGroup("compute") })
 })
 test("compute-review", async ({ page, shot }) => {
   await page.goto("/projects/shop/services/Deployment/web?tab=settings", {
     waitUntil: "networkidle",
   })
-  await expect(page.locator("section#compute input").first()).toBeVisible()
-  await page.locator("section#compute input").first().fill("3")
+  await expect(page.locator("#compute input").first()).toBeVisible()
+  await page.locator("#compute input").first().fill("3")
   await page.locator('[data-slot="draft-bar"] button:last-child').click()
   await expect(page.locator('[data-slot="dialog-content"] [role="group"]')).toBeVisible()
   await shot({ clip: '[data-slot="dialog-content"]' })
@@ -634,14 +635,14 @@ test("service-health", async ({ page, shot }) => {
     waitUntil: "networkidle",
   })
   await expect(page.locator("main h1")).toBeVisible()
-  await shot({ clip: "section#health-checks" })
+  await shot({ clip: settingsGroup("health-checks") })
 })
 test("service-security", async ({ page, shot }) => {
   await page.goto("/projects/shop/services/Deployment/web?tab=settings", {
     waitUntil: "networkidle",
   })
   await expect(page.locator("main h1")).toBeVisible()
-  await shot({ clip: "section#security" })
+  await shot({ clip: settingsGroup("security") })
 })
 // Group services in the sidebar (docs/zh-TW/configure/service-settings.mdx).
 const groupDialog = '[data-slot="dialog-content"]'

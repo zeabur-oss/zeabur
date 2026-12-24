@@ -3,9 +3,11 @@ import { expect, test } from "bun:test"
 import {
   imageChanges,
   imageSettings,
+  joinImage,
   loginComplete,
   registryOf,
   registrySecrets,
+  splitImage,
   tagStart,
 } from "@/model/image-settings"
 import { pullSecretsOf, pullSecretsYaml } from "@/model/pull-secrets"
@@ -112,4 +114,22 @@ test("a review reads back the logins an edit sets, and nothing from another edit
   }
   expect(pullSecretsOf('{"spec":{"replicas":2}}')).toBeUndefined()
   expect(pullSecretsOf("spec:\n  replicas: 2")).toBeUndefined()
+})
+
+test("an image splits into its name and version, and joins back to the same reference", () => {
+  const digest = `sha256:${"a".repeat(64)}`
+  for (const [image, name, version] of [
+    ["nginx", "nginx", ""],
+    ["localhost:5000/web", "localhost:5000/web", ""],
+    ["localhost:5000/web:1.2", "localhost:5000/web", "1.2"],
+    [`nginx@${digest}`, "nginx", digest],
+    [`nginx:1@${digest}`, "nginx", `1@${digest}`],
+  ] as const) {
+    expect(splitImage(image)).toEqual({ name, version })
+    expect(joinImage(name, version)).toBe(image)
+  }
+})
+
+test("an image typed with its own tag keeps it", () => {
+  expect(joinImage("redis:8", "7")).toBe("redis:8")
 })

@@ -676,23 +676,23 @@ mod tests {
                 let service = site(&cluster).await;
                 assert_eq!(
                     service["status"]["health"],
-                    if failed { "fail" } else { "ok" }
+                    if failed { "warn" } else { "ok" }
                 );
                 runs.reverse();
             }
         }
     }
 
-    /// A service that runs its built image fails with the build once the source cannot be read,
-    /// such as a deploy key taken off the repository, and keeps its replicas; a timeout that may
+    /// A service that runs its built image warns of the build once the source cannot be read, such
+    /// as a deploy key taken off the repository, as its replicas still serve; a timeout that may
     /// clear by itself changes nothing yet.
     #[tokio::test]
-    async fn a_running_service_whose_source_fails_fails_with_the_build() {
+    async fn a_running_service_whose_source_fails_warns_of_the_build() {
         let service = site(&running(None)).await;
         assert_eq!(service["status"]["health"], "ok", "{service}");
 
         let refused = site(&running(Some(("AuthFailed", "2026-10-23T08:00:00Z")))).await;
-        assert_eq!(refused["status"]["health"], "fail", "{refused}");
+        assert_eq!(refused["status"]["health"], "warn", "{refused}");
         assert_eq!(refused["status"]["reason"], "BuildFailed");
         assert_eq!(refused["status"]["word"], "rolloutStuck");
         assert_eq!(refused["diagnoses"][0]["kind"], "buildFailed", "{refused}");
