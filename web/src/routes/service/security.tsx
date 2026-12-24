@@ -1,8 +1,8 @@
 import { useQuery } from "@tanstack/react-query"
-import { useState } from "react"
 
 import { buildsQuery, namespaceQuery } from "@/api/queries"
 import { useHold } from "@/components/plan/draft"
+import { useEdit } from "@/components/plan/use-edit"
 import { ProjectRestricted, useAbout } from "@/components/security-profile"
 import { SettingRow, useReadOnly } from "@/components/setting-rows"
 import { useT } from "@/i18n"
@@ -17,20 +17,19 @@ export function SecurityRow({ project, service }: { project: string; service: Se
   const t = useT()
   const readOnly = useReadOnly()
   const current = profiles.find((p) => p === service.podSecurity)
-  const [chosen, setChosen] = useState<Profile>()
-  const profile = chosen ?? current
+  const { before, value: profile, set } = useEdit(current)
   const workload = { kind: service.kind, name: service.name }
   useHold(
     "security",
-    !readOnly && chosen && chosen !== current
+    !readOnly && profile && profile !== before
       ? {
-          changes: profileChanges(workload, chosen),
+          changes: profileChanges(workload, profile),
           said: [
             t(
               "draft.fromTo",
               t("security.label"),
-              t(`security.profile.${current ?? "mixed"}`),
-              t(`security.profile.${chosen}`),
+              t(`security.profile.${before ?? "mixed"}`),
+              t(`security.profile.${profile}`),
             ),
           ],
           scope: { ops: ["securityProfile"], workload },
@@ -55,8 +54,8 @@ export function SecurityRow({ project, service }: { project: string; service: Se
         size="sm"
         aria-label={t("security.label")}
         value={profile ?? "mixed"}
-        onValueChange={(next) => (next === "mixed" ? setChosen(undefined) : setChosen(next))}
-        items={current ? items : [mixed, ...items]}
+        onValueChange={(next) => set(next === "mixed" ? undefined : next)}
+        items={before ? items : [mixed, ...items]}
       />
     </SettingRow>
   )

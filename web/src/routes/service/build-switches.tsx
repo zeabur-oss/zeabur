@@ -1,11 +1,11 @@
 // What happens after a push or an upload: whether a new build goes live, and whether the agent plans
 // again.
 import { useQuery } from "@tanstack/react-query"
-import { useState } from "react"
 
 import { capabilitiesQuery } from "@/api/queries"
 import { useHold } from "@/components/plan/draft"
-import { SettingSwitch } from "@/components/setting-rows"
+import { useEdit } from "@/components/plan/use-edit"
+import { ReadOnlySettings, SettingSwitch } from "@/components/setting-rows"
 import { KeelRow } from "@/routes/service/keel-row"
 import { useT } from "@/i18n"
 import { foreignPolicy, newBuildsUpdate, takesNewBuilds, type Build } from "@/model/builds"
@@ -21,12 +21,21 @@ interface Props {
 export function BuildSwitches({
   service,
   keelWebhook,
+  managed,
   ...props
-}: Props & { service: Service; keelWebhook: string }) {
+}: Props & {
+  service: Service
+  keelWebhook: string
+  /** Whether the workload cannot be changed here. */
+  managed: boolean
+}) {
   return (
     <>
       {isTask(service.kind) ? null : (
-        <AutoUpdate service={service} keelWebhook={keelWebhook} {...props} />
+        // It writes the workload; the plan's switch writes the Build, which is an object of its own.
+        <ReadOnlySettings value={managed}>
+          <AutoUpdate service={service} keelWebhook={keelWebhook} {...props} />
+        </ReadOnlySettings>
       )}
       {props.build.builder === "agent" ? <FreshPlan service={service} {...props} /> : null}
     </>
@@ -43,12 +52,12 @@ function AutoUpdate({
   const capabilities = useQuery({ ...capabilitiesQuery, retry: false })
   const missing = missingKeel(capabilities.data?.items)
   const now = takesNewBuilds(service)
-  const [on, setOn] = useState(now)
+  const { before, value: on, set } = useEdit(now)
   const policy = foreignPolicy(service)
   const workload = { kind: service.kind, name: service.name }
   useHold(
     `new-builds:${build.name}`,
-    on === now
+    on === before
       ? undefined
       : {
           changes: [
@@ -67,7 +76,7 @@ function AutoUpdate({
           container={name}
           hint={policy ? t("builds.autoUpdatePolicy", policy) : t("builds.autoUpdateHint")}
           checked={on}
-          onChange={setOn}
+          onChange={set}
         />
       )}
       {missing ? (
@@ -86,11 +95,10 @@ function AutoUpdate({
 /** The switch that makes every build plan again. */
 function FreshPlan({ service, build, name }: Props & { service: Service }) {
   const t = useT()
-  const now = !!build.freshPlan
-  const [fresh, setFresh] = useState(now)
+  const { before, value: fresh, set } = useEdit(!!build.freshPlan)
   useHold(
     `fresh-plan:${build.name}`,
-    fresh === now
+    fresh === before
       ? undefined
       : {
           changes: [{ op: "buildOptions", build: build.name, freshPlan: fresh }],
@@ -105,7 +113,7 @@ function FreshPlan({ service, build, name }: Props & { service: Service }) {
       container={name}
       hint={t("builds.agent.freshHint")}
       checked={fresh}
-      onChange={setFresh}
+      onChange={set}
     />
   )
 }

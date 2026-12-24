@@ -91,7 +91,10 @@ function useVolumeEdits(service: Service, mounts: ReturnType<typeof claimMounts>
   const readOnly = useReadOnly()
   const workload = { kind: service.kind, name: service.name }
   // Changed and added volumes only; the rest follow the cluster.
-  const [edits, setEdits] = useState<VolumeRow[]>([])
+  const [all, setEdits] = useState<VolumeRow[]>([])
+  // The edit of a volume that is gone goes with it.
+  const mounted = new Set(mounts.map(({ container, mount }) => rowId(container, mount.mountPath)))
+  const edits = all.filter((row) => !row.was || mounted.has(row.id))
   const save = (row: VolumeRow) =>
     setEdits((all) => [
       ...all.filter((r) => r.id !== row.id),
@@ -110,6 +113,7 @@ function useVolumeEdits(service: Service, mounts: ReturnType<typeof claimMounts>
   /** What is wrong with a volume as typed, beside the others. */
   const problemOf = (typed: VolumeRow) =>
     problemsOf([...rows.filter((r) => r.id !== typed.id), typed], taken).get(typed.id)
+  const problems = edits.filter((row) => problemOf(row))
   const changes = readOnly ? [] : changesOf(edits, workload)
   useHold(
     "storage",
@@ -117,6 +121,7 @@ function useVolumeEdits(service: Service, mounts: ReturnType<typeof claimMounts>
       ? {
           changes,
           said: edits.map((row) => volumeSaid(t, row)),
+          blocked: problems.length > 0 ? t("storage.blocked", problems.length) : undefined,
           scope: {
             ops: ["addVolume", "expandVolume", "editMount", "removeVolume"],
             workload,
@@ -340,6 +345,8 @@ function VolumeSetting({
   const t = useT()
   const [open, setOpen] = useState(false)
   const path = row.mountPath.trim()
+  // An undo of another volume can take back the path this one was given.
+  const problem = rowState(row) === "same" ? undefined : editing.problemOf(row)
   const size = <Amount value={row.size} dimension="bytes" fallback="—" />
   return (
     <SettingRow
@@ -368,6 +375,7 @@ function VolumeSetting({
           storage={editing.storage}
         />
       }
+      error={problem && t(`storage.problem.${problem}`)}
       value={size}
     >
       <div className="flex items-center gap-2">

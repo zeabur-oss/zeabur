@@ -7,6 +7,7 @@ import type { Schemas } from "@/api/client"
 import { rules } from "@/api/rules"
 import { FormField, TrimmedInput } from "@/components/form-field"
 import { useHold } from "@/components/plan/draft"
+import { useEdit } from "@/components/plan/use-edit"
 import { PlanDrawer, ReviewFooter, ReviewForm } from "@/components/plan/plan-drawer"
 import { usePlanStep } from "@/components/plan/planner"
 import { SettingButton, SettingDrawer, SettingRow, useReadOnly } from "@/components/setting-rows"
@@ -219,13 +220,13 @@ const valuesOf = (current: Schemas.TaskSchedule): ScheduleValues => ({
   keepFailed: String(current.keepFailed),
 })
 
-/** The fields that differ from the CronJob, as one edit; `undefined` when none do. */
+/** The fields the person changed, as one edit; `undefined` when none are. */
 function scheduleEdit(
   cronJob: string,
-  current: Schemas.TaskSchedule,
+  before: ScheduleValues,
   values: ScheduleValues,
+  shell: boolean,
 ): Extract<Schemas.Change, { op: "editTask" }> | undefined {
-  const before = valuesOf(current)
   const trimmed = (key: keyof ScheduleValues) => values[key].trim()
   const changed = (key: keyof ScheduleValues) => trimmed(key) !== before[key]
   const edit = {
@@ -233,7 +234,7 @@ function scheduleEdit(
     cronJob,
     ...(changed("schedule") ? { schedule: trimmed("schedule") } : {}),
     ...(changed("zone") ? { timeZone: trimmed("zone") } : {}),
-    ...(current.command != null && changed("command") ? { command: trimmed("command") } : {}),
+    ...(shell && changed("command") ? { command: trimmed("command") } : {}),
     ...(changed("concurrency") ? { concurrency: values.concurrency } : {}),
     ...(changed("keepSucceeded") ? { keepSucceeded: Number(values.keepSucceeded) } : {}),
     ...(changed("keepFailed") ? { keepFailed: Number(values.keepFailed) } : {}),
@@ -244,9 +245,10 @@ function scheduleEdit(
 function ScheduleSetting({ cronJob, current }: { cronJob: string; current: Schemas.TaskSchedule }) {
   const t = useT()
   const readOnly = useReadOnly()
-  const [values, setValues] = useState(() => valuesOf(current))
+  const { before, value: values, set: setValues } = useEdit(valuesOf(current))
   const [open, setOpen] = useState(false)
-  const edit = readOnly ? undefined : scheduleEdit(cronJob, current, values)
+  const shell = current.command != null
+  const edit = readOnly ? undefined : scheduleEdit(cronJob, before, values, shell)
   useHold(
     "schedule",
     edit
@@ -256,7 +258,7 @@ function ScheduleSetting({ cronJob, current }: { cronJob: string; current: Schem
             t(
               "draft.fromTo",
               t("part.schedule"),
-              scheduleWords(t, valuesOf(current)),
+              scheduleWords(t, before),
               scheduleWords(t, values),
             ),
           ],
@@ -268,7 +270,7 @@ function ScheduleSetting({ cronJob, current }: { cronJob: string; current: Schem
     ...taskProblems(t, {
       ...typed,
       name: "task",
-      command: current.command == null ? "-" : typed.command,
+      command: shell ? typed.command : "-",
     }),
     name: undefined,
   })
@@ -302,12 +304,7 @@ function ScheduleSetting({ cronJob, current }: { cronJob: string; current: Schem
           onClose={() => setOpen(false)}
         >
           {(typed, set) => (
-            <ScheduleFields
-              values={typed}
-              shell={current.command != null}
-              problems={problemsOf(typed)}
-              set={set}
-            />
+            <ScheduleFields values={typed} shell={shell} problems={problemsOf(typed)} set={set} />
           )}
         </SettingDrawer>
       ) : null}

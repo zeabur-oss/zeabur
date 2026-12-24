@@ -53,14 +53,13 @@ export function BuildRows({
       {builds.map((build) => (
         <Fragment key={build.name}>
           <BuildOptionsRow project={project} build={build} name={name(build)} />
-          <ReadOnlySettings value={managed || !gate.open}>
-            <BuildSwitches
-              service={service}
-              build={build}
-              name={name(build)}
-              keelWebhook={keelWebhook}
-            />
-          </ReadOnlySettings>
+          <BuildSwitches
+            service={service}
+            build={build}
+            name={name(build)}
+            keelWebhook={keelWebhook}
+            managed={managed || !gate.open}
+          />
           {build.name === service.name ? (
             <StopBuilding project={project} service={service} />
           ) : null}

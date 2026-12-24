@@ -1,5 +1,6 @@
 import type { Page } from "@playwright/test"
 
+import type { Schemas } from "../../src/api/client"
 import { expect, test } from "../fixtures"
 
 async function open(page: Page, service = "web") {
@@ -118,4 +119,121 @@ test("settings that Argo CD manages are text, and a card says where to change th
   await expect(settings.getByRole("switch")).toHaveCount(0)
   await expect(settings.getByRole("button", { name: "Delete service" })).toHaveCount(0)
   await expect(settings.getByRole("button", { name: "Open YAML" })).toBeVisible()
+})
+
+test("a link to one setting opens the page there", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 600 })
+  await page.goto("/projects/shop/services/Deployment/web?tab=settings#security")
+  await expect(page.locator("#security")).toBeInViewport()
+})
+
+test("the drawer that connects a source stays open when the service gets its first Build", async ({
+  page,
+}) => {
+  let arrive = () => {}
+  const arrives = new Promise<void>((resolve) => (arrive = resolve))
+  await page.route("**/api/v1/projects/lab/builds", async (route) => {
+    await arrives
+    await route.continue()
+  })
+  // The demo cluster has no Keel; here it has one.
+  await page.route("**/api/v1/cluster/capabilities", (route) =>
+    route.fulfill({ json: { items: [] } }),
+  )
+  await page.goto("/projects/lab/services/Deployment/storefront?tab=settings")
+  const settings = page.getByRole("tabpanel", { name: "Settings" })
+  await settings.getByRole("button", { name: "Connect Git" }).click()
+  const repository = page.getByRole("dialog").getByRole("textbox", { name: "Repository" })
+  await repository.fill("git@github.com:example/private.git")
+  arrive()
+  await expect(page.locator("#build")).toContainText("Build options")
+  await expect(repository).toHaveValue("git@github.com:example/private.git")
+})
+
+/** Serves a project whose services the test changes, as another session would. */
+async function changing(
+  page: Page,
+  project: string,
+  change: (service: Schemas.Service) => Schemas.Service,
+) {
+  await page.route(`**/api/v1/projects/${project}`, async (route) => {
+    const response = await route.fetch()
+    const document = (await response.json()) as Schemas.ProjectDocument
+    await route.fulfill({
+      response,
+      json: { ...document, services: document.services.map(change) },
+    })
+  })
+}
+
+test("a switch nobody touched follows the cluster and stages nothing", async ({ page }) => {
+  let auto = false
+  await changing(page, "shop", (s) =>
+    s.name === "web" && s.configReload ? { ...s, configReload: { ...s.configReload, auto } } : s,
+  )
+  const settings = await open(page)
+  const reload = settings.getByRole("switch", { name: /^Restart when/ })
+  await expect(reload).not.toBeChecked()
+  auto = true
+  await expect(reload).toBeChecked({ timeout: 15_000 })
+  await expect(review(page)).toBeHidden()
+})
+
+test("a security setting put back follows the cluster again", async ({ page }) => {
+  let podSecurity: Schemas.Service["podSecurity"] = "baseline"
+  await changing(page, "shop", (s) => (s.name === "web" ? { ...s, podSecurity } : s))
+  const settings = await open(page)
+  const security = settings.getByRole("combobox", { name: "Permissions at run time" })
+  const choose = async (name: RegExp) => {
+    await security.click()
+    await page.getByRole("option", { name }).click()
+  }
+  await choose(/^Strict/)
+  await expect(review(page)).toBeVisible()
+  await choose(/^Compatible/)
+  await expect(review(page)).toBeHidden()
+  podSecurity = "restricted"
+  await expect(security).toHaveText(/Strict/, { timeout: 15_000 })
+  await expect(review(page)).toBeHidden()
+})
+
+test("the edit of a volume that is gone goes with it", async ({ page }) => {
+  let gone = false
+  await changing(page, "lab", (s) =>
+    s.name === "editor" && gone
+      ? { ...s, containers: s.containers.map((c) => ({ ...c, mounts: [] })) }
+      : s,
+  )
+  await page.goto("/projects/lab/services/Deployment/editor?tab=settings#storage")
+  const storage = page.locator("#storage")
+  await storage
+    .getByRole("button", { name: /^Edit \// })
+    .first()
+    .click()
+  const drawer = page.getByRole("dialog")
+  await drawer.getByRole("switch", { name: "Read-only" }).click()
+  await drawer.getByRole("button", { name: "Add to changes" }).click()
+  await expect(review(page)).toBeVisible()
+  gone = true
+  await expect(storage.getByRole("button", { name: /^Edit \// })).toHaveCount(0, {
+    timeout: 15_000,
+  })
+  await expect(review(page)).toBeHidden()
+})
+
+test("undoing an unmount waits until no other volume has its path", async ({ page }) => {
+  await page.goto("/projects/lab/services/Deployment/editor?tab=settings#storage")
+  const storage = page.locator("#storage")
+  const edit = storage.getByRole("button", { name: /^Edit \// }).first()
+  const path = ((await edit.getAttribute("aria-label")) ?? "").replace("Edit ", "")
+  await edit.click()
+  const drawer = page.getByRole("dialog")
+  await drawer.getByRole("button", { name: "Unmount volume" }).click()
+  await storage.getByRole("button", { name: "Add a volume" }).click()
+  await drawer.getByRole("textbox", { name: "Mount path" }).fill(path)
+  await drawer.getByRole("button", { name: "Add to changes" }).click()
+  await expect(review(page)).toBeEnabled()
+  await storage.getByRole("button", { name: "Undo" }).first().click()
+  await expect(storage.getByRole("alert")).toHaveText("Another mount uses this path.")
+  await expect(review(page)).toBeDisabled()
 })

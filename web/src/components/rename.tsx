@@ -9,6 +9,7 @@ import type { Schemas } from "@/api/client"
 import { rules } from "@/api/rules"
 import { useGate } from "@/components/gate"
 import { usePlanner } from "@/components/plan/planner"
+import { useEdit } from "@/components/plan/use-edit"
 import { ReadOnlySettings, SettingRow, SettingRows, SettingsGroup } from "@/components/setting-rows"
 import { useT } from "@/i18n"
 import { renamed } from "@/model/rename"
@@ -177,7 +178,7 @@ export function NameRow({
 /** The name of a database or an object store in its settings, with a review of its own. */
 export function NameGroup({ project, renaming }: { project: string; renaming: Renaming }) {
   const t = useT()
-  const [value, setValue] = useState(renaming.displayName ?? "")
+  const { value, set } = useEdit(renaming.displayName ?? "")
   const editable = useEditable(project, renaming)
   const rename = useRename(project, renaming)
   return (
@@ -193,7 +194,7 @@ export function NameGroup({ project, renaming }: { project: string; renaming: Re
             <NameRow
               renaming={renaming}
               value={value}
-              onChange={setValue}
+              onChange={set}
               action={
                 <Button
                   type="submit"

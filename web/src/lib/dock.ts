@@ -52,9 +52,13 @@ export interface DockState {
   open: boolean
   tabs: DockTab[]
   active?: string
+  /** The picker is open beside the terminals, as the tab `PICKER`. */
+  picking?: boolean
   /** Bumped when the shown terminal should take the keyboard. */
   focus: number
 }
+
+export const PICKER = "new"
 
 export const dock = store<DockState>({ open: false, tabs: [], focus: 0 })
 
@@ -78,10 +82,22 @@ export function selectTab(id: string) {
   update({ active: id, open: true, focus: dock.get().focus + 1 })
 }
 
-const shellId = (project: string, service: ServiceRef) =>
-  `shell:${project}/${service.kind}/${service.name}`
+/** Opens the list of what a terminal can open in, beside the ones open. */
+export const openPicker = () => update({ picking: true, active: PICKER, open: true })
 
-/** Opens a terminal in the service, or shows the one already open. */
+export function closePicker() {
+  const { tabs, active, focus } = dock.get()
+  update({
+    picking: false,
+    active: active === PICKER ? tabs.at(-1)?.id : active,
+    focus: focus + 1,
+  })
+}
+
+let opened = 0
+
+/** Opens a terminal in the replica, or shows the one already open there; without a replica, in the
+ * service. */
 export function openShell(
   project: string,
   service: ServiceRef,
@@ -89,11 +105,19 @@ export function openShell(
   database?: DatabaseRef,
 ) {
   const state = dock.get()
-  const id = shellId(project, service)
-  const tabs = state.tabs.some((tab) => tab.id === id)
-    ? state.tabs.map((tab) =>
-        tab.id === id && tab.kind === "shell" && pod ? { ...tab, pod } : tab,
-      )
+  const found = state.tabs.find(
+    (tab) =>
+      tab.kind === "shell" &&
+      tab.project === project &&
+      tab.service.kind === service.kind &&
+      tab.service.name === service.name &&
+      // A tab that names no replica yet takes the one asked for.
+      (!pod || !tab.pod || tab.pod === pod),
+  )
+  // Not named by its replica, which the person can change in the tab.
+  const id = found?.id ?? `shell:${++opened}`
+  const tabs = found
+    ? state.tabs.map((tab) => (tab === found && pod ? { ...tab, pod } : tab))
     : [...state.tabs, { id, kind: "shell" as const, project, service, pod, database }]
   dock.set({ tabs, active: id, open: true, focus: state.focus + 1 })
 }
