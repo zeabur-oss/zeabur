@@ -8848,6 +8848,32 @@ components:
             description: The workload.
       - type: object
         description: |-
+          Set the name shown for what an operator runs, a database or an object store: the
+          `zeabur.com/display-name` annotation on the operator's owner root. No operator Zeabur
+          knows restarts pods for it.
+        required:
+        - resource
+        - name
+        - op
+        properties:
+          displayName:
+            type:
+            - string
+            - "null"
+            description: The display name. Omit it or leave it blank to show the object's name again.
+            maxLength: 64
+          name:
+            type: string
+            description: Its name.
+          op:
+            type: string
+            enum:
+            - setRootDisplayName
+          resource:
+            $ref: "#/components/schemas/ResourceRef"
+            description: The root's resource.
+      - type: object
+        description: |-
           Have Stakater Reloader replace a workload's pods when a ConfigMap or Secret it reads
           changes, or stop it: the workload's `reloader.stakater.com/auto` annotation (see the
           `reload` module).
@@ -11519,6 +11545,7 @@ components:
       - kind
       - resource
       - name
+      - provenance
       - status
       - conditions
       - members
@@ -11569,6 +11596,11 @@ components:
           - "null"
           format: date-time
           description: When it was created.
+        displayName:
+          type:
+          - string
+          - "null"
+          description: The name to show in place of `name`, from the object's display-name annotation.
         engine:
           $ref: "#/components/schemas/DatabaseEngine"
           description: The engine.
@@ -11639,6 +11671,9 @@ components:
           - string
           - "null"
           description: The member taking writes.
+        provenance:
+          $ref: "#/components/schemas/Provenance"
+          description: Which tool manages the object, if any.
         provider:
           type: string
           description: The provider (module id).
@@ -14771,6 +14806,11 @@ components:
           - $ref: "#/components/schemas/InputItemFormat"
             description: What a string is.
           - type: "null"
+        pattern:
+          type:
+          - string
+          - "null"
+          description: A regular expression each string matches, as `pattern` of the input.
         type:
           $ref: "#/components/schemas/InputItemType"
           description: The JSON type.
@@ -21442,18 +21482,21 @@ components:
       description: An input of a release, and where a form reads and writes its value.
       required:
       - input
-      - path
+      - paths
       properties:
         input:
           $ref: "#/components/schemas/TemplateInput"
           description: The input.
-        path:
+        paths:
           type: array
           items:
-            type: string
+            type: array
+            items:
+              type: string
           description: |-
-            The keys to its value in `layer`, else in `catalog`. A key indexes a list where the value
-            there is one.
+            The keys to each place of its value in `layer`, else in `catalog`: one or more, which a
+            form sets to the same value. A key indexes a list where the value there is one.
+          minItems: 1
     ReleaseRef:
       type: object
       description: A release, as an entry names it.
@@ -22761,6 +22804,7 @@ components:
       required:
       - origin
       - name
+      - provenance
       - status
       - conditions
       - members
@@ -22799,6 +22843,11 @@ components:
           - "null"
           format: date-time
           description: When it was created.
+        displayName:
+          type:
+          - string
+          - "null"
+          description: The name to show in place of `name`, from the object's display-name annotation.
         errors:
           type: array
           items:
@@ -22846,6 +22895,9 @@ components:
           description: |-
             The pods it owns, by name, along owner references; empty when they
             cannot be read.
+        provenance:
+          $ref: "#/components/schemas/Provenance"
+          description: Which tool manages the object, if any.
         readiness:
           oneOf:
           - $ref: "#/components/schemas/ObjectReadiness"

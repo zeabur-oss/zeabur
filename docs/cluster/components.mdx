@@ -38,7 +38,7 @@ Click **Install** on a component card. When the component has settings, the dial
 
 Under **Advanced**, each chart of the component has a YAML field for the values you set on top of Zeabur Catalog's, such as `{resources: {limits: {memory: 512Mi}}}`. Zeabur OSS writes them to `spec.values` of the `HelmChartConfig` with the chart's name. A value that you set there with `kubectl` stays when Zeabur OSS installs the component again. If you save the same key in the form, the form's value replaces it. Each required Secret value has its own field at the top of the form, and the optional ones are here, with Zeabur Catalog's description below them.
 
-The settings above **Advanced** change the same values as the YAML field. A yes-or-no setting has a switch, and a list of namespaces, such as `watchNamespaces` of SeaweedFS Operator, has a checkbox for each namespace. Choose **Use the default** to go back to Zeabur Catalog's value.
+The settings above **Advanced** change the same values as the YAML field. A yes-or-no setting has a switch, and a list of namespaces, such as `watchNamespaces` of SeaweedFS Operator, has a checkbox for each namespace. Any other list, such as the addresses CrowdSec never blocks, is a text field with one item per line. Choose **Use the default** to go back to Zeabur Catalog's value.
 
 The component's namespaces get the Pod Security level that Zeabur Catalog declares for it. If Pods already in a namespace break that level, such as another component's Pods in a shared namespace, the namespace keeps its level, and its object in the step shows the cluster's warning.
 

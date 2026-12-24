@@ -237,6 +237,16 @@ mod tests {
     }
 
     #[test]
+    fn a_foreground_deletion_waits_for_its_dependents() {
+        let preconditions = Preconditions {
+            foreground: true,
+            ..Preconditions::default()
+        };
+        let options = serde_json::to_value(delete_params(&preconditions, false)).unwrap();
+        assert_eq!(options["propagationPolicy"], "Foreground");
+    }
+
+    #[test]
     fn each_warning_header_gives_its_text() {
         let mut headers = http::HeaderMap::new();
         for value in [
