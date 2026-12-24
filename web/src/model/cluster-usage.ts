@@ -52,8 +52,20 @@ export interface Whole {
   /** The system and the components: the rest of what the nodes use, their own processes
    * included. */
   system: number
-  /** `undefined` when the use of any node was not read. */
+  /** `undefined` when what is taken was not read in full. */
   free?: number
+}
+
+/** The nodes, as far as the shares need them. */
+interface Nodes extends Pick<Schemas.NodeList, "totals" | "podScan"> {
+  items: readonly Pick<Schemas.NodeView, "usage">[]
+}
+
+/** What the nodes have in use or reserved; `undefined` when a node or some pods were not read. */
+function takenOn(nodes: Nodes, measured: boolean): Schemas.ResourceList | null | undefined {
+  const complete = measured ? nodes.items.every((node) => node.usage) : nodes.podScan === "complete"
+  if (!complete) return undefined
+  return measured ? nodes.totals.usage : nodes.totals.requests
 }
 
 /** Memory in use is over the capacity, as on a server's card, and everything else over what is
@@ -62,18 +74,14 @@ export function wholeOf(
   { projects, others, system }: Groups,
   resource: Resource,
   measured: boolean,
-  nodes?: Pick<Schemas.NodeList, "items" | "totals">,
+  nodes?: Nodes,
 ): Whole {
   const read = resource === "cpu" ? millicoresOf : memoryOf
   const pods = together(system, resource)
   if (!nodes) return { system: pods }
-  const { items, totals } = nodes
+  const { totals } = nodes
   const size = read(measured && resource === "memory" ? totals.capacity : totals.allocatable)
-  const taken = measured
-    ? items.every((node) => node.usage)
-      ? read(totals.usage)
-      : undefined
-    : read(totals.requests)
+  const taken = read(takenOn(nodes, measured))
   if (!size) return { system: pods }
   if (taken === undefined) return { size, system: pods }
   const named = together(projects, resource) + together(others, resource)

@@ -1,6 +1,5 @@
 import { describe, expect, test } from "bun:test"
 
-import type { Schemas } from "@/api/client"
 import { groups, lead, maximum, wholeOf, type NamespaceUsage } from "@/model/cluster-usage"
 
 const MiB = 1024 * 1024
@@ -69,9 +68,10 @@ describe("cluster usage", () => {
       usage: { cpu: "500m", memory: "2000Mi" },
     }
     const nodes = {
-      items: [{ usage: { memory: "1000Mi" } }, { usage: { memory: "1000Mi" } }],
+      items: [{ usage: totals.usage }, { usage: totals.usage }],
+      podScan: "complete" as const,
       totals,
-    } as unknown as Schemas.NodeList
+    }
     const used = { usage: { cpu: "100m", memory: "500Mi", pods: "1" } }
     const parts = groups(
       [
@@ -97,10 +97,15 @@ describe("cluster usage", () => {
     })
 
     test("a server that was not measured leaves the room unknown", () => {
-      const [measured] = nodes.items
-      const partly = { items: [measured, {}], totals } as unknown as Schemas.NodeList
+      const partly = { ...nodes, items: [{ usage: totals.usage }, {}] }
       expect(wholeOf(parts, "memory", true, partly).free).toBeUndefined()
       expect(wholeOf(parts, "memory", true, partly).size).toBe(4000 * MiB)
+    })
+
+    test("pods that were not all read leave what is not reserved unknown", () => {
+      expect(wholeOf(parts, "memory", false, nodes).free).toBeDefined()
+      const partly = { ...nodes, podScan: "partial" as const }
+      expect(wholeOf(parts, "memory", false, partly).free).toBeUndefined()
     })
   })
 })
