@@ -57,6 +57,8 @@ test("a claim's files are listed, previewed, downloaded and changed after a conf
   await panel(page).getByRole("button", { name: "Edit file", exact: true }).click()
   await panel(page).getByRole("textbox", { name: "Contents of hello.txt" }).fill("edited\n")
   await panel(page).getByRole("button", { name: "Save", exact: true }).click()
+  // The editor closes once the file is saved.
+  await expect(panel(page).getByRole("button", { name: "Edit file", exact: true })).toBeVisible()
   await expect(panel(page).getByText("edited", { exact: true })).toBeVisible()
   await panel(page).getByRole("button", { name: "data", exact: true }).click()
 
