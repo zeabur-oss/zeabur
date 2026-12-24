@@ -53,6 +53,8 @@ const SHOWN = 7
 
 type Open = { drawer: "settings" } | { drawer: "restore"; backup?: string }
 
+type FirstTarget = ReturnType<typeof useFirstTarget>
+
 interface TabProps {
   project: string
   database: Database
@@ -136,7 +138,7 @@ function Standing(props: TabProps) {
           {on ? (
             <CurrentFacts project={project} database={database} />
           ) : (
-            <StartFacts database={database} target={start} />
+            <StartFacts database={database} start={start} />
           )}
         </dl>
       )}
@@ -144,33 +146,58 @@ function Standing(props: TabProps) {
   )
 }
 
-function Actions({ project, database, onOpen, start }: TabProps & { start: BackupTarget }) {
+function Actions({ project, database, onOpen, start }: TabProps & { start: FirstTarget }) {
   const t = useT()
   const gate = useGate(project, "changeDatabases")
-  const { state, restorableTo } = database.backups.standing
   const settings = () => onOpen({ drawer: "settings" })
-  const changeable = !backupFieldsUnknown(database) && state !== "notInstalled"
   return (
     <div className="flex flex-wrap items-center gap-2">
-      {restorableTo ? (
+      {database.backups.standing.restorableTo ? (
         <GateTip gate={gate}>
           <Button variant="secondary" onClick={() => onOpen({ drawer: "restore" })}>
             {t("restore.action")}
           </Button>
         </GateTip>
       ) : null}
-      {changeable && !backupsOn(database) ? (
-        <StartButtons project={project} database={database} target={start} onSettings={settings} />
-      ) : null}
-      {backupsOn(database) ? <BackUpNow project={project} database={database} /> : null}
-      {changeable && state === "failing" && ownBackups(database) ? (
-        <GateTip gate={gate}>
-          <Button onClick={settings}>{t("dbBackups.check")}</Button>
-        </GateTip>
+      {backupsOn(database) ? (
+        <>
+          <BackUpNow project={project} database={database} />
+          <CheckSettings project={project} database={database} onClick={settings} />
+        </>
+      ) : start.known ? (
+        <StartButtons
+          project={project}
+          database={database}
+          target={start.target}
+          onSettings={settings}
+        />
       ) : null}
     </div>
   )
 }
+
+/** While backups fail, the way to what can be wrong: the location and its keys. */
+function CheckSettings({
+  project,
+  database,
+  onClick,
+}: {
+  project: string
+  database: Database
+  onClick: () => void
+}) {
+  const t = useT()
+  const gate = useGate(project, "changeDatabases")
+  if (database.backups.standing.state !== "failing" || !changeable(database)) return null
+  return (
+    <GateTip gate={gate}>
+      <Button onClick={onClick}>{t("dbBackups.check")}</Button>
+    </GateTip>
+  )
+}
+
+/** Zeabur set these backups up, and could read them, so its form can change them. */
+const changeable = (database: Database) => ownBackups(database) && !backupFieldsUnknown(database)
 
 /** Starts backups with the settings the card shows; without a place for them, asks for one. */
 function StartButtons({
@@ -188,6 +215,8 @@ function StartButtons({
   const gate = useGate(project, "changeDatabases")
   const planner = useDraftPlanner(project)
   const start = useStartBackups(project, database, target)
+  const { state } = database.backups.standing
+  if (backupFieldsUnknown(database) || state === "notInstalled") return null
   if (target.destination === undefined || ownBackups(database))
     return (
       <GateTip gate={gate}>
@@ -296,7 +325,7 @@ function Schedules({ database }: { database: Database }) {
 }
 
 function Place({ project, database }: { project: string; database: Database }) {
-  const from = useKeysFrom(project, database)
+  const { from, known } = useKeysFrom(project, database)
   const { store, standing } = database.backups
   return (
     <span className="flex min-w-0 items-center gap-2">
@@ -308,15 +337,16 @@ function Place({ project, database }: { project: string; database: Database }) {
         translate="no"
         title={store?.destination ?? undefined}
       >
-        {from ?? store?.destination ?? store?.name}
+        {known ? (from ?? store?.destination ?? store?.name) : "\u00a0"}
       </span>
     </span>
   )
 }
 
 /** The settings backups start with. */
-function StartFacts({ database, target }: { database: Database; target: BackupTarget }) {
+function StartFacts({ database, start }: { database: Database; start: FirstTarget }) {
   const t = useT()
+  const { target, known } = start
   const utc = timeZoneChoice.useValue() === "utc"
   const keeps = keepsEverything(database)
     ? t("dbBackups.keepsAll")
@@ -332,7 +362,7 @@ function StartFacts({ database, target }: { database: Database; target: BackupTa
       </Fact>
       <Fact label={t("dbBackups.place")}>
         {target.destination === undefined ? (
-          <span className="text-secondary">{t("dbBackups.noPlace")}</span>
+          <span className="text-secondary">{known ? t("dbBackups.noPlace") : "\u00a0"}</span>
         ) : (
           <span translate="no">{target.destination}</span>
         )}
@@ -344,7 +374,7 @@ function StartFacts({ database, target }: { database: Database; target: BackupTa
 function Runs(props: TabProps) {
   const t = useT()
   const { database, onOpen } = props
-  const settings = backupsOn(database) && ownBackups(database) && !backupFieldsUnknown(database)
+  const settings = backupsOn(database) && changeable(database)
   if (database.backups.runs.length === 0 && !settings) return null
   return (
     <Container

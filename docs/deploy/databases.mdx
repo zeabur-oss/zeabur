@@ -90,11 +90,13 @@ The database's **Connections** section shows an address inside the cluster. To c
 
 PostgreSQL, MongoDB, MySQL and MariaDB can back up to S3. Dragonfly has no **Backups**. It keeps its data in snapshots on its volume and loads the newest one when it starts.
 
-1. Open the database's **Backups** → **Set up backups**.
-2. **S3 destination** defaults to the first destination registered in the cluster. To use a different location, choose another destination, or select **Enter manually** and fill in the **Endpoint**, **Bucket**, **Region**, **Access key ID**, and **Secret access key**. If the cluster has no destinations yet, the form links to where you can add one.
-3. If a **Folder** field is available, use it to specify the storage location. Leave it empty to use the database name. MySQL always writes to `moco/<project-name>/<database-name>`.
-4. Under **Schedule**, select **Every day** or **Every week**, then the **Day** for weekly backups and the **Time**. You pick them in your browser's time zone, and the line below shows the same time in UTC. New backups default to 03:00 UTC every day. Zeabur OSS stores the time in UTC, so it does not follow daylight saving time.
-5. Set retention for the engine, then select **Review changes**. The review lists the schedule and destination, retention days, the secret that stores the keys, and whether the database will restart, each in a sentence. Check the details, then select **Set up backups**.
+The top of the **Backups** tab says how far back you can restore. Below it are the default schedule and location. If the cluster already has an S3 destination, select **Start backups**, check the changes and apply them. To use another schedule or location, select **Change settings**. Without a destination, select **Set up backups** and fill in the form:
+
+1. Under **Schedule**, select **Every day** or **Every week**, then the **Day** for weekly backups and the **Time**. You pick them in your browser's time zone, and the line below shows the same time in UTC. New backups default to 02:00 every day in your time zone. Zeabur OSS stores the time in UTC, so it does not follow daylight saving time.
+2. Fill in **Keep, in days**. MySQL has no such field and keeps every backup.
+3. Under **S3 destination**, choose one registered in the cluster, or select **Enter manually** and fill in the **Endpoint**, **Bucket**, **Region**, **Access key ID**, and **Secret access key**. With a destination chosen, open **Location details** to change the folder or region.
+4. Leave **Folder** empty to use the database name. MySQL always writes to `moco/<project-name>/<database-name>`.
+5. Select **Set up backups**, check the changes, then apply them. They list the schedule and destination, retention days, the secret that stores the keys, and whether the database will restart.
 
 <Callout type="warn">
 CloudNativePG (PostgreSQL) writes backup files to the bucket in plaintext. Use a bucket with server-side encryption enabled, or enable encryption in the storage service's settings, and restrict who can read the bucket.
@@ -109,19 +111,19 @@ When you use a shared destination, applying the changes copies its keys to the p
 | MySQL | Keeps all backups; configure lifecycle cleanup in the S3 bucket | Unavailable; runs on schedule | Successful backups that include restore information |
 | MariaDB | **Keep, in days** | Available | Successful backups that include restore information |
 
-After setting up backups for PostgreSQL, MongoDB, or MariaDB, select **Back up now** at the top of the page. The review shows the backup destination. Select **Back up now** again, then wait for it to succeed in **Backups**. Until the first successful record appears, there's no backup you can restore.
+After setting up backups for PostgreSQL, MongoDB, or MariaDB, select **Back up now** in the **Backups** tab and apply it. When it finishes, the top of the tab shows the time the data is **Restorable to**. Until then, there's no backup you can restore.
+
+When backups fail, the top still says how far back you can restore, and that data written since then isn't backed up. Select **Check settings** to check the location and the keys. The failed entry in **Backup history** has the error message. When the backups can't be read, the page says so instead of showing that there are none.
 
 ## Change or turn off backups
 
-Once backups are on, the **Destination** section of **Backups** has **Edit** and **Turn off backups**.
-
-1. Select **Edit**. The form shows the current endpoint, bucket, folder, schedule and retention. It never shows the access keys.
+1. In the header of **Backup history**, select **Backup settings**. The form shows the current schedule, retention and location. It never shows the access keys.
 2. Change what you need. To keep the keys, leave **Access key ID** and **Secret access key** empty. To replace them, type both, or choose a shared S3 destination to copy its keys. For PostgreSQL and MySQL, the region is saved with the keys, so leave **Region** empty to keep it.
-3. Select **Review changes**, check the sentences, then select **Change backups**.
+3. Select **Change backups**, check the changes, then apply them.
 
 Moving to another bucket, folder or endpoint leaves earlier backups where they are, and restoring from them needs the old settings. For PostgreSQL, restoring to a point in time from the new destination works after the next scheduled backup.
 
-**Turn off backups** stops the schedule and the database stops sending backups to the bucket. The keys secret `<name>-backups-s3` stays, and so do the backups already in the bucket. PostgreSQL and MariaDB keep their schedule paused, so **Restore to a new database** still lists their backups. MySQL keeps its BackupPolicy, and MOCO removes the backup CronJob. To turn backups on again, fill in the form under **Set up backups**. It starts from the earlier settings and keeps the saved keys when you leave them empty.
+**Turn off backups** in the same form stops the schedule and the database stops sending backups to the bucket. The keys secret `<name>-backups-s3` stays, and so do the backups already in the bucket. PostgreSQL and MariaDB keep their schedule paused, so you can still **Restore** from their backups. MySQL keeps its BackupPolicy, and MOCO removes the backup CronJob. To turn backups on again, fill in the form under **Set up backups**. It starts from the earlier settings and keeps the saved keys when you leave them empty.
 
 ## Restore to a new database and switch services
 
@@ -130,23 +132,25 @@ Moving to another bucket, folder or endpoint leaves earlier backups where they a
 
 ### Choose a restore source
 
-Go to the original database's **Backups** and select **Restore to a new database**. Choose a **Backup**, enter an unused **New database name**, then review and apply the changes.
+Go to the original database's **Backups** and select **Restore**. PostgreSQL can go back to **Any time** in the range shown. For other engines, or to use one backup, choose it under **Restore to when**. You can also select **Restore** next to a backup in **Backup history**.
 
-PostgreSQL, MongoDB, MySQL, and MariaDB only list successful records that include restore information. The new database uses the original database's CPU and memory and contains data as of the selected backup. The original database and app connections stay unchanged.
+Enter an unused **New database name**, read **What happens**, select **Start restore**, then apply the changes.
+
+The new database uses the original database's CPU and memory and contains data as of the time you chose. The original database and app connections stay unchanged. The backup settings don't carry over, so turn backups on in the new database's **Backups** tab if you keep it.
 
 </Step>
 <Step>
 
 ### Check the restored data
 
-Wait for the new database to be **Ready**, then use its connection details to check the data. MongoDB restores reuse the original database's user secrets, so keep both the backup and the related secrets.
+The original database's **Backups** tab shows how the restore is going. When it's done, select **Open database** and use its connection details to check the data. MongoDB restores reuse the original database's user secrets, so keep both the backup and the related secrets.
 
 </Step>
 <Step>
 
 ### Point services to the new database
 
-In the new database's restore information, select **Point services here**. Check the services, environment variables, and secret references listed in the changes, then apply them. Verify that the app can read and write data.
+In the original database's **Backups** tab, select **Switch**. The button names the service, or how many there are. **Point services here** in the new database's **Overview** does the same. Check the services, environment variables, and secret references listed in the changes, then apply them. Verify that the app can read and write data.
 
 This action only rewrites the service environment variables listed in the changes. Update connections in config files or external systems yourself. If the button isn't available, use **Connect to a service** to add the new connection.
 
@@ -157,7 +161,7 @@ This action only rewrites the service environment variables listed in the change
 After switching to the restored database, services read data as it was at the time of the backup. Before switching, stop or coordinate writes and handle data added since the backup. Switching connections and updating environment variables also replaces the affected services' replicas.
 </Callout>
 
-The original database keeps running. After checking the switch and deciding what to retain, remove any databases you no longer need.
+The original database keeps running. If something is wrong after the switch, select **Switch back to the original data** to point the services at it again. After checking the switch and deciding what to retain, remove any databases you no longer need.
 
 ## Download a database dump
 
@@ -173,7 +177,7 @@ From **More** in the top-right corner of the database page, select **Export**. T
 
 Exports run in the database container using your `pods/exec` permission. MySQL also requires permission to read its secret. If a download fails or stops partway through, the file is incomplete. Export it again.
 
-Use the corresponding database tools to work with downloaded dumps. **Restore to a new database** uses S3 backup records and has no field for uploading a dump.
+Use the corresponding database tools to work with downloaded dumps. **Restore** uses S3 backup records and has no field for uploading a dump.
 
 ## Connect from outside the cluster
 

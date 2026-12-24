@@ -134,11 +134,10 @@ function VolumeRestore({
       newName={{
         label: t("volumeRestore.name"),
         initial: restoredName(claim, new Date(), VOLUME_NAME.maxLength),
-        hint: t(
-          "volumeRestore.sameAs",
-          mount?.size ? plainAmount(t, mount.size, "bytes") : "—",
-          mount?.storageClass ?? "—",
-        ),
+        hint:
+          mount?.size && mount.storageClass
+            ? t("volumeRestore.sameAs", plainAmount(t, mount.size, "bytes"), mount.storageClass)
+            : undefined,
         problem: (name) =>
           fits(name, VOLUME_NAME) && name !== claim ? undefined : t("volumeRestore.badName"),
       }}

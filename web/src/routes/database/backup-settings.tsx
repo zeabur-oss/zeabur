@@ -47,17 +47,20 @@ function useBackupKeys(project: string, database: Database) {
 }
 
 /** The S3 destination the keys were copied from, when they were. */
-export function useKeysFrom(project: string, database: Database): string | undefined {
+export function useKeysFrom(project: string, database: Database) {
   const secret = database.backups.store?.secretName ?? backupNames(database.name).secret
-  return useBackups(project).data?.keysFrom[secret]
+  const { data, isPending } = useBackups(project)
+  return { from: data?.keysFrom[secret], known: !isPending }
 }
 
-/** The settings backups start with: the first S3 destination the person may use, if there is one. */
-export function useFirstTarget(database: Database): BackupTarget {
-  const found = useQuery(s3DestinationsQuery).data
+/** The settings backups start with: the first S3 destination the person may use, if there is one.
+ * `known` is false until the destinations were asked for. */
+export function useFirstTarget(database: Database): { target: BackupTarget; known: boolean } {
+  const { data: found, isPending } = useQuery(s3DestinationsQuery)
   const first = found?.canUseKeys.denied ? undefined : listItems(found?.destinations)?.[0]
   const folder = fixedFolder(database) ? undefined : database.name
-  return { ...newBackupTarget(), ...(first ? fromDestination(first, folder) : {}) }
+  const target = { ...newBackupTarget(), ...(first ? fromDestination(first, folder) : {}) }
+  return { target, known: !isPending }
 }
 
 const saveAsk = (
@@ -176,7 +179,7 @@ function Fields({
   form: ReturnType<typeof useSettings>
 }) {
   const t = useT()
-  const from = useKeysFrom(project, database)
+  const { from } = useKeysFrom(project, database)
   return (
     <>
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
