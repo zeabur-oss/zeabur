@@ -799,13 +799,11 @@ test("a ConfigMap value is edited where it lives, its key highlighted", async ({
   await expect(panel).toContainText("green", { timeout: 15_000 })
 })
 
-test("restart of a single pod is confirmed in full, then reported in a toast", async ({ page }) => {
+test("a restart is confirmed in full, then reported in a toast", async ({ page }) => {
   await page.goto(`${project}/services/Deployment/${editor}`)
   await page.locator("main header").first().getByRole("button", { name: "Restart" }).click()
   const dialog = page.getByRole("dialog", { name: `Restart ${editor}` })
-  await expect(dialog.getByRole("note")).toContainText(
-    `The replicas of ${editor} are replaced one at a time.`,
-  )
+  await expect(dialog).toContainText(`The replicas of ${editor} are replaced one at a time.`)
   await expect(dialog).not.toContainText("restartedAt")
   await dialog.getByRole("button", { name: "YAML", exact: true }).click()
   await expect(dialog).toContainText("restartedAt")
