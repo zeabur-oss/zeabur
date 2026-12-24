@@ -13,6 +13,7 @@ import { PlanDiffs, PlanFrame, writeAction } from "@/components/cluster-plan"
 import { FormField } from "@/components/form-field"
 import { GateTip, gateOf } from "@/components/gate"
 import { FormDrawer, ReviewFooter, ReviewForm } from "@/components/plan/plan-drawer"
+import { RefusedKinds } from "@/components/refused"
 import { useT } from "@/i18n"
 import type { Gate } from "@/components/gate"
 import {
@@ -64,6 +65,7 @@ export function S3DestinationsSection() {
         </GateTip>
       }
     >
+      <RefusedKinds errors={data.errors} />
       {data.items.length > 0 ? (
         <ul className="flex flex-col divide-y divide-v2-border rounded-xl border border-v2-border bg-card">
           {data.items.map((d) => (

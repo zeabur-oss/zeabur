@@ -21,6 +21,7 @@ import { ClusterWriteLines, PlanDiffs, PlanFrame, writeAction } from "@/componen
 import { GateTip, gateOf } from "@/components/gate"
 import { LoadingRows } from "@/components/page"
 import { Problem } from "@/components/problem"
+import { RefusedKinds } from "@/components/refused"
 import { BackupTimeField, DestinationPicker } from "@/components/s3-fields"
 import { Schedule } from "@/components/schedule"
 import { Fact, Facts, FoldedRows, Sheet } from "@/components/section"
@@ -257,6 +258,7 @@ function Verdict({ data, gate, onPlan }: { data: Data; gate: Gate; onPlan: OnPla
           </GateTip>
         ) : null}
       </div>
+      <RefusedKinds errors={data.errors} />
     </div>
   )
 }

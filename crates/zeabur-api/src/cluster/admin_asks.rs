@@ -23,7 +23,7 @@ pub enum ClusterRole {
     Overview,
     /// What the components page lists.
     Components,
-    /// The cluster backups.
+    /// The cluster backups, and the Deployments in every namespace, where Velero is found.
     Backups,
 }
 
@@ -97,16 +97,19 @@ impl ClusterRole {
             Self::Backups => Definition {
                 name: "zeabur-cluster-backups",
                 reads_secrets: false,
-                rules: &[(
-                    "velero.io",
-                    &[
-                        "backupstoragelocations",
-                        "schedules",
-                        "backups",
-                        "podvolumebackups",
-                        "restores",
-                    ],
-                )],
+                rules: &[
+                    ("apps", &["deployments"]),
+                    (
+                        "velero.io",
+                        &[
+                            "backupstoragelocations",
+                            "schedules",
+                            "backups",
+                            "podvolumebackups",
+                            "restores",
+                        ],
+                    ),
+                ],
             },
         }
     }
