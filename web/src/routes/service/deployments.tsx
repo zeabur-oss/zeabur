@@ -60,7 +60,7 @@ export function DeploymentsTab({
     buildsOf(service, builds.data?.builds),
     runs,
   )
-  const current = items.find((r) => r.current) ?? items[0]
+  const current = items.find((r) => r.current)
   const rollBack = ({ revision }: Release) =>
     void planner.plan({
       title: t("title.rollback", service.name, revision),
@@ -115,13 +115,17 @@ export function DeploymentsTab({
         project={project}
         service={service}
         happenings={activity}
-        incomplete={timeline.isError}
+        incomplete={timeline.isError || !readsEvents(timeline.data?.errors)}
         onEvents={() => onTab("events")}
       />
       {planner.dialog}
     </div>
   )
 }
+
+/** Without the events, no warning is not good news. */
+const readsEvents = (errors: Schemas.Status[] = []) =>
+  !errors.some((error) => error.details?.kind === "events")
 
 function UnreadHistory({ error, errors }: { error: unknown; errors: Schemas.Status[] }) {
   if (error) return <Problem error={error} />
@@ -193,7 +197,7 @@ function ReleaseItem({
 }: {
   project: string
   entry: ReleaseEntry
-  /** The release to compare with. */
+  /** The running release to compare with. Unknown while a rollback moves its number. */
   current?: Release
   managed?: string | null
   onRollback: (release: Release) => void
@@ -210,14 +214,16 @@ function ReleaseItem({
       actions={
         release.current ? undefined : (
           <>
-            <Button
-              variant="ghost"
-              size="sm"
-              aria-expanded={compared}
-              onClick={() => setCompared(!compared)}
-            >
-              {t("releases.compare")}
-            </Button>
+            {current ? (
+              <Button
+                variant="ghost"
+                size="sm"
+                aria-expanded={compared}
+                onClick={() => setCompared(!compared)}
+              >
+                {t("releases.compare")}
+              </Button>
+            ) : null}
             <RollbackButton managed={managed} onClick={() => onRollback(release)} />
           </>
         )
@@ -226,7 +232,7 @@ function ReleaseItem({
       {entry.builds.map(({ run, build }) => (
         <ReleaseBuild key={run.name} project={project} run={run} build={build} />
       ))}
-      {compared && current && current !== release ? (
+      {compared && current && !release.current ? (
         <Comparison release={release} current={current} />
       ) : null}
     </Row>
