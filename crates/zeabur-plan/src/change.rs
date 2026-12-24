@@ -1626,6 +1626,10 @@ pub struct PlannedObject {
     /// The `resourceVersion` the plan was computed against; absent for a creation.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub resource_version: Option<String>,
+    /// The `uid` of the object the plan read, which tells an object from a later one of the same
+    /// name; absent for a creation.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub uid: Option<String>,
     /// The write.
     pub write: Write,
     /// For an object a `create` makes, the index of that change in the request.

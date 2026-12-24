@@ -5,7 +5,7 @@ import { toast } from "sonner"
 
 import { toProblem, type Problem, type Schemas } from "@/api/client"
 import { useDraft } from "@/components/plan/draft"
-import { fallback, next, type Open } from "@/components/plan/fallback"
+import { fallback, next, type Open } from "@/components/plan/shell"
 import { PlanDialogPending, PlanStepPending, usePreloadPlan } from "@/components/plan/pending"
 import type { Reviewed } from "@/components/plan/replan"
 import { useI18n, useT } from "@/i18n"
@@ -42,8 +42,6 @@ export interface PlanAsk {
 export interface PlanHooks {
   /** Where in the YAML a refusal points, in words. */
   where?: (at: Schemas.ProblemAt) => string
-  /** An apply refused after it created some of the objects. */
-  onPartial?: (problem: Problem, targets: Schemas.PlanTarget[]) => void
   /** The person confirmed the plan, and its apply starts. */
   onConfirmed?: () => void
   /** An apply that did not write everything it was asked to. */

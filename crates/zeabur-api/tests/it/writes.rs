@@ -504,6 +504,21 @@ mod tests {
         );
     }
 
+    /// An object deleted and made again since a review has the same name and another `uid`.
+    #[tokio::test]
+    async fn a_plan_names_the_object_it_read_by_uid() {
+        let cluster = cluster();
+        let app = app(&cluster);
+        for uid in ["first", "second"] {
+            cluster.update(|s| {
+                let objects = s.objects.get_mut("shop").unwrap();
+                objects.deployments[0].metadata.uid = Some(uid.to_owned());
+            });
+            let planned = plan(&app, &set_env("web")).await;
+            assert_eq!(planned["objects"][0]["uid"], uid, "{planned}");
+        }
+    }
+
     /// Given a write whose answer is lost after the cluster took it, when the plan is applied,
     /// then the problem names that write as unknown rather than written or refused.
     #[tokio::test]

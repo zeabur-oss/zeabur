@@ -11135,6 +11135,12 @@ export type PlannedObject = {
   /** The object. */
   target: PlanTarget
   /**
+   * The `uid` of the object the plan read, which tells an object from a later one of the same
+   * name; absent for a creation.
+   * @nullable
+   */
+  uid?: string | null
+  /**
    * What kube-apiserver warned about when the plan dry-ran the write, or a Pod the write
    * starts, as the text of its `Warning` headers: Pod Security admission, a deprecated API, a
    * `ValidatingAdmissionPolicy` that warns. Empty for a write the plan does not dry-run.

@@ -829,6 +829,7 @@ pub(crate) fn deletion(working: Working) -> Result<PlannedObject, PlanError> {
         changes: Vec::new(),
         owners: Vec::new(),
         resource_version: Some(resource_version.clone()),
+        uid: uid.clone(),
         write: Write::Delete {
             uid,
             resource_version: Some(resource_version),

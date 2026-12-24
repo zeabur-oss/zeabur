@@ -82,12 +82,14 @@ function deletionOf(created: {
   }
 }
 
-/** Recover the REST resource from the reviewed target. Use the version returned by the create. */
+/** Deletes what an apply created. The REST resource is the reviewed target's, and the version the one
+ * the create returned. */
 export function cleanupOf(
   applied: readonly Schemas.AppliedObject[],
   targets: readonly Schemas.PlanTarget[],
 ): Change[] {
   return applied
+    .filter(({ verb }) => verb === "create")
     .flatMap((a) => {
       const target = targets.find(
         (t) => t.apiVersion === a.apiVersion && t.kind === a.kind && t.name === a.name,

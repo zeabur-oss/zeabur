@@ -210,6 +210,7 @@ async fn tried(
         changes: Vec::new(),
         owners: Vec::new(),
         resource_version: None,
+        uid: None,
         write,
         change: None,
         warnings: Vec::new(),

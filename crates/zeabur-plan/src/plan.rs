@@ -966,10 +966,12 @@ impl<'a> Planner<'a> {
                     ),
                 ));
             }
-            let resource_version = match &working.original {
-                Some(original) => meta_of(original)?.resource_version,
-                None => None,
-            };
+            let read = working.original.as_ref().map(meta_of).transpose()?;
+            let ObjectMeta {
+                resource_version,
+                uid,
+                ..
+            } = read.unwrap_or_default();
             if working.deleted {
                 objects.push(crate::delete::deletion(working)?);
                 continue;
@@ -1008,6 +1010,7 @@ impl<'a> Planner<'a> {
                 changes,
                 owners: Vec::new(),
                 resource_version,
+                uid,
                 write,
                 fills: self.fills.remove(&index).unwrap_or_default(),
                 conflicts: Vec::new(),

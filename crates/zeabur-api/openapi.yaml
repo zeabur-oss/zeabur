@@ -19474,6 +19474,13 @@ components:
         target:
           $ref: "#/components/schemas/PlanTarget"
           description: The object.
+        uid:
+          type:
+          - string
+          - "null"
+          description: |-
+            The `uid` of the object the plan read, which tells an object from a later one of the same
+            name; absent for a creation.
         warnings:
           type: array
           items:

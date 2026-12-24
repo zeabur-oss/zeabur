@@ -312,6 +312,9 @@ Variables, the object), or Undo where the change can be taken back as a change o
 in the meantime" with Review again (the same change planned afresh, the dialog reopened), `403`
 the permission the person's role lacks, `422` for an object Helm, Argo CD or Flux manages where to
 change it, `429` to try again shortly; anything else passes the server's detail on.
+An apply that wrote something before it stopped, or whose last answer was lost, opens a dialog instead
+(`components/plan/stopped.tsx`) that lists what was done, refused, uncertain and not started; Review
+what is left plans the rest afresh and says what became of the uncertain write.
 
 Edits are made where the value lives: a literal variable in the Variables tab, a ConfigMap or Secret value
 in that object's editor (a panel on the right, the key a variable reads highlighted), a domain in

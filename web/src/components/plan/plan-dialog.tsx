@@ -30,6 +30,7 @@ import { PlanPreview } from "@/components/plan/preview"
 import { OwnedChoice, useOwnedPlan } from "@/components/plan/owned-choice"
 import { ProjectDeletion } from "@/components/plan/project-deletion"
 import { changedSince, type Reviewed } from "@/components/plan/replan"
+import { RefusedAgain, UncertainNow } from "@/components/plan/stopped"
 import { Problem } from "@/components/problem"
 import { StatusDot } from "@/components/status"
 import { Alert, AlertDescription } from "@zeabur-oss/design-system/components/alert"
@@ -53,6 +54,7 @@ import { cn } from "@/lib/utils"
 import { toolNotes, type Skipped, type ToolNote } from "@/model/managed"
 import { generatedSecrets } from "@/model/app-templates"
 import { destinationOf } from "@/model/destination"
+import type { Uncertain } from "@/model/effects"
 import { aroundName, awaitsName, typedName } from "@/model/typed-name"
 import { undoOf, type PodsOf } from "@/model/undo"
 import type { Health } from "@/model/service"
@@ -70,6 +72,8 @@ interface PlanProps {
   ask: PlanAsk
   /** The plan an apply refused because the project moved on since: this one is made afresh. */
   reviewed?: Reviewed
+  /** The write of `reviewed` whose answer was lost. */
+  uncertain?: Uncertain
   onClose: () => void
   /** After the apply starts; `onClose` when left out. */
   onConfirmed?: () => void
@@ -85,6 +89,7 @@ function usePlan(
     project,
     ask: given,
     reviewed,
+    uncertain,
     onClose,
     onConfirmed,
     onApplied,
@@ -144,13 +149,13 @@ function usePlan(
     if (plan.isError) onRefused?.(toProblem(plan.error))
     onClose()
   }
-  const refusedAt = plan.isError ? toProblem(plan.error).at : undefined
-  const where = refusedAt && hooks?.where ? hooks.where(refusedAt) : undefined
   const ready = !plan.isPending && !plan.isFetching && plan.data && description
 
   const conclusion = ready ? (
     <Conclusion
-      replanned={reviewed ? <Replanned reviewed={reviewed} plan={plan.data} /> : undefined}
+      replanned={
+        reviewed ? <Since reviewed={reviewed} uncertain={uncertain} plan={plan.data} /> : undefined
+      }
       description={description}
       high={level === "high"}
       grouped={grouped}
@@ -162,17 +167,14 @@ function usePlan(
       {plan.isPending || plan.isFetching ? (
         <LoadingRows label={t("plan.planning")} rows={light ? 1 : 3} />
       ) : plan.isError ? (
-        <div className="flex flex-col gap-3">
-          {where ? <p className="type-meta text-muted-foreground">{where}</p> : null}
-          <Problem error={plan.error} />
-          {where ? (
-            <div>
-              <Button variant="outline" size="xs" onClick={cancel}>
-                {t("create.showInYaml")}
-              </Button>
-            </div>
-          ) : null}
-        </div>
+        <RefusedPlan
+          error={plan.error}
+          where={hooks?.where}
+          uncertain={uncertain}
+          ask={ask}
+          reopen={reopen}
+          onCancel={cancel}
+        />
       ) : description ? (
         <PlanBody
           project={project}
@@ -365,6 +367,56 @@ function Conclusion({
       ) : null}
       {grouped && description.cost ? (
         <p className="text-sm text-muted-foreground">{description.cost}</p>
+      ) : null}
+    </div>
+  )
+}
+
+/** What a plan made after an apply that did not finish says about the one reviewed before it. */
+function Since({
+  uncertain,
+  ...plans
+}: {
+  reviewed: Reviewed
+  uncertain?: Uncertain
+  plan: Reviewed
+}) {
+  return uncertain ? <UncertainNow uncertain={uncertain} {...plans} /> : <Replanned {...plans} />
+}
+
+/** Why there is no plan, and where in the YAML it lies for a page that has it. */
+function RefusedPlan({
+  error,
+  where,
+  uncertain,
+  ask,
+  reopen,
+  onCancel,
+}: {
+  error: unknown
+  where: PlanHooks["where"]
+  uncertain?: Uncertain
+  ask: PlanAsk
+  reopen: (ask: PlanAsk) => void
+  onCancel: () => void
+}) {
+  const t = useT()
+  const problem = toProblem(error)
+  const place = problem.at ? where?.(problem.at) : undefined
+  return (
+    <div className="flex flex-col gap-3">
+      {place ? <p className="type-meta text-muted-foreground">{place}</p> : null}
+      {uncertain ? (
+        <RefusedAgain uncertain={uncertain} refusal={problem} ask={ask} reopen={reopen} />
+      ) : (
+        <Problem error={error} />
+      )}
+      {place ? (
+        <div>
+          <Button variant="outline" size="xs" onClick={onCancel}>
+            {t("create.showInYaml")}
+          </Button>
+        </div>
       ) : null}
     </div>
   )

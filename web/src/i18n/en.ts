@@ -1876,10 +1876,7 @@ export const en = {
   "create.noTransaction":
     "Kubernetes has no undo across objects: if one is refused, the ones before it stay, and you can delete exactly those.",
   "create.buttonMany": (n: number) => `Create ${n} objects`,
-  "create.partialTitle": (done: number, n: number) => `${done} of ${n} created`,
-  "create.notAttempted": "not attempted",
   "create.deleteCreated": (n: number) => `Delete the ${n} just created`,
-  "create.keep": "Keep them",
   "create.cleanupTitle": (n: number) =>
     n === 1 ? "Delete the object just created" : `Delete the ${n} objects just created`,
   "tab.yaml": "YAML",
@@ -1896,6 +1893,38 @@ export const en = {
   "plan.cancel": "Cancel",
   "plan.back": "Back",
   "plan.replan": "Review again",
+  // What an apply that stopped part way had done
+  "effects.title": (title: string) => `Not finished: ${title}`,
+  "effects.list": "What was done",
+  "effects.done.create": "Created",
+  "effects.done.patch": "Changed",
+  "effects.done.delete": "Deletion requested",
+  "effects.done.write": "Written",
+  "effects.refused.create": "Not created",
+  "effects.refused.patch": "Not changed",
+  "effects.refused.delete": "Not deleted",
+  "effects.refused.write": "Not written",
+  "effects.uncertain.create": "May have been created",
+  "effects.uncertain.patch": "May have been changed",
+  "effects.uncertain.delete": "Deletion may have been requested",
+  "effects.uncertain.write": "May have been written",
+  "effects.uncertainNext":
+    "The connection dropped before the cluster answered. A new review reads it from the cluster again.",
+  "effects.notSent": (names: string[]) => `Not started: ${names.join(", ")}`,
+  "effects.review": "Review what is left",
+  "effects.others": "Go on without it",
+  "effects.now.made": (name: string) =>
+    `The change to ${name} did reach the cluster, so it isn't in this plan.`,
+  "effects.now.notMade": (name: string) =>
+    `${name} is as it was when you reviewed it, so its change is in this plan again.`,
+  "effects.now.replaced": (name: string) =>
+    `${name} was deleted and created again after your review. Check that this plan still fits the new one.`,
+  "effects.now.exists": (name: string) =>
+    `${name} is in the cluster now, but the cluster doesn't say whether you or someone else created it. Look at it first, and leave it out here if it is what you want.`,
+  "effects.now.unsure": (name: string) =>
+    `${name} is not as it was when you reviewed it, and the cluster doesn't say whether your change or someone else's did that. Check it before you apply again.`,
+  "effects.now.unread": (name: string) =>
+    `There is still no way to tell whether the change to ${name} reached the cluster.`,
   "plan.replanned": "Something changed after you reviewed this. Review it again.",
   "plan.replannedAdded": (names: string) => `New this time: ${names}`,
   "plan.replannedDropped": (names: string) => `No longer included: ${names}`,
