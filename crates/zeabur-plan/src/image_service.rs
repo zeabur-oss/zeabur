@@ -13,12 +13,12 @@ use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use k8s_openapi::api::apps::v1::{Deployment, DeploymentSpec, DeploymentStrategy};
 use k8s_openapi::api::core::v1::{
-    Capabilities, Container, ContainerPort, EnvFromSource, EnvVar, EnvVarSource,
-    LocalObjectReference, PersistentVolumeClaim, PersistentVolumeClaimSpec,
+    Capabilities, Container, ContainerPort, EnvFromSource, EnvVar, EnvVarSource, Lifecycle,
+    LifecycleHandler, LocalObjectReference, PersistentVolumeClaim, PersistentVolumeClaimSpec,
     PersistentVolumeClaimVolumeSource, PodSecurityContext, PodSpec, PodTemplateSpec, Probe,
     ResourceRequirements, SeccompProfile, Secret, SecretEnvSource, SecretKeySelector,
-    SecurityContext, Service, ServicePort, ServiceSpec, TCPSocketAction, Volume, VolumeMount,
-    VolumeResourceRequirements,
+    SecurityContext, Service, ServicePort, ServiceSpec, SleepAction, TCPSocketAction, Volume,
+    VolumeMount, VolumeResourceRequirements,
 };
 use k8s_openapi::api::networking::v1::{
     HTTPIngressPath, HTTPIngressRuleValue, Ingress, IngressBackend, IngressRule,
@@ -40,6 +40,10 @@ use crate::rules::{EnvValueFrom, SERVICE_LABEL, is_c_identifier, service_labels}
 
 /// An image reference as the form takes it, for the API's description.
 pub const IMAGE_PATTERN: &str = "^[a-z0-9][A-Za-z0-9._/:@-]*$";
+
+/// How long a stopping container of a new service keeps serving, out of the pod's 30 seconds of
+/// grace.
+const STOP_DELAY_SECONDS: i64 = 5;
 
 /// A [`crate::Change::CreateImageService`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -509,6 +513,17 @@ fn container(
                 host: None,
             }),
             ..Probe::default()
+        }),
+        // Kubernetes stops a replaced pod while the Service still sends it requests. It serves them
+        // until the Service has let go of it.
+        lifecycle: first.map(|_| Lifecycle {
+            pre_stop: Some(LifecycleHandler {
+                sleep: Some(SleepAction {
+                    seconds: STOP_DELAY_SECONDS,
+                }),
+                ..LifecycleHandler::default()
+            }),
+            ..Lifecycle::default()
         }),
         volume_mounts: (!change.volumes.is_empty()).then(|| {
             change

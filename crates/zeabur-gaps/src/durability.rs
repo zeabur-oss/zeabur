@@ -11,12 +11,16 @@
 //! their data under `/var/lib/postgresql`, earlier majors under `/var/lib/postgresql/data`. An
 //! image from another publisher (`bitnami/postgresql`) keeps its data elsewhere and is not judged.
 //!
+//! A StatefulSet's `volumeClaimTemplates` cannot change after it is created [k8s-sts-limitations],
+//! so its gap has no plan: a person saves the data and creates the service again.
+//!
 //! A directory counts as kept when a persistent mount is at it, above it or below it: a mount
 //! below it may not hold all of it, but saying "nothing is kept" then would be wrong.
 //!
 //! [k8s-volumes]: https://kubernetes.io/docs/concepts/storage/volumes/
 //! [k8s-emptydir]: https://kubernetes.io/docs/concepts/storage/volumes/#emptydir
 //! [k8s-pv]: https://kubernetes.io/docs/concepts/storage/persistent-volumes/
+//! [k8s-sts-limitations]: https://kubernetes.io/docs/concepts/workloads/controllers/statefulset/#limitations
 //! [docker-postgres]: https://github.com/docker-library/postgres
 //! [docker-mysql]: https://github.com/docker-library/mysql
 //! [docker-mariadb]: https://github.com/MariaDB/mariadb-docker
@@ -26,7 +30,8 @@
 //! [docker-rabbitmq]: https://github.com/docker-library/rabbitmq
 
 use zeabur_model::{
-    Citation, Container, FixValues, Gap, Message, MountCategory, Severity, starting,
+    Citation, Container, Fix, FixKind, FixValues, Gap, Message, MountCategory, Severity,
+    WorkloadKind, starting,
 };
 
 use crate::rules::{Input, Rule, container_plan};
@@ -139,10 +144,24 @@ impl Rule for EphemeralData {
                 else {
                     continue;
                 };
-                let variant = match kept_by(container, directory) {
-                    Some(MountCategory::Persistent) => continue,
-                    Some(_) => "ephemeral",
-                    None => "none",
+                let kept = kept_by(container, directory);
+                if kept == Some(MountCategory::Persistent) {
+                    continue;
+                }
+                let (variant, fix) = if service.workload.kind == WorkloadKind::StatefulSet {
+                    (
+                        "statefulSet",
+                        Fix::new(FixKind::Manual, "storage.recreateWithVolume"),
+                    )
+                } else {
+                    (
+                        if kept.is_some() { "ephemeral" } else { "none" },
+                        container_plan(
+                            "storage.addVolume",
+                            service,
+                            new_disk(container, directory),
+                        ),
+                    )
                 };
                 gaps.push(Gap {
                     rule: self.id().to_owned(),
@@ -157,11 +176,7 @@ impl Rule for EphemeralData {
                         .with("container", &container.name)
                         .with("software", software)
                         .with("path", directory),
-                    fix: container_plan(
-                        "storage.addVolume",
-                        service,
-                        new_disk(container, directory),
-                    ),
+                    fix,
                     citations: self.citations(),
                 });
             }
@@ -199,7 +214,11 @@ mod tests {
     }
 
     fn gaps(volumes: &serde_json::Value, mounts: &serde_json::Value) -> Vec<Gap> {
-        let deployment = serde_json::json!({"apiVersion": "apps/v1", "kind": "Deployment",
+        gaps_of("Deployment", volumes, mounts)
+    }
+
+    fn gaps_of(kind: &str, volumes: &serde_json::Value, mounts: &serde_json::Value) -> Vec<Gap> {
+        let workload = serde_json::json!({"apiVersion": "apps/v1", "kind": kind,
             "metadata": {"name": "db"},
             "spec": {"selector": {"matchLabels": {"app": "db"}},
                 "template": {"metadata": {"labels": {"app": "db"}},
@@ -209,7 +228,7 @@ mod tests {
             namespace: "shop".to_owned(),
             ..zeabur_graph::Snapshot::default()
         };
-        snapshot.insert(deployment).unwrap();
+        snapshot.insert(workload).unwrap();
         let project = zeabur_graph::project(&snapshot);
         EphemeralData.check(&Input {
             project: &project,
@@ -252,6 +271,19 @@ mod tests {
             &serde_json::json!([{"name": "data", "mountPath": "/var/lib/postgresql/data"}]),
         );
         assert_eq!(kept, Vec::new());
+    }
+
+    #[test]
+    fn a_stateful_set_gets_no_plan_as_its_volumes_cannot_change() {
+        let none = gaps_of(
+            "StatefulSet",
+            &serde_json::json!([]),
+            &serde_json::json!([]),
+        );
+        assert_eq!(none.len(), 1);
+        assert_eq!(none[0].message.key, "gap.ephemeralData.statefulSet");
+        assert_eq!(none[0].fix.kind, FixKind::Manual);
+        assert_eq!(none[0].fix.values, None);
     }
 
     #[test]

@@ -1,6 +1,5 @@
 import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
-import { lazy, Suspense, useState } from "react"
 import ArrowLeftIcon from "~icons/ph/arrow-left"
 import ArrowRightIcon from "~icons/ph/arrow-right"
 import ArrowSquareOutIcon from "~icons/ph/arrow-square-out"
@@ -10,15 +9,14 @@ import { projectAlertsQuery, projectQuery, rolloutQuery, traceQuery } from "@/ap
 import { AlertList, RecentNote } from "@/components/alerts"
 import { CopyButton, More } from "@/components/bits"
 import { useBrowserChecks } from "@/components/browser-check"
-import { LoadingRows } from "@/components/page"
-import { Replicas } from "@/components/replicas"
 import { Fact, Facts, Section, Sheet } from "@/components/section"
 import { ServiceIcon } from "@/components/service-icon"
+import { SignInFacts } from "@/components/sign-in"
 import { useT } from "@/i18n"
 import { kindName } from "@/i18n/kind-name"
 import { objectKey, parseObjectKey } from "@/lib/objects"
 import { serviceLink } from "@/lib/place"
-import { addressTroubles } from "@/model/address-reach"
+import { brokenAddresses, unreachedHere, withoutReached } from "@/model/address-reach"
 import { alertsFor, folded } from "@/model/alerts"
 import { isDomainEdge, neighboursOf, otherEnd, type Edge } from "@/model/connections"
 import { edgeText } from "@/model/evidence"
@@ -36,13 +34,8 @@ import type { ServicePlace } from "@/routes/search"
 import { Attention, Underway } from "@/routes/service/attention"
 import { Front, PrivateAddresses } from "@/routes/service/front"
 import { TaskRuns } from "@/routes/service/task-runs"
-import { UsageGlance } from "@/routes/service/usage"
-import { Drawer } from "@zeabur-oss/design-system/components/drawer"
+import { UsageGlance } from "@/routes/service/usage-glance"
 import { Tooltip } from "@zeabur-oss/design-system/components/tooltip"
-
-const ReplicaFiles = lazy(() =>
-  import("@/routes/service/files").then((m) => ({ default: m.ReplicaFiles })),
-)
 
 type OnTab = (place: ServicePlace) => void
 
@@ -70,8 +63,17 @@ function useStanding(project: string, service: Service, events: Event[]) {
     const route = routes.find((r) => r.kind === "domain" && r.address === address)
     return browser(address, route?.hops.some((h) => h.step === "certificate") ?? false)
   }
-  const addresses = addressTroubles(routes, said.waiting, checks)
-  return { rollout: rollout.data, trace, said, addresses }
+  return {
+    rollout: rollout.data,
+    trace,
+    said,
+    problems: [
+      ...(service.diagnoses ?? []),
+      ...withoutReached(trace.data?.diagnoses ?? [], checks),
+    ],
+    unreached: unreachedHere(routes, said.waiting, checks),
+    broken: brokenAddresses(routes, said.waiting, checks),
+  }
 }
 
 /** What needs someone, then how the service is reached, what it runs on and what it works with. */
@@ -94,7 +96,11 @@ export function OverviewTab({
 }) {
   const t = useT()
   const task = isTask(service.kind)
-  const { rollout, trace, said, addresses } = useStanding(project, service, events)
+  const { rollout, trace, said, problems, unreached, broken } = useStanding(
+    project,
+    service,
+    events,
+  )
   const routes = trace.data?.routes ?? []
   return (
     <div className="flex flex-col gap-8">
@@ -103,8 +109,9 @@ export function OverviewTab({
         service={service}
         said={said}
         rollout={rollout}
-        addresses={addresses}
-        diagnoses={trace.data?.diagnoses ?? []}
+        routes={routes}
+        problems={problems}
+        unreached={unreached}
         onTab={onTab}
       />
       <Sheet>
@@ -118,7 +125,7 @@ export function OverviewTab({
                 network={network}
                 trace={trace}
                 waiting={said.waiting}
-                troubled={new Set(addresses.map(({ route }) => route.address))}
+                troubled={broken}
                 onTab={onTab}
               />
               <ServiceFacts
@@ -140,66 +147,8 @@ export function OverviewTab({
         </div>
       </Sheet>
       {service.kind === "CronJob" ? <TaskRuns project={project} service={service} /> : null}
-      <ReplicasAndFiles project={project} service={service} onTab={onTab} />
       <Alerts project={project} service={service} />
       <Related project={project} service={service} services={services} edges={edges} />
-    </div>
-  )
-}
-
-/** The replicas, and the files of the one whose Files is pressed. */
-function ReplicasAndFiles({
-  project,
-  service,
-  onTab,
-}: {
-  project: string
-  service: Service
-  onTab: OnTab
-}) {
-  const t = useT()
-  const [files, setFiles] = useState<string>()
-  const status = statusOf(service)
-  if (status.desired === undefined && service.pods.length === 0) return null
-  return (
-    <>
-      <Replicas
-        project={project}
-        service={service}
-        onFiles={setFiles}
-        action={
-          service.kind === "Deployment" || service.kind === "StatefulSet" ? (
-            <More onClick={() => onTab("compute")}>{t("overview.replicaSettings")}</More>
-          ) : undefined
-        }
-      >
-        {status.unchecked ? <Unchecked onTab={onTab} /> : null}
-      </Replicas>
-      <Drawer
-        open={files !== undefined}
-        onOpenChange={(next) => {
-          if (!next) setFiles(undefined)
-        }}
-        title={t("tab.files")}
-        closeLabel={t("common.close")}
-        size="xl"
-      >
-        {files ? (
-          <Suspense fallback={<LoadingRows label={t("files.loading")} />}>
-            <ReplicaFiles project={project} service={service} first={files} />
-          </Suspense>
-        ) : null}
-      </Drawer>
-    </>
-  )
-}
-
-function Unchecked({ onTab }: { onTab: OnTab }) {
-  const t = useT()
-  return (
-    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 px-5 py-3 type-body text-secondary">
-      <p className="min-w-0 flex-1 basis-60">{t("status.uncheckedWhy")}</p>
-      <More onClick={() => onTab("health-checks")}>{t("status.addTrafficCheck")}</More>
     </div>
   )
 }
@@ -227,6 +176,7 @@ function ServiceFacts({
   return (
     <Facts>
       <PrivateAddresses routes={routes} />
+      <SignInFacts project={project} service={service} />
       {image ? (
         <Fact label={t("overview.image")} action={<ImageAction service={service} onTab={onTab} />}>
           <ImageRef image={image} />

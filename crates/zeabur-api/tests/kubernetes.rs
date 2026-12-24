@@ -177,7 +177,6 @@ mod tests {
         let (status, body) = call(&app, "GET", "/api/v1/cluster/health").await;
         assert_eq!(status, StatusCode::OK, "{body}");
         let health: Value = serde_json::from_str(&body).unwrap();
-        assert_eq!(health["ready"], true, "{body}");
         assert_eq!(health["failing"], json!([]), "{body}");
         assert!(health["checks"].as_u64().unwrap() > 5, "{body}");
         assert_eq!(health["leaders"], json!([]), "{body}");
@@ -1612,14 +1611,13 @@ mod tests {
 
         // metrics-server leaves a pod out until it has two scrapes of it.
         let usage = until(&app, &format!("/api/v1/projects/{ns}/usage"), 120, |u| {
-            u["pods"].as_array().is_some_and(|pods| {
+            u["pods"]["items"].as_array().is_some_and(|pods| {
                 pods.iter()
                     .any(|p| p["pod"].as_str().unwrap_or_default().starts_with("web-"))
             })
         })
         .await;
-        assert_eq!(usage["state"], "available");
-        let web = usage["pods"]
+        let web = usage["pods"]["items"]
             .as_array()
             .unwrap()
             .iter()
@@ -1630,12 +1628,15 @@ mod tests {
 
         // `view` has no `services/proxy`: the store refuses the person.
         let history_uri = format!("/api/v1/projects/{ns}/services/deployment/web/metrics");
-        let history = until(&app, &history_uri, 30, |h| h["state"] != "unavailable").await;
-        assert_eq!(history["state"], "unreadable", "{history}");
+        let history = until(&app, &history_uri, 30, |h| {
+            h["samples"]["error"]["code"] != 503
+        })
+        .await;
+        assert_eq!(history["samples"]["error"]["code"], 403, "{history}");
         assert_eq!(
             (
-                &history["errors"][0]["details"]["kind"],
-                &history["errors"][0]["details"]["name"]
+                &history["samples"]["error"]["details"]["kind"],
+                &history["samples"]["error"]["details"]["name"]
             ),
             (&json!("services/proxy"), &json!("vm")),
             "{history}"
@@ -1656,15 +1657,14 @@ mod tests {
         )
         .await;
         let history = until(&app, &history_uri, 240, |h| {
-            h["state"] == "available"
-                && h["items"].as_array().is_some_and(|items| {
-                    items.iter().any(|i| i["usage"]["cpu"].is_string())
-                        && items.iter().any(|i| i["usage"]["memory"].is_string())
-                })
+            h["samples"]["items"].as_array().is_some_and(|items| {
+                items.iter().any(|i| i["usage"]["cpu"].is_string())
+                    && items.iter().any(|i| i["usage"]["memory"].is_string())
+            })
         })
         .await;
         assert!(
-            history["items"][0]["metadata"]["name"]
+            history["samples"]["items"][0]["metadata"]["name"]
                 .as_str()
                 .unwrap()
                 .starts_with("web-"),
@@ -1677,9 +1677,7 @@ mod tests {
         );
         let (status, setting) = call(&app, "GET", "/api/v1/settings/metrics-store").await;
         assert_eq!(status, StatusCode::OK, "{setting}");
-        assert_eq!(
-            serde_json::from_str::<Value>(&setting).unwrap()["state"],
-            "available"
-        );
+        let setting: Value = serde_json::from_str(&setting).unwrap();
+        assert!(setting.get("error").is_none(), "{setting}");
     }
 }

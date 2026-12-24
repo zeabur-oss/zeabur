@@ -1,5 +1,6 @@
 import type { Page } from "@playwright/test"
 
+import type { ProjectDocument } from "../../src/api/zeabur.ts"
 import * as api from "../api.ts"
 import { expect, test } from "../fixtures.ts"
 import { deleteService } from "./git.ts"
@@ -31,8 +32,8 @@ const whoami = repository === "https://github.com/traefik/whoami"
 
 async function deploy(page: Page, service: string, branch = "") {
   await page.goto(`/projects/${encodeURIComponent(project)}`)
-  await page.getByRole("button", { name: "New", exact: true }).click()
-  await page.getByRole("menuitem", { name: "Deploy from Git", exact: true }).click()
+  await page.getByRole("main").getByRole("link", { name: "Create service" }).click()
+  await page.getByRole("button", { name: /^Deploy from Git/ }).click()
   const drawer = page.getByRole("dialog", { name: "Deploy from Git" })
   // Review is asked for while Zeabur still reads the address, and opens once the read answers.
   let release!: () => void
@@ -106,9 +107,7 @@ test("a Developer deploys a public repository from Git", async ({ page, browser 
             const answer = await developer.request.get(
               `/api/v1/projects/${encodeURIComponent(project)}`,
             )
-            const body = (await answer.json()) as {
-              services: { name: string; status: { word: string }; pods: { ready: boolean }[] }[]
-            }
+            const body = (await answer.json()) as ProjectDocument
             const service = body.services.find((s) => s.name === name)
             expect(service?.status.word).not.toBe("failed")
             return !!service && service.pods.length > 0 && service.pods.every((p) => p.ready)

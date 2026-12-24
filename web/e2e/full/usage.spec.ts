@@ -1,3 +1,4 @@
+import type { ProjectNamespace } from "../../src/api/zeabur.ts"
 import { expect, test } from "../fixtures.ts"
 import { invite, member, signInAdmin } from "./members.ts"
 
@@ -36,7 +37,7 @@ test("an admin sees what the test project uses; a Viewer is told it needs more r
     const usage = page.getByRole("region", { name: "Resource usage" })
     const namespace = (await (
       await page.request.get(`/api/v1/projects/${encodeURIComponent(project)}/namespace`)
-    ).json()) as { displayName?: string }
+    ).json()) as ProjectNamespace
     const row = usage.getByRole("listitem").filter({
       has: page.getByRole("link", { name: namespace.displayName ?? project, exact: true }),
     })

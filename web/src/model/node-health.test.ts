@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test"
 
 import type { Schemas } from "@/api/client"
-import { groupIncidents } from "@/model/incidents"
 import {
   gaugeFill,
   diskShare,
@@ -11,7 +10,7 @@ import {
   memoryReserved,
   memoryUsed,
 } from "@/model/node-health"
-import { missingReason, volumeFill } from "@/model/volume-use"
+import { databaseFill, missingReason, volumeFill } from "@/model/volume-use"
 
 const GiB = 2 ** 30
 
@@ -74,66 +73,26 @@ describe("a volume's fill", () => {
     expect(fill).toMatchObject({ claim: "data-db-1", replicas: 3, health: "fail" })
   })
 
+  test("a database: the fullest of the claims it owns, by their exact names", () => {
+    const items = [
+      volume("orders-1", 10, 8),
+      volume("orders-2", 10, 1, "warn"),
+      volume("orders-10", 10, 0),
+    ]
+    expect(databaseFill(items, ["orders-1", "orders-2"])).toMatchObject({
+      claim: "orders-2",
+      replicas: 2,
+      health: "warn",
+    })
+    expect(databaseFill(items, [])).toBeUndefined()
+  })
+
   test("a volume without a fill says why, never zero", () => {
     const fill = volumeFill([volume("uploads", 10, 2.4)], "uploads", "web")
-    expect(missingReason("available", [fill])).toBeUndefined()
-    expect(missingReason("available", [fill, undefined])).toBe("not-collected")
-    expect(missingReason("not-configured", [undefined])).toBe("not-configured")
-    expect(missingReason("unreadable", [undefined])).toBe("unreadable")
-  })
-})
-
-const incident = (
-  name: string,
-  more: Partial<Schemas.Incident> = {},
-  services: string[] = [],
-): Schemas.Incident => ({
-  id: `incidents/node/${name}`,
-  kind: "nodeNotReady",
-  cause: { key: "incident.nodeNotReady.cause", params: { node: name, status: "Unknown" } },
-  why: { key: "incident.nodeNotReady.why" },
-  fix: { key: "incident.nodeNotReady.fix", params: { node: name } },
-  fault: { layer: "cluster", fixer: "clusterAdmin" },
-  domains: [],
-  evidence: [],
-  projects: [],
-  services: services.map((s) => {
-    const [project = "", service = ""] = s.split("/")
-    return { id: `${project}/Deployment/${service}`, project, kind: "Deployment", name: service }
-  }) as Schemas.AffectedService[],
-  ...more,
-})
-
-describe("incidents", () => {
-  test("none, no groups; one is its own group", () => {
-    expect(groupIncidents([])).toEqual([])
-    expect(groupIncidents([incident("a", {}, ["shop/web"])])).toMatchObject([
-      { incidents: [{ id: "incidents/node/a" }], projects: 1 },
-    ])
-  })
-
-  test("25 nodes not reporting are one group, with each service once", () => {
-    const many = Array.from({ length: 25 }, (_, i) =>
-      incident(`n-${i}`, {}, [`p-${i % 12}/web`, "shop/db"]),
-    )
-    const [group, ...rest] = groupIncidents(many)
-    expect(rest).toEqual([])
-    expect(group?.incidents).toHaveLength(25)
-    expect(group?.services).toHaveLength(13)
-    expect(group?.projects).toBe(13)
-  })
-
-  test("not ready and not reporting stay apart, and each component is its own", () => {
-    const groups = groupIncidents([
-      incident("a"),
-      incident("b", {
-        cause: { key: "incident.nodeNotReady.cause", params: { node: "b", status: "False" } },
-      }),
-      incident("c"),
-      incident("x", { id: "incidents/component/cert-manager", kind: "componentDown" }),
-      incident("y", { id: "incidents/component/cluster-dns", kind: "componentDown" }),
-    ])
-    expect(groups.map((g) => g.incidents.length)).toEqual([2, 1, 1, 1])
+    const refused = { error: { code: 403, reason: "Forbidden", message: "no" } }
+    expect(missingReason({ items: [] }, [fill])).toBeUndefined()
+    expect(missingReason({ items: [] }, [fill, undefined])).toBe("not-collected")
+    expect(missingReason(refused, [undefined])).toBe("refused")
   })
 })
 

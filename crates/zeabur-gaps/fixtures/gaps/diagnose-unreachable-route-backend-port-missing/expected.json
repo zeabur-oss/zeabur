@@ -1,10 +1,10 @@
 [
   {
-    "kind": "unreachable",
+    "kind": "routeNotAccepted",
     "remedy": "setNetworking",
     "container": null,
     "cause": {
-      "key": "diagnosis.unreachable.cause.routeNotAccepted",
+      "key": "diagnosis.routeNotAccepted.cause",
       "params": {
         "service": "web",
         "route": "c-missing-port",

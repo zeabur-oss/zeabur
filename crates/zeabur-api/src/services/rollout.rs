@@ -111,8 +111,6 @@ pub struct RolloutProgress {
     pub updated_ready: i32,
     /// Pods of earlier releases still there.
     pub old: i32,
-    /// Of those, ready.
-    pub old_ready: i32,
     /// The diagnoses of the new pods.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub diagnoses: Vec<Diagnosis>,
@@ -147,9 +145,21 @@ const fn stuck_by(kind: DiagnosisKind) -> Option<StuckReason> {
         DiagnosisKind::ConfigMissing => Some(StuckReason::ConfigMissing),
         DiagnosisKind::RunFailed => Some(StuckReason::RunFailed),
         DiagnosisKind::PodSecurity => Some(StuckReason::PodSecurity),
-        DiagnosisKind::ProbeFailure | DiagnosisKind::Unreachable | DiagnosisKind::Unexplained => {
-            None
-        }
+        DiagnosisKind::ProbeFailure
+        | DiagnosisKind::WrongPort
+        | DiagnosisKind::Unreachable
+        | DiagnosisKind::RouteNotAccepted
+        | DiagnosisKind::Domain
+        | DiagnosisKind::BuildFailed
+        | DiagnosisKind::ComponentDown
+        | DiagnosisKind::NodeNotReady
+        | DiagnosisKind::NodeMemoryPressure
+        | DiagnosisKind::NodeDiskPressure
+        | DiagnosisKind::NodeNetworkUnavailable
+        | DiagnosisKind::NodeMemoryFull
+        | DiagnosisKind::NodeDiskFull
+        | DiagnosisKind::NodePidPressure
+        | DiagnosisKind::Unexplained => None,
     }
 }
 
@@ -350,8 +360,7 @@ pub(crate) async fn rollout(
         desired,
         updated: current.map_or(0, |r| r.pods.total),
         updated_ready: current.map_or(0, |r| r.pods.ready),
-        old: older.clone().map(|r| r.pods.total).sum(),
-        old_ready: older.map(|r| r.pods.ready).sum(),
+        old: older.map(|r| r.pods.total).sum(),
         diagnoses,
         evidence,
         rollback,
@@ -449,6 +458,9 @@ mod tests {
             images: Vec::new(),
             created_at: None,
             change_cause: None,
+            changed: None,
+            differences: Vec::new(),
+            earlier_revisions: Vec::new(),
             current: true,
             pods: ReleasePods {
                 ready: pods,
@@ -641,7 +653,7 @@ mod tests {
                 "reason": "ProgressDeadlineExceeded"}]}));
         let web = Workload::Deployment(&object);
         let diagnosis: Diagnosis = serde_json::from_value(json!({
-            "kind": "crashLoop", "container": "app", "pods": ["web-2-abcde"],
+            "kind": "crashLoop", "severity": "fail", "container": "app", "pods": ["web-2-abcde"],
             "cause": {"key": "diagnosis.crashLoop.cause.exitCode", "params": {}},
             "why": {"key": "w", "params": {}}, "fix": {"key": "f", "params": {}},
             "evidence": [], "group": {"key": "crashLoop"},

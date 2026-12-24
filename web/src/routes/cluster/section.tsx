@@ -7,11 +7,13 @@ import { GateTip } from "@/components/gate"
 import { useT } from "@/i18n"
 import type { Gate } from "@/components/gate"
 import { Button } from "@zeabur-oss/design-system/components/button"
+import { SectionHeader } from "@zeabur-oss/design-system/components/section-header"
 
 export function Section({
   id,
   title,
   count,
+  description,
   action,
   children,
   ref,
@@ -19,21 +21,25 @@ export function Section({
   id: string
   title: ReactNode
   count?: ReactNode
+  description?: ReactNode
   action?: ReactNode
   children: ReactNode
   ref?: Ref<HTMLElement>
 }) {
   return (
-    <section ref={ref} id={id} aria-labelledby={`${id}-title`} className="flex flex-col gap-3">
-      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-2">
-        <h2 id={`${id}-title`} className="type-heading">
-          {title}
-        </h2>
-        {count !== undefined ? (
-          <span className="type-meta text-muted-foreground">{count}</span>
-        ) : null}
-        {action ? <div className="ml-auto flex items-center">{action}</div> : null}
-      </div>
+    <section
+      ref={ref}
+      id={id}
+      aria-labelledby={`${id}-title`}
+      className="flex scroll-mt-6 flex-col gap-3"
+    >
+      <SectionHeader
+        id={`${id}-title`}
+        title={title}
+        count={count}
+        description={description}
+        action={action ?? undefined}
+      />
       {children}
     </section>
   )

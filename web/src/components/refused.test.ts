@@ -12,6 +12,8 @@ import {
   refusedAmong,
   refusedElsewhere,
   RefusedKinds,
+  missingRights,
+  UnreadList,
 } from "@/components/refused"
 import { inServiceTabs, refusedPlaces } from "@/routes/project/data"
 import { resourceOf } from "@/lib/status"
@@ -100,6 +102,19 @@ describe("A refusal", () => {
     expect(html).toMatch(/Seeing Secrets and ConfigMaps needs more rights\./)
     expect(render(createElement(RefusedKinds, { errors: [] }))).toBe("")
   })
+
+  test("names the right that the refused request needs", () => {
+    const denied = { verb: "get", group: "", resource: "persistentvolumes", name: "pv-web" }
+    const refused = { ...unreadable("persistentvolumes"), denied }
+    expect(missingRights([refused])).toStrictEqual(["get persistentvolumes"])
+  })
+})
+
+test("in the place of a list, says why it was not read, whatever the reason", () => {
+  const refused = render(createElement(UnreadList, { error: unreadable("backups.velero.io") }))
+  expect(refused).toMatch(/Seeing backups\.velero\.io needs more rights\./)
+  const failed = { code: 503, reason: "ServiceUnavailable", message: "etcd is away" }
+  expect(render(createElement(UnreadList, { error: failed }))).toContain("data-unusable")
 })
 
 describe("A problem that is not a refusal", () => {

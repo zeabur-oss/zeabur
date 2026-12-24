@@ -17,11 +17,13 @@ import {
 import { rules } from "@/api/rules"
 import { Ago } from "@/components/bits"
 import { ObjectName } from "@/components/backups"
+import { UnreadList } from "@/components/refused"
 import { useTargets } from "@/components/connect"
 import { FormField, NameField } from "@/components/form-field"
 import { GateTip, useGate } from "@/components/gate"
 import { usePlanner } from "@/components/plan/planner"
 import { Problem } from "@/components/problem"
+import { FoldedRows, Sheet } from "@/components/section"
 import { StatusPill } from "@/components/status"
 import { type Translate, useT } from "@/i18n"
 import { outcomeHealth } from "@/model/cluster-backups"
@@ -38,7 +40,7 @@ import { FormButtons, Section } from "@/routes/cluster/section"
 import { Alert, AlertDescription } from "@zeabur-oss/design-system/components/alert"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import { Select } from "@zeabur-oss/design-system/components/select"
-import { reasonOf } from "@/lib/status"
+import { reasonOf, listItems, unreadError } from "@/lib/status"
 
 type Request = Schemas.BackupsPlanRequest
 type OnPlan = (request: Request, title: string, action?: string) => void
@@ -441,67 +443,79 @@ function restoredWhat(t: Translate, r: Schemas.VeleroRestore): string {
   return t("common.list", r.namespaces)
 }
 
+const RESTORES_SHOWN = 3
+
 export function RestoreList({
-  restores,
+  restores: listed,
   gate,
   onPlan,
 }: {
-  restores: Schemas.VeleroRestore[]
+  restores: Schemas.ClusterBackups["restores"]
   gate: Gate
   onPlan: OnPlan
 }) {
   const t = useT()
+  const unread = unreadError(listed)
+  if (unread)
+    return (
+      <Section id="restore-list" title={t("clusterBackups.restores")}>
+        <UnreadList error={unread} />
+      </Section>
+    )
+  const restores = listItems(listed) ?? []
   if (restores.length === 0) return null
   return (
     <Section id="restore-list" title={t("clusterBackups.restores")} count={restores.length}>
-      <ul className="flex flex-col">
-        {restores.map((r) => (
-          <li key={r.name} className="flex flex-col gap-0.5 border-t border-rule py-2.5">
-            <div className="flex min-w-0 items-center gap-2.5">
-              <span className="min-w-0 flex-1 truncate type-mono" translate="no">
-                <ObjectName link={r.object}>{r.name}</ObjectName>
+      <Sheet>
+        <FoldedRows items={restores} limit={RESTORES_SHOWN} keyOf={(r) => r.name}>
+          {(r) => (
+            <div className="flex flex-col gap-0.5 px-5 py-3">
+              <div className="flex min-w-0 items-center gap-2.5">
+                <span className="min-w-0 flex-1 truncate type-mono" translate="no">
+                  <ObjectName link={r.object}>{r.name}</ObjectName>
+                </span>
+                <StatusPill health={outcomeHealth[r.outcome]} size="sm">
+                  {t(`backups.${r.outcome}`)}
+                </StatusPill>
+                {r.startedAt ? (
+                  <Ago
+                    iso={r.startedAt}
+                    className="shrink-0 text-right type-meta text-muted-foreground sm:w-24"
+                  />
+                ) : (
+                  <span className="shrink-0 sm:w-24" />
+                )}
+              </div>
+              {r.error ? (
+                <p className="type-meta text-fail-strong" translate="no">
+                  {reasonOf(r.error)}
+                </p>
+              ) : null}
+              <span className="type-meta text-muted-foreground">
+                {(r.error
+                  ? []
+                  : [
+                      t("clusterBackups.restoredFrom", r.backup),
+                      restoredWhat(t, r),
+                      r.errors > 0 ? t("clusterBackups.errors", r.errors) : "",
+                      r.warnings > 0 ? t("clusterBackups.warnings", r.warnings) : "",
+                    ]
+                )
+                  .filter(Boolean)
+                  .join(t("common.sep"))}
               </span>
-              <StatusPill health={outcomeHealth[r.outcome]} size="sm">
-                {t(`backups.${r.outcome}`)}
-              </StatusPill>
-              {r.startedAt ? (
-                <Ago
-                  iso={r.startedAt}
-                  className="shrink-0 text-right type-meta text-muted-foreground sm:w-24"
-                />
-              ) : (
-                <span className="shrink-0 sm:w-24" />
-              )}
+              {r.reason ? (
+                <p className="type-meta text-fail-strong" translate="no">
+                  {r.reason}
+                </p>
+              ) : null}
+              {r.outcome === "succeeded" || r.outcome === "partiallyFailed" ? (
+                <CopyActions restore={r} gate={gate} onPlan={onPlan} />
+              ) : null}
             </div>
-            {r.error ? (
-              <p className="type-meta text-fail-strong" translate="no">
-                {reasonOf(r.error)}
-              </p>
-            ) : null}
-            <span className="type-meta text-muted-foreground">
-              {(r.error
-                ? []
-                : [
-                    t("clusterBackups.restoredFrom", r.backup),
-                    restoredWhat(t, r),
-                    r.errors > 0 ? t("clusterBackups.errors", r.errors) : "",
-                    r.warnings > 0 ? t("clusterBackups.warnings", r.warnings) : "",
-                  ]
-              )
-                .filter(Boolean)
-                .join(t("common.sep"))}
-            </span>
-            {r.reason ? (
-              <p className="type-meta text-fail-strong" translate="no">
-                {r.reason}
-              </p>
-            ) : null}
-            {r.outcome === "succeeded" || r.outcome === "partiallyFailed" ? (
-              <CopyActions restore={r} gate={gate} onPlan={onPlan} />
-            ) : null}
-          </li>
-        ))}
-      </ul>
+          )}
+        </FoldedRows>
+      </Sheet>
     </Section>
   )
 }

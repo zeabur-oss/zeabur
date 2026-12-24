@@ -9,12 +9,12 @@ import { clusterUsageQuery, nodesQuery, projectQuery, usageQuery } from "@/api/q
 import { Segmented } from "@/components/bits"
 import { LoadingRows } from "@/components/page"
 import { Problem } from "@/components/problem"
+import { ColumnNames, FoldedRows, Sheet } from "@/components/section"
 import { StatusDot } from "@/components/status"
 import { NotRead } from "@/components/unreachable"
 import { useT } from "@/i18n"
 import { serviceLink } from "@/lib/place"
 import { useQuantityFormat } from "@/lib/quantity"
-import { cn } from "@/lib/utils"
 import {
   groups,
   largest,
@@ -37,9 +37,10 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@zeabur-oss/design-system/components/collapsible"
+import { Tooltip } from "@zeabur-oss/design-system/components/tooltip"
 import { Meter } from "@zeabur-oss/design-system/components/meter"
 import { memoryOf, millicoresOf, podsOf } from "@/lib/amount"
-import { resourceOf } from "@/lib/status"
+import { providerState, resourceOf } from "@/lib/status"
 
 const ROWS_SHOWN = 8
 const SERVICES_SHOWN = 5
@@ -107,7 +108,7 @@ function NotShown({ error }: { error: Error }) {
     <Forbidden
       error={error}
       what={t("clusterUsage.whatPods")}
-      missing={[{ group: "", resources: ["pods"] }]}
+      missing={[{ group: "", resources: ["pods"], verbs: ["list"] }]}
       role="overview"
     />
   )
@@ -120,7 +121,7 @@ function scaleOf(data: ClusterUsage, resource: Resource, allocatable: Allocatabl
     Math.max(...data.items.map((i) => Math.max(lead(i, r), reserved(i, r))), 1)
   return {
     resource,
-    measured: data.metrics === "available",
+    measured: !data.usageError,
     top: { cpu: top("cpu"), memory: top("memory") },
     cluster: {
       cpu: millicoresOf(allocatable) || undefined,
@@ -133,25 +134,23 @@ function Usage({ data, resource }: { data: ClusterUsage; resource: Resource }) {
   const t = useT()
   const allocatable = useQuery(nodesQuery).data?.totals.allocatable
   if (data.items.length === 0)
-    return <p className="text-muted-foreground">{t("clusterUsage.nothingRunning")}</p>
+    return <p className="text-secondary">{t("clusterUsage.nothingRunning")}</p>
   const scale = scaleOf(data, resource, allocatable)
   const { projects, others, system } = groups(data.items, resource)
   const known = data.items.some((i) => i.adopted !== undefined)
   return (
-    <div className="flex flex-col gap-5">
-      <Summary data={data} scale={scale} />
-      <Notes data={data} />
-      {projects.length > 0 ? (
+    <div className="@container flex flex-col gap-3">
+      <Sheet>
+        <Summary data={data} scale={scale} />
         <Group title={t("clusterUsage.projects")} items={projects} scale={scale} />
-      ) : null}
-      {others.length > 0 ? (
         <Group
           title={known ? t("clusterUsage.others") : t("clusterUsage.namespaces")}
           items={others}
           scale={scale}
         />
-      ) : null}
-      {system.length > 0 ? <SystemGroup items={system} scale={scale} /> : null}
+        {system.length > 0 ? <SystemGroup items={system} scale={scale} /> : null}
+      </Sheet>
+      <Notes data={data} />
     </div>
   )
 }
@@ -178,9 +177,9 @@ function Summary({ data, scale }: { data: ClusterUsage; scale: Scale }) {
     system.length > 0 ? t("clusterUsage.systemTotal", say(system)) : "",
   ].filter(Boolean)
   return (
-    <div className="flex flex-col gap-1 rounded-lg bg-plane px-4 py-4">
+    <div className="flex flex-col gap-1 px-5 py-4">
       {first ? (
-        <p className="font-medium">
+        <p className="text-sm font-medium text-main">
           {t(
             key,
             shownName(first),
@@ -191,7 +190,7 @@ function Summary({ data, scale }: { data: ClusterUsage; scale: Scale }) {
           )}
         </p>
       ) : null}
-      <p className="type-meta text-muted-foreground">{parts.join(t("common.sep"))}</p>
+      <p className="type-meta text-secondary">{parts.join(t("common.sep"))}</p>
     </div>
   )
 }
@@ -199,14 +198,15 @@ function Summary({ data, scale }: { data: ClusterUsage; scale: Scale }) {
 function Notes({ data }: { data: ClusterUsage }) {
   const t = useT()
   const lines: string[] = []
-  if (data.metrics !== "available") lines.push(t(`clusterUsage.unknown.${data.metrics}`))
+  const usage = providerState(data.usageError)
+  if (usage !== "installed") lines.push(t(`clusterUsage.unknown.${usage}`))
   if (data.podScan === "partial") lines.push(t("cluster.partialPods", data.podsScanned))
-  const metricsRefused = data.metrics === "unreadable"
+  const metricsRefused = usage === "refused"
   const namespacesRefused = data.errors.some((e) => resourceOf(e) === "namespaces")
   return (
     <>
       {lines.length > 0 ? (
-        <ul className="flex flex-col gap-1 type-meta text-muted-foreground">
+        <ul className="flex flex-col gap-1 type-meta text-secondary">
           {lines.map((line) => (
             <li key={line}>{line}</li>
           ))}
@@ -216,8 +216,12 @@ function Notes({ data }: { data: ClusterUsage }) {
         <Forbidden
           what={metricsRefused ? t("clusterUsage.whatUsage") : t("clusterUsage.whatProjects")}
           missing={[
-            ...(metricsRefused ? [{ group: "metrics.k8s.io", resources: ["pods"] }] : []),
-            ...(namespacesRefused ? [{ group: "", resources: ["namespaces"] }] : []),
+            ...(metricsRefused
+              ? [{ group: "metrics.k8s.io", resources: ["pods"], verbs: ["list"] }]
+              : []),
+            ...(namespacesRefused
+              ? [{ group: "", resources: ["namespaces"], verbs: ["list"] }]
+              : []),
           ]}
           role="overview"
         />
@@ -228,23 +232,19 @@ function Notes({ data }: { data: ClusterUsage }) {
 
 function Group({ title, items, scale }: { title: string; items: NamespaceUsage[]; scale: Scale }) {
   const t = useT()
-  const [all, setAll] = useState(false)
-  const shown = all ? items : items.slice(0, ROWS_SHOWN)
+  if (items.length === 0) return null
   return (
-    <div className="flex flex-col gap-1">
-      <h3 className="flex items-baseline gap-2 type-meta font-medium text-muted-foreground">
-        {title}
-        <span className="font-normal">{items.length}</span>
-      </h3>
-      <Rows items={shown} scale={scale} label={title} />
-      {items.length > ROWS_SHOWN ? (
-        <div>
-          <Button variant="ghost" size="sm" onClick={() => setAll(!all)} aria-expanded={all}>
-            <CaretDownIcon aria-hidden="true" data-icon="inline-start" />
-            {all ? t("cluster.fewer") : t("cluster.more", items.length - ROWS_SHOWN)}
-          </Button>
-        </div>
-      ) : null}
+    <div className="divide-y divide-v2-border">
+      <ColumnNames className="grid grid-cols-usage-phone @2xl:grid-cols-usage">
+        <h3>
+          {title} <span className="text-tertiary tabular-nums">{items.length}</span>
+        </h3>
+        <span className="@max-2xl:sr-only">{t("cluster.cpu")}</span>
+        <span className="@max-2xl:sr-only">{t("cluster.memory")}</span>
+      </ColumnNames>
+      <FoldedRows items={items} limit={ROWS_SHOWN} keyOf={(item) => item.namespace}>
+        {(item) => <NamespaceRow item={item} scale={scale} />}
+      </FoldedRows>
     </div>
   )
 }
@@ -255,27 +255,28 @@ function SystemGroup({ items, scale }: { items: NamespaceUsage[]; scale: Scale }
   const amount = useAmount()
   return (
     <Collapsible>
-      <CollapsibleTrigger variant="disclosure">
-        <CaretRightIcon aria-hidden="true" />
-        {t(
-          "clusterUsage.systemTotal",
-          amount(scale.resource, together(items, scale.resource), scale.measured),
-        )}
-      </CollapsibleTrigger>
+      <div className="flex min-h-11 items-center px-5">
+        <CollapsibleTrigger variant="disclosure">
+          <CaretRightIcon aria-hidden="true" />
+          {t(
+            "clusterUsage.systemTotal",
+            amount(scale.resource, together(items, scale.resource), scale.measured),
+          )}
+        </CollapsibleTrigger>
+      </div>
       <CollapsibleContent>
-        <Rows items={items} scale={scale} label={t("clusterUsage.system")} />
+        <ul
+          aria-label={t("clusterUsage.system")}
+          className="divide-y divide-v2-border border-t border-v2-border"
+        >
+          {items.map((item) => (
+            <li key={item.namespace}>
+              <NamespaceRow item={item} scale={scale} />
+            </li>
+          ))}
+        </ul>
       </CollapsibleContent>
     </Collapsible>
-  )
-}
-
-function Rows({ items, scale, label }: { items: NamespaceUsage[]; scale: Scale; label: string }) {
-  return (
-    <ul aria-label={label} className="flex flex-col">
-      {items.map((item) => (
-        <NamespaceRow key={item.namespace} item={item} scale={scale} />
-      ))}
-    </ul>
   )
 }
 
@@ -287,58 +288,52 @@ function NamespaceRow({ item, scale }: { item: NamespaceUsage; scale: Scale }) {
     t("clusterUsage.pods", item.pods),
     unmeasured > 0 ? t("clusterUsage.notMeasured", unmeasured) : "",
   ].filter(Boolean)
-  const head = (
-    <div className="flex min-w-48 flex-1 flex-col gap-0.5">
-      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+  const row = (
+    <div className="grid grid-cols-usage-phone items-center gap-x-6 gap-y-2 @2xl:grid-cols-usage">
+      <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-0.5 @max-2xl:col-span-2">
         {project ? (
           <Link
             to="/projects/$project"
             params={{ project: item.namespace }}
-            className="font-semibold hover:underline"
+            className="min-w-0 truncate text-sm font-medium text-main hover:underline"
             translate="no"
           >
             {shownName(item)}
           </Link>
         ) : (
-          <span className="font-semibold" translate="no">
+          <span className="min-w-0 truncate text-sm font-medium text-main" translate="no">
             {item.namespace}
           </span>
         )}
+        <span className="type-meta text-secondary">{meta.join(t("common.sep"))}</span>
       </div>
-      <span className="type-meta text-muted-foreground">{meta.join(t("common.sep"))}</span>
-    </div>
-  )
-  const gauges = (
-    <div className="grid w-full grid-cols-2 items-start gap-x-4 gap-y-3 sm:flex sm:w-auto sm:gap-x-6">
       <Gauge item={item} resource="cpu" scale={scale} />
       <Gauge item={item} resource="memory" scale={scale} />
+      {project ? (
+        <CollapsibleTrigger
+          variant="disclosure"
+          className="justify-self-end @max-2xl:justify-self-start"
+        >
+          <CaretRightIcon aria-hidden="true" />
+          {t("project.services")}
+          <span className="sr-only">{shownName(item)}</span>
+        </CollapsibleTrigger>
+      ) : null}
     </div>
   )
-  if (!project)
-    return (
-      <li className="flex flex-wrap items-center gap-x-6 gap-y-3 border-t border-rule py-3">
-        {head}
-        {gauges}
-      </li>
-    )
   return (
-    <li className="border-t border-rule py-3">
-      <Collapsible>
-        <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
-          <div className="flex min-w-48 flex-1 flex-col gap-1">
-            {head}
-            <CollapsibleTrigger variant="disclosure">
-              <CaretRightIcon aria-hidden="true" />
-              {t("project.services")}
-            </CollapsibleTrigger>
-          </div>
-          {gauges}
-        </div>
-        <CollapsibleContent>
-          <Services project={item.namespace} resource={scale.resource} />
-        </CollapsibleContent>
-      </Collapsible>
-    </li>
+    <div className="px-5 py-3">
+      {project ? (
+        <Collapsible>
+          {row}
+          <CollapsibleContent>
+            <Services project={item.namespace} resource={scale.resource} />
+          </CollapsibleContent>
+        </Collapsible>
+      ) : (
+        row
+      )}
+    </div>
   )
 }
 
@@ -380,21 +375,22 @@ function Gauge({
   const value = lead(item, resource)
   const asked = reserved(item, resource)
   return (
-    <div className="flex min-w-0 flex-col gap-1 sm:w-44">
-      <div className="flex items-baseline justify-between gap-2 type-meta">
-        <span className="text-muted-foreground">{title}</span>
-        <span className={cn(resource === scale.resource && "font-medium")}>
-          {amount(resource, value, scale.measured)}
-        </span>
+    <Tooltip content={details}>
+      <div className="flex min-w-0 flex-col gap-1.5">
+        <div className="flex items-baseline justify-between gap-2 type-meta tabular-nums">
+          <span className="text-secondary @2xl:sr-only">{title}</span>
+          <span className={resource === scale.resource ? "text-main" : "text-secondary"}>
+            {amount(resource, value, scale.measured)}
+          </span>
+        </div>
+        <Meter
+          size="sm"
+          value={value / whole}
+          mark={scale.measured && asked > 0 ? asked / whole : undefined}
+          label={label}
+        />
       </div>
-      <Meter
-        size="sm"
-        value={value / whole}
-        mark={scale.measured && asked > 0 ? asked / whole : undefined}
-        label={label}
-      />
-      {details ? <span className="type-meta text-muted-foreground">{details}</span> : null}
-    </div>
+    </Tooltip>
   )
 }
 
@@ -412,9 +408,7 @@ function Services({ project, resource }: { project: string; resource: Resource }
       </div>
     )
   if (read.isError)
-    return (
-      <p className="pt-3 type-meta text-muted-foreground">{t("clusterUsage.servicesUnreadable")}</p>
-    )
+    return <p className="pt-3 type-meta text-secondary">{t("clusterUsage.servicesUnreadable")}</p>
   const rows = read.data.services
     .filter(hasUsage)
     .map((service) => ({ service, used: serviceUsage(service, usage.data) }))
@@ -424,7 +418,7 @@ function Services({ project, resource }: { project: string; resource: Resource }
         a.service.name.localeCompare(b.service.name),
     )
   if (rows.length === 0)
-    return <p className="pt-3 type-meta text-muted-foreground">{t("clusterUsage.noServices")}</p>
+    return <p className="pt-3 type-meta text-secondary">{t("clusterUsage.noServices")}</p>
   const shown = all ? rows : rows.slice(0, SERVICES_SHOWN)
   return (
     <div className="mt-3 flex flex-col gap-1">
@@ -456,7 +450,7 @@ function Services({ project, resource }: { project: string; resource: Resource }
                 <span className="w-20 text-right">{amount("memory", used.memory ?? 0, true)}</span>
               </span>
             ) : (
-              <span className="text-muted-foreground">{t("usage.noSampleShort")}</span>
+              <span className="text-secondary">{t("usage.noSampleShort")}</span>
             )}
           </li>
         ))}

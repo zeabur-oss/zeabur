@@ -12,6 +12,7 @@ import { domainsQuery, publicAddressesQuery, refresh, setQueryData } from "@/api
 import { CopyButton } from "@/components/bits"
 import { GateTip, gateOf } from "@/components/gate"
 import { Problem } from "@/components/problem"
+import { UnreadKinds } from "@/components/refused"
 import { useT } from "@/i18n"
 import { nextRowId } from "@/lib/row-id"
 import { RemoveRowButton, Section } from "@/routes/cluster/section"
@@ -44,6 +45,7 @@ export function PublicAddressesSection() {
     <Section
       id="cluster-public-addresses"
       title={t("publicAddresses.title")}
+      description={t("publicAddresses.lead")}
       action={
         editing || !data.storedIn ? null : (
           <GateTip gate={gate}>
@@ -55,7 +57,7 @@ export function PublicAddressesSection() {
         )
       }
     >
-      <p className="type-body text-secondary">{t("publicAddresses.lead")}</p>
+      <UnreadKinds errors={data.errors} />
       {editing ? (
         <Editor
           setting={data}
@@ -67,8 +69,8 @@ export function PublicAddressesSection() {
           }}
         />
       ) : (
-        <dl className="flex flex-col divide-y divide-main rounded-lg border border-main bg-card">
-          <div className="flex min-w-0 flex-col gap-2 px-4 py-2.5">
+        <dl className="flex flex-col divide-y divide-v2-border rounded-xl border border-v2-border bg-card">
+          <div className="flex min-w-0 flex-col gap-2 px-5 py-3">
             <dt className="font-medium">{t("publicAddresses.records")}</dt>
             <dd className="text-sm">
               {records.length > 0 ? (
@@ -78,7 +80,7 @@ export function PublicAddressesSection() {
               )}
             </dd>
           </div>
-          <div className="flex min-w-0 flex-col gap-2 px-4 py-2.5">
+          <div className="flex min-w-0 flex-col gap-2 px-5 py-3">
             <dt className="font-medium">{t("publicAddresses.apiServer")}</dt>
             <dd className="text-sm">
               {data.apiServer ? (
@@ -147,15 +149,15 @@ function Editor({
   const isSet = (setting.records ?? []).length > 0 || Boolean(setting.apiServer)
   return (
     <form
-      className="flex flex-col divide-y divide-main rounded-lg border border-main bg-card"
+      className="flex flex-col divide-y divide-v2-border rounded-xl border border-v2-border bg-card"
       onSubmit={(event) => {
         event.preventDefault()
         onSave(change())
       }}
     >
-      <div className="flex min-w-0 flex-col gap-2 px-4 py-2.5">
+      <div className="flex min-w-0 flex-col gap-2 px-5 py-3">
         <p className="font-medium">{t("publicAddresses.records")}</p>
-        <p className="type-meta text-muted-foreground">{t("publicAddresses.recordsLead")}</p>
+        <p className="type-meta text-secondary">{t("publicAddresses.recordsLead")}</p>
         <ul className="flex flex-col gap-2">
           {rows.map(({ id, type, value }, index) => (
             <li key={id} className="flex items-center gap-2">
@@ -202,11 +204,11 @@ function Editor({
           </Button>
         </div>
       </div>
-      <div className="flex min-w-0 flex-col gap-2 px-4 py-2.5">
+      <div className="flex min-w-0 flex-col gap-2 px-5 py-3">
         <label htmlFor={apiId} className="font-medium">
           {t("publicAddresses.apiServer")}
         </label>
-        <p className="type-meta text-muted-foreground">{t("publicAddresses.apiServerLead")}</p>
+        <p className="type-meta text-secondary">{t("publicAddresses.apiServerLead")}</p>
         <Input
           id={apiId}
           size="sm"
@@ -218,7 +220,7 @@ function Editor({
           onChange={(event) => setApiServer(event.target.value)}
         />
       </div>
-      <div className="flex flex-wrap justify-end gap-2 px-4 py-2.5">
+      <div className="flex flex-wrap justify-end gap-2 px-5 py-3">
         {isSet ? (
           <Button
             size="sm"

@@ -1,26 +1,26 @@
 // What a service is built from: its source, its newest image, and what is wrong with the source.
 import { useMutation, useQuery } from "@tanstack/react-query"
 import { useState } from "react"
-import ArrowClockwiseIcon from "~icons/ph/arrow-clockwise"
 import ArrowSquareOutIcon from "~icons/ph/arrow-square-out"
-import FolderSimpleIcon from "~icons/ph/folder-simple"
-import GitBranchIcon from "~icons/ph/git-branch"
 import RocketLaunchIcon from "~icons/ph/rocket-launch"
 import UploadSimpleIcon from "~icons/ph/upload-simple"
 
 import { isStatus, toProblem } from "@/api/client"
 import { buildsQuery } from "@/api/queries"
 import * as zeabur from "@/api/zeabur"
+import { CopyField } from "@/components/copy-field"
 import { useGitRepository } from "@/components/add/git-repository"
-import { CopyButton, More } from "@/components/bits"
+import { CopyButton } from "@/components/bits"
 import { FormField } from "@/components/form-field"
 import { GateTip, useHereGate } from "@/components/gate"
 import { usePlanner } from "@/components/plan/planner"
 import { incompleteBuilds } from "@/components/refused"
-import { Entry, Fact, Facts, Section } from "@/components/section"
+import { Entry } from "@/components/section"
 import { UploadFolderDrawer, UploadProgress } from "@/components/upload-folder"
-import { useT } from "@/i18n"
+import { listItems } from "@/lib/status"
+import { useT, type Translate } from "@/i18n"
 import {
+  buildErrors,
   branchOf,
   builtContainers,
   runsLatest,
@@ -34,10 +34,10 @@ import {
 } from "@/model/builds"
 import { imageTag, isTask, type Service } from "@/model/service"
 import type { ServicePlace } from "@/routes/search"
+import { Row } from "@/routes/service/deployment-row"
 import { Alert, AlertDescription } from "@zeabur-oss/design-system/components/alert"
-import { Badge } from "@zeabur-oss/design-system/components/badge"
 import { Button } from "@zeabur-oss/design-system/components/button"
-import { CopyInput } from "@zeabur-oss/design-system/components/copy-input"
+import { Card } from "@zeabur-oss/design-system/components/card"
 import { Tooltip } from "@zeabur-oss/design-system/components/tooltip"
 
 /** The service's builds, when a Zeabur Builder `Build` makes one of its images. */
@@ -49,10 +49,11 @@ export function useServiceBuilds(project: string, service: Service) {
   const { error, isError } = query
   const data = isStatus(error, 401) || isStatus(error, 403) ? undefined : query.data
   const built = data ? builtContainers(service, data.builds) : []
-  const errors = data?.errors ?? []
+  const errors = buildErrors(data)
+  const runs = listItems(data?.runs) ?? []
   const stale = isError && !!data
   const incomplete = isError || incompleteBuilds(errors)
-  return { builds: { data, error, errors, stale, incomplete }, built }
+  return { builds: { data, runs, error, errors, stale, incomplete }, built }
 }
 
 /** Where one of the service's images is built from, and the actions on that build. */
@@ -80,77 +81,87 @@ export function SourceSection({
   const waiting = build.awaitingUpload && !build.latestImage
   const rebuild = () =>
     plan({ title: t("title.rebuild", build.name), changes: [{ op: "rebuild", build: build.name }] })
+  const { branch, title, digest } = sourceOf(t, build)
   return (
-    <Section
-      id={`build-${build.name}`}
-      title={t("part.build")}
-      count={several ? container : undefined}
-      action={
-        <span className="flex flex-wrap items-center gap-2">
-          {build.archive ? (
-            <UploadAction project={project} build={build.name} primary={waiting} />
-          ) : null}
-          {waiting ? null : (
-            <GateTip gate={gate}>
-              <Button variant="outline" size="sm" onClick={rebuild}>
-                <ArrowClockwiseIcon aria-hidden="true" data-icon="inline-start" />
-                {t("builds.rebuild")}
-              </Button>
-            </GateTip>
-          )}
-        </span>
-      }
-    >
-      <SourceTrouble
-        project={project}
-        service={service}
-        build={build}
-        latest={runsOf(all, build)[0]}
-        waiting={waiting}
-      />
-      <Facts>
-        <SourceFact build={build} branch={branchOf(build)} />
-        {build.latestImage ? (
-          <Newest
-            service={service}
-            built={built}
-            onDeploy={(image) =>
-              void plan({
-                title: t("title.deployBuild", service.name),
-                changes: [
-                  {
-                    op: "image",
-                    workload: { kind: service.kind, name: service.name },
-                    container: several ? container : undefined,
-                    image,
-                  },
-                ],
-              })
-            }
-          />
-        ) : null}
-        {build.builder ? (
-          <Fact label={t("builds.builder")}>
-            <span className="truncate font-mono" translate="no">
-              {build.builder}
+    <section aria-label={several ? `${t("part.build")} ${container}` : t("part.build")}>
+      <Card variant="list">
+        <SourceTrouble
+          project={project}
+          service={service}
+          build={build}
+          latest={runsOf(all, build)[0]}
+          waiting={waiting}
+        />
+        <Row
+          title={title}
+          facts={[
+            several ? container : null,
+            branch,
+            digest,
+            isTask(service.kind)
+              ? null
+              : t(takesNewBuilds(service) ? "builds.autoOn" : "builds.autoOff"),
+            build.builder ? `${t("builds.builder")} ${build.builder}` : null,
+          ]}
+          actions={
+            <span className="flex flex-wrap items-center justify-end gap-1">
+              {isTask(service.kind) ? null : (
+                <Button variant="ghost" size="sm" onClick={() => onTab("build")}>
+                  {t("builds.settings")}
+                </Button>
+              )}
+              {build.archive ? (
+                <UploadAction project={project} build={build.name} primary={waiting} />
+              ) : null}
+              {waiting ? null : (
+                <GateTip gate={gate}>
+                  <Button variant="secondary" size="sm" onClick={rebuild}>
+                    {t("builds.rebuild")}
+                  </Button>
+                </GateTip>
+              )}
             </span>
-          </Fact>
-        ) : null}
-        {isTask(service.kind) ? null : (
-          <Fact
-            label={t("builds.auto")}
-            action={<More onClick={() => onTab("build")}>{t("builds.settings")}</More>}
-          >
-            {t(takesNewBuilds(service) ? "builds.autoOn" : "builds.autoOff")}
-          </Fact>
-        )}
-      </Facts>
+          }
+        />
+        <Newest
+          service={service}
+          built={built}
+          onDeploy={(image) =>
+            void plan({
+              title: t("title.deployBuild", service.name),
+              changes: [
+                {
+                  op: "image",
+                  workload: { kind: service.kind, name: service.name },
+                  container: several ? container : undefined,
+                  image,
+                },
+              ],
+            })
+          }
+        />
+      </Card>
       {dialog}
-    </Section>
+    </section>
   )
 }
 
-/** The newest image, and deploying it while the service runs another. */
+/** The repository or the uploaded folder, and the branch or the digest of what was built. */
+function sourceOf(t: Translate, build: Build) {
+  if (build.archive)
+    return { title: t("builds.sourceUpload"), digest: shortSha(build.archiveDigest) }
+  const branch = branchOf(build)
+  return {
+    title: (
+      <span className="type-mono" title={build.gitUrl ?? undefined} translate="no">
+        {build.gitUrl?.replace(/^https?:\/\//, "") ?? build.name}
+      </span>
+    ),
+    branch: branch ? t("builds.onBranch", branch) : t("builds.defaultBranch"),
+  }
+}
+
+/** The newest image while the service runs another, and deploying it. */
 function Newest({
   service,
   built,
@@ -164,12 +175,12 @@ function Newest({
   const gate = useHereGate("changeServices")
   const { build, image } = built
   const { latestImage } = build
-  if (!latestImage) return null
   const current = runsLatest(image, build)
+  if (!latestImage || current) return null
   const managed = service.provenance.tool
   const button = (
     <Button
-      variant={current === false ? "default" : "outline"}
+      variant={current === false ? "default" : "secondary"}
       size="sm"
       disabled={!!managed}
       onClick={() => onDeploy(latestImage)}
@@ -179,10 +190,19 @@ function Newest({
     </Button>
   )
   return (
-    <Fact
-      label={t("builds.image")}
-      action={
-        current ? undefined : managed ? (
+    <Row
+      health={current === false ? "warn" : undefined}
+      title={
+        <>
+          <span className="type-mono" title={latestImage} translate="no">
+            {imageTag(latestImage)}
+          </span>
+          <CopyButton value={latestImage} of={imageTag(latestImage)} />
+        </>
+      }
+      facts={[t("builds.image")]}
+      actions={
+        managed ? (
           <Tooltip content={t("builds.managedDeploy", managed)}>
             <span>{button}</span>
           </Tooltip>
@@ -190,13 +210,7 @@ function Newest({
           <GateTip gate={gate}>{button}</GateTip>
         )
       }
-    >
-      <span className="truncate font-mono" title={latestImage} translate="no">
-        {imageTag(latestImage)}
-      </span>
-      <CopyButton value={latestImage} of={imageTag(latestImage)} />
-      {current ? <Badge variant="ok">{t("releases.current")}</Badge> : null}
-    </Fact>
+    />
   )
 }
 
@@ -312,7 +326,7 @@ function Refused({
       {kind === "deployKey" ? (
         show.data ? (
           <FormField label={t("add.deployKeyPublic")}>
-            <CopyInput value={show.data.publicKey} copyLabel={t("common.copy")} />
+            <CopyField value={show.data.publicKey} label={t("common.copy")} />
           </FormField>
         ) : (
           <Button
@@ -365,33 +379,5 @@ export function UploadAction({
         <UploadFolderDrawer project={project} build={build} onClose={() => setUploading(false)} />
       ) : null}
     </>
-  )
-}
-
-/** Where the build takes its source from: the uploaded folder or the Git repository. */
-function SourceFact({ build, branch }: { build: Build; branch: string | undefined }) {
-  const t = useT()
-  if (build.archive)
-    return (
-      <Fact label={t("overview.source")}>
-        <FolderSimpleIcon aria-hidden="true" />
-        <span className="truncate">{t("builds.sourceUpload")}</span>
-        {build.archiveDigest ? (
-          <span className="truncate font-mono text-secondary" translate="no">
-            {shortSha(build.archiveDigest)}
-          </span>
-        ) : null}
-      </Fact>
-    )
-  if (!build.gitUrl) return null
-  return (
-    <Fact label={t("overview.source")}>
-      <GitBranchIcon aria-hidden="true" />
-      <span className="truncate font-mono" title={build.gitUrl} translate="no">
-        {build.gitUrl.replace(/^https?:\/\//, "")}
-        {branch ? `@${branch}` : ""}
-      </span>
-      {branch ? null : <span className="shrink-0 text-secondary">{t("builds.defaultBranch")}</span>}
-    </Fact>
   )
 }

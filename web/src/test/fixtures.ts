@@ -26,7 +26,7 @@ export const service = (over: Partial<Schemas.Service> = {}): Schemas.Service =>
     namespace: "shop",
     origin: origin(kind, name),
     readiness: { status: "current", reason: "available" },
-    provenance: { warnBeforeEdit: false },
+    provenance: {},
     containers: [],
     endpointNames: [],
     id: `${kind}/${name}`,
@@ -63,10 +63,10 @@ export const diagnosis = (over: Partial<Schemas.Diagnosis> = {}): Schemas.Diagno
   evidence: [],
   fault: { layer: "code", fixer: "you" },
   fix: { key: "fix" },
-  group: { key: "pod" },
   kind: "crashLoop",
   pods: [],
   remedy: "readLogs",
+  severity: "fail",
   why: { key: "why" },
   ...over,
 })
@@ -82,9 +82,7 @@ export const owner = (over: Partial<Schemas.Owner> = {}): Schemas.Owner => ({
 
 export const projectUsage = (over: Partial<Schemas.ProjectUsage> = {}): Schemas.ProjectUsage => ({
   id: "shop",
-  pods: [],
-  state: "available",
-  errors: [],
+  pods: { items: [] },
   ...over,
 })
 
@@ -208,12 +206,13 @@ export const route = (over: Partial<Schemas.Route> = {}): Schemas.Route => ({
   hostnames: [],
   name: "public",
   origin: origin("Ingress", over.name ?? "public"),
-  provenance: { warnBeforeEdit: false },
+  provenance: {},
   rules: [],
   ...over,
 })
 
 export const database = (over: Partial<Schemas.Database> = {}): Schemas.Database => ({
+  provenance: {},
   apiGroup: "postgresql.cnpg.io",
   apiGroupVersion: "v1",
   apiVersion: "postgresql.cnpg.io/v1",
@@ -310,18 +309,21 @@ export const componentPlan = (
   ...over,
 })
 
+const notInstalled: Schemas.Status = {
+  code: 404,
+  reason: "NotFound",
+  message: "the server could not find the requested resource",
+}
+
+/** As when Zeabur Builder is not installed. */
 export const projectBuilds = (
   over: Partial<Schemas.ProjectBuilds> = {},
 ): Schemas.ProjectBuilds => ({
   building: false,
   builds: [],
   keelWebhook: "http://keel.test/webhook",
-  runs: [],
-  error: {
-    code: 404,
-    reason: "NotFound",
-    message: "the server could not find the requested resource",
-  },
+  runs: { error: notInstalled },
+  error: notInstalled,
   errors: [],
   ...over,
 })

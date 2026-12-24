@@ -41,7 +41,7 @@ async function holdProjectEvents(page: Page) {
 // The router swaps the old page for the route's skeleton after its pending delay (1 s), so what
 // stood under the bar is read when the bar appears, not by a later assertion.
 async function navigateWhileHeld(page: Page) {
-  await page.goto("/")
+  await page.goto("/projects")
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible()
   const release = await holdProjectEvents(page)
   await page.evaluate(() => {
@@ -62,9 +62,9 @@ async function saveWhileHeld(page: Page) {
   const release = await holdPlanChunk(page)
   await page.goto(`${project}/services/Deployment/${editor}?tab=variables`)
   const panel = page.getByRole("tabpanel", { name: "Variables" })
-  await panel.getByRole("button", { name: "Edit", exact: true }).click()
+  await panel.getByRole("button", { name: "Edit NOTE" }).click()
   await panel.getByRole("textbox", { name: "Value of NOTE" }).fill("click-feedback")
-  await page.getByRole("button", { name: "Save", exact: true }).click()
+  await page.getByRole("button", { name: "Review changes", exact: true }).click()
   return { release, panel }
 }
 
@@ -73,7 +73,7 @@ test("a navigation shows progress before the page's data arrives, and keeps the 
 }) => {
   const release = await navigateWhileHeld(page)
   await expect(page.getByRole("progressbar", { name: "Opening the page…" })).toBeVisible()
-  expect(await underBar(page)).toBe("Home")
+  expect(await underBar(page)).toBe("Projects")
   release()
   await expect(page).toHaveURL((url) => url.pathname.startsWith(project))
   await expect(page.getByRole("progressbar")).toHaveCount(0)
@@ -98,11 +98,11 @@ test("the skeleton that replaces the old page shows at once", async ({ page }) =
 // The bar's 100 ms threshold is a matter of timing, which a busy runner does not keep; what holds
 // by design is that a page whose code and data are already loaded opens without waiting.
 test("a navigation to a page already loaded shows no progress", async ({ page }) => {
-  await page.goto("/")
+  await page.goto("/projects")
   await page.getByRole("link", { name: namespace }).first().click()
   await expect(page.getByRole("heading", { level: 1, name: namespace })).toBeVisible()
   await page.goBack()
-  await expect(page.getByRole("heading", { level: 1, name: "Home" })).toBeVisible()
+  await expect(page.getByRole("heading", { level: 1, name: "Projects" })).toBeVisible()
   await page.evaluate(() => {
     window.bars = 0
     new MutationObserver(() => {

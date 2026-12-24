@@ -68,12 +68,24 @@ impl Reads {
 
 #[cfg(test)]
 mod tests {
-    use zeabur_kube::memory::MemoryCluster;
+    use zeabur_kube::k8s_openapi::api::core::v1::Namespace;
+    use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
+    use zeabur_kube::memory::{MemoryCluster, State};
 
     use super::*;
 
     fn connection() -> Arc<dyn Cluster> {
-        Arc::new(MemoryCluster::new(zeabur_kube::memory::State::default()))
+        let namespace = |name: &str| Namespace {
+            metadata: ObjectMeta {
+                name: Some(name.to_owned()),
+                ..ObjectMeta::default()
+            },
+            ..Namespace::default()
+        };
+        Arc::new(MemoryCluster::new(State {
+            namespaces: vec![namespace("one"), namespace("two")],
+            ..State::default()
+        }))
     }
 
     #[tokio::test(start_paused = true)]

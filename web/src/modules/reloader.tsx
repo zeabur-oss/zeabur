@@ -4,15 +4,13 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@zeabur-oss/design-system/components/collapsible"
-import { Label } from "@zeabur-oss/design-system/components/label"
-import { Switch } from "@zeabur-oss/design-system/components/switch"
-import { useId } from "react"
 import CaretRightIcon from "~icons/ph/caret-right"
 
 import type { Schemas } from "@/api/client"
 import { configReloadQuery } from "@/api/queries"
-import { ManagedTip } from "@/components/bits"
-import { useHereGate } from "@/components/gate"
+import { useHold } from "@/components/plan/draft"
+import { useEdit } from "@/components/plan/use-edit"
+import { SettingSwitch, useReadOnly } from "@/components/setting-rows"
 import { useT } from "@/i18n"
 import type { Service } from "@/model/service"
 import type { ServiceSettingsProps, ServiceSettingsSection } from "@/modules/service-settings"
@@ -27,61 +25,61 @@ const reloaderState = (data?: Schemas.ConfigReloadView) => {
 
 /** Whether Stakater Reloader replaces the service's pods when a ConfigMap or Secret it reads
  * changes: the workload's `reloader.stakater.com/auto` annotation. */
-function ConfigReloadSetting({ service, plan }: ServiceSettingsProps) {
+function ConfigReloadSetting({ service }: ServiceSettingsProps) {
   const t = useT()
-  const id = useId()
+  const readOnly = useReadOnly()
   const cluster = useQuery(configReloadQuery)
   const reload = service.configReload
-  const on = reload?.auto ?? false
-  const managed = service.provenance.tool ?? undefined
-  const gate = useHereGate("changeServices")
+  const { before, value: on, set } = useEdit(reload?.auto ?? false)
   const workload = { kind: service.kind, name: service.name }
-  const named = [...(reload?.configMaps ?? []), ...(reload?.secrets ?? [])]
+  useHold(
+    "config-reload",
+    !readOnly && on !== before
+      ? {
+          changes: [{ op: "configReload", workload, enabled: on }],
+          said: [t(on ? "draft.turnOn" : "draft.turnOff", t("reload.switch"))],
+          scope: { ops: ["configReload"], workload },
+        }
+      : undefined,
+  )
   const state = reloaderState(cluster.data)
+  const idle = state === "notInstalled" || state === "stopped"
   return (
-    <div className="flex flex-col gap-2 border-t pt-3">
-      <div className="flex items-start gap-3">
-        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <Label htmlFor={id}>{t("reload.switch")}</Label>
-          <p className="type-meta text-muted-foreground">
-            {on ? t("reload.on") : t("reload.hint")}
-          </p>
-          {on && (state === "notInstalled" || state === "stopped") ? (
-            <p className="type-meta text-warn-strong">
-              {state === "notInstalled" ? t("reload.notInstalled") : t("reload.stopped")}
-            </p>
+    <SettingSwitch
+      label={t("reload.switch")}
+      hint={
+        <>
+          {on ? t("reload.on") : t("reload.hint")}
+          {on && idle ? (
+            <span className="block text-warn-strong">{t(`reload.${state}`)}</span>
           ) : null}
+          <How named={[...(reload?.configMaps ?? []), ...(reload?.secrets ?? [])]} state={state} />
+        </>
+      }
+      checked={on}
+      onChange={set}
+    />
+  )
+}
+
+/** What restarts the service, and whether it runs in this cluster. */
+function How({ named, state }: { named: string[]; state: ReturnType<typeof reloaderState> }) {
+  const t = useT()
+  return (
+    <Collapsible>
+      <CollapsibleTrigger variant="disclosure">
+        <CaretRightIcon aria-hidden="true" />
+        {t("reload.how")}
+      </CollapsibleTrigger>
+      <CollapsibleContent>
+        <div className="flex max-w-prose flex-col gap-1 pt-1">
+          <p>{t("reload.mechanism")}</p>
+          {named.length > 0 ? <p>{t("reload.named", t("common.list", named))}</p> : null}
+          {state === "unknown" ? <p>{t("reload.unknown")}</p> : null}
+          {state === "running" ? <p>{t("reload.running")}</p> : null}
         </div>
-        <ManagedTip tool={managed} gate={gate}>
-          <Switch
-            id={id}
-            checked={on}
-            disabled={Boolean(managed)}
-            onCheckedChange={(enabled) =>
-              plan({
-                title: t("title.configReload", service.name),
-                changes: [{ op: "configReload", workload, enabled }],
-                service: workload,
-              })
-            }
-          />
-        </ManagedTip>
-      </div>
-      <Collapsible>
-        <CollapsibleTrigger variant="disclosure">
-          <CaretRightIcon aria-hidden="true" />
-          {t("reload.how")}
-        </CollapsibleTrigger>
-        <CollapsibleContent>
-          <div className="flex max-w-prose flex-col gap-1 pt-1 type-meta text-muted-foreground">
-            <p>{t("reload.mechanism")}</p>
-            {named.length > 0 ? <p>{t("reload.named", t("common.list", named))}</p> : null}
-            {state === "unknown" ? <p>{t("reload.unknown")}</p> : null}
-            {state === "running" ? <p>{t("reload.running")}</p> : null}
-          </div>
-        </CollapsibleContent>
-      </Collapsible>
-    </div>
+      </CollapsibleContent>
+    </Collapsible>
   )
 }
 

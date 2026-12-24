@@ -50,7 +50,6 @@ use zeabur_model::{
     AccessReview, ObjectReference, PodSecurityLevel, ProjectBuildLimits, ProjectDetails,
 };
 
-use crate::account::{AccountRole, role};
 use crate::error::{ApiError, Problems, get_read, read_problem};
 use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Person};
@@ -91,9 +90,6 @@ pub struct ProjectNamespace {
     /// absent when the label is not set, and the cluster's default applies, or names no level.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub pod_security: Option<PodSecurityLevel>,
-    /// Your role in the project, from your rights there; absent when they could not be read.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub role: Option<AccountRole>,
     /// You may write nothing in the project: the namespace's rules review has no write verb.
     /// Absent when the review failed or is incomplete.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -145,11 +141,10 @@ pub(crate) async fn get(
     let read_only = rules.as_ref().ok().and_then(AccessRules::read_only);
     let get = |resource: &str| Denied::new("get", "", resource, Some(&project), None);
     let (logs, secrets) = (get("pods/log"), get("secrets"));
-    let ((can_change, can_adopt), logs, secrets, role) = futures_util::join!(
+    let ((can_change, can_adopt), logs, secrets) = futures_util::join!(
         rights(cluster.as_ref(), &project, guarded),
         cluster.review_access(&logs),
         cluster.review_access(&secrets),
-        role(cluster.as_ref(), &project, read_only),
     );
     Ok(Json(ProjectNamespace {
         origin: ObjectReference::complete("v1", "Namespace", None, &project),
@@ -169,7 +164,6 @@ pub(crate) async fn get(
             .as_ref()
             .and_then(|labels| labels.get(PodSecurityLevel::ENFORCE))
             .and_then(|level| PodSecurityLevel::parse(level)),
-        role,
         read_only,
         can_read_logs: logs.into(),
         can_read_secrets: secrets.into(),

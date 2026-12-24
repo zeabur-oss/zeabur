@@ -1,13 +1,13 @@
 ---
 title: Change the cluster name, domains, and usage history
-description: Change the cluster name, usage history source, and sign-in settings in Settings, and domains for new services on the Cluster page. Use the Helm chart to change the dashboard URL.
+description: Change the cluster name, sign-in settings, domains for new services, and usage history source in the cluster settings. Use the Helm chart to change the dashboard URL.
 ---
 
-**Settings** in the sidebar holds settings shared across the cluster: **Cluster name**, **Usage history**, and **Sign-in**. The domains used for new service addresses are under **Cluster** → **Overview** → **Domains**. These settings are stored in config files. Anyone who can edit those config files, usually a cluster administrator, can change the settings.
+**Cluster** → **Settings** holds what the whole cluster shares: **Cluster name**, **Sign-in**, **Domains**, **Public addresses**, **Certificates**, **GitHub App**, **Notifications**, and **Usage history**. The list on the left takes you to each section. This page covers the name, sign-in, domains, and usage history. These settings are stored in config files. Anyone who can edit those config files, usually a cluster administrator, can change the settings.
 
-The language and theme under **Preferences** are stored only in your browser and don't affect anyone else.
+The language and theme under **Settings** in the sidebar are stored only in your browser and don't affect anyone else.
 
-![Settings page showing Preferences, Cluster name, Sign-in settings, and Usage history from top to bottom](../images/shots/cluster-settings.avif)
+![Cluster settings with the list of sections on the left, starting with Cluster name and Sign-in](../images/shots/cluster-settings.avif)
 
 ## Before you begin
 
@@ -23,7 +23,7 @@ The cluster name appears in the sidebar and on every page so you can tell cluste
 
 ### Enter a name
 
-Go to **Settings** → **Cluster name** and enter a new **Name**. It must be a single line with at most 63 characters. Click **Save**.
+Go to **Cluster** → **Settings** → **Cluster name** and enter a new **Name**. It must be a single line with at most 63 characters. Click **Save**.
 
 </Step>
 <Step>
@@ -39,7 +39,7 @@ Click **Use the default name** to restore the `clusterName` set during installat
 
 Service and node **Usage** charts and disk usage read data from a storage service that supports the Prometheus HTTP API. Zeabur OSS reads it through the Kubernetes API with each person's own permissions. When Zeabur Proxy is enabled, the Proxy reads service usage history from the default storage service, and project members can see only their project's metrics.
 
-Go to **Settings** → **Usage history** and enter the storage service's Kubernetes Service in **History source**, in the format `namespace/name:port`. The default is VictoriaMetrics, which Zeabur OSS recommends: `observability/vmsingle-vm-victoria-metrics-k8s-stack:8428`. After you click **Save**, **Status** shows:
+Go to **Cluster** → **Settings** → **Usage history** and enter the storage service's Kubernetes Service in **History source**, in the format `namespace/name:port`. The default is VictoriaMetrics, which Zeabur OSS recommends: `observability/vmsingle-vm-victoria-metrics-k8s-stack:8428`. After you click **Save**, **Status** shows:
 
 | Status | Meaning |
 | --- | --- |
@@ -52,11 +52,11 @@ Anyone who can read the storage service directly can see metrics for all project
 
 ## Set domains for new services
 
-Zeabur OSS suggests addresses for new services in the format `<service>-<project>.<domain>`. Go to **Cluster** → **Overview** → **Domains**, click **Edit**, use **Add domain** to add domains, and click **Save**. The first domain is the default. You can add up to 20 domains. Click **Go back to the install's domains** to restore the installation settings.
+Zeabur OSS suggests addresses for new services in the format `<service>-<project>.<domain>`. Go to **Cluster** → **Settings** → **Domains**, click **Edit**, use **Add domain** to add domains, and click **Save**. The first domain is the default. You can add up to 20 domains. Click **Go back to the install's domains** to restore the installation settings.
 
 Each domain shows whether its DNS points to this cluster. For the wildcard records to add, see [Configure DNS records](../configure/dns.mdx).
 
-![Domains section on the Cluster page listing the application domain apps.example.com, marked as pointing to this cluster](../images/shots/cluster-domains.avif)
+![Domains section of the cluster settings listing the application domain apps.example.com, marked as pointing to this cluster](../images/shots/cluster-domains.avif)
 
 ## Change the dashboard URL
 
@@ -87,7 +87,7 @@ Before you switch, make sure you can administer the cluster without going throug
 
 ## Sign-in settings
 
-**Settings** → **Sign-in** controls how long admin accounts can remain idle before they're signed out and whether they must use device-bound passkeys to sign in. These two settings are stored in the Zeabur Identity config file. For details and kubectl instructions, see [Permissions](../reference/permissions.mdx).
+**Cluster** → **Settings** → **Sign-in** controls how long admin accounts can remain idle before they're signed out and whether they must use device-bound passkeys to sign in. These two settings are stored in the Zeabur Identity config file. For details and kubectl instructions, see [Permissions](../reference/permissions.mdx).
 
 ## Your account and passkeys
 

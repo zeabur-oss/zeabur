@@ -87,20 +87,34 @@ export function problemsOf(
     paths.set(path, (paths.get(path) ?? 0) + 1)
     if (!row.was) names.set(nameOf(row), (names.get(nameOf(row)) ?? 0) + 1)
   }
+  const shared = (row: VolumeRow) => (names.get(nameOf(row)) ?? 0) > 1
   const problems = new Map<string, VolumeProblem>()
   for (const row of rows.filter(live)) {
     const path = row.mountPath.trim()
-    const bytes = parseQuantity(row.size)
-    if (!path.startsWith("/")) problems.set(row.id, "badPath")
-    else if ((paths.get(path) ?? 0) > 1 || taken.has(path)) problems.set(row.id, "pathTaken")
-    else if (bytes === undefined || bytes <= 0) problems.set(row.id, "badSize")
-    else if (row.was && bytes < (parseQuantity(row.was.size) ?? 0)) problems.set(row.id, "shrinks")
-    else if (!row.was && !fits(nameOf(row), VOLUME_NAME)) problems.set(row.id, "badName")
-    else if (!row.was && (names.get(nameOf(row)) ?? 0) > 1) problems.set(row.id, "nameTaken")
-    else if (!row.was && row.claimName !== null && !fits(row.claimName.trim(), CLAIM_NAME))
-      problems.set(row.id, "badClaimName")
+    const problem = !path.startsWith("/")
+      ? "badPath"
+      : (paths.get(path) ?? 0) > 1 || taken.has(path)
+        ? "pathTaken"
+        : (sizeProblem(row) ?? (row.was ? undefined : nameProblem(row, shared(row))))
+    if (problem) problems.set(row.id, problem)
   }
   return problems
+}
+
+function sizeProblem({ size, was }: VolumeRow): VolumeProblem | undefined {
+  // A claim that reports no size keeps its blank.
+  if (size.trim() === was?.size) return undefined
+  const bytes = parseQuantity(size)
+  if (bytes === undefined || bytes <= 0) return "badSize"
+  return was && bytes < (parseQuantity(was.size) ?? 0) ? "shrinks" : undefined
+}
+
+function nameProblem(row: VolumeRow, shared: boolean): VolumeProblem | undefined {
+  if (!fits(nameOf(row), VOLUME_NAME)) return "badName"
+  if (shared) return "nameTaken"
+  return row.claimName !== null && !fits(row.claimName.trim(), CLAIM_NAME)
+    ? "badClaimName"
+    : undefined
 }
 
 /** Removals first, so an added or moved volume may take a freed path; then mounts, sizes and

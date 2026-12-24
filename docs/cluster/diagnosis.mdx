@@ -3,17 +3,17 @@ title: Understand status, warnings, and diagnoses
 description: When a service is down or the cluster has a problem, where to look for the cause, which Kubernetes data each screen reads, and how to query the same content with kubectl.
 ---
 
-When a service has a problem, start with **What needs you** on **Home**, then open the service's **Overview** and read **Needs attention**. These screens only read the cluster. They don't change anything. Each item includes **Fix** or **What to do**. The step to review changes appears only when you change a setting.
+When a service has a problem, start with **Needs attention** on **Home**, then open the service's **Overview** and read **Needs attention**. These screens only read the cluster. They don't change anything. Each item includes **Fix** or **What to do**. The step to review changes appears only when you change a setting.
 
 The sections below say where each screen is, what it reads, and how to query the same data with kubectl. Zeabur OSS reads with your rights. Anything it can't read is explained on the screen, for example **Some checks need rights you don't have.**
 
 ## Home: which services are down
 
-**What needs you** on **Home** lists the services that currently have a problem. Problems with the same cause are grouped together, for example 25 services all stuck because the same image can't be pulled.
+**Needs attention** on **Home** lists every current problem, worst first, each with its cause and the next step. Services in one project that fail for the same reason share one row. The project page and **Cluster** → **Overview** show the same problems, limited to that project or to the cluster.
 
-![Home groups problems by cause, with links to events or logs](../images/shots/home-problems.avif)
+![Home lists each problem with its cause and the next step](../images/shots/home-problems.avif)
 
-If the cause is on the cluster side, the screen labels it **Cluster** and shows **Caused by** and **Affects**: how many services, domains, and projects are affected. Fix that cause and those services recover together. Zeabur OSS treats these situations as cluster problems:
+If the cause is on the cluster side, Home lists it once, with the services and domains it **Affects**. Fix that cause and those services recover together. Zeabur OSS treats these situations as cluster problems:
 
 | Cause | How Zeabur OSS decides | What it affects |
 | --- | --- | --- |
@@ -22,6 +22,7 @@ If the cause is on the cluster side, the screen labels it **Cluster** and shows 
 | Cluster DNS has no ready replica | A workload with `k8s-app: kube-dns` | Services that call other services by name |
 | metrics-server has no ready replica | A workload with `app.kubernetes.io/name: metrics-server` | Usage numbers and autoscaling stop |
 | A node isn't ready or has stopped reporting | The node's `Ready` status is `False` or `Unknown` | Services with a replica on this node |
+| A node is short of memory, disk, or processes, or its network isn't set up | The node reports pressure, or its memory or disk is nearly full | New replicas may not start there, and running ones may be stopped |
 
 Query the same data with kubectl:
 
@@ -47,7 +48,12 @@ Zeabur OSS reads the container status kubelet reports, the replica's scheduling 
 - A secret or config file is missing, or a key inside it is missing, so the container can't be created.
 - No node has enough resources, so the replica can't be scheduled.
 - ResourceQuota or Pod Security refuses to create the replica.
-- A caller reaches this service by name, but no Service selects its replicas; the Service's `targetPort` isn't the container's port; the Service has no ready replica.
+- A caller reaches this service by name, but no Service selects its replicas, or the Service's `targetPort` isn't the container's port.
+- The newest build failed.
+- An app built from source doesn't listen on the port Zeabur OSS sets in `PORT`.
+- A domain has no DNS record, or points somewhere other than the cluster.
+
+Each problem is listed once, even when it breaks several addresses. Problems of the service come first, then those of its addresses.
 
 Only recent failures count. Once a container has run normally for 10 minutes or longer, earlier restarts drop off the list. kubelet uses the same rule when it resets backoff.
 
@@ -83,7 +89,7 @@ kubectl -n shop get deploy -o custom-columns=NAME:.metadata.name,MEMORY:.spec.te
 
 ## Needs attention on the cluster
 
-**Needs attention** on **Cluster** → **Overview** gives admins one place to see what affects the whole cluster rather than one project. For example, the Kubernetes version is nearing the end of support, a server is running out of memory or disk, a node isn't ready, or an installed component has a new version. When nothing is wrong, it shows **Nothing needs attention.**
+**Needs attention** on **Cluster** → **Overview** gives admins one place to see what affects the whole cluster rather than one project. For example, the Kubernetes version is nearing the end of support, a server is running out of memory or disk, a node isn't ready, or an installed component is down or has a new version. Problems come first, then maintenance. When nothing is wrong, it shows **Nothing needs attention.**
 
 Query the same data with kubectl:
 
@@ -95,16 +101,26 @@ kubectl describe node <node-name>
 
 `describe node`'s `Conditions` includes `MemoryPressure`, `DiskPressure`, and `Ready`. Zeabur OSS works out version support windows and new component versions by comparing against Zeabur Catalog. kubectl has no matching command.
 
-## Warnings in the last hour
+## Events in the whole cluster
 
-**Warnings in the last hour** on **Cluster** → **Overview** lists the cluster's own `Warning` events: events with no Namespace, events about nodes, and events in Namespaces that start with `kube-`, such as `kube-system`. Project events aren't here. They're on the **Warnings** and **Events** tabs of the service **Overview**. When there are too many events, Zeabur OSS reads only the latest 5,000, and the screen says **Only the newest 5,000 events were read.**
+**Cluster** → **Events** lists the Kubernetes events of the whole cluster, newest first. Use it to find the cause of a problem outside your projects, such as why a replica in `kube-system` can't be placed on a node. It shows only warnings by default. Switch to **All** to see normal events too.
+
+![The cluster's Events tab shows what happened, the original message, and how many times it happened](../images/shots/cluster-events.avif)
+
+- Choose a project or the servers, or search. The search covers names, kinds, reasons such as `BackOff`, and messages. The URL includes the filters, so you can share the filtered list with a colleague.
+- Events of one service with the same cause share a row, with how many times they happened and when they last did. Click a row to open the service, the server or the object.
+- The list doesn't update automatically. Click **Refresh** to get the latest events.
+
+The page lists up to 500 events at a time. When more match, narrow the filters to find older ones. Opening the page needs permission to list `events.k8s.io` events in the whole cluster.
+
+To see the same data with kubectl:
 
 ```sh
-kubectl get events -A --field-selector type=Warning,involvedObject.kind=Node
-kubectl -n kube-system get events --field-selector type=Warning --sort-by=.lastTimestamp
+kubectl get events -A --field-selector type=Warning --sort-by=.lastTimestamp
+kubectl -n kube-system get events --sort-by=.lastTimestamp
 ```
 
-Kubernetes keeps events for one hour by default. kubectl can't retrieve earlier events either.
+Kubernetes keeps events for one hour by default, and kubectl can't retrieve earlier ones either. An empty list doesn't mean nothing went wrong before that.
 
 ## Runtime alerts (Falco)
 
@@ -144,7 +160,7 @@ Each row shows one conclusion. When a domain's DNS record or certificate isn't s
 
 ## Connection rules
 
-**Connection rules** on the service **Networking** tab reads NetworkPolicy to show which services are **Allowed**, partially allowed, or blocked from connecting to this service, and which **Rule** decides that. When no rule selects this service, the screen says **No rule applies to this service, so every connection is allowed.** To add or remove rules, see [Private network and connection rules](../configure/networking.mdx).
+**Connection rules** on the service **Networking** tab reads NetworkPolicy to show which services are **Allowed**, partially allowed, or blocked from connecting to this service, and which **Rule** decides that. When no rule selects this service, **Allow in** and **Allow out** say that every connection is allowed. To add or remove rules, see [Private network and connection rules](../configure/networking.mdx).
 
 ```sh
 kubectl -n shop get networkpolicy

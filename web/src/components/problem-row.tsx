@@ -1,114 +1,93 @@
 import { Link } from "@tanstack/react-router"
-import type { ReactNode } from "react"
-import FileTextIcon from "~icons/ph/file-text"
 
+import type { Schemas } from "@/api/client"
 import { useLogsReadable } from "@/api/logs-access"
-import { diagnosisAction, DiagnosisLine } from "@/components/diagnoses"
+import { Reach } from "@/components/cluster-problem"
+import { diagnosisAction } from "@/components/diagnoses"
 import { FixerLine } from "@/components/origin"
-import { ServiceIcon } from "@/components/service-icon"
-import { ServiceStatus } from "@/components/status"
+import { Entry } from "@/components/section"
 import { buttonVariants } from "@zeabur-oss/design-system/components/button"
-import { useT } from "@/i18n"
+import { useSentence, useT } from "@/i18n"
 import { serviceLink } from "@/lib/place"
 import { originOf } from "@/model/origin"
-import { restartsOf, statusOf, worstPod, type Service } from "@/model/service"
+import { problemCause } from "@/model/problems"
 
-/** One service in trouble: what is wrong, where it comes from, and the one step that fixes it. */
-export function ProblemRow({
-  project,
+type ListedProblem = Schemas.ListedProblem
+
+/** A problem of a project's services: the cause leads, then where it is, and one step that fixes
+ * it. */
+export function ServiceProblem({ problem, title }: { problem: ListedProblem; title: string }) {
+  const t = useT()
+  const [first] = problem.services
+  if (!first) return null
+  const write = useSentence()
+  const { project } = first
+  const { origin, fixer } = originOf(problem.diagnosis)
+  const many = problem.services.length > 1
+  return (
+    <Entry
+      health={problem.diagnosis.severity}
+      title={
+        many ? (
+          problemCause(t, problem)
+        ) : (
+          <Link {...serviceLink(project, first)} className="hover:underline">
+            {problemCause(t, problem)}
+          </Link>
+        )
+      }
+      action={<ProblemSteps diagnosis={problem.diagnosis} service={first} />}
+    >
+      <p className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-0.5 type-meta text-secondary">
+        <Link
+          to="/projects/$project"
+          params={{ project }}
+          className="max-w-full truncate hover:text-main hover:underline"
+          translate="no"
+        >
+          {title}
+        </Link>
+        <span className="line-clamp-2">
+          {origin === "unknown" ? write(problem.diagnosis.why) : t(`origin.${origin}`)}
+        </span>
+        {!many && first.restarts > 0 ? <span>{t("pod.restarts", first.restarts)}</span> : null}
+        <FixerLine fixer={fixer} />
+      </p>
+      {many ? <Reach problem={problem} showProject={false} /> : null}
+    </Entry>
+  )
+}
+
+/** The step that fixes it, and the logs beside it when that step is not the logs. */
+function ProblemSteps({
+  diagnosis,
   service,
-  showProject = false,
-  children,
 }: {
-  project: string
-  service: Service
-  showProject?: boolean
-  /** Under the cause: what else the problem reaches. */
-  children?: ReactNode
+  diagnosis: Schemas.Diagnosis
+  service: Schemas.AffectedService
 }) {
   const t = useT()
-  const status = statusOf(service)
-  const pod = worstPod(service)
+  const { project } = service
   const logs = useLogsReadable(project)
-  const first = service.diagnoses?.[0]
-  const action = first ? diagnosisAction(first, logs) : undefined
-  const restarts = restartsOf(service)
-  const facts = [
-    status.desired !== undefined ? t("attention.ready", status.ready ?? 0, status.desired) : "",
-    restarts > 0 ? t("pod.restarts", restarts) : "",
-  ].filter(Boolean)
-  const button = buttonVariants({ variant: "outline", size: "sm" })
+  const step = diagnosisAction(diagnosis, logs)
+  const pod = step.pod ?? diagnosis.pods[0]
   return (
-    <li className="flex flex-wrap items-center gap-x-4 gap-y-2.5 border-t border-rule px-4 py-3 first:border-t-0">
-      <ServiceIcon service={service} />
-      <div className="flex min-w-60 flex-1 flex-col gap-1">
-        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
-          <span className="flex min-w-0 items-baseline gap-1.5">
-            {showProject ? (
-              <>
-                <Link
-                  to="/projects/$project"
-                  params={{ project }}
-                  className="type-meta text-muted-foreground hover:text-foreground hover:underline"
-                  translate="no"
-                >
-                  {project}
-                </Link>
-                <span aria-hidden="true" className="type-meta text-muted-foreground">
-                  /
-                </span>
-              </>
-            ) : null}
-            <Link
-              {...serviceLink(project, service)}
-              className="truncate font-semibold hover:underline"
-              translate="no"
-            >
-              {service.name}
-            </Link>
-          </span>
-          <ServiceStatus status={status} size="sm" />
-          {facts.length > 0 ? (
-            <span className="type-meta text-muted-foreground">{facts.join(t("common.sep"))}</span>
-          ) : null}
-        </div>
-        {first ? (
-          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
-            <DiagnosisLine diagnoses={service.diagnoses} />
-            <FixerLine fixer={originOf(first).fixer} />
-          </div>
-        ) : null}
-        {children}
-      </div>
-      <div className="flex shrink-0 flex-wrap items-center gap-1.5">
-        {action && action.tab !== "logs" ? (
-          <Link
-            {...serviceLink(project, service, { tab: action.tab, pod: action.pod })}
-            className={button}
-          >
-            {t(action.label)}
-          </Link>
-        ) : null}
-        {logs ? (
-          <Link
-            {...serviceLink(project, service, { tab: "logs", pod: action?.pod ?? pod?.name })}
-            className={button}
-            aria-label={t("attention.logsOf", action?.pod ?? pod?.name ?? service.name)}
-          >
-            <FileTextIcon aria-hidden="true" data-icon="inline-start" />
-            {t("tab.logs")}
-          </Link>
-        ) : null}
-        {action ? null : (
-          <Link
-            {...serviceLink(project, service, { tab: "events", pod: pod?.name })}
-            className={button}
-            aria-label={t("attention.eventsOf", service.name)}
-          >
-            {t("tab.events")}
-          </Link>
-        )}
-      </div>
-    </li>
+    <>
+      {logs && step.tab !== "logs" ? (
+        <Link
+          {...serviceLink(project, service, { tab: "logs", pod })}
+          className={buttonVariants({ variant: "ghost", size: "sm" })}
+          aria-label={t("attention.logsOf", pod ?? service.name)}
+        >
+          {t("tab.logs")}
+        </Link>
+      ) : null}
+      <Link
+        {...serviceLink(project, service, { tab: step.tab, pod: step.pod })}
+        className={buttonVariants({ variant: "outline", size: "sm" })}
+      >
+        {t(step.label)}
+      </Link>
+    </>
   )
 }

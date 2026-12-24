@@ -2,9 +2,9 @@
 import type { Schemas } from "@/api/client"
 import type { BrowserCheck } from "@/model/browser-check"
 import type { Overview } from "@/model/overview"
-import type { Health } from "@/model/service"
-import { reachHealth, severity } from "@/model/severity"
+import type { reachHealth } from "@/model/severity"
 
+type Diagnosis = Schemas.Diagnosis
 type Route = Schemas.RouteTraceView
 type Checks = (address: string) => BrowserCheck | undefined
 
@@ -28,37 +28,46 @@ export function reachOf(route: Route, checks: Checks): Reach {
   return browser === "unreachable" ? said("unreachable", true) : said("unknown")
 }
 
-/** What a person must act on, worst first; the other states need nobody. */
-const troubles = new Map([
-  ["invalid", "notSetUp"],
-  ["unreachable", "unreachable"],
-  ["elsewhere", "elsewhere"],
-] as const satisfies [Reach["as"], string][])
+const works = new Set<Reach["as"]>(["reachable", "issuing", "unknown"])
 
-export interface AddressTrouble {
-  route: Route
-  what: "notSetUp" | "unreachable" | "elsewhere"
-  tone: Health
-}
-
-/** The addresses someone must act on, worst first. One that only waits on a cause said elsewhere
- * is left out. */
-export function addressTroubles(
+/** The addresses that do not work; one that only waits on the service is left out. */
+export const brokenAddresses = (
   routes: Route[],
   waiting: Overview["waiting"],
   checks: Checks,
-): AddressTrouble[] {
-  const seen = routes
-    .filter((route) => !waiting.has(route.address))
-    .map((route) => ({ route, ...reachOf(route, checks) }))
-  return [...troubles].flatMap(([as, what]) =>
-    seen
-      .filter((s) => s.as === as)
-      .map(({ route, browser }) => ({
-        route,
-        what,
-        tone: browser ? severity.dnsElsewhere : reachHealth[as],
-      })),
+): Set<string> =>
+  new Set(
+    routes
+      .filter((r) => !waiting.has(r.address) && !works.has(reachOf(r, checks).as))
+      .map((r) => r.address),
+  )
+
+/** The addresses only this browser cannot reach: the server found nothing wrong with them. */
+export const unreachedHere = (
+  routes: Route[],
+  waiting: Overview["waiting"],
+  checks: Checks,
+): Route[] =>
+  routes.filter((route) => {
+    const { as, browser } = reachOf(route, checks)
+    return as === "unreachable" && browser && !waiting.has(route.address)
+  })
+
+/** The server's diagnoses without the domains that point elsewhere and that this browser reaches:
+ * a CDN or a proxy in front brings people to the service. */
+export const withoutReached = (diagnoses: Diagnosis[], checks: Checks): Diagnosis[] =>
+  diagnoses.filter((d) => {
+    const address = d.cause.params?.address
+    if (d.kind !== "domain" || d.severity !== "warn" || address === undefined) return true
+    return checks(address)?.state !== "reachable"
+  })
+
+/** The address a diagnosis is about, for its checks and the change that fixes it. */
+export function routeOf(d: Diagnosis, routes: Route[]): Route | undefined {
+  const { address, endpoint } = d.cause.params ?? {}
+  return (
+    routes.find((r) => r.address === address) ??
+    routes.find((r) => r.fix && r.via.kind === "Service" && r.via.name === endpoint)
   )
 }
 

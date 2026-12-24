@@ -28,6 +28,17 @@ below shows.
 
 - Show the person each change, the diff or the server's dry run, all of it, and wait for a clear
   yes. Apply that same file.
+- Before you delete a project, a volume, a database or object storage, find out whether its data can
+  come back. How it was created doesn't tell you, so read the cluster:
+  - The policy of each volume, from
+    `kubectl -n <project> get pvc <name> -o jsonpath='{.spec.volumeName}'` and then
+    `kubectl get pv <volume> -o jsonpath='{.spec.persistentVolumeReclaimPolicy}'`. `Delete` erases
+    the data with the volume. `Retain` keeps it. A bucket has its own `spec.reclaimPolicy`.
+  - The last backup that finished, and whether the deletion also removes that backup or the Secret
+    that opens it.
+
+  Tell the person both. If the data can't come back, or you can't tell, don't delete it: offer to
+  back it up first, or ask the person to delete it in Zeabur OSS. Otherwise ask for their yes.
 - Never print a Secret's values or a token: `kubectl get secret -o yaml` shows them, `kubectl
   describe secret` doesn't. Give a one-time link, such as the admin link, only to the person, and
   never open it yourself.
@@ -65,6 +76,8 @@ own skills: for their rows, read that `SKILL.md` the same way and follow its rul
 | Object storage | `zeabur/deploy/object-storage.md` |
 | Variables; let several services read one Secret | `zeabur/configure/variables.md` |
 | Private addresses, public ports, connection rules | `zeabur/configure/networking.md` |
+| Volumes, back them up, delete them | `zeabur/configure/volumes.md` |
+| Delete a project | `zeabur/configure/delete-project.md` |
 | Domains | `zeabur/configure/domains.md` |
 | Install a cluster component | `zeabur/cluster/components.md` |
 | zeaburctl, its JSON errors and exit codes | `zeabur/reference/zeaburctl.md` |

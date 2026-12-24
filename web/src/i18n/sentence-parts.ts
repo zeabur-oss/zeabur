@@ -1,5 +1,5 @@
 // What the three catalogues' hand-written problem sentences share: the parameters' type and the
-// helpers that read them. Diagnoses, gaps, traces and incidents are in src/i18n/server.
+// helpers that read them. Diagnoses, gaps and traces are in src/i18n/server.
 
 /** A server sentence's parameters, by name. */
 export type P = Record<string, string>
@@ -32,6 +32,11 @@ export function weekdayName(locale: string, day: number, weekday: "long" | "shor
 /** A space where Han text meets a Latin word ("檢視 Secrets 需要…"). */
 export const latinStart = (text: string) => (/^[A-Za-z0-9]/.test(text) ? " " : "")
 export const latinEnd = (text: string) => (/[A-Za-z0-9]$/.test(text) ? " " : "")
+
+/** What happened to a subject ("redis keeps restarting"), or alone without one ("Keeps restarting"). */
+export const didEn = (what: string) => (subject: string) =>
+  subject ? `${subject} ${what}` : `${what.charAt(0).toUpperCase()}${what.slice(1)}`
+export const didZh = (what: string) => (subject: string) => `${subject}${latinEnd(subject)}${what}`
 
 /** A wait in its largest unit, rounded up: 90 s is 2 minutes. */
 export const waitZh = (s: number, [second, minute, hour]: [string, string, string]) =>

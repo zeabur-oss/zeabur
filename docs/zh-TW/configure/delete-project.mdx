@@ -66,13 +66,13 @@ kubectl -n shop get secret data-redis-0-backup -o jsonpath='{.data.RESTIC_PASSWO
 
 Zeabur 開源版用你的身分刪除 Namespace，Kubernetes 接著刪掉裡面的所有內容，最後才刪掉 Namespace 本身。這段時間 operator 會清理自己的資料庫。Zeabur 開源版也會刪掉你在這個專案開的工具 Pod。
 
-你可以先關掉頁面。刪除期間，專案列表會標**正在刪除…**，專案頁上方會說明還剩什麼。專案通常幾分鐘內就會消失。有 MySQL 或 MongoDB 資料庫的專案會比較久，因為 Kubernetes 要隔一段時間才會再檢查 Namespace 是否已經清空。
+你可以先關掉頁面。刪除期間，專案列表會標**正在刪除…**，專案頁只會顯示刪除進度：何時開始，還剩幾個物件。專案通常幾分鐘內就會消失。有 MySQL 或 MongoDB 資料庫的專案會比較久，因為 Kubernetes 要隔一段時間才會再檢查 Namespace 是否已經清空。
 
 ## 專案一直刪不掉
 
 Namespace 會等裡面每個物件的 finalizer 都移除才消失。每個 finalizer 由當初加上的控制器在清理完後移除。控制器沒在執行，物件就會一直留著。
 
-開始刪除五分鐘後，專案頁會列出還帶著 finalizer 的物件，以及檢視這些物件的指令。以專案 `shop` 為例：
+開始刪除五分鐘後，專案頁會列出還帶著 finalizer 的物件。想知道各物件在等什麼，可以檢視 Namespace 和物件。以專案 `shop` 為例：
 
 ```sh
 kubectl get namespace shop -o yaml
@@ -83,9 +83,9 @@ kubectl get clusters.postgresql.cnpg.io orders -n shop -o yaml
 
 ### 強制刪除
 
-控制器已經被移除，或一直清理不完時，在專案頁上方按**強制刪除**。開始刪除五分鐘後，如果還有物件在等 finalizer，就會出現這個按鈕。控制器通常會自己處理完，多等一下比較保險；真的等不到，再強制刪除。
+控制器已經被移除，或一直清理不完時，在專案頁按**強制刪除**。開始刪除五分鐘後，如果還有物件在等 finalizer，就會出現這個按鈕。控制器通常會自己處理完，多等一下比較保險；真的等不到，再強制刪除。
 
-![專案 archive 刪除中時頁面上方的提示：資料庫 ledger 的 finalizer cnpg.io/cleanup 卡住刪除，旁邊有強制刪除按鈕和檢視指令](../images/shots/project-deleting-held.avif)
+![專案 archive 刪除中的頁面：PostgreSQL 資料庫 ledger 還在清理，下方有強制刪除按鈕，右上有本頁連結](../images/shots/project-deleting-held.avif)
 
 檢查畫面會列出每個物件和要移除的 finalizer。強制刪除會：
 

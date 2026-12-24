@@ -1,5 +1,6 @@
 // A toast's "Review again" uses the page's dialog while the page is mounted, else the shell's
 // (`PlanFallback` in fallback.tsx).
+import { useNavigate, type LinkProps } from "@tanstack/react-router"
 import { lazy, Suspense, useEffect, useRef, useState } from "react"
 import { toast } from "sonner"
 
@@ -44,6 +45,8 @@ export interface PlanHooks {
   where?: (at: Schemas.ProblemAt) => string
   /** An apply refused after it created some of the objects. */
   onPartial?: (problem: Problem, targets: Schemas.PlanTarget[]) => void
+  /** The person confirmed the plan, and its apply starts. */
+  onConfirmed?: () => void
   /** An apply that did not write everything it was asked to. */
   onFailed?: () => void
 }
@@ -99,7 +102,7 @@ export function usePlanner(
       />
     </Suspense>
   ) : null
-  return { plan, dialog, fields: refusal?.fields ?? [], refusal }
+  return { plan, reopen, dialog, fields: refusal?.fields ?? [], refusal }
 }
 
 /** Plans the changes a draft endpoint builds. A refused draft shows as a toast. */
@@ -116,6 +119,12 @@ export function useDraftPlanner(project: string, onApplied?: () => void) {
       })
   }
   return { ...planner, ask }
+}
+
+/** The plan step of a form that creates something, and opens `link` once it is applied. */
+export function useCreateStep(project: string, onDone: () => void, link: LinkProps) {
+  const navigate = useNavigate()
+  return usePlanStep(project, onDone, () => void navigate(link))
 }
 
 /** A plan shown as a drawer's second step (`PlanDrawer`), not a dialog over it. Once the apply

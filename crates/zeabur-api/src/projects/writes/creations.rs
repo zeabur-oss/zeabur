@@ -5,21 +5,20 @@
 
 use std::collections::BTreeMap;
 
-use json_patch::PatchOperation;
-use serde::Deserialize;
 #[expect(
     clippy::disallowed_types,
     reason = "a plan write carries the raw object of any kind"
 )]
 use serde_json::Value;
-use zeabur_core::message::Message;
 use zeabur_core::problem::{Kind, Problem, ProblemAt};
 use zeabur_kube::{Cluster, ClusterError, ServedResource, WriteRequest};
 use zeabur_model::Gap;
 use zeabur_plan::{Change, Plan, PlanRequest, PlannedObject, RouteKind, ServedKind, Write};
 
-use super::refusals::refused;
+use super::shown;
 use crate::error::{ApiError, get_read, read_problem};
+use crate::writes::redact::{body_values, is_secret, scrub_text, scrubbed, written_values};
+use crate::writes::refusals::{already_exist, refused, refused_field};
 
 /// Whether `request` creates an object, from YAML, as a client built it, or as a new service.
 pub(super) fn creates(request: &PlanRequest) -> bool {
@@ -76,23 +75,6 @@ pub(super) fn served_kind(served: &ServedResource) -> ServedKind {
         plural: served.resource.clone(),
         namespaced: served.namespaced,
     }
-}
-
-/// The `409` for `objects` that already exist in project `project`: a create never updates.
-pub(super) fn already_exist(objects: &str, project: &str) -> Problem {
-    let mut problem = Problem::new(
-        Kind::AlreadyExists,
-        format!("{objects} already exist in project {project}."),
-    );
-    problem.summary = problem
-        .summary
-        .with("objects", objects)
-        .with("namespace", project);
-    problem.fix_for_occasion(
-        "Delete them first, or deploy into another project.",
-        Message::new("problem.conflict.fix.alreadyExists"),
-    );
-    problem
 }
 
 /// Sends every write of a plan as a dry run, as the person. What their rights, validation (an
@@ -176,7 +158,7 @@ pub(super) async fn dry_run(
                 }
             }
             Err(error) => {
-                let mut problem = refused(cluster, project, &object.target, &write, error).await;
+                let mut problem = refused(cluster, &shown(&object.target), &write, error).await;
                 if problem.kind == Kind::AlreadyExists {
                     problem = every_taken(cluster, project, plan, i, problem).await;
                 }
@@ -204,7 +186,7 @@ async fn every_taken(
     first: usize,
     problem: Problem,
 ) -> Problem {
-    let name = |o: &PlannedObject| format!("{} {}", o.target.kind, o.target.name);
+    let name = |o: &PlannedObject| shown(&o.target);
     let mut later = plan.objects.iter().skip(first);
     let mut taken: Vec<String> = later.next().map(name).into_iter().collect();
     for object in later {
@@ -226,16 +208,6 @@ async fn every_taken(
         kubernetes: problem.kubernetes,
         ..already_exist(&taken.join(", "), project)
     }
-}
-
-/// The field of a created object a refusal is about: the first field kube-apiserver names, or
-/// `metadata.name` for a name that is taken.
-pub(super) fn refused_field(problem: &Problem) -> Option<String> {
-    problem
-        .fields
-        .first()
-        .map(|f| f.field.clone())
-        .or_else(|| (problem.kind == Kind::AlreadyExists).then(|| "metadata.name".to_owned()))
 }
 
 /// The versions of `versions` at which `served` does not hold the resource `plural`.
@@ -300,189 +272,24 @@ pub(super) fn warnings_without_secret_values(plan: &mut Plan) {
     }
 }
 
-/// `problem` without any value a Secret of `writes` holds once written, as
-/// [`without_secret_values`] for a plan: at apply, the writes are all there is.
-pub(crate) fn without_written_values(problem: Problem, writes: &[super::ReviewedWrite]) -> Problem {
-    let mut values = Vec::new();
-    for write in writes {
-        if is_secret(&write.target) {
-            written_values(&write.write, &mut values);
-        }
-    }
-    scrubbed(problem, values)
-}
-
-fn scrubbed(problem: Problem, mut values: Vec<String>) -> Problem {
-    values.retain(|v| !v.is_empty());
-    values.sort_by_key(|v| std::cmp::Reverse(v.len()));
-    if values.is_empty() {
-        return problem;
-    }
-    let Ok(mut json) = serde_json::to_value(&problem) else {
-        return problem;
-    };
-    scrub(&mut json, &values);
-    serde_json::from_value(json).unwrap_or(problem)
-}
-
-fn is_secret(target: &zeabur_plan::Target) -> bool {
-    target.api_version == "v1" && target.kind == "Secret"
-}
-
 /// The values the Secrets of `plan` hold once written, as written and in or out of base64, the
 /// longest first: those of the object as read and those of the write, which holds the values
 /// the apply fills in.
 fn secret_values(plan: &Plan) -> Vec<String> {
     let mut values: Vec<String> = Vec::new();
-    for object in plan.objects.iter().filter(|o| is_secret(&o.target)) {
+    for object in plan
+        .objects
+        .iter()
+        .filter(|o| is_secret(&o.target.api_version, &o.target.kind))
+    {
         if let Some(before) = &object.raw_before {
             body_values(before, &mut values);
         }
-        written_values(&object.write, &mut values);
+        written_values(&crate::writes::body(&object.write), &mut values);
     }
     values.retain(|v| !v.is_empty());
     values.sort_by_key(|v| std::cmp::Reverse(v.len()));
     values
-}
-
-/// The values `write` puts in a Secret: in a body's `data` and `stringData`, and in the value of
-/// an `add`, `replace` or `test` operation on either.
-fn written_values(write: &Write, values: &mut Vec<String>) {
-    match write {
-        Write::Create { body } | Write::MergePatch { body } | Write::Apply { body, .. } => {
-            body_values(body, values);
-        }
-        Write::Patch { operations } => {
-            for operation in operations {
-                let (path, value) = match PatchOperation::deserialize(operation) {
-                    Ok(PatchOperation::Add(op)) => (op.path, op.value),
-                    Ok(PatchOperation::Replace(op)) => (op.path, op.value),
-                    Ok(PatchOperation::Test(op)) => (op.path, op.value),
-                    Ok(_) | Err(_) => continue,
-                };
-                for key in ["data", "stringData"] {
-                    let Some(rest) = path
-                        .as_str()
-                        .strip_prefix('/')
-                        .and_then(|p| p.strip_prefix(key))
-                    else {
-                        continue;
-                    };
-                    if rest.is_empty() {
-                        map_values(key, &value, values);
-                    } else if rest.starts_with('/') {
-                        item_values(key, &value, values);
-                    }
-                }
-            }
-        }
-        Write::Delete { .. } | Write::EphemeralContainers { .. } => {}
-    }
-}
-
-/// The values of `body`'s `data` and `stringData`. Edge: a body as the plan carries and sends
-/// it, any shape.
-#[expect(
-    clippy::disallowed_types,
-    reason = "a body as the plan carries and sends it, any shape"
-)]
-fn body_values(body: &Value, values: &mut Vec<String>) {
-    /// A Secret's `data` and `stringData` as a body holds them, any shape.
-    #[derive(Deserialize)]
-    #[serde(rename_all = "camelCase")]
-    struct SecretMaps {
-        #[serde(default)]
-        data: Option<Value>,
-        #[serde(default)]
-        string_data: Option<Value>,
-    }
-    let Ok(maps) = SecretMaps::deserialize(body) else {
-        return;
-    };
-    if let Some(data) = &maps.data {
-        map_values("data", data, values);
-    }
-    if let Some(string_data) = &maps.string_data {
-        map_values("stringData", string_data, values);
-    }
-}
-
-/// The values of the `data` or `stringData` map `map`. A map that does not read as strings is
-/// hidden whole: kube-apiserver refuses it, and its answer may quote any of it.
-#[expect(
-    clippy::disallowed_types,
-    reason = "a body as the plan carries and sends it, any shape"
-)]
-fn map_values(key: &str, map: &Value, values: &mut Vec<String>) {
-    match BTreeMap::<String, String>::deserialize(map) {
-        Ok(read) => {
-            for value in read.values() {
-                push_value(key, value, values);
-            }
-        }
-        Err(_) => item_values(key, map, values),
-    }
-}
-
-/// One value of `data` or `stringData`: a string as it is, and each string, number and boolean
-/// of another shape as its JSON text.
-#[expect(
-    clippy::disallowed_types,
-    reason = "a body as the plan carries and sends it, any shape"
-)]
-fn item_values(key: &str, value: &Value, values: &mut Vec<String>) {
-    match value {
-        Value::String(text) => push_value(key, text, values),
-        Value::Number(_) | Value::Bool(_) => push_value(key, &value.to_string(), values),
-        Value::Array(items) => items.iter().for_each(|v| item_values(key, v, values)),
-        Value::Object(map) => map.values().for_each(|v| item_values(key, v, values)),
-        Value::Null => {}
-    }
-}
-
-fn push_value(key: &str, value: &str, values: &mut Vec<String>) {
-    values.push(value.to_owned());
-    if key == "data" {
-        if let Some(decoded) = decode(value) {
-            values.push(decoded);
-        }
-    } else {
-        values.push(encode(value));
-    }
-}
-
-#[expect(
-    clippy::disallowed_types,
-    reason = "a plan write carries the raw object of any kind"
-)]
-fn scrub(value: &mut Value, secrets: &[String]) {
-    match value {
-        Value::String(text) => scrub_text(text, secrets),
-        Value::Array(items) => items.iter_mut().for_each(|v| scrub(v, secrets)),
-        Value::Object(map) => map.values_mut().for_each(|v| scrub(v, secrets)),
-        Value::Null | Value::Bool(_) | Value::Number(_) => {}
-    }
-}
-
-fn scrub_text(text: &mut String, secrets: &[String]) {
-    for secret in secrets {
-        if text.contains(secret.as_str()) {
-            *text = text.replace(secret.as_str(), zeabur_graph::manifest::HIDDEN);
-        }
-    }
-}
-
-fn decode(value: &str) -> Option<String> {
-    use base64::Engine as _;
-    let bytes = base64::engine::general_purpose::STANDARD
-        .decode(value)
-        .ok()?;
-    String::from_utf8(bytes).ok()
-}
-
-fn encode(value: &str) -> String {
-    use base64::Engine as _;
-    base64::engine::general_purpose::STANDARD.encode(value)
 }
 
 /// What the created workloads miss, by the rules that read one object alone: resource requests

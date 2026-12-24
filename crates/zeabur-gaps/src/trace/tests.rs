@@ -320,6 +320,89 @@ fn a_domain_says_where_its_dns_should_point_and_whether_it_does() {
     assert_eq!(check(None).dns, DnsState::Unknown);
 }
 
+fn ready(mut snapshot: Snapshot) -> Snapshot {
+    snapshot.deployments[0].status = Some(typed(json!({"replicas": 1, "readyReplicas": 1})));
+    snapshot.pods = vec![typed(json!({
+        "metadata": {"name": "web-1", "namespace": "shop", "labels": {"app": "web"}},
+        "spec": {"containers": [{"name": "web", "image": "nginx:1.29"}]},
+        "status": {"phase": "Running", "conditions": [{"type": "Ready", "status": "True"}]}
+    }))];
+    let backend = snapshot.ingresses[0]
+        .spec
+        .as_mut()
+        .and_then(|spec| {
+            spec.rules.as_mut()?[0].http.as_mut()?.paths[0]
+                .backend
+                .service
+                .as_mut()
+        })
+        .expect("a backend");
+    backend.port = Some(typed(json!({"number": 80})));
+    snapshot
+}
+
+#[test]
+fn a_domain_without_a_record_fails_and_one_that_points_elsewhere_warns() {
+    let serving = ready(with_status(snapshot(), &json!({"ip": "203.0.113.10"})));
+    let told = |snapshot: &Snapshot, answer: Resolved| {
+        let project = zeabur_graph::project(snapshot);
+        let resolved = BTreeMap::from([("shop.example.test".to_owned(), answer)]);
+        let input = input(snapshot, &[], Certificates::NotInstalled, &resolved);
+        diagnoses(&trace(&input, &project.services[0]), &project.services[0])
+    };
+    let missing = || Resolved::NotFound("no such host".to_owned());
+
+    let found = told(&serving, missing());
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(found[0].kind, DiagnosisKind::Domain);
+    assert_eq!(found[0].severity, DiagnosisSeverity::Fail);
+    assert_eq!(found[0].cause.key, "diagnosis.domain.cause.missing");
+    assert_eq!(found[0].cause.params["address"], "shop.example.test");
+    assert_eq!(found[0].fix.params["records"], "A 203.0.113.10");
+
+    let found = told(
+        &serving,
+        Resolved::Addresses(vec!["198.51.100.7".to_owned()]),
+    );
+    assert_eq!(found[0].severity, DiagnosisSeverity::Warn);
+    assert_eq!(found[0].cause.params["resolved"], "198.51.100.7");
+    let here = Resolved::Addresses(vec!["203.0.113.10".to_owned()]);
+    assert_eq!(told(&serving, here), []);
+
+    let mut starting = serving;
+    starting.deployments[0].spec.as_mut().unwrap().replicas = Some(1);
+    starting.deployments[0].status = None;
+    starting.pods.clear();
+    assert_eq!(told(&starting, missing()), []);
+}
+
+#[test]
+fn each_domain_without_a_record_is_a_problem_of_its_own() {
+    let mut snapshot = ready(with_status(snapshot(), &json!({"ip": "203.0.113.10"})));
+    let rules = snapshot.ingresses[0]
+        .spec
+        .as_mut()
+        .and_then(|spec| spec.rules.as_mut())
+        .expect("rules");
+    let mut second = rules[0].clone();
+    second.host = Some("www.example.test".to_owned());
+    rules.push(second);
+
+    let project = zeabur_graph::project(&snapshot);
+    let missing = || Resolved::NotFound("no such host".to_owned());
+    let resolved = BTreeMap::from([
+        ("shop.example.test".to_owned(), missing()),
+        ("www.example.test".to_owned(), missing()),
+    ]);
+    let input = input(&snapshot, &[], Certificates::NotInstalled, &resolved);
+    let found = diagnoses(&trace(&input, &project.services[0]), &project.services[0]);
+    let addresses: Vec<&str> = found
+        .iter()
+        .map(|d| d.cause.params["address"].as_str())
+        .collect();
+    assert_eq!(addresses, ["shop.example.test", "www.example.test"]);
+}
+
 #[test]
 fn a_new_ingress_without_status_borrows_the_address_of_one_of_its_class() {
     let mut snapshot = snapshot();

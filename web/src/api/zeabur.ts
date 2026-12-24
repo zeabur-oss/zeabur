@@ -185,26 +185,26 @@ export const AddressKind = {
 } as const
 
 /**
- * What kind of failure a diagnosis explains.
+ * A node a problem is on.
  */
-export type DiagnosisKind = (typeof DiagnosisKind)[keyof typeof DiagnosisKind]
-
-export const DiagnosisKind = {
-  crashLoop: "crashLoop",
-  runFailed: "runFailed",
-  outOfMemory: "outOfMemory",
-  imagePull: "imagePull",
-  probeFailure: "probeFailure",
-  unreachable: "unreachable",
-  quotaBlocked: "quotaBlocked",
-  unschedulable: "unschedulable",
-  configMissing: "configMissing",
-  podSecurity: "podSecurity",
-  unexplained: "unexplained",
-} as const
+export type AffectedNode = {
+  /** Its name. */
+  name: string
+  /**
+   * How full its memory or disk is, in whole percent, when the problem is about that.
+   * @minimum 0
+   * @nullable
+   */
+  percent?: number | null
+  /**
+   * Since when, when known.
+   * @nullable
+   */
+  since?: string | null
+}
 
 /**
- * A service an incident reaches.
+ * A service a problem reaches.
  */
 export type AffectedService = {
   /** Its id, `projects/<project>/services/<kind>/<name>`. */
@@ -215,8 +215,8 @@ export type AffectedService = {
   name: string
   /** The project. */
   project: string
-  /** The kinds of its diagnoses this incident explains, sorted; empty when it shows none yet. */
-  symptoms?: DiagnosisKind[]
+  /** Restarts, summed over its pods. */
+  restarts: number
 }
 
 /**
@@ -604,7 +604,7 @@ export type Applied = {
 }
 
 /**
- * An object an apply wrote.
+ * A write of an apply: what it does to which object, and what kube-apiserver answered.
  */
 export type AppliedObject = {
   /** Its `apiVersion`. */
@@ -619,6 +619,11 @@ export type AppliedObject = {
   /** Its name. */
   name: string
   /**
+   * Its namespace; absent for a cluster-scoped object.
+   * @nullable
+   */
+  namespace?: string | null
+  /**
    * Its `resourceVersion` after the write.
    * @nullable
    */
@@ -628,6 +633,8 @@ export type AppliedObject = {
    * @nullable
    */
   uid?: string | null
+  /** The verb kube-apiserver checks the write as: `create`, `patch` or `delete`. */
+  verb?: string
 }
 
 /**
@@ -821,6 +828,14 @@ export type TemplateChangeInputs = { [key: string]: string }
  * A [`Change::Template`].
  */
 export type TemplateChange = {
+  /**
+   * The name shown for the install's main service, as `setServiceDisplayName` sets it later.
+   * It is the person's own setting: the saved release does not hold it, and an upgrade keeps
+   * it. A template without a main service takes none.
+   * @maxLength 64
+   * @nullable
+   */
+  displayName?: string | null
   /**
    * The domain, for a template that routes one.
    * @nullable
@@ -1900,6 +1915,19 @@ export type Change =
       workload: WorkloadRef
     }
   | {
+      /**
+       * The display name. Omit it or leave it blank to show the object's name again.
+       * @maxLength 64
+       * @nullable
+       */
+      displayName?: string | null
+      /** Its name. */
+      name: string
+      op: "setRootDisplayName"
+      /** The root's resource. */
+      resource: ResourceRef
+    }
+  | {
       /** On or off. */
       enabled: boolean
       op: "configReload"
@@ -2239,8 +2267,10 @@ export type S3Keys = {
 }
 
 /**
- * What a plan stands in for in the `stringData` of a Secret it writes, which the apply fills
- * in: a value the server makes, or one it reads as the person. The plan never holds it.
+ * What a plan stands in for in a write, which the apply fills in. The plan never holds it.
+ *
+ * It is a value of a Secret's `stringData` that the server makes or reads as the person, or the
+ * `uid` of an object an earlier write makes.
  */
 export type Fill =
   | {
@@ -2267,6 +2297,9 @@ export type Fill =
       /** The sealed values. */
       sealed: string
       type: "sealed"
+    }
+  | {
+      type: "ownerUid"
     }
 
 /**
@@ -2399,6 +2432,35 @@ export type Attribution = {
 }
 
 /**
+ * The request kube-apiserver refused with `403`, as Zeabur made it.
+ *
+ * These are the attributes its authorizers decide on [k8s-authz]. kube-apiserver's `Status` names
+ * the object (`details.kind`, `details.group`, `details.name`) but not the verb [api-conventions],
+ * and its message is not an interface, so these come from the request, not from the answer.
+ *
+ * [k8s-authz]: https://kubernetes.io/docs/reference/access-authn-authz/authorization/#review-your-request-attributes
+ * [api-conventions]: https://github.com/kubernetes/community/blob/master/contributors/devel/sig-architecture/api-conventions.md#response-status-kind
+ */
+export type Denied = {
+  /** The API group; empty for the core group. */
+  group: string
+  /**
+   * The object's name.
+   * @nullable
+   */
+  name?: string | null
+  /**
+   * The object's namespace.
+   * @nullable
+   */
+  namespace?: string | null
+  /** The resource (plural, `deployments`). */
+  resource: string
+  /** The request verb (`create`, `patch`, …). */
+  verb: string
+}
+
+/**
  * One field that failed: a `meta/v1` `StatusCause`.
  */
 export type StatusCause = {
@@ -2439,6 +2501,7 @@ export type Status = {
    * @minimum 0
    */
   code: number
+  denied?: Denied | null
   details?: StatusDetails | null
   /** What happened, as kube-apiserver wrote it. */
   message: string
@@ -3569,11 +3632,6 @@ export type Capability = {
 export type CapabilityList = {
   /** Zeabur Catalog's commit. */
   catalogueCommit: string
-  /**
-   * How many capabilities exist.
-   * @minimum 0
-   */
-  installed: number
   /** Each capability, sorted by name: existing (with evidence) or not (with what to install). */
   items: Capability[]
 }
@@ -3650,13 +3708,11 @@ export type CertificateCheck = {
 }
 
 /**
- * The dates of the certificate in a `kubernetes.io/tls` Secret. Never its key.
+ * When the certificate in a `kubernetes.io/tls` Secret expires. Never its key.
  */
 export type CertificateDates = {
   /** When it expires. */
   notAfter: string
-  /** From when the certificate is valid. */
-  notBefore: string
   /** The Secret. */
   secretName: string
 }
@@ -3690,6 +3746,21 @@ export type ChannelsVerdict = {
 }
 
 /**
+ * The installer diagnosis, without raw logs or presentation text.
+ */
+export type ChartJobFailure = (typeof ChartJobFailure)[keyof typeof ChartJobFailure]
+
+export const ChartJobFailure = {
+  fieldConflict: "fieldConflict",
+  timeout: "timeout",
+  chartNotFound: "chartNotFound",
+  imagePull: "imagePull",
+  gone: "gone",
+  unreadable: "unreadable",
+  other: "other",
+} as const
+
+/**
  * A Job of helm-controller.
  */
 export type ChartJob = {
@@ -3699,8 +3770,11 @@ export type ChartJob = {
    * @nullable
    */
   failedAt?: string | null
+  failure?: ChartJobFailure | null
   /** Its name. */
   name: string
+  /** Namespace where helm-controller runs the Job. */
+  namespace: string
 }
 
 /**
@@ -4059,6 +4133,17 @@ export type VeleroBackup = {
 }
 
 /**
+ * A list that comes from one read: its items, or why it was not read.
+ */
+export type ListedVeleroBackup =
+  | {
+      items: VeleroBackup[]
+    }
+  | {
+      error: Status
+    }
+
+/**
  * The kind of failure Velero's last check of a location met, from its message.
  */
 export type VeleroLocationProblem =
@@ -4129,6 +4214,17 @@ export type VeleroLocation = {
 }
 
 /**
+ * A list that comes from one read: its items, or why it was not read.
+ */
+export type ListedVeleroLocation =
+  | {
+      items: VeleroLocation[]
+    }
+  | {
+      error: Status
+    }
+
+/**
  * One restore.
  */
 export type VeleroRestore = {
@@ -4181,6 +4277,17 @@ export type VeleroRestore = {
    */
   warnings: number
 }
+
+/**
+ * A list that comes from one read: its items, or why it was not read.
+ */
+export type ListedVeleroRestore =
+  | {
+      items: VeleroRestore[]
+    }
+  | {
+      error: Status
+    }
 
 /**
  * When backups run and what they take.
@@ -4246,17 +4353,31 @@ export type VeleroSchedule = {
 }
 
 /**
+ * A list that comes from one read: its items, or why it was not read.
+ */
+export type ListedVeleroSchedule =
+  | {
+      items: VeleroSchedule[]
+    }
+  | {
+      error: Status
+    }
+
+/**
  * The cluster's backups as Velero keeps them.
  */
 export type ClusterBackups = {
   /** The newest backups, newest first, a hundred at most. */
-  backups: VeleroBackup[]
+  backups: ListedVeleroBackup
   /** Whether the person may create schedules in Velero's namespace. */
   canChange: AccessReview
   /** Whether the person may create restores in Velero's namespace. */
   canRestore: AccessReview
   error?: Status | null
-  /** What could not be read. */
+  /**
+   * What could not be read besides the lists: K8up's schedules, and Velero's volume backups,
+   * which the sizes come from.
+   */
   errors: Status[]
   /**
    * The S3 destination the main location's keys were copied from.
@@ -4264,22 +4385,23 @@ export type ClusterBackups = {
    */
   keysFrom?: string | null
   /** Where backups go. */
-  locations: VeleroLocation[]
+  locations: ListedVeleroLocation
   /** The namespace Velero's server works in; Velero's default when no server was found. */
   namespace: string
   /** The backup tools of the cluster: K8up for volumes and Velero for whole projects. */
   providers: BackupProvider[]
   /** The newest restores, newest first, a hundred at most. */
-  restores: VeleroRestore[]
+  restores: ListedVeleroRestore
   /** When they run. */
-  schedules: VeleroSchedule[]
+  schedules: ListedVeleroSchedule
   /** A Deployment of Velero's server is `Available`. Without one, no schedule runs. */
   serverAvailable: boolean
   /**
-   * How many backups there are.
+   * How many backups there are; absent when `backups` was not read.
    * @minimum 0
+   * @nullable
    */
-  totalBackups: number
+  totalBackups?: number | null
   /** What the Backups tab says first. */
   verdict: BackupVerdict
 }
@@ -4309,7 +4431,7 @@ export type ClusterCoverage =
     }
 
 /**
- * What a `Warning` event says went wrong, from its reason. An open set.
+ * What an event says went wrong, from its reason. An open set.
  */
 export type WarningKind = (typeof WarningKind)[keyof typeof WarningKind]
 
@@ -4351,16 +4473,32 @@ export type EventView = {
 }
 
 /**
+ * One event of the whole cluster.
+ */
+export type ClusterEventView = EventView & {
+  service?: ObjectReference | null
+}
+
+/**
  * Events of the whole cluster, the newest `limit` of them.
  */
 export type ClusterEventList = {
   /** Newest first (by `lastSeenAt`, events without one last), then by namespace and name. */
-  items: EventView[]
+  items: ClusterEventView[]
+  /** The kinds of the objects those events are about; sorted. */
+  kinds: string[]
+  /**
+   * The namespaces of the objects with events of the type asked for, whatever the other
+   * filters; sorted.
+   */
+  namespaces: string[]
   /**
    * `true` when the cluster holds more events than Zeabur read (5,000): older ones may be
    * missing.
    */
   partial: boolean
+  /** Their reasons; sorted. */
+  reasons: string[]
   /**
    * How many events matched, also those past `limit`.
    * @minimum 0
@@ -4389,16 +4527,6 @@ export type LeaderLease = {
   component: string
   /** Renewed within its duration: a replica is leading. */
   current: boolean
-  /**
-   * How long the lease holds without a renewal.
-   * @nullable
-   */
-  durationSeconds?: number | null
-  /**
-   * The leading replica, as it names itself.
-   * @nullable
-   */
-  holder?: string | null
   /** The Lease. */
   origin: ObjectReference
   /**
@@ -4426,8 +4554,6 @@ export type ClusterHealth = {
    * read, in that order.
    */
   leaders: LeaderLease[]
-  /** Every check passed. */
-  ready: boolean
 }
 
 /**
@@ -4465,16 +4591,6 @@ export type ClusterIssuers = {
   errors: Status[]
   /** The issuers, by name. */
   issuers: IssuerView[]
-}
-
-/**
- * A kind that belongs to the whole cluster.
- */
-export type ClusterKind = {
-  /** The API group; empty for the core group. */
-  group: string
-  /** The kind. */
-  kind: string
 }
 
 /**
@@ -4525,13 +4641,15 @@ export const ClusterRole = {
 } as const
 
 /**
- * What a role lists.
+ * What a role reads.
  */
 export type RoleRule = {
   /** The API group; empty for the core group. */
   group: string
-  /** The resources it lists. */
+  /** The resources it reads. */
   resources: string[]
+  /** How it reads them (`get`, `list`). */
+  verbs: string[]
 }
 
 /**
@@ -4543,7 +4661,7 @@ export type ClusterRoleRequest = {
    * read.
    */
   readsSecrets: boolean
-  /** What the role lists, to show what is missing. */
+  /** What the role reads, to show what is missing. */
   rules: RoleRule[]
   /** A `ClusterRole` and its `ClusterRoleBinding` to the person, as YAML ready to apply. */
   yaml: string
@@ -4604,35 +4722,6 @@ export type ConnectionRef = {
   from: WorkloadRef
   /** The callee. */
   to: WorkloadRef
-}
-
-/**
- * The request kube-apiserver refused with `403`, as Zeabur made it.
- *
- * These are the attributes its authorizers decide on [k8s-authz]. kube-apiserver's `Status` names
- * the object (`details.kind`, `details.group`, `details.name`) but not the verb [api-conventions],
- * and its message is not an interface, so these come from the request, not from the answer.
- *
- * [k8s-authz]: https://kubernetes.io/docs/reference/access-authn-authz/authorization/#review-your-request-attributes
- * [api-conventions]: https://github.com/kubernetes/community/blob/master/contributors/devel/sig-architecture/api-conventions.md#response-status-kind
- */
-export type Denied = {
-  /** The API group; empty for the core group. */
-  group: string
-  /**
-   * The object's name.
-   * @nullable
-   */
-  name?: string | null
-  /**
-   * The object's namespace.
-   * @nullable
-   */
-  namespace?: string | null
-  /** The resource (plural, `deployments`). */
-  resource: string
-  /** The request verb (`create`, `patch`, …). */
-  verb: string
 }
 
 /**
@@ -5105,18 +5194,6 @@ export type NamespaceUsage = {
 }
 
 /**
- * Whether usage could be read. An open set.
- */
-export type MetricsState = (typeof MetricsState)[keyof typeof MetricsState]
-
-export const MetricsState = {
-  available: "available",
-  "not-installed": "not-installed",
-  unreadable: "unreadable",
-  unavailable: "unavailable",
-} as const
-
-/**
  * How much of the pods were read for the requests. An open set.
  */
 export type PodScan = (typeof PodScan)[keyof typeof PodScan]
@@ -5142,14 +5219,12 @@ export type UsageTotals = {
  * What each namespace reserves and uses.
  */
 export type ClusterUsage = {
-  /** What could not be read. */
+  /** What else could not be read. */
   errors: Status[]
   /** `cluster/usage`. */
   id: string
   /** Each namespace with a pod or a sample, by name. */
   items: NamespaceUsage[]
-  /** Whether usage could be read. */
-  metrics: MetricsState
   /** `complete`, or `partial` when the read stopped at 5,000 pods. */
   podScan: PodScan
   /**
@@ -5157,13 +5232,9 @@ export type ClusterUsage = {
    * @minimum 0
    */
   podsScanned: number
-  /**
-   * When the newest sample was taken.
-   * @nullable
-   */
-  sampledAt?: string | null
   /** Every namespace together. */
   totals: UsageTotals
+  usageError?: Status | null
   /**
    * The window CPU is averaged over, as metrics-server writes it (`15s`).
    * @nullable
@@ -6125,8 +6196,6 @@ export type PendingRestart = {
   manager: string
   /** That pod. */
   pod: string
-  /** When the oldest running pod started (`status.startTime`). */
-  podStartedAt: string
   /**
    * When the object was last written by a field manager that owns the key (for an `envFrom`
    * import, any key).
@@ -6201,22 +6270,6 @@ export type EnvVar = {
 }
 
 /**
- * Why an `envFrom` entry is read-only. Either way the way out is the same: override one
- * variable with a same-named `env` entry, which takes precedence and leaves the import alone.
- */
-export type ReadOnlyReason =
-  | {
-      /** The field manager. */
-      manager: string
-      type: "listManagedBy"
-    }
-  | {
-      /** The tool. */
-      tool: Tool
-      type: "sourceManagedBy"
-    }
-
-/**
  * One `envFrom` entry. Imports are not flattened into variables: a ConfigMap's twelve keys
  * shown as twelve entries would misrepresent what the workload says.
  */
@@ -6242,9 +6295,8 @@ export type ImportedEnv = {
    * @nullable
    */
   prefix?: string | null
-  /** The import must not be edited in place; see [`ReadOnlyReason`]. */
+  /** The import must not be edited in place. */
   readOnly: boolean
-  readOnlyReason?: ReadOnlyReason | null
   /** The imported ConfigMap or Secret. */
   source: ValueSource
 }
@@ -6317,11 +6369,6 @@ export type Mount = {
    * @nullable
    */
   subPath?: string | null
-  /**
-   * The claim's volume mode.
-   * @nullable
-   */
-  volumeMode?: string | null
 }
 
 /**
@@ -6559,8 +6606,6 @@ export type CreatableKind = {
  * What can be created in a project.
  */
 export type CreatableList = {
-  /** The cluster-scoped kinds, which a project cannot hold. */
-  clusterScoped: ClusterKind[]
   /** The namespaced kinds, by group then kind. */
   items: CreatableKind[]
 }
@@ -6828,6 +6873,18 @@ export type PodSummary = {
 }
 
 /**
+ * Which tool manages an object, if any.
+ */
+export type Provenance = {
+  /**
+   * The `app.kubernetes.io/managed-by` label, verbatim.
+   * @nullable
+   */
+  managedBy?: string | null
+  tool?: Tool | null
+}
+
+/**
  * The backup a database was made from, as Zeabur noted it on the object when it planned the
  * restore.
  */
@@ -6914,6 +6971,11 @@ export type Database = {
    * @nullable
    */
   createdAt?: string | null
+  /**
+   * The name to show in place of `name`, from the object's display-name annotation.
+   * @nullable
+   */
+  displayName?: string | null
   /** The engine. */
   engine: DatabaseEngine
   /**
@@ -6973,6 +7035,8 @@ export type Database = {
    * @nullable
    */
   primary?: string | null
+  /** Which tool manages the object, if any. */
+  provenance: Provenance
   /** The provider (module id). */
   provider: string
   readiness?: ObjectReadiness | null
@@ -7182,6 +7246,21 @@ export type Evidence = ObjectReference & {
 }
 
 /**
+ * The write an apply stopped at.
+ */
+export type FailedWrite = {
+  /** Whether kube-apiserver refused its dry run, so it was not sent. */
+  dryRun: boolean
+  /** The write. */
+  object: AppliedObject
+  /**
+   * Its place in the plan's writes, from 0.
+   * @minimum 0
+   */
+  step: number
+}
+
+/**
  * The values it names, such as the container and the exit code.
  */
 export type MessageParams = { [key: string]: string }
@@ -7262,6 +7341,7 @@ export type Problem = {
   detail: string
   /** The objects and fields it rests on. */
   evidence?: Evidence[]
+  failed?: FailedWrite | null
   /** The fields kube-apiserver found invalid, so a form can mark them. */
   fields?: StatusCause[]
   /** What to do about it. */
@@ -7359,6 +7439,20 @@ export type DeployKeyRequest = {
 export type DeployedTemplateInputs = { [key: string]: string }
 
 /**
+ * The first sign-in of an install: the account its template made at the first start. The
+ * password can be another one since, when someone changed it in the application.
+ */
+export type SignIn = {
+  /**
+   * The email address of the account, when the template asks for it.
+   * @nullable
+   */
+  account?: string | null
+  /** The Secret key that holds the password. */
+  password: SecretKey
+}
+
+/**
  * A template deployed in a project, with what its install was given: the form of its upgrade
  * starts with these values.
  */
@@ -7375,31 +7469,27 @@ export type DeployedTemplate = {
    * template's id otherwise.
    */
   instance: string
+  main?: WorkloadRef | null
   /**
-   * Older successful revisions available for review.
+   * Older revisions that can be restored.
    * @items.minimum 0
    */
   releaseHistory?: number[]
-  /**
-   * Last allocated attempt, including an interrupted or failed deployment.
-   * @minimum 0
-   * @nullable
-   */
-  releaseLatest?: number | null
-  /** A write is underway or was interrupted. */
-  releasePending?: boolean
   /**
    * Current release revision, when the project keeps release records.
    * @minimum 0
    * @nullable
    */
   releaseRevision?: number | null
+  /** The release records cannot be read, so the template cannot be upgraded here. */
+  releaseUnreadable?: boolean
   /**
    * The template's `revision` it was rendered from; absent for an install that does not
    * record it.
    * @nullable
    */
   revision?: string | null
+  signIn?: SignIn | null
   /** The template's id (`miniflux`). */
   template: string
 }
@@ -7457,19 +7547,52 @@ export type Fault = {
 }
 
 /**
- * What diagnoses of several services share when they fail the same way.
+ * What kind of failure a diagnosis explains.
  */
-export type DiagnosisGroup = {
+export type DiagnosisKind = (typeof DiagnosisKind)[keyof typeof DiagnosisKind]
+
+export const DiagnosisKind = {
+  crashLoop: "crashLoop",
+  runFailed: "runFailed",
+  outOfMemory: "outOfMemory",
+  imagePull: "imagePull",
+  probeFailure: "probeFailure",
+  wrongPort: "wrongPort",
+  unreachable: "unreachable",
+  routeNotAccepted: "routeNotAccepted",
+  domain: "domain",
+  quotaBlocked: "quotaBlocked",
+  unschedulable: "unschedulable",
+  configMissing: "configMissing",
+  podSecurity: "podSecurity",
+  buildFailed: "buildFailed",
+  componentDown: "componentDown",
+  nodeNotReady: "nodeNotReady",
+  nodeMemoryPressure: "nodeMemoryPressure",
+  nodeDiskPressure: "nodeDiskPressure",
+  nodeNetworkUnavailable: "nodeNetworkUnavailable",
+  nodeMemoryFull: "nodeMemoryFull",
+  nodeDiskFull: "nodeDiskFull",
+  nodePidPressure: "nodePidPressure",
+  unexplained: "unexplained",
+} as const
+
+/**
+ * The port a container should use instead: the lowest its image declares.
+ */
+export type PortFix = {
+  /** The container. */
+  container: string
   /**
-   * The same for diagnoses of one kind and cause whose values differ only where they name
-   * the service itself (its container, pods, address, restart count).
+   * The port the service uses now.
+   * @minimum 0
    */
-  key: string
+  from: number
   /**
-   * The cause names the service only by its container, so a group can say it once, with
-   * the container replaced by words for each service.
+   * The port its image declares.
+   * @minimum 0
    */
-  sharedCause?: boolean
+  to: number
 }
 
 /**
@@ -7481,6 +7604,7 @@ export type Remedy = (typeof Remedy)[keyof typeof Remedy]
 export const Remedy = {
   readLogs: "readLogs",
   readEvents: "readEvents",
+  readBuild: "readBuild",
   setMemory: "setMemory",
   setRequests: "setRequests",
   setReplicas: "setReplicas",
@@ -7490,22 +7614,35 @@ export const Remedy = {
   setStorage: "setStorage",
   setSecurity: "setSecurity",
   editObject: "editObject",
+  seeComponents: "seeComponents",
+  seeNodes: "seeNodes",
 } as const
 
 /**
- * One explained failure of a service's container.
+ * How much a diagnosis matters, worst first.
+ */
+export type DiagnosisSeverity = (typeof DiagnosisSeverity)[keyof typeof DiagnosisSeverity]
+
+export const DiagnosisSeverity = {
+  fail: "fail",
+  warn: "warn",
+} as const
+
+/**
+ * One explained failure: of a service's container, or of the cluster under it.
  */
 export type Diagnosis = {
   /** The cause, in one sentence. */
   cause: Message
   /**
-   * It only follows from another failure of the service: no ready replica, because none
-   * starts.
+   * The problem of the cluster this is a symptom of ([`ListedProblem::id`]), where the answer
+   * knows it.
+   * @nullable
    */
-  consequence?: boolean
+  causedBy?: string | null
   /**
    * The container it is about; absent for what is about the service as a whole (traffic,
-   * quota, scheduling, the fallback).
+   * quota, scheduling, the fallback) or about the cluster.
    */
   container?: string
   /** The status fields and events it rests on. */
@@ -7514,14 +7651,6 @@ export type Diagnosis = {
   fault: Fault
   /** What to do about it, in one sentence. */
   fix: Message
-  /** What it shares with the diagnoses of other services that fail the same way. */
-  group: DiagnosisGroup
-  /**
-   * The cluster incident this is a symptom of ([`Incident::id`]); set only in answers that
-   * read the incidents too.
-   * @nullable
-   */
-  incident?: string | null
   /** What kind of failure. */
   kind: DiagnosisKind
   /**
@@ -7531,30 +7660,14 @@ export type Diagnosis = {
   lastSeenAt?: string | null
   /** The pods it was seen in, sorted. */
   pods: string[]
-  /**
-   * The port a failing readiness check was refused on: nothing listens there.
-   * @minimum 0
-   * @nullable
-   */
-  refusedPort?: number | null
+  portFix?: PortFix | null
   /** What to change, or read, to remove the cause. */
   remedy: Remedy
+  /** How much it matters. */
+  severity: DiagnosisSeverity
   /** Why: the rule that applies, with this occurrence's numbers where Zeabur knows them. */
   why: Message
 }
-
-/**
- * Whether disk use could be read from the metrics store. An open set.
- */
-export type DiskState = (typeof DiskState)[keyof typeof DiskState]
-
-export const DiskState = {
-  available: "available",
-  "not-configured": "not-configured",
-  unreadable: "unreadable",
-  unavailable: "unavailable",
-  "not-collected": "not-collected",
-} as const
 
 /**
  * A filesystem's size and use.
@@ -7810,41 +7923,6 @@ export type OpenedPort = {
 }
 
 /**
- * Which signal decided a [`PortProtocol`], so a client can tell a declared protocol from a
- * guessed one.
- */
-export type InferredFrom = (typeof InferredFrom)[keyof typeof InferredFrom]
-
-export const InferredFrom = {
-  appProtocol: "appProtocol",
-  name: "name",
-  protocol: "protocol",
-} as const
-
-/**
- * The application protocol a Service port speaks.
- */
-export type PortProtocol = (typeof PortProtocol)[keyof typeof PortProtocol]
-
-export const PortProtocol = {
-  HTTP: "HTTP",
-  HTTPS: "HTTPS",
-  gRPC: "gRPC",
-  TCP: "TCP",
-  UDP: "UDP",
-} as const
-
-/**
- * A port's application protocol and how it was decided.
- */
-export type ProtocolInference = {
-  /** The signal that decided it. */
-  inferredFrom: InferredFrom
-  /** The protocol. */
-  protocol: PortProtocol
-}
-
-/**
  * Who can connect to a Service port's address.
  *
  * A Service type adds kinds to the ones before it: every Service has `project` and `cluster`, a
@@ -7873,9 +7951,22 @@ export type PortAddress = {
 }
 
 /**
+ * The application protocol a Service port speaks.
+ */
+export type PortProtocol = (typeof PortProtocol)[keyof typeof PortProtocol]
+
+export const PortProtocol = {
+  HTTP: "HTTP",
+  HTTPS: "HTTPS",
+  gRPC: "gRPC",
+  TCP: "TCP",
+  UDP: "UDP",
+} as const
+
+/**
  * One port of a Kubernetes Service.
  */
-export type Port = ProtocolInference & {
+export type Port = {
   /**
    * Where clients connect to this port: in the project, in the cluster, on the nodes and from
    * the load balancer, as far as the Service type gives each.
@@ -7895,25 +7986,13 @@ export type Port = ProtocolInference & {
   origin: ObjectReference
   /** The Service port. */
   port: number
+  /** The application protocol, declared or inferred. */
+  protocol: PortProtocol
   /**
    * The target port, a number or a container port name.
    * @nullable
    */
   targetPort?: string | null
-}
-
-/**
- * Which tool manages an object, if any.
- */
-export type Provenance = {
-  /**
-   * The `app.kubernetes.io/managed-by` label, verbatim.
-   * @nullable
-   */
-  managedBy?: string | null
-  tool?: Tool | null
-  /** A direct edit is likely to be reverted, so a client warns before making one. */
-  warnBeforeEdit: boolean
 }
 
 /**
@@ -8628,51 +8707,6 @@ export type GitRepository = {
 }
 
 /**
- * What is wrong, in a few words.
- */
-export type Trouble =
-  | {
-      type: "reason"
-      /** The word. */
-      word: PodCause
-    }
-  | {
-      type: "status"
-      /** The status word. */
-      word: StatusWord
-    }
-  | {
-      type: "healthCheck"
-    }
-  | {
-      type: "quota"
-    }
-
-/**
- * What a verdict says.
- */
-export type Headline =
-  | {
-      type: "running"
-    }
-  | {
-      type: "deploying"
-    }
-  | {
-      type: "stopped"
-    }
-  | {
-      /** What is wrong. */
-      trouble: Trouble
-      type: "problem"
-    }
-  | {
-      type: "status"
-      /** The status word. */
-      word: StatusWord
-    }
-
-/**
  * An object whose finalizers keep the Namespace.
  */
 export type HeldObject = {
@@ -8797,11 +8831,6 @@ export type ImageInspection = {
    * @nullable
    */
   platform?: string | null
-  /**
-   * Whether the image runs as root: no user, `root` or UID `0`.
-   * @nullable
-   */
-  runsAsRoot?: boolean | null
   unreadable?: UnreadableReason | null
   /**
    * `config.User` as written (`nginx`, `1000:1000`); empty when the image sets none and runs
@@ -8842,58 +8871,6 @@ export type ImageUpdates = {
   /** The policies its images' tags allow (see [`ImagePolicy::allowed`]). */
   allowed: ImagePolicy[]
   setting?: UpdateSetting | null
-}
-
-/**
- * What kind of cluster-side cause an incident is.
- */
-export type IncidentKind = (typeof IncidentKind)[keyof typeof IncidentKind]
-
-export const IncidentKind = {
-  componentDown: "componentDown",
-  nodeNotReady: "nodeNotReady",
-} as const
-
-/**
- * One cause on the cluster's side with everything it reaches, told once instead of as a
- * separate problem of every service it breaks.
- */
-export type Incident = {
-  /** The cause, in one sentence. */
-  cause: Message
-  /** The public domains it reaches, sorted. */
-  domains: string[]
-  /** The objects and fields it rests on. */
-  evidence: Evidence[]
-  /** Where it lies and who can fix it. */
-  fault: Fault
-  /** What to do, and who does it. */
-  fix: Message
-  /** `incidents/<kind>/<name>`, stable while the cause lasts, so diagnoses link to it. */
-  id: string
-  /** What kind of cause. */
-  kind: IncidentKind
-  /** The projects it reaches, sorted. */
-  projects: string[]
-  /** The services it reaches, sorted by id, as far as the reader could see them. */
-  services: AffectedService[]
-  /**
-   * Since when, when known.
-   * @nullable
-   */
-  startedAt?: string | null
-  /** What stops working because of it. */
-  why: Message
-}
-
-/**
- * The incidents found, and the reads that were refused.
- */
-export type IncidentList = {
-  /** Reads the person was refused; incidents they would have shown are missing. */
-  errors: Status[]
-  /** The incidents, sorted by id. */
-  items: Incident[]
 }
 
 /**
@@ -9037,17 +9014,82 @@ export type LinkedAccountView = {
 }
 
 /**
- * An object of the namespace by API group, kind and name, as Kubernetes'
- * `TypedLocalObjectReference` names one.
+ * One line of a list of what is wrong: one cause, once, with everything it reaches.
  */
-export type LocalObjectRef = {
-  /** Its API group, empty for the core group. */
-  group: string
-  /** Its kind. */
-  kind: string
-  /** Its name. */
-  name: string
+export type ListedProblem = {
+  /** The cause, how much it matters and what to do. */
+  diagnosis: Diagnosis
+  /** The public domains it reaches, sorted. */
+  domains?: string[]
+  /**
+   * `problems/component/<name>` or `problems/<kind>` for a cause in the cluster, and
+   * `projects/<project>/problems/<cause>` for one in a project. Stable while the cause lasts.
+   */
+  id: string
+  /**
+   * The cause names one of several services in a way that does not hold for the others, so a
+   * client says how many they are instead.
+   */
+  namesOne?: boolean
+  /** The nodes it is on, worst first. */
+  nodes?: AffectedNode[]
+  /**
+   * The project whose services cause it; absent for a cause in the cluster.
+   * @nullable
+   */
+  project?: string | null
+  /** The services it reaches, sorted by id, as far as the reader could see them. */
+  services: AffectedService[]
+  /**
+   * Since when, when known.
+   * @nullable
+   */
+  since?: string | null
 }
+
+/**
+ * A list that comes from one read: its items, or why it was not read.
+ */
+export type ListedApiTokenView =
+  | {
+      items: ApiTokenView[]
+    }
+  | {
+      error: Status
+    }
+
+/**
+ * A list that comes from one read: its items, or why it was not read.
+ */
+export type ListedClaimStorage =
+  | {
+      items: ClaimStorage[]
+    }
+  | {
+      error: Status
+    }
+
+/**
+ * A list that comes from one read: its items, or why it was not read.
+ */
+export type ListedGatewayView =
+  | {
+      items: GatewayView[]
+    }
+  | {
+      error: Status
+    }
+
+/**
+ * A list that comes from one read: its items, or why it was not read.
+ */
+export type ListedInvitationView =
+  | {
+      items: InvitationView[]
+    }
+  | {
+      error: Status
+    }
 
 /**
  * One line.
@@ -9064,6 +9106,465 @@ export type LogHistoryLine = {
 }
 
 /**
+ * A list that comes from one read: its items, or why it was not read.
+ */
+export type ListedLogHistoryLine =
+  | {
+      items: LogHistoryLine[]
+    }
+  | {
+      error: Status
+    }
+
+/**
+ * The name of the pod a sample is of.
+ */
+export type SampleMetadata = {
+  /** The pod's name. */
+  name: string
+}
+
+/**
+ * What one pod used in one step, as a metrics.k8s.io `PodMetrics` item has it [pod-metrics].
+ *
+ * [pod-metrics]: https://github.com/kubernetes/metrics/blob/master/pkg/apis/metrics/v1beta1/types.go
+ */
+export type PodSample = {
+  /** The pod. */
+  metadata: SampleMetadata
+  /** The end of the window the sample covers. */
+  timestamp: string
+  /**
+   * `cpu` (in nanocores, as `1500000n`) and `memory` (the working set's highest in the step,
+   * in bytes), each left out when the store has no value.
+   */
+  usage: ResourceList
+  /** How long CPU is averaged over, as `120s`. */
+  window: string
+}
+
+/**
+ * A list that comes from one read: its items, or why it was not read.
+ */
+export type ListedPodSample =
+  | {
+      items: PodSample[]
+    }
+  | {
+      error: Status
+    }
+
+/**
+ * What one pod uses, the sum of its containers.
+ */
+export type PodUsage = {
+  /** Its containers. */
+  containers: ContainerUsage[]
+  /**
+   * CPU, in millicores.
+   * @minimum 0
+   */
+  cpuMillicores: number
+  /**
+   * Memory, the working set, in bytes.
+   * @minimum 0
+   */
+  memoryBytes: number
+  /** Its `PodMetrics`. */
+  origin: ObjectReference
+  /** The pod. */
+  pod: string
+}
+
+/**
+ * A list that comes from one read: its items, or why it was not read.
+ */
+export type ListedPodUsage =
+  | {
+      items: PodUsage[]
+    }
+  | {
+      error: Status
+    }
+
+/**
+ * What the `agent` builder's planner reported for a run: where the Dockerfile came from, or why
+ * it stopped, and what the model used.
+ */
+export type PlanReport = {
+  /** Variables the build reads. */
+  buildVariables?: string[]
+  /**
+   * What the person must do, when it stopped.
+   * @nullable
+   */
+  detail?: string | null
+  /**
+   * `repository` (the repository's own), `previous` (the Dockerfile an earlier run saved) or
+   * `agent` (the model wrote it in this run); none when it stopped.
+   * @nullable
+   */
+  dockerfile?: string | null
+  /**
+   * Input tokens over every model call.
+   * @minimum 0
+   */
+  inputTokens?: number
+  /**
+   * The language, such as `Node.js`.
+   * @nullable
+   */
+  language?: string | null
+  /** Whether the model was called. */
+  modelCalled?: boolean
+  /**
+   * Output tokens over every model call.
+   * @minimum 0
+   */
+  outputTokens?: number
+  /**
+   * The port the app listens on, when the model wrote the Dockerfile.
+   * @minimum 0
+   * @nullable
+   */
+  port?: number | null
+  /** Variables the app reads when it starts. */
+  runtimeVariables?: string[]
+  /**
+   * Why it stopped without a Dockerfile, such as `ModelKeyMissing` or `NoAppFound`.
+   * @nullable
+   */
+  stopped?: string | null
+  /**
+   * Its version, such as `24.9`.
+   * @nullable
+   */
+  version?: string | null
+}
+
+/**
+ * A `BuildRun`.
+ */
+export type ZeaburBuilderRun = {
+  /** The `Build`. */
+  build: string
+  cacheStats?: CacheStats | null
+  /**
+   * When it was created.
+   * @nullable
+   */
+  createdAt?: string | null
+  /**
+   * The pushed manifest's digest.
+   * @nullable
+   */
+  digest?: string | null
+  /**
+   * When it finished.
+   * @nullable
+   */
+  finishedAt?: string | null
+  /**
+   * The ref the commit came from, such as `refs/heads/master`.
+   * @nullable
+   */
+  gitRef?: string | null
+  /**
+   * Details, at most 1 KiB of the Job's output.
+   * @nullable
+   */
+  message?: string | null
+  /** Its name, also its Job's and its pod's label. */
+  name: string
+  /**
+   * `Pending`, `Planning`, `Building`, `Succeeded`, `Failed` or `Cancelled`.
+   * @nullable
+   */
+  phase?: string | null
+  plan?: PlanReport | null
+  /**
+   * Why it waits or failed.
+   * @nullable
+   */
+  reason?: string | null
+  /**
+   * The commit.
+   * @nullable
+   */
+  revision?: string | null
+  /**
+   * When it started.
+   * @nullable
+   */
+  startedAt?: string | null
+  /** The tags pushed. */
+  tags: string[]
+  /**
+   * `webhook`, `poll` or `manual`.
+   * @nullable
+   */
+  trigger?: string | null
+}
+
+/**
+ * A run and the pod that ran it.
+ */
+export type ProjectBuildRun = ZeaburBuilderRun & {
+  /** The pod's containers, in the order they run (`fetch`, `plan`, `build`). */
+  containers: string[]
+  /** `ok` when it succeeded, `fail` when it failed, `progress` while it runs, else `idle`. */
+  health: Health
+  /**
+   * Its fetch, plan, build and push, without their output and steps
+   * (`GET /projects/{p}/build-runs/{run}/phases` has them).
+   */
+  phases: BuildPhase[]
+  /**
+   * Its pod, while it is there.
+   * @nullable
+   */
+  pod?: string | null
+}
+
+/**
+ * A list that comes from one read: its items, or why it was not read.
+ */
+export type ListedProjectBuildRun =
+  | {
+      items: ProjectBuildRun[]
+    }
+  | {
+      error: Status
+    }
+
+/**
+ * One S3 destination, without its keys.
+ */
+export type S3Destination = {
+  /** The bucket. */
+  bucket: string
+  /**
+   * The CA certificates, in PEM, that the store's certificate chains to; empty to trust the
+   * system's.
+   */
+  caCert: string
+  /** The S3-compatible endpoint, `https://…`. */
+  endpoint: string
+  /** Its name. */
+  name: string
+  /** The ConfigMap. */
+  origin: ObjectReference
+  /** A folder in the bucket that backups go under; empty for the bucket's root. */
+  prefix: string
+  /** The region; empty when the service takes any. */
+  region: string
+}
+
+/**
+ * A list that comes from one read: its items, or why it was not read.
+ */
+export type ListedS3Destination =
+  | {
+      items: S3Destination[]
+    }
+  | {
+      error: Status
+    }
+
+/**
+ * What kind of disk a `StorageClass` gives, from its provisioner and its parameters.
+ */
+export type StorageKind = (typeof StorageKind)[keyof typeof StorageKind]
+
+export const StorageKind = {
+  local: "local",
+  replicated: "replicated",
+  other: "other",
+} as const
+
+/**
+ * A `StorageClass`.
+ */
+export type StorageClassView = {
+  /** `allowVolumeExpansion`: its claims may grow. */
+  allowExpansion: boolean
+  /** The cluster's default (`storageclass.kubernetes.io/is-default-class`). */
+  default: boolean
+  /** What kind of disk it gives. */
+  kind: StorageKind
+  /** Its name. */
+  name: string
+  /** The `StorageClass`. */
+  origin: ObjectReference
+  /** `provisioner`. */
+  provisioner: string
+  /** `reclaimPolicy`: what becomes of a volume when its claim is deleted (`Delete`, `Retain`). */
+  reclaimPolicy: string
+}
+
+/**
+ * A list that comes from one read: its items, or why it was not read.
+ */
+export type ListedStorageClassView =
+  | {
+      items: StorageClassView[]
+    }
+  | {
+      error: Status
+    }
+
+/**
+ * How full one claim's volume is.
+ */
+export type VolumeUsage = {
+  /**
+   * Free to use.
+   * @minimum 0
+   */
+  availableBytes: number
+  /**
+   * Its filesystem's size. It can differ a little from the claim's.
+   * @minimum 0
+   */
+  capacityBytes: number
+  /** The PersistentVolumeClaim. */
+  claim: string
+  /** How full it shows: amber from 85% taken, red from 95%. */
+  health: Health
+  /**
+   * In use.
+   * @minimum 0
+   */
+  usedBytes: number
+}
+
+/**
+ * A list that comes from one read: its items, or why it was not read.
+ */
+export type ListedVolumeUsage =
+  | {
+      items: VolumeUsage[]
+    }
+  | {
+      error: Status
+    }
+
+/**
+ * How many of a project's services are in each state, for lists that show a project's health
+ * without its whole document.
+ */
+export type ProjectHealth = {
+  /**
+   * Services failing ([`Health::Fail`]).
+   * @minimum 0
+   */
+  failing: number
+  /**
+   * Services that are fine: [`Health::Ok`] or [`Health::Idle`].
+   * @minimum 0
+   */
+  healthy: number
+  /**
+   * Services rolling out ([`Health::Progress`]).
+   * @minimum 0
+   */
+  progressing: number
+  /**
+   * Services (workloads, without the Jobs another object controls); the projects list counts
+   * databases as services too.
+   * @minimum 0
+   */
+  services: number
+  /**
+   * Services with too few ready replicas ([`Health::Warn`]).
+   * @minimum 0
+   */
+  warning: number
+  /** The worst health of any service; [`Health::Ok`] when every one is fine or there are none. */
+  worst: Health
+}
+
+/**
+ * One service of a project in the list: which it is, how healthy and why, without its
+ * containers, variables or configuration (those are in the project document).
+ */
+export type ServiceSummary = {
+  /**
+   * The workload's `app.kubernetes.io/name` label, the default title before its resource name.
+   * @nullable
+   */
+  appName?: string | null
+  /**
+   * Desired replicas (completions for a Job); absent for a CronJob.
+   * @nullable
+   */
+  desired?: number | null
+  /**
+   * The service's explicit display name, from the workload's display-name annotation.
+   * @nullable
+   */
+  displayName?: string | null
+  /** Its health, by the rule the project counts use. */
+  health: Health
+  /** `projects/<project>/services/<kind>/<name>`. */
+  id: string
+  /** The workload's kind. */
+  kind: WorkloadKind
+  /** The workload's name. */
+  name: string
+  /**
+   * Ready replicas (succeeded pods for a Job); absent for a CronJob.
+   * @nullable
+   */
+  ready?: number | null
+  /**
+   * Why its first failing pod fails, as `kubectl get pods` shows it (`CrashLoopBackOff`);
+   * absent when no pod fails or the kubelet gives no reason.
+   * @nullable
+   */
+  reason?: string | null
+  /** Restarts, summed over its pods. */
+  restarts: number
+}
+
+/**
+ * What a project in the list holds.
+ */
+export type ProjectWorkloads = {
+  /**
+   * What `health` does not count, because it could not be read: a kind of workload, the
+   * pods, the builds or the databases.
+   */
+  errors: Status[]
+  /** How many of its services and databases are healthy, rolling out, warning or failing. */
+  health: ProjectHealth
+  /** Its services with their health: sorted by kind, then name, as in the project document. */
+  services: ServiceSummary[]
+}
+
+/**
+ * An object that comes from one read: its fields, or why it was not read.
+ */
+export type LoadedProjectWorkloads =
+  | ProjectWorkloads
+  | {
+      error: Status
+    }
+
+/**
+ * An object of the namespace by API group, kind and name, as Kubernetes'
+ * `TypedLocalObjectReference` names one.
+ */
+export type LocalObjectRef = {
+  /** Its API group, empty for the core group. */
+  group: string
+  /** Its kind. */
+  kind: string
+  /** Its name. */
+  name: string
+}
+
+/**
  * How far back a history reaches.
  */
 export type PrometheusRange = (typeof PrometheusRange)[keyof typeof PrometheusRange]
@@ -9076,23 +9577,9 @@ export const PrometheusRange = {
 } as const
 
 /**
- * Whether the history could be read, as the person. An open set.
- */
-export type LogHistoryState = (typeof LogHistoryState)[keyof typeof LogHistoryState]
-
-export const LogHistoryState = {
-  available: "available",
-  "not-installed": "not-installed",
-  unreadable: "unreadable",
-  unavailable: "unavailable",
-} as const
-
-/**
  * A service's log lines over a range, every pod's, also those replaced since.
  */
 export type LogHistory = {
-  /** The right the person lacks, when they may not read the history. */
-  errors: Status[]
   /** `projects/{project}/services/{kind}/{name}/logs/history`. */
   id: string
   /**
@@ -9100,19 +9587,17 @@ export type LogHistory = {
    * @minimum 0
    */
   limit: number
-  /** The lines, oldest first: the newest ones when there were more than `limit`. */
-  lines: LogHistoryLine[]
   /**
-   * Zeabur Proxy's, kube-apiserver's or VictoriaLogs' words when it was not read.
-   * @nullable
+   * The lines, oldest first: the newest ones when there were more than `limit`. Not read:
+   * `404` when there is no log store, a refusal when the person may not read it (`get` on
+   * `logs.proxy.zeabur.com` in the project's namespace through Zeabur Proxy, else `get` on the
+   * log store's `services/proxy`), else what did not answer.
    */
-  message?: string | null
+  lines: ListedLogHistoryLine
   /** The range. */
   range: PrometheusRange
   /** The log store. */
   source: HistorySource
-  /** Whether it could be read. */
-  state: LogHistoryState
   /** Whether there were more lines in the range than returned. */
   truncated: boolean
 }
@@ -9471,11 +9956,6 @@ export type MemberView = MemberActions & {
   /** `members/<username>`. */
   id: string
   /**
-   * Pending setup links.
-   * @minimum 0
-   */
-  invitations: number
-  /**
    * The latest sign-in Zeabur Identity knows of: from live sessions and recorded last use.
    * @nullable
    */
@@ -9529,7 +10009,7 @@ export type SetupLinks = {
  */
 export type MembersView = {
   /** API tokens, by name: machine accounts with the access of a member. */
-  apiTokens: ApiTokenView[]
+  apiTokens: ListedApiTokenView
   /** The roles a member can be given in a project, in the order to offer them. */
   assignableRoles: ProjectRole[]
   /** Whether the person may create invitations, as far as their rules tell. */
@@ -9542,9 +10022,9 @@ export type MembersView = {
   /** The role a new member gets in a project unless another is chosen. */
   defaultRole: ProjectRole
   /**
-   * What could not be read, which is left out of the members and invitations above: kinds the
-   * person may not read (invitations, grants, role bindings), and Zeabur Identity's objects
-   * whose shape Zeabur does not know.
+   * What could not be read besides the lists, which is left out of the members above: kinds the
+   * person may not read (grants, role bindings), and Zeabur Identity's objects whose shape
+   * Zeabur does not know.
    */
   errors: Status[]
   /** `members`. */
@@ -9552,7 +10032,7 @@ export type MembersView = {
   /** Whether Zeabur Identity is installed; when not, everything else is empty. */
   installed: boolean
   /** Pending invitations, soonest to expire first. */
-  invitations: InvitationView[]
+  invitations: ListedInvitationView
   /** Members, by user name. */
   items: MemberView[]
   /**
@@ -9604,18 +10084,6 @@ export type MetricsStoreChange = {
 }
 
 /**
- * Whether the metrics store answered, as the person. An open set.
- */
-export type StoreState = (typeof StoreState)[keyof typeof StoreState]
-
-export const StoreState = {
-  available: "available",
-  "not-configured": "not-configured",
-  unreadable: "unreadable",
-  unavailable: "unavailable",
-} as const
-
-/**
  * The metrics store setting.
  */
 export type MetricsStoreSetting = {
@@ -9623,21 +10091,15 @@ export type MetricsStoreSetting = {
   canChange: AccessReview
   /** What the server was started with (`ZEABUR_METRICS_SERVICE`). */
   default: string
-  /** What could not be read: the settings ConfigMap, or the store through the proxy. */
+  error?: Status | null
+  /** The settings ConfigMap, when it could not be read. */
   errors: Status[]
   /** `settings/metrics-store`. */
   id: string
-  /**
-   * kube-apiserver's or the store's words when it does not.
-   * @nullable
-   */
-  message?: string | null
   /** The Service port in use, `namespace/name:port`. */
   service: string
   /** Where `service` comes from. */
   source: SettingSource
-  /** Whether the store answers, as the person. */
-  state: StoreState
   storedIn?: ObjectReference | null
 }
 
@@ -9645,15 +10107,11 @@ export type MetricsStoreSetting = {
  * The role and the commands to ask for.
  */
 export type NamespaceAccessRequest = {
-  /** The command that makes the namespace a project. */
-  adopt: string
   /**
    * A `ClusterRole` and its `ClusterRoleBinding` (or `ClusterRoleBinding` to a service account
    * when you are one), as YAML ready to apply.
    */
   role: string
-  /** The command that stops showing the namespace as a project. */
-  unadopt: string
 }
 
 /**
@@ -9974,14 +10432,11 @@ export type NodeTotals = {
 export type NodeList = {
   /** Each kind of issue over every node that has it, worst first. */
   attention: NodeIssueGroup[]
-  /** Whether the nodes' disks could be read. */
-  disk: DiskState
-  /** What could not be read. */
+  diskError?: Status | null
+  /** What else could not be read. */
   errors: Status[]
   /** Sorted by name. */
   items: NodeView[]
-  /** Whether usage could be read. */
-  metrics: MetricsState
   /** How much of the pods the requests come from. */
   podScan: PodScan
   /**
@@ -9993,11 +10448,7 @@ export type NodeList = {
   thresholds: NodeThresholds
   /** Totals over every node. */
   totals: NodeTotals
-  /**
-   * Pods not yet placed on a node.
-   * @minimum 0
-   */
-  unscheduledPods: number
+  usageError?: Status | null
   /**
    * The node the totals would hide: the worst one, when there is more than one node and its
    * worst issue takes services down.
@@ -10378,7 +10829,7 @@ export type ObjectList = {
 }
 
 /**
- * An object that belongs to no root.
+ * An object that belongs to no service, database or volume.
  */
 export type OtherResource = {
   /** Its `apiVersion`. */
@@ -10396,7 +10847,7 @@ export type OtherResource = {
 }
 
 /**
- * A tab of a service, database or volume. Zeabur owns this list.
+ * What a custom object does for its project. Zeabur owns this list.
  */
 export type PlacementCapability = (typeof PlacementCapability)[keyof typeof PlacementCapability]
 
@@ -10453,87 +10904,7 @@ export type PageServer = {
 }
 
 /**
- * Why an object is on a tab.
- */
-export type PlacementRule = (typeof PlacementRule)[keyof typeof PlacementRule]
-
-export const PlacementRule = {
-  owner: "owner",
-  declared: "declared",
-  core: "core",
-} as const
-
-/**
- * A run an item made.
- */
-export type PlacedRun = {
-  /** Whether it is the newest run of its kind, the one that counts. */
-  counts: boolean
-  /** The run. */
-  object: LocalObjectRef
-  readiness?: ObjectReadiness | null
-}
-
-/**
- * An object on a tab.
- */
-export type PlacedItem = {
-  /**
-   * Whether it counts toward the tab's health: `false` for a run that is not the newest of its
-   * kind on the tab.
-   */
-  counts: boolean
-  /** The object. */
-  object: LocalObjectRef
-  parent?: LocalObjectRef | null
-  readiness?: ObjectReadiness | null
-  /** Why it is here. */
-  rule: PlacementRule
-  /** Whether it is a run, such as a one-off backup. */
-  run: boolean
-  /** The runs it made, newest first; only the newest of each kind counts. */
-  runs?: PlacedRun[]
-}
-
-/**
- * What a root is.
- */
-export type RootRole = (typeof RootRole)[keyof typeof RootRole]
-
-export const RootRole = {
-  service: "service",
-  database: "database",
-  volume: "volume",
-} as const
-
-/**
- * One tab of a root.
- */
-export type Tab = {
-  /** Which tab. */
-  capability: PlacementCapability
-  /** The worst health of the items that count; `Idle` when none has a known readiness. */
-  health: Health
-  /** The objects on it, in object order. */
-  items: PlacedItem[]
-}
-
-/**
- * A service, database or volume and its tabs.
- */
-export type PlacedRoot = {
-  /** The worst health of its tabs; `Idle` when no tab has a known readiness. */
-  health: Health
-  /** The object. */
-  object: LocalObjectRef
-  /** What it is. */
-  role: RootRole
-  /** The tabs with objects, in [`Capability`] order. */
-  tabs: Tab[]
-}
-
-/**
- * The objects of a project, placed.
+ * The Other resources of a project.
  */
 export type ProjectPlacement = {
   /**
@@ -10543,12 +10914,10 @@ export type ProjectPlacement = {
   columns: KindColumns[]
   /** The objects that belong to no root, in object order. */
   other: OtherResource[]
-  /** The services, databases and volumes, in object order. */
-  roots: PlacedRoot[]
 }
 
 /**
- * The objects of a project, placed.
+ * A project's Other resources.
  */
 export type PlacementDocument = ProjectPlacement & {
   /** The kinds the person could not read; their objects are missing. */
@@ -10645,61 +11014,6 @@ export type Plan = {
 }
 
 /**
- * What the `agent` builder's planner reported for a run: where the Dockerfile came from, or why
- * it stopped, and what the model used.
- */
-export type PlanReport = {
-  /** Variables the build reads. */
-  buildVariables?: string[]
-  /**
-   * What the person must do, when it stopped.
-   * @nullable
-   */
-  detail?: string | null
-  /**
-   * `repository` (the repository's own), `previous` (the Dockerfile an earlier run saved) or
-   * `agent` (the model wrote it in this run); none when it stopped.
-   * @nullable
-   */
-  dockerfile?: string | null
-  /**
-   * Input tokens over every model call.
-   * @minimum 0
-   */
-  inputTokens?: number
-  /**
-   * The language, such as `Node.js`.
-   * @nullable
-   */
-  language?: string | null
-  /** Whether the model was called. */
-  modelCalled?: boolean
-  /**
-   * Output tokens over every model call.
-   * @minimum 0
-   */
-  outputTokens?: number
-  /**
-   * The port the app listens on, when the model wrote the Dockerfile.
-   * @minimum 0
-   * @nullable
-   */
-  port?: number | null
-  /** Variables the app reads when it starts. */
-  runtimeVariables?: string[]
-  /**
-   * Why it stopped without a Dockerfile, such as `ModelKeyMissing` or `NoAppFound`.
-   * @nullable
-   */
-  stopped?: string | null
-  /**
-   * Its version, such as `24.9`.
-   * @nullable
-   */
-  version?: string | null
-}
-
-/**
  * What a person asks to change, as one plan.
  */
 export type PlanRequest = {
@@ -10740,7 +11054,7 @@ export const RolloutAction = {
 export type Rollout = {
   /** What happens to its pods. */
   actions: RolloutAction[]
-  /** There is a moment with no pod serving (on a node, for a DaemonSet). */
+  /** Its strategy allows a moment with no pod serving (on a node, for a DaemonSet). */
   downtime: boolean
   /** The pod template fields that change, at most ten. */
   fields?: string[]
@@ -10798,7 +11112,7 @@ export const RiskLevel = {
 export type RiskReason = (typeof RiskReason)[keyof typeof RiskReason]
 
 export const RiskReason = {
-  fewPods: "fewPods",
+  interrupts: "interrupts",
   scaleToZero: "scaleToZero",
   deletesKeys: "deletesKeys",
   rollback: "rollback",
@@ -10806,6 +11120,7 @@ export const RiskReason = {
   yamlEdit: "yamlEdit",
   removesDomain: "removesDomain",
   isolates: "isolates",
+  isolatesProject: "isolatesProject",
   opensPort: "opensPort",
   deletes: "deletes",
 } as const
@@ -10817,8 +11132,8 @@ export type RiskCause = {
   /** The reason. */
   reason: RiskReason
   /**
-   * For `fewPods`, the restarted workloads with fewer than two ready pods; for
-   * `scaleToZero`, the stopped workloads; empty otherwise.
+   * For `interrupts`, the restarted workloads that are interrupted; for `scaleToZero`, the
+   * stopped workloads; empty otherwise.
    */
   workloads?: WorkloadRef[]
 }
@@ -10848,33 +11163,6 @@ export type PlanResponse = Plan & {
   risk: Risk
 }
 
-/**
- * The name of the pod a sample is of.
- */
-export type SampleMetadata = {
-  /** The pod's name. */
-  name: string
-}
-
-/**
- * What one pod used in one step, as a metrics.k8s.io `PodMetrics` item has it [pod-metrics].
- *
- * [pod-metrics]: https://github.com/kubernetes/metrics/blob/master/pkg/apis/metrics/v1beta1/types.go
- */
-export type PodSample = {
-  /** The pod. */
-  metadata: SampleMetadata
-  /** The end of the window the sample covers. */
-  timestamp: string
-  /**
-   * `cpu` (in nanocores, as `1500000n`) and `memory` (the working set's highest in the step,
-   * in bytes), each left out when the store has no value.
-   */
-  usage: ResourceList
-  /** How long CPU is averaged over, as `120s`. */
-  window: string
-}
-
 export type PodTemplatesItem = {
   apiVersion: string
   kind: string
@@ -10887,33 +11175,23 @@ export type PodTemplatesItem = {
 export type PodTemplates = PodTemplatesItem[]
 
 /**
- * What one pod uses, the sum of its containers.
- */
-export type PodUsage = {
-  /** Its containers. */
-  containers: ContainerUsage[]
-  /**
-   * CPU, in millicores.
-   * @minimum 0
-   */
-  cpuMillicores: number
-  /**
-   * Memory, the working set, in bytes.
-   * @minimum 0
-   */
-  memoryBytes: number
-  /** Its `PodMetrics`. */
-  origin: ObjectReference
-  /** The pod. */
-  pod: string
-}
-
-/**
  * The ready-made policies for one service.
  */
 export type PresetList = {
   /** Isolate first, then allow the ingress controller, then one per other service. */
   items: NetworkPolicyPreset[]
+}
+
+/**
+ * What is wrong, and what could not be checked.
+ */
+export type ProblemList = {
+  /** Reads that failed or were refused; the problems they would have shown are missing. */
+  errors: Status[]
+  /** Each problem once: what stops a service first, then what reaches the most services. */
+  items: ListedProblem[]
+  /** The projects that could not be read, or not all of them. Only in the cluster's list. */
+  unchecked?: string[]
 }
 
 /**
@@ -11113,11 +11391,6 @@ export type TaskSchedule = {
   keepFailed: number
   /** How many succeeded runs Kubernetes keeps (`spec.successfulJobsHistoryLimit`). */
   keepSucceeded: number
-  /**
-   * When a run was last started.
-   * @nullable
-   */
-  lastScheduledAt?: string | null
   /** The controller starts no new runs (`spec.suspend`). */
   suspended?: boolean
   /**
@@ -11229,16 +11502,6 @@ export type WorkloadSelector = {
 }
 
 /**
- * A service's verdict, from its status, its diagnoses and its pods.
- */
-export type ServiceVerdict = {
-  /** What it says. */
-  headline: Headline
-  /** The colour of the verdict. */
-  tone: Health
-}
-
-/**
  * A workload and what it uses: what people think of as "a service".
  */
 export type Service = WorkloadSummary & {
@@ -11270,6 +11533,7 @@ export type Service = WorkloadSummary & {
   /** Its resource name, `projects/<project>/services/<kind>/<name>`; see [`crate::id`]. */
   id: string
   imageUpdates?: ImageUpdates | null
+  podSecurity?: PodSecurityLevel | null
   /** Its pods, sorted by name. */
   pods: PodSummary[]
   /** What it does for the project; see [`Service::role_now`]. */
@@ -11283,7 +11547,6 @@ export type Service = WorkloadSummary & {
   selector?: WorkloadSelector | null
   /** Its health and the word for it, from the workload and its pods. */
   status: ServiceStatus
-  verdict?: ServiceVerdict | null
 }
 
 /**
@@ -11550,90 +11813,6 @@ export type ProjectBuildPhases = {
 }
 
 /**
- * A `BuildRun`.
- */
-export type ZeaburBuilderRun = {
-  /** The `Build`. */
-  build: string
-  cacheStats?: CacheStats | null
-  /**
-   * When it was created.
-   * @nullable
-   */
-  createdAt?: string | null
-  /**
-   * The pushed manifest's digest.
-   * @nullable
-   */
-  digest?: string | null
-  /**
-   * When it finished.
-   * @nullable
-   */
-  finishedAt?: string | null
-  /**
-   * The ref the commit came from, such as `refs/heads/master`.
-   * @nullable
-   */
-  gitRef?: string | null
-  /**
-   * Details, at most 1 KiB of the Job's output.
-   * @nullable
-   */
-  message?: string | null
-  /** Its name, also its Job's and its pod's label. */
-  name: string
-  /**
-   * `Pending`, `Planning`, `Building`, `Succeeded`, `Failed` or `Cancelled`.
-   * @nullable
-   */
-  phase?: string | null
-  plan?: PlanReport | null
-  /**
-   * Why it waits or failed.
-   * @nullable
-   */
-  reason?: string | null
-  /**
-   * The commit.
-   * @nullable
-   */
-  revision?: string | null
-  /**
-   * When it started.
-   * @nullable
-   */
-  startedAt?: string | null
-  /** The tags pushed. */
-  tags: string[]
-  /**
-   * `webhook`, `poll` or `manual`.
-   * @nullable
-   */
-  trigger?: string | null
-}
-
-/**
- * A run and the pod that ran it.
- */
-export type ProjectBuildRun = ZeaburBuilderRun & {
-  /** The pod's containers, in the order they run (`fetch`, `plan`, `build`). */
-  containers: string[]
-  /** `ok` when it succeeded, `fail` when it failed, `progress` while it runs, else `idle`. */
-  health: Health
-  /**
-   * Its fetch, plan, build and push, without their output and steps
-   * (`GET /projects/{p}/build-runs/{run}/phases` has them).
-   */
-  phases: BuildPhase[]
-  /**
-   * Its pod, while it is there.
-   * @nullable
-   */
-  pod?: string | null
-}
-
-/**
  * A project's builds.
  */
 export type ProjectBuilds = {
@@ -11644,12 +11823,12 @@ export type ProjectBuilds = {
   builds: ProjectBuild[]
   component?: ComponentRef | null
   error?: Status | null
-  /** What could not be read. */
+  /** What could not be read besides the lists: the pods of the runs. */
   errors: Status[]
   /** Keel's webhook for new images, which a `newBuilds` update tells when a `Build` names none. */
   keelWebhook: string
   /** Their runs, newest first. */
-  runs: ProjectBuildRun[]
+  runs: ListedProjectBuildRun
 }
 
 /**
@@ -11737,41 +11916,6 @@ export type ProjectExtensions = {
 }
 
 /**
- * How many of a project's services are in each state, for lists that show a project's health
- * without its whole document.
- */
-export type ProjectHealth = {
-  /**
-   * Services failing ([`Health::Fail`]).
-   * @minimum 0
-   */
-  failing: number
-  /**
-   * Services that are fine: [`Health::Ok`] or [`Health::Idle`].
-   * @minimum 0
-   */
-  healthy: number
-  /**
-   * Services rolling out ([`Health::Progress`]).
-   * @minimum 0
-   */
-  progressing: number
-  /**
-   * Services (workloads, without the Jobs another object controls); the projects list counts
-   * databases as services too.
-   * @minimum 0
-   */
-  services: number
-  /**
-   * Services with too few ready replicas ([`Health::Warn`]).
-   * @minimum 0
-   */
-  warning: number
-  /** The worst health of any service; [`Health::Ok`] when every one is fine or there are none. */
-  worst: Health
-}
-
-/**
  * A project: its services, the resources they use and how they relate, read as the person.
  *
  * The one document a client needs for a project: the service, variables and objects views are
@@ -11782,8 +11926,6 @@ export type ProjectDocument = Project & {
   errors: Status[]
   /** What the integrations add, by module; a module whose API is not served adds nothing. */
   extensions: ProjectExtensions
-  /** How many of its services are in each state, and the worst. */
-  health: ProjectHealth
   /** `projects/<name>`. */
   id: string
 }
@@ -11792,10 +11934,8 @@ export type ProjectDocument = Project & {
  * The Gateways a project's new `HTTPRoute` can attach to.
  */
 export type ProjectGateways = {
-  /** The Gateways, by namespace and name. */
-  gateways: GatewayView[]
-  /** Whether you may list the cluster's Gateways. When not, `gateways` is empty. */
-  readable: boolean
+  /** The Gateways, by namespace and name; empty when Gateway API is not installed. */
+  gateways: ListedGatewayView
 }
 
 /**
@@ -11833,60 +11973,6 @@ export type ProjectGitHubApp = {
 }
 
 /**
- * How reading an adopted project's workloads for the list went.
- */
-export type WorkloadsRead = (typeof WorkloadsRead)[keyof typeof WorkloadsRead]
-
-export const WorkloadsRead = {
-  read: "read",
-  refused: "refused",
-  failed: "failed",
-} as const
-
-/**
- * One service of a project in the list: which it is, how healthy and why, without its
- * containers, variables or configuration (those are in the project document).
- */
-export type ServiceSummary = {
-  /**
-   * The workload's `app.kubernetes.io/name` label, the default title before its resource name.
-   * @nullable
-   */
-  appName?: string | null
-  /**
-   * Desired replicas (completions for a Job); absent for a CronJob.
-   * @nullable
-   */
-  desired?: number | null
-  /**
-   * The service's explicit display name, from the workload's display-name annotation.
-   * @nullable
-   */
-  displayName?: string | null
-  /** Its health, by the rule the project counts use. */
-  health: Health
-  /** `projects/<project>/services/<kind>/<name>`. */
-  id: string
-  /** The workload's kind. */
-  kind: WorkloadKind
-  /** The workload's name. */
-  name: string
-  /**
-   * Ready replicas (succeeded pods for a Job); absent for a CronJob.
-   * @nullable
-   */
-  ready?: number | null
-  /**
-   * Why its first failing pod fails, as `kubectl get pods` shows it (`CrashLoopBackOff`);
-   * absent when no pod fails or the kubelet gives no reason.
-   * @nullable
-   */
-  reason?: string | null
-  /** Restarts, summed over its pods. */
-  restarts: number
-}
-
-/**
  * A project in the list.
  */
 export type ProjectSummary = ProjectDetails & {
@@ -11898,26 +11984,18 @@ export type ProjectSummary = ProjectDetails & {
   canAdopt?: AccessReview | null
   /** Its namespace is being deleted (`Terminating`). */
   deleting?: boolean
-  health?: ProjectHealth | null
   /** `projects/<name>`. */
   id: string
   /** The project's name: its namespace's name. */
   name: string
   /** The namespace. */
   origin: ObjectReference
-  read?: WorkloadsRead | null
-  /**
-   * Its services with their health, from the same read as `health`: sorted by kind, then
-   * name, as in the project document. Only for adopted projects, and absent when their
-   * workloads cannot be read.
-   * @nullable
-   */
-  services?: ServiceSummary[] | null
   /**
    * The namespace is one Kubernetes keeps for itself (`kube-` prefix), which cannot be
    * adopted.
    */
   system: boolean
+  workloads?: LoadedProjectWorkloads | null
 }
 
 /**
@@ -11990,7 +12068,6 @@ export type ProjectNamespace = ProjectDetails &
      * @nullable
      */
     readOnly?: boolean | null
-    role?: AccountRole | null
     /** Kubernetes keeps it for itself (`kube-` prefix); it cannot be adopted. */
     system: boolean
   }
@@ -12107,6 +12184,11 @@ export type SeaweedObjectStorage = {
    */
   createdAt?: string | null
   /**
+   * The name to show in place of `name`, from the object's display-name annotation.
+   * @nullable
+   */
+  displayName?: string | null
+  /**
    * The buckets, access keys and IAM objects that do not read as their kinds, each leaving out
    * only what needs it: the connection without a key it may be, a shown list without them.
    */
@@ -12138,6 +12220,8 @@ export type SeaweedObjectStorage = {
    * cannot be read.
    */
   pods: PodSummary[]
+  /** Which tool manages the object, if any. */
+  provenance: Provenance
   readiness?: ObjectReadiness | null
   /** Pods ready. */
   ready: number
@@ -12200,53 +12284,14 @@ export type ProjectRecommendations = {
 }
 
 /**
- * What kind of disk a `StorageClass` gives, from its provisioner and its parameters.
- */
-export type StorageKind = (typeof StorageKind)[keyof typeof StorageKind]
-
-export const StorageKind = {
-  local: "local",
-  replicated: "replicated",
-  other: "other",
-} as const
-
-/**
- * A `StorageClass`.
- */
-export type StorageClassView = {
-  /** `allowVolumeExpansion`: its claims may grow. */
-  allowExpansion: boolean
-  /**
-   * `volumeBindingMode`: `WaitForFirstConsumer` makes the volume where its first pod runs,
-   * `Immediate` when the claim is made.
-   */
-  bindingMode: string
-  /** The cluster's default (`storageclass.kubernetes.io/is-default-class`). */
-  default: boolean
-  /** What kind of disk it gives. */
-  kind: StorageKind
-  /** Its name. */
-  name: string
-  /** The `StorageClass`. */
-  origin: ObjectReference
-  /** `provisioner`. */
-  provisioner: string
-  /** `reclaimPolicy`: what becomes of a volume when its claim is deleted (`Delete`, `Retain`). */
-  reclaimPolicy: string
-}
-
-/**
  * A project's storage.
  */
 export type ProjectStorage = {
   /** The project's PersistentVolumeClaims, by name. */
-  claims: ClaimStorage[]
-  /** The cluster's `StorageClasses`, the default first; empty when they may not be listed. */
-  classes: StorageClassView[]
-  /**
-   * What could not be read: `storageclasses.storage.k8s.io`, `persistentvolumeclaims`,
-   * `persistentvolumes`.
-   */
+  claims: ListedClaimStorage
+  /** The cluster's `StorageClasses`, the default first. */
+  classes: ListedStorageClassView
+  /** What could not be read besides the lists: a PersistentVolume of a claim. */
   errors: Status[]
   /** `projects/{project}/storage`. */
   id: string
@@ -12258,19 +12303,13 @@ export type ProjectStorage = {
  * What a project's pods use now.
  */
 export type ProjectUsage = {
-  /** What could not be read. */
-  errors: Status[]
   /** `projects/{project}/usage`. */
   id: string
-  /** Every pod with a sample, by name. A running pod missing here has none yet. */
-  pods: PodUsage[]
   /**
-   * When the newest sample was taken.
-   * @nullable
+   * Every pod with a sample, by name. A running pod missing here has none yet. Not read: `404`
+   * when metrics-server is not installed, a refusal, else that it did not answer.
    */
-  sampledAt?: string | null
-  /** Whether usage could be read. */
-  state: MetricsState
+  pods: ListedPodUsage
   /**
    * The window CPU is averaged over, as metrics-server writes it (`15s`).
    * @nullable
@@ -12411,6 +12450,27 @@ export type Release = {
   minor: string
   /** Its first release. */
   releasedOn: string
+}
+
+/**
+ * A setting that two releases of a workload have differently.
+ */
+export type ReleaseDifference = {
+  /**
+   * Its value in the release that runs now; absent when the setting is not set.
+   * @nullable
+   */
+  current?: string | null
+  /**
+   * The setting: `release.setting.<image|variable|…>`, with the `container` when the template
+   * has several. `release.setting.field` names the `path` of a field without a name here.
+   */
+  setting: Message
+  /**
+   * Its value in this release; absent when the setting is not set.
+   * @nullable
+   */
+  this?: string | null
 }
 
 /**
@@ -12570,8 +12630,6 @@ export type RolloutProgress = {
   message: Message
   /** Pods of earlier releases still there. */
   old: number
-  /** Of those, ready. */
-  oldReady: number
   reason?: StuckReason | null
   /**
    * The release it rolls out.
@@ -12642,29 +12700,6 @@ export type RuntimeAlerts = {
 }
 
 /**
- * One S3 destination, without its keys.
- */
-export type S3Destination = {
-  /** The bucket. */
-  bucket: string
-  /**
-   * The CA certificates, in PEM, that the store's certificate chains to; empty to trust the
-   * system's.
-   */
-  caCert: string
-  /** The S3-compatible endpoint, `https://…`. */
-  endpoint: string
-  /** Its name. */
-  name: string
-  /** The ConfigMap. */
-  origin: ObjectReference
-  /** A folder in the bucket that backups go under; empty for the bucket's root. */
-  prefix: string
-  /** The region; empty when the service takes any. */
-  region: string
-}
-
-/**
  * A destination's fields, and its keys.
  */
 export type S3DestinationFields = {
@@ -12705,10 +12740,8 @@ export type S3Destinations = {
   canChange: AccessReview
   /** Whether the person may read the keys, which copying them into a project needs. */
   canUseKeys: AccessReview
-  /** What could not be read. */
-  errors: Status[]
   /** The destinations, by name. */
-  items: S3Destination[]
+  destinations: ListedS3Destination
   /** The namespace they are kept in. */
   namespace: string
 }
@@ -12807,42 +12840,15 @@ export type ServerFrame =
     }
 
 /**
- * One service of a project, as the project document holds it, with the details of its own
- * endpoints and routes.
- *
- * In both documents `endpoints` and `routes` hold the details and a service's `endpointNames` and
- * `routeNames` name its own; here they are only the service's, so the document stays the size of
- * one workload.
- */
-export type ServiceDocument = Service & {
-  /** The Kubernetes Services selecting its pods, in the order of `endpointNames`. */
-  endpoints: Endpoint[]
-  /** Kinds the person could not list. */
-  errors: Status[]
-  /** The Ingresses routing to them, in the order of `routeNames`. */
-  routes: Route[]
-}
-
-/**
  * A service's CPU, memory and restarts over a range, one sample per pod and time.
  */
 export type ServiceMetrics = {
   /** The time of the range's last step: the range is `range` long and ends here. */
   end: string
-  /** The settings ConfigMap or the store, when the person may not read it. */
+  /** The settings ConfigMap, when it could not be read. */
   errors: Status[]
   /** `projects/{project}/services/{kind}/{name}/metrics`. */
   id: string
-  /**
-   * The samples, as metrics.k8s.io `PodMetrics` items, by pod and then time: every pod the
-   * store knows in the range, also those replaced since. A time without a sample has no item.
-   */
-  items: PodSample[]
-  /**
-   * kube-apiserver's or the store's words when it did not answer.
-   * @nullable
-   */
-  message?: string | null
   /** The range. */
   range: PrometheusRange
   /**
@@ -12851,10 +12857,14 @@ export type ServiceMetrics = {
    * @nullable
    */
   restarts?: PrometheusRestart[] | null
+  /**
+   * The samples, as metrics.k8s.io `PodMetrics` items, by pod and then time: every pod the
+   * store knows in the range, also those replaced since. A time without a sample has no item.
+   * Not read: `404` when there is no store, a refusal, else that it did not answer.
+   */
+  samples: ListedPodSample
   /** The store. */
   source: HistorySource
-  /** Whether the store answered. */
-  state: StoreState
   /** Seconds between two samples of a pod. */
   step: number
 }
@@ -12952,6 +12962,20 @@ export type SignInSetting = {
 export type SslipName = string
 
 /**
+ * A database engine an operator runs.
+ */
+export type StoreEngine = (typeof StoreEngine)[keyof typeof StoreEngine]
+
+export const StoreEngine = {
+  postgresql: "postgresql",
+  mongodb: "mongodb",
+  mysql: "mysql",
+  mariadb: "mariadb",
+  dragonfly: "dragonfly",
+  seaweedfs: "seaweedfs",
+} as const
+
+/**
  * The writes a plan returned.
  */
 export type StoreFenceApply = {
@@ -12973,43 +12997,6 @@ export type StoreFencePlan = {
 export type StoreStorageForm = {
   /** Each volume server's disk, a quantity such as `20Gi`; it only grows. */
   storage: string
-}
-
-/**
- * A Plan, reduced to what an upgrade overview needs.
- */
-export type SystemUpgradeControllerPlan = {
-  /** `status.applying`: the nodes being upgraded now. */
-  applying: string[]
-  /**
-   * `spec.channel`: the URL the controller resolves to the newest version.
-   * @nullable
-   */
-  channel?: string | null
-  /** Fields that could not be read, so a conclusion above is not known. */
-  errors?: Status[]
-  /**
-   * `status.latestVersion`: what the channel (or `version`) resolved to.
-   * @nullable
-   */
-  latestVersion?: string | null
-  /** Its name. */
-  name: string
-  /** Its namespace. */
-  namespace: string
-  /**
-   * `spec.version`: a fixed target version.
-   * @nullable
-   */
-  version?: string | null
-}
-
-/**
- * What system-upgrade-controller adds to the cluster's upgrades.
- */
-export type SystemUpgradeControllerUpgrades = {
-  /** The Plans, by namespace and name. */
-  plans: SystemUpgradeControllerPlan[]
 }
 
 /**
@@ -13094,6 +13081,7 @@ export type TemplateServiceRequests = { [key: string]: string }
  * A service of a template.
  */
 export type TemplateService = {
+  engine?: StoreEngine | null
   /** The name of its workload or database object. */
   name: string
   /**
@@ -13141,6 +13129,7 @@ export type TemplateView = {
   labels: TemplateViewLabels
   /** The licence of the application and its images (SPDX). */
   license: string
+  main?: WorkloadRef | null
   /** The application's name (`Miniflux`). */
   name: string
   /**
@@ -13338,13 +13327,6 @@ export type ToolsStatus = {
 }
 
 /**
- * What integrations add to the cluster's upgrades, one member per module.
- */
-export type UpgradeExtensions = {
-  systemUpgradeController?: SystemUpgradeControllerUpgrades | null
-}
-
-/**
  * What the cluster's version calls for. An open set: clients must ignore values they do not
  * know.
  */
@@ -13387,11 +13369,6 @@ export type Upgrades = {
   distribution?: string | null
   /** What could not be read (nodes, Plans); the rest is still right. */
   errors: Status[]
-  /**
-   * What the integrations add, by module; a module whose component is not installed adds
-   * nothing.
-   */
-  extensions: UpgradeExtensions
   /** `cluster/upgrades`. */
   id: string
   /** kube-apiserver's version. */
@@ -13547,42 +13524,18 @@ export type VolumeRestores = {
 }
 
 /**
- * How full one claim's volume is.
- */
-export type VolumeUsage = {
-  /**
-   * Free to use.
-   * @minimum 0
-   */
-  availableBytes: number
-  /**
-   * Its filesystem's size. It can differ a little from the claim's.
-   * @minimum 0
-   */
-  capacityBytes: number
-  /** The PersistentVolumeClaim. */
-  claim: string
-  /** How full it shows: amber from 85% taken, red from 95%. */
-  health: Health
-  /**
-   * In use.
-   * @minimum 0
-   */
-  usedBytes: number
-}
-
-/**
  * How full a project's volumes are.
  */
 export type VolumeUsageList = {
-  /** The settings ConfigMap or the store, when the person may not read it. */
+  /** The settings ConfigMap, when it could not be read. */
   errors: Status[]
   /** `projects/{project}/volumes`. */
   id: string
-  /** Every claim the store has values for, by claim. */
-  items: VolumeUsage[]
-  /** Whether the metrics store could be read. */
-  state: DiskState
+  /**
+   * Every claim the store has values for, by claim. Not read: `404` when there is no store, a
+   * refusal, else that it did not answer.
+   */
+  volumes: ListedVolumeUsage
 }
 
 /**
@@ -13626,12 +13579,26 @@ export type WorkloadRelease = {
    */
   changeCause?: string | null
   /**
-   * When it was made.
+   * What it changed from the release before it, the most telling first:
+   * `release.changed.<first|image|variables|…>`. Absent when the cluster no longer holds that
+   * release, so the change is not known.
+   * @nullable
+   */
+  changed?: Message[] | null
+  /**
+   * When its template was first used.
    * @nullable
    */
   createdAt?: string | null
   /** It is the template the workload runs now. */
   current: boolean
+  /** The settings it has differently from the release that runs now. */
+  differences?: ReleaseDifference[]
+  /**
+   * The numbers it had before it was used again. `createdAt` is not the time it was last put in
+   * use then.
+   */
+  earlierRevisions?: number[]
   /** The images of its containers, in order. */
   images: string[]
   /** The ReplicaSet or ControllerRevision that holds it. */
@@ -13712,11 +13679,17 @@ export type ListClusterEventsParams = {
   type?: string
   /** Only events that last happened within this many seconds. */
   sinceSeconds?: number
+  /** Only events about objects in this namespace. */
+  namespace?: string
+  /** Only events about objects of this kind (`Pod`, `Node`; any case). */
+  kind?: string
+  /** Only events with this reason (`BackOff`; any case). */
+  reason?: string
   /**
-   * `cluster`: only events about the cluster itself (no namespace, a Node, or a `kube-`
-   * namespace); `all`, the default: every event.
+   * Only events with this text in the object's kind or name, the reason or the note (any
+   * case).
    */
-  scope?: string
+  text?: string
   /**
    * The most events to return, newest first: 100 by default, at most 500 (a larger value is
    * lowered to 500).
@@ -14111,7 +14084,7 @@ export const getGetClusterBackupsUrl = () => {
 /**
  * @summary The cluster's backups through Velero: its locations with whether Velero reaches them, its
 schedules, and the newest hundred backups with how each went. Read as the person; Velero not
-installed is `state: not-installed`, and a refused read is named in `unreadable`.
+installed is the `error` `404`, and a refused list says so in its place.
  */
 export const getClusterBackups = async (
   options?: Parameters<typeof zeaburFetch>[1],
@@ -14361,13 +14334,13 @@ export const getListClusterEventsUrl = (params?: ListClusterEventsParams) => {
 }
 
 /**
+ * The filters apply before `limit`, so a filtered list reaches further back. `namespaces`,
+ * `kinds` and `reasons` say what the events of the type asked for can be filtered by.
+ *
  * At most 5,000 events are read (`partial` says when there were more); `totalSize` counts every
  * event read that matched, also those past the limit.
- * @summary Events of every namespace, the newest `limit` of them (100 by default), optionally only
-warnings, only recent ones and only those about the cluster itself: the cluster overview asks
-for the last hour's warnings with `scope=cluster`, leaving projects' events to their pages.
-An event about a pod from before the pod last became Ready is left out: it is the pod's
-start-up, and the project's events keep it.
+ * @summary Events of every namespace, the newest `limit` of them (100 by default), for finding a cause:
+every event Kubernetes still holds, those of a pod's start-up included.
  */
 export const listClusterEvents = async (
   params?: ListClusterEventsParams,
@@ -14376,6 +14349,22 @@ export const listClusterEvents = async (
   return zeaburFetch<ClusterEventList>(getListClusterEventsUrl(params), {
     ...options,
     method: "GET",
+  })
+}
+
+export const getCheckClusterEventsUrl = () => {
+  return `/api/v1/cluster/events`
+}
+
+/**
+ * @summary Whether the person may open the cluster's events: see [`crate::head`].
+ */
+export const checkClusterEvents = async (
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<void> => {
+  return zeaburFetch<void>(getCheckClusterEventsUrl(), {
+    ...options,
+    method: "HEAD",
   })
 }
 
@@ -14551,24 +14540,6 @@ export const getClusterHealth = async (
   })
 }
 
-export const getListClusterIncidentsUrl = () => {
-  return `/api/v1/cluster/incidents`
-}
-
-/**
- * @summary Every incident on the cluster: a component down or a node not ready, with the domains and
-projects it reaches, as far as the person can list Ingresses and pods. Services are not named:
-they are a project's, see `listProjectIncidents`.
- */
-export const listClusterIncidents = async (
-  options?: Parameters<typeof zeaburFetch>[1],
-): Promise<IncidentList> => {
-  return zeaburFetch<IncidentList>(getListClusterIncidentsUrl(), {
-    ...options,
-    method: "GET",
-  })
-}
-
 export const getGetClusterIssuersUrl = () => {
   return `/api/v1/cluster/issuers`
 }
@@ -14607,8 +14578,7 @@ export const getApplyNodeShellUrl = () => {
 
 /**
  * @summary Carries out the writes of a plan, sent back unchanged: checks each is one a node shell plan
-makes, dry-runs every write, then writes. The namespace goes first, on its own: until it lets
-privileged pods in, kube-apiserver refuses the pod even in a dry run.
+makes, then sends them.
  */
 export const applyNodeShell = async (
   nodeShellApply: NodeShellApply,
@@ -14822,6 +14792,23 @@ export const planClusterNotifications = async (
   })
 }
 
+export const getListClusterProblemsUrl = () => {
+  return `/api/v1/cluster/problems`
+}
+
+/**
+ * @summary What is wrong in the whole cluster: with its components and nodes, and with the services of
+every project the person may read.
+ */
+export const listClusterProblems = async (
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<ProblemList> => {
+  return zeaburFetch<ProblemList>(getListClusterProblemsUrl(), {
+    ...options,
+    method: "GET",
+  })
+}
+
 export const getGetClusterRoleRequestUrl = (
   role: ClusterRole,
   params?: GetClusterRoleRequestParams,
@@ -14842,7 +14829,7 @@ export const getGetClusterRoleRequestUrl = (
 }
 
 /**
- * @summary The role that lets the person list what a cluster page reads, and the binding to them, to ask
+ * @summary The role that lets the person read what a cluster page shows, and the binding to them, to ask
 an administrator for. Nothing is written.
  */
 export const getClusterRoleRequest = async (
@@ -14879,8 +14866,7 @@ export const getApplyS3DestinationsUrl = () => {
 
 /**
  * @summary Carries out a destinations plan: checks each write is one a destination is made of, dry-runs
-every write, then writes. A Namespace the plan creates is written before the others are
-dry-run.
+every write, then writes.
  */
 export const applyS3Destinations = async (
   s3DestinationsApply: S3DestinationsApply,
@@ -15246,10 +15232,8 @@ export const getApplyMemberChangeUrl = () => {
 }
 
 /**
- * A new member's `uid` is known only once they are made, so the writes from their invitation on
- * are dry-run and written after them, with that `uid` filled in.
- * @summary Carries out a member plan: checks each write is one this change makes, dry-runs them, then
-writes; then issues an API token the change asks for.
+ * @summary Carries out a member plan: checks each write is one this change makes, sends them, then issues
+an API token the change asks for.
  */
 export const applyMemberChange = async (
   memberApply: MemberApply,
@@ -15596,8 +15580,7 @@ export const getListCreatableUrl = (project: ProjectName) => {
 }
 
 /**
- * @summary The kinds the person may create in a project, each with an access hint, and the kinds that
-belong to the whole cluster.
+ * @summary The kinds the person may create in a project, each with an access hint.
  */
 export const listCreatable = async (
   project: ProjectName,
@@ -15942,24 +15925,6 @@ export const inspectImage = async (
   })
 }
 
-export const getListProjectIncidentsUrl = (project: ProjectName) => {
-  return `/api/v1/projects/${encodeURIComponent(String(project))}/incidents`
-}
-
-/**
- * @summary What on the cluster's side is breaking this project's services: a component down or a node
-not ready, with the services, domains and projects it reaches.
- */
-export const listProjectIncidents = async (
-  project: ProjectName,
-  options?: Parameters<typeof zeaburFetch>[1],
-): Promise<IncidentList> => {
-  return zeaburFetch<IncidentList>(getListProjectIncidentsUrl(project), {
-    ...options,
-    method: "GET",
-  })
-}
-
 export const getGetProjectNamespaceUrl = (project: ProjectName) => {
   return `/api/v1/projects/${encodeURIComponent(String(project))}/namespace`
 }
@@ -15998,7 +15963,7 @@ export const getGetNamespaceAccessRequestUrl = (
 
 /**
  * @summary The role to ask an administrator for, so you may adopt or release the namespace and change its
-details, and the `kubectl` commands that do the same. Nothing is written.
+details. Nothing is written.
  */
 export const getNamespaceAccessRequest = async (
   project: ProjectName,
@@ -16596,8 +16561,7 @@ export const getGetProjectPlacementUrl = (project: ProjectName) => {
 }
 
 /**
- * @summary Where each object of a project belongs: under a service, database or volume and on one of its
-tabs, or in Other resources.
+ * @summary The custom objects of a project that belong to no service, database or volume.
  */
 export const getProjectPlacement = async (
   project: ProjectName,
@@ -17031,6 +16995,24 @@ export const followPodLogs = async (
   })
 }
 
+export const getListProjectProblemsUrl = (project: ProjectName) => {
+  return `/api/v1/projects/${encodeURIComponent(String(project))}/problems`
+}
+
+/**
+ * @summary What is wrong in this project: with its services, and with the parts of the cluster that
+reach them. Services that fail the same way are one problem.
+ */
+export const listProjectProblems = async (
+  project: ProjectName,
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<ProblemList> => {
+  return zeaburFetch<ProblemList>(getListProjectProblemsUrl(project), {
+    ...options,
+    method: "GET",
+  })
+}
+
 export const getGetProjectRecommendationsUrl = (project: ProjectName) => {
   return `/api/v1/projects/${encodeURIComponent(String(project))}/recommendations`
 }
@@ -17086,26 +17068,6 @@ export const revealSecret = async (
   return zeaburFetch<RevealedSecret>(getRevealSecretUrl(project, name), {
     ...options,
     method: "POST",
-  })
-}
-
-export const getGetServiceUrl = (project: ProjectName, kind: string, name: string) => {
-  return `/api/v1/projects/${encodeURIComponent(String(project))}/services/${encodeURIComponent(String(kind))}/${encodeURIComponent(String(name))}`
-}
-
-/**
- * @summary One service (workload) of a project, cut from the project document: for deep links and scripts.
-The web interface reads the project document instead.
- */
-export const getService = async (
-  project: ProjectName,
-  kind: string,
-  name: string,
-  options?: Parameters<typeof zeaburFetch>[1],
-): Promise<ServiceDocument> => {
-  return zeaburFetch<ServiceDocument>(getGetServiceUrl(project, kind, name), {
-    ...options,
-    method: "GET",
   })
 }
 
@@ -17361,8 +17323,8 @@ export const getGetProjectStorageUrl = (project: ProjectName) => {
 /**
  * @summary The `StorageClasses` a new volume of the project can use, and what each of its claims is
 on: the class, and the node its PersistentVolume is pinned to. Read as you: listing
-`StorageClasses` and getting PersistentVolumes are cluster-wide rights, and a refusal is named
-in `unreadable` instead of failing the answer.
+`StorageClasses` and getting PersistentVolumes are cluster-wide rights, and a refusal stands in
+its place instead of failing the answer.
  */
 export const getProjectStorage = async (
   project: ProjectName,
@@ -17513,8 +17475,7 @@ export const getGetProjectUsageUrl = (project: ProjectName) => {
 /**
  * @summary What each pod of a project uses now, from metrics-server: CPU in millicores and memory (the
 working set) in bytes, per pod and container. Approximate ("meant only for autoscaling
-purposes"). Always `200`: `state` says when metrics-server is not installed, the person may
-not read it (`unreadable` names the refusal), or it did not answer.
+purposes"). Always `200`: `pods` says why metrics-server was not read.
  */
 export const getProjectUsage = async (
   project: ProjectName,
@@ -17533,10 +17494,10 @@ export const getGetVolumeUsageUrl = (project: ProjectName) => {
 /**
  * @summary How full each volume of the project is, by claim, from the kubelets' volume metrics in the
 metrics store, as you. A kubelet measures a volume only while a pod on its node mounts it.
-Always `200` for a project's name: `state` says when there is no store, you may not read it
-(`get` on its `services/proxy`; `unreadable` names it), it did not answer, or it holds no
-values for the project. Reading the store is reading every project's metrics: see the
-description of `GET /api/v1/settings/metrics-store`.
+Always `200` for a project's name: `volumes` says why the store was not read, such as a
+missing `get` on its `services/proxy`, and is empty when it holds no values for the project.
+Reading the store is reading every project's metrics: see the description of `GET
+/api/v1/settings/metrics-store`.
  */
 export const getVolumeUsage = async (
   project: ProjectName,

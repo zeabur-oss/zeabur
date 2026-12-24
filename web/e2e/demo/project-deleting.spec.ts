@@ -1,0 +1,70 @@
+import type { Page, Route } from "@playwright/test"
+
+import type { Schemas } from "../../src/api/client"
+import { expect, test } from "../fixtures"
+
+const started = "2026-01-01T00:00:00Z"
+const held: Schemas.ProjectDeleting = {
+  startedAt: started,
+  stalled: true,
+  remaining: [{ group: "postgresql.cnpg.io", resource: "clusters", count: 1 }],
+  finalizers: [{ finalizer: "cnpg.io/cleanup", count: 1 }],
+  held: [
+    {
+      group: "postgresql.cnpg.io",
+      resource: "clusters",
+      kind: "Cluster",
+      name: "ledger",
+      finalizers: ["cnpg.io/cleanup"],
+    },
+  ],
+}
+
+/** Serves `lab` as a project being deleted, until `gone` is set. */
+async function deleting(page: Page, state: Schemas.ProjectDeleting) {
+  const cluster = { gone: false }
+  await page.route("**/api/v1/projects", async (route: Route) => {
+    const response = await route.fetch()
+    const list = (await response.json()) as Schemas.ProjectList
+    const items = list.items
+      .filter((p) => !(cluster.gone && p.name === "lab"))
+      .map((p) => (p.name === "lab" ? { ...p, deleting: true } : p))
+    await route.fulfill({ response, json: { ...list, items } })
+  })
+  await page.route("**/api/v1/projects/lab/namespace", async (route: Route) => {
+    if (cluster.gone) return await route.fulfill({ status: 403, json: { code: 403 } })
+    const response = await route.fetch()
+    const namespace = (await response.json()) as Schemas.ProjectNamespace
+    await route.fulfill({ response, json: { ...namespace, deleting: state } })
+  })
+  return cluster
+}
+
+test("a project being deleted shows only its deletion", async ({ page }) => {
+  await deleting(page, held)
+  await page.goto("/projects/lab/settings")
+  await expect(page).toHaveURL(/\/projects\/lab$/)
+  const main = page.getByRole("main")
+  const cleaning = main.getByRole("region", { name: "Still cleaning up" })
+  await expect(cleaning.getByRole("listitem")).toHaveText(/ledger.*PostgreSQL/)
+  await expect(cleaning.getByRole("button", { name: "Force delete" })).toBeVisible()
+  await expect(page.getByRole("button", { name: /^Add/ })).toHaveCount(0)
+  await expect(page.getByRole("link", { name: "Settings", exact: true })).toHaveCount(0)
+})
+
+test("Force delete is offered only once the deletion stalls", async ({ page }) => {
+  await deleting(page, { ...held, stalled: false })
+  await page.goto("/projects/lab")
+  await expect(page.getByRole("region", { name: "Still cleaning up" })).toBeVisible()
+  await expect(page.getByRole("button", { name: "Force delete" })).toHaveCount(0)
+})
+
+test("the page says the project is deleted when it has left the list", async ({ page }) => {
+  const cluster = await deleting(page, held)
+  await page.goto("/projects/lab")
+  await expect(page.getByRole("region", { name: "Still cleaning up" })).toBeVisible()
+  cluster.gone = true
+  await expect(page.getByRole("link", { name: "Back to projects" })).toBeVisible({
+    timeout: 20_000,
+  })
+})

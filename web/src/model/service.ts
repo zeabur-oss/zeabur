@@ -46,6 +46,29 @@ export function imageTag(image?: string | null): string {
   return tag ?? digest?.slice(0, 12) ?? "latest"
 }
 
+/** An image change in words: the versions when only they differ, else both references. A digest
+ * keeps its first 12 hex digits. */
+export function imageDifference(
+  before: string | undefined,
+  after: string,
+): { from?: string; to: string } {
+  const read = (image: string) => {
+    const ref = image.replace(/(@sha256:[0-9a-f]{12})[0-9a-f]+$/, "$1")
+    const [, name = ref, tag, digest] = /^(.*?)(?::([^/@:]+))?(?:@(.+))?$/.exec(ref) ?? []
+    return { ref, name, tag, digest }
+  }
+  const to = read(after)
+  if (!before) return { to: to.ref }
+  const from = read(before)
+  const versioned = (image: typeof to) => image.tag !== undefined || image.digest !== undefined
+  if (from.name !== to.name || !versioned(from) || !versioned(to))
+    return { from: from.ref, to: to.ref }
+  const retagged = from.tag !== undefined && to.tag !== undefined && from.tag !== to.tag
+  const version = ({ tag, digest }: typeof to) =>
+    retagged ? tag : [tag, digest].filter(Boolean).join("@")
+  return { from: version(from), to: version(to) ?? to.ref }
+}
+
 export function volumesOf(service: Service): Schemas.Mount[] {
   const seen = new Set<string>()
   const out: Schemas.Mount[] = []
@@ -104,6 +127,19 @@ export function worstPod(service: Pick<Service, "pods">): Pod | undefined {
   )
 }
 
+/** Whether the error is in the log of the container's run before its last restart: the pod crashes
+ * because of this container, and the run now is another one, or none yet. */
+export function failedBefore(pod: Pod, container?: string): boolean {
+  if (pod.cause !== "crashing" && pod.cause !== "outOfMemory") return false
+  const statuses = pod.containerStatuses ?? []
+  const status = statuses.find((c) => c.name === container)
+  if (!status?.lastTermination || status.terminated) return false
+  // The cause is the pod's. A container that is ready between two crashes is the last that ended.
+  const ended = (c: Schemas.ContainerStatusSummary) =>
+    Date.parse(c.lastTermination?.finishedAt ?? "") || 0
+  return !status.ready || statuses.every((other) => ended(other) <= ended(status))
+}
+
 export const restartsOf = (service: Pick<Service, "pods">) =>
   service.pods.reduce((sum, pod) => sum + pod.restarts, 0)
 
@@ -145,6 +181,28 @@ export interface PodFacts {
   lastExit?: { code: number; finished?: string }
 }
 
+/** The latest end of a container's earlier run: what the pod last restarted for. */
+export function lastStop(
+  pod: Pod,
+): { code: number; reason?: string; finished?: string } | undefined {
+  const last = (pod.containerStatuses ?? [])
+    .flatMap((c) => (c.lastTermination ? [c.lastTermination] : []))
+    .toSorted((a, b) => (b.finishedAt ?? "").localeCompare(a.finishedAt ?? ""))[0]
+  return last
+    ? {
+        code: last.exitCode,
+        reason: last.reason ?? undefined,
+        finished: last.finishedAt ?? undefined,
+      }
+    : undefined
+}
+
+/** Whether a container of the pod runs now, so a terminal can open in it. */
+export const podRuns = (pod: Pod): boolean =>
+  pod.ready ||
+  (pod.phase === "Running" &&
+    (pod.containerStatuses ?? []).some((c) => !c.init && !c.waiting && !c.terminated))
+
 /** A replica's name without its service's: what differs between the rows of one service. */
 export function shortPodName(service: { kind: string }, pod: Pick<Pod, "name">): string {
   const generated = service.kind === "Deployment" || service.kind === "DaemonSet"
@@ -156,7 +214,7 @@ export type ReasonWord = Schemas.PodCause
 export const isTask = (kind: string) => kind === "Job" || kind === "CronJob"
 
 /** Whether a pod runs, how often it restarted and how its last failed run ended. */
-export function podFacts(pod: Pod): PodFacts {
+function podFacts(pod: Pod): PodFacts {
   const ended = (pod.containerStatuses ?? [])
     .map((c) => c.lastTermination)
     .filter((t): t is NonNullable<typeof t> => !!t && t.exitCode !== 0)
@@ -200,12 +258,6 @@ export const needsAttention = (status: Status) =>
   status.health === "fail" || status.health === "warn"
 
 export const healthRank: Record<Health, number> = { fail: 0, warn: 1, progress: 2, ok: 3, idle: 4 }
-
-export function byHealth(a: Service, b: Service): number {
-  return (
-    healthRank[statusOf(a).health] - healthRank[statusOf(b).health] || a.name.localeCompare(b.name)
-  )
-}
 
 export interface Domain {
   host: string

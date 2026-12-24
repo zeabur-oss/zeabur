@@ -7,6 +7,7 @@ import {
 import { RouteError, RoutePending } from "@/components/route-states"
 import { route as account } from "@/routes/account.route"
 import { route as clusterBackups } from "@/routes/cluster/backups.route"
+import { route as clusterEvents } from "@/routes/cluster/events.route"
 import { route as components } from "@/routes/cluster/components.route"
 import {
   continueRoute as gitHubAppContinue,
@@ -22,6 +23,8 @@ import { route as members } from "@/routes/members.route"
 import { route as objectStorage } from "@/routes/object-storage/page.route"
 import { route as problem } from "@/routes/problem.route"
 import { route as createObjects } from "@/routes/project/create.route"
+import { route as createService } from "@/routes/project/create-service.route"
+import { route as createTemplate } from "@/routes/project/create-template.route"
 import { route as objects } from "@/routes/project/objects.route"
 import { route as project } from "@/routes/project/page.route"
 import { route as projectSettings } from "@/routes/project/settings.route"
@@ -35,18 +38,19 @@ import { route as settings } from "@/routes/settings.route"
 //
 //   /                                          Home: what needs you, grouped by where it comes
 //                                              from, then the projects
-//   /cluster                                   the cluster: version, attention, nodes, warnings
+//   /cluster                                   the cluster: version, attention, nodes, usage
+//   /cluster/events                            the cluster's Kubernetes events, filtered in the URL
 //   /cluster/backups                           Velero's backups: where they go, the schedule, each
 //                                              run
-//   /cluster/notifications                     where node and runtime-security alerts go
 //   /cluster/components                        installed components and the catalogue
-//   /cluster/github-app                        the cluster's GitHub App, and where GitHub sends the
-//                                              browser back after making it (?project=… offers
-//                                              the way back to that project's Git form)
+//   /cluster/github-app                        where GitHub sends the browser back after making
+//                                              the App; opens Settings (?project=… offers the way
+//                                              back to that project's Git form)
 //   /cluster/github-app/continue               sends the App's manifest to GitHub (?state=…); the
 //                                              server lets this page's forms go to GitHub
-//   /cluster/settings                          the cluster's name, sign-in and usage history
-//                                              store, for those who may change one
+//   /cluster/settings                          what is set up once, one long page with #anchors:
+//                                              name, sign-in, domains, addresses, certificates,
+//                                              GitHub, notifications, usage history
 //   /projects                                  every project and namespace
 //   /projects/$project                         the project: its problems, then its services as a
 //                                              map or a list (?view=map|list, ?service=… quick look)
@@ -54,7 +58,10 @@ import { route as settings } from "@/routes/settings.route"
 //                                              and where its alerts go
 //   /projects/$project/objects                 Objects: every object by kind, ?object=… opens
 //                                              its YAML
-//   /projects/$project/create                  objects written as YAML, created through a plan
+//   /projects/$project/create                  every way to deploy a service, with one search
+//   /projects/$project/create/template/$template
+//                                              the form that deploys or upgrades a template
+//   /projects/$project/create/yaml             objects written as YAML, created through a plan
 //   /projects/$project/services/$kind/$name    one service: ?tab=logs|deployments|networking|
 //                                              variables|settings (Overview when absent), or a
 //                                              view from its menu (events, yaml); Settings'
@@ -76,6 +83,7 @@ export const router = createRouter({
     home,
     cluster.addChildren([
       clusterOverview,
+      clusterEvents,
       clusterBackups,
       clusterNotifications,
       clusterSettings,
@@ -86,6 +94,8 @@ export const router = createRouter({
     projects,
     project,
     objects,
+    createService,
+    createTemplate,
     createObjects,
     projectSettings,
     service,

@@ -1,7 +1,8 @@
 //! cert-manager installed from Zeabur Catalog's API by a cluster administrator, step by step
 //! through helm-controller, until its `ClusterIssuers` exist and its health checks pass; then
 //! removed, leaving only what the catalog lists as leftovers. Needs K3s (helm-controller) and the
-//! network: the chart and the images.
+//! network: the chart and the images. And the page opened by a person whose only rights are the
+//! `ClusterRole` it offers.
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -16,10 +17,10 @@ use zeabur_api::Options;
 use zeabur_api::access::ClusterAccess;
 use zeabur_core::problem::Problem;
 use zeabur_kube::Cluster;
-use zeabur_kube::k8s_openapi::api::rbac::v1::ClusterRoleBinding;
+use zeabur_kube::k8s_openapi::api::rbac::v1::{ClusterRole, ClusterRoleBinding};
 use zeabur_test_support::sandbox::{PERSON, Sandbox, create};
 
-use crate::common::send;
+use crate::common::{self, send};
 
 /// Long enough for helm-controller to pull the chart and the nodes the images.
 const WAIT: Duration = Duration::from_secs(600);
@@ -165,4 +166,43 @@ async fn an_administrator_installs_cert_manager_and_removes_it() {
             .unwrap()
             .is_some()
     );
+}
+
+#[tokio::test]
+#[ignore = "needs a disposable K3s cluster"]
+async fn the_offered_role_opens_the_components_page() {
+    let sandbox = Sandbox::new(
+        "zeabur-components-role",
+        json!([{"apiGroups": [""], "resources": ["configmaps"], "verbs": ["get"]}]),
+    )
+    .await;
+    let app = common::app(sandbox.user());
+    let capabilities = "/api/v1/cluster/capabilities";
+    let (status, refused) = send(&app, "GET", capabilities, None).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{refused}");
+
+    let (status, offered) = send(&app, "GET", "/api/v1/cluster/roles/components", None).await;
+    assert_eq!(status, StatusCode::OK, "{offered}");
+    let documents: Vec<Value> =
+        serde_saphyr::from_multiple(offered["yaml"].as_str().unwrap()).unwrap();
+    let [role, binding] = documents.as_slice() else {
+        panic!("a role and its binding: {offered}");
+    };
+    for object in [role, binding] {
+        sandbox.delete_cluster_role(object["metadata"]["name"].as_str().unwrap());
+    }
+    let admin = sandbox.admin().clone();
+    create(&Api::<ClusterRole>::all(admin.clone()), role).await;
+    create(&Api::<ClusterRoleBinding>::all(admin), binding).await;
+
+    // The binding takes a moment to take effect.
+    let started = Instant::now();
+    loop {
+        let (status, page) = send(&app, "GET", capabilities, None).await;
+        if status == StatusCode::OK {
+            break;
+        }
+        assert!(started.elapsed() < Duration::from_secs(30), "{page}");
+        tokio::time::sleep(Duration::from_secs(1)).await;
+    }
 }

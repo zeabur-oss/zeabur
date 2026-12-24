@@ -1,5 +1,6 @@
 import type { Page } from "@playwright/test"
 
+import type { ObjectList, ProjectDocument } from "../../src/api/zeabur.ts"
 import { expect, test } from "../fixtures.ts"
 import { invite, member, planAndApply, signInAdmin, toast } from "./members.ts"
 
@@ -90,9 +91,7 @@ async function claimsOf(page: Page, prefix: string): Promise<string[]> {
     `/api/v1/projects/${encodeURIComponent(project)}/objects?kinds=core/persistentvolumeclaims`,
   )
   expect(response.status()).toBe(200)
-  const list = (await response.json()) as {
-    items: { resource: string; group: string; items: { name: string }[] }[]
-  }
+  const list = (await response.json()) as ObjectList
   return list.items
     .filter((k) => k.group === "" && k.resource === "persistentvolumeclaims")
     .flatMap((k) => k.items.map((i) => i.name))
@@ -128,8 +127,8 @@ test("a Developer creates and backs up databases; a Viewer only sees them", asyn
   for (const db of engines) {
     await test.step(`the Developer creates ${db.engine} database ${db.name}`, async () => {
       await developer.goto(`/projects/${encodeURIComponent(project)}`)
-      await developer.getByRole("button", { name: "New", exact: true }).click()
-      await developer.getByRole("menuitem", { name: db.engine, exact: true }).click()
+      await developer.getByRole("main").getByRole("link", { name: "Create service" }).click()
+      await developer.getByTestId(`add-${db.engine.toLowerCase()}-tile`).click()
       const drawer = developer.getByRole("dialog", { name: "New database" })
       await drawer.getByRole("textbox", { name: "Name" }).fill(db.name)
       if (db.engine === "PostgreSQL" && pgVersion) {
@@ -176,9 +175,7 @@ test("a Developer creates and backs up databases; a Viewer only sees them", asyn
             const answer = await developer.request.get(
               `/api/v1/projects/${encodeURIComponent(project)}`,
             )
-            const body = (await answer.json()) as {
-              services: { name: string; pods: { ready: boolean }[] }[]
-            }
+            const body = (await answer.json()) as ProjectDocument
             const pods = body.services.find((s) => s.name === service)?.pods ?? []
             // Old replicas leave once the new ones are ready; a new one stuck on the Secret stays.
             return pods.length > 0 && pods.every((pod) => pod.ready)
@@ -306,9 +303,7 @@ test("a Developer creates and backs up databases; a Viewer only sees them", asyn
             const answer = await developer.request.get(
               `/api/v1/projects/${encodeURIComponent(project)}`,
             )
-            const body = (await answer.json()) as {
-              services: { name: string; containers: { env: { name: string }[] }[] }[]
-            }
+            const body = (await answer.json()) as ProjectDocument
             const own = body.services.find((s) => s.name === service)
             return (own?.containers.flatMap((c) => c.env.map((e) => e.name)) ?? []).filter((n) =>
               db.variables.includes(n),

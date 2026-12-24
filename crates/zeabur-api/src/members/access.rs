@@ -27,15 +27,16 @@
 //! [k8s-roleref]: https://kubernetes.io/docs/reference/access-authn-authz/rbac/#clusterrolebinding-example
 //! [k8s-escalation]: https://kubernetes.io/docs/reference/access-authn-authz/rbac/#restrictions-on-role-binding-creation-or-update
 
-use zeabur_kube::k8s_openapi::api::rbac::v1::RoleBinding;
+use zeabur_core::problem::Denied;
 use zeabur_kube::{Cluster, ClusterError, ResourceRef};
+use zeabur_plan::members::RoleBinding;
 pub use zeabur_plan::members::{
     BASELINE_ROLE, Binding, Holder, MEMBER_LABEL, ProjectGrant, ProjectRole, RBAC_GROUP,
     REGISTRY_ROLE, Step, TOKEN_LABEL, baseline_binding, bindings_of, check, grants_by_member,
     grants_of, reaches_registry, registry_binding, role_binding, steps,
 };
 
-use crate::error::{ApiError, list_read, read_problem};
+use crate::error::{ApiError, read_problem};
 
 fn rolebindings() -> ResourceRef {
     ResourceRef::of::<RoleBinding>()
@@ -56,9 +57,9 @@ pub(crate) async fn read(cluster: &dyn Cluster) -> Result<Option<Vec<Binding>>, 
         }))
 }
 
-/// The refusal key of the read, as `unreadable` names it.
-pub(crate) fn key() -> String {
-    format!("rolebindings.{RBAC_GROUP}")
+/// The request [`read`] makes.
+pub(crate) fn request() -> Denied {
+    rolebindings().listed_in(None)
 }
 
 /// Reads `holder`'s project bindings, or the problem that names the read refused.
@@ -71,11 +72,7 @@ pub(crate) async fn bindings_for(
             Holder::Member(username) => username.clone(),
             Holder::Token(name) => format!("API token {name}"),
         };
-        read_problem(
-            error,
-            &format!("the RoleBindings of {whose}"),
-            list_read(RBAC_GROUP, "rolebindings", None),
-        )
+        read_problem(error, &format!("the RoleBindings of {whose}"), request())
     })?;
     Ok(bindings
         .unwrap_or_default()

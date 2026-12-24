@@ -5,6 +5,7 @@ import { join } from "node:path"
 
 import type { Page } from "@playwright/test"
 
+import type { ProjectDocument } from "../../src/api/zeabur.ts"
 import { expect, test } from "../fixtures.ts"
 import { deleteService } from "./git.ts"
 import { invite, member, signInAdmin, toast } from "./members.ts"
@@ -75,17 +76,9 @@ function removeKey(publicKey: string) {
   for (const id of keyIds(publicKey)) gh("repo", "deploy-key", "delete", String(id), "-R", ghRepo)
 }
 
-type ProjectView = {
-  services: {
-    name: string
-    status: { word: string; reason?: string }
-    pods: { name: string; ready: boolean }[]
-  }[]
-}
-
 const serviceOf = async (page: Page) => {
   const answer = await page.request.get(`/api/v1/projects/${encodeURIComponent(project)}`)
-  return ((await answer.json()) as ProjectView).services.find((s) => s.name === name)
+  return ((await answer.json()) as ProjectDocument).services.find((s) => s.name === name)
 }
 
 test("a Developer deploys a private repository with a deploy key", async ({ page, browser }) => {
@@ -102,8 +95,8 @@ test("a Developer deploys a private repository with a deploy key", async ({ page
   let publicKey = ""
   await test.step("the Developer applies the plan, then gets the deploy key it made", async () => {
     await developer.goto(`/projects/${encodeURIComponent(project)}`)
-    await developer.getByRole("button", { name: "New", exact: true }).click()
-    await developer.getByRole("menuitem", { name: "Deploy from Git", exact: true }).click()
+    await developer.getByRole("main").getByRole("link", { name: "Create service" }).click()
+    await developer.getByRole("button", { name: /^Deploy from Git/ }).click()
     const drawer = developer.getByRole("dialog", { name: "Deploy from Git" })
     await drawer.getByRole("textbox", { name: "Repository" }).fill(repository)
     await drawer.getByRole("radio", { name: /^Deploy key/ }).click()

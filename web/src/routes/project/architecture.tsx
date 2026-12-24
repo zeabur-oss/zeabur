@@ -33,7 +33,6 @@ import { databaseEdges, databaseNodes, type DatabaseNode } from "@/model/databas
 import { dbWord, type Database } from "@/model/databases"
 import { edgeText } from "@/model/evidence"
 import { originOf } from "@/model/origin"
-import { troubleTone } from "@/model/severity"
 import { bounds, fittedZoom, layout, type LaidEdge, type LaidNode, type Lane } from "@/model/layout"
 import {
   serviceTitle,
@@ -43,11 +42,11 @@ import {
   imageTag,
   serviceId,
   statusOf,
-  type Health,
   volumesOf,
   type Project,
   type Service,
 } from "@/model/service"
+import { storeTitle } from "@/model/rename"
 import { useProjectEvents } from "@/routes/project/data"
 import { QuickLook } from "@/routes/project/quick-look"
 
@@ -587,7 +586,7 @@ function ServiceCard({
             />
           ) : null}
         </span>
-        <CardBadges service={service} health={status.health} />
+        <CardBadges service={service} />
         <span className="mt-auto flex items-center gap-2 text-xs">
           <StatusDot health={status.health} />
           <span className={cn("truncate font-medium", status.health === "fail" && "text-fail")}>
@@ -609,16 +608,18 @@ function ServiceCard({
 }
 
 /** A CronJob's schedule and where its first diagnosis comes from. */
-function CardBadges({ service, health }: { service: Service; health: Health }) {
+function CardBadges({ service }: { service: Service }) {
   const t = useT()
-  const first = service.diagnoses?.[0]
+  const found = service.diagnoses?.[0]
+  // The status under it already says all there is when nothing tells where the cause lies.
+  const first = found && originOf(found).origin !== "unknown" ? found : undefined
   const scheduled = service.kind === "CronJob"
   if (!first && !scheduled) return null
   return (
     <span className="flex min-w-0 gap-1">
       {scheduled ? <Badge variant="secondary">{t("lane.scheduled")}</Badge> : null}
       {first ? (
-        <Badge variant={troubleTone(health)}>{t(`origin.${originOf(first).origin}`)}</Badge>
+        <Badge variant={first.severity}>{t(`origin.${originOf(first).origin}`)}</Badge>
       ) : null}
     </span>
   )
@@ -675,7 +676,7 @@ function DatabaseCard({
           <DatabaseIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
           <span className="flex min-w-0 flex-1 flex-col leading-tight">
             <span className="truncate text-sm leading-tight font-semibold" translate="no">
-              {database.name}
+              {storeTitle(database)}
             </span>
             <span className="truncate type-micro leading-tight text-muted-foreground">
               <EngineVersion database={database} />

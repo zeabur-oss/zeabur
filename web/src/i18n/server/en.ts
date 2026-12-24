@@ -105,25 +105,19 @@ export const serverEn = {
     `Nothing in the cluster can reach ${p.service ?? ""} yet: it has no private address (Service).`,
   "sentence.diagnosis.unreachable.cause.targetPort": (p: P) =>
     `${p.endpoint ?? ""} sends to port ${p.targetPort ?? ""}, which ${p.service ?? ""}'s containers don't declare${!p.ports || p.ports === "none" ? `` : ` (they declare ${p.ports ?? ""})`}.`,
-  "sentence.diagnosis.unreachable.cause.noReadyEndpoints": (p: P) =>
-    `${!p.endpoint || p.endpoint === "none" ? `${p.address ?? ""}` : `${p.endpoint ?? ""}`} has nowhere to send traffic: no replica of ${p.service ?? ""} is ready.`,
-  "sentence.diagnosis.unreachable.cause.routeNotAccepted": (p: P) =>
+  "sentence.diagnosis.routeNotAccepted.cause": (p: P) =>
     `Requests to the domain of ${p.route ?? ""} don't reach ${p.service ?? ""}: its entry point reports ${p.condition ?? ""} ${p.reason ?? ""}.`,
   "sentence.diagnosis.unreachable.why.noService": (p: P) =>
     `${!p.from || p.from === "none" ? `A route sends traffic to ${!p.endpoint || p.endpoint === "none" ? `${p.service ?? ""}` : `${p.endpoint ?? ""}`} by name, but only a private address (Service) with that name can receive it.` : `${p.from ?? ""} sends traffic to ${p.service ?? ""} by name, but only a private address (Service) with that name can receive it.`}`,
   "sentence.diagnosis.unreachable.why.targetPort": () =>
     "A private address forwards to the port it names; a named port must be one the containers declare.",
-  "sentence.diagnosis.unreachable.why.noReadyEndpoints": () =>
-    "A private address sends traffic only to replicas that pass their traffic check.",
-  "sentence.diagnosis.unreachable.why.routeNotAccepted": () =>
+  "sentence.diagnosis.routeNotAccepted.why": () =>
     "A domain's entry point must accept the route and find the address it names before requests go through.",
   "sentence.diagnosis.unreachable.fix.noService": () =>
     "Add a private address (Service) so other services or a domain can send it traffic.",
   "sentence.diagnosis.unreachable.fix.targetPort": () =>
     "Point the private address at a port the containers declare.",
-  "sentence.diagnosis.unreachable.fix.noReadyEndpoints": () =>
-    "Find out why no replica is ready: its other problems, its traffic check, its logs.",
-  "sentence.diagnosis.unreachable.fix.routeNotAccepted": () =>
+  "sentence.diagnosis.routeNotAccepted.fix": () =>
     "Check the route's entry point and the address it sends to; the route's status says which.",
   "sentence.diagnosis.unexplained.cause.waiting": (p: P) =>
     `${p.stuck === "true" ? `The rollout of ${p.service ?? ""} is stuck: the new replica ${p.pod ?? ""} is waiting (${p.reason ?? ""}).` : `${p.pod ?? ""} isn't running: ${p.container ?? ""} is waiting (${p.reason ?? ""}).`}`,
@@ -165,6 +159,56 @@ export const serverEn = {
   "sentence.diagnosis.unexplained.fix.none": (p: P) => `Open ${p.service ?? ""}'s events.`,
   "sentence.diagnosis.unexplained.fix.jobFailed": () =>
     "Fix what the message says, then run the task again.",
+  "sentence.diagnosis.unexplained.cause.replicaFailure": (p: P) =>
+    `The cluster can't create replicas of ${p.service ?? ""}.`,
+  "sentence.diagnosis.unexplained.why.replicaFailure": (p: P) =>
+    `The cluster says: “${p.message ?? ""}”.`,
+  "sentence.diagnosis.unexplained.fix.replicaFailure": () =>
+    "Fix what the message says. The cluster keeps trying, so nothing needs restarting.",
+  "sentence.diagnosis.wrongPort.cause": (p: P) =>
+    `${p.container ?? ""} isn't listening on port ${p.port ?? ""}.`,
+  "sentence.diagnosis.wrongPort.why": (p: P) =>
+    `Zeabur sets PORT to ${p.port ?? ""} and checks that port. Connections to it have been refused for over a minute.`,
+  "sentence.diagnosis.wrongPort.fix.none": () =>
+    "Have the app read PORT, or use the port it listens on; its logs usually say which. If it listens on 127.0.0.1 only, make it listen on 0.0.0.0.",
+  "sentence.diagnosis.wrongPort.fix.declared": (p: P) =>
+    `The image declares port ${p.to ?? ""}; use it, or have the app read PORT. If the app listens on 127.0.0.1 only, make it listen on 0.0.0.0.`,
+  "sentence.diagnosis.buildFailed.cause": (p: P) =>
+    p.serving === "true"
+      ? `The newest build of ${p.service ?? ""} failed. The version before it still runs.`
+      : `The build of ${p.service ?? ""} failed.`,
+  "sentence.diagnosis.buildFailed.why.deployKey": () => "The Git host refused the deploy key.",
+  "sentence.diagnosis.buildFailed.why.token": () => "The Git host refused the access token.",
+  "sentence.diagnosis.buildFailed.why.outOfMemory": () => "The build ran out of memory.",
+  "sentence.diagnosis.buildFailed.why.message": (p: P) => `The builder says: “${p.message ?? ""}”.`,
+  "sentence.diagnosis.buildFailed.why.none": () => "The builder gave no reason.",
+  "sentence.diagnosis.buildFailed.fix.deployKey": () =>
+    "Add the key to the repository's deploy keys, without write access.",
+  "sentence.diagnosis.buildFailed.fix.token": () =>
+    "Check that the token can still read the repository.",
+  "sentence.diagnosis.buildFailed.fix.outOfMemory": () =>
+    "Raise this project's build memory, or make the build smaller.",
+  "sentence.diagnosis.buildFailed.fix.steps": () => "Open the build to see which step failed.",
+  "sentence.diagnosis.domain.cause.missing": (p: P) => `${p.address ?? ""} has no DNS record.`,
+  "sentence.diagnosis.domain.cause.elsewhere": (p: P) =>
+    `${p.address ?? ""} points to ${p.resolved ?? ""}, not to the cluster.`,
+  "sentence.diagnosis.domain.cause.readAsAddress": (p: P) =>
+    `${p.address ?? ""} points to ${p.resolved ?? ""}, not to the cluster.`,
+  "sentence.diagnosis.domain.why.missing": () =>
+    "Browsers look a domain up in DNS to find the server behind it.",
+  "sentence.diagnosis.domain.why.elsewhere": () => "That's expected behind a CDN or proxy.",
+  "sentence.diagnosis.domain.why.readAsAddress": () =>
+    "sslip.io reads the number before the address as part of the address.",
+  "sentence.diagnosis.domain.fix.missing": (p: P) =>
+    p.records
+      ? `Add this record at your DNS provider: ${p.records}`
+      : "Ask an administrator for the cluster's address, then add a record for it at your DNS provider.",
+  "sentence.diagnosis.domain.fix.elsewhere": (p: P) =>
+    p.records
+      ? `Without a CDN or proxy, change the record to: ${p.records}`
+      : "Without a CDN or proxy, change the record to the cluster's address.",
+  "sentence.diagnosis.domain.fix.readAsAddress": () =>
+    "Change the name so it ends in a letter, or write the address with dashes, such as 203-0-113-7.",
   "sentence.diagnosis.crashLoop.cause.exitCode": (p: P) =>
     `${p.container ?? ""} keeps crashing and restarting.`,
   "sentence.diagnosis.crashLoop.cause.exitsZero": (p: P) =>
@@ -334,36 +378,100 @@ export const serverEn = {
     `The volume (${p.claim ?? ""}) has no usable copy of its data, so no service can mount it.`,
   "sentence.gap.databaseWithoutBackup": (p: P) =>
     `Database ${p.database ?? ""} has no backup schedule.`,
-  "sentence.incident.componentDown.cause.ingressController": (p: P) =>
+  "sentence.diagnosis.componentDown.cause.ingressController": (p: P) =>
     `The ingress controller ${p.workload ?? ""} is down: none of its replicas is ready.`,
-  "sentence.incident.componentDown.cause.certManager": (p: P) =>
+  "sentence.diagnosis.componentDown.cause.certManager": (p: P) =>
     `cert-manager is down: no replica of ${p.workload ?? ""} is ready.`,
-  "sentence.incident.componentDown.cause.clusterDns": (p: P) =>
+  "sentence.diagnosis.componentDown.cause.clusterDns": (p: P) =>
     `Cluster DNS is down: no replica of ${p.workload ?? ""} is ready.`,
-  "sentence.incident.componentDown.cause.metricsServer": (p: P) =>
+  "sentence.diagnosis.componentDown.cause.metricsServer": (p: P) =>
     `metrics-server is down: no replica of ${p.workload ?? ""} is ready.`,
-  "sentence.incident.componentDown.why.ingressController": (p: P) =>
+  "sentence.diagnosis.componentDown.why.ingressController": (p: P) =>
     `The ingress controller brings requests for public domains to the services they route to; while it is down, ${Number(p.domains) === 1 ? `${p.domains ?? ""} domain` : `${p.domains ?? ""} domains`} and ${Number(p.services) === 1 ? `${p.services ?? ""} service` : `${p.services ?? ""} services`} get no requests from outside the cluster.`,
-  "sentence.incident.componentDown.why.certManager": (p: P) =>
+  "sentence.diagnosis.componentDown.why.certManager": (p: P) =>
     `cert-manager issues and renews the certificates domains ask it for; while it is down, the certificates of ${Number(p.domains) === 1 ? `${p.domains ?? ""} domain` : `${p.domains ?? ""} domains`} are neither issued nor renewed, and browsers refuse a certificate once it expires.`,
-  "sentence.incident.componentDown.why.clusterDns": (p: P) =>
+  "sentence.diagnosis.componentDown.why.clusterDns": (p: P) =>
     `Services find each other by name through cluster DNS; while it is down, ${Number(p.services) === 1 ? `${p.services ?? ""} service that calls` : `${p.services ?? ""} services that call`} another by name can't reach it.`,
-  "sentence.incident.componentDown.why.metricsServer": () =>
+  "sentence.diagnosis.componentDown.why.metricsServer": () =>
     "metrics-server measures what each replica uses; while it is down, usage figures are missing and autoscaling stops.",
-  "sentence.incident.componentDown.fix.ingressController": (p: P) =>
+  "sentence.diagnosis.componentDown.fix.ingressController": (p: P) =>
     `Check why ${p.workload ?? ""}${!p.namespace || p.namespace === "none" ? `` : ` in ${p.namespace ?? ""}`} has no ready replica; its events and logs say why.`,
-  "sentence.incident.componentDown.fix.certManager": (p: P) =>
+  "sentence.diagnosis.componentDown.fix.certManager": (p: P) =>
     `Check why ${p.workload ?? ""}${!p.namespace || p.namespace === "none" ? `` : ` in ${p.namespace ?? ""}`} has no ready replica; its events and logs say why.`,
-  "sentence.incident.componentDown.fix.clusterDns": (p: P) =>
+  "sentence.diagnosis.componentDown.fix.clusterDns": (p: P) =>
     `Check why ${p.workload ?? ""}${!p.namespace || p.namespace === "none" ? `` : ` in ${p.namespace ?? ""}`} has no ready replica; its events and logs say why.`,
-  "sentence.incident.componentDown.fix.metricsServer": (p: P) =>
+  "sentence.diagnosis.componentDown.fix.metricsServer": (p: P) =>
     `Check why ${p.workload ?? ""}${!p.namespace || p.namespace === "none" ? `` : ` in ${p.namespace ?? ""}`} has no ready replica; its events and logs say why.`,
-  "sentence.incident.nodeNotReady.cause": (p: P) =>
-    `${p.status === "Unknown" ? `Node ${p.node ?? ""} stopped reporting to the cluster` : `Node ${p.node ?? ""} is not ready`}${!p.reason || p.reason === "none" ? `` : ` (${p.reason ?? ""})`}.`,
-  "sentence.incident.nodeNotReady.why": (p: P) =>
-    `A node that isn't ready starts nothing new, and after a grace period, 5 minutes by default, the cluster removes its replicas so they can start elsewhere. ${Number(p.pods) === 1 ? `${p.pods ?? ""} replica runs` : `${p.pods ?? ""} replicas run`} on it, from ${Number(p.services) === 1 ? `${p.services ?? ""} service` : `${p.services ?? ""} services`}.`,
-  "sentence.incident.nodeNotReady.fix": (p: P) =>
-    `Check the machine behind ${p.node ?? ""}: whether it is on, its network, and its node agent (kubelet). If it won't come back, drain it and replace it.`,
+  "sentence.diagnosis.nodeSilent.cause": (p: P) =>
+    Number(p.nodes) > 1
+      ? `${p.nodes ?? ""} nodes stopped reporting to the cluster.`
+      : `Node ${p.node ?? ""} stopped reporting to the cluster.`,
+  "sentence.diagnosis.nodeSilent.why": () =>
+    "A node that isn't ready starts nothing new, and after a grace period, 5 minutes by default, the cluster removes its replicas so they can start elsewhere.",
+  "sentence.diagnosis.nodeSilent.fix": (p: P) =>
+    Number(p.nodes) > 1
+      ? `Check the machines behind them: whether they are on, their network, and their node agent (kubelet). Drain and replace one that won't come back.`
+      : `Check the machine behind ${p.node ?? ""}: whether it is on, its network, and its node agent (kubelet). If it won't come back, drain it and replace it.`,
+  "sentence.diagnosis.nodeNotReady.cause": (p: P) =>
+    Number(p.nodes) > 1
+      ? `${p.nodes ?? ""} nodes are not ready.`
+      : `Node ${p.node ?? ""} is not ready.`,
+  "sentence.diagnosis.nodeNotReady.why": () =>
+    "A node that isn't ready starts nothing new, and after a grace period, 5 minutes by default, the cluster removes its replicas so they can start elsewhere.",
+  "sentence.diagnosis.nodeNotReady.fix": (p: P) =>
+    Number(p.nodes) > 1
+      ? `Check the machines behind them: whether they are on, their network, and their node agent (kubelet). Drain and replace one that won't come back.`
+      : `Check the machine behind ${p.node ?? ""}: whether it is on, its network, and its node agent (kubelet). If it won't come back, drain it and replace it.`,
+  "sentence.diagnosis.nodeMemoryPressure.cause": (p: P) =>
+    Number(p.nodes) > 1
+      ? `${p.nodes ?? ""} nodes are out of memory.`
+      : `${p.node ?? ""} is out of memory.`,
+  "sentence.diagnosis.nodeMemoryPressure.why": () =>
+    "The kubelet is stopping replicas to free memory.",
+  "sentence.diagnosis.nodeMemoryPressure.fix": () =>
+    "Stop or limit the services that use the most memory, or add memory to the server.",
+  "sentence.diagnosis.nodeDiskPressure.cause": (p: P) =>
+    Number(p.nodes) > 1
+      ? `${p.nodes ?? ""} nodes are almost out of disk space.`
+      : `${p.node ?? ""} is almost out of disk space.`,
+  "sentence.diagnosis.nodeDiskPressure.why": () =>
+    "The kubelet is removing unused images and stopping replicas to free space; new replicas cannot start.",
+  "sentence.diagnosis.nodeDiskPressure.fix": () =>
+    "Free space: delete old logs or volumes you no longer need, or grow the disk.",
+  "sentence.diagnosis.nodePidPressure.cause": (p: P) =>
+    Number(p.nodes) > 1
+      ? `${p.nodes ?? ""} nodes are running out of processes.`
+      : `${p.node ?? ""} is running out of processes.`,
+  "sentence.diagnosis.nodePidPressure.why": () => "New processes and replicas may fail to start.",
+  "sentence.diagnosis.nodePidPressure.fix": () =>
+    "Find the service that starts too many processes, and restart or limit it.",
+  "sentence.diagnosis.nodeNetworkUnavailable.cause": (p: P) =>
+    Number(p.nodes) > 1
+      ? `${p.nodes ?? ""} nodes have no replica network.`
+      : `${p.node ?? ""} has no replica network.`,
+  "sentence.diagnosis.nodeNetworkUnavailable.why": () =>
+    "Replicas there cannot reach other replicas or services.",
+  "sentence.diagnosis.nodeNetworkUnavailable.fix": () => "Check the network plugin on the node.",
+  "sentence.diagnosis.nodeMemoryFull.cause": (p: P) =>
+    Number(p.nodes) > 1
+      ? `${p.nodes ?? ""} nodes have memory nearly full (up to ${p.percent ?? ""}%).`
+      : `${p.node ?? ""} uses ${p.percent ?? ""}% of its memory.`,
+  "sentence.diagnosis.nodeMemoryFull.why": (p: P): string =>
+    p.severity === "fail"
+      ? "Services may be stopped for lack of memory at any moment."
+      : "When it fills up, services are stopped to free memory.",
+  "sentence.diagnosis.nodeMemoryFull.fix": () =>
+    "Set memory limits on the services that use the most, stop one you do not need, or add memory.",
+  "sentence.diagnosis.nodeDiskFull.cause": (p: P) =>
+    Number(p.nodes) > 1
+      ? `${p.nodes ?? ""} nodes have disks nearly full (up to ${p.percent ?? ""}%).`
+      : `${p.node ?? ""} uses ${p.percent ?? ""}% of its disk.`,
+  "sentence.diagnosis.nodeDiskFull.why": (p: P): string =>
+    p.severity === "fail"
+      ? "The kubelet is about to stop replicas to free space."
+      : "From 90% the kubelet stops replicas to free space.",
+  "sentence.diagnosis.nodeDiskFull.fix": () =>
+    "Delete old logs or volumes you no longer need, or grow the disk.",
   "sentence.trace.dns.ok": (p: P) => `${p.host ?? ""} resolves.`,
   "sentence.trace.dns.notFound": (p: P) =>
     `${p.host ?? ""} doesn't resolve from inside the cluster; DNS elsewhere may still answer, so Zeabur can't tell.`,
@@ -468,14 +576,10 @@ export const serverEn = {
     "A private address sends to the replicas whose labels match its selector.",
   "sentence.diagnosis.unreachable.fix.selectsOther": (p: P) =>
     `Make ${p.endpoint ?? ""}'s selector match ${p.service ?? ""}'s labels, or point the route at ${p.service ?? ""}'s own private address.`,
-  "sentence.diagnosis.unreachable.cause.scaledToZero": (p: P) =>
-    `Nothing reaches ${p.service ?? ""}: it is scaled to 0 replicas.`,
-  "sentence.diagnosis.unreachable.why.scaledToZero": () =>
-    "A private address sends only to running replicas, and none is set to run.",
-  "sentence.diagnosis.unreachable.fix.scaledToZero": (p: P) =>
-    `Scale ${p.service ?? ""} to at least 1 replica.`,
   "sentence.gap.ephemeralData.none": (p: P) =>
     `${p.container ?? ""} keeps its ${p.software ?? ""} data in ${p.path ?? ""}, which is on no volume; it's lost whenever the replica is replaced.`,
+  "sentence.gap.ephemeralData.statefulSet": (p: P) =>
+    `${p.container ?? ""} keeps its ${p.software ?? ""} data in ${p.path ?? ""}, which no lasting volume holds; it's lost whenever the replica is replaced. This service can't get a volume after it's created: export the data, delete the service, then create it again with a volume at ${p.path ?? ""}.`,
   "sentence.gap.ephemeralData.ephemeral": (p: P) =>
     `${p.container ?? ""} keeps its ${p.software ?? ""} data in ${p.path ?? ""}, on a volume that lasts only as long as the replica; it's lost whenever the replica is replaced.`,
 }

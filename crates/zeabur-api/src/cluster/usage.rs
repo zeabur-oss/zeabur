@@ -19,18 +19,15 @@ use serde::Serialize;
 use utoipa::ToSchema;
 use zeabur_core::names::{LABEL_PROJECT, is_system_namespace};
 use zeabur_core::problem::Status;
-use zeabur_kube::ClusterError;
 use zeabur_kube::k8s_openapi::api::core::v1::Namespace;
-use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_model::{ObjectReference, ProjectDetails, ResourceList};
-use zeabur_modules::Reading;
 
 use super::capacity::{self, Amount};
 use super::{WIDE_LIMIT, modules, optional, refused};
 use crate::error::{ApiError, Problems, list_read};
 use crate::extract::Json;
 use crate::handlers::Person;
-use crate::views::{MetricsState, PodScan};
+use crate::views::PodScan;
 
 /// How many pods set no limit, for each resource.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, ToSchema)]
@@ -100,15 +97,13 @@ pub struct ClusterUsage {
     pub pod_scan: PodScan,
     /// How many unfinished pods were read.
     pub pods_scanned: usize,
-    /// Whether usage could be read.
-    pub metrics: MetricsState,
-    /// When the newest sample was taken.
+    /// Why nothing has `usage`, when metrics-server was not read: `404` when it is not installed.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub sampled_at: Option<Timestamp>,
+    pub usage_error: Option<Status>,
     /// The window CPU is averaged over, as metrics-server writes it (`15s`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub window: Option<String>,
-    /// What could not be read.
+    /// What else could not be read.
     pub errors: Vec<Status>,
 }
 
@@ -130,48 +125,26 @@ fn resources(amount: Amount, pods: Option<u64>) -> ResourceList {
     }
 }
 
-/// Adds each sample to its namespace; returns whether usage was read, and the newest sample's
-/// timestamp and window.
+/// Adds each sample to its namespace; returns the newest sample's window.
 fn add_usage(
-    metrics: Result<Reading<Status>, ClusterError>,
+    samples: Vec<zeabur_modules::metrics_server::PodUsage>,
     sums: &mut BTreeMap<String, Sum>,
-    unreadable: &mut Vec<Status>,
-) -> (MetricsState, Option<Timestamp>, Option<String>) {
-    let mut timestamp = None;
-    let mut window = None;
-    let state = match metrics {
-        Ok(Reading::Objects(objects)) => {
-            let Ok(parsed) = zeabur_modules::try_parsed_all(&objects) else {
-                return (MetricsState::Unavailable, None, None);
-            };
-            let samples = zeabur_modules::metrics_server::pod_usage(&parsed);
-            if let Some(newest) = samples
-                .iter()
-                .max_by(|a, b| a.sampled_at.cmp(&b.sampled_at))
-            {
-                timestamp = newest.sampled_at;
-                window.clone_from(&newest.window);
-            }
-            for sample in samples {
-                let sum = sums.entry(sample.namespace).or_default();
-                for container in &sample.containers {
-                    sum.usage.add(Amount {
-                        cpu: capacity::millicores(&container.cpu).unwrap_or(0),
-                        memory: capacity::bytes(&container.memory).unwrap_or(0),
-                    });
-                }
-                sum.sampled += 1;
-            }
-            MetricsState::Available
+) -> Option<String> {
+    let window = samples
+        .iter()
+        .max_by(|a, b| a.sampled_at.cmp(&b.sampled_at))
+        .and_then(|newest| newest.window.clone());
+    for sample in samples {
+        let sum = sums.entry(sample.namespace).or_default();
+        for container in &sample.containers {
+            sum.usage.add(Amount {
+                cpu: capacity::millicores(&container.cpu).unwrap_or(0),
+                memory: capacity::bytes(&container.memory).unwrap_or(0),
+            });
         }
-        Ok(Reading::NotInstalled(_)) => MetricsState::NotInstalled,
-        Ok(Reading::Refused(refusal)) => {
-            unreadable.push(refusal);
-            MetricsState::Unreadable
-        }
-        Err(_) => MetricsState::Unavailable,
-    };
-    (state, timestamp, window)
+        sum.sampled += 1;
+    }
+    window
 }
 
 /// Each project's name, with its display name.
@@ -219,10 +192,13 @@ pub(crate) async fn get(Person(cluster): Person) -> Result<Json<ClusterUsage>, A
     })?;
     let mut unreadable = Vec::new();
     // A project's name, and its display name.
-    let projects: Option<BTreeMap<String, Option<String>>> =
-        optional(namespaces, "namespaces", &mut unreadable)
-            .map_err(|e| ApiError::from(e.into_problem("the cluster's namespaces")))?
-            .map(projects_of);
+    let projects: Option<BTreeMap<String, Option<String>>> = optional(
+        namespaces,
+        list_read("", "namespaces", None),
+        &mut unreadable,
+    )
+    .map_err(|e| ApiError::from(e.into_problem("the cluster's namespaces")))?
+    .map(projects_of);
 
     let mut sums: BTreeMap<String, Sum> = BTreeMap::new();
     for pod in &pods.pods {
@@ -235,8 +211,17 @@ pub(crate) async fn get(Person(cluster): Person) -> Result<Json<ClusterUsage>, A
         sum.unlimited.memory += u64::from(limits.memory == 0);
     }
 
-    let (state, timestamp, window) = add_usage(metrics, &mut sums, &mut unreadable);
-    let measured = state == MetricsState::Available;
+    let usage = modules::measured(metrics, |objects| {
+        Ok(zeabur_modules::metrics_server::pod_usage(
+            &zeabur_modules::try_parsed_all(objects)?,
+        ))
+    })
+    .map(|samples| add_usage(samples, &mut sums));
+    let measured = usage.is_ok();
+    let (window, usage_error) = match usage {
+        Ok(window) => (window, None),
+        Err(error) => (None, Some(error)),
+    };
 
     let mut totals = Sum::default();
     let items: Vec<NamespaceUsage> = sums
@@ -272,8 +257,7 @@ pub(crate) async fn get(Person(cluster): Person) -> Result<Json<ClusterUsage>, A
         },
         pod_scan: PodScan::of(Some(&pods)),
         pods_scanned: pods.pods.len(),
-        metrics: state,
-        sampled_at: timestamp,
+        usage_error,
         window,
         errors: unreadable,
     }))

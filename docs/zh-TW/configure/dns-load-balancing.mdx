@@ -9,7 +9,7 @@ description: 叢集有多台伺服器對外服務時，讓萬用字元紀錄同�
 
 ## 開始之前
 
-- **要指向的位址。** 到**叢集**頁的**網域**區塊，看應用程式網域要新增的紀錄，每台對外服務的伺服器各一筆。也可以用 `kubectl get ingress -A` 看 `ADDRESS` 欄。
+- **要指向的位址。** 到**叢集** → **設定**的**網域**區塊，看應用程式網域要新增的紀錄，每台對外服務的伺服器各一筆。也可以用 `kubectl get ingress -A` 看 `ADDRESS` 欄。
 - **網域改由 Bunny DNS 代管。** 在 Bunny 新增 DNS zone 後，到網域註冊商把 nameserver 換成 `kiki.bunny.net` 和 `coco.bunny.net`，通常幾小時內生效，最久 48 小時，見 [Bunny 的 nameserver 說明](https://bunny.net/docs/dns/nameservers)。
 
 ## 新增紀錄
@@ -62,9 +62,9 @@ description: 叢集有多台伺服器對外服務時，讓萬用字元紀錄同�
 
 #### 回到 Zeabur 開源版檢查
 
-到**叢集**頁的**網域**區塊按**重新檢查**。DNS 回傳的位址中有一個是叢集的入口位址，就會顯示**已指向此叢集**。
+到**叢集** → **設定**的**網域**區塊按**重新檢查**。DNS 回傳的位址中有一個是叢集的入口位址，就會顯示**已指向此叢集**。
 
-![叢集頁的網域區塊，列出應用程式網域 apps.example.com，標示已指向這個叢集，並有重新檢查和編輯按鈕](../images/shots/cluster-domains.avif)
+![叢集設定的網域區塊，列出應用程式網域 apps.example.com，標示已指向這個叢集，並有重新檢查和編輯按鈕](../images/shots/cluster-domains.avif)
 
 </Step>
 </Steps>

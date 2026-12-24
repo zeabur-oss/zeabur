@@ -13,8 +13,7 @@ mod tests {
         workloads,
     };
     use zeabur_model::{
-        DataStore, LocalObjectRef, Ownership, PageServer, ReadOnlyReason, RelationKind, Tool,
-        WorkloadKind, WorkloadRef,
+        DataStore, LocalObjectRef, Ownership, PageServer, RelationKind, WorkloadKind, WorkloadRef,
     };
 
     fn deployment(managed_fields: &serde_json::Value) -> serde_json::Value {
@@ -206,12 +205,6 @@ mod tests {
         let snapshot = snapshot(deployment(&owner_of_env_from("helm")), &json!({}));
         let imports = env_from(&snapshot, workloads(&snapshot)[0], "app").unwrap();
         assert!(imports[0].read_only);
-        assert_eq!(
-            imports[0].read_only_reason,
-            Some(ReadOnlyReason::ListManagedBy {
-                manager: "helm".to_owned()
-            })
-        );
     }
 
     #[test]
@@ -280,10 +273,7 @@ mod tests {
             &json!({"kustomize.toolkit.fluxcd.io/name": "apps"}),
         );
         let imports = env_from(&snapshot, workloads(&snapshot)[0], "app").unwrap();
-        assert_eq!(
-            imports[0].read_only_reason,
-            Some(ReadOnlyReason::SourceManagedBy { tool: Tool::Flux })
-        );
+        assert!(imports[0].read_only);
     }
 
     #[test]

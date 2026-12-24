@@ -18,11 +18,25 @@
 
 use std::collections::BTreeMap;
 
-use k8s_openapi::api::rbac::v1::{ClusterRoleBinding, RoleBinding, RoleRef, Subject};
+use k8s_openapi::api::rbac::v1::{RoleRef, Subject};
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use serde::{Deserialize, Serialize};
 use zeabur_model::kernel::dns::is_dns_label;
 use zeabur_model::kernel::names::{API_TOKENS_NAMESPACE, admin_only_namespace};
+
+/// A `RoleBinding` that Members makes or shows.
+#[expect(
+    clippy::disallowed_types,
+    reason = "Members makes and shows bindings; it decides no right from them"
+)]
+pub type RoleBinding = k8s_openapi::api::rbac::v1::RoleBinding;
+
+/// A `ClusterRoleBinding` that Members makes or shows.
+#[expect(
+    clippy::disallowed_types,
+    reason = "Members makes and shows bindings; it decides no right from them"
+)]
+pub type ClusterRoleBinding = k8s_openapi::api::rbac::v1::ClusterRoleBinding;
 
 /// The prefix of a member's Kubernetes user name (`zeabur:<username>`), as Zeabur Identity names
 /// its users.

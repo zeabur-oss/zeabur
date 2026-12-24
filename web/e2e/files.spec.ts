@@ -1,7 +1,8 @@
 import { readFile, writeFile } from "node:fs/promises"
 import type { Page } from "@playwright/test"
 
-import { expect, test } from "./fixtures.ts"
+import type { ProjectDocument } from "../src/api/zeabur.ts"
+import { expect, openReplicas, test } from "./fixtures.ts"
 
 // A replica's files against e2e/manifests/files.yaml, which scripts/e2e-ui.sh applies.
 const namespace = `${process.env.ZEABUR_E2E_NAMESPACE ?? "zeabur-e2e"}-files`
@@ -13,8 +14,8 @@ const folder = (page: Page, path: string) => panel(page).getByRole("table", { na
 
 async function openFiles(page: Page, service: string) {
   await page.goto(`${project}/services/Deployment/${service}`)
-  await page
-    .getByRole("region", { name: "Replicas" })
+  const replicas = await openReplicas(page)
+  await replicas
     .getByRole("button", { name: /^Files of / })
     .first()
     .click()
@@ -104,9 +105,9 @@ test("a Secret's files show their names only, and their contents stay behind the
   ).toBeVisible()
   await expect(panel(page).getByText("zeabur-e2e-files-secret")).toHaveCount(0)
 
-  const document = (await (await page.request.get(`/api/v1/projects/${namespace}`)).json()) as {
-    services: { name: string; pods: { name: string }[] }[]
-  }
+  const document = (await (
+    await page.request.get(`/api/v1/projects/${namespace}`)
+  ).json()) as ProjectDocument
   const pod = document.services.find((s) => s.name === "keeper")?.pods[0]?.name
   expect(pod).toBeTruthy()
   for (const path of ["/etc/keeper/token", "/etc/keeper/..data/token"]) {

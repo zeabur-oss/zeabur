@@ -22,7 +22,6 @@ const localPath: StorageClass = {
   default: true,
   allowExpansion: false,
   reclaimPolicy: "Delete",
-  bindingMode: "WaitForFirstConsumer",
 }
 
 const longhorn: StorageClass = {
@@ -33,7 +32,6 @@ const longhorn: StorageClass = {
   default: false,
   allowExpansion: true,
   reclaimPolicy: "Delete",
-  bindingMode: "Immediate",
 }
 
 const longhornLocal: StorageClass = {
@@ -45,23 +43,22 @@ const longhornLocal: StorageClass = {
 
 const storage: ProjectStorage = {
   id: "projects/shop/storage",
-  classes: [longhorn, localPath],
-  claims: [],
+  classes: { items: [longhorn, localPath] },
+  claims: { items: [] },
   newDiskSize: "1Gi",
   errors: [],
 }
 
 const refused: ProjectStorage = {
   ...storage,
-  classes: [],
-  errors: [
-    {
+  classes: {
+    error: {
       code: 403,
       reason: "Forbidden",
       message: "forbidden",
       details: { kind: "storageclasses", group: "storage.k8s.io" },
     },
-  ],
+  },
 }
 
 const claim = { origin: origin("data"), claim: "data", storageClass: "local-path" }
@@ -88,13 +85,15 @@ describe("classes", () => {
 })
 
 describe("a new database's class", () => {
-  const withLonghorn = { ...storage, classes: [longhorn, longhornLocal, localPath] }
+  const withLonghorn = { ...storage, classes: { items: [longhorn, longhornLocal, localPath] } }
   const longhornDefault = {
     ...storage,
-    classes: [
-      { ...longhorn, default: true },
-      { ...localPath, default: false },
-    ],
+    classes: {
+      items: [
+        { ...longhorn, default: true },
+        { ...localPath, default: false },
+      ],
+    },
   }
 
   test("two or more instances go on a local class, one that can grow first", () => {
@@ -108,12 +107,13 @@ describe("a new database's class", () => {
 
   test("one instance, or a cluster with no local class, keeps the default", () => {
     expect(databaseClass(withLonghorn, 1)).toBeUndefined()
-    const onlyLonghorn = { ...storage, classes: [{ ...longhorn, default: true }] }
+    const items = [{ ...longhorn, default: true }]
+    const onlyLonghorn = { ...storage, classes: { items } }
     expect(databaseClass(onlyLonghorn, 3)).toBeUndefined()
     const staticLocal = { ...localPath, name: "disks", provisioner: "kubernetes.io/no-provisioner" }
     const withStatic = {
       ...onlyLonghorn,
-      classes: [...onlyLonghorn.classes, { ...staticLocal, default: false }],
+      classes: { items: [...items, { ...staticLocal, default: false }] },
     }
     expect(databaseClass(withStatic, 3)).toBeUndefined()
     expect(databaseClass(refused, 3)).toBeUndefined()

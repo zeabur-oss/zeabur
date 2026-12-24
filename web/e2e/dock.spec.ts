@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test"
 
-import type { ServerFrame } from "../src/api/zeabur.ts"
-import { expect, test } from "./fixtures.ts"
+import type { ServerFrame, ToolsStatus } from "../src/api/zeabur.ts"
+import { expect, openReplicas, openTerminalFromLogs, test } from "./fixtures.ts"
 import { present } from "./present.ts"
 
 // The terminal dock under every page. Runs where ui.spec.ts runs, with its variables. The kubectl
@@ -26,10 +26,7 @@ const inTerminal = (page: Page) => page.evaluate(() => !!document.activeElement?
 
 async function openShell(page: Page, service = healthy) {
   await page.goto(`${project}/services/Deployment/${service}?tab=logs`)
-  await page
-    .getByRole("tabpanel", { name: "Logs" })
-    .getByRole("button", { name: "Terminal", exact: true })
-    .click()
+  await openTerminalFromLogs(page)
   await expect(dock(page).getByRole("tab", { name: service })).toHaveAttribute(
     "aria-selected",
     "true",
@@ -43,7 +40,7 @@ async function search(page: Page, words: string) {
 
 const toolsAvailable = async (page: Page) => {
   const response = await page.request.get(`/api/v1/projects/${namespace}/tools`)
-  return response.ok() && ((await response.json()) as { available: boolean }).available
+  return response.ok() && ((await response.json()) as ToolsStatus).available
 }
 
 test("a service's terminal lives on while the person moves between services", async ({ page }) => {
@@ -71,8 +68,8 @@ test("a service's terminal lives on while the person moves between services", as
 
   // The replica's Terminal shows the one already open.
   await page.getByRole("tab", { name: "Overview", exact: true }).click()
-  await page
-    .getByRole("region", { name: "Replicas" })
+  const replicas = await openReplicas(page)
+  await replicas
     .getByRole("button", { name: /^Terminal of / })
     .first()
     .click()
@@ -158,8 +155,9 @@ test("the kubectl terminal opens through a review the first time and reuses its 
     await expect(page.getByRole("option", { name: "Open kubectl terminal" })).toHaveCount(0)
     await page.keyboard.press("Escape")
     await toggle(page).click()
-    await expect(dock(page)).toContainText("No terminal open")
-    await expect(dock(page).getByRole("button", { name: "Open kubectl terminal" })).toHaveCount(0)
+    const services = dock(page).getByRole("navigation", { name: "Services" })
+    await expect(services.getByRole("button", { name: healthy })).toBeVisible()
+    await expect(services.getByRole("button", { name: "kubectl", exact: true })).toHaveCount(0)
     return
   }
 
@@ -194,7 +192,7 @@ test("the cluster page opens the cluster's kubectl terminal", async ({ page }) =
   const response = await page.request.get("/api/v1/cluster/tools")
   const available =
     response.status() === 403 ||
-    (response.ok() && ((await response.json()) as { available: boolean }).available)
+    (response.ok() && ((await response.json()) as ToolsStatus).available)
   if (!available) {
     await expect(open).toHaveCount(0)
     return

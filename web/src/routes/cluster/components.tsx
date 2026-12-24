@@ -25,7 +25,7 @@ import SlidersHorizontalIcon from "~icons/ph/sliders-horizontal"
 import TextAlignLeftIcon from "~icons/ph/text-align-left"
 
 import { isStatus, type Schemas } from "@/api/client"
-import { capabilitiesQuery, catalogQuery, clusterIncidentsQuery } from "@/api/queries"
+import { capabilitiesQuery, catalogQuery, clusterProblemsQuery } from "@/api/queries"
 import { useCapabilityLabel } from "@/components/capabilities"
 import { useOpenComponent } from "@/components/component-installs"
 import { Segmented } from "@/components/bits"
@@ -94,9 +94,8 @@ const icons: Record<string, Icon> = {
 
 type Filter = "all" | "installed" | "attention"
 
-const NO_CAPABILITIES: Pick<Schemas.CapabilityList, "items" | "installed"> = {
+const NO_CAPABILITIES: Pick<Schemas.CapabilityList, "items"> = {
   items: [],
-  installed: 0,
 }
 
 /** One card: a component of a capability, what is installed of it, and what it needs. */
@@ -288,14 +287,14 @@ function stateOf({ installation, capability, need }: Entry) {
   return capability.existing || capability.install ? undefined : "unsupported"
 }
 
-/** The installed components an incident says are down, by capability or component id: the
- * catalogue's names, as the incident gives them. */
+/** The installed components a problem says are down, by capability or component id: the
+ * catalogue's names, as the problem gives them. */
 function useDown() {
-  const incidents = useQuery(clusterIncidentsQuery).data?.items ?? []
+  const problems = useQuery(clusterProblemsQuery).data?.items ?? []
   const down = new Set(
-    incidents
-      .filter((i) => i.kind === "componentDown" && i.fault.component)
-      .flatMap((i) => (i.fault.component ? [i.fault.component] : [])),
+    problems
+      .filter(({ diagnosis }) => diagnosis.kind === "componentDown")
+      .map(({ diagnosis }) => diagnosis.fault.component),
   )
   return (capability: string, component: string) => down.has(capability) || down.has(component)
 }

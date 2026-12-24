@@ -255,7 +255,7 @@ mod tests {
         assert_eq!(body["items"][0]["linked"], json!([]));
         assert_eq!(body["items"][1]["passkeys"].as_array().unwrap().len(), 2);
         assert_eq!(body["items"][1]["sessions"], 1);
-        assert_eq!(body["invitations"][0]["name"], "inv-bob");
+        assert_eq!(body["invitations"]["items"][0]["name"], "inv-bob");
         assert_eq!(body["setupLinks"]["issuer"], "https://id.example.com");
     }
 
@@ -608,12 +608,16 @@ mod tests {
         assert_eq!(plan["newMember"], false);
         assert_eq!(
             planned(&plan),
-            ["create Invitation/inv-", "delete Invitation/inv-bob"]
+            [
+                "patch User/bob",
+                "create Invitation/inv-",
+                "delete Invitation/inv-bob"
+            ]
         );
         let made = writes(&cluster);
-        assert!(made[0].starts_with("create Invitation/inv-"), "{made:?}");
+        assert!(made[1].starts_with("create Invitation/inv-"), "{made:?}");
         assert_eq!(plan["link"]["createdMember"], false);
-        assert_eq!(writes(&cluster).len(), 2);
+        assert_eq!(writes(&cluster).len(), 3);
         let (status, ..) = change(&cluster, json!({"op": "invite", "username": "Bob Smith"})).await;
         assert_eq!(status, StatusCode::BAD_REQUEST);
     }
@@ -914,11 +918,6 @@ mod tests {
         let invite = json!({"op": "invite", "username": "bob"});
         let (status, plan) = send(&app, "POST", "/api/v1/members/plan", Some(&invite)).await;
         assert_eq!(status, StatusCode::OK, "{plan}");
-        let made = plan["writes"].as_array().unwrap()[0].clone();
-        assert_eq!(
-            made["write"]["body"]["metadata"]["ownerReferences"][0]["uid"],
-            FILLED_AT_APPLY
-        );
         cluster.update(|s| {
             s.dynamic.retain(|o| {
                 !(o.types.as_ref().is_some_and(|t| t.kind == "User")
@@ -932,12 +931,12 @@ mod tests {
             Some(&json!({"change": invite, "writes": plan["writes"]})),
         )
         .await;
-        assert_eq!(status, StatusCode::CONFLICT, "{body}");
+        assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
         assert_eq!(writes(&cluster).len(), 0);
     }
 
     #[tokio::test]
-    async fn an_invitation_planned_before_another_one_is_refused() {
+    async fn an_invitation_planned_before_another_one_is_still_made() {
         let cluster = signed_in("zeabur:ada");
         let app = TestApi::new(&cluster).with_settings(settings()).router();
         let invite = json!({"op": "invite", "username": "bob"});
@@ -947,11 +946,9 @@ mod tests {
         let (status, body) =
             send(&app, "POST", "/api/v1/members/apply", Some(&apply(&first))).await;
         assert_eq!(status, StatusCode::OK, "{body}");
-        let made = writes(&cluster);
         let (status, body) =
             send(&app, "POST", "/api/v1/members/apply", Some(&apply(&second))).await;
-        assert_eq!(status, StatusCode::CONFLICT, "{body}");
-        assert_eq!(writes(&cluster), made);
+        assert_eq!(status, StatusCode::OK, "{body}");
     }
 
     #[tokio::test]
@@ -974,8 +971,8 @@ mod tests {
         .await;
         assert_eq!(status, StatusCode::OK, "{body}");
         let made = writes(&cluster);
-        assert_eq!(made.len(), 1, "{made:?}");
-        assert!(made[0].starts_with("create Invitation/"), "{made:?}");
+        assert_eq!(made.len(), 2, "{made:?}");
+        assert!(made[1].starts_with("create Invitation/"), "{made:?}");
 
         let cluster = signed_in("zeabur:ada");
         let app = TestApi::new(&cluster).with_settings(settings()).router();

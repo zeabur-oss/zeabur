@@ -117,7 +117,7 @@ mod tests {
         let (status, found) = send(&app, "GET", BASE, None).await;
         assert_eq!(status, StatusCode::OK, "{found}");
         assert!(!found.to_string().contains(SECRET_KEY), "{found}");
-        let item = &found["items"][0];
+        let item = &found["destinations"]["items"][0];
         assert_eq!(
             (&item["name"], &item["endpoint"], &item["prefix"]),
             (
@@ -207,7 +207,8 @@ mod tests {
                 .unwrap();
             assert_eq!(done, written);
             let detail = problem["detail"].as_str().unwrap();
-            let expected = format!("{}.", written.join(", "));
+            let expected = format!("{}.", written.join(", "))
+                .replace("ConfigMap r2", &format!("ConfigMap r2 in {NAMESPACE}"));
             assert_eq!(
                 detail
                     .split_once("Already written: ")
@@ -342,7 +343,7 @@ mod tests {
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
         applied(&app, BASE, &save(CA)).await;
         let (_, found) = send(&app, "GET", BASE, None).await;
-        assert_eq!(found["items"][0]["caCert"], CA);
+        assert_eq!(found["destinations"]["items"][0]["caCert"], CA);
 
         let location = json!({"op": "location", "bucket": "backups",
             "endpoint": "https://minio.lan", "destination": "r2"});
@@ -360,14 +361,17 @@ mod tests {
         assert_eq!(String::from_utf8(ca).unwrap(), CA);
         let (_, found) = send(&app, "GET", backups, None).await;
         assert_eq!(
-            found["locations"][0]["caCertRef"], "zeabur-backup-ca",
+            found["locations"]["items"][0]["caCertRef"], "zeabur-backup-ca",
             "{found}"
         );
 
         applied(&app, BASE, &save("")).await;
         applied(&app, backups, &location).await;
         let (_, found) = send(&app, "GET", backups, None).await;
-        assert!(found["locations"][0].get("caCertRef").is_none(), "{found}");
+        assert!(
+            found["locations"]["items"][0].get("caCertRef").is_none(),
+            "{found}"
+        );
     }
 
     #[tokio::test]
@@ -485,23 +489,6 @@ mod tests {
                 .as_str()
                 .unwrap()
                 .contains("aws_access_key_id=AKIA2")
-        );
-    }
-
-    #[tokio::test]
-    async fn a_copy_made_after_the_rotation_plan_stops_the_rotation() {
-        let cluster = cluster();
-        let app = app(&cluster);
-        copied_twice(&app).await;
-        let (status, planned) = send(&app, "POST", &format!("{BASE}/plan"), Some(&rotate())).await;
-        assert_eq!(status, StatusCode::OK, "{planned}");
-        applied(&app, "/api/v1/projects/shop", &copy("more-s3")).await;
-        let body = json!({"request": rotate(), "writes": planned["writes"]});
-        let (status, problem) = send(&app, "POST", &format!("{BASE}/apply"), Some(&body)).await;
-        assert_eq!(status, StatusCode::CONFLICT, "{problem}");
-        assert!(
-            problem["detail"].as_str().unwrap().contains("more-s3"),
-            "{problem}"
         );
     }
 

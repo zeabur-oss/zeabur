@@ -1,14 +1,11 @@
-import { createRoute, lazyRouteComponent } from "@tanstack/react-router"
-import { clusterQuery, notificationsQuery, upgradesQuery } from "@/api/queries"
-import { ensure, load } from "@/routes/load"
+import { createRoute, redirect } from "@tanstack/react-router"
 import { route as layout } from "@/routes/cluster/layout.route"
 
+/** Notifications are part of the cluster's settings page now. */
 export const route = createRoute({
   getParentRoute: () => layout,
   path: "notifications",
-  loader: () => load(ensure(clusterQuery), ensure(upgradesQuery), ensure(notificationsQuery())),
-  component: lazyRouteComponent(
-    () => import("@/routes/cluster/notifications"),
-    "NotificationsPage",
-  ),
+  beforeLoad: () => {
+    throw redirect({ to: "/cluster/settings", hash: "cluster-notifications", replace: true })
+  },
 })

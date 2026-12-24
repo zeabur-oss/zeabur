@@ -3,7 +3,8 @@ import { rules } from "@/api/rules"
 import { kubeAmount } from "@/lib/amount"
 import { textProblem } from "@/model/rules"
 import { parseQuantity } from "@/lib/amount"
-import { healthRank } from "@/model/service"
+import { isRefused, loadedValue, unreadError } from "@/lib/status"
+import { healthRank, type Health } from "@/model/service"
 
 export type ProjectIconName = Schemas.ProjectIcon
 
@@ -46,7 +47,22 @@ export function projectMention(
 
 /** Leaves out the projects whose contents kube-apiserver refused to the person. */
 export const readable = (items: readonly Schemas.ProjectSummary[]) =>
-  items.filter((p) => p.read !== "refused")
+  items.filter((p) => !isRefused(unreadError(p.workloads)))
+
+/** Its services; empty when they were not read, which `standing` says. */
+export const servicesIn = (project: ProjectSummary): Schemas.ServiceSummary[] =>
+  loadedValue(project.workloads)?.services ?? []
+
+/** How the project is: its worst health, `unread` when nothing in it was read this time, or
+ * `partial` when what was read is fine but the rest is not known. */
+export function standing(project: ProjectSummary): Health | "unread" | "partial" | undefined {
+  const error = unreadError(project.workloads)
+  if (error) return isRefused(error) ? undefined : "unread"
+  const workloads = loadedValue(project.workloads)
+  if (!workloads) return undefined
+  const { health, errors } = workloads
+  return health.worst === "ok" && errors.length > 0 ? "partial" : health.worst
+}
 
 /** The namespaces that are not projects, without the ones kube-apiserver refuses to adopt. */
 export function otherNamespaces(
@@ -149,11 +165,25 @@ export function newProjectProblem(
   return taken.includes(name) ? "taken" : undefined
 }
 
+/** The name in the cluster for a project called `title`, with `-2`, `-3`… past those taken; empty
+ * when the title has no Latin letter or digit to make one of. */
+export function projectNameFrom(title: string, taken: readonly string[]): string {
+  const base = title
+    .normalize("NFKD")
+    .replace(/\p{Mark}+/gu, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .slice(0, rules.ProjectName.maxLength - 3)
+    .replace(/^-+|-+$/g, "")
+  if (base === "" || !taken.includes(base)) return base
+  for (let n = 2; ; n += 1) if (!taken.includes(`${base}-${n}`)) return `${base}-${n}`
+}
+
 type ProjectSummary = Schemas.ProjectSummary
 
 /** Restarts summed over its services; absent when its workloads were not read. */
 export const restartsIn = (project: ProjectSummary) =>
-  project.services?.reduce((sum, service) => sum + service.restarts, 0)
+  loadedValue(project.workloads)?.services.reduce((sum, service) => sum + service.restarts, 0)
 
 /** Whether its name, display name, namespace or one of `hosts` holds `needle` (lower case). */
 export function matchesProject(project: ProjectSummary, hosts: string[], needle: string): boolean {
@@ -164,10 +194,12 @@ export function matchesProject(project: ProjectSummary, hosts: string[], needle:
     .includes(needle)
 }
 
-/** Its worst service's place in the health order; a project not read this time sorts with the
- * ones that need a look. */
-export const projectRank = (p: ProjectSummary) =>
-  p.read === "failed" ? healthRank.warn : p.health ? healthRank[p.health.worst] : healthRank.ok
+/** Its worst service's place in the health order; a project not fully read sorts with the ones
+ * that need a look. */
+export function projectRank(project: ProjectSummary) {
+  const state = standing(project) ?? "ok"
+  return healthRank[state === "unread" || state === "partial" ? "warn" : state]
+}
 const named = (p: ProjectSummary) => p.displayName ?? p.name
 
 /** Failing first, or by name; `descending` turns the order around, ties stay by name. */

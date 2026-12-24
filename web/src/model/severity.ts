@@ -19,6 +19,7 @@ export const severity = {
   restarted: "warn",
   fewerReady: "warn",
   dnsElsewhere: "warn",
+  dnsMissing: "warn",
   warningLine: "warn",
 
   deploying: "progress",
@@ -32,10 +33,6 @@ export function worstOf(healths: Iterable<Health>): Health {
   for (const health of healths) if (healthRank[health] < healthRank[worst]) worst = health
   return worst
 }
-
-/** A problem's mark: its service's tone while that still serves, else red. */
-export const troubleTone = (health: Health): "fail" | "warn" =>
-  health === "warn" ? "warn" : "fail"
 
 /** Whether people reach a domain, as Overview and Networking say it. */
 export const reachHealth = {

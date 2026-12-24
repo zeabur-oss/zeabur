@@ -6,19 +6,21 @@ use zeabur_core::message::Message;
 use zeabur_core::problem::{Denied, Kind, Problem};
 use zeabur_identity_api::credential::Credential;
 use zeabur_kube::{Cluster, Preconditions, WriteBody, WriteRequest};
+use zeabur_model::Listed;
 
 use super::directory::{
-    Directory, IdentityKind, MembersView, Named, SetupLinks, can_manage, is_passkey, request,
-    setup_links,
+    AlwaysShown, Directory, IdentityKind, MembersView, Named, SetupLinks, can_manage, is_passkey,
+    request, setup_links,
 };
 use super::writes::{
     RESET_SECONDS, SetupLinkRequest, SetupLinkView, clear, delete, issue, refuse, target,
     user_object,
 };
 use super::{USER_PREFIX, access, tokens};
-use crate::error::{ApiError, Problems, list_read, list_read_of_key, read_problem};
+use crate::error::{ApiError, Problems, list_read, read_problem};
 use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Person};
+use crate::views::unread;
 
 /// The problem when Zeabur Identity is not installed.
 pub(crate) fn not_installed(namespace: &str) -> ApiError {
@@ -79,7 +81,7 @@ fn reads(namespace: &str) -> Vec<Denied> {
     ]
     .map(|kind| list_read(super::GROUP, kind.plural(), Some(namespace)))
     .into_iter()
-    .chain([list_read_of_key(&access::key()), tokens::read()])
+    .chain([access::request(), tokens::read()])
     .collect()
 }
 
@@ -109,57 +111,39 @@ pub(crate) async fn list(
         tokens::can_manage(cluster.as_ref()),
         access::read(cluster.as_ref()),
     );
-    let mut found = Access::default();
-    match bindings {
+    // A token's projects come from the bindings, so without them there is no list to show.
+    let (projects, api_tokens, refused) = match bindings {
         Ok(bindings) => {
             let bindings = bindings.unwrap_or_default();
-            found.projects = Some(access::grants_by_member(&bindings));
-            match tokens::list(cluster.as_ref(), &bindings).await {
-                Ok(listed) => found.api_tokens = listed,
-                Err(error) => {
-                    if let Ok(refused) = error.into_unreadable(&tokens::key()) {
-                        found.unreadable.push(refused.into());
-                    }
-                }
-            }
+            let listed = tokens::list(cluster.as_ref(), &bindings).await;
+            (
+                Some(access::grants_by_member(&bindings)),
+                Listed::from(listed.map_err(|e| unread(tokens::read(), e))),
+                None,
+            )
         }
         Err(error) => {
-            if let Ok(refused) = error.into_unreadable(&access::key()) {
-                found.unreadable.push(refused.into());
-            }
+            let error = unread(access::request(), error);
+            (None, Listed::Error(error.clone()), Some(error))
         }
-    }
-    // API tokens are plain ServiceAccounts: they work without Zeabur Identity.
+    };
+    let shown = AlwaysShown {
+        setup_links: links,
+        can_manage: can,
+        api_tokens,
+        can_manage_tokens: can_tokens,
+        project_roles: identity.project_roles,
+    };
     let Some(mut directory) = directory? else {
-        let mut view = MembersView::not_installed(links, can);
-        view.project_roles = identity.project_roles;
-        view.api_tokens = found.api_tokens;
-        view.can_manage_tokens = can_tokens;
-        view.errors = found.unreadable;
+        let mut view = shown.without_identity();
+        view.errors.extend(refused);
         return Ok(Json(view));
     };
-    directory.projects = found.projects;
-    directory.errors.extend(found.unreadable);
-    let mut view = directory.view(
-        namespace,
-        Some(&you),
-        (state.clock)(),
-        links,
-        can,
-        identity.project_roles,
-    )?;
-    view.api_tokens = found.api_tokens;
-    view.can_manage_tokens = can_tokens;
-    Ok(Json(view))
-}
-
-/// Roles in projects and API tokens, read from the bindings whether Zeabur Identity is installed
-/// or not.
-#[derive(Default)]
-struct Access {
-    projects: Option<std::collections::BTreeMap<String, Vec<access::ProjectGrant>>>,
-    api_tokens: Vec<tokens::ApiTokenView>,
-    unreadable: Vec<zeabur_core::problem::Status>,
+    directory.projects = projects;
+    directory.errors.extend(refused);
+    directory
+        .view(namespace, Some(&you), (state.clock)(), shown)
+        .map(Json)
 }
 
 /// Revokes a setup link that has not been used. One already used or expired is gone already.
@@ -303,25 +287,6 @@ pub(crate) async fn remove_passkey(
     check_removal(&directory, found, &me)?;
     delete(cluster.as_ref(), IdentityKind::Credential, namespace, found).await?;
     Ok(StatusCode::NO_CONTENT)
-}
-
-impl MembersView {
-    fn not_installed(setup_links: SetupLinks, can_manage: zeabur_model::AccessReview) -> Self {
-        Self {
-            id: "members".to_owned(),
-            installed: false,
-            items: Vec::new(),
-            invitations: Vec::new(),
-            setup_links,
-            can_manage,
-            project_roles: false,
-            assignable_roles: access::ProjectRole::ALL.to_vec(),
-            default_role: access::ProjectRole::DEFAULT,
-            api_tokens: Vec::new(),
-            can_manage_tokens: zeabur_model::AccessReview::default(),
-            errors: Vec::new(),
-        }
-    }
 }
 
 impl SetupLinkView {

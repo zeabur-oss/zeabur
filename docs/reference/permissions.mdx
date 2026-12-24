@@ -137,7 +137,7 @@ Only the account type can grant the `admins` group. For details, see [Admin acco
 
 ## How long sign-in lasts
 
-By default, regular accounts must sign in again after 1 hour of inactivity. Admin accounts also default to 1 hour. You can change this to 15 minutes on the Settings page, and it's always 15 minutes when AAL3 is on. All accounts must sign in again after 12 hours, even if they're active.
+By default, regular accounts must sign in again after 1 hour of inactivity. Admin accounts also default to 1 hour. You can change this to 15 minutes under **Cluster** → **Settings** → **Sign-in**, and it's always 15 minutes when AAL3 is on. All accounts must sign in again after 12 hours, even if they're active.
 
 | Account | Token lifetime | Idle timeout | Maximum session length |
 |---|---|---|---|
@@ -173,7 +173,7 @@ Terminals stay open while in use and close after 15 minutes of inactivity.
 
 ## Sign-in settings
 
-**Sign-in** on the **Settings** page affects only admin accounts, not regular accounts. The settings are stored in the `zeabur-identity-settings` config file in the namespace where Zeabur Identity runs. Zeabur Identity reads them at every sign-in and token refresh, so no restart is needed.
+**Sign-in** under **Cluster** → **Settings** affects only admin accounts, not regular accounts. The settings are stored in the `zeabur-identity-settings` config file in the namespace where Zeabur Identity runs. Zeabur Identity reads them at every sign-in and token refresh, so no restart is needed.
 
 | Setting | Config file key and values | Default | Effect |
 |---|---|---|---|
@@ -182,7 +182,7 @@ Terminals stay open while in use and close after 15 minutes of inactivity.
 
 Installation can't determine whether one team or multiple teams will use the cluster, so it always starts with 1 hour. In a single-team cluster, the admin is usually the only user, so the idle timeout matches regular accounts. If multiple teams share the cluster, change the setting to 15 minutes.
 
-Neither setting has a Helm value because Zeabur Identity isn't part of the Zeabur OSS chart. Change them on the **Settings** page or use kubectl to edit the same config file:
+Neither setting has a Helm value because Zeabur Identity isn't part of the Zeabur OSS chart. Change them under **Cluster** → **Settings** or use kubectl to edit the same config file:
 
 ```sh
 kubectl -n zeabur-identity create configmap zeabur-identity-settings --from-literal=teams=multiple

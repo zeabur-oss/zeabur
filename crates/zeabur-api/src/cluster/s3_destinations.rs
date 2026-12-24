@@ -37,12 +37,12 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use utoipa::ToSchema;
 use zeabur_core::dns::is_dns_label;
-use zeabur_core::problem::{Denied, Kind, Problem, Status};
+use zeabur_core::problem::{Denied, Kind, Problem};
 use zeabur_kube::k8s_openapi::api::core::v1::{ConfigMap, Namespace, Secret};
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_kube::{Cluster, ClusterExt as _, DynamicObject, ResourceRef};
 use zeabur_model::kernel::s3::{is_bucket_name, is_ca_bundle};
-use zeabur_model::{AccessReview, ObjectReference};
+use zeabur_model::{AccessReview, Listed, ObjectReference};
 use zeabur_modules::velero::cluster as v;
 use zeabur_plan::{Change, PlanRequest, Write};
 
@@ -66,13 +66,11 @@ pub struct S3Destinations {
     /// The namespace they are kept in.
     pub namespace: String,
     /// The destinations, by name.
-    pub items: Vec<S3Destination>,
+    pub destinations: Listed<S3Destination>,
     /// Whether the person may add, change and remove destinations.
     pub can_change: AccessReview,
     /// Whether the person may read the keys, which copying them into a project needs.
     pub can_use_keys: AccessReview,
-    /// What could not be read.
-    pub errors: Vec<Status>,
 }
 
 /// One S3 destination, without its keys.
@@ -271,27 +269,27 @@ fn destination(object: &DynamicObject) -> Option<S3Destination> {
               Problems<401>))]
 pub(crate) async fn get(Person(cluster): Person) -> Result<Json<S3Destinations>, ApiError> {
     let cluster = cluster.as_ref();
-    let mut unreadable = Vec::new();
-    let mut items = match cluster.list_kind(&config_maps(), Some(NAMESPACE)).await {
-        Ok(objects) => objects.iter().filter_map(destination).collect(),
-        Err(error) => {
-            let refusal = error
-                .into_unreadable("configmaps")
-                .map_err(|e| ApiError::from(e.into_problem("the S3 destinations")))?;
-            unreadable.push(refusal.into());
-            Vec::new()
+    let destinations = match cluster.list_kind(&config_maps(), Some(NAMESPACE)).await {
+        Ok(objects) => {
+            let mut items: Vec<S3Destination> = objects.iter().filter_map(destination).collect();
+            items.sort_by(|a, b| a.name.cmp(&b.name));
+            Listed::Items(items)
         }
+        Err(error) => Listed::Error(
+            error
+                .into_unreadable(config_maps().listed_in(Some(NAMESPACE)))
+                .map_err(|e| ApiError::from(e.into_problem("the S3 destinations")))?
+                .into(),
+        ),
     };
-    items.sort_by(|a: &S3Destination, b| a.name.cmp(&b.name));
     let can_change = permission(cluster, "create", "configmaps")
         .await
         .and(permission(cluster, "create", "secrets").await);
     Ok(Json(S3Destinations {
         namespace: NAMESPACE.to_owned(),
-        items,
+        destinations,
         can_change,
         can_use_keys: permission(cluster, "get", "secrets").await,
-        errors: unreadable,
     }))
 }
 
@@ -884,8 +882,7 @@ fn out_of_scope(write: &ClusterWrite) -> Option<&'static str> {
 }
 
 /// Carries out a destinations plan: checks each write is one a destination is made of, dry-runs
-/// every write, then writes. A Namespace the plan creates is written before the others are
-/// dry-run.
+/// every write, then writes.
 #[utoipa::path(post, path = "/api/v1/cluster/s3-destinations/apply", tag = "cluster",
     operation_id = "applyS3Destinations", request_body = S3DestinationsApply,
     responses((status = 200, body = S3DestinationsApplied),
@@ -899,40 +896,8 @@ pub(crate) async fn apply(
     Json(apply): Json<S3DestinationsApply>,
 ) -> Result<Json<S3DestinationsApplied>, ApiError> {
     crate::writes::in_scope(&apply.writes, out_of_scope)?;
-    new_copies(cluster.as_ref(), &apply).await?;
     let written = crate::writes::apply(&state, cluster.as_ref(), apply.writes).await?;
     Ok(Json(S3DestinationsApplied { written }))
-}
-
-/// Refuses a rotation when a copy it would write appeared after the plan: the writes test only
-/// the copies the plan found, so they would leave the new one on the old keys.
-async fn new_copies(cluster: &dyn Cluster, apply: &S3DestinationsApply) -> Result<(), ApiError> {
-    let S3DestinationsPlanRequest::Save(fields) = &apply.request else {
-        return Ok(());
-    };
-    if fields.access_key_id.trim().is_empty() || fields.secret_access_key.trim().is_empty() {
-        return Ok(());
-    }
-    let written: Vec<(&str, &str)> = apply
-        .writes
-        .iter()
-        .map(|w| (w.target.namespace.as_str(), w.target.name.as_str()))
-        .collect();
-    let copies = copies(cluster, &fields.name).await?.unwrap_or_default();
-    let Some(copy) = copies.iter().find(|copy| {
-        rotate(copy, "", "").is_ok()
-            && !written.contains(&(copy.namespace.as_str(), copy.name.as_str()))
-    }) else {
-        return Ok(());
-    };
-    Err(ApiError::from(Problem::new(
-        Kind::Changed,
-        format!(
-            "Secret {} in {} took the keys of S3 destination {} after the plan was made; \
-             make the plan again.",
-            copy.name, copy.namespace, fields.name
-        ),
-    )))
 }
 
 #[cfg(test)]

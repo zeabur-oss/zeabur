@@ -100,7 +100,13 @@ export function InputField({
       errors={errors}
     >
       {choices ? (
-        <Select size="sm" value={value || fallback} onValueChange={onChange} items={choices} />
+        <Select
+          size="sm"
+          className="w-full"
+          value={value || fallback}
+          onValueChange={onChange}
+          items={choices}
+        />
       ) : (
         <TrimmedInput
           size="sm"
@@ -292,7 +298,7 @@ const Errors = ({ errors }: { errors: string[] }) =>
   ) : null
 
 /** A switch with its label and description. */
-function SwitchField({
+export function SwitchField({
   label,
   description,
   checked,

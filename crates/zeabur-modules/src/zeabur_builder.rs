@@ -605,10 +605,44 @@ pub fn runs(objects: &[BuildRun]) -> Vec<ZeaburBuilderRun> {
         .collect()
 }
 
+/// Whether `image` is `build`'s newest: the same digest, or the same tag when either has none.
+#[must_use]
+pub fn runs_latest(image: &str, build: &ZeaburBuilderBuild) -> bool {
+    let Some(latest) = build.latest_image.as_deref() else {
+        return false;
+    };
+    let digest = |image: &str| image.split_once('@').map(|(_, digest)| digest.to_owned());
+    if let (Some(have), Some(want)) = (digest(image), digest(latest)) {
+        return have == want;
+    }
+    let tag = |image: &str| {
+        let name = image.split_once('@').map_or(image, |(name, _)| name);
+        name.strip_prefix(repository(name))
+            .filter(|tag| !tag.is_empty())
+            .map(str::to_owned)
+    };
+    tag(image).is_some() && tag(image) == tag(latest)
+}
+
+/// The `Build` whose repository `image` is in.
+#[must_use]
+pub fn build_of<'a>(
+    image: &str,
+    builds: &'a [ZeaburBuilderBuild],
+) -> Option<&'a ZeaburBuilderBuild> {
+    builds.iter().find(|build| {
+        build
+            .repository
+            .as_deref()
+            .is_some_and(|wanted| repository(image).eq_ignore_ascii_case(wanted))
+    })
+}
+
 /// The reason a service shows when the build of its image failed.
 pub const BUILD_FAILED: &str = "BuildFailed";
 
-/// Gives a service that runs a `Build`'s image the build's status when it matters.
+/// Gives a service that runs a `Build`'s image the build's status when it matters, and returns the
+/// `Build` when it failed.
 ///
 /// A container runs a `Build`'s image when the repositories match the `Build`'s own
 /// (`spec.output.image`). The build has failed when the newest run failed, or nothing runs and the
@@ -616,13 +650,13 @@ pub const BUILD_FAILED: &str = "BuildFailed";
 /// folder to be uploaded has not failed.
 ///
 /// Before the first image the service is building, or has failed with [`BUILD_FAILED`], and its
-/// diagnoses go, as the build causes them. After it, a failed build fails an otherwise well service
-/// with [`BUILD_FAILED`] too.
-pub fn built_image(
+/// diagnoses go, as the build causes them. After it, a failed build is told of an otherwise well
+/// service with [`BUILD_FAILED`] too: a warning while the earlier image still serves.
+pub fn built_image<'a>(
     service: &mut zeabur_model::Service,
-    builds: &[ZeaburBuilderBuild],
+    builds: &'a [ZeaburBuilderBuild],
     runs: &[ZeaburBuilderRun],
-) {
+) -> Option<&'a ZeaburBuilderBuild> {
     let found = builds.iter().find(|build| {
         build.repository.as_deref().is_some_and(|wanted| {
             service.containers.iter().any(|c| {
@@ -632,9 +666,7 @@ pub fn built_image(
             })
         })
     });
-    let Some(build) = found else {
-        return;
-    };
+    let build = found?;
     let newest = runs.iter().find(|run| run.build == build.name);
     let running = newest.is_some_and(|run| {
         !matches!(
@@ -650,20 +682,22 @@ pub fn built_image(
                 .iter()
                 .any(|c| c.type_ == "Ready" && c.status == "False")
                 || build.problem.as_ref().is_some_and(|p| p.lasting)));
-    let build_failed = |word| zeabur_model::ServiceStatus {
-        health: Health::Fail,
+    let build_failed = |health, word| zeabur_model::ServiceStatus {
+        health,
         word,
         reason: Some(BUILD_FAILED.to_owned()),
         cause: Some(zeabur_model::PodCause::BuildFailed),
     };
     if build.latest_image.is_some() {
         if failed && service.status.health != Health::Fail {
-            service.status = build_failed(zeabur_model::StatusWord::RolloutStuck);
+            let serving = service.workload.replicas.is_some_and(|r| r.ready > 0);
+            let health = if serving { Health::Warn } else { Health::Fail };
+            service.status = build_failed(health, zeabur_model::StatusWord::RolloutStuck);
         }
-        return;
+        return failed.then_some(build);
     }
     service.status = if failed {
-        build_failed(zeabur_model::StatusWord::Failed)
+        build_failed(Health::Fail, zeabur_model::StatusWord::Failed)
     } else if build.awaiting_upload && !running {
         zeabur_model::ServiceStatus {
             health: Health::Idle,
@@ -680,6 +714,7 @@ pub fn built_image(
         }
     };
     service.diagnoses.clear();
+    failed.then_some(build)
 }
 
 #[cfg(test)]

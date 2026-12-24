@@ -102,24 +102,18 @@ export const serverZhTw = {
     `叢集中的其他服務無法連線到 ${p.service ?? ""}：此服務沒有私有位址（Service）。`,
   "sentence.diagnosis.unreachable.cause.targetPort": (p: P) =>
     `${p.endpoint ?? ""} 把流量轉送到連接埠 ${p.targetPort ?? ""}，但 ${p.service ?? ""} 的容器沒有宣告此連接埠${!p.ports || p.ports === "none" ? `` : `，宣告的是 ${p.ports ?? ""}`}。`,
-  "sentence.diagnosis.unreachable.cause.noReadyEndpoints": (p: P) =>
-    `${!p.endpoint || p.endpoint === "none" ? `${p.address ?? ""}` : `${p.endpoint ?? ""}`} 無處轉送流量：${p.service ?? ""} 沒有任何就緒的副本。`,
-  "sentence.diagnosis.unreachable.cause.routeNotAccepted": (p: P) =>
+  "sentence.diagnosis.routeNotAccepted.cause": (p: P) =>
     `送到 ${p.route ?? ""} 網域的請求無法到達 ${p.service ?? ""}：流量入口回報 ${p.condition ?? ""} ${p.reason ?? ""}。`,
   "sentence.diagnosis.unreachable.why.noService": (p: P) =>
     `${!p.from || p.from === "none" ? `路由以名稱 ${!p.endpoint || p.endpoint === "none" ? `${p.service ?? ""}` : `${p.endpoint ?? ""}`} 轉送流量，但只有同名的私有位址（Service）才能接收。` : `${p.from ?? ""} 以名稱 ${p.service ?? ""} 轉送流量，但只有同名的私有位址（Service）才能接收。`}`,
   "sentence.diagnosis.unreachable.why.targetPort": () =>
     "私有位址會轉送到自己指定的連接埠。用名稱指定時，必須是容器宣告的連接埠。",
-  "sentence.diagnosis.unreachable.why.noReadyEndpoints": () =>
-    "私有位址只會把流量轉送給通過就緒檢查的副本。",
-  "sentence.diagnosis.unreachable.why.routeNotAccepted": () =>
+  "sentence.diagnosis.routeNotAccepted.why": () =>
     "網域的流量入口必須接受這條路由，並找到路由指定的位址，請求才會通過。",
   "sentence.diagnosis.unreachable.fix.noService": () =>
     "新增私有位址（Service），讓其他服務或網域可以把流量轉送到此服務。",
   "sentence.diagnosis.unreachable.fix.targetPort": () => "讓私有位址指向容器宣告的連接埠。",
-  "sentence.diagnosis.unreachable.fix.noReadyEndpoints": () =>
-    "找出為什麼沒有副本就緒：檢查服務的其他問題、就緒檢查和日誌。",
-  "sentence.diagnosis.unreachable.fix.routeNotAccepted": () =>
+  "sentence.diagnosis.routeNotAccepted.fix": () =>
     "檢查路由使用的流量入口，以及路由指向的位址；路由的狀態會指出是哪一個有問題。",
   "sentence.diagnosis.unexplained.cause.waiting": (p: P) =>
     `${p.stuck === "true" ? `${p.service ?? ""} 的部署卡住了：新副本 ${p.pod ?? ""} 正在等待（${p.reason ?? ""}）。` : `${p.pod ?? ""} 未在執行：${p.container ?? ""} 正在等待（${p.reason ?? ""}）。`}`,
@@ -160,6 +154,54 @@ export const serverZhTw = {
   "sentence.diagnosis.unexplained.fix.phase": (p: P) => `開啟 ${p.pod ?? ""} 的事件和日誌。`,
   "sentence.diagnosis.unexplained.fix.none": (p: P) => `開啟 ${p.service ?? ""} 的事件。`,
   "sentence.diagnosis.unexplained.fix.jobFailed": () => "依上方訊息排除問題，再重新執行此工作。",
+  "sentence.diagnosis.unexplained.cause.replicaFailure": (p: P) =>
+    `叢集無法建立 ${p.service ?? ""} 的副本。`,
+  "sentence.diagnosis.unexplained.why.replicaFailure": (p: P) =>
+    `叢集回報：「${p.message ?? ""}」。`,
+  "sentence.diagnosis.unexplained.fix.replicaFailure": () =>
+    "依訊息排除問題。叢集會自動重試，不需要重新啟動服務。",
+  "sentence.diagnosis.wrongPort.cause": (p: P) =>
+    `${p.container ?? ""} 沒有監聽連接埠 ${p.port ?? ""}。`,
+  "sentence.diagnosis.wrongPort.why": (p: P) =>
+    `Zeabur 把 PORT 設成 ${p.port ?? ""}，也會檢查這個連接埠。連線一直被拒絕，已經超過一分鐘。`,
+  "sentence.diagnosis.wrongPort.fix.none": () =>
+    "讓應用程式讀取 PORT，或改用實際監聽的連接埠，日誌通常會寫出是哪一個。如果只監聽 127.0.0.1，請改成監聽 0.0.0.0。",
+  "sentence.diagnosis.wrongPort.fix.declared": (p: P) =>
+    `映像檔宣告的連接埠是 ${p.to ?? ""}，可以改用它，或讓應用程式讀取 PORT。如果只監聽 127.0.0.1，請改成監聽 0.0.0.0。`,
+  "sentence.diagnosis.buildFailed.cause": (p: P) =>
+    p.serving === "true"
+      ? `${p.service ?? ""} 最新的建置失敗，上一個版本仍在執行。`
+      : `${p.service ?? ""} 建置失敗。`,
+  "sentence.diagnosis.buildFailed.why.deployKey": () => "Git 主機不接受部署金鑰。",
+  "sentence.diagnosis.buildFailed.why.token": () => "Git 主機不接受存取權杖。",
+  "sentence.diagnosis.buildFailed.why.outOfMemory": () => "建置時記憶體不足。",
+  "sentence.diagnosis.buildFailed.why.message": (p: P) => `建置工具回報：「${p.message ?? ""}」。`,
+  "sentence.diagnosis.buildFailed.why.none": () => "建置工具沒有說明原因。",
+  "sentence.diagnosis.buildFailed.fix.deployKey": () =>
+    "把金鑰加入儲存庫的部署金鑰，不要授予寫入權限。",
+  "sentence.diagnosis.buildFailed.fix.token": () => "確認權杖仍能讀取儲存庫。",
+  "sentence.diagnosis.buildFailed.fix.outOfMemory": () =>
+    "調高此專案的建置記憶體，或縮小建置的內容。",
+  "sentence.diagnosis.buildFailed.fix.steps": () => "開啟建置，查看是哪個步驟失敗。",
+  "sentence.diagnosis.domain.cause.missing": (p: P) => `${p.address ?? ""} 沒有 DNS 紀錄。`,
+  "sentence.diagnosis.domain.cause.elsewhere": (p: P) =>
+    `${p.address ?? ""} 指向 ${p.resolved ?? ""}，而不是此叢集。`,
+  "sentence.diagnosis.domain.cause.readAsAddress": (p: P) =>
+    `${p.address ?? ""} 指向 ${p.resolved ?? ""}，而不是此叢集。`,
+  "sentence.diagnosis.domain.why.missing": () => "瀏覽器要先從 DNS 查到伺服器的位址，才能連線。",
+  "sentence.diagnosis.domain.why.elsewhere": () => "如果前面有 CDN 或代理，這是正常的。",
+  "sentence.diagnosis.domain.why.readAsAddress": () =>
+    "sslip.io 把位址前面的數字也讀成位址的一部分。",
+  "sentence.diagnosis.domain.fix.missing": (p: P) =>
+    p.records
+      ? `在你的 DNS 服務商新增此紀錄：${p.records}`
+      : "向管理員確認叢集的入口位址，再到你的 DNS 服務商新增紀錄。",
+  "sentence.diagnosis.domain.fix.elsewhere": (p: P) =>
+    p.records
+      ? `如果沒有使用 CDN 或代理，請把紀錄改成：${p.records}`
+      : "如果沒有使用 CDN 或代理，請把紀錄改成叢集的入口位址。",
+  "sentence.diagnosis.domain.fix.readAsAddress": () =>
+    "讓名稱以英文字母結尾，或把位址中的點換成 -，例如 203-0-113-7。",
   "sentence.diagnosis.crashLoop.cause.exitCode": (p: P) =>
     `${p.container ?? ""} 反覆崩潰、重新啟動。`,
   "sentence.diagnosis.crashLoop.cause.exitsZero": (p: P) =>
@@ -304,36 +346,92 @@ export const serverZhTw = {
   "sentence.gap.degradedVolume.faulted": (p: P) =>
     `磁碟區（${p.claim ?? ""}）沒有一份資料可用，服務無法掛載。`,
   "sentence.gap.databaseWithoutBackup": (p: P) => `資料庫 ${p.database ?? ""} 沒有備份排程。`,
-  "sentence.incident.componentDown.cause.ingressController": (p: P) =>
+  "sentence.diagnosis.componentDown.cause.ingressController": (p: P) =>
     `Ingress 控制器 ${p.workload ?? ""} 已停擺：沒有任何就緒的副本。`,
-  "sentence.incident.componentDown.cause.certManager": (p: P) =>
+  "sentence.diagnosis.componentDown.cause.certManager": (p: P) =>
     `cert-manager 已停擺：${p.workload ?? ""} 沒有任何就緒的副本。`,
-  "sentence.incident.componentDown.cause.clusterDns": (p: P) =>
+  "sentence.diagnosis.componentDown.cause.clusterDns": (p: P) =>
     `叢集 DNS 已停擺：${p.workload ?? ""} 沒有任何就緒的副本。`,
-  "sentence.incident.componentDown.cause.metricsServer": (p: P) =>
+  "sentence.diagnosis.componentDown.cause.metricsServer": (p: P) =>
     `metrics-server 已停擺：${p.workload ?? ""} 沒有任何就緒的副本。`,
-  "sentence.incident.componentDown.why.ingressController": (p: P) =>
+  "sentence.diagnosis.componentDown.why.ingressController": (p: P) =>
     `公開網域的請求由 Ingress 控制器轉給服務。控制器停擺時，${p.domains ?? ""} 個網域和 ${p.services ?? ""} 個服務收不到叢集外部的請求。`,
-  "sentence.incident.componentDown.why.certManager": (p: P) =>
+  "sentence.diagnosis.componentDown.why.certManager": (p: P) =>
     `cert-manager 負責簽發和更新網域要求的憑證。cert-manager 停擺時，${p.domains ?? ""} 個網域的憑證不會簽發也不會更新，憑證一過期，瀏覽器就會拒絕。`,
-  "sentence.incident.componentDown.why.clusterDns": (p: P) =>
+  "sentence.diagnosis.componentDown.why.clusterDns": (p: P) =>
     `服務之間靠叢集 DNS 以名稱找到彼此。DNS 停擺時，以名稱連線其他服務的 ${p.services ?? ""} 個服務都會連線失敗。`,
-  "sentence.incident.componentDown.why.metricsServer": () =>
+  "sentence.diagnosis.componentDown.why.metricsServer": () =>
     "metrics-server 負責量測每個副本的用量。metrics-server 停擺時，用量數字無法顯示，自動擴縮也會停止。",
-  "sentence.incident.componentDown.fix.ingressController": (p: P) =>
+  "sentence.diagnosis.componentDown.fix.ingressController": (p: P) =>
     `${p.workload ?? ""}${!p.namespace || p.namespace === "none" ? `` : `（${p.namespace ?? ""}）`}沒有就緒的副本，從事件和日誌找出原因。`,
-  "sentence.incident.componentDown.fix.certManager": (p: P) =>
+  "sentence.diagnosis.componentDown.fix.certManager": (p: P) =>
     `${p.workload ?? ""}${!p.namespace || p.namespace === "none" ? `` : `（${p.namespace ?? ""}）`}沒有就緒的副本，從事件和日誌找出原因。`,
-  "sentence.incident.componentDown.fix.clusterDns": (p: P) =>
+  "sentence.diagnosis.componentDown.fix.clusterDns": (p: P) =>
     `${p.workload ?? ""}${!p.namespace || p.namespace === "none" ? `` : `（${p.namespace ?? ""}）`}沒有就緒的副本，從事件和日誌找出原因。`,
-  "sentence.incident.componentDown.fix.metricsServer": (p: P) =>
+  "sentence.diagnosis.componentDown.fix.metricsServer": (p: P) =>
     `${p.workload ?? ""}${!p.namespace || p.namespace === "none" ? `` : `（${p.namespace ?? ""}）`}沒有就緒的副本，從事件和日誌找出原因。`,
-  "sentence.incident.nodeNotReady.cause": (p: P) =>
-    `${p.status === "Unknown" ? `節點 ${p.node ?? ""} 不再向叢集回報狀態` : `節點 ${p.node ?? ""} 未就緒`}${!p.reason || p.reason === "none" ? `` : `（${p.reason ?? ""}）`}。`,
-  "sentence.incident.nodeNotReady.why": (p: P) =>
-    `節點未就緒時不會再啟動新的副本。寬限期（預設 5 分鐘）過後，叢集會移除此節點上的副本，讓副本在其他節點重新啟動。此節點上有 ${p.pods ?? ""} 個副本，分屬 ${p.services ?? ""} 個服務。`,
-  "sentence.incident.nodeNotReady.fix": (p: P) =>
-    `確認 ${p.node ?? ""} 背後的機器已開機、網路正常，且節點代理程式（kubelet）正在執行。如果機器無法恢復，就清空此節點並更換機器。`,
+  "sentence.diagnosis.nodeSilent.cause": (p: P) =>
+    Number(p.nodes) > 1
+      ? `${p.nodes ?? ""} 個節點不再向叢集回報狀態。`
+      : `節點 ${p.node ?? ""} 不再向叢集回報狀態。`,
+  "sentence.diagnosis.nodeSilent.why": () =>
+    "節點未就緒時不會再啟動新的副本。寬限期（預設 5 分鐘）過後，叢集會移除節點上的副本，讓副本在其他節點重新啟動。",
+  "sentence.diagnosis.nodeSilent.fix": (p: P) =>
+    Number(p.nodes) > 1
+      ? `檢查這些節點的機器是否開機、網路是否正常、節點代理程式（kubelet）是否在執行。無法恢復的節點，先清空（drain）再替換。`
+      : `確認 ${p.node ?? ""} 背後的機器已開機、網路正常，且節點代理程式（kubelet）正在執行。如果機器無法恢復，就清空此節點並更換機器。`,
+  "sentence.diagnosis.nodeNotReady.cause": (p: P) =>
+    Number(p.nodes) > 1 ? `${p.nodes ?? ""} 個節點未就緒。` : `節點 ${p.node ?? ""} 未就緒。`,
+  "sentence.diagnosis.nodeNotReady.why": () =>
+    "節點未就緒時不會再啟動新的副本。寬限期（預設 5 分鐘）過後，叢集會移除節點上的副本，讓副本在其他節點重新啟動。",
+  "sentence.diagnosis.nodeNotReady.fix": (p: P) =>
+    Number(p.nodes) > 1
+      ? `檢查這些節點的機器是否開機、網路是否正常、節點代理程式（kubelet）是否在執行。無法恢復的節點，先清空（drain）再替換。`
+      : `確認 ${p.node ?? ""} 背後的機器已開機、網路正常，且節點代理程式（kubelet）正在執行。如果機器無法恢復，就清空此節點並更換機器。`,
+  "sentence.diagnosis.nodeMemoryPressure.cause": (p: P) =>
+    Number(p.nodes) > 1 ? `${p.nodes ?? ""} 個節點記憶體不足。` : `${p.node ?? ""} 記憶體不足。`,
+  "sentence.diagnosis.nodeMemoryPressure.why": () => "kubelet 正在停掉副本來釋放記憶體。",
+  "sentence.diagnosis.nodeMemoryPressure.fix": () =>
+    "停掉或限制最耗記憶體的服務，或替伺服器加記憶體。",
+  "sentence.diagnosis.nodeDiskPressure.cause": (p: P) =>
+    Number(p.nodes) > 1
+      ? `${p.nodes ?? ""} 個節點磁碟空間快用完了。`
+      : `${p.node ?? ""} 磁碟空間快用完了。`,
+  "sentence.diagnosis.nodeDiskPressure.why": () =>
+    "kubelet 正在刪除沒用到的映像檔並停掉副本來騰出空間，新的副本無法啟動。",
+  "sentence.diagnosis.nodeDiskPressure.fix": () =>
+    "騰出空間：刪除不需要的舊日誌或磁碟區，或加大磁碟。",
+  "sentence.diagnosis.nodePidPressure.cause": (p: P) =>
+    Number(p.nodes) > 1
+      ? `${p.nodes ?? ""} 個節點的行程數快用完了。`
+      : `${p.node ?? ""} 的行程數快用完了。`,
+  "sentence.diagnosis.nodePidPressure.why": () => "新的行程和副本可能無法啟動。",
+  "sentence.diagnosis.nodePidPressure.fix": () => "找出開了太多行程的服務，重新啟動或加上限制。",
+  "sentence.diagnosis.nodeNetworkUnavailable.cause": (p: P) =>
+    Number(p.nodes) > 1
+      ? `${p.nodes ?? ""} 個節點沒有副本網路。`
+      : `${p.node ?? ""} 沒有副本網路。`,
+  "sentence.diagnosis.nodeNetworkUnavailable.why": () => "上面的副本無法連上其他副本或服務。",
+  "sentence.diagnosis.nodeNetworkUnavailable.fix": () => "檢查節點上的網路外掛。",
+  "sentence.diagnosis.nodeMemoryFull.cause": (p: P) =>
+    Number(p.nodes) > 1
+      ? `${p.nodes ?? ""} 個節點記憶體快滿了（最高 ${p.percent ?? ""}%）。`
+      : `${p.node ?? ""} 的記憶體已用 ${p.percent ?? ""}%。`,
+  "sentence.diagnosis.nodeMemoryFull.why": (p: P) =>
+    p.severity === "fail"
+      ? "服務隨時可能因為記憶體不足而停止。"
+      : "記憶體用滿時，會停掉部分服務來騰出記憶體。",
+  "sentence.diagnosis.nodeMemoryFull.fix": () =>
+    "替最耗記憶體的服務設定記憶體上限、停掉用不到的服務，或加記憶體。",
+  "sentence.diagnosis.nodeDiskFull.cause": (p: P) =>
+    Number(p.nodes) > 1
+      ? `${p.nodes ?? ""} 個節點磁碟快滿了（最高 ${p.percent ?? ""}%）。`
+      : `${p.node ?? ""} 的磁碟已用 ${p.percent ?? ""}%。`,
+  "sentence.diagnosis.nodeDiskFull.why": (p: P) =>
+    p.severity === "fail"
+      ? "kubelet 即將停掉副本來騰出空間。"
+      : "到 90% 時 kubelet 會開始停掉副本來騰出空間。",
+  "sentence.diagnosis.nodeDiskFull.fix": () => "刪除不需要的舊日誌或磁碟區，或加大磁碟。",
   "sentence.trace.dns.ok": (p: P) => `${p.host ?? ""} 可以解析。`,
   "sentence.trace.dns.notFound": (p: P) =>
     `從叢集內無法解析 ${p.host ?? ""}。叢集外的 DNS 仍可能有回應，所以 Zeabur 無法確定。`,
@@ -432,14 +530,10 @@ export const serverZhTw = {
     "私有位址只會把流量轉送到標籤符合 selector 的副本。",
   "sentence.diagnosis.unreachable.fix.selectsOther": (p: P) =>
     `修改 ${p.endpoint ?? ""} 的 selector，讓 selector 符合 ${p.service ?? ""} 的標籤，或讓路由改指向 ${p.service ?? ""} 自己的私有位址。`,
-  "sentence.diagnosis.unreachable.cause.scaledToZero": (p: P) =>
-    `流量無法到達 ${p.service ?? ""}：副本數設為 0。`,
-  "sentence.diagnosis.unreachable.why.scaledToZero": () =>
-    "私有位址只會把流量轉送到執行中的副本，而目前設定不執行任何副本。",
-  "sentence.diagnosis.unreachable.fix.scaledToZero": (p: P) =>
-    `把 ${p.service ?? ""} 的副本數調到至少 1。`,
   "sentence.gap.ephemeralData.none": (p: P) =>
     `${p.container ?? ""} 把 ${p.software ?? ""} 資料存在 ${p.path ?? ""}，但此路徑不在任何磁碟區上，每次更換副本，資料都會遺失。`,
+  "sentence.gap.ephemeralData.statefulSet": (p: P) =>
+    `${p.container ?? ""} 把 ${p.software ?? ""} 資料存在 ${p.path ?? ""}，但此路徑沒有會保留資料的磁碟區，每次更換副本，資料都會遺失。此服務建立後就無法再新增磁碟區。請先匯出資料、刪除服務，再重新建立並把磁碟區掛載到 ${p.path ?? ""}。`,
   "sentence.gap.ephemeralData.ephemeral": (p: P) =>
     `${p.container ?? ""} 把 ${p.software ?? ""} 資料存在 ${p.path ?? ""}，但此磁碟區會隨副本一起刪除，每次更換副本，資料都會遺失。`,
 }

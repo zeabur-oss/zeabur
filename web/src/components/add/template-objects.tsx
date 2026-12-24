@@ -5,7 +5,7 @@ import { parseDocument, stringify } from "yaml"
 import { Segmented } from "@/components/bits"
 import { AmountInput } from "@/components/amount-input"
 import { FormField } from "@/components/form-field"
-import { classesRefused, StorageClassField, useStorage } from "@/components/storage-class"
+import { classesUnread, StorageClassField, useStorage } from "@/components/storage-class"
 import { useT, type Translate } from "@/i18n"
 import { classNamed, type ProjectStorage } from "@/model/storage"
 import {
@@ -295,7 +295,7 @@ function Volume({
     .filter(Boolean)
     .join(" ")
   const write = (next: string) => entry.write(field, next)
-  if (classesRefused(storage) || (selected !== "" && classNamed(storage, selected)))
+  if (classesUnread(storage) || (selected !== "" && classNamed(storage, selected)))
     return <StorageClassField label={label} storage={storage} value={selected} onChange={write} />
   return (
     <FormField label={label}>

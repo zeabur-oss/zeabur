@@ -41,6 +41,9 @@
 //! `ZEABUR_DEMO_BUILD_AGENT=1` builds `blog/docs` with the `agent` builder, whose newest run
 //! reports the Dockerfile the model wrote; `stopped` reports a plan that found no app.
 //!
+//! `ZEABUR_DEMO_DOWN=vps-3,cert-manager` stops `vps-3` from reporting and leaves cert-manager
+//! without a ready replica; either one alone works too.
+//!
 //! `ZEABUR_DEMO_DELETING=1` adds a project, `archive`, that a database's finalizer keeps from
 //! being deleted.
 //!
@@ -2643,9 +2646,25 @@ fn sample(name: &str, labels: &Value, value: u64) -> Value {
     json!({"metric": metric, "value": [clock().as_second(), value.to_string()]})
 }
 
-/// The disk series the sample store holds: each node's filesystem and the volume of each
-/// StatefulSet pod (which this also mounts in the pod, from its claim `data-<pod>`). The small
-/// control plane's disk and shop's database volume are nearly full.
+/// The kubelet's series of one claim's volume, `percent` full.
+fn volume(namespace: &str, claim: &str, node: &str, capacity: u64, percent: u64) -> [Value; 3] {
+    let used = capacity / 100 * percent;
+    let labels = json!({"namespace": namespace, "persistentvolumeclaim": claim, "node": node});
+    [
+        sample("kubelet_volume_stats_capacity_bytes", &labels, capacity),
+        sample("kubelet_volume_stats_used_bytes", &labels, used),
+        sample(
+            "kubelet_volume_stats_available_bytes",
+            &labels,
+            capacity - used,
+        ),
+    ]
+}
+
+/// The disk series the sample store holds: each node's filesystem, the volume of each database an
+/// operator runs, and the volume of each StatefulSet pod (which this also mounts in the pod, from
+/// its claim `data-<pod>`). The small control plane's disk and shop's database volume are nearly
+/// full.
 fn disks(objects: &mut BTreeMap<String, NamespaceObjects>) -> Vec<Value> {
     let mut series = Vec::new();
     for (namespace, objects) in objects.iter_mut() {
@@ -2694,18 +2713,26 @@ fn disks(objects: &mut BTreeMap<String, NamespaceObjects>) -> Vec<Value> {
             } else {
                 12 + claim.bytes().map(u64::from).sum::<u64>() % 40
             };
-            let used = capacity / 100 * percent;
-            let labels = json!({"namespace": namespace, "persistentvolumeclaim": claim,
-                "node": spec.node_name.clone().unwrap_or_default()});
-            series.extend([
-                sample("kubelet_volume_stats_capacity_bytes", &labels, capacity),
-                sample("kubelet_volume_stats_used_bytes", &labels, used),
-                sample(
-                    "kubelet_volume_stats_available_bytes",
-                    &labels,
-                    capacity - used,
-                ),
-            ]);
+            series.extend(volume(
+                namespace,
+                &claim,
+                spec.node_name.as_deref().unwrap_or_default(),
+                capacity,
+                percent,
+            ));
+        }
+        for claim in &objects.persistent_volume_claims {
+            let database = zeabur_graph::OwnerGraph::references(&claim.metadata)
+                .iter()
+                .any(|o| o.kind == "Cluster");
+            let size = claim
+                .spec
+                .as_ref()
+                .and_then(|spec| spec.resources.as_ref()?.requests.as_ref()?.get("storage"))
+                .and_then(|size| zeabur_core::quantity::bytes(&size.0));
+            if let (true, Some(name), Some(capacity)) = (database, &claim.metadata.name, size) {
+                series.extend(volume(namespace, name, "vps-1", capacity, 62));
+            }
         }
     }
     for (node, size, used) in [("vps-1", 40, 35), ("vps-2", 160, 61), ("vps-3", 160, 72)] {
@@ -2785,8 +2812,8 @@ fn helm_chart_config_crd() -> DynamicObject {
     }))
 }
 
-/// Puts each pod on a node (control plane first) and gives the example pods the requests of
-/// their workloads.
+/// Gives each pod a `resourceVersion`, which a delete is planned against, puts it on a node
+/// (control plane first) and gives the example pods the requests of their workloads.
 fn place(pods: &mut [Pod]) {
     let requests = |app: &str| match app {
         "db" | "redis" => Some(("250m", "512Mi")),
@@ -2794,6 +2821,9 @@ fn place(pods: &mut [Pod]) {
         _ => None,
     };
     for (i, pod) in pods.iter_mut().enumerate() {
+        pod.metadata
+            .resource_version
+            .get_or_insert_with(|| "1".to_owned());
         if pod.status.as_ref().and_then(|s| s.phase.as_deref()) == Some("Pending") {
             continue;
         }
@@ -2871,6 +2901,63 @@ fn leftover_shell(s: &mut State) {
 }
 
 /// The demo as an RKE2 cluster (`ZEABUR_DEMO_RKE2`).
+/// The `Ready` condition the kubelet keeps on every pod, from the containers' own.
+fn ready_condition(pod: &mut Pod) {
+    let created = pod.metadata.creation_timestamp.clone();
+    let Some(status) = &mut pod.status else {
+        return;
+    };
+    let conditions = status.conditions.get_or_insert_default();
+    if conditions.iter().any(|c| c.type_ == "Ready") {
+        return;
+    }
+    let containers = status.container_statuses.as_deref().unwrap_or_default();
+    let ready = !containers.is_empty() && containers.iter().all(|c| c.ready);
+    conditions.push(from(json!({
+        "type": "Ready", "status": if ready { "True" } else { "False" }, "lastTransitionTime": created,
+    })));
+}
+
+/// `ZEABUR_DEMO_DOWN`: the nodes and Deployments with these names are down, the nodes for 12
+/// minutes.
+fn down(s: &mut State, names: &str) {
+    let down = |name: Option<&String>| name.is_some_and(|n| names.split(',').any(|d| d == n));
+    let since = (clock() - SignedDuration::from_mins(12)).to_string();
+    for node in &mut s.nodes {
+        if down(node.metadata.name.as_ref()) {
+            node.status.get_or_insert_with(Default::default).conditions = Some(vec![from(json!({
+                "type": "Ready", "status": "Unknown", "reason": "NodeStatusUnknown",
+                "message": "Kubelet stopped posting node status.", "lastTransitionTime": since,
+            }))]);
+        }
+    }
+    for objects in s.objects.values_mut() {
+        for pod in &mut objects.pods {
+            if !down(pod.spec.as_ref().and_then(|spec| spec.node_name.as_ref())) {
+                continue;
+            }
+            // The node lifecycle controller marks the pods of a node that is silent.
+            for condition in pod
+                .status
+                .iter_mut()
+                .flat_map(|s| s.conditions.iter_mut().flatten())
+            {
+                if condition.type_ == "Ready" {
+                    *condition = from(json!({
+                        "type": "Ready", "status": "False", "reason": "NodeNotReady",
+                        "lastTransitionTime": since,
+                    }));
+                }
+            }
+        }
+        for deployment in &mut objects.deployments {
+            if down(deployment.metadata.name.as_ref()) {
+                deployment.status = Some(from(json!({"replicas": 1, "unavailableReplicas": 1})));
+            }
+        }
+    }
+}
+
 fn rke2(s: &mut State) {
     leftover_shell(s);
     let rke2 = |v: &str| v.replace("+k3s1", "+rke2r1").replace("-k3s1", "");
@@ -3845,6 +3932,7 @@ async fn main() -> std::io::Result<()> {
                 pod.metadata
                     .uid
                     .get_or_insert_with(|| format!("{namespace}-{name}"));
+                ready_condition(pod);
             }
         }
         for node in &mut s.nodes {
@@ -3867,6 +3955,9 @@ async fn main() -> std::io::Result<()> {
     }
     if std::env::var_os("ZEABUR_DEMO_RKE2").is_some() {
         cluster.update(rke2);
+    }
+    if let Ok(names) = std::env::var("ZEABUR_DEMO_DOWN") {
+        cluster.update(|s| down(s, &names));
     }
     let github = match std::env::var("ZEABUR_DEMO_GITHUB") {
         Ok(mode) => {

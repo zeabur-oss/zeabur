@@ -176,15 +176,7 @@ pub(crate) async fn set(
     for (key, value) in writes {
         let Some(value) = value else { continue };
         let stored = read_config_map(cluster, namespace, CONFIG_MAP).await;
-        write_config_map_key(
-            cluster,
-            namespace,
-            CONFIG_MAP,
-            stored.object.as_ref(),
-            key,
-            Some(value),
-        )
-        .await?;
+        write_config_map_key(cluster, namespace, CONFIG_MAP, &stored, key, Some(value)).await?;
     }
     crate::used::tell(&state, zeabur_telemetry::Feature::SignInConfigured);
     Ok(Json(view(cluster, namespace).await))

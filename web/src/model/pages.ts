@@ -5,19 +5,16 @@ export type { Page }
 /** The pages under the Cluster area. */
 export const clusterPages: Page[] = [
   "overview",
+  "events",
   "backups",
   "notifications",
   "githubApp",
   "components",
 ]
 
+/** Routes closed as a whole. A Cluster page is not one: it keeps its tabs and names the missing
+ * right in place. */
 const pagesByRoute: Record<string, Page[]> = {
-  "/cluster": clusterPages,
-  "/cluster/backups": ["backups"],
-  "/cluster/notifications": ["notifications"],
-  "/cluster/components": ["components"],
-  "/cluster/github-app": ["githubApp"],
-  "/cluster/github-app/continue": ["githubApp"],
   "/members": ["members"],
 }
 

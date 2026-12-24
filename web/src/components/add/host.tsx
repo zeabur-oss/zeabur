@@ -3,19 +3,18 @@ import { ComposeDrawer } from "@/components/add/compose-drawer"
 import { NewObjectStorageDrawer, useObjectStorage } from "@/components/object-storage"
 import { GitDrawer } from "@/components/add/git-drawer"
 import { ImageDrawer } from "@/components/add/image-drawer"
-import { TemplateDrawer } from "@/components/add/template-drawer"
 import { UploadDrawer } from "@/components/add/upload-drawer"
-import { adding, type AddWhat } from "@/lib/adding"
+import { adding, type Adding } from "@/lib/adding"
 import type { Engine } from "@/model/databases"
 
-/** The form "New" opened, wherever it was opened from. */
-export function AddHost({ project, what }: { project: string; what: AddWhat }) {
+/** The form of a new service, wherever it was opened from. */
+export function AddHost({ add }: { add: Adding }) {
+  const { project, what, start } = add
   const close = () => adding.set(null)
-  if (what === "image") return <ImageDrawer project={project} onClose={close} />
-  if (what === "git") return <GitDrawer project={project} onClose={close} />
+  if (what === "image") return <ImageDrawer project={project} start={start} onClose={close} />
+  if (what === "git") return <GitDrawer project={project} start={start} onClose={close} />
   if (what === "upload") return <UploadDrawer project={project} onClose={close} />
   if (what === "compose") return <ComposeDrawer project={project} onClose={close} />
-  if (what === "template") return <TemplateDrawer project={project} onClose={close} />
   if (what === "objectStorage") return <ObjectStorageForm project={project} onClose={close} />
   return <DatabaseForm project={project} engine={what} onClose={close} />
 }

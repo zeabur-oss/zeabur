@@ -118,7 +118,8 @@ pub(crate) async fn of_service(
     let refused = unreadable.len();
     let classes = crate::gaps::ingress_class_facts(cluster, &mut unreadable).await?;
     let classes_readable = unreadable.len() == refused;
-    let components = crate::incidents::components(cluster, &mut unreadable).await?;
+    let (components, all_components) =
+        crate::problems::components(cluster, &mut unreadable).await?;
     let resource = certificates();
     let listed = match cluster.list_objects(&resource, Some(project)).await {
         Ok(Some(objects)) => Some(
@@ -130,7 +131,7 @@ pub(crate) async fn of_service(
         Ok(None) => None,
         Err(error) => {
             let refusal = error
-                .into_unreadable(&resource.key())
+                .into_unreadable(resource.listed_in(Some(project)))
                 .map_err(|other| ApiError::from(other.into_problem("Certificates")))?;
             unreadable.push(refusal.into());
             Some(Vec::new())
@@ -155,7 +156,7 @@ pub(crate) async fn of_service(
             Ok(None) => {}
             Err(error) => {
                 let refusal = error
-                    .into_unreadable(&resource.key())
+                    .into_unreadable(resource.listed_in(Some(project)))
                     .map_err(|other| ApiError::from(other.into_problem("Challenges")))?;
                 unreadable.push(refusal.into());
             }
@@ -168,14 +169,14 @@ pub(crate) async fn of_service(
             .iter()
             .any(|u| u.resource() == resource)
     };
-    let public = crate::settings::public_addresses::read(cluster, &state.settings)
-        .await
-        .records;
+    let (public, unread) = crate::settings::public_addresses::read(cluster, &state.settings).await;
+    unreadable.extend(unread);
+    let public = public.records;
     let mut input = TraceInput {
         snapshot: &read.snapshot,
         http_routes: &read.http_routes,
         classes: classes_readable.then_some(classes.as_slice()),
-        components: components.as_deref(),
+        components: all_components.then_some(components.as_slice()),
         certificates,
         challenges: &challenge_values,
         resolved: &std::collections::BTreeMap::new(),

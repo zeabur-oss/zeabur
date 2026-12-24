@@ -16,7 +16,7 @@ afterEach(() => setSystemTime())
 test("a failed refresh leaves stale history until the next authorized list", async () => {
   const client = new QueryClient()
   const query = { ...buildsQuery("shop"), retry: false, staleTime: 0 }
-  const full = projectBuilds({ error: undefined, runs: [buildRun()] })
+  const full = projectBuilds({ error: undefined, runs: { items: [buildRun()] } })
   let response = Response.json(full)
   const fetched = spyOn(globalThis, "fetch").mockImplementation(fetching(() => response))
   try {
@@ -24,18 +24,14 @@ test("a failed refresh leaves stale history until the next authorized list", asy
     response = new Response(null, { status: 503 })
     await expect(client.query(query)).rejects.toThrow()
     expect(client.getQueryState(query.queryKey)?.status).toBe("error")
-    expect(client.getQueryData(query.queryKey)?.runs).toHaveLength(1)
+    expect(client.getQueryData(query.queryKey)?.runs).toEqual(full.runs)
     response = Response.json(full)
-    expect((await client.query(query)).runs).toHaveLength(1)
-    response = Response.json(
-      projectBuilds({
-        error: undefined,
-        errors: [{ code: 403, reason: "Forbidden", message: "buildruns forbidden" }],
-      }),
-    )
+    expect((await client.query(query)).runs).toEqual(full.runs)
+    const refused = { error: { code: 403, reason: "Forbidden", message: "buildruns forbidden" } }
+    response = Response.json(projectBuilds({ error: undefined, runs: refused }))
     await client.query(query)
-    expect(client.getQueryData(query.queryKey)?.runs).toEqual([])
-    response = Response.json(projectBuilds({ error: undefined }))
+    expect(client.getQueryData(query.queryKey)?.runs).toEqual(refused)
+    response = Response.json(projectBuilds({ error: undefined, runs: { items: [] } }))
     expect((await client.query(query)).errors).toEqual([])
   } finally {
     fetched.mockRestore()

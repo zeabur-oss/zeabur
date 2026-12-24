@@ -11,19 +11,19 @@
 mod diagnose;
 mod durability;
 mod event;
-mod incident;
 mod operations;
+mod problem;
 mod rules;
 mod trace;
 
 pub use diagnose::{
-    Namespace, Owner, RECENT, before_ready, diagnose, failed_job_owners, missing_claim, shortage,
+    Namespace, Owner, RECENT, diagnose, failed_job_owners, missing_claim, refused_port, shortage,
 };
 pub use durability::EphemeralData;
 pub use event::Event;
-pub use incident::{
-    Component, ComponentKind, NodeState, Reach, Wide, components, incidents, link, link_project,
-    node_states,
+pub use problem::{
+    Component, ComponentKind, NodeState, Reach, components, node_problem, node_states, problems,
+    rank,
 };
 pub use rules::{
     BUILTIN, ClusterTraits, DanglingRoute, HealthChecks, IngressClassFact, IngressToHttpRoute,

@@ -17,9 +17,12 @@ import {
   signInSettingQuery,
   setQueryData,
 } from "@/api/queries"
-import { Hint, Panel, Row, Rows, Segmented } from "@/components/bits"
+import { Hint, Row, Rows, Segmented } from "@/components/bits"
+import { usePages } from "@/components/gate"
+import { Notifications } from "@/components/notifications"
+import { Contents } from "@/components/part-nav"
 import { Problem } from "@/components/problem"
-import { RefusedKinds } from "@/components/refused"
+import { UnreadKinds } from "@/components/refused"
 import { StatusPill } from "@/components/status"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import { Input } from "@zeabur-oss/design-system/components/input"
@@ -27,17 +30,68 @@ import { Label } from "@zeabur-oss/design-system/components/label"
 import { Switch } from "@zeabur-oss/design-system/components/switch"
 import { useT } from "@/i18n"
 import { nameSourceOf } from "@/lib/cluster-name"
+import { isRefused, providerState, type ProviderState } from "@/lib/status"
+import { DomainsSection } from "@/routes/cluster/domains"
 import { ClusterFrame } from "@/routes/cluster/frame"
+import { GitHubSettings } from "@/routes/cluster/github-app"
+import { IssuersSection } from "@/routes/cluster/issuers"
+import { PublicAddressesSection } from "@/routes/cluster/public-addresses"
+import { Section } from "@/routes/cluster/section"
 
-/** The cluster's own settings: its name, how people sign in, and where usage history is kept. */
+const contents = [
+  { id: "settings-cluster-name", title: "settings.clusterName" },
+  { id: "settings-sign-in", title: "settings.signIn" },
+  { id: "cluster-domains", title: "domains.title" },
+  { id: "cluster-public-addresses", title: "publicAddresses.title" },
+  { id: "cluster-certificates", title: "issuers.title" },
+  { id: "github-app", title: "githubApp.title" },
+  { id: "cluster-notifications", title: "notify.title" },
+  { id: "settings-metrics-store", title: "settings.metricsStore" },
+] as const
+
+const ids = contents.map((c) => c.id)
+
+/** What a person sets up once, one under the other, with the list of it at the left. */
 export function ClusterSettingsPage() {
+  const t = useT()
+  const github = usePages(["githubApp"]).open
+  const notifications = usePages(["notifications"]).open
   return (
     <ClusterFrame tab="settings">
-      <ClusterNamePanel />
-      <SignInPanel />
-      <MetricsStorePanel />
+      <Contents
+        label={t("cluster.settings")}
+        parts={ids}
+        name={(id) => t(contents.find((c) => c.id === id)?.title ?? "cluster.settings")}
+      >
+        <ClusterNamePanel />
+        <SignInPanel />
+        <DomainsSection />
+        <PublicAddressesSection />
+        <IssuersSection />
+        {github ? <GitHubSettings /> : null}
+        {notifications ? <NotificationsSection /> : null}
+        <MetricsStorePanel />
+      </Contents>
     </ClusterFrame>
   )
+}
+
+/** Where node, runtime-security and system alerts go. */
+function NotificationsSection() {
+  const t = useT()
+  return (
+    <Section
+      id="cluster-notifications"
+      title={t("notify.title")}
+      description={t("notify.clusterIntro")}
+    >
+      <Notifications />
+    </Section>
+  )
+}
+
+function Box({ children }: { children: ReactNode }) {
+  return <div className="rounded-xl border border-v2-border bg-card px-5 py-4">{children}</div>
 }
 
 type NameSetting = Schemas.ClusterNameSetting
@@ -47,19 +101,21 @@ function ClusterNamePanel() {
   const setting = useQuery(clusterNameQuery)
   const cluster = useQuery(clusterQuery)
   return (
-    <Panel id="settings-cluster-name" title={t("settings.clusterName")}>
-      {setting.data && cluster.data ? (
-        <NameForm
-          key={`${setting.data.name ?? ""}/${cluster.data.name}`}
-          setting={setting.data}
-          cluster={cluster.data}
-        />
-      ) : setting.isError || cluster.isError ? (
-        <Problem error={setting.error ?? cluster.error} />
-      ) : (
-        <p className="text-sm text-muted-foreground">…</p>
-      )}
-    </Panel>
+    <Section id="settings-cluster-name" title={t("settings.clusterName")}>
+      <Box>
+        {setting.data && cluster.data ? (
+          <NameForm
+            key={`${setting.data.name ?? ""}/${cluster.data.name}`}
+            setting={setting.data}
+            cluster={cluster.data}
+          />
+        ) : setting.isError || cluster.isError ? (
+          <Problem error={setting.error ?? cluster.error} />
+        ) : (
+          <p className="text-sm text-muted-foreground">…</p>
+        )}
+      </Box>
+    </Section>
   )
 }
 
@@ -97,59 +153,63 @@ function NameForm({ setting, cluster }: { setting: NameSetting; cluster: Schemas
     </>
   )
   return (
-    <Rows>
-      <Row label={label}>
-        <StoredValue
-          inputId={inputId}
-          editable={editable}
-          draft={draft}
-          setDraft={setDraft}
-          save={save}
-          canSave={changed}
-          reset={setting.name ? t("settings.clusterNameReset") : undefined}
-          what={t("settings.clusterName")}
-          mark={source}
-          who={who}
-          input={{
-            maxLength: rules["ClusterNameChange.name"].maxLength,
-            translate: "no",
-          }}
-        >
-          <span className="break-all" translate="no">
-            {cluster.name}
-          </span>
-        </StoredValue>
-      </Row>
-    </Rows>
+    <div className="flex flex-col gap-4">
+      <UnreadKinds errors={setting.errors} />
+      <Rows>
+        <Row label={label}>
+          <StoredValue
+            inputId={inputId}
+            editable={editable}
+            draft={draft}
+            setDraft={setDraft}
+            save={save}
+            canSave={changed}
+            reset={setting.name ? t("settings.clusterNameReset") : undefined}
+            what={t("settings.clusterName")}
+            mark={source}
+            who={who}
+            input={{
+              maxLength: rules["ClusterNameChange.name"].maxLength,
+              translate: "no",
+            }}
+          >
+            <span className="break-all" translate="no">
+              {cluster.name}
+            </span>
+          </StoredValue>
+        </Row>
+      </Rows>
+    </div>
   )
 }
 
 type StoreSetting = Schemas.MetricsStoreSetting
 
 const storeHealth = {
-  available: "ok",
-  "not-configured": "warn",
-  unreadable: "idle",
-  unavailable: "fail",
-} as const satisfies Record<StoreSetting["state"], "ok" | "warn" | "idle" | "fail">
+  installed: "ok",
+  "not-installed": "warn",
+  failed: "fail",
+} as const satisfies Record<Exclude<ProviderState, "refused">, "ok" | "warn" | "fail">
 
 function MetricsStorePanel() {
   const t = useT()
   const store = useQuery(metricsStoreQuery)
   return (
-    <Panel
+    <Section
       id="settings-metrics-store"
       title={t("settings.metricsStore")}
       action={<Hint label={t("settings.metricsStore")}>{t("settings.storeTenancy")}</Hint>}
     >
-      {store.data ? (
-        <StoreForm key={store.data.service} setting={store.data} />
-      ) : store.isError ? (
-        <Problem error={store.error} />
-      ) : (
-        <p className="text-sm text-muted-foreground">…</p>
-      )}
-    </Panel>
+      <Box>
+        {store.data ? (
+          <StoreForm key={store.data.service} setting={store.data} />
+        ) : store.isError ? (
+          <Problem error={store.error} />
+        ) : (
+          <p className="text-sm text-muted-foreground">…</p>
+        )}
+      </Box>
+    </Section>
   )
 }
 
@@ -167,6 +227,9 @@ function StoreForm({ setting }: { setting: StoreSetting }) {
     },
   })
   const { keeps, editable } = rightsOf(setting)
+  // Another failure of the store shows as its status.
+  const { error } = setting
+  const unread = error && isRefused(error) ? [...setting.errors, error] : setting.errors
   const changed = draft.trim() !== setting.service
   const isDefault = setting.service === setting.default
   const defaultMark = isDefault ? (
@@ -181,59 +244,64 @@ function StoreForm({ setting }: { setting: StoreSetting }) {
     />
   )
   return (
-    <Rows>
-      <Row
-        label={
-          <>
-            {editable ? (
-              <label htmlFor={inputId}>{t("settings.store")}</label>
-            ) : (
-              t("settings.store")
-            )}
-            <Hint label={t("settings.store")}>{t("settings.storeHint")}</Hint>
-          </>
-        }
-      >
-        <StoredValue
-          inputId={inputId}
-          editable={editable}
-          draft={draft}
-          setDraft={setDraft}
-          save={save}
-          canSave={changed}
-          reset={setting.source === "setting" ? t("settings.storeReset") : undefined}
-          what={t("settings.metricsStore")}
-          mark={defaultMark}
-          who={who}
-          input={{ mono: true }}
+    <div className="flex flex-col gap-4">
+      <UnreadKinds errors={unread} />
+      <Rows>
+        <Row
+          label={
+            <>
+              {editable ? (
+                <label htmlFor={inputId}>{t("settings.store")}</label>
+              ) : (
+                t("settings.store")
+              )}
+              <Hint label={t("settings.store")}>{t("settings.storeHint")}</Hint>
+            </>
+          }
         >
-          <span className="type-mono break-all" translate="no">
-            {setting.service}
-          </span>
-        </StoredValue>
-      </Row>
-      <StoreState setting={setting} />
-    </Rows>
+          <StoredValue
+            inputId={inputId}
+            editable={editable}
+            draft={draft}
+            setDraft={setDraft}
+            save={save}
+            canSave={changed}
+            reset={setting.source === "setting" ? t("settings.storeReset") : undefined}
+            what={t("settings.metricsStore")}
+            mark={defaultMark}
+            who={who}
+            input={{ mono: true }}
+          >
+            <span className="type-mono break-all" translate="no">
+              {setting.service}
+            </span>
+          </StoredValue>
+        </Row>
+        <StoreState setting={setting} />
+      </Rows>
+    </div>
   )
 }
 
 /** Whether the store answers, and the default it replaces. */
 function StoreState({ setting }: { setting: StoreSetting }) {
   const t = useT()
+  const { error } = setting
+  const state = providerState(error)
   return (
     <>
-      {setting.state === "unreadable" ? null : (
+      {state === "refused" ? null : (
         <Row label={t("settings.storeState")}>
-          <span className="flex flex-wrap items-center gap-2" data-store-state={setting.state}>
-            <StatusPill health={storeHealth[setting.state]} size="sm">
-              {t(`settings.storeState.${setting.state}`)}
+          <span className="flex flex-wrap items-center gap-2" data-store-state={state}>
+            <StatusPill health={storeHealth[state]} size="sm">
+              {t(`settings.storeState.${state}`)}
             </StatusPill>
             {setting.source === "setting" ? (
               <span className="text-xs text-muted-foreground">{t("settings.storeChosen")}</span>
             ) : null}
-            {setting.message ? (
+            {error ? (
               <span className="font-mono text-xs break-all text-muted-foreground" translate="no">
-                {setting.message}
+                {error.message}
               </span>
             ) : null}
           </span>
@@ -338,15 +406,21 @@ function SignInPanel() {
   const t = useT()
   const setting = useQuery(signInSettingQuery)
   return (
-    <Panel id="settings-sign-in" title={t("settings.signIn")}>
-      {setting.data ? (
-        <SignInForm setting={setting.data} />
-      ) : setting.isError ? (
-        <Problem error={setting.error} />
-      ) : (
-        <p className="text-sm text-muted-foreground">…</p>
-      )}
-    </Panel>
+    <Section
+      id="settings-sign-in"
+      title={t("settings.signIn")}
+      description={t("settings.signInLead")}
+    >
+      <Box>
+        {setting.data ? (
+          <SignInForm setting={setting.data} />
+        ) : setting.isError ? (
+          <Problem error={setting.error} />
+        ) : (
+          <p className="text-sm text-muted-foreground">…</p>
+        )}
+      </Box>
+    </Section>
   )
 }
 
@@ -362,8 +436,7 @@ function SignInForm({ setting }: { setting: SignInSetting }) {
   const editable = !setting.canChange.denied && setting.errors.length === 0
   return (
     <div className="flex flex-col gap-4">
-      <p className="text-sm text-muted-foreground">{t("settings.signInLead")}</p>
-      <RefusedKinds errors={setting.errors} line />
+      <UnreadKinds errors={setting.errors} />
       <Rows>
         <TeamsRow setting={setting} editable={editable} save={save} />
         <AdminAal3Row setting={setting} editable={editable} save={save} />

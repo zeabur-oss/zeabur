@@ -7,14 +7,18 @@ import {
   canonicalKind,
   domainsOf,
   envSecretsOf,
+  failedBefore,
   imageParts,
   imageTag,
+  lastStop,
+  podRuns,
   serviceOfPod,
   type Network,
   type Service,
 } from "@/model/service"
 import {
   container,
+  containerStatus,
   envVar,
   importedEnv,
   mount,
@@ -133,6 +137,42 @@ describe("the service of a pod", () => {
   })
 })
 
+describe("a replica's last restart", () => {
+  const stopped = (name: string, exitCode: number, finishedAt: string, reason = "Error") => ({
+    name,
+    ready: true,
+    restarts: 1,
+    lastTermination: { exitCode, reason, finishedAt },
+  })
+
+  test("is the latest stop of its containers, a clean one too", () => {
+    const replica = pod({
+      name: "web-0",
+      containerStatuses: [
+        stopped("app", 137, "2026-11-29T08:00:00Z", "OOMKilled"),
+        stopped("sidecar", 0, "2026-11-29T09:00:00Z", "Completed"),
+      ],
+    })
+    expect(lastStop(replica)).toEqual({
+      code: 0,
+      reason: "Completed",
+      finished: "2026-11-29T09:00:00Z",
+    })
+    expect(lastStop(pod({ name: "web-1" }))).toBeUndefined()
+  })
+})
+
+describe("whether a terminal can open in a replica", () => {
+  const status = { name: "app", ready: false, restarts: 3 }
+  test("follows its containers, not the pod's phase", () => {
+    const crashing = { name: "w", ready: false, phase: "Running" }
+    const waiting = { ...status, waiting: { reason: "CrashLoopBackOff" } }
+    expect(podRuns(pod({ ...crashing, containerStatuses: [waiting] }))).toBe(false)
+    expect(podRuns(pod({ ...crashing, containerStatuses: [status] }))).toBe(true)
+    expect(podRuns(pod({ ...crashing, phase: "Pending", containerStatuses: [status] }))).toBe(false)
+  })
+})
+
 describe("an image reference", () => {
   const DIGEST = `sha256:${"0123456789abcdef".repeat(4)}`
 
@@ -173,4 +213,42 @@ test("service titles prefer a saved name, then the app label, then the workload 
   expect(serviceTitle(workload)).toBe("service-abc")
   expect(serviceTitle(labeled)).toBe("cache")
   expect(serviceTitle({ ...labeled, displayName: "Session cache" })).toBe("Session cache")
+})
+
+describe("the run with the error", () => {
+  const ended = { exitCode: 1, reason: "Error" }
+  const crashing = (status: Parameters<typeof containerStatus>[0]) =>
+    pod({
+      name: "worker-1",
+      cause: "crashing",
+      containerStatuses: [containerStatus({ name: "worker", ...status })],
+    })
+
+  test("is the one before the restart while a replica keeps crashing", () => {
+    expect(failedBefore(crashing({ lastTermination: ended }), "worker")).toBe(true)
+  })
+
+  test("is the current one when that has just ended", () => {
+    const status = { lastTermination: ended, terminated: ended }
+    expect(failedBefore(crashing(status), "worker")).toBe(false)
+  })
+
+  test("is the current one for a replica that restarted once and runs", () => {
+    const restarted = { ...crashing({ lastTermination: ended }), cause: undefined }
+    expect(failedBefore(restarted, "worker")).toBe(false)
+  })
+
+  test("is the current one for a healthy container beside the one that crashes", () => {
+    const at = (finishedAt: string) => ({ lastTermination: { ...ended, finishedAt } })
+    const both = pod({
+      name: "worker-1",
+      cause: "crashing",
+      containerStatuses: [
+        containerStatus({ name: "worker", ...at("2026-10-26T08:00:00Z") }),
+        containerStatus({ name: "proxy", ...at("2026-10-26T08:59:00Z") }),
+      ],
+    })
+    expect(failedBefore(both, "worker")).toBe(false)
+    expect(failedBefore(both, "proxy")).toBe(true)
+  })
 })

@@ -1,4 +1,4 @@
-//! Where each object of a project belongs ([`zeabur_graph::placement`]), read fresh as the person.
+//! A project's Other resources ([`zeabur_graph::placement`]), read fresh as the person.
 //!
 //! The read is the project's objects, the objects of every kind a catalog component declares a
 //! placement for, and the owners they name.
@@ -32,19 +32,18 @@ use crate::handlers::{AppState, Person};
 /// How many declared kinds are read at the same time.
 const CONCURRENCY: usize = 8;
 
-/// The objects of a project, placed.
+/// A project's Other resources.
 #[derive(Debug, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct PlacementDocument {
-    /// The roots and Other resources.
+    /// The resources and the columns of their kinds.
     #[serde(flatten)]
     pub placement: ProjectPlacement,
     /// The kinds the person could not read; their objects are missing.
     pub errors: Vec<Status>,
 }
 
-/// Where each object of a project belongs: under a service, database or volume and on one of its
-/// tabs, or in Other resources.
+/// The custom objects of a project that belong to no service, database or volume.
 #[utoipa::path(get, path = "/api/v1/projects/{project}/placement", tag = "projects",
     operation_id = "getProjectPlacement",
     params(("project" = crate::rules::ProjectName, Path, description = "The project's namespace")),
@@ -100,25 +99,9 @@ pub(crate) async fn get(
 
 async fn discover(cluster: &dyn Cluster, unreadable: &mut Vec<Status>) -> Vec<ServedResource> {
     cluster.served_resources().await.unwrap_or_else(|error| {
-        unreadable.push(read_status(error));
+        unreadable.push(crate::views::status_of(error));
         Vec::new()
     })
-}
-
-fn read_status(error: zeabur_kube::ClusterError) -> Status {
-    use zeabur_kube::ClusterError;
-    match error {
-        ClusterError::Status(status) => status,
-        ClusterError::Transport(_) => {
-            Status::new(503, "ServiceUnavailable", "Cannot reach kube-apiserver.")
-        }
-        ClusterError::Decode(_) => Status::new(
-            502,
-            "BadGateway",
-            "Cannot read the response from kube-apiserver.",
-        ),
-        ClusterError::InvalidName(_) => Status::new(404, "NotFound", "Invalid resource name."),
-    }
 }
 
 /// The served resource of the namespaced kind `api_version` `kind`, at that version.
@@ -159,7 +142,7 @@ async fn add_columns(
     for (api_version, kind, table) in tables {
         match table {
             Ok(Some(table)) => placement.add_table(&api_version, &kind, table),
-            Err(error) => unreadable.push(read_status(error)),
+            Err(error) => unreadable.push(crate::views::status_of(error)),
             Ok(None) => {}
         }
     }
@@ -216,10 +199,9 @@ async fn read(
                 })
             })),
             Err(error) => {
-                unreadable.push(crate::views::refused(
-                    &resource.group,
-                    &resource.resource,
-                    read_status(error),
+                unreadable.push(crate::views::unread(
+                    resource.listed_in(Some(namespace)),
+                    error,
                 ));
             }
             Ok(None) => {}

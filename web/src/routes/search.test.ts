@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 
-import { servicePlace, databaseSearch, serviceSearch } from "@/routes/search"
+import { clusterEventsSearch, servicePlace, databaseSearch, serviceSearch } from "@/routes/search"
 
 describe("service places", () => {
   test("a place names its tab, and a part of Settings its anchor", () => {
@@ -26,6 +26,16 @@ describe("service places", () => {
   })
 })
 
+describe("the logs of the previous run", () => {
+  test("are asked for in the address, on Logs only", () => {
+    expect(serviceSearch.parse({ tab: "logs", previous: true }).previous).toBe(true)
+    expect(serviceSearch.parse({ tab: "usage", previous: true }).previous).toBeUndefined()
+    expect(databaseSearch.parse({ tab: "logs", previous: "true" }).previous).toBe(true)
+    expect(serviceSearch.parse({ tab: "logs", previous: false }).previous).toBe(false)
+    expect(serviceSearch.parse({ tab: "logs" }).previous).toBeUndefined()
+  })
+})
+
 describe("database places", () => {
   test("a tab, Settings' YAML view, and a pod where logs and events take one", () => {
     expect(databaseSearch.parse({ tab: "overview" })).toEqual({})
@@ -41,5 +51,13 @@ describe("database places", () => {
       pod: "pg-1",
     })
     expect(databaseSearch.parse({ tab: "deployments" })).toEqual({})
+  })
+})
+
+describe("the cluster's events", () => {
+  test("filters are kept; an unknown type falls back to warnings", () => {
+    const search = { type: "all", namespace: "shop", q: "web" } as const
+    expect(clusterEventsSearch.parse(search)).toEqual(search)
+    expect(clusterEventsSearch.parse({ type: "nonsense" }).type).toBeUndefined()
   })
 })

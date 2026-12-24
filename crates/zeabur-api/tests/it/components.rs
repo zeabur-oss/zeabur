@@ -34,7 +34,7 @@ mod tests {
     use zeabur_telemetry::Feature;
 
     use crate::common::send;
-    use crate::support::{TestApi, recorder, taken};
+    use crate::support::{TestApi, grant_offered_role, recorder, taken};
 
     const TOKEN: &str = "eyJhbGciOi.token-of-alice.sig";
     const FIXTURES: &[&str] = &[
@@ -514,7 +514,7 @@ mod tests {
         let job = json!({
             "apiVersion": "batch/v1",
             "kind": "Job",
-            "metadata": {"name": "helm-install-cert-manager", "namespace": "kube-system",
+            "metadata": {"name": "helm-install-cert-manager", "uid": "current", "namespace": "kube-system",
                          "creationTimestamp": "2030-01-01T00:00:00Z"},
             "status": {"conditions": [
                 {"type": "SuccessCriteriaMet", "status": "True"},
@@ -690,7 +690,7 @@ mod tests {
         let job = json!({
             "apiVersion": "batch/v1",
             "kind": "Job",
-            "metadata": {"name": "helm-install-cert-manager", "namespace": "kube-system",
+            "metadata": {"name": "helm-install-cert-manager", "uid": "current", "namespace": "kube-system",
                          "creationTimestamp": "2030-01-01T00:00:00Z"},
             "status": {"conditions": [
                 {"type": "FailureTarget", "status": "True"},
@@ -731,10 +731,10 @@ mod tests {
         let (_, plan) = call(&app, "plan", "install", "").await;
         assert_eq!(states(&plan), ["cert-manager failed", "issuers pending"]);
         let chart = &plan["steps"][0]["chart"];
-        assert_eq!(
-            chart["job"],
-            json!({"name": "helm-install-cert-manager", "failedAt": "2030-01-01T00:05:00Z"})
-        );
+        assert_eq!(chart["job"]["name"], "helm-install-cert-manager");
+        assert_eq!(chart["job"]["namespace"], "kube-system");
+        assert_eq!(chart["job"]["failedAt"], "2030-01-01T00:05:00Z");
+        assert_eq!(chart["job"]["failure"], "gone");
         assert_eq!(
             chart["release"],
             json!({"revision": 1, "status": "failed", "changedAt": "2030-01-01T00:04:50Z"})
@@ -744,6 +744,51 @@ mod tests {
             (&json!(1), &json!(0))
         );
         assert_eq!(chart["deployedOutside"], false);
+    }
+
+    #[tokio::test]
+    async fn installer_diagnostics_only_use_the_current_jobs_pods_and_never_echo_logs() {
+        let cluster = cluster();
+        let app = app(&cluster, false);
+        call(&app, "apply", "install", &catalog_version()).await;
+        chart_failed(&cluster, &[(1, "failed", 1_893_456_290)], false);
+        let installer = |uid: &str| {
+            put(
+                &cluster,
+                json!({
+                    "apiVersion":"v1","kind":"Pod",
+                    "metadata":{"name":uid, "namespace":"kube-system",
+                        "labels":{"job-name":"helm-install-cert-manager"},
+                        "ownerReferences":[{"apiVersion":"batch/v1","kind":"Job","controller":true,
+                          "name":"helm-install-cert-manager","uid":uid}]},
+                    "status":{"phase":"Failed"}
+                }),
+            );
+            cluster.update(|s| {
+                s.logs.insert(
+                    format!("kube-system/{uid}"),
+                    r#"conflict with "private-manager": private-value"#.to_owned(),
+                );
+            });
+        };
+        let diagnosis = |plan: &Value| {
+            assert!(!plan.to_string().contains("private-"));
+            let chart = &plan["steps"][0]["chart"];
+            assert_eq!(chart["release"]["status"], "failed");
+            assert_eq!(chart["workloads"], 1);
+            chart["job"]["failure"].as_str().unwrap().to_owned()
+        };
+        installer("previous");
+        let (_, plan) = call(&app, "plan", "install", "").await;
+        assert_eq!(diagnosis(&plan), "gone");
+        installer("current");
+        let (_, plan) = call(&app, "plan", "install", "").await;
+        assert_eq!(diagnosis(&plan), "fieldConflict");
+        cluster.update(|s| {
+            s.forbidden_in_namespaces.insert("pods/log".to_owned());
+        });
+        let (_, plan) = call(&app, "plan", "install", "").await;
+        assert_eq!(diagnosis(&plan), "unreadable");
     }
 
     #[tokio::test]
@@ -2741,6 +2786,59 @@ mod tests {
         let (installation, step) = metrics(&app).await;
         assert_eq!(installation["outdated"], true, "{installation}");
         assert_eq!(step, "pending");
+    }
+
+    /// The Components page of a person whose only reads are those of the role it offers.
+    async fn opened_with_the_offered_role(cluster: &MemoryCluster) -> (StatusCode, Value) {
+        let app = app(cluster, false);
+        grant_offered_role(cluster, &app, "components").await;
+        send(&app, "GET", "/api/v1/cluster/capabilities", None).await
+    }
+
+    #[tokio::test]
+    async fn the_offered_role_opens_the_components_page() {
+        let (status, page) = opened_with_the_offered_role(&cluster()).await;
+        assert_eq!(status, StatusCode::OK, "{page}");
+    }
+
+    #[tokio::test]
+    async fn the_offered_role_reads_the_objects_of_installed_components() {
+        let cluster = cluster();
+        has_crd(&cluster, "clusters.postgresql.cnpg.io");
+        cnpg_chart(&cluster, "cnpg", "cloudnative-pg");
+        has_crd(&cluster, "vmsingles.operator.victoriametrics.com");
+        cluster.update(|s| {
+            s.served.extend([
+                served(
+                    "postgresql.cnpg.io",
+                    "clusterimagecatalogs",
+                    "ClusterImageCatalog",
+                    false,
+                ),
+                ServedResource {
+                    version: "v1beta1".to_owned(),
+                    ..served("operator.victoriametrics.com", "vmrules", "VMRule", true)
+                },
+            ]);
+        });
+        put(&cluster, rules(Some("older")));
+
+        let (status, page) = opened_with_the_offered_role(&cluster).await;
+        assert_eq!(status, StatusCode::OK, "{page}");
+        let installation = |component: &str| {
+            page["items"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .flat_map(|c| c["installations"].as_array().unwrap())
+                .find(|i| i["component"] == component)
+                .unwrap()
+        };
+        assert_eq!(
+            installation("cloudnative-pg")["unstarted"],
+            json!(["plugin-barman-cloud", "image-catalog"])
+        );
+        assert_eq!(installation("victoria-metrics")["outdated"], true);
     }
 
     #[tokio::test]

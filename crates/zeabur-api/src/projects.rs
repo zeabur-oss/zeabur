@@ -81,14 +81,15 @@ use zeabur_graph::Snapshot;
 use zeabur_kube::k8s_openapi::api::core::v1::Node;
 use zeabur_kube::k8s_openapi::api::events::v1::Event;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
-use zeabur_kube::{Cluster, ClusterExt as _, NamespaceObjects};
+use zeabur_kube::{Cluster, ClusterExt as _, NamespaceObjects, ResourceRef};
 use zeabur_model::{ObjectReference, ProjectDetails, ProjectHealth, id};
 
-use crate::error::{ApiError, Problems, list_read, project_read, read_problem};
+use crate::error::{ApiError, Problems, get_read, list_read, project_read, read_problem};
 use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Person};
 use crate::views::{
-    ProjectDocument, ProjectExtensions, ProjectList, ProjectSummary, ServiceSummary, WorkloadsRead,
+    ProjectDocument, ProjectExtensions, ProjectList, ProjectSummary, ProjectWorkloads,
+    ServiceSummary,
 };
 
 /// How many projects are read at the same time: adopted ones for their health, the others for
@@ -136,9 +137,7 @@ pub(crate) async fn list(
                 details: ProjectDetails::from_annotations(namespace.metadata.annotations.as_ref()),
                 name,
                 adopted,
-                health: None,
-                services: None,
-                read: None,
+                workloads: None,
                 deleting,
                 can_adopt: None,
             })
@@ -151,27 +150,18 @@ pub(crate) async fn list(
         .filter(|(_, p)| p.adopted)
         .map(|(i, p)| (i, p.name.clone()))
         .collect();
-    let healths: Vec<(usize, Health)> = futures_util::stream::iter(adopted)
+    let read: Vec<(usize, _)> = futures_util::stream::iter(adopted)
         .map(|(i, name)| {
             let cluster = Arc::clone(&cluster);
-            async move { (i, health_of(cluster, name, now).await) }
+            async move { (i, workloads_of(cluster, name, now).await) }
         })
         .buffered(HEALTH_CONCURRENCY)
         .collect()
         .await;
-    for (i, health) in healths {
-        let Some(item) = items.get_mut(i) else {
-            continue;
-        };
-        item.read = Some(match health {
-            Health::Read(counts, services) => {
-                item.health = Some(counts);
-                item.services = Some(services);
-                WorkloadsRead::Read
-            }
-            Health::Refused => WorkloadsRead::Refused,
-            Health::Failed => WorkloadsRead::Failed,
-        });
+    for (i, workloads) in read {
+        if let Some(item) = items.get_mut(i) {
+            item.workloads = Some(workloads.into());
+        }
     }
     let guarded = state.settings.identity.project_roles;
     let offered: Vec<(usize, String)> = items
@@ -209,48 +199,56 @@ async fn can_create(cluster: &dyn Cluster) -> zeabur_model::AccessReview {
     zeabur_model::AccessReview::from(cluster.review_access(&request).await)
 }
 
-/// What reading a project's workloads for the list gave.
-enum Health {
-    /// Its service health counts, and each service with its health.
-    Read(ProjectHealth, Vec<ServiceSummary>),
-    /// kube-apiserver answered `401` or `403`: the person may not read the project.
-    Refused,
-    /// Any other error, such as a timeout or a `5xx`: not read this time.
-    Failed,
-}
-
 /// The health counts of `project`'s services and databases, and each service's health, from
-/// its workloads, pods and database objects. Databases that cannot be read are left out.
-async fn health_of(cluster: Arc<dyn Cluster>, project: String, now: Timestamp) -> Health {
+/// its workloads, pods, builds and database objects.
+///
+/// # Errors
+///
+/// Why none of its workloads could be read.
+async fn workloads_of(
+    cluster: Arc<dyn Cluster>,
+    project: String,
+    now: Timestamp,
+) -> Result<ProjectWorkloads, Status> {
     let (objects, databases) = futures_util::join!(
         cluster.namespace_workloads(&project),
         databases::read_found(cluster.as_ref(), &[], &project, |_| true),
     );
-    let objects = match objects {
-        Ok(objects) => objects,
-        Err(e) if e.is_refused() => return Health::Refused,
-        Err(_) => return Health::Failed,
-    };
-    let (snapshot, _) = snapshot(objects, now);
+    let objects = objects.map_err(crate::views::status_of)?;
+    let (snapshot, mut errors) = snapshot(objects, now);
     let mut projection = zeabur_graph::project(&snapshot);
     if !projection.services.is_empty() {
-        // Counts and summaries use workload health on a partial read;
-        // the project detail reports the read error.
-        builds::apply_build_status(cluster.as_ref(), &project, &mut projection.services, now).await;
+        errors.extend(
+            builds::apply_build_status(cluster.as_ref(), &project, &mut projection.services, now)
+                .await,
+        );
     }
-    let databases = databases.map_or_else(|_| Vec::new(), |found| found.items);
+    let databases = match databases {
+        Ok(found) => {
+            errors.extend(found.errors);
+            found.items
+        }
+        Err(error) => {
+            errors.push(crate::views::status_of(error));
+            Vec::new()
+        }
+    };
     let services = projection
         .services
         .iter()
         .filter(|s| !zeabur_graph::OwnerGraph::is_owned_job(&s.workload));
-    let counts = ProjectHealth::count(
+    let health = ProjectHealth::count(
         services
             .clone()
             .filter(|s| !part_of_database(s, &databases))
             .map(|s| s.status.health)
             .chain(databases.iter().map(|d| d.state.health())),
     );
-    Health::Read(counts, services.map(service_summary).collect())
+    Ok(ProjectWorkloads {
+        health,
+        services: services.map(service_summary).collect(),
+        errors,
+    })
 }
 
 /// Whether a database controls the service's workload.
@@ -331,14 +329,6 @@ pub fn snapshot(objects: NamespaceObjects, now: Timestamp) -> (Snapshot, Vec<Sta
     (snapshot, unreadable)
 }
 
-pub(crate) async fn document_of(
-    cluster: &dyn Cluster,
-    project: &str,
-    now: Timestamp,
-) -> Result<ProjectDocument, ApiError> {
-    Ok(read(cluster, project, now).await?.document)
-}
-
 /// One read of a project: the document and what it was made from.
 pub(crate) struct ProjectRead {
     pub(crate) document: ProjectDocument,
@@ -388,6 +378,9 @@ pub(crate) async fn read(
     let (mut snapshot, mut unreadable) = snapshot(objects, now);
     owners::read(cluster, &mut snapshot).await;
     let mut projection = zeabur_graph::project(&snapshot);
+    if projection.services.is_empty() {
+        exists(cluster, project).await?;
+    }
     zeabur_graph::with_http_routes(&mut projection, &http_routes);
     for owner in &mut projection.owners {
         if zeabur_modules::backups::is_backup_kind(
@@ -398,14 +391,16 @@ pub(crate) async fn read(
         }
     }
     // Diagnoses read the namespace's events too. Without them (refused, or the read failed) the
-    // pods' status still tells most of it, so the document is served and the refusal is named.
+    // pods' status still tells most of it, so the document is served and names what was not read.
     let events: Vec<zeabur_gaps::Event> = match events {
         Ok(events) => events.iter().map(zeabur_gaps::Event::from_kube).collect(),
-        Err(zeabur_kube::ClusterError::Status(status)) => {
-            unreadable.push(crate::views::refused("events.k8s.io", "events", status));
+        Err(error) => {
+            unreadable.push(crate::views::unread(
+                list_read("events.k8s.io", "events", Some(project)),
+                error,
+            ));
             Vec::new()
         }
-        Err(_) => Vec::new(),
     };
     // A refused list leaves `snapshot.services` empty; it says nothing about which exist.
     let services_readable = !unreadable.iter().any(|u| u.resource() == "services");
@@ -430,23 +425,12 @@ pub(crate) async fn read(
     unreadable.extend(nodes_unreadable);
     unreadable.extend(build_error);
     unreadable.extend(policy_unreadable);
-    for service in &mut projection.services {
-        service.verdict = Some(crate::services::verdict::of(service, now));
-    }
-    let health = ProjectHealth::count(
-        projection
-            .services
-            .iter()
-            .filter(|s| !zeabur_graph::OwnerGraph::is_owned_job(&s.workload))
-            .map(|s| s.status.health),
-    );
     let extensions = ProjectExtensions {
         network_policy: network_policy?,
     };
     Ok(ProjectRead {
         document: ProjectDocument {
             id: id::project(project),
-            health,
             project: projection,
             errors: unreadable,
             extensions,
@@ -455,6 +439,20 @@ pub(crate) async fn read(
         http_routes,
         events,
     })
+}
+
+/// Refuses a project whose Namespace does not exist: a `list` in it answers with no items, as in
+/// an empty one. A Namespace that cannot be read for another reason passes, as its lists did.
+async fn exists(cluster: &dyn Cluster, project: &str) -> Result<(), ApiError> {
+    let namespaces = ResourceRef::new("", "v1", "namespaces", "Namespace");
+    match cluster.get_object(&namespaces, None, project).await {
+        Err(error) if error.is_not_found() => Err(read_problem(
+            error,
+            &format!("project {project}"),
+            get_read("", "namespaces", None, project),
+        )),
+        _ => Ok(()),
+    }
 }
 
 /// Adds the node addresses of every node port, read with the person's own credential. Members may
@@ -478,7 +476,7 @@ async fn node_addresses(
             None
         }
         Err(zeabur_kube::ClusterError::Status(status)) => {
-            Some(crate::views::refused("", "nodes", status))
+            Some(crate::views::refused(list_read("", "nodes", None), status))
         }
         Err(_) => None,
     }
@@ -488,7 +486,7 @@ async fn node_addresses(
 #[utoipa::path(get, path = "/api/v1/projects/{project}", tag = "projects",
     operation_id = "getProject",
     params(("project" = crate::rules::ProjectName, Path, description = "The project's namespace")),
-    responses((status = 200, body = ProjectDocument), Problems<403>))]
+    responses((status = 200, body = ProjectDocument), Problems<403>, Problems<404>))]
 pub(crate) async fn get(
     State(state): State<AppState>,
     Person(cluster): Person,

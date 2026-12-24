@@ -104,7 +104,7 @@ Zeabur 开源版用 helm-controller 安装组件，K3s 和 RKE2 都已内置。�
 
 ### 找到原有的应用
 
-进入**项目**。集群里原有的应用在**其他 Namespace** 中。
+进入**项目**，展开最下面的**其他 Namespace**，集群里原有的应用就在这里。
 
 ![“项目”页的“其他 Namespace”列出集群中尚未成为项目的 Namespace](../images/shots/existing-namespaces.avif)
 
@@ -113,7 +113,7 @@ Zeabur 开源版用 helm-controller 安装组件，K3s 和 RKE2 都已内置。�
 </Step>
 </Steps>
 
-接下来可以[邀请成员](../cluster/members.mdx)，或[部署第一个服务](../get-started/first-project.mdx)。安装时已经添加了 cert-manager，其他组件的安装方法见[查看和安装集群组件](../cluster/components.mdx)。管理员账号、登录时限和**设置**页中的登录选项，见[权限](../reference/permissions.mdx#管理员账号和普通账号)。
+接下来可以[邀请成员](../cluster/members.mdx)，或[部署第一个服务](../get-started/first-project.mdx)。安装时已经添加了 cert-manager，其他组件的安装方法见[查看和安装集群组件](../cluster/components.mdx)。管理员账号、登录时限和**集群** → **设置**中的登录选项，见[权限](../reference/permissions.mdx#管理员账号和普通账号)。
 
 ## 让新服务有公开网址
 
@@ -130,7 +130,7 @@ helm upgrade zeabur oci://ghcr.io/zeabur-oss/charts/zeabur \
 
 加上 `--reset-then-reuse-values` 后，Helm 会先采用新版 chart 的默认值（包括镜像），再套用你设置过的值。改用 `--reuse-values` 时，Helm 会连旧版 chart 的默认值一起保留，镜像就停在旧版。
 
-可以用逗号分隔多个应用域名，默认使用第一个。之后也能在**集群**页的**域名**区域修改，那里会检查 DNS 记录并列出需要添加的记录，方法见[配置 DNS 记录](../configure/dns.mdx)。使用自己的域名且 `domains.suffixes` 留空时，需要手动填写完整域名。新服务的证书由 `domains.clusterIssuer` 指定的 ClusterIssuer 签发，默认是 `letsencrypt`。
+可以用逗号分隔多个应用域名，默认使用第一个。之后也能在**集群** → **设置**的**域名**区域修改，那里会检查 DNS 记录并列出需要添加的记录，方法见[配置 DNS 记录](../configure/dns.mdx)。使用自己的域名且 `domains.suffixes` 留空时，需要手动填写完整域名。新服务的证书由 `domains.clusterIssuer` 指定的 ClusterIssuer 签发，默认是 `letsencrypt`。
 
 ## 遇到问题
 

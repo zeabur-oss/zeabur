@@ -14,7 +14,7 @@ import { PlanDrawer } from "@/components/plan/plan-drawer"
 import { PortNoteHint, useImageInspection } from "@/components/add/image-port"
 import { RegistryLoginFields, useRegistrySecrets } from "@/components/registry-login"
 import { Note, PortField, PublicUrlFields, Toggle } from "@/components/add/built-service"
-import { usePlanStep } from "@/components/plan/planner"
+import { useCreateStep } from "@/components/plan/planner"
 import { SecurityProfileField } from "@/components/security-profile"
 import { growthWords, newDiskSize, useStorage } from "@/components/storage-class"
 import { useTyped } from "@/lib/typed"
@@ -72,14 +72,23 @@ const newExtras = (volumeSize: string): Extras => ({
 
 /** "Docker image": a Deployment, and a Service, Ingress, volume and Secrets as the form asks, in
  * one plan. */
-export function ImageDrawer({ project, onClose }: { project: string; onClose: () => void }) {
+export function ImageDrawer({
+  project,
+  start = "",
+  onClose,
+}: {
+  project: string
+  /** The image to start with. */
+  start?: string
+  onClose: () => void
+}) {
   const t = useT()
   const storage = useStorage(project)
   const navigate = useNavigate()
   const domains = useQuery(clusterQuery).data?.domains ?? {}
   const options = imageOptions(rightsOf(useQuery(creatableQuery(project)).data))
   const taken = useTakenNames(project)
-  const [form, setForm] = useState<ImageService>(newImageService)
+  const [form, setForm] = useState<ImageService>(() => ({ ...newImageService(), image: start }))
   const [extras, more] = useTyped(newExtras(newDiskSize(storage)))
   const [named, setNamed] = useState(false)
   const [hosted, setHosted] = useState(false)
@@ -135,9 +144,11 @@ export function ImageDrawer({ project, onClose }: { project: string; onClose: ()
   const blocked = Object.values(problems).some(Boolean)
   const shown = (problem: unknown, text: () => string) => (tried && problem ? [text()] : [])
 
-  const planner = usePlanStep(project, onClose, () => {
-    void navigate(serviceLink(project, { kind: "Deployment", name }))
-  })
+  const planner = useCreateStep(
+    project,
+    onClose,
+    serviceLink(project, { kind: "Deployment", name }),
+  )
   const review = () => {
     setTried(true)
     if (blocked) return
@@ -150,7 +161,7 @@ export function ImageDrawer({ project, onClose }: { project: string; onClose: ()
     const { changes } = await zeabur.previewImageService(project, imageChange(service()))
     handOff(project, createdYaml(changes))
     onClose()
-    void navigate({ to: "/projects/$project/create", params: { project } })
+    void navigate({ to: "/projects/$project/create/yaml", params: { project } })
   }
 
   const moreOpen =

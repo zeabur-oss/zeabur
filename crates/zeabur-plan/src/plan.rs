@@ -665,6 +665,11 @@ impl<'a> Planner<'a> {
                 workload,
                 display_name,
             } => self.service_display_name(workload, display_name.as_deref()),
+            Change::SetRootDisplayName {
+                resource,
+                name,
+                display_name,
+            } => self.root_display_name(resource, name, display_name.as_deref()),
             Change::Group { workload, group } => self.group(workload, group.as_deref()),
             Change::Scale { workload, replicas } => self.scale(workload, *replicas),
             Change::ConfigReload { workload, enabled } => self.config_reload(workload, *enabled),
@@ -783,12 +788,19 @@ impl<'a> Planner<'a> {
         Ok(())
     }
 
+    fn restart_root(&mut self, resource: &ResourceRef, name: &str) -> Result<(), PlanError> {
+        let index = self.root(resource, name)?;
+        let operations = restarted_at(&self.current(index), &["metadata"], self.input.now);
+        self.patch(index, operations)
+    }
+
+    /// The working copy of an operator's owner root, which the request read.
     #[expect(
         clippy::disallowed_methods,
         clippy::disallowed_types,
         reason = "a plan's working object is a Value edited by JSON Patch"
     )]
-    fn restart_root(&mut self, resource: &ResourceRef, name: &str) -> Result<(), PlanError> {
+    pub(crate) fn root(&mut self, resource: &ResourceRef, name: &str) -> Result<usize, PlanError> {
         let object = self
             .input
             .reads
@@ -814,9 +826,7 @@ impl<'a> Planner<'a> {
             plural: resource.resource.clone(),
             name: name.to_owned(),
         };
-        let index = self.working(target, object);
-        let operations = restarted_at(&self.current(index), &["metadata"], self.input.now);
-        self.patch(index, operations)
+        Ok(self.working(target, object))
     }
 
     // ── Lookups ──────────────────────────────────────────────────────────────────────────────

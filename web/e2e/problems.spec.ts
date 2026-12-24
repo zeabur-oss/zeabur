@@ -1,8 +1,8 @@
 import type { Page } from "@playwright/test"
 
-import type { PodSummary, Problem, ServiceStatus, ServiceVerdict } from "../src/api/zeabur.ts"
+import type { PodSummary, Problem, ServiceStatus } from "../src/api/zeabur.ts"
 import { answer, change, hold, refuse } from "./api.ts"
-import { expect, test } from "./fixtures.ts"
+import { expect, openReplicas, test } from "./fixtures.ts"
 import crashing from "./server/crashing.json" with { type: "json" }
 
 // States a test cluster does not reach on its own, stubbed through ./api.ts. ZEABUR_E2E_NAMESPACE
@@ -122,8 +122,8 @@ test("a pod that runs again after a recent crash keeps the service failing, in p
 }) => {
   const finished = new Date(Date.now() - 4 * 60_000).toISOString()
   // What the server sends for a Ready pod whose last run ended with an error, checked against
-  // services/verdict.rs by its tests.
-  const server = crashing as { status: ServiceStatus; verdict: ServiceVerdict }
+  // services.rs by its tests.
+  const server = crashing as { status: ServiceStatus }
   const pod: Partial<PodSummary> = {
     ready: true,
     phase: "Running",
@@ -144,17 +144,16 @@ test("a pod that runs again after a recent crash keeps the service failing, in p
     const first = target?.pods[0]
     if (target && first) {
       target.status = server.status
-      target.verdict = server.verdict
       Object.assign(first, pod)
     }
     return body
   })
   await page.goto(servicePage)
-  await expect(page.getByRole("region", { name: "Needs attention" })).toContainText(
-    "Keeps crashing",
-  )
-  const replicas = page.getByRole("region", { name: "Replicas" })
-  await expect(replicas.getByText("Running, 5 restarts, last exit 1, 4 minutes ago")).toBeVisible()
+  await expect(page.locator("main header").first()).toContainText("Keeps crashing")
+  const replicas = await openReplicas(page)
+  await expect(
+    replicas.getByText("Restarted 5 times, last 4 minutes ago after exit code 1"),
+  ).toBeVisible()
 })
 
 test("project settings say who to ask where the hint says no", async ({ page }) => {
@@ -215,6 +214,7 @@ test("a folder whose files cannot be counted can still be left undeleted", async
     items: [
       {
         name: "files",
+        provenance: {},
         buckets: [
           {
             name: "uploads",

@@ -1,5 +1,4 @@
 import { useQuery } from "@tanstack/react-query"
-import { useState } from "react"
 import CheckIcon from "~icons/ph/check"
 import CopyIcon from "~icons/ph/copy"
 import WarningIcon from "~icons/ph/warning"
@@ -9,6 +8,7 @@ import { clusterRoleQuery } from "@/api/queries"
 import { permission, Refused } from "@/components/refused"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import { useT } from "@/i18n"
+import { useCopied } from "@/lib/copy"
 
 export function Forbidden({
   what,
@@ -25,24 +25,14 @@ export function Forbidden({
 }) {
   const t = useT()
   const ask = useQuery(clusterRoleQuery(role, t("cluster.roleReadsSecrets")))
-  const [copied, setCopied] = useState(false)
+  const { copied, copy } = useCopied()
   const warning = ask.data?.readsSecrets ? t("cluster.roleReadsSecrets") : undefined
-  const copy = async () => {
-    if (!ask.data) return
-    try {
-      await navigator.clipboard.writeText(ask.data.yaml)
-      setCopied(true)
-      window.setTimeout(() => setCopied(false), 1500)
-    } catch {
-      setCopied(false)
-    }
-  }
   return (
     <Refused
       refusal={error === undefined ? "unreadable" : toProblem(error)}
       what={t("refused.see", what)}
       missing={(missing ?? ask.data?.rules ?? []).flatMap((rule) =>
-        rule.resources.map((r) => permission("list", r, rule.group)),
+        rule.resources.map((r) => permission(rule.verbs.join("/"), r, rule.group)),
       )}
     >
       {warning ? (
@@ -52,7 +42,12 @@ export function Forbidden({
         </p>
       ) : null}
       <div>
-        <Button variant="outline" size="sm" disabled={!ask.data} onClick={() => void copy()}>
+        <Button
+          variant="outline"
+          size="sm"
+          disabled={!ask.data}
+          onClick={() => ask.data && void copy(ask.data.yaml)}
+        >
           {copied ? (
             <CheckIcon aria-hidden="true" data-icon="inline-start" />
           ) : (

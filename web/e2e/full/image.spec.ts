@@ -1,3 +1,4 @@
+import type { ProjectList } from "../../src/api/zeabur.ts"
 import { expect, test } from "../fixtures.ts"
 import { deleteService } from "./git.ts"
 import { invite, member, planAndApply, signInAdmin, toast } from "./members.ts"
@@ -44,8 +45,8 @@ test("a Developer deploys an image and deletes it with what it made", async ({ p
   try {
     await test.step("the Developer deploys an image with a port, a domain, a variable and a volume", async () => {
       await developer.goto(`/projects/${encodeURIComponent(project)}`)
-      await developer.getByRole("button", { name: "New", exact: true }).click()
-      await developer.getByRole("menuitem", { name: "Docker image", exact: true }).click()
+      await developer.getByRole("main").getByRole("link", { name: "Create service" }).click()
+      await developer.getByRole("button", { name: /^Docker image/ }).click()
       const drawer = developer.getByRole("dialog", { name: "Deploy an image" })
       await drawer.getByRole("textbox", { name: "Image" }).fill(image)
       await drawer.getByRole("textbox", { name: "Name" }).fill(name)
@@ -70,8 +71,8 @@ test("a Developer deploys an image and deletes it with what it made", async ({ p
     ]) {
       await test.step(`the Developer deploys ${image}, which Zeabur makes ${profile}`, async () => {
         await developer.goto(`/projects/${encodeURIComponent(baselineProject)}`)
-        await developer.getByRole("button", { name: "New", exact: true }).click()
-        await developer.getByRole("menuitem", { name: "Docker image", exact: true }).click()
+        await developer.getByRole("main").getByRole("link", { name: "Create service" }).click()
+        await developer.getByRole("button", { name: /^Docker image/ }).click()
         const drawer = developer.getByRole("dialog", { name: "Deploy an image" })
         await drawer.getByRole("textbox", { name: "Image" }).fill(image)
         await drawer.getByRole("textbox", { name: "Name" }).fill(service)
@@ -88,12 +89,12 @@ test("a Developer deploys an image and deletes it with what it made", async ({ p
         await expect
           .poll(
             async () => {
-              const list = (await (await developer.request.get("/api/v1/projects")).json()) as {
-                items: { name: string; services?: { name: string; ready?: number }[] }[]
-              }
-              return list.items
-                .find((p) => p.name === baselineProject)
-                ?.services?.find((s) => s.name === service)?.ready
+              const list = (await (
+                await developer.request.get("/api/v1/projects")
+              ).json()) as ProjectList
+              const workloads = list.items.find((p) => p.name === baselineProject)?.workloads
+              if (!workloads || "error" in workloads) return undefined
+              return workloads.services.find((s) => s.name === service)?.ready
             },
             { timeout: 180_000 },
           )
@@ -113,9 +114,7 @@ test("a Developer deploys an image and deletes it with what it made", async ({ p
       await expect
         .poll(
           async () => {
-            const list = (await (await page.request.get("/api/v1/projects")).json()) as {
-              items: { name: string }[]
-            }
+            const list = (await (await page.request.get("/api/v1/projects")).json()) as ProjectList
             return list.items.some((p) => p.name === baselineProject)
           },
           { timeout: 180_000 },

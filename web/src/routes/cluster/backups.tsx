@@ -1,7 +1,7 @@
 // Cluster → Backups: Velero's backups of every object and the files in volumes, and restoring
 // one into the namespaces it holds.
 import { useMutation, useQuery, type UseQueryResult } from "@tanstack/react-query"
-import { useId, useState, type ReactNode } from "react"
+import { useId, useState } from "react"
 import DownloadSimpleIcon from "~icons/ph/download-simple"
 import WarningIcon from "~icons/ph/warning"
 
@@ -21,8 +21,10 @@ import { ClusterWriteLines, PlanDiffs, PlanFrame, writeAction } from "@/componen
 import { GateTip, gateOf } from "@/components/gate"
 import { LoadingRows } from "@/components/page"
 import { Problem } from "@/components/problem"
+import { RefusedKinds, UnreadList } from "@/components/refused"
 import { BackupTimeField, DestinationPicker } from "@/components/s3-fields"
 import { Schedule } from "@/components/schedule"
+import { Fact, Facts, FoldedRows, Sheet } from "@/components/section"
 import { StatusDot, StatusPill } from "@/components/status"
 import { useI18n, useT } from "@/i18n"
 import { type BackupTime, backupTimeOf, DEFAULT_TIME } from "@/lib/backup-time"
@@ -36,9 +38,12 @@ import {
   locationProblems,
   pickLocation,
   locationRequest,
+  locationSetup,
   mainLocation,
   mainSchedule,
+  otherSchedules,
   scheduleLocation,
+  scheduleSetup,
   backupDownloadUrl,
   locationBadge,
   outcomeHealth,
@@ -85,7 +90,14 @@ import { Input } from "@zeabur-oss/design-system/components/input"
 import { Label } from "@zeabur-oss/design-system/components/label"
 import { RadioGroup, RadioOption } from "@zeabur-oss/design-system/components/radio"
 import { Select } from "@zeabur-oss/design-system/components/select"
-import { isNotInstalled, isRefused, reasonOf } from "@/lib/status"
+import {
+  isNotInstalled,
+  isRefused,
+  listItems,
+  reasonOf,
+  unreadError,
+  type Listed,
+} from "@/lib/status"
 
 type Data = Schemas.ClusterBackups
 type Request = Schemas.BackupsPlanRequest
@@ -152,23 +164,51 @@ function NotInstalled({ data }: { data: Schemas.ClusterBackups }) {
   )
 }
 
+const isSetUp = (data: Data) => locationSetup(data) === "set" && scheduleSetup(data) === "set"
+
+/** How the backups went and what can be restored; then how they are set up, which comes first
+ * while there is nothing to restore yet. */
 function Installed({ data }: { data: Data }) {
   const gate = gateOf("changeBackups", data.canChange, "cluster")
   const restoreGate = gateOf("restoreBackups", data.canRestore, "cluster")
   const [plan, setPlan] = useState<{ request: Request; title: string; action?: string }>()
   const open = (request: Request, title: string, action?: string) =>
     setPlan({ request, title, action })
+  const history = (
+    <>
+      <BackupList data={data} gate={restoreGate} onPlan={open} />
+      <RestoreList restores={data.restores} gate={restoreGate} onPlan={open} />
+    </>
+  )
+  const schedule = <ScheduleSection data={data} gate={gate} onPlan={open} />
+  const needsLocation = locationSetup(data) === "none"
+  const needsSetup = needsLocation || missingSchedule(data) === "noSchedule"
+  const setup = (
+    <>
+      {needsLocation ? null : schedule}
+      <LocationSection data={data} gate={gate} onPlan={open} />
+      {/* A schedule needs a location first. */}
+      {needsLocation ? schedule : null}
+      <S3DestinationsSection />
+      <BackupCoverage data={data} />
+    </>
+  )
   return (
     <>
       <Verdict data={data} gate={gate} onPlan={open} />
       {data.serverAvailable ? null : <ServerDown />}
       <BackupTargets />
-      <BackupCoverage data={data} />
-      <S3DestinationsSection />
-      <LocationSection data={data} gate={gate} onPlan={open} />
-      <ScheduleSection data={data} gate={gate} onPlan={open} />
-      <BackupList data={data} gate={restoreGate} onPlan={open} />
-      <RestoreList restores={data.restores} gate={restoreGate} onPlan={open} />
+      {needsSetup ? (
+        <>
+          {setup}
+          {history}
+        </>
+      ) : (
+        <>
+          {history}
+          {setup}
+        </>
+      )}
       {plan ? (
         <PlanDialog
           request={plan.request}
@@ -194,9 +234,8 @@ function ServerDown() {
 
 function Verdict({ data, gate, onPlan }: { data: Data; gate: Gate; onPlan: OnPlan }) {
   const t = useT()
-  const good = lastGood(data.backups)
+  const good = lastGood(listItems(data.backups) ?? [])
   const unreadable = unreadableObjects(data)
-  const ready = mainLocation(data) !== undefined && mainSchedule(data) !== undefined
   return (
     <div className="flex flex-col gap-2">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
@@ -216,7 +255,7 @@ function Verdict({ data, gate, onPlan }: { data: Data; gate: Gate; onPlan: OnPla
             </p>
           ) : null}
         </div>
-        {ready ? (
+        {isSetUp(data) ? (
           <GateTip gate={gate}>
             <Button
               size="sm"
@@ -230,32 +269,24 @@ function Verdict({ data, gate, onPlan }: { data: Data; gate: Gate; onPlan: OnPla
           </GateTip>
         ) : null}
       </div>
+      <RefusedKinds errors={data.errors} />
     </div>
   )
 }
 
-function Rows({ children }: { children: ReactNode }) {
-  return (
-    <dl className="flex flex-col divide-y divide-main rounded-lg border border-main bg-card">
-      {children}
-    </dl>
-  )
-}
-
-function Row({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <div className="flex min-w-0 flex-col gap-x-4 px-4 py-1.5 sm:flex-row sm:items-center">
-      <dt className="shrink-0 type-meta text-muted-foreground sm:w-36">{label}</dt>
-      <dd className="flex min-h-8 min-w-0 flex-1 flex-wrap items-center gap-x-2">{children}</dd>
-    </div>
-  )
+/** Why the page's own object is not shown: its list was not read, or `note`. */
+function NotShown({ list, note }: { list: Listed<unknown>; note: string }) {
+  const unread = unreadError(list)
+  if (unread) return <UnreadList error={unread} />
+  return <p className="type-meta text-muted-foreground">{note}</p>
 }
 
 function LocationSection({ data, gate, onPlan }: { data: Data; gate: Gate; onPlan: OnPlan }) {
   const t = useT()
   const location = mainLocation(data)
   const [editing, setEditing] = useState(false)
-  const form = editing || !location
+  const setup = locationSetup(data)
+  const form = editing || setup === "none"
   return (
     <Section
       id="backup-location"
@@ -270,14 +301,17 @@ function LocationSection({ data, gate, onPlan }: { data: Data; gate: Gate; onPla
         ) : null
       }
     >
-      {data.locations
-        .filter((l) => l.error)
+      {listItems(data.locations)
+        ?.filter((l) => l.error)
         .map((l) => (
           <p key={l.name} className="type-meta" translate="no">
             <span className="type-mono text-foreground">{l.name}</span>{" "}
             <span className="text-fail-strong">{l.error && reasonOf(l.error)}</span>
           </p>
         ))}
+      {setup === "unread" ? (
+        <NotShown list={data.locations} note={t("clusterBackups.locationUnread")} />
+      ) : null}
       {location && !editing ? <LocationView location={location} keysFrom={data.keysFrom} /> : null}
       {form ? (
         <LocationEditor
@@ -305,33 +339,35 @@ function LocationView({
   const t = useT()
   return (
     <>
-      <Rows>
-        <Row label={t("clusterBackups.bucket")}>
-          <span className="min-w-0 truncate type-mono" translate="no">
-            {location.prefix ? `${location.bucket}/${location.prefix}` : location.bucket}
-          </span>
-        </Row>
-        <Row label={t("clusterBackups.endpoint")}>
-          <span className="min-w-0 truncate type-mono" translate="no">
-            {location.endpoint ?? t("clusterBackups.awsS3")}
-          </span>
-          {location.region ? (
-            <span className="type-meta text-muted-foreground" translate="no">
-              {location.region}
+      <Sheet>
+        <Facts>
+          <Fact label={t("clusterBackups.bucket")}>
+            <span className="min-w-0 truncate type-mono" translate="no">
+              {location.prefix ? `${location.bucket}/${location.prefix}` : location.bucket}
             </span>
-          ) : null}
-        </Row>
-        <Row label={t("clusterBackups.status")}>
-          <LocationState location={location} />
-          {location.lastValidatedAt ? (
-            <span className="type-meta text-muted-foreground">
-              {t("clusterBackups.checked")} <Ago iso={location.lastValidatedAt} />
+          </Fact>
+          <Fact label={t("clusterBackups.endpoint")}>
+            <span className="min-w-0 truncate type-mono" translate="no">
+              {location.endpoint ?? t("clusterBackups.awsS3")}
             </span>
-          ) : null}
-        </Row>
-        <CaFrom name={location.caCertRef} />
-        <KeysFrom name={keysFrom} />
-      </Rows>
+            {location.region ? (
+              <span className="type-meta text-muted-foreground" translate="no">
+                {location.region}
+              </span>
+            ) : null}
+          </Fact>
+          <Fact label={t("clusterBackups.status")}>
+            <LocationState location={location} />
+            {location.lastValidatedAt ? (
+              <span className="type-meta text-muted-foreground">
+                {t("clusterBackups.checked")} <Ago iso={location.lastValidatedAt} />
+              </span>
+            ) : null}
+          </Fact>
+          <CaFrom name={location.caCertRef} />
+          <KeysFrom name={keysFrom} />
+        </Facts>
+      </Sheet>
       <LocationNotes location={location} />
     </>
   )
@@ -351,11 +387,11 @@ function CaFrom({ name }: { name?: string | null }) {
   const t = useT()
   if (!name) return null
   return (
-    <Row label={t("s3d.caCert")}>
+    <Fact label={t("s3d.caCert")}>
       <span className="min-w-0 truncate type-mono" translate="no">
         {name}
       </span>
-    </Row>
+    </Fact>
   )
 }
 
@@ -410,9 +446,9 @@ function KeysFrom({ name }: { name?: string | null }) {
   const t = useT()
   if (!name) return null
   return (
-    <Row label={t("clusterBackups.kube.keys")}>
+    <Fact label={t("clusterBackups.kube.keys")}>
       <span className="type-meta text-muted-foreground">{t("s3d.from", name)}</span>
-    </Row>
+    </Fact>
   )
 }
 
@@ -550,12 +586,22 @@ function useScope() {
       : t("common.list", namespaces)
 }
 
+/** Why there is no schedule to show. Only `noSchedule` can be set up here. */
+function missingSchedule(data: Data) {
+  const setup = scheduleSetup(data)
+  if (setup === "set") return undefined
+  if (setup === "unread") return "scheduleUnread"
+  const location = locationSetup(data)
+  if (location === "unread") return "locationUnread"
+  return location === "none" ? "needLocation" : "noSchedule"
+}
+
 function ScheduleSection({ data, gate, onPlan }: { data: Data; gate: Gate; onPlan: OnPlan }) {
   const t = useT()
   const schedule = mainSchedule(data)
-  const others = data.schedules.filter((s) => !s.zeabur || s.error)
+  const others = otherSchedules(data)
   const [editing, setEditing] = useState(false)
-  const hasLocation = mainLocation(data) !== undefined
+  const missing = missingSchedule(data)
   return (
     <Section
       id="backup-schedule"
@@ -578,12 +624,10 @@ function ScheduleSection({ data, gate, onPlan }: { data: Data; gate: Gate; onPla
           <AlertDescription>{schedule.validationErrors.join(" ")}</AlertDescription>
         </Alert>
       ) : null}
-      {!schedule && !editing ? (
-        <p className="type-meta text-muted-foreground">
-          {hasLocation ? t("clusterBackups.noSchedule") : t("clusterBackups.needLocation")}
-        </p>
+      {missing && !editing ? (
+        <NotShown list={data.schedules} note={t(`clusterBackups.${missing}`)} />
       ) : null}
-      {editing || (!schedule && hasLocation) ? (
+      {editing || missing === "noSchedule" ? (
         <ScheduleEditor
           initial={scheduleForm(schedule)}
           current={schedule}
@@ -649,39 +693,41 @@ function ScheduleRows({ data, schedule }: { data: Data; schedule: Schemas.Velero
   const t = useT()
   const scope = useScope()
   return (
-    <Rows>
-      <Row label={t("clusterBackups.runs")}>
-        <Schedule cron={schedule.cron} />
-        {schedule.paused ? (
-          <StatusPill health="idle" size="sm" dot={false}>
-            {t("backups.paused")}
-          </StatusPill>
-        ) : null}
-      </Row>
-      <Row label={t("clusterBackups.object")}>
-        <span className="min-w-0 truncate type-mono" translate="no">
-          <ObjectName link={schedule.object}>{schedule.name}</ObjectName>
-        </span>
-      </Row>
-      <Row label={t("clusterBackups.goesTo")}>
-        <ScheduleDestination data={data} schedule={schedule} />
-      </Row>
-      <Row label={t("clusterBackups.lastRun")}>
-        {schedule.lastBackup ? <Ago iso={schedule.lastBackup} /> : t("clusterBackups.noneYet")}
-      </Row>
-      <Row label={t("clusterBackups.lastGood")}>
-        <LastSuccess schedule={schedule} />
-      </Row>
-      <Row label={t("clusterBackups.keeps")}>
-        {schedule.keepDays ? t("clusterBackups.keepDays", schedule.keepDays) : "—"}
-      </Row>
-      <Row label={t("clusterBackups.covers")}>
-        <span className="min-w-0">{scope(schedule.namespaces)}</span>
-      </Row>
-      <Row label={t("clusterBackups.volumes")}>
-        {t(schedule.fsBackup ? "clusterBackups.fsOn" : "clusterBackups.fsOff")}
-      </Row>
-    </Rows>
+    <Sheet>
+      <Facts>
+        <Fact label={t("clusterBackups.runs")}>
+          <Schedule cron={schedule.cron} />
+          {schedule.paused ? (
+            <StatusPill health="idle" size="sm" dot={false}>
+              {t("backups.paused")}
+            </StatusPill>
+          ) : null}
+        </Fact>
+        <Fact label={t("clusterBackups.object")}>
+          <span className="min-w-0 truncate type-mono" translate="no">
+            <ObjectName link={schedule.object}>{schedule.name}</ObjectName>
+          </span>
+        </Fact>
+        <Fact label={t("clusterBackups.goesTo")}>
+          <ScheduleDestination data={data} schedule={schedule} />
+        </Fact>
+        <Fact label={t("clusterBackups.lastRun")}>
+          {schedule.lastBackup ? <Ago iso={schedule.lastBackup} /> : t("clusterBackups.noneYet")}
+        </Fact>
+        <Fact label={t("clusterBackups.lastGood")}>
+          <LastSuccess schedule={schedule} />
+        </Fact>
+        <Fact label={t("clusterBackups.keeps")}>
+          {schedule.keepDays ? t("clusterBackups.keepDays", schedule.keepDays) : "—"}
+        </Fact>
+        <Fact label={t("clusterBackups.covers")}>
+          <span className="min-w-0">{scope(schedule.namespaces)}</span>
+        </Fact>
+        <Fact label={t("clusterBackups.volumes")}>
+          {t(schedule.fsBackup ? "clusterBackups.fsOn" : "clusterBackups.fsOff")}
+        </Fact>
+      </Facts>
+    </Sheet>
   )
 }
 
@@ -858,27 +904,29 @@ function CustomLabel({ cron }: { cron: string }) {
   return <>{t("clusterBackups.asSet", cron)}</>
 }
 
+const BACKUPS_SHOWN = 5
+
 function BackupList({ data, gate, onPlan }: { data: Data; gate: Gate; onPlan: OnPlan }) {
   const t = useT()
-  const shown = data.backups
+  const shown = listItems(data.backups) ?? []
+  const unread = unreadError(data.backups)
+  const total = data.totalBackups ?? 0
   return (
-    <Section
-      id="backup-list"
-      title={t("clusterBackups.backups")}
-      count={data.totalBackups > 0 ? data.totalBackups : undefined}
-    >
-      {shown.length === 0 ? (
+    <Section id="backup-list" title={t("clusterBackups.backups")} count={total || undefined}>
+      {unread ? (
+        <UnreadList error={unread} />
+      ) : shown.length === 0 ? (
         <p className="type-meta text-muted-foreground">{t("clusterBackups.none")}</p>
       ) : (
-        <ul className="flex flex-col">
-          {shown.map((b) => (
-            <BackupRow key={b.name} backup={b} gate={gate} onPlan={onPlan} />
-          ))}
-        </ul>
+        <Sheet>
+          <FoldedRows items={shown} limit={BACKUPS_SHOWN} keyOf={(b) => b.name}>
+            {(b) => <BackupRow backup={b} gate={gate} onPlan={onPlan} />}
+          </FoldedRows>
+        </Sheet>
       )}
-      {data.totalBackups > shown.length ? (
+      {total > shown.length ? (
         <p className="type-meta text-muted-foreground">
-          {t("clusterBackups.newest", shown.length, data.totalBackups)}
+          {t("clusterBackups.newest", shown.length, total)}
         </p>
       ) : null}
     </Section>
@@ -906,7 +954,7 @@ function BackupRow({
   const facts = useBackupFacts(backup)
   const projects = useQuery(projectsQuery).data?.items ?? []
   return (
-    <li className="flex flex-col gap-0.5 border-t border-rule py-2.5">
+    <div className="flex flex-col gap-0.5 px-5 py-3">
       <div className="flex min-w-0 items-center gap-2.5">
         <span className="min-w-0 flex-1 truncate type-mono" translate="no">
           <ObjectName link={backup.object}>{backup.name}</ObjectName>
@@ -960,7 +1008,7 @@ function BackupRow({
           }}
         />
       ) : null}
-    </li>
+    </div>
   )
 }
 

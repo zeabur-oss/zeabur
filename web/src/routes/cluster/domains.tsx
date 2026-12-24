@@ -13,6 +13,7 @@ import { CheckAgain, Records } from "@/components/domain-setup"
 import { GateTip, gateOf } from "@/components/gate"
 import { Problem } from "@/components/problem"
 import { StatusPill } from "@/components/status"
+import { UnreadKinds } from "@/components/refused"
 import { useT } from "@/i18n"
 import { nextRowId } from "@/lib/row-id"
 import { recordsFor } from "@/model/domains"
@@ -56,6 +57,18 @@ export function DomainsSection() {
       id="cluster-domains"
       title={t("domains.title")}
       count={data.suffixes.length || undefined}
+      description={
+        first ? (
+          <>
+            {t("domains.lead")}{" "}
+            <span className="font-mono" translate="no">
+              web-shop.{first}
+            </span>
+          </>
+        ) : (
+          t("domains.none")
+        )
+      }
       action={
         editing ? null : (
           <div className="flex items-center gap-2">
@@ -74,18 +87,7 @@ export function DomainsSection() {
         )
       }
     >
-      <p className="type-body text-secondary">
-        {first ? (
-          <>
-            {t("domains.lead")}{" "}
-            <span className="font-mono" translate="no">
-              web-shop.{first}
-            </span>
-          </>
-        ) : (
-          t("domains.none")
-        )}
-      </p>
+      <UnreadKinds errors={data.errors} />
       {editing ? (
         <Editor
           setting={data}
@@ -98,7 +100,7 @@ export function DomainsSection() {
           }}
         />
       ) : data.suffixes.length > 0 ? (
-        <ul className="flex flex-col divide-y divide-main rounded-lg border border-main bg-card">
+        <ul className="flex flex-col divide-y divide-v2-border rounded-xl border border-v2-border bg-card">
           {data.suffixes.map((suffix, index) => (
             <Row
               key={suffix.name}
@@ -140,7 +142,7 @@ function Row({
       ? t("domains.state.sslip")
       : t(`domains.state.${suffix.dns}`)
   return (
-    <li className="flex min-w-0 flex-col gap-2 px-4 py-2.5">
+    <li className="flex min-w-0 flex-col gap-2 px-5 py-3">
       <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
         <span className="min-w-0 truncate type-mono font-medium" translate="no">
           {suffix.name}
@@ -218,14 +220,14 @@ function Editor({
     setRows((list) => list.map((r, i) => (i === index ? { ...r, name: value } : r)))
   return (
     <form
-      className="flex flex-col gap-4 rounded-xl border border-main bg-card p-5"
+      className="flex flex-col gap-4 rounded-xl border border-v2-border bg-card p-5"
       onSubmit={(event) => {
         event.preventDefault()
         setTried(true)
         if (bad.length === 0) onSave(cleaned)
       }}
     >
-      <p className="type-meta text-muted-foreground">{t("domains.editLead")}</p>
+      <p className="type-meta text-secondary">{t("domains.editLead")}</p>
       <ul className="flex flex-col gap-2">
         {rows.map(({ id, name: row }, index) => (
           <li key={id} className="flex items-center gap-2">

@@ -76,6 +76,9 @@ export const rules = {
     maxLength: 52,
     pattern: "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$",
   },
+  "Change.setRootDisplayName.displayName": {
+    maxLength: 64,
+  },
   "Change.setServiceDisplayName.displayName": {
     maxLength: 64,
   },
@@ -227,6 +230,9 @@ export const rules = {
   },
   SslipName: {
     pattern: "\\.(sslip|nip)\\.io$",
+  },
+  "TemplateChange.displayName": {
+    maxLength: 64,
   },
   "VolumeBackupForm.keepDays": {
     minimum: 1,

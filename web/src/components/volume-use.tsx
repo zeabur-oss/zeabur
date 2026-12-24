@@ -4,9 +4,16 @@ import { useQuery } from "@tanstack/react-query"
 import { volumesQuery } from "@/api/queries"
 import { useT } from "@/i18n"
 import { useQuantityFormat } from "@/lib/quantity"
+import { listItems } from "@/lib/status"
 import { cn } from "@/lib/utils"
 import type { Service } from "@/model/service"
-import { missingReason, volumeFill, type MissingReason, type VolumeFill } from "@/model/volume-use"
+import {
+  databaseFill,
+  missingReason,
+  volumeFill,
+  type MissingReason,
+  type VolumeFill,
+} from "@/model/volume-use"
 import { Meter } from "@zeabur-oss/design-system/components/meter"
 
 const tone = { ok: "ok", warn: "warn", fail: "over", progress: "ok", idle: "muted" } as const
@@ -14,9 +21,16 @@ const tone = { ok: "ok", warn: "warn", fail: "over", progress: "ok", idle: "mute
 /** The fill of each claim the service mounts, by claim, and why some have none once read. */
 export function useVolumeFills(project: string, service: Service, claims: readonly string[]) {
   const volumes = useQuery({ ...volumesQuery(project), enabled: claims.length > 0 })
-  const items = volumes.data?.items ?? []
+  const items = listItems(volumes.data?.volumes) ?? []
   const fill = (claim: string) => volumeFill(items, claim, service.name)
-  return { fill, missing: volumes.data && missingReason(volumes.data.state, claims.map(fill)) }
+  return { fill, missing: volumes.data && missingReason(volumes.data.volumes, claims.map(fill)) }
+}
+
+/** The fill of a database's fullest claim, or why it has none once read. */
+export function useDatabaseFill(project: string, claims: readonly string[]) {
+  const volumes = useQuery({ ...volumesQuery(project), enabled: claims.length > 0 })
+  const fill = databaseFill(listItems(volumes.data?.volumes) ?? [], claims)
+  return { fill, missing: volumes.data && missingReason(volumes.data.volumes, [fill]) }
 }
 
 /** Why a service's volume use is not shown, in one line under its volumes. */

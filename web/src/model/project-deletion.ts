@@ -1,9 +1,9 @@
 // What deleting a project takes and what holds a project being deleted, in the terms the plan
 // preview and the project page show them.
 import type { Schemas } from "@/api/client"
+import { engineName } from "@/model/databases"
 
 type Run = Schemas.BackupRun
-type Held = Schemas.HeldObject
 
 /** A backup this recent does not call for another before the project goes. */
 const RECENT_MS = 24 * 60 * 60 * 1000
@@ -71,12 +71,9 @@ export function projectDeletionOf(
   return undefined
 }
 
-/** The kubectl commands that show why `namespace` is still there: the namespace's conditions,
- * then each held object with its finalizers. */
-export function deletingCommands(namespace: string, held: Held[]): string {
-  const objects = held.map((h) => {
-    const resource = h.group ? `${h.resource}.${h.group}` : h.resource
-    return `kubectl get ${resource} ${h.name} -n ${namespace} -o yaml`
-  })
-  return [`kubectl get namespace ${namespace} -o yaml`, ...objects].join("\n") + "\n"
-}
+/** What a held object is called: CloudNativePG's kind for a PostgreSQL database is `Cluster`, which
+ * reads as the Kubernetes cluster. Other kinds name themselves. */
+export const heldKind = (held: Pick<Schemas.HeldObject, "group" | "kind">) =>
+  held.group === "postgresql.cnpg.io" && held.kind === "Cluster"
+    ? engineName("postgresql")
+    : held.kind

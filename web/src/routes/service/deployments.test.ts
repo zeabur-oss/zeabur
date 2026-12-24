@@ -55,24 +55,24 @@ describe("An empty Deployments tab", () => {
   test("warns when the run list could not be read even without any rows", () => {
     const builds = projectBuilds({
       error: undefined,
-      errors: [
-        {
+      runs: {
+        error: {
           code: 422,
           reason: "Invalid",
           message: "invalid history",
           details: { kind: "buildruns", group: "builder.zeabur.com" },
         },
-      ],
+      },
     })
     const html = emptyTab("Deployment", "worker", [], builds)
     expect(html).toContain("Zeabur cannot read some objects")
     expect(html).not.toContain("a new deployment shows up here")
   })
 
-  test("still shows the service's recent activity", () => {
+  test("still shows the service's recent warnings", () => {
     const html = emptyTab("CronJob", "nightly", [entry("warning", "2026-10-04T00:00:00Z")])
-    expect(html).toMatch(/Recent activity/)
-    expect(html).toMatch(/1 warning/)
+    expect(html).toMatch(/Recent events/)
+    expect(html).not.toMatch(/No recent warnings/)
   })
 })
 

@@ -10,19 +10,18 @@
   "ignoreExports": [
     { "file": "src/api/zeabur.ts", "exports": ["*"] },
     { "file": "src/routes/cluster/backups.tsx", "exports": ["BackupsPage"] },
+    { "file": "src/routes/cluster/events.tsx", "exports": ["EventsPage"] },
     { "file": "src/routes/cluster/components.tsx", "exports": ["ComponentsPage"] },
     { "file": "src/routes/cluster/settings.tsx", "exports": ["ClusterSettingsPage"] },
-    {
-      "file": "src/routes/cluster/github-app.tsx",
-      "exports": ["GitHubAppPage", "GitHubAppContinuePage"]
-    },
-    { "file": "src/routes/cluster/notifications.tsx", "exports": ["NotificationsPage"] },
+    { "file": "src/routes/cluster/github-app.tsx", "exports": ["GitHubAppContinuePage"] },
     { "file": "src/routes/cluster/page.tsx", "exports": ["ClusterPage"] },
     { "file": "src/routes/database/page.tsx", "exports": ["DatabasePage"] },
     { "file": "src/routes/home.tsx", "exports": ["HomePage"] },
     { "file": "src/routes/members.tsx", "exports": ["MembersPage"] },
     { "file": "src/routes/object-storage/page.tsx", "exports": ["ObjectStoragePage"] },
     { "file": "src/routes/problem.tsx", "exports": ["ProblemPage"] },
+    { "file": "src/routes/project/create-service.tsx", "exports": ["CreateServicePage"] },
+    { "file": "src/routes/project/create-template.tsx", "exports": ["TemplatePage"] },
     { "file": "src/routes/project/create.tsx", "exports": ["CreatePage"] },
     { "file": "src/routes/project/objects.tsx", "exports": ["ObjectsPage"] },
     { "file": "src/routes/project/page.tsx", "exports": ["ProjectPage"] },

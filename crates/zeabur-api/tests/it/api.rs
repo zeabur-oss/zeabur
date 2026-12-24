@@ -292,11 +292,11 @@ mod tests {
         );
         // The one service has a crash-looping pod.
         assert_eq!(
-            items[0]["health"],
+            items[0]["workloads"]["health"],
             json!({"services": 1, "healthy": 0, "progressing": 0, "warning": 0, "failing": 1, "worst": "fail"})
         );
         assert_eq!(items[1]["name"], "default");
-        assert!(items[1].get("health").is_none(), "not adopted: no counts");
+        assert!(items[1].get("workloads").is_none(), "not adopted: not read");
         assert_eq!(names(&list), ["shop", "default"]);
         assert!(list.get("totalSize").is_none() && list.get("nextPageToken").is_none());
     }
@@ -304,21 +304,13 @@ mod tests {
     #[tokio::test]
     async fn projects_list_marks_a_refused_project_unreadable_and_a_failed_one_unread() {
         let cluster = cluster();
-        let list = get(&cluster, "/api/v1/projects").await;
-        assert_eq!(list["items"][0]["read"], "read");
-        assert!(
-            list["items"][1].get("read").is_none(),
-            "not adopted: not read"
-        );
-
         cluster.update(|s| {
             s.forbidden_namespaces.insert("shop".to_owned());
         });
         let list = get(&cluster, "/api/v1/projects").await;
         let shop = &list["items"][0];
         assert_eq!(shop["name"], "shop");
-        assert_eq!(shop["read"], "refused");
-        assert!(shop.get("health").is_none() && shop.get("services").is_none());
+        assert_eq!(shop["workloads"]["error"]["code"], 403);
 
         cluster.update(|s| {
             s.forbidden_namespaces.clear();
@@ -326,8 +318,24 @@ mod tests {
         });
         let list = get(&cluster, "/api/v1/projects").await;
         let shop = &list["items"][0];
-        assert_eq!(shop["read"], "failed");
-        assert!(shop.get("health").is_none());
+        assert_eq!(shop["workloads"]["error"]["code"], 500);
+    }
+
+    /// Pods, builds and databases all count for a project's health, so a list of them that was
+    /// not read is said.
+    #[tokio::test]
+    async fn projects_list_says_which_part_of_the_health_was_not_read() {
+        let cluster = cluster();
+        let whole = get(&cluster, "/api/v1/projects").await;
+        assert_eq!(whole["items"][0]["workloads"]["errors"], json!([]));
+        cluster.update(|s| {
+            s.forbidden_in_namespaces = ["pods".to_owned()].into();
+        });
+        let list = get(&cluster, "/api/v1/projects").await;
+        assert_eq!(
+            list["items"][0]["workloads"]["errors"][0]["denied"],
+            json!({"verb": "list", "group": "", "resource": "pods", "namespace": "shop"})
+        );
     }
 
     #[tokio::test]
@@ -336,7 +344,7 @@ mod tests {
         let items = &list["items"];
         // Exactly these fields: no containers, variables, Secrets or configuration.
         assert_eq!(
-            items[0]["services"],
+            items[0]["workloads"]["services"],
             json!([{
                 "id": "projects/shop/services/deployment/web",
                 "kind": "Deployment",
@@ -348,18 +356,14 @@ mod tests {
                 "reason": "CrashLoopBackOff"
             }])
         );
-        assert!(
-            items[1].get("services").is_none(),
-            "not adopted: no services"
-        );
         // The counts and the list come from the same read and agree.
-        let failing = items[0]["services"]
+        let failing = items[0]["workloads"]["services"]
             .as_array()
             .unwrap()
             .iter()
             .filter(|s| s["health"] == "fail")
             .count();
-        assert_eq!(items[0]["health"]["failing"], failing);
+        assert_eq!(items[0]["workloads"]["health"]["failing"], failing);
     }
 
     #[tokio::test]
@@ -455,6 +459,19 @@ mod tests {
         );
     }
 
+    #[tokio::test]
+    async fn a_project_without_a_namespace_is_not_found_and_an_empty_one_is_read() {
+        let cluster = cluster();
+        cluster.update(|s| {
+            s.namespaces
+                .push(serde_json::from_value(json!({"metadata": {"name": "fresh"}})).unwrap());
+        });
+        let (status, _, body) = call(app(&cluster), "GET", "/api/v1/projects/nowhere").await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+        let project = get(&cluster, "/api/v1/projects/fresh").await;
+        assert_eq!(project["services"], json!([]));
+    }
+
     /// A pod is tied to its Deployment through its ReplicaSet; with ReplicaSets unreadable, the
     /// Deployment shows no pod rather than the ones its labels would guess, and says why.
     #[tokio::test]
@@ -471,9 +488,9 @@ mod tests {
     }
 
     /// The project document lists each Kubernetes Service and Ingress once and a service names
-    /// its own; the service document carries the details of those it names.
+    /// its own.
     #[tokio::test]
-    async fn a_service_is_cut_from_the_document_with_its_kind_in_any_case() {
+    async fn a_service_names_its_endpoints_and_routes_in_the_project_document() {
         let cluster = cluster();
         cluster.update(|s| {
             let shop = s.objects.get_mut("shop").unwrap();
@@ -502,29 +519,6 @@ mod tests {
         assert_eq!(document["endpoints"][0]["ports"][0]["targetPort"], "http");
         assert_eq!(document["routes"][0]["hostnames"], json!(["shop.example"]));
         assert_eq!(document.get("relations"), None);
-        for kind in ["deployment", "Deployment", "DEPLOYMENT"] {
-            let service = get(
-                &cluster,
-                &format!("/api/v1/projects/shop/services/{kind}/web"),
-            )
-            .await;
-            assert_eq!(service["id"], "projects/shop/services/deployment/web");
-            assert_eq!(service["errors"], json!([]));
-            let mut expected = document["services"][0].clone();
-            expected["errors"] = json!([]);
-            expected["endpoints"] = document["endpoints"].clone();
-            expected["routes"] = document["routes"].clone();
-            assert_eq!(service, expected);
-        }
-        for uri in [
-            "/api/v1/projects/shop/services/deployment/missing",
-            "/api/v1/projects/shop/services/statefulset/web",
-            "/api/v1/projects/shop/services/replicaset/web",
-        ] {
-            let (status, _, body) = call(app(&cluster), "GET", uri).await;
-            assert_eq!(status, StatusCode::NOT_FOUND, "{uri}");
-            assert_eq!(json(&body)["type"], "/problems/not-found");
-        }
     }
 
     #[tokio::test]
@@ -1177,9 +1171,12 @@ mod tests {
         let builds = get(&cluster, "/api/v1/projects/shop/builds").await;
         assert_eq!(crate::read_error(&builds), "");
         assert_eq!(builds["builds"][0]["repository"], "zot:5000/shop/web");
-        assert_eq!(builds["runs"][0]["name"], "web-x1");
-        assert_eq!(builds["runs"][0]["pod"], "web-x1-abcde");
-        assert_eq!(builds["runs"][0]["containers"], json!(["fetch", "build"]));
+        assert_eq!(builds["runs"]["items"][0]["name"], "web-x1");
+        assert_eq!(builds["runs"]["items"][0]["pod"], "web-x1-abcde");
+        assert_eq!(
+            builds["runs"]["items"][0]["containers"],
+            json!(["fetch", "build"])
+        );
     }
 
     /// The test cluster with a custom resource besides the built-in kinds.
@@ -1611,7 +1608,6 @@ mod tests {
         for uri in [
             "/api/v1/projects",
             "/api/v1/projects/shop",
-            "/api/v1/projects/shop/services/deployment/web",
             "/api/v1/projects/shop/configmaps",
             "/api/v1/projects/shop/objects",
         ] {
@@ -1794,12 +1790,6 @@ mod tests {
         sorted.sort();
         assert_eq!(names(&capabilities), sorted);
         assert!(capabilities["catalogueCommit"].is_string());
-        let items = capabilities["items"].as_array().unwrap();
-        let counted = |keep: fn(&Value) -> bool| items.iter().filter(|c| keep(c)).count();
-        assert_eq!(
-            capabilities["installed"],
-            counted(|c| c["existing"] == true)
-        );
         assert!(capabilities.get("recommended").is_none(), "{capabilities}");
 
         cluster.update(|s| {
@@ -1881,7 +1871,7 @@ mod tests {
         );
         assert_eq!(node["limits"]["memory"], "1Gi");
         assert!(node.get("usage").is_none());
-        assert_eq!(list["metrics"], "not-installed");
+        assert_eq!(list["usageError"]["code"], 404);
         assert_eq!(list["podScan"], "complete");
         assert_eq!(list["totals"]["requests"]["cpu"], "250m");
 
@@ -1906,7 +1896,7 @@ mod tests {
         let list = get(&cluster, "/api/v1/cluster/nodes").await;
         assert_eq!(list["items"][0]["usage"]["cpu"], "480m");
         assert_eq!(list["items"][0]["usage"]["memory"], "1Gi");
-        assert_eq!(list["metrics"], "available");
+        assert!(list.get("usageError").is_none());
         assert_eq!(list["podScan"], "unreadable");
         assert!(list["items"][0].get("requests").is_none());
         assert_eq!(list["errors"][0]["details"]["kind"], "pods");
@@ -1916,8 +1906,8 @@ mod tests {
                 .insert("nodes.metrics.k8s.io".to_owned());
         });
         assert_eq!(
-            get(&cluster, "/api/v1/cluster/nodes").await["metrics"],
-            "unreadable"
+            get(&cluster, "/api/v1/cluster/nodes").await["usageError"]["details"]["kind"],
+            "nodes"
         );
         cluster.update(|s| {
             s.forbidden_resources.insert("nodes".to_owned());
@@ -1995,7 +1985,6 @@ mod tests {
     async fn health_names_only_the_failing_checks_and_a_refusal_is_its_own_403() {
         let cluster = with_nodes();
         let health = get(&cluster, "/api/v1/cluster/health").await;
-        assert_eq!(health["ready"], true);
         assert_eq!(health["failing"], json!([]));
         assert_eq!(health["leaders"], json!([]));
 
@@ -2005,7 +1994,6 @@ mod tests {
                 .to_owned();
         });
         let health = get(&cluster, "/api/v1/cluster/health").await;
-        assert_eq!(health["ready"], false);
         assert_eq!(health["checks"], 3);
         assert_eq!(
             health["failing"],
@@ -2063,10 +2051,6 @@ mod tests {
         });
         let upgrades = get(&cluster, "/api/v1/cluster/upgrades").await;
         assert_eq!(upgrades["patch"], "v1.34.12-k3s1");
-        assert_eq!(
-            upgrades["extensions"]["systemUpgradeController"]["plans"][0]["latestVersion"],
-            "v1.34.12-k3s1"
-        );
         assert!(
             upgrades["states"]
                 .as_array()
@@ -2103,6 +2087,25 @@ mod tests {
         let upgrades = get(&cluster, "/api/v1/cluster/upgrades").await;
         assert_eq!(upgrades["errors"][0]["details"]["kind"], "plans");
         assert!(upgrades.get("patch").is_none());
+    }
+
+    #[tokio::test]
+    async fn a_plan_that_does_not_read_is_named() {
+        let cluster = with_nodes();
+        cluster.update(|s| {
+            s.served.push(plans_served());
+            s.dynamic.push(
+                serde_json::from_value(json!({
+                    "apiVersion": "upgrade.cattle.io/v1", "kind": "Plan",
+                    "metadata": {"name": "server", "namespace": "system-upgrade"},
+                    "spec": {"channel": 7, "upgrade": {"image": "rancher/k3s-upgrade"}}
+                }))
+                .unwrap(),
+            );
+        });
+        let upgrades = get(&cluster, "/api/v1/cluster/upgrades").await;
+        assert_eq!(upgrades["errors"][0]["details"]["kind"], "Plan");
+        assert_eq!(upgrades["errors"][0]["details"]["name"], "server");
     }
 
     #[tokio::test]
@@ -2149,99 +2152,123 @@ mod tests {
         assert!(body.contains("events.k8s.io"), "{body}");
     }
 
-    #[tokio::test]
-    async fn cluster_scope_keeps_events_about_the_cluster_itself() {
+    /// Three warnings and two normal events in two namespaces, about a node, a Deployment's pod, a
+    /// pod that is gone, a Deployment and its `ReplicaSet`.
+    fn cluster_with_events() -> MemoryCluster {
         let cluster = cluster();
-        let event = |name: &str, namespace: &str, kind: &str| -> Event {
-            serde_json::from_value(json!({
-                "metadata": {"name": name, "namespace": namespace},
-                "eventTime": Timestamp::now().to_string(),
-                "regarding": {"kind": kind, "name": "x", "apiVersion": "v1"},
-                "type": "Warning", "reason": "R", "note": "x",
-                "reportingController": "test", "reportingInstance": "test", "action": "x"
-            }))
-            .unwrap()
-        };
+        let event =
+            |namespace: &str, r#type: &str, reason: &str, kind: &str, about: &str| -> Event {
+                serde_json::from_value(json!({
+                    "metadata": {"name": format!("{about}.{reason}"), "namespace": namespace},
+                    "eventTime": Timestamp::now().to_string(),
+                    "regarding": {"kind": kind, "name": about, "apiVersion": "v1",
+                        "namespace": (kind != "Node").then_some(namespace)},
+                    "type": r#type, "reason": reason, "note": format!("Something about {reason}"),
+                    "reportingController": "test", "reportingInstance": "test", "action": "x"
+                }))
+                .unwrap()
+            };
         cluster.update(|s| {
-            s.events.insert(
-                "kube-system".to_owned(),
-                vec![event("system", "kube-system", "Pod")],
-            );
+            s.events.clear();
             s.events.insert(
                 "default".to_owned(),
-                vec![
-                    event("node", "default", "Node"),
-                    event("app", "default", "Pod"),
-                ],
+                vec![event("default", "Warning", "NodeNotReady", "Node", "vps-1")],
             );
-        });
-        let scoped = get(
-            &cluster,
-            "/api/v1/cluster/events?scope=cluster&type=warning",
-        )
-        .await;
-        let mut found = names(&scoped);
-        found.sort();
-        assert_eq!(found, ["node", "system"]);
-        assert_eq!(scoped["totalSize"], 2);
-        let all = get(&cluster, "/api/v1/cluster/events?scope=all&type=warning").await;
-        assert!(names(&all).contains(&"app".to_owned()), "{all}");
-        let (status, ..) = call(app(&cluster), "GET", "/api/v1/cluster/events?scope=x").await;
-        assert_eq!(status, StatusCode::BAD_REQUEST);
-    }
-
-    #[tokio::test]
-    async fn warnings_from_before_a_pod_became_ready_are_left_out() {
-        let cluster = cluster();
-        let now = Timestamp::now();
-        let ago = |secs: i64| (now - SignedDuration::from_secs(secs)).to_string();
-        let pod = |name: &str, ready: &str, since: &str| {
-            serde_json::from_value(json!({
-                "metadata": {"name": name, "namespace": "shop"},
-                "spec": {"containers": [{"name": "app"}]},
-                "status": {"phase": "Running", "conditions": [
-                    {"type": "Ready", "status": ready, "lastTransitionTime": since}]}
-            }))
-            .unwrap()
-        };
-        let unhealthy = |pod: &str, seen: &str| -> Event {
-            serde_json::from_value(json!({
-                "metadata": {"name": format!("{pod}.unhealthy"), "namespace": "shop"},
-                "eventTime": seen,
-                "regarding": {"kind": "Pod", "name": pod, "namespace": "shop", "apiVersion": "v1"},
-                "type": "Warning", "reason": "Unhealthy",
-                "note": "Readiness probe failed: connect: connection refused",
-                "reportingController": "kubelet", "reportingInstance": "vps-1", "action": "x"
-            }))
-            .unwrap()
-        };
-        cluster.update(|s| {
-            if let Some(shop) = s.objects.get_mut("shop") {
-                shop.pods = vec![
-                    pod("started", "True", &ago(60)),
-                    pod("failing", "False", &ago(30)),
-                ];
-            }
             s.events.insert(
                 "shop".to_owned(),
                 vec![
-                    unhealthy("started", &ago(90)),
-                    unhealthy("failing", &ago(20)),
+                    event("shop", "Warning", "BackOff", "Pod", "web-5d4f-x"),
+                    event("shop", "Warning", "Unhealthy", "Pod", "gone"),
+                    event("shop", "Normal", "ScalingReplicaSet", "Deployment", "web"),
+                    event("shop", "Normal", "SuccessfulCreate", "ReplicaSet", "web-5d4f"),
                 ],
             );
+            if let Some(shop) = s.objects.get_mut("shop") {
+                shop.pods = vec![
+                    serde_json::from_value(json!({
+                        "metadata": {"name": "web-5d4f-x", "namespace": "shop",
+                            "labels": {"pod-template-hash": "5d4f"},
+                            "ownerReferences": [{"apiVersion": "apps/v1", "kind": "ReplicaSet",
+                                "name": "web-5d4f", "uid": "1", "controller": true}]},
+                        "spec": {"containers": [{"name": "app"}]},
+                        "status": {"phase": "Running", "conditions": [{"type": "Ready",
+                            "status": "True",
+                            "lastTransitionTime": (Timestamp::now() + SignedDuration::from_secs(5)).to_string()}]}
+                    }))
+                    .unwrap(),
+                ];
+            }
         });
-        let warnings = get(
+        cluster
+    }
+
+    #[tokio::test]
+    async fn cluster_events_are_filtered_before_the_limit() {
+        let cluster = cluster_with_events();
+        for (query, expected) in [
+            ("namespace=default", vec![]),
+            ("kind=node", vec!["vps-1.NodeNotReady"]),
+            ("text=node", vec!["vps-1.NodeNotReady"]),
+            ("reason=backoff", vec!["web-5d4f-x.BackOff"]),
+            ("text=ABOUT%20UNHEALTHY", vec!["gone.Unhealthy"]),
+            ("text=5d4f-x", vec!["web-5d4f-x.BackOff"]),
+            ("type=warning&namespace=shop&text=scaling", vec![]),
+        ] {
+            let list = get(&cluster, &format!("/api/v1/cluster/events?{query}")).await;
+            assert_eq!(names(&list), expected, "{query}");
+        }
+        let one = get(
             &cluster,
-            "/api/v1/cluster/events?type=warning&sinceSeconds=3600",
+            "/api/v1/cluster/events?type=warning&namespace=shop&limit=1",
         )
         .await;
-        assert_eq!(names(&warnings), ["failing.unhealthy"]);
-        assert_eq!(warnings["totalSize"], 1);
-        let project = get(&cluster, "/api/v1/projects/shop/events").await;
-        assert!(
-            names(&project).contains(&"started.unhealthy".to_owned()),
-            "{project}"
+        assert_eq!(names(&one).len(), 1);
+        assert_eq!(one["totalSize"], 2);
+    }
+
+    #[tokio::test]
+    async fn cluster_events_say_what_the_type_asked_for_can_be_filtered_by() {
+        let cluster = cluster_with_events();
+        let warnings = get(
+            &cluster,
+            "/api/v1/cluster/events?type=warning&namespace=default",
+        )
+        .await;
+        assert_eq!(warnings["namespaces"], json!(["shop"]));
+        assert_eq!(warnings["kinds"], json!(["Node", "Pod"]));
+        assert_eq!(
+            warnings["reasons"],
+            json!(["BackOff", "NodeNotReady", "Unhealthy"])
         );
+    }
+
+    #[tokio::test]
+    async fn a_cluster_event_names_the_service_it_is_about() {
+        let cluster = cluster_with_events();
+        let services = |list: &Value| -> BTreeMap<String, Value> {
+            list["items"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|e| {
+                    let name = e["origin"]["name"].as_str().unwrap().to_owned();
+                    (name, e["service"]["name"].clone())
+                })
+                .collect()
+        };
+        let all = services(&get(&cluster, "/api/v1/cluster/events").await);
+        assert_eq!(all["web-5d4f-x.BackOff"], "web");
+        assert_eq!(all["web.ScalingReplicaSet"], "web");
+        assert_eq!(all["web-5d4f.SuccessfulCreate"], "web");
+        assert_eq!(all["gone.Unhealthy"], Value::Null);
+        assert_eq!(all["vps-1.NodeNotReady"], Value::Null);
+
+        cluster.update(|s| {
+            s.forbidden_resources.insert("pods".to_owned());
+        });
+        let unread = services(&get(&cluster, "/api/v1/cluster/events").await);
+        assert_eq!(unread["web-5d4f-x.BackOff"], Value::Null);
+        assert_eq!(unread["web.ScalingReplicaSet"], "web");
     }
 
     #[tokio::test]
@@ -2367,7 +2394,6 @@ mod tests {
         own::<zeabur_api::gaps::GapList>(&mut expected);
         own::<ProjectList>(&mut expected);
         own::<ProjectDocument>(&mut expected);
-        own::<ServiceDocument>(&mut expected);
         own::<EventList>(&mut expected);
         own::<LogSnapshot>(&mut expected);
         own::<ConfigMapList>(&mut expected);

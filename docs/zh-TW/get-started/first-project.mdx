@@ -9,19 +9,17 @@ description: 用一個公開的 Nginx 映像檔，從建立專案走到在瀏覽
 
 ## 建立專案
 
-打開**專案**，按**新增專案**，**名稱**填 `hello`。這個名稱也會是 Kubernetes Namespace 的名稱，建立後不能修改。
+打開**專案**，按**新增專案**，**名稱**填 `hello`。這也是專案在 Kubernetes 中的 Namespace 名稱，建立後不能修改。
 
 ![新增專案視窗，名稱填了 hello](../images/shots/project-new.avif)
 
-按**檢查變更**，畫面會列出 Zeabur 開源版準備做的事：建立 `hello` Namespace，加上專案標籤，並套用 Pod Security `baseline` 設定，允許容器以 root 執行，但禁止存取主機。確認沒問題就按**建立**。
-
-![建立專案 hello 前的確認畫面，說明會建立的 Namespace 與安全性設定](../images/shots/project-new-review.avif)
+按**建立專案**。Zeabur 開源版會建立 `hello` Namespace，加上專案標籤，並套用 Pod Security `baseline`，允許容器以 root 執行，但禁止存取主機。接著會進入建立服務的頁面。
 
 如果找不到**新增專案**，表示你的角色不能建立 Namespace。請管理員先建立專案並把你加進去，再從下一步開始。
 
 ## 部署 Nginx
 
-在 `hello` 專案裡按**新增**，選 **Docker 映像檔**：
+在 `hello` 專案裡按**建立服務**，選 **Docker 映像檔**：
 
 | 欄位 | 填入 |
 | --- | --- |

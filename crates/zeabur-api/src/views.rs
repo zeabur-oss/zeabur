@@ -24,26 +24,40 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
-use zeabur_core::problem::Status;
+use zeabur_core::problem::{Denied, Status};
+use zeabur_kube::ClusterError;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_model::readiness::{Condition, Readiness};
 use zeabur_model::{
-    AccessReview, Endpoint, Health, ObjectReference, Project, ProjectDetails, ProjectHealth,
-    ResourceList, Route, Service, WorkloadKind,
+    AccessReview, Health, Loaded, ObjectReference, Project, ProjectDetails, ProjectHealth,
+    ResourceList, WorkloadKind,
 };
 
-/// kube-apiserver's refusal of a list of `resource` in `group`, naming the resource in `details`
-/// as `NewForbidden` does when the answer did not.
-pub(crate) fn refused(group: &str, resource: &str, status: Status) -> Status {
-    zeabur_kube::Unreadable {
-        resource: if group.is_empty() {
-            resource.to_owned()
-        } else {
-            format!("{resource}.{group}")
-        },
-        status,
+/// kube-apiserver's answer to `request`, which failed, naming the resource in `details` as
+/// `NewForbidden` does when the answer did not.
+pub(crate) fn refused(request: Denied, status: Status) -> Status {
+    zeabur_kube::Unreadable { request, status }.into_status()
+}
+
+/// Why `request` gave nothing to read.
+pub(crate) fn unread(request: Denied, error: ClusterError) -> Status {
+    refused(request, status_of(error))
+}
+
+/// kube-apiserver's answer to a read that failed, or that there was none.
+pub(crate) fn status_of(error: ClusterError) -> Status {
+    match error {
+        ClusterError::Status(status) => status,
+        ClusterError::Transport(_) => {
+            Status::new(503, "ServiceUnavailable", "Cannot reach kube-apiserver.")
+        }
+        ClusterError::Decode(_) => Status::new(
+            502,
+            "BadGateway",
+            "Cannot read the response from kube-apiserver.",
+        ),
+        ClusterError::InvalidName(_) => Status::new(404, "NotFound", "Invalid resource name."),
     }
-    .into_status()
 }
 
 /// Who the cluster says the person is.
@@ -102,7 +116,7 @@ impl ClusterRights {
     /// Asks `cluster` for each right.
     pub async fn read(cluster: &dyn zeabur_kube::Cluster) -> Self {
         let review = |verb: &str, group: &str, resource: &str| {
-            zeabur_core::problem::Denied::new(verb, group, resource, None, None)
+            Denied::new(verb, group, resource, None, None)
         };
         let nodes = review("patch", "", "nodes");
         let delete_nodes = review("delete", "", "nodes");
@@ -193,8 +207,6 @@ pub enum InstallMethod {
 pub struct ClusterHealth {
     /// `cluster/health`.
     pub id: String,
-    /// Every check passed.
-    pub ready: bool,
     /// How many checks ran.
     pub checks: usize,
     /// The checks that failed, in the API server's order.
@@ -223,30 +235,24 @@ pub struct LeaderLease {
     pub origin: ObjectReference,
     /// `kube-scheduler` or `kube-controller-manager`.
     pub component: String,
-    /// The leading replica, as it names itself.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub holder: Option<String>,
     /// When the leader last renewed the lease.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub renewed_at: Option<Timestamp>,
-    /// How long the lease holds without a renewal.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub duration_seconds: Option<i32>,
     /// Renewed within its duration: a replica is leading.
     pub current: bool,
 }
 
-/// How reading an adopted project's workloads for the list went.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+/// What a project in the list holds.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
-pub enum WorkloadsRead {
-    /// Read: `health` and `services` say what is in it.
-    Read,
-    /// kube-apiserver refused it (`403`): the person may see the project's name but not what is
-    /// in it.
-    Refused,
-    /// Any other error, such as a timeout or a `5xx`: not read this time.
-    Failed,
+pub struct ProjectWorkloads {
+    /// How many of its services and databases are healthy, rolling out, warning or failing.
+    pub health: ProjectHealth,
+    /// Its services with their health: sorted by kind, then name, as in the project document.
+    pub services: Vec<ServiceSummary>,
+    /// What `health` does not count, because it could not be read: a kind of workload, the
+    /// pods, the builds or the databases.
+    pub errors: Vec<Status>,
 }
 
 /// A project in the list.
@@ -268,18 +274,10 @@ pub struct ProjectSummary {
     /// The name, description and icon given to it (its namespace's annotations).
     #[serde(flatten)]
     pub details: ProjectDetails,
-    /// How many of its services are healthy, rolling out, warning or failing. Only for adopted
-    /// projects, and absent when their workloads cannot be read.
+    /// Its services and their health, or why its workloads were not read. Only for adopted
+    /// projects.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub health: Option<ProjectHealth>,
-    /// Its services with their health, from the same read as `health`: sorted by kind, then
-    /// name, as in the project document. Only for adopted projects, and absent when their
-    /// workloads cannot be read.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub services: Option<Vec<ServiceSummary>>,
-    /// How reading its workloads for `health` went. Only for adopted projects.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub read: Option<WorkloadsRead>,
+    pub workloads: Option<Loaded<ProjectWorkloads>>,
     /// Its namespace is being deleted (`Terminating`).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub deleting: bool,
@@ -341,8 +339,6 @@ pub struct ProjectList {
 pub struct ProjectDocument {
     /// `projects/<name>`.
     pub id: String,
-    /// How many of its services are in each state, and the worst.
-    pub health: ProjectHealth,
     /// The projection.
     #[serde(flatten)]
     pub project: Project,
@@ -360,26 +356,6 @@ pub struct ProjectExtensions {
     /// cluster's network plugin enforces them is not known.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub network_policy: Option<zeabur_modules::network_policy::Reachability>,
-}
-
-/// One service of a project, as the project document holds it, with the details of its own
-/// endpoints and routes.
-///
-/// In both documents `endpoints` and `routes` hold the details and a service's `endpointNames` and
-/// `routeNames` name its own; here they are only the service's, so the document stays the size of
-/// one workload.
-#[derive(Debug, Clone, PartialEq, Serialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct ServiceDocument {
-    /// The service.
-    #[serde(flatten)]
-    pub service: Service,
-    /// The Kubernetes Services selecting its pods, in the order of `endpointNames`.
-    pub endpoints: Vec<Endpoint>,
-    /// The Ingresses routing to them, in the order of `routeNames`.
-    pub routes: Vec<Route>,
-    /// Kinds the person could not list.
-    pub errors: Vec<Status>,
 }
 
 /// One event about an object.
@@ -407,12 +383,13 @@ pub struct EventView {
     /// The component that reported it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reporter: Option<String>,
-    /// What a `Warning` says went wrong; absent for a `Normal` event.
+    /// What went wrong. Absent for a `Normal` event, except the one with which the kubelet waits
+    /// before it pulls an image again.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub warning: Option<WarningKind>,
 }
 
-/// What a `Warning` event says went wrong, from its reason. An open set.
+/// What an event says went wrong, from its reason. An open set.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub enum WarningKind {
@@ -427,18 +404,39 @@ pub enum WarningKind {
 }
 
 impl WarningKind {
-    /// The kind of a warning with `reason` and `note`. The kubelet gives `BackOff` to a pull and
-    /// to a restart alike, so its note tells which.
+    /// What the event with `reason` and `note` says went wrong. The kubelet gives `BackOff` to a
+    /// pull and to a restart alike, and `Failed` to a pull and to a container that cannot start,
+    /// so the note tells which (`pkg/kubelet/images/image_manager.go`, Kubernetes v1.34.2).
     #[must_use]
     pub fn of(reason: &str, note: &str) -> Self {
         match reason {
-            "BackOff" if note.to_ascii_lowercase().contains("image") => Self::ImagePull,
+            "BackOff" if note.starts_with("Back-off pulling image") => Self::ImagePull,
             "BackOff" | "CrashLoopBackOff" => Self::CrashLoop,
-            "Failed" | "ErrImagePull" | "ImagePullBackOff" | "InspectFailed" => Self::ImagePull,
+            "Failed" if pull_failed(note) => Self::ImagePull,
+            "ErrImagePull" | "ImagePullBackOff" | "ErrImageNeverPull" | "InspectFailed" => {
+                Self::ImagePull
+            }
             "FailedScheduling" => Self::Unschedulable,
             _ => Self::Other,
         }
     }
+}
+
+/// Whether the note of a `Failed` event is about an image: the pull itself, or the container that
+/// waits for it (`pkg/kubelet/images/types.go`, Kubernetes v1.34.2).
+fn pull_failed(note: &str) -> bool {
+    note.starts_with("Failed to pull image")
+        || note.strip_prefix("Error: ").is_some_and(|error| {
+            [
+                "ErrImagePull",
+                "ImagePullBackOff",
+                "ImageInspectError",
+                "ErrImageNeverPull",
+                "InvalidImageName",
+            ]
+            .iter()
+            .any(|known| error.starts_with(known))
+        })
 }
 
 /// Events of a project, the newest `limit` of them.
@@ -529,8 +527,6 @@ pub struct CapabilityList {
     pub catalogue_commit: String,
     /// Each capability, sorted by name: existing (with evidence) or not (with what to install).
     pub items: Vec<zeabur_catalog::Capability>,
-    /// How many capabilities exist.
-    pub installed: usize,
 }
 
 /// A node taint.
@@ -654,23 +650,6 @@ pub struct DiskUsage {
     pub available_bytes: u64,
 }
 
-/// Whether disk use could be read from the metrics store. An open set.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
-#[serde(rename_all = "kebab-case")]
-pub enum DiskState {
-    /// The store answered with values.
-    Available,
-    /// There is no store at the configured Service (`404`).
-    NotConfigured,
-    /// The person may not reach the store (`get` on its `services/proxy`).
-    Unreadable,
-    /// The store did not answer, or not as the Prometheus HTTP API.
-    Unavailable,
-    /// The store answered but holds none of the series asked for: it does not scrape them, or
-    /// not yet.
-    NotCollected,
-}
-
 /// The cluster's totals over every node.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
@@ -716,20 +695,6 @@ impl PodScan {
     }
 }
 
-/// Whether usage could be read. An open set.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
-#[serde(rename_all = "kebab-case")]
-pub enum MetricsState {
-    /// metrics-server answered.
-    Available,
-    /// No metrics API is installed.
-    NotInstalled,
-    /// The person may not read node metrics.
-    Unreadable,
-    /// The metrics API is installed but did not answer.
-    Unavailable,
-}
-
 /// The nodes, with the cluster's totals.
 #[derive(Debug, Clone, PartialEq, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
@@ -742,13 +707,14 @@ pub struct NodeList {
     pub pod_scan: PodScan,
     /// How many unfinished pods were read.
     pub pods_scanned: usize,
-    /// Pods not yet placed on a node.
-    pub unscheduled_pods: usize,
-    /// Whether usage could be read.
-    pub metrics: MetricsState,
-    /// Whether the nodes' disks could be read.
-    pub disk: DiskState,
-    /// What could not be read.
+    /// Why no node has `usage`, when metrics-server was not read: `404` when it is not installed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub usage_error: Option<Status>,
+    /// Why no node has `disk`, when the metrics store was not read: `404` when there is none.
+    /// Without it, a node that has no `disk` is one the store has no values for.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub disk_error: Option<Status>,
+    /// What else could not be read.
     pub errors: Vec<Status>,
     /// The thresholds the nodes are judged by.
     pub thresholds: crate::cluster::node_health::NodeThresholds,
@@ -801,18 +767,19 @@ pub struct Upgrades {
     pub upgrading: Vec<String>,
     /// What could not be read (nodes, Plans); the rest is still right.
     pub errors: Vec<Status>,
-    /// What the integrations add, by module; a module whose component is not installed adds
-    /// nothing.
-    pub extensions: UpgradeExtensions,
 }
 
-/// What integrations add to the cluster's upgrades, one member per module.
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, ToSchema)]
+/// One event of the whole cluster.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
-pub struct UpgradeExtensions {
-    /// system-upgrade-controller's Plans.
+pub struct ClusterEventView {
+    /// The event.
+    #[serde(flatten)]
+    pub event: EventView,
+    /// The service the event is about: the workload itself, or the one its pod or `ReplicaSet`
+    /// runs for. Absent for any other object, and for one whose pods are gone or may not be read.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub system_upgrade_controller: Option<zeabur_modules::system_upgrade_controller::Upgrades>,
+    pub service: Option<ObjectReference>,
 }
 
 /// Events of the whole cluster, the newest `limit` of them.
@@ -820,9 +787,16 @@ pub struct UpgradeExtensions {
 #[serde(rename_all = "camelCase")]
 pub struct ClusterEventList {
     /// Newest first (by `lastSeenAt`, events without one last), then by namespace and name.
-    pub items: Vec<EventView>,
+    pub items: Vec<ClusterEventView>,
     /// How many events matched, also those past `limit`.
     pub total_size: usize,
+    /// The namespaces of the objects with events of the type asked for, whatever the other
+    /// filters; sorted.
+    pub namespaces: Vec<String>,
+    /// The kinds of the objects those events are about; sorted.
+    pub kinds: Vec<String>,
+    /// Their reasons; sorted.
+    pub reasons: Vec<String>,
     /// `true` when the cluster holds more events than Zeabur read (5,000): older ones may be
     /// missing.
     pub partial: bool,
@@ -833,16 +807,35 @@ mod tests {
     use super::WarningKind;
 
     #[test]
-    fn a_warning_folds_by_its_reason_and_a_back_off_by_its_note() {
-        let pull = "Back-off pulling image \"x\"";
-        assert_eq!(WarningKind::of("BackOff", pull), WarningKind::ImagePull);
-        let restart = "Back-off restarting failed container";
-        assert_eq!(WarningKind::of("BackOff", restart), WarningKind::CrashLoop);
-        assert_eq!(WarningKind::of("ErrImagePull", ""), WarningKind::ImagePull);
-        assert_eq!(
-            WarningKind::of("FailedScheduling", ""),
-            WarningKind::Unschedulable
-        );
-        assert_eq!(WarningKind::of("FailedMount", ""), WarningKind::Other);
+    fn a_warning_folds_by_its_reason_and_a_shared_reason_by_its_note() {
+        for (reason, note, expected) in [
+            (
+                "BackOff",
+                "Back-off pulling image \"x\"",
+                WarningKind::ImagePull,
+            ),
+            (
+                "BackOff",
+                "Back-off restarting failed container image-resizer in pod web-0",
+                WarningKind::CrashLoop,
+            ),
+            (
+                "Failed",
+                "Failed to pull image \"x\": denied",
+                WarningKind::ImagePull,
+            ),
+            ("Failed", "Error: ErrImagePull", WarningKind::ImagePull),
+            ("Failed", "Error: ImagePullBackOff", WarningKind::ImagePull),
+            (
+                "Failed",
+                "Error: secret \"db\" not found",
+                WarningKind::Other,
+            ),
+            ("ErrImagePull", "", WarningKind::ImagePull),
+            ("FailedScheduling", "", WarningKind::Unschedulable),
+            ("FailedMount", "", WarningKind::Other),
+        ] {
+            assert_eq!(WarningKind::of(reason, note), expected, "{reason}: {note}");
+        }
     }
 }

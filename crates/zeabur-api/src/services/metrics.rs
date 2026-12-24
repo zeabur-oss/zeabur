@@ -35,7 +35,7 @@ use serde_json::Value;
 use utoipa::ToSchema;
 use zeabur_core::problem::{Kind, Problem, Status};
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
-use zeabur_model::ResourceList;
+use zeabur_model::{Listed, ResourceList};
 use zeabur_modules::prometheus_api::{
     self, PrometheusRange, PrometheusRestart, PrometheusSeries, QUERY_RANGE, Query,
 };
@@ -44,7 +44,7 @@ use crate::error::{ApiError, Problems};
 use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Credential, Person};
 use crate::services::store::{METRICS, Missed, Source, fetch, read};
-use crate::settings::{SettingSource, StoreState, metrics_store};
+use crate::settings::{SettingSource, metrics_store};
 
 /// The store a history came from.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
@@ -73,8 +73,6 @@ pub enum HistoryVia {
 pub struct ServiceMetrics {
     /// `projects/{project}/services/{kind}/{name}/metrics`.
     pub id: String,
-    /// Whether the store answered.
-    pub state: StoreState,
     /// The store.
     pub source: HistorySource,
     /// The range.
@@ -85,15 +83,13 @@ pub struct ServiceMetrics {
     pub end: Timestamp,
     /// The samples, as metrics.k8s.io `PodMetrics` items, by pod and then time: every pod the
     /// store knows in the range, also those replaced since. A time without a sample has no item.
-    pub items: Vec<PodSample>,
+    /// Not read: `404` when there is no store, a refusal, else that it did not answer.
+    pub samples: Listed<PodSample>,
     /// Restarts, oldest first; absent when the store has no restart counts (it does not scrape
     /// kube-state-metrics), which is not the same as none.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub restarts: Option<Vec<PrometheusRestart>>,
-    /// kube-apiserver's or the store's words when it did not answer.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub message: Option<String>,
-    /// The settings ConfigMap or the store, when the person may not read it.
+    /// The settings ConfigMap, when it could not be read.
     pub errors: Vec<Status>,
 }
 
@@ -169,9 +165,9 @@ async fn query(
         .finish();
     let body = fetch(source, QUERY_RANGE, &encoded).await?;
     let answer: Value = serde_json::from_str(&body)
-        .map_err(|error| Missed::Failed(StoreState::Unavailable, None, error.to_string()))?;
+        .map_err(|error| Missed::Failed(Status::from_code(502, error.to_string())))?;
     prometheus_api::series(&answer, times, query.scale)
-        .map_err(|error| Missed::Failed(StoreState::Unavailable, None, error.message))
+        .map_err(|error| Missed::Failed(Status::from_code(502, error.message)))
 }
 
 /// A value as a whole number for a quantity; values are never negative.
@@ -318,7 +314,6 @@ pub(crate) async fn get(
             "projects/{project}/services/{}/{name}/metrics",
             kind.to_ascii_lowercase()
         ),
-        state: StoreState::Available,
         source: HistorySource {
             service: store.service.to_string(),
             via: HistoryVia::ServiceProxy,
@@ -326,10 +321,9 @@ pub(crate) async fn get(
         range,
         step: range.step(),
         end,
-        items: Vec::new(),
+        samples: Listed::Items(Vec::new()),
         restarts: None,
-        message: None,
-        errors: store.errors.clone().into_iter().collect(),
+        errors: store.stored.errors.clone().into_iter().collect(),
     };
     let direct = Source::Store(store.read(cluster.as_ref(), state.store_http.as_ref()));
     let through_proxy = match (&state.zeabur_proxy, &handoff, store.source) {
@@ -348,17 +342,12 @@ pub(crate) async fn get(
     if proxied {
         metrics.source.via = HistoryVia::ZeaburProxy;
     }
-    let (cpu, memory, restarts) = match readings {
-        Ok(readings) => readings,
-        Err(missed) => {
-            let (state, refusal, message) = missed.into_failure();
-            metrics.state = state;
-            metrics.message = Some(message);
-            metrics.errors.extend(refusal);
-            return Ok(Json(metrics));
-        }
-    };
-    metrics.restarts = restarts;
-    metrics.items = samples(&cpu, &memory, &times, queries.cpu_window);
+    metrics.samples = readings
+        .map(|(cpu, memory, restarts)| {
+            metrics.restarts = restarts;
+            samples(&cpu, &memory, &times, queries.cpu_window)
+        })
+        .map_err(Status::from)
+        .into();
     Ok(Json(metrics))
 }

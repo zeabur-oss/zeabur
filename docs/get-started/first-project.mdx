@@ -9,19 +9,17 @@ Before you start, you need a Zeabur OSS installation you can sign in to and a do
 
 ## Create a project
 
-Open **Projects**, click **New project**, and enter `hello` in **Name**. This also becomes the Kubernetes Namespace name and can't be changed after creation.
+Open **Projects**, click **New project**, and enter `hello` in **Name**. It is also the name of the project's Kubernetes Namespace, which can't be changed after creation.
 
 ![New project dialog with hello entered as the name](../images/shots/project-new.avif)
 
-Click **Review changes**. Zeabur OSS lists what it will do: create the `hello` Namespace, add a project label, and apply Pod Security `baseline`, which lets containers run as root but blocks access to the host. If everything looks right, click **Create**.
-
-![Review screen for creating the hello project, showing the Namespace and security settings](../images/shots/project-new-review.avif)
+Click **Create project**. Zeabur OSS creates the `hello` Namespace with the project label and Pod Security `baseline`, which lets containers run as root but blocks access to the host. The page to create a service opens.
 
 If you don't see **New project**, your role doesn't have permission to create namespaces. Ask an administrator to create a project and add you to it, then continue with the next step.
 
 ## Deploy Nginx
 
-In the `hello` project, click **Add**, then select **Docker image**:
+In the `hello` project, click **Create service**, then select **Docker image**:
 
 | Field | Value |
 | --- | --- |

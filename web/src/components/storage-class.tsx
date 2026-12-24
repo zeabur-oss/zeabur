@@ -1,30 +1,29 @@
 import { useQuery } from "@tanstack/react-query"
 
+import type { Schemas } from "@/api/client"
 import { storageQuery } from "@/api/queries"
 import { AmountInput } from "@/components/amount-input"
 import { FormField } from "@/components/form-field"
-import { permission, Refused } from "@/components/refused"
+import { missingRights, Refused, UnreadList } from "@/components/refused"
 import { useT, type Translate } from "@/i18n"
 import {
   canGrow,
   classNamed,
   offeredClasses,
+  someGrow,
   type Placement,
   type ProjectStorage,
   type StorageClass,
 } from "@/model/storage"
 import { Select } from "@zeabur-oss/design-system/components/select"
-import { resourceOf } from "@/lib/status"
-
-const CLASSES = "storageclasses.storage.k8s.io"
+import { isRefused, unreadError } from "@/lib/status"
 
 export const useStorage = (project: string) => useQuery(storageQuery(project)).data
 
 /** The size a new disk starts at, once the project's storage is read. */
 export const newDiskSize = (storage: ProjectStorage | undefined) => storage?.newDiskSize ?? ""
 
-export const classesRefused = (storage: ProjectStorage | undefined) =>
-  storage?.errors.some((e) => resourceOf(e) === CLASSES) ?? false
+export const classesUnread = (storage: ProjectStorage | undefined) => unreadError(storage?.classes)
 
 export function kindWord(t: Translate, c: StorageClass): string {
   if (c.kind === "local") return t("storage.kind.local")
@@ -50,7 +49,7 @@ export function useGrowth(project: string, name: string | null | undefined) {
   const t = useT()
   const storage = useStorage(project)
   const storageClass = classNamed(storage, name)
-  const growable = storage?.classes.some((c) => c.allowExpansion) ?? false
+  const growable = someGrow(storage)
   const fixed = storageClass?.allowExpansion === false
   const description =
     storageClass === undefined
@@ -82,7 +81,7 @@ export function reclaimWords(t: Translate, c: StorageClass): string | undefined 
 }
 
 /** Where a new volume goes: the cluster's StorageClasses, the default first, each in plain words.
- * When they may not be listed, the volume goes on the default and the refusal says so. */
+ * When they were not read, the volume goes on the default and the page says so. */
 export function StorageClassField({
   label,
   storage,
@@ -104,7 +103,8 @@ export function StorageClassField({
   disabled?: boolean
 }) {
   const t = useT()
-  if (classesRefused(storage)) return <StorageRefusal growth={growth} />
+  const unread = classesUnread(storage)
+  if (unread) return <StorageUnread error={unread} growth={growth} />
   const classes = offeredClasses(storage)
   const chosen = classNamed(storage, value)
   if (classes.length === 0 || !chosen) return null
@@ -161,16 +161,20 @@ export function StorageSizeField({
   )
 }
 
-function StorageRefusal({ growth }: { growth: boolean }) {
+function StorageUnread({ error, growth }: { error: Schemas.Status; growth: boolean }) {
   const t = useT()
   return (
     <div className="flex flex-col gap-1.5">
-      <Refused
-        refusal="unreadable"
-        what={t("storage.choosing")}
-        missing={[permission("list", CLASSES)]}
-        line
-      />
+      {isRefused(error) ? (
+        <Refused
+          refusal="unreadable"
+          what={t("storage.choosing")}
+          missing={missingRights([error])}
+          line
+        />
+      ) : (
+        <UnreadList error={error} />
+      )}
       <p className="type-meta text-secondary">
         {growth
           ? t("common.sentences", [t("storage.onDefault"), t("storage.growUnknown")])

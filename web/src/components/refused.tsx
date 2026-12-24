@@ -82,7 +82,7 @@ export function Refused({
                 {rules.length > 0 ? (
                   <>
                     <dt className="text-muted-foreground">{t("refused.missing")}</dt>
-                    <dd className="break-words" translate="no">
+                    <dd className="wrap-anywhere" translate="no">
                       {rules.join(", ")}
                     </dd>
                   </>
@@ -161,6 +161,12 @@ export function BuildWarning({
 
 const refusals = (errors: readonly Schemas.Status[]) => errors.filter(isRefused)
 
+/** The rights the refused requests need, as kube-apiserver was asked for them. */
+export const missingRights = (errors: readonly Schemas.Status[]): string[] =>
+  errors.flatMap(({ denied }) =>
+    denied ? [permission(denied.verb, denied.resource, denied.group)] : [],
+  )
+
 export function refusedAmong(
   errors: readonly Schemas.Status[],
   resources: readonly string[],
@@ -190,11 +196,26 @@ export function RefusedKinds({
     <Refused
       refusal="unreadable"
       what={t("refused.see", t("common.list", names))}
-      missing={refused.map((e) => permission("list", resourceOf(e)))}
+      missing={missingRights(refused)}
       line={line}
     >
       <KubernetesAnswers errors={refused} />
     </Refused>
+  )
+}
+
+/** In the place of a list that was not read: why. */
+export function UnreadList({ error }: { error: Schemas.Status }) {
+  return isRefused(error) ? <RefusedKinds errors={[error]} line /> : <Unusable errors={[error]} />
+}
+
+/** What could not be read, whatever the reason. */
+export function UnreadKinds({ errors }: { errors: readonly Schemas.Status[] }) {
+  return (
+    <>
+      <RefusedKinds errors={errors} line />
+      <Unusable errors={errors} />
+    </>
   )
 }
 
@@ -203,12 +224,7 @@ export function RefusedSome({ errors }: { errors: readonly Schemas.Status[] }) {
   const refused = refusals(errors)
   if (refused.length === 0) return null
   return (
-    <Refused
-      refusal="unreadable"
-      what={t("refused.some")}
-      missing={refused.map((e) => permission("list", resourceOf(e)))}
-      line
-    >
+    <Refused refusal="unreadable" what={t("refused.some")} missing={missingRights(refused)} line>
       <KubernetesAnswers errors={refused} />
     </Refused>
   )

@@ -154,6 +154,7 @@ metadata:
   creationTimestamp: now-1d11h36m
   labels:
     app: demo-gateway
+    pod-template-hash: 5b6d4
   name: demo-gateway-5b6d4-q8w2e
   namespace: edge
   ownerReferences:
@@ -184,6 +185,7 @@ metadata:
   creationTimestamp: now-1d11h54m
   labels:
     app: demo-gateway
+    pod-template-hash: 7c9f8
   name: demo-gateway-7c9f8-z3x5c
   namespace: edge
   ownerReferences:
@@ -215,6 +217,7 @@ metadata:
   creationTimestamp: now-1d9h43m
   labels:
     app: demo-worker
+    pod-template-hash: 6a1b2
   name: demo-worker-6a1b2-m4n6b
   namespace: edge
   ownerReferences:

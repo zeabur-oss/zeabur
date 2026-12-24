@@ -22,9 +22,12 @@ import {
   projectRank,
   readable,
   projectIcons,
+  projectNameFrom,
   projectTitle,
   restartsIn,
+  standing,
 } from "@/model/project"
+import type { Health } from "@/model/service"
 import { destinationOf } from "@/model/destination"
 
 const english: Translate = (key, ...args) => {
@@ -43,6 +46,8 @@ const summary = (
   system: false,
   ...more,
 })
+
+const answer = (code: number): Schemas.Status => ({ code, reason: "", message: "" })
 
 const empty = { objects: [], impact: [], warnings: [] }
 
@@ -79,7 +84,7 @@ describe("the list of namespaces to adopt", () => {
   test("leaves out the projects the person may not read", () => {
     const listed = [
       summary("shop", { adopted: true }),
-      summary("hr", { adopted: true, read: "refused" }),
+      summary("hr", { adopted: true, workloads: { error: answer(403) } }),
     ]
     expect(readable(listed).map((p) => p.name)).toStrictEqual(["shop"])
   })
@@ -148,6 +153,7 @@ describe("the projects list", () => {
   const summary = (
     name: string,
     failing: number,
+    services: Schemas.ServiceSummary[] = [],
     extra: Partial<Schemas.ProjectSummary> = {},
   ): Schemas.ProjectSummary => ({
     id: `projects/${name}`,
@@ -155,19 +161,23 @@ describe("the projects list", () => {
     adopted: true,
     system: false,
     origin: { apiVersion: "v1", kind: "Namespace", name },
-    health: {
-      services: 2,
-      healthy: 2 - failing,
-      failing,
-      warning: 0,
-      progressing: 0,
-      worst: failing > 0 ? "fail" : "ok",
+    workloads: {
+      health: {
+        services: 2,
+        healthy: 2 - failing,
+        failing,
+        warning: 0,
+        progressing: 0,
+        worst: failing > 0 ? "fail" : "ok",
+      },
+      services,
+      errors: [],
     },
     ...extra,
   })
 
   test("the filter reads the name, the display name, the namespace and the domains", () => {
-    const shop = summary("shop", 0, { displayName: "Storefront" })
+    const shop = summary("shop", 0, [], { displayName: "Storefront" })
     expect(matchesProject(shop, [], "")).toBe(true)
     expect(matchesProject(shop, [], "sho")).toBe(true)
     expect(matchesProject(shop, [], "storefront")).toBe(true)
@@ -187,8 +197,8 @@ describe("the projects list", () => {
 
   test("restarts add up over services, and are unknown without them", () => {
     const service = (restarts: number) => ({ restarts }) as Schemas.ServiceSummary
-    expect(restartsIn(summary("shop", 0, { services: [service(2), service(3)] }))).toBe(5)
-    expect(restartsIn(summary("shop", 0))).toBeUndefined()
+    expect(restartsIn(summary("shop", 0, [service(2), service(3)]))).toBe(5)
+    expect(restartsIn({ ...summary("shop", 0), workloads: { error: answer(503) } })).toBeUndefined()
   })
 })
 
@@ -201,6 +211,23 @@ describe("a new project's name", () => {
     expect(newProjectProblem("shop-", [])).toBe("invalid")
     expect(newProjectProblem("a".repeat(64), [])).toBe("long")
     expect(newProjectProblem("web", ["web"])).toBe("taken")
+  })
+})
+
+describe("the name in the cluster, made from what the project is called", () => {
+  test.each([
+    ["Online Shop", [], "online-shop"],
+    ["  Café & Bar!  ", [], "cafe-bar"],
+    ["線上商店 shop", [], "shop"],
+    ["Shop", ["shop", "shop-2"], "shop-3"],
+    ["線上商店", [], ""],
+  ])("%s", (title, taken, name) => {
+    expect(projectNameFrom(title, taken)).toBe(name)
+  })
+
+  test("a long one is still a name after its number", () => {
+    const long = projectNameFrom("a".repeat(80), [])
+    expect(newProjectProblem(projectNameFrom("a".repeat(80), [long]), [long])).toBeUndefined()
   })
 })
 
@@ -259,9 +286,28 @@ describe("the order of projects", () => {
   test("puts a project not read this time with the ones that need a look", () => {
     const project = (name: string, fields: Partial<Schemas.ProjectSummary>) =>
       ({ name, ...fields }) as Schemas.ProjectSummary
-    const ok = project("ok", { read: "read", health: { worst: "ok" } as Schemas.ProjectHealth })
-    const failed = project("failed", { read: "failed" })
-    expect(projectRank(failed)).toBeLessThan(projectRank(ok))
+    const read = (worst: Health, errors: Schemas.Status[] = []) => ({
+      health: { worst } as Schemas.ProjectHealth,
+      services: [],
+      errors,
+    })
+    const ranked = [
+      project("ok", { workloads: read("ok") }),
+      project("partly", { workloads: read("ok", [answer(403)]) }),
+      project("failing", { workloads: read("fail", [answer(503)]) }),
+      project("unread", { workloads: { error: answer(503) } }),
+      project("refused", { workloads: { error: answer(403) } }),
+    ].map((p) => [p.name, standing(p)])
+    expect(Object.fromEntries(ranked)).toStrictEqual({
+      ok: "ok",
+      partly: "partial",
+      failing: "fail",
+      unread: "unread",
+      refused: undefined,
+    })
+    expect(projectRank(project("unread", { workloads: { error: answer(503) } }))).toBeLessThan(
+      projectRank(project("ok", { workloads: read("ok") })),
+    )
   })
 })
 

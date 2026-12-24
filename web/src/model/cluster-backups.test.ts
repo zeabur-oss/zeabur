@@ -11,10 +11,12 @@ import {
   pickLocation,
   writeThing,
   locationBadge,
+  locationSetup,
   scheduleForm,
   scheduleLocation,
   scheduleProblems,
   scheduleRequest,
+  scheduleSetup,
 } from "@/model/cluster-backups"
 import { echoT, s3Destination } from "@/test/fixtures"
 
@@ -227,11 +229,46 @@ describe("locationBadge", () => {
 describe("scheduleLocation", () => {
   test("each schedule finds the location the server resolved for it, and none when it is gone", () => {
     const data = {
-      locations: [location({ name: "healthy", default: false }), location()],
+      locations: { items: [location({ name: "healthy", default: false }), location()] },
     } as Schemas.ClusterBackups
     expect(scheduleLocation(data, schedule({ location: "healthy" }))?.name).toBe("healthy")
     expect(scheduleLocation(data, schedule({ location: "default" }))?.default).toBe(true)
     expect(scheduleLocation(data, schedule({ location: "gone" }))).toBeUndefined()
     expect(scheduleLocation(data, schedule())).toBeUndefined()
+  })
+})
+
+describe("what is set up", () => {
+  const error: Schemas.Status = {
+    code: 422,
+    reason: "Invalid",
+    message: "spec: invalid type",
+  }
+  const data = (patch: Partial<Schemas.ClusterBackups>) =>
+    ({
+      locations: { items: [] },
+      schedules: { items: [] },
+      errors: [],
+      ...patch,
+    }) as Schemas.ClusterBackups
+
+  test("an object that does not match its definition may be the one, so none is not certain", () => {
+    expect(
+      locationSetup(data({ locations: { items: [location({ default: false, error })] } })),
+    ).toBe("unread")
+    expect(scheduleSetup(data({ schedules: { items: [schedule({ error })] } }))).toBe("unread")
+  })
+
+  test("a list that was not read is not an empty one", () => {
+    const refused = data({ schedules: { error: { ...error, code: 403 } } })
+    expect(scheduleSetup(refused)).toBe("unread")
+    expect(locationSetup(refused)).toBe("none")
+  })
+
+  test("the object that did read is the one, whatever else is unread", () => {
+    const locations = {
+      items: [location(), location({ name: "other", default: false, error })],
+    }
+    expect(locationSetup(data({ locations }))).toBe("set")
   })
 })

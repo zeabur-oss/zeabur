@@ -1,4 +1,5 @@
 import type { Schemas } from "@/api/client"
+import { isNotInstalled, unreadError } from "@/lib/status"
 import type { Service } from "@/model/service"
 
 export type Build = Schemas.ProjectBuild
@@ -271,16 +272,6 @@ function troubleKind(problem: NonNullable<Build["problem"]>): SourceTrouble["as"
   return problem.condition === "BuilderReady" ? "builderMissing" : "sourceFailed"
 }
 
-/** The first words that say why a build failed: its own message, then the run's, then the
- * resource's. */
-export function failureText(build: Build | undefined, run: BuildRun | undefined) {
-  const problem = build ? buildProblem(build, run) : undefined
-  const ready = build?.conditions?.find((c) => c.type === "Ready")
-  return [problem?.message, run?.message, run?.reason, ready?.message, ready?.reason].find(
-    (text) => !!text,
-  )
-}
-
 const REASON_KEYS = {
   PlanFailed: "builds.reason.PlanFailed",
   SourceFailed: "builds.reason.SourceFailed",
@@ -300,4 +291,11 @@ type ReasonKey = (typeof REASON_KEYS)[keyof typeof REASON_KEYS] | "builds.reason
 /** The message key that says in a sentence why a run waited or failed; one for the rest. */
 export function reasonKey(reason: string | null | undefined): ReasonKey {
   return REASON_KEYS[reason as keyof typeof REASON_KEYS] ?? "builds.reason.other"
+}
+
+/** What of the project's builds was not read; nothing when Zeabur Builder is not installed. */
+export function buildErrors(data: Schemas.ProjectBuilds | undefined): Schemas.Status[] {
+  if (!data || isNotInstalled(data.error)) return []
+  const unread = [data.error, unreadError(data.runs)].filter((error) => error != null)
+  return [...unread, ...data.errors]
 }

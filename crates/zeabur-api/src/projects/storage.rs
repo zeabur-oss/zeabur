@@ -20,14 +20,14 @@ use std::collections::BTreeMap;
 
 use serde::Serialize;
 use utoipa::ToSchema;
-use zeabur_core::problem::{Kind, Problem, Status};
+use zeabur_core::problem::{Denied, Kind, Problem, Status};
 use zeabur_kube::k8s_openapi::api::core::v1::{PersistentVolume, PersistentVolumeClaim};
 use zeabur_kube::k8s_openapi::api::storage::v1::StorageClass;
 use zeabur_kube::{Cluster, ClusterExt, ResourceRef};
-use zeabur_model::ObjectReference;
+use zeabur_model::{Listed, ObjectReference};
 use zeabur_modules::{Reading, longhorn};
 
-use crate::error::{ApiError, Problems};
+use crate::error::{ApiError, Problems, list_of};
 use crate::extract::{Json, Path};
 use crate::handlers::Person;
 
@@ -91,9 +91,6 @@ pub struct StorageClassView {
     pub allow_expansion: bool,
     /// `reclaimPolicy`: what becomes of a volume when its claim is deleted (`Delete`, `Retain`).
     pub reclaim_policy: String,
-    /// `volumeBindingMode`: `WaitForFirstConsumer` makes the volume where its first pod runs,
-    /// `Immediate` when the claim is made.
-    pub binding_mode: String,
 }
 
 /// Where one claim's data is.
@@ -132,21 +129,20 @@ pub struct ClaimStorage {
 pub struct ProjectStorage {
     /// `projects/{project}/storage`.
     pub id: String,
-    /// The cluster's `StorageClasses`, the default first; empty when they may not be listed.
-    pub classes: Vec<StorageClassView>,
+    /// The cluster's `StorageClasses`, the default first.
+    pub classes: Listed<StorageClassView>,
     /// The project's PersistentVolumeClaims, by name.
-    pub claims: Vec<ClaimStorage>,
+    pub claims: Listed<ClaimStorage>,
     /// The size a new disk starts at, a Kubernetes quantity.
     pub new_disk_size: String,
-    /// What could not be read: `storageclasses.storage.k8s.io`, `persistentvolumeclaims`,
-    /// `persistentvolumes`.
+    /// What could not be read besides the lists: a PersistentVolume of a claim.
     pub errors: Vec<Status>,
 }
 
 /// The `StorageClasses` a new volume of the project can use, and what each of its claims is
 /// on: the class, and the node its PersistentVolume is pinned to. Read as you: listing
-/// `StorageClasses` and getting PersistentVolumes are cluster-wide rights, and a refusal is named
-/// in `unreadable` instead of failing the answer.
+/// `StorageClasses` and getting PersistentVolumes are cluster-wide rights, and a refusal stands in
+/// its place instead of failing the answer.
 #[utoipa::path(get, path = "/api/v1/projects/{project}/storage", tag = "projects",
     operation_id = "getProjectStorage",
     params(("project" = crate::rules::ProjectName, Path, description = "The project's namespace")),
@@ -166,27 +162,45 @@ pub(crate) async fn get(
 }
 
 async fn read(cluster: &dyn Cluster, project: &str) -> Result<ProjectStorage, ApiError> {
-    let mut unreadable = Vec::new();
-    let mut classes = match cluster.list::<StorageClass>(None).await {
-        Ok(list) => list.iter().map(view).collect(),
-        Err(error) => {
-            unreadable.push(refused(error, "storageclasses.storage.k8s.io")?);
-            Vec::new()
+    let classes = match cluster.list::<StorageClass>(None).await {
+        Ok(list) => {
+            let mut classes: Vec<StorageClassView> = list.iter().map(view).collect();
+            classes.sort_by(|a, b| b.default.cmp(&a.default).then_with(|| a.name.cmp(&b.name)));
+            Listed::Items(classes)
         }
+        Err(error) => Listed::Error(refused(error, list_of::<StorageClass>(None))?),
     };
-    classes.sort_by(|a: &StorageClassView, b| {
-        b.default.cmp(&a.default).then_with(|| a.name.cmp(&b.name))
-    });
-    let mut claims = match cluster.list::<PersistentVolumeClaim>(Some(project)).await {
-        Ok(list) => list.iter().map(|c| claim(project, c)).collect(),
-        Err(error) => {
-            unreadable.push(refused(error, "persistentvolumeclaims")?);
-            Vec::new()
+    let mut errors = Vec::new();
+    let claims = match cluster.list::<PersistentVolumeClaim>(Some(project)).await {
+        Ok(list) => {
+            let mut claims: Vec<ClaimStorage> = list.iter().map(|c| claim(project, c)).collect();
+            claims.sort_by(|a, b| a.claim.cmp(&b.claim));
+            errors.extend(place(cluster, &mut claims).await?);
+            Listed::Items(claims)
         }
+        Err(error) => Listed::Error(refused(
+            error,
+            list_of::<PersistentVolumeClaim>(Some(project)),
+        )?),
     };
-    claims.sort_by(|a: &ClaimStorage, b| a.claim.cmp(&b.claim));
+    Ok(ProjectStorage {
+        id: format!("projects/{project}/storage"),
+        classes,
+        claims,
+        new_disk_size: zeabur_model::starting::DISK.to_owned(),
+        errors,
+    })
+}
+
+/// Fills in where the data of each of `claims` is, from its PersistentVolume; the refusal when
+/// the person may not read one.
+async fn place(
+    cluster: &dyn Cluster,
+    claims: &mut [ClaimStorage],
+) -> Result<Option<Status>, ApiError> {
+    let mut refusal = None;
     let mut volumes = Vec::new();
-    for claim in &mut claims {
+    for claim in claims.iter_mut() {
         let Some(name) = claim.volume.as_deref() else {
             continue;
         };
@@ -199,26 +213,23 @@ async fn read(cluster: &dyn Cluster, project: &str) -> Result<ProjectStorage, Ap
             }
             Ok(None) => {}
             Err(error) => {
-                unreadable.push(refused(error, "persistentvolumes")?);
+                refusal = Some(refused(
+                    error,
+                    ResourceRef::of::<PersistentVolume>().got(None, name),
+                )?);
                 break;
             }
         }
     }
     let longhorn = longhorn_volumes(cluster, &volumes).await?;
-    for claim in &mut claims {
+    for claim in claims {
         claim.longhorn = claim
             .volume
             .as_ref()
             .and_then(|name| longhorn.get(name))
             .cloned();
     }
-    Ok(ProjectStorage {
-        id: format!("projects/{project}/storage"),
-        classes,
-        claims,
-        new_disk_size: zeabur_model::starting::DISK.to_owned(),
-        errors: unreadable,
-    })
+    Ok(refusal)
 }
 
 /// The PersistentVolume `name`, read as the person.
@@ -261,11 +272,12 @@ pub(crate) async fn longhorn_volumes(
         .collect())
 }
 
-fn refused(error: zeabur_kube::ClusterError, resource: &str) -> Result<Status, ApiError> {
+fn refused(error: zeabur_kube::ClusterError, request: Denied) -> Result<Status, ApiError> {
+    let what = request.resource.clone();
     error
-        .into_unreadable(resource)
+        .into_unreadable(request)
         .map(zeabur_kube::Unreadable::into_status)
-        .map_err(|e| ApiError::from(e.into_problem(resource)))
+        .map_err(|e| ApiError::from(e.into_problem(&what)))
 }
 
 /// Whether `class` is the cluster's default.
@@ -291,10 +303,6 @@ fn view(class: &StorageClass) -> StorageClassView {
             .reclaim_policy
             .clone()
             .unwrap_or_else(|| "Delete".to_owned()),
-        binding_mode: class
-            .volume_binding_mode
-            .clone()
-            .unwrap_or_else(|| "Immediate".to_owned()),
     }
 }
 

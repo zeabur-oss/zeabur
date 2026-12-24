@@ -3,7 +3,7 @@ title: Deploy a container image
 description: Run images from public or private registries, and configure ports, environment variables, and persistent storage.
 ---
 
-In a project, select **Add** → **Docker image**, enter the image and port, then **Review changes** and apply them to start the service. Expand **More settings** to keep files, sign in to a private registry, or adjust resources.
+In a project, select **Create service** → **Docker image**, enter the image and port, then **Review changes** and apply them to start the service. Expand **More settings** to keep files, sign in to a private registry, or adjust resources.
 
 <Callout type="info" title="No build server needed">
 GitHub Actions can build the image for you, so you don't need to buy a server to compile your app. Set up CI with [Build with GitHub Actions](https://oss.zeabur.com/docs/builder/builds/github-actions/) in the Zeabur Builder docs, then deploy the image it publishes with the steps below.
@@ -23,7 +23,7 @@ GitHub Actions can build the image for you, so you don't need to buy a server to
 
 ### Specify the image
 
-Open **Add** → **Docker image**, and enter the full reference in **Image**, such as `ghcr.io/acme/web:1.4`. Use a fixed tag or digest to track deployed versions. If you don't specify a version, the registry uses `latest`.
+Open **Create service** → **Docker image**, and enter the full reference in **Image**, such as `ghcr.io/acme/web:1.4`. Use a fixed tag or digest to track deployed versions. If you don't specify a version, the registry uses `latest`.
 
 Check the **Name**. It must be at most 40 characters, use lowercase letters, numbers, and hyphens, start with a letter, and not conflict with an existing name in the project.
 
@@ -78,7 +78,7 @@ In the service's **Overview**, check that the replica is ready, then check **Log
 
 ![Example overview for talker with one ready replica and a reachable private address](../images/shots/service-connectivity.avif)
 
-If the service has a public domain, open its address from **Networking** and check that the app responds. For a private service, connect from another service in the cluster using the address under **Private network**.
+If the service has a public domain, open its address from **Networking** and check that the app responds. For a private service, connect from another service in the cluster using the address under **Private addresses**.
 
 When inspecting objects with kubectl, all objects Zeabur OSS creates have the label `app.kubernetes.io/name: <service-name>`:
 
@@ -144,6 +144,9 @@ spec:
           readinessProbe:
             tcpSocket:
               port: 8080
+          lifecycle:
+            preStop:
+              sleep: {seconds: 5}
           securityContext:
             allowPrivilegeEscalation: false
             capabilities:
@@ -191,7 +194,7 @@ spec:
 How this maps to the form options:
 
 - **Compatible**: Keep only `seccompProfile` in the replica's `securityContext` and only `allowPrivilegeEscalation: false` in the container's `securityContext`.
-- CPU and memory: every new service starts at `20m` / `128Mi` (maximum `256Mi`). Change them later in **Settings** → **Compute**.
+- CPU and memory: every new service starts at `20m` / `128Mi` (maximum `256Mi`). Change them later in **Settings** → **Replicas and resources**.
 - Without a certificate issuer, the Ingress has no annotation or `tls`. Replace `letsencrypt` with the cluster's actual ClusterIssuer name. Run `kubectl get clusterissuer` to find it.
 - Multiple ports: The first port in the Kubernetes Service is named `http`; the others are named `port-<number>`.
 - With **Store values in a secret** turned off, variables go in the container's `env`, and `web-env` isn't created.
@@ -229,7 +232,7 @@ To mount it, set the Deployment's `spec.replicas` to `1` and add `strategy: {typ
 | --- | --- |
 | Can't read the image's ports | Follow the prompt to check the image name, tag, and registry credentials. If you know the actual port, enter it directly. |
 | Image is only available for other architectures | Use a tag that supports the node architecture, or rebuild the image for that architecture. |
-| Can't pull the image | Check the reason in **Overview** or **Deployments**. Confirm that the node can reach the registry, and check the private registry credentials. |
+| Can't pull the image | Check the reason in **Overview** or **Deployments**. Confirm that the node can reach the registry. To update its credentials, go to **Settings** → **Source and version**, then select **Add login** or **Edit login** on the **Private image** row. Select **Add to changes** in the drawer, then **Review changes** and apply. |
 | Container can't start because of root or permission issues | Check the image's user, directory permissions, and security settings. Choose **Compatible** for an image that needs root. To keep Strict security, use an image that runs with a non-root numeric UID. If the project still enforces `restricted`, ask an administrator to change the project's Pod Security level to `baseline`. |
 | Replica never becomes ready | Check **Logs** and confirm that the app is listening on the port specified in the form. Then adjust health checks in **Settings**. |
 | Volume never becomes ready | Check storage-related events, the default storage class, available space, and nodes available for scheduling. |

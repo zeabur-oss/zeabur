@@ -9,7 +9,7 @@ This page uses [Bunny DNS](https://bunny.net/docs/dns-overview) as the example. 
 
 ## Before you start
 
-- **The addresses to point to.** On the **Cluster** page, the **Domains** section lists the records for the application domain, one for each server that takes traffic. `kubectl get ingress -A` shows the same addresses in its `ADDRESS` column.
+- **The addresses to point to.** **Cluster** → **Settings** → **Domains** lists the records for the application domain, one for each server that takes traffic. `kubectl get ingress -A` shows the same addresses in its `ADDRESS` column.
 - **Bunny DNS hosts the domain.** Add a DNS zone in Bunny, then change the domain's nameservers at your registrar to `kiki.bunny.net` and `coco.bunny.net`. This usually takes a few hours and at most 48. See [Bunny's nameserver guide](https://bunny.net/docs/dns/nameservers).
 
 ## Add the records
@@ -62,9 +62,9 @@ Add `203.0.113.11` and `203.0.113.12` with the same Hostname and settings. Recor
 
 #### Check in Zeabur OSS
 
-On the **Cluster** page, click **Check again** in the **Domains** section. When one of the addresses in the DNS answer is an address of the cluster's ingress, the domain shows **Points to this cluster**.
+Under **Cluster** → **Settings** → **Domains**, click **Check again**. When one of the addresses in the DNS answer is an address of the cluster's ingress, the domain shows **Points to this cluster**.
 
-![The Domains section on the Cluster page lists the application domain apps.example.com as pointing to this cluster, with Check again and Edit buttons](../images/shots/cluster-domains.avif)
+![The Domains section of the cluster settings lists the application domain apps.example.com as pointing to this cluster, with Check again and Edit buttons](../images/shots/cluster-domains.avif)
 
 </Step>
 </Steps>

@@ -11,13 +11,10 @@ import { RouteChecks } from "@/components/route-trace"
 import { Entry, FoldedRows, Section } from "@/components/section"
 import { useStatusWord } from "@/components/status"
 import { UploadProgress } from "@/components/upload-folder"
-import { useWrongPort } from "@/components/wrong-port"
-import { useSentence, useT, type Translate } from "@/i18n"
-import type { AddressTrouble } from "@/model/address-reach"
-import { failureText, runsOf, type Build, type BuildRun } from "@/model/builds"
+import { useSentence, useT } from "@/i18n"
+import { routeOf } from "@/model/address-reach"
 import type { Overview } from "@/model/overview"
 import { replicaCounts, statusOf, type Service } from "@/model/service"
-import { sameDiagnosis } from "@/model/wrong-port"
 import type { ServicePlace } from "@/routes/search"
 import { UploadAction, useServiceBuilds } from "@/routes/service/builds"
 import { Button } from "@zeabur-oss/design-system/components/button"
@@ -34,64 +31,43 @@ export function Attention({
   service,
   said,
   rollout,
-  addresses,
-  diagnoses,
+  routes,
+  problems,
+  unreached,
   onTab,
 }: {
   project: string
   service: Service
   said: Overview
   rollout?: RolloutProgress
-  addresses: AddressTrouble[]
-  /** What the trace says of the addresses that fail. */
-  diagnoses: Schemas.Diagnosis[]
+  routes: Schemas.RouteTraceView[]
+  /** What the server found, worst first: about the service, then about its addresses. */
+  problems: Schemas.Diagnosis[]
+  /** The addresses only this browser cannot reach. */
+  unreached: Schemas.RouteTraceView[]
   onTab: OnTab
 }) {
   const t = useT()
-  const wrong = useWrongPort(project, service)
-  const stuck = rollout && stuckRelease(service, said, rollout) ? rollout : undefined
   const items: { key: string; entry: ReactNode }[] = [
-    ...said.causes.map((d, i) => ({
+    ...problems.map((d, i) => ({
       key: diagnosisKey(d),
       entry: (
         <DiagnosisEntry
           d={d}
           service={service}
           project={project}
+          route={routeOf(d, routes)}
           also={
             i === 0 ? (
               <HeldRelease project={project} service={service} said={said} rollout={rollout} />
             ) : undefined
           }
-          wrongPort={wrong && sameDiagnosis(d, wrong.diagnosis) ? wrong : undefined}
         />
       ),
     })),
-    ...(buildFailed(service)
-      ? [{ key: "build", entry: <BuildEntry project={project} service={service} onTab={onTab} /> }]
-      : []),
-    ...(stuck
-      ? [
-          {
-            key: "rollout",
-            entry: <RolloutEntry project={project} service={service} data={stuck} />,
-          },
-        ]
-      : []),
-    ...(unexplained(service, said)
-      ? [{ key: "replicas", entry: <Short service={service} /> }]
-      : []),
-    ...addresses.map((trouble) => ({
-      key: trouble.route.address,
-      entry: (
-        <AddressEntry
-          project={project}
-          service={service}
-          trouble={trouble}
-          fix={diagnoses.find((d) => d.cause.params?.address === trouble.route.address)?.fix}
-          onTab={onTab}
-        />
-      ),
+    ...unreached.map((route) => ({
+      key: route.address,
+      entry: <UnreachedEntry route={route} onTab={onTab} />,
     })),
   ]
   if (items.length === 0) return null
@@ -119,51 +95,12 @@ export function Underway({
   onTab: OnTab
 }): ReactNode {
   if (building(service)) return <BuildEntry project={project} service={service} onTab={onTab} />
-  if (said.rollout.as !== "card" || !rollout || buildFailed(service)) return null
-  if (stuckRelease(service, said, rollout)) return null
+  if (said.rollout.as !== "card" || !rollout) return null
   return <RolloutEntry project={project} service={service} data={rollout} />
 }
 
 const building = (service: Service) =>
   ["building", "waitingUpload"].includes(statusOf(service).word)
-
-const buildFailed = (service: Service) => statusOf(service).reason === "BuildFailed"
-
-const stuckRelease = (service: Service, said: Overview, rollout: RolloutProgress) =>
-  said.rollout.as === "card" &&
-  rollout.status === "stuck" &&
-  !building(service) &&
-  !buildFailed(service)
-
-/** Unhealthy, and nothing else on the page says why. */
-function unexplained(service: Service, said: Overview): boolean {
-  const { health } = statusOf(service)
-  if (health !== "fail" && health !== "warn") return false
-  if (building(service) || buildFailed(service)) return false
-  return said.causes.length === 0 && said.rollout.as !== "card"
-}
-
-function Short({ service }: { service: Service }) {
-  const t = useT()
-  const word = useStatusWord()
-  const { ready, desired } = replicaCounts(service)
-  const status = statusOf(service)
-  const crashing = service.pods.filter((pod) => pod.health === "fail").length
-  const lines = [
-    desired > 0 && ready === 0 ? t("overview.noneReady") : undefined,
-    ready > 0 && ready < desired ? t("overview.someReady", ready, desired) : undefined,
-    crashing > 0 ? t("overview.crashing", crashing) : undefined,
-  ].filter((line) => line !== undefined)
-  return (
-    <Entry health={status.health} title={word(status)}>
-      {lines.map((line) => (
-        <p key={line} className="text-secondary">
-          {line}
-        </p>
-      ))}
-    </Entry>
-  )
-}
 
 const heldLabels = {
   waits: "rollout.waitsLine",
@@ -171,7 +108,7 @@ const heldLabels = {
   notReady: "status.notReady",
 } as const
 
-/** The release that the first cause holds back. */
+/** The release that the first problem holds back. */
 function HeldRelease({
   project,
   service,
@@ -287,8 +224,7 @@ function RollBack({
   )
 }
 
-/** The build of a service waiting for its first image, under way or failed, or of one whose
- * latest build failed: why. */
+/** The build a service waits for before its first image. */
 function BuildEntry({
   project,
   service,
@@ -301,14 +237,16 @@ function BuildEntry({
   const t = useT()
   const word = useStatusWord()
   const status = statusOf(service)
-  const { build, run } = latestBuild(useServiceBuilds(project, service))
-  const waiting = !buildFailed(service) && status.word === "waitingUpload"
-  const why = buildWhy(t, { service, build, run, waiting })
+  const { built } = useServiceBuilds(project, service)
+  const build = built[0]?.build
+  const waiting = status.word === "waitingUpload"
   const upload = build?.archive ? build.name : undefined
   return (
-    <Entry health={buildFailed(service) ? "fail" : "progress"} title={word(status)}>
+    <Entry health="progress" title={word(status)}>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-        {why ? <p className="min-w-0 flex-1 basis-60 wrap-anywhere text-secondary">{why}</p> : null}
+        <p className="min-w-0 flex-1 basis-60 wrap-anywhere text-secondary">
+          {waiting ? t("builds.waitingUpload", service.name) : t("overview.building")}
+        </p>
         {waiting && upload ? <UploadAction project={project} build={upload} primary /> : null}
         <More onClick={() => onTab("deployments")}>{t("overview.seeBuild")}</More>
       </div>
@@ -317,103 +255,21 @@ function BuildEntry({
   )
 }
 
-/** The service's latest build and that build's latest run. */
-function latestBuild({ builds, built }: ReturnType<typeof useServiceBuilds>) {
-  const build = built[0]?.build
-  const run = build ? runsOf(builds.data?.runs ?? [], build)[0] : undefined
-  return { build, run }
-}
-
-function buildWhy(
-  t: Translate,
-  at: { service: Service; build?: Build; run?: BuildRun; waiting: boolean },
-): string | null | undefined {
-  const { service, build, run, waiting } = at
-  if (!buildFailed(service))
-    return waiting ? t("builds.waitingUpload", service.name) : t("overview.building")
-  if (build?.outOfMemory) return t("builds.reason.OutOfMemory")
-  const refused = build?.rejectedCredentials
-  return (refused ? t(`builds.rejected.${refused}`) : undefined) ?? failureText(build, run)
-}
-
-/** Why an address cannot be opened: the check that failed, its DNS record, or what the person's
- * own browser met. */
-function addressWhy(
-  t: Translate,
-  write: ReturnType<typeof useSentence>,
-  { route, what }: AddressTrouble,
-): string | undefined {
-  const stop = route.hops.find((h) => h.status === "failed")
-  if (stop) return write(stop.message)
-  const { domain } = route
-  if (what === "unreachable")
-    return t("common.sentences", [t("browserCheck.unreachableHint"), t("browserCheck.scope")])
-  if (domain?.dns === "missing") return t("domain.dns.missing", route.address)
-  return domain?.dns === "elsewhere"
-    ? t("domain.dns.elsewhere", t("common.list", domain.resolved ?? []))
-    : undefined
-}
-
-/** An address people cannot open: where it stops, in plain words, and its fix. */
-function AddressEntry({
-  project,
-  service,
-  trouble,
-  fix,
-  onTab,
-}: {
-  project: string
-  service: Service
-  trouble: AddressTrouble
-  fix?: Schemas.Message
-  onTab: OnTab
-}) {
+/** An address the server found nothing wrong with and this browser cannot open. */
+function UnreachedEntry({ route, onTab }: { route: Schemas.RouteTraceView; onTab: OnTab }) {
   const t = useT()
-  const write = useSentence()
-  const planner = usePlanner(project)
-  const { route, what, tone } = trouble
-  const why = addressWhy(t, write, trouble)
-  const change = route.fix
-  const record =
-    route.domain && route.domain.dns !== "pointsHere" && route.domain.records.length > 0
   return (
-    <Entry health={tone} title={t(`verdict.trouble.${what}`, route.address)}>
+    <Entry health="warn" title={t("verdict.trouble.unreachable", route.address)}>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-        <div className="flex min-w-0 flex-1 basis-60 flex-col gap-1.5">
-          {why ? <p className="text-secondary">{why}</p> : null}
-          {fix ? (
-            <p>
-              <span className="font-medium">
-                {t("trace.howToFix")}
-                {t("common.colon")}
-              </span>
-              {write(fix)}
-            </p>
-          ) : null}
-        </div>
-        {change ? (
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() =>
-              void planner.plan({
-                title: t("trace.fixTitle", route.address),
-                changes: change.changes,
-                service: { kind: service.kind, name: service.name },
-              })
-            }
-          >
-            {t("trace.fix")}
-          </Button>
-        ) : (
-          <Button variant="outline" size="sm" onClick={() => onTab("networking")}>
-            {t(record ? "verdict.reach.seeRecord" : "verdict.reach.seeDetails")}
-            <span className="sr-only"> {route.address}</span>
-          </Button>
-        )}
+        <p className="min-w-0 flex-1 basis-60 text-secondary">
+          {t("common.sentences", [t("browserCheck.unreachableHint"), t("browserCheck.scope")])}
+        </p>
+        <Button variant="outline" size="sm" onClick={() => onTab("networking")}>
+          {t("verdict.reach.seeDetails")}
+          <span className="sr-only"> {route.address}</span>
+        </Button>
       </div>
       <RouteChecks route={route} />
-      {planner.dialog}
     </Entry>
   )
 }

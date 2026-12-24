@@ -145,10 +145,13 @@ mod tests {
         let (app, fake, store) = app(developer_of_shop);
         let (status, body) = send(&app, "GET", &history("shop"), None).await;
         assert_eq!(status, StatusCode::OK, "{body}");
-        assert_eq!(body["state"], "available", "{body}");
+        assert!(body["samples"]["items"].is_array(), "{body}");
         assert_eq!(body["source"]["via"], "zeabur-proxy");
-        assert_eq!(body["items"][0]["metadata"]["name"], "web-7c9d8-abcde");
-        assert_eq!(body["items"][0]["usage"]["cpu"], "250000000n");
+        assert_eq!(
+            body["samples"]["items"][0]["metadata"]["name"],
+            "web-7c9d8-abcde"
+        );
+        assert_eq!(body["samples"]["items"][0]["usage"]["cpu"], "250000000n");
         assert!(body.get("restarts").is_none(), "{body}");
         let asked = fake.asked.lock().unwrap().clone();
         for (token, path) in &asked {
@@ -171,13 +174,12 @@ mod tests {
         let (app, _, store) = app(developer_of_shop);
         let (status, body) = send(&app, "GET", &history("bank"), None).await;
         assert_eq!(status, StatusCode::OK, "{body}");
-        assert_eq!(body["state"], "unreadable", "{body}");
+        assert_eq!(body["samples"]["error"]["code"], 403, "{body}");
         assert_eq!(body["source"]["via"], "zeabur-proxy");
         assert_eq!(
-            body["errors"][0]["details"]["kind"],
+            body["samples"]["error"]["details"]["kind"],
             "metrics.proxy.zeabur.com"
         );
-        assert_eq!(body["items"], json!([]));
         assert_eq!(store.inspect(|s| s.proxy_requests.len()), Some(0));
     }
 
@@ -186,9 +188,12 @@ mod tests {
         let (app, _, store) = app(no_metrics_backend);
         let (status, body) = send(&app, "GET", &history("shop"), None).await;
         assert_eq!(status, StatusCode::OK, "{body}");
-        assert_eq!(body["state"], "unreadable", "{body}");
+        assert_eq!(body["samples"]["error"]["code"], 403, "{body}");
         assert_eq!(body["source"]["via"], "service-proxy");
-        assert_eq!(body["errors"][0]["details"]["kind"], "services/proxy");
+        assert_eq!(
+            body["samples"]["error"]["details"]["kind"],
+            "services/proxy"
+        );
         assert!(store.inspect(|s| s.proxy_requests.len()) > Some(0));
     }
 
@@ -196,16 +201,19 @@ mod tests {
     async fn when_the_proxy_cannot_reach_the_store_who_may_read_it_learns_why() {
         let (app, _, store) = app(store_down);
         let (_, body) = send(&app, "GET", &history("shop"), None).await;
-        assert_eq!(body["state"], "unavailable", "{body}");
+        assert_eq!(body["samples"]["error"]["code"], 503, "{body}");
         assert_eq!(body["source"]["via"], "zeabur-proxy");
-        assert_eq!(body["message"], "the backend did not answer");
+        assert_eq!(
+            body["samples"]["error"]["message"],
+            "the backend did not answer"
+        );
         assert_eq!(body["errors"], json!([]));
 
         store.update(|s| {
             s.proxied.insert(STORE.to_owned(), store_missing);
         });
         let (_, body) = send(&app, "GET", &history("shop"), None).await;
-        assert_eq!(body["state"], "not-configured", "{body}");
+        assert_eq!(body["samples"]["error"]["code"], 404, "{body}");
         assert_eq!(body["source"]["via"], "service-proxy");
     }
 }

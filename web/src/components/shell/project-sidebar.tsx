@@ -8,11 +8,13 @@ import DatabaseIcon from "~icons/ph/database"
 import FolderSimpleIcon from "~icons/ph/folder-simple"
 import GearSixIcon from "~icons/ph/gear-six"
 import HardDrivesIcon from "~icons/ph/hard-drives"
+import PlusIcon from "~icons/ph/plus"
 import SquaresFourIcon from "~icons/ph/squares-four"
 import StackIcon from "~icons/ph/stack"
 
 import { databasesQuery, objectStorageQuery, projectQuery, withoutOwnedJobs } from "@/api/queries"
-import { AddMenu } from "@/components/add/menu"
+import { useAddChoices } from "@/components/add/menu"
+import { GateTip } from "@/components/gate"
 import { ServiceIcon } from "@/components/service-icon"
 import { DockToggle } from "@/components/shell/dock-slot"
 import { GroupButton } from "@/components/shell/service-groups"
@@ -60,6 +62,7 @@ import {
   type Project,
   type Service,
 } from "@/model/service"
+import { storeTitle } from "@/model/rename"
 import {
   Sidebar,
   SidebarContent,
@@ -78,6 +81,10 @@ const pages: PageEntry[] = [
   { entry: "overview", to: "/projects/$project", icon: SquaresFourIcon },
   { entry: "settings", to: "/projects/$project/settings", icon: GearSixIcon },
 ]
+
+/** A project being deleted has no settings to change. */
+const pagesOf = (summary?: Schemas.ProjectSummary) =>
+  summary?.deleting ? pages.filter((page) => page.entry !== "settings") : pages
 
 const advancedSection = remembered("zeabur.column.advanced", false)
 
@@ -184,11 +191,12 @@ function ProjectNav({ project }: { project: string }) {
       </div>
       <SearchRow />
       <SidebarContent>
-        <SidebarGroup>{pages.map(pageRow)}</SidebarGroup>
+        <SidebarGroup>{pagesOf(summary).map(pageRow)}</SidebarGroup>
         <SidebarSection
           title={t("column.label")}
           action={<ServicesActions project={project} data={data} />}
         >
+          <CreateServiceRow project={project} />
           <ServicesBody project={project} data={data} pending={view.isPending} />
         </SidebarSection>
         <SidebarSection
@@ -244,13 +252,31 @@ function ServicesBody({
 }
 
 function ServicesActions({ project, data }: { project: string; data?: Project }) {
+  if (useProjectSummary(project)?.deleting || !data?.services.length) return null
+  return <GroupButton project={project} services={withoutOwnedJobs(data).services} />
+}
+
+function CreateServiceRow({ project }: { project: string }) {
+  const t = useT()
+  const place = usePlace()
+  const choices = useAddChoices(project)
+  const deleting = useProjectSummary(project)?.deleting
+  const label = t("project.entry.create")
+  if (deleting) return null
+  if (choices?.none)
+    return (
+      <GateTip gate={choices.gates.image} className="w-full">
+        <SidebarItem icon={<PlusIcon aria-hidden="true" />}>{label}</SidebarItem>
+      </GateTip>
+    )
   return (
-    <>
-      {data && data.services.length > 0 ? (
-        <GroupButton project={project} services={withoutOwnedJobs(data).services} />
-      ) : null}
-      <AddMenu project={project} compact />
-    </>
+    <SidebarItem
+      render={<Link to="/projects/$project/create" params={{ project }} />}
+      icon={<PlusIcon aria-hidden="true" className="text-(--violet-accent)" />}
+      current={place.entry === "create"}
+    >
+      <span className="text-main">{label}</span>
+    </SidebarItem>
   )
 }
 
@@ -305,7 +331,7 @@ function ServiceGroups({
         icon={DatabaseIcon}
         current={isDatabase(database)}
         status={database.status}
-        name={database.name}
+        name={storeTitle(database)}
         child={child}
       />
     ) : root.owner ? (
@@ -575,7 +601,7 @@ function ObjectStores({ project }: { project: string }) {
       icon={HardDrivesIcon}
       current={place.objectStorage === store.name}
       status={store.status}
-      name={store.name}
+      name={storeTitle(store)}
     />
   ))
 }

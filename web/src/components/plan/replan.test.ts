@@ -2,6 +2,8 @@ import { describe, expect, test } from "bun:test"
 
 import type { Problem } from "@/api/client"
 import { changedSince, replansOn } from "@/components/plan/replan"
+import { translator } from "@/i18n"
+import { en } from "@/i18n/en"
 import { plannedObject } from "@/test/fixtures"
 
 const object = (kind: string, name: string, type: "patch" | "delete" = "delete") =>
@@ -42,14 +44,14 @@ describe("an apply refused because the project moved on", () => {
     const now = {
       objects: [object("Deployment", "web"), object("Service", "web"), object("Secret", "web-env")],
     }
-    expect(changedSince(reviewed, now)).toEqual({
+    expect(changedSince(translator(en), reviewed, now)).toEqual({
       added: ["Secret web-env"],
-      dropped: ["ConfigMap old"],
+      dropped: ["Config file old"],
     })
   })
 
   test("names nothing when only a version moved", () => {
     const reviewed = { objects: [object("Deployment", "web", "patch")] }
-    expect(changedSince(reviewed, reviewed)).toEqual({ added: [], dropped: [] })
+    expect(changedSince(translator(en), reviewed, reviewed)).toEqual({ added: [], dropped: [] })
   })
 })

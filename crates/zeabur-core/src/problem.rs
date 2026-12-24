@@ -428,6 +428,9 @@ pub struct Problem {
     /// not one transaction, so these stay; a client can offer to delete exactly these.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub applied: Vec<AppliedObject>,
+    /// The write the apply stopped at. The writes after it were not sent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub failed: Option<FailedWrite>,
     /// The object whose write got no answer: the connection failed after the request was sent,
     /// so kube-apiserver may or may not have written it. Read it to know.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -448,14 +451,20 @@ pub struct ProblemAt {
     pub field: Option<String>,
 }
 
-/// An object an apply wrote.
+/// A write of an apply: what it does to which object, and what kube-apiserver answered.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct AppliedObject {
+    /// The verb kube-apiserver checks the write as: `create`, `patch` or `delete`.
+    #[serde(default)]
+    pub verb: String,
     /// Its `apiVersion`.
     pub api_version: String,
     /// Its kind.
     pub kind: String,
+    /// Its namespace; absent for a cluster-scoped object.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub namespace: Option<String>,
     /// Its name.
     pub name: String,
     /// Its `resourceVersion` after the write.
@@ -467,6 +476,18 @@ pub struct AppliedObject {
     /// Its `metadata.generation` after the write, for the kinds that keep one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub generation: Option<i64>,
+}
+
+/// The write an apply stopped at.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct FailedWrite {
+    /// Its place in the plan's writes, from 0.
+    pub step: usize,
+    /// Whether kube-apiserver refused its dry run, so it was not sent.
+    pub dry_run: bool,
+    /// The write.
+    pub object: AppliedObject,
 }
 
 /// Why a container's log cannot be read, from the kubelet's answer.
@@ -554,6 +575,7 @@ impl Problem {
             unavailable_log: None,
             at: None,
             applied: Vec::new(),
+            failed: None,
             unknown: None,
         }
     }
@@ -683,6 +705,7 @@ impl Problem {
             unavailable_log: self.unavailable_log,
             at: self.at,
             applied: self.applied,
+            failed: self.failed,
             unknown: self.unknown,
             ..Self::new(kind, self.detail)
         }

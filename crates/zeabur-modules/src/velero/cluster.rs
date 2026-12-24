@@ -1304,8 +1304,8 @@ pub fn paused_cron_jobs(namespace: &str, name: &str, source: &str) -> ConfigMap 
     }
 }
 
-/// The JSON Patch that makes the `Restore` `restore` own an object, so the garbage collector
-/// deletes the object with it; `None` when `restore` has no `uid` yet.
+/// The JSON Merge Patch that makes the `Restore` `name` own an object, so the garbage collector
+/// deletes the object with it. `uid` is the restore's.
 ///
 /// Edge: the patch is the wire body of the write.
 #[must_use]
@@ -1313,14 +1313,10 @@ pub fn paused_cron_jobs(namespace: &str, name: &str, source: &str) -> ConfigMap 
     clippy::disallowed_types,
     reason = "the patch is the wire body of the write"
 )]
-pub fn owned_by(restore: &Restore) -> Option<Value> {
-    let uid = restore.metadata.uid.as_deref()?;
-    let name = restore.metadata.name.as_deref()?;
-    Some(
-        json!([{"op": "add", "path": "/metadata/ownerReferences", "value": [{
-            "apiVersion": API_VERSION, "kind": "Restore", "name": name, "uid": uid,
-        }]}]),
-    )
+pub fn owned_by(name: &str, uid: &str) -> Value {
+    json!({"metadata": {"ownerReferences": [{
+        "apiVersion": API_VERSION, "kind": "Restore", "name": name, "uid": uid,
+    }]}})
 }
 
 /// A restore of only the routes of `source` from `backup` into the namespace `into`, which may
@@ -2099,13 +2095,8 @@ mod tests {
                 "patches": [{"operation": "add", "path": "/spec/suspend", "value": "true"}]
             }]})
         );
-        let restore = object(json!({
-            "apiVersion": API_VERSION, "kind": "Restore",
-            "metadata": {"name": "zeabur-1-2", "namespace": "velero", "uid": "u-1"},
-            "spec": {}
-        }));
         assert_eq!(
-            owned_by(&restore).unwrap()[0]["value"][0],
+            owned_by("zeabur-1-2", "u-1")["metadata"]["ownerReferences"][0],
             json!({"apiVersion": API_VERSION, "kind": "Restore", "name": "zeabur-1-2", "uid": "u-1"})
         );
     }

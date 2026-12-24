@@ -1,3 +1,4 @@
+import { More } from "@/components/bits"
 import { useQuery } from "@tanstack/react-query"
 import { toast } from "sonner"
 import { getRouteApi, useBlocker } from "@tanstack/react-router"
@@ -14,15 +15,17 @@ import TextAlignLeftIcon from "~icons/ph/text-align-left"
 import CopyIcon from "~icons/ph/copy"
 import TrashIcon from "~icons/ph/trash"
 
-import type { Schemas } from "@/api/client"
+import { isStatus, type Schemas } from "@/api/client"
 import { useLogsReadable } from "@/api/logs-access"
 import { evidenceQuery, projectQuery, queryClient } from "@/api/queries"
-import { Column, LoadingRows } from "@/components/page"
-import { describeDraft, DraftProvider, useDraftState, type Draft } from "@/components/plan/draft"
+import { Column, LoadingRows, MissingIn, MissingProject } from "@/components/page"
+import { describeDraft, useDraftEffect } from "@/components/plan/draft-words"
+import { DraftProvider, useDraftState, type Draft } from "@/components/plan/draft"
 import { GatedMenuItem, GateTip, useGates } from "@/components/gate"
 import { usePlanner } from "@/components/plan/planner"
 import { Problem } from "@/components/problem"
 import { BuildWarning, refusedAmong, refusedElsewhere, RefusedSome } from "@/components/refused"
+import type { Renaming } from "@/components/rename"
 import { ServiceIcon } from "@/components/service-icon"
 import { ServiceStatus } from "@/components/status"
 import { Button } from "@zeabur-oss/design-system/components/button"
@@ -43,6 +46,7 @@ import {
 } from "@zeabur-oss/design-system/components/menu"
 import { Tooltip } from "@zeabur-oss/design-system/components/tooltip"
 import { useT, writeSentence } from "@/i18n"
+import { copyText } from "@/lib/copy"
 import type { Icon } from "@/lib/icon"
 import { edgesOf } from "@/model/connections"
 import { serviceLink } from "@/lib/place"
@@ -58,6 +62,8 @@ import {
 } from "@/model/service"
 import { inServiceTabs, refusedPlaces, useProjectEvents } from "@/routes/project/data"
 import {
+  podSearch,
+  previousSearch,
   serviceTabs,
   type DraftPart,
   type ServiceMode,
@@ -69,9 +75,10 @@ import { DeploymentsTab } from "@/routes/service/deployments"
 import { NetworkingTab } from "@/routes/service/networking"
 import { OverviewTab } from "@/routes/service/overview"
 import { MetricsTab } from "@/routes/service/metrics"
+import { ReplicasMenu } from "@/routes/service/replicas-menu"
 import { PendingMark, SettingsTab } from "@/routes/service/settings-tab"
 import { VariablesTab } from "@/routes/service/variables"
-import { Events, Logs, ModeSwitch } from "@/routes/service/views"
+import { Events, Logs } from "@/routes/service/views"
 import { StoreShell, type ShellTab } from "@/routes/store/shell"
 
 const tabIcons: Record<Page, Icon> = {
@@ -128,23 +135,38 @@ export function ServicePage() {
   if (view.isError)
     return (
       <Column>
-        <Problem error={view.error} />
+        {isStatus(view.error, 404) ? (
+          <MissingProject project={project} />
+        ) : (
+          <Problem error={view.error} />
+        )}
       </Column>
     )
   if (!service)
     return (
       <Column>
-        <p className="text-sm text-muted-foreground">{t("service.notFound")}</p>
+        <MissingIn project={project} title={t("service.notFound")} />
       </Column>
     )
   return <ServiceView project={project} service={service} data={view.data} />
 }
 
-/** Keep the resource name visible under a custom title, including when two apps share a label. */
-function serviceHeading(service: Service) {
-  const name = serviceTitle(service)
-  return { name, kind: name === service.name ? undefined : service.name }
-}
+/** Two apps can share a label, so the resource name stays in sight under another title. */
+const kindOf = (service: Service) =>
+  serviceTitle(service) === service.name ? undefined : service.name
+
+const renamingOf = (service: Service): Renaming => ({
+  name: service.name,
+  displayName: service.displayName,
+  fallback: service.appName ?? service.name,
+  tool: service.provenance.tool,
+  action: "changeServices",
+  change: (displayName) => ({
+    op: "setServiceDisplayName",
+    workload: { kind: service.kind, name: service.name },
+    displayName,
+  }),
+})
 
 function ServiceView({
   project,
@@ -177,6 +199,7 @@ function ServiceView({
         tab: next === "overview" ? undefined : next,
         mode: undefined,
         pod: next === "logs" || next === "deployments" ? previous.pod : undefined,
+        previous: undefined,
       }),
       hash: "",
     })
@@ -187,16 +210,16 @@ function ServiceView({
     })
   const setPod = (pod?: string) =>
     void navigate({
-      search: (previous) => ({ ...previous, pod: pod || undefined }),
+      search: podSearch(pod),
       replace: true,
     })
+  const setPrevious = (previous?: boolean) =>
+    void navigate({ search: previousSearch(previous), replace: true })
   const unreadable = data.errors
   const restartable =
     service.kind === "Deployment" || service.kind === "StatefulSet" || service.kind === "DaemonSet"
   const draft = useDraftState()
-  const pending = usePresence<HTMLDivElement>(
-    draft.count > 0 || draft.editing || draft.blocked !== undefined,
-  )
+  const pending = usePresence<HTMLDivElement>(draft.count > 0 || draft.blocked !== undefined)
   const reviewer = usePlanner(project, draft.applied, true)
   const unsaved = draft.count > 0
   // Tabs change only the search; leaving the service is what loses the edits.
@@ -248,18 +271,15 @@ function ServiceView({
   const shown = serviceTabs.filter((value) => value !== "logs" || logs)
   const pendingIn = new Set(draft.parts.map((part) => tabOfPart[part]))
   const kept = (value: Page) => editing.includes(value) && opened.includes(value)
-  const copyName = () =>
-    navigator.clipboard.writeText(id.toLowerCase()).then(
-      () => toast.success(t("common.copied")),
-      () => undefined,
-    )
+  const say = () => toast.success(t("common.copied"))
+  const copyName = () => copyText(id.toLowerCase(), say)
   const copyDiagnosis = async () => {
     try {
       const bundle = await queryClient.query(evidenceQuery(project, service.kind, service.name))
-      await navigator.clipboard.writeText(
+      await copyText(
         writeBundle(bundle.markdown, (sentence) => writeSentence(t, sentence)),
+        say,
       )
-      toast.success(t("common.copied"))
     } catch {
       toast.error(t("diagnosis.copyFailed"))
     }
@@ -277,25 +297,27 @@ function ServiceView({
         onTab={go}
       />
     ),
-    logs: () => <Logs project={project} service={service} pod={search.pod} onPodChange={setPod} />,
+    logs: () => (
+      <Logs
+        project={project}
+        service={service}
+        pod={search.pod}
+        onPodChange={setPod}
+        previous={search.previous}
+        onPreviousChange={setPrevious}
+      />
+    ),
     deployments: () => {
-      const views = <ModeSwitch tab="deployments" mode={mode} onMode={setMode} />
       return mode === "events" ? (
         <Events
           events={mine}
           pod={search.pod}
           unreadable={unreadable}
-          views={views}
+          views={<More onClick={() => setMode(undefined)}>{t("deployments.see")}</More>}
           onPod={setPod}
         />
       ) : (
-        <DeploymentsTab
-          project={project}
-          service={service}
-          events={mine}
-          views={views}
-          onTab={go}
-        />
+        <DeploymentsTab project={project} service={service} events={mine} onTab={go} />
       )
     },
     usage: () => <MetricsTab project={project} service={service} />,
@@ -329,6 +351,7 @@ function ServiceView({
         unreadable={unreadable}
         mode={mode}
         onMode={setMode}
+        onDelete={planDeletion}
       />
     ),
   }
@@ -347,10 +370,11 @@ function ServiceView({
       <StoreShell
         project={project}
         icon={<ServiceIcon service={service} size="lg" />}
-        {...serviceHeading(service)}
+        renaming={renamingOf(service)}
+        kind={kindOf(service)}
         state={
           <>
-            <ServiceStatus status={statusOf(service)} counts swap />
+            <ServiceStatus status={statusOf(service)} swap />
             {statusOf(service).unchecked ? (
               <Tooltip content={t("status.uncheckedHint")}>
                 <Button variant="muted" size="icon-xs" aria-label={t("status.uncheckedHint")}>
@@ -364,14 +388,17 @@ function ServiceView({
         updatedAt={fresh.dataUpdatedAt}
         failed={fresh.isRefetchError}
         actions={
-          <ServiceActions
-            project={project}
-            service={service}
-            onRestart={restart}
-            onDelete={planDeletion}
-            onCopyDiagnosis={() => void copyDiagnosis()}
-            onCopyName={() => void copyName()}
-          />
+          <>
+            <ReplicasMenu project={project} service={service} onTab={go} />
+            <ServiceActions
+              project={project}
+              service={service}
+              onRestart={restart}
+              onDelete={planDeletion}
+              onCopyDiagnosis={() => void copyDiagnosis()}
+              onCopyName={() => void copyName()}
+            />
+          </>
         }
         banner={
           <>
@@ -389,6 +416,8 @@ function ServiceView({
       >
         {pending.mounted ? (
           <PendingChanges
+            project={project}
+            service={service}
             draft={draft}
             presence={pending.props}
             onReview={() =>
@@ -487,42 +516,55 @@ function ServiceActions({
   )
 }
 
+/** `value`, or while `current` is false what it was when that was last true. */
+function useLast<T extends Record<string, unknown>>(value: T, current: boolean): T {
+  const [last, setLast] = useState(value)
+  if (current && Object.keys(value).some((key) => value[key] !== last[key])) setLast(value)
+  return last
+}
+
+function DraftDetail({ detail, effect }: { detail?: string; effect?: string }) {
+  return (
+    <>
+      {detail}
+      {effect ? <span className="block whitespace-normal">{effect}</span> : null}
+    </>
+  )
+}
+
 function PendingChanges({
+  project,
+  service,
   draft,
   presence,
   onReview,
 }: {
+  project: string
+  service: Service
   draft: Draft
   presence: ReturnType<typeof usePresence<HTMLDivElement>>["props"]
   onReview: () => void
 }) {
   const t = useT()
-  const detail = describeDraft(t, draft)
+  const { label, detail } = describeDraft(t, draft, service)
+  const effect = useDraftEffect(project, service, draft)
   // While it fades out after Discard or Apply, it keeps saying what it held.
-  const editing = draft.editing
-  const [shown, setShown] = useState({ count: draft.count, detail, editing })
-  if (
-    (draft.count > 0 || editing || draft.blocked !== undefined) &&
-    (draft.count !== shown.count || detail !== shown.detail || editing !== shown.editing)
-  )
-    setShown({ count: draft.count, detail, editing })
+  const shown = useLast({ label, detail, effect }, draft.count > 0 || draft.blocked !== undefined)
   // The wrapper sticks in the bar's place, so it can fade the bar in and out.
   return (
     <div {...presence} className="sticky bottom-3 z-10 mt-6 overlay-motion">
       <DraftBar
-        label={shown.editing && shown.count === 0 ? t("draft.none") : t("draft.count", shown.count)}
-        detail={shown.count > 0 ? shown.detail : undefined}
+        label={shown.label}
+        detail={<DraftDetail detail={shown.detail} effect={shown.effect} />}
         blocked={draft.blocked}
         actions={
           <>
             <Button variant="ghost" size="sm" onClick={draft.discard}>
-              {shown.editing && shown.count === 0 ? t("edit.cancel") : t("draft.discard")}
+              {t("draft.discard")}
             </Button>
-            {shown.count === 0 ? null : (
-              <Button size="sm" onClick={onReview} disabled={draft.blocked !== undefined}>
-                {shown.editing ? t("draft.save") : t("draft.review")}
-              </Button>
-            )}
+            <Button size="sm" onClick={onReview} disabled={draft.blocked !== undefined}>
+              {t("draft.review")}
+            </Button>
           </>
         }
       />

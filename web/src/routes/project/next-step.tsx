@@ -1,30 +1,16 @@
 import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
-import { Fragment, type ComponentType, type SVGProps } from "react"
-import ArchiveIcon from "~icons/ph/archive"
-import CaretRightIcon from "~icons/ph/caret-right"
-import DatabaseIcon from "~icons/ph/database"
-import GitBranchIcon from "~icons/ph/git-branch"
-import PackageIcon from "~icons/ph/package"
+import type { ReactNode } from "react"
 import SquaresFourIcon from "~icons/ph/squares-four"
-import StackIcon from "~icons/ph/stack"
-import UploadSimpleIcon from "~icons/ph/upload-simple"
 
 import { objectStorageQuery } from "@/api/queries"
-import { addEntries, entryTestid, useAddChoices, type AddEntry } from "@/components/add/menu"
-import { useOpenComponent } from "@/components/component-installs"
-import { CopyText } from "@/components/copy-text"
+import { EntryTile, useChoose } from "@/components/add/entry-tile"
+import { addEntries, useAddChoices, type AddEntry } from "@/components/add/menu"
 import { useT } from "@/i18n"
-import { openAdd, type AddWhat } from "@/lib/adding"
 import { cn } from "@/lib/utils"
 import { ObjectStorageSection } from "@/routes/project/side"
 import { ActionTile } from "@zeabur-oss/design-system/components/action-tile"
 import { buttonVariants } from "@zeabur-oss/design-system/components/button"
-import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-} from "@zeabur-oss/design-system/components/collapsible"
 import {
   Empty,
   EmptyContent,
@@ -36,20 +22,10 @@ import {
 import { Illustration } from "@zeabur-oss/design-system/components/illustration"
 import { PageColumn } from "@zeabur-oss/design-system/components/page-column"
 
-const icons: Partial<Record<AddWhat, ComponentType<SVGProps<SVGSVGElement>>>> = {
-  image: PackageIcon,
-  git: GitBranchIcon,
-  upload: UploadSimpleIcon,
-  compose: StackIcon,
-  template: SquaresFourIcon,
-  objectStorage: ArchiveIcon,
-}
-
-/** An empty project: the same choices as "New", as tiles. */
+/** An empty project: the ways to deploy as tiles; the app templates are on "Create service". */
 export function NextStep({ project }: { project: string }) {
   const t = useT()
   const choices = useAddChoices(project)
-  const onInstall = useOpenComponent()
   const stores = useQuery(objectStorageQuery(project)).data?.items.length ?? 0
   const entries = choices && !choices.none ? addEntries(choices, t).filter((e) => e.gate.open) : []
   const services = entries.filter((e) => e.group === "service")
@@ -69,12 +45,20 @@ export function NextStep({ project }: { project: string }) {
         <EmptyContent className="w-full max-w-2xl">
           <div className="flex w-full flex-col gap-6 text-left">
             {services.length ? (
-              <TileGroup
-                title={t("add.group.services")}
-                entries={services}
-                project={project}
-                onInstall={onInstall}
-              />
+              <TileGroup title={t("add.group.services")} entries={services} project={project}>
+                <ActionTile
+                  render={<Link to="/projects/$project/create" params={{ project }} />}
+                  data-testid="add-template-tile"
+                >
+                  <SquaresFourIcon aria-hidden="true" />
+                  <span className="flex flex-col gap-1">
+                    <span>{t("add.template")}</span>
+                    <span className="type-meta font-normal text-muted-foreground">
+                      {t("add.card.template")}
+                    </span>
+                  </span>
+                </ActionTile>
+              </TileGroup>
             ) : null}
             {data.length ? (
               <TileGroup
@@ -82,10 +66,17 @@ export function NextStep({ project }: { project: string }) {
                 hint={t("add.group.dataHint")}
                 entries={data}
                 project={project}
-                onInstall={onInstall}
               />
             ) : null}
-            <OtherWays project={project} yaml={!!choices?.yaml} />
+            {choices?.yaml ? (
+              <Link
+                to="/projects/$project/create/yaml"
+                params={{ project }}
+                className={cn(buttonVariants({ variant: "outline", size: "sm" }), "self-start")}
+              >
+                {t("add.yaml")}
+              </Link>
+            ) : null}
           </div>
         </EmptyContent>
       </Empty>
@@ -99,14 +90,15 @@ function TileGroup({
   hint,
   entries,
   project,
-  onInstall,
+  children,
 }: {
   title: string
   hint?: string
   entries: AddEntry[]
   project: string
-  onInstall: (id: string) => void
+  children?: ReactNode
 }) {
+  const choose = useChoose(project)
   return (
     <section className="flex flex-col gap-3">
       <div className="flex flex-col gap-0.5">
@@ -115,90 +107,10 @@ function TileGroup({
       </div>
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
         {entries.map((entry) => (
-          <EntryTile
-            key={entry.what}
-            entry={entry}
-            onClick={tileAction(entry, project, onInstall)}
-          />
+          <EntryTile key={entry.what} entry={entry} onClick={choose(entry)} />
         ))}
+        {children}
       </div>
     </section>
-  )
-}
-
-function tileAction(entry: AddEntry, project: string, onInstall: (id: string) => void) {
-  const { install } = entry
-  if (entry.why === undefined) return () => openAdd(project, entry.what)
-  return install ? () => onInstall(install.id) : undefined
-}
-
-function EntryTile({ entry, onClick }: { entry: AddEntry; onClick?: () => void }) {
-  const t = useT()
-  const Icon = icons[entry.what] ?? DatabaseIcon
-  const body = entry.why ?? t(`add.card.${entry.what}`)
-  return (
-    <ActionTile
-      data-testid={`${entryTestid(entry.what)}-tile`}
-      onClick={onClick}
-      disabled={!onClick}
-    >
-      <Icon aria-hidden="true" />
-      <span className="flex flex-col gap-1">
-        <span className={cn(entry.why !== undefined && "text-muted-foreground")}>
-          {entry.label}
-        </span>
-        {body ? <span className="type-meta font-normal text-muted-foreground">{body}</span> : null}
-      </span>
-    </ActionTile>
-  )
-}
-
-/** YAML and kubectl, for people who already know them. */
-function OtherWays({ project, yaml }: { project: string; yaml: boolean }) {
-  const t = useT()
-  const command = `kubectl create deployment hello --image=nginx --port=80 -n ${project}`
-  return (
-    <Collapsible className="flex w-full flex-col items-center">
-      <CollapsibleTrigger variant="disclosure">
-        <CaretRightIcon aria-hidden="true" />
-        {t("add.otherWays")}
-      </CollapsibleTrigger>
-      <CollapsibleContent className="w-full">
-        <div className="flex w-full flex-col gap-1.5 pt-3">
-          {yaml ? (
-            <Link
-              to="/projects/$project/create"
-              params={{ project }}
-              className={cn(buttonVariants({ variant: "outline", size: "sm" }), "mb-3 self-start")}
-            >
-              {t("add.yaml")}
-            </Link>
-          ) : null}
-          <span className="type-meta text-muted-foreground">{t("project.next.body")}</span>
-          <span className="type-meta text-muted-foreground">{t("project.next.command")}</span>
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border bg-muted/40 py-1.5 pr-1.5 pl-3">
-            <code className="min-w-48 flex-1 type-mono break-words" translate="no">
-              {command.split(" ").map((word, i) => (
-                <Fragment key={i}>
-                  {i > 0 ? " " : null}
-                  <span className="whitespace-nowrap">{word}</span>
-                </Fragment>
-              ))}
-            </code>
-            <div className="ml-auto flex items-center">
-              <CopyText value={() => command} label={t("common.copy")} />
-            </div>
-          </div>
-          <span className="type-meta text-muted-foreground">{t("project.next.after")}</span>
-          <Link
-            to="/projects/$project/objects"
-            params={{ project }}
-            className={cn(buttonVariants({ variant: "outline", size: "sm" }), "mt-2 self-start")}
-          >
-            {t("project.seeObjects")}
-          </Link>
-        </div>
-      </CollapsibleContent>
-    </Collapsible>
   )
 }

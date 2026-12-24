@@ -238,7 +238,6 @@ mod tests {
                 provenance: Provenance {
                     tool: None,
                     managed_by: None,
-                    warn_before_edit: false,
                 },
                 origin: ObjectReference::object(kind.as_str(), "y"),
                 owner_references: Vec::new(),

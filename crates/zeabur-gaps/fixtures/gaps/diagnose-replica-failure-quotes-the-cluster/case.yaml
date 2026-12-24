@@ -1,0 +1,5 @@
+description: >-
+  A Deployment whose replicas the cluster refuses to create has no pod to look at; its ReplicaFailure condition says why.
+operation: gaps.diagnose
+params:
+  now: "2026-10-15T12:00:00Z"

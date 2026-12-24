@@ -2,18 +2,24 @@ import { useQuery } from "@tanstack/react-query"
 import { getRouteApi, Link, useNavigate } from "@tanstack/react-router"
 import { useId, useState } from "react"
 import CaretDownIcon from "~icons/ph/caret-down"
-import MagnifyingGlassIcon from "~icons/ph/magnifying-glass"
+import CaretRightIcon from "~icons/ph/caret-right"
 
 import { isStatus, toProblem, type Schemas } from "@/api/client"
 import { projectsQuery } from "@/api/queries"
+import { FilterField } from "@/components/filter-field"
 import { AdoptMenu } from "@/components/adopt"
 import { NewProjectButton } from "@/components/new-project"
 import { Problem } from "@/components/problem"
-import { ProjectCollection, ProjectViewSwitch } from "@/components/project-card"
+import { ProjectCollection } from "@/components/project-card"
 import { ProjectIcon } from "@/components/project-icon"
+import { Sheet } from "@/components/section"
 import { useT } from "@/i18n"
-import { projectsAsList } from "@/lib/stores"
 import { mayAdoptNone, otherNamespaces, projectRank, readable } from "@/model/project"
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@zeabur-oss/design-system/components/collapsible"
 import {
   Empty,
   EmptyDescription,
@@ -59,43 +65,32 @@ export function OtherNamespaces({
   return (
     <div className="flex flex-col gap-3">
       {namespaces.length > FILTER_AT ? (
-        <label className="flex h-8 w-full items-center gap-2 rounded-lg border bg-background px-2.5 focus-within:border-ring sm:w-64">
-          <MagnifyingGlassIcon className="size-4 text-muted-foreground" aria-hidden="true" />
-          <input
-            type="search"
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            aria-label={t("projects.filterOther")}
-            placeholder={t("projects.filterOther")}
-            className="w-full bg-transparent text-sm outline-none placeholder:text-muted-foreground"
-          />
-        </label>
+        <FilterField value={query} onChange={setQuery} label={t("projects.filterOther")} />
       ) : null}
       {matching.length === 0 ? (
         <p className="type-meta text-muted-foreground">
           {t("projects.noOtherMatch", query.trim())}
         </p>
       ) : (
-        <ul
-          aria-label={t("projects.other")}
-          className="flex flex-col divide-y divide-main overflow-hidden rounded-xl border border-main bg-card"
-        >
-          {shown.map((p) => (
-            <li key={p.name} className="flex items-center gap-3 pr-3">
-              <Link
-                to="/projects/$project"
-                params={{ project: p.name }}
-                className="flex min-w-0 flex-1 items-center gap-3 px-4 py-3 text-sm focus-inset hover:bg-v2-surface-hover"
-              >
-                <ProjectIcon icon={p.icon} />
-                <span className="truncate font-medium" translate="no">
-                  {p.name}
-                </span>
-              </Link>
-              {p.adoptable ? <AdoptMenu namespace={p.name} /> : null}
-            </li>
-          ))}
-        </ul>
+        <Sheet>
+          <ul aria-label={t("projects.other")} className="divide-y divide-v2-border">
+            {shown.map((p) => (
+              <li key={p.name} className="flex items-center gap-3 pr-3">
+                <Link
+                  to="/projects/$project"
+                  params={{ project: p.name }}
+                  className="flex min-w-0 flex-1 items-center gap-2.5 px-5 py-3 text-sm focus-inset hover:bg-v2-surface-hover"
+                >
+                  <ProjectIcon icon={p.icon} />
+                  <span className="truncate font-medium" translate="no">
+                    {p.name}
+                  </span>
+                </Link>
+                {p.adoptable ? <AdoptMenu namespace={p.name} /> : null}
+              </li>
+            ))}
+          </ul>
+        </Sheet>
       )}
       {matching.length > limit ? (
         <div>
@@ -133,24 +128,38 @@ function HiddenProjects({ count }: { count: number }) {
   return <p className="type-meta text-muted-foreground">{t("projects.hidden", count)}</p>
 }
 
-/** Namespaces that are not projects yet. Nothing for a person who may not create projects:
- * adopting a namespace creates one. */
-function OtherSection({ items }: { items: Schemas.ProjectSummary[] }) {
+/** Namespaces that are not projects yet, folded once there are projects. Nothing for a person who
+ * may not create projects: adopting a namespace creates one. */
+function OtherSection({ items, open }: { items: Schemas.ProjectSummary[]; open: boolean }) {
   const t = useT()
   const [showSystem, setShowSystem] = useState(false)
   const switchId = useId()
+  const others = otherNamespaces(items, showSystem)
   if (mayAdoptNone(items)) return null
   return (
-    <section className="flex flex-col gap-3">
-      <div className="flex flex-wrap items-end justify-between gap-2">
-        <h2 className="type-heading">{t("projects.other")}</h2>
-        <div className="flex items-center gap-2">
-          <Switch id={switchId} checked={showSystem} onCheckedChange={setShowSystem} />
-          <Label htmlFor={switchId}>{t("projects.showSystem")}</Label>
-        </div>
-      </div>
-      <OtherNamespaces namespaces={otherNamespaces(items, showSystem)} />
-    </section>
+    <Collapsible defaultOpen={open}>
+      <section aria-labelledby="projects-other" className="flex flex-col gap-3">
+        <h2 id="projects-other">
+          <CollapsibleTrigger variant="disclosure">
+            <CaretRightIcon aria-hidden="true" />
+            {t("projects.other")}
+            <span className="type-meta text-tertiary tabular-nums">{others.length}</span>
+          </CollapsibleTrigger>
+        </h2>
+        <CollapsibleContent>
+          <div className="flex flex-col gap-3">
+            <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
+              <p className="type-body text-secondary">{t("projects.otherAbout")}</p>
+              <div className="flex items-center gap-2">
+                <Switch id={switchId} checked={showSystem} onCheckedChange={setShowSystem} />
+                <Label htmlFor={switchId}>{t("projects.showSystem")}</Label>
+              </div>
+            </div>
+            <OtherNamespaces namespaces={others} />
+          </div>
+        </CollapsibleContent>
+      </section>
+    </Collapsible>
   )
 }
 
@@ -159,7 +168,6 @@ export function ProjectsPage() {
   const search = route.useSearch()
   const navigate = useNavigate({ from: "/projects" })
   const projects = useQuery(projectsQuery)
-  const list = projectsAsList.useValue()
   const all = projects.data?.items ?? []
   const items = readable(all)
   const hidden = all.length - items.length
@@ -168,31 +176,17 @@ export function ProjectsPage() {
     .toSorted((a, b) => projectRank(a) - projectRank(b) || a.name.localeCompare(b.name))
 
   return (
-    <PageColumn gap="lg" className="mt-6 mb-12 md:mt-10">
+    <PageColumn gap="lg" className="mt-6 mb-12 md:mt-8">
       <PageHeader
         title={t("projects.title")}
         actions={
-          <span className="flex items-center gap-2">
-            <ProjectViewSwitch />
-            {projects.data ? (
-              <NewProjectButton
-                canCreate={projects.data.canCreate}
-                taken={all.map((p) => p.name)}
-              />
-            ) : null}
-          </span>
+          projects.data ? (
+            <NewProjectButton canCreate={projects.data.canCreate} taken={all.map((p) => p.name)} />
+          ) : undefined
         }
       />
       {projects.isPending ? (
-        list ? (
-          <Skeleton variant="card" className="h-50" />
-        ) : (
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
-            {Array.from({ length: 3 }, (_, i) => (
-              <Skeleton key={i} variant="card" className="h-42" />
-            ))}
-          </div>
-        )
+        <Skeleton variant="card" className="h-50" />
       ) : projects.isError ? (
         isStatus(projects.error, 403) ? (
           <Empty variant="outline">
@@ -213,7 +207,6 @@ export function ProjectsPage() {
             <ProjectCollection
               projects={adopted}
               label={t("projects.title")}
-              filter
               search={search}
               onSearch={(patch) =>
                 void navigate({ search: (previous) => ({ ...previous, ...patch }), replace: true })
@@ -223,7 +216,7 @@ export function ProjectsPage() {
             <NoProjects denied={projects.data.canCreate.denied === true} />
           )}
           <HiddenProjects count={hidden} />
-          <OtherSection items={items} />
+          <OtherSection items={items} open={adopted.length === 0} />
         </>
       )}
     </PageColumn>

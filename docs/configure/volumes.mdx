@@ -3,7 +3,7 @@ title: Store files and back up volumes
 description: Mount persistent volumes for a service, expand their capacity, and use K8up to back up files to S3-compatible storage.
 ---
 
-To keep files uploaded to an application, open the service's **Settings** → **Storage**, add a volume, and specify the path the application writes to. After you apply the changes, files written to this path persist when replicas restart or move to another node. You can also configure K8up backups here to copy the volume's files to S3-compatible storage on a schedule.
+To keep files uploaded to an application, open the service's **Settings** → **Volumes and schedules**, add a volume, and specify the path the application writes to. After you apply the changes, files written to this path persist when replicas restart or move to another node. Use the separate **Backups** group to configure K8up to copy the volume's files to S3-compatible storage on a schedule.
 
 ## Before you begin
 
@@ -22,13 +22,13 @@ To keep files uploaded to an application, open the service's **Settings** → **
 
 ### Set the mount path and size
 
-Open the service's **Settings** → **Storage**. If there are no volumes, click **Add volume**. If there are existing volumes, click **Edit**, then **Add volume**.
+Open the service's **Settings** → **Volumes and schedules**. Click **Add a volume** to open the drawer.
 
 Enter a **Mount path** (such as `/data`) and **Size** (such as `5Gi`; the default is `1Gi`). The mount path must be absolute and must not duplicate an existing mount in this service.
 
 ![A new volume row in Storage with mount path /data, size 5Gi, and status Added](../images/shots/volume-add.avif)
 
-If the service has multiple containers, use **Mount in container** in the new volume's row to select a container. The review screen also shows the container name.
+If the service has multiple containers, use **Mount in container** in the drawer to select a container. The review screen also shows the container name.
 
 </Step>
 <Step>
@@ -43,14 +43,14 @@ Use **Storage class** to choose where to store the data. Each option shows wheth
 
 Leave this unset to use the cluster's default storage class. If you choose a class that doesn't support expansion, allocate enough capacity up front.
 
-To customize names, expand **Advanced** and edit **Name**, **PVC name**, and **Access mode**. This form always creates a new disk. The cluster rejects a disk name that's already in use.
+To customize names, expand **Advanced** and edit **Name**, **Disk name**, and **Access mode**. This form always creates a new disk. The cluster rejects a disk name that's already in use.
 
 </Step>
 <Step>
 
 ### Review and apply
 
-Click **Review changes** at the bottom of the page. Check the volumes to create, their sizes, and their mount paths, then apply the changes. Zeabur OSS creates the disk first, then mounts it at the path in the container.
+Click **Add to changes** in the drawer, then click **Review changes** at the bottom of the page. Check the volumes to create, their sizes, and their mount paths, then apply the changes. Zeabur OSS creates the disk first, then mounts it at the path in the container.
 
 Adding or changing a mount updates the replica template. Continuously running services replace their replicas. A new volume starts empty; existing files at that path in the container aren't moved to it. To keep those files, copy them out first, mount the volume, then copy them back.
 
@@ -70,7 +70,7 @@ A StatefulSet's volumes are fixed at creation (`volumeClaimTemplates` can't chan
 
 ## Expand capacity or change mounts
 
-In **Storage**, click **Edit**, increase an existing volume's **Size**, then review and apply the changes at the bottom of the page. Only storage classes that support expansion can grow, and volumes can't shrink. If multiple services mount the same disk, they all share the expanded space.
+In **Volumes and schedules**, click **Edit** on the volume's row. In the drawer, you can update **Mount path**, **Size**, or **Read-only**. To expand the volume, increase **Size**, click **Add to changes**, then click **Review changes** at the bottom of the page and apply. Only storage classes that support expansion can grow, and volumes can't shrink. If multiple services mount the same disk, they all share the expanded space.
 
 You can also change an existing mount's **Mount path** or **Read-only** setting. Changing the path only changes where the data appears in the container. Update the data path in the application's configuration too. If the path is set in an [environment variable](./variables.mdx), you can review the variable and mount changes together in the same draft.
 
@@ -83,7 +83,7 @@ If the storage class doesn't support expansion, create a new volume with a class
 
 ### Choose a volume to back up
 
-Under the service's **Settings** → **Storage**, find the volume in **Backups** and click **Back up this volume**. If the cluster doesn't have K8up installed, click **Open K8up** and ask an administrator to install it.
+In the service's **Settings**, find the volume under **Backups** and click **Back up this volume**. If the cluster doesn't have K8up installed, click **Open K8up** and ask an administrator to install it.
 
 </Step>
 <Step>
@@ -345,7 +345,7 @@ kubectl -n demo delete schedule.k8up.io web-uploads-backup
 
 ## Verify the results
 
-In the service's **Settings** → **Storage**, the volume's status should be **Ready**, and its row should show the storage class. Under **Backups**, **Backups of these volumes** lists each run. Only **Succeeded** confirms that the files have been copied to S3.
+In the service's **Settings** → **Volumes and schedules**, the volume's row should show its storage class and no status such as **Waiting for storage**. Under **Backups**, **Backups of these volumes** lists each run. Only **Succeeded** confirms that the files have been copied to S3.
 
 Check with kubectl:
 
@@ -371,11 +371,11 @@ The disk's `STATUS` should be `Bound`, and `CAPACITY` shows its current size. Ex
 
 ## Remove mounts and stop backups
 
-To discard storage changes you haven't applied, click **Discard** at the bottom of the page. To remove an applied mount, click **Edit**, click the remove button in its row, then review and apply. Removing a mount only stops the container from mounting the volume. The disk and its data remain.
+To discard storage changes you haven't applied, click **Discard** at the bottom of the page. To remove an applied mount, click **Edit** on its row, click **Unmount volume** in the drawer, then review and apply the pending change. Removing a mount only stops the container from mounting the volume. The disk and its data remain.
 
 To stop backups, click **Stop backups** next to the volume in **Backups**, review the changes, then click **Stop backups**. K8up stops backing up the volume, but completed backups in S3 remain. The backup secret also remains, with the password needed to restore those backups. This button is available only for schedules created specifically for this volume. Ask an administrator to adjust schedules that cover multiple volumes.
 
-To delete a volume entirely, click the delete button in its row in **Storage**, review the changes, then click **Delete volume**. The service stops mounting this path, and the disk is deleted too. This button isn't available for StatefulSet or Job volumes.
+To delete a volume entirely, click the delete button in its row in **Volumes and schedules**, review the changes, then click **Delete volume**. The service stops mounting this path, and the disk is deleted too. This button isn't available for StatefulSet or Job volumes.
 
 <Callout type="warn">
 Before deleting a disk, check the volume's row. If it says **Data is deleted with it** (reclaim policy `Delete`), the data is deleted too. If it says **Data stays after deletion** (`Retain`), an administrator must handle the remaining PersistentVolume manually.

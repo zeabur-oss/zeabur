@@ -1,13 +1,14 @@
 import { useQuery } from "@tanstack/react-query"
 import { useState } from "react"
 import CaretDownIcon from "~icons/ph/caret-down"
-import MagnifyingGlassIcon from "~icons/ph/magnifying-glass"
 
 import { isStatus, isUnreachable, type Schemas } from "@/api/client"
 import { nodesQuery, upgradesQuery } from "@/api/queries"
+import { FilterField } from "@/components/filter-field"
 import { Segmented } from "@/components/bits"
 import { LoadingRows } from "@/components/page"
 import { Problem } from "@/components/problem"
+import { ColumnNames, Sheet } from "@/components/section"
 import { StatusDot, StatusPill } from "@/components/status"
 import { NotRead } from "@/components/unreachable"
 import { NodeShellPods, NodeShells } from "@/components/node-shell"
@@ -18,7 +19,7 @@ import {
   PopoverTrigger,
 } from "@zeabur-oss/design-system/components/popover"
 import { Tooltip } from "@zeabur-oss/design-system/components/tooltip"
-import { useT } from "@/i18n"
+import { useT, type Translate } from "@/i18n"
 import { useQuantityFormat } from "@/lib/quantity"
 import { cn } from "@/lib/utils"
 import {
@@ -32,22 +33,24 @@ import {
   memoryScale,
   memoryUsed,
 } from "@/model/node-health"
-import type { Health } from "@/model/service"
-import { useIssueText } from "@/routes/cluster/attention"
 import { Forbidden } from "@/routes/cluster/forbidden"
 import { NodeDialog, NodeMenu, type NodeOpen } from "@/routes/cluster/node-maintenance"
+import { ApiServerRow } from "@/routes/cluster/health"
 import { Section } from "@/routes/cluster/section"
+import {
+  ClusterTotals,
+  figureTone,
+  meterTone,
+  readyNodes,
+  ReserveHead,
+  room,
+} from "@/routes/cluster/totals"
 import { Meter, MeterStack, meterPartTone } from "@zeabur-oss/design-system/components/meter"
 import { memoryOf, millicoresOf, podsOf } from "@/lib/amount"
+import { providerState } from "@/lib/status"
 
 type NodeView = Schemas.NodeView
 
-/** What a node or the cluster can hold, 0 where the list leaves an amount out. */
-const room = (list: Schemas.ResourceList) => ({
-  cpu: millicoresOf(list) ?? 0,
-  memory: memoryOf(list) ?? 0,
-  pods: podsOf(list) ?? 0,
-})
 type Thresholds = Schemas.NodeThresholds
 type IssueKind = Schemas.NodeIssueKind
 
@@ -55,86 +58,10 @@ type IssueKind = Schemas.NodeIssueKind
 const LIST_AT = 7
 const ROWS_SHOWN = 20
 
-const meterTone = { ok: "ok", warn: "warn", fail: "over", progress: "ok", idle: "muted" } as const
-const figureTone = (health: Health) =>
-  health === "fail" ? "text-fail-strong" : health === "warn" ? "text-warn-strong" : undefined
-
-function Total({
-  title,
-  whole,
-  allocatable,
-  requests,
-  limits,
-  usage,
-  format,
-  thresholds,
-  tight,
-  describe,
-}: {
-  title: string
-  /** What use is measured against: capacity for memory, else allocatable. */
-  whole: number
-  allocatable: number
-  requests?: number
-  limits?: number
-  usage?: number
-  format: (value: number) => string
-  thresholds?: { warn: number; fail: number }
-  tight: number
-  describe?: (requests: string, allocatable: string) => string
-}) {
-  const t = useT()
-  const { percent } = useQuantityFormat()
-  const say = describe ?? ((r: string, a: string) => t("cluster.requestedOf", r, a))
-  const bar = gaugeFill({ whole, allocatable, requests, usage, limits: thresholds, tight })
-  const used = usage !== undefined ? t("cluster.usedOf", format(usage), format(whole)) : ""
-  const reserved = requests !== undefined ? say(format(requests), format(allocatable)) : ""
-  const label = [title, used, reserved, limits ? t("cluster.limits", format(limits)) : ""]
-    .filter(Boolean)
-    .join(", ")
-  const caption = used || reserved || t("cluster.allocatable", format(allocatable))
-  return (
-    <div className="flex min-w-0 flex-1 basis-44 flex-col gap-2">
-      <div className="flex items-baseline justify-between gap-2">
-        <span className="type-meta text-muted-foreground">{title}</span>
-        {bar.lead !== undefined ? (
-          <span className={cn("type-figure", figureTone(bar.health))}>{percent(bar.lead)}</span>
-        ) : null}
-      </div>
-      <div className="relative">
-        <Meter value={bar.lead} mark={bar.mark} tone={meterTone[bar.health]} label={label} />
-        <ReserveHead share={bar.reserve} />
-      </div>
-      <TotalCaption caption={caption} bar={bar} />
-    </div>
-  )
-}
-
-/** Under a total's bar: what is used or reserved, and the share reserved. */
-function TotalCaption({ caption, bar }: { caption: string; bar: GaugeFill }) {
-  const t = useT()
-  const { percent } = useQuantityFormat()
-  return (
-    <span className="type-meta text-muted-foreground">
-      {caption}
-      {bar.reserved !== undefined ? (
-        <>
-          {t("common.sep")}
-          <span className={cn(bar.tight && "text-warn-strong")}>
-            {t("cluster.reservedShare", percent(bar.reserved))}
-          </span>
-        </>
-      ) : null}
-    </span>
-  )
-}
-
 export function NodesSection() {
   const t = useT()
   const nodes = useQuery(nodesQuery)
   const skew = useQuery(upgradesQuery).data?.skew ?? []
-  const { cores, memory } = useQuantityFormat()
-  const plain = (n: number) => String(n)
   const data = nodes.data
   return (
     <Section
@@ -151,88 +78,16 @@ export function NodesSection() {
           <Forbidden
             error={nodes.error}
             what={t("cluster.whatNodes")}
-            missing={[{ group: "", resources: ["nodes"] }]}
+            missing={[{ group: "", resources: ["nodes"], verbs: ["list"] }]}
             role="overview"
           />
         ) : (
           <Problem error={nodes.error} />
         )
       ) : data ? (
-        <div className="flex flex-col gap-5">
-          <div className="flex flex-col gap-4 rounded-lg bg-plane px-4 py-4">
-            <div className="flex flex-wrap gap-x-8 gap-y-5">
-              <Total
-                title={t("cluster.cpu")}
-                tight={data.thresholds.tight}
-                whole={room(data.totals.allocatable).cpu}
-                allocatable={room(data.totals.allocatable).cpu}
-                requests={millicoresOf(data.totals.requests)}
-                limits={millicoresOf(data.totals.limits)}
-                usage={millicoresOf(data.totals.usage)}
-                format={(m) => t("cluster.cores", cores(m))}
-              />
-              <Total
-                title={t("cluster.memory")}
-                whole={room(data.totals.capacity).memory}
-                allocatable={room(data.totals.allocatable).memory}
-                requests={memoryOf(data.totals.requests)}
-                limits={memoryOf(data.totals.limits)}
-                usage={memoryOf(data.totals.usage)}
-                format={memory}
-                thresholds={data.thresholds.memory}
-                tight={data.thresholds.tight}
-              />
-              {data.totals.disk ? (
-                <Total
-                  title={t("cluster.disk")}
-                  whole={data.totals.disk.capacityBytes}
-                  allocatable={data.totals.disk.capacityBytes}
-                  usage={data.totals.disk.capacityBytes - data.totals.disk.availableBytes}
-                  format={memory}
-                  thresholds={data.thresholds.disk}
-                  tight={data.thresholds.tight}
-                />
-              ) : null}
-              <Total
-                title={t("cluster.pods")}
-                tight={data.thresholds.tight}
-                whole={room(data.totals.allocatable).pods}
-                allocatable={room(data.totals.allocatable).pods}
-                requests={podsOf(data.totals.requests)}
-                format={plain}
-                describe={(placed, room) => t("cluster.podsOf", placed, room)}
-              />
-            </div>
-            <Worst data={data} />
-            <Notes data={data} />
-          </div>
-          <NodeList data={data} skew={skew} />
-        </div>
+        <NodeList data={data} skew={skew} />
       ) : null}
     </Section>
-  )
-}
-
-/** The totals average the nodes; the one that is in trouble is named under them. */
-function Worst({ data }: { data: Schemas.NodeList }) {
-  const issueText = useIssueText()
-  const node = data.items.find((n) => n.name === data.worst)
-  const issue = node?.issues[0]
-  if (!node || !issue) return null
-  const { text } = issueText({
-    kind: issue.kind,
-    health: issue.health,
-    problem: true,
-    issues: [{ node: node.name, health: issue.health, share: issue.share }],
-  })
-  return (
-    <a
-      href={`#node-${node.name}`}
-      className="flex items-center gap-2 border-t border-rule pt-3 type-meta hover:underline"
-    >
-      <StatusDot health={issue.health} />
-      {text}
-    </a>
   )
 }
 
@@ -256,58 +111,19 @@ function NodeList({ data, skew }: { data: Schemas.NodeList; skew: readonly Schem
   const [all, setAll] = useState(false)
   const large = nodes.length > LIST_AT
   const needle = query.trim().toLowerCase()
-  const matching = needle
-    ? nodes.filter(
-        (node) =>
-          node.name.toLowerCase().includes(needle) ||
-          node.roles.some((role) => role.toLowerCase().includes(needle)),
-      )
-    : nodes
-  const sorted = matching.toSorted(sorters(data.worstFirst)[sort])
-  const shown = large && !all ? sorted.slice(0, ROWS_SHOWN) : sorted
+  const sorted = nodes
+    .filter((node) => [node.name, ...node.roles].some((s) => s.toLowerCase().includes(needle)))
+    .toSorted(sorters(data.worstFirst)[sort])
+  const shown = all ? sorted : sorted.slice(0, ROWS_SHOWN)
   return (
     <div className="flex flex-col gap-3">
-      {large ? (
-        <div className="flex flex-wrap items-center gap-2">
-          <Segmented
-            label={t("cluster.sortNodes")}
-            value={sort}
-            onChange={setSort}
-            options={[
-              { value: "worst", label: t("cluster.sortWorst") },
-              { value: "name", label: t("cluster.sortName") },
-              { value: "memory", label: t("cluster.memory") },
-              { value: "disk", label: t("cluster.disk") },
-            ]}
-          />
-          <label className="flex h-8 w-full items-center gap-2 rounded-lg border bg-background px-2.5 sm:ml-auto sm:w-64">
-            <MagnifyingGlassIcon className="size-4 text-muted-foreground" aria-hidden="true" />
-            <input
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-              aria-label={t("cluster.filterNodes")}
-              placeholder={t("cluster.filterNodes")}
-              className="w-full bg-transparent text-sm outline-none placeholder:text-muted-foreground"
-            />
-          </label>
-        </div>
-      ) : null}
-      {needle && matching.length === 0 ? (
-        <p className="type-meta text-muted-foreground">{t("cluster.noNodeMatch", query.trim())}</p>
+      {large ? <NodeFilters query={query} onQuery={setQuery} sort={sort} onSort={setSort} /> : null}
+      {sorted.length === 0 && needle ? (
+        <p className="type-meta text-secondary">{t("cluster.noNodeMatch", query.trim())}</p>
       ) : (
-        <ul aria-label={t("cluster.nodes")} className="grid grid-cols-node-cards gap-3">
-          {shown.map((node) => (
-            <NodeRow
-              key={node.id}
-              node={node}
-              skew={skew.find((s) => s.node === node.name)}
-              metrics={data.metrics}
-              thresholds={data.thresholds}
-            />
-          ))}
-        </ul>
+        <NodeSheet data={data} nodes={shown} skew={skew} totals={!needle && nodes.length > 1} />
       )}
-      {large && sorted.length > ROWS_SHOWN ? (
+      {sorted.length > ROWS_SHOWN ? (
         <div>
           <Button variant="ghost" size="sm" onClick={() => setAll(!all)} aria-expanded={all}>
             <CaretDownIcon aria-hidden="true" data-icon="inline-start" />
@@ -315,24 +131,119 @@ function NodeList({ data, skew }: { data: Schemas.NodeList; skew: readonly Schem
           </Button>
         </div>
       ) : null}
+      <Notes data={data} />
     </div>
   )
 }
 
+function NodeFilters({
+  query,
+  onQuery,
+  sort,
+  onSort,
+}: {
+  query: string
+  onQuery: (query: string) => void
+  sort: Sort
+  onSort: (sort: Sort) => void
+}) {
+  const t = useT()
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <Segmented
+        label={t("cluster.sortNodes")}
+        value={sort}
+        onChange={onSort}
+        options={[
+          { value: "worst", label: t("cluster.sortWorst") },
+          { value: "name", label: t("cluster.sortName") },
+          { value: "memory", label: t("cluster.memory") },
+          { value: "disk", label: t("cluster.disk") },
+        ]}
+      />
+      <FilterField value={query} onChange={onQuery} label={t("cluster.filterNodes")} />
+    </div>
+  )
+}
+
+/** The nodes in shared columns, under what they hold together. */
+function NodeSheet({
+  data,
+  nodes,
+  skew,
+  totals,
+}: {
+  data: Schemas.NodeList
+  nodes: readonly NodeView[]
+  skew: readonly Schemas.NodeSkew[]
+  totals: boolean
+}) {
+  const t = useT()
+  const disk = data.totals.disk != null || data.items.some((node) => node.disk)
+  const columns = disk ? "@3xl:grid-cols-node-disk" : "@3xl:grid-cols-node"
+  return (
+    <div className="@container">
+      <Sheet>
+        <ColumnNames className={cn("hidden @3xl:grid", columns)}>
+          <span>{t("cluster.nodes")}</span>
+          <span>{t("cluster.cpu")}</span>
+          <span>{t("cluster.memory")}</span>
+          {disk ? <span>{t("cluster.disk")}</span> : null}
+          <span>{t("cluster.pods")}</span>
+          <span />
+        </ColumnNames>
+        {totals ? (
+          <div className={cn("grid grid-cols-2 gap-x-6 gap-y-4 px-5 py-4", columns)}>
+            <p className="text-sm font-medium text-main @max-3xl:col-span-2">
+              {t("cluster.allNodes")}
+              <span className="block type-meta font-normal text-secondary">
+                {t("home.nodesReady", readyNodes(data.items), data.items.length)}
+              </span>
+            </p>
+            <ClusterTotals data={data} named />
+          </div>
+        ) : null}
+        <ul aria-label={t("cluster.nodes")} className="divide-y divide-v2-border">
+          {nodes.map((node) => (
+            <NodeRow
+              key={node.id}
+              node={node}
+              skew={skew.find((s) => s.node === node.name)}
+              measured={!data.usageError}
+              thresholds={data.thresholds}
+              columns={columns}
+              disk={disk}
+            />
+          ))}
+        </ul>
+        <ApiServerRow />
+      </Sheet>
+    </div>
+  )
+}
+
+/** Why the disks do not show; nothing when they do. */
+function diskNote(t: Translate, data: Schemas.NodeList) {
+  const disk = providerState(data.diskError)
+  if (disk !== "installed") return t(`cluster.diskState.${disk}`)
+  return data.items.some((node) => node.disk) ? undefined : t("cluster.diskState.not-collected")
+}
+
 function Notes({ data }: { data: Schemas.NodeList }) {
   const t = useT()
-  const lines: string[] = []
-  if (data.metrics === "not-installed") lines.push(t("cluster.noMetrics"))
-  if (data.metrics === "unavailable") lines.push(t("cluster.metricsUnavailable"))
-  if (data.disk !== "available") lines.push(t(`cluster.diskState.${data.disk}`))
-  if (data.podScan === "partial") lines.push(t("cluster.partialPods", data.podsScanned))
-  if (data.unscheduledPods > 0) lines.push(t("cluster.unscheduled", data.unscheduledPods))
+  const usage = providerState(data.usageError)
+  const lines = [
+    usage === "not-installed" && t("cluster.noMetrics"),
+    usage === "failed" && t("cluster.metricsUnavailable"),
+    diskNote(t, data),
+    data.podScan === "partial" && t("cluster.partialPods", data.podsScanned),
+  ].filter((line) => typeof line === "string")
   const podsRefused = data.podScan === "unreadable"
-  const metricsRefused = data.metrics === "unreadable"
+  const metricsRefused = usage === "refused"
   return (
     <>
       {lines.length > 0 ? (
-        <ul className="flex flex-col gap-1 type-meta text-muted-foreground">
+        <ul className="flex flex-col gap-1 type-meta text-secondary">
           {lines.map((line) => (
             <li key={line}>{line}</li>
           ))}
@@ -342,8 +253,10 @@ function Notes({ data }: { data: Schemas.NodeList }) {
         <Forbidden
           what={podsRefused ? t("cluster.whatRequests") : t("cluster.whatUsage")}
           missing={[
-            ...(podsRefused ? [{ group: "", resources: ["pods"] }] : []),
-            ...(metricsRefused ? [{ group: "metrics.k8s.io", resources: ["nodes"] }] : []),
+            ...(podsRefused ? [{ group: "", resources: ["pods"], verbs: ["list"] }] : []),
+            ...(metricsRefused
+              ? [{ group: "metrics.k8s.io", resources: ["nodes"], verbs: ["list"] }]
+              : []),
           ]}
           role="overview"
         />
@@ -361,9 +274,9 @@ function NodePills({ node }: { node: NodeView }) {
   const taints = node.taints.map((taint) => `${taint.key}:${taint.effect}`).join("\n")
   const pills =
     issues.length === 0 ? (
-      <StatusPill health="ok" size="sm">
-        {t("status.ready")}
-      </StatusPill>
+      <span className={taints ? undefined : "sr-only"}>
+        {taints ? t("node.reserved") : t("status.ready")}
+      </span>
     ) : (
       issues.map((issue) => (
         <StatusPill key={issue.kind} health={issue.health} size="sm">
@@ -432,7 +345,7 @@ function ReservedLine({ node }: { node: NodeView }) {
   if (!reserved) return null
   const over = reserved.headroom < 0
   return (
-    <li className={over ? "text-warn-strong" : "text-muted-foreground"}>
+    <li className={over ? "text-warn-strong" : "text-secondary"}>
       {t(
         "node.memory.reserved",
         memory(reserved.requests),
@@ -447,31 +360,18 @@ function ReservedLine({ node }: { node: NodeView }) {
   )
 }
 
-/** The system reserve at the start of a bar over capacity, where the system's own use is drawn.
- * Nothing when there is no reserve, or when the bar is over what is allocatable. */
-function ReserveHead({ share: reserve }: { share?: number }) {
-  if (!reserve || reserve <= 0) return null
-  return (
-    <div
-      aria-hidden
-      className="absolute inset-y-0 left-0 w-(--reserve) rounded-l-full bg-hatch text-foreground"
-      style={{ "--reserve": `${Math.min(reserve, 1) * 100}%` } as React.CSSProperties}
-    />
-  )
-}
-
 /** A node's name, state, roles, versions and the notes that belong to it. */
 function NodeName({ node, skew }: { node: NodeView; skew?: Schemas.NodeSkew }) {
   const t = useT()
   return (
     <div className="flex min-w-0 flex-col gap-0.5">
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-        <span className="font-semibold" translate="no">
+        <span className="text-sm font-medium text-main" translate="no">
           {node.name}
         </span>
         <NodePills node={node} />
       </div>
-      <div className="flex flex-wrap items-center gap-x-2 type-meta text-muted-foreground">
+      <div className="flex flex-wrap items-center gap-x-2 type-meta text-secondary">
         <span>{node.roles.length > 0 ? node.roles.join(", ") : t("cluster.worker")}</span>
         <KubeletVersion version={node.kubeletVersion} skew={skew} />
         <Tooltip
@@ -481,9 +381,7 @@ function NodeName({ node, skew }: { node: NodeView; skew?: Schemas.NodeSkew }) {
         </Tooltip>
       </div>
       {node.cordoned && (node.pinnedPods ?? 0) > 0 ? (
-        <p className="type-meta text-muted-foreground">
-          {t("node.pinnedLeft", node.pinnedPods ?? 0)}
-        </p>
+        <p className="type-meta text-secondary">{t("node.pinnedLeft", node.pinnedPods ?? 0)}</p>
       ) : null}
       {memoryPressure(node) ? (
         <p className="type-meta text-fail-strong">{t("node.memory.pressure")}</p>
@@ -513,30 +411,38 @@ function KubeletVersion({ version, skew }: { version: string; skew?: Schemas.Nod
 function NodeRow({
   node,
   skew,
-  metrics,
+  measured,
   thresholds,
+  columns,
+  disk,
 }: {
   node: NodeView
   skew?: Schemas.NodeSkew
-  metrics: Schemas.MetricsState
+  /** metrics-server was read. */
+  measured: boolean
   thresholds: Thresholds
+  columns: string
+  /** The list has a disk column. */
+  disk: boolean
 }) {
   const t = useT()
   const { cores, memory } = useQuantityFormat()
   const [action, setAction] = useState<NodeOpen>()
   return (
-    <li
-      id={`node-${node.name}`}
-      className="@container flex scroll-mt-20 flex-col gap-3 rounded-lg border border-rule p-4"
-    >
-      <div className="flex items-start justify-between gap-2">
-        <NodeName node={node} skew={skew} />
-        <div className="-my-1 flex shrink-0 items-center">
-          <NodeShells node={node.name} />
-          <NodeMenu node={node} onOpen={setAction} />
+    <li id={`node-${node.name}`} className="scroll-mt-20 px-5 py-3.5">
+      <div
+        className={cn(
+          "relative grid grid-cols-3 items-center gap-x-6 gap-y-3",
+          disk && "@max-3xl:grid-cols-2",
+          columns,
+        )}
+      >
+        <div className="col-span-full flex min-w-0 gap-3 pr-36 @3xl:col-span-1 @3xl:pr-0">
+          <span className="flex h-5 shrink-0 items-center">
+            <StatusDot health={node.issues[0]?.health ?? "ok"} />
+          </span>
+          <NodeName node={node} skew={skew} />
         </div>
-      </div>
-      <div className="grid gap-x-8 gap-y-2.5 @2xl:grid-cols-4">
         <Gauge
           title={t("cluster.cpu")}
           allocatable={room(node.allocatable).cpu}
@@ -560,21 +466,25 @@ function NodeRow({
               limits: thresholds.disk,
             }}
           />
+        ) : disk ? (
+          <span className="type-meta text-secondary">—</span>
         ) : null}
         <Gauge
           title={t("pod.pods")}
           allocatable={podsOf(node.allocatable) ?? 0}
-          format={(n) => String(n)}
+          format={String}
           thresholds={thresholds}
           numbers={{ requests: podsOf(node.requests) }}
           count
         />
+        <div className="absolute top-0 -right-2 flex items-center @3xl:static @3xl:-mr-2 @3xl:justify-end">
+          <NodeShells node={node.name} />
+          <NodeMenu node={node} onOpen={setAction} />
+        </div>
       </div>
       <NodeShellPods node={node.name} />
       <NodeDialog node={node.name} action={action} onClose={() => setAction(undefined)} />
-      {metrics === "available" && !node.usage ? (
-        <span className="sr-only">{t("cluster.noUsageYet")}</span>
-      ) : null}
+      {measured && !node.usage ? <span className="sr-only">{t("cluster.noUsageYet")}</span> : null}
     </li>
   )
 }
@@ -625,7 +535,7 @@ function Gauge({
   return (
     <div className="flex min-w-0 flex-col gap-1">
       <div className="flex items-baseline justify-between gap-2 type-meta">
-        <span className="text-muted-foreground">{title}</span>
+        <span className="text-secondary @3xl:sr-only">{title}</span>
         <GaugeFigure
           bar={bar}
           tight={thresholds.tight}
@@ -674,7 +584,7 @@ function MemoryGauge({ node, thresholds }: { node: NodeView; thresholds: Thresho
   return (
     <div className="flex min-w-0 flex-col gap-1">
       <div className="flex items-baseline justify-between gap-2 type-meta">
-        <span className="text-muted-foreground">{t("cluster.memory")}</span>
+        <span className="text-secondary @3xl:sr-only">{t("cluster.memory")}</span>
         <GaugeFigure bar={bar} tight={thresholds.tight} />
       </div>
       <Popover>
@@ -729,13 +639,13 @@ function GaugeFigure({
       ) : null}
       {count ? (
         <span>
-          {count[0] ?? <span className="text-muted-foreground">—</span>}
-          <span className="text-muted-foreground">/{count[1] || "—"}</span>
+          {count[0] ?? <span className="text-secondary">—</span>}
+          <span className="text-secondary">/{count[1] || "—"}</span>
         </span>
       ) : bar.lead !== undefined ? (
         <span className={figureTone(bar.health)}>{percent(bar.lead)}</span>
       ) : (
-        <span className="text-muted-foreground">—</span>
+        <span className="text-secondary">—</span>
       )}
     </span>
   )

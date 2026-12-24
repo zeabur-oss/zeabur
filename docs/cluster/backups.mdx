@@ -12,13 +12,13 @@ The **Backups by kind of data** table on the page shows what backs up what:
 | Data | Backed up by | Set up in |
 | --- | --- | --- |
 | PostgreSQL, MongoDB | Database backups to S3. K8up and Velero aren't needed. | Each database's **Backups** tab |
-| Volumes | K8up | The service's **Settings** → **Storage** |
+| Volumes | K8up | The service's **Settings** → **Backups** |
 | Whole project | Velero | **Cluster** → **Backups** |
 
 ## Before you begin
 
 - Install Velero in the cluster. If the page shows **Backups need Velero**, click **Install Velero** and follow [Install components](./components.mdx).
-- Have an S3-compatible bucket, endpoint, and keys ready, or register them under **S3 destinations** at the top of the same page first. See [S3 destinations](./s3-destinations.mdx).
+- Have an S3-compatible bucket, endpoint, and keys ready, or register them under **S3 destinations** on the same page first. See [S3 destinations](./s3-destinations.mdx).
 - You need permission to read and create backup locations, schedules, backups, restores, and secrets in Velero's namespace. Member roles in the Zeabur OSS Chart don't include Velero permissions, so you'll usually need an admin account.
 
 <Callout type="warn">
@@ -102,7 +102,7 @@ Restoring takes three steps: restore the project, check its services and data, t
 
    If the original project still exists, click **New project from backup**. If it has been deleted, click **Restore**.
 
-4. Velero starts as soon as you apply the changes. Check **Restores** for the restore's status, source backup, and error and warning counts.
+4. Velero starts as soon as you apply the changes. If a deleted project was created again after your review, Velero keeps what is in it and restores only what is missing. Check **Restores** for the restore's status, source backup, and error and warning counts.
 
 </Step>
 <Step>

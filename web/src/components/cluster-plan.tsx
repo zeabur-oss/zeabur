@@ -146,6 +146,18 @@ export function writeAction({
   return "patch"
 }
 
+/** `writes` without a change to an object the plan itself adds: to a reader the two are one. */
+function byObject(writes: Schemas.ClusterWrite[]): Schemas.ClusterWrite[] {
+  const added = new Set<string>()
+  return writes.filter((write) => {
+    const { kind, namespace, name } = write.target
+    const object = `${kind}/${namespace ?? ""}/${name}`
+    const action = writeAction(write)
+    if (action === "create") added.add(object)
+    return action !== "patch" || !added.has(object)
+  })
+}
+
 /** One line for each object a cluster plan writes, said by `line`. */
 export function ClusterWriteLines({
   writes,
@@ -158,7 +170,7 @@ export function ClusterWriteLines({
   if (writes.length === 0) return <p>{t("clusterBackups.plan.nothing")}</p>
   return (
     <ul className="flex flex-col gap-1">
-      {writes.map((w) => (
+      {byObject(writes).map((w) => (
         <li key={`${w.write.type}/${w.target.kind}/${w.target.namespace ?? ""}/${w.target.name}`}>
           {line(w)}
         </li>
@@ -180,7 +192,7 @@ export function PlanDiffs({ writes }: { writes: Schemas.ClusterWrite[] }) {
     <DescribeYaml
       describe={
         <WrittenList
-          items={writes.map((write) => ({
+          items={byObject(writes).map((write) => ({
             kind: write.target.kind,
             name: write.target.name,
             state: stateOf(write),
@@ -192,7 +204,7 @@ export function PlanDiffs({ writes }: { writes: Schemas.ClusterWrite[] }) {
         <div className="flex flex-col gap-4">
           {writes.map((write) => (
             <WriteSection
-              key={`${write.target.namespace}/${write.target.kind}/${write.target.name}`}
+              key={`${write.write.type}/${write.target.namespace}/${write.target.kind}/${write.target.name}`}
               label={`${write.target.kind}/${write.target.name}`}
               meta={write.target.namespace ?? ""}
             >

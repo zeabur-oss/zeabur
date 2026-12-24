@@ -149,7 +149,7 @@ mod tests {
     #[tokio::test]
     async fn classes_come_default_first_with_what_kind_of_disk_each_gives() {
         let body = storage(&cluster()).await;
-        let classes = body["classes"].as_array().unwrap();
+        let classes = body["classes"]["items"].as_array().unwrap();
         let summary: Vec<(&str, &str, bool, bool)> = classes
             .iter()
             .map(|c| {
@@ -168,7 +168,6 @@ mod tests {
                 ("longhorn", "replicated", false, true)
             ]
         );
-        assert_eq!(classes[0]["bindingMode"], "WaitForFirstConsumer");
         assert_eq!(classes[0]["origin"]["kind"], "StorageClass");
         assert_eq!(body["errors"], json!([]));
     }
@@ -176,7 +175,7 @@ mod tests {
     #[tokio::test]
     async fn a_local_claim_names_its_node_and_a_longhorn_claim_is_not_pinned() {
         let body = storage(&cluster()).await;
-        let claims: BTreeMap<&str, &Value> = body["claims"]
+        let claims: BTreeMap<&str, &Value> = body["claims"]["items"]
             .as_array()
             .unwrap()
             .iter()
@@ -196,7 +195,7 @@ mod tests {
     #[tokio::test]
     async fn a_longhorn_claim_shows_its_healthy_copies() {
         let body = storage(&cluster()).await;
-        let files = body["claims"]
+        let files = body["claims"]["items"]
             .as_array()
             .unwrap()
             .iter()
@@ -218,7 +217,7 @@ mod tests {
             s.forbidden_namespaces.insert("longhorn-system".to_owned());
         });
         let body = storage(&cluster).await;
-        let files = body["claims"]
+        let files = body["claims"]["items"]
             .as_array()
             .unwrap()
             .iter()
@@ -266,15 +265,23 @@ mod tests {
             s.forbidden_resources.insert("persistentvolumes".to_owned());
         });
         let body = storage(&cluster).await;
-        assert_eq!(body["classes"], json!([]));
-        let refused: Vec<&str> = body["errors"]
+        assert_eq!(
+            body["classes"]["error"]["denied"],
+            json!({"verb": "list", "group": "storage.k8s.io", "resource": "storageclasses"})
+        );
+        let refused: Vec<&Value> = body["errors"]
             .as_array()
             .unwrap()
             .iter()
-            .map(|u| u["details"]["kind"].as_str().unwrap())
+            .map(|u| &u["denied"])
             .collect();
-        assert_eq!(refused, ["storageclasses", "persistentvolumes"]);
-        let claims = body["claims"].as_array().unwrap();
+        assert_eq!(
+            refused,
+            [
+                &json!({"verb": "get", "group": "", "resource": "persistentvolumes", "name": "pvc-replicated"})
+            ]
+        );
+        let claims = body["claims"]["items"].as_array().unwrap();
         assert_eq!(claims.len(), 2);
         assert!(claims.iter().all(|c| c.get("pinned").is_none()));
         assert_eq!(claims[0]["storageClass"], "longhorn");

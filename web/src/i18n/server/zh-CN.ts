@@ -102,24 +102,18 @@ export const serverZhCn = {
     `集群中的其他服务无法连接到 ${p.service ?? ""}：此服务没有私有地址（Service）。`,
   "sentence.diagnosis.unreachable.cause.targetPort": (p: P) =>
     `${p.endpoint ?? ""} 把流量转发到端口 ${p.targetPort ?? ""}，但 ${p.service ?? ""} 的容器没有声明此端口${!p.ports || p.ports === "none" ? `` : `，声明的是 ${p.ports ?? ""}`}。`,
-  "sentence.diagnosis.unreachable.cause.noReadyEndpoints": (p: P) =>
-    `${!p.endpoint || p.endpoint === "none" ? `${p.address ?? ""}` : `${p.endpoint ?? ""}`} 无处转发流量：${p.service ?? ""} 没有任何就绪的副本。`,
-  "sentence.diagnosis.unreachable.cause.routeNotAccepted": (p: P) =>
+  "sentence.diagnosis.routeNotAccepted.cause": (p: P) =>
     `发往 ${p.route ?? ""} 域名的请求无法到达 ${p.service ?? ""}：流量入口报告 ${p.condition ?? ""} ${p.reason ?? ""}。`,
   "sentence.diagnosis.unreachable.why.noService": (p: P) =>
     `${!p.from || p.from === "none" ? `路由以名称 ${!p.endpoint || p.endpoint === "none" ? `${p.service ?? ""}` : `${p.endpoint ?? ""}`} 转发流量，但只有同名的私有地址（Service）才能接收。` : `${p.from ?? ""} 以名称 ${p.service ?? ""} 转发流量，但只有同名的私有地址（Service）才能接收。`}`,
   "sentence.diagnosis.unreachable.why.targetPort": () =>
     "私有地址会转发到自己指定的端口。用名称指定时，必须是容器声明的端口。",
-  "sentence.diagnosis.unreachable.why.noReadyEndpoints": () =>
-    "私有地址只会把流量转发给通过就绪检查的副本。",
-  "sentence.diagnosis.unreachable.why.routeNotAccepted": () =>
+  "sentence.diagnosis.routeNotAccepted.why": () =>
     "域名的流量入口必须接受这条路由，并找到路由指定的地址，请求才会通过。",
   "sentence.diagnosis.unreachable.fix.noService": () =>
     "添加私有地址（Service），让其他服务或域名可以把流量转发到此服务。",
   "sentence.diagnosis.unreachable.fix.targetPort": () => "让私有地址指向容器声明的端口。",
-  "sentence.diagnosis.unreachable.fix.noReadyEndpoints": () =>
-    "找出为什么没有副本就绪：检查服务的其他问题、就绪检查和日志。",
-  "sentence.diagnosis.unreachable.fix.routeNotAccepted": () =>
+  "sentence.diagnosis.routeNotAccepted.fix": () =>
     "检查路由的流量入口和路由指向的地址，路由的状态会指出问题出在哪一个。",
   "sentence.diagnosis.unexplained.cause.waiting": (p: P) =>
     `${p.stuck === "true" ? `${p.service ?? ""} 的部署卡住了：新副本 ${p.pod ?? ""} 正在等待（${p.reason ?? ""}）。` : `${p.pod ?? ""} 未在运行：${p.container ?? ""} 正在等待（${p.reason ?? ""}）。`}`,
@@ -160,6 +154,53 @@ export const serverZhCn = {
   "sentence.diagnosis.unexplained.fix.phase": (p: P) => `查看 ${p.pod ?? ""} 的事件和日志。`,
   "sentence.diagnosis.unexplained.fix.none": (p: P) => `查看 ${p.service ?? ""} 的事件。`,
   "sentence.diagnosis.unexplained.fix.jobFailed": () => "按上方信息排除问题，再重新运行此任务。",
+  "sentence.diagnosis.unexplained.cause.replicaFailure": (p: P) =>
+    `集群无法创建 ${p.service ?? ""} 的副本。`,
+  "sentence.diagnosis.unexplained.why.replicaFailure": (p: P) => `集群报告：“${p.message ?? ""}”。`,
+  "sentence.diagnosis.unexplained.fix.replicaFailure": () =>
+    "按信息排除问题。集群会自动重试，不需要重启服务。",
+  "sentence.diagnosis.wrongPort.cause": (p: P) =>
+    `${p.container ?? ""} 没有监听端口 ${p.port ?? ""}。`,
+  "sentence.diagnosis.wrongPort.why": (p: P) =>
+    `Zeabur 把 PORT 设为 ${p.port ?? ""}，也会检查这个端口。连接一直被拒绝，已经超过一分钟。`,
+  "sentence.diagnosis.wrongPort.fix.none": () =>
+    "让应用读取 PORT，或改用实际监听的端口，日志通常会写出是哪一个。如果只监听 127.0.0.1，请改为监听 0.0.0.0。",
+  "sentence.diagnosis.wrongPort.fix.declared": (p: P) =>
+    `镜像声明的端口是 ${p.to ?? ""}，可以改用它，或让应用读取 PORT。如果只监听 127.0.0.1，请改为监听 0.0.0.0。`,
+  "sentence.diagnosis.buildFailed.cause": (p: P) =>
+    p.serving === "true"
+      ? `${p.service ?? ""} 最新的构建失败，上一个版本仍在运行。`
+      : `${p.service ?? ""} 构建失败。`,
+  "sentence.diagnosis.buildFailed.why.deployKey": () => "Git 主机不接受部署密钥。",
+  "sentence.diagnosis.buildFailed.why.token": () => "Git 主机不接受访问令牌。",
+  "sentence.diagnosis.buildFailed.why.outOfMemory": () => "构建时内存不足。",
+  "sentence.diagnosis.buildFailed.why.message": (p: P) => `构建工具报告：“${p.message ?? ""}”。`,
+  "sentence.diagnosis.buildFailed.why.none": () => "构建工具没有说明原因。",
+  "sentence.diagnosis.buildFailed.fix.deployKey": () =>
+    "把密钥添加到仓库的部署密钥，不要授予写入权限。",
+  "sentence.diagnosis.buildFailed.fix.token": () => "确认令牌仍能读取仓库。",
+  "sentence.diagnosis.buildFailed.fix.outOfMemory": () =>
+    "调高此项目的构建内存，或缩小构建的内容。",
+  "sentence.diagnosis.buildFailed.fix.steps": () => "打开构建，查看是哪个步骤失败。",
+  "sentence.diagnosis.domain.cause.missing": (p: P) => `${p.address ?? ""} 没有 DNS 记录。`,
+  "sentence.diagnosis.domain.cause.elsewhere": (p: P) =>
+    `${p.address ?? ""} 指向 ${p.resolved ?? ""}，而不是此集群。`,
+  "sentence.diagnosis.domain.cause.readAsAddress": (p: P) =>
+    `${p.address ?? ""} 指向 ${p.resolved ?? ""}，而不是此集群。`,
+  "sentence.diagnosis.domain.why.missing": () => "浏览器要先从 DNS 查到服务器的地址，才能连接。",
+  "sentence.diagnosis.domain.why.elsewhere": () => "如果前面有 CDN 或代理，这是正常的。",
+  "sentence.diagnosis.domain.why.readAsAddress": () =>
+    "sslip.io 把地址前面的数字也读成地址的一部分。",
+  "sentence.diagnosis.domain.fix.missing": (p: P) =>
+    p.records
+      ? `在你的 DNS 服务商处添加此记录：${p.records}`
+      : "向管理员确认集群的入口地址，再到你的 DNS 服务商处添加记录。",
+  "sentence.diagnosis.domain.fix.elsewhere": (p: P) =>
+    p.records
+      ? `如果没有使用 CDN 或代理，请把记录改成：${p.records}`
+      : "如果没有使用 CDN 或代理，请把记录改成集群的入口地址。",
+  "sentence.diagnosis.domain.fix.readAsAddress": () =>
+    "让名称以英文字母结尾，或把地址中的点换成 -，例如 203-0-113-7。",
   "sentence.diagnosis.crashLoop.cause.exitCode": (p: P) => `${p.container ?? ""} 反复崩溃、重启。`,
   "sentence.diagnosis.crashLoop.cause.exitsZero": (p: P) =>
     `${p.container ?? ""} 反复正常退出后又重启。`,
@@ -303,36 +344,90 @@ export const serverZhCn = {
   "sentence.gap.degradedVolume.faulted": (p: P) =>
     `卷（${p.claim ?? ""}）没有一份数据可用，服务无法挂载。`,
   "sentence.gap.databaseWithoutBackup": (p: P) => `数据库 ${p.database ?? ""} 没有定时备份。`,
-  "sentence.incident.componentDown.cause.ingressController": (p: P) =>
+  "sentence.diagnosis.componentDown.cause.ingressController": (p: P) =>
     `Ingress 控制器 ${p.workload ?? ""} 已停摆：没有任何就绪的副本。`,
-  "sentence.incident.componentDown.cause.certManager": (p: P) =>
+  "sentence.diagnosis.componentDown.cause.certManager": (p: P) =>
     `cert-manager 已停摆：${p.workload ?? ""} 没有任何就绪的副本。`,
-  "sentence.incident.componentDown.cause.clusterDns": (p: P) =>
+  "sentence.diagnosis.componentDown.cause.clusterDns": (p: P) =>
     `集群 DNS 已停摆：${p.workload ?? ""} 没有任何就绪的副本。`,
-  "sentence.incident.componentDown.cause.metricsServer": (p: P) =>
+  "sentence.diagnosis.componentDown.cause.metricsServer": (p: P) =>
     `metrics-server 已停摆：${p.workload ?? ""} 没有任何就绪的副本。`,
-  "sentence.incident.componentDown.why.ingressController": (p: P) =>
+  "sentence.diagnosis.componentDown.why.ingressController": (p: P) =>
     `Ingress 控制器负责把公开域名的请求送到对应的服务。控制器停摆时，${p.domains ?? ""} 个域名和 ${p.services ?? ""} 个服务收不到集群外部的请求。`,
-  "sentence.incident.componentDown.why.certManager": (p: P) =>
+  "sentence.diagnosis.componentDown.why.certManager": (p: P) =>
     `cert-manager 负责签发和续期域名要求的证书。cert-manager 停摆时，${p.domains ?? ""} 个域名的证书不会签发也不会续期，证书一过期，浏览器就会拒绝。`,
-  "sentence.incident.componentDown.why.clusterDns": (p: P) =>
+  "sentence.diagnosis.componentDown.why.clusterDns": (p: P) =>
     `服务之间靠集群 DNS 按名称找到彼此。DNS 停摆时，按名称连接其他服务的 ${p.services ?? ""} 个服务都会连接失败。`,
-  "sentence.incident.componentDown.why.metricsServer": () =>
+  "sentence.diagnosis.componentDown.why.metricsServer": () =>
     "metrics-server 负责测量每个副本的用量。metrics-server 停摆时，用量数据无法显示，自动扩缩容也会停止。",
-  "sentence.incident.componentDown.fix.ingressController": (p: P) =>
+  "sentence.diagnosis.componentDown.fix.ingressController": (p: P) =>
     `${p.workload ?? ""}${!p.namespace || p.namespace === "none" ? `` : `（${p.namespace ?? ""}）`}没有就绪的副本，从事件和日志找出原因。`,
-  "sentence.incident.componentDown.fix.certManager": (p: P) =>
+  "sentence.diagnosis.componentDown.fix.certManager": (p: P) =>
     `${p.workload ?? ""}${!p.namespace || p.namespace === "none" ? `` : `（${p.namespace ?? ""}）`}没有就绪的副本，从事件和日志找出原因。`,
-  "sentence.incident.componentDown.fix.clusterDns": (p: P) =>
+  "sentence.diagnosis.componentDown.fix.clusterDns": (p: P) =>
     `${p.workload ?? ""}${!p.namespace || p.namespace === "none" ? `` : `（${p.namespace ?? ""}）`}没有就绪的副本，从事件和日志找出原因。`,
-  "sentence.incident.componentDown.fix.metricsServer": (p: P) =>
+  "sentence.diagnosis.componentDown.fix.metricsServer": (p: P) =>
     `${p.workload ?? ""}${!p.namespace || p.namespace === "none" ? `` : `（${p.namespace ?? ""}）`}没有就绪的副本，从事件和日志找出原因。`,
-  "sentence.incident.nodeNotReady.cause": (p: P) =>
-    `${p.status === "Unknown" ? `节点 ${p.node ?? ""} 不再向集群报告状态` : `节点 ${p.node ?? ""} 未就绪`}${!p.reason || p.reason === "none" ? `` : `（${p.reason ?? ""}）`}。`,
-  "sentence.incident.nodeNotReady.why": (p: P) =>
-    `节点未就绪时不会再启动新的副本。宽限期（默认 5 分钟）过后，集群会移除此节点上的副本，让副本在其他节点重新启动。此节点上有 ${p.pods ?? ""} 个副本，分属 ${p.services ?? ""} 个服务。`,
-  "sentence.incident.nodeNotReady.fix": (p: P) =>
-    `确认 ${p.node ?? ""} 背后的机器已开机、网络正常，且节点代理（kubelet）正在运行。如果机器无法恢复，就清空此节点并更换机器。`,
+  "sentence.diagnosis.nodeSilent.cause": (p: P) =>
+    Number(p.nodes) > 1
+      ? `${p.nodes ?? ""} 个节点不再向集群报告状态。`
+      : `节点 ${p.node ?? ""} 不再向集群报告状态。`,
+  "sentence.diagnosis.nodeSilent.why": () =>
+    "节点未就绪时不会再启动新的副本。宽限期（默认 5 分钟）过后，集群会移除节点上的副本，让副本在其他节点重新启动。",
+  "sentence.diagnosis.nodeSilent.fix": (p: P) =>
+    Number(p.nodes) > 1
+      ? `检查这些节点的机器是否开机、网络是否正常、节点代理（kubelet）是否在运行。无法恢复的节点，先排空（drain）再替换。`
+      : `确认 ${p.node ?? ""} 背后的机器已开机、网络正常，且节点代理（kubelet）正在运行。如果机器无法恢复，就清空此节点并更换机器。`,
+  "sentence.diagnosis.nodeNotReady.cause": (p: P) =>
+    Number(p.nodes) > 1 ? `${p.nodes ?? ""} 个节点未就绪。` : `节点 ${p.node ?? ""} 未就绪。`,
+  "sentence.diagnosis.nodeNotReady.why": () =>
+    "节点未就绪时不会再启动新的副本。宽限期（默认 5 分钟）过后，集群会移除节点上的副本，让副本在其他节点重新启动。",
+  "sentence.diagnosis.nodeNotReady.fix": (p: P) =>
+    Number(p.nodes) > 1
+      ? `检查这些节点的机器是否开机、网络是否正常、节点代理（kubelet）是否在运行。无法恢复的节点，先排空（drain）再替换。`
+      : `确认 ${p.node ?? ""} 背后的机器已开机、网络正常，且节点代理（kubelet）正在运行。如果机器无法恢复，就清空此节点并更换机器。`,
+  "sentence.diagnosis.nodeMemoryPressure.cause": (p: P) =>
+    Number(p.nodes) > 1 ? `${p.nodes ?? ""} 个节点内存不足。` : `${p.node ?? ""} 内存不足。`,
+  "sentence.diagnosis.nodeMemoryPressure.why": () => "kubelet 正在停掉副本来释放内存。",
+  "sentence.diagnosis.nodeMemoryPressure.fix": () => "停掉或限制最耗内存的服务，或给服务器加内存。",
+  "sentence.diagnosis.nodeDiskPressure.cause": (p: P) =>
+    Number(p.nodes) > 1
+      ? `${p.nodes ?? ""} 个节点磁盘空间快用完了。`
+      : `${p.node ?? ""} 磁盘空间快用完了。`,
+  "sentence.diagnosis.nodeDiskPressure.why": () =>
+    "kubelet 正在删除没用到的镜像并停掉副本来腾出空间，新的副本无法启动。",
+  "sentence.diagnosis.nodeDiskPressure.fix": () => "腾出空间：删除不需要的旧日志或卷，或扩大磁盘。",
+  "sentence.diagnosis.nodePidPressure.cause": (p: P) =>
+    Number(p.nodes) > 1
+      ? `${p.nodes ?? ""} 个节点的进程数快用完了。`
+      : `${p.node ?? ""} 的进程数快用完了。`,
+  "sentence.diagnosis.nodePidPressure.why": () => "新的进程和副本可能无法启动。",
+  "sentence.diagnosis.nodePidPressure.fix": () => "找出开了太多进程的服务，重启或加上限制。",
+  "sentence.diagnosis.nodeNetworkUnavailable.cause": (p: P) =>
+    Number(p.nodes) > 1
+      ? `${p.nodes ?? ""} 个节点没有副本网络。`
+      : `${p.node ?? ""} 没有副本网络。`,
+  "sentence.diagnosis.nodeNetworkUnavailable.why": () => "上面的副本无法连接其他副本或服务。",
+  "sentence.diagnosis.nodeNetworkUnavailable.fix": () => "检查节点上的网络插件。",
+  "sentence.diagnosis.nodeMemoryFull.cause": (p: P) =>
+    Number(p.nodes) > 1
+      ? `${p.nodes ?? ""} 个节点内存快满了（最高 ${p.percent ?? ""}%）。`
+      : `${p.node ?? ""} 的内存已用 ${p.percent ?? ""}%。`,
+  "sentence.diagnosis.nodeMemoryFull.why": (p: P) =>
+    p.severity === "fail"
+      ? "服务随时可能因为内存不足而停止。"
+      : "内存用满时，会停掉部分服务来腾出内存。",
+  "sentence.diagnosis.nodeMemoryFull.fix": () =>
+    "给最耗内存的服务设置内存上限、停掉用不到的服务，或加内存。",
+  "sentence.diagnosis.nodeDiskFull.cause": (p: P) =>
+    Number(p.nodes) > 1
+      ? `${p.nodes ?? ""} 个节点磁盘快满了（最高 ${p.percent ?? ""}%）。`
+      : `${p.node ?? ""} 的磁盘已用 ${p.percent ?? ""}%。`,
+  "sentence.diagnosis.nodeDiskFull.why": (p: P) =>
+    p.severity === "fail"
+      ? "kubelet 即将停掉副本来腾出空间。"
+      : "到 90% 时 kubelet 会开始停掉副本来腾出空间。",
+  "sentence.diagnosis.nodeDiskFull.fix": () => "删除不需要的旧日志或卷，或扩大磁盘。",
   "sentence.trace.dns.ok": (p: P) => `${p.host ?? ""} 可以解析。`,
   "sentence.trace.dns.notFound": (p: P) =>
     `从集群内无法解析 ${p.host ?? ""}。集群外的 DNS 仍可能有响应，所以 Zeabur 无法确定。`,
@@ -431,14 +526,10 @@ export const serverZhCn = {
     "私有地址只会把流量转发到标签符合 selector 的副本。",
   "sentence.diagnosis.unreachable.fix.selectsOther": (p: P) =>
     `让 ${p.endpoint ?? ""} 的 selector 匹配 ${p.service ?? ""} 的标签，或让路由改为指向 ${p.service ?? ""} 自己的私有地址。`,
-  "sentence.diagnosis.unreachable.cause.scaledToZero": (p: P) =>
-    `流量无法到达 ${p.service ?? ""}：副本数设为 0。`,
-  "sentence.diagnosis.unreachable.why.scaledToZero": () =>
-    "私有地址只会把流量转发到运行中的副本，而目前配置为不运行任何副本。",
-  "sentence.diagnosis.unreachable.fix.scaledToZero": (p: P) =>
-    `把 ${p.service ?? ""} 的副本数调到至少 1。`,
   "sentence.gap.ephemeralData.none": (p: P) =>
     `${p.container ?? ""} 把 ${p.software ?? ""} 数据存在 ${p.path ?? ""}，但此路径不在任何卷上，每次替换副本，数据都会丢失。`,
+  "sentence.gap.ephemeralData.statefulSet": (p: P) =>
+    `${p.container ?? ""} 把 ${p.software ?? ""} 数据存在 ${p.path ?? ""}，但此路径没有会保留数据的卷，每次替换副本，数据都会丢失。此服务创建后就无法再添加卷。请先导出数据、删除服务，再重新创建并把卷挂载到 ${p.path ?? ""}。`,
   "sentence.gap.ephemeralData.ephemeral": (p: P) =>
     `${p.container ?? ""} 把 ${p.software ?? ""} 数据存在 ${p.path ?? ""}，但此卷会随副本一起删除，每次替换副本，数据都会丢失。`,
 }

@@ -2,22 +2,18 @@
   {
     "kind": "crashLoop",
     "remedy": "readLogs",
-    "consequence": null,
     "container": "api",
-    "pods": ["api-1"],
+    "pods": [
+      "api-1"
+    ],
     "cause": {
       "key": "diagnosis.crashLoop.cause.exitCode",
-      "params": {"container": "api", "restarts": "7", "exitCode": "2", "reason": "Error"}
-    }
-  },
-  {
-    "kind": "unreachable",
-    "remedy": "readEvents",
-    "consequence": true,
-    "container": null,
-    "cause": {
-      "key": "diagnosis.unreachable.cause.noReadyEndpoints",
-      "params": {"service": "api", "endpoint": "api"}
+      "params": {
+        "container": "api",
+        "restarts": "7",
+        "exitCode": "2",
+        "reason": "Error"
+      }
     }
   }
 ]

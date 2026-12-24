@@ -66,13 +66,13 @@ Enter the project name at the bottom, or click the name in the prompt to fill it
 
 Zeabur OSS deletes the namespace using your identity. Kubernetes then deletes everything in it, and the namespace goes last. The operators clean up their databases meanwhile. Zeabur OSS also deletes the tool replicas you opened for the project.
 
-You can close the page. During deletion, the project list shows **Deleting…**, and the top of the project page says what's left. The project usually disappears within a few minutes. A project with a MySQL or MongoDB database takes longer than one without: Kubernetes waits before it checks again whether the namespace is empty.
+You can close the page. During deletion, the project list shows **Deleting…**, and the project page shows only the deletion: when it started and how many objects are left. The project usually disappears within a few minutes. A project with a MySQL or MongoDB database takes longer than one without: Kubernetes waits before it checks again whether the namespace is empty.
 
 ## The project won't finish deleting
 
 A namespace waits until every object in it has had its finalizers removed. The controller that added a finalizer removes it after cleanup. If that controller isn't running, the object stays.
 
-After five minutes, the project page lists the objects that still have finalizers and the commands to inspect them. For a project `shop`:
+After five minutes, the project page lists the objects that still have finalizers. To see what each one waits for, inspect the namespace and the object. For a project `shop`:
 
 ```sh
 kubectl get namespace shop -o yaml
@@ -83,9 +83,9 @@ kubectl get clusters.postgresql.cnpg.io orders -n shop -o yaml
 
 ### Force delete
 
-When the controller is gone for good or can't finish its cleanup, click **Force delete** at the top of the project page. The button appears when an object still waits for a finalizer after five minutes. A controller usually finishes on its own, so waiting longer is safer. Force delete only when it can't finish.
+When the controller is gone for good or can't finish its cleanup, click **Force delete** on the project page. The button appears when an object still waits for a finalizer after five minutes. A controller usually finishes on its own, so waiting longer is safer. Force delete only when it can't finish.
 
-![The top of project archive while it is being deleted: the database ledger holds it with the finalizer cnpg.io/cleanup, with the Force delete button and the commands to look at it](../images/shots/project-deleting-held.avif)
+![The page of project archive while it is being deleted: the PostgreSQL database ledger is still cleaning up, with the Force delete button and a link to this page](../images/shots/project-deleting-held.avif)
 
 The review lists each object and the finalizers to remove. Force delete:
 

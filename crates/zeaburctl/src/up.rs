@@ -23,6 +23,7 @@ use zeabur_api::projects::writes::{ApplyRequest, ApplyResponse, PlanResponse, re
 use zeabur_api::views::ProjectList;
 use zeabur_core::problem::Status;
 use zeabur_kube::{Cluster, UserClient, ZeaburInfo};
+use zeabur_model::Listed;
 use zeabur_plan::{BuildInput, BuildMethod, BuildSource, BuiltServiceChange, Change, PlanRequest};
 
 use crate::failure::Failure;
@@ -531,26 +532,27 @@ async fn wait_for_run(
         )
         .await
         .unwrap_or_else(|_| Err(Failure::unreachable("the read took longer than the wait")));
-        match read {
-            Ok(builds) => {
-                let found = builds
-                    .runs
-                    .iter()
-                    .find(|r| r.run.build == service && r.run.revision.as_deref() == Some(digest));
-                if let Some(found) = found {
-                    return Some(RunReference {
-                        name: found.run.name.clone(),
-                        namespace: project.to_owned(),
-                    });
-                }
-            }
-            Err(failure) if tokio::time::Instant::now() >= deadline => {
-                output::info(&format!("cannot find the BuildRun: {}", failure.detail));
-                return None;
-            }
-            Err(_) => {}
+        let runs = match read {
+            Ok(builds) => match builds.runs {
+                Listed::Items(runs) => Ok(runs),
+                Listed::Error(error) => Err(error.to_string()),
+            },
+            Err(failure) => Err(failure.detail),
+        };
+        let found = runs.as_ref().ok().and_then(|runs| {
+            runs.iter()
+                .find(|r| r.run.build == service && r.run.revision.as_deref() == Some(digest))
+        });
+        if let Some(found) = found {
+            return Some(RunReference {
+                name: found.run.name.clone(),
+                namespace: project.to_owned(),
+            });
         }
         if tokio::time::Instant::now() >= deadline {
+            if let Err(why) = runs {
+                output::info(&format!("cannot find the BuildRun: {why}"));
+            }
             return None;
         }
         tokio::time::sleep(timing.poll).await;
@@ -748,6 +750,8 @@ mod tests {
             builds: zeabur_api::settings::BuildSettings {
                 registry: Some("registry.test:5000".to_owned()),
             },
+            // No test reads the network.
+            template_fetch: false,
             ..zeabur_api::Settings::default()
         };
         zeabur_api::router_with(
@@ -871,6 +875,33 @@ mod tests {
         )
         .await;
         assert_eq!(run, None);
+    }
+
+    /// The `BuildRun`s may be unreadable for a moment, so the wait goes on until its deadline.
+    #[tokio::test]
+    async fn a_run_list_that_reads_again_is_still_found() {
+        let cluster = cluster("127.0.0.1:1");
+        with_build(&cluster, &json!({"archive": {"digest": "sha256:00"}}));
+        controller(&cluster);
+        cluster.update(|s| {
+            s.forbidden_in_namespaces
+                .insert("buildruns.builder.zeabur.com".to_owned());
+        });
+        let api = local(&cluster);
+        let timing = Timing {
+            poll: Duration::from_millis(5),
+            // The first request parses the catalog, which takes seconds in a debug build.
+            wait: Duration::from_secs(60),
+        };
+        let readable = async {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            cluster.update(|s| s.forbidden_in_namespaces.clear());
+        };
+        let (run, ()) = tokio::join!(
+            wait_for_run(&api, "shop", "site", "sha256:00", timing),
+            readable
+        );
+        assert_eq!(run.map(|run| run.name).as_deref(), Some("site-run1"));
     }
 
     /// A service that exists gets a token request, the folder, and the digest it was given, in

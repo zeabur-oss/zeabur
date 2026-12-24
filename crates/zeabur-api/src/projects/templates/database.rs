@@ -116,6 +116,7 @@ mod tests {
         PlanRequest {
             changes: vec![Change::Template(TemplateChange {
                 record_release: false,
+                display_name: None,
                 edits: BTreeMap::new(),
                 template: id.to_owned(),
                 revision: String::new(),

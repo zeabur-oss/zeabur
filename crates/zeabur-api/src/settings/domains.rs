@@ -30,7 +30,7 @@ use super::{
     CONFIG_MAP, DOMAIN_SUFFIXES_KEY, PUBLIC_ADDRESSES_KEY, SettingSource, Settings, can_change,
     read_stored, write_key,
 };
-use crate::error::{ApiError, Problems};
+use crate::error::{ApiError, Problems, list_of};
 use crate::extract::Json;
 use crate::handlers::{AppState, Person};
 use crate::resolve::Resolved;
@@ -226,11 +226,10 @@ async fn target(
     settings: &Settings,
     unreadable: &mut Vec<Status>,
 ) -> Vec<String> {
-    let plural = "ingresses";
     let objects = match cluster.list::<Ingress>(None).await {
         Ok(objects) => objects,
         Err(error) => {
-            if let Ok(refused) = error.into_unreadable(plural) {
+            if let Ok(refused) = error.into_unreadable(list_of::<Ingress>(None)) {
                 unreadable.push(refused.into());
             }
             match &settings.namespace {
@@ -366,7 +365,7 @@ pub(crate) async fn set(
     write_key(
         cluster.as_ref(),
         &namespace,
-        stored.object.as_ref(),
+        &stored,
         DOMAIN_SUFFIXES_KEY,
         text.as_deref(),
     )

@@ -36,7 +36,6 @@ mod namespace;
 mod pods;
 pub(crate) mod preview;
 mod project_deletion;
-mod refusals;
 pub(super) mod release_store;
 pub(crate) mod releases;
 pub(crate) mod risk;
@@ -56,9 +55,7 @@ use deletions::{
 use edits::edited_objects;
 use namespace::compute_namespace;
 pub(super) use namespace::node_capacity;
-use refusals::refused;
 use releases::releases_to_roll_back;
-use risk::ReadyPods;
 use secrets::secret_values;
 use serde::{Deserialize, Serialize};
 #[expect(
@@ -84,6 +81,7 @@ use crate::handlers::{AppState, Credential, Person};
 use crate::projects::{deploy_keys, snapshot, templates};
 use crate::sealing as token;
 use crate::settings::Settings;
+use crate::writes::{Step, run};
 
 /// A plan: the writes it makes, as the person reviews them and as `apply` takes them back.
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
@@ -159,27 +157,16 @@ pub struct Applied {
 }
 
 impl Applied {
-    /// `target` as `written` answers it: a create's object is named by kube-apiserver when its
-    /// body has only a `metadata.generateName`.
-    #[expect(
-        clippy::disallowed_methods,
-        clippy::disallowed_types,
-        reason = "a plan write carries the raw object of any kind"
-    )]
-    pub(crate) fn of(mut target: Target, written: zeabur_kube::Written) -> Self {
-        if let Some(name) = written
-            .object
-            .as_ref()
-            .and_then(|o| o.pointer("/metadata/name"))
-            .and_then(Value::as_str)
-        {
-            name.clone_into(&mut target.name);
-        }
+    /// `target` as kube-apiserver answered its write in `made`, by the name it gave.
+    fn of(target: Target, made: AppliedObject) -> Self {
         Self {
-            target,
-            resource_version: written.resource_version,
-            uid: written.uid,
-            generation: written.generation,
+            target: Target {
+                name: made.name,
+                ..target
+            },
+            resource_version: made.resource_version,
+            uid: made.uid,
+            generation: made.generation,
         }
     }
 }
@@ -240,7 +227,7 @@ async fn storage_classes(
     }
 }
 
-/// Reads what a plan needs and computes it, with the ready pods of the workloads it restarts.
+/// Reads what a plan needs and computes it.
 async fn compute(
     cluster: &dyn Cluster,
     project: &str,
@@ -248,7 +235,7 @@ async fn compute(
     now: &str,
     read_at: Timestamp,
     settings: &Settings,
-) -> Result<(Plan, ReadyPods), ApiError> {
+) -> Result<Plan, ApiError> {
     let cluster_issuer = settings.domains.cluster_issuer.as_deref();
     let objects = cluster
         .namespace_objects(project)
@@ -261,7 +248,11 @@ async fn compute(
     let request = &*autoscalers::with_autoscalers(cluster, project, request, &kinds).await?;
     let wanted = ChangeReads::of(&request.changes);
     let gateways = if wanted.gateways {
-        super::gateways::attachable(cluster, project).await?
+        match super::gateways::attachable(cluster, project).await {
+            Ok(gateways) => Some(gateways),
+            Err(error) if error.is_refused() => None,
+            Err(error) => return Err(ApiError::from(error.into_problem("the Gateways"))),
+        }
     } else {
         Some(Vec::new())
     };
@@ -323,32 +314,11 @@ async fn compute(
         .extend(network_policies_opened(cluster, &snapshot, &policies).await?);
     plan.warnings
         .extend(public_ports_blocked(cluster, &snapshot, request).await?);
-    Ok((plan, ready_pods(&snapshot, request)))
-}
-
-/// The ready pods of the workloads `request` restarts.
-fn ready_pods(snapshot: &zeabur_graph::Snapshot, request: &PlanRequest) -> ReadyPods {
-    let restarted: Vec<&zeabur_model::WorkloadRef> = request
-        .changes
-        .iter()
-        .filter_map(|c| {
-            if let Change::Restart { workload } = c {
-                Some(workload)
-            } else {
-                None
-            }
-        })
-        .collect();
-    zeabur_graph::workloads(snapshot)
-        .into_iter()
-        .filter(|w| restarted.contains(&&w.reference()))
-        .filter_map(|w| Some((w.reference(), zeabur_graph::replicas(w)?.ready)))
-        .collect()
+    Ok(plan)
 }
 
 /// [`compute`], or [`terminal::compute`] for a terminal's change. `now` is when the plan was
-/// made; `read_at` is the server's clock as the cluster is read. Only [`compute`] reads ready
-/// pods: the other plans restart nothing.
+/// made; `read_at` is the server's clock as the cluster is read.
 #[expect(
     clippy::too_many_arguments,
     reason = "one per part of the request and of the server"
@@ -363,51 +333,49 @@ async fn compute_any(
     settings: &Settings,
     catalog: &zeabur_catalog::Catalog,
     candidate: Option<&release_store::Candidate>,
-) -> Result<(Plan, ReadyPods), ApiError> {
-    let none = |plan| (plan, ReadyPods::new());
-    made::refuse_unknown_restarts(request)?;
+) -> Result<Plan, ApiError> {
+    made::refuse_unknown_roots(request)?;
     match class_of(&request.changes).map_err(plan_problem)? {
         PlanClass::DebugContainer | PlanClass::ClusterTools => {
-            terminal::compute(planner, cluster, project, request, now)
-                .await
-                .map(none)
+            terminal::compute(planner, cluster, project, request, now).await
         }
-        PlanClass::ForceDeleteProject => project_deletion::compute_force(
-            cluster,
-            project,
-            request,
-            now,
-            project_deletion::zeabur_namespaces(settings),
-        )
-        .await
-        .map(none),
-        PlanClass::DeleteProject => project_deletion::compute(
-            planner,
-            cluster,
-            project,
-            request,
-            now,
-            read_at,
-            project_deletion::zeabur_namespaces(settings),
-        )
-        .await
-        .map(none),
+        PlanClass::ForceDeleteProject => {
+            project_deletion::compute_force(
+                cluster,
+                project,
+                request,
+                now,
+                project_deletion::zeabur_namespaces(settings),
+            )
+            .await
+        }
+        PlanClass::DeleteProject => {
+            project_deletion::compute(
+                planner,
+                cluster,
+                project,
+                request,
+                now,
+                read_at,
+                project_deletion::zeabur_namespaces(settings),
+            )
+            .await
+        }
         class @ (PlanClass::Namespace | PlanClass::CreateProject) => {
             let creating = class == PlanClass::CreateProject;
-            compute_namespace(cluster, project, request, now, creating)
-                .await
-                .map(none)
+            compute_namespace(cluster, project, request, now, creating).await
         }
-        PlanClass::UpgradeTemplate => template_upgrade::compute(
-            cluster,
-            catalog,
-            settings.domains.cluster_issuer.as_deref(),
-            project,
-            request,
-            candidate,
-        )
-        .await
-        .map(none),
+        PlanClass::UpgradeTemplate => {
+            template_upgrade::compute(
+                cluster,
+                catalog,
+                settings.domains.cluster_issuer.as_deref(),
+                project,
+                request,
+                candidate,
+            )
+            .await
+        }
         PlanClass::Objects => compute(cluster, project, request, now, read_at, settings).await,
     }
 }
@@ -429,7 +397,7 @@ pub(crate) async fn plan(
     Path(project): Path<String>,
     Json(request): Json<PlanRequest>,
 ) -> Result<Json<PlanResponse>, ApiError> {
-    let (response, _) = build_plan(&state, cluster, handoff, &project, request).await?;
+    let response = build_plan(&state, cluster, handoff, &project, request).await?;
     Ok(Json(response))
 }
 
@@ -439,7 +407,7 @@ async fn build_plan(
     handoff: Option<crate::access::Handoff>,
     project: &str,
     request: PlanRequest,
-) -> Result<(PlanResponse, Option<release_store::Candidate>), ApiError> {
+) -> Result<PlanResponse, ApiError> {
     let identity = cluster
         .whoami()
         .await
@@ -480,7 +448,7 @@ async fn build_plan(
     } else {
         templates::place(&placements, &node_architectures(cluster.as_ref()).await)?
     };
-    let (mut plan, ready) = compute_any(
+    let mut plan = compute_any(
         &planner,
         cluster.as_ref(),
         project,
@@ -521,21 +489,21 @@ async fn build_plan(
     creations::warnings_without_secret_values(&mut plan);
     let from_yaml = creations::from_yaml(&opened);
     let preview = preview::read(cluster.as_ref(), project, &plan, &opened).await?;
-    let risk = risk::weigh(&request.changes, &ready);
+    let risk = risk::weigh(&request.changes, &preview.interrupted());
     let gaps = if from_yaml {
         creations::gaps(project, &plan)
     } else {
         Vec::new()
     };
-    Ok((
-        PlanResponse {
-            plan,
-            preview,
-            risk,
-            gaps,
-        },
-        candidate,
-    ))
+    if let Some(candidate) = candidate {
+        plan.objects.splice(0..0, candidate.record);
+    }
+    Ok(PlanResponse {
+        plan,
+        preview,
+        risk,
+        gaps,
+    })
 }
 
 fn apply_template_creations(plan: &mut Plan) {
@@ -638,8 +606,8 @@ async fn apply_writes(
         let (namespace, zeabur) = planner.tools_writer()?;
         return write_plan(zeabur, namespace, &reviewed(&plan)).await;
     }
-    let mut candidate = if release_store::requested(&changes) {
-        let (fresh, candidate) = Box::pin(build_plan(
+    if takes_dependents(&changes.changes) {
+        let fresh = Box::pin(build_plan(
             state,
             Arc::clone(&cluster),
             None,
@@ -647,56 +615,13 @@ async fn apply_writes(
             changes.clone(),
         ))
         .await?;
-        let expected = reviewed(&fresh.plan);
-        if expected.len() != request.writes.len()
-            || expected
-                .iter()
-                .zip(&request.writes)
-                .any(|(a, b)| a.target != b.target || a.write != b.write || a.fills != b.fills)
-        {
-            return Err(ApiError::from(Problem::new(
-                Kind::Conflict,
-                "The release plan changed. Review it again.",
-            )));
-        }
-        candidate
-    } else if request.writes.iter().any(release_store::stamped) {
-        return Err(ApiError::from(Problem::new(
-            Kind::Conflict,
-            "Review the saved release before applying these writes.",
-        )));
-    } else {
-        if takes_dependents(&changes.changes) {
-            let (fresh, _) = Box::pin(build_plan(
-                state,
-                Arc::clone(&cluster),
-                None,
-                project,
-                changes.clone(),
-            ))
-            .await?;
-            still_deleted(&request.writes, &reviewed(&fresh.plan))?;
-        }
-        None
-    };
+        still_deleted(&request.writes, &reviewed(&fresh.plan))?;
+    }
     let mut writes = request.writes;
     in_scope(cluster.as_ref(), project, &writes).await?;
     check_takes(cluster.as_ref(), project, &mut writes).await?;
     fill(cluster.as_ref(), project, &mut writes).await?;
-    if let Some(record) = &mut candidate {
-        record.begin(cluster.as_ref()).await?;
-    }
-    let result = write_plan(cluster.as_ref(), project, &writes).await;
-    if let Some(record) = &mut candidate {
-        let published = record.finish(cluster.as_ref(), result.is_ok()).await;
-        if result.is_ok() && published.is_err() {
-            return Err(ApiError::from(Problem::new(
-                Kind::Conflict,
-                "The resources were written but the release index could not be confirmed. Inspect the project before retrying.",
-            )));
-        }
-    }
-    let applied = result?;
+    let applied = write_plan(cluster.as_ref(), project, &writes).await?;
     if class == PlanClass::DeleteProject {
         project_deletion::delete_tools_pods(&planner, cluster.as_ref(), project).await;
     }
@@ -934,6 +859,7 @@ async fn fill(
                         values.push((key.clone(), random_value(*how)?));
                     }
                 }
+                Fill::OwnerUid => {}
                 Fill::Sealed { .. } | Fill::S3CredentialsFile { .. } => {
                     return Err(ApiError::from(Problem::new(
                         Kind::BadRequest,
@@ -989,85 +915,32 @@ fn random_value(how: Random) -> Result<String, ApiError> {
     })
 }
 
-/// `writes` in the steps they are sent in: a new Namespace first, then what goes in it.
-/// kube-apiserver refuses a dry run in a namespace that does not exist yet, so each step is
-/// dry-run just before it is sent.
-fn steps(writes: &[ReviewedWrite]) -> Vec<Vec<&ReviewedWrite>> {
-    let (namespaces, rest): (Vec<&ReviewedWrite>, Vec<&ReviewedWrite>) = writes
-        .iter()
-        .partition(|w| !w.target.namespaced() && matches!(w.write, Write::Create { .. }));
-    // A sparse apply cannot be dry-run until its full template object exists.
-    let (claims, objects): (Vec<_>, Vec<_>) = rest.into_iter().partition(|w| {
-        matches!(
-            w.write,
-            Write::Apply {
-                field_manager: FieldManager::Zeabur,
-                ..
-            }
-        ) && writes.iter().any(|first| {
-            first.target == w.target
-                && matches!(
-                    first.write,
-                    Write::Apply {
-                        field_manager: FieldManager::Catalog,
-                        ..
-                    }
-                )
-        })
-    });
-    [namespaces, objects, claims]
-        .into_iter()
-        .filter(|step| !step.is_empty())
-        .collect()
-}
-
-/// Dry-runs and then writes every write of `writes`, in order, a step at a time.
+/// Sends `writes` in order and returns what kube-apiserver confirmed.
 pub(crate) async fn write_plan(
     cluster: &dyn Cluster,
     namespace: &str,
     writes: &[ReviewedWrite],
 ) -> Result<Vec<Applied>, ApiError> {
-    let mut applied = Vec::new();
-    for step in steps(writes) {
-        let requests: Vec<WriteRequest> = step
-            .iter()
-            .map(|w| write_request(namespace, &w.target, &w.write))
-            .collect();
-        match crate::writes::send(cluster, &requests).await {
-            Ok(written) => applied.extend(
-                step.iter()
-                    .zip(written)
-                    .map(|(w, written)| Applied::of(w.target.clone(), written)),
-            ),
-            Err(stopped) => {
-                applied.extend(
-                    step.iter()
-                        .zip(stopped.written)
-                        .map(|(w, written)| Applied::of(w.target.clone(), written)),
-                );
-                let Some((reviewed, write)) =
-                    step.get(stopped.index).zip(requests.get(stopped.index))
-                else {
-                    return Err(ApiError::from(stopped.error.into_problem("a write")));
-                };
-                let lost = stopped.error.is_lost() && !stopped.dry_run;
-                let problem =
-                    refused(cluster, namespace, &reviewed.target, write, stopped.error).await;
-                let mut problem = refusal(problem, writes, &reviewed.target, &applied);
-                if lost {
-                    let target = &reviewed.target;
-                    problem.detail = format!(
-                        "The answer to the write of {} {} was lost, so it may or may not be \
-                         written. {}",
-                        target.kind, target.name, problem.detail
-                    );
-                    problem.unknown = Some(object_of(target, None));
-                }
-                return Err(ApiError::from(problem));
-            }
-        }
-    }
-    Ok(applied)
+    let steps: Vec<Step> = writes
+        .iter()
+        .map(|w| Step {
+            request: write_request(namespace, &w.target, &w.write),
+            shown: shown(&w.target),
+            change: w.change,
+            owned: w.fills.contains(&Fill::OwnerUid),
+        })
+        .collect();
+    let applied = run(cluster, &steps).await?;
+    Ok(writes
+        .iter()
+        .zip(applied)
+        .map(|(w, made)| Applied::of(w.target.clone(), made))
+        .collect())
+}
+
+/// `target` as a problem names it. Its namespace is the project's, which the person is in.
+fn shown(target: &Target) -> String {
+    format!("{} {}", target.kind, target.name)
 }
 
 /// Tells the experience program what a finished apply used; nothing runs when it is off.
@@ -1085,50 +958,6 @@ async fn report_used(
         Some(Via::Suggestion) => used(zeabur_telemetry::Feature::SuggestionApplied),
         None => {}
     }
-}
-
-/// `target` as a problem names it, with what its write answered.
-fn object_of(target: &Target, written: Option<&Applied>) -> AppliedObject {
-    AppliedObject {
-        api_version: target.api_version.clone(),
-        kind: target.kind.clone(),
-        name: target.name.clone(),
-        resource_version: written.and_then(|a| a.resource_version.clone()),
-        uid: written.and_then(|a| a.uid.clone()),
-        generation: written.and_then(|a| a.generation),
-    }
-}
-
-/// The problem for a refused write of `target`: the change that created it, when a create made
-/// it; what the apply wrote before it; no Secret's value.
-pub(crate) fn refusal(
-    mut problem: Problem,
-    writes: &[ReviewedWrite],
-    target: &Target,
-    applied: &[Applied],
-) -> Problem {
-    problem.at = writes
-        .iter()
-        .find(|w| &w.target == target)
-        .and_then(|w| w.change)
-        .map(|change| ProblemAt {
-            change,
-            line: None,
-            field: creations::refused_field(&problem),
-        });
-    problem.applied = applied
-        .iter()
-        .map(|a| object_of(&a.target, Some(a)))
-        .collect();
-    let mut problem = creations::without_written_values(problem, writes);
-    if !applied.is_empty() {
-        let done: Vec<String> = applied
-            .iter()
-            .map(|a| format!("{} {}", a.target.kind, a.target.name))
-            .collect();
-        problem.detail = format!("{} Already written: {}.", problem.detail, done.join(", "));
-    }
-    problem
 }
 
 pub(crate) fn write_request(project: &str, target: &Target, write: &Write) -> WriteRequest {

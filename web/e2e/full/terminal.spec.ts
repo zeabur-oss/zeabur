@@ -1,5 +1,6 @@
 import type { Page } from "@playwright/test"
 
+import type { ToolsStatus } from "../../src/api/zeabur.ts"
 import { expect, test } from "../fixtures.ts"
 import { invite, member, planAndApply, signInAdmin } from "./members.ts"
 
@@ -16,8 +17,6 @@ const project = env("ZEABUR_E2E_NAMESPACE")
 const zeabur = env("ZEABUR_E2E_URL")
 const tools = `/api/v1/projects/${encodeURIComponent(project)}/tools`
 
-type Tools = { namespace: string; pods: { name: string; ready: boolean }[] }
-
 /** Plans and applies the project's tools pod; its name. */
 async function startTools(page: Page): Promise<string> {
   const applied = await planAndApply(page, project, [{ op: "clusterTools" }])
@@ -26,7 +25,7 @@ async function startTools(page: Page): Promise<string> {
   await expect
     .poll(
       async () => {
-        const status = (await (await page.request.get(tools)).json()) as Tools
+        const status = (await (await page.request.get(tools)).json()) as ToolsStatus
         expect(status.namespace).toBe("zeabur-terminals")
         const pod = status.pods[0]
         name = pod?.name ?? ""
@@ -119,7 +118,7 @@ test("a Developer's kubectl terminal is theirs alone, and an admin's works besid
   })
 
   await test.step("Zeabur shows the Developer only their own pod, and not the admin's", async () => {
-    const status = (await (await developer.request.get(tools)).json()) as Tools
+    const status = (await (await developer.request.get(tools)).json()) as ToolsStatus
     expect(status.pods.map((p) => p.name)).not.toContain(adminPod)
     const deleted = await developer.evaluate(async (path) => {
       const response = await fetch(path, {
@@ -132,7 +131,7 @@ test("a Developer's kubectl terminal is theirs alone, and an admin's works besid
     expect(deleted.status, deleted.body).toBe(404)
     const { first } = await terminal(developer, adminPod, "true")
     expect(first.type).toBe("error")
-    const admin = (await (await page.request.get(tools)).json()) as Tools
+    const admin = (await (await page.request.get(tools)).json()) as ToolsStatus
     expect(admin.pods.map((p) => p.name)).toContain(adminPod)
   })
 })

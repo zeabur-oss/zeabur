@@ -10,7 +10,7 @@
 //!    one of the displayed records. The admin's records override the Ingress status [k8s-ingress].
 //!    A CDN can hide both, so a mismatch is inconclusive.
 //! 3. **Controller.** The controller of the Ingress's class has a ready replica (see
-//!    [`crate::incidents`]); an `ingressClassName` no IngressClass has fails.
+//!    [`crate::problems`]); an `ingressClassName` no IngressClass has fails.
 //! 4. **Certificate.** For a host listed under `spec.tls`: cert-manager's `Certificate` for its
 //!    `secretName` is `Ready` [cert-manager-certificate]; one still being issued is unknown, not
 //!    failed. Without such a `Certificate`, the Secret is not checked further, and a missing one is
@@ -48,12 +48,12 @@ use zeabur_graph::Snapshot;
 use zeabur_model::http_route::{ConditionStatus, HttpRoute};
 use zeabur_model::readiness::{self, Condition, GenericStatus};
 use zeabur_model::{
-    AddressKind, CertificateCheck, Diagnosis, DiagnosisGroup, DiagnosisKind, DnsRecord, DnsState,
-    DomainCheck, DomainSetup, Evidence, Health, Hop, HopStatus, HopStep, HttpRouteExt, Message,
-    ObjectReference, RouteTrace, Service, is_sslip, reads_as_address,
+    AddressKind, CertificateCheck, Diagnosis, DiagnosisKind, DiagnosisSeverity, DnsRecord,
+    DnsState, DomainCheck, DomainSetup, Evidence, Health, Hop, HopStatus, HopStep, HttpRouteExt,
+    Message, ObjectReference, RouteTrace, Service, is_sslip, reads_as_address,
 };
 
-use crate::diagnose::fault::{consequence, fault, remedy};
+use crate::diagnose::fault::{fault, remedy, variant};
 use crate::diagnose::traffic::{declared, describe, sidecar_port, target_matches, target_of};
 use crate::{Component, ComponentKind, IngressClassFact};
 
@@ -69,9 +69,9 @@ pub enum Resolved {
         /// Only IP addresses, for display.
         addresses: Vec<String>,
     },
-    /// The lookup failed, with the resolver's words.
+    /// The name has no address, with the resolver's words.
     NotFound(String),
-    /// No answer in time, or the lookup was not made.
+    /// No answer in time, the lookup failed, or it was not made.
     Unknown,
 }
 
@@ -93,9 +93,9 @@ impl Resolved {
         records: &[DnsRecord],
         wanted: &BTreeSet<String>,
     ) -> (DnsState, Vec<String>) {
-        // These are application states, not DNS response codes. The system
-        // resolver may report a lookup error without exposing the wire RCODE
-        // (RFC 1035 §4.1.1), so Missing does not prove NXDOMAIN.
+        // These are application states, not DNS response codes. Missing means the
+        // resolver answered that there is no address; a lookup that failed is
+        // Unknown, since it says nothing about the record.
         let Some(ips) = answer.and_then(Self::ips) else {
             return (
                 if matches!(answer, Some(Self::NotFound(_))) {
@@ -1132,69 +1132,152 @@ fn ready(service: &Service) -> Hop {
     base(HopStatus::Failed, "noneReady").expected("1")
 }
 
-/// The diagnoses the traces make: the first failed hop of each, once per cause. A hop that could
-/// not be checked is never one.
+/// What keeps the addresses of `service` from working, worst first: the first failed hop of each
+/// trace, else its domain's DNS. A hop that could not be checked is never one.
+///
+/// Each problem is told once. One the service's own diagnoses already tell is left out, and so is
+/// an address that only waits for a ready replica: why none is ready is told of the service.
 #[must_use]
 pub fn diagnoses(traces: &[RouteTrace], service: &Service) -> Vec<Diagnosis> {
     let mut out: Vec<Diagnosis> = Vec::new();
     for trace in traces {
-        let Some(hop) = trace.first_failure() else {
+        let found = trace.first_failure().map_or_else(
+            || domain_problem(trace, service),
+            |hop| failed_hop(trace, hop, service),
+        );
+        let Some(found) = found else {
             continue;
         };
-        let Some(variant) = cause_of(hop) else {
-            continue;
-        };
-        let sentence = |part: &str| {
-            let mut message = Message::new(&format!("diagnosis.unreachable.{part}.{variant}"))
-                .with("service", &service.workload.name)
-                .with("address", &trace.address);
-            for (key, value) in &hop.message.params {
-                message = message.with(key, value.clone());
-            }
-            message
-        };
-        let cause = sentence("cause");
-        if out.iter().any(|d| d.cause == cause) {
-            continue;
+        if !service
+            .diagnoses
+            .iter()
+            .chain(&out)
+            .any(|told| same_problem(told, &found))
+        {
+            out.push(found);
         }
-        let fix = sentence("fix");
-        out.push(Diagnosis {
-            kind: DiagnosisKind::Unreachable,
-            container: String::new(),
-            pods: Vec::new(),
-            fault: fault(DiagnosisKind::Unreachable, &cause),
-            remedy: remedy(DiagnosisKind::Unreachable, &cause, &fix),
-            consequence: consequence(DiagnosisKind::Unreachable, &cause),
-            group: DiagnosisGroup::of(DiagnosisKind::Unreachable, &cause),
-            cause,
-            why: sentence("why"),
-            fix,
-            evidence: hop.evidence.clone(),
-            last_seen_at: None,
-            incident: (variant == "controllerDown")
-                .then(|| "incidents/component/ingress".to_owned()),
-            refused_port: None,
-        });
     }
+    out.sort_by_key(|d| d.severity);
     out
 }
 
-/// The diagnosis cause a failed hop is.
-fn cause_of(hop: &Hop) -> Option<&'static str> {
-    let variant = hop.message.key.rsplit('.').next().unwrap_or_default();
-    Some(match (hop.step, variant) {
+/// Whether two diagnoses tell one problem: the same cause, whose values differ in nothing but the
+/// address it was found on. A domain's DNS is a problem of that domain alone.
+fn same_problem(a: &Diagnosis, b: &Diagnosis) -> bool {
+    let shared = a.kind != DiagnosisKind::Domain;
+    a.kind == b.kind
+        && a.cause.key == b.cause.key
+        && a.cause.params.iter().all(|(name, value)| {
+            (shared && name == "address")
+                || b.cause.params.get(name).is_none_or(|other| other == value)
+        })
+}
+
+/// The diagnosis of the hop where `trace` stops.
+fn failed_hop(trace: &RouteTrace, hop: &Hop, service: &Service) -> Option<Diagnosis> {
+    let (kind, variant) = match (hop.step, variant(&hop.message)) {
+        (HopStep::Route, _) => (DiagnosisKind::RouteNotAccepted, None),
+        (step, sub) => (DiagnosisKind::Unreachable, Some(unreachable_by(step, sub)?)),
+    };
+    let sentence = |part: &str| {
+        let key = variant.map_or_else(
+            || format!("diagnosis.routeNotAccepted.{part}"),
+            |variant| format!("diagnosis.unreachable.{part}.{variant}"),
+        );
+        hop.message
+            .params
+            .iter()
+            .fold(about(&key, trace, service), |message, (name, value)| {
+                message.with(name, value.clone())
+            })
+    };
+    let mut found = address_problem(kind, DiagnosisSeverity::Fail, sentence);
+    found.evidence.clone_from(&hop.evidence);
+    found.caused_by =
+        (variant == Some("controllerDown")).then(|| ComponentKind::IngressController.problem());
+    Some(found)
+}
+
+/// The cause a failed hop is; none for the replicas' readiness, which is the service's.
+fn unreachable_by(step: HopStep, sub: &str) -> Option<&'static str> {
+    Some(match (step, sub) {
         (HopStep::Controller, "classMissing") => "ingressClassMissing",
         (HopStep::Controller, _) => "controllerDown",
         (HopStep::Certificate, _) => "certificateNotReady",
-        (HopStep::Route, _) => "routeNotAccepted",
         (HopStep::Service, "missing") => "noService",
         (HopStep::Service, "portMissing") => "backendPortMissing",
         (HopStep::Service, _) => "selectsOther",
         (HopStep::TargetPort, _) => "targetPort",
-        (HopStep::Ready, "scaledToZero") => "scaledToZero",
-        (HopStep::Ready, _) => "noReadyEndpoints",
-        (HopStep::Dns | HopStep::Address, _) => return None,
+        (HopStep::Route | HopStep::Ready | HopStep::Dns | HopStep::Address, _) => return None,
     })
+}
+
+/// A domain without a DNS record, or with one that points elsewhere, which a CDN or a proxy in
+/// front also does. With no replica ready nothing would answer there, so it is not told yet.
+fn domain_problem(trace: &RouteTrace, service: &Service) -> Option<Diagnosis> {
+    let domain = trace.domain.as_ref()?;
+    if service
+        .workload
+        .replicas
+        .is_some_and(|r| r.desired > 0 && r.ready <= 0)
+    {
+        return None;
+    }
+    let (severity, variant) = match (domain.dns, domain.setup) {
+        (DnsState::Missing, _) => (DiagnosisSeverity::Fail, "missing"),
+        (_, DomainSetup::Elsewhere) if domain.shared && domain.read_as_address => {
+            (DiagnosisSeverity::Warn, "readAsAddress")
+        }
+        (_, DomainSetup::Elsewhere) => (DiagnosisSeverity::Warn, "elsewhere"),
+        _ => return None,
+    };
+    let records: Vec<String> = domain
+        .records
+        .iter()
+        .map(|record| format!("{} {}", record.kind, record.value))
+        .collect();
+    let sentence = |part: &str| {
+        about(
+            &format!("diagnosis.domain.{part}.{variant}"),
+            trace,
+            service,
+        )
+        .with("resolved", domain.resolved.join(", "))
+        .with("records", records.join(", "))
+    };
+    let mut found = address_problem(DiagnosisKind::Domain, severity, sentence);
+    found.evidence = vec![trace.via.clone().into()];
+    Some(found)
+}
+
+fn about(key: &str, trace: &RouteTrace, service: &Service) -> Message {
+    Message::new(key)
+        .with("service", &service.workload.name)
+        .with("address", &trace.address)
+}
+
+fn address_problem(
+    kind: DiagnosisKind,
+    severity: DiagnosisSeverity,
+    sentence: impl Fn(&str) -> Message,
+) -> Diagnosis {
+    let cause = sentence("cause");
+    let fix = sentence("fix");
+    Diagnosis {
+        kind,
+        severity,
+        container: String::new(),
+        pods: Vec::new(),
+        fault: fault(kind, &cause),
+        remedy: remedy(kind, &cause, &fix),
+        cause,
+        why: sentence("why"),
+        fix,
+        evidence: Vec::new(),
+        last_seen_at: None,
+        caused_by: None,
+        port_fix: None,
+    }
 }
 
 #[cfg(test)]

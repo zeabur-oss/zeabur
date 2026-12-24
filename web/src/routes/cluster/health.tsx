@@ -6,7 +6,7 @@ import CaretRightIcon from "~icons/ph/caret-right"
 import { isStatus, isUnreachable, toProblem, type Schemas } from "@/api/client"
 import { clusterHealthQuery } from "@/api/queries"
 import { Ago } from "@/components/bits"
-import { LoadingRows } from "@/components/page"
+import { Sheet } from "@/components/section"
 import { Problem } from "@/components/problem"
 import { Refused } from "@/components/refused"
 import { StatusDot } from "@/components/status"
@@ -21,14 +21,45 @@ import { Section } from "@/routes/cluster/section"
 
 type ClusterHealth = Schemas.ClusterHealth
 
+const troubled = (health: ClusterHealth) =>
+  health.failing.length > 0 || health.leaders.some((lease) => !lease.current)
+
+/** The API server when it is fine: one row under the nodes. */
+export function ApiServerRow() {
+  const t = useT()
+  const health = useQuery(clusterHealthQuery).data
+  if (!health || troubled(health)) return null
+  return (
+    <div className="px-5 py-3.5">
+      <Collapsible>
+        <div className="flex items-center gap-3">
+          <StatusDot health="ok" />
+          <span className="text-sm font-medium text-main">{t("cluster.apiServer")}</span>
+          <span className="type-meta text-secondary">{t("cluster.apiReady")}</span>
+          <CollapsibleTrigger variant="disclosure" className="ml-auto">
+            <CaretRightIcon aria-hidden="true" />
+            {t("refused.details")}
+            <span className="sr-only">{t("cluster.apiServer")}</span>
+          </CollapsibleTrigger>
+        </div>
+        <CollapsibleContent>
+          <div className="pl-5">
+            <CoverageText health={health} />
+          </div>
+        </CollapsibleContent>
+      </Collapsible>
+    </div>
+  )
+}
+
+/** The API server when a check fails or cannot be read. */
 export function HealthSection() {
   const t = useT()
   const health = useQuery(clusterHealthQuery)
+  if (health.isPending || (health.data && !troubled(health.data))) return null
   return (
     <Section id="cluster-api-server" title={t("cluster.apiServer")}>
-      {health.isPending ? (
-        <LoadingRows label={t("common.loading")} rows={1} />
-      ) : health.isError ? (
+      {health.isError ? (
         isUnreachable(health.error) ? (
           <NotRead />
         ) : isStatus(health.error, 401) || isStatus(health.error, 403) ? (
@@ -47,7 +78,11 @@ export function HealthSection() {
           </div>
         )
       ) : (
-        <Readiness health={health.data} />
+        <Sheet>
+          <div className="px-5 py-4">
+            <Readiness health={health.data} />
+          </div>
+        </Sheet>
       )}
     </Section>
   )
@@ -109,26 +144,33 @@ function Coverage({ health }: { health: ClusterHealth }) {
         {t("refused.details")}
       </CollapsibleTrigger>
       <CollapsibleContent>
-        <div className="flex flex-col gap-2 pt-2 type-meta text-muted-foreground">
-          <p>{t("cluster.apiCovers", health.checks)}</p>
-          <p>{health.leaders.length > 0 ? t("cluster.apiLeases") : t("cluster.apiNotCovered")}</p>
-          {health.leaders.length > 0 ? (
-            <dl className="grid grid-cols-pairs gap-x-4 gap-y-1">
-              {health.leaders.map((lease) => (
-                <div key={lease.component} className="contents">
-                  <dt className="type-mono" translate="no">
-                    {lease.component}
-                  </dt>
-                  <dd>
-                    {lease.current ? t("cluster.leaseRenewed") : t("cluster.leaseStale")}{" "}
-                    <Ago iso={lease.renewedAt} />
-                  </dd>
-                </div>
-              ))}
-            </dl>
-          ) : null}
-        </div>
+        <CoverageText health={health} />
       </CollapsibleContent>
     </Collapsible>
+  )
+}
+
+function CoverageText({ health }: { health: ClusterHealth }) {
+  const t = useT()
+  return (
+    <div className="flex flex-col gap-2 pt-2 type-meta text-muted-foreground">
+      <p>{t("cluster.apiCovers", health.checks)}</p>
+      <p>{health.leaders.length > 0 ? t("cluster.apiLeases") : t("cluster.apiNotCovered")}</p>
+      {health.leaders.length > 0 ? (
+        <dl className="grid grid-cols-pairs gap-x-4 gap-y-1">
+          {health.leaders.map((lease) => (
+            <div key={lease.component} className="contents">
+              <dt className="type-mono" translate="no">
+                {lease.component}
+              </dt>
+              <dd>
+                {lease.current ? t("cluster.leaseRenewed") : t("cluster.leaseStale")}{" "}
+                <Ago iso={lease.renewedAt} />
+              </dd>
+            </div>
+          ))}
+        </dl>
+      ) : null}
+    </div>
   )
 }

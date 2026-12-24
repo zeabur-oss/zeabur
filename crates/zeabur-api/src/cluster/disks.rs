@@ -18,11 +18,11 @@ use std::collections::BTreeMap;
 use zeabur_core::problem::Status;
 use zeabur_kube::Cluster;
 use zeabur_kube::k8s_openapi::api::core::v1::Node;
-use zeabur_modules::prometheus_api::{self, PrometheusSample, QUERY, StoreError};
+use zeabur_modules::prometheus_api::{self, PrometheusSample, QUERY};
 
 use crate::handlers::AppState;
-use crate::settings::{Proxied, StoreState, metrics_store, proxy_refusal, store_get};
-use crate::views::{DiskState, DiskUsage};
+use crate::settings::{metrics_store, store_get};
+use crate::views::DiskUsage;
 
 /// The mount points that can hold the kubelet's root directory, deepest first.
 const KUBELET_MOUNTS: [&str; 4] = ["/var/lib/kubelet", "/var/lib", "/var", "/"];
@@ -38,69 +38,29 @@ pub(crate) fn volume_query(namespace: &str) -> String {
     )
 }
 
-/// What the store answered: its series, or why there are none.
+/// What the store answered.
 pub(crate) struct Asked {
-    pub answer: Result<Vec<PrometheusSample>, DiskState>,
-    /// The settings ConfigMap or the store, when the person may not read it.
-    pub errors: Vec<Status>,
-}
-
-/// Disks by name, and whether they could be read.
-pub(crate) struct Disks {
-    pub state: DiskState,
-    pub disks: BTreeMap<String, DiskUsage>,
-}
-
-impl Asked {
-    /// The disks `pick` finds in the series; `NotCollected` when it finds none.
-    pub(crate) fn disks(
-        &self,
-        pick: impl FnOnce(&[PrometheusSample]) -> BTreeMap<String, DiskUsage>,
-    ) -> Disks {
-        match &self.answer {
-            Ok(samples) => {
-                let disks = pick(samples);
-                Disks {
-                    state: if disks.is_empty() {
-                        DiskState::NotCollected
-                    } else {
-                        DiskState::Available
-                    },
-                    disks,
-                }
-            }
-            Err(state) => Disks {
-                state: *state,
-                disks: BTreeMap::new(),
-            },
-        }
-    }
+    /// Its series, or why it was not read.
+    pub samples: Result<Vec<PrometheusSample>, Status>,
+    /// The settings ConfigMap, when it could not be read.
+    pub errors: Option<Status>,
 }
 
 /// The instant query `promql` of the metrics store, as the person.
 pub(crate) async fn ask(cluster: &dyn Cluster, state: &AppState, promql: &str) -> Asked {
     let store = metrics_store(cluster, &state.settings).await;
-    let mut unreadable: Vec<Status> = store.errors.clone().into_iter().collect();
     let encoded = form_urlencoded::Serializer::new(String::new())
         .append_pair("query", promql)
         .finish();
     let read = store.read(cluster, state.store_http.as_ref());
-    let answer = match store_get(read, &format!("{QUERY}?{encoded}")).await {
-        Proxied::Answer(answer) => {
-            prometheus_api::samples(&answer).map_err(|StoreError { .. }| DiskState::Unavailable)
-        }
-        Proxied::Failed { state, status, .. } => Err(match state {
-            StoreState::NotConfigured => DiskState::NotConfigured,
-            StoreState::Unreadable => {
-                unreadable.extend(status.map(|status| proxy_refusal(&store.service, status)));
-                DiskState::Unreadable
-            }
-            StoreState::Unavailable | StoreState::Available => DiskState::Unavailable,
-        }),
-    };
+    let samples = store_get(read, &format!("{QUERY}?{encoded}"))
+        .await
+        .and_then(|answer| {
+            prometheus_api::samples(&answer).map_err(|error| Status::from_code(502, error.message))
+        });
     Asked {
-        answer,
-        errors: unreadable,
+        samples,
+        errors: store.stored.errors,
     }
 }
 

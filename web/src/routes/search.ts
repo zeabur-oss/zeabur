@@ -76,8 +76,8 @@ const choice = <const T extends readonly string[]>(values: T) =>
 const flag = z.catch(
   z.optional(
     z.pipe(
-      z.union([z.boolean(), z.literal("true")]),
-      z.transform((value) => (value === false ? undefined : true)),
+      z.union([z.boolean(), z.literal(["true", "false"])]),
+      z.transform((value) => value === true || value === "true"),
     ),
   ),
   undefined,
@@ -89,6 +89,9 @@ interface ServiceSearch {
   /** The tab's own view when absent. */
   mode?: ServiceMode
   pod?: string
+  /** Logs of the run before the pod's last restart, or of the one now; the run with the error when
+   * absent. */
+  previous?: boolean
   /** `1h` when absent. */
   range?: Range
   /** Per replica when absent. */
@@ -100,13 +103,15 @@ export const serviceSearch = z.pipe(
     tab: choice(serviceTabs),
     mode: choice(modes),
     pod: text,
+    previous: flag,
     range: choice(ranges),
     split: choice(splits),
   }),
-  z.transform(({ tab, mode, pod, range, split }): ServiceSearch => ({
+  z.transform(({ tab, mode, pod, previous, range, split }): ServiceSearch => ({
     tab: tab === "overview" ? undefined : tab,
     mode: mode && tab === serviceModes[mode] ? mode : undefined,
     pod,
+    previous: tab === "logs" ? previous : undefined,
     range,
     split,
   })),
@@ -123,22 +128,27 @@ interface StoreSearch<Tab> {
   /** Settings' YAML view; only with Settings. */
   mode?: "yaml"
   pod?: string
+  /** Logs of the run before the pod's last restart, or of the one now; the run with the error when
+   * absent. */
+  previous?: boolean
 }
 
 const storeFields = <Tab extends string>(
   tab: Tab | undefined,
   mode: "yaml" | undefined,
   pod: string | undefined,
+  previous: boolean | undefined,
 ): StoreSearch<Tab> => ({
   tab: tab === "overview" ? undefined : tab,
   mode: tab === "settings" ? mode : undefined,
   pod: tab === "logs" || tab === "events" ? pod : undefined,
+  previous: tab === "logs" ? previous : undefined,
 })
 
 const storeSearch = <const Tabs extends readonly string[]>(tabs: Tabs) =>
   z.pipe(
-    z.object({ tab: choice(tabs), mode: choice(["yaml"]), pod: text }),
-    z.transform(({ tab, mode, pod }) => storeFields(tab, mode, pod)),
+    z.object({ tab: choice(tabs), mode: choice(["yaml"]), pod: text, previous: flag }),
+    z.transform(({ tab, mode, pod, previous }) => storeFields(tab, mode, pod, previous)),
   )
 
 export const databaseSearch = storeSearch(databaseTabs)
@@ -159,11 +169,12 @@ export const objectStorageSearch = z.pipe(
     tab: choice(objectStorageTabs),
     mode: choice(["yaml"]),
     pod: text,
+    previous: flag,
     bucket: text,
     prefix: text,
   }),
-  z.transform(({ tab, mode, pod, bucket, prefix }): ObjectStorageSearch => ({
-    ...storeFields(tab, mode, pod),
+  z.transform(({ tab, mode, pod, previous, bucket, prefix }): ObjectStorageSearch => ({
+    ...storeFields(tab, mode, pod, previous),
     bucket: tab === "files" ? bucket : undefined,
     prefix: tab === "files" && prefix?.endsWith("/") ? prefix : undefined,
   })),
@@ -187,10 +198,21 @@ export const gitHubAppSearch = z.object({
 
 export const gitHubAppContinueSearch = z.object({ state: text })
 
+/** Cluster → Events. The server filters, so each of these is part of what it is asked. */
+export const clusterEventsSearch = z.object({
+  /** Absent: warnings only. */
+  type: choice(["all"]),
+  namespace: text,
+  /** The events of servers, in place of a project's. */
+  kind: choice(["Node"]),
+  q: text,
+})
+export type ClusterEventsSearch = z.output<typeof clusterEventsSearch>
+
 const projectSortKeys = ["health", "name"] as const
 export type ProjectSortKey = (typeof projectSortKeys)[number]
 
-/** The projects list on Home and Projects; only Projects has the filter. */
+/** The projects list. */
 export const projectsSearch = z.object({
   q: text,
   sort: choice(projectSortKeys),
@@ -237,4 +259,12 @@ export const modeSearch =
 
 export const podSearch =
   (pod?: string) =>
-  <S extends { pod?: string }>(previous: S) => ({ ...previous, pod: pod || undefined })
+  <S extends { pod?: string }>(search: S) => ({
+    ...search,
+    pod: pod || undefined,
+    previous: undefined,
+  })
+
+export const previousSearch =
+  (on?: boolean) =>
+  <S extends object>(search: S) => ({ ...search, previous: on })

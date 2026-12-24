@@ -7,7 +7,6 @@ import {
   reachHealth,
   severity,
   timelineVariant,
-  troubleTone,
   warningTone,
   worstOf,
 } from "@/model/severity"
@@ -60,11 +59,6 @@ describe("one mark per row", () => {
     expect(worstOf(["ok", "warn", "idle"])).toBe("warn")
     expect(worstOf(["ok", "fail", "warn"])).toBe("fail")
     expect(worstOf(["ok", "idle"])).toBe("ok")
-  })
-
-  test("a problem's pill takes its service's tone", () => {
-    expect(troubleTone("fail")).toBe("fail")
-    expect(troubleTone("warn")).toBe("warn")
   })
 })
 

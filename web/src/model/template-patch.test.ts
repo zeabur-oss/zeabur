@@ -1,10 +1,8 @@
 import { expect, test } from "bun:test"
 import { parse, stringify } from "yaml"
-import { unzipSync, strFromU8 } from "fflate"
 import { translator } from "@/i18n"
 import { en } from "@/i18n/en"
 import { renderDraft } from "./template-draft"
-import { archive } from "./template-export"
 import { applyOperations, operations } from "./template-patch"
 
 const key = "apps/v1/Deployment/read.er"
@@ -65,24 +63,6 @@ test("a pin cannot move to another container on a refreshed preview", () => {
     t,
   )
   expect(draft.conflicts).toEqual([key])
-  expect(() => archive(draft)).toThrow()
-})
-test("the portable overlay uses the very same operations as the plan", () => {
-  const draft = renderDraft(
-    { [key]: base },
-    { [key]: { base, text: base.replace("replicas: 1", "replicas: 2") } },
-    t,
-  )
-  const files = unzipSync(archive(draft))
-  expect(strFromU8(files["base/object-1.yaml"])).toBe(base)
-  const config = parse(strFromU8(files["overlay/kustomization.yaml"]))
-  expect(config.patches[0].target.name).toBe("read\\.er")
-  expect(JSON.parse(strFromU8(files["overlay/" + config.patches[0].path]))).toEqual(
-    JSON.parse(draft.patches[key]),
-  )
-})
-test("a rendered Secret blocks the entire download", () => {
-  expect(() => archive(renderDraft({ "v1/Secret/key": "kind: Secret" }, {}, t))).toThrow()
 })
 test("patches do not traverse prototypes or introduce operations that cannot round trip", () => {
   for (const patch of [

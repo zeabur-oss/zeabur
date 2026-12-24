@@ -621,8 +621,6 @@ pub struct ClusterPod {
     pub node_name: Option<String>,
     /// `status.phase`.
     pub phase: Option<String>,
-    /// When its `Ready` condition last turned `True`, while it is Ready.
-    pub ready_since: Option<k8s_openapi::jiff::Timestamp>,
     /// Its regular containers.
     pub containers: Vec<ContainerResources>,
     /// Its init containers, in order; sidecars are marked.
@@ -634,6 +632,13 @@ pub struct ClusterPod {
     /// The kind of its controller (`ReplicaSet`, `DaemonSet`, …), from the owner reference marked
     /// `controller`; `None` for a pod nothing recreates.
     pub controller: Option<String>,
+    /// The workload it runs for: its controller, or the Deployment behind its `ReplicaSet`.
+    ///
+    /// A `ReplicaSet` of a Deployment is named `<deployment>-<hash>`, with the hash also in the
+    /// pod's `pod-template-hash` label [deployment].
+    ///
+    /// [deployment]: https://kubernetes.io/docs/concepts/workloads/controllers/deployment/#pod-template-hash-label
+    pub workload: Option<PodWorkload>,
     /// A mirror pod: the kubelet's copy of a static pod (annotation
     /// `kubernetes.io/config.mirror`).
     pub mirror: bool,
@@ -641,6 +646,17 @@ pub struct ClusterPod {
     pub terminating: bool,
     /// The `PersistentVolumeClaim`s its volumes name.
     pub claims: Vec<String>,
+}
+
+/// The workload a pod runs for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PodWorkload {
+    /// Its kind (`Deployment`, `StatefulSet`, …).
+    pub kind: String,
+    /// Its name, in the pod's namespace.
+    pub name: String,
+    /// The ReplicaSet between a Deployment and the pod. Its events are about the Deployment.
+    pub replica_set: Option<String>,
 }
 
 /// The requests and limits of one container, as Kubernetes quantities (`250m`, `512Mi`).
@@ -860,6 +876,8 @@ pub struct LogOptions {
     pub container: Option<String>,
     /// Only the last lines.
     pub tail_lines: Option<i64>,
+    /// Maximum bytes requested from the kubelet.
+    pub limit_bytes: Option<i64>,
     /// Only lines newer than this many seconds.
     pub since_seconds: Option<i64>,
     /// The previous instance of the container (after a restart).
@@ -917,29 +935,34 @@ pub struct NamespaceObjects {
     pub unreadable: Vec<Unreadable>,
 }
 
-/// A kind the person could not list.
+/// A read that failed, as a rule because the person was refused.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Unreadable {
-    /// The resource, as `group/resource` (`deployments.apps`, `secrets`).
-    pub resource: String,
+    /// The read, as Zeabur made it.
+    pub request: Denied,
     /// kube-apiserver's answer.
     pub status: Status,
 }
 
 impl Unreadable {
     /// kube-apiserver's answer, naming the resource in `details` as `NewForbidden` does when the
-    /// answer did not.
+    /// answer did not, and the request in `denied` when it was refused.
     #[must_use]
     pub fn into_status(self) -> Status {
-        let Self { resource, status } = self;
-        if status.details.as_ref().is_some_and(|d| !d.kind.is_empty()) {
-            return status;
+        let Self {
+            request,
+            mut status,
+        } = self;
+        let mut details = status.details.take().unwrap_or_default();
+        if details.kind.is_empty() {
+            details.kind.clone_from(&request.resource);
+            details.group.clone_from(&request.group);
         }
-        let (kind, group) = resource.split_once('.').unwrap_or((resource.as_str(), ""));
-        let mut details = status.details.as_deref().cloned().unwrap_or_default();
-        kind.clone_into(&mut details.kind);
-        group.clone_into(&mut details.group);
-        status.with_details(details)
+        Status {
+            details: Some(details),
+            denied: status.is_refusal().then(|| Box::new(request)),
+            ..status
+        }
     }
 }
 
@@ -1009,18 +1032,14 @@ impl ClusterError {
         matches!(self, Self::Status(status) if status.is_not_found())
     }
 
-    /// A refusal of `resource` (`group/resource`, as [`Unreadable::resource`] names it) as what
-    /// could not be read; any other error as it is.
+    /// A refusal of `request` as what could not be read; any other error as it is.
     ///
     /// # Errors
     ///
     /// `self`, when it is not a refusal.
-    pub fn into_unreadable(self, resource: &str) -> Result<Unreadable, Self> {
+    pub fn into_unreadable(self, request: Denied) -> Result<Unreadable, Self> {
         match self {
-            Self::Status(status) if status.is_refusal() => Ok(Unreadable {
-                resource: resource.to_owned(),
-                status,
-            }),
+            Self::Status(status) if status.is_refusal() => Ok(Unreadable { request, status }),
             other @ (Self::Status(_)
             | Self::Transport(_)
             | Self::Decode(_)

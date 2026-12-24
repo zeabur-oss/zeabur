@@ -3,7 +3,7 @@ import { describe, expect, test } from "bun:test"
 import {
   backupFates,
   dataFate,
-  deletingCommands,
+  heldKind,
   projectDeletionOf,
   recentBackup,
   restoreAfterDeletion,
@@ -82,28 +82,8 @@ describe("project deletion", () => {
     ).toBeUndefined()
   })
 
-  test("the commands show the namespace, then each held object by resource and group", () => {
-    const commands = deletingCommands("shop", [
-      {
-        group: "postgresql.cnpg.io",
-        resource: "clusters",
-        kind: "Cluster",
-        name: "db",
-        finalizers: ["cnpg.io/cleanup"],
-      },
-      {
-        group: "",
-        resource: "persistentvolumeclaims",
-        kind: "PersistentVolumeClaim",
-        name: "data",
-        finalizers: ["kubernetes.io/pvc-protection"],
-      },
-    ])
-    expect(commands.split("\n")).toEqual([
-      "kubectl get namespace shop -o yaml",
-      "kubectl get clusters.postgresql.cnpg.io db -n shop -o yaml",
-      "kubectl get persistentvolumeclaims data -n shop -o yaml",
-      "",
-    ])
+  test("a held PostgreSQL database is not called a cluster", () => {
+    expect(heldKind({ group: "postgresql.cnpg.io", kind: "Cluster" })).toBe("PostgreSQL")
+    expect(heldKind({ group: "postgresql.cnpg.io", kind: "Backup" })).toBe("Backup")
   })
 })

@@ -272,6 +272,20 @@ pub enum Change {
         #[cfg_attr(feature = "openapi", schema(max_length = 64))]
         display_name: Option<String>,
     },
+    /// Set the name shown for what an operator runs, a database or an object store: the
+    /// `zeabur.com/display-name` annotation on the operator's owner root. No operator Zeabur
+    /// knows restarts pods for it.
+    #[serde(rename_all = "camelCase")]
+    SetRootDisplayName {
+        /// The root's resource.
+        resource: ResourceRef,
+        /// Its name.
+        name: String,
+        /// The display name. Omit it or leave it blank to show the object's name again.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "openapi", schema(max_length = 64))]
+        display_name: Option<String>,
+    },
     /// Have Stakater Reloader replace a workload's pods when a ConfigMap or Secret it reads
     /// changes, or stop it: the workload's `reloader.stakater.com/auto` annotation (see the
     /// `reload` module).
@@ -732,6 +746,7 @@ impl Change {
             | Self::Probe { .. }
             | Self::Port { .. }
             | Self::SetServiceDisplayName { .. }
+            | Self::SetRootDisplayName { .. }
             | Self::ConfigReload { .. }
             | Self::Image { .. }
             | Self::Rebuild { .. }
@@ -836,6 +851,7 @@ impl Change {
             | Self::Probe { .. }
             | Self::Port { .. }
             | Self::SetServiceDisplayName { .. }
+            | Self::SetRootDisplayName { .. }
             | Self::ConfigReload { .. }
             | Self::Image { .. }
             | Self::Rebuild { .. }
@@ -1120,6 +1136,12 @@ pub struct TemplateChange {
     /// The values of the inputs that are not generated, by name.
     #[serde(default)]
     pub inputs: BTreeMap<String, String>,
+    /// The name shown for the install's main service, as `setServiceDisplayName` sets it later.
+    /// It is the person's own setting: the saved release does not hold it, and an upgrade keeps
+    /// it. A template without a main service takes none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(max_length = 64))]
+    pub display_name: Option<String>,
 }
 
 /// A [`Change::UpgradeTemplate`].
@@ -1746,8 +1768,10 @@ pub enum RandomEncoding {
     Hex,
 }
 
-/// What a plan stands in for in the `stringData` of a Secret it writes, which the apply fills
-/// in: a value the server makes, or one it reads as the person. The plan never holds it.
+/// What a plan stands in for in a write, which the apply fills in. The plan never holds it.
+///
+/// It is a value of a Secret's `stringData` that the server makes or reads as the person, or the
+/// `uid` of an object an earlier write makes.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(tag = "type", rename_all = "camelCase")]
@@ -1780,6 +1804,9 @@ pub enum Fill {
         /// The sealed values.
         sealed: String,
     },
+    /// The `uid` of the object the write names as its first owner, which an earlier write of the
+    /// plan makes.
+    OwnerUid,
 }
 
 /// The keys of an S3 destination a [`Fill`] copies.

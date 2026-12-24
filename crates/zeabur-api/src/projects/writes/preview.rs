@@ -104,7 +104,7 @@ pub struct Rollout {
     /// `RollingUpdate`, `Recreate` or `OnDelete`, for a roll.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub strategy: Option<String>,
-    /// There is a moment with no pod serving (on a node, for a DaemonSet).
+    /// Its strategy allows a moment with no pod serving (on a node, for a DaemonSet).
     pub downtime: bool,
     /// The pod template fields that change, at most ten.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -188,6 +188,17 @@ pub struct Preview {
     pub removals: Vec<Removal>,
 }
 
+impl Preview {
+    /// The workloads whose roll interrupts them.
+    pub(crate) fn interrupted(&self) -> Vec<&WorkloadRef> {
+        self.rollouts
+            .iter()
+            .filter(|r| r.downtime)
+            .map(|r| &r.workload)
+            .collect()
+    }
+}
+
 /// The workload a planned object is, when it is one.
 fn workload_of(object: &PlannedObject) -> Option<WorkloadRef> {
     let kind = WorkloadKind::parse(&object.target.kind)?;
@@ -232,7 +243,8 @@ fn resolve(value: Option<&IntOrString>, replicas: i32, up: bool) -> i32 {
     )
 }
 
-/// The strategy of `object`, and whether it leaves a moment with no pod.
+/// The strategy of `object`, and whether it allows a moment in which no pod is available: every
+/// replica may be unavailable at once, however many more it may start.
 #[expect(
     clippy::disallowed_types,
     reason = "a plan write carries the raw object of any kind"
@@ -249,15 +261,23 @@ fn strategy(kind: WorkloadKind, object: &Value) -> Result<(Option<String>, bool)
             let rolling = strategy.rolling_update.unwrap_or_default();
             let surge = resolve(rolling.max_surge.as_ref(), replicas, true);
             let unavailable = resolve(rolling.max_unavailable.as_ref(), replicas, false);
-            (
-                strategy.type_,
-                replicas > 0 && surge == 0 && unavailable >= replicas,
-            )
+            // Where both round to 0, the controller takes one pod down to go on.
+            let unavailable = if surge == 0 {
+                unavailable.max(1)
+            } else {
+                unavailable
+            };
+            (strategy.type_, replicas > 0 && unavailable >= replicas)
         }
         WorkloadKind::StatefulSet => {
             let strategy: StatefulSetUpdateStrategy =
                 read_at(object, "/spec/updateStrategy")?.unwrap_or_default();
-            let down = strategy.type_.as_deref() != Some("OnDelete") && replicas == 1;
+            let rolling = strategy.rolling_update.unwrap_or_default();
+            // One at a time unless it says otherwise.
+            let unavailable = resolve(rolling.max_unavailable.as_ref(), replicas, true).max(1);
+            let down = strategy.type_.as_deref() != Some("OnDelete")
+                && replicas > 0
+                && unavailable >= replicas;
             (strategy.type_, down)
         }
         WorkloadKind::DaemonSet => {
@@ -717,30 +737,19 @@ mod tests {
             json!({"type": "RollingUpdate",
                    "rollingUpdate": {"maxSurge": surge, "maxUnavailable": unavailable}})
         };
-        assert!(
-            strategy(
-                WorkloadKind::Deployment,
-                &deployment(json!({"type": "Recreate"}), 2)
-            )
-            .unwrap()
-            .1
-        );
-        assert!(
-            !strategy(
-                WorkloadKind::Deployment,
-                &deployment(rolling(json!("25%"), json!("25%")), 1)
-            )
-            .unwrap()
-            .1
-        );
-        assert!(
-            strategy(
-                WorkloadKind::Deployment,
-                &deployment(rolling(json!(0), json!("100%")), 2)
-            )
-            .unwrap()
-            .1
-        );
+        for (rolled, replicas, down) in [
+            (json!({"type": "Recreate"}), 2, true),
+            (rolling(json!("25%"), json!("25%")), 1, false),
+            (rolling(json!(0), json!("100%")), 2, true),
+            (rolling(json!(1), json!(1)), 1, true),
+            (rolling(json!(1), json!(1)), 2, false),
+            (rolling(json!(0), json!("25%")), 1, true),
+            (rolling(json!(0), json!("25%")), 2, false),
+        ] {
+            let object = deployment(rolled, replicas);
+            let (_, answer) = strategy(WorkloadKind::Deployment, &object).unwrap();
+            assert_eq!(answer, down, "{object}");
+        }
         let stateful_set = |replicas: i32| {
             json!({"spec": {"replicas": replicas, "updateStrategy": {"type": "RollingUpdate",
                 "rollingUpdate": {"partition": 0}}}})

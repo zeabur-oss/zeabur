@@ -1,14 +1,7 @@
 import { describe as group, test, expect } from "bun:test"
 
 import type { Schemas } from "@/api/client"
-import {
-  actionOf,
-  claimDataSaid,
-  describe,
-  failureOf,
-  replaced,
-  restartRuleApplies,
-} from "@/components/plan/describe"
+import { actionOf, claimDataSaid, describe, failureOf, replaced } from "@/components/plan/describe"
 import { translator, type Translate } from "@/i18n"
 import { en } from "@/i18n/en"
 import { zhTW } from "@/i18n/zh-TW"
@@ -73,36 +66,32 @@ const configMapEdit = (translate: Translate) =>
   )
 
 group("describe", () => {
-  test("a restart with three ready pods stays up", () => {
-    const d = describe(
-      t,
-      { changes: [{ op: "restart", workload: api }] },
-      plan({ objects: [templated("api")], impact: [api] }),
-      pods({ api: { desired: 3, ready: 3 } }),
-    )
-    // Said once: the restart's own sentence, not again as a replaced template.
-    expect(d.lines).toStrictEqual(["confirm.rolling(api, 3)"])
-    expect(d.action).toBe("action.restart")
-  })
-
-  test("a restart of a single pod says it may be down", () => {
+  test.each([
+    { downtime: false, line: "confirm.rolling(api)" },
+    { downtime: true, line: "confirm.interrupted(api)" },
+  ])("a restart says what the server answers: downtime $downtime", ({ downtime, line }) => {
+    const rollout: Schemas.Rollout = { actions: ["roll"], downtime, workload: api }
     const d = describe(
       t,
       { changes: [{ op: "restart", workload: api }] },
       plan({
         objects: [templated("api")],
-        risk: { level: "high", reasons: [{ reason: "fewPods", workloads: [api] }] },
+        impact: [api],
+        risk: { level: "high", reasons: [{ reason: "interrupts", workloads: [api] }] },
+        preview: { rollouts: [rollout] } as Schemas.Preview,
       }),
       pods({ api: { desired: 1, ready: 1 } }),
     )
-    expect(d.lines).toStrictEqual(["confirm.restartSingle(api)"])
+    // Said once: the restart's own sentence, not again as a replaced template.
+    expect(d.lines).toStrictEqual([line])
     expect(d.consequence).toBe(undefined)
+    expect(d.action).toBe("action.restart")
   })
 
   test("a ConfigMap change names the readers that keep the old value and the others it affects", () => {
     const d = configMapEdit(t)
     expect(d.lines).toStrictEqual([
-      "confirm.data(, , common.list([mode]), ConfigMap, shop-config)",
+      "confirm.data(, , common.list([mode]), kind.ConfigMap, shop-config)",
       "confirm.readersKeepOld(common.list([api]), shop-config, 1)",
       "confirm.alsoReads(common.list([web, worker]), shop-config, 2)",
     ])
@@ -111,7 +100,7 @@ group("describe", () => {
 
   test("in English, names are joined into a list and counts agree with them", () => {
     expect(configMapEdit(english).lines).toStrictEqual([
-      "Change mode in ConfigMap shop-config.",
+      "Change mode in config file shop-config.",
       "api reads shop-config and keeps the old value until restarted.",
       "Also affects web and worker (they read shop-config).",
     ])
@@ -140,7 +129,7 @@ group("describe", () => {
       pods({}),
     )
     expect(d.lines).toStrictEqual([
-      "confirm.data(, , common.list([mode]), ConfigMap, shop-config)",
+      "confirm.data(, , common.list([mode]), kind.ConfigMap, shop-config)",
       "confirm.readersKeepOld(common.list([api]), shop-config, 1)",
       "confirm.reloaderRestarts(common.list([web, worker]), 2)",
     ])
@@ -177,48 +166,34 @@ group("describe", () => {
     )
     expect(d.lines).toStrictEqual([
       "confirm.env(common.list([B]), , common.list([A]), api)",
-      "confirm.rolling(api, 2)",
+      "confirm.rolling(api)",
     ])
     expect(d.action).toBe("action.saveVariables")
   })
 
-  test("a review that scales up does not warn of the one replica it replaces", () => {
-    const d = describe(
-      t,
-      { changes: [{ op: "scale", workload: api, replicas: 3 }] },
-      plan({ objects: [templated("api")] }),
-      pods({ api: { desired: 1, ready: 1 } }),
-    )
-    expect(d.lines).toStrictEqual(["confirm.scale(api, 1, 3)", "confirm.rolling(api, 3)"])
-  })
-
-  test("a scale-up of a service with no ready replica promises no replica that serves", () => {
-    const d = describe(
-      t,
-      { changes: [{ op: "scale", workload: api, replicas: 3 }] },
-      plan({ objects: [templated("api")] }),
-      pods({ api: { desired: 2, ready: 0 } }),
-    )
-    expect(d.lines).toStrictEqual(["confirm.scale(api, 2, 3)", "confirm.rollingNone(api)"])
-  })
-
-  test("a scale-up that recreates the replicas still warns of the one it stops", () => {
+  test("replicas that all stop first are not said to be replaced one at a time", () => {
     const rollout: Schemas.Rollout = {
-      actions: [],
-      downtime: false,
+      actions: ["roll"],
+      downtime: true,
       workload: api,
       strategy: "Recreate",
     }
-    const d = describe(
-      t,
-      { changes: [{ op: "scale", workload: api, replicas: 3 }] },
-      plan({
-        objects: [templated("api")],
-        preview: { rollouts: [rollout] } as Schemas.Preview,
-      }),
-      pods({ api: { desired: 1, ready: 1 } }),
-    )
-    expect(d.lines).toStrictEqual(["confirm.scale(api, 1, 3)", "confirm.rollingSingle(api)"])
+    const described = (change: Schemas.Change) =>
+      describe(
+        translator(zhTW),
+        { changes: [change] },
+        plan({
+          objects: [templated("api")],
+          preview: { rollouts: [rollout] } as Schemas.Preview,
+        }),
+        pods({ api: { desired: 2, ready: 2 } }),
+      )
+    const stops = "api 會先停止所有副本，再啟動新的。會有短暫的時間沒有副本提供服務。"
+    expect(described({ op: "restart", workload: api }).lines).toStrictEqual([stops])
+    // The preview says it for the others, so they are not left out of it.
+    const scaled = described({ op: "scale", workload: api, replicas: 3 })
+    expect(scaled.lines).toStrictEqual(["把 api 從 2 個副本調整為 3 個。"])
+    expect(scaled.said).toStrictEqual([])
   })
 
   test("a rollback says what is not rolled back, and its button names the revision", () => {
@@ -234,7 +209,7 @@ group("describe", () => {
     expect(d.lines).toStrictEqual([
       "confirm.rollback(5)",
       "confirm.notRolledBack",
-      "confirm.rollingSingle(api)",
+      "confirm.rolling(api)",
     ])
     expect(d.consequence).toBe(undefined)
     expect(d.action).toBe("action.rollback(5)")
@@ -280,7 +255,9 @@ group("describe", () => {
       pods({}),
     )
     // Every 10 seconds and 3 failures in a row when unset.
-    expect(d.lines).toStrictEqual(["confirm.probeSet.readiness(confirm.check.tcp(8080), 10, 3)"])
+    expect(d.lines).toStrictEqual([
+      "confirm.probeSet.readiness(api, confirm.check.tcp(8080), 10, 3)",
+    ])
     expect(d.action).toBe("action.saveHealthChecks")
   })
 
@@ -302,8 +279,8 @@ group("describe", () => {
       pods({}),
     )
     expect(d.lines).toStrictEqual([
-      "confirm.probeSet.liveness(confirm.check.http(80, /healthz), 10, 5)",
-      "confirm.probeRemoved.readiness",
+      "confirm.probeSet.liveness(api, confirm.check.http(80, /healthz), 10, 5)",
+      "confirm.probeRemoved.readiness(api)",
     ])
   })
 
@@ -324,7 +301,7 @@ group("describe", () => {
       pods({}),
     )
     expect(d.lines).toStrictEqual([
-      "confirm.resources([[form.cpuRequest, usage.cores(0.1)], [form.memoryRequest, 128 MiB], [form.memoryLimit, 256 MiB]])",
+      "confirm.resources(api, [[form.cpuRequest, usage.cores(0.1)], [form.memoryRequest, 128 MiB], [form.memoryLimit, 256 MiB]])",
     ])
   })
 
@@ -362,6 +339,22 @@ group("describe", () => {
     )
     expect(d.consequence).toBe("common.sentences([confirm.isolates(api)])")
     expect(d.lines).toStrictEqual(["confirm.create(NetworkPolicy, zeabur-isolate-api)"])
+    expect(d.action).toBe("action.isolate")
+  })
+
+  test("isolating a project says what happens to other projects, and its button isolates", () => {
+    const own = {
+      apiVersion: "networking.k8s.io/v1",
+      kind: "NetworkPolicy",
+      metadata: { name: "zeabur-project" },
+    }
+    const d = describe(
+      t,
+      { changes: [{ op: "create", object: own }] },
+      plan({ risk: { level: "high", reasons: [{ reason: "isolatesProject" }] } }),
+      pods({}),
+    )
+    expect(d.consequence).toBe("common.sentences([confirm.isolatesProject])")
     expect(d.action).toBe("action.isolate")
   })
 })
@@ -478,6 +471,89 @@ group("actionOf", () => {
         changes: [add("/a"), { op: "removeVolume", workload: api, mountPath: "/b" }],
       }),
     ).toBe("action.saveVolumes")
+  })
+})
+
+group("an image change", () => {
+  const digest = (hex: string) => `sha256:${hex.repeat(64).slice(0, 64)}`
+  const said = (before: string | undefined, after: string) => {
+    const changes = before
+      ? [{ path: "spec.template.spec.containers[name=web].image", before, after }]
+      : []
+    const ask: Schemas.Change = { op: "image", workload: web, image: after }
+    return describe(
+      translator(zhTW),
+      { changes: [ask] },
+      plan({ objects: [{ ...templated("web"), changes }] }),
+      pods({}),
+    ).lines[0]
+  }
+
+  test("names both images when the name changes", () => {
+    expect(said("nginx", "kk")).toBe("web 的映像檔會從 nginx 換成 kk。")
+    expect(said("localhost:5000/web", "ghcr.io/shop/web:1.2")).toBe(
+      "web 的映像檔會從 localhost:5000/web 換成 ghcr.io/shop/web:1.2。",
+    )
+  })
+
+  test("names the tags when only the tag changes", () => {
+    expect(said("localhost:5000/web:1.2", "localhost:5000/web:1.3")).toBe(
+      "web 的映像檔會從 1.2 換成 1.3。",
+    )
+  })
+
+  test("names the image itself where one side has no tag", () => {
+    expect(said("localhost:5000/web", "localhost:5000/web:1.3")).toBe(
+      "web 的映像檔會從 localhost:5000/web 換成 localhost:5000/web:1.3。",
+    )
+  })
+
+  test("tells two builds of one tag apart by their digests, shortened", () => {
+    expect(said(`shop/web:main@${digest("a1")}`, `shop/web:main@${digest("b2")}`)).toBe(
+      "web 的映像檔會從 main@sha256:a1a1a1a1a1a1 換成 main@sha256:b2b2b2b2b2b2。",
+    )
+  })
+
+  test("names only the new image when the plan does not know the old one", () => {
+    expect(said(undefined, "kk")).toBe("web 的映像檔會換成 kk。")
+  })
+})
+
+group("what a review leaves out or puts in plain words", () => {
+  const zh = translator(zhTW)
+
+  test("a workload the change names is not said to be affected too", () => {
+    const d = describe(
+      zh,
+      { changes: [{ op: "addDomain", workload: web, hostname: "shop.example.com" }] },
+      plan({ impact: [web, api] }),
+      pods({}),
+    )
+    expect(d.lines).toStrictEqual(["shop.example.com 會指向 web。", "也會影響 api。"])
+  })
+
+  test("an egress limit says once what it blocks", () => {
+    const d = describe(
+      zh,
+      { changes: [{ op: "egressLimit", workload: web, enabled: true, cidrs: ["10.0.0.0/8"] }] },
+      plan({ risk: { level: "high", reasons: [{ reason: "isolates" }] } }),
+      pods({}),
+    )
+    expect(d.lines).toStrictEqual(["web 只能連到 10.0.0.0/8、同專案的服務和 DNS。"])
+    expect(d.consequence).toBeUndefined()
+  })
+
+  test("a rollback lists the fields it removes, a change that names them does not", () => {
+    const lists = (change: Schemas.Change) =>
+      describe(zh, { changes: [change] }, plan(), pods({})).listsRemovals
+    expect(lists({ op: "rollback", workload: web, revision: 3 })).toBe(true)
+    expect(
+      lists({
+        op: "removeDomain",
+        route: { kind: "Ingress", name: "web" },
+        hostname: "shop.example.com",
+      }),
+    ).toBe(false)
   })
 })
 
@@ -665,22 +741,7 @@ group("terminals", () => {
   })
 })
 
-group("restartRuleApplies", () => {
-  test("an env change and a ConfigMap its readers wait on say the rule; a plain restart does not", () => {
-    const env = {
-      ...templated("api"),
-      changes: [
-        { path: "spec.template.spec.containers[name=app].env[name=MODE].value", after: "b" },
-      ],
-    }
-    expect(restartRuleApplies(plan({ objects: [env] }))).toBe(true)
-    expect(
-      restartRuleApplies(plan({ warnings: [{ type: "restartNeeded", workloads: [api] }] })),
-    ).toBe(true)
-    expect(restartRuleApplies(plan({ objects: [templated("api")] }))).toBe(false)
-    expect(restartRuleApplies(plan())).toBe(false)
-  })
-
+group("replaced by a creation", () => {
   test("a workload the plan creates starts replicas; it replaces none", () => {
     const created = plannedObject({
       target: { apiVersion: "apps/v1", kind: "Deployment", plural: "deployments", name: "web" },
@@ -689,7 +750,6 @@ group("restartRuleApplies", () => {
       write: { type: "create", body: kubeObject() },
     })
     expect(replaced(plan({ objects: [created] }))).toStrictEqual([])
-    expect(restartRuleApplies(plan({ objects: [created] }))).toBe(false)
     // A template's objects are created by an apply.
     const applied = { ...created, write: { type: "apply" as const, body: kubeObject() } }
     expect(replaced(plan({ objects: [applied] }))).toStrictEqual([])
@@ -798,7 +858,7 @@ group("a deleted claim's data", () => {
     const said = claimDataSaid(t, warning())
     expect(said).toEqual({ text: "warn.claimDataUnlessRetained(web-data)", kept: false })
     expect(claimDataSaid(translator(zhTW), warning()).text).toBe(
-      "磁碟區（web-data）的資料會一起刪除；叢集設定成保留時，管理員還能救回",
+      "磁碟區（web-data）的資料會一起刪除；叢集設定成保留時，管理員還能救回。",
     )
   })
 })

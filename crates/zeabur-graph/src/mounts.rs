@@ -73,7 +73,6 @@ fn new_mount(mount: &VolumeMount, origin: ObjectReference) -> Mount {
         size_bytes: None,
         access_modes: Vec::new(),
         storage_class: None,
-        volume_mode: None,
         status: None,
         attribution: None,
         origin,
@@ -205,5 +204,4 @@ fn describe_claim_spec(mount: &mut Mount, spec: &PersistentVolumeClaimSpec) {
     );
     mount.access_modes = spec.access_modes.clone().unwrap_or_default();
     mount.storage_class.clone_from(&spec.storage_class_name);
-    mount.volume_mode.clone_from(&spec.volume_mode);
 }

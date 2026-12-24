@@ -8,7 +8,7 @@ use zeabur_core::problem::Status;
 use zeabur_kube::UserToken;
 
 use crate::services::proxy::{ZeaburProxy, detail};
-use crate::settings::{ProxyFailure, StoreRead, StoreState, proxy_refusal, store_text};
+use crate::settings::{StoreRead, store_text};
 
 /// What Zeabur Proxy serves of a store.
 #[derive(Clone, Copy)]
@@ -46,20 +46,18 @@ pub(crate) enum Missed {
     NoProxyBackend,
     /// Zeabur Proxy could not reach the store, which may not be installed yet; its words.
     ProxyBackendDown(String),
-    /// The state it means, the right that is missing, and the words.
-    Failed(StoreState, Option<Status>, String),
+    /// Why: `404` when there is no store, a refusal with the right it needs, else that it did not
+    /// answer.
+    Failed(Status),
 }
 
-impl Missed {
-    /// The state it means, the right that is missing, and the words to show.
-    pub(crate) fn into_failure(self) -> (StoreState, Option<Status>, String) {
-        match self {
-            Self::Failed(state, refusal, message) => (state, refusal, message),
-            Self::NoProxyBackend | Self::ProxyBackendDown(_) => (
-                StoreState::Unavailable,
-                None,
-                "Zeabur Proxy did not reach the store.".to_owned(),
-            ),
+impl From<Missed> for Status {
+    fn from(missed: Missed) -> Self {
+        match missed {
+            Missed::Failed(status) => status,
+            Missed::NoProxyBackend | Missed::ProxyBackendDown(_) => {
+                Self::from_code(503, "Zeabur Proxy did not reach the store.")
+            }
         }
     }
 }
@@ -79,19 +77,7 @@ pub(crate) async fn fetch(source: Source<'_>, path: &str, encoded: &str) -> Resu
     match source {
         Source::Store(read) => store_text(read, &format!("{path}?{encoded}"))
             .await
-            .map_err(
-                |ProxyFailure {
-                     state,
-                     status,
-                     message,
-                 }| {
-                    let refusal = (state == StoreState::Unreadable)
-                        .then_some(status)
-                        .flatten()
-                        .map(|status| proxy_refusal(read.service, status));
-                    Missed::Failed(state, refusal, message)
-                },
-            ),
+            .map_err(Missed::Failed),
         Source::Proxy(proxy, token, project, backend) => {
             let namespace = form_urlencoded::Serializer::new(String::new())
                 .append_pair("namespace", project)
@@ -103,31 +89,22 @@ pub(crate) async fn fetch(source: Source<'_>, path: &str, encoded: &str) -> Resu
                 )
                 .await
                 .map_err(|error| {
-                    Missed::Failed(
-                        StoreState::Unavailable,
-                        None,
+                    Missed::Failed(Status::from_code(
+                        503,
                         format!("Zeabur Proxy did not answer: {error}"),
-                    )
+                    ))
                 })?;
             match answer.status {
-                200 => String::from_utf8(answer.body).map_err(|error| {
-                    Missed::Failed(StoreState::Unavailable, None, error.to_string())
-                }),
+                200 => String::from_utf8(answer.body)
+                    .map_err(|error| Missed::Failed(Status::from_code(502, error.to_string()))),
                 404 => Err(Missed::NoProxyBackend),
                 502 => Err(Missed::ProxyBackendDown(detail(&answer.body))),
-                403 => {
-                    let message = detail(&answer.body);
-                    Err(Missed::Failed(
-                        StoreState::Unreadable,
-                        Some(proxy_refused(backend, project, message.clone())),
-                        message,
-                    ))
-                }
-                _ => Err(Missed::Failed(
-                    StoreState::Unavailable,
-                    None,
+                403 => Err(Missed::Failed(proxy_refused(
+                    backend,
+                    project,
                     detail(&answer.body),
-                )),
+                ))),
+                _ => Err(Missed::Failed(Status::from_code(503, detail(&answer.body)))),
             }
         }
     }
@@ -148,10 +125,9 @@ pub(crate) async fn read<'a, T>(
     match read(source).await {
         Err(Missed::NoProxyBackend) => (read(direct).await, false),
         Err(Missed::ProxyBackendDown(message)) => match read(direct).await {
-            Err(Missed::Failed(StoreState::Unreadable, ..)) => (
-                Err(Missed::Failed(StoreState::Unavailable, None, message)),
-                true,
-            ),
+            Err(Missed::Failed(status)) if status.is_refusal() => {
+                (Err(Missed::Failed(Status::from_code(503, message))), true)
+            }
             other => (other, false),
         },
         other => (other, true),

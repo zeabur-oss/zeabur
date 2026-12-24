@@ -35,24 +35,12 @@ pub struct CreatableKind {
     pub access: AccessReview,
 }
 
-/// A kind that belongs to the whole cluster.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct ClusterKind {
-    /// The API group; empty for the core group.
-    pub group: String,
-    /// The kind.
-    pub kind: String,
-}
-
 /// What can be created in a project.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct CreatableList {
     /// The namespaced kinds, by group then kind.
     pub items: Vec<CreatableKind>,
-    /// The cluster-scoped kinds, which a project cannot hold.
-    pub cluster_scoped: Vec<ClusterKind>,
 }
 
 fn creatable(served: &ServedResource) -> bool {
@@ -71,8 +59,7 @@ fn custom(group: &str) -> bool {
         && !group.ends_with(".k8s.io")
 }
 
-/// The kinds the person may create in a project, each with an access hint, and the kinds that
-/// belong to the whole cluster.
+/// The kinds the person may create in a project, each with an access hint.
 #[utoipa::path(get, path = "/api/v1/projects/{project}/creatable", tag = "resources", operation_id = "listCreatable",
     params(("project" = crate::rules::ProjectName, Path)),
     responses((status = 200, body = CreatableList), Problems<403>))]
@@ -101,18 +88,5 @@ pub(crate) async fn list(
         })
         .collect();
     items.sort_by(|a, b| (&a.group, &a.kind).cmp(&(&b.group, &b.kind)));
-    let mut cluster_scoped: Vec<ClusterKind> = served
-        .iter()
-        .filter(|s| !s.namespaced)
-        .map(|s| ClusterKind {
-            group: s.group.clone(),
-            kind: s.kind.clone(),
-        })
-        .collect();
-    cluster_scoped.sort_by(|a, b| (&a.group, &a.kind).cmp(&(&b.group, &b.kind)));
-    cluster_scoped.dedup();
-    Ok(Json(CreatableList {
-        items,
-        cluster_scoped,
-    }))
+    Ok(Json(CreatableList { items }))
 }

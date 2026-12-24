@@ -1,0 +1,30 @@
+[
+  {
+    "kind": "unexplained",
+    "severity": "fail",
+    "pods": [],
+    "cause": {
+      "key": "diagnosis.unexplained.cause.replicaFailure",
+      "params": {
+        "service": "api"
+      }
+    },
+    "why": {
+      "key": "diagnosis.unexplained.why.replicaFailure",
+      "params": {
+        "message": "admission webhook \"labels.example.test\" denied the request: the label team is missing"
+      }
+    },
+    "fix": {
+      "key": "diagnosis.unexplained.fix.replicaFailure"
+    },
+    "evidence": [
+      {
+        "kind": "Deployment",
+        "name": "api",
+        "fieldPath": "status.conditions[type=ReplicaFailure]"
+      }
+    ],
+    "lastSeenAt": "2026-10-15T11:50:00Z"
+  }
+]

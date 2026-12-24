@@ -1,7 +1,7 @@
 import type { Schemas } from "@/api/client"
 import { buttonOf } from "@/model/component-button"
 
-/** What an installed component needs from a person: its incident says it is down, Zeabur has
+/** What an installed component needs from a person: it is down, Zeabur has
  * steps to write again, or the catalog tests a newer version than Zeabur installed. */
 export type Need = "down" | "apply" | "update"
 

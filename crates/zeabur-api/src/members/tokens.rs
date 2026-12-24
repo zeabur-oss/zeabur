@@ -142,11 +142,6 @@ pub(crate) fn read() -> Denied {
     crate::error::list_read("", "serviceaccounts", Some(NAMESPACE))
 }
 
-/// The refusal key of the token read, as `unreadable` names it.
-pub(crate) fn key() -> String {
-    "serviceaccounts".to_owned()
-}
-
 /// Every API token, by name, with its access from `bindings`. An absent namespace has none.
 pub(crate) async fn list(
     cluster: &dyn Cluster,

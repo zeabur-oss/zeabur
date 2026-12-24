@@ -1,110 +1,30 @@
-import { useForm } from "@tanstack/react-form"
 import { useQuery } from "@tanstack/react-query"
-import { Fragment, lazy, Suspense, useState, type ReactElement, type ReactNode } from "react"
-import ArrowCounterClockwiseIcon from "~icons/ph/arrow-counter-clockwise"
-import ArrowBendUpRightIcon from "~icons/ph/arrow-bend-up-right"
-import ArrowRightIcon from "~icons/ph/arrow-right"
-import ArrowSquareOutIcon from "~icons/ph/arrow-square-out"
-import CaretDownIcon from "~icons/ph/caret-down"
+import { useState, type ReactNode } from "react"
 import ClockIcon from "~icons/ph/clock"
-import CertificateIcon from "~icons/ph/certificate"
-import GlobeIcon from "~icons/ph/globe"
-import HardHatIcon from "~icons/ph/hard-hat"
-import HourglassMediumIcon from "~icons/ph/hourglass-medium-bold"
-import LockKeyIcon from "~icons/ph/lock-key"
-import ShieldCheckIcon from "~icons/ph/shield-check"
-import LockSimpleBoldIcon from "~icons/ph/lock-simple-bold"
-import PencilSimpleIcon from "~icons/ph/pencil-simple"
 import PlugsIcon from "~icons/ph/plugs"
-import PlusIcon from "~icons/ph/plus"
-import SlidersHorizontalIcon from "~icons/ph/sliders-horizontal"
-import TrashIcon from "~icons/ph/trash"
 
-import {
-  buildsQuery,
-  clusterIssuersQuery,
-  clusterQuery,
-  creatableQuery,
-  projectGatewaysQuery,
-  traceQuery,
-} from "@/api/queries"
-import * as zeabur from "@/api/zeabur"
-import { DnsHint, DomainSetup, DomainState } from "@/components/domain-setup"
-import { GateTip, useGate, gateOf } from "@/components/gate"
-import { ReviewWord, useDraft } from "@/components/plan/draft"
 import type { Schemas } from "@/api/client"
-import { CopyButton } from "@/components/bits"
-import { usePlanner, type PlanAsk } from "@/components/plan/planner"
+import { clusterQuery } from "@/api/queries"
+import { useDraft } from "@/components/plan/draft"
+import { usePlanner } from "@/components/plan/planner"
 import { refusedAmong, RefusedKinds } from "@/components/refused"
-import { FilterField } from "@/components/filter-field"
-import { FormField, TrimmedInput } from "@/components/form-field"
-import { Problem } from "@/components/problem"
-import { Button } from "@zeabur-oss/design-system/components/button"
-import { Checkbox } from "@zeabur-oss/design-system/components/checkbox"
+import { useT } from "@/i18n"
+import { stagedDomains } from "@/model/draft"
+import { generatedHost } from "@/model/image-service"
+import { hasNodePort } from "@/model/port-addresses"
+import { endpointsOf, publicRoutesOf, type Network, type Service } from "@/model/service"
+import { refusedPlaces } from "@/routes/project/data"
+import { PrivateAddressForm } from "@/routes/service/private-address-form"
+import { PublicDomains } from "@/routes/service/public-domains"
+import { Reachability } from "@/routes/service/reachability"
+import { ServiceAddresses } from "@/routes/service/service-addresses"
 import {
   Empty,
-  EmptyContent,
   EmptyDescription,
   EmptyHeader,
   EmptyMedia,
   EmptyTitle,
 } from "@zeabur-oss/design-system/components/empty"
-import { Input } from "@zeabur-oss/design-system/components/input"
-import { Label } from "@zeabur-oss/design-system/components/label"
-import { Select } from "@zeabur-oss/design-system/components/select"
-import { SectionHeader } from "@zeabur-oss/design-system/components/section-header"
-import { Tooltip } from "@zeabur-oss/design-system/components/tooltip"
-import { useT } from "@/i18n"
-import { createdKey, entrance } from "@/lib/created"
-import { cn } from "@/lib/utils"
-import {
-  domainsLead,
-  filterRoutes,
-  isGateway,
-  plainFirst,
-  servedByTraefik,
-  withAccess,
-} from "@/model/domains"
-import { stagedDomains, stagedSettings } from "@/model/draft"
-import type { Gate } from "@/components/gate"
-import { canIssue } from "@/model/cluster-issuers"
-import { offered, parentOf } from "@/model/gateways"
-import { isLongList } from "@/model/lists"
-import {
-  endpointsOf,
-  hostUrl,
-  publicRoutesOf,
-  routesOf,
-  type Endpoint,
-  type Network,
-  type PublicRoute,
-  type Service,
-} from "@/model/service"
-import { exposureOf, imagePorts, isPort, likelyPort } from "@/model/private-address"
-import { generatedHost, rightsOf } from "@/model/image-service"
-import { refusedPlaces } from "@/routes/project/data"
-import { hasNodePort } from "@/model/port-addresses"
-import { ServiceAddresses } from "@/routes/service/service-addresses"
-import { Reachability } from "@/routes/service/reachability"
-
-const DomainAccess = lazy(() => import("@/routes/service/domain-access"))
-const IngressAccess = lazy(() => import("@/routes/service/ingress-access"))
-const DomainPages = lazy(() => import("@/routes/service/domain-pages"))
-const DomainCertificate = lazy(() => import("@/routes/service/domain-certificate"))
-
-// RFC 1123 host names, with the leading wildcard label Ingress and HTTPRoute allow. A hint only:
-// the plan checks the name again.
-const hostname = /^(\*\.)?([a-z0-9]([-a-z0-9]*[a-z0-9])?\.)*[a-z0-9]([-a-z0-9]*[a-z0-9])?$/
-const isHost = (text: string) => {
-  const host = text.trim().toLowerCase()
-  return host.length > 0 && host.length <= 253 && hostname.test(host)
-}
-
-const head = "px-3 py-2 text-left type-meta font-medium text-muted-foreground whitespace-nowrap"
-const cell = "px-3 py-2 align-middle max-sm:p-0"
-const thead = "border-b bg-muted/30 max-sm:hidden"
-const row =
-  "max-sm:flex max-sm:flex-wrap max-sm:items-center max-sm:gap-x-3 max-sm:gap-y-1.5 max-sm:px-4 max-sm:py-3"
 
 export function NetworkingTab({
   project,
@@ -125,433 +45,64 @@ export function NetworkingTab({
   const t = useT()
   const routes = publicRoutesOf(network, service)
   const endpoints = endpointsOf(network, service)
-  const ready = service.pods.filter((p) => p.ready).length
   const planner = usePlanner(project)
   const [adding, setAdding] = useState<string>()
-  const [renaming, setRenaming] = useState<{ from: string; to: string }>()
   const managed = service.provenance.tool ?? undefined
-  const workload = { kind: service.kind, name: service.name }
-  const draft = useDraft()
   const staged = stagedDomains(
-    draft?.changes ?? [],
-    workload,
+    useDraft()?.changes ?? [],
+    { kind: service.kind, name: service.name },
     routes.map((r) => r.ingress),
   )
-  /** What the draft changes of a route's host: a domain edit, or its drawers' settings. */
-  const pendingOf = (route: PublicRoute): Schemas.Change[] => {
-    if (!route.host) return []
-    const edit = staged.edits.get(`${route.ingress}/${route.host}`)
-    return edit ? [edit] : stagedSettings(draft?.changes ?? [], route.ingress, route.host)
-  }
-  const listed = routes.length + staged.added.length
-  const [query, setQuery] = useState("")
-  const [opened, setOpened] = useState<string>()
-  const long = isLongList(routes.length, 10)
-  const shown = plainFirst(long ? filterRoutes(routes, query) : routes)
-  const lead = domainsLead(routes)
-  const undo = (changes: Schemas.Change[]) => (
-    <Button variant="ghost" size="xs" onClick={() => draft?.unstage(changes)}>
-      <ArrowCounterClockwiseIcon aria-hidden="true" data-icon="inline-start" />
-      {t("vars.undo")}
-    </Button>
-  )
-  const routeOf = (route: PublicRoute): Schemas.RouteRef => ({
-    kind: (routesOf(network, service).find((r) => r.name === route.ingress)?.origin.kind ??
-      "Ingress") as Schemas.RouteKind,
-    name: route.ingress,
-  })
-  const canWrite = endpoints.length > 0 && !managed
-  const domainGate = useGate(project, "changeDomains")
+  const suffixes = useQuery(clusterQuery).data?.domains?.suffixes
+  const add = () =>
+    setAdding(
+      generatedHost(service.name, project, suffixes, [
+        ...routes.map((r) => r.host),
+        ...staged.added.map((c) => c.hostname),
+      ]),
+    )
   const refusedRoutes = refusedAmong(unreadable, refusedPlaces.routes)
   const refusedEndpoints = refusedAmong(unreadable, refusedPlaces.endpoints)
   // A refused node read only matters to a service with a node port.
   const refusedNodes = hasNodePort(endpoints) ? refusedAmong(unreadable, refusedPlaces.nodes) : []
-  const trace = useQuery({
-    ...traceQuery(project, service.kind, service.name),
-    enabled: routes.length > 0 || adding !== undefined,
-  })
-  const suffixes = useQuery(clusterQuery).data?.domains?.suffixes
-  const generated = generatedHost(service.name, project, suffixes, [
-    ...routes.map((r) => r.host),
-    ...staged.added.map((c) => c.hostname),
-  ])
-  const checkOf = (host?: string) =>
-    host
-      ? (trace.data?.routes.find((r) => r.kind === "domain" && r.address === host)?.domain ??
-        undefined)
-      : undefined
-  const hint = (host: string) => (
-    <DnsHint host={host} records={trace.data?.ingressRecords ?? []} suffixes={suffixes} />
-  )
 
-  const scheduled = service.kind === "CronJob" || service.kind === "Job"
+  const undecided = routes.length + staged.added.length === 0 && adding === undefined
   const noAddress =
-    listed === 0 &&
+    undecided &&
     endpoints.length === 0 &&
-    adding === undefined &&
     refusedRoutes.length === 0 &&
     refusedEndpoints.length === 0
+  const mine = reachability?.services.find((s) => s.service === service.id)
+  const addressForm = (offerDomain: boolean) => (
+    <PrivateAddressForm
+      project={project}
+      service={service}
+      managed={managed}
+      offerDomain={offerDomain}
+      onDomain={add}
+    />
+  )
 
   return (
-    <div className="flex flex-col gap-8">
+    <div className="flex flex-col gap-5">
       {noAddress ? (
-        <Empty variant="outline" size="inline">
-          <EmptyMedia variant="glyph">
-            {scheduled ? <ClockIcon aria-hidden="true" /> : <PlugsIcon aria-hidden="true" />}
-          </EmptyMedia>
-          <EmptyHeader>
-            <EmptyTitle>
-              {scheduled ? t("net.scheduledTitle", service.name) : t("net.noneTitle", service.name)}
-            </EmptyTitle>
-            <EmptyDescription>
-              {scheduled ? t("net.scheduledBody") : t("net.noneBody")}
-            </EmptyDescription>
-            {scheduled ? null : (
-              <PrivateAddressForm
-                project={project}
-                service={service}
-                managed={managed}
-                offerDomain
-                onDomain={() => setAdding(generated)}
-              />
-            )}
-          </EmptyHeader>
-        </Empty>
+        <NoAddress service={service}>{addressForm(true)}</NoAddress>
       ) : (
         <>
-          <section className="flex min-w-0 flex-col gap-3" aria-labelledby="net-public">
-            <SectionHeader
-              id="net-public"
-              title={t("net.publicTitle")}
-              count={listed > 0 ? listed : undefined}
-              description={
-                lead.hosts > 0
-                  ? t(
-                      "net.publicLead",
-                      lead.hosts,
-                      service.name,
-                      ready,
-                      service.pods.length,
-                      lead.plain,
-                    )
-                  : t("net.publicAbout")
-              }
-              action={
-                listed > 0 ? (
-                  <Managed tool={managed} gate={domainGate}>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      disabled={!canWrite || adding !== undefined}
-                      onClick={() => setAdding(generated)}
-                    >
-                      <PlusIcon aria-hidden="true" data-icon="inline-start" />
-                      {t("net.addDomain")}
-                    </Button>
-                  </Managed>
-                ) : undefined
-              }
-            />
-            {adding !== undefined ? (
-              <HostForm
-                value={adding}
-                hint={hint}
-                choices={project}
-                onCancel={() => setAdding(undefined)}
-                onReview={(host, choice) => {
-                  planner.plan({
-                    title: t("title.addDomain", host),
-                    changes: [{ op: "addDomain", workload, hostname: host, ...choice }],
-                  })
-                  setAdding(undefined)
-                }}
-              />
-            ) : null}
-            <RefusedKinds errors={refusedRoutes} />
-            {listed === 0 ? (
-              adding === undefined && refusedRoutes.length === 0 ? (
-                <Empty variant="outline" size="inline">
-                  <EmptyMedia variant="glyph">
-                    <GlobeIcon aria-hidden="true" />
-                  </EmptyMedia>
-                  <EmptyHeader>
-                    <EmptyTitle>{t("net.publicEmpty", service.name)}</EmptyTitle>
-                    <EmptyDescription>
-                      {endpoints.length > 0
-                        ? t("net.publicEmptyBody")
-                        : t("net.publicNeedsPrivate")}
-                    </EmptyDescription>
-                  </EmptyHeader>
-                  {endpoints.length > 0 ? (
-                    <EmptyContent>
-                      <Managed tool={managed} gate={domainGate}>
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          disabled={!canWrite}
-                          onClick={() => setAdding(generated)}
-                        >
-                          <PlusIcon aria-hidden="true" data-icon="inline-start" />
-                          {t("net.addDomain")}
-                        </Button>
-                      </Managed>
-                    </EmptyContent>
-                  ) : null}
-                </Empty>
-              ) : null
-            ) : (
-              <>
-                {long ? (
-                  <FilterField value={query} onChange={setQuery} label={t("net.filter")} />
-                ) : null}
-                <Table label={t("net.publicTitle")} minWidth="sm:min-w-160">
-                  <thead className={thead}>
-                    <tr>
-                      <th className={`${head} pl-4`}>{t("table.domain")}</th>
-                      <th className={head}>{t("net.path")}</th>
-                      <th className={head}>{t("net.sendsTo")}</th>
-                      <th className={`${head} pr-4`}>
-                        <span className="sr-only">{t("table.actions")}</span>
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y max-sm:block">
-                    {shown.length === 0 ? (
-                      <tr className={row}>
-                        <td
-                          colSpan={4}
-                          className={`${cell} px-4 py-3 text-xs text-muted-foreground`}
-                        >
-                          {t("net.noMatch")}
-                        </td>
-                      </tr>
-                    ) : null}
-                    {shown.map((route, i) => {
-                      const pending = pendingOf(route)
-                      const [edit] = pending
-                      const key = `${route.ingress}/${route.host ?? ""}/${route.path ?? ""}/${i}`
-                      const folded = opened !== key && !edit && renaming?.from !== route.host
-                      const more = folded ? "max-sm:hidden" : undefined
-                      const check = edit ? undefined : checkOf(route.host)
-                      const firstOfHost = shown.findIndex((r) => r.host === route.host) === i
-                      const owner = routeFor(network, service, route)
-                      const ingress = owner?.origin.kind === "Ingress" ? owner : undefined
-                      const access = withAccess(owner)
-                      const removeLabel =
-                        route.host && lastHost(network, service, route, route.host)
-                          ? t("edit.removeWithRoute", route.host, route.ingress)
-                          : t("edit.remove", route.host ?? "")
-                      return (
-                        <Fragment key={key}>
-                          <tr
-                            className={cn(
-                              row,
-                              route.host && entrance(createdKey.domain(route.host)),
-                              check && firstOfHost && check.setup !== "valid" && "border-b-0",
-                            )}
-                          >
-                            <td className={`${cell} max-w-72 pl-4 max-sm:w-full max-sm:max-w-none`}>
-                              {renaming && route.host === renaming.from ? (
-                                <HostForm
-                                  value={renaming.to}
-                                  hint={hint}
-                                  onCancel={() => setRenaming(undefined)}
-                                  onReview={(to) => {
-                                    planner.plan({
-                                      title: t("title.renameDomain", renaming.from, to),
-                                      service: workload,
-                                      changes: [
-                                        {
-                                          op: "renameDomain",
-                                          route: routeOf(route),
-                                          from: renaming.from,
-                                          to,
-                                        },
-                                      ],
-                                    })
-                                    setRenaming(undefined)
-                                  }}
-                                />
-                              ) : edit ? (
-                                <PendingEdit edit={edit} host={route.host ?? ""} />
-                              ) : (
-                                <span className="flex min-w-0 flex-col gap-1 max-sm:w-full">
-                                  <span className="flex min-w-0 items-center gap-2">
-                                    <Host route={route} certificate={check?.certificate} />
-                                    <PagesMarks route={owner} host={route.host} />
-                                    <AccessMarks route={access} host={route.host} />
-                                    <span className="flex-1 sm:hidden" />
-                                    {route.host && route.https === false ? (
-                                      <span className="shrink-0 type-meta text-warn-strong">
-                                        {t("net.noHttps")}
-                                      </span>
-                                    ) : route.https ? (
-                                      <span className="shrink-0 type-meta text-muted-foreground sm:hidden">
-                                        {t("net.https")}
-                                      </span>
-                                    ) : null}
-                                    <Button
-                                      variant="muted"
-                                      size="icon-xs"
-                                      className="sm:hidden"
-                                      aria-expanded={!folded}
-                                      aria-label={t(
-                                        "net.routeMore",
-                                        route.host ?? t("net.anyHost"),
-                                      )}
-                                      onClick={() => setOpened(folded ? key : undefined)}
-                                    >
-                                      <CaretDownIcon
-                                        aria-hidden="true"
-                                        className={cn(
-                                          "motion-safe:transition-transform",
-                                          !folded && "rotate-180",
-                                        )}
-                                      />
-                                    </Button>
-                                  </span>
-                                  {check && firstOfHost ? <DomainState check={check} /> : null}
-                                </span>
-                              )}
-                            </td>
-                            <td className={cn(cell, more)}>
-                              <Path route={route} />
-                            </td>
-                            <td className={cn(cell, more)}>
-                              <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
-                                <ArrowRightIcon
-                                  className="size-3 shrink-0 text-muted-foreground"
-                                  aria-hidden="true"
-                                />
-                                <span className="whitespace-nowrap">
-                                  {route.port
-                                    ? t("net.port", portNumber(endpoints, route))
-                                    : t("net.anyPort")}
-                                </span>
-                              </span>
-                            </td>
-                            <td className={cn(cell, "pr-4 max-sm:ml-auto", more)}>
-                              {edit ? (
-                                <span className="flex justify-end">{undo(pending)}</span>
-                              ) : route.host ? (
-                                <span className="flex items-center justify-end gap-0.5">
-                                  <CertificateButton
-                                    route={ingress}
-                                    host={route.host}
-                                    managed={managed}
-                                    gate={domainGate}
-                                    project={project}
-                                    service={service}
-                                    plan={planner.plan}
-                                  />
-                                  <PagesButton
-                                    route={owner}
-                                    host={route.host}
-                                    managed={managed}
-                                    gate={domainGate}
-                                    project={project}
-                                    service={service}
-                                    plan={planner.plan}
-                                  />
-                                  <AccessButton
-                                    route={access}
-                                    host={route.host}
-                                    managed={managed}
-                                    gate={domainGate}
-                                    project={project}
-                                    service={service}
-                                    plan={planner.plan}
-                                  />
-                                  <Managed tool={managed} gate={domainGate}>
-                                    <Button
-                                      variant="muted"
-                                      size="icon-xs"
-                                      disabled={Boolean(managed) || renaming !== undefined}
-                                      aria-label={t("edit.edit", route.host)}
-                                      title={t("edit.edit", route.host)}
-                                      onClick={() =>
-                                        route.host
-                                          ? setRenaming({ from: route.host, to: route.host })
-                                          : undefined
-                                      }
-                                    >
-                                      <PencilSimpleIcon aria-hidden="true" />
-                                    </Button>
-                                  </Managed>
-                                  <Managed tool={managed} gate={domainGate}>
-                                    <Button
-                                      variant="muted"
-                                      size="icon-xs"
-                                      disabled={Boolean(managed)}
-                                      aria-label={removeLabel}
-                                      title={removeLabel}
-                                      onClick={() =>
-                                        route.host
-                                          ? planner.plan({
-                                              title: t("title.removeDomain", route.host),
-                                              service: workload,
-                                              changes: [
-                                                {
-                                                  op: "removeDomain",
-                                                  route: routeOf(route),
-                                                  hostname: route.host,
-                                                },
-                                              ],
-                                            })
-                                          : undefined
-                                      }
-                                    >
-                                      <TrashIcon aria-hidden="true" />
-                                    </Button>
-                                  </Managed>
-                                </span>
-                              ) : null}
-                            </td>
-                          </tr>
-                          {check && firstOfHost && route.host && check.setup !== "valid" ? (
-                            <tr className="max-sm:block">
-                              <td colSpan={4} className="px-4 pt-1 pb-3 max-sm:block">
-                                <DomainSetup
-                                  host={route.host}
-                                  check={check}
-                                  suffixes={suffixes}
-                                  checking={trace.isFetching}
-                                  onCheck={() => void trace.refetch()}
-                                />
-                              </td>
-                            </tr>
-                          ) : null}
-                        </Fragment>
-                      )
-                    })}
-                    {staged.added.map((change) => (
-                      <tr className={row} key={`added/${change.hostname}`}>
-                        <td className={`${cell} max-w-72 pl-4 max-sm:w-full max-sm:max-w-none`}>
-                          <PendingHost host={change.hostname} state="added" />
-                        </td>
-                        <td className={cell} />
-                        <td className={cell} />
-                        <td className={`${cell} pr-4 max-sm:ml-auto`}>
-                          <span className="flex justify-end">{undo([change])}</span>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </Table>
-              </>
-            )}
-            <IngressAccessList
-              ingresses={routesOf(network, service).filter(
-                (route) => !isGateway(route) && servedByTraefik(route),
-              )}
-              managed={managed}
-              gate={domainGate}
+          {service.dataStore && undecided ? null : (
+            <PublicDomains
               project={project}
               service={service}
+              network={network}
+              staged={staged}
+              suffixes={suffixes}
+              refused={refusedRoutes}
+              adding={adding}
+              onAdd={add}
+              onAdded={() => setAdding(undefined)}
               plan={planner.plan}
             />
-          </section>
-
+          )}
           <ServiceAddresses
             project={project}
             service={service}
@@ -560,20 +111,14 @@ export function NetworkingTab({
             refused={<RefusedKinds errors={[...refusedEndpoints, ...refusedNodes]} />}
             empty={
               refusedEndpoints.length > 0 ? null : (
-                <Empty variant="outline" size="inline">
+                <Empty size="inline">
                   <EmptyMedia variant="glyph">
                     <PlugsIcon aria-hidden="true" />
                   </EmptyMedia>
                   <EmptyHeader>
                     <EmptyTitle>{t("net.privateEmpty", service.name)}</EmptyTitle>
                     <EmptyDescription>{t("net.privateEmptyBody")}</EmptyDescription>
-                    <PrivateAddressForm
-                      project={project}
-                      service={service}
-                      managed={managed}
-                      offerDomain={nothingYet(listed, adding)}
-                      onDomain={() => setAdding(generated)}
-                    />
+                    {addressForm(undecided)}
                   </EmptyHeader>
                 </Empty>
               )
@@ -581,12 +126,13 @@ export function NetworkingTab({
           />
         </>
       )}
-      {reachability ? (
-        <ReachabilityFor
+      {reachability && mine ? (
+        <Reachability
           project={project}
           service={service}
           services={services}
-          reachability={reachability}
+          reach={mine}
+          policies={reachability.policies}
           plan={planner.plan}
         />
       ) : null}
@@ -596,779 +142,24 @@ export function NetworkingTab({
   )
 }
 
-/** A route's Service port as a number, where it names the port. */
-function portNumber(endpoints: Endpoint[], route: PublicRoute): string {
-  const port = route.port ?? ""
-  const named = endpoints.find((e) => e.name === route.backend)?.ports.find((p) => p.name === port)
-  return named ? String(named.port) : port
-}
-
-function DomainOffer({ checked, onChange }: { checked: boolean; onChange: (on: boolean) => void }) {
+/** A service nothing connects to: a scheduled one needs no address, any other can get one. */
+function NoAddress({ service, children }: { service: Service; children: ReactNode }) {
   const t = useT()
+  const scheduled = service.kind === "CronJob" || service.kind === "Job"
   return (
-    <div className="flex items-center gap-2">
-      <Checkbox
-        id="net-private-domain"
-        checked={checked}
-        onCheckedChange={(on) => onChange(on === true)}
-      />
-      <Label htmlFor="net-private-domain">{t("net.alsoDomain")}</Label>
-    </div>
-  )
-}
-
-function nothingYet(listed: number, adding: string | undefined) {
-  return listed === 0 && adding === undefined
-}
-
-/** A Service for a workload with none, planned as a Create. */
-function PrivateAddressForm(props: PrivateAddressProps) {
-  const t = useT()
-  const exposure = exposureOf(props.service)
-  if (exposure.can) return <PrivateAddressFields {...props} />
-  return exposure.why === "expressions" ? (
-    <p className="mt-2 type-meta text-muted-foreground">{t("net.privateExpressions")}</p>
-  ) : null
-}
-
-type PrivateAddressProps = {
-  project: string
-  service: Service
-  managed?: string
-  /** Offer to go on to add a domain once it has the address. */
-  offerDomain: boolean
-  /** Called once applied, when the person asked to go on to add a domain. */
-  onDomain: () => void
-}
-
-function privateNote(t: ReturnType<typeof useT>, note: Schemas.DraftNote): string {
-  switch (note.type) {
-    case "privateAddress":
-      return t("net.privateWillBe", note.address)
-    case "otherPorts":
-      return t("net.privateAlso", t("common.list", note.ports))
-  }
-}
-
-function privateAsk(t: ReturnType<typeof useT>, service: Service, draft: Schemas.Draft): PlanAsk {
-  return {
-    title: t("title.addPrivate", service.name),
-    service: { kind: service.kind, name: service.name },
-    changes: draft.changes,
-    notes: draft.notes.map((note) => privateNote(t, note)),
-  }
-}
-
-function ImagePortOffer({
-  project,
-  service,
-  managed,
-  gate,
-  onPick,
-}: {
-  project: string
-  service: Service
-  managed?: string
-  gate: Gate
-  onPick: (port: number) => void
-}) {
-  const t = useT()
-  const builds = useQuery(buildsQuery(project)).data?.builds
-  const ports = imagePorts(service, builds ?? [])
-  if (ports.length === 0) return null
-  return (
-    <div className="mt-3 flex w-full flex-wrap items-center gap-x-3 gap-y-1.5">
-      <span className="type-meta text-muted-foreground">
-        {t("net.imageDeclares", ports.length, t("common.list", ports.map(String)))}
-      </span>
-      {ports.map((p) => (
-        <Managed key={p} tool={managed} gate={gate}>
-          <Button
-            variant="outline"
-            size="xs"
-            disabled={managed !== undefined}
-            onClick={() => onPick(p)}
-          >
-            {t("net.addImagePort", p)}
-          </Button>
-        </Managed>
-      ))}
-    </div>
-  )
-}
-
-function PrivateAddressFields({
-  project,
-  service,
-  managed,
-  offerDomain,
-  onDomain,
-}: PrivateAddressProps) {
-  const t = useT()
-  const [port, setPort] = useState(() => String(likelyPort(service) ?? ""))
-  const [domain, setDomain] = useState(false)
-  const planner = usePlanner(project, () => {
-    if (offerDomain && domain) onDomain()
-  })
-  const creatable = useQuery(creatableQuery(project)).data
-  const gate = gateOf("createServices", rightsOf(creatable)("", "services"), "project")
-  const number = Number(port)
-  const valid = port.trim() !== "" && isPort(number)
-  const [failure, setFailure] = useState<unknown>(undefined)
-  const review = (chosen: number) => {
-    setFailure(undefined)
-    void zeabur
-      .getPrivateAddress(project, service.kind, service.name, { port: chosen })
-      .then((answer) => planner.plan(privateAsk(t, service, answer)))
-      .catch(setFailure)
-  }
-  return (
-    <>
-      <ImagePortOffer
-        project={project}
-        service={service}
-        managed={managed}
-        gate={gate}
-        onPick={review}
-      />
-      <form
-        className="mt-3 flex w-full flex-col gap-3"
-        onSubmit={(event) => {
-          event.preventDefault()
-          if (valid) review(number)
-        }}
-      >
-        <div className="flex flex-wrap items-end gap-2">
-          <FormField label={t("net.privatePort")} className="w-28">
-            <TrimmedInput
-              size="sm"
-              mono
-              inputMode="numeric"
-              placeholder="8080"
-              value={port}
-              onValue={setPort}
-            />
-          </FormField>
-          <Managed tool={managed} gate={gate}>
-            <Button type="submit" size="xs" disabled={!valid || managed !== undefined}>
-              {t("net.addPrivate")}
-            </Button>
-          </Managed>
-        </div>
-        <p className="type-meta text-muted-foreground">{t("net.privatePortHint")}</p>
-        {failure ? <Problem error={failure} /> : null}
-        {offerDomain ? <DomainOffer checked={domain} onChange={setDomain} /> : null}
-      </form>
-      {planner.dialog}
-    </>
-  )
-}
-
-function routeFor(
-  network: Network,
-  service: Service,
-  publicRoute: PublicRoute,
-): Schemas.Route | undefined {
-  return routesOf(network, service).find((r) => r.name === publicRoute.ingress)
-}
-
-/** Whether `host` is all the route routes, so removing it deletes the route. */
-function lastHost(network: Network, service: Service, publicRoute: PublicRoute, host: string) {
-  const route = routesOf(network, service).find((r) => r.name === publicRoute.ingress)
-  return route?.rules.every((rule) => rule.host === host) ?? false
-}
-
-/** Maintenance first: the domain does not reach the service. */
-function PagesMarks({ route, host }: { route?: Schemas.Route; host?: string | null }) {
-  const t = useT()
-  if (!route) return null
-  return (
-    <>
-      {host && route.maintenance?.includes(host) ? (
-        <span
-          className="flex shrink-0 items-center gap-1 type-meta text-warn-strong"
-          data-testid="in-maintenance"
-        >
-          <HardHatIcon aria-hidden="true" />
-          {t("domainPages.inMaintenance")}
-        </span>
-      ) : null}
-      {route.errorPages ? (
-        <span className="shrink-0 type-meta text-muted-foreground max-sm:hidden">
-          {t("domainPages.withErrorPages")}
-        </span>
-      ) : null}
-    </>
-  )
-}
-
-function AccessMarks({ route, host }: { route?: Schemas.Route; host?: string | null }) {
-  const t = useT()
-  if (!route) return null
-  return (
-    <>
-      {route.redirects?.some((r) => r.host === host) ? (
-        <span className="flex shrink-0 items-center gap-1 type-meta text-muted-foreground">
-          <ArrowBendUpRightIcon aria-hidden="true" />
-          {t("domainAccess.redirects")}
-        </span>
-      ) : null}
-    </>
-  )
-}
-
-/** The Ingresses that Traefik serves, each with its password and allow list: they cover every
- * domain of the Ingress, and its rules without a host. */
-function IngressAccessList({
-  ingresses,
-  ...rest
-}: Omit<RowDrawerProps, "route" | "host"> & { ingresses: Schemas.Route[] }) {
-  const t = useT()
-  if (ingresses.length === 0) return null
-  return (
-    <div className="flex flex-col gap-2">
-      <h3 className="text-sm font-medium">{t("ingressAccess.heading")}</h3>
-      <ul className="divide-y rounded-xl border">
-        {ingresses.map((route) => (
-          <li key={route.name} className="flex min-w-0 items-center gap-3 px-4 py-2.5">
-            <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-              <span className="truncate font-mono text-xs" translate="no">
-                {route.name}
-              </span>
-              <span className="truncate type-meta text-muted-foreground" translate="no">
-                {route.hostnames.length > 0 ? t("common.list", route.hostnames) : t("net.anyHost")}
-              </span>
-            </span>
-            <span className="flex flex-wrap items-center gap-x-2 gap-y-1 type-meta text-muted-foreground">
-              <IngressMarks route={route} />
-            </span>
-            <RowDrawer
-              {...rest}
-              label={t("ingressAccess.open", route.name)}
-              icon={<SlidersHorizontalIcon aria-hidden="true" />}
-              testid="ingress-access"
-            >
-              {(onClose) => (
-                <IngressAccess
-                  project={rest.project}
-                  service={rest.service}
-                  route={route}
-                  plan={rest.plan}
-                  onClose={onClose}
-                />
-              )}
-            </RowDrawer>
-          </li>
-        ))}
-      </ul>
-    </div>
-  )
-}
-
-/** The password and allow list of an Ingress, which cover all of its domains. */
-function IngressMarks({ route }: { route: Schemas.Route }) {
-  const t = useT()
-  return (
-    <>
-      {route.basicAuth ? (
-        <span className="flex shrink-0 items-center gap-1">
-          <LockKeyIcon aria-hidden="true" />
-          {t("domainAccess.protected")}
-        </span>
-      ) : null}
-      {route.ipAllow ? (
-        <span className="flex shrink-0 items-center gap-1">
-          <ShieldCheckIcon aria-hidden="true" />
-          {t("domainAccess.allowed")}
-        </span>
-      ) : null}
-    </>
-  )
-}
-
-/** Opens the redirect drawer of one domain. */
-function AccessButton({ route, host, ...rest }: RowDrawerProps) {
-  const t = useT()
-  if (!route || !host) return null
-  return (
-    <RowDrawer
-      {...rest}
-      label={t("domainAccess.open", host ?? route.name)}
-      icon={<SlidersHorizontalIcon aria-hidden="true" />}
-      testid="domain-access"
-    >
-      {(onClose) => (
-        <DomainAccess
-          project={rest.project}
-          service={rest.service}
-          route={route}
-          host={host}
-          plan={rest.plan}
-          onClose={onClose}
-        />
-      )}
-    </RowDrawer>
-  )
-}
-
-/** Opens maintenance mode and the error pages of one domain. */
-function PagesButton({ route, host, ...rest }: RowDrawerProps) {
-  const t = useT()
-  if (!route || !host) return null
-  return (
-    <RowDrawer
-      {...rest}
-      label={t("domainPages.open", host)}
-      icon={<HardHatIcon aria-hidden="true" />}
-      testid="domain-pages"
-    >
-      {(onClose) => (
-        <DomainPages
-          project={rest.project}
-          service={rest.service}
-          route={route}
-          host={host}
-          traefik={!isGateway(route) && servedByTraefik(route)}
-          plan={rest.plan}
-          onClose={onClose}
-        />
-      )}
-    </RowDrawer>
-  )
-}
-
-/** Opens the certificate drawer of one domain of an Ingress. An HTTPRoute's certificate is set on
- * its Gateway, which is the cluster's. */
-function CertificateButton({ route, host, ...rest }: RowDrawerProps) {
-  const t = useT()
-  if (!host) return null
-  return (
-    <RowDrawer
-      {...rest}
-      label={t("domainCert.open", host)}
-      off={route ? undefined : t("domainCert.gateway")}
-      icon={<CertificateIcon aria-hidden="true" />}
-      testid="domain-cert"
-    >
-      {(onClose) =>
-        route ? (
-          <DomainCertificate
-            project={rest.project}
-            service={rest.service}
-            route={route}
-            host={host}
-            plan={rest.plan}
-            onClose={onClose}
-          />
-        ) : null
-      }
-    </RowDrawer>
-  )
-}
-
-interface RowDrawerProps {
-  route?: Schemas.Route
-  host?: string | null
-  managed?: string
-  gate: Gate
-  project: string
-  service: Service
-  plan: (ask: PlanAsk) => boolean
-}
-
-/** An icon button on a domain row that opens a lazy drawer. With `off`, the button is off and
- * says why. */
-function RowDrawer({
-  managed,
-  gate,
-  label,
-  off,
-  icon,
-  testid,
-  children,
-}: {
-  managed?: string
-  gate: Gate
-  label: string
-  off?: string
-  icon: ReactElement
-  testid?: string
-  children: (onClose: () => void) => ReactNode
-}) {
-  const [open, setOpen] = useState(false)
-  const title = off ?? label
-  return (
-    <>
-      <Managed tool={managed} gate={gate}>
-        <Button
-          variant="muted"
-          size="icon-xs"
-          disabled={Boolean(managed) || off !== undefined}
-          aria-label={title}
-          title={title}
-          data-testid={testid}
-          onClick={() => setOpen(true)}
-        >
-          {icon}
-        </Button>
-      </Managed>
-      {open ? <Suspense fallback={null}>{children(() => setOpen(false))}</Suspense> : null}
-    </>
-  )
-}
-
-function Managed({ tool, gate, children }: { tool?: string; gate: Gate; children: ReactElement }) {
-  const t = useT()
-  if (!tool) return <GateTip gate={gate}>{children}</GateTip>
-  return (
-    <Tooltip content={t("ops.managedEdit", tool)}>
-      <span>{children}</span>
-    </Tooltip>
-  )
-}
-
-type Choice = Pick<Schemas.AddDomainChange, "certificate" | "parent">
-
-function HostForm({
-  value,
-  hint,
-  choices,
-  onCancel,
-  onReview,
-}: {
-  value: string
-  /** What the typed host will need, once it is a host name. */
-  hint?: (host: string) => ReactNode
-  /** The project whose Gateways and the cluster's issuers to offer, for a new domain. */
-  choices?: string
-  onCancel: () => void
-  onReview: (host: string, choice: Choice) => void
-}) {
-  const t = useT()
-  const drafting = useDraft() !== null
-  const [issuer, setIssuer] = useState("")
-  const [gateway, setGateway] = useState("")
-  const gateways =
-    useQuery({ ...projectGatewaysQuery(choices ?? ""), enabled: choices !== undefined }).data
-      ?.gateways ?? []
-  const form = useForm({
-    defaultValues: { host: value },
-    onSubmit: ({ value: { host } }) => {
-      if (!isHost(host)) return
-      const name = host.trim().toLowerCase()
-      const parent = offered(gateways, name).includes(gateway) ? parentOf(gateway) : undefined
-      onReview(name, parent ? { parent } : issuerChoice(issuer))
-    },
-  })
-  return (
-    <form
-      className="flex flex-wrap items-center gap-2"
-      onSubmit={(event) => {
-        event.preventDefault()
-        void form.handleSubmit()
-      }}
-    >
-      <form.Field name="host">
-        {(f) => (
-          <FormField label={t("net.domain")} hideLabel className="sm:w-72">
-            <Input
-              size="sm"
-              mono
-              placeholder="app.example.com"
-              value={f.state.value}
-              // oxlint-disable-next-line jsx-a11y/no-autofocus -- the field opens on request, to be typed in
-              autoFocus
-              onFocus={(event) => event.currentTarget.select()}
-              onChange={(event) => f.handleChange(event.target.value)}
-              onBlur={f.handleBlur}
-            />
-          </FormField>
-        )}
-      </form.Field>
-      <Button type="button" variant="ghost" size="xs" onClick={onCancel}>
-        {t("edit.cancel")}
-      </Button>
-      <form.Subscribe selector={(s) => isHost(s.values.host)}>
-        {(valid) => (
-          <Button type="submit" size="xs" disabled={!valid}>
-            <ReviewWord />
-          </Button>
-        )}
-      </form.Subscribe>
-      {hint ? (
-        <form.Subscribe selector={(s) => s.values.host.trim().toLowerCase()}>
-          {(host) =>
-            isHost(host) && !host.includes("*") ? <div className="w-full">{hint(host)}</div> : null
-          }
-        </form.Subscribe>
-      ) : null}
-      {choices ? (
-        <form.Subscribe selector={(s) => s.values.host.trim().toLowerCase()}>
-          {(host) => {
-            const listeners = offered(gateways, host)
-            const chosen = listeners.includes(gateway) ? gateway : ""
-            return (
-              <>
-                <GatewayChoice listeners={listeners} value={chosen} onChange={setGateway} />
-                {chosen ? null : <IssuerChoice host={host} value={issuer} onChange={setIssuer} />}
-              </>
-            )
-          }}
-        </form.Subscribe>
-      ) : null}
-      {choices && drafting ? (
-        <p className="w-full type-meta text-muted-foreground">{t("net.addDomainLater")}</p>
-      ) : null}
-    </form>
-  )
-}
-
-const issuerChoice = (issuer: string): Pick<Choice, "certificate"> =>
-  issuer ? { certificate: { type: "issuer", name: issuer } } : {}
-
-/** Ingress, or one of `listeners`. Shown only when there is one. */
-function GatewayChoice({
-  listeners,
-  value,
-  onChange,
-}: {
-  listeners: string[]
-  value: string
-  onChange: (gateway: string) => void
-}) {
-  const t = useT()
-  if (listeners.length === 0) return null
-  const items = listeners.map((l) => {
-    const [namespace, name, listener] = l.split("/")
-    return { value: l, label: t("net.viaGateway", `${namespace}/${name}`, listener ?? "") }
-  })
-  return (
-    <div className="flex w-full flex-wrap items-center gap-2">
-      <span className="type-meta w-12 shrink-0 text-muted-foreground">{t("net.routeKind")}</span>
-      <Select
-        size="sm"
-        className="sm:w-72"
-        value={value}
-        onValueChange={(next) => onChange(String(next))}
-        items={[{ value: "", label: t("net.viaIngress") }, ...items]}
-      />
-      {value ? (
-        <span className="type-meta text-muted-foreground">{t("net.gatewayHttps")}</span>
-      ) : null}
-    </div>
-  )
-}
-
-/** The issuer of a new domain: the default one, or another the person may read. Shown only when
- * there is a choice; a wildcard host needs a DNS-01 issuer. */
-function IssuerChoice({
-  host,
-  value,
-  onChange,
-}: {
-  host: string
-  value: string
-  onChange: (issuer: string) => void
-}) {
-  const t = useT()
-  const data = useQuery(clusterIssuersQuery).data
-  const issuers = data && !data.error ? data.issuers : []
-  const others = issuers.filter((i) => i.name !== data?.default)
-  if (others.length === 0) return null
-  const chosen = issuers.find((i) => i.name === (value || data?.default))
-  return (
-    <div className="flex w-full flex-wrap items-center gap-2">
-      <span className="type-meta w-12 shrink-0 text-muted-foreground">
-        {t("domainCert.issuer")}
-      </span>
-      <Select
-        size="sm"
-        className="sm:w-72"
-        value={value}
-        onValueChange={(next) => onChange(String(next))}
-        items={[
-          { value: "", label: t("domainCert.defaultIssuer", data?.default ?? "—") },
-          ...others.map((i) => ({ value: i.name, label: i.name })),
-        ]}
-      />
-      {chosen && !canIssue(chosen, host) ? (
-        <span className="type-meta text-warn-strong">{t("domainCert.needsDns", chosen.name)}</span>
-      ) : null}
-    </div>
-  )
-}
-
-function Table({
-  label,
-  minWidth,
-  children,
-}: {
-  label: string
-  minWidth: string
-  children: ReactNode
-}) {
-  return (
-    <div className="relative overflow-x-auto rounded-xl border border-v2-border bg-card">
-      <table className={`w-full text-sm max-sm:block ${minWidth}`} aria-label={label}>
-        {children}
-      </table>
-    </div>
-  )
-}
-
-/** A host the draft changes: renamed, removed, or with changed settings. */
-function PendingEdit({ edit, host }: { edit: Schemas.Change; host: string }) {
-  if (edit.op === "renameDomain")
-    return <PendingHost host={edit.to} was={edit.from} state="changed" />
-  if (edit.op === "removeDomain") return <PendingHost host={edit.hostname} state="removed" />
-  return <PendingHost host={host} state="changed" />
-}
-
-function PendingHost({
-  host,
-  was,
-  state,
-}: {
-  host: string
-  was?: string
-  state: "added" | "changed" | "removed"
-}) {
-  const t = useT()
-  return (
-    <span className="flex min-w-0 items-center gap-1.5 text-xs">
-      <GlobeIcon className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
-      <span
-        className={cn(
-          "truncate font-mono font-medium",
-          state === "removed" && "text-tertiary line-through",
-        )}
-        title={was ? `${was} → ${host}` : host}
-        translate="no"
-      >
-        {host}
-      </span>
-      <span
-        className={cn(
-          "shrink-0 type-meta",
-          state === "added"
-            ? "text-ok-strong"
-            : state === "changed"
-              ? "text-warn-strong"
-              : "text-fail-strong",
-        )}
-      >
-        {state === "added"
-          ? t("vars.state.added")
-          : state === "changed"
-            ? t("vars.state.changed")
-            : t("vars.state.removed")}
-      </span>
-    </span>
-  )
-}
-
-function Host({
-  route,
-  certificate,
-}: {
-  route: PublicRoute
-  certificate?: Schemas.DomainCheck["certificate"]
-}) {
-  const t = useT()
-  const issuing = route.https && certificate?.health === "progress"
-  const failed = route.https && certificate?.health === "fail"
-  const Icon = issuing ? HourglassMediumIcon : route.https ? LockSimpleBoldIcon : GlobeIcon
-  const tone = issuing
-    ? "text-progress"
-    : failed
-      ? "text-fail"
-      : route.https
-        ? "text-ok"
-        : "text-muted-foreground"
-  const label = issuing
-    ? t("domain.pending")
-    : failed
-      ? t("domain.cert.failed")
-      : route.https
-        ? t("domains.https")
-        : route.https === undefined
-          ? t("domains.gatewayHttps")
-          : undefined
-  return (
-    <span className="flex min-w-0 items-center gap-1.5 text-xs">
-      <Icon
-        className={`size-3.5 shrink-0 ${tone}`}
-        aria-label={label}
-        aria-hidden={label ? undefined : true}
-      />
-      {route.host ? (
-        <>
-          <a
-            href={hostUrl({ host: route.host, https: route.https })}
-            target="_blank"
-            rel="noreferrer noopener"
-            title={route.host}
-            className="inline-flex min-w-0 items-center gap-1 font-mono font-medium hover:underline"
-            translate="no"
-          >
-            <span className="truncate">{route.host}</span>
-            <ArrowSquareOutIcon
-              className="size-3 shrink-0 text-muted-foreground"
-              aria-hidden="true"
-            />
-          </a>
-          <span className="max-sm:hidden">
-            <CopyButton value={route.host} />
-          </span>
-        </>
-      ) : (
-        <span className="text-muted-foreground">{t("net.anyHost")}</span>
-      )}
-    </span>
-  )
-}
-
-function Path({ route }: { route: PublicRoute }) {
-  const t = useT()
-  if (route.path === undefined && route.pathType === undefined)
-    return <span className="text-xs text-muted-foreground">{t("net.defaultBackend")}</span>
-  return (
-    <span className="flex items-baseline gap-1.5 text-xs">
-      <span className="font-mono" translate="no">
-        {route.path ?? "/"}
-      </span>
-      {route.pathType && route.pathType !== "Prefix" ? (
-        <span className="type-micro text-muted-foreground" translate="no">
-          {route.pathType}
-        </span>
-      ) : null}
-    </span>
-  )
-}
-
-function ReachabilityFor({
-  project,
-  service,
-  services,
-  reachability,
-  plan,
-}: {
-  project: string
-  service: Service
-  services: Service[]
-  reachability: Schemas.NetworkPolicyReachability
-  plan: ReturnType<typeof usePlanner>["plan"]
-}) {
-  const mine = reachability.services.find((s) => s.service === service.id)
-  if (!mine) return null
-  return (
-    <Reachability
-      project={project}
-      service={service}
-      services={services}
-      reach={mine}
-      policies={reachability.policies}
-      plan={plan}
-    />
+    <Empty variant="outline" size="inline">
+      <EmptyMedia variant="glyph">
+        {scheduled ? <ClockIcon aria-hidden="true" /> : <PlugsIcon aria-hidden="true" />}
+      </EmptyMedia>
+      <EmptyHeader>
+        <EmptyTitle>
+          {scheduled ? t("net.scheduledTitle", service.name) : t("net.noneTitle", service.name)}
+        </EmptyTitle>
+        <EmptyDescription>
+          {scheduled ? t("net.scheduledBody") : t("net.noneBody")}
+        </EmptyDescription>
+        {scheduled ? null : children}
+      </EmptyHeader>
+    </Empty>
   )
 }

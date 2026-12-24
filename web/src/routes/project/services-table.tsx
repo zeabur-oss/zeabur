@@ -22,6 +22,7 @@ import { PHONE, useMedia } from "@/lib/media"
 import { databaseLink, serviceLink } from "@/lib/place"
 import { useQuantityFormat } from "@/lib/quantity"
 import { cn } from "@/lib/utils"
+import { listItems } from "@/lib/status"
 import { dbWord, type Database } from "@/model/databases"
 import { engineVersion } from "@/model/database-parts"
 import {
@@ -48,6 +49,7 @@ import {
   type Row,
 } from "@/model/service-rows"
 import { serviceUsage } from "@/model/usage"
+import { storeTitle } from "@/model/rename"
 import { FilterBox } from "@/routes/project/filter-box"
 import type { ProjectSearch, SortKey } from "@/routes/search"
 
@@ -77,7 +79,7 @@ export function ServicesTable({
   const usage = usageRead.data
   // The columns are held while metrics-server answers, so they do not push the rest aside.
   const measuring = usageRead.isPending
-  const live = measuring || usage?.state === "available"
+  const live = measuring || listItems(usage?.pods) !== undefined
   const [query, setQuery] = useState(typed)
   const phone = useMedia(PHONE)
   const set = (patch: Partial<ProjectSearch>) =>
@@ -92,7 +94,13 @@ export function ServicesTable({
   const needle = query.trim().toLowerCase()
   const words = ({ service, database }: Row) =>
     database
-      ? [database.name, database.kind, engineVersion(database), t(dbWord(database.status))]
+      ? [
+          storeTitle(database),
+          database.name,
+          database.kind,
+          engineVersion(database),
+          t(dbWord(database.status)),
+        ]
       : [
           serviceTitle(service),
           service.name,
@@ -404,7 +412,7 @@ function DatabaseLine({
           <DatabaseIcon aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
           <span className="flex min-w-0 flex-col leading-tight">
             <span className="truncate font-medium hover:underline" translate="no">
-              {database.name}
+              {storeTitle(database)}
             </span>
             <span className="truncate type-micro leading-tight text-muted-foreground">
               <EngineVersion database={database} />

@@ -12,13 +12,13 @@ description: 設定 Velero 的 S3 存放位置與排程，確認備份結果，�
 | 資料 | 備份方式 | 設定位置 |
 | --- | --- | --- |
 | PostgreSQL、MongoDB | 資料庫備份到 S3，不需要 K8up 或 Velero。 | 各資料庫的**備份**分頁 |
-| 磁碟區 | K8up | 服務的**設定** → **儲存空間** |
+| 磁碟區 | K8up | 服務的**設定** → **備份** |
 | 整個專案 | Velero | **叢集** → **備份** |
 
 ## 開始之前
 
 - 叢集裝了 Velero。畫面顯示**備份需要 Velero** 時，按**安裝 Velero**，照[安裝元件](./components.mdx)裝好。
-- 準備 S3 相容的儲存貯體、端點和金鑰，或先在同一頁上方的 **S3 目的地**登錄，見 [S3 目的地](./s3-destinations.mdx)。
+- 準備 S3 相容的儲存貯體、端點和金鑰，或先在同一頁的 **S3 目的地**登錄，見 [S3 目的地](./s3-destinations.mdx)。
 - 你能在 Velero 的 Namespace 讀取和建立備份位置、排程、備份、還原和 Secret。Zeabur 開源版 Chart 的成員角色沒有 Velero 的權限，通常要用管理員帳號操作。
 
 <Callout type="warn">
@@ -102,7 +102,7 @@ Velero 透過 Velero Namespace 裡的 Secret `zeabur-backup-ca` 信任所選目�
 
    原專案還在時按**從備份建立新專案**，已經刪除時按**還原**。
 
-4. 套用後 Velero 馬上開始。到**還原紀錄**看這筆的狀態、來源備份、錯誤和警告數。
+4. 套用後 Velero 馬上開始。如果已刪除的專案在檢查後又被重新建立，Velero 會保留裡面已有的內容，只還原缺少的部分。到**還原紀錄**看這筆的狀態、來源備份、錯誤和警告數。
 
 </Step>
 <Step>

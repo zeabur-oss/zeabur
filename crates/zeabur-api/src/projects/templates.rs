@@ -17,18 +17,23 @@ use serde::{Deserialize, Serialize};
     reason = "templates render objects of any kind"
 )]
 use serde_json::Value;
+use serde_json::json;
 use utoipa::ToSchema;
 use zeabur_catalog::templates::{
     CLUSTER_ISSUER_INPUT, DOMAIN_INPUT, INPUTS_ANNOTATION, INSTANCE_LABEL, REVISION_ANNOTATION,
-    TEMPLATE_LABEL, annotate,
+    SignIn, TEMPLATE_LABEL, annotate, main_workload, sign_in,
 };
 use zeabur_catalog::{Catalog, Encoding, RenderError, RenderOptions, Rendered, Template};
 use zeabur_core::problem::{Kind, Problem, ProblemAt};
 use zeabur_graph::fields::{Fields, FieldsError, Step};
 use zeabur_kube::k8s_openapi::api::core::v1::{ConfigMap, Secret};
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::{ManagedFieldsEntry, ObjectMeta};
-use zeabur_model::pod_template_path;
-use zeabur_plan::{Change, ErrorPageHtml, PlanRequest, Random, RandomEncoding, Warning};
+use zeabur_model::kernel::names::ANNOTATION_DISPLAY_NAME;
+use zeabur_model::{WorkloadRef, pod_template_path};
+use zeabur_plan::{
+    Change, ErrorPageHtml, PlanRequest, Random, RandomEncoding, TemplateChange, Warning,
+    checked_display_name,
+};
 
 use crate::error::{ApiError, Problems, project_read, read_problem};
 use crate::extract::{Json, Path};
@@ -165,6 +170,8 @@ pub(super) fn open_release(
                     &mut ownership,
                 )?;
             }
+            claim_name(&objects, template, namespace, &mut ownership)
+                .map_err(|problem| at(index, *problem))?;
             if !offered.architectures.is_empty() {
                 placements.push(Placement {
                     template: template.template.clone(),
@@ -217,6 +224,38 @@ pub(super) fn open_release(
         ownership,
         placements,
     })
+}
+
+/// Adds the name `template` gives the install's main workload to the fields Zeabur owns.
+#[expect(
+    clippy::disallowed_types,
+    reason = "a sparse apply of a rendered object"
+)]
+fn claim_name(
+    objects: &[Value],
+    template: &TemplateChange,
+    namespace: &str,
+    ownership: &mut BTreeMap<String, Value>,
+) -> Result<(), Box<Problem>> {
+    let name = checked_display_name(template.display_name.as_deref())
+        .map_err(|e| super::writes::plan_problem(e).0)?;
+    let Some(name) = name else { return Ok(()) };
+    let id = &template.template;
+    let main = main_workload(objects, id).ok_or_else(|| {
+        Box::new(Problem::new(
+            Kind::Invalid,
+            format!("Template {id} has no service of its own to name."),
+        ))
+    })?;
+    let body = json!({
+        "apiVersion": main.kind.api_version(),
+        "kind": main.kind.as_str(),
+        "metadata": {"name": main.name, "namespace": namespace},
+    });
+    let claim = ownership.entry(object_key(&body)).or_insert(body);
+    let annotations = BTreeMap::from([(ANNOTATION_DISPLAY_NAME.to_owned(), name.to_owned())]);
+    annotate(claim, &annotations);
+    Ok(())
 }
 
 /// Checks each `template` and `upgradeTemplate` change against the form it came from: `409` when
@@ -411,13 +450,10 @@ pub(crate) struct DeployedTemplate {
     /// Current release revision, when the project keeps release records.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub release_revision: Option<u32>,
-    /// Last allocated attempt, including an interrupted or failed deployment.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub release_latest: Option<u32>,
-    /// A write is underway or was interrupted.
+    /// The release records cannot be read, so the template cannot be upgraded here.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
-    pub release_pending: bool,
-    /// Older successful revisions available for review.
+    pub release_unreadable: bool,
+    /// Older revisions that can be restored.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub release_history: Vec<u32>,
     /// The template's id (`miniflux`).
@@ -434,6 +470,12 @@ pub(crate) struct DeployedTemplate {
     pub domain: Option<String>,
     /// The other inputs it was given that are not generated, by name.
     pub inputs: BTreeMap<String, String>,
+    /// Its main service, whose page a person opens.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub main: Option<WorkloadRef>,
+    /// The account its template made at the first start.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sign_in: Option<SignIn>,
 }
 
 pub(crate) mod removals;
@@ -709,7 +751,7 @@ pub(crate) async fn preview(
     State(state): State<AppState>,
     Person(_cluster): Person,
     Path(project): Path<String>,
-    Json(change): Json<zeabur_plan::TemplateChange>,
+    Json(change): Json<TemplateChange>,
 ) -> Result<Json<TemplatePreview>, ApiError> {
     let catalog = crate::cluster::catalog::current(&state).await.templates;
     check_forms(
@@ -756,6 +798,7 @@ pub(crate) async fn deployed(
         .await
         .map_err(|e| read_problem(e, &format!("project {project}"), project_read(&project)))?;
     let (snapshot, _) = super::snapshot(objects, (state.clock)());
+    let catalog = crate::cluster::catalog::current(&state).await.templates;
     let mut items = BTreeMap::new();
     for workload in zeabur_graph::workloads(&snapshot) {
         let meta = workload.meta();
@@ -777,17 +820,21 @@ pub(crate) async fn deployed(
             .unwrap_or_default();
         items
             .entry((template.clone(), instance.clone()))
-            .or_insert_with(|| DeployedTemplate {
-                release_revision: annotation(super::writes::release_store::REV)
-                    .and_then(|s| s.parse().ok()),
-                release_history: Vec::new(),
-                release_latest: None,
-                release_pending: false,
-                template: template.clone(),
-                instance: instance.clone(),
-                revision: annotation(REVISION_ANNOTATION).cloned(),
-                domain: inputs.remove(DOMAIN_INPUT),
-                inputs,
+            .or_insert_with(|| {
+                let offered = catalog.template(template).ok();
+                DeployedTemplate {
+                    sign_in: offered.as_ref().and_then(|t| sign_in(t, &inputs)),
+                    main: offered.and_then(|t| t.main),
+                    release_revision: annotation(super::writes::release_store::REV)
+                        .and_then(|s| s.parse().ok()),
+                    release_history: Vec::new(),
+                    release_unreadable: false,
+                    template: template.clone(),
+                    instance: instance.clone(),
+                    revision: annotation(REVISION_ANNOTATION).cloned(),
+                    domain: inputs.remove(DOMAIN_INPUT),
+                    inputs,
+                }
             });
     }
     for item in items
@@ -799,15 +846,13 @@ pub(crate) async fn deployed(
             project: project.clone(),
             instance: item.instance.clone(),
         };
-        let Ok((index, Some(_))) =
+        let Ok(Some((index, _))) =
             super::writes::release_store::current(cluster.as_ref(), &id).await
         else {
-            item.release_pending = true;
+            item.release_unreadable = true;
             continue;
         };
-        item.release_latest = Some(index.latest);
-        item.release_revision = Some(index.active);
-        item.release_pending = index.pending.is_some();
+        item.release_revision = (index.active > 0).then_some(index.active);
         item.release_history = index
             .history
             .into_keys()
@@ -850,8 +895,6 @@ fn write_pages(object: &mut Value, pages: &ErrorPageHtml) {
 
 #[cfg(test)]
 mod tests {
-    use serde_json::json;
-    use zeabur_plan::TemplateChange;
 
     use super::*;
 
@@ -1028,6 +1071,7 @@ mod tests {
         let request = PlanRequest {
             changes: vec![Change::Template(TemplateChange {
                 record_release: false,
+                display_name: None,
                 edits: BTreeMap::new(),
                 template: "wordpress".to_owned(),
                 revision: String::new(),
@@ -1105,6 +1149,7 @@ mod tests {
         let request = PlanRequest {
             changes: vec![Change::Template(TemplateChange {
                 record_release: false,
+                display_name: None,
                 edits: BTreeMap::new(),
                 template: "wordpress".to_owned(),
                 revision: catalog.template("wordpress").unwrap().revision,

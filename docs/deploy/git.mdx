@@ -3,7 +3,7 @@ title: Build and deploy a service from Git
 description: Connect a Git repository, complete the first build, and choose when new images go live.
 ---
 
-In a project, select **Add** → **Deploy from Git**, enter the repository and the app's port, then select **Review changes**. After you apply the changes, Zeabur Builder starts the build. The service starts only after the first image is built and deployed.
+In a project, select **Create service** → **Deploy from Git**, enter the repository and the app's port, then select **Review changes**. After you apply the changes, Zeabur Builder starts the build. The service starts only after the first image is built and deployed.
 
 <Callout type="info" title="Server too small to build?">
 GitHub Actions can build the image for you, so you don't need a bigger server or a separate build machine. Set up CI with [Build with GitHub Actions](https://oss.zeabur.com/docs/builder/builds/github-actions/) in the Zeabur Builder docs, then [deploy the image](./image.mdx) it publishes.
@@ -12,7 +12,7 @@ GitHub Actions can build the image for you, so you don't need a bigger server or
 ## Before you begin
 
 - You need a project and permission to create services, Kubernetes Services, and Builds in it. Private repositories and build variables also require permission to create secrets.
-- The cluster must have Zeabur Builder and Keel installed. Installing Zeabur Builder from the component catalog adds zot with it. If components are missing, the **Add** menu lists them under **Deploy from Git**, and clicking it opens the install dialog of the first one in **Cluster** → **Components**. See [Manage cluster components](../cluster/components.mdx).
+- The cluster must have Zeabur Builder and Keel installed. Installing Zeabur Builder from the component catalog adds zot with it. If components are missing, the **Create service** page lists them under **Deploy from Git**, and clicking it opens the install dialog of the first one in **Cluster** → **Components**. See [Manage cluster components](../cluster/components.mdx).
 - Built images are pushed to the registry set by `builds.registry` in the Zeabur OSS chart. The default is the Zot installed with Zeabur Builder (`zot.zot.svc:5000`). To use Harbor or an external registry, an administrator must set `builds.registry` in the chart and give the Builder and nodes access to it.
 - Free memory for builds. Zeabur Builder uses about 600 MiB of memory while it runs one build: the idle use of its pods, as Zeabur Catalog measures it, plus the memory the catalog gives for one build. The Zeabur Builder card in **Cluster** → **Components** shows the figure from the catalog that your version of Zeabur OSS carries, not rounded. A large build, such as a Next.js app, can use more, up to the default limit of 1 GiB for one build; see [Build nodes](https://oss.zeabur.com/docs/builder/builds/build-nodes/). In a test on a server with 2 GiB of memory, about 600 to 700 MiB stayed free with Zeabur OSS, Zeabur Builder and one small build running. On a server that small, deploy a [prebuilt image](./image.mdx) of an app with a large build. Build from Git on servers with at least 4 GiB of memory each; for frequent builds or CI/CD, 8 GiB leaves more room.
 - Zot installed with Zeabur Builder only accepts connections from the Builder, build replicas, and nodes. Other replicas in projects can't connect to Zot, so a compromised app can't pull images from other projects.
@@ -25,11 +25,11 @@ GitHub Actions can build the image for you, so you don't need a bigger server or
 
 ### Set the repository and build method
 
-Open **Add** → **Deploy from Git**. If your code is on GitHub, connect GitHub first, then choose a repository from the list. Private repositories don't need a separate key:
+Open **Create service** → **Deploy from Git**. If your code is on GitHub, connect GitHub first, then choose a repository from the list. Private repositories don't need a separate key:
 
 - If the project is already connected to GitHub, **Source** defaults to **GitHub**. Search for and select a repository under **Repository**.
 - If it isn't connected yet, **Connect GitHub** appears above **Repository**. Select it to continue based on the current setup:
-  - If the cluster doesn't have a GitHub App, you'll go to **Cluster** → **GitHub** to create one. See [Deploy private repositories with a GitHub App](../cluster/github-app.mdx). After creating it, select **Back to Deploy from Git**.
+  - If the cluster doesn't have a GitHub App, you'll go to **Cluster** → **Settings** → **GitHub App** to create one. See [Deploy private repositories with a GitHub App](../cluster/github-app.mdx). After creating it, select **Back to Deploy from Git**.
   - If the App isn't installed on the account that owns the repository, select the account and repositories on GitHub to install it. The page updates automatically when you return to this tab.
   - If the App is installed but isn't available to this project yet, review the changes and select **Apply** to make the account available to the current project. If there's more than one account, choose one from the menu first.
 
@@ -121,11 +121,11 @@ The Build's `READY` is `True`, `REVISION` is the commit used for the build, and 
 
 Zeabur Builder checks the branch every minute. When it finds a new commit, it builds a new image and notifies Keel when the build finishes. Keel then updates the service to use the new image. The build history shows what triggered each build, such as **New commit** or **Pushed**. For details on how the Builder detects new commits and connects to Git host webhooks, see the [Zeabur Builder documentation](https://oss.zeabur.com/docs/builder/).
 
-**Auto-deploy new builds** is on by default under **Build** in the service's **Settings**. It controls whether a build goes live as soon as it finishes.
+**Auto-deploy new builds** is on by default under **Source and version** in the service's **Settings**. It controls whether a build goes live as soon as it finishes.
 
-To start a build now, select **Build again** in **Deployments**, review the changes, and apply them. Zeabur Builder uses the branch's latest commit. To check the build result before it goes live, turn off **Auto-deploy new builds**. After the build succeeds, select **Deploy newest**, then review and apply the image change.
+To start a build now, select **Build again** in **Deployments**, review the changes, and apply them. Zeabur Builder uses the branch's latest commit. To check the build result before it goes live, turn off **Auto-deploy new builds**, then review and apply. After the build succeeds, select **Deploy newest**, then review and apply the image change.
 
-To change the build folder, Dockerfile, or build variables, go to **Build** in the service's **Settings**. Changes take effect on the next build.
+To change the build folder, Dockerfile, or build variables, select **Edit** on the **Build options** row under **Settings** → **Source and version**. Review and apply the changes from the drawer. Changes take effect on the next build.
 
 ## Build with the agent
 
@@ -135,9 +135,9 @@ Use **Agent** for a repository that has no Dockerfile and that Railpack can't bu
 
 **Agent plan** in a build's details shows its plan: whether the model wrote the Dockerfile, the language and port it found, the variables the app reads, and the model tokens it used. Zeabur OSS shows tokens, not cost; your model provider's prices give the cost. When the model stops without a Dockerfile, the section says why and what to change, such as the root directory.
 
-To have every build ask the model for a new Dockerfile, for example after the app's layout changed, turn on **Plan again on every build**. Each build then uses tokens. Turn it off to reuse the saved Dockerfile.
+To have every build ask the model for a new Dockerfile, for example after the app's layout changed, turn on **Plan again on every build**, then review and apply. Each build then uses tokens. Turn it off to reuse the saved Dockerfile.
 
-To switch an existing service to the agent, select **Change repository** in the service's **Settings** → **Build** and choose **Agent** under **Build with**.
+To switch an existing service to the agent, select **Change repository** on the **Source** row under **Settings** → **Source and version**. Choose **Agent** under **Build with**, then review and apply the change from the drawer.
 
 ## Do the same with kubectl
 
@@ -216,6 +216,9 @@ spec:
           readinessProbe:
             tcpSocket:
               port: 8080
+          lifecycle:
+            preStop:
+              sleep: {seconds: 5}
           securityContext:
             allowPrivilegeEscalation: false
             capabilities:
@@ -293,7 +296,7 @@ Zeabur Builder and Keel keep building and deploying after you remove Zeabur OSS.
 
 | What you see | What to do next |
 | --- | --- |
-| **Deploy from Git** says **Install … first** | Click it and run the commands it lists to install everything at once. To use another registry, an administrator sets `builds.registry` in the Zeabur OSS chart and installs Zeabur Builder from its own Helm chart. See the [Zeabur Builder docs](https://oss.zeabur.com/docs/builder/). |
+| **Deploy from Git** says **Needs …, which isn't installed yet** | Click it and run the commands it lists to install everything at once. To use another registry, an administrator sets `builds.registry` in the Zeabur OSS chart and installs Zeabur Builder from its own Helm chart. See the [Zeabur Builder docs](https://oss.zeabur.com/docs/builder/). |
 | Repository access is denied | If you're using a deploy key, select **Show deploy key** in **Deployments** and check that you've added it to the correct repository. If you're using a token, check its read scope and expiration date. After fixing access, select **Build again**. |
 | Branch or builder not found | Use the reason shown on the build page to check the repository branch and the corresponding Railpack or Dockerfile builder in the cluster. |
 | The build succeeded, but the service still uses the old image | Check **Auto-deploy new builds** and Keel's status, or select **Deploy newest** to apply the image manually. |
@@ -307,6 +310,6 @@ When the image declares a port with `EXPOSE` and the service uses another one, t
 
 ## Delete a service
 
-Select **More** → **Delete service** in the upper-right corner of the service. Review which objects will be deleted and which will be kept, then apply the changes. If no other service uses the same Build, deletion also removes the Build. Git credential secrets created by the form are deleted only if no other Build uses them.
+To stop builds and keep the current image running, find **Stop building from source** under **Settings** → **Source and version**, select **Stop building**, and review and apply. To delete the service, select **Delete service** under **Settings** → **Name and deletion**. Review which objects will be deleted and which will be kept, then apply the changes. If no other service uses the same Build, deletion also removes the Build. Git credential secrets created by the form are deleted only if no other Build uses them.
 
 If you used a deploy key, also remove the public key you added from the Git host. If you created a dedicated token, revoke it on the Git host too.

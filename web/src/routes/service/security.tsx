@@ -1,84 +1,83 @@
 import { useQuery } from "@tanstack/react-query"
-import { Button } from "@zeabur-oss/design-system/components/button"
-import { SectionHeader } from "@zeabur-oss/design-system/components/section-header"
 
 import { buildsQuery, namespaceQuery } from "@/api/queries"
-import { GateNote, useGate } from "@/components/gate"
-import { usePlanner } from "@/components/plan/planner"
+import { useHold } from "@/components/plan/draft"
+import { useEdit } from "@/components/plan/use-edit"
 import { ProjectRestricted, useAbout } from "@/components/security-profile"
+import { SettingRow, useReadOnly } from "@/components/setting-rows"
 import { useT } from "@/i18n"
 import { builtContainers } from "@/model/builds"
 import { profileChanges, profiles, type Profile } from "@/model/pod-security"
 import type { Service } from "@/model/service"
+import { Select } from "@zeabur-oss/design-system/components/select"
 
-/** Strict or Compatible settings for an existing service, written by a plan. The plan's review
- * shows what Kubernetes warns about the result. */
-export function SecuritySection({ project, service }: { project: string; service: Service }) {
+/** Strict or Compatible settings for an existing service. The plan's review shows what Kubernetes
+ * warns about the result. */
+export function SecurityRow({ project, service }: { project: string; service: Service }) {
   const t = useT()
-  const planner = usePlanner(project)
-  const gate = useGate(project, "changeServices")
-  const builds = useQuery(buildsQuery(project)).data?.builds
-  const enforced = useQuery(namespaceQuery(project)).data?.podSecurity ?? undefined
-  const built = builds !== undefined && builtContainers(service, builds).length > 0
-  const managed = service.provenance.tool
+  const readOnly = useReadOnly()
+  const current = profiles.find((p) => p === service.podSecurity)
+  const { before, value: profile, set } = useEdit(current)
   const workload = { kind: service.kind, name: service.name }
+  useHold(
+    "security",
+    !readOnly && profile && profile !== before
+      ? {
+          changes: profileChanges(workload, profile),
+          said: [
+            t(
+              "draft.fromTo",
+              t("security.label"),
+              t(`security.profile.${before ?? "mixed"}`),
+              t(`security.profile.${profile}`),
+            ),
+          ],
+          scope: { ops: ["securityProfile"], workload },
+        }
+      : undefined,
+  )
+  const items = profiles.map((p) => ({ value: p, label: t(`security.profile.${p}`) }))
+  const mixed = { value: "mixed" as const, label: t("security.profile.mixed") }
   return (
-    <section aria-labelledby="security-title" className="flex flex-col gap-3">
-      <SectionHeader
-        id="security-title"
-        title={t("part.security")}
-        description={t("security.hint")}
+    <SettingRow
+      label={t("security.label")}
+      hint={
+        profile ? (
+          <About project={project} service={service} profile={profile} />
+        ) : (
+          t("security.about.mixed")
+        )
+      }
+      value={profile ? t(`security.profile.${profile}`) : mixed.label}
+    >
+      <Select<Profile | "mixed">
+        size="sm"
+        aria-label={t("security.label")}
+        value={profile ?? "mixed"}
+        onValueChange={(next) => set(next === "mixed" ? undefined : next)}
+        items={before ? items : [mixed, ...items]}
       />
-      {managed ? null : <GateNote gate={gate} />}
-      <div className="flex flex-col divide-y divide-v2-border rounded-xl border border-v2-border bg-card">
-        {profiles.map((profile) => (
-          <ProfileRow
-            key={profile}
-            profile={profile}
-            built={built}
-            enforced={enforced}
-            disabled={!!managed || !gate.open}
-            onUse={() =>
-              planner.plan({
-                title: t("title.security", service.name),
-                changes: profileChanges(workload, profile),
-                service: workload,
-              })
-            }
-          />
-        ))}
-      </div>
-      {planner.dialog}
-    </section>
+    </SettingRow>
   )
 }
 
-function ProfileRow({
+/** What the profile lets the containers do, and whether the project admits it. */
+function About({
+  project,
+  service,
   profile,
-  built,
-  enforced,
-  disabled,
-  onUse,
 }: {
+  project: string
+  service: Service
   profile: Profile
-  built: boolean
-  enforced: string | undefined
-  disabled: boolean
-  onUse: () => void
 }) {
-  const t = useT()
-  const about = useAbout(profile, built)
-  const name = t(`security.profile.${profile}`)
+  const builds = useQuery(buildsQuery(project)).data?.builds ?? []
+  const enforced = useQuery(namespaceQuery(project)).data?.podSecurity ?? undefined
+  const about = useAbout(profile, builtContainers(service, builds).length > 0)
   return (
-    <div className="flex flex-col gap-3 p-5 sm:flex-row sm:items-start sm:justify-between">
-      <div className="flex min-w-0 flex-col gap-1">
-        <p className="type-body font-medium">{name}</p>
-        <p className="type-meta text-muted-foreground">{about}</p>
-        <ProjectRestricted profile={profile} enforced={enforced} />
-      </div>
-      <Button type="button" variant="outline" size="sm" disabled={disabled} onClick={onUse}>
-        {t("security.use", name)}
-      </Button>
-    </div>
+    <>
+      {about}
+      <ProjectRestricted profile={profile} enforced={enforced} />
+    </>
   )
 }

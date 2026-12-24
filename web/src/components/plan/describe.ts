@@ -12,6 +12,7 @@ import {
   type OutcomeGroup,
 } from "@/components/plan/groups"
 import { actionOfChange, rolling, sentenceOf } from "@/components/plan/ops"
+import { kindName } from "@/i18n/kind-name"
 import { editCount, partOf } from "@/model/draft"
 import { problemText } from "@/model/problem"
 import { undoOf, type PodsOf } from "@/model/undo"
@@ -41,47 +42,29 @@ export function replaced(plan: Plan): WorkloadRef[] {
     .map((o) => ({ kind: o.target.kind as WorkloadRef["kind"], name: o.target.name }))
 }
 
-/** Whether the plan restarts a service by changing its own settings or a ConfigMap or Secret it
- * reads, so the restart rule applies. A plain restart is left out. */
-export function restartRuleApplies(plan: Plan): boolean {
-  const own = plan.objects.some(
-    (o) =>
-      workloadKinds.has(o.target.kind) &&
-      !created(o) &&
-      o.changes.some((c) => c.path.startsWith("spec.template.") && !c.path.endsWith("restartedAt")),
-  )
-  return (
-    own || plan.warnings.some((w) => w.type === "restartNeeded" || w.type === "reloaderRestarts")
-  )
-}
-
 const same = (a: WorkloadRef, b: WorkloadRef) => a.kind === b.kind && a.name === b.name
 
-/** The pods as they are once the review's own scaling is done: it sets how many replicas run.
- * A workload with no ready replica, or a strategy that stops the old replicas first (`Recreate`,
- * `OnDelete`), keeps the pods as they are: the new count promises no replica that serves. */
-const afterScaling =
-  (podsOf: PodsOf, changes: readonly Change[], plan: Plan): PodsOf =>
-  (workload) => {
-    const pods = podsOf(workload)
-    const scale = changes.find((c) => c.op === "scale" && same(c.workload, workload))
-    const strategy = plan.preview?.rollouts.find((r) => same(r.workload, workload))?.strategy
-    const stops = strategy === "Recreate" || strategy === "OnDelete"
-    if (scale?.op !== "scale" || stops || !pods || pods.ready < 1) return pods
-    return { desired: scale.replicas, ready: Math.max(pods.ready, scale.replicas) }
-  }
+/** Whether the workload's strategy stops the old replicas before new ones start. */
+function stopsFirst(plan: Plan, workload: WorkloadRef): boolean {
+  const strategy = plan.preview?.rollouts.find((r) => same(r.workload, workload))?.strategy
+  return strategy === "Recreate" || strategy === "OnDelete"
+}
 
 /** `undefined` where the sentence of what happens already says it. */
-const consequences: Record<Reason, ((t: Translate, service?: WorkloadRef) => string) | undefined> =
+const consequences: Record<Reason, ((t: Translate, ask: Asked) => string | undefined) | undefined> =
   {
-    fewPods: undefined,
+    interrupts: undefined,
     scaleToZero: undefined,
     deletesKeys: undefined,
     rollback: undefined,
     storage: undefined,
     yamlEdit: undefined,
     removesDomain: undefined,
-    isolates: (t, service) => t("confirm.isolates", service?.name ?? ""),
+    isolates: (t, ask) =>
+      ask.changes.some((c) => c.op === "egressLimit")
+        ? undefined
+        : t("confirm.isolates", ask.service?.name),
+    isolatesProject: (t) => t("confirm.isolatesProject"),
     opensPort: (t) => t("risk.opensPort"),
     deletes: undefined,
   }
@@ -90,9 +73,9 @@ const consequences: Record<Reason, ((t: Translate, service?: WorkloadRef) => str
 function consequenceOf(
   t: Translate,
   risk: Schemas.Risk | undefined,
-  service?: WorkloadRef,
+  ask: Asked,
 ): string | undefined {
-  const said = (risk?.reasons ?? []).flatMap((c) => consequences[c.reason]?.(t, service) ?? [])
+  const said = (risk?.reasons ?? []).flatMap((c) => consequences[c.reason]?.(t, ask) ?? [])
   return said.length > 0 ? t("common.sentences", said) : undefined
 }
 
@@ -117,8 +100,8 @@ export interface Description {
   facts?: Fact[]
   edits?: EditGroup[]
   outcomes?: OutcomeGroup[]
-  /** The lines already say which fields go: a removal is what was asked. */
-  removalsSaid?: boolean
+  /** The lines do not say which fields go, so the review lists them. */
+  listsRemovals: boolean
 }
 
 export interface Asked {
@@ -138,7 +121,7 @@ export function describe(
 ): Description {
   if (writtenCreates(ask.changes)) return describeWritten(t, ask, plan)
   const more: Record<string, string[]> = {}
-  const named = (names: string[], sentence: (list: string) => string) => {
+  const named: Named = (names, sentence) => {
     const { text, rest } = bounded(t, names)
     const line = sentence(text)
     if (rest.length > 0) more[line] = names
@@ -150,17 +133,20 @@ export function describe(
   const fields = many && !outcomes ? editGroups(t, plan) : []
   const edits = fields.length > 0 ? fields : undefined
   const lines = sentencesOf(t, ask, plan, podsOf, !!outcomes, !!edits)
-  const said = ask.changes.flatMap((c) => (c.op === "restart" ? [c.workload] : []))
-  if (edits && ask.service) said.push(ask.service)
+  const said = ask.changes.flatMap((c) =>
+    c.op === "restart" || c.op === "swapClaim" ? [c.workload] : [],
+  )
+  if (edits && ask.service && !stopsFirst(plan, ask.service)) said.push(ask.service)
   lines.push(...terminalLines(t, plan))
   if (ask.changes.some((c) => c.op === "rollback") && hasWarning(plan, "configNotRolledBack"))
     lines.push(t("confirm.notRolledBack"))
+  // Where all replicas stop first, the preview says so, highlighted.
   for (const workload of replaced(plan))
-    if (!said.some((w) => same(w, workload))) {
-      lines.push(rolling(t, workload, afterScaling(podsOf, ask.changes, plan), false))
+    if (!said.some((w) => same(w, workload)) && !stopsFirst(plan, workload)) {
+      lines.push(rolling(t, workload, plan))
       said.push(workload)
     }
-  for (const change of ask.changes) if (change.op === "scale") said.push(change.workload)
+  said.push(...scaled(ask, plan))
   const waiting = plan.warnings.flatMap((w) => (w.type === "restartNeeded" ? w.workloads : []))
   said.push(...waiting)
   const data = ask.changes.find((c) => c.op === "data")
@@ -176,30 +162,11 @@ export function describe(
       ),
     )
   const reloader = plan.warnings.find((w) => w.type === "reloaderRestarts")
-  const reloaded = reloader?.type === "reloaderRestarts" ? reloader.workloads : []
+  const reloaded = reloader?.workloads ?? []
   said.push(...reloaded)
-  if (reloader?.type === "reloaderRestarts")
-    lines.push(
-      named(
-        reloaded.map((w) => w.name),
-        (names) =>
-          reloader.confirmed
-            ? t("confirm.reloaderRestarts", names, reloaded.length)
-            : t("confirm.reloaderMayRestart", names, reloaded.length),
-      ),
-    )
-  // A deleted workload gets its own sentence, not an "also affects" one.
-  const deleted = ask.changes.flatMap((c) => (c.op === "delete" ? [c.name] : []))
-  const others = plan.impact.filter(
-    (w) =>
-      !(ask.service && same(w, ask.service)) &&
-      !deleted.includes(w.name) &&
-      !replaced(plan).some((r) => same(r, w)) &&
-      !waiting.some((r) => same(r, w)) &&
-      !reloaded.some((r) => same(r, w)),
-  )
-  const acting = new Set(["restart", "scale", "configReload"])
-  if (others.length > 0 && !ask.changes.some((c) => acting.has(c.op)))
+  if (reloader) lines.push(reloaderSentence(t, reloader, named))
+  const others = alsoAffected(ask, plan, [...waiting, ...reloaded])
+  if (others.length > 0)
     lines.push(
       named(
         others.map((w) => w.name),
@@ -210,7 +177,7 @@ export function describe(
       ),
     )
   return {
-    consequence: consequenceOf(t, plan.risk, ask.service),
+    consequence: consequenceOf(t, plan.risk, ask),
     risk: riskOf(t, plan.risk, ask, named),
     lines,
     more,
@@ -224,10 +191,48 @@ export function describe(
         : undefined,
     edits,
     outcomes,
-    removalsSaid:
-      ask.changes.every((c) => c.op === "configReload" || c.op === "forceDeleteProject") ||
-      undefined,
+    listsRemovals: !edits && ask.changes.some((c) => replacesWhole.has(c.op)),
   }
+}
+
+function reloaderSentence(
+  t: Translate,
+  { workloads, confirmed }: Extract<Schemas.PlanWarning, { type: "reloaderRestarts" }>,
+  named: Named,
+): string {
+  const key = confirmed ? "confirm.reloaderRestarts" : "confirm.reloaderMayRestart"
+  return named(
+    workloads.map((w) => w.name),
+    (names) => t(key, names, workloads.length),
+  )
+}
+
+/** The scaled workloads whose own sentence says it all: a strategy that stops first is said too. */
+const scaled = (ask: Asked, plan: Plan): WorkloadRef[] =>
+  ask.changes
+    .flatMap((c) => (c.op === "scale" ? [c.workload] : []))
+    .filter((workload) => !stopsFirst(plan, workload))
+
+const acting = new Set<Change["op"]>(["restart", "scale", "configReload"])
+
+/** The workloads the plan reaches that no other sentence speaks of. */
+function alsoAffected(ask: Asked, plan: Plan, spokenOf: readonly WorkloadRef[]): WorkloadRef[] {
+  if (ask.changes.some((c) => acting.has(c.op))) return []
+  const names = ask.changes.flatMap((c) => (c.op === "delete" ? [c.name] : namedBy(c)))
+  const known = [...replaced(plan), ...spokenOf, ...(ask.service ? [ask.service] : [])]
+  return plan.impact.filter((w) => !names.includes(w.name) && !known.some((k) => same(k, w)))
+}
+
+/** Changes that write a whole object or version, so a field can go without being named. */
+const replacesWhole = new Set<Change["op"]>(["edit", "rollback", "upgradeTemplate"])
+
+/** The workloads a change names: its sentence speaks of them. */
+function namedBy(change: Change): string[] {
+  return [
+    "workload" in change ? change.workload?.name : undefined,
+    "cronJob" in change ? change.cronJob : undefined,
+    "from" in change && typeof change.from === "object" ? change.from?.name : undefined,
+  ].filter((name) => name !== undefined)
 }
 
 const grouped = new Set<string | undefined>(["variables", "compute", "health-checks"])
@@ -256,25 +261,30 @@ function writtenCreates(changes: readonly Change[]): boolean {
 
 /** Objects written as YAML, in the order the plan creates them. */
 function describeWritten(t: Translate, ask: Asked, plan: Plan): Description {
-  const objects = plan.objects.map((o) => `${o.target.kind} ${o.target.name}`)
+  const objects = plan.objects.map((o) => `${kindName(t, o.target.kind)} ${o.target.name}`)
   const [one] = plan.objects
   const lines =
     one && plan.objects.length === 1
-      ? [t("confirm.create", one.target.kind, one.target.name)]
-      : [t("create.createsMany", objects.length, objects.join(t("common.sep")))]
+      ? [t("confirm.create", kindName(t, one.target.kind), one.target.name)]
+      : [t("create.createsMany", objects.length, t("common.list", objects))]
   return {
     lines,
     more: {},
     action: actionOf(t, ask),
     said: [],
     cost: plan.objects.length > 1 ? t("create.noTransaction") : undefined,
+    listsRemovals: false,
   }
 }
+
+/** The service an isolating change shuts off, when the review knows it. */
+const isolated = (ask: Asked) =>
+  ask.changes.find((c) => c.op === "egressLimit")?.workload.name ?? ask.service?.name
 
 type Named = (names: string[], sentence: (list: string) => string) => string
 
 const risks: Record<
-  Exclude<Reason, "fewPods" | "scaleToZero">,
+  Exclude<Reason, "interrupts" | "scaleToZero">,
   (t: Translate, ask: Asked) => string
 > = {
   deletesKeys: (t) => t("risk.deletesKeys"),
@@ -282,7 +292,8 @@ const risks: Record<
   storage: (t) => t("risk.storage"),
   yamlEdit: (t) => t("confirm.yamlAsIs"),
   removesDomain: (t) => t("risk.removesDomain"),
-  isolates: (t, ask) => t("confirm.isolates", ask.service?.name ?? ""),
+  isolates: (t, ask) => t("confirm.isolates", isolated(ask)),
+  isolatesProject: (t) => t("confirm.isolatesProject"),
   opensPort: (t) => t("risk.opensPort"),
   deletes: (t) => t("risk.deletes"),
 }
@@ -298,8 +309,8 @@ function riskOf(
   const sentences = (risk?.reasons ?? []).map(({ reason, workloads = [] }) => {
     const names = workloads.map((w) => w.name)
     switch (reason) {
-      case "fewPods":
-        return named(names, (list) => t("risk.fewPods", list, names.length))
+      case "interrupts":
+        return named(names, (list) => t("risk.interrupts", list, names.length))
       case "scaleToZero":
         return named(names, (list) => t("risk.scaleToZero", list, names.length))
       default:
@@ -336,8 +347,14 @@ function costOf(
 function outcomeFacts(t: Translate, groups: readonly OutcomeGroup[]): Fact[] {
   return groups.map((g): Fact => ({
     text: t(`plan.outcome.${g.outcome}.count`, g.rows.length),
-    tone: g.outcome === "up" || g.outcome === "starts" ? undefined : "warn",
+    tone: g.outcome === "stops" || g.outcome === "down" ? "warn" : undefined,
   }))
+}
+
+function rolloutFact(t: Translate, rollout: Schemas.Rollout): Fact {
+  if (rollout.downtime) return { text: t("plan.fact.downBriefly"), tone: "warn" }
+  if (rollout.replicas === 0) return { text: t("plan.fact.stops"), tone: "warn" }
+  return { text: t(rollout.actions.includes("roll") ? "plan.fact.rolls" : "plan.fact.staysUp") }
 }
 
 function editFacts(
@@ -358,18 +375,9 @@ function editFacts(
     if (from !== undefined && from !== scale.replicas)
       facts.push({ text: t("plan.fact.replicas", from, scale.replicas) })
   }
-  const service = ask.service
-  const rollout = service
-    ? plan.preview?.rollouts.find((r) => same(r.workload, service))
-    : undefined
-  if (rollout && rollout.actions.some((a) => a === "roll" || a === "scale"))
-    facts.push(
-      rollout.downtime
-        ? { text: t("plan.fact.downBriefly"), tone: "warn" }
-        : rollout.replicas === 0
-          ? { text: t("plan.fact.stops"), tone: "warn" }
-          : { text: t("plan.fact.staysUp") },
-    )
+  const rollout = plan.preview?.rollouts.find((r) => ask.service && same(r.workload, ask.service))
+  if (rollout?.actions.some((a) => a === "roll" || a === "scale"))
+    facts.push(rolloutFact(t, rollout))
   return facts
 }
 

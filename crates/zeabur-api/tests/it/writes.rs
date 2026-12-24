@@ -75,8 +75,9 @@ mod tests {
         web.metadata.annotations = Some(BTreeMap::from([("other".to_owned(), "kept".to_owned())]));
         cluster.update(|s| s.objects.get_mut("shop").unwrap().deployments = vec![web]);
         let app = app(&cluster);
-        let read = "/api/v1/projects/shop/services/deployment/service-123";
-        let (_, initial) = send(&app, "GET", read, None).await;
+        let read = "/api/v1/projects/shop";
+        let (_, document) = send(&app, "GET", read, None).await;
+        let initial = &document["services"][0];
         assert_eq!(initial["appName"], "cache");
         assert!(initial.get("displayName").is_none());
 
@@ -91,9 +92,12 @@ mod tests {
         );
         assert_eq!(object["changes"][0]["after"], "Session cache");
 
-        let (_, service) = send(&app, "GET", read, None).await;
+        let (_, document) = send(&app, "GET", read, None).await;
         let (_, projects) = send(&app, "GET", "/api/v1/projects", None).await;
-        for view in [&service, &projects["items"][0]["services"][0]] {
+        for view in [
+            &document["services"][0],
+            &projects["items"][0]["workloads"]["services"][0],
+        ] {
             assert_eq!(view["id"], initial["id"]);
             assert_eq!(view["name"], "service-123");
             assert_eq!(view["displayName"], "Session cache");
@@ -101,7 +105,8 @@ mod tests {
         }
 
         crate::common::planned_and_applied(&app, "shop", json!([rename("service-123", " ")])).await;
-        let (_, reset) = send(&app, "GET", read, None).await;
+        let (_, document) = send(&app, "GET", read, None).await;
+        let reset = &document["services"][0];
         assert!(reset.get("displayName").is_none());
         assert_eq!(reset["appName"], "cache");
     }
@@ -596,32 +601,33 @@ mod tests {
         );
     }
 
-    /// A restart is low risk while two pods are ready to keep serving, and high otherwise, with
-    /// the workload named.
+    /// A restart is low risk while the service keeps serving, and high otherwise, with the workload
+    /// named.
     #[tokio::test]
-    async fn a_restarts_risk_comes_from_the_ready_pods_the_plan_read() {
+    async fn a_restarts_risk_is_what_its_rollout_says() {
         let cluster = cluster();
         let app = app(&cluster);
         let restart = json!({"changes": [{"op": "restart",
             "workload": {"kind": "Deployment", "name": "web"}}]});
-        let few = plan(&app, &restart).await;
-        assert_eq!(few["risk"]["level"], "high", "{few}");
-        assert_eq!(
-            few["risk"]["reasons"],
-            json!([{"reason": "fewPods", "workloads": [{"kind": "Deployment", "name": "web"}]}])
-        );
+        let rolls = plan(&app, &restart).await;
+        assert_eq!(rolls["risk"], json!({"level": "low", "reasons": []}));
         cluster.update(|s| {
             let web = s.objects.get_mut("shop").and_then(|o| {
                 o.deployments
                     .iter_mut()
                     .find(|d| d.metadata.name.as_deref() == Some("web"))
             });
-            if let Some(web) = web {
-                web.status = serde_json::from_value(json!({"readyReplicas": 2})).ok();
+            if let Some(spec) = web.and_then(|web| web.spec.as_mut()) {
+                spec.replicas = Some(1);
+                spec.strategy = serde_json::from_value(json!({"type": "Recreate"})).ok();
             }
         });
-        let two = plan(&app, &restart).await;
-        assert_eq!(two["risk"], json!({"level": "low", "reasons": []}));
+        let stops = plan(&app, &restart).await;
+        assert_eq!(stops["risk"]["level"], "high", "{stops}");
+        assert_eq!(
+            stops["risk"]["reasons"],
+            json!([{"reason": "interrupts", "workloads": [{"kind": "Deployment", "name": "web"}]}])
+        );
     }
 
     #[tokio::test]
@@ -1347,6 +1353,59 @@ mod tests {
         )
         .await;
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
+    }
+
+    /// Given a PostgreSQL database, when it is named, then only the display-name annotation of its
+    /// `Cluster` changes and the list shows the name; one Argo CD manages is refused, and so is an
+    /// object that is neither a database nor an object store.
+    #[tokio::test]
+    async fn a_database_is_named_on_its_own_object() {
+        let cluster = cluster();
+        with_postgres(&cluster);
+        let app = app(&cluster);
+        let rename = |resource: Value, name: &str, to: &str| json!([{"op": "setRootDisplayName", "resource": resource, "name": name, "displayName": to}]);
+        let named = async || {
+            let (_, list) = send(&app, "GET", "/api/v1/projects/shop/databases", None).await;
+            let pg = list["items"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|d| d["name"] == "pg")
+                .cloned();
+            pg.unwrap()["displayName"].clone()
+        };
+        let planned =
+            crate::common::planned_and_applied(&app, "shop", rename(clusters(), "pg", " Orders "))
+                .await;
+        let changes = &planned["objects"][0]["changes"];
+        assert_eq!(changes.as_array().unwrap().len(), 1, "{planned}");
+        assert_eq!(
+            changes[0]["path"],
+            "metadata.annotations.zeabur.com/display-name"
+        );
+        assert_eq!(named().await, "Orders");
+        crate::common::planned_and_applied(&app, "shop", rename(clusters(), "pg", "")).await;
+        assert_eq!(named().await, Value::Null);
+
+        let refused = async |resource: Value, name: &str| {
+            let body = json!({"changes": rename(resource, name, "Orders")});
+            post(app.clone(), "/api/v1/projects/shop/plan", &body)
+                .await
+                .0
+        };
+        assert_eq!(
+            refused(deployments(), "web").await,
+            StatusCode::UNPROCESSABLE_ENTITY
+        );
+        cluster.update(|s| {
+            for object in &mut s.dynamic {
+                object.metadata.labels = Some(BTreeMap::from([(
+                    "argocd.argoproj.io/instance".to_owned(),
+                    "shop".to_owned(),
+                )]));
+            }
+        });
+        assert_eq!(refused(clusters(), "pg").await, StatusCode::CONFLICT);
     }
 
     /// web and worker, each with a uid; web alone reads the ConfigMap flags.

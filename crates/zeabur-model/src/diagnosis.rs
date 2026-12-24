@@ -3,6 +3,7 @@
 use k8s_openapi::jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
+use crate::health::Health;
 pub use crate::kernel::message::Message;
 use crate::source::Evidence;
 
@@ -21,10 +22,16 @@ pub enum DiagnosisKind {
     ImagePull,
     /// A liveness, readiness or startup probe keeps failing.
     ProbeFailure,
+    /// The program listens on another port than the one its readiness probe uses, which refuses
+    /// every connection.
+    WrongPort,
     /// Traffic cannot reach it: something sends to it by name but no Service selects its pods,
-    /// an `HTTPRoute` to it is not accepted, its Service has no ready pod, or a Service's
-    /// `targetPort` names no port of its containers.
+    /// or a Service's `targetPort` names no port of its containers.
     Unreachable,
+    /// The Gateway does not accept an `HTTPRoute` to it, or cannot resolve its backends.
+    RouteNotAccepted,
+    /// A domain has no DNS record, or its record points elsewhere.
+    Domain,
     /// A `ResourceQuota` keeps its pods from being created.
     QuotaBlocked,
     /// The scheduler finds no node for its pods.
@@ -35,20 +42,76 @@ pub enum DiagnosisKind {
     /// Pod Security keeps it from running: the kubelet does not start a container that must
     /// not run as root but would, or admission refuses its pods for the namespace's level.
     PodSecurity,
-    /// It is failing and no other diagnosis explains why: the fallback, so the raw reason is
-    /// never the only thing said.
+    /// The newest build of its image failed.
+    BuildFailed,
+    /// A component of the cluster has no ready replica: an ingress controller, cert-manager,
+    /// cluster DNS or metrics-server.
+    ComponentDown,
+    /// A node's `Ready` condition is not `True`.
+    NodeNotReady,
+    /// A node's `MemoryPressure`: the kubelet evicts pods.
+    NodeMemoryPressure,
+    /// A node's `DiskPressure`: the kubelet evicts pods.
+    NodeDiskPressure,
+    /// A node's `NetworkUnavailable`.
+    NodeNetworkUnavailable,
+    /// A node's memory in use is near the machine's capacity.
+    NodeMemoryFull,
+    /// The filesystem of a node's kubelet is nearly full.
+    NodeDiskFull,
+    /// A node's `PIDPressure`.
+    NodePidPressure,
+    /// Too few of its replicas are ready and no other diagnosis explains why: the fallback, so
+    /// the raw reason is never the only thing said.
     Unexplained,
 }
 
-/// One explained failure of a service's container.
+/// How much a diagnosis matters, worst first.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "camelCase")]
+pub enum DiagnosisSeverity {
+    /// Something does not do its job.
+    Fail,
+    /// The service still serves.
+    Warn,
+}
+
+impl DiagnosisSeverity {
+    /// The severity of what is wrong with a service whose health is `health`.
+    #[must_use]
+    pub const fn of(health: Health) -> Self {
+        match health {
+            Health::Warn => Self::Warn,
+            Health::Fail | Health::Progress | Health::Ok | Health::Idle => Self::Fail,
+        }
+    }
+}
+
+/// The port a container should use instead: the lowest its image declares.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "camelCase")]
+pub struct PortFix {
+    /// The container.
+    pub container: String,
+    /// The port the service uses now.
+    pub from: u16,
+    /// The port its image declares.
+    pub to: u16,
+}
+
+/// One explained failure: of a service's container, or of the cluster under it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct Diagnosis {
     /// What kind of failure.
     pub kind: DiagnosisKind,
+    /// How much it matters.
+    pub severity: DiagnosisSeverity,
     /// The container it is about; absent for what is about the service as a whole (traffic,
-    /// quota, scheduling, the fallback).
+    /// quota, scheduling, the fallback) or about the cluster.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub container: String,
     /// The pods it was seen in, sorted.
@@ -68,19 +131,13 @@ pub struct Diagnosis {
     pub fault: Fault,
     /// What to change, or read, to remove the cause.
     pub remedy: Remedy,
-    /// It only follows from another failure of the service: no ready replica, because none
-    /// starts.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub consequence: bool,
-    /// The cluster incident this is a symptom of ([`Incident::id`]); set only in answers that
-    /// read the incidents too.
+    /// The problem of the cluster this is a symptom of ([`ListedProblem::id`]), where the answer
+    /// knows it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub incident: Option<String>,
-    /// The port a failing readiness check was refused on: nothing listens there.
+    pub caused_by: Option<String>,
+    /// For [`DiagnosisKind::WrongPort`], the port to use instead, when the image declares one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub refused_port: Option<u16>,
-    /// What it shares with the diagnoses of other services that fail the same way.
-    pub group: DiagnosisGroup,
+    pub port_fix: Option<PortFix>,
 }
 
 /// What to change, or read, to remove a diagnosis's cause. A client shows each where the person
@@ -93,6 +150,8 @@ pub enum Remedy {
     ReadLogs,
     /// Read the events of the service and its pods.
     ReadEvents,
+    /// Read the build: its steps say which failed.
+    ReadBuild,
     /// Raise the container's memory limit.
     SetMemory,
     /// Lower the CPU or memory the containers reserve, so a node has room.
@@ -111,53 +170,10 @@ pub enum Remedy {
     SetSecurity,
     /// Change the object itself, where no form has the field.
     EditObject,
-}
-
-/// The cause's values that name the service itself; the others (an image, a Secret) are shared.
-const OWN_VALUES: [&str; 7] = [
-    "container",
-    "service",
-    "pod",
-    "endpoint",
-    "address",
-    "restarts",
-    "route",
-];
-
-/// What diagnoses of several services share when they fail the same way.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-#[serde(rename_all = "camelCase")]
-pub struct DiagnosisGroup {
-    /// The same for diagnoses of one kind and cause whose values differ only where they name
-    /// the service itself (its container, pods, address, restart count).
-    pub key: String,
-    /// The cause names the service only by its container, so a group can say it once, with
-    /// the container replaced by words for each service.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub shared_cause: bool,
-}
-
-impl DiagnosisGroup {
-    /// The group of a diagnosis of `kind` with `cause`.
-    #[must_use]
-    pub fn of(kind: DiagnosisKind, cause: &Message) -> Self {
-        let own = |name: &str| OWN_VALUES.contains(&name);
-        let shared: Vec<String> = cause
-            .params
-            .iter()
-            .filter(|(name, _)| !own(name))
-            .map(|(name, value)| format!("{name}={value}"))
-            .collect();
-        Self {
-            key: format!("{kind:?}/{}/{}", cause.key, shared.join("&")),
-            shared_cause: cause.params.contains_key("container")
-                && cause
-                    .params
-                    .keys()
-                    .all(|name| !own(name) || matches!(name.as_str(), "container" | "restarts")),
-        }
-    }
+    /// See to the component of the cluster.
+    SeeComponents,
+    /// See to the node.
+    SeeNodes,
 }
 
 /// The layer the cause of a failure lies in, so a cluster's fault never reads as the reader's.
@@ -238,19 +254,7 @@ impl Fault {
     }
 }
 
-/// What kind of cluster-side cause an incident is.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-#[serde(rename_all = "camelCase")]
-pub enum IncidentKind {
-    /// A component with no ready replica: an ingress controller, cert-manager, cluster DNS or
-    /// metrics-server.
-    ComponentDown,
-    /// A node whose `Ready` condition is not `True`.
-    NodeNotReady,
-}
-
-/// A service an incident reaches.
+/// A service a problem reaches.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(rename_all = "camelCase")]
@@ -263,72 +267,51 @@ pub struct AffectedService {
     pub kind: crate::WorkloadKind,
     /// The workload's name.
     pub name: String,
-    /// The kinds of its diagnoses this incident explains, sorted; empty when it shows none yet.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub symptoms: Vec<DiagnosisKind>,
+    /// Restarts, summed over its pods.
+    pub restarts: i32,
 }
 
-/// One cause on the cluster's side with everything it reaches, told once instead of as a
-/// separate problem of every service it breaks.
+/// A node a problem is on.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "camelCase")]
+pub struct AffectedNode {
+    /// Its name.
+    pub name: String,
+    /// How full its memory or disk is, in whole percent, when the problem is about that.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub percent: Option<u32>,
+    /// Since when, when known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub since: Option<Timestamp>,
+}
+
+/// One line of a list of what is wrong: one cause, once, with everything it reaches.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(rename_all = "camelCase")]
-pub struct Incident {
-    /// `incidents/<kind>/<name>`, stable while the cause lasts, so diagnoses link to it.
+pub struct ListedProblem {
+    /// `problems/component/<name>` or `problems/<kind>` for a cause in the cluster, and
+    /// `projects/<project>/problems/<cause>` for one in a project. Stable while the cause lasts.
     pub id: String,
-    /// What kind of cause.
-    pub kind: IncidentKind,
-    /// The cause, in one sentence.
-    pub cause: Message,
-    /// What stops working because of it.
-    pub why: Message,
-    /// What to do, and who does it.
-    pub fix: Message,
-    /// Where it lies and who can fix it.
-    pub fault: Fault,
+    /// The project whose services cause it; absent for a cause in the cluster.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project: Option<String>,
+    /// The cause, how much it matters and what to do.
+    pub diagnosis: Diagnosis,
+    /// The cause names one of several services in a way that does not hold for the others, so a
+    /// client says how many they are instead.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub names_one: bool,
     /// The services it reaches, sorted by id, as far as the reader could see them.
     pub services: Vec<AffectedService>,
+    /// The nodes it is on, worst first.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub nodes: Vec<AffectedNode>,
     /// The public domains it reaches, sorted.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub domains: Vec<String>,
-    /// The projects it reaches, sorted.
-    pub projects: Vec<String>,
-    /// The objects and fields it rests on.
-    pub evidence: Vec<Evidence>,
     /// Since when, when known.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub started_at: Option<Timestamp>,
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn services_failing_the_same_way_share_a_group_apart_from_their_own_names() {
-        let pull = |container: &str, image: &str| {
-            Message::new("diagnosis.imagePull.cause.notFound")
-                .with("container", container)
-                .with("image", image)
-        };
-        let api = DiagnosisGroup::of(DiagnosisKind::ImagePull, &pull("api", "shop:1"));
-        let worker = DiagnosisGroup::of(DiagnosisKind::ImagePull, &pull("worker", "shop:1"));
-        assert_eq!(api.key, worker.key);
-        assert!(api.shared_cause);
-        let other = DiagnosisGroup::of(DiagnosisKind::ImagePull, &pull("api", "shop:2"));
-        assert_ne!(api.key, other.key);
-        let crash = DiagnosisGroup::of(DiagnosisKind::CrashLoop, &pull("api", "shop:1"));
-        assert_ne!(api.key, crash.key);
-    }
-
-    #[test]
-    fn a_cause_that_names_a_pod_is_not_said_once_for_a_group() {
-        let restarts = Message::new("diagnosis.crashLoop.cause.exitCode")
-            .with("container", "api")
-            .with("restarts", "4");
-        assert!(DiagnosisGroup::of(DiagnosisKind::CrashLoop, &restarts).shared_cause);
-        let pod = restarts.with("pod", "api-1");
-        assert!(!DiagnosisGroup::of(DiagnosisKind::CrashLoop, &pod).shared_cause);
-        let service = Message::new("diagnosis.unreachable.cause.noService").with("service", "api");
-        assert!(!DiagnosisGroup::of(DiagnosisKind::Unreachable, &service).shared_cause);
-    }
+    pub since: Option<Timestamp>,
 }

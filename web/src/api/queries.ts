@@ -1,4 +1,10 @@
-import { QueryClient, queryOptions, type DataTag, type QueryKey } from "@tanstack/react-query"
+import {
+  keepPreviousData,
+  QueryClient,
+  queryOptions,
+  type DataTag,
+  type QueryKey,
+} from "@tanstack/react-query"
 
 import { ApiError, type Schemas } from "@/api/client"
 import * as zeabur from "@/api/zeabur"
@@ -199,7 +205,7 @@ export const logsQuery = (project: string, pod: string, options: LogOptions) =>
     staleTime: 0,
   })
 
-const CLUSTER_POLL = 30_000
+export const CLUSTER_POLL = 30_000
 
 export const nodesQuery = queryOptions({
   queryKey: ["cluster", "nodes"],
@@ -242,30 +248,32 @@ export const clusterHealthQuery = queryOptions({
   retryOnMount: false,
 })
 
+/** The cluster's events, read when the page opens and when the person asks again. */
+export const clusterEventsQuery = ({
+  type,
+  q,
+  ...filters
+}: {
+  /** Absent: warnings only. */
+  type?: "all"
+  namespace?: string
+  kind?: string
+  q?: string
+}) => {
+  const params = { ...filters, type: type === "all" ? undefined : "warning", text: q, limit: 500 }
+  return queryOptions({
+    queryKey: ["cluster", "events", params],
+    queryFn: async ({ signal }) => await zeabur.listClusterEvents(params, { signal }),
+    placeholderData: keepPreviousData,
+    retryOnMount: false,
+  })
+}
+
 export const upgradesQuery = queryOptions({
   queryKey: ["cluster", "upgrades"],
   queryFn: async ({ signal }) => await zeabur.getUpgrades({ signal }),
   staleTime: 5 * 60_000,
   retryOnMount: false,
-})
-
-export const clusterWarningsQuery = queryOptions({
-  queryKey: ["cluster", "warnings"],
-  queryFn: async ({ signal }) =>
-    await zeabur.listClusterEvents(
-      { type: "Warning", sinceSeconds: 3600, scope: "cluster" },
-      { signal },
-    ),
-  refetchInterval: CLUSTER_POLL,
-  refetchIntervalInBackground: false,
-})
-
-export const recentWarningsQuery = queryOptions({
-  queryKey: ["cluster", "warnings", "counted"],
-  queryFn: async ({ signal }) =>
-    await zeabur.listClusterEvents({ type: "Warning", sinceSeconds: 3600, limit: 500 }, { signal }),
-  refetchInterval: CLUSTER_POLL,
-  refetchIntervalInBackground: false,
 })
 
 /** How often an open page reads the running version again, so an upgrade or a changed
@@ -649,17 +657,19 @@ export const evidenceQuery = (project: string, kind: string, name: string) =>
     staleTime: 0,
   })
 
-export const projectIncidentsQuery = (project: string) =>
+/** What is wrong in a project: each cause once, ranked by the server. */
+export const projectProblemsQuery = (project: string) =>
   queryOptions({
-    queryKey: ["project", project, "incidents"],
-    queryFn: async ({ signal }) => await zeabur.listProjectIncidents(project, { signal }),
+    queryKey: ["project", project, "problems"],
+    queryFn: async ({ signal }) => await zeabur.listProjectProblems(project, { signal }),
     refetchInterval: POLL,
     refetchIntervalInBackground: false,
   })
 
-export const clusterIncidentsQuery = queryOptions({
-  queryKey: ["cluster", "incidents"],
-  queryFn: async ({ signal }) => await zeabur.listClusterIncidents({ signal }),
+/** What is wrong in the cluster and in every project the person may read. */
+export const clusterProblemsQuery = queryOptions({
+  queryKey: ["cluster", "problems"],
+  queryFn: async ({ signal }) => await zeabur.listClusterProblems({ signal }),
   refetchInterval: CLUSTER_POLL,
   refetchIntervalInBackground: false,
 })

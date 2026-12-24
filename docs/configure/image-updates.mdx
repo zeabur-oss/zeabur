@@ -7,23 +7,23 @@ A service deployed from a registry image can let Keel move it to new versions on
 
 ## Before you start
 
-- The cluster has the Keel component. When it is missing, the **Automatic updates** section shows a button to install it; come back to the service's **Settings** afterwards.
-- The service is a Deployment, StatefulSet or DaemonSet, and its image uses a tag such as `7.2.4`, `8`, `1.27` or `latest`, not a digest. A service built from Git or an uploaded folder uses **Auto-deploy new builds** under **Settings** → **Build** instead.
-- Databases created from **New** → **Database** are managed by their operator, such as CloudNativePG for PostgreSQL, and have no **Automatic updates** section. To update PostgreSQL with Keel, deploy it from an image such as `postgres:16.4`.
+- The cluster has the Keel component. When it is missing, the **Automatic updates** row shows a button to install it; come back to the service's **Settings** afterwards.
+- The service is a Deployment, StatefulSet or DaemonSet, and its image uses a tag such as `7.2.4`, `8`, `1.27` or `latest`, not a digest. A service built from Git or an uploaded folder uses **Auto-deploy new builds** under **Settings** → **Source and version** instead.
+- Databases created from **Create service** are managed by their operator, such as CloudNativePG for PostgreSQL, and have no **Automatic updates** row. To update PostgreSQL with Keel, deploy it from an image such as `postgres:16.4`.
 
 <Steps>
 <Step>
 
 ### Open Automatic updates
 
-Open the service's **Settings** and scroll to **Automatic updates**, or click **Automatic updates** in the row of links at the top.
+Open the service's **Settings** and find the **Automatic updates** row under **Source and version**.
 
 </Step>
 <Step>
 
 ### Choose which versions
 
-Open **Which versions** and pick an option:
+Open **Automatic updates** and pick an option:
 
 | Option | `7.2.4` moves to |
 | --- | --- |
@@ -53,18 +53,18 @@ You pick the day and time in your browser's time zone, and the line below shows 
 
 ![Automatic updates for a postgres:18 service: Patch and minor releases, Once a week, Sunday, 03:00, with the UTC time below](../images/shots/image-updates.avif)
 
-Zeabur OSS stores the time in UTC, so it does not follow daylight saving time. With the window above, Keel checks at 04:00 Amsterdam time in summer. Changing only **Which versions** later keeps the stored UTC time. To move the window with the clocks, pick the time again and save.
+Zeabur OSS stores the time in UTC, so it does not follow daylight saving time. With the window above, Keel checks at 04:00 Amsterdam time in summer. Changing only **Automatic updates** later keeps the stored UTC time. To move the window with the clocks, pick the time again and apply the change.
 
 </Step>
 <Step>
 
-### Save and apply
+### Review and apply
 
-Click **Save**. The review says what will change; click **Save** again to apply it.
+Click **Review changes** at the bottom of the page, check what will change, and apply.
 
 ![The review reads: db will take new patch and minor releases, checked Sundays at 03:00 UTC. Each update restarts it.](../images/shots/image-updates-review.avif)
 
-After it is applied, the section shows the stored setting, and **Save** stays disabled until you change something.
+After you apply the change, the row shows the saved policy.
 
 Keel checks the registry on the schedule you saved. When a matching version exists, Keel moves the service to it and the service restarts. Each update shows up in the service's **Deployments** history.
 
@@ -73,15 +73,15 @@ Keel checks the registry on the schedule you saved. When a matching version exis
 
 ## Turn automatic updates off
 
-Set **Which versions** to **Off** and click **Save**. The review lists the Keel settings that Zeabur OSS removes from the service: `keel.sh/policy`, `keel.sh/trigger` and `keel.sh/pollSchedule`, and `keel.sh/match-tag` for **New image under the same tag**. Click **Turn off** to apply. The service keeps its current image.
+Set **Automatic updates** to **Off** and click **Review changes** at the bottom of the page. The review lists the Keel settings that Zeabur OSS removes from the service: `keel.sh/policy`, `keel.sh/trigger` and `keel.sh/pollSchedule`, and `keel.sh/match-tag` for **New image under the same tag**. Click **Turn off** to apply. The service keeps its current image.
 
 ![The review says db no longer updates on its own and lists the keel.sh/policy, keel.sh/pollSchedule and keel.sh/trigger annotations it removes](../images/shots/image-updates-off-review.avif)
 
 ## Images pinned to a digest
 
-An image such as `redis@sha256:…` is pinned to a digest. Its content never changes, so there is nothing to update. The section shows a note and no form.
+An image such as `redis@sha256:…` is pinned to a digest. Its content never changes, so there is nothing to update. The **Automatic updates** row shows a note.
 
-To use automatic updates, change the image back to a tag such as `redis:7.2.4`. If a service already had automatic updates on before you pinned it, the form stays, so you can still turn them off.
+To use automatic updates, enter a tag such as `7.2.4` in **Version** with `redis` in **Image**, then review and apply the change. If automatic updates were already on before you pinned the image, you can still select **Off**.
 
 ## When an update fails
 
@@ -100,7 +100,7 @@ kubectl -n demo annotate deployment redis \
   keel.sh/policy=patch keel.sh/trigger=poll keel.sh/pollSchedule="0 0 3 * * 0"
 ```
 
-`pollSchedule` has six fields; the first is seconds. The **Automatic updates** section reads these annotations and shows them as **Patch releases only**, **Once a week**. To turn updates off, remove the annotations:
+`pollSchedule` has six fields; the first is seconds. The **Automatic updates** and **When** rows read these annotations and show them as **Patch releases only**, **Once a week**. To turn updates off, remove the annotations:
 
 ```sh
 kubectl -n demo annotate deployment redis keel.sh/policy- keel.sh/trigger- keel.sh/pollSchedule-

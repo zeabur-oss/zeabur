@@ -389,27 +389,24 @@ mod tests {
     async fn build_views(cluster: &MemoryCluster, code: Option<u64>) -> Value {
         let api = app(cluster);
         let mut builds = Value::Null;
-        for path in ["builds", "", "services/deployment/site"] {
+        for path in ["builds", ""] {
             let url = format!("/api/v1/projects/shop/{path}");
             let (status, doc) = send(&api, "GET", url.trim_end_matches('/'), None).await;
             assert_eq!(status, StatusCode::OK, "{doc}");
-            let errors = doc["errors"].as_array().unwrap();
-            assert_eq!(
-                errors.first().and_then(|e| e["code"].as_u64()),
-                code,
-                "{doc}"
-            );
+            // The builds answer says it in place of the list; the others beside what they show.
+            let error = if path == "builds" {
+                &doc["runs"]["error"]
+            } else {
+                &doc["errors"][0]
+            };
+            assert_eq!(error["code"].as_u64(), code, "{doc}");
             if code.is_some() {
-                assert_eq!(errors[0]["details"]["kind"], "buildruns");
+                assert_eq!(error["details"]["kind"], "buildruns");
             }
             if path == "builds" {
                 builds = doc;
             } else if code.is_some() {
-                let service = if path.is_empty() {
-                    &doc["services"][0]
-                } else {
-                    &doc
-                };
+                let service = &doc["services"][0];
                 assert_eq!(service["name"], "site", "{doc}");
                 assert_ne!(service["status"]["word"], "building");
                 assert_ne!(service["status"]["reason"], "BuildFailed");
@@ -436,30 +433,49 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn refused_builds_leave_their_runs_readable() {
+        let cluster = cluster();
+        waiting_service(&cluster, Some("Building"));
+        let api = app(&cluster);
+        let builds = async || {
+            send(&api, "GET", "/api/v1/projects/shop/builds", None)
+                .await
+                .1
+        };
+        let runs = builds().await["runs"].clone();
+        assert_eq!(runs["items"][0]["name"], "site-x1");
+        cluster.update(|s| {
+            s.forbidden_in_namespaces
+                .insert("builds.builder.zeabur.com".to_owned());
+        });
+        let refused = builds().await;
+        assert_eq!(refused["error"]["denied"]["resource"], "builds");
+        assert_eq!(refused["runs"], runs);
+    }
+
+    #[tokio::test]
     async fn build_relist_distinguishes_incomplete_history_from_an_empty_list() {
         let cluster = cluster();
         waiting_service(&cluster, Some("Building"));
         let initial = build_views(&cluster, None).await;
-        assert_eq!(initial["runs"][0]["name"], "site-x1");
+        assert_eq!(initial["runs"]["items"][0]["name"], "site-x1");
         let key = "buildruns.builder.zeabur.com";
         cluster.update(|s| {
             s.forbidden_in_namespaces.insert(key.to_owned());
         });
         let refused = build_views(&cluster, Some(403)).await;
-        assert_eq!(refused["runs"], json!([]));
         assert_eq!(refused["builds"][0]["name"], "site");
         cluster.update(|s| {
             s.forbidden_in_namespaces.remove(key);
         });
         assert_eq!(build_views(&cluster, None).await["runs"], initial["runs"]);
         cluster.update(|s| s.dynamic.last_mut().unwrap().data["spec"] = json!({}));
-        let malformed = build_views(&cluster, Some(422)).await;
-        assert_eq!(malformed["runs"], json!([]));
+        build_views(&cluster, Some(422)).await;
         cluster.update(|s| {
             s.dynamic.pop();
         });
         let empty = build_views(&cluster, None).await;
-        assert_eq!(empty["runs"], json!([]));
+        assert_eq!(empty["runs"]["items"], json!([]));
         assert_eq!(empty["building"], true);
         assert_eq!(site(&cluster).await["status"]["word"], "building");
     }
@@ -537,7 +553,14 @@ mod tests {
         assert_eq!(service["status"]["word"], "failed", "{service}");
         assert_eq!(service["status"]["health"], "fail");
         assert_eq!(service["status"]["reason"], "BuildFailed");
-        assert_eq!(service["diagnoses"], json!([]), "{service}");
+        let failed = &service["diagnoses"][0];
+        assert_eq!(failed["kind"], "buildFailed", "{service}");
+        assert_eq!(failed["cause"]["params"]["serving"], "false");
+        assert_eq!(
+            failed["why"]["params"]["message"],
+            "no branch or tag `main`"
+        );
+        assert_eq!(failed["remedy"], "readBuild");
         let (status, builds) =
             send(&app(&missing), "GET", "/api/v1/projects/shop/builds", None).await;
         assert_eq!(status, StatusCode::OK, "{builds}");
@@ -641,7 +664,7 @@ mod tests {
                 let (status, doc) =
                     send(&app(&cluster), "GET", "/api/v1/projects/shop/builds", None).await;
                 assert_eq!(status, StatusCode::OK, "{doc}");
-                let names = doc["runs"]
+                let names = doc["runs"]["items"]
                     .as_array()
                     .unwrap()
                     .iter()
@@ -653,25 +676,30 @@ mod tests {
                 let service = site(&cluster).await;
                 assert_eq!(
                     service["status"]["health"],
-                    if failed { "fail" } else { "ok" }
+                    if failed { "warn" } else { "ok" }
                 );
                 runs.reverse();
             }
         }
     }
 
-    /// A service that runs its built image fails with the build once the source cannot be read,
-    /// such as a deploy key taken off the repository, and keeps its replicas; a timeout that may
+    /// A service that runs its built image warns of the build once the source cannot be read, such
+    /// as a deploy key taken off the repository, as its replicas still serve; a timeout that may
     /// clear by itself changes nothing yet.
     #[tokio::test]
-    async fn a_running_service_whose_source_fails_fails_with_the_build() {
+    async fn a_running_service_whose_source_fails_warns_of_the_build() {
         let service = site(&running(None)).await;
         assert_eq!(service["status"]["health"], "ok", "{service}");
 
         let refused = site(&running(Some(("AuthFailed", "2026-10-23T08:00:00Z")))).await;
-        assert_eq!(refused["status"]["health"], "fail", "{refused}");
+        assert_eq!(refused["status"]["health"], "warn", "{refused}");
         assert_eq!(refused["status"]["reason"], "BuildFailed");
         assert_eq!(refused["status"]["word"], "rolloutStuck");
+        assert_eq!(refused["diagnoses"][0]["kind"], "buildFailed", "{refused}");
+        assert_eq!(
+            refused["diagnoses"][0]["cause"]["params"]["serving"],
+            "true"
+        );
 
         let now = zeabur_kube::k8s_openapi::jiff::Timestamp::now().to_string();
         let slow = site(&running(Some(("ResolveFailed", &now)))).await;

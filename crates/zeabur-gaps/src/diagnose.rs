@@ -34,13 +34,13 @@
 //!   from a missing Secret or ConfigMap shows no such reason: the containers wait in
 //!   `ContainerCreating`, and the pod's `FailedMount` event names what is missing.
 //! - *Traffic* ([`traffic`]): something sends to it by name but no Service selects the pods, an
-//!   `HTTPRoute` to it is not accepted, its Service has no ready pod, or a Service's `targetPort`
-//!   names no port of its containers.
+//!   `HTTPRoute` to it is not accepted, or a Service's `targetPort` names no port of its
+//!   containers. None of these keeps a replica from being ready, so they come last.
 //!
-//! **Never only a raw reason.** A failing service, or a Deployment whose update stopped while
-//! the release before still serves, that none of these explain gets `unexplained`: what was seen
-//! of its first replica that is not ready (waiting in a reason, pending, running but not ready,
-//! with its readiness check), the newest event about it, and how many replicas still serve. The
+//! **Never only a raw reason.** A service with too few ready replicas, or whose controller cannot
+//! create them, that none of these explain gets `unexplained`: what was seen of its first replica
+//! that is not ready (waiting in a reason, pending, running but not ready, with its readiness
+//! check), the newest event about it, and, for a stuck update, how many replicas still serve. The
 //! status pill's word is never the only text, and "unknown" is never the whole answer.
 //!
 //! Every sentence is a [`Message`] key that clients translate, with a `why`: the rule that
@@ -55,13 +55,14 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use k8s_openapi::api::apps::v1::DeploymentCondition;
 use k8s_openapi::api::batch::v1::Job;
 use k8s_openapi::api::core::v1::{Pod, PodSpec, Probe};
 use k8s_openapi::jiff::{SignedDuration, Timestamp};
 use zeabur_graph::{Snapshot, Workload, workloads};
 use zeabur_model::http_route::HttpRoute;
 use zeabur_model::{
-    ContainerStatusSummary, ContainerTermination, Diagnosis, DiagnosisGroup, DiagnosisKind,
+    ContainerStatusSummary, ContainerTermination, Diagnosis, DiagnosisKind, DiagnosisSeverity,
     Evidence, Health, Message, ObjectReference, PodSummary, Service, StatusWord, WorkloadKind,
 };
 
@@ -80,7 +81,8 @@ pub const RECENT: SignedDuration = SignedDuration::from_mins(10);
 /// The longest output a diagnosis carries: a probe's, or a route controller's message.
 const OUTPUT_LIMIT: usize = 200;
 
-/// The diagnoses of `service`, sorted by kind then container.
+/// The diagnoses of `service`: why its replicas are not ready, by kind then container, then what
+/// keeps traffic from it.
 ///
 /// `snapshot` is the namespace as read: its workloads' conditions and pod templates, its pods'
 /// scheduling, and the time of the read ([`Snapshot::now`]), which decides what is recent;
@@ -256,11 +258,12 @@ impl<'a> Namespace<'a> {
             let about = self.events_about(workload.kind().as_str(), workload.name());
             quota_blocked(&mut found, workload, about);
             pod_security_refused(&mut found, workload, about);
-            traffic::unreachable(&mut found, service, &self.traffic, workload);
         }
-        let mut diagnoses = found.finish(runs);
-        let stuck = service.status.word == StatusWord::RolloutStuck;
-        if diagnoses.is_empty() && (service.status.health == Health::Fail || stuck) {
+        let severity = DiagnosisSeverity::of(service.status.health);
+        let mut diagnoses = found.finish(runs, severity);
+        let refused = workload.and_then(replica_failure);
+        let failing = matches!(service.status.health, Health::Fail | Health::Warn);
+        if diagnoses.is_empty() && (failing || refused.is_some()) {
             let spec = |pod: &str| {
                 self.pod(pod)
                     .and_then(|p| p.spec.as_ref())
@@ -272,11 +275,17 @@ impl<'a> Namespace<'a> {
                 .and_then(|job| JobFailure::of(job, &self.owners));
             diagnoses.push(unexplained(
                 service,
-                stuck,
+                severity,
                 failure.as_ref(),
+                refused,
                 |pod| self.events_about("Pod", pod),
                 spec,
             ));
+        }
+        if let Some(workload) = workload {
+            let mut found = Found::default();
+            traffic::unreachable(&mut found, service, &self.traffic, workload);
+            diagnoses.extend(found.finish(runs, severity));
         }
         diagnoses
     }
@@ -371,7 +380,7 @@ impl Found {
         }
     }
 
-    fn finish(self, runs: bool) -> Vec<Diagnosis> {
+    fn finish(self, runs: bool, severity: DiagnosisSeverity) -> Vec<Diagnosis> {
         let succeeded = self.succeeded;
         self.by_key
             .into_iter()
@@ -384,28 +393,29 @@ impl Found {
                         .is_some_and(|passed| *passed > gathered.last))
             })
             .map(|((kind, container, _), gathered)| Diagnosis {
-                refused_port: refused_port(&gathered.cause),
                 kind,
+                severity,
                 container,
                 pods: gathered.pods.into_iter().collect(),
                 fault: fault::fault(kind, &gathered.cause),
                 remedy: fault::remedy(kind, &gathered.cause, &gathered.fix),
-                consequence: fault::consequence(kind, &gathered.cause),
-                group: DiagnosisGroup::of(kind, &gathered.cause),
                 cause: gathered.cause,
                 why: gathered.why,
                 fix: gathered.fix,
                 evidence: gathered.evidence.into_iter().collect(),
                 last_seen_at: gathered.last,
-                incident: None,
+                caused_by: None,
+                port_fix: None,
             })
             .collect()
     }
 }
 
-/// The port a failing readiness check was refused on, from the probe's output as the kubelet
-/// writes it: `dial tcp 10.42.0.7:8080: connect: connection refused`.
-fn refused_port(cause: &Message) -> Option<u16> {
+/// The port a failing readiness probe was refused on. The cause of its diagnosis holds the probe's
+/// output as the kubelet writes it, such as
+/// `dial tcp 10.42.0.7:8080: connect: connection refused`.
+#[must_use]
+pub fn refused_port(cause: &Message) -> Option<u16> {
     if cause.key != "diagnosis.probeFailure.cause.readiness" {
         return None;
     }
@@ -867,8 +877,7 @@ fn ready_since(pod: &Pod) -> Option<Timestamp> {
 ///
 /// Such an event is the pod's start-up, not its state. `lastTransitionTime` has whole seconds,
 /// so an event within that second counts as before.
-#[must_use]
-pub fn before_ready(seen: Option<Timestamp>, since: Option<Timestamp>) -> bool {
+fn before_ready(seen: Option<Timestamp>, since: Option<Timestamp>) -> bool {
     since.is_some_and(|since| seen.is_none_or(|seen| seen.as_second() <= since.as_second()))
 }
 
@@ -1185,23 +1194,16 @@ fn quota_blocked(found: &mut Found, workload: Workload<'_>, events: &[&Event]) {
             when,
         );
     };
-    if let Workload::Deployment(deployment) = workload {
-        for condition in deployment
-            .status
-            .iter()
-            .flat_map(|s| s.conditions.iter().flatten())
-            .filter(|c| c.type_ == "ReplicaFailure" && c.status == "True")
-        {
-            add(
-                condition.message.as_deref().unwrap_or_default(),
-                ObjectReference::field(
-                    kind,
-                    name,
-                    "status.conditions[type=ReplicaFailure]".to_owned(),
-                ),
-                condition.last_update_time.as_ref().map(|t| t.0),
-            );
-        }
+    if let Some(condition) = replica_failure(workload) {
+        add(
+            condition.message.as_deref().unwrap_or_default(),
+            ObjectReference::field(
+                kind,
+                name,
+                "status.conditions[type=ReplicaFailure]".to_owned(),
+            ),
+            condition.last_update_time.as_ref().map(|t| t.0),
+        );
     }
     for event in events.iter().filter(|e| e.reason == "FailedCreate") {
         add(&event.note, event.origin.clone(), event.last_seen);
@@ -1291,23 +1293,16 @@ fn pod_security_refused(found: &mut Found, workload: Workload<'_>, events: &[&Ev
             when,
         );
     };
-    if let Workload::Deployment(deployment) = workload {
-        for condition in deployment
-            .status
-            .iter()
-            .flat_map(|s| s.conditions.iter().flatten())
-            .filter(|c| c.type_ == "ReplicaFailure" && c.status == "True")
-        {
-            add(
-                condition.message.as_deref().unwrap_or_default(),
-                ObjectReference::field(
-                    "Deployment",
-                    name,
-                    "status.conditions[type=ReplicaFailure]".to_owned(),
-                ),
-                condition.last_update_time.as_ref().map(|t| t.0),
-            );
-        }
+    if let Some(condition) = replica_failure(workload) {
+        add(
+            condition.message.as_deref().unwrap_or_default(),
+            ObjectReference::field(
+                "Deployment",
+                name,
+                "status.conditions[type=ReplicaFailure]".to_owned(),
+            ),
+            condition.last_update_time.as_ref().map(|t| t.0),
+        );
     }
     for event in events.iter().filter(|e| e.reason == "FailedCreate") {
         add(&event.note, event.origin.clone(), event.last_seen);
@@ -1363,32 +1358,58 @@ fn readiness(spec: &PodSpec, container: &str) -> Option<String> {
     probe.exec.as_ref().map(|_| "exec".to_owned())
 }
 
-/// A failing service, or a stuck update, nothing else explains: what was seen of its first
-/// replica that is not ready, and the newest event about that replica. `stuck` says the
-/// release before still serves.
+/// The Deployment's `ReplicaFailure` condition while it is `True`: its ReplicaSet cannot create or
+/// delete a pod.
+fn replica_failure(workload: Workload<'_>) -> Option<&DeploymentCondition> {
+    let Workload::Deployment(deployment) = workload else {
+        return None;
+    };
+    let conditions = deployment.status.as_ref()?.conditions.as_deref()?;
+    conditions
+        .iter()
+        .find(|c| c.type_ == "ReplicaFailure" && c.status == "True")
+}
+
+/// The replicas that fail, else those not ready yet; one being deleted is neither.
+fn not_ready(service: &Service) -> Vec<&PodSummary> {
+    let of = |health: Health| -> Vec<&PodSummary> {
+        service
+            .pods
+            .iter()
+            .filter(|pod| pod.health == health && !pod.terminating)
+            .collect()
+    };
+    let failing = of(Health::Fail);
+    if failing.is_empty() {
+        of(Health::Warn)
+    } else {
+        failing
+    }
+}
+
+/// A service with too few ready replicas that nothing else explains: what was seen of its first
+/// replica that is not ready, and the newest event about that replica. With no such replica,
+/// `refused` says why the controller creates none.
 fn unexplained<'e, 's>(
     service: &Service,
-    stuck: bool,
+    severity: DiagnosisSeverity,
     failure: Option<&JobFailure<'_>>,
+    refused: Option<&DeploymentCondition>,
     events: impl Fn(&str) -> &'e [&'e Event],
     spec: impl Fn(&str) -> Option<&'s PodSpec>,
 ) -> Diagnosis {
     let name = &service.workload.name;
     let reason = service.status.reason.as_deref();
-    let of = |health: Health| -> Vec<&PodSummary> {
-        service
-            .pods
-            .iter()
-            .filter(|pod| pod.health == health)
-            .collect()
-    };
-    let mut affected = of(Health::Fail);
-    if affected.is_empty() {
-        affected = of(Health::Warn);
-    }
+    let stuck = service.status.word == StatusWord::RolloutStuck;
+    let affected = not_ready(service);
     let serving = service.pods.iter().filter(|pod| pod.ready).count();
     let first = affected.first();
-    let (variant, container, state) = first.map_or(("none", None, reason), |pod| seen(pod));
+    let refused = refused.filter(|_| first.is_none());
+    let (variant, container, state) = match first {
+        Some(pod) => seen(pod),
+        None if refused.is_some() => ("replicaFailure", None, None),
+        None => ("none", None, reason),
+    };
     let mut cause = Message::new(&format!("diagnosis.unexplained.cause.{variant}"))
         .with("service", name)
         .with("stuck", stuck.to_string());
@@ -1427,6 +1448,12 @@ fn unexplained<'e, 's>(
                 .with("note", truncate(&event.note));
             evidence.push(event.origin.clone().into());
         }
+    } else if let Some(condition) = refused {
+        let message = truncate(condition.message.as_deref().unwrap_or_default());
+        why = Message::new("diagnosis.unexplained.why.replicaFailure").with("message", message);
+        let field = "status.conditions[type=ReplicaFailure]".to_owned();
+        evidence.push(ObjectReference::field("Deployment", name, field).into());
+        last_seen = condition.last_update_time.as_ref().map(|t| t.0);
     } else if let Some(event) = newest {
         why = Message::new("diagnosis.unexplained.why.event")
             .with("event", &event.reason)
@@ -1450,19 +1477,18 @@ fn unexplained<'e, 's>(
     };
     Diagnosis {
         kind: DiagnosisKind::Unexplained,
+        severity,
         container: container.unwrap_or_default().to_owned(),
         pods: affected.iter().map(|pod| pod.name.clone()).collect(),
         fault: fault::fault(DiagnosisKind::Unexplained, &cause),
         remedy: fault::remedy(DiagnosisKind::Unexplained, &cause, &fix),
-        consequence: false,
-        group: DiagnosisGroup::of(DiagnosisKind::Unexplained, &cause),
         cause,
         why,
         fix,
         evidence,
         last_seen_at: last_seen,
-        incident: None,
-        refused_port: None,
+        caused_by: None,
+        port_fix: None,
     }
 }
 

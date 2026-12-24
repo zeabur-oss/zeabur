@@ -38,19 +38,18 @@ pub mod starting;
 pub mod status;
 pub mod table;
 mod trace;
-mod verdict;
 mod workload;
 
 pub use attribution::{Attribution, LocalObjectRef, NamespaceAttribution, Ownership, WorkloadRef};
 pub use build_limits::{ProjectBuildLimits, is_build_quantity};
 pub use container::{
     Container, ContainerPort, ContainerResources, EnvVar, ImportedEnv, Mount, MountCategory,
-    PendingRestart, ProbeHandler, ProbeSummary, Probes, ReadOnlyReason,
+    PendingRestart, ProbeHandler, ProbeSummary, Probes,
 };
-pub use details::{DESCRIPTION_MAX, DISPLAY_NAME_MAX, ProjectDetails, ProjectIcon};
+pub use details::{DESCRIPTION_MAX, DISPLAY_NAME_MAX, ProjectDetails, ProjectIcon, display_name};
 pub use diagnosis::{
-    AffectedService, Diagnosis, DiagnosisGroup, DiagnosisKind, Fault, FaultLayer, Fixer, Incident,
-    IncidentKind, Message, Remedy,
+    AffectedNode, AffectedService, Diagnosis, DiagnosisKind, DiagnosisSeverity, Fault, FaultLayer,
+    Fixer, ListedProblem, Message, PortFix, Remedy,
 };
 pub use gap::{Citation, Fix, FixKind, FixValues, Gap, Severity};
 pub use health::{Health, PodCause, ProjectHealth, ServiceStatus, StatusWord};
@@ -61,8 +60,8 @@ pub use image_updates::{
 };
 pub use kernel::quantity::ResourceList;
 pub use network::{
-    Endpoint, InferredFrom, OpenedPort, Port, PortAddress, PortAddressKind, PortProtocol,
-    ProtocolInference, Route, RouteMiddleware, RouteRule, RouteTls,
+    Endpoint, OpenedPort, Port, PortAddress, PortAddressKind, PortProtocol, Route, RouteMiddleware,
+    RouteRule, RouteTls,
 };
 pub use pod_security::{PodSecurityLevel, RunAs};
 pub use project::{
@@ -72,12 +71,11 @@ pub use project::{
 pub use provenance::{Provenance, Tool};
 pub use reload::ConfigReload;
 pub use source::{Evidence, ObjectRef, ObjectReference, Source, SourceKind};
-pub use status::{AccessReview, Status, StatusCause, StatusDetails};
+pub use status::{AccessReview, Listed, Loaded, Status, StatusCause, StatusDetails};
 pub use trace::{
     AddressKind, CertificateCheck, DnsRecord, DnsState, DomainCheck, DomainSetup, Hop, HopStatus,
     HopStep, RouteTrace, is_sslip, reads_as_address,
 };
-pub use verdict::{Headline, ServiceVerdict, Trouble};
 pub use workload::{
     Classification, ContainerStatusSummary, ContainerTermination, ContainerWaiting, POD_TEMPLATES,
     PodSummary, PodTemplateAt, Replicas, TaskConcurrency, TaskSchedule, WorkloadKind,

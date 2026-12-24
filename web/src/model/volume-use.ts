@@ -2,6 +2,7 @@
 // StatefulSet's mount names a claim template (`data`); each replica has its own claim
 // (`data-db-0`), and the fullest one counts.
 import type { Schemas } from "@/api/client"
+import { providerState, unreadError, type ProviderState } from "@/lib/status"
 import { diskShare } from "@/model/node-health"
 import { claimOf, type Health, type Service } from "@/model/service"
 
@@ -32,15 +33,16 @@ export interface VolumeFill {
   replicas: number
 }
 
-export type MissingReason = Exclude<Schemas.DiskState, "available">
+export type MissingReason = Exclude<ProviderState, "installed"> | "not-collected"
 
-/** Why some of `fills` are missing: the store's state, or that it holds nothing for them. */
+/** Why some of `fills` are missing: the store was not read, or it holds nothing for them. */
 export function missingReason(
-  state: Schemas.DiskState,
+  volumes: Schemas.VolumeUsageList["volumes"],
   fills: readonly (VolumeFill | undefined)[],
 ): MissingReason | undefined {
   if (fills.every(Boolean)) return undefined
-  return state === "available" ? "not-collected" : state
+  const state = providerState(unreadError(volumes))
+  return state === "installed" ? "not-collected" : state
 }
 
 const belongs = (claim: string, template: string, workload: string) =>
@@ -52,7 +54,14 @@ export function volumeFill(
   claim: string,
   workload: string,
 ): VolumeFill | undefined {
-  const mine = items.filter((item) => belongs(item.claim, claim, workload))
+  return fullestOf(items.filter((item) => belongs(item.claim, claim, workload)))
+}
+
+/** The fullest of a database's claims, or nothing when none was measured. */
+export const databaseFill = (items: readonly VolumeUsage[], claims: readonly string[]) =>
+  fullestOf(items.filter((item) => claims.includes(item.claim)))
+
+function fullestOf(mine: readonly VolumeUsage[]): VolumeFill | undefined {
   const fullest = mine
     .map((item) => ({ item, share: diskShare(item) ?? 0 }))
     .toSorted((a, b) => b.share - a.share)[0]
