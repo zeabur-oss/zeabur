@@ -4,8 +4,6 @@
 // to a cross-origin request without a CORS preflight (OWASP Cross-Site Request Forgery Prevention
 // Cheat Sheet, "Employing Custom Request Headers for AJAX/API").
 
-import { forgetKnown } from "@/lib/last-known"
-
 export const REQUEST_HEADERS = { "zeabur-request": "1" } as const
 
 export function signInHref(location: Pick<Location, "pathname" | "search" | "hash">): string {
@@ -28,7 +26,6 @@ export async function signOut(): Promise<void> {
     headers: REQUEST_HEADERS,
     credentials: "same-origin",
   })
-  forgetKnown()
   leaving = true
   window.location.assign("/auth/login")
 }
