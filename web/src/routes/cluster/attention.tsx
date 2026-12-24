@@ -56,10 +56,6 @@ function nodeNotice(
   const node = nodes[0]?.node ?? ""
   switch (kind) {
     case "cordoned":
-      return [
-        t("node.cordoned", n, node),
-        t("common.sentences", [t("node.cordoned.why"), t("node.cordoned.fix", n, node)]),
-      ] as const
     case "maintenance":
     case "draining":
       return [

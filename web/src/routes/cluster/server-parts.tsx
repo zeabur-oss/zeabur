@@ -17,7 +17,12 @@ import { useQuantityFormat } from "@/lib/quantity"
 import { cn } from "@/lib/utils"
 import { BAR_LIMITS, nodeFill, type Fill } from "@/model/node-health"
 import type { Health } from "@/model/service"
-import { NodeDialog, NodeMenu, type NodeOpen } from "@/routes/cluster/node-maintenance"
+import {
+  MaintainButton,
+  NodeDialog,
+  NodeMenu,
+  type NodeOpen,
+} from "@/routes/cluster/node-maintenance"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import { SegmentedBar } from "@zeabur-oss/design-system/components/segmented-bar"
 import { Tooltip } from "@zeabur-oss/design-system/components/tooltip"
@@ -77,18 +82,34 @@ export function ServerLink({ name, className }: { name: string; className?: stri
   )
 }
 
-/** The terminal and the menu, over the link that covers the card or row. */
-export function ServerActions({ node, compact }: { node: NodeView; compact?: boolean }) {
-  const [action, setAction] = useState<NodeOpen>()
+/** The terminal and the menu, over the link that covers the card or row. The server's own page
+ * also has the main action as a button. */
+export function ServerActions({
+  node,
+  compact,
+  onPage = false,
+}: {
+  node: NodeView
+  compact?: boolean
+  /** On the server's own page. */
+  onPage?: boolean
+}) {
+  const [open, setOpen] = useState<NodeOpen>()
+  const close = () => setOpen(undefined)
   return (
-    <div className="relative flex shrink-0 items-center">
-      <NodeShells node={node.name} compact={compact} />
-      <NodeMenu node={node} onOpen={setAction} />
-      {action === "yaml" ? (
-        <ServerYaml server={node.name} onClose={() => setAction(undefined)} />
-      ) : (
-        <NodeDialog node={node.name} action={action} onClose={() => setAction(undefined)} />
-      )}
+    <div className={cn("relative flex shrink-0 items-center", onPage && "gap-2")}>
+      <NodeShells node={node.name} compact={compact} variant={onPage ? "outline" : "ghost"} />
+      {onPage ? <MaintainButton node={node} onOpen={setOpen} /> : null}
+      <NodeMenu
+        node={node}
+        main={onPage ? (node.cordoned ? "end" : "maintain") : undefined}
+        onOpen={setOpen}
+      />
+      {open === "yaml" ? (
+        <ServerYaml server={node.name} onClose={close} />
+      ) : open ? (
+        <NodeDialog key={open} node={node} open={open} onOpen={setOpen} onClose={close} />
+      ) : null}
     </div>
   )
 }
