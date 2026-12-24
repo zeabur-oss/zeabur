@@ -64,6 +64,35 @@ test("maintenance starts and ends on the server's page", async ({ page }) => {
   await expect(main.getByText("No new replicas are placed here")).toBeHidden()
 })
 
+/** Shows vps-3 in maintenance, with `pinned` replicas whose data is only on it. */
+async function inMaintenance(page: Page, pinned: number) {
+  await page.route("**/api/v1/cluster/nodes", async (route) => {
+    if (route.request().method() !== "GET") return route.fallback()
+    const response = await route.fetch()
+    const body = await response.json()
+    for (const node of body.items)
+      if (node.name === "vps-3")
+        Object.assign(node, {
+          issues: [{ kind: "maintenance", health: "idle" }],
+          pinnedPods: pinned,
+        })
+    await route.fulfill({ response, json: body })
+  })
+}
+
+test("a server in maintenance can be turned off when no replica stays", async ({ page }) => {
+  await inMaintenance(page, 0)
+  await page.goto("/cluster/servers/vps-3")
+  await expect(page.getByRole("main")).toContainText("You can turn the server off or remove it.")
+})
+
+test("a server in maintenance names the replicas that stop with it", async ({ page }) => {
+  await inMaintenance(page, 1)
+  await page.goto("/cluster/servers/vps-3")
+  await expect(page.getByRole("main")).toContainText("It stops while the server is off.")
+  await expect(page.getByRole("main")).not.toContainText("You can turn the server off")
+})
+
 test("a removal that stops the cluster needs a second confirmation", async ({ page }) => {
   await page.goto("/cluster/servers/vps-1")
   await page.getByRole("button", { name: "Actions for vps-1" }).click()

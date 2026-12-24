@@ -412,9 +412,11 @@ export const zhCN: Messages = {
   "node.word.maintenance": "维护中",
   "node.word.draining": "正在迁出副本",
   "node.drainingLeft": (n) => `正在迁出副本，剩 ${n} 个`,
-  "node.pinnedLeft": (n) => `有 ${n} 个副本会留在这台服务器，因为数据只存在这里。`,
+  "node.pinnedLeft": (n) =>
+    `有 ${n} 个副本会留在这台服务器，因为数据只存在这里。服务器停机时，这些副本也会停止。`,
   "node.maintenance": (n, node) => (n === 1 ? `${node} 维护中` : `${n} 台服务器维护中`),
-  "node.maintenance.why": "副本已迁走，可以停机或移除服务器。",
+  "node.maintenance.why": "能迁走的副本都在其他服务器了。",
+  "node.maintenance.off": "可以停机或移除服务器。",
   "node.maintenance.fix": "维护完成后，到服务器的页面结束维护。",
   "node.draining": (n, node) =>
     n === 1 ? `正在把副本迁出 ${node}` : `正在把副本迁出 ${n} 台服务器`,

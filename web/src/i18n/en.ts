@@ -445,11 +445,12 @@ export const en = {
   "node.drainingLeft": (n: number) => `Moving replicas off, ${n} left`,
   "node.pinnedLeft": (n: number) =>
     n === 1
-      ? "1 replica stays, because its data is only on this server."
-      : `${n} replicas stay, because their data is only on this server.`,
+      ? "1 replica stays, because its data is only on this server. It stops while the server is off."
+      : `${n} replicas stay, because their data is only on this server. They stop while the server is off.`,
   "node.maintenance": (n: number, node: string) =>
     n === 1 ? `${node} is in maintenance` : `${n} servers are in maintenance`,
-  "node.maintenance.why": "Its replicas have moved. You can turn the server off or remove it.",
+  "node.maintenance.why": "The replicas that can move are on other servers.",
+  "node.maintenance.off": "You can turn the server off or remove it.",
   "node.maintenance.fix": "When the work is done, end the maintenance on the server's page.",
   "node.draining": (n: number, node: string) =>
     n === 1 ? `Replicas are moving off ${node}` : `Replicas are moving off ${n} servers`,

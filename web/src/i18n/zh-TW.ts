@@ -413,9 +413,11 @@ export const zhTW: Messages = {
   "node.word.maintenance": "維護中",
   "node.word.draining": "正在移出副本",
   "node.drainingLeft": (n) => `正在移出副本，剩 ${n} 個`,
-  "node.pinnedLeft": (n) => `有 ${n} 個副本會留在這台伺服器，因為資料只存在這裡。`,
+  "node.pinnedLeft": (n) =>
+    `有 ${n} 個副本會留在這台伺服器，因為資料只存在這裡。伺服器停機時，這些副本也會停止。`,
   "node.maintenance": (n, node) => (n === 1 ? `${node} 維護中` : `${n} 台伺服器維護中`),
-  "node.maintenance.why": "副本已移走，可以停機或移除伺服器。",
+  "node.maintenance.why": "能移走的副本都在其他伺服器了。",
+  "node.maintenance.off": "可以停機或移除伺服器。",
   "node.maintenance.fix": "維護完成後，到伺服器的頁面結束維護。",
   "node.draining": (n, node) =>
     n === 1 ? `正在把副本移出 ${node}` : `正在把副本移出 ${n} 台伺服器`,
