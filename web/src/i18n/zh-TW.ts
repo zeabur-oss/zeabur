@@ -558,7 +558,17 @@ export const zhTW: Messages = {
   "project.noRoleBody": "管理員可以在「成員」頁面指派此專案的角色給你。",
   "project.sections": "專案頁面",
   "project.entry.overview": "概覽",
+  "project.entry.changes": "變更紀錄",
   "project.entry.create": "建立服務",
+  "projectChanges.service": "服務",
+  "projectChanges.allServices": "所有服務",
+  "projectChanges.today": "今天",
+  "projectChanges.yesterday": "昨天",
+  "projectChanges.none": "目前沒有變更紀錄",
+  "projectChanges.held": "只會顯示叢集裡還保留的紀錄",
+  "projectChanges.newestOnly": "只顯示最近的變更",
+  "projectChanges.view": "檢視",
+  "projectChanges.viewOf": (name: string) => `檢視 ${name} 的變更`,
   "project.services": "服務",
   "project.events": "事件",
   "project.noServices": "還沒有服務",
@@ -4800,6 +4810,10 @@ export const zhTW: Messages = {
   "sentence.release.setting.containerOrder": () => "容器的順序",
   "sentence.release.setting.field": (p) =>
     `其他設定 ${p.path}${p.container ? ` (${p.container})` : ""}`,
+  "sentence.timeline.changed.created": () => "建立服務",
+  "sentence.timeline.changed.replicas": () => "調整副本數",
+  "sentence.timeline.changed.deployed": () => "部署新版本",
+  "sentence.timeline.changed.settings": () => "變更設定",
   "sentence.timeline.release": (p) =>
     `修訂版本 #${p.revision}${p.images ? ` 使用 ${p.images}` : ""}${p.changeCause ? `（${p.changeCause}）` : ""}。`,
   "sentence.timeline.write.zeabur": (p) =>
