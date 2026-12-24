@@ -168,6 +168,35 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_restored_claim_names_the_one_it_came_from_while_that_is_there() {
+        let cluster = k8up(Vec::new());
+        cluster.update(|s| {
+            let claims = &mut s.objects.get_mut("shop").unwrap().persistent_volume_claims;
+            for (name, from) in [("copy", "data"), ("orphan", "deleted")] {
+                claims.push(
+                    serde_json::from_value(json!({
+                        "metadata": {"name": name, "namespace": "shop",
+                                     "annotations": {"zeabur.com/restored-from": from}},
+                        "spec": {}
+                    }))
+                    .unwrap(),
+                );
+            }
+        });
+        let app = app(&cluster);
+        for (claim, from) in [
+            ("copy", json!("data")),
+            ("orphan", Value::Null),
+            ("data", Value::Null),
+        ] {
+            let url = format!("/api/v1/projects/shop/volumes/{claim}/restores");
+            let (status, body) = send(&app, "GET", &url, None).await;
+            assert_eq!(status, StatusCode::OK, "{body}");
+            assert_eq!(body["restoredFrom"], from, "{claim}");
+        }
+    }
+
+    #[tokio::test]
     async fn an_object_that_does_not_read_is_named_and_the_others_are_still_offered() {
         let endpoint = "http://seaweedfs:8333";
         let repository = format!("s3:{endpoint}/backups/shop/data");
@@ -306,6 +335,36 @@ mod tests {
             json!([{"apiVersion": "v1", "kind": "PersistentVolumeClaim", "name": "data",
                     "uid": "uid-data", "controller": true}])
         );
+    }
+
+    #[tokio::test]
+    async fn a_claim_another_running_service_uses_is_not_cleared() {
+        let cluster = with_snapshot();
+        let other = |replicas: i32| {
+            cluster.update(|s| {
+                s.objects.get_mut("shop").unwrap().deployments.truncate(1);
+                s.objects.get_mut("shop").unwrap().deployments.push(
+                    serde_json::from_value(json!({
+                        "metadata": {"name": "worker", "namespace": "shop"},
+                        "spec": {"replicas": replicas, "selector": {"matchLabels": {"app": "worker"}},
+                                 "template": {"metadata": {"labels": {"app": "worker"}},
+                                              "spec": {"containers": [{"name": "app", "image": "w"}],
+                                                       "volumes": [{"name": "data",
+                                                                    "persistentVolumeClaim": {"claimName": "data"}}]}}}
+                    }))
+                    .unwrap(),
+                );
+            });
+        };
+        let form = json!({"snapshot": "aaaaaaaa1111",
+                          "into": {"type": "claim", "workload": {"kind": "Deployment", "name": "web"}}});
+        other(1);
+        let (status, body) = draft(&cluster, &form).await;
+        assert_eq!(status, StatusCode::CONFLICT, "{body}");
+        assert!(body["detail"].as_str().unwrap().contains("worker"));
+        other(0);
+        let (status, body) = draft(&cluster, &form).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
     }
 
     #[tokio::test]

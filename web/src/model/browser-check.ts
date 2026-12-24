@@ -2,7 +2,8 @@
  * everywhere. With `no-cors` the browser hides the response and the cause of a failure, so a
  * reply means reachable and a failure says nothing about DNS or the certificate in particular. */
 export type BrowserCheck =
-  | { state: "checking" }
+  /** `last` is what the check before this one said, if there was one. */
+  | { state: "checking"; last?: "reachable" | "unreachable" }
   | { state: "reachable"; at: number }
   | { state: "unreachable"; at: number }
   /** The browser does not check plain http: mixed content from an https page, and the CSP

@@ -800,6 +800,21 @@ export const historyQuery = (
     refetchIntervalInBackground: false,
   })
 
+export const requestsQuery = (
+  project: string,
+  kind: string,
+  name: string,
+  range: Schemas.PrometheusRange,
+) =>
+  queryOptions({
+    queryKey: ["project", project, "requests", kind, name, range],
+    queryFn: async ({ signal }) =>
+      await zeabur.getServiceRequests(project, kind.toLowerCase(), name, { range }, { signal }),
+    staleTime: range === "1h" ? 10_000 : 5 * 60_000,
+    refetchInterval: range === "1h" ? 30_000 : false,
+    refetchIntervalInBackground: false,
+  })
+
 export const logHistoryQuery = (
   project: string,
   kind: string,
