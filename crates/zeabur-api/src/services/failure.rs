@@ -284,10 +284,12 @@ fn written(kind: &str, meta: &ObjectMeta) -> Option<ChangeBefore> {
     })
 }
 
-fn configuration(service: &Service, snapshot: &Snapshot) -> Vec<ChangeBefore> {
-    read_by(service)
-        .into_iter()
-        .filter_map(|(kind, name)| {
+/// The last write to each ConfigMap and Secret of `names`. `None` for one whose last write is not
+/// known: it is gone, or the person may not list its kind.
+fn last_writes(names: &[(&str, &str)], snapshot: &Snapshot) -> Vec<Option<ChangeBefore>> {
+    names
+        .iter()
+        .map(|&(kind, name)| {
             let named = |meta: &&ObjectMeta| meta.name.as_deref() == Some(name);
             let meta = if kind == "Secret" {
                 snapshot.secrets.iter().map(|s| &s.metadata).find(named)
@@ -473,6 +475,8 @@ pub(crate) async fn of_service(
         history: &history,
     };
     let entries = of_workload(&sources, workload, &mut errors)?;
+    let configuration = last_writes(&read_by(service), &read.snapshot);
+    let complete = errors.len() == refused && configuration.iter().all(Option::is_some);
     let pods = failing(service);
     let since = pods
         .iter()
@@ -480,10 +484,10 @@ pub(crate) async fn of_service(
         .min_by_key(|since| since.at);
     let (changes, just_before, rollback) = before(
         entries,
-        configuration(service, &read.snapshot),
+        configuration.into_iter().flatten().collect(),
         since,
         pods.iter().filter_map(|pod| pod.created_at).min(),
-        errors.len() == refused,
+        complete,
     );
     let checks = match pods.first() {
         Some(pod) => checks(cluster, project, service, pod).await,
@@ -575,6 +579,21 @@ mod tests {
     fn nothing_changed_is_said_only_when_every_change_was_read() {
         assert_eq!(said(&[], true, 0, true), JustBefore::Nothing);
         assert_eq!(said(&[], true, 0, false), JustBefore::Unclear);
+    }
+
+    #[test]
+    fn the_last_write_of_an_object_that_was_not_read_is_not_known() {
+        let read = serde_json::from_value(serde_json::json!({"metadata": {"name": "settings",
+            "managedFields": [{"manager": "kubectl", "operation": "Update",
+                               "time": "2026-10-26T08:00:00Z"}]}}))
+        .unwrap();
+        let snapshot = Snapshot {
+            config_maps: vec![read],
+            ..Snapshot::default()
+        };
+        let writes = last_writes(&[("ConfigMap", "settings"), ("Secret", "token")], &snapshot);
+        let times: Vec<_> = writes.iter().map(|w| w.as_ref().map(|w| w.at)).collect();
+        assert_eq!(times, [Some(at(0)), None]);
     }
 
     #[test]
