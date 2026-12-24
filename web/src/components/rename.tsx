@@ -1,11 +1,13 @@
 // The name Zeabur shows for a service, a database or an object store: a pencil beside it in the
 // page's header, and a row in the settings.
 import { useState, type ReactNode } from "react"
+import CheckIcon from "~icons/ph/check"
 import PencilSimpleIcon from "~icons/ph/pencil-simple"
+import XIcon from "~icons/ph/x"
 
 import type { Schemas } from "@/api/client"
 import { rules } from "@/api/rules"
-import type { Gate } from "@/components/gate"
+import { useGate } from "@/components/gate"
 import { usePlanner } from "@/components/plan/planner"
 import { ReadOnlySettings, SettingRow, SettingRows, SettingsGroup } from "@/components/setting-rows"
 import { useT } from "@/i18n"
@@ -24,11 +26,12 @@ export interface Renaming {
   fallback: string
   /** The tool that manages the object, which would undo a new name. */
   tool?: Schemas.Tool | null
-  gate: Gate
+  action: "changeServices" | "changeDatabases" | "changeObjectStorage"
   change: (displayName: string | undefined) => Schemas.Change
 }
 
-const editable = ({ tool, gate }: Renaming) => !tool && gate.open
+const useEditable = (project: string, { tool, action }: Renaming) =>
+  useGate(project, action).open && !tool
 
 /** Reviews the new name at once: it takes effect without a restart, so it waits for no other edit. */
 function useRename(project: string, renaming: Renaming, onApplied?: () => void) {
@@ -49,6 +52,7 @@ function useRename(project: string, renaming: Renaming, onApplied?: () => void) 
 /** The page's title, with a pencil for a person who may change it. */
 export function PageName({ project, renaming }: { project: string; renaming: Renaming }) {
   const t = useT()
+  const editable = useEditable(project, renaming)
   const [editing, setEditing] = useState(false)
   const title = renaming.displayName ?? renaming.fallback
   if (editing)
@@ -58,7 +62,7 @@ export function PageName({ project, renaming }: { project: string; renaming: Ren
       <h1 className="min-w-0 truncate type-name" translate="no">
         {title}
       </h1>
-      {editable(renaming) ? (
+      {editable ? (
         <Button
           variant="ghost"
           size="icon-xs"
@@ -87,7 +91,7 @@ function NameForm({
   return (
     <>
       <form
-        className="flex w-full flex-col gap-1.5"
+        className="contents"
         onSubmit={(event) => {
           event.preventDefault()
           if (!rename.review(value)) onClose()
@@ -96,12 +100,12 @@ function NameForm({
           if (event.key === "Escape" && !event.nativeEvent.isComposing) onClose()
         }}
       >
-        <div className="flex flex-wrap items-center gap-1.5">
+        <div className="flex min-w-0 items-center gap-1">
           <Input
             // oxlint-disable-next-line jsx-a11y/no-autofocus -- the pencil was pressed to type here
             autoFocus
             size="sm"
-            className="w-full sm:w-64"
+            className="w-48 sm:w-56"
             aria-label={t("part.display-name")}
             aria-describedby="rename-hint"
             autoComplete="off"
@@ -112,14 +116,20 @@ function NameForm({
             onFocus={(event) => event.target.select()}
             onChange={(event) => setValue(event.target.value)}
           />
-          <Button type="submit" size="sm">
-            {t("edit.review")}
+          <Button type="submit" variant="ghost" size="icon-sm" aria-label={t("edit.review")}>
+            <CheckIcon aria-hidden="true" />
           </Button>
-          <Button type="button" variant="ghost" size="sm" onClick={onClose}>
-            {t("edit.cancel")}
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            aria-label={t("edit.cancel")}
+            onClick={onClose}
+          >
+            <XIcon aria-hidden="true" />
           </Button>
         </div>
-        <p id="rename-hint" className="type-meta text-secondary">
+        <p id="rename-hint" className="order-last w-full type-meta text-secondary">
           {t("form.nameHint")}
         </p>
       </form>
@@ -168,9 +178,10 @@ export function NameRow({
 export function NameGroup({ project, renaming }: { project: string; renaming: Renaming }) {
   const t = useT()
   const [value, setValue] = useState(renaming.displayName ?? "")
+  const editable = useEditable(project, renaming)
   const rename = useRename(project, renaming)
   return (
-    <ReadOnlySettings value={!editable(renaming)}>
+    <ReadOnlySettings value={!editable}>
       <SettingsGroup title={t("settings.group.name")}>
         <SettingRows id="display-name">
           <form

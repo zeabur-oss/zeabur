@@ -110,18 +110,24 @@ fn fetched(read: &Read, resource: &ResourceRef, object: DynamicObject) -> Option
 /// name one that is neither a database nor an object store.
 pub(super) fn refuse_unknown_roots(request: &PlanRequest) -> Result<(), ApiError> {
     for (at, change) in request.changes.iter().enumerate() {
-        let refusal = match change {
-            Change::RestartRoot { resource, name } if !restarts(resource) => format!(
+        let refusal = if let Change::RestartRoot { resource, name } = change
+            && !restarts(resource)
+        {
+            format!(
                 "Zeabur does not know how to restart {} {name}: its operator does not restart on \
                  the kubectl.kubernetes.io/restartedAt annotation.",
                 resource.resource
-            ),
-            Change::SetRootDisplayName { resource, name, .. } if !titled(resource) => format!(
+            )
+        } else if let Change::SetRootDisplayName { resource, name, .. } = change
+            && !titled(resource)
+        {
+            format!(
                 "Zeabur shows no display name for {} {name}: it is neither a database nor an \
                  object store.",
                 resource.resource
-            ),
-            _ => continue,
+            )
+        } else {
+            continue;
         };
         return Err(ApiError::from(Problem {
             at: Some(ProblemAt {

@@ -203,7 +203,7 @@ function Body({
   const terminalGate = gates("openTerminal")
   const restarter = usePlanner(project)
   const changeGate = gates("changeDatabases")
-  const renaming = databaseRenaming(database, changeGate)
+  const renaming = databaseRenaming(database)
   const kind = useStoreKind(
     `${engineName(database.engine)}${database.version ? ` ${database.version}` : ""}`,
     database,

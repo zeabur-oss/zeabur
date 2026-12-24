@@ -165,7 +165,7 @@ function Body({
     <StoreShell
       project={project}
       icon={<HardDrivesIcon aria-hidden="true" className="size-5" />}
-      renaming={storeRenaming(store, gates("changeObjectStorage"))}
+      renaming={storeRenaming(store)}
       state={<ObjectStorageState store={store} size="md" />}
       kind={kind}
       created={store.createdAt}

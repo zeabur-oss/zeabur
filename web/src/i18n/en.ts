@@ -4635,7 +4635,7 @@ export const en = {
   "part.storage": "Storage",
   "part.display-name": "Display name",
   "form.nameHint":
-    "Changes only the name shown in Zeabur OSS. Domains, addresses and the Kubernetes name stay the same, and nothing restarts.",
+    "Changes only the name shown here. Domains, addresses and the Kubernetes name stay the same, and nothing restarts.",
   "confirm.serviceName": (name: string, title: string) =>
     `Show ${name} as ${title}. Its Kubernetes name stays the same.`,
   "confirm.resetServiceName": (name: string) => `Use the default display name for ${name}.`,

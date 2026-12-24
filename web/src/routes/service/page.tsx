@@ -20,7 +20,7 @@ import { evidenceQuery, projectQuery, queryClient } from "@/api/queries"
 import { Column, LoadingRows, MissingIn, MissingProject } from "@/components/page"
 import { describeDraft, useDraftEffect } from "@/components/plan/draft-words"
 import { DraftProvider, useDraftState, type Draft } from "@/components/plan/draft"
-import { GatedMenuItem, GateTip, useGate, useGates, type Gate } from "@/components/gate"
+import { GatedMenuItem, GateTip, useGates } from "@/components/gate"
 import { usePlanner } from "@/components/plan/planner"
 import { Problem } from "@/components/problem"
 import { BuildWarning, refusedAmong, refusedElsewhere, RefusedSome } from "@/components/refused"
@@ -149,12 +149,16 @@ export function ServicePage() {
   return <ServiceView project={project} service={service} data={view.data} />
 }
 
-const renamingOf = (service: Service, gate: Gate): Renaming => ({
+/** Two apps can share a label, so the resource name stays in sight under another title. */
+const kindOf = (service: Service) =>
+  serviceTitle(service) === service.name ? undefined : service.name
+
+const renamingOf = (service: Service): Renaming => ({
   name: service.name,
   displayName: service.displayName,
   fallback: service.appName ?? service.name,
   tool: service.provenance.tool,
-  gate,
+  action: "changeServices",
   change: (displayName) => ({
     op: "setServiceDisplayName",
     workload: { kind: service.kind, name: service.name },
@@ -222,7 +226,6 @@ function ServiceView({
     enableBeforeUnload: () => unsaved,
     withResolver: true,
   })
-  const gate = useGate(project, "changeServices")
   const planner = usePlanner(project)
   const deleter = usePlanner(
     project,
@@ -372,9 +375,8 @@ function ServiceView({
       <StoreShell
         project={project}
         icon={<ServiceIcon service={service} size="lg" />}
-        renaming={renamingOf(service, gate)}
-        // Two apps can share a label, so the resource name stays in sight under another title.
-        kind={serviceTitle(service) === service.name ? undefined : service.name}
+        renaming={renamingOf(service)}
+        kind={kindOf(service)}
         state={
           <>
             <ServiceStatus status={statusOf(service)} swap />

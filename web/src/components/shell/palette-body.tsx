@@ -82,7 +82,6 @@ export function PaletteBody() {
   })
   const logs = (project: string) =>
     logsReadable(namespaces.find((n) => n.data?.name === project)?.data)
-  const recents = recent.useValue()
   const tools = useQuery({ ...toolsQuery(place.project ?? ""), enabled: !!place.project })
   const adds = useAddChoices(place.project)
 
@@ -96,17 +95,9 @@ export function PaletteBody() {
     objects: t("project.entry.objects"),
     actions: t("palette.actions"),
   }
+  const recents = useRecentItems(g)
   const stores = useStoreItems(g, place.project)
-  if (!query)
-    for (const r of recents)
-      items.push({
-        id: `recent:${r.id}`,
-        group: g.recent,
-        label: r.label,
-        hint: r.hint,
-        icon: ClockCounterClockwiseIcon,
-        href: r.href,
-      })
+  if (!query) items.push(...recents)
 
   const currentKey = place.service
   const currentProject = views.find((v) => v.data?.namespace === place.project)?.data
@@ -343,6 +334,16 @@ export function PaletteBody() {
     </Autocomplete.Root>
   )
 }
+
+const useRecentItems = (groups: GroupNames): Item[] =>
+  recent.useValue().map((r) => ({
+    id: `recent:${r.id}`,
+    group: groups.recent,
+    label: r.label,
+    hint: r.hint,
+    icon: ClockCounterClockwiseIcon,
+    href: r.href,
+  }))
 
 /** The databases and object stores the sidebar lists. */
 function useStoreItems(groups: GroupNames, project: string | undefined): Item[] {

@@ -6,7 +6,7 @@ import { CopyText } from "@/components/copy-text"
 import { AmountInput } from "@/components/amount-input"
 import { FormField } from "@/components/form-field"
 import { ObjectYaml } from "@/components/store-detail"
-import { GateNote, GateTip, useGate, type Gate } from "@/components/gate"
+import { GateNote, GateTip, useGate } from "@/components/gate"
 import { kindWord, useGrowth } from "@/components/storage-class"
 import { useDraftPlanner } from "@/components/plan/planner"
 import { ManagedNote, NameGroup, type Renaming } from "@/components/rename"
@@ -37,12 +37,12 @@ import { unreadAsWhole } from "@/lib/status"
 
 const parts = ["compute", "storage"] as const
 
-export const databaseRenaming = (database: Database, gate: Gate): Renaming => ({
+export const databaseRenaming = (database: Database): Renaming => ({
   name: database.name,
   displayName: database.displayName,
   fallback: database.name,
   tool: database.provenance.tool,
-  gate,
+  action: "changeDatabases",
   change: (displayName) => nameRoot(databaseAddress(database), displayName),
 })
 
@@ -60,7 +60,7 @@ export function DatabaseSettings({
   onMode: (mode?: ServiceMode) => void
 }) {
   const t = useT()
-  const renaming = databaseRenaming(database, useGate(project, "changeDatabases"))
+  const renaming = databaseRenaming(database)
   const name = <NameGroup key={database.displayName ?? ""} project={project} renaming={renaming} />
   if (database.unmanaged || unreadAsWhole(database.errors))
     return (

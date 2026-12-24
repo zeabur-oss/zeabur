@@ -3,7 +3,7 @@ import { useState } from "react"
 import * as zeabur from "@/api/zeabur"
 import { AmountInput } from "@/components/amount-input"
 import { FormField } from "@/components/form-field"
-import { GateNote, GateTip, useGate, type Gate } from "@/components/gate"
+import { GateNote, GateTip, useGate } from "@/components/gate"
 import { useDraftPlanner } from "@/components/plan/planner"
 import { ManagedNote, NameGroup, type Renaming } from "@/components/rename"
 import { kindWord, useGrowth } from "@/components/storage-class"
@@ -18,12 +18,12 @@ import { ModeSwitch } from "@/routes/service/views"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import { SectionHeader } from "@zeabur-oss/design-system/components/section-header"
 
-export const storeRenaming = (store: ObjectStorage, gate: Gate): Renaming => ({
+export const storeRenaming = (store: ObjectStorage): Renaming => ({
   name: store.name,
   displayName: store.displayName,
   fallback: store.name,
   tool: store.provenance.tool,
-  gate,
+  action: "changeObjectStorage",
   change: (displayName) => nameRoot(storeAddress(store), displayName),
 })
 
@@ -39,7 +39,7 @@ export function ObjectStorageSettings({
   mode?: ServiceMode
   onMode: (mode?: ServiceMode) => void
 }) {
-  const renaming = storeRenaming(store, useGate(project, "changeObjectStorage"))
+  const renaming = storeRenaming(store)
   return (
     <div className="flex flex-col gap-6">
       <ModeSwitch tab="settings" mode={mode} onMode={onMode} />
