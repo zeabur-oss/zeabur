@@ -76,7 +76,7 @@ const withSecret = (values: Values, secret: Schemas.ComponentSecret, value: stri
 
 /** The inputs that get a row; the YAML editor has a value inside a list. */
 const rowsOf = (release: Schemas.ComponentRelease) =>
-  release.inputs.filter(({ path }) => !entersList(release.catalog, path))
+  release.inputs.filter(({ paths }) => !paths.some((path) => entersList(release.catalog, path)))
 
 /** Whether a form can show the release as fields, and not only as YAML. */
 const hasFields = (release: Schemas.ComponentRelease) =>
@@ -259,8 +259,14 @@ function ReleaseFields({
   // A layer that is no map stays the YAML editor's to fix.
   if (!isLayer(given)) return null
   const { catalog } = release
-  const set = (path: string[], value: unknown) =>
-    onChange(withLayer(values, release, withValue(given, path, value)))
+  const set = (paths: string[][], value: unknown) =>
+    onChange(
+      withLayer(
+        values,
+        release,
+        paths.reduce((layer, path) => withValue(layer, path, value), given),
+      ),
+    )
   const rows = rowsOf(release)
   if (rows.length === 0)
     return settingFields(release.schema).map((field) => {
@@ -277,7 +283,7 @@ function ReleaseFields({
           label={label}
           description={field.description}
           checked={value === true}
-          onChange={(on) => set(field.path, on)}
+          onChange={(on) => set([field.path], on)}
         />
       ) : (
         <div key={name} className="px-5 py-4">
@@ -285,13 +291,13 @@ function ReleaseFields({
             label={label}
             description={field.description}
             names={Array.isArray(value) ? value.filter((n) => typeof n === "string") : []}
-            onChange={(names) => set(field.path, names)}
+            onChange={(names) => set([field.path], names)}
           />
         </div>
       )
     })
   return rows.map((releaseInput) => {
-    const { input, path } = releaseInput
+    const { input, paths } = releaseInput
     const { text, fallback, problem } = fieldOf(release, given, releaseInput)
     return (
       <InputRow
@@ -300,21 +306,23 @@ function ReleaseFields({
         value={text}
         fallback={fallback}
         problem={checked ? problem : undefined}
-        onChange={(next) => set(path, next === "" ? undefined : valueOf(input.schema, next))}
+        onChange={(next) => set(paths, next === "" ? undefined : valueOf(input.schema, next))}
       />
     )
   })
 }
 
-/** The person's value of an input as text, the value that holds without it, and what is wrong.
+/** The person's value of an input as text, the value that holds without it, and what is wrong. An
+ * input with several places shows the first that has a value.
  * The values of a chart release hold each default; an inline release has no values of its own. */
 function fieldOf(
   release: Schemas.ComponentRelease,
   given: Layer,
-  { input, path }: Schemas.ReleaseInput,
+  { input, paths }: Schemas.ReleaseInput,
 ) {
-  const text = textOf(valueIn(given, path))
-  const held = release.inline ? input.schema.default : valueIn(release.catalog, path)
+  const first = (values: Layer) => paths.map((path) => valueIn(values, path)).find((v) => v != null)
+  const text = textOf(first(given))
+  const held = release.inline ? input.schema.default : first(release.catalog)
   const fallback = textOf(held)
   return { text, fallback, problem: inputProblem(input, text || fallback) }
 }
@@ -325,7 +333,7 @@ function problemsOfTheEditor(release: Schemas.ComponentRelease, values: Values) 
   if (!isLayer(given)) return release.problems
   const said = rowsOf(release)
     .filter((input) => fieldOf(release, given, input).problem)
-    .map(({ path }) => `${path.join(".")}: `)
+    .flatMap(({ paths }) => paths.map((path) => `${path.join(".")}: `))
   return release.problems.filter((problem) => !said.some((path) => problem.startsWith(path)))
 }
 

@@ -6,10 +6,10 @@ metadata:
   name: cnpg-cloudnative-pg
   namespace: cnpg-system
   labels:
-    helm.sh/chart: cloudnative-pg-0.29.1
+    helm.sh/chart: cloudnative-pg-0.30.0
     app.kubernetes.io/name: cloudnative-pg
     app.kubernetes.io/instance: cnpg
-    app.kubernetes.io/version: "1.30.1"
+    app.kubernetes.io/version: "1.31.0"
     app.kubernetes.io/managed-by: Helm
 
 ---
@@ -38,10 +38,10 @@ metadata:
   name: cnpg-controller-manager-config
   namespace: cnpg-system
   labels:
-    helm.sh/chart: cloudnative-pg-0.29.1
+    helm.sh/chart: cloudnative-pg-0.30.0
     app.kubernetes.io/name: cloudnative-pg
     app.kubernetes.io/instance: cnpg
-    app.kubernetes.io/version: "1.30.1"
+    app.kubernetes.io/version: "1.31.0"
     app.kubernetes.io/managed-by: Helm
 data:
   {}
@@ -54,10 +54,10 @@ metadata:
   name: cnpg-default-monitoring
   namespace: cnpg-system
   labels:
-    helm.sh/chart: cloudnative-pg-0.29.1
+    helm.sh/chart: cloudnative-pg-0.30.0
     app.kubernetes.io/name: cloudnative-pg
     app.kubernetes.io/instance: cnpg
-    app.kubernetes.io/version: "1.30.1"
+    app.kubernetes.io/version: "1.31.0"
     app.kubernetes.io/managed-by: Helm
     cnpg.io/reload: ""
 data:
@@ -554,10 +554,10 @@ kind: ClusterRole
 metadata:
   name: cnpg-cloudnative-pg
   labels:
-    helm.sh/chart: cloudnative-pg-0.29.1
+    helm.sh/chart: cloudnative-pg-0.30.0
     app.kubernetes.io/name: cloudnative-pg
     app.kubernetes.io/instance: cnpg
-    app.kubernetes.io/version: "1.30.1"
+    app.kubernetes.io/version: "1.31.0"
     app.kubernetes.io/managed-by: Helm
 rules:
 - apiGroups:
@@ -631,6 +631,12 @@ rules:
 - apiGroups:
   - ""
   resources:
+  - pods/resize
+  verbs:
+  - patch
+- apiGroups:
+  - ""
+  resources:
   - pods/status
   verbs:
   - get
@@ -674,6 +680,7 @@ rules:
   - leases
   verbs:
   - create
+  - delete
   - get
   - list
   - update
@@ -808,10 +815,10 @@ kind: ClusterRole
 metadata:
   name: cnpg-cloudnative-pg-view
   labels:
-    helm.sh/chart: cloudnative-pg-0.29.1
+    helm.sh/chart: cloudnative-pg-0.30.0
     app.kubernetes.io/name: cloudnative-pg
     app.kubernetes.io/instance: cnpg
-    app.kubernetes.io/version: "1.30.1"
+    app.kubernetes.io/version: "1.31.0"
     app.kubernetes.io/managed-by: Helm
 rules:
 - apiGroups:
@@ -841,10 +848,10 @@ kind: ClusterRole
 metadata:
   name: cnpg-cloudnative-pg-edit
   labels:
-    helm.sh/chart: cloudnative-pg-0.29.1
+    helm.sh/chart: cloudnative-pg-0.30.0
     app.kubernetes.io/name: cloudnative-pg
     app.kubernetes.io/instance: cnpg
-    app.kubernetes.io/version: "1.30.1"
+    app.kubernetes.io/version: "1.31.0"
     app.kubernetes.io/managed-by: Helm
 rules:
 - apiGroups:
@@ -876,10 +883,10 @@ kind: ClusterRoleBinding
 metadata:
   name: cnpg-cloudnative-pg
   labels:
-    helm.sh/chart: cloudnative-pg-0.29.1
+    helm.sh/chart: cloudnative-pg-0.30.0
     app.kubernetes.io/name: cloudnative-pg
     app.kubernetes.io/instance: cnpg
-    app.kubernetes.io/version: "1.30.1"
+    app.kubernetes.io/version: "1.31.0"
     app.kubernetes.io/managed-by: Helm
 roleRef:
   apiGroup: rbac.authorization.k8s.io
@@ -899,10 +906,10 @@ metadata:
   name: cnpg-webhook-service
   namespace: cnpg-system
   labels:
-    helm.sh/chart: cloudnative-pg-0.29.1
+    helm.sh/chart: cloudnative-pg-0.30.0
     app.kubernetes.io/name: cloudnative-pg
     app.kubernetes.io/instance: cnpg
-    app.kubernetes.io/version: "1.30.1"
+    app.kubernetes.io/version: "1.31.0"
     app.kubernetes.io/managed-by: Helm
 spec:
   type: ClusterIP
@@ -922,10 +929,10 @@ metadata:
   name: cnpg-cloudnative-pg
   namespace: cnpg-system
   labels:
-    helm.sh/chart: cloudnative-pg-0.29.1
+    helm.sh/chart: cloudnative-pg-0.30.0
     app.kubernetes.io/name: cloudnative-pg
     app.kubernetes.io/instance: cnpg
-    app.kubernetes.io/version: "1.30.1"
+    app.kubernetes.io/version: "1.31.0"
     app.kubernetes.io/managed-by: Helm
 spec:
   replicas: 1
@@ -936,9 +943,9 @@ spec:
   template:
     metadata:
       annotations:
-        checksum/rbac: da9fa6d9f72cb77491623998262b6a5e05def7ebd5ab8d29c72d0e32b61721e6
-        checksum/config: 8fadd17362038f4209ee6ab7acbefab66e31935f337ef6dcaaf630ef4931cc48
-        checksum/monitoring-config: cbf85fe402a3dab88cead08d8af602489baee82063c2694296f4fc8166dbd9bf
+        checksum/rbac: 805a983585cc227a5da65f4a2e6209b71feb8f97049112038ac97e69d01dffb1
+        checksum/config: 9acc7556a34b57b94fb4c8e091c25af1cdabc7e986ae39f88c1f127c57372faa
+        checksum/monitoring-config: 1da537ec9b79197d1805a858d4638f8b4e0767e04ee2be67504e953158d71ff2
       labels:
         app.kubernetes.io/name: cloudnative-pg
         app.kubernetes.io/instance: cnpg
@@ -954,14 +961,14 @@ spec:
         - /manager
         env:
         - name: OPERATOR_IMAGE_NAME
-          value: "ghcr.io/cloudnative-pg/cloudnative-pg:1.30.1@sha256:923c267ec29636db3bee20f993d0ec4973fa22998e1adad37da79e4d32b5bc07"
+          value: "ghcr.io/cloudnative-pg/cloudnative-pg:1.31.0@sha256:6ed63fb1eabc68487e1abdc5ca70973ccb8caced885f887a8953f0260ca9293e"
         - name: OPERATOR_NAMESPACE
           valueFrom:
             fieldRef:
               fieldPath: metadata.namespace
         - name: MONITORING_QUERIES_CONFIGMAP
           value: "cnpg-default-monitoring"
-        image: "ghcr.io/cloudnative-pg/cloudnative-pg:1.30.1@sha256:923c267ec29636db3bee20f993d0ec4973fa22998e1adad37da79e4d32b5bc07"
+        image: "ghcr.io/cloudnative-pg/cloudnative-pg:1.31.0@sha256:6ed63fb1eabc68487e1abdc5ca70973ccb8caced885f887a8953f0260ca9293e"
         imagePullPolicy: IfNotPresent
         livenessProbe:
           httpGet:
@@ -1034,10 +1041,10 @@ kind: MutatingWebhookConfiguration
 metadata:
   name: cnpg-mutating-webhook-configuration
   labels:
-    helm.sh/chart: cloudnative-pg-0.29.1
+    helm.sh/chart: cloudnative-pg-0.30.0
     app.kubernetes.io/name: cloudnative-pg
     app.kubernetes.io/instance: cnpg
-    app.kubernetes.io/version: "1.30.1"
+    app.kubernetes.io/version: "1.31.0"
     app.kubernetes.io/managed-by: Helm
 webhooks:
 - admissionReviewVersions:
@@ -1132,10 +1139,10 @@ kind: ValidatingWebhookConfiguration
 metadata:
   name: cnpg-validating-webhook-configuration
   labels:
-    helm.sh/chart: cloudnative-pg-0.29.1
+    helm.sh/chart: cloudnative-pg-0.30.0
     app.kubernetes.io/name: cloudnative-pg
     app.kubernetes.io/instance: cnpg
-    app.kubernetes.io/version: "1.30.1"
+    app.kubernetes.io/version: "1.31.0"
     app.kubernetes.io/managed-by: Helm
 webhooks:
 - admissionReviewVersions:
@@ -1250,10 +1257,10 @@ apiVersion: v1
 kind: ServiceAccount
 metadata:
   labels:
-    helm.sh/chart: plugin-barman-cloud-0.8.1
+    helm.sh/chart: plugin-barman-cloud-0.9.0
     app.kubernetes.io/name: plugin-barman-cloud
     app.kubernetes.io/instance: plugin-barman-cloud
-    app.kubernetes.io/version: "v0.15.1"
+    app.kubernetes.io/version: "v0.16.0"
     app.kubernetes.io/managed-by: Helm
   name: plugin-barman-cloud
   namespace: cnpg-system
@@ -1262,7 +1269,7 @@ metadata:
 # Source: plugin-barman-cloud/templates/configmap.yaml
 apiVersion: v1
 data:
-  SIDECAR_IMAGE: "ghcr.io/cloudnative-pg/plugin-barman-cloud-sidecar:v0.15.1"
+  SIDECAR_IMAGE: "ghcr.io/cloudnative-pg/plugin-barman-cloud-sidecar:v0.16.0"
 kind: ConfigMap
 metadata:
   name: plugin-barman-cloud-config
@@ -1344,10 +1351,10 @@ apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
 metadata:
   labels:
-    helm.sh/chart: plugin-barman-cloud-0.8.1
+    helm.sh/chart: plugin-barman-cloud-0.9.0
     app.kubernetes.io/name: plugin-barman-cloud
     app.kubernetes.io/instance: plugin-barman-cloud
-    app.kubernetes.io/version: "v0.15.1"
+    app.kubernetes.io/version: "v0.16.0"
     app.kubernetes.io/managed-by: Helm
   name: plugin-barman-cloud-binding
 roleRef:
@@ -1365,10 +1372,10 @@ apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
   labels:
-    helm.sh/chart: plugin-barman-cloud-0.8.1
+    helm.sh/chart: plugin-barman-cloud-0.9.0
     app.kubernetes.io/name: plugin-barman-cloud
     app.kubernetes.io/instance: plugin-barman-cloud
-    app.kubernetes.io/version: "v0.15.1"
+    app.kubernetes.io/version: "v0.16.0"
     app.kubernetes.io/managed-by: Helm
   name: plugin-barman-cloud-leader-election-role
   namespace: cnpg-system
@@ -1411,10 +1418,10 @@ apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
 metadata:
   labels:
-    helm.sh/chart: plugin-barman-cloud-0.8.1
+    helm.sh/chart: plugin-barman-cloud-0.9.0
     app.kubernetes.io/name: plugin-barman-cloud
     app.kubernetes.io/instance: plugin-barman-cloud
-    app.kubernetes.io/version: "v0.15.1"
+    app.kubernetes.io/version: "v0.16.0"
     app.kubernetes.io/managed-by: Helm
   name: plugin-barman-cloud-leader-election-rolebinding
   namespace: cnpg-system
@@ -1433,10 +1440,10 @@ apiVersion: v1
 kind: Service
 metadata:
   labels:
-    helm.sh/chart: plugin-barman-cloud-0.8.1
+    helm.sh/chart: plugin-barman-cloud-0.9.0
     app.kubernetes.io/name: plugin-barman-cloud
     app.kubernetes.io/instance: plugin-barman-cloud
-    app.kubernetes.io/version: "v0.15.1"
+    app.kubernetes.io/version: "v0.16.0"
     app.kubernetes.io/managed-by: Helm
     cnpg.io/pluginName: barman-cloud.cloudnative-pg.io
   annotations:
@@ -1460,10 +1467,10 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   labels:
-    helm.sh/chart: plugin-barman-cloud-0.8.1
+    helm.sh/chart: plugin-barman-cloud-0.9.0
     app.kubernetes.io/name: plugin-barman-cloud
     app.kubernetes.io/instance: plugin-barman-cloud
-    app.kubernetes.io/version: "v0.15.1"
+    app.kubernetes.io/version: "v0.16.0"
     app.kubernetes.io/managed-by: Helm
   name: plugin-barman-cloud
   namespace: cnpg-system
@@ -1497,7 +1504,8 @@ spec:
             configMapKeyRef:
               key: SIDECAR_IMAGE
               name: plugin-barman-cloud-config
-        image: "ghcr.io/cloudnative-pg/plugin-barman-cloud:v0.15.1@sha256:c75acad19a36e8176cfe2885761ff1b836c6ef977d7257e298c99a28b5c302ef"
+        image: "ghcr.io/cloudnative-pg/plugin-barman-cloud:v0.16.0@sha256:6404a416718bd7aad943c67a25a7bb20d0558b43edfeab0bf167f013ca435882"
+        imagePullPolicy: IfNotPresent
         name: barman-cloud
         ports:
         - containerPort: 9090
@@ -1601,3 +1609,18 @@ metadata:
   namespace: cnpg-system
 spec:
   selfSigned: {}
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: ClusterImageCatalog
+metadata:
+  name: postgresql-standard-trixie
+spec:
+  images:
+  - major: 16
+    image: ghcr.io/cloudnative-pg/postgresql:16.16-202612210809-standard-trixie@sha256:d113a4d06ea216c8a52a971f538f73008a94c5ddcc717617c5496b3ea6501264
+  - major: 17
+    image: ghcr.io/cloudnative-pg/postgresql:17.12-202612210809-standard-trixie@sha256:dc2d793bc3dcadc6b956ebe666f0f16e56e8112feda6d3940b9f7d6f37cd7e8b
+  - major: 18
+    image: ghcr.io/cloudnative-pg/postgresql:18.7-202612210809-standard-trixie@sha256:098d55e73d851849dc7eb0cc4d7f2c93c33c57696bcccccedbde746641e21b54
+  - major: 19
+    image: ghcr.io/cloudnative-pg/postgresql:19.0-202612210809-standard-trixie@sha256:3cf030e4f55fe5cc8f1ca8b8cd8ae0de8f6a3e532500a6d6e4c13131e99f559c

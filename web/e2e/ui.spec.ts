@@ -187,10 +187,9 @@ test("the cluster page shows the cluster itself, and its components on their own
 
   await page.getByRole("tab", { name: "Components" }).click()
   await expect(page).toHaveURL(/\/cluster\/components$/)
-  const catalog = page.getByRole("region", { name: "Catalog" })
-  await catalog.getByRole("button", { name: /^Installed/ }).click()
-  await expect(catalog.getByRole("listitem").first()).toContainText(
-    /Installed|Failing|Incomplete|Update available|Changes to apply/,
+  const installed = page.getByRole("list", { name: "Installed" })
+  await expect(installed.getByRole("listitem").first()).toContainText(
+    /Installed|Running|Stopped working|Install not finished|Update available|Changes to apply/,
   )
   await page.goBack()
   await expect(page).toHaveURL(/\/cluster$/)
@@ -1011,9 +1010,10 @@ test("the project's suggestions list what it misses, and a fix is planned and ap
 test("a component's install plan lists its steps before anything is written", async ({ page }) => {
   await page.goto("/cluster/components")
   await page
-    .getByRole("article")
-    .filter({ has: page.getByRole("heading", { name: /Reloader$/ }) })
-    .getByRole("button")
+    .getByRole("region", { name: "Can be installed" })
+    .getByRole("listitem")
+    .filter({ hasText: "Reloader" })
+    .getByRole("button", { name: "Install" })
     .click()
   const sheet = page.getByRole("dialog", { name: /^Install .*Reloader$/ })
   await expect(sheet.getByText("Steps")).toBeVisible({ timeout: 30_000 })

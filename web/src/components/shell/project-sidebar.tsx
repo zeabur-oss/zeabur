@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query"
 import { Link, type LinkProps } from "@tanstack/react-router"
 import { useMemo } from "react"
 import ArrowLeftIcon from "~icons/ph/arrow-left"
+import ClockCounterClockwiseIcon from "~icons/ph/clock-counter-clockwise"
 import CubeIcon from "~icons/ph/cube"
 import DatabaseIcon from "~icons/ph/database"
 import FolderSimpleIcon from "~icons/ph/folder-simple"
@@ -78,6 +79,7 @@ type PageEntry = { entry: ProjectEntry; to: string; icon: Icon }
 
 const pages: PageEntry[] = [
   { entry: "overview", to: "/projects/$project", icon: SquaresFourIcon },
+  { entry: "changes", to: "/projects/$project/changes", icon: ClockCounterClockwiseIcon },
   { entry: "settings", to: "/projects/$project/settings", icon: GearSixIcon },
 ]
 
