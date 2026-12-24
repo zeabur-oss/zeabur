@@ -107,7 +107,7 @@ fn point(point: &Point) -> Option<RequestPoint> {
     })
 }
 
-fn unexpected(error: StoreError) -> Missed {
+pub(crate) fn unexpected(error: StoreError) -> Missed {
     Missed::Failed(Status::from_code(502, error.message))
 }
 
@@ -116,7 +116,7 @@ fn unexpected(error: StoreError) -> Missed {
     clippy::disallowed_types,
     reason = "the metrics store's JSON answer, decoded here"
 )]
-async fn ask(
+pub(crate) async fn ask(
     source: Source<'_>,
     promql: &str,
     times: &[i64],
