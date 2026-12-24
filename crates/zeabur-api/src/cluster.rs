@@ -68,6 +68,7 @@ pub(crate) mod memory_split;
 pub mod modules;
 pub mod node_health;
 pub mod node_manifest;
+pub mod node_services;
 pub mod node_shells;
 pub mod object_store;
 pub mod restore_copy;
@@ -850,6 +851,11 @@ fn service_of(
         }
         kind => (kind, name),
     };
+    workload_reference(kind, namespace, name)
+}
+
+/// The workload as a service with a page of its own; `None` for any other kind.
+fn workload_reference(kind: &str, namespace: &str, name: &str) -> Option<ObjectReference> {
     let api_version = match kind {
         "Deployment" | "StatefulSet" | "DaemonSet" => "apps/v1",
         "Job" | "CronJob" => "batch/v1",

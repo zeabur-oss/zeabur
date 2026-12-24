@@ -213,6 +213,17 @@ impl ClusterPod {
     pub fn from_object(object: serde_json::Value) -> Result<Self, serde_json::Error> {
         serde_json::from_value::<RawPod>(object).map(Self::from)
     }
+
+    /// `pod` reduced to a [`ClusterPod`].
+    ///
+    /// # Errors
+    ///
+    /// When `pod` does not write as JSON.
+    pub fn of(pod: &k8s_openapi::api::core::v1::Pod) -> Result<Self, ClusterError> {
+        serde_json::to_value(pod)
+            .and_then(Self::from_object)
+            .map_err(|e| ClusterError::Decode(e.to_string()))
+    }
 }
 
 impl From<RawPod> for ClusterPod {
@@ -260,19 +271,6 @@ impl From<RawPod> for ClusterPod {
             }),
         }
     }
-}
-
-/// `pod` reduced to a [`ClusterPod`].
-///
-/// # Errors
-///
-/// When `pod` does not write as JSON.
-#[cfg(any(test, feature = "memory"))]
-pub(crate) fn slim_pod(pod: &k8s_openapi::api::core::v1::Pod) -> Result<ClusterPod, ClusterError> {
-    serde_json::to_value(pod)
-        .and_then(serde_json::from_value::<RawPod>)
-        .map(ClusterPod::from)
-        .map_err(|e| ClusterError::Decode(e.to_string()))
 }
 
 pub(crate) async fn cluster_pods(
@@ -350,7 +348,7 @@ mod tests {
 
     #[test]
     fn a_pod_is_decoded_slim_with_sidecars_and_pod_level_resources() {
-        let pod = slim_pod(&pod(serde_json::json!({
+        let pod = ClusterPod::of(&pod(serde_json::json!({
             "metadata": {"name": "web-1", "namespace": "shop", "labels": {"app": "web"}},
             "spec": {
                 "nodeName": "node-1",
@@ -381,7 +379,7 @@ mod tests {
 
     #[test]
     fn a_pods_controller_mirror_deletion_and_claims_are_kept() {
-        let pod = slim_pod(&pod(serde_json::json!({
+        let pod = ClusterPod::of(&pod(serde_json::json!({
             "metadata": {"name": "canal-x", "namespace": "kube-system",
                 "deletionTimestamp": "2026-10-23T10:00:00Z",
                 "annotations": {MIRROR: "abc"},
@@ -405,7 +403,7 @@ mod tests {
     #[test]
     fn a_pod_of_a_deployment_runs_for_the_deployment() {
         let workload = |labels: serde_json::Value| {
-            let pod = slim_pod(&pod(serde_json::json!({
+            let pod = ClusterPod::of(&pod(serde_json::json!({
                 "metadata": {"name": "web-5d4f-x", "namespace": "shop", "labels": labels,
                     "ownerReferences": [{"apiVersion": "apps/v1", "kind": "ReplicaSet",
                         "name": "web-5d4f", "uid": "1", "controller": true}]},
