@@ -856,9 +856,6 @@ export const en = {
   "builds.keelUnavailable":
     "Auto-deploy needs the Keel component, which this cluster doesn't have and can't install on its Kubernetes version.",
   "builds.keelMissing": "Auto-deploy needs the Keel component, which this cluster doesn't have.",
-  "imageUpdates.hint":
-    "Update this service to new versions of its image automatically. Each update restarts the service.",
-  "imageUpdates.versions": "Which versions",
   "imageUpdates.policy.other": (policy: string) => `Set outside Zeabur: ${policy}`,
   "imageUpdates.policy.off": "Off",
   "imageUpdates.policy.patch": "Patch releases only",
@@ -896,6 +893,7 @@ export const en = {
   "imageUpdates.utc": (when: string) => `Pick it in your time zone. Keel checks ${when}.`,
   "imageUpdates.window.weekly": (day: number, time: string) => `${weekdayEn(day)}s at ${time} UTC`,
   "imageUpdates.window.daily": (time: string) => `every day at ${time} UTC`,
+  "imageUpdates.keelLabel": "Keel isn't installed",
   "imageUpdates.keelMissing":
     "Automatic updates need the Keel component, which this cluster doesn't have.",
   "imageUpdates.keelUnavailable":
@@ -1318,8 +1316,6 @@ export const en = {
     "Volume use is not shown: the metrics store has no kubelet volume metrics for this service.",
   "storage.about":
     "Files written to a volume stay when a replica restarts or moves to another node. Files anywhere else in the container are lost on restart.",
-  "storage.emptyTitle": (name: string) => `${name} has no volume`,
-  "storage.emptyBody": "Add one if the app must keep files, such as uploads or a database's data.",
   "storage.emptyJob": "To add one to a Job, edit its YAML.",
   "storage.bound": "Ready",
   "storage.pending": "Waiting for storage",
@@ -1330,18 +1326,12 @@ export const en = {
   "storage.scratch": "Scratch space, emptied when the replica is replaced",
   "storage.fromCluster": "Provided by Kubernetes",
   "storage.otherMounts": "Other mounts",
-  "storage.edit": "Edit",
+  "common.edit": "Edit",
   "storage.readOnly": "Read-only",
   "storage.delete": (path: string) => `Delete volume ${path}`,
   "storage.deleteSaid": (service: string, path: string, claim: string) =>
     `${service} stops mounting ${path}, and the volume (${claim}) is deleted with its data.`,
   "storage.writable": "Read and write",
-  "storage.status": "Status",
-  "storage.newPath": "Mount path of the new volume",
-  "storage.newVolume": "the new volume",
-  "storage.sizeOf": (path: string) => `Size of ${path}`,
-  "storage.pathOf": (path: string) => `Mount path of ${path}`,
-  "storage.readOnlyOf": (path: string) => `${path} read-only`,
   "storage.blocked": (n: number) => `Fix ${plural(n, "volume", "volumes")} to save.`,
   "storage.problem.badPath": "Enter an absolute path, such as /data.",
   "storage.problem.pathTaken": "Another mount uses this path.",
@@ -2095,9 +2085,6 @@ export const en = {
     `${name} becomes Strict: it runs as a non-root user and can't gain privileges. Its replicas are replaced.`,
   "confirm.securityBaseline": (name: string) =>
     `${name} becomes Compatible: it may run as root. Its replicas are replaced.`,
-  "title.security": (name: string) => `Security of ${name}`,
-  "security.hint":
-    "What the service's containers may do. Compatible runs any image; Strict suits an image that runs as a numeric non-root user.",
   "security.profile.restricted": "Strict",
   "security.profile.baseline": "Compatible",
   "security.about.restricted":
@@ -2105,7 +2092,6 @@ export const en = {
   "security.aboutBuilt":
     "Runs as a non-root user and can't gain privileges. Railpack builds run as user 1000; a Dockerfile needs a numeric user other than root, such as USER 1000.",
   "security.about.baseline": "May run as root, but still can't reach the host or gain privileges.",
-  "security.use": (profile: string) => `Use ${profile}`,
   "security.picked.restricted": (user: string) =>
     `The image runs as user ${user}, so Zeabur chose Strict.`,
   "security.picked.baseline":
@@ -2336,17 +2322,12 @@ export const en = {
   "title.restartReplica": (replica: string) => `Restart replica ${replica}`,
   "title.restart": (service: string) => `Restart ${service}`,
   "title.measure": (service: string) => `Measure the use of ${service}`,
-  "title.configReload": (service: string) => `Auto-restart ${service}`,
   "title.deployBuild": (service: string) => `Deploy the latest build to ${service}`,
   "title.rebuild": (build: string) => `Build ${build} again`,
-  "title.freshPlanOn": (build: string) => `Plan ${build} again on every build`,
-  "title.freshPlanOff": (build: string) => `Reuse the saved Dockerfile for ${build}`,
   "title.gitSource": (service: string) => `Build ${service} from Git`,
   "title.uploadSource": (service: string) => `Build ${service} from a folder`,
   "title.stopBuilding": (build: string) => `Stop building ${build} from source`,
   "title.buildOptions": (build: string) => `Change how ${build} is built`,
-  "title.autoUpdateOn": (service: string) => `Auto-deploy ${service}`,
-  "title.autoUpdateOff": (service: string) => `Stop auto-deploying ${service}`,
   "title.addDomain": (host: string) => `Add ${host}`,
   "title.addPrivate": (name: string) => `Add a private address to ${name}`,
   "title.renameDomain": (from: string, to: string) => `${from} → ${to}`,
@@ -2377,12 +2358,9 @@ export const en = {
   "form.notSet": "Not set",
   "form.cpuUnset": "Not set: nothing reserved. For example 0.25 cores.",
   "form.memoryUnset": "Not set: nothing reserved. For example 256 MiB.",
-  "form.noLimit": "Not set: no limit",
   "form.memoryRequest": "Reserved memory",
   "form.cpuLimit": "Maximum CPU",
   "form.memoryLimit": "Maximum memory",
-  "form.computeHint":
-    "The node sets the reserved amount aside for each replica. When a replica uses more memory than its maximum, its container restarts; CPU above the maximum is slowed down.",
   "form.suggestion": (cpu: string | undefined, memory: string | undefined) =>
     `Measured use suggests reserving ${[cpu, memory].filter(Boolean).join(" and ")}.`,
   "form.useSuggestion": "Use suggestion",
@@ -2421,7 +2399,6 @@ export const en = {
   "form.probePreset": (port: string) => `HTTP on ${port}`,
   "form.requestAboveLimit": "The reserved amount can't be more than the maximum.",
   "form.computeBlocked": "Fix compute to save.",
-  "form.probeBlocked": (probe: string) => `Fix the ${probe.toLowerCase()} to save.`,
   "form.size": "Size",
   "form.sizeHint": "A volume can grow but never shrink.",
   "form.readOnly": "Read-only",
@@ -2472,7 +2449,6 @@ export const en = {
   "vars.unread": (lines: number[]) =>
     `${lines.length === 1 ? "Line" : "Lines"} ${new Intl.ListFormat("en").format(lines.map(String))} ${lines.length === 1 ? "is" : "are"} not NAME=value.`,
   "vars.blocked": (n: number) => `Fix ${plural(n, "name", "names")} to save.`,
-  "vars.edited": (n: number) => plural(n, "change", "changes"),
   "vars.state.added": "New",
   "vars.state.changed": "Changed",
   "vars.state.removed": "Removed",
@@ -2527,10 +2503,8 @@ export const en = {
   "data.key": "Key",
   "data.readers": "Read by",
   "reload.switch": "Restart when its config files or secrets change",
-  "reload.hint":
-    "Changing this service's variables, image or resources redeploys it right away. A change to a config file or secret it uses only takes effect after a restart; turn this on to restart automatically.",
-  "reload.on":
-    "On: a change to a config file or secret it uses restarts it, whoever makes the change.",
+  "reload.hint": "Until it restarts, the service keeps using the old files and secrets.",
+  "reload.on": "The service restarts, whoever makes the change.",
   "reload.notInstalled":
     "Reloader isn't installed in this cluster, so nothing restarts yet. Ask a cluster administrator to install Stakater Reloader.",
   "reload.stopped":
@@ -4561,19 +4535,81 @@ export const en = {
   "changes.others": (n: number) => plural(n, "other change", "other changes"),
   "changes.activity": "Recent activity",
   "changes.seeEvents": "See events",
-  "settings.sections": "Settings of this service",
+  "common.on": "On",
+  "common.off": "Off",
+  "draft.fromTo": (what: string, before: string, after: string) => `${what} ${before} → ${after}`,
+  "draft.turnOn": (what: string) => `${what}: on`,
+  "draft.turnOff": (what: string) => `${what}: off`,
+  "draft.scales": (n: number) =>
+    `Applying runs ${plural(n, "replica", "replicas")}. Nothing else changes.`,
+  "draft.noRestart": "Applying doesn't restart the service.",
+  "settings.group.source": "Source and version",
+  "settings.group.compute": "Replicas and resources",
+  "settings.group.resources": "Resources",
+  "settings.group.storage": "Volumes and schedules",
+  "settings.group.run": "How it runs",
+  "settings.group.name": "Name",
+  "settings.group.nameAndDelete": "Name and deletion",
+  "settings.createdAt": "Created",
+  "settings.deleteHint": "A review shows what goes with it before anything is deleted.",
+  "yaml.back": "Back to settings",
+  "yaml.rowHint": "View or edit the Kubernetes configuration",
+  "yaml.open": "Open YAML",
+  "security.label": "Permissions at run time",
+  "security.profile.mixed": "Set in YAML",
+  "security.about.mixed": "Its YAML has only some of the settings of Strict.",
+  "images.version": "Version",
+  "images.versionHint": "The image tag, such as 1.5.0",
+  "images.digestHint": "Pinned to a digest, so it always runs this exact image",
+  "images.private": "Private image",
+  "images.privateHint":
+    "The cluster pulls the image with this login. All containers of the service share it.",
+  "images.noLogin": "No login needed",
+  "images.logins": (names: string) => `Signs in with ${names}`,
+  "images.addLogin": "Add login",
+  "images.editLogin": "Edit login",
+  "images.removeLogin": "Remove login",
+  "form.unlimited": "No limit",
+  "form.memoryLimitHint": "For each replica. A replica that goes over it restarts.",
+  "form.memoryLimitTask": "A run that goes over it fails.",
+  "form.cpuLimitHint": "Work above it is slowed down.",
+  "form.reserved": "Reserved resources",
+  "form.reservedEach": (amounts: string) => `${amounts} for each replica`,
+  "form.reservedNone": "Nothing reserved",
+  "form.reservedCpu": (amount: string) => `${amount}`,
+  "form.reservedMemory": (amount: string) => `${amount}`,
+  "form.reservedHint": "The node sets this much aside for each replica, whether it uses it or not.",
+  "form.probeOff": "Not set up",
+  "form.probeAsks": (how: string, port: string) => `${how} on port ${port}`,
+  "form.probeNow": (check: string, every: string, failures: string) =>
+    `${check}, every ${every} s, fails after ${failures} in a row`,
+  "storage.none": "No volumes. Files are lost when the service restarts.",
+  "storage.said.added": (path: string) => `Add volume ${path}`,
+  "storage.said.removed": (path: string) => `Unmount ${path}`,
+  "storage.said.changed": (path: string, changes: string) => `Volume ${path}: ${changes}`,
+  "storage.dropNew": "Don't add",
+  "storage.unmounts": "Unmounts when applied; its data stays",
+  "storage.unmount": "Unmount volume",
+  "storage.unmountHint":
+    "The service no longer sees these files. The volume and its data stay in the project.",
+  "storage.editTitle": (path: string) => `Edit volume ${path}`,
+  "buildSource.fromSource": "Build from source",
+  "stopBuilding.hint": "The service keeps the image it runs now.",
+  "stopBuilding.stop": "Stop building",
+  "buildOptions.title": "Build options",
+  "buildOptions.directory": (path: string) => `Folder ${path}`,
+  "buildOptions.dockerfile": (path: string) => `Dockerfile ${path}`,
+  "buildOptions.variables": (n: number) => `${plural(n, "build variable", "build variables")}`,
   "part.variables": "Variables",
   "part.networking": "Networking",
   "part.storage": "Storage",
   "part.display-name": "Display name",
-  "form.serviceNameHint": (name: string) =>
-    `Leave blank to use the app label or workload name. The Kubernetes name stays ${name}.`,
+  "form.serviceNameHint":
+    "Changes only the name shown here. Domains and private addresses stay the same.",
   "confirm.serviceName": (name: string, title: string) =>
     `Show ${name} as ${title}. Its Kubernetes name stays the same.`,
   "confirm.resetServiceName": (name: string) => `Use the default display name for ${name}.`,
   "part.compute": "Compute",
-  "buildSource.hint":
-    "Zeabur Builder can build this service from a Git repository or from a folder on your computer.",
   "buildSource.title": "Source",
   "buildSource.image":
     "The service runs an image now. Build it from Git or from a folder instead, and each new build goes live.",
@@ -4643,7 +4679,6 @@ export const en = {
     "Run a command from this service on a schedule, such as a nightly cleanup or a report.",
   "tasks.none": "No scheduled tasks",
   "tasks.noneHint": "Add one to run a command from this service at set times.",
-  "tasks.another": "Run another command on a schedule",
   "tasks.add": "Add scheduled task",
   "tasks.paused": "Paused",
   "tasks.badName": (max: number) =>
@@ -4682,7 +4717,6 @@ export const en = {
   "tasks.allRuns": (n: number) => `Show all ${n} runs`,
   "tasks.pauseTitle": (name: string) => `Pause ${name}`,
   "tasks.resumeTitle": (name: string) => `Resume ${name}`,
-  "tasks.scheduleBlocked": "Fix the schedule to save.",
   "tasks.settingsHint": "Changes apply from the next run.",
   "tasks.overlapSkips": "A run is still going, and this task is set to skip the new run.",
   "tasks.replaceStops": (runs: string) =>
@@ -4960,8 +4994,6 @@ export const en = {
     `Port ${port} opens on the nodes' addresses. If another program on a node already uses it, the port stays closed.`,
   "warn.passwordOverHttp": (hosts: string) =>
     `${hosts} has no HTTPS, so the password crosses the network in plain text.`,
-  "form.healthHint":
-    "Checks the cluster runs on each replica: whether it takes traffic, whether to restart it, and when it has started.",
   "draft.add": "Add to changes",
   "draft.pendingHere": "has changes waiting for review",
   "draft.count": (n: number) => plural(n, "change pending", "changes pending"),
@@ -4979,8 +5011,6 @@ export const en = {
   "draft.interrupts": "Applying interrupts the service briefly.",
   "draft.nextRun": "Takes effect from the next run.",
   "draft.review": "Review changes",
-  "draft.none": "No changes yet",
-  "draft.save": "Save",
   "draft.leaveTitle": "Leave without saving?",
   "draft.leaveBody": (n: number) =>
     `${plural(n, "change has", "changes have")} not been applied. Leaving discards ${n === 1 ? "it" : "them"}.`,

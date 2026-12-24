@@ -1,16 +1,13 @@
 import { useQuery } from "@tanstack/react-query"
-import { Alert, AlertDescription } from "@zeabur-oss/design-system/components/alert"
-import { SectionHeader } from "@zeabur-oss/design-system/components/section-header"
 import { Select } from "@zeabur-oss/design-system/components/select"
 import { useState } from "react"
 
 import type { Schemas } from "@/api/client"
 import { capabilitiesQuery } from "@/api/queries"
-import { FormField } from "@/components/form-field"
-import { GateNote, useGate } from "@/components/gate"
-import { InstallAlert } from "@/components/install-alert"
 import { useHold } from "@/components/plan/draft"
-import { useI18n, useT } from "@/i18n"
+import { useEdit } from "@/components/plan/use-edit"
+import { KeelRow } from "@/routes/service/keel-row"
+import { useI18n, useT, type Translate } from "@/i18n"
 import { missingKeel } from "@/model/git-service"
 import {
   dayName,
@@ -27,191 +24,155 @@ import {
   type When,
 } from "@/model/image-updates"
 import type { Service } from "@/model/service"
+import { SettingRow, useReadOnly } from "@/components/setting-rows"
 
 const hours = Array.from({ length: 24 }, (_, h) => h)
 const days = [1, 2, 3, 4, 5, 6, 0]
 const whens: readonly When[] = ["hourly", "daily", "weekly"]
 
 /** Which new versions of its image a service not built from source takes on its own, and when. */
-export function ImageUpdatesSection({ project, service }: { project: string; service: Service }) {
+export function ImageUpdateRows({ service }: { service: Service }) {
   const t = useT()
-  const gate = useGate(project, "changeServices")
   const capabilities = useQuery({ ...capabilitiesQuery, retry: false })
   const missing = missingKeel(capabilities.data?.items)
   const updates = service.imageUpdates ?? undefined
   if (!updates) return null
-  const managed = service.provenance.tool ?? undefined
+  if (updates.allowed.length === 0 && !updates.setting)
+    return <SettingRow label={t("part.updates")} hint={t("imageUpdates.pinned")} />
   return (
-    <section aria-labelledby="updates-title" className="flex flex-col gap-3">
-      <SectionHeader
-        id="updates-title"
-        title={t("part.updates")}
-        description={t("imageUpdates.hint")}
-      />
-      {managed ? (
-        <p className="type-meta text-muted-foreground">{t("builds.managedDeploy", managed)}</p>
-      ) : (
-        <GateNote gate={gate} />
-      )}
-      {missing ? <KeelMissing install={missing.install} /> : null}
-      {updates.allowed.length === 0 ? (
-        <p className="type-meta text-muted-foreground">{t("imageUpdates.pinned")}</p>
-      ) : null}
-      {updates.allowed.length === 0 && !updates.setting ? null : (
-        <UpdatesForm
-          service={service}
-          updates={updates}
-          disabled={!!managed || !gate.open || (!!missing && !updates.setting)}
+    <>
+      {missing && !updates.setting ? null : <UpdatesForm service={service} updates={updates} />}
+      {missing ? (
+        <KeelRow
+          label={t(updates.setting ? "imageUpdates.keelLabel" : "part.updates")}
+          missing={t("imageUpdates.keelMissing")}
+          unavailable={t("imageUpdates.keelUnavailable")}
+          install={missing.install}
         />
-      )}
-    </section>
+      ) : null}
+    </>
   )
 }
 
-function KeelMissing({ install }: { install?: Schemas.ComponentRef }) {
+/** The policies to choose from, with one set outside Zeabur first. */
+function usePolicies(updates: Schemas.ImageUpdates) {
   const t = useT()
-  return install ? (
-    <InstallAlert variant="info" text={t("imageUpdates.keelMissing")} components={[install]} />
-  ) : (
-    <Alert variant="info">
-      <AlertDescription>{t("imageUpdates.keelUnavailable")}</AlertDescription>
-    </Alert>
-  )
+  const foreign = keptPolicy(updates)
+  return [
+    ...(foreign ? [{ value: "other", label: t("imageUpdates.policy.other", foreign) }] : []),
+    { value: "off", label: t("imageUpdates.policy.off") },
+    ...policyChoices(updates).map((p) => ({ value: p, label: t(`imageUpdates.policy.${p}`) })),
+  ]
 }
 
-function UpdatesForm({
-  service,
-  updates,
-  disabled,
-}: {
-  service: Service
-  updates: Schemas.ImageUpdates
-  disabled: boolean
-}) {
+const timed = (form: UpdateForm) => form.policy !== "off" && form.policy !== "other"
+
+function UpdatesForm({ service, updates }: { service: Service; updates: Schemas.ImageUpdates }) {
+  const { t, locale } = useI18n()
+  const readOnly = useReadOnly()
   const [now] = useState(() => new Date())
-  const [initial] = useState(() => formOf(updates, now))
-  const [form, setForm] = useState(initial)
-  const set = (patch: Partial<UpdateForm>) => setForm((f) => ({ ...f, ...patch }))
+  const { before, value: form, set: setForm } = useEdit(formOf(updates, now))
+  const set = (patch: Partial<UpdateForm>) => setForm({ ...form, ...patch })
   const workload = { kind: service.kind, name: service.name }
   const update = updateOf(updates, form, now)
   const edited =
-    !disabled && JSON.stringify(update) !== JSON.stringify(updateOf(updates, initial, now))
+    !readOnly && JSON.stringify(update) !== JSON.stringify(updateOf(updates, before, now))
+  const items = usePolicies(updates)
+  const chosen = (typed: UpdateForm) =>
+    [
+      items.find((item) => item.value === typed.policy)?.label,
+      timed(typed) && whenWords(t, locale, typed, now),
+    ]
+      .filter(Boolean)
+      .join(t("common.sep"))
   useHold(
     "updates",
     edited && update
       ? {
           changes: [{ op: "autoUpdate", workload, update }],
+          said: [t("draft.fromTo", t("part.updates"), chosen(before), chosen(form))],
           scope: { ops: ["autoUpdate"], workload },
         }
       : undefined,
   )
+  const tag = tagOf(service.containers.find((c) => !c.init)?.image ?? "")
   return (
-    <div className="flex flex-col gap-4 rounded-xl border border-v2-border bg-card p-5">
-      <PolicyField service={service} updates={updates} form={form} disabled={disabled} set={set} />
-      {form.policy === "off" || form.policy === "other" ? null : (
-        <WhenFields form={form} now={now} disabled={disabled} set={set} />
-      )}
-    </div>
+    <>
+      <SettingRow
+        label={t("part.updates")}
+        hint={policyHint(t, updates, form, tag)}
+        value={items.find((item) => item.value === form.policy)?.label}
+      >
+        <Select
+          size="sm"
+          aria-label={t("part.updates")}
+          value={form.policy}
+          onValueChange={(policy) => set({ policy: policy as UpdateForm["policy"] })}
+          items={items}
+        />
+      </SettingRow>
+      {timed(form) ? <WhenRow form={form} now={now} set={set} /> : null}
+    </>
   )
 }
 
-function PolicyField({
-  service,
-  updates,
-  form,
-  disabled,
-  set,
-}: {
-  service: Service
-  updates: Schemas.ImageUpdates
-  form: UpdateForm
-  disabled: boolean
-  set: (patch: Partial<UpdateForm>) => void
-}) {
-  const t = useT()
-  const tag = tagOf(service.containers.find((c) => !c.init)?.image ?? "")
-  const foreign = keptPolicy(updates)
-  return (
-    <FormField label={t("imageUpdates.versions")} hint={policyHint(t, updates, form, tag)}>
-      <Select
-        size="sm"
-        value={form.policy}
-        disabled={disabled}
-        onValueChange={(policy) => set({ policy: policy as UpdateForm["policy"] })}
-        items={[
-          ...(foreign ? [{ value: "other", label: t("imageUpdates.policy.other", foreign) }] : []),
-          { value: "off", label: t("imageUpdates.policy.off") },
-          ...policyChoices(updates).map((p) => ({
-            value: p,
-            label: t(`imageUpdates.policy.${p}`),
-          })),
-        ]}
-      />
-    </FormField>
-  )
-}
+const clock = (hour: number, now: Date) =>
+  `${String(hour).padStart(2, "0")}:${String(localMinute(now)).padStart(2, "0")}`
+
+const whenWords = (t: Translate, locale: string, form: UpdateForm, now: Date) =>
+  [
+    t(`imageUpdates.when.${form.when}`),
+    form.when === "weekly" && dayName(form.day, locale),
+    form.when !== "hourly" && clock(form.hour, now),
+  ]
+    .filter(Boolean)
+    .join(" ")
 
 /** When Keel looks: every hour, or a day and hour of the browser's, with the UTC time below. */
-function WhenFields({
+function WhenRow({
   form,
   now,
-  disabled,
   set,
 }: {
   form: UpdateForm
   now: Date
-  disabled: boolean
   set: (patch: Partial<UpdateForm>) => void
 }) {
   const { t, locale } = useI18n()
   const window = toUtc(form, now)
   return (
-    <div className="flex flex-col gap-2">
-      <div className="flex flex-col gap-4 sm:flex-row">
-        <FormField label={t("imageUpdates.when")}>
+    <SettingRow
+      label={t("imageUpdates.when")}
+      hint={window ? t("imageUpdates.utc", windowText(t, window)) : t("imageUpdates.hourlyHint")}
+      value={whenWords(t, locale, form, now)}
+    >
+      <div className="flex flex-wrap gap-2">
+        <Select
+          size="sm"
+          aria-label={t("imageUpdates.when")}
+          value={form.when}
+          onValueChange={(when) => set({ when: when as When })}
+          items={whens.map((w) => ({ value: w, label: t(`imageUpdates.when.${w}`) }))}
+        />
+        {form.when === "weekly" ? (
           <Select
             size="sm"
-            value={form.when}
-            disabled={disabled}
-            onValueChange={(when) => set({ when: when as When })}
-            items={whens.map((w) => ({
-              value: w,
-              label: t(`imageUpdates.when.${w}`),
-            }))}
+            aria-label={t("imageUpdates.day")}
+            value={String(form.day)}
+            onValueChange={(day) => set({ day: Number(day) })}
+            items={days.map((d) => ({ value: String(d), label: dayName(d, locale) }))}
           />
-        </FormField>
-        {form.when === "weekly" ? (
-          <FormField label={t("imageUpdates.day")}>
-            <Select
-              size="sm"
-              value={String(form.day)}
-              disabled={disabled}
-              onValueChange={(day) => set({ day: Number(day) })}
-              items={days.map((d) => ({
-                value: String(d),
-                label: dayName(d, locale),
-              }))}
-            />
-          </FormField>
         ) : null}
         {form.when === "hourly" ? null : (
-          <FormField label={t("imageUpdates.hour")}>
-            <Select
-              size="sm"
-              value={String(form.hour)}
-              disabled={disabled}
-              onValueChange={(hour) => set({ hour: Number(hour) })}
-              items={hours.map((h) => ({
-                value: String(h),
-                label: `${String(h).padStart(2, "0")}:${String(localMinute(now)).padStart(2, "0")}`,
-              }))}
-            />
-          </FormField>
+          <Select
+            size="sm"
+            aria-label={t("imageUpdates.hour")}
+            value={String(form.hour)}
+            onValueChange={(hour) => set({ hour: Number(hour) })}
+            items={hours.map((h) => ({ value: String(h), label: clock(h, now) }))}
+          />
         )}
       </div>
-      <p className="type-body text-secondary">
-        {window ? t("imageUpdates.utc", windowText(t, window)) : t("imageUpdates.hourlyHint")}
-      </p>
-    </div>
+    </SettingRow>
   )
 }
