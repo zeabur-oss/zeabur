@@ -6,7 +6,6 @@ import { historyQuery, usageQuery } from "@/api/queries"
 import { Hint, Panel, Segmented } from "@/components/bits"
 import { OpenComponentButton } from "@/components/component-installs"
 import { Refused } from "@/components/refused"
-import { Explain } from "@/components/section"
 import {
   useVolumeFills,
   VolumeFullNote,
@@ -44,14 +43,7 @@ import type { Guide } from "@/routes/service/history-chart"
 import { Meter } from "@zeabur-oss/design-system/components/meter"
 import { useStorage } from "@/components/storage-class"
 import { canGrow } from "@/model/storage"
-import {
-  isNotInstalled,
-  isRefused,
-  listItems,
-  providerState,
-  resourceOf,
-  unreadError,
-} from "@/lib/status"
+import { isNotInstalled, isRefused, providerState, resourceOf, unreadError } from "@/lib/status"
 
 const HistoryChart = lazy(() => import("@/routes/service/history-chart"))
 
@@ -203,54 +195,6 @@ function VolumesBlock({ project, service }: { project: string; service: Service 
   )
 }
 
-/** Live CPU and memory beside the service's address; its place is kept while metrics-server answers. */
-export function UsageGlance({
-  project,
-  service,
-  action,
-}: {
-  project: string
-  service: Service
-  action: ReactNode
-}) {
-  const t = useT()
-  const usage = useQuery(usageQuery(project))
-  const pending = usage.isPending && service.pods.some((pod) => pod.ready)
-  if (!pending && !listItems(usage.data?.pods)) return null
-  const { requests, limits } = templateAmounts(service)
-  const sum = usage.data ? sumUsage(measured(service, usage.data)) : undefined
-  if (!pending && !sum?.pods) return null
-  const pods = sum?.pods ?? service.pods.length
-  const scale = (value?: number) => (value === undefined ? undefined : value * pods)
-  const replicas = service.pods.length
-  return (
-    <div className="flex min-w-0 flex-col gap-5 border-t border-v2-border px-5 py-5 @3xl:w-72 @3xl:shrink-0 @3xl:border-t-0 @3xl:border-l">
-      <div className="flex items-center justify-between gap-2">
-        <span className="type-meta text-muted-foreground">
-          {t("usage.title")}
-          {replicas > 1 ? ` ${t("usage.acrossPods", replicas)}` : ""}
-        </span>
-        {action}
-      </div>
-      {(["cpu", "memory"] as const).map((kind) => (
-        <TotalBlock
-          key={kind}
-          title={t(kind === "cpu" ? "resources.cpu" : "resources.memory")}
-          means={t(kind === "cpu" ? "explain.cpu" : "explain.memory")}
-          used={sum?.[kind]}
-          request={scale(requests[kind])}
-          limit={scale(limits[kind])}
-          kind={kind}
-          replicas={replicas}
-          measuredPods={pods}
-          showUsage
-          pending={pending}
-        />
-      ))}
-    </div>
-  )
-}
-
 function UsageBar({
   used,
   request,
@@ -279,7 +223,6 @@ function UsageBar({
 
 function TotalBlock({
   title,
-  means,
   used,
   request,
   limit,
@@ -287,11 +230,8 @@ function TotalBlock({
   replicas,
   measuredPods,
   showUsage,
-  pending = false,
 }: {
   title: string
-  /** What the resource is, for a page a first-time user reads. */
-  means?: string
   used?: number
   request?: number
   limit?: number
@@ -299,7 +239,6 @@ function TotalBlock({
   replicas: number
   measuredPods: number
   showUsage: boolean
-  pending?: boolean
 }) {
   const t = useT()
   const f = useFormat()
@@ -315,20 +254,13 @@ function TotalBlock({
   return (
     <div className="flex min-w-0 flex-col gap-2">
       <div className="flex items-baseline justify-between gap-2">
-        <TotalTitle title={title} means={means} replicas={replicas} />
-        <TotalFigure
-          pending={pending}
-          used={showUsage ? used : undefined}
-          limit={limit}
-          fmt={fmt}
-        />
+        <span className="type-meta text-muted-foreground">
+          {title}
+          {replicas > 1 ? ` ${t("usage.acrossPods", replicas)}` : ""}
+        </span>
+        <TotalFigure used={showUsage ? used : undefined} limit={limit} fmt={fmt} />
       </div>
-      <UsageBar
-        used={showUsage ? used : undefined}
-        request={pending ? undefined : request}
-        limit={limit}
-        label={label}
-      />
+      <UsageBar used={showUsage ? used : undefined} request={request} limit={limit} label={label} />
       <TotalFoot
         request={request}
         limit={limit}
@@ -339,45 +271,18 @@ function TotalBlock({
   )
 }
 
-/** A total's name: explained under a heading that counts the replicas, else with their count. */
-function TotalTitle({
-  title,
-  means,
-  replicas,
-}: {
-  title: string
-  means?: string
-  replicas: number
-}) {
-  const t = useT()
-  return (
-    <span className="type-meta text-muted-foreground">
-      {means ? <Explain means={means}>{title}</Explain> : title}
-      {replicas > 1 && !means ? ` ${t("usage.acrossPods", replicas)}` : ""}
-    </span>
-  )
-}
-
 /** A total's figure: what was used and its share of the maximum. */
 function TotalFigure({
-  pending,
   used,
   limit,
   fmt,
 }: {
-  pending: boolean
   used?: number
   limit?: number
   fmt: (value: number) => string
 }) {
   const t = useT()
   const f = useFormat()
-  if (pending)
-    return (
-      <span key="pending" className="type-figure">
-        <Skeleton className="inline-block h-5 w-16" />
-      </span>
-    )
   if (used === undefined) return null
   return (
     <span className="flex items-baseline gap-1.5">

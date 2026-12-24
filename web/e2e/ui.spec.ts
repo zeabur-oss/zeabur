@@ -344,7 +344,7 @@ test("the service page has its tabs and an actions menu, and Logs follows a pod"
   await page.keyboard.press("Escape")
   await expect(tabs.getByRole("tab", { name: "Overview" })).toHaveAttribute("aria-selected", "true")
   const overview = page.getByRole("tabpanel", { name: "Overview" })
-  await expect(overview.getByRole("term").filter({ hasText: "Image" })).toBeVisible()
+  await expect(overview.getByRole("term").filter({ hasText: "Last deployment" })).toBeVisible()
   // A tab is never a header button too.
   await expect(header.getByRole("link", { name: "Logs", exact: true })).toHaveCount(0)
   await expect(header.getByRole("button", { name: "Restart" })).toBeEnabled()
@@ -965,7 +965,7 @@ test("a crash-looping service says why, with its fix and evidence", async ({ pag
   await page.goto(`${project}/services/Deployment/${failing}`)
   const diagnosis = page
     .getByRole("tabpanel", { name: "Overview" })
-    .getByRole("region", { name: "Needs attention" })
+    .getByRole("region", { name: "Status" })
   await expect(diagnosis).toContainText(`${failing} keeps crashing and restarting.`, {
     timeout: 60_000,
   })

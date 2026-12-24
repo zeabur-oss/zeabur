@@ -259,7 +259,7 @@ test("a Developer creates and backs up databases; a Viewer only sees them", asyn
       await expect(viewer.locator("main header").first()).toContainText("Ready", {
         timeout: 60_000,
       })
-      const connect = viewer.getByRole("region", { name: "Connect", exact: true })
+      const connect = viewer.getByRole("tabpanel", { name: "Overview" })
       // Closed, naming the missing action, rather than refused after a click.
       await expect(connect.getByRole("button", { name: "Reveal" })).toBeDisabled()
       await expect(connect).toContainText(

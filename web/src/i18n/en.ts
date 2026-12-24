@@ -1096,7 +1096,6 @@ export const en = {
   "overview.warnings": "Warnings",
   "overview.recentWarnings": (n: number) => plural(n, "recent warning", "recent warnings"),
   "overview.seeDeployments": "See deployments",
-  "verdict.trouble.unreachable": (domain: string) => `${domain} can't be reached`,
   "verdict.reach.seeDetails": "See details",
   "domain.valid": "Valid configuration",
   "domain.invalid": "Invalid configuration",
@@ -3794,7 +3793,6 @@ export const en = {
   "s3.key.noBuckets": "Give it access to at least one bucket.",
   "add.composeKept.roleObjectStorage": (image: string) =>
     `Runs ${image} as it is: your role can't create object storage in this project.`,
-  "db.host": "Host",
   "db.port": "Port",
   "db.database": "Database",
   "db.username": "Username",
@@ -4619,13 +4617,11 @@ export const en = {
   "status.uncheckedHint":
     "No traffic check is set, so Running only means the container started, not that it can serve requests.",
   "status.addTrafficCheck": "Add a traffic check",
-  "rollout.title": "Rollout",
   "rollout.ready": (ready: number, desired: number) => `${ready} of ${desired} new replicas ready`,
   "rollout.older": (n: number) =>
     plural(n, "old replica still running", "old replicas still running"),
   "rollout.stuckLine": "Deployment stuck",
   "rollout.waitsLine": "The new release waits on this",
-  "rollout.rollingOut": (name: string) => `${name} is rolling out`,
   "trace.waiting": (name: string) => `Waiting for ${name} to be ready`,
   "trace.stopped": (name: string) => `${name} is scaled to 0`,
   "trace.noReplica": "No replica is ready",

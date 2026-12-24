@@ -10,14 +10,10 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@zeabur-oss/design-system/components/popover"
-import {
-  SummaryCardCount,
-  SummaryCardSince,
-} from "@zeabur-oss/design-system/components/summary-card"
+import { SummaryCardCount } from "@zeabur-oss/design-system/components/summary-card"
 import { SwapText } from "@zeabur-oss/design-system/components/swap-text"
 import { Tooltip } from "@zeabur-oss/design-system/components/tooltip"
-import { useI18n, useT } from "@/i18n"
-import { formatAgo, formatTime } from "@/lib/format"
+import { useT } from "@/i18n"
 import { podLogsLink, podObjectLink } from "@/lib/place"
 import { cn } from "@/lib/utils"
 import { podHealth, podReason, type Pod } from "@/model/service"
@@ -201,27 +197,5 @@ export function ReplicaCount({
         ) : null}
       </PopoverContent>
     </Popover>
-  )
-}
-
-/** When the newest replica started, or when the object was created before any did. */
-export function Started({ pods, created }: { pods: Pod[]; created?: string | null }) {
-  const t = useT()
-  const { locale } = useI18n()
-  const since =
-    pods
-      .map((pod) => pod.createdAt)
-      .filter((at): at is string => !!at)
-      .toSorted()
-      .at(-1) ??
-    created ??
-    undefined
-  if (!since) return null
-  return (
-    <SummaryCardSince>
-      <Tooltip content={formatTime(since, locale)}>
-        <time dateTime={since}>{t("overview.started", formatAgo(since, locale))}</time>
-      </Tooltip>
-    </SummaryCardSince>
   )
 }

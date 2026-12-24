@@ -4,6 +4,7 @@ import { Link } from "@tanstack/react-router"
 import FileTextIcon from "~icons/ph/file-text"
 import WarningIcon from "~icons/ph/warning"
 
+import { useLogsReadable } from "@/api/logs-access"
 import { projectQuery } from "@/api/queries"
 import * as zeabur from "@/api/zeabur"
 import { Ago, CopyButton, More } from "@/components/bits"
@@ -114,6 +115,7 @@ function Standing({
 }) {
   const t = useT()
   const write = useSentence()
+  const logs = useLogsReadable(project)
   const cause = troubled?.diagnoses?.[0]
   const { status } = database
   return (
@@ -142,7 +144,7 @@ function Standing({
             <More onClick={() => onTab("settings")}>{t("overview.replicaSettings")}</More>
           </ReplicaCount>
         </span>
-        {cause ? null : (
+        {cause || !logs ? null : (
           <Button variant="outline" size="sm" onClick={() => onTab("logs")}>
             <FileTextIcon aria-hidden="true" data-icon="inline-start" />
             {t("diagnosis.action.logs")}
