@@ -90,6 +90,8 @@ export const projectPlanQuery = (project: string, ask: { changes: Schemas.Change
   })
 
 const POLL = 5_000
+/** How often a project is read while nothing in it is on its way. */
+export const SETTLED_POLL = 15_000
 
 export interface PollOptions {
   poll?: boolean
@@ -122,12 +124,17 @@ export function withoutOwnedJobs<
   return { ...document, services: document.services.filter((service) => !owned(service)) }
 }
 
+/** A project, polled faster while a service in it is rolling out. */
 export const projectQuery = (project: string, { poll = true }: PollOptions = {}) =>
   queryOptions({
     queryKey: ["project", project],
     queryFn: async ({ signal }) => await zeabur.getProject(project, { signal }),
     select: withoutOwnedJobs,
-    refetchInterval: poll ? POLL : false,
+    refetchInterval: (query) => {
+      if (!poll) return false
+      const moves = query.state.data?.services.some((s) => s.status.health === "progress")
+      return moves ? POLL : SETTLED_POLL
+    },
     refetchIntervalInBackground: false,
   })
 
@@ -645,7 +652,7 @@ export const projectTimelineQuery = (project: string) =>
   queryOptions({
     queryKey: ["project", project, "timeline"],
     queryFn: async ({ signal }) => await zeabur.getProjectTimeline(project, { signal }),
-    refetchInterval: 15_000,
+    refetchInterval: CLUSTER_POLL,
     refetchIntervalInBackground: false,
   })
 
@@ -658,12 +665,13 @@ export const evidenceQuery = (project: string, kind: string, name: string) =>
     staleTime: 0,
   })
 
-/** What is wrong in a project: each cause once, ranked by the server. */
+/** What is wrong in a project: each cause once, ranked by the server. The project's page also reads
+ * it when the project changed. */
 export const projectProblemsQuery = (project: string) =>
   queryOptions({
     queryKey: ["project", project, "problems"],
     queryFn: async ({ signal }) => await zeabur.listProjectProblems(project, { signal }),
-    refetchInterval: POLL,
+    refetchInterval: CLUSTER_POLL,
     refetchIntervalInBackground: false,
   })
 

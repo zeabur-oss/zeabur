@@ -67,6 +67,26 @@ test("Home reads the problems again when the person comes back to it, not on a t
   }).toPass()
 })
 
+test("a project's problems are read again once the project changed", async ({ page }) => {
+  await page.clock.install()
+  let reads = 0
+  await page.route("**/api/v1/projects/shop/problems", async (route) => {
+    reads += 1
+    await route.fallback()
+  })
+  await page.goto("/projects/shop")
+  await expect(page.getByRole("region", { name: "Needs attention" })).toBeVisible()
+  const first = reads
+
+  await page.route("**/api/v1/projects/shop", async (route) => {
+    const response = await route.fetch()
+    const document = (await response.json()) as Schemas.ProjectDocument
+    await route.fulfill({ response, json: { ...document, services: document.services.slice(1) } })
+  })
+  await page.clock.runFor(16_000)
+  await expect.poll(() => reads).toBe(first + 1)
+})
+
 test("a database that starts says so once", async ({ page }) => {
   await postgres(page, (db) => ({
     ...db,
