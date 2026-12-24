@@ -127,10 +127,11 @@ function ShellWord({ shell }: { shell: NodeShell }) {
 export function NodeShellDialog({
   request,
   onClose,
-  onApplied,
+  onApplied = onClose,
 }: {
   request: NodeShellRequest
   onClose: () => void
+  /** Runs in place of `onClose` once the plan is applied. */
   onApplied?: (pod: string) => void
 }) {
   const t = useT()
@@ -140,8 +141,7 @@ export function NodeShellDialog({
     mutationFn: (planned: NodeShellPlan) => applyNodeShell(planned.writes),
     onSuccess: (applied) => {
       refreshNodeShells()
-      onClose()
-      onApplied?.(applied.pod)
+      onApplied(applied.pod)
     },
     onError: refreshNodeShells,
   })
