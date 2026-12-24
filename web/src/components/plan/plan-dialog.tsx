@@ -35,6 +35,7 @@ import { StatusDot } from "@/components/status"
 import { Alert, AlertDescription } from "@zeabur-oss/design-system/components/alert"
 import { Card } from "@zeabur-oss/design-system/components/card"
 import { Button } from "@zeabur-oss/design-system/components/button"
+import { Checkbox } from "@zeabur-oss/design-system/components/checkbox"
 import {
   Collapsible,
   CollapsibleContent,
@@ -171,39 +172,6 @@ function PlanSays({
   )
 }
 
-/** The name to type before a change that cannot be undone. */
-function NameToType({
-  name,
-  typed,
-  onType,
-}: {
-  name: string
-  typed: string
-  onType: (typed: string) => void
-}) {
-  const input = useRef<HTMLInputElement>(null)
-  return (
-    <div className="mt-4 flex flex-col gap-2">
-      <TypeNameLabel
-        name={name}
-        onFill={() => {
-          onType(name)
-          input.current?.focus()
-        }}
-      />
-      <Input
-        ref={input}
-        id="plan-typed-name"
-        value={typed}
-        onChange={(event) => onType(event.target.value)}
-        autoComplete="off"
-        spellCheck={false}
-        translate="no"
-      />
-    </div>
-  )
-}
-
 /** The plan of an ask: what it says, and its buttons. */
 function usePlan(
   {
@@ -240,9 +208,7 @@ function usePlan(
     : {}
   const grouped = !!description?.facts
   const light = level === "low" && !grouped
-  const named = typedName(ask.changes, project)
-  const [typed, setTyped] = useState("")
-  const unconfirmed = awaitsName(ask.changes, typed, project)
+  const confirmation = useConfirmation(project, ask)
 
   const confirm = () => {
     if (!plan.data) return
@@ -318,21 +284,81 @@ function usePlan(
           ) : null}
         </>
       ) : null}
-      {named !== undefined && plan.data ? (
-        <NameToType name={named} typed={typed} onType={setTyped} />
-      ) : null}
+      {plan.data ? confirmation.field(plan.data) : null}
     </>
   )
   const action = (
     <ApplyButton
       plan={plan}
       high={level === "high" && !ask.summary?.rows}
-      unconfirmed={unconfirmed}
+      unconfirmed={confirmation.missing}
       label={description?.action ?? actionOf(t, ask)}
       onClick={confirm}
     />
   )
   return { compact: light || !!intro, intro, cancel, conclusion, content, action }
+}
+
+/** What the person does before the plan can be applied: the ask's tick, else the name to type. */
+function useConfirmation(project: string, ask: PlanAsk) {
+  const [ticked, setTicked] = useState(false)
+  const [typed, setTyped] = useState("")
+  const { tick } = ask
+  if (tick)
+    return {
+      missing: !ticked,
+      field: (plan: Schemas.PlanResponse) => (
+        <label className="mt-4 flex items-start gap-2.5 type-body text-main">
+          <Checkbox checked={ticked} onCheckedChange={(on) => setTicked(on === true)} />
+          {tick(keepsData(plan))}
+        </label>
+      ),
+    }
+  const name = typedName(ask.changes, project)
+  return {
+    missing: awaitsName(ask.changes, typed, project),
+    field: () =>
+      name === undefined ? null : <TypeName name={name} typed={typed} onType={setTyped} />,
+  }
+}
+
+/** The name to type before a change that cannot be undone. */
+function TypeName({
+  name,
+  typed,
+  onType,
+}: {
+  name: string
+  typed: string
+  onType: (typed: string) => void
+}) {
+  const input = useRef<HTMLInputElement>(null)
+  return (
+    <div className="mt-4 flex flex-col gap-2">
+      <TypeNameLabel
+        name={name}
+        onFill={() => {
+          onType(name)
+          input.current?.focus()
+        }}
+      />
+      <Input
+        ref={input}
+        id="plan-typed-name"
+        value={typed}
+        onChange={(event) => onType(event.target.value)}
+        autoComplete="off"
+        spellCheck={false}
+        translate="no"
+      />
+    </div>
+  )
+}
+
+/** Whether the data of every disk the plan deletes stays in the cluster. */
+const keepsData = ({ warnings }: Schemas.PlanResponse) => {
+  const claims = warnings.filter((w) => w.type === "claimDataMayBeLost")
+  return claims.length > 0 && claims.every((w) => w.reclaimPolicy === "Retain")
 }
 
 /** The plan's apply button; none for a plan the cluster refused. */
@@ -386,6 +412,11 @@ export function PlanDialog(props: PlanProps) {
             <Button variant="ghost" size="sm" onClick={cancel}>
               {t("plan.cancel")}
             </Button>
+            {props.ask.first ? (
+              <Button variant="outline" size="sm" onClick={props.ask.first.onClick}>
+                {props.ask.first.label}
+              </Button>
+            ) : null}
             {action}
           </span>
         </div>
