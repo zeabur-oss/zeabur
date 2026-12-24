@@ -114,7 +114,7 @@ To see what Zeabur OSS would suggest or warn about, and why a service fails, run
 zeaburctl lint --namespace shop --context prod --output json
 ```
 
-It exits with `1` for a warning and `2` for a failing service. Run it after a change, too: it finds a missing NetworkPolicy, a Service that selects no pods, or a database without backups. See [`lint`](../reference/zeaburctl.mdx#lint).
+It exits with `2` when a service fails, or with `1` when there are only warnings. Run it after a change, too: it finds a missing NetworkPolicy, a Service that selects no pods, or a database without backups. See [`lint`](../reference/zeaburctl.mdx#lint).
 
 [Understand status, warnings, and diagnoses](../cluster/diagnosis.mdx) says where to look when a service is down, and which kubectl command reads the same data as each screen.
 
