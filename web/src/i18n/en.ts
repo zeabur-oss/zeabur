@@ -2645,7 +2645,7 @@ export const en = {
   "backups.scheduledOf": (scheduled: number, total: number) => `${scheduled}/${total} scheduled`,
   "backups.volume.set": "Back up this volume",
   "backups.volume.body":
-    "K8up copies this volume's files to S3-compatible storage on a schedule. The keys and the repository password stay in a secret of this project, and the backups keep running without Zeabur.",
+    "This volume's files are copied to S3-compatible storage on a schedule. The keys and the repository password stay in a secret of this project, and the backups keep running without Zeabur.",
   "backups.volume.folderHint": (folder: string) => `${folder} when left empty.`,
   "backups.volume.keepLast": "Keep the newest",
   "backups.volume.keepDaily": "Keep daily, in days",
@@ -2658,18 +2658,18 @@ export const en = {
   "backups.volume.user": (user: number) =>
     `Backups run as user ${user}, as the service does, so they meet Strict security.`,
   "backups.volume.imageUser":
-    "The service sets no user, so backups run as K8up's non-root user and meet Strict security. They skip files that only the service's user may read: set a user in the service's security settings to include them.",
+    "The service sets no user, so backups run as a non-root user and meet Strict security. They skip files that only the service's user may read: set a user in the service's security settings to include them.",
   "backups.volume.restricted":
     "This project allows only Strict services and refuses replicas that run as root, but backups of this service run as root. Set the service to Strict, or ask an administrator to let the project allow Compatible services.",
   "backups.volume.openSecurity": "Open security settings",
   "backups.volume.stop": "Stop backups",
   "backups.volume.planStop": (claim: string) => `Stop backups of ${claim}`,
   "backups.volume.stopSaid": (claim: string, secret: string) =>
-    `K8up stops backing up ${claim}. The backups taken stay in the bucket, and secret ${secret} keeps the password that restores them.`,
-  "backups.volume.long": "K8up can't select this volume: its name is longer than 63 characters.",
+    `${claim} is no longer backed up. The backups taken stay in the bucket, and secret ${secret} keeps the password that restores them.`,
+  "backups.volume.long": "This volume can't be backed up: its name is longer than 63 characters.",
   "backups.volume.notInstalled":
-    "Volume backups need K8up, which this cluster doesn't have. An administrator can install it.",
-  "backups.volume.openK8up": "Open K8up",
+    "This cluster can't back up volumes yet. An administrator can install what it needs.",
+  "backups.volume.openK8up": "Open the component",
   "backups.volume.planNow": (claim: string) => `Back up ${claim} now`,
   "backups.volume.keeps": (list: string) => `keeps ${list}`,
   "backups.volume.keep.last": (n: number) => `the newest ${n}`,
@@ -2680,9 +2680,9 @@ export const en = {
   "backups.volume.keep.yearly": (n: number) => `${n} yearly`,
 
   "backups.volume.liveFiles":
-    "Files a running database is writing may be copied in an unfinished state. Back a database up with its own backups, or have K8up back up its dump with",
+    "Files a running database is writing may be copied in an unfinished state. Back a database up with its own backups, or back up its dump instead with",
   "volumeRestore.check":
-    "K8up can report a restore as done even when it failed, so check the files before you use them.",
+    "A restore can read as done even when it failed, so check the files before you use them",
   "volumeRestore.swapTitle": (service: string, into: string) => `Switch ${service} to ${into}`,
   "volumeRestore.swapDowntime": (service: string) =>
     `${service} stops, then starts again, so it is down for a short time.`,
@@ -3904,7 +3904,7 @@ export const en = {
   "db.backup.now": "Back up now",
   "db.backup.starting": "Ready once the database restarts with backups",
   "db.backup.archiveHint":
-    "The S3 error is only in the backup plugin's log. Check the bucket name and the keys first.",
+    "The storage's own error isn't shown here. Check the bucket name and the keys first.",
   "db.backup.planNow": (name: string) => `Back up ${name} now`,
   "db.backup.schedule": "Schedule",
   "db.backup.unscheduled": "No schedule",
@@ -3916,10 +3916,10 @@ export const en = {
   "db.backup.saidRemove": (name: string) =>
     `Removes the record of backup ${name}, and the next backup can start. Files already in the backup storage stay.`,
   "db.backup.pluginMissing":
-    "Backing up PostgreSQL needs the Barman Cloud plugin for CloudNativePG.",
+    "This cluster can't back up PostgreSQL yet. An administrator can install what it needs.",
   "db.backup.keepsEverything":
     "Every backup is kept. Set a lifecycle rule on the bucket to delete old ones.",
-  "db.backup.fixedFolder": (folder: string) => `MOCO writes to ${folder} in the bucket.`,
+  "db.backup.fixedFolder": (folder: string) => `The backups always go to ${folder} in the bucket.`,
   "db.backup.change": "Change backups",
   "db.backup.turnOff": "Turn off backups",
   "db.backup.planEdit": (name: string) => `Change backups of ${name}`,

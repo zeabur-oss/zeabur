@@ -242,14 +242,17 @@ function DoneNewRow({ project, service, claim, restore, takenAt, onHide }: RowPr
       ]}
     >
       <HideButton onHide={onHide} />
-      <Swap
-        project={project}
-        service={service}
-        from={claim}
-        to={into}
-        label={t("restore.move", [service.name])}
-        primary
-      />
+      {/* A StatefulSet always mounts the volumes its claim templates made. */}
+      {service.kind === "StatefulSet" ? null : (
+        <Swap
+          project={project}
+          service={service}
+          from={claim}
+          to={into}
+          label={t("restore.move", [service.name])}
+          primary
+        />
+      )}
     </RestoreRow>
   )
 }

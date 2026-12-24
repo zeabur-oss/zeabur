@@ -208,27 +208,25 @@ test("a Developer creates and backs up databases; a Viewer only sees them", asyn
 
     await test.step(`the Developer backs ${db.name} up to S3 and backs it up now`, async () => {
       await developer.getByRole("tab", { name: "Backups" }).click()
-      const setUp = developer.getByRole("region", { name: "Set up backups" })
-      await setUp.getByRole("textbox", { name: "Endpoint" }).fill(s3)
-      await setUp.getByRole("textbox", { name: "Bucket" }).fill("backups")
-      await setUp.getByRole("textbox", { name: "Access key ID" }).fill(keys.access)
-      await setUp.getByRole("textbox", { name: "Secret access key" }).fill(keys.secret)
-      await setUp.getByRole("button", { name: "Review changes", exact: true }).click()
+      const backups = developer.getByRole("region", { name: "Backups" })
+      await backups.getByRole("button", { name: "Set up backups" }).click()
+      const settings = developer.getByRole("dialog", { name: `Backup settings of ${db.name}` })
+      await settings.getByRole("textbox", { name: "Endpoint" }).fill(s3)
+      await settings.getByRole("textbox", { name: "Bucket" }).fill("backups")
+      await settings.getByRole("textbox", { name: "Access key ID" }).fill(keys.access)
+      await settings.getByRole("textbox", { name: "Secret access key" }).fill(keys.secret)
+      await settings.getByRole("button", { name: "Set up backups", exact: true }).click()
       const plan = developer.getByRole("dialog", { name: `Back up ${db.name}` })
       await expect(plan).not.toContainText(keys.secret)
       await apply(developer, `Back up ${db.name}`)
-      const destination = developer.getByRole("region", { name: "Destination" })
-      await expect(destination).toContainText(`s3://backups/${db.name}`, { timeout: 60_000 })
+      await expect(backups).toContainText(`s3://backups/${db.name}`, { timeout: 60_000 })
 
       // The operator restarts the members with backups first.
       const now = developer.getByRole("button", { name: "Back up now" })
       await expect(now).toBeEnabled({ timeout: 600_000 })
       await now.click()
       await apply(developer, `Back up ${db.name} now`)
-      const runs = developer.getByRole("region", { name: "Backups" })
-      await expect(runs.getByRole("listitem").first()).toContainText("Succeeded", {
-        timeout: 600_000,
-      })
+      await expect(backups).toContainText("Restorable to", { timeout: 600_000 })
       await developer.getByRole("tab", { name: "Overview" }).click()
       await expect(developer.getByRole("main")).not.toContainText("No backup yet")
     })
@@ -237,12 +235,14 @@ test("a Developer creates and backs up databases; a Viewer only sees them", asyn
       await test.step(`the Developer restores ${db.name} into a new database`, async () => {
         await developer.goto(databasePage(db.path, db.name))
         await developer.getByRole("tab", { name: "Backups" }).click()
-        await developer.getByRole("button", { name: "New database from a backup point" }).click()
-        const drawer = developer.getByRole("dialog", {
-          name: `New database from a backup point of ${db.name}`,
-        })
+        await developer
+          .getByRole("region", { name: "Backups" })
+          .getByRole("button", { name: "Restore", exact: true })
+          .click()
+        const drawer = developer.getByRole("dialog", { name: `Restore ${db.name}` })
+        await drawer.getByRole("button", { name: "A backup" }).click()
         restored = await drawer.getByRole("textbox", { name: "New database name" }).inputValue()
-        await drawer.getByRole("button", { name: "Review changes", exact: true }).click()
+        await drawer.getByRole("button", { name: "Start restore" }).click()
         await apply(developer, `Restore ${db.name} into ${restored}`)
         await developer.goto(databasePage(db.path, restored))
         await expect(developer.locator("main header").first()).toContainText("Ready", {
@@ -275,7 +275,7 @@ test("a Developer creates and backs up databases; a Viewer only sees them", asyn
       ).toBeDisabled()
       await viewer.getByRole("tab", { name: "Backups" }).click()
       const backups = viewer.getByRole("region", { name: "Backups" })
-      await expect(backups).toContainText("Succeeded")
+      await expect(backups).toContainText("Restorable to")
       await expect(viewer.getByRole("button", { name: "Back up now" })).toBeDisabled()
 
       const refused = await planAndApply(viewer, project, [{ op: "create", object: db.backup }])

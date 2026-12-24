@@ -2418,7 +2418,7 @@ export const zhTW: Messages = {
   "backups.scheduledOf": (scheduled, total) => `${scheduled}/${total} 有排程`,
   "backups.volume.set": "備份此磁碟區",
   "backups.volume.body":
-    "K8up 會依排程將此磁碟區的檔案複製到 S3 相容儲存空間。金鑰和儲存庫密碼存放在此專案的機密變數，移除 Zeabur 後備份也會照常執行。",
+    "會依排程將此磁碟區的檔案複製到 S3 相容儲存空間。金鑰和儲存庫密碼存放在此專案的機密變數，移除 Zeabur 後備份也會照常執行。",
   "backups.volume.folderHint": (folder) => `留白時使用 ${folder}。`,
   "backups.volume.keepLast": "保留最新幾份",
   "backups.volume.keepDaily": "每日備份保留天數",
@@ -2430,17 +2430,17 @@ export const zhTW: Messages = {
   "backups.volume.user": (user: number) =>
     `備份和服務一樣以使用者 ${user} 執行，符合「嚴格」安全性。`,
   "backups.volume.imageUser":
-    "此服務沒有指定使用者，備份會以 K8up 的非 root 使用者執行，符合「嚴格」安全性，但會略過只有服務使用者能讀取的檔案。在服務的安全性設定指定使用者，就能一併備份。",
+    "此服務沒有指定使用者，備份會以非 root 使用者執行，符合「嚴格」安全性，但會略過只有服務使用者能讀取的檔案。在服務的安全性設定指定使用者，就能一併備份。",
   "backups.volume.restricted":
     "此專案只允許「嚴格」的服務，會拒絕以 root 執行的副本，但此服務的備份要以 root 執行。將服務改為「嚴格」，或請管理員讓專案允許「相容」的服務。",
   "backups.volume.openSecurity": "開啟安全性設定",
   "backups.volume.stop": "停止備份",
   "backups.volume.planStop": (claim) => `停止備份 ${claim}`,
   "backups.volume.stopSaid": (claim, secret) =>
-    `K8up 不再備份 ${claim}。已完成的備份會留在儲存貯體，機密變數 ${secret} 也會保留還原所需的密碼。`,
-  "backups.volume.long": "此磁碟區的名稱超過 63 個字元，K8up 無法用標籤選取。",
-  "backups.volume.notInstalled": "備份磁碟區需要 K8up，此叢集尚未安裝，可請管理員安裝。",
-  "backups.volume.openK8up": "開啟 K8up",
+    `不再備份 ${claim}。已完成的備份會留在儲存貯體，機密變數 ${secret} 也會保留還原所需的密碼。`,
+  "backups.volume.long": "此磁碟區的名稱超過 63 個字元，無法備份。",
+  "backups.volume.notInstalled": "此叢集還不能備份磁碟區，可請管理員安裝需要的元件。",
+  "backups.volume.openK8up": "開啟元件",
   "backups.volume.planNow": (claim) => `立即備份 ${claim}`,
   "backups.volume.keeps": (list) => `保留${latinStart(list)}${list}`,
   "backups.volume.keep.last": (n) => `最新 ${n} 份`,
@@ -2451,8 +2451,8 @@ export const zhTW: Messages = {
   "backups.volume.keep.yearly": (n) => `每年 ${n} 份`,
 
   "backups.volume.liveFiles":
-    "資料庫執行中寫入的檔案，直接複製可能不完整。請改用資料庫內建的備份功能，或使用此註解讓 K8up 改備份匯出的資料：",
-  "volumeRestore.check": "K8up 還原失敗時也可能顯示完成，使用前先確認檔案。",
+    "資料庫執行中寫入的檔案，直接複製可能不完整。請改用資料庫內建的備份功能，或使用此註解改為備份匯出的資料：",
+  "volumeRestore.check": "還原失敗時也可能顯示完成，使用前先確認檔案",
   "volumeRestore.swapTitle": (service, into) => `把 ${service} 改掛到 ${into}`,
   "volumeRestore.swapDowntime": (service) => `${service} 會先停止再啟動，期間短暫無法使用。`,
   "volumeRestore.keep": (claim) => `原本的磁碟區 ${claim} 會繼續保留，不需要時請刪除。`,
@@ -3559,7 +3559,7 @@ export const zhTW: Messages = {
   "db.backup.saidNow": (name, where) => `立即把 ${name} 備份到 ${where}。`,
   "db.backup.now": "立即備份",
   "db.backup.starting": "資料庫套用備份設定並重新啟動後就能使用",
-  "db.backup.archiveHint": "S3 錯誤只記錄在備份外掛的日誌中。請先確認儲存貯體名稱和金鑰是否正確。",
+  "db.backup.archiveHint": "這裡看不到儲存空間回報的錯誤。請先確認儲存貯體名稱和金鑰是否正確。",
   "db.backup.planNow": (name) => `立即備份 ${name}`,
   "db.backup.schedule": "排程",
   "db.backup.unscheduled": "沒有排程",
@@ -3569,9 +3569,9 @@ export const zhTW: Messages = {
   "db.backup.removeTitle": (name: string) => `移除備份 ${name}`,
   "db.backup.saidRemove": (name: string) =>
     `移除備份 ${name} 的紀錄，下一次備份就能開始。備份儲存空間中已有的檔案不會刪除。`,
-  "db.backup.pluginMissing": "備份 PostgreSQL 需要 CloudNativePG 的 Barman Cloud 外掛。",
+  "db.backup.pluginMissing": "此叢集還不能備份 PostgreSQL，可請管理員安裝需要的元件。",
   "db.backup.keepsEverything": "所有備份都會保留。要刪除舊備份，在儲存貯體設定生命週期規則。",
-  "db.backup.fixedFolder": (folder) => `MOCO 會寫到儲存貯體裡的 ${folder}。`,
+  "db.backup.fixedFolder": (folder) => `備份固定存放在儲存貯體裡的 ${folder}。`,
   "db.backup.change": "變更備份",
   "db.backup.turnOff": "關閉備份",
   "db.backup.planEdit": (name) => `變更 ${name} 的備份`,

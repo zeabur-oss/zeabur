@@ -40,6 +40,7 @@ describe("formatDayTime", () => {
     expect(words("2026-10-25T18:00:00Z", "zh-TW")).toBe("今天 02:00")
     expect(words("2026-10-25T18:00:00Z", "zh-TW", "UTC")).toBe("昨天 18:00")
     expect(words("2026-10-26T18:00:00Z", "en-US")).toBe("tomorrow 02:00")
+    expect(words("2026-10-23T18:00:00Z", "zh-TW")).toBe("前天 02:00")
   })
 
   test("names the date of an older day, spaced as the Chinese text around it", () => {

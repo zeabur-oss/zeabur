@@ -60,12 +60,12 @@ test("a database that starts says so once", async ({ page }) => {
   await expect(main.getByText(/^Starting/)).toHaveCount(1)
 })
 
-test("a database without a place for backups does not deny the ones listed", async ({ page }) => {
+test("a database whose backups have no storage does not deny the ones listed", async ({ page }) => {
   await postgres(page, (db) => ({ ...db, backups: { ...db.backups, store: undefined } }))
   await page.getByRole("tab", { name: "Backups" }).click()
   const main = page.getByRole("main")
-  await expect(main).toContainText("no place to store backups yet")
-  await expect(main).not.toContainText("No backups yet")
+  await expect(main).toContainText("No backup to restore")
+  await expect(main).not.toContainText("No backup yet")
 })
 
 test("a domain nobody checked has no mark of health", async ({ page }) => {

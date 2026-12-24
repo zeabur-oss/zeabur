@@ -48,7 +48,6 @@ export function DestinationPicker({
   blank: boolean
   onPick: (destination: Destination | undefined) => void
 }) {
-  const t = useT()
   const found = useQuery(s3DestinationsQuery).data
   const items = listItems(found?.destinations) ?? []
   const usable = found !== undefined && !found.canUseKeys.denied
@@ -58,19 +57,49 @@ export function DestinationPicker({
   )
   if (items.length === 0 && value === undefined)
     return found ? <NothingToPick found={found} /> : null
-  const denied = found?.canUseKeys.denied ? t("s3d.denied", found.namespace) : undefined
-  const choices = usable ? items.map((d) => ({ value: d.name, label: d.name })) : []
   return (
-    <FormField label={t("s3d.pick")} hint={denied ?? (value && t("s3d.copied", value))}>
+    <DestinationSelect
+      value={value}
+      found={found}
+      typed={typed}
+      onValueChange={(name) => {
+        started.current = true
+        onPick(items.find((d) => d.name === name))
+      }}
+    />
+  )
+}
+
+/** The choice itself; a person who may not use the destinations' keys sees why it is closed. */
+function DestinationSelect({
+  value,
+  found,
+  typed,
+  onValueChange,
+}: {
+  value?: string
+  found: Schemas.S3Destinations | undefined
+  typed?: string
+  onValueChange: (name: string) => void
+}) {
+  const t = useT()
+  const usable = found !== undefined && !found.canUseKeys.denied
+  const names = usable ? (listItems(found.destinations) ?? []).map((d) => d.name) : []
+  const copied = value === undefined ? undefined : t("s3d.copied", value)
+  return (
+    <FormField
+      label={t("s3d.pick")}
+      hint={found?.canUseKeys.denied ? t("s3d.denied", found.namespace) : copied}
+    >
       <Select
         size="sm"
         disabled={!usable}
         value={value ?? MANUAL}
-        onValueChange={(name) => {
-          started.current = true
-          onPick(items.find((d) => d.name === name))
-        }}
-        items={[...choices, { value: MANUAL, label: typed ?? t("s3d.manual") }]}
+        onValueChange={onValueChange}
+        items={[
+          ...names.map((name) => ({ value: name, label: name })),
+          { value: MANUAL, label: typed ?? t("s3d.manual") },
+        ]}
       />
     </FormField>
   )
