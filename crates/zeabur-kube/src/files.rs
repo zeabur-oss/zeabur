@@ -23,6 +23,7 @@
 pub mod browse;
 
 use std::pin::Pin;
+use std::time::Duration;
 
 use futures_util::{Stream, StreamExt as _};
 use tar::{EntryType, Header};
@@ -45,6 +46,14 @@ const STAT_CONCURRENCY: usize = 4;
 /// What is kept of standard error, for the message.
 const MAX_ERROR: usize = 4096;
 const BLOCK: usize = 512;
+/// The most of a search's paths read.
+const MAX_SEARCH_OUTPUT: usize = 1024 * 1024;
+/// How long a search runs before it answers with what it has found.
+const SEARCH_TIME: Duration = Duration::from_secs(10);
+/// How long Zeabur waits for a move or a copy.
+const MOVE_TIME: Duration = Duration::from_mins(2);
+/// The most of a folder's file sizes read before it counts as too large.
+const MAX_SIZES_OUTPUT: usize = 1024 * 1024;
 
 /// An absolute path in a container: no `.` or `..` component, no NUL, no empty component, no
 /// trailing `/` but for the root itself.
@@ -291,6 +300,9 @@ pub enum FileError {
         /// The limit.
         limit: u64,
     },
+    /// The command still runs after the time Zeabur waits for it.
+    #[error("still running after {} seconds", .0.as_secs())]
+    TooLong(Duration),
     /// The stream did not carry what the command writes.
     #[error("unexpected output: {0}")]
     Protocol(String),
@@ -352,6 +364,52 @@ pub fn names_command(folder: &FilePath) -> Vec<String> {
         "-maxdepth",
         "1",
         "-print0",
+    ])
+}
+
+/// The paths below `folder` whose name contains `text`, ignoring case, each ended by NUL. The
+/// kernel's folders are not entered, and neither is a folder behind a link.
+#[must_use]
+pub fn search_command(folder: &FilePath, text: &str) -> Vec<String> {
+    let mut command = argv(&["find", &dot(folder), "-mindepth", "1"]);
+    if folder.is_root() {
+        command.extend(argv(&[
+            "(", "-path", "/./proc", "-o", "-path", "/./sys", "-o", "-path", "/./dev", ")",
+            "-prune", "-o",
+        ]));
+    }
+    command.extend(argv(&["-iname", &pattern_of(text), "-print0"]));
+    command
+}
+
+/// The `find -iname` pattern of a name that contains `text`.
+fn pattern_of(text: &str) -> String {
+    let mut pattern = "*".to_owned();
+    for c in text.chars() {
+        if matches!(c, '*' | '?' | '[' | ']' | '\\') {
+            pattern.push('\\');
+        }
+        pattern.push(c);
+    }
+    pattern.push('*');
+    pattern
+}
+
+/// The size of `path`, or of each file below it, one line each.
+#[must_use]
+pub fn sizes_command(path: &FilePath) -> Vec<String> {
+    argv(&[
+        "find",
+        path.as_str(),
+        "-type",
+        "f",
+        "-exec",
+        "stat",
+        "-c",
+        "%s",
+        "--",
+        "{}",
+        "+",
     ])
 }
 
@@ -431,6 +489,13 @@ pub fn rename_command(from: &FilePath, to: &FilePath) -> Vec<String> {
     argv(&["mv", "--", from.as_str(), to.as_str()])
 }
 
+/// Copies `from`, and everything in it when it is a folder, to `to`. Times, owners and permission
+/// bits are kept as far as the container's user may, and links are copied as links.
+#[must_use]
+pub fn copy_command(from: &FilePath, to: &FilePath) -> Vec<String> {
+    argv(&["cp", "-a", "--", from.as_str(), to.as_str()])
+}
+
 /// Gives `path` to `owner` (`uid:gid`).
 #[must_use]
 pub fn owner_command(path: &FilePath, owner: &str) -> Vec<String> {
@@ -457,19 +522,36 @@ pub fn remove_command(path: &FilePath) -> Vec<String> {
 
 // ── Parsing ──────────────────────────────────────────────────────────────────────────────────
 
-/// The names `find -print0` printed for `folder` ([`names_command`]); anything not under it is
-/// left out.
-#[must_use]
-pub fn parse_names(output: &[u8], folder: &FilePath) -> Vec<String> {
+/// What `find -print0` printed below `folder`, without the folder itself.
+fn parse_below(output: &[u8], folder: &FilePath) -> Vec<String> {
     let prefix = format!("{}/", dot(folder));
     output
         .split(|b| *b == 0)
         .filter_map(|item| {
-            let item = String::from_utf8_lossy(item);
-            item.strip_prefix(prefix.as_str())
-                .filter(|name| valid_name(name))
+            String::from_utf8_lossy(item)
+                .strip_prefix(prefix.as_str())
                 .map(str::to_owned)
         })
+        .collect()
+}
+
+/// The names `find -print0` printed for `folder` ([`names_command`]); anything not under it is
+/// left out.
+#[must_use]
+pub fn parse_names(output: &[u8], folder: &FilePath) -> Vec<String> {
+    let mut names = parse_below(output, folder);
+    names.retain(|name| valid_name(name));
+    names
+}
+
+/// The paths `find -print0` printed for `folder` ([`search_command`]). The part after the last NUL
+/// is left out: a read that stopped may have cut it.
+#[must_use]
+pub fn parse_found(output: &[u8], folder: &FilePath) -> Vec<FilePath> {
+    let whole = output.iter().rposition(|b| *b == 0).unwrap_or(0);
+    parse_below(output.get(..whole).unwrap_or_default(), folder)
+        .iter()
+        .filter_map(|below| FilePath::parse(&format!("{folder}/{below}")))
         .collect()
 }
 
@@ -672,15 +754,25 @@ async fn read_capped(
     cap: usize,
 ) -> (Vec<u8>, bool) {
     let mut out = Vec::new();
+    let cut = read_into(&mut out, reader, cap).await;
+    (out, cut)
+}
+
+/// Reads up to `cap` bytes into `out`; whether there were more.
+async fn read_into(
+    out: &mut Vec<u8>,
+    reader: &mut (impl AsyncRead + Unpin + ?Sized),
+    cap: usize,
+) -> bool {
     let mut buffer = vec![0_u8; 16 * 1024];
     loop {
         match reader.read(&mut buffer).await {
-            Ok(0) | Err(_) => return (out, false),
+            Ok(0) | Err(_) => return false,
             Ok(n) => {
                 out.extend_from_slice(buffer.get(..n).unwrap_or_default());
                 if out.len() > cap {
                     out.truncate(cap);
-                    return (out, true);
+                    return true;
                 }
             }
         }
@@ -788,35 +880,10 @@ pub async fn list(
     let total = names.len();
     names.truncate(limit);
     let paths: Vec<FilePath> = names.iter().filter_map(|n| folder.join(n)).collect();
-    let stats = stat_all(target, &paths, false).await?;
-    let links: Vec<FilePath> = paths
-        .iter()
-        .zip(&stats)
-        .filter(|(_, stat)| stat.is_some_and(|s| s.kind == EntryKind::Link))
-        .map(|(path, _)| path.clone())
-        .collect();
-    let targets = stat_all(target, &links, true).await?;
-    let mut followed = links.iter().zip(targets);
-    let mut entries: Vec<Entry> = paths
-        .iter()
-        .zip(stats)
-        .filter_map(|(path, stat)| {
-            let stat = stat?;
-            let pointed = (stat.kind == EntryKind::Link)
-                .then(|| {
-                    followed
-                        .find(|(link, _)| *link == path)
-                        .and_then(|(_, target)| target)
-                })
-                .flatten();
-            Some(Entry {
-                name: path.name()?.to_owned(),
-                kind: stat.kind,
-                target: pointed.map(|t| t.kind),
-                size: pointed.map_or(stat.size, |t| t.size),
-                modified: stat.modified,
-            })
-        })
+    let mut entries: Vec<Entry> = entries_at(target, &paths)
+        .await?
+        .into_iter()
+        .map(|(_, entry)| entry)
         .collect();
     entries.sort_by(|a, b| {
         let folder =
@@ -829,6 +896,112 @@ pub async fn list(
         entries,
         total,
         more: output.cut,
+    })
+}
+
+/// The entries at `paths`, in order, with what each link points to; one that has gone is left out.
+async fn entries_at(
+    target: Target<'_>,
+    paths: &[FilePath],
+) -> Result<Vec<(FilePath, Entry)>, FileError> {
+    let stats = stat_all(target, paths, false).await?;
+    let links: Vec<FilePath> = paths
+        .iter()
+        .zip(&stats)
+        .filter(|(_, stat)| stat.is_some_and(|s| s.kind == EntryKind::Link))
+        .map(|(path, _)| path.clone())
+        .collect();
+    let targets = stat_all(target, &links, true).await?;
+    let mut followed = links.iter().zip(targets);
+    Ok(paths
+        .iter()
+        .zip(stats)
+        .filter_map(|(path, stat)| {
+            let stat = stat?;
+            let pointed = (stat.kind == EntryKind::Link)
+                .then(|| {
+                    followed
+                        .find(|(link, _)| *link == path)
+                        .and_then(|(_, target)| target)
+                })
+                .flatten();
+            let entry = Entry {
+                name: path.name()?.to_owned(),
+                kind: stat.kind,
+                target: pointed.map(|t| t.kind),
+                size: pointed.map_or(stat.size, |t| t.size),
+                modified: stat.modified,
+            };
+            Some((path.clone(), entry))
+        })
+        .collect())
+}
+
+/// What a search found.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Found {
+    /// The entries and their paths, at most the limit asked for.
+    pub entries: Vec<(FilePath, Entry)>,
+    /// The search stopped at a limit, so there may be more.
+    pub more: bool,
+}
+
+/// The entries below `folder` whose name contains `text` (ignoring case), at most `limit`.
+///
+/// It stops after [`SEARCH_TIME`] or [`MAX_SEARCH_OUTPUT`] and answers with what it has.
+///
+/// # Errors
+///
+/// When a command is missing, or fails before it finds anything.
+pub async fn search(
+    target: Target<'_>,
+    folder: &FilePath,
+    text: &str,
+    limit: usize,
+) -> Result<Found, FileError> {
+    let command = search_command(folder, text);
+    let ExecStream {
+        input,
+        mut output,
+        mut error,
+        exit,
+    } = open(target, &command).await?;
+    drop(input);
+    let mut found = Vec::new();
+    let reading = async {
+        tokio::join!(
+            read_into(&mut found, &mut output, MAX_SEARCH_OUTPUT),
+            read_capped(&mut error, MAX_ERROR)
+        )
+    };
+    let finished = tokio::time::timeout(SEARCH_TIME, reading).await.ok();
+    let cut = finished.as_ref().is_none_or(|(cut, _)| *cut);
+    if let Some((false, (stderr, _))) = finished {
+        // `find` exits 1 when it may not enter a folder; the rest is still found.
+        match exit.await {
+            ExitStatus::CommandNotFound => return Err(not_found(&command)),
+            ExitStatus::Exited(0) => {}
+            ExitStatus::Exited(_) | ExitStatus::Failed(_) => {
+                let failed = FileError::failed(error_text(&stderr));
+                let denied = matches!(
+                    failed,
+                    FileError::Failed {
+                        failure: Failure::PermissionDenied,
+                        ..
+                    }
+                );
+                if found.is_empty() && !denied {
+                    return Err(failed);
+                }
+            }
+        }
+    }
+    let mut paths = parse_found(&found, folder);
+    let more = cut || paths.len() > limit;
+    paths.truncate(limit);
+    Ok(Found {
+        entries: entries_at(target, &paths).await?,
+        more,
     })
 }
 
@@ -917,6 +1090,7 @@ pub async fn resolve(target: Target<'_>, path: &FilePath) -> Result<FilePath, Fi
             | FileError::Failed { .. }
             | FileError::NotAFile(_)
             | FileError::TooLarge { .. }
+            | FileError::TooLong(_)
             | FileError::Protocol(_) => e,
         })?;
     let text = String::from_utf8_lossy(&output);
@@ -1030,6 +1204,55 @@ pub async fn download(
     })
 }
 
+/// Starts reading a tar archive of the folder `path`, with links as links. The stream fails when
+/// `tar` fails or writes more than `limit` bytes.
+///
+/// # Errors
+///
+/// When `path` is `/`, or the stream cannot be opened.
+pub async fn archive(
+    target: Target<'_>,
+    path: &FilePath,
+    limit: u64,
+) -> Result<Pin<Box<dyn Stream<Item = Result<Vec<u8>, std::io::Error>> + Send>>, FileError> {
+    let command = pack_command(path).ok_or(FileError::NotAFile(EntryKind::Directory))?;
+    let ExecStream {
+        input,
+        output,
+        mut error,
+        exit,
+    } = open(target, &command).await?;
+    drop(input);
+    let errors = tokio::spawn(async move { read_capped(&mut error, MAX_ERROR).await.0 });
+    let state = Some((output, errors, exit, 0_u64));
+    Ok(Box::pin(futures_util::stream::unfold(
+        state,
+        move |state| async move {
+            let (mut output, errors, exit, read) = state?;
+            let mut buffer = vec![0_u8; 64 * 1024];
+            match output.read(&mut buffer).await {
+                Ok(0) => {
+                    if exit.await == ExitStatus::Exited(0) {
+                        return None;
+                    }
+                    let message = error_text(&errors.await.unwrap_or_default());
+                    Some((Err(std::io::Error::other(message)), None))
+                }
+                Ok(n) => {
+                    buffer.truncate(n);
+                    let read = read + n as u64;
+                    if read > limit {
+                        let error = FileError::TooLarge { size: read, limit };
+                        return Some((Err(std::io::Error::other(error.to_string())), None));
+                    }
+                    Some((Ok(buffer), Some((output, errors, exit, read))))
+                }
+                Err(e) => Some((Err(e), None)),
+            }
+        },
+    )))
+}
+
 /// Reads the regular file `path` whole, up to `limit` bytes.
 ///
 /// # Errors
@@ -1139,13 +1362,8 @@ pub async fn replace<E: std::fmt::Display + Send>(
     body: Pin<Box<dyn Stream<Item = Result<Vec<u8>, E>> + Send + '_>>,
 ) -> Result<(), FileError> {
     let folder = path.parent().unwrap_or_else(FilePath::root);
-    let stamp = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_nanos());
-    let name = format!(".zeabur-upload-{stamp}");
-    let beside = folder
-        .join(&name)
-        .ok_or_else(|| FileError::Protocol(format!("{folder} is too long a path")))?;
+    let beside = beside(path, "upload")?;
+    let name = beside.name().unwrap_or_default().to_owned();
     let rights = succeed(target, &rights_command(path), MAX_ERROR).await?;
     let rights = String::from_utf8_lossy(&rights);
     let (owner, mode) = rights
@@ -1182,22 +1400,100 @@ pub async fn make_dir(target: Target<'_>, path: &FilePath) -> Result<(), FileErr
     succeed(target, &make_dir_command(path), 0).await.map(drop)
 }
 
-/// Renames `from` to `to`, refused when `to` exists (`mv` would replace a file, or move into a
-/// folder).
+/// How an entry gets to its new path.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Transfer {
+    /// It leaves the old one.
+    Move,
+    /// It stays at the old one too.
+    Copy,
+}
+
+/// Moves or copies `from` to `to`. What is at `to` is refused, or replaced with `replace`: it is
+/// put aside first, so it is back in its place when the command fails.
 ///
 /// # Errors
 ///
-/// When `to` exists, `from` does not, or the command fails.
-pub async fn rename(target: Target<'_>, from: &FilePath, to: &FilePath) -> Result<(), FileError> {
-    if stat(target, to).await?.is_some() {
+/// When `to` exists and is not to be replaced, `from` does not exist, the command fails, or it
+/// still runs after [`MOVE_TIME`] ([`FileError::TooLong`]).
+pub async fn transfer(
+    target: Target<'_>,
+    how: Transfer,
+    from: &FilePath,
+    to: &FilePath,
+    replace: bool,
+) -> Result<(), FileError> {
+    let command = match how {
+        Transfer::Move => rename_command(from, to),
+        Transfer::Copy => copy_command(from, to),
+    };
+    let taken = stat(target, to).await?.is_some();
+    if taken && !replace {
         return Err(FileError::Failed {
             failure: Failure::Exists,
             message: format!("{to} exists"),
         });
     }
-    succeed(target, &rename_command(from, to), 0)
+    if stat(target, from).await?.is_none() {
+        return Err(FileError::Failed {
+            failure: Failure::NotFound,
+            message: format!("{from}: No such file or directory"),
+        });
+    }
+    let aside = if taken {
+        let aside = beside(to, "replaced")?;
+        succeed(target, &rename_command(to, &aside), 0).await?;
+        Some(aside)
+    } else {
+        None
+    };
+    let done = tokio::time::timeout(MOVE_TIME, succeed(target, &command, 0))
         .await
-        .map(drop)
+        .unwrap_or(Err(FileError::TooLong(MOVE_TIME)));
+    match (&done, aside) {
+        (Ok(_), Some(aside)) => remove(target, &aside).await?,
+        (Ok(_), None) | (Err(FileError::TooLong(_)), _) => {}
+        (Err(_), aside) => {
+            // The command's own error says more than a failed clean-up. A move between file
+            // systems can fail after it has copied everything and deleted a part of `from`, so
+            // what a move left at `to` stays.
+            if how == Transfer::Copy {
+                let _cleaned = remove(target, to).await;
+            }
+            if let (Some(aside), Ok(None)) = (aside, stat(target, to).await) {
+                let _back = succeed(target, &rename_command(&aside, to), 0).await;
+            }
+        }
+    }
+    done.map(drop)
+}
+
+/// A path in the folder of `path` that nothing has, for a file Zeabur makes and removes.
+fn beside(path: &FilePath, what: &str) -> Result<FilePath, FileError> {
+    let folder = path.parent().unwrap_or_else(FilePath::root);
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos());
+    folder
+        .join(&format!(".zeabur-{what}-{stamp}"))
+        .ok_or_else(|| FileError::Protocol(format!("{folder} is too long a path")))
+}
+
+/// Refuses `path` when it holds more than `limit` bytes of files.
+///
+/// # Errors
+///
+/// [`FileError::TooLarge`], or when a command is missing or fails.
+pub async fn within(target: Target<'_>, path: &FilePath, limit: u64) -> Result<(), FileError> {
+    let output = run(target, &sizes_command(path), MAX_SIZES_OUTPUT).await?;
+    let size = String::from_utf8_lossy(&output.stdout)
+        .lines()
+        .filter_map(|line| line.parse::<u64>().ok())
+        .fold(0, u64::saturating_add);
+    if output.cut || size > limit {
+        return Err(FileError::TooLarge { size, limit });
+    }
+    Ok(())
 }
 
 /// Deletes `path`, a folder with everything in it.
@@ -1295,6 +1591,8 @@ mod tests {
                 pack_command(&file).unwrap(),
                 make_dir_command(&file),
                 rename_command(&file, &folder.join("new").unwrap()),
+                copy_command(&file, &folder.join("new").unwrap()),
+                sizes_command(&file),
                 remove_command(&file),
             ] {
                 let arg = command.iter().find(|a| a.ends_with(name)).unwrap();
@@ -1333,6 +1631,38 @@ mod tests {
         assert_eq!(
             parse_names(b"/./etc\0/./bin\0", &FilePath::root()),
             ["etc", "bin"]
+        );
+    }
+
+    #[test]
+    fn a_search_takes_the_text_as_it_is_and_skips_the_kernels_folders() {
+        let command = search_command(&path("/data"), r"a*[1]?\");
+        assert_eq!(
+            command,
+            [
+                "find",
+                "/data/.",
+                "-mindepth",
+                "1",
+                "-iname",
+                r"*a\*\[1\]\?\\*",
+                "-print0"
+            ]
+        );
+        let root = search_command(&FilePath::root(), "x");
+        assert!(
+            ["/./proc", "/./sys", "/./dev"]
+                .iter()
+                .all(|k| root.iter().any(|a| a == k))
+        );
+        // The last path was cut by the limit.
+        assert_eq!(
+            parse_found(b"/data/./a b/c\0/data/./-rf\0/data/./cu", &path("/data")),
+            [path("/data/a b/c"), path("/data/-rf")]
+        );
+        assert_eq!(
+            parse_found(b"/./etc/hosts\0", &FilePath::root()),
+            [path("/etc/hosts")]
         );
     }
 

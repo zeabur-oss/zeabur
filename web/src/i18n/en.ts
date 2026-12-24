@@ -5503,7 +5503,7 @@ export const en = {
   "sentence.files.readOnly.fix": () => "Change the mount in Settings to write here.",
   "sentence.files.mountPoint": (p: P) => `${p.path} is or holds a mount point.`,
   "sentence.files.mountPoint.fix": () =>
-    "A mount point can't be moved, renamed or deleted. Change the files inside it.",
+    "A mount point can't be moved, copied, renamed or deleted. Work with the files inside it.",
   "sentence.files.noTools": (p: P) => `Container ${p.container} has no ${p.command}.`,
   "sentence.files.noTools.fix": () => "Add a debug container to read its volumes.",
   "sentence.files.notFound": (p: P) => `${p.path} isn't there.`,
@@ -5528,6 +5528,11 @@ export const en = {
   "sentence.files.tooLarge": (p: P) =>
     `The file is ${Math.ceil(Number(p.size) / 1e6)} MB, more than the ${Math.floor(Number(p.limit) / 1e6)} MB Zeabur moves at once.`,
   "sentence.files.tooLarge.fix": () => "Copy it with kubectl cp instead.",
+  "sentence.files.intoItself": (p: P) => `${p.path} can't be put inside itself.`,
+  "sentence.files.intoItself.fix": () => "Pick another folder.",
+  "sentence.files.tooLong": (p: P) => `The container is still working on ${p.path}.`,
+  "sentence.files.tooLong.fix": () =>
+    "It goes on in the container. Refresh the folder in a while to see the result.",
   // files:end
 }
 

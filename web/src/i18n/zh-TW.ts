@@ -4989,7 +4989,8 @@ export const zhTW: Messages = {
   "sentence.files.readOnly": (p) => `${p.path} 以唯讀掛載。`,
   "sentence.files.readOnly.fix": () => "要在這裡寫入，請到「設定」修改掛載。",
   "sentence.files.mountPoint": (p) => `${p.path} 是掛載點，或含有掛載點。`,
-  "sentence.files.mountPoint.fix": () => "掛載點不能移動、重新命名或刪除，只能修改裡面的檔案。",
+  "sentence.files.mountPoint.fix": () =>
+    "掛載點不能移動、複製、重新命名或刪除，請改為處理裡面的檔案。",
   "sentence.files.noTools": (p) => `容器 ${p.container} 沒有 ${p.command}。`,
   "sentence.files.noTools.fix": () => "加入除錯容器來讀取磁碟區。",
   "sentence.files.notFound": (p) => `${p.path} 不存在。`,
@@ -5014,5 +5015,9 @@ export const zhTW: Messages = {
   "sentence.files.tooLarge": (p) =>
     `檔案有 ${Math.ceil(Number(p.size) / 1e6)} MB，超過 Zeabur 一次能傳送的 ${Math.floor(Number(p.limit) / 1e6)} MB。`,
   "sentence.files.tooLarge.fix": () => "請改用 kubectl cp 複製。",
+  "sentence.files.intoItself": (p) => `無法把 ${p.path} 放到它自己裡面。`,
+  "sentence.files.intoItself.fix": () => "請選擇其他資料夾。",
+  "sentence.files.tooLong": (p) => `容器還在處理 ${p.path}。`,
+  "sentence.files.tooLong.fix": () => "作業會繼續在容器裡進行，請稍後重新整理資料夾查看結果。",
   // files:end
 }

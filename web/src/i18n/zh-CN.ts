@@ -4966,7 +4966,8 @@ export const zhCN: Messages = {
   "sentence.files.readOnly": (p) => `${p.path} 以只读挂载。`,
   "sentence.files.readOnly.fix": () => "要在这里写入，请到“设置”修改挂载。",
   "sentence.files.mountPoint": (p) => `${p.path} 是挂载点，或包含挂载点。`,
-  "sentence.files.mountPoint.fix": () => "挂载点不能移动、重命名或删除，只能修改里面的文件。",
+  "sentence.files.mountPoint.fix": () =>
+    "挂载点不能移动、复制、重命名或删除，请改为处理里面的文件。",
   "sentence.files.noTools": (p) => `容器 ${p.container} 没有 ${p.command}。`,
   "sentence.files.noTools.fix": () => "加入调试容器来读取卷。",
   "sentence.files.notFound": (p) => `${p.path} 不存在。`,
@@ -4991,5 +4992,9 @@ export const zhCN: Messages = {
   "sentence.files.tooLarge": (p) =>
     `文件有 ${Math.ceil(Number(p.size) / 1e6)} MB，超过 Zeabur 一次能传输的 ${Math.floor(Number(p.limit) / 1e6)} MB。`,
   "sentence.files.tooLarge.fix": () => "请改用 kubectl cp 复制。",
+  "sentence.files.intoItself": (p) => `无法把 ${p.path} 放到它自己里面。`,
+  "sentence.files.intoItself.fix": () => "请选择其他文件夹。",
+  "sentence.files.tooLong": (p) => `容器还在处理 ${p.path}。`,
+  "sentence.files.tooLong.fix": () => "操作会继续在容器里进行，请稍后刷新文件夹查看结果。",
   // files:end
 }

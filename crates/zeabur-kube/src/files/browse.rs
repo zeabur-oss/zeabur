@@ -17,8 +17,8 @@
 //! - A mount point, `/` and a folder holding a mount point cannot be renamed or deleted: `rm -r`
 //!   would follow into the volume.
 //!
-//! A folder is not downloaded whole: an archive of it could reach into a Secret volume mounted
-//! below it.
+//! A folder that holds a mount point is neither copied nor downloaded whole: that could reach into
+//! a Secret volume mounted below it.
 //!
 //! The limits are [`MAX_ENTRIES`], [`MAX_TRANSFER`] and [`MAX_PREVIEW`].
 
@@ -29,12 +29,16 @@ use serde::Serialize;
 use zeabur_core::message::Message;
 use zeabur_core::problem::{Kind, Problem};
 
-use super::{EntryKind, FileError, FilePath, Listing, Target, stat_all};
+use super::{Entry, EntryKind, FileError, FilePath, Found, Listing, Target, stat_all};
 
 /// The most entries a listing returns; a larger folder says how many it has.
 pub const MAX_ENTRIES: usize = 1000;
 /// The largest file downloaded or uploaded, in bytes.
 pub const MAX_TRANSFER: u64 = 100_000_000;
+/// The most files a search returns.
+pub const MAX_MATCHES: usize = 500;
+/// The most bytes a copy, or a move between two mounts, takes.
+pub const MAX_COPY: u64 = 1_000_000_000;
 /// The largest file shown as text, in bytes.
 pub const MAX_PREVIEW: u64 = 1_000_000;
 
@@ -220,6 +224,30 @@ pub struct FileList {
     /// How many entries it has (that match `filter`).
     pub total_size: usize,
     /// It has more names than Zeabur reads; `totalSize` counts those read.
+    pub more: bool,
+}
+
+/// One entry a search found.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "camelCase")]
+pub struct FileMatch {
+    /// The folder it is in.
+    pub folder: String,
+    /// The entry.
+    pub entry: FileEntry,
+}
+
+/// What a search found below a folder.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "camelCase")]
+pub struct FileMatches {
+    /// The folder searched.
+    pub path: String,
+    /// The entries, folders first, then by name.
+    pub items: Vec<FileMatch>,
+    /// The search stopped at a limit of time or number, so there may be more.
     pub more: bool,
 }
 
@@ -540,12 +568,22 @@ impl Scope {
         Ok(())
     }
 
-    /// Refuses renaming or deleting `/`, a mount point, or a folder that holds one.
+    /// Refuses renaming, moving or deleting `/`, a mount point, or a folder that holds one.
     ///
     /// # Errors
     ///
     /// A conflict for those, and as [`Self::writable`].
     pub fn movable(&self, path: &FilePath) -> Result<(), Box<Problem>> {
+        self.whole(path)?;
+        self.writable(path)
+    }
+
+    /// Refuses taking `/`, a mount point, or a folder that holds one as a whole.
+    ///
+    /// # Errors
+    ///
+    /// A conflict for those.
+    pub fn whole(&self, path: &FilePath) -> Result<(), Box<Problem>> {
         let holds = self
             .mounts
             .iter()
@@ -559,7 +597,33 @@ impl Scope {
                 &[("path", path.as_str())],
             )));
         }
-        self.writable(path)
+        Ok(())
+    }
+
+    /// Refuses downloading a folder as an archive when it is the kernel's, a Secret's, or holds a
+    /// mount point. A mounted folder itself is taken.
+    ///
+    /// # Errors
+    ///
+    /// A conflict for those.
+    pub fn packable(&self, path: &FilePath, real: &FilePath) -> Result<(), Box<Problem>> {
+        self.readable(path, real)?;
+        let below = self
+            .mounts
+            .iter()
+            .filter_map(|m| FilePath::parse(&m.path))
+            .any(|m| m != *real && m.is_within(real));
+        if below || real.is_root() {
+            self.whole(real)?;
+        }
+        Ok(())
+    }
+
+    /// Whether `a` and `b` are in the same mount, so a move between them is only a rename.
+    #[must_use]
+    pub fn same_mount(&self, a: &FilePath, b: &FilePath) -> bool {
+        let at = |p| mount_of(&self.mounts, p).map(|m| m.path.as_str());
+        at(a) == at(b)
     }
 }
 
@@ -599,6 +663,65 @@ pub async fn mark_files(target: Target<'_>, mounts: &mut [FileMount]) -> Result<
 /// The kubelet's own entries of a ConfigMap, Secret or projected volume start with this.
 const KUBELET_ENTRY: &str = "..";
 
+/// An entry as shown; the size of a Secret's file is left out.
+fn shown(entry: Entry, secret: bool) -> FileEntry {
+    let kind = match (entry.kind, entry.target) {
+        (EntryKind::Link, None) => FileEntryType::BrokenLink,
+        (EntryKind::Directory, _) | (EntryKind::Link, Some(EntryKind::Directory)) => {
+            FileEntryType::Directory
+        }
+        (EntryKind::File, _) | (EntryKind::Link, Some(EntryKind::File)) => FileEntryType::File,
+        (EntryKind::Other, _) | (EntryKind::Link, Some(EntryKind::Other | EntryKind::Link)) => {
+            FileEntryType::Other
+        }
+    };
+    FileEntry {
+        size: (kind == FileEntryType::File && !secret).then_some(entry.size),
+        link: entry.kind == EntryKind::Link,
+        name: entry.name,
+        kind,
+        modified: entry.modified,
+    }
+}
+
+/// Whether `path` is one of the kubelet's own entries of the ConfigMap or Secret it is in, or
+/// below one.
+fn is_kubelets(mounts: &[FileMount], path: &FilePath) -> bool {
+    mount_of(mounts, path)
+        .filter(|m| matches!(m.kind, FileMountKind::ConfigMap | FileMountKind::Secret))
+        .and_then(|m| path.as_str().strip_prefix(m.path.as_str()))
+        .and_then(|below| below.strip_prefix('/'))
+        .is_some_and(|below| below.starts_with(KUBELET_ENTRY))
+}
+
+/// What a search below `folder` found, as shown: as [`file_list`] shows a folder's entries.
+#[must_use]
+pub fn file_matches(folder: &FilePath, found: Found, mounts: &[FileMount]) -> FileMatches {
+    let mut items: Vec<FileMatch> = found
+        .entries
+        .into_iter()
+        .filter(|(path, _)| !is_kubelets(mounts, path))
+        .filter_map(|(path, entry)| {
+            Some(FileMatch {
+                folder: path.parent()?.as_str().to_owned(),
+                entry: shown(entry, is_secret(mounts, &path)),
+            })
+        })
+        .collect();
+    items.sort_by_cached_key(|m| {
+        (
+            m.entry.kind != FileEntryType::Directory,
+            m.entry.name.to_lowercase(),
+            m.folder.clone(),
+        )
+    });
+    FileMatches {
+        path: folder.as_str().to_owned(),
+        items,
+        more: found.more,
+    }
+}
+
 /// A folder's entries as listed.
 ///
 /// In a Secret's volume the sizes are left out. The kubelet's own entries (`..data` and the
@@ -617,28 +740,7 @@ pub fn file_list(folder: &FilePath, listing: Listing, mounts: &[FileMount]) -> F
         .entries
         .into_iter()
         .filter(|e| !hidden(&e.name))
-        .map(|e| {
-            let kind = match (e.kind, e.target) {
-                (EntryKind::Link, None) => FileEntryType::BrokenLink,
-                (EntryKind::Directory, _) | (EntryKind::Link, Some(EntryKind::Directory)) => {
-                    FileEntryType::Directory
-                }
-                (EntryKind::File, _) | (EntryKind::Link, Some(EntryKind::File)) => {
-                    FileEntryType::File
-                }
-                (EntryKind::Other, _)
-                | (EntryKind::Link, Some(EntryKind::Other | EntryKind::Link)) => {
-                    FileEntryType::Other
-                }
-            };
-            FileEntry {
-                size: (kind == FileEntryType::File && !secret).then_some(e.size),
-                link: e.kind == EntryKind::Link,
-                name: e.name,
-                kind,
-                modified: e.modified,
-            }
-        })
+        .map(|e| shown(e, secret))
         .collect();
     FileList {
         path: folder.as_str().to_owned(),
