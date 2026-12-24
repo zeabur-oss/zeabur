@@ -4151,7 +4151,7 @@ export const zhTW: Messages = {
   "event.word.pulled": didZh("已取得映像檔"),
   "event.word.containerCreated": didZh("已建立容器"),
   "event.word.containerStarted": didZh("已啟動容器"),
-  "event.word.scaling": didZh("正在調整副本"),
+  "event.word.scaling": didZh("正在調整副本數量"),
   "event.word.replicaCreated": didZh("已建立副本"),
   "event.word.replicaRemoved": didZh("已移除副本"),
   "event.word.runStarted": didZh("已開始執行"),

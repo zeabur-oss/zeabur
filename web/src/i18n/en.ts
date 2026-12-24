@@ -4570,7 +4570,7 @@ export const en = {
   "event.word.pulled": didEn("has its image"),
   "event.word.containerCreated": didEn("created a container"),
   "event.word.containerStarted": didEn("started a container"),
-  "event.word.scaling": didEn("is changing its replicas"),
+  "event.word.scaling": didEn("is changing its number of replicas"),
   "event.word.replicaCreated": didEn("created a replica"),
   "event.word.replicaRemoved": didEn("removed a replica"),
   "event.word.runStarted": didEn("started a run"),
