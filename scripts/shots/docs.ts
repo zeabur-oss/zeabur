@@ -84,10 +84,10 @@ test("cluster-events", async ({ page, shot }) => {
 })
 test("cluster-components", async ({ page, shot }) => {
   await page.goto("/cluster/components", { waitUntil: "networkidle" })
-  await expect(page.locator('[aria-labelledby="components-catalogue"] li').first()).toBeVisible()
+  await expect(page.locator("#components-available li").first()).toBeVisible()
   await shot({
     clip: "main",
-    until: '[aria-labelledby="components-catalogue"] section:nth-of-type(2)',
+    until: "#components-available section:nth-of-type(2)",
   })
 })
 // Notification channels (docs/zh-TW/cluster/notifications.mdx).

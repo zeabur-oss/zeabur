@@ -5996,6 +5996,41 @@ export type ComponentRequest = {
 }
 
 /**
+ * What runs a database, with the fields of `Database`.
+ */
+export type UserDatabase = {
+  /** Its engine. */
+  engine: DatabaseEngine
+  /** The provider (module id). */
+  provider: string
+  /** Zeabur shows it and cannot create or change it. */
+  unmanaged: boolean
+}
+
+/**
+ * One object that uses a component.
+ */
+export type ComponentUser = {
+  database?: UserDatabase | null
+  /** Its kind (`Cluster`, `Deployment`). */
+  kind: string
+  /** Its name. */
+  name: string
+  /** Its namespace. */
+  namespace: string
+}
+
+/**
+ * What uses a component.
+ */
+export type ComponentUsers = {
+  /** The users, by namespace and name. */
+  items: ComponentUser[]
+  /** Zeabur knows what uses this component. When false, `items` is empty and says nothing. */
+  known: boolean
+}
+
+/**
  * The files `env_file` names, and `.env` for interpolation, by path as the Compose file
  * writes it.
  */
@@ -8151,28 +8186,9 @@ export type Draft = {
 }
 
 /**
- * The drain flag that leaves Zeabur's terminal pods out.
+ * What a drain does to a service. An open set.
  */
-export type DrainPodSelector = string
-
-/**
- * A pod a `PodDisruptionBudget` keeps on the node.
- */
-export type RefusedPod = {
-  /** The `PodDisruptionBudget` that selects it. */
-  budget: string
-  /** The budget's `status.disruptionsAllowed`. */
-  disruptionsAllowed: number
-  /** The pod. */
-  name: string
-  /** The pod's namespace. */
-  namespace: string
-}
-
-/**
- * Why no other node can take a pod.
- */
-export type DrainStuckReason =
+export type DrainEffect =
   | {
       /** The PersistentVolumeClaim. */
       claim: string
@@ -8181,31 +8197,64 @@ export type DrainStuckReason =
       volume: string
     }
   | {
-      type: "nodeSelector"
+      type: "noOtherNode"
+    }
+  | {
+      /** The `PodDisruptionBudget`. */
+      budget: string
+      /** The budget's `status.disruptionsAllowed`. */
+      disruptionsAllowed: number
+      type: "held"
+    }
+  | {
+      type: "unmanaged"
+    }
+  | {
+      type: "interrupted"
     }
 
 /**
- * A pod that no other node can take.
+ * The drain flag that leaves Zeabur's terminal pods out.
  */
-export type StuckPod = {
-  /** The pod. */
+export type DrainPodSelector = string
+
+/**
+ * What pods run for: the workload that controls them, or a pod nothing controls.
+ */
+export type NodeWorkload = {
+  /** `Deployment`, `StatefulSet`, the kind of an operator's resource, or `Pod`. */
+  kind: string
+  /** The name. */
   name: string
-  /** The pod's namespace. */
+  /** The namespace. */
   namespace: string
-  /** Why. */
-  reason: DrainStuckReason
 }
 
 /**
- * What draining a node would meet now.
+ * A service with pods that a drain evicts.
+ */
+export type DrainedService = {
+  /** What happens to it, worst first. Empty when its replicas on other nodes keep running. */
+  effects: DrainEffect[]
+  /** Its pods on the node. */
+  pods: string[]
+  /** What the pods run for. */
+  workload: NodeWorkload
+}
+
+/**
+ * What draining a node would do to the services on it now.
  */
 export type DrainPreview = {
-  /** Reads the person was refused; the lists leave out what they would show. */
+  /** Reads the person was refused; what they would show is left out. */
   errors: Status[]
-  /** Pods whose eviction a `PodDisruptionBudget` refuses now. */
-  refused: RefusedPod[]
-  /** Pods that can be evicted but cannot start on another node. */
-  stuck: StuckPod[]
+  /**
+   * How much of the pods on the other nodes were read. Unless `complete`, no service has the
+   * `interrupted` effect, and whether it stops is not known.
+   */
+  podScan: PodScan
+  /** Each service a drain would move, the ones it hurts first. */
+  services: DrainedService[]
 }
 
 /**
@@ -9361,6 +9410,29 @@ export type KindColumns = {
 }
 
 /**
+ * What set a machine up. An open set.
+ */
+export type LeaveTool = (typeof LeaveTool)[keyof typeof LeaveTool]
+
+export const LeaveTool = {
+  zeatend: "zeatend",
+  distribution: "distribution",
+} as const
+
+/**
+ * A command that takes a removed machine out of the cluster. Without it the kubelet registers
+ * the node again at its next start.
+ */
+export type LeaveCommand = {
+  /** Whose command it is. The node does not say which one set the machine up. */
+  by: LeaveTool
+  /** The command to run on the machine. */
+  command: string
+  /** It also deletes the `local-path` volumes on the machine. */
+  deletesVolumes: boolean
+}
+
+/**
  * An account at an upstream provider, such as GitHub or Google, linked for everyday sign-in.
  */
 export type LinkedAccountView = {
@@ -10082,14 +10154,17 @@ export type MaintenanceApply = {
 }
 
 /**
- * Why removing a node may hurt. The plan shows each one; apply removes the node anyway.
+ * Why stopping or removing a node may hurt. The plan shows each one; apply goes on anyway.
  */
-export type RemovalWarning =
+export type MaintenanceWarning =
   | {
       type: "onlyNode"
     }
   | {
       type: "lastControlPlane"
+    }
+  | {
+      type: "noMajority"
     }
   | {
       /**
@@ -10108,12 +10183,9 @@ export type RemovalWarning =
       type: "podsLeft"
     }
   | {
-      /**
-       * How many.
-       * @minimum 0
-       */
-      pods: number
       type: "localVolumes"
+      /** What they run for. */
+      workloads: NodeWorkload[]
     }
 
 /**
@@ -10124,10 +10196,15 @@ export type MaintenancePlan = {
   action: NodeAction
   /** Whether the node is cordoned now. */
   cordoned: boolean
+  /**
+   * For `remove`, what to run on the machine afterwards; empty when the distribution is not
+   * one Zeabur knows, and for the other actions.
+   */
+  leave: LeaveCommand[]
   /** The node. */
   node: string
-  /** For `remove`, why removing it may hurt; empty for the other actions. */
-  warnings: RemovalWarning[]
+  /** Why it may hurt. `cordon` has only those about the machine being off, `uncordon` none. */
+  warnings: MaintenanceWarning[]
   /** The write; empty when the node already is as asked. */
   writes: ClusterWrite[]
 }
@@ -10907,6 +10984,46 @@ export type NodeManifest = {
   origin: ObjectReference
   /** The node as YAML, without its status and the server's bookkeeping. */
   yaml: string
+}
+
+/**
+ * A service with a replica on the node.
+ */
+export type NodeService = {
+  /** Its namespace is a project. `false` for what the cluster itself needs. */
+  project: boolean
+  /**
+   * Its replicas on this node.
+   * @minimum 0
+   */
+  replicas: number
+  service?: ObjectReference | null
+  /**
+   * Its replicas on every node.
+   * @minimum 0
+   */
+  total: number
+  usage?: ResourceList | null
+  /** What runs. */
+  workload: NodeWorkload
+}
+
+/**
+ * The services on a node.
+ */
+export type NodeServices = {
+  /** What else could not be read. */
+  errors: Status[]
+  /** `cluster/nodes/<node>/services`. */
+  id: string
+  /** Projects first, then what uses the most memory. */
+  items: NodeService[]
+  /**
+   * `unreadable` when the person may not list pods in all namespaces: `items` then has only
+   * the projects they may open.
+   */
+  podScan: PodScan
+  usageError?: Status | null
 }
 
 /**
@@ -14919,6 +15036,23 @@ export const planComponent = async (
   })
 }
 
+export const getListComponentUsersUrl = (id: string) => {
+  return `/api/v1/cluster/components/${encodeURIComponent(String(id))}/users`
+}
+
+/**
+ * @summary What uses component `id`, in every namespace, read as the person.
+ */
+export const listComponentUsers = async (
+  id: string,
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<ComponentUsers> => {
+  return zeaburFetch<ComponentUsers>(getListComponentUsersUrl(id), {
+    ...options,
+    method: "GET",
+  })
+}
+
 export const getGetConfigReloadUrl = () => {
   return `/api/v1/cluster/config-reload`
 }
@@ -15295,8 +15429,8 @@ export const getPreviewNodeDrainUrl = (node: string) => {
 }
 
 /**
- * @summary What draining the node would meet: pods a `PodDisruptionBudget` refuses to evict now, and pods
-that no other node can take. Reads only; refused reads are in `errors`.
+ * @summary What draining the node would do to each service on it: which one stops, waits or cannot start
+elsewhere. Taints and free room are not checked. Reads only; refused reads are in `errors`.
  */
 export const previewNodeDrain = async (
   node: string,
@@ -15357,6 +15491,26 @@ export const getNodeManifest = async (
   options?: Parameters<typeof zeaburFetch>[1],
 ): Promise<NodeManifest> => {
   return zeaburFetch<NodeManifest>(getGetNodeManifestUrl(node), {
+    ...options,
+    method: "GET",
+  })
+}
+
+export const getListNodeServicesUrl = (node: string) => {
+  return `/api/v1/cluster/nodes/${encodeURIComponent(String(node))}/services`
+}
+
+/**
+ * Reads at most 5,000 pods. Without `list` on pods in all namespaces, only the projects the
+ * person may open are here and `podScan` is `unreadable`.
+ * @summary The services with a replica on this node, with how many of their replicas are here and the
+memory those use.
+ */
+export const listNodeServices = async (
+  node: string,
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<NodeServices> => {
+  return zeaburFetch<NodeServices>(getListNodeServicesUrl(node), {
     ...options,
     method: "GET",
   })
