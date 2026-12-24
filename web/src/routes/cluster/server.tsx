@@ -1,4 +1,5 @@
 // One server: what is wrong with it, how full it is, what runs on it, and the facts about it.
+import { serverState } from "@/components/server-state"
 import { useQuery } from "@tanstack/react-query"
 import { getRouteApi, Link } from "@tanstack/react-router"
 import type { ReactNode } from "react"
@@ -28,6 +29,7 @@ import {
 import { AttentionEntry, nodeItems } from "@/routes/cluster/attention"
 import { NotListed } from "@/routes/cluster/forbidden"
 import { Section } from "@/routes/cluster/section"
+import { AddServer } from "@/routes/cluster/server-add"
 import {
   CopyAddress,
   fullTone,
@@ -35,7 +37,6 @@ import {
   NotMeasured,
   ROOMS,
   ServerActions,
-  serverState,
   useFillText,
 } from "@/routes/cluster/server-parts"
 import { RunningServices } from "@/routes/cluster/server-services"
@@ -150,7 +151,7 @@ function Wrong({ node, data }: { node: NodeView; data: Schemas.NodeList }) {
         <ClusterProblem key={problem.id} problem={problem} on="server" />
       ))}
       {items.map((item) => (
-        <AttentionEntry key={item.key} item={{ ...item, link: undefined }} />
+        <AttentionEntry key={item.key} item={{ ...item, link: <AddServer nodes={data.items} /> }} />
       ))}
       {maintenance ? (
         <Entry health={maintenance.health} title={t("server.noNew")}>
