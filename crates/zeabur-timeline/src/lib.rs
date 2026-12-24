@@ -353,17 +353,21 @@ fn images_replaced(releases: &[Release], release: &Release) -> Vec<ImageChange> 
 /// How long after a write its release may appear.
 const RELEASE_FOLLOWS: SignedDuration = SignedDuration::from_secs(5);
 
-/// Puts the write that made a release and that release into one entry.
+/// Puts the write that made a release and that release into one entry. `managedFields` say which
+/// fields a manager owns, not which it changed, so with several writes that could have made the
+/// release none is named and all stay.
 fn join_writes(releases: &mut [TimelineEntry], writes: &mut Vec<TimelineEntry>) {
     for release in releases {
-        let made = writes
+        let mut made = writes
             .iter()
             .enumerate()
             .filter(|(_, write)| write.fields.iter().any(|f| f == "spec.template"))
-            .map(|(index, write)| (index, release.at.duration_since(write.at)))
-            .filter(|(_, after)| (SignedDuration::ZERO..=RELEASE_FOLLOWS).contains(after))
-            .min_by_key(|(_, after)| *after);
-        if let Some((index, _)) = made {
+            .filter(|(_, write)| {
+                let after = release.at.duration_since(write.at);
+                (SignedDuration::ZERO..=RELEASE_FOLLOWS).contains(&after)
+            })
+            .map(|(index, _)| index);
+        if let (Some(index), None) = (made.next(), made.next()) {
             release.writer = writes.remove(index).writer;
         }
     }
@@ -775,40 +779,54 @@ mod tests {
         );
     }
 
-    /// Only the write just before a release, of the template, made it.
-    #[test]
-    fn a_release_says_who_made_it_and_other_writes_stay() {
-        let write = |manager: &str, at: &str, field: &str| {
-            json!({"manager": manager, "operation": "Update", "time": at,
-                "fieldsV1": {"f:spec": {field: {"f:spec": {}}}}})
-        };
+    /// The writer of a release made at midnight, and the managers whose writes stay.
+    fn joined(writers: &[(&str, &str, &str)]) -> (Option<String>, Vec<String>) {
+        let fields: Vec<_> = writers
+            .iter()
+            .map(|(manager, at, field)| {
+                json!({"manager": manager, "operation": "Update", "time": at,
+                    "fieldsV1": {"f:spec": {*field: {"f:spec": {}}}}})
+            })
+            .collect();
         let deployment: k8s_openapi::api::apps::v1::Deployment = serde_json::from_value(json!({
             "metadata": {"name": "web", "creationTimestamp": "2026-09-01T00:00:00Z",
-                "managedFields": [
-                    write("helm", "2026-09-30T23:59:59Z", "f:template"),
-                    write("kubectl-scale", "2026-09-30T23:59:59Z", "f:replicas"),
-                    write("kubectl-edit", "2026-10-01T00:00:01Z", "f:template"),
-                    write("argocd-controller", "2026-09-30T23:00:00Z", "f:template")]}}))
+                "managedFields": fields}}))
         .unwrap();
         let web = WorkloadRef {
             kind: WorkloadKind::Deployment,
             name: "web".to_owned(),
         };
+        let manager = |entry: &TimelineEntry| entry.writer.as_ref().map(|w| w.manager.clone());
         let mut entries = releases(&web, &[release("web-7d9f", 1, true)]);
         let mut rest = writes(Workload::Deployment(&deployment), &mut Vec::new());
         join_writes(&mut entries, &mut rest);
-        assert_eq!(
-            entries[0].writer.as_ref().map(|w| w.tool),
-            Some(ManagerTool::Helm)
-        );
-        let managers: Vec<_> = rest
-            .iter()
-            .map(|e| e.writer.as_ref().unwrap().manager.as_str())
-            .collect();
-        assert_eq!(
-            managers,
-            ["kubectl-scale", "kubectl-edit", "argocd-controller"]
-        );
+        (
+            manager(&entries[0]),
+            rest.iter().filter_map(manager).collect(),
+        )
+    }
+
+    /// Only the write of the template just before a release made it.
+    #[test]
+    fn a_release_says_who_made_it_and_other_writes_stay() {
+        let (writer, stay) = joined(&[
+            ("helm", "2026-09-30T23:59:59Z", "f:template"),
+            ("kubectl-scale", "2026-09-30T23:59:59Z", "f:replicas"),
+            ("kubectl-edit", "2026-10-01T00:00:01Z", "f:template"),
+            ("argocd-controller", "2026-09-30T23:00:00Z", "f:template"),
+        ]);
+        assert_eq!(writer.as_deref(), Some("helm"));
+        assert_eq!(stay, ["kubectl-scale", "kubectl-edit", "argocd-controller"]);
+    }
+
+    #[test]
+    fn a_release_that_two_writes_could_have_made_names_neither() {
+        let (writer, stay) = joined(&[
+            ("kubectl-set", "2026-09-30T23:59:57Z", "f:template"),
+            ("helm", "2026-09-30T23:59:59Z", "f:template"),
+        ]);
+        assert_eq!(writer, None);
+        assert_eq!(stay, ["kubectl-set", "helm"]);
     }
 
     /// A release whose containers have these names and images.
