@@ -1,0 +1,124 @@
+import type { Page } from "@playwright/test"
+
+import { expect, test } from "../fixtures"
+
+/** The demo server offers no kubectl terminal, which a move runs in. */
+async function withTerminal(page: Page) {
+  await page.route("**/api/v1/cluster/tools", async (route) => {
+    const response = await route.fetch()
+    const answer = await response.json()
+    await route.fulfill({ response, json: { ...answer, available: true } })
+  })
+}
+
+test("a server's page lists its services, and a service opens its own page", async ({ page }) => {
+  await page.goto("/cluster/servers/vps-1")
+  const services = page.getByRole("region", { name: "Running services" })
+  await expect(services.getByText("2 of 3 replicas on this server").first()).toBeAttached()
+  await expect(services.getByText("coredns")).toBeHidden()
+  await services.getByRole("button", { name: /outside projects/ }).click()
+  await expect(services.getByText("coredns")).toBeVisible()
+  await services.getByRole("link", { name: "clickhouse" }).click()
+  await expect(page).toHaveURL(/\/projects\/analytics\/services\/StatefulSet\/clickhouse/)
+})
+
+test("a move names what it stops and what cannot move, and shows its command", async ({ page }) => {
+  await withTerminal(page)
+  await page.goto("/cluster/servers/vps-3")
+  await page.getByRole("button", { name: "Maintain", exact: true }).click()
+  const drawer = page.getByRole("dialog", { name: "Maintain vps-3" })
+  await expect(drawer.getByRole("radio", { name: /Keep the replicas/ })).toBeChecked()
+  await expect(drawer.getByRole("button", { name: "Start maintenance" })).toBeEnabled()
+
+  await drawer.getByRole("radio", { name: /Move the replicas/ }).click()
+  await expect(drawer).toContainText("Its volume data-db-0 is only on vps-3.")
+  await expect(drawer).toContainText("lets none of its replicas stop now")
+  await expect(drawer).toContainText("analytics/collector")
+  const command = drawer.getByText("kubectl drain vps-3")
+  await expect(command).not.toContainText("--force")
+  await drawer.getByRole("button", { name: "Change options" }).click()
+  await drawer.getByRole("checkbox", { name: /no controller manages/ }).click()
+  await expect(command).toContainText("--force")
+})
+
+test("without the kubectl terminal, only a restart can be prepared", async ({ page }) => {
+  await page.goto("/cluster/servers/vps-3")
+  await page.getByRole("button", { name: "Maintain", exact: true }).click()
+  const move = page.getByRole("radio", { name: /Move the replicas/ })
+  await expect(move).toBeDisabled()
+  await expect(move).toContainText("kubectl terminal")
+})
+
+test("maintenance starts and ends on the server's page", async ({ page }) => {
+  await page.goto("/cluster/servers/vps-3")
+  await page.getByRole("button", { name: "Maintain", exact: true }).click()
+  await page.getByRole("button", { name: "Start maintenance" }).click()
+  const main = page.getByRole("main")
+  await expect(main.getByText("No new replicas are placed here")).toBeVisible()
+  await main.getByRole("button", { name: "End maintenance" }).click()
+  await page
+    .getByRole("dialog", { name: "End the maintenance of vps-3" })
+    .getByRole("button", { name: "End maintenance" })
+    .click()
+  await expect(main.getByRole("button", { name: "Maintain", exact: true })).toBeVisible()
+  await expect(main.getByText("No new replicas are placed here")).toBeHidden()
+})
+
+/** Shows vps-3 in maintenance, with `pinned` replicas whose data is only on it. */
+async function inMaintenance(page: Page, pinned: number) {
+  await page.route("**/api/v1/cluster/nodes", async (route) => {
+    if (route.request().method() !== "GET") return route.fallback()
+    const response = await route.fetch()
+    const body = await response.json()
+    for (const node of body.items)
+      if (node.name === "vps-3")
+        Object.assign(node, {
+          issues: [{ kind: "maintenance", health: "idle" }],
+          pinnedPods: pinned,
+        })
+    await route.fulfill({ response, json: body })
+  })
+}
+
+test("a server in maintenance can be turned off when no replica stays", async ({ page }) => {
+  await inMaintenance(page, 0)
+  await page.goto("/cluster/servers/vps-3")
+  await expect(page.getByRole("main")).toContainText("You can turn the server off or remove it.")
+})
+
+test("a server in maintenance names the replicas that stop with it", async ({ page }) => {
+  await inMaintenance(page, 1)
+  await page.goto("/cluster/servers/vps-3")
+  await expect(page.getByRole("main")).toContainText("It stops while the server is off.")
+  await expect(page.getByRole("main")).not.toContainText("You can turn the server off")
+})
+
+test("a removal that stops the cluster needs a second confirmation", async ({ page }) => {
+  await page.goto("/cluster/servers/vps-1")
+  await page.getByRole("button", { name: "Actions for vps-1" }).click()
+  await page.getByRole("menuitem", { name: "Remove server" }).click()
+  const dialog = page.getByRole("dialog", { name: "Remove vps-1" })
+  const remove = dialog.getByRole("button", { name: "Remove server" })
+  await expect(dialog).toContainText("last control-plane server")
+  await expect(remove).toBeDisabled()
+  await dialog.getByRole("checkbox").click()
+  await expect(remove).toBeEnabled()
+})
+
+test("after a removal, the cluster page has the step left on the machine", async ({ page }) => {
+  // The demo server is shared with other tests, so the node stays.
+  await page.route("**/api/v1/cluster/nodes/vps-3/maintenance/apply", async (route) => {
+    await route.fulfill({ json: {} })
+  })
+  await page.goto("/cluster/servers/vps-3")
+  await page.getByRole("button", { name: "Actions for vps-3" }).click()
+  await page.getByRole("menuitem", { name: "Remove server" }).click()
+  const dialog = page.getByRole("dialog", { name: "Remove vps-3" })
+  await expect(dialog).toContainText("shop/db")
+  await dialog.getByRole("checkbox").click()
+  await dialog.getByRole("button", { name: "Remove server" }).click()
+  await expect(page).toHaveURL(/\/cluster$/)
+  const step = page.getByRole("dialog", { name: "One step left" })
+  await expect(step).toContainText("sudo zeatend uninstall")
+  await expect(step).toContainText("k3s-agent-uninstall.sh")
+})

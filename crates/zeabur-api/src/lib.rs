@@ -216,6 +216,7 @@ macro_rules! handlers {
             cluster::maintenance::apply,
             cluster::maintenance::drain::preview,
             cluster::node_manifest::get,
+            cluster::node_services::list,
             cluster::store_fences::plan,
             cluster::store_fences::apply,
             cluster::nodes,

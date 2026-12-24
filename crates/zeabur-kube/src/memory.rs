@@ -1422,7 +1422,7 @@ impl Cluster for MemoryCluster {
                 if matches!(phase, Some("Succeeded" | "Failed")) {
                     continue;
                 }
-                pods.push(crate::wide::slim_pod(pod)?);
+                pods.push(crate::ClusterPod::of(pod)?);
             }
             let truncated = pods.len() > limit;
             pods.truncate(limit);
