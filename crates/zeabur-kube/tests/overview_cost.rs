@@ -457,34 +457,6 @@ mod tests {
             + events.unwrap().len()
     }
 
-    #[tokio::test]
-    async fn only_the_kinds_whose_writers_are_read_keep_their_managed_fields() {
-        let server = serve(routes(1));
-        let endpoint = ClusterEndpoint::new(server.uri.clone(), None);
-        let token = UserToken::new(SecretString::from("managed-fields")).unwrap();
-        let cluster = UserClient::with_token(&endpoint, &token).unwrap();
-        let objects = cluster.namespace_objects(NAMESPACE).await.unwrap();
-        assert!(!objects.pods.is_empty() && !objects.replica_sets.is_empty());
-        assert!(
-            objects
-                .pods
-                .iter()
-                .all(|p| p.metadata.managed_fields.is_none())
-        );
-        assert!(
-            objects
-                .replica_sets
-                .iter()
-                .all(|m| m.managed_fields.is_none())
-        );
-        assert!(
-            objects
-                .deployments
-                .iter()
-                .all(|d| d.metadata.managed_fields.is_some())
-        );
-    }
-
     #[test]
     #[ignore = "a manual cost run, not a check"]
     fn print_what_an_overview_read_costs() {

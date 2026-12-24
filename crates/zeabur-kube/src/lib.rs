@@ -895,6 +895,34 @@ contexts:
         server.abort();
     }
 
+    #[tokio::test]
+    async fn pods_and_replica_sets_come_without_who_wrote_their_fields() {
+        use tokio::io::AsyncWriteExt as _;
+        let (listener, url) = listen().await;
+        let server = tokio::spawn(async move {
+            let list = r#"{"metadata": {}, "items": [{"metadata": {"name": "web", "managedFields":
+                [{"manager": "kubectl", "operation": "Apply"}]}}]}"#;
+            while let Ok((mut socket, _)) = listener.accept().await {
+                tokio::spawn(async move {
+                    while request(&mut socket).await.is_some() {
+                        let head = format!(
+                            "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\n\r\n",
+                            list.len()
+                        );
+                        socket.write_all((head + list).as_bytes()).await.unwrap();
+                    }
+                });
+            }
+        });
+        let client = own_pool(kube::Config::new(url), POOL_IDLE);
+        let read = client.namespace_workloads("shop").await.unwrap();
+        assert_eq!(read.pods[0].metadata.managed_fields, None);
+        assert_eq!(read.replica_sets[0].managed_fields, None);
+        // The timeline reads who wrote a workload.
+        assert!(read.deployments[0].metadata.managed_fields.is_some());
+        server.abort();
+    }
+
     #[test]
     fn a_log_that_is_followed_and_a_terminal_stay_open() {
         let stays = |uri: &str| stays_open(&http::Request::get(uri).body(()).unwrap());
