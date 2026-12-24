@@ -4,6 +4,7 @@ import type { Schemas } from "@/api/client"
 import { backupsOn, type Database } from "@/model/databases"
 import { diskName, type ProjectDisk } from "@/model/project-disks"
 import { serviceTitle } from "@/model/service"
+import type { ProviderState } from "@/lib/status"
 import { k8upState, labelable, scheduleOf } from "@/model/volume-backups"
 
 type Data = Schemas.ProjectBackups
@@ -32,8 +33,10 @@ export type DiskRow = BackupRow & {
   kind: "disk"
   claim: string
   disk: ProjectDisk
-  /** The whole-project backup copies its files. */
+  /** The whole-project backup covers its files. */
   inProject: boolean
+  /** A finished whole-project backup covers them. */
+  projectCopy: boolean
 }
 
 export interface ProjectBackupsSource {
@@ -109,7 +112,8 @@ function diskRow(
 ): DiskRow {
   const schedule = data && scheduleOf(data, claim)
   const restorableTo = coverage?.restorableTo ?? undefined
-  const failing = coverage?.state === "failing"
+  // Without a schedule of its own, what fails is the whole project's backup.
+  const failing = coverage?.state === "failing" && schedule !== undefined
   const tool = data && k8upState(data)
   return {
     kind: "disk",
@@ -122,17 +126,24 @@ function diskRow(
     failing,
     schedules: scheduleWords(schedule),
     offer: diskOffer(claim, coverage, schedule, tool === "installed"),
-    uninstalled: !restorableTo && tool === "not-installed",
+    uninstalled: uninstalled(tool, restorableTo),
     location: failing ? diskLocation(data, claim, schedule) : undefined,
     inProject: copiedByVelero(coverage),
+    projectCopy: copiedByVelero(coverage) && projectRestorable(data),
   }
 }
+
+const projectRestorable = (data: Data | undefined) =>
+  data?.coverage.some((c) => c.target.kind === "namespace" && !!c.restorableTo) ?? false
 
 const diskLocation = (
   data: Data | undefined,
   claim: string,
   schedule: Schemas.BackupSchedule | undefined,
 ) => locationOf(data, `${claim}-backup`, schedule?.endpoint ?? undefined)
+
+const uninstalled = (tool: ProviderState | undefined, restorableTo: string | undefined) =>
+  !restorableTo && tool === "not-installed"
 
 const scheduleWords = (schedule: Schemas.BackupSchedule | undefined) =>
   schedule ? [{ cron: schedule.cron, paused: schedule.paused }] : []

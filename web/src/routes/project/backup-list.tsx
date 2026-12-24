@@ -102,7 +102,7 @@ export function BackupList({ rows, ...props }: ListProps) {
 }
 
 function Item(props: OneProps) {
-  const t = useT()
+  const { t, locale } = useI18n()
   const { row } = props
   return (
     <GroupRow
@@ -111,10 +111,11 @@ function Item(props: OneProps) {
       sub={
         <span className="flex flex-col">
           <Kind row={row} />
-          <span>
-            {row.restorableTo ? `${t("dataBackups.restorableTo")}${t("common.sep")}` : null}
+          {row.restorableTo ? (
+            <span>{t("dataBackups.canRestoreTo", formatDayTime(row.restorableTo, locale))}</span>
+          ) : (
             <At row={row} />
-          </span>
+          )}
           <Note {...props} />
         </span>
       }
@@ -182,7 +183,7 @@ function Note({ row, said }: OneProps) {
   const t = useT()
   const notes = [
     row.failing && !said.has(row.key) ? t("dataBackups.failing") : undefined,
-    row.kind === "disk" && row.standing === "none" && row.inProject
+    row.kind === "disk" && row.standing === "none" && row.projectCopy
       ? t("dataBackups.inProject")
       : undefined,
   ].filter((note) => note !== undefined)

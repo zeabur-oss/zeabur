@@ -2801,7 +2801,7 @@ export const en = {
   "dataBackups.wholeUnknown": "Can't tell whether the whole project is backed up",
   "dataBackups.notBackedUp": "The whole project isn't backed up",
   "dataBackups.wholeNone": "If the project is deleted by mistake, it can't be restored.",
-  "dataBackups.wholeTo": (time: string) => `Can be restored to ${time}`,
+  "dataBackups.canRestoreTo": (time: string) => `Can be restored to ${time}`,
   "dataBackups.wholeFailed": "The last backup failed.",
   "dataBackups.holds": "Includes services, settings and domains.",
   "dataBackups.holdsDisks": "Includes services, settings, domains and the files on disks.",

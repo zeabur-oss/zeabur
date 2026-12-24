@@ -2562,7 +2562,7 @@ export const zhTW: Messages = {
   "dataBackups.wholeUnknown": "無法確認整個專案有沒有備份",
   "dataBackups.notBackedUp": "整個專案沒有備份",
   "dataBackups.wholeNone": "不小心刪掉專案就無法還原。",
-  "dataBackups.wholeTo": (time: string) => `可還原到 ${time}`,
+  "dataBackups.canRestoreTo": (time: string) => `可還原到 ${time}`,
   "dataBackups.wholeFailed": "最近一次備份失敗。",
   "dataBackups.holds": "包括服務、設定和網域。",
   "dataBackups.holdsDisks": "包括服務、設定、網域和磁碟裡的檔案。",

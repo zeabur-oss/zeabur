@@ -2554,7 +2554,7 @@ export const zhCN: Messages = {
   "dataBackups.wholeUnknown": "无法确认整个项目有没有备份",
   "dataBackups.notBackedUp": "整个项目没有备份",
   "dataBackups.wholeNone": "误删项目后无法恢复。",
-  "dataBackups.wholeTo": (time: string) => `可恢复到 ${time}`,
+  "dataBackups.canRestoreTo": (time: string) => `可恢复到 ${time}`,
   "dataBackups.wholeFailed": "最近一次备份失败。",
   "dataBackups.holds": "包括服务、设置和域名。",
   "dataBackups.holdsDisks": "包括服务、设置、域名和磁盘里的文件。",

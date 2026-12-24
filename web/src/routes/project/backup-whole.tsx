@@ -66,7 +66,7 @@ function standingWords(
     return failed
       ? { title: t("dataBackups.wholeFailed"), health: "warn", sub: held }
       : { title: t("dataBackups.waiting"), health: "progress", sub: held }
-  const title = t("dataBackups.wholeTo", formatDayTime(to, locale))
+  const title = t("dataBackups.canRestoreTo", formatDayTime(to, locale))
   return failed
     ? { title, health: "warn", sub: [t("dataBackups.wholeFailed"), held].join(t("common.gap")) }
     : { title, health: "ok", sub: held }
