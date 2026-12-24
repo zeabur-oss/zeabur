@@ -347,4 +347,17 @@ test.describe("on a phone", () => {
     await row(page, "app.yaml").getByRole("button", { name: "Actions for app.yaml" }).tap()
     await expect(item(page, "Copy path")).toBeVisible()
   })
+
+  test("a long press opens the menu, and does not open the entry", async ({ page }) => {
+    await page.goto(`${web}?tab=files`)
+    const box = await row(page, "public").boundingBox()
+    if (!box) throw new Error("the row is not on the page")
+    const client = await page.context().newCDPSession(page)
+    const touchPoints = [{ x: box.x + 60, y: box.y + box.height / 2 }]
+    await client.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints })
+    await expect(item(page, "Rename")).toBeVisible()
+    await client.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] })
+    await expect(item(page, "Rename")).toBeVisible()
+    await expect(row(page, "public")).toBeAttached()
+  })
 })

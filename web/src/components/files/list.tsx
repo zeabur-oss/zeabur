@@ -1,4 +1,10 @@
-import { useState, type MouseEvent, type PointerEvent, type ReactNode } from "react"
+import {
+  useState,
+  type MouseEvent,
+  type PointerEvent,
+  type ReactNode,
+  type TouchEvent,
+} from "react"
 import CaretDownIcon from "~icons/ph/caret-down"
 import CaretUpIcon from "~icons/ph/caret-up"
 import DotsIcon from "~icons/ph/dots-three"
@@ -45,12 +51,16 @@ export interface RowsProps {
 }
 
 const LONG_PRESS = 500
+/** How many pixels a finger held still may drift. */
+const DRIFT = 10
 
 /** A finger held still on a row opens its menu, where the browser sends no `contextmenu`. */
 function useLongPress(open: (point: Point) => void) {
-  const [press] = useState<{ timer?: ReturnType<typeof setTimeout>; opened: boolean }>(() => ({
-    opened: false,
-  }))
+  const [press] = useState<{
+    timer?: ReturnType<typeof setTimeout>
+    from: Point
+    opened: boolean
+  }>(() => ({ from: { x: 0, y: 0 }, opened: false }))
   const stop = () => clearTimeout(press.timer)
   return {
     /** The click that ends a long press is not a tap. */
@@ -60,14 +70,22 @@ function useLongPress(open: (point: Point) => void) {
         press.opened = false
         if (event.pointerType !== "touch") return
         const point = { x: event.clientX, y: event.clientY }
+        press.from = point
         press.timer = setTimeout(() => {
           press.opened = true
           open(point)
         }, LONG_PRESS)
       },
-      onPointerMove: stop,
+      onPointerMove: (event: PointerEvent) => {
+        const { x, y } = press.from
+        if (Math.hypot(event.clientX - x, event.clientY - y) > DRIFT) stop()
+      },
       onPointerUp: stop,
       onPointerCancel: stop,
+      // The mouse events made up for the lifted finger would be a press outside the menu.
+      onTouchEnd: (event: TouchEvent) => {
+        if (press.opened) event.preventDefault()
+      },
     },
   }
 }
