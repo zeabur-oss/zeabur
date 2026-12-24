@@ -193,6 +193,22 @@ function FollowToggle({ on, onChange }: { on: boolean; onChange: (on: boolean) =
   )
 }
 
+/** Whether the stored logs show. They and the logs of the run before a restart exclude each other,
+ * and leaving either shows the current run. */
+function useHistory(previous: boolean, onPreviousChange: (previous: boolean) => void) {
+  const [history, setHistory] = useState(false)
+  const [was, setWas] = useState(previous)
+  if (previous !== was) {
+    setWas(previous)
+    if (previous) setHistory(false)
+  }
+  const show = (on: boolean) => {
+    setHistory(on)
+    if (on) onPreviousChange(false)
+  }
+  return [history, show] as const
+}
+
 export function LogsTab({
   project,
   source,
@@ -216,12 +232,7 @@ export function LogsTab({
   const containerNames = pod && pod.containers.length > 0 ? pod.containers : source.containers
   const [container, setContainer] = useState<string>()
   const chosen = container && containerNames.includes(container) ? container : containerNames[0]
-  const [stored, setStored] = useState(false)
-  const history = stored && !previous
-  const showHistory = (on: boolean) => {
-    setStored(on)
-    if (on) onPreviousChange(false)
-  }
+  const [history, showHistory] = useHistory(previous, onPreviousChange)
   const [range, setRange] = useState<Schemas.PrometheusRange>("1h")
   const [timestamps, setTimestamps] = useState(false)
   const [follow, setFollow] = useState(false)
