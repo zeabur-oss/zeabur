@@ -31,7 +31,6 @@ import {
   total,
   type Amount,
   type HistoryState,
-  type Restart,
   type Series,
   type ServiceMetrics,
 } from "@/model/usage"
@@ -342,7 +341,7 @@ export function NearLimit({
   return kind === "memory" && nearLimit(used, limit) ? <StatusDot health="warn" /> : null
 }
 
-type PlacedRestart = Restart & { x: number }
+type PlacedRestart = NonNullable<ServiceMetrics["restarts"]>[number] & { x: number }
 
 /** The time pointed at, and why a replica started again there. */
 function PointedAt({

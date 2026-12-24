@@ -49,7 +49,7 @@ shared=0
 for f in "$dist"/assets/chart-????????.js; do
   [[ -e "$f" ]] && shared=$((shared + $(brotli_size "assets/${f##*/}")))
 done
-for name in history-chart lane-chart; do
+for name in trend-chart lane-chart; do
   charts=("$dist/assets/$name"-*.js)
   if [[ ! -e "${charts[0]}" ]]; then
     echo "error: no $name chunk in $dist/assets" >&2

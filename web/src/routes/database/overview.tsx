@@ -7,7 +7,7 @@ import type { Schemas } from "@/api/client"
 import { useLogsReadable } from "@/api/logs-access"
 import { projectQuery } from "@/api/queries"
 import * as zeabur from "@/api/zeabur"
-import { Ago, CopyButton, More } from "@/components/bits"
+import { Ago, CopyButton, Hint, More } from "@/components/bits"
 import { DiagnosisDrawer, diagnosisKey, NextFix } from "@/components/diagnoses"
 import { GateTip, useGate } from "@/components/gate"
 import {
@@ -25,9 +25,12 @@ import { Unusable } from "@/components/refused"
 import { StatusDot } from "@/components/status"
 import { Mono, RevealValue, useReveal } from "@/components/reveal"
 import { Warnings } from "@/components/store-detail"
+import { useStorage } from "@/components/storage-class"
+import { useDatabaseFill, VolumeFullNote } from "@/components/volume-use"
 import { useSentence, useT } from "@/i18n"
 import { parseQuantity } from "@/lib/amount"
 import { useNow } from "@/lib/page-visible"
+import { useQuantityFormat } from "@/lib/quantity"
 import { outcomeHealth } from "@/model/cluster-backups"
 import { workloadsOf } from "@/model/database-parts"
 import {
@@ -41,10 +44,12 @@ import {
   isStalled,
   lastRun,
   rseqNote,
+  storageFixed,
   type Database,
 } from "@/model/databases"
 import { statefulSetOf } from "@/model/recent"
 import type { Event, Service } from "@/model/service"
+import { canGrow } from "@/model/storage"
 import type { DatabaseTab } from "@/routes/search"
 import { ConnectionDrawer } from "@/routes/database/connection"
 import { Restored } from "@/routes/database/restore"
@@ -97,6 +102,7 @@ export function DatabaseOverview({
             onOpen={setConnecting}
           />
           <LastBackup {...shown} readable={backupsReadable} />
+          <Disk {...shown} />
           <Replicas {...shown} onLogs={onLogs} />
           {drawn ? null : (
             <UsageFacts project={project} pods={database.pods} limits={limitsOf(database)} />
@@ -319,6 +325,41 @@ function LastBackup({ database, readable, onTab }: Shown & { readable: boolean }
           </>
         )}
       </LineButton>
+    </OverviewFact>
+  )
+}
+
+/** How full its disk is, since a full one stops the database; else its size, and why no more is
+ * known. */
+function Disk({ project, database, onTab }: Shown) {
+  const t = useT()
+  const { memory, amount } = useQuantityFormat()
+  const storage = useStorage(project)
+  const { fill, missing } = useDatabaseFill(project, database.claims)
+  if (!fill)
+    return database.storage ? (
+      <OverviewFact label={t("db.fact.storage")}>
+        <FactValue>
+          {amount(database.storage, "bytes")}
+          {missing ? (
+            <Hint label={t(`volume.state.${missing}`)}>{t(`volume.state.${missing}`)}</Hint>
+          ) : null}
+        </FactValue>
+      </OverviewFact>
+    ) : null
+  const used = t("cluster.usedOf", memory(fill.takenBytes), memory(fill.capacityBytes))
+  return (
+    <OverviewFact label={t("db.fact.storage")}>
+      <LineButton onClick={() => onTab("settings")}>
+        <StatusDot health={fill.health} />
+        <span className="tabular-nums">
+          {fill.replicas > 1 ? t("volume.fullestOf", used, fill.replicas) : used}
+        </span>
+      </LineButton>
+      <VolumeFullNote
+        fill={fill}
+        grows={!storageFixed(database.engine) && canGrow(storage, database.storageClass)}
+      />
     </OverviewFact>
   )
 }

@@ -54,7 +54,14 @@ export function volumeFill(
   claim: string,
   workload: string,
 ): VolumeFill | undefined {
-  const mine = items.filter((item) => belongs(item.claim, claim, workload))
+  return fullestOf(items.filter((item) => belongs(item.claim, claim, workload)))
+}
+
+/** The fullest of a database's claims, or nothing when none was measured. */
+export const databaseFill = (items: readonly VolumeUsage[], claims: readonly string[]) =>
+  fullestOf(items.filter((item) => claims.includes(item.claim)))
+
+function fullestOf(mine: readonly VolumeUsage[]): VolumeFill | undefined {
   const fullest = mine
     .map((item) => ({ item, share: diskShare(item) ?? 0 }))
     .toSorted((a, b) => b.share - a.share)[0]

@@ -18,7 +18,6 @@ export interface Series {
   pod: string
   values: (number | null)[]
 }
-export type Restart = Schemas.PrometheusRestart
 
 export const ranges = [
   "1h",

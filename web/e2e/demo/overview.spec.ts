@@ -1,5 +1,6 @@
 import type { Page, Route } from "@playwright/test"
 
+import type { Schemas } from "../../src/api/client"
 import { expect, test } from "../fixtures"
 
 const service = (name: string, kind = "Deployment") => `/projects/shop/services/${kind}/${name}`
@@ -176,6 +177,24 @@ test("a database shows its address, password, last backup and history", async ({
   await expect(page).toHaveURL(/tab=backups/)
   await page.goto("/projects/shop/databases/postgresql/orders")
   await expect(recent(page).getByRole("img", { name: /^Memory over/ })).toBeVisible()
+})
+
+test("a database whose disk is nearly full says so, and what to do", async ({ page }) => {
+  await page.route(
+    "**/projects/shop/volumes",
+    change<Schemas.VolumeUsageList>((list) => {
+      const items = "items" in list.volumes ? list.volumes.items : []
+      for (const volume of items ?? []) {
+        volume.availableBytes = volume.capacityBytes / 25
+        volume.health = "fail"
+      }
+    }),
+  )
+  await page.goto("/projects/shop/databases/postgresql/orders")
+  const disk = page.getByRole("tabpanel").locator("dt", { hasText: "Storage" }).locator("..")
+  await expect(disk).toContainText("When it is full")
+  await disk.getByRole("button", { name: /used/ }).click()
+  await expect(page).toHaveURL(/tab=settings/)
 })
 
 test("what a client needs to connect to a database opens beside its page", async ({ page }) => {

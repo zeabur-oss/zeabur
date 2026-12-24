@@ -8,7 +8,7 @@ import { StatusDot } from "@/components/status"
 import { Term } from "@zeabur-oss/design-system/components/term"
 import { useT } from "@/i18n"
 import { cn } from "@/lib/utils"
-import { eventWord } from "@/model/overview"
+import { eventWord } from "@/model/events"
 import { isWarning, newestFirst, type Event } from "@/model/service"
 import { severity } from "@/model/severity"
 
@@ -40,7 +40,7 @@ export function EventList({
     return <p className="py-3 text-sm text-muted-foreground">{empty ?? t("events.empty")}</p>
   const row = (event: Event, place?: Place) => {
     const warning = isWarning(event)
-    const word = plain ? eventWord(event.reason) : undefined
+    const word = plain ? eventWord(event) : undefined
     const regarding = event.regarding
     const object =
       !regarding || oneObject
@@ -69,7 +69,11 @@ export function EventList({
               <span className="sr-only">
                 {warning ? t("events.warning") : t("events.normal")}:{" "}
               </span>
-              {word ? <Term detail={event.reason}>{t(`event.word.${word}`)}</Term> : event.reason}
+              {word ? (
+                <Term detail={event.reason}>{t(`event.word.${word}`, "")}</Term>
+              ) : (
+                event.reason
+              )}
             </span>
             {event.count > 1 ? (
               <span className="type-meta text-muted-foreground">×{event.count}</span>

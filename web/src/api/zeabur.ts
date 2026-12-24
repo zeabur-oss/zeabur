@@ -4418,7 +4418,7 @@ export type ClusterCoverage =
     }
 
 /**
- * What a `Warning` event says went wrong, from its reason. An open set.
+ * What an event says went wrong, from its reason. An open set.
  */
 export type WarningKind = (typeof WarningKind)[keyof typeof WarningKind]
 
@@ -4474,7 +4474,10 @@ export type ClusterEventList = {
   items: ClusterEventView[]
   /** The kinds of the objects those events are about; sorted. */
   kinds: string[]
-  /** The namespaces with events of the type asked for, whatever the other filters; sorted. */
+  /**
+   * The namespaces of the objects with events of the type asked for, whatever the other
+   * filters; sorted.
+   */
   namespaces: string[]
   /**
    * `true` when the cluster holds more events than Zeabur read (5,000): older ones may be
@@ -13655,13 +13658,16 @@ export type ListClusterEventsParams = {
   type?: string
   /** Only events that last happened within this many seconds. */
   sinceSeconds?: number
-  /** Only events in this namespace. */
+  /** Only events about objects in this namespace. */
   namespace?: string
   /** Only events about objects of this kind (`Pod`, `Node`; any case). */
   kind?: string
   /** Only events with this reason (`BackOff`; any case). */
   reason?: string
-  /** Only events with this text in the object's name, the reason or the note (any case). */
+  /**
+   * Only events with this text in the object's kind or name, the reason or the note (any
+   * case).
+   */
   text?: string
   /**
    * The most events to return, newest first: 100 by default, at most 500 (a larger value is
