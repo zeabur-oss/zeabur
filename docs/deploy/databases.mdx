@@ -3,7 +3,7 @@ title: Create, back up, and restore databases
 description: Create any of the five supported databases, connect it to a service, and back it up, restore it, or export a dump.
 ---
 
-Choose a database engine from the project's **Create service** page, set the version and storage, then select **Review changes**. Once the database is ready, use **Connect to a service** to add connection variables. To keep data you can restore, go to **Backups** and set up an S3 destination.
+Choose a database engine from the project's **Create service** page, set the version and storage, then select **Create**. Services you pick in the form get the connection variables, or use **Connect to a service** later. To keep data you can restore, go to **Backups** and set up an S3 destination.
 
 ## Before you begin
 
@@ -37,7 +37,7 @@ Zeabur OSS also shows MongoDB databases that MongoDB Controllers for Kubernetes 
 
 In the project, select **Create service** → the engine you need.
 
-Enter a **Name**, then choose the **Version**, **Replicas**, **Storage per replica**, and storage class. CPU and memory come from the defaults of the engine's Zeabur Catalog template; the form shows what each replica reserves, and you change them in **Settings** after it is created. Names can contain up to 30 characters, must use lowercase letters, numbers, and hyphens, and must start with a letter.
+Choose the **Version** and **Storage**, and enter a **Name**. **Replicas** and the storage class are under **More settings**. CPU and memory come from the defaults of the engine's Zeabur Catalog template; **More settings** shows what each replica reserves, and you change them in **Settings** after it is created. Names can contain up to 30 characters, must use lowercase letters, numbers, and hyphens, and must start with a letter.
 
 Single-node clusters default to one replica. On multi-node clusters, MongoDB and MySQL default to three replicas; the other engines default to one. MongoDB and MySQL support 1, 3, or 5 replicas. For other engines, choose from the counts available in the form.
 
@@ -57,9 +57,9 @@ A replica on a local disk runs only on that node. When the node is down, that re
 
 ### Choose services to connect
 
-Under **Connect to a service** in the creation form, select the apps to connect. You can also leave this empty and, once the database is ready, select **Connect to a service** under **Overview** → **Connections**.
+Under **Services that will use it** in the form, select the apps to connect. You can also leave this empty and, once the database is ready, select **Connect to a service** under **Overview** → **Connections**.
 
-Check the **Variable name** and **Variables added**:
+The hint below names the variable the services get. To change the **Variable name**, or to see every variable that is added, open **More settings**:
 
 | Engine | Default primary variable | Additional values |
 | --- | --- | --- |
@@ -73,11 +73,11 @@ Passwords stay in secrets, and services read them through secret references. If 
 </Step>
 <Step>
 
-### Review and apply
+### Create
 
-Select **Review changes** and check the engine, name, replica count, and capacity. If you're also connecting services, check which services will have their connections updated.
+**Will be created** lists the database with its version and storage, and **View YAML** has every object. Then select **Create**. The services you picked keep running and are updated once the database is ready.
 
-After applying the changes, open the database, wait for **Ready**, and check the replica count. If a newly created database shows **Unknown**, check **Events** and **Logs** for the operator and replica status.
+The database's page opens. Wait for **Ready**, and check the replica count. If a newly created database shows **Unknown**, check **Events** and **Logs** for the operator and replica status.
 
 </Step>
 </Steps>

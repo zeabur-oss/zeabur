@@ -25,28 +25,27 @@ In the `hello` project, click **Create service**, then select **Docker image**:
 
 | Field | Value |
 | --- | --- |
-| **Image** | `docker.io/nginxinc/nginx-unprivileged:1.30.5-alpine-slim` |
+| **Image** | `docker.io/nginxinc/nginx-unprivileged` |
+| **Version** | `1.30.5-alpine-slim` |
 | **Name** | `web` |
-| **Port** | `8080` |
-| **Public domain** | Turn on, then use the suggested address or the domain you prepared |
+| **Open to the internet** | On |
+| **Domain** | The suggested domain or the one you prepared |
 
-Zeabur OSS detects that `nginx-unprivileged` runs as user 101 and automatically selects **Strict**. The form explains why. This image listens on `8080`. You can also use `nginx:latest`, for which Zeabur OSS selects **Compatible**. You can still switch the setting before creating the service.
+Zeabur OSS detects that `nginx-unprivileged` runs as user 101 and automatically selects **Strict** as its **Security** under **More settings**. The form explains why. You can also use `nginx:latest`, for which Zeabur OSS selects **Compatible**. You can still switch the setting before deploying.
 
-After you enter the image, the form reads its declared ports and usually fills in `8080` automatically.
+The form also reads the port the image declares, `8080`. It asks for the port only when the image doesn't say it.
 
 ![Image deployment form with the image, name web, detected port 8080, and public domain turned on](../images/shots/image-form.avif)
 
-## Review changes, then apply
+## Deploy
 
-Click **Review changes**. Check the replica count and domain. Applying this change creates three objects:
+**Will be created** beside the form lists the service and its domain. Nothing has been added to the cluster yet, so if the domain is wrong, fix it in the form. Then click **Deploy**. This creates three objects:
 
 - A `web` Deployment that runs the image with 1 replica
 - A `web` Service that forwards `8080` to the container
 - A `web` Ingress that routes the domain to the `web` Service
 
-![Deploy web starts one replica and serves the suggested public domain](../images/shots/image-review.avif)
-
-Nothing has been added to the cluster yet. If the domain is wrong, go back to the form and fix it. Once everything looks right, click **Create**. Zeabur OSS takes you to the service page.
+Zeabur OSS then takes you to the service page.
 
 ## Open the address
 

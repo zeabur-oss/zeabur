@@ -3,7 +3,7 @@ title: Deploy a container image
 description: Run images from public or private registries, and configure ports, environment variables, and persistent storage.
 ---
 
-In a project, select **Create service** → **Docker image**, enter the image and port, then **Review changes** and apply them to start the service. Expand **More settings** to keep files, sign in to a private registry, or adjust resources.
+In a project, select **Create service** → **Docker image**, enter the image, then select **Deploy**. Expand **More settings** to keep files, sign in to a private registry, or run more replicas.
 
 <Callout type="info" title="No build server needed">
 GitHub Actions can build the image for you, so you don't need to buy a server to compile your app. Set up CI with [Build with GitHub Actions](https://oss.zeabur.com/docs/builder/builds/github-actions/) in the Zeabur Builder docs, then deploy the image it publishes with the steps below.
@@ -23,7 +23,7 @@ GitHub Actions can build the image for you, so you don't need to buy a server to
 
 ### Specify the image
 
-Open **Create service** → **Docker image**, and enter the full reference in **Image**, such as `ghcr.io/acme/web:1.4`. Use a fixed tag or digest to track deployed versions. If you don't specify a version, the registry uses `latest`.
+Open **Create service** → **Docker image**. Enter the name in **Image**, such as `ghcr.io/acme/web`, and the tag in **Version**, such as `1.4`. If you paste a full reference such as `ghcr.io/acme/web:1.4` into **Image**, the form splits it for you. Use a fixed tag or digest to track deployed versions. If you leave **Version** empty, the registry uses `latest`.
 
 Check the **Name**. It must be at most 40 characters, use lowercase letters, numbers, and hyphens, start with a letter, and not conflict with an existing name in the project.
 
@@ -32,13 +32,13 @@ Check the **Name**. It must be at most 40 characters, use lowercase letters, num
 
 ### Check the port and domain
 
-Zeabur OSS reads the ports declared by the image. Check that **Port** matches the port the app actually listens on. If the image declares multiple ports, choose the one that matches the app's purpose.
+Zeabur OSS reads the port the image declares and shows it as **Port** under **More settings**. If the image declares none, the form asks for it: enter the port the app actually listens on. If the image declares several, choose the one that matches the app's purpose.
 
-For a background service that doesn't accept connections, leave **Port** empty. This creates only a Deployment, with no private address or option to add a public domain.
+For a background service that doesn't accept connections, turn **Open to the internet** off and leave **Port** empty. This creates only a Deployment, with no private address.
 
-To serve an HTTP website, turn on **Public domain**. If an administrator has configured an app domain, the form suggests an address. Otherwise, enter one and point its DNS to the cluster's entry point. The form also shows the current certificate issuer, or indicates that only HTTP is available. See [Add a public domain](../configure/domains.mdx).
+To serve an HTTP website, keep **Open to the internet** on. If an administrator has configured an app domain, it is on from the start and the form suggests a **Domain**. Otherwise, turn it on, enter a domain and point its DNS to the cluster's entry point. The form says when only HTTP is available. See [Add a public domain](../configure/domains.mdx).
 
-![Image deployment form with port 8080 from the image and a suggested public domain](../images/shots/image-form.avif)
+![Deploy a Docker image: the image, version, name and suggested domain on the left, what will be created and the Deploy button on the right](../images/shots/image-form.avif)
 
 </Step>
 <Step>
@@ -61,13 +61,11 @@ A service with a mounted volume runs only one replica. During an update, the old
 </Step>
 <Step>
 
-### Review the objects to create
+### Deploy
 
-Select **Review changes**. Check the image, name, port, and public domain. If you're adding a volume, also check its capacity and mount path. Applying the changes opens the new service.
+**Will be created** beside the form lists what you get. To read every object first, select **View YAML**. Then select **Deploy**. If something needs your decision first, such as a high risk or a warning from the cluster, Zeabur OSS shows the changes and waits for you to confirm them.
 
-![Deploy web starts one replica and serves the suggested public domain](../images/shots/image-review.avif)
-
-If you need container fields that aren't in the form, select **Edit as YAML**. The form carries the current settings over to the creation page. After editing the YAML, select **Review changes** again, check all documents, and create the objects.
+If you need container fields that aren't in the form, select **Edit as YAML**. The form carries the current settings over to the YAML page. After editing the YAML, select **Review changes**, check all documents, and create the objects.
 
 </Step>
 </Steps>
