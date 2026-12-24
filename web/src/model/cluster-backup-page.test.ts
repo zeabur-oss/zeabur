@@ -61,6 +61,11 @@ describe("a project's row", () => {
     expect(row?.unread).toBe(true)
   })
 
+  test("a project that a restore brought back is listed once, as a live one", () => {
+    const rows = projectRows([project("wiki")], [{ project: "wiki", points: [] }])
+    expect(rows.map((r) => [r.project, r.deleted])).toEqual([["wiki", false]])
+  })
+
   test("a deleted project goes as far back as its newest complete backup", () => {
     const point = (backup: string, partial: boolean) => ({
       backup,

@@ -131,18 +131,21 @@ fn holds(backup: &BackupView, project: &str, created: Option<Timestamp>) -> bool
         && created.is_none_or(|created| backup.time().is_some_and(|started| started >= created))
 }
 
-/// The newest of `backups` that hold `project`.
+/// The newest of `backups` that hold `project`, and the newest complete one when it is older.
 fn points_of(
     project: &str,
     created: Option<Timestamp>,
     backups: &[BackupView],
 ) -> Vec<RestorePoint> {
-    backups
+    let mut held = backups
         .iter()
         .filter(|b| holds(b, project, created))
-        .filter_map(point)
-        .take(POINTS)
-        .collect()
+        .filter_map(point);
+    let mut points: Vec<RestorePoint> = held.by_ref().take(POINTS).collect();
+    if points.iter().all(|p| p.partial) {
+        points.extend(held.find(|p| !p.partial));
+    }
+    points
 }
 
 /// A finished backup of the target exists. An unreadable run is none.

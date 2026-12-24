@@ -1560,16 +1560,19 @@ mod tests {
                            "completionTimestamp": format!("2026-12-{day:02}T03:05:00Z")}
             }))
         };
-        let cluster = velero(vec![
+        // The complete one stays a choice behind more partly failed ones than the list holds.
+        let partly = (0..40).map(|n| run(&format!("partly-{n}"), "PartiallyFailed", 4));
+        let mut objects = vec![
             location(),
             schedule(),
             run("older-than-the-project", "Completed", 1),
             run("during-its-creation", "Completed", 2),
             run("good", "Completed", 3),
-            run("partly", "PartiallyFailed", 4),
             run("failed", "Failed", 5),
             run("running", "InProgress", 6),
-        ]);
+        ];
+        objects.extend(partly);
+        let cluster = velero(objects);
         cluster.update(|s| {
             for name in ["shop", "blog"] {
                 let mut project = namespace(name, &json!({"zeabur.com/project": "true"}));
@@ -1596,7 +1599,13 @@ mod tests {
             .iter()
             .filter_map(|p| p["backup"].as_str())
             .collect();
-        assert_eq!(points, ["partly", "good"]);
+        let (oldest, newer) = points.split_last().unwrap();
+        assert_eq!(*oldest, "good");
+        assert!(!newer.is_empty(), "{points:?}");
+        assert!(
+            newer.iter().all(|name| name.starts_with("partly")),
+            "{points:?}"
+        );
     }
 
     /// The first line's facts: since when backups fail, when the next one runs, and whether a

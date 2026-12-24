@@ -59,11 +59,15 @@ function deletedRow(p: Schemas.DeletedProject): ProjectRow {
   }
 }
 
-/** The projects there are, then the deleted ones. */
+/** The projects there are, then the deleted ones. One that a restore just brought back is not
+ * deleted, although the list of deleted projects may be older. */
 export const projectRows = (
   live: readonly Schemas.BackupProject[],
   deleted: readonly Schemas.DeletedProject[],
-): ProjectRow[] => [...live.map(liveRow), ...deleted.map(deletedRow)]
+): ProjectRow[] => {
+  const names = new Set(live.map((p) => p.project))
+  return [...live.map(liveRow), ...deleted.filter((p) => !names.has(p.project)).map(deletedRow)]
+}
 
 /** The projects one backup can bring back, with that backup among the times of each. */
 export const rowsOfBackup = (
