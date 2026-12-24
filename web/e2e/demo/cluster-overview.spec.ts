@@ -21,9 +21,12 @@ test("a server's page, terminal and menu are each reached with the keyboard", as
     .getByRole("listitem")
     .filter({ hasText: "vps-3" })
   const link = card.getByRole("link", { name: "vps-3" })
+  // The button shows once the page knows that the person is an administrator.
+  const shell = card.getByRole("button", { name: "Server terminal on vps-3" })
+  await expect(shell).toBeVisible()
   await link.focus()
   await page.keyboard.press("Tab")
-  await expect(card.getByRole("button", { name: "Server terminal on vps-3" })).toBeFocused()
+  await expect(shell).toBeFocused()
   await page.keyboard.press("Enter")
   await expect(page.getByRole("region", { name: "Terminal" })).toContainText("root on vps-3")
 
