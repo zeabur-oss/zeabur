@@ -17,6 +17,7 @@ import {
 import { rules } from "@/api/rules"
 import { Ago } from "@/components/bits"
 import { ObjectName } from "@/components/backups"
+import { UnreadList } from "@/components/refused"
 import { useTargets } from "@/components/connect"
 import { FormField, NameField } from "@/components/form-field"
 import { GateTip, useGate } from "@/components/gate"
@@ -39,7 +40,7 @@ import { FormButtons, Section } from "@/routes/cluster/section"
 import { Alert, AlertDescription } from "@zeabur-oss/design-system/components/alert"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import { Select } from "@zeabur-oss/design-system/components/select"
-import { reasonOf } from "@/lib/status"
+import { reasonOf, listItems, unreadError } from "@/lib/status"
 
 type Request = Schemas.BackupsPlanRequest
 type OnPlan = (request: Request, title: string, action?: string) => void
@@ -445,15 +446,23 @@ function restoredWhat(t: Translate, r: Schemas.VeleroRestore): string {
 const RESTORES_SHOWN = 3
 
 export function RestoreList({
-  restores,
+  restores: listed,
   gate,
   onPlan,
 }: {
-  restores: Schemas.VeleroRestore[]
+  restores: Schemas.ClusterBackups["restores"]
   gate: Gate
   onPlan: OnPlan
 }) {
   const t = useT()
+  const unread = unreadError(listed)
+  if (unread)
+    return (
+      <Section id="restore-list" title={t("clusterBackups.restores")}>
+        <UnreadList error={unread} />
+      </Section>
+    )
+  const restores = listItems(listed) ?? []
   if (restores.length === 0) return null
   return (
     <Section id="restore-list" title={t("clusterBackups.restores")} count={restores.length}>

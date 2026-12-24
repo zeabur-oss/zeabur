@@ -402,7 +402,10 @@ pub(crate) async fn read(
     let events: Vec<zeabur_gaps::Event> = match events {
         Ok(events) => events.iter().map(zeabur_gaps::Event::from_kube).collect(),
         Err(zeabur_kube::ClusterError::Status(status)) => {
-            unreadable.push(crate::views::refused("events.k8s.io", "events", status));
+            unreadable.push(crate::views::refused(
+                list_read("events.k8s.io", "events", Some(project)),
+                status,
+            ));
             Vec::new()
         }
         Err(_) => Vec::new(),
@@ -478,7 +481,7 @@ async fn node_addresses(
             None
         }
         Err(zeabur_kube::ClusterError::Status(status)) => {
-            Some(crate::views::refused("", "nodes", status))
+            Some(crate::views::refused(list_read("", "nodes", None), status))
         }
         Err(_) => None,
     }

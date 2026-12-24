@@ -28,7 +28,7 @@ use zeabur_modules::{Module, Reading};
 
 use crate::cluster::backups::Velero;
 use crate::cluster::s3_destinations;
-use crate::error::{ApiError, Problems, list_read, read_problem};
+use crate::error::{ApiError, Problems, list_of, list_read, read_problem};
 use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Person};
 use crate::projects::databases;
@@ -327,8 +327,11 @@ async fn volumes(
     let stateful_sets = match cluster.list::<StatefulSet>(Some(project)).await {
         Ok(sets) => sets,
         Err(error) => {
-            let resource = ResourceRef::of::<StatefulSet>().key();
-            unreadable.push(error.into_unreadable(&resource)?.into());
+            unreadable.push(
+                error
+                    .into_unreadable(list_of::<StatefulSet>(Some(project)))?
+                    .into(),
+            );
             Vec::new()
         }
     };

@@ -48,6 +48,7 @@ use kube::api::{Api, DynamicObject, GetParams, ListParams};
 use kube::core::discovery::v2::APIGroupDiscovery;
 use kube::core::{ApiResource, GroupVersionKind, Request, Resource as _, Version};
 use kube::discovery::{Discovery, Scope};
+use zeabur_model::kernel::denied::Denied;
 use zeabur_model::table::{Table, TableColumnDefinition, TableRow};
 
 use crate::port::{ClusterError, ObjectTarget, RawList};
@@ -183,6 +184,19 @@ impl ResourceRef {
         } else {
             format!("{}.{}", self.resource, self.group)
         }
+    }
+
+    /// The `list` of this resource in `namespace` or, when that is `None`, across the cluster.
+    #[must_use]
+    pub fn listed_in(&self, namespace: Option<&str>) -> Denied {
+        Denied::new("list", &self.group, &self.resource, namespace, None)
+    }
+
+    /// The `get` of the object `name` of this resource; `namespace` is `None` for a
+    /// cluster-scoped one.
+    #[must_use]
+    pub fn got(&self, namespace: Option<&str>, name: &str) -> Denied {
+        Denied::new("get", &self.group, &self.resource, namespace, Some(name))
     }
 
     /// Whether this is the core group's Secrets.
@@ -694,7 +708,7 @@ const SELF_REVIEW_GROUPS: [&str; 2] = ["authorization.k8s.io", "authentication.k
 
 pub(crate) async fn review_access(
     client: &kube::Client,
-    request: &zeabur_core::problem::Denied,
+    request: &Denied,
 ) -> Result<bool, ClusterError> {
     use k8s_openapi::api::authorization::v1::{
         ResourceAttributes, SelfSubjectAccessReview, SelfSubjectAccessReviewSpec,

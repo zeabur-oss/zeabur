@@ -14,7 +14,6 @@ export function Forbidden({
   what,
   missing,
   role,
-  verbs = "list",
   error,
 }: {
   /** None for a part the answer marked `unreadable`. */
@@ -23,8 +22,6 @@ export function Forbidden({
   /** What the page lacks; the role's own rules when left out. */
   missing?: Schemas.RoleRule[]
   role: Schemas.ClusterRole
-  /** The verbs of the role's rules. */
-  verbs?: string
 }) {
   const t = useT()
   const ask = useQuery(clusterRoleQuery(role, t("cluster.roleReadsSecrets")))
@@ -45,7 +42,7 @@ export function Forbidden({
       refusal={error === undefined ? "unreadable" : toProblem(error)}
       what={t("refused.see", what)}
       missing={(missing ?? ask.data?.rules ?? []).flatMap((rule) =>
-        rule.resources.map((r) => permission(verbs, r, rule.group)),
+        rule.resources.map((r) => permission(rule.verbs.join("/"), r, rule.group)),
       )}
     >
       {warning ? (

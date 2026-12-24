@@ -37,12 +37,12 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use utoipa::ToSchema;
 use zeabur_core::dns::is_dns_label;
-use zeabur_core::problem::{Denied, Kind, Problem, Status};
+use zeabur_core::problem::{Denied, Kind, Problem};
 use zeabur_kube::k8s_openapi::api::core::v1::{ConfigMap, Namespace, Secret};
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_kube::{Cluster, ClusterExt as _, DynamicObject, ResourceRef};
 use zeabur_model::kernel::s3::{is_bucket_name, is_ca_bundle};
-use zeabur_model::{AccessReview, ObjectReference};
+use zeabur_model::{AccessReview, Listed, ObjectReference};
 use zeabur_modules::velero::cluster as v;
 use zeabur_plan::{Change, PlanRequest, Write};
 
@@ -66,13 +66,11 @@ pub struct S3Destinations {
     /// The namespace they are kept in.
     pub namespace: String,
     /// The destinations, by name.
-    pub items: Vec<S3Destination>,
+    pub destinations: Listed<S3Destination>,
     /// Whether the person may add, change and remove destinations.
     pub can_change: AccessReview,
     /// Whether the person may read the keys, which copying them into a project needs.
     pub can_use_keys: AccessReview,
-    /// What could not be read.
-    pub errors: Vec<Status>,
 }
 
 /// One S3 destination, without its keys.
@@ -271,27 +269,27 @@ fn destination(object: &DynamicObject) -> Option<S3Destination> {
               Problems<401>))]
 pub(crate) async fn get(Person(cluster): Person) -> Result<Json<S3Destinations>, ApiError> {
     let cluster = cluster.as_ref();
-    let mut unreadable = Vec::new();
-    let mut items = match cluster.list_kind(&config_maps(), Some(NAMESPACE)).await {
-        Ok(objects) => objects.iter().filter_map(destination).collect(),
-        Err(error) => {
-            let refusal = error
-                .into_unreadable("configmaps")
-                .map_err(|e| ApiError::from(e.into_problem("the S3 destinations")))?;
-            unreadable.push(refusal.into());
-            Vec::new()
+    let destinations = match cluster.list_kind(&config_maps(), Some(NAMESPACE)).await {
+        Ok(objects) => {
+            let mut items: Vec<S3Destination> = objects.iter().filter_map(destination).collect();
+            items.sort_by(|a, b| a.name.cmp(&b.name));
+            Listed::Items(items)
         }
+        Err(error) => Listed::Error(
+            error
+                .into_unreadable(config_maps().listed_in(Some(NAMESPACE)))
+                .map_err(|e| ApiError::from(e.into_problem("the S3 destinations")))?
+                .into(),
+        ),
     };
-    items.sort_by(|a: &S3Destination, b| a.name.cmp(&b.name));
     let can_change = permission(cluster, "create", "configmaps")
         .await
         .and(permission(cluster, "create", "secrets").await);
     Ok(Json(S3Destinations {
         namespace: NAMESPACE.to_owned(),
-        items,
+        destinations,
         can_change,
         can_use_keys: permission(cluster, "get", "secrets").await,
-        errors: unreadable,
     }))
 }
 

@@ -5,7 +5,7 @@ import type { Schemas } from "@/api/client"
 import type { Translate } from "@/i18n"
 import { rules } from "@/api/rules"
 import { getDownloadClusterBackupUrl } from "@/api/zeabur"
-import { isRefused, resourceOf } from "@/lib/status"
+import { listItems, type Listed } from "@/lib/status"
 import { fits } from "@/model/rules"
 import { type Destination, joinFolder } from "@/model/s3-destinations"
 import type { Health } from "@/model/service"
@@ -17,46 +17,48 @@ type Schedule = Schemas.VeleroSchedule
 
 /** The location Zeabur edits: the default one, else the one named `default`. */
 export function mainLocation(data: Data): Location | undefined {
-  const readable = data.locations.filter((l) => !l.error)
+  const readable = (listItems(data.locations) ?? []).filter((l) => !l.error)
   return readable.find((l) => l.default) ?? readable.find((l) => l.name === "default")
 }
 
 /** The objects that do not match their definition, with why, as the page names them. */
 export function unreadableObjects(data: Data): { name: string; error: Schemas.Status }[] {
-  return [...data.locations, ...data.schedules, ...data.backups, ...data.restores].flatMap((o) =>
-    o.error ? [{ name: o.name, error: o.error }] : [],
-  )
+  const lists: Listed<{ name: string; error?: Schemas.Status | null }>[] = [
+    data.locations,
+    data.schedules,
+    data.backups,
+    data.restores,
+  ]
+  return lists
+    .flatMap((list) => listItems(list) ?? [])
+    .flatMap((o) => (o.error ? [{ name: o.name, error: o.error }] : []))
 }
 
 /** The schedule Zeabur set up; another one is shown, not edited. */
 export function mainSchedule(data: Data): Schedule | undefined {
-  return data.schedules.find((s) => s.zeabur && !s.error)
+  return listItems(data.schedules)?.find((s) => s.zeabur && !s.error)
 }
 
-/** Whether the page's own location or schedule is set. `unread`: one may exist, but the list was
- * refused or an object in it did not read, so the page must not offer to create it. */
+/** The schedules the page only lists: set up elsewhere, or not read. */
+export const otherSchedules = (data: Data): Schedule[] =>
+  (listItems(data.schedules) ?? []).filter((s) => !s.zeabur || s.error)
+
+/** Whether the page's own location or schedule is set. `unread`: one may exist, but the list or an
+ * object in it was not read, so the page must not offer to create it. */
 export type Setup = "set" | "none" | "unread"
 
-function setupOf(
-  data: Data,
-  main: Location | Schedule | undefined,
-  listed: (Location | Schedule)[],
-  resource: string,
-): Setup {
+function setupOf<T extends Location | Schedule>(main: T | undefined, list: Listed<T>): Setup {
   if (main) return "set"
-  const refused = data.errors.some((e) => isRefused(e) && resourceOf(e) === resource)
-  return refused || listed.some((o) => o.error) ? "unread" : "none"
+  return listItems(list)?.every((o) => !o.error) ? "none" : "unread"
 }
 
-export const locationSetup = (data: Data): Setup =>
-  setupOf(data, mainLocation(data), data.locations, "backupstoragelocations.velero.io")
+export const locationSetup = (data: Data): Setup => setupOf(mainLocation(data), data.locations)
 
-export const scheduleSetup = (data: Data): Setup =>
-  setupOf(data, mainSchedule(data), data.schedules, "schedules.velero.io")
+export const scheduleSetup = (data: Data): Setup => setupOf(mainSchedule(data), data.schedules)
 
 /** The location a schedule's backups go to, when Velero has it. */
 export function scheduleLocation(data: Data, schedule: Schedule): Location | undefined {
-  return data.locations.find((l) => l.name === schedule.location)
+  return listItems(data.locations)?.find((l) => l.name === schedule.location)
 }
 
 /** How a location shows: the state the server worked out, never its reachability alone. */

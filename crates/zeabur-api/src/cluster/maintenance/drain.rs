@@ -24,7 +24,7 @@ use zeabur_model::adapters::selector;
 
 use super::{bound_volumes, hostname, is_cordoned, kept_on, read_node};
 use crate::cluster::optional;
-use crate::error::{ApiError, Problems};
+use crate::error::{ApiError, Problems, list_of};
 use crate::extract::{Json, Path};
 use crate::handlers::Person;
 
@@ -103,17 +103,18 @@ pub(crate) async fn preview(
     );
     let mut errors = Vec::new();
     let failed = |what: &'static str| move |e: ClusterError| ApiError::from(e.into_problem(what));
-    let pods = optional(pods, "pods", &mut errors)
+    let pods = optional(pods, list_of::<Pod>(None), &mut errors)
         .map_err(failed("the node's pods"))?
         .unwrap_or_default();
     let pods: Vec<Pod> = pods.into_iter().filter(drained).collect();
-    let budgets = optional(budgets, "poddisruptionbudgets.policy", &mut errors)
+    let budgets = optional(budgets, list_of::<PodDisruptionBudget>(None), &mut errors)
         .map_err(failed("the PodDisruptionBudgets"))?;
-    let nodes = optional(nodes, "nodes", &mut errors).map_err(failed("the cluster's nodes"))?;
+    let nodes = optional(nodes, list_of::<Node>(None), &mut errors)
+        .map_err(failed("the cluster's nodes"))?;
     let volumes = if pods.iter().any(|p| !claims(p).is_empty()) {
         optional(
             bound_volumes(cluster.as_ref()).await,
-            "persistentvolumes",
+            list_of::<PersistentVolume>(None),
             &mut errors,
         )
         .map_err(failed("the PersistentVolumes"))?

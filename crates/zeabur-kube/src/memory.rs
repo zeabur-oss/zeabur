@@ -117,8 +117,8 @@ pub struct State {
     /// namespace's objects leave them out and name them in `unreadable`. `secrets` also refuses
     /// a Secret's values.
     pub forbidden_in_namespaces: BTreeSet<String>,
-    /// When set, a list of objects and a read of one object are refused with `403 Forbidden`
-    /// unless their right is here, as `verb resource` (`get
+    /// When set, a list and a read of one object are refused with `403 Forbidden` unless their
+    /// right is here, as `verb resource` (`get
     /// customresourcedefinitions.apiextensions.k8s.io`).
     pub granted_reads: Option<BTreeSet<String>>,
     /// Every write that was persisted (not dry runs), in order.
@@ -895,6 +895,7 @@ impl MemoryCluster {
 
     /// The state, unless the cluster-wide read of `resource` is refused.
     fn wide(&self, resource: &str) -> Result<MutexGuard<'_, State>, ClusterError> {
+        self.granted(&format!("list {resource}"))?;
         let state = self.allowed(None)?;
         if state.forbidden_resources.contains(resource) {
             return Err(forbidden(resource));
@@ -920,11 +921,10 @@ impl MemoryCluster {
         Ok(state)
     }
 
-    /// Refuses `verb` on `resource` when [`State::granted_reads`] leaves it out.
-    fn granted(&self, verb: &str, resource: &ResourceRef) -> Result<(), ClusterError> {
-        let right = format!("{verb} {}", resource.key());
+    /// Refuses `right`, a `verb resource`, when [`State::granted_reads`] leaves it out.
+    fn granted(&self, right: &str) -> Result<(), ClusterError> {
         match &self.lock()?.granted_reads {
-            Some(granted) if !granted.contains(&right) => Err(forbidden(&right)),
+            Some(granted) if !granted.contains(right) => Err(forbidden(right)),
             _ => Ok(()),
         }
     }
@@ -946,7 +946,7 @@ impl MemoryCluster {
         if hangs {
             std::future::pending::<()>().await;
         }
-        self.granted(verb, resource)?;
+        self.granted(&format!("{verb} {}", resource.key()))?;
         let items = self
             .readable(resource, namespace)?
             .objects_of(resource, namespace)?;
@@ -987,7 +987,10 @@ impl Cluster for MemoryCluster {
     }
 
     fn namespaces(&self) -> Answer<'_, Vec<Namespace>> {
-        Box::pin(async move { Ok(self.allowed(None)?.namespaces.clone()) })
+        Box::pin(async move {
+            self.granted("list namespaces")?;
+            Ok(self.allowed(None)?.namespaces.clone())
+        })
     }
 
     fn namespace_objects<'a>(&'a self, namespace: &'a str) -> Answer<'a, NamespaceObjects> {
@@ -1032,7 +1035,10 @@ impl Cluster for MemoryCluster {
                     _ => continue,
                 }
                 objects.unreadable.push(Unreadable {
-                    resource: resource.clone(),
+                    request: {
+                        let (plural, group) = resource.split_once('.').unwrap_or((resource, ""));
+                        Denied::new("list", group, plural, Some(namespace), None)
+                    },
                     status: Status::new(403, "Forbidden", format!("{resource} is forbidden")),
                 });
             }
@@ -1064,7 +1070,10 @@ impl Cluster for MemoryCluster {
 
     fn readyz(&self) -> Answer<'_, String> {
         Box::pin(async move {
-            let state = self.wide("/readyz")?;
+            let state = self.allowed(None)?;
+            if state.forbidden_resources.contains("/readyz") {
+                return Err(forbidden("/readyz"));
+            }
             Ok(if state.readyz.is_empty() {
                 "[+]ping ok\n[+]log ok\n[+]etcd ok\nreadyz check passed\n".to_owned()
             } else {
@@ -1561,6 +1570,7 @@ impl Cluster for MemoryCluster {
         namespace: Option<&'a str>,
     ) -> Answer<'a, RawList> {
         Box::pin(async move {
+            self.granted(&format!("list {}", resource.key()))?;
             let state = self.readable(resource, namespace)?;
             let items = match (resource.group.as_str(), resource.resource.as_str()) {
                 ("apps", "replicasets") => in_namespace(&state.replica_sets, namespace)?,

@@ -4,6 +4,7 @@ import type { Schemas } from "@/api/client"
 
 import {
   buildDeletions,
+  buildErrors,
   builtContainers,
   durationOf,
   failureText,
@@ -21,7 +22,7 @@ import {
   type Build,
   type BuildRun,
 } from "@/model/builds"
-import { buildRun, container, service as serviceOf } from "@/test/fixtures"
+import { buildRun, container, projectBuilds, service as serviceOf } from "@/test/fixtures"
 
 const digest = (n: string) => `sha256:${n.repeat(64)}`
 
@@ -285,4 +286,15 @@ test("BuildKit's step names read as what they do", () => {
   })
   expect(stepKind("exporting to image")).toEqual({ kind: "export" })
   expect(stepKind("resolve image config")).toEqual({ kind: "other", name: "resolve image config" })
+})
+
+describe("buildErrors", () => {
+  test("a cluster without Zeabur Builder has no unread builds", () => {
+    expect(buildErrors(projectBuilds())).toEqual([])
+  })
+
+  test("runs that were not read count", () => {
+    const error = { code: 403, reason: "Forbidden", message: "buildruns is forbidden" }
+    expect(buildErrors(projectBuilds({ error: undefined, runs: { error } }))).toEqual([error])
+  })
 })

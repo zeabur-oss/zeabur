@@ -87,30 +87,55 @@ enum Listed<T> {
     Refused(Unreadable),
 }
 
-/// Lists one kind; a `404` (the API is not installed) is an empty list, a refusal is recorded.
-async fn list_kind<T>(api: Api<T>, resource: &str) -> Result<Listed<T>, ClusterError>
-where
-    T: kube::Resource + Clone + DeserializeOwned + std::fmt::Debug,
+/// A built-in namespaced kind.
+trait Namespaced:
+    kube::Resource<DynamicType = (), Scope = k8s_openapi::NamespaceResourceScope>
+    + k8s_openapi::Resource
+    + Clone
+    + DeserializeOwned
+    + std::fmt::Debug
 {
-    match api.list(&ListParams::default()).await {
+}
+
+impl<T> Namespaced for T where
+    T: kube::Resource<DynamicType = (), Scope = k8s_openapi::NamespaceResourceScope>
+        + k8s_openapi::Resource
+        + Clone
+        + DeserializeOwned
+        + std::fmt::Debug
+{
+}
+
+/// Lists one kind; a `404` (the API is not installed) is an empty list, a refusal is recorded.
+async fn list_kind<T>(client: &kube::Client, namespace: &str) -> Result<Listed<T>, ClusterError>
+where
+    T: Namespaced,
+{
+    match Api::<T>::namespaced(client.clone(), namespace)
+        .list(&ListParams::default())
+        .await
+    {
         Ok(list) => Ok(Listed::Items(list.items)),
-        Err(error) => refusal(error, resource),
+        Err(error) => refusal(error, ResourceRef::of::<T>().listed_in(Some(namespace))),
     }
 }
 
 /// [`list_kind`] by metadata alone.
 async fn list_kind_metadata<T>(
-    api: Api<T>,
-    resource: &str,
+    client: &kube::Client,
+    namespace: &str,
 ) -> Result<Listed<ObjectMeta>, ClusterError>
 where
-    T: kube::Resource + Clone + DeserializeOwned + std::fmt::Debug,
+    T: Namespaced,
 {
-    match api.list_metadata(&ListParams::default()).await {
+    match Api::<T>::namespaced(client.clone(), namespace)
+        .list_metadata(&ListParams::default())
+        .await
+    {
         Ok(list) => Ok(Listed::Items(
             list.items.into_iter().map(|item| item.metadata).collect(),
         )),
-        Err(error) => refusal(error, resource),
+        Err(error) => refusal(error, ResourceRef::of::<T>().listed_in(Some(namespace))),
     }
 }
 
@@ -123,11 +148,10 @@ async fn list_routes(
     client: &kube::Client,
     resource: &ResourceRef,
     namespace: &str,
-    name: &str,
 ) -> Result<Listed<HttpRoute>, ClusterError> {
     match objects::list_raw(client, resource, Some(namespace)).await {
         Ok(list) => Ok(Listed::Items(read_routes(&list)?)),
-        Err(error) => refused(error, name),
+        Err(error) => refused(error, resource.listed_in(Some(namespace))),
     }
 }
 
@@ -142,15 +166,15 @@ fn read_routes(list: &RawList) -> Result<Vec<HttpRoute>, ClusterError> {
         .collect()
 }
 
-fn refusal<T>(error: kube::Error, resource: &str) -> Result<Listed<T>, ClusterError> {
-    refused(ClusterError::from(error), resource)
+fn refusal<T>(error: kube::Error, request: Denied) -> Result<Listed<T>, ClusterError> {
+    refused(ClusterError::from(error), request)
 }
 
-fn refused<T>(error: ClusterError, resource: &str) -> Result<Listed<T>, ClusterError> {
+fn refused<T>(error: ClusterError, request: Denied) -> Result<Listed<T>, ClusterError> {
     if error.is_not_found() {
         return Ok(Listed::Items(Vec::new()));
     }
-    error.into_unreadable(resource).map(Listed::Refused)
+    error.into_unreadable(request).map(Listed::Refused)
 }
 
 /// Collects listed items into `into`, refusals into `unreadable`; counts what was readable.
@@ -255,7 +279,10 @@ async fn secret_summaries(
     .map_err(|e| ClusterError::Transport(e.to_string()))?;
     match client.request_text(request).await {
         Ok(table) => parse_secret_table(table.as_bytes()).map(Listed::Items),
-        Err(error) => refusal(error, "secrets"),
+        Err(error) => refusal(
+            error,
+            ResourceRef::of::<Secret>().listed_in(Some(namespace)),
+        ),
     }
 }
 
@@ -353,30 +380,14 @@ async fn workloads(
     client: &kube::Client,
     namespace: &str,
 ) -> Result<(NamespaceObjects, usize), ClusterError> {
-    let ns = |c: &kube::Client| c.clone();
     let (deployments, stateful_sets, daemon_sets, jobs, cron_jobs, pods, replica_sets) = futures_util::try_join!(
-        list_kind(
-            Api::<Deployment>::namespaced(ns(client), namespace),
-            "deployments.apps"
-        ),
-        list_kind(
-            Api::<StatefulSet>::namespaced(ns(client), namespace),
-            "statefulsets.apps"
-        ),
-        list_kind(
-            Api::<DaemonSet>::namespaced(ns(client), namespace),
-            "daemonsets.apps"
-        ),
-        list_kind(Api::<Job>::namespaced(ns(client), namespace), "jobs.batch"),
-        list_kind(
-            Api::<CronJob>::namespaced(ns(client), namespace),
-            "cronjobs.batch"
-        ),
-        list_kind(Api::<Pod>::namespaced(ns(client), namespace), "pods"),
-        list_kind_metadata(
-            Api::<ReplicaSet>::namespaced(ns(client), namespace),
-            "replicasets.apps"
-        ),
+        list_kind::<Deployment>(client, namespace),
+        list_kind::<StatefulSet>(client, namespace),
+        list_kind::<DaemonSet>(client, namespace),
+        list_kind::<Job>(client, namespace),
+        list_kind::<CronJob>(client, namespace),
+        list_kind::<Pod>(client, namespace),
+        list_kind_metadata::<ReplicaSet>(client, namespace),
     )?;
     let mut objects = NamespaceObjects {
         namespace: namespace.to_owned(),
@@ -457,7 +468,6 @@ impl Cluster for UserClient {
         bounded(self.deadline, async move {
             names::namespace(namespace)?;
             let client = self.kube();
-            let ns = |c: &kube::Client| c.clone();
             let http_routes =
                 ResourceRef::new("gateway.networking.k8s.io", "v1", "httproutes", "HTTPRoute");
             let (
@@ -472,37 +482,14 @@ impl Cluster for UserClient {
                 routes,
             ) = futures_util::try_join!(
                 workloads(client, namespace),
-                list_kind(
-                    Api::<Service>::namespaced(ns(client), namespace),
-                    "services"
-                ),
-                list_kind(
-                    Api::<ConfigMap>::namespaced(ns(client), namespace),
-                    "configmaps"
-                ),
+                list_kind::<Service>(client, namespace),
+                list_kind::<ConfigMap>(client, namespace),
                 secret_summaries(client, namespace),
-                list_kind(
-                    Api::<PersistentVolumeClaim>::namespaced(ns(client), namespace),
-                    "persistentvolumeclaims"
-                ),
-                list_kind(
-                    Api::<Ingress>::namespaced(ns(client), namespace),
-                    "ingresses.networking.k8s.io"
-                ),
-                list_kind(
-                    Api::<HorizontalPodAutoscaler>::namespaced(ns(client), namespace),
-                    "horizontalpodautoscalers.autoscaling"
-                ),
-                list_kind(
-                    Api::<PodDisruptionBudget>::namespaced(ns(client), namespace),
-                    "poddisruptionbudgets.policy"
-                ),
-                list_routes(
-                    client,
-                    &http_routes,
-                    namespace,
-                    "httproutes.gateway.networking.k8s.io"
-                ),
+                list_kind::<PersistentVolumeClaim>(client, namespace),
+                list_kind::<Ingress>(client, namespace),
+                list_kind::<HorizontalPodAutoscaler>(client, namespace),
+                list_kind::<PodDisruptionBudget>(client, namespace),
+                list_routes(client, &http_routes, namespace),
             )?;
 
             let (mut objects, mut readable) = workloads;

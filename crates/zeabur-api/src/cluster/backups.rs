@@ -39,7 +39,7 @@ use zeabur_kube::k8s_openapi::api::core::v1::{ConfigMap, Namespace, Secret};
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_kube::{Cluster, ClusterExt as _, DynamicObject, ResourceRef};
 use zeabur_model::kernel::s3::is_ca_bundle;
-use zeabur_model::{AccessReview, Health, PodSecurityLevel};
+use zeabur_model::{AccessReview, Health, Listed, PodSecurityLevel};
 use zeabur_modules::backups::Outcome;
 use zeabur_modules::velero::crd::{
     Backup as VeleroBackup, BackupStorageLocation, PodVolumeBackup, Restore as VeleroRestore,
@@ -77,15 +77,16 @@ pub struct ClusterBackups {
     /// A Deployment of Velero's server is `Available`. Without one, no schedule runs.
     pub server_available: bool,
     /// Where backups go.
-    pub locations: Vec<v::Location>,
+    pub locations: Listed<v::Location>,
     /// When they run.
-    pub schedules: Vec<v::ScheduleView>,
+    pub schedules: Listed<v::ScheduleView>,
     /// The newest backups, newest first, a hundred at most.
-    pub backups: Vec<v::BackupView>,
+    pub backups: Listed<v::BackupView>,
     /// The newest restores, newest first, a hundred at most.
-    pub restores: Vec<v::RestoreView>,
-    /// How many backups there are.
-    pub total_backups: usize,
+    pub restores: Listed<v::RestoreView>,
+    /// How many backups there are; absent when `backups` was not read.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub total_backups: Option<usize>,
     /// Whether the person may create schedules in Velero's namespace.
     pub can_change: AccessReview,
     /// Whether the person may create restores in Velero's namespace.
@@ -93,7 +94,8 @@ pub struct ClusterBackups {
     /// The S3 destination the main location's keys were copied from.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub keys_from: Option<String>,
-    /// What could not be read.
+    /// What could not be read besides the lists: Velero's volume backups, which the sizes come
+    /// from.
     pub errors: Vec<Status>,
     /// The backup tools of the cluster: K8up for volumes and Velero for whole projects.
     pub providers: Vec<BackupProvider>,
@@ -530,7 +532,7 @@ pub(crate) async fn velero_namespace(cluster: &dyn Cluster) -> Result<Velero, Ap
         match cluster.list_labelled(&deployments, None, key, value).await {
             Ok(listed) => namespaces.extend(listed.into_iter().filter_map(|meta| meta.namespace)),
             Err(error) => {
-                return match error.into_unreadable(&deployments.key()) {
+                return match error.into_unreadable(deployments.listed_in(None)) {
                     Ok(refusal) => Ok(Velero::Refused(refusal.into())),
                     Err(error) => Err(read_problem(
                         error,
@@ -619,6 +621,20 @@ impl<K> Parsed<K> {
             .as_ref()
             .or_else(|| self.unparsed.first().map(|u| &u.error))
     }
+
+    /// `rows`, then a row marked unreadable for each object that does not read; the refusal when
+    /// the list was refused.
+    fn listed<V>(&self, mut rows: Vec<V>, unreadable: fn(&str, &str, Status) -> V) -> Listed<V> {
+        if let Some(refusal) = &self.refusal {
+            return Listed::Error(refusal.clone());
+        }
+        rows.extend(
+            self.unparsed
+                .iter()
+                .map(|u| unreadable(&u.namespace, &u.name, u.error.clone())),
+        );
+        Listed::Items(rows)
+    }
 }
 
 /// A backup's size is a sum over its volume backups, so one that does not read makes the sum
@@ -653,19 +669,6 @@ fn newest_restores(restores: &Parsed<VeleroRestore>) -> Vec<v::RestoreView> {
     listed
 }
 
-/// `readable` rows, then a row marked unreadable for each of `unparsed`.
-fn with_unreadable<V, U: std::borrow::Borrow<Unparsed>>(
-    mut readable: Vec<V>,
-    unparsed: &[U],
-    unreadable: fn(&str, &str, Status) -> V,
-) -> Vec<V> {
-    readable.extend(unparsed.iter().map(|u| {
-        let u = u.borrow();
-        unreadable(&u.namespace, &u.name, u.error.clone())
-    }));
-    readable
-}
-
 /// The objects of `read` as `K`, in `namespace` (cluster-wide for `None`). An object that does
 /// not parse is kept apart with the parse error, so the page lists it as unreadable and counts
 /// nothing from it.
@@ -673,7 +676,6 @@ async fn reading<K>(
     cluster: &dyn Cluster,
     read: &zeabur_modules::Read,
     namespace: Option<&str>,
-    unreadable: &mut Vec<Status>,
 ) -> Result<Option<Parsed<K>>, ApiError>
 where
     K: kube::Resource<DynamicType = ()> + serde::de::DeserializeOwned,
@@ -699,20 +701,17 @@ where
             Ok(Some(parsed))
         }
         Reading::NotInstalled(_) => Ok(None),
-        Reading::Refused(refusal) => {
-            unreadable.push(refusal.clone());
-            Ok(Some(Parsed {
-                refusal: Some(refusal),
-                ..Parsed::default()
-            }))
-        }
+        Reading::Refused(refusal) => Ok(Some(Parsed {
+            refusal: Some(refusal),
+            ..Parsed::default()
+        })),
     }
 }
 
-fn empty(
+/// The answer when `error` keeps every list from being read.
+fn unread(
     namespace: Option<&str>,
     error: Status,
-    unreadable: Vec<Status>,
     providers: Vec<BackupProvider>,
 ) -> ClusterBackups {
     ClusterBackups {
@@ -721,18 +720,18 @@ fn empty(
         } else {
             Verdict::unknown(error.clone())
         },
+        locations: Listed::Error(error.clone()),
+        schedules: Listed::Error(error.clone()),
+        backups: Listed::Error(error.clone()),
+        restores: Listed::Error(error.clone()),
         error: Some(error),
         namespace: namespace.unwrap_or(velero::server::DEFAULT).to_owned(),
         server_available: false,
-        locations: Vec::new(),
-        schedules: Vec::new(),
-        backups: Vec::new(),
-        restores: Vec::new(),
-        total_backups: 0,
+        total_backups: None,
         can_change: AccessReview::default(),
         can_restore: AccessReview::default(),
         keys_from: None,
-        errors: unreadable,
+        errors: Vec::new(),
         providers,
     }
 }
@@ -774,7 +773,7 @@ fn newest_first(
 
 /// The cluster's backups through Velero: its locations with whether Velero reaches them, its
 /// schedules, and the newest hundred backups with how each went. Read as the person; Velero not
-/// installed is `state: not-installed`, and a refused read is named in `unreadable`.
+/// installed is the `error` `404`, and a refused list says so in its place.
 #[utoipa::path(get, path = "/api/v1/cluster/backups", tag = "cluster",
     operation_id = "getClusterBackups",
     responses((status = 200, body = ClusterBackups), Problems<401>))]
@@ -785,8 +784,7 @@ pub(crate) async fn get(
     let cluster = cluster.as_ref();
     crate::head::require(cluster, &reads(), "the cluster's backups").await?;
     let components = crate::cluster::catalog::current(&state).await.components;
-    let mut unreadable = Vec::new();
-    let k8up = k8up_error(cluster, &mut unreadable).await?;
+    let k8up = k8up_error(cluster).await?;
     let providers = |velero_error| {
         vec![
             provider(&components, &k8up::MODULE, k8up.clone()),
@@ -798,46 +796,39 @@ pub(crate) async fn get(
         Velero::Several(namespaces) => return Err(several_veleros(&namespaces)),
         Velero::NotInstalled(error) => {
             let providers = providers(Some(error.clone()));
-            return Ok(Json(empty(None, error, unreadable, providers)));
+            return Ok(Json(unread(None, error, providers)));
         }
         Velero::Refused(refusal) => {
-            unreadable.push(refusal.clone());
             let providers = providers(Some(refusal.clone()));
-            return Ok(Json(empty(None, refusal, unreadable, providers)));
+            return Ok(Json(unread(None, refusal, providers)));
         }
     };
-    read_velero(cluster, &namespace, unreadable, providers)
-        .await
-        .map(Json)
+    read_velero(cluster, &namespace, providers).await.map(Json)
 }
 
 /// The cluster's backups as Velero keeps them in `namespace`.
 async fn read_velero(
     cluster: &dyn Cluster,
     namespace: &str,
-    mut unreadable: Vec<Status>,
     providers: impl Fn(Option<Status>) -> Vec<BackupProvider>,
 ) -> Result<ClusterBackups, ApiError> {
     let within = Some(namespace);
-    let Some(schedules) =
-        reading::<VeleroSchedule>(cluster, &velero::SCHEDULES, within, &mut unreadable).await?
+    let Some(schedules) = reading::<VeleroSchedule>(cluster, &velero::SCHEDULES, within).await?
     else {
         let error = Status::not_found(velero::SCHEDULES.group, velero::SCHEDULES.resource);
         let providers = providers(Some(error.clone()));
-        return Ok(empty(Some(namespace), error, unreadable, providers));
+        return Ok(unread(Some(namespace), error, providers));
     };
-    let locations =
-        reading::<BackupStorageLocation>(cluster, &v::LOCATIONS, within, &mut unreadable)
-            .await?
-            .unwrap_or_default();
-    let backups = reading::<VeleroBackup>(cluster, &velero::BACKUPS, within, &mut unreadable)
+    let locations = reading::<BackupStorageLocation>(cluster, &v::LOCATIONS, within)
         .await?
         .unwrap_or_default();
-    let volumes =
-        reading::<PodVolumeBackup>(cluster, &v::POD_VOLUME_BACKUPS, within, &mut unreadable)
-            .await?
-            .unwrap_or_default();
-    let restores = reading::<VeleroRestore>(cluster, &v::RESTORES, within, &mut unreadable)
+    let backups = reading::<VeleroBackup>(cluster, &velero::BACKUPS, within)
+        .await?
+        .unwrap_or_default();
+    let volumes = reading::<PodVolumeBackup>(cluster, &v::POD_VOLUME_BACKUPS, within)
+        .await?
+        .unwrap_or_default();
+    let restores = reading::<VeleroRestore>(cluster, &v::RESTORES, within)
         .await?
         .unwrap_or_default();
     if let (Some(error), Some(_), Some(_)) =
@@ -845,7 +836,7 @@ async fn read_velero(
     {
         let error = error.clone();
         let providers = providers(Some(error.clone()));
-        return Ok(empty(Some(namespace), error, unreadable, providers));
+        return Ok(unread(Some(namespace), error, providers));
     }
     let server_available = server_available(cluster, namespace).await?;
     let bytes = v::volume_bytes(&volumes.objects);
@@ -872,7 +863,6 @@ async fn read_velero(
         })
         .collect();
     listed.truncate(SHOWN);
-    let restores_listed = newest_restores(&restores);
     readable_locations.sort_by(|a, b| (!a.default, &a.name).cmp(&(!b.default, &b.name)));
     let keys_from = keys_from(cluster, namespace, &readable_locations).await;
     readable_schedules.sort_by(|a, b| (!a.zeabur, &a.name).cmp(&(!b.zeabur, &b.name)));
@@ -893,27 +883,15 @@ async fn read_velero(
         error: None,
         namespace: namespace.to_owned(),
         server_available,
-        locations: with_unreadable(
-            readable_locations,
-            &locations.unparsed,
-            v::Location::unreadable,
-        ),
-        schedules: with_unreadable(
-            readable_schedules,
-            &schedules.unparsed,
-            v::ScheduleView::unreadable,
-        ),
-        backups: with_unreadable(listed, &backups.unparsed, v::BackupView::unreadable),
-        restores: with_unreadable(
-            restores_listed,
-            &restores.unparsed,
-            v::RestoreView::unreadable,
-        ),
-        total_backups,
+        locations: locations.listed(readable_locations, v::Location::unreadable),
+        schedules: schedules.listed(readable_schedules, v::ScheduleView::unreadable),
+        total_backups: backups.refusal.is_none().then_some(total_backups),
+        backups: backups.listed(listed, v::BackupView::unreadable),
+        restores: restores.listed(newest_restores(&restores), v::RestoreView::unreadable),
         can_change,
         can_restore,
         keys_from,
-        errors: unreadable,
+        errors: volumes.refusal.into_iter().collect(),
         providers: providers(None),
     })
 }
@@ -948,10 +926,7 @@ async fn server_available(cluster: &dyn Cluster, namespace: &str) -> Result<bool
 }
 
 /// Why K8up's schedules could not be read cluster-wide: not installed, or refused.
-async fn k8up_error(
-    cluster: &dyn Cluster,
-    unreadable: &mut Vec<Status>,
-) -> Result<Option<Status>, ApiError> {
+async fn k8up_error(cluster: &dyn Cluster) -> Result<Option<Status>, ApiError> {
     let resource = k8up::SCHEDULES.resource();
     Ok(
         match crate::cluster::modules::read(cluster, &k8up::SCHEDULES)
@@ -959,11 +934,7 @@ async fn k8up_error(
             .map_err(|e| ApiError::from(e.into_problem(&resource.key())))?
         {
             Reading::Objects(_) => None,
-            Reading::NotInstalled(absent) => Some(absent),
-            Reading::Refused(refusal) => {
-                unreadable.push(refusal.clone());
-                Some(refusal)
-            }
+            Reading::NotInstalled(status) | Reading::Refused(status) => Some(status),
         },
     )
 }

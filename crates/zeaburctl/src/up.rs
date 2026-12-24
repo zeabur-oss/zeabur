@@ -23,6 +23,7 @@ use zeabur_api::projects::writes::{ApplyRequest, ApplyResponse, PlanResponse, re
 use zeabur_api::views::ProjectList;
 use zeabur_core::problem::Status;
 use zeabur_kube::{Cluster, UserClient, ZeaburInfo};
+use zeabur_model::Listed;
 use zeabur_plan::{BuildInput, BuildMethod, BuildSource, BuiltServiceChange, Change, PlanRequest};
 
 use crate::failure::Failure;
@@ -533,8 +534,14 @@ async fn wait_for_run(
         .unwrap_or_else(|_| Err(Failure::unreachable("the read took longer than the wait")));
         match read {
             Ok(builds) => {
-                let found = builds
-                    .runs
+                let runs = match &builds.runs {
+                    Listed::Items(runs) => runs,
+                    Listed::Error(error) => {
+                        output::info(&format!("cannot read the BuildRuns: {error}"));
+                        return None;
+                    }
+                };
+                let found = runs
                     .iter()
                     .find(|r| r.run.build == service && r.run.revision.as_deref() == Some(digest));
                 if let Some(found) = found {

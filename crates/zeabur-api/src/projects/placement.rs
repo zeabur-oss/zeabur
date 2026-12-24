@@ -100,25 +100,9 @@ pub(crate) async fn get(
 
 async fn discover(cluster: &dyn Cluster, unreadable: &mut Vec<Status>) -> Vec<ServedResource> {
     cluster.served_resources().await.unwrap_or_else(|error| {
-        unreadable.push(read_status(error));
+        unreadable.push(crate::views::status_of(error));
         Vec::new()
     })
-}
-
-fn read_status(error: zeabur_kube::ClusterError) -> Status {
-    use zeabur_kube::ClusterError;
-    match error {
-        ClusterError::Status(status) => status,
-        ClusterError::Transport(_) => {
-            Status::new(503, "ServiceUnavailable", "Cannot reach kube-apiserver.")
-        }
-        ClusterError::Decode(_) => Status::new(
-            502,
-            "BadGateway",
-            "Cannot read the response from kube-apiserver.",
-        ),
-        ClusterError::InvalidName(_) => Status::new(404, "NotFound", "Invalid resource name."),
-    }
 }
 
 /// The served resource of the namespaced kind `api_version` `kind`, at that version.
@@ -159,7 +143,7 @@ async fn add_columns(
     for (api_version, kind, table) in tables {
         match table {
             Ok(Some(table)) => placement.add_table(&api_version, &kind, table),
-            Err(error) => unreadable.push(read_status(error)),
+            Err(error) => unreadable.push(crate::views::status_of(error)),
             Ok(None) => {}
         }
     }
@@ -216,10 +200,9 @@ async fn read(
                 })
             })),
             Err(error) => {
-                unreadable.push(crate::views::refused(
-                    &resource.group,
-                    &resource.resource,
-                    read_status(error),
+                unreadable.push(crate::views::unread(
+                    resource.listed_in(Some(namespace)),
+                    error,
                 ));
             }
             Ok(None) => {}

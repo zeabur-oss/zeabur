@@ -117,7 +117,7 @@ mod tests {
         let (status, found) = send(&app, "GET", BASE, None).await;
         assert_eq!(status, StatusCode::OK, "{found}");
         assert!(!found.to_string().contains(SECRET_KEY), "{found}");
-        let item = &found["items"][0];
+        let item = &found["destinations"]["items"][0];
         assert_eq!(
             (&item["name"], &item["endpoint"], &item["prefix"]),
             (
@@ -343,7 +343,7 @@ mod tests {
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
         applied(&app, BASE, &save(CA)).await;
         let (_, found) = send(&app, "GET", BASE, None).await;
-        assert_eq!(found["items"][0]["caCert"], CA);
+        assert_eq!(found["destinations"]["items"][0]["caCert"], CA);
 
         let location = json!({"op": "location", "bucket": "backups",
             "endpoint": "https://minio.lan", "destination": "r2"});
@@ -361,14 +361,17 @@ mod tests {
         assert_eq!(String::from_utf8(ca).unwrap(), CA);
         let (_, found) = send(&app, "GET", backups, None).await;
         assert_eq!(
-            found["locations"][0]["caCertRef"], "zeabur-backup-ca",
+            found["locations"]["items"][0]["caCertRef"], "zeabur-backup-ca",
             "{found}"
         );
 
         applied(&app, BASE, &save("")).await;
         applied(&app, backups, &location).await;
         let (_, found) = send(&app, "GET", backups, None).await;
-        assert!(found["locations"][0].get("caCertRef").is_none(), "{found}");
+        assert!(
+            found["locations"]["items"][0].get("caCertRef").is_none(),
+            "{found}"
+        );
     }
 
     #[tokio::test]

@@ -17,10 +17,10 @@ use zeabur_core::problem::{AppliedObject, Denied, FailedWrite, Kind, Problem};
 use zeabur_identity_api::invitation::Invitation;
 use zeabur_identity_api::user::User;
 use zeabur_kube::k8s_openapi::api::core::v1::{Namespace, ServiceAccount};
-use zeabur_kube::k8s_openapi::api::rbac::v1::{ClusterRoleBinding, RoleBinding, RoleRef, Subject};
+use zeabur_kube::k8s_openapi::api::rbac::v1::{RoleRef, Subject};
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_kube::{Cluster, ResourceRef, WriteBody, WriteRequest};
-use zeabur_plan::members::{self, MemberChange, Refusal};
+use zeabur_plan::members::{self, ClusterRoleBinding, MemberChange, Refusal, RoleBinding};
 use zeabur_plan::{FILLED_AT_APPLY, Fill, Write, api_token};
 
 use super::access::{self, Binding, Holder, ProjectGrant, ProjectRole, RBAC_GROUP, Step};

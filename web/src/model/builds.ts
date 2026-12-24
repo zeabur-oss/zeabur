@@ -1,4 +1,5 @@
 import type { Schemas } from "@/api/client"
+import { isNotInstalled, unreadError } from "@/lib/status"
 import type { Service } from "@/model/service"
 
 export type Build = Schemas.ProjectBuild
@@ -300,4 +301,11 @@ type ReasonKey = (typeof REASON_KEYS)[keyof typeof REASON_KEYS] | "builds.reason
 /** The message key that says in a sentence why a run waited or failed; one for the rest. */
 export function reasonKey(reason: string | null | undefined): ReasonKey {
   return REASON_KEYS[reason as keyof typeof REASON_KEYS] ?? "builds.reason.other"
+}
+
+/** What of the project's builds was not read; nothing when Zeabur Builder is not installed. */
+export function buildErrors(data: Schemas.ProjectBuilds | undefined): Schemas.Status[] {
+  if (!data || isNotInstalled(data.error)) return []
+  const unread = unreadError(data.runs)
+  return unread ? [...data.errors, unread] : data.errors
 }

@@ -175,7 +175,7 @@ function ProjectsUnread({ error }: { error: Error }) {
     <Forbidden
       error={error}
       what={t("cluster.whatProjects")}
-      missing={[{ group: "", resources: ["namespaces"] }]}
+      missing={[{ group: "", resources: ["namespaces"], verbs: ["list"] }]}
       role="overview"
     />
   )

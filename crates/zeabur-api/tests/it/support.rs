@@ -5,8 +5,10 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use axum::Router;
+use axum::http::StatusCode;
 use axum::http::request::Parts;
 use secrecy::SecretString;
+use serde_json::Value;
 use zeabur_api::access::{ClusterAccess, Handoff, SingleCluster};
 pub(crate) use zeabur_api::cluster::catalog::Fixture as FixtureCatalog;
 use zeabur_api::images::Inspector;
@@ -18,7 +20,10 @@ use zeabur_core::problem::Problem;
 use zeabur_kube::Cluster;
 use zeabur_kube::k8s_openapi::api::apps::v1::ReplicaSet;
 use zeabur_kube::k8s_openapi::jiff::{SignedDuration, Timestamp};
+use zeabur_kube::memory::MemoryCluster;
 use zeabur_telemetry::Feature;
+
+use crate::common::send;
 
 /// The features a test's API reported.
 pub(crate) type Seen = Arc<Mutex<Vec<Feature>>>;
@@ -192,7 +197,7 @@ impl zeabur_api::cluster::catalog::Fetch for RegistryCatalog {
     {
         Box::pin(async move {
             let bytes = if url.ends_with("/catalog.json") {
-                let mut index: serde_json::Value = serde_json::from_slice(
+                let mut index: Value = serde_json::from_slice(
                     &zeabur_catalog::api::fixture_file("catalog.json").unwrap(),
                 )
                 .unwrap();
@@ -203,7 +208,7 @@ impl zeabur_api::cluster::catalog::Fetch for RegistryCatalog {
                 index["templates"] = serde_json::json!([]);
                 serde_json::to_vec(&index).unwrap()
             } else {
-                let mut file: serde_json::Value = serde_json::from_slice(
+                let mut file: Value = serde_json::from_slice(
                     &zeabur_catalog::api::fixture_file("components/velero.json").unwrap(),
                 )
                 .unwrap();
@@ -229,7 +234,59 @@ pub(crate) fn replica_set(deployment: &str, name: &str) -> ReplicaSet {
 }
 
 /// The `ownerReferences` of a pod ReplicaSet `name` ([`replica_set`]) controls.
-pub(crate) fn of_replica_set(name: &str) -> serde_json::Value {
+pub(crate) fn of_replica_set(name: &str) -> Value {
     serde_json::json!([{"apiVersion": "apps/v1", "kind": "ReplicaSet", "name": name,
         "uid": format!("{name}-uid"), "controller": true}])
+}
+
+/// Leaves the person of `cluster` only the reads of the `ClusterRole` that `page` offers.
+pub(crate) async fn grant_offered_role(cluster: &MemoryCluster, app: &Router, page: &str) {
+    let uri = format!("/api/v1/cluster/roles/{page}");
+    let (status, role) = send(app, "GET", &uri, None).await;
+    assert_eq!(status, StatusCode::OK, "{role}");
+    let reads = role["rules"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|rule| {
+            let words = |key: &str| {
+                rule[key]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|word| word.as_str().unwrap().to_owned())
+                    .collect::<Vec<_>>()
+            };
+            let suffix = match rule["group"].as_str().unwrap() {
+                "" => String::new(),
+                group => format!(".{group}"),
+            };
+            let resources = words("resources");
+            words("verbs").into_iter().flat_map(move |verb| {
+                resources
+                    .iter()
+                    .map(|resource| format!("{verb} {resource}{suffix}"))
+                    .collect::<Vec<_>>()
+            })
+        })
+        .collect();
+    cluster.update(|s| s.granted_reads = Some(reads));
+}
+
+/// Every request that `answer` says was refused.
+pub(crate) fn refused_requests(answer: &Value) -> Vec<&Value> {
+    match answer {
+        Value::Object(fields) => fields
+            .iter()
+            .flat_map(|(key, value)| {
+                if key == "denied" && !value.is_null() {
+                    vec![value]
+                } else {
+                    refused_requests(value)
+                }
+            })
+            .collect(),
+        Value::Array(items) => items.iter().flat_map(refused_requests).collect(),
+        Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) => Vec::new(),
+    }
 }

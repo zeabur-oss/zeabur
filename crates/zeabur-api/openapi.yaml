@@ -81,7 +81,7 @@ paths:
       summary: |-
         The cluster's backups through Velero: its locations with whether Velero reaches them, its
         schedules, and the newest hundred backups with how each went. Read as the person; Velero not
-        installed is `state: not-installed`, and a refused read is named in `unreadable`.
+        installed is the `error` `404`, and a refused list says so in its place.
       operationId: getClusterBackups
       responses:
         "200":
@@ -5548,8 +5548,8 @@ paths:
       summary: |-
         The `StorageClasses` a new volume of the project can use, and what each of its claims is
         on: the class, and the node its PersistentVolume is pinned to. Read as you: listing
-        `StorageClasses` and getting PersistentVolumes are cluster-wide rights, and a refusal is named
-        in `unreadable` instead of failing the answer.
+        `StorageClasses` and getting PersistentVolumes are cluster-wide rights, and a refusal stands in
+        its place instead of failing the answer.
       operationId: getProjectStorage
       parameters:
       - name: project
@@ -9854,7 +9854,6 @@ components:
       - schedules
       - backups
       - restores
-      - totalBackups
       - canChange
       - canRestore
       - errors
@@ -9862,9 +9861,7 @@ components:
       - verdict
       properties:
         backups:
-          type: array
-          items:
-            $ref: "#/components/schemas/VeleroBackup"
+          $ref: "#/components/schemas/Listed_VeleroBackup"
           description: The newest backups, newest first, a hundred at most.
         canChange:
           $ref: "#/components/schemas/AccessReview"
@@ -9883,16 +9880,16 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/Status"
-          description: What could not be read.
+          description: |-
+            What could not be read besides the lists: Velero's volume backups, which the sizes come
+            from.
         keysFrom:
           type:
           - string
           - "null"
           description: The S3 destination the main location's keys were copied from.
         locations:
-          type: array
-          items:
-            $ref: "#/components/schemas/VeleroLocation"
+          $ref: "#/components/schemas/Listed_VeleroLocation"
           description: Where backups go.
         namespace:
           type: string
@@ -9905,21 +9902,19 @@ components:
             $ref: "#/components/schemas/BackupProvider"
           description: "The backup tools of the cluster: K8up for volumes and Velero for whole projects."
         restores:
-          type: array
-          items:
-            $ref: "#/components/schemas/VeleroRestore"
+          $ref: "#/components/schemas/Listed_VeleroRestore"
           description: The newest restores, newest first, a hundred at most.
         schedules:
-          type: array
-          items:
-            $ref: "#/components/schemas/VeleroSchedule"
+          $ref: "#/components/schemas/Listed_VeleroSchedule"
           description: When they run.
         serverAvailable:
           type: boolean
           description: A Deployment of Velero's server is `Available`. Without one, no schedule runs.
         totalBackups:
-          type: integer
-          description: How many backups there are.
+          type:
+          - integer
+          - "null"
+          description: How many backups there are; absent when `backups` was not read.
           minimum: 0
         verdict:
           $ref: "#/components/schemas/BackupVerdict"
@@ -15514,6 +15509,176 @@ components:
         provider:
           type: string
           description: "`GitHub`, `Google`, or the upstream issuer of another provider."
+    Listed_ApiTokenView:
+      oneOf:
+      - type: object
+        required:
+        - items
+        properties:
+          items:
+            type: array
+            items:
+              $ref: "#/components/schemas/ApiTokenView"
+      - type: object
+        required:
+        - error
+        properties:
+          error:
+            $ref: "#/components/schemas/Status"
+      description: "A list that comes from one read: its items, or why it was not read."
+    Listed_ClaimStorage:
+      oneOf:
+      - type: object
+        required:
+        - items
+        properties:
+          items:
+            type: array
+            items:
+              $ref: "#/components/schemas/ClaimStorage"
+      - type: object
+        required:
+        - error
+        properties:
+          error:
+            $ref: "#/components/schemas/Status"
+      description: "A list that comes from one read: its items, or why it was not read."
+    Listed_InvitationView:
+      oneOf:
+      - type: object
+        required:
+        - items
+        properties:
+          items:
+            type: array
+            items:
+              $ref: "#/components/schemas/InvitationView"
+      - type: object
+        required:
+        - error
+        properties:
+          error:
+            $ref: "#/components/schemas/Status"
+      description: "A list that comes from one read: its items, or why it was not read."
+    Listed_ProjectBuildRun:
+      oneOf:
+      - type: object
+        required:
+        - items
+        properties:
+          items:
+            type: array
+            items:
+              $ref: "#/components/schemas/ProjectBuildRun"
+      - type: object
+        required:
+        - error
+        properties:
+          error:
+            $ref: "#/components/schemas/Status"
+      description: "A list that comes from one read: its items, or why it was not read."
+    Listed_S3Destination:
+      oneOf:
+      - type: object
+        required:
+        - items
+        properties:
+          items:
+            type: array
+            items:
+              $ref: "#/components/schemas/S3Destination"
+      - type: object
+        required:
+        - error
+        properties:
+          error:
+            $ref: "#/components/schemas/Status"
+      description: "A list that comes from one read: its items, or why it was not read."
+    Listed_StorageClassView:
+      oneOf:
+      - type: object
+        required:
+        - items
+        properties:
+          items:
+            type: array
+            items:
+              $ref: "#/components/schemas/StorageClassView"
+      - type: object
+        required:
+        - error
+        properties:
+          error:
+            $ref: "#/components/schemas/Status"
+      description: "A list that comes from one read: its items, or why it was not read."
+    Listed_VeleroBackup:
+      oneOf:
+      - type: object
+        required:
+        - items
+        properties:
+          items:
+            type: array
+            items:
+              $ref: "#/components/schemas/VeleroBackup"
+      - type: object
+        required:
+        - error
+        properties:
+          error:
+            $ref: "#/components/schemas/Status"
+      description: "A list that comes from one read: its items, or why it was not read."
+    Listed_VeleroLocation:
+      oneOf:
+      - type: object
+        required:
+        - items
+        properties:
+          items:
+            type: array
+            items:
+              $ref: "#/components/schemas/VeleroLocation"
+      - type: object
+        required:
+        - error
+        properties:
+          error:
+            $ref: "#/components/schemas/Status"
+      description: "A list that comes from one read: its items, or why it was not read."
+    Listed_VeleroRestore:
+      oneOf:
+      - type: object
+        required:
+        - items
+        properties:
+          items:
+            type: array
+            items:
+              $ref: "#/components/schemas/VeleroRestore"
+      - type: object
+        required:
+        - error
+        properties:
+          error:
+            $ref: "#/components/schemas/Status"
+      description: "A list that comes from one read: its items, or why it was not read."
+    Listed_VeleroSchedule:
+      oneOf:
+      - type: object
+        required:
+        - items
+        properties:
+          items:
+            type: array
+            items:
+              $ref: "#/components/schemas/VeleroSchedule"
+      - type: object
+        required:
+        - error
+        properties:
+          error:
+            $ref: "#/components/schemas/Status"
+      description: "A list that comes from one read: its items, or why it was not read."
     ListenerView:
       type: object
       description: A listener of a Gateway.
@@ -16074,7 +16239,6 @@ components:
         - passkeys
         - linked
         - sessions
-        - invitations
         - you
         - origin
         properties:
@@ -16094,10 +16258,6 @@ components:
           id:
             type: string
             description: "`members/<username>`."
-          invitations:
-            type: integer
-            description: Pending setup links.
-            minimum: 0
           lastSignInAt:
             type:
             - string
@@ -16163,9 +16323,7 @@ components:
       - errors
       properties:
         apiTokens:
-          type: array
-          items:
-            $ref: "#/components/schemas/ApiTokenView"
+          $ref: "#/components/schemas/Listed_ApiTokenView"
           description: "API tokens, by name: machine accounts with the access of a member."
         assignableRoles:
           type: array
@@ -16188,9 +16346,9 @@ components:
           items:
             $ref: "#/components/schemas/Status"
           description: |-
-            What could not be read, which is left out of the members and invitations above: kinds the
-            person may not read (invitations, grants, role bindings), and Zeabur Identity's objects
-            whose shape Zeabur does not know.
+            What could not be read besides the lists, which is left out of the members above: kinds the
+            person may not read (grants, role bindings), and Zeabur Identity's objects whose shape
+            Zeabur does not know.
         id:
           type: string
           description: "`members`."
@@ -16198,9 +16356,7 @@ components:
           type: boolean
           description: Whether Zeabur Identity is installed; when not, everything else is empty.
         invitations:
-          type: array
-          items:
-            $ref: "#/components/schemas/InvitationView"
+          $ref: "#/components/schemas/Listed_InvitationView"
           description: Pending invitations, soonest to expire first.
         items:
           type: array
@@ -20313,16 +20469,14 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/Status"
-          description: What could not be read.
+          description: "What could not be read besides the lists: the pods of the runs."
         keelWebhook:
           type: string
           description: >-
             Keel's webhook for new images, which a `newBuilds` update tells when a `Build`
             names none.
         runs:
-          type: array
-          items:
-            $ref: "#/components/schemas/ProjectBuildRun"
+          $ref: "#/components/schemas/Listed_ProjectBuildRun"
           description: Their runs, newest first.
     ProjectDatabases:
       type: object
@@ -20865,24 +21019,16 @@ components:
       - errors
       properties:
         claims:
-          type: array
-          items:
-            $ref: "#/components/schemas/ClaimStorage"
+          $ref: "#/components/schemas/Listed_ClaimStorage"
           description: The project's PersistentVolumeClaims, by name.
         classes:
-          type: array
-          items:
-            $ref: "#/components/schemas/StorageClassView"
-          description: >-
-            The cluster's `StorageClasses`, the default first; empty when they may not be
-            listed.
+          $ref: "#/components/schemas/Listed_StorageClassView"
+          description: The cluster's `StorageClasses`, the default first.
         errors:
           type: array
           items:
             $ref: "#/components/schemas/Status"
-          description: |-
-            What could not be read: `storageclasses.storage.k8s.io`, `persistentvolumeclaims`,
-            `persistentvolumes`.
+          description: "What could not be read besides the lists: a PersistentVolume of a claim."
         id:
           type: string
           description: "`projects/{project}/storage`."
@@ -22047,6 +22193,7 @@ components:
       required:
       - group
       - resources
+      - verbs
       properties:
         group:
           type: string
@@ -22056,6 +22203,11 @@ components:
           items:
             type: string
           description: The resources it reads.
+        verbs:
+          type: array
+          items:
+            type: string
+          description: How it reads them (`get`, `list`).
     Rollout:
       type: object
       description: One workload whose pods a plan changes.
@@ -22613,10 +22765,9 @@ components:
       description: The cluster's S3 destinations.
       required:
       - namespace
-      - items
+      - destinations
       - canChange
       - canUseKeys
-      - errors
       properties:
         canChange:
           $ref: "#/components/schemas/AccessReview"
@@ -22624,15 +22775,8 @@ components:
         canUseKeys:
           $ref: "#/components/schemas/AccessReview"
           description: Whether the person may read the keys, which copying them into a project needs.
-        errors:
-          type: array
-          items:
-            $ref: "#/components/schemas/Status"
-          description: What could not be read.
-        items:
-          type: array
-          items:
-            $ref: "#/components/schemas/S3Destination"
+        destinations:
+          $ref: "#/components/schemas/Listed_S3Destination"
           description: The destinations, by name.
         namespace:
           type: string
@@ -23697,6 +23841,11 @@ components:
           format: int32
           description: HTTP status code.
           minimum: 0
+        denied:
+          oneOf:
+          - $ref: "#/components/schemas/Denied"
+            description: The request that was refused, which `meta/v1` `Status` has no field for.
+          - type: "null"
         details:
           oneOf:
           - $ref: "#/components/schemas/StatusDetails"

@@ -31,8 +31,9 @@ import {
 } from "@/components/members/dialogs"
 import { Problem } from "@/components/problem"
 import { GatedMenuItem, GateTip, gateOf } from "@/components/gate"
-import { RefusedSome, Unusable } from "@/components/refused"
+import { RefusedSome, Unusable, UnreadList } from "@/components/refused"
 import { ColumnNames, FoldedRows, PageState, Section, Sheet } from "@/components/section"
+import { listItems, unreadError } from "@/lib/status"
 import { useI18n, useT } from "@/i18n"
 import { formatAgo, formatTime } from "@/lib/format"
 import {
@@ -45,7 +46,6 @@ import {
   signInMethods,
   signInWarning,
   sortMembers,
-  type Invitation,
   type Member,
 } from "@/model/members"
 import { Avatar } from "@zeabur-oss/design-system/components/avatar"
@@ -599,10 +599,11 @@ function RemoveMember({ member, onClose }: { member: Member; onClose: () => void
 }
 
 /** Links made and not yet used, soonest to expire first. */
-function Pending({ invitations }: { invitations: Invitation[] }) {
+function Pending({ invitations }: { invitations: Schemas.MembersView["invitations"] }) {
   const t = useT()
   const { locale } = useI18n()
-  const pending = pendingInvitations(invitations, Date.now())
+  const unread = unreadError(invitations)
+  const pending = pendingInvitations(listItems(invitations) ?? [], Date.now())
   const revoke = useMutation({
     mutationFn: revokeInvitation,
     onSuccess: () => {
@@ -610,6 +611,14 @@ function Pending({ invitations }: { invitations: Invitation[] }) {
       refreshMembers()
     },
   })
+  if (unread)
+    return (
+      <Section id="members-pending" title={t("members.pending")}>
+        <div className="px-5 py-3">
+          <UnreadList error={unread} />
+        </div>
+      </Section>
+    )
   if (pending.length === 0) return null
   return (
     <Section id="members-pending" title={t("members.pending")} count={pending.length}>

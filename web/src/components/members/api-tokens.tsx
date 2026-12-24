@@ -22,6 +22,8 @@ import { Frame } from "@/components/members/frame"
 import { MemberPlan } from "@/components/members/member-plan"
 import { YamlBlock } from "@/components/yaml"
 import { Section } from "@/components/section"
+import { UnreadList } from "@/components/refused"
+import { listItems, unreadError } from "@/lib/status"
 import { useI18n, useT } from "@/i18n"
 import { formatAgo, formatTime } from "@/lib/format"
 import { cn } from "@/lib/utils"
@@ -47,17 +49,19 @@ type Open =
 
 /** The API tokens: machine accounts for scripts and CI, with roles like a member's. */
 export function ApiTokenList({
-  tokens,
+  tokens: listed,
   projectRoles,
   manage,
 }: {
-  tokens: Token[]
+  tokens: Schemas.MembersView["apiTokens"]
   projectRoles: boolean
   manage: Gate
 }) {
   const t = useT()
   const [open, setOpen] = useState<Open>()
   const close = () => setOpen(undefined)
+  const unread = unreadError(listed)
+  const tokens = listItems(listed) ?? []
   return (
     <Section
       id="api-tokens"
@@ -75,7 +79,11 @@ export function ApiTokenList({
         ) : undefined
       }
     >
-      {tokens.length === 0 ? (
+      {unread ? (
+        <div className="px-5 py-3">
+          <UnreadList error={unread} />
+        </div>
+      ) : tokens.length === 0 ? (
         <p className="flex min-h-11 items-center px-5 py-2.5 type-body text-secondary">
           {t("apiTokens.none")}
         </p>

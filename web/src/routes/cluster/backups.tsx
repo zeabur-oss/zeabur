@@ -21,7 +21,7 @@ import { ClusterWriteLines, PlanDiffs, PlanFrame, writeAction } from "@/componen
 import { GateTip, gateOf } from "@/components/gate"
 import { LoadingRows } from "@/components/page"
 import { Problem } from "@/components/problem"
-import { RefusedKinds } from "@/components/refused"
+import { RefusedKinds, UnreadList } from "@/components/refused"
 import { BackupTimeField, DestinationPicker } from "@/components/s3-fields"
 import { Schedule } from "@/components/schedule"
 import { Fact, Facts, FoldedRows, Sheet } from "@/components/section"
@@ -41,6 +41,7 @@ import {
   locationSetup,
   mainLocation,
   mainSchedule,
+  otherSchedules,
   scheduleLocation,
   scheduleSetup,
   backupDownloadUrl,
@@ -89,7 +90,14 @@ import { Input } from "@zeabur-oss/design-system/components/input"
 import { Label } from "@zeabur-oss/design-system/components/label"
 import { RadioGroup, RadioOption } from "@zeabur-oss/design-system/components/radio"
 import { Select } from "@zeabur-oss/design-system/components/select"
-import { isNotInstalled, isRefused, reasonOf } from "@/lib/status"
+import {
+  isNotInstalled,
+  isRefused,
+  listItems,
+  reasonOf,
+  unreadError,
+  type Listed,
+} from "@/lib/status"
 
 type Data = Schemas.ClusterBackups
 type Request = Schemas.BackupsPlanRequest
@@ -226,7 +234,7 @@ function ServerDown() {
 
 function Verdict({ data, gate, onPlan }: { data: Data; gate: Gate; onPlan: OnPlan }) {
   const t = useT()
-  const good = lastGood(data.backups)
+  const good = lastGood(listItems(data.backups) ?? [])
   const unreadable = unreadableObjects(data)
   return (
     <div className="flex flex-col gap-2">
@@ -266,6 +274,13 @@ function Verdict({ data, gate, onPlan }: { data: Data; gate: Gate; onPlan: OnPla
   )
 }
 
+/** Why the page's own object is not shown: its list was not read, or `note`. */
+function NotShown({ list, note }: { list: Listed<unknown>; note: string }) {
+  const unread = unreadError(list)
+  if (unread) return <UnreadList error={unread} />
+  return <p className="type-meta text-muted-foreground">{note}</p>
+}
+
 function LocationSection({ data, gate, onPlan }: { data: Data; gate: Gate; onPlan: OnPlan }) {
   const t = useT()
   const location = mainLocation(data)
@@ -286,8 +301,8 @@ function LocationSection({ data, gate, onPlan }: { data: Data; gate: Gate; onPla
         ) : null
       }
     >
-      {data.locations
-        .filter((l) => l.error)
+      {listItems(data.locations)
+        ?.filter((l) => l.error)
         .map((l) => (
           <p key={l.name} className="type-meta" translate="no">
             <span className="type-mono text-foreground">{l.name}</span>{" "}
@@ -295,7 +310,7 @@ function LocationSection({ data, gate, onPlan }: { data: Data; gate: Gate; onPla
           </p>
         ))}
       {setup === "unread" ? (
-        <p className="type-meta text-muted-foreground">{t("clusterBackups.locationUnread")}</p>
+        <NotShown list={data.locations} note={t("clusterBackups.locationUnread")} />
       ) : null}
       {location && !editing ? <LocationView location={location} keysFrom={data.keysFrom} /> : null}
       {form ? (
@@ -584,7 +599,7 @@ function missingSchedule(data: Data) {
 function ScheduleSection({ data, gate, onPlan }: { data: Data; gate: Gate; onPlan: OnPlan }) {
   const t = useT()
   const schedule = mainSchedule(data)
-  const others = data.schedules.filter((s) => !s.zeabur || s.error)
+  const others = otherSchedules(data)
   const [editing, setEditing] = useState(false)
   const missing = missingSchedule(data)
   return (
@@ -610,7 +625,7 @@ function ScheduleSection({ data, gate, onPlan }: { data: Data; gate: Gate; onPla
         </Alert>
       ) : null}
       {missing && !editing ? (
-        <p className="type-meta text-muted-foreground">{t(`clusterBackups.${missing}`)}</p>
+        <NotShown list={data.schedules} note={t(`clusterBackups.${missing}`)} />
       ) : null}
       {editing || missing === "noSchedule" ? (
         <ScheduleEditor
@@ -893,14 +908,14 @@ const BACKUPS_SHOWN = 5
 
 function BackupList({ data, gate, onPlan }: { data: Data; gate: Gate; onPlan: OnPlan }) {
   const t = useT()
-  const shown = data.backups
+  const shown = listItems(data.backups) ?? []
+  const unread = unreadError(data.backups)
+  const total = data.totalBackups ?? 0
   return (
-    <Section
-      id="backup-list"
-      title={t("clusterBackups.backups")}
-      count={data.totalBackups > 0 ? data.totalBackups : undefined}
-    >
-      {shown.length === 0 ? (
+    <Section id="backup-list" title={t("clusterBackups.backups")} count={total || undefined}>
+      {unread ? (
+        <UnreadList error={unread} />
+      ) : shown.length === 0 ? (
         <p className="type-meta text-muted-foreground">{t("clusterBackups.none")}</p>
       ) : (
         <Sheet>
@@ -909,9 +924,9 @@ function BackupList({ data, gate, onPlan }: { data: Data; gate: Gate; onPlan: On
           </FoldedRows>
         </Sheet>
       )}
-      {data.totalBackups > shown.length ? (
+      {total > shown.length ? (
         <p className="type-meta text-muted-foreground">
-          {t("clusterBackups.newest", shown.length, data.totalBackups)}
+          {t("clusterBackups.newest", shown.length, total)}
         </p>
       ) : null}
     </Section>

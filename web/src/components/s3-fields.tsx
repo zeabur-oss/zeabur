@@ -2,8 +2,10 @@ import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import { useEffect, useRef, type ReactNode } from "react"
 
+import type { Schemas } from "@/api/client"
 import { s3DestinationsQuery } from "@/api/queries"
 import { FormField } from "@/components/form-field"
+import { UnreadList } from "@/components/refused"
 import { useI18n, useT } from "@/i18n"
 import {
   type BackupTime,
@@ -13,6 +15,7 @@ import {
   shiftTime,
   utcWords,
 } from "@/lib/backup-time"
+import { listItems, unreadError } from "@/lib/status"
 import type { TargetProblem } from "@/model/databases"
 import { dayName } from "@/model/image-updates"
 import { type Destination, fromDestination, manual, type S3Target } from "@/model/s3-destinations"
@@ -38,14 +41,14 @@ export function DestinationPicker({
 }) {
   const t = useT()
   const found = useQuery(s3DestinationsQuery).data
-  const items = found?.items ?? []
+  const items = listItems(found?.destinations) ?? []
   const usable = found !== undefined && !found.canUseKeys.denied
   const started = useFirstPick(
     usable && blank && value === undefined ? items[0] : undefined,
     onPick,
   )
   if (items.length === 0 && value === undefined)
-    return found?.canChange.allowed ? <NoDestinations /> : null
+    return found ? <NothingToPick found={found} /> : null
   if (!usable)
     return (
       <FormField label={t("s3d.pick")} hint={found && t("s3d.denied", found.namespace)}>
@@ -90,6 +93,12 @@ function useFirstPick(
     onPick(first)
   }, [first, onPick])
   return started
+}
+
+function NothingToPick({ found }: { found: Schemas.S3Destinations }) {
+  const unread = unreadError(found.destinations)
+  if (unread) return <UnreadList error={unread} />
+  return found.canChange.allowed ? <NoDestinations /> : null
 }
 
 function NoDestinations() {

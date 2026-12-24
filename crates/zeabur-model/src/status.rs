@@ -13,6 +13,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::kernel::denied::Denied;
+
 /// A `meta/v1` `Status`: why a request or a read failed.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -27,6 +29,96 @@ pub struct Status {
     /// The object and the fields it names.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub details: Option<Box<StatusDetails>>,
+    /// The request that was refused, which `meta/v1` `Status` has no field for.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub denied: Option<Box<Denied>>,
+}
+
+/// A list that comes from one read: its items, or why it was not read. It is never empty because
+/// the read failed.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Listed<T> {
+    /// What the read gave.
+    Items(Vec<T>),
+    /// Why it was not read.
+    Error(Status),
+}
+
+// By hand: the derived schema copies the item's schema in instead of naming it, and the web then
+// has no type for one item.
+#[cfg(feature = "openapi")]
+mod schema {
+    use std::borrow::Cow;
+
+    use utoipa::__dev::ComposeSchema;
+    use utoipa::openapi::{ArrayBuilder, ObjectBuilder, OneOfBuilder, Ref, RefOr, Schema};
+    use utoipa::{PartialSchema, ToSchema};
+
+    use super::{Listed, Status};
+
+    impl<T: ToSchema> ComposeSchema for Listed<T> {
+        fn compose(_: Vec<RefOr<Schema>>) -> RefOr<Schema> {
+            let items = ArrayBuilder::new().items(Ref::from_schema_name(T::name()));
+            OneOfBuilder::new()
+                .description(Some(
+                    "A list that comes from one read: its items, or why it was not read.",
+                ))
+                .item(
+                    ObjectBuilder::new()
+                        .property("items", items)
+                        .required("items"),
+                )
+                .item(
+                    ObjectBuilder::new()
+                        .property("error", Ref::from_schema_name(Status::name()))
+                        .required("error"),
+                )
+                .into()
+        }
+    }
+
+    impl<T: ToSchema> ToSchema for Listed<T> {
+        fn name() -> Cow<'static, str> {
+            Cow::Borrowed("Listed")
+        }
+
+        fn schemas(schemas: &mut Vec<(String, RefOr<Schema>)>) {
+            schemas.push((T::name().into_owned(), T::schema()));
+            T::schemas(schemas);
+            schemas.push((Status::name().into_owned(), Status::schema()));
+            Status::schemas(schemas);
+        }
+    }
+}
+
+impl<T> Listed<T> {
+    /// The items; `None` when the list was not read.
+    #[must_use]
+    pub fn items(&self) -> Option<&[T]> {
+        match self {
+            Self::Items(items) => Some(items),
+            Self::Error(_) => None,
+        }
+    }
+
+    /// Why it was not read.
+    #[must_use]
+    pub const fn error(&self) -> Option<&Status> {
+        match self {
+            Self::Items(_) => None,
+            Self::Error(error) => Some(error),
+        }
+    }
+}
+
+impl<T> From<Result<Vec<T>, Status>> for Listed<T> {
+    fn from(read: Result<Vec<T>, Status>) -> Self {
+        match read {
+            Ok(items) => Self::Items(items),
+            Err(error) => Self::Error(error),
+        }
+    }
 }
 
 /// What a [`Status`] names: the object, the fields, and how long to wait.
@@ -81,6 +173,7 @@ impl Status {
             reason: reason.into(),
             message: message.into(),
             details: None,
+            denied: None,
         }
     }
 

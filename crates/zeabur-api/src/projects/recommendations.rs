@@ -9,7 +9,7 @@
 
 use serde::Serialize;
 use utoipa::ToSchema;
-use zeabur_core::problem::{Kind, Problem, Status};
+use zeabur_core::problem::{Denied, Kind, Problem, Status};
 use zeabur_kube::k8s_openapi::api::apps::v1::{Deployment, StatefulSet};
 use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_kube::{Cluster, ClusterExt as _};
@@ -19,7 +19,7 @@ use zeabur_modules::vertical_pod_autoscaler::crd::VerticalPodAutoscaler;
 use zeabur_modules::vertical_pod_autoscaler::{self as vpa, AUTOSCALERS};
 
 use crate::cluster::modules;
-use crate::error::{ApiError, Problems};
+use crate::error::{ApiError, Problems, list_of};
 use crate::extract::{Json, Path};
 use crate::handlers::Person;
 
@@ -180,12 +180,14 @@ async fn workloads(
     out.extend(listed(
         deployments.map(|l| l.into_iter().map(|d| d.metadata).collect()),
         WorkloadKind::Deployment,
+        list_of::<Deployment>(Some(project)),
         unreadable,
     )?);
     let stateful_sets = cluster.list::<StatefulSet>(Some(project)).await;
     out.extend(listed(
         stateful_sets.map(|l| l.into_iter().map(|s| s.metadata).collect()),
         WorkloadKind::StatefulSet,
+        list_of::<StatefulSet>(Some(project)),
         unreadable,
     )?);
     out.sort();
@@ -195,15 +197,16 @@ async fn workloads(
 fn listed(
     read: Result<Vec<ObjectMeta>, zeabur_kube::ClusterError>,
     kind: WorkloadKind,
+    request: Denied,
     unreadable: &mut Vec<Status>,
 ) -> Result<Vec<WorkloadRef>, ApiError> {
-    let resource = format!("{}s.apps", kind.segment());
     let metas = match read {
         Ok(metas) => metas,
         Err(error) => {
+            let what = request.resource.clone();
             let refusal = error
-                .into_unreadable(&resource)
-                .map_err(|e| ApiError::from(e.into_problem(&resource)))?;
+                .into_unreadable(request)
+                .map_err(|e| ApiError::from(e.into_problem(&what)))?;
             unreadable.push(refusal.into());
             return Ok(Vec::new());
         }

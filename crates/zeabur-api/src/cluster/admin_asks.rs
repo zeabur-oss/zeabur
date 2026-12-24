@@ -19,11 +19,12 @@ use crate::role_yaml::{Role, Rule, role_yaml};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub enum ClusterRole {
-    /// Nodes, namespaces, pods, events, metrics and upgrade plans.
+    /// Nodes, namespaces, pods, PersistentVolumes, events, metrics and upgrade plans.
     Overview,
     /// What the components page lists and reads by name.
     Components,
-    /// The cluster backups, and the Deployments in every namespace, where Velero is found.
+    /// The cluster backups, K8up's schedules, and the Deployments in every namespace, where Velero
+    /// is found.
     Backups,
 }
 
@@ -34,6 +35,8 @@ pub struct RoleRule {
     pub group: String,
     /// The resources it reads.
     pub resources: Vec<String>,
+    /// How it reads them (`get`, `list`).
+    pub verbs: Vec<String>,
 }
 
 /// The role to ask an administrator for.
@@ -77,7 +80,7 @@ impl ClusterRole {
                 reads_secrets: false,
                 verbs: &["list"],
                 rules: &[
-                    ("", &["nodes", "namespaces", "pods"]),
+                    ("", &["nodes", "namespaces", "pods", "persistentvolumes"]),
                     ("events.k8s.io", &["events"]),
                     ("metrics.k8s.io", &["nodes", "pods"]),
                     ("upgrade.cattle.io", &["plans"]),
@@ -86,8 +89,7 @@ impl ClusterRole {
             Self::Components => Definition {
                 name: "zeabur-cluster-components",
                 reads_secrets: true,
-                // `RoleRule` has no verb, so every rule has both. `list` already returns whole
-                // objects, Secrets too:
+                // `list` already returns whole objects, Secrets too:
                 // https://kubernetes.io/docs/concepts/security/rbac-good-practices/#listing-secrets
                 verbs: &["get", "list"],
                 rules: &[
@@ -106,6 +108,7 @@ impl ClusterRole {
                 verbs: &["list"],
                 rules: &[
                     ("apps", &["deployments"]),
+                    ("k8up.io", &["schedules"]),
                     (
                         "velero.io",
                         &[
@@ -143,14 +146,16 @@ async fn rules(
     cluster: &dyn zeabur_kube::Cluster,
     role: ClusterRole,
 ) -> Result<Vec<RoleRule>, ApiError> {
-    let mut rules: Vec<RoleRule> = role
-        .definition()
+    let definition = role.definition();
+    let reads = |group: &str, resources: Vec<String>| RoleRule {
+        group: group.to_owned(),
+        resources,
+        verbs: definition.verbs.iter().map(|v| (*v).to_owned()).collect(),
+    };
+    let mut rules: Vec<RoleRule> = definition
         .rules
         .iter()
-        .map(|(group, resources)| RoleRule {
-            group: (*group).to_owned(),
-            resources: resources.iter().map(|r| (*r).to_owned()).collect(),
-        })
+        .map(|(group, resources)| reads(group, resources.iter().map(|r| (*r).to_owned()).collect()))
         .collect();
     if role != ClusterRole::Components {
         return Ok(rules);
@@ -162,10 +167,7 @@ async fn rules(
         match rules.iter_mut().find(|r| r.group == group) {
             Some(same) if same.resources.contains(&resource) => {}
             Some(same) => same.resources.push(resource),
-            None => rules.push(RoleRule {
-                group,
-                resources: vec![resource],
-            }),
+            None => rules.push(reads(&group, vec![resource])),
         }
     }
     Ok(rules)

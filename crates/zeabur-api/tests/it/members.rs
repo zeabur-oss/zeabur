@@ -255,7 +255,7 @@ mod tests {
         assert_eq!(body["items"][0]["linked"], json!([]));
         assert_eq!(body["items"][1]["passkeys"].as_array().unwrap().len(), 2);
         assert_eq!(body["items"][1]["sessions"], 1);
-        assert_eq!(body["invitations"][0]["name"], "inv-bob");
+        assert_eq!(body["invitations"]["items"][0]["name"], "inv-bob");
         assert_eq!(body["setupLinks"]["issuer"], "https://id.example.com");
     }
 

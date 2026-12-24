@@ -4,6 +4,17 @@ type Status = Schemas.Status
 
 type Read = Status | null | undefined
 
+/** A list from one read, as the server sends it: its items, or why it was not read. */
+export type Listed<T> = { items: T[] } | { error: Status }
+
+/** The items; `undefined` when the list was not read, which is not an empty list. */
+export const listItems = <T>(list: Listed<T> | undefined): T[] | undefined =>
+  list && "items" in list ? list.items : undefined
+
+/** Why the list was not read. */
+export const unreadError = <T>(list: Listed<T> | undefined): Status | undefined =>
+  list && "error" in list ? list.error : undefined
+
 export const isNotInstalled = (error: Read): boolean => error?.code === 404
 /** A 403, or a 401 when the cluster no longer accepts the credential. */
 export const isRefused = (error: Read): boolean => error?.code === 401 || error?.code === 403

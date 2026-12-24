@@ -19,8 +19,10 @@ import { usePlanner } from "@/components/plan/planner"
 import { incompleteBuilds } from "@/components/refused"
 import { Entry, Fact, Facts, Section } from "@/components/section"
 import { UploadFolderDrawer, UploadProgress } from "@/components/upload-folder"
+import { listItems } from "@/lib/status"
 import { useT } from "@/i18n"
 import {
+  buildErrors,
   branchOf,
   builtContainers,
   runsLatest,
@@ -49,10 +51,11 @@ export function useServiceBuilds(project: string, service: Service) {
   const { error, isError } = query
   const data = isStatus(error, 401) || isStatus(error, 403) ? undefined : query.data
   const built = data ? builtContainers(service, data.builds) : []
-  const errors = data?.errors ?? []
+  const errors = buildErrors(data)
+  const runs = listItems(data?.runs) ?? []
   const stale = isError && !!data
   const incomplete = isError || incompleteBuilds(errors)
-  return { builds: { data, error, errors, stale, incomplete }, built }
+  return { builds: { data, runs, error, errors, stale, incomplete }, built }
 }
 
 /** Where one of the service's images is built from, and the actions on that build. */

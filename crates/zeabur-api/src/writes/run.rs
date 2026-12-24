@@ -86,7 +86,7 @@ pub(crate) async fn run(
     let owners = owners(steps)?;
     match execute(cluster, steps, &owners).await {
         Ok(applied) => Ok(applied),
-        Err(stopped) => Err(ApiError::from(problem(cluster, steps, stopped).await)),
+        Err(stopped) => Err(ApiError::from(problem(cluster, steps, *stopped).await)),
     }
 }
 
@@ -94,7 +94,7 @@ async fn execute(
     cluster: &dyn Cluster,
     steps: &[Step],
     owners: &[Option<usize>],
-) -> Result<Vec<AppliedObject>, Stopped> {
+) -> Result<Vec<AppliedObject>, Box<Stopped>> {
     let mut applied: Vec<AppliedObject> = Vec::new();
     let mut start = 0;
     while start < steps.len() {
@@ -108,7 +108,7 @@ async fn execute(
             if let Some(owner) = owner {
                 let uid = applied.get(*owner).and_then(|made| made.uid.as_deref());
                 if !own(&mut request.body, uid) {
-                    return Err(Stopped {
+                    return Err(Box::new(Stopped {
                         applied,
                         step: index,
                         dry_run: true,
@@ -117,7 +117,7 @@ async fn execute(
                             "kube-apiserver gave the owner of {} no uid",
                             step.shown
                         )),
-                    });
+                    }));
                 }
             }
             requests.push((index, request, tried.insert(key(&step.request.target))));
@@ -131,13 +131,13 @@ async fn execute(
                     Ok(_) if dry_run => {}
                     Ok(written) => applied.push(effect(request, Some(written))),
                     Err(error) => {
-                        return Err(Stopped {
+                        return Err(Box::new(Stopped {
                             applied,
                             step: *index,
                             dry_run,
                             verb: refusals::verb(&request.body),
                             error,
-                        });
+                        }));
                     }
                 }
             }

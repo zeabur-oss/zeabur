@@ -103,7 +103,7 @@ function Answer({
       <Forbidden
         error={events.error}
         what={t("clusterEvents.what")}
-        missing={[{ group: "events.k8s.io", resources: ["events"] }]}
+        missing={[{ group: "events.k8s.io", resources: ["events"], verbs: ["list"] }]}
         role="overview"
       />
     )
