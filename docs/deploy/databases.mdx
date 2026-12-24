@@ -84,7 +84,7 @@ The database's page opens. Wait for **Ready**, and check the replica count. If a
 
 ![Overview and connection details for the orders PostgreSQL database](../images/shots/database-overview.avif)
 
-The database's **Connections** section shows an address inside the cluster. To configure an app manually, copy the **Host**, **Port**, **Database**, and **Username**. If you have permission to read secrets, select **Show** next to the password. Then write a test record from the app and read it back to verify the connection and permissions.
+**See connection details** in the database's **Overview** shows an address inside the cluster. To configure an app manually, copy the **Host**, **Port**, **Database**, and **Username**. If you have permission to read secrets, select **Show** next to the password. Then write a test record from the app and read it back to verify the connection and permissions.
 
 ## Set up S3 backups
 
@@ -748,7 +748,7 @@ The `zeabur.com/restored-*` annotations make the interface show restore informat
 
 ## Disconnect and delete
 
-To remove only the app's connection, select **Disconnect** from the service's actions under **Connections**. This removes the related environment variables and keeps the database and secrets.
+To remove only the app's connection, select **Disconnect** from the service's actions under **See connection details**. This removes the related environment variables and keeps the database and secrets.
 
 To delete a database, select **Delete database** from **More** in the top-right corner. Before applying, review the deletion list, services still using the database, and the volumes' reclaim policies. Backups in S3 remain and are handled by the destination's lifecycle policy.
 
