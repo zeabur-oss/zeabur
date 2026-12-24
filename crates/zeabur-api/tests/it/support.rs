@@ -12,6 +12,7 @@ use serde_json::Value;
 use zeabur_api::access::{ClusterAccess, Handoff, SingleCluster};
 pub(crate) use zeabur_api::cluster::catalog::Fixture as FixtureCatalog;
 use zeabur_api::images::Inspector;
+use zeabur_api::resolve::Resolve;
 use zeabur_api::sealing::PlanKey;
 use zeabur_api::services::proxy::ZeaburProxy;
 use zeabur_api::used::Used;
@@ -80,8 +81,12 @@ impl TestApi {
     }
 
     /// Domains resolve to `answers` only.
-    pub(crate) fn with_dns(mut self, answers: BTreeMap<String, Vec<String>>) -> Self {
-        self.options.resolver = Arc::new(zeabur_api::resolve::Fixed(answers));
+    pub(crate) fn with_dns(self, answers: BTreeMap<String, Vec<String>>) -> Self {
+        self.with_resolver(zeabur_api::resolve::Fixed(answers))
+    }
+
+    pub(crate) fn with_resolver(mut self, resolver: impl Resolve + 'static) -> Self {
+        self.options.resolver = Arc::new(resolver);
         self
     }
 

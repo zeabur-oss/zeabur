@@ -22,11 +22,18 @@ export function useSettled(key: string): string {
 
 /** The image's configuration, once the image (and its registry login) stops changing. */
 export function useImageInspection(project: string, request: Schemas.InspectRequest) {
-  const body = JSON.parse(useSettled(JSON.stringify(request))) as Schemas.InspectRequest
-  return useQuery({
+  const key = JSON.stringify(request)
+  const settled = useSettled(key)
+  const body = JSON.parse(settled) as Schemas.InspectRequest
+  const askable = imageProblem(request.image) === undefined
+  const query = useQuery({
     ...imageInspectionQuery(project, body),
-    enabled: imageProblem(body.image) === undefined,
+    enabled: askable && settled === key,
   })
+  return {
+    data: askable && settled === key ? query.data : undefined,
+    reading: askable && (settled !== key || query.isPending),
+  }
 }
 
 /** The port field's hint when the image says something about its port. */

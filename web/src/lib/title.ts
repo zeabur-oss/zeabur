@@ -13,6 +13,7 @@ const own: Partial<Record<Place["route"], Parts>> = {
   "/projects/$project": (_, project) => [project],
   "/projects/$project/objects": (t, project) => [t("project.entry.objects"), project],
   "/projects/$project/create": (t, project) => [t("project.entry.create"), project],
+  "/projects/$project/create/$what": (t, project) => [t("project.entry.create"), project],
   "/projects/$project/create/template/$template": (t, project) => [
     t("project.entry.create"),
     project,

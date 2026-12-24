@@ -334,7 +334,7 @@ async fn compute_any(
     catalog: &zeabur_catalog::Catalog,
     candidate: Option<&release_store::Candidate>,
 ) -> Result<Plan, ApiError> {
-    made::refuse_unknown_restarts(request)?;
+    made::refuse_unknown_roots(request)?;
     match class_of(&request.changes).map_err(plan_problem)? {
         PlanClass::DebugContainer | PlanClass::ClusterTools => {
             terminal::compute(planner, cluster, project, request, now).await

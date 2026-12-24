@@ -214,6 +214,7 @@ test("a folder whose files cannot be counted can still be left undeleted", async
     items: [
       {
         name: "files",
+        provenance: {},
         buckets: [
           {
             name: "uploads",

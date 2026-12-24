@@ -37,9 +37,11 @@
 //! own recoverability fields are not set for backup plugins [cnpg-api]. While the `Cluster`'s
 //! `ContinuousArchiving` condition is true, PostgreSQL switches to a new segment at least every
 //! `archive_timeout` (5 minutes unless the `Cluster` sets it) [cnpg-config], so the archive holds
-//! every write older than that. Zeabur offers times up to that lag before now, and none when
-//! archiving fails. The new `Cluster` names the time as `recoveryTarget.targetTime` in RFC 3339,
-//! and CloudNativePG picks the newest backup that ended before it [cnpg-recovery].
+//! every write older than that. Zeabur offers times up to that lag before now. When archiving
+//! fails, the condition turns false at the first segment that did not arrive, and the segments
+//! before it stay in the store: the times end that lag before the failure. The new `Cluster` names
+//! the time as `recoveryTarget.targetTime` in RFC 3339, and CloudNativePG picks the newest backup
+//! that ended before it [cnpg-recovery].
 //!
 //! [cnpg-api]: https://cloudnative-pg.io/docs/devel/cloudnative-pg.v1
 //! [cnpg-phases]: https://github.com/cloudnative-pg/cloudnative-pg/blob/main/api/v1/backup_types.go
@@ -71,6 +73,7 @@ use self::crd::{
     ObjectStore, ScheduledBackup,
 };
 use crate::backups::{Findings, Outcome, Run, Schedule, Target, TargetKind, newest};
+use crate::database_standing::Standing;
 use crate::databases::{
     self, AppUser, ArchiveFailure, Backups, Connection, Database, Engine, RecoveryWindow, State,
     Store,
@@ -291,7 +294,14 @@ fn recovery_window(
     store: Option<&StoreRead<'_>>,
     errors: &mut Vec<ApiStatus>,
 ) -> Option<RecoveryWindow> {
-    true_since(conditions, "ContinuousArchiving")?;
+    let archiving = conditions
+        .iter()
+        .find(|c| c.kind == "ContinuousArchiving")?;
+    let stopped_at = match archiving.status {
+        ConditionStatus::True => None,
+        ConditionStatus::False => Some(archiving.last_transition_time.0),
+        ConditionStatus::Unknown => return None,
+    };
     let first = store?
         .window(server)?
         .first_recoverability_point
@@ -319,6 +329,7 @@ fn recovery_window(
     Some(RecoveryWindow {
         earliest_at: first,
         lag_seconds,
+        stopped_at,
     })
 }
 
@@ -559,6 +570,8 @@ pub fn database(
     );
     let archive_failure = archive_failure(conditions, store.as_ref());
     Ok(Database {
+        display_name: databases::display_name(&object.metadata),
+        provenance: zeabur_graph::provenance(&object.metadata),
         group: None,
         origin: zeabur_model::ObjectReference::complete(
             OPERATOR,
@@ -615,14 +628,16 @@ pub fn database(
             schedules: found.schedules,
             runs: found.runs,
             stored: has_backup,
+            standing: Standing::default(),
             recovery_window: recovery_window.filter(|_| backup_errors.is_empty()),
             archive_failure,
             errors: backup_errors,
         },
+        backup_abilities: None,
         created_at: object.metadata.creation_timestamp.as_ref().map(|t| t.0),
         object: databases::written(object),
         pods: Vec::new(),
-        restored: databases::restored(&object.metadata),
+        restored: databases::restored(&object.metadata, state),
         unmanaged: false,
         errors: Vec::new(),
         name,
@@ -1081,7 +1096,7 @@ mod tests {
     }
 
     #[test]
-    fn the_recovery_window_starts_at_the_stores_first_point_and_needs_working_archiving() {
+    fn the_recovery_window_starts_at_the_stores_first_point_and_ends_when_archiving_fails() {
         let cluster = |parameters: serde_json::Value, archiving: &str| {
             object(serde_json::json!({
                 "apiVersion": "postgresql.cnpg.io/v1", "kind": "Cluster",
@@ -1108,7 +1123,7 @@ mod tests {
             database("shop", pg, std::slice::from_ref(&store), &[], &[])
                 .backups
                 .recovery_window
-                .map(|w| (w.earliest_at, w.lag_seconds))
+                .map(|w| (w.earliest_at, w.lag_seconds, w.stopped_at))
         };
         let first: Timestamp = "2026-10-20T03:05:00Z".parse().unwrap();
         let cases = [
@@ -1116,19 +1131,19 @@ mod tests {
                 "default archive_timeout",
                 serde_json::json!({}),
                 "True",
-                Some((first, 300)),
+                Some((first, 300, None)),
             ),
             (
                 "its own archive_timeout",
                 serde_json::json!({"archive_timeout": "1h"}),
                 "True",
-                Some((first, 3600)),
+                Some((first, 3600, None)),
             ),
             (
                 "archive_timeout in seconds",
                 serde_json::json!({"archive_timeout": "90"}),
                 "True",
-                Some((first, 90)),
+                Some((first, 90, None)),
             ),
             (
                 "no archive_timeout",
@@ -1136,7 +1151,18 @@ mod tests {
                 "True",
                 None,
             ),
-            ("archiving fails", serde_json::json!({}), "False", None),
+            (
+                "archiving fails",
+                serde_json::json!({}),
+                "False",
+                Some((first, 300, Some("2026-10-22T16:02:32Z".parse().unwrap()))),
+            ),
+            (
+                "archiving not known",
+                serde_json::json!({}),
+                "Unknown",
+                None,
+            ),
         ];
         for (case, parameters, archiving, want) in cases {
             assert_eq!(window(&cluster(parameters, archiving)), want, "{case}");

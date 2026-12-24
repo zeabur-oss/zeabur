@@ -3,7 +3,7 @@
 //!
 //! Different stops: the eviction API refuses a pod while a `PodDisruptionBudget` allows no
 //! disruption [k8s-eviction], a pod that is evicted can stay `Pending` when no other node can
-//! take it, and a service whose replicas are all on this node stops until new ones are ready. For
+//! take it, and a service with no ready replica on another node stops until a new one is ready. For
 //! the second, only a volume bound to this node and the pod's required node selector and node
 //! affinity are read, against the labels of the other nodes that take new pods; taints and free
 //! resources are not.
@@ -29,13 +29,17 @@ use crate::cluster::{WIDE_LIMIT, optional};
 use crate::error::{ApiError, Problems, list_of};
 use crate::extract::{Json, Path};
 use crate::handlers::Person;
+use crate::views::PodScan;
 
 /// What draining a node would do to the services on it now.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, ToSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct DrainPreview {
     /// Each service a drain would move, the ones it hurts first.
     pub services: Vec<DrainedService>,
+    /// How much of the pods on the other nodes were read. Unless `complete`, no service has the
+    /// `interrupted` effect, and whether it stops is not known.
+    pub pod_scan: PodScan,
     /// Reads the person was refused; what they would show is left out.
     pub errors: Vec<Status>,
 }
@@ -79,7 +83,7 @@ pub enum DrainEffect {
     /// Nothing controls the pod, so nothing creates it again. `kubectl drain` stops at it unless
     /// it gets `--force`.
     Unmanaged,
-    /// Every replica is on this node, so the service stops until the new ones are ready.
+    /// No replica on another node is ready, so the service stops until a new one is.
     Interrupted,
 }
 
@@ -110,8 +114,9 @@ pub(crate) async fn preview(
     let pods: Vec<Pod> = pods.into_iter().filter(drained).collect();
     // The refusal is the same as the one of the node's pods, which `errors` has. A read that
     // stopped at its limit cannot say that a service has no replica elsewhere.
+    let everywhere = everywhere.ok();
+    let pod_scan = PodScan::of(everywhere.as_ref());
     let elsewhere = everywhere
-        .ok()
         .filter(|everywhere| !everywhere.truncated)
         .map(|everywhere| elsewhere(&name, &everywhere.pods));
     let budgets = optional(budgets, list_of::<PodDisruptionBudget>(None), &mut errors)
@@ -139,7 +144,11 @@ pub(crate) async fn preview(
         },
     )
     .map_err(failed("the node's pods"))?;
-    Ok(Json(DrainPreview { services, errors }))
+    Ok(Json(DrainPreview {
+        services,
+        pod_scan,
+        errors,
+    }))
 }
 
 /// Whether `kubectl drain` evicts the pod: not a DaemonSet's, not a static pod's mirror, not
@@ -166,7 +175,7 @@ fn claims(pod: &Pod) -> Vec<&str> {
 /// it is left out.
 #[derive(Default)]
 struct Around {
-    /// The replicas of each workload on the other nodes.
+    /// The ready replicas of each workload on the other nodes.
     elsewhere: Option<BTreeMap<NodeWorkload, u64>>,
     budgets: Option<Vec<PodDisruptionBudget>>,
     nodes: Option<Vec<Node>>,
@@ -204,8 +213,8 @@ fn judge(node: &Node, pods: &[Pod], around: &Around) -> Result<Vec<DrainedServic
     Ok(services)
 }
 
-/// What evicting `pod` from `node` does to its service. `alone` when the service has no replica on
-/// another node.
+/// What evicting `pod` from `node` does to its service. `alone` when the service has no ready
+/// replica on another node.
 fn effects(node: &Node, pod: &Pod, alone: bool, around: &Around) -> Vec<DrainEffect> {
     let namespace = pod.metadata.namespace.as_deref().unwrap_or_default();
     let host = hostname(node);

@@ -9,6 +9,7 @@ import ClockCounterClockwiseIcon from "~icons/ph/clock-counter-clockwise"
 import DatabaseIcon from "~icons/ph/database"
 import FolderSimpleIcon from "~icons/ph/folder-simple"
 import GitBranchIcon from "~icons/ph/git-branch"
+import HardDrivesIcon from "~icons/ph/hard-drives"
 import UploadSimpleIcon from "~icons/ph/upload-simple"
 import MagnifyingGlassIcon from "~icons/ph/magnifying-glass"
 import MoonIcon from "~icons/ph/moon"
@@ -20,7 +21,14 @@ import TextAlignLeftIcon from "~icons/ph/text-align-left"
 import TranslateIcon from "~icons/ph/translate"
 
 import { logsReadable } from "@/api/logs-access"
-import { namespaceQuery, projectQuery, projectsQuery, toolsQuery } from "@/api/queries"
+import {
+  databasesQuery,
+  namespaceQuery,
+  objectStorageQuery,
+  projectQuery,
+  projectsQuery,
+  toolsQuery,
+} from "@/api/queries"
 import { useAddChoices, type AddChoices } from "@/components/add/menu"
 import { usePages } from "@/components/gate"
 import {
@@ -28,13 +36,14 @@ import {
   groupItems,
   pageActions,
   shownItems,
+  storeItems,
   type Group,
+  type GroupNames,
   type Item,
 } from "@/components/shell/palette-items"
 import { localeName, locales, useI18n, useT, type Translate } from "@/i18n"
-import { openAdd } from "@/lib/adding"
 import { dock, openKubectl, openShell, toggleDock } from "@/lib/dock"
-import { serviceLink, usePlace } from "@/lib/place"
+import { databaseLink, objectStorageLink, serviceLink, usePlace } from "@/lib/place"
 import { palette, recent, remember } from "@/lib/stores"
 import { cn } from "@/lib/utils"
 import { engineName } from "@/model/databases"
@@ -72,7 +81,6 @@ export function PaletteBody() {
   })
   const logs = (project: string) =>
     logsReadable(namespaces.find((n) => n.data?.name === project)?.data)
-  const recents = recent.useValue()
   const tools = useQuery({ ...toolsQuery(place.project ?? ""), enabled: !!place.project })
   const adds = useAddChoices(place.project)
 
@@ -86,16 +94,9 @@ export function PaletteBody() {
     objects: t("project.entry.objects"),
     actions: t("palette.actions"),
   }
-  if (!query)
-    for (const r of recents)
-      items.push({
-        id: `recent:${r.id}`,
-        group: g.recent,
-        label: r.label,
-        hint: r.hint,
-        icon: ClockCounterClockwiseIcon,
-        href: r.href,
-      })
+  const recents = useRecentItems(g)
+  const stores = useStoreItems(g, place.project)
+  if (!query) items.push(...recents)
 
   const currentKey = place.service
   const currentProject = views.find((v) => v.data?.namespace === place.project)?.data
@@ -204,6 +205,8 @@ export function PaletteBody() {
         }).href,
     }),
   )
+
+  items.push(...stores)
 
   items.push({
     id: "action:dock",
@@ -331,6 +334,37 @@ export function PaletteBody() {
   )
 }
 
+const useRecentItems = (groups: GroupNames): Item[] =>
+  recent.useValue().map((r) => ({
+    id: `recent:${r.id}`,
+    group: groups.recent,
+    label: r.label,
+    hint: r.hint,
+    icon: ClockCounterClockwiseIcon,
+    href: r.href,
+  }))
+
+/** The databases and object stores the sidebar lists. */
+function useStoreItems(groups: GroupNames, project: string | undefined): Item[] {
+  const router = useRouter()
+  const enabled = !!project
+  const databases = useQuery({ ...databasesQuery(project ?? ""), enabled }).data?.items ?? []
+  const stores = useQuery({ ...objectStorageQuery(project ?? ""), enabled }).data?.items ?? []
+  if (!project) return []
+  return storeItems(groups, project, [
+    ...databases.map((database) => ({
+      ...database,
+      icon: DatabaseIcon,
+      href: router.buildLocation(databaseLink(project, database)).href,
+    })),
+    ...stores.map((store) => ({
+      ...store,
+      icon: HardDrivesIcon,
+      href: router.buildLocation(objectStorageLink(project, store)).href,
+    })),
+  ])
+}
+
 /** The ways to deploy in the project on screen. */
 function addItems(
   t: Translate,
@@ -357,7 +391,7 @@ function addItems(
       group,
       label: t("add.palette.image", project),
       icon: PackageIcon,
-      run: () => openAdd(project, "image"),
+      run: () => adds.open(project, "image"),
     })
   if (adds.git.open)
     items.push(
@@ -367,7 +401,7 @@ function addItems(
         group,
         label: t("add.palette.git", project),
         icon: GitBranchIcon,
-        run: () => openAdd(project, "git"),
+        run: () => adds.open(project, "git"),
       },
       {
         id: "action:add-upload",
@@ -375,7 +409,7 @@ function addItems(
         group,
         label: t("add.palette.upload", project),
         icon: UploadSimpleIcon,
-        run: () => openAdd(project, "upload"),
+        run: () => adds.open(project, "upload"),
       },
     )
   for (const { engine } of adds.databases.filter((d) => d.installed))
@@ -385,7 +419,7 @@ function addItems(
       group,
       label: t("add.palette.database", engineName(engine), project),
       icon: DatabaseIcon,
-      run: () => openAdd(project, engine),
+      run: () => adds.open(project, engine),
     })
   return items
 }

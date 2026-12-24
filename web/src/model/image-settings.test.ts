@@ -133,3 +133,7 @@ test("an image splits into its name and version, and joins back to the same refe
 test("an image typed with its own tag keeps it", () => {
   expect(joinImage("redis:8", "7")).toBe("redis:8")
 })
+
+test("a version without an image is no image yet", () => {
+  expect(joinImage("", "7")).toBe("")
+})

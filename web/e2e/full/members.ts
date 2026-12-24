@@ -1,4 +1,4 @@
-import type { Browser, Page } from "@playwright/test"
+import type { Browser, Locator, Page } from "@playwright/test"
 
 import type { ApplyResponse, PlanResponse, Problem, WhoAmI } from "../../src/api/zeabur.ts"
 import { expect } from "../fixtures.ts"
@@ -99,3 +99,22 @@ export const toast = (page: Page, title: string) =>
     .getByRole("listitem")
     .filter({ hasText: title })
     .first()
+
+/** Turns "Open to the internet" on, at the suggested domain or, without one, at `host`. */
+export async function openToInternet(form: Locator, host: string) {
+  const open = form.getByRole("switch", { name: "Open to the internet" })
+  if (!(await open.isChecked())) await open.click()
+  const domain = form.getByRole("textbox", { name: "Domain" })
+  if ((await domain.inputValue()) === "") await domain.fill(host)
+}
+
+/** Deploys the form of `page`. A plan with something to decide is confirmed in its review. */
+export async function deployForm(page: Page, action = "Deploy") {
+  const form = page.url()
+  await page.getByRole("main").getByRole("button", { name: action, exact: true }).click()
+  const review = page.getByRole("dialog")
+  await expect
+    .poll(async () => page.url() !== form || (await review.isVisible()), { timeout: 60_000 })
+    .toBe(true)
+  if (page.url() === form) await review.getByRole("button").last().click()
+}

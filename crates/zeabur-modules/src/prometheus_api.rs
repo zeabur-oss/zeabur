@@ -58,6 +58,8 @@ use utoipa::ToSchema;
 
 use crate::{HttpApi, Module};
 
+pub mod requests;
+
 /// The module.
 pub static MODULE: Module = Module {
     id: "prometheus-api",
@@ -144,7 +146,12 @@ impl PrometheusRange {
     /// The times of its points, ending at `now` rounded down to a step, oldest first.
     #[must_use]
     pub fn times(self, now: i64) -> Vec<i64> {
-        let step = self.step();
+        self.times_every(self.step(), now)
+    }
+
+    /// As [`PrometheusRange::times`], with a point every `step` seconds.
+    #[must_use]
+    pub fn times_every(self, step: i64, now: i64) -> Vec<i64> {
         let end = now.div_euclid(step).saturating_mul(step);
         let start = end.saturating_sub(self.seconds());
         (0..=self.seconds() / step)
@@ -289,15 +296,36 @@ pub fn series(
     times: &[i64],
     scale: f64,
 ) -> Result<Vec<PrometheusSeries>, StoreError> {
+    Ok(series_by(answer, "pod", times, scale)?
+        .into_iter()
+        .map(|(pod, values)| PrometheusSeries { pod, values })
+        .collect())
+}
+
+/// As [`series`], by the value of `label` instead of the pod.
+///
+/// # Errors
+///
+/// As [`series`].
+#[expect(
+    clippy::disallowed_types,
+    reason = "the answer is the service proxy's JSON body; `data` reads it as typed results"
+)]
+fn series_by(
+    answer: &Value,
+    label: &str,
+    times: &[i64],
+    scale: f64,
+) -> Result<BTreeMap<String, Vec<Option<f64>>>, StoreError> {
     let result: Vec<RangeSeries> = data(answer, "matrix", "a range of values")?;
     let index: BTreeMap<i64, usize> = times.iter().enumerate().map(|(i, &t)| (t, i)).collect();
-    let mut pods: BTreeMap<String, Vec<Option<f64>>> = BTreeMap::new();
+    let mut found: BTreeMap<String, Vec<Option<f64>>> = BTreeMap::new();
     for result in result {
-        let Some(pod) = result.metric.get("pod") else {
+        let Some(name) = result.metric.get(label) else {
             continue;
         };
-        let values = pods
-            .entry(pod.clone())
+        let values = found
+            .entry(name.clone())
             .or_insert_with(|| vec![None; times.len()]);
         for (time, value) in result.values {
             let value = value.parse::<f64>().ok().filter(|v| v.is_finite());
@@ -308,10 +336,7 @@ pub fn series(
             }
         }
     }
-    Ok(pods
-        .into_iter()
-        .map(|(pod, values)| PrometheusSeries { pod, values })
-        .collect())
+    Ok(found)
 }
 
 /// An answer of the query API [prom-api].

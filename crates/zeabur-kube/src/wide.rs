@@ -197,6 +197,16 @@ struct RawResources {
 struct RawPodStatus {
     #[serde(default)]
     phase: Option<String>,
+    #[serde(default)]
+    conditions: Vec<RawCondition>,
+}
+
+#[derive(Deserialize, Default)]
+struct RawCondition {
+    #[serde(default, rename = "type")]
+    type_: String,
+    #[serde(default)]
+    status: String,
 }
 
 impl ClusterPod {
@@ -245,6 +255,11 @@ impl From<RawPod> for ClusterPod {
                 .map(|o| o.workload(raw.metadata.labels.get("pod-template-hash"))),
             controller: controller.map(|o| o.kind),
             mirror: raw.metadata.annotations.contains_key(MIRROR),
+            ready: raw
+                .status
+                .conditions
+                .iter()
+                .any(|c| c.type_ == "Ready" && c.status == "True"),
             terminating: raw.metadata.deletion_timestamp.is_some(),
             claims: raw
                 .spec

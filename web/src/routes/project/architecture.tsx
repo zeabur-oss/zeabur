@@ -46,6 +46,7 @@ import {
   type Project,
   type Service,
 } from "@/model/service"
+import { storeTitle } from "@/model/rename"
 import { useProjectEvents } from "@/routes/project/data"
 import { QuickLook } from "@/routes/project/quick-look"
 
@@ -675,7 +676,7 @@ function DatabaseCard({
           <DatabaseIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
           <span className="flex min-w-0 flex-1 flex-col leading-tight">
             <span className="truncate text-sm leading-tight font-semibold" translate="no">
-              {database.name}
+              {storeTitle(database)}
             </span>
             <span className="truncate type-micro leading-tight text-muted-foreground">
               <EngineVersion database={database} />
