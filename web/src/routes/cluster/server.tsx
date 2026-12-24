@@ -1,4 +1,5 @@
 // One server: what is wrong with it, how full it is, what runs on it, and the facts about it.
+import { serverState } from "@/components/server-state"
 import { useQuery } from "@tanstack/react-query"
 import { getRouteApi, Link } from "@tanstack/react-router"
 import type { ReactNode } from "react"
@@ -36,7 +37,6 @@ import {
   NotMeasured,
   ROOMS,
   ServerActions,
-  serverState,
   useFillText,
 } from "@/routes/cluster/server-parts"
 import { RunningServices } from "@/routes/cluster/server-services"
