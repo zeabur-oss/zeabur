@@ -23,14 +23,8 @@ import { Unusable } from "@/components/refused"
 import { CopyText } from "@/components/copy-text"
 import { DatabaseState } from "@/components/databases"
 import { ReplicaCount, Started } from "@/components/pods"
-import {
-  CardRow,
-  CardRows,
-  RevealRow,
-  Section,
-  useReveal,
-  Warnings,
-} from "@/components/store-detail"
+import { useReveal } from "@/components/reveal"
+import { CardRow, CardRows, RevealRow, Section, Warnings } from "@/components/store-detail"
 import { Diagnoses } from "@/components/diagnoses"
 import { GatedMenuItem, GateTip, useGate } from "@/components/gate"
 import { useDraftPlanner, usePlanner } from "@/components/plan/planner"

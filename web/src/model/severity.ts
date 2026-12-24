@@ -19,6 +19,7 @@ export const severity = {
   restarted: "warn",
   fewerReady: "warn",
   dnsElsewhere: "warn",
+  dnsMissing: "warn",
   warningLine: "warn",
 
   deploying: "progress",

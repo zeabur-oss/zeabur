@@ -11,12 +11,11 @@ import {
   generatedSecrets,
   groupWords,
   heldSecrets,
-  inputBlocks,
-  isSkippable,
+  formInputs,
   licenseNames,
   listed,
   riskWords,
-  skippableRefused,
+  optionalRefused,
   startSecrets,
   startValues,
   suggestedSecretName,
@@ -24,7 +23,8 @@ import {
   taglineWords,
   takingFields,
   templateChanges,
-  templateReview,
+  unready,
+  upgradeReview,
   upgradeChanges,
   type AppTemplate,
 } from "@/model/app-templates"
@@ -113,11 +113,11 @@ const shownWords = (c: WordsCase) => {
 describe("app templates", () => {
   test("a second copy needs an unused name even when the first deployment had a default", () => {
     const app = template({ inputs: [input({ name: "name" })] })
-    const check = (name: string) => deployProblems(app, { name }, "", null, {}, [], ["mysql-blog"])
+    const check = (name: string) => deployProblems(app, { name }, "", {}, [], ["mysql-blog"])
     expect(check("").inputs.name).toBe("empty")
     expect(check("mysql-blog").inputs.name).toBe("taken")
-    expect(check("mysql-shop").blocked).toBe(false)
-    expect(deployProblems(app, { name: "mysql-blog" }, "").blocked).toBe(false)
+    expect(check("mysql-shop").refused).toBe(false)
+    expect(deployProblems(app, { name: "mysql-blog" }, "").refused).toBe(false)
   })
   test("a value is checked against its schema, and an empty one only when required", () => {
     const cidr = input({
@@ -151,23 +151,24 @@ describe("app templates", () => {
     expect(inputProblem(version, "15")).toBe("invalid")
   })
 
-  test("a missing component, a missing issuer, the domain or an input stops the deploy", () => {
-    const email = input({ name: "adminEmail", required: true })
+  test("an empty domain or input stops the deploy", () => {
     const ready = template({
       needsDomain: true,
-      needsClusterIssuer: true,
-      inputs: [email],
+      inputs: [input({ name: "adminEmail", required: true })],
     })
     const filled = { adminEmail: "me@example.com" }
-    expect(deployProblems(ready, filled, "rss.example.com", "letsencrypt").blocked).toBe(false)
-    expect(deployProblems(ready, filled, "rss.example.com", null).blocked).toBe(true)
-    expect(deployProblems(ready, filled, "", "letsencrypt")).toMatchObject({
-      domain: "empty",
-      blocked: true,
+    expect(deployProblems(ready, filled, "rss.example.com").refused).toBe(false)
+    expect(deployProblems(ready, filled, "")).toMatchObject({ domain: "empty", refused: true })
+    expect(deployProblems(ready, { adminEmail: "" }, "rss.example.com")).toMatchObject({
+      inputs: { adminEmail: "empty" },
+      refused: true,
     })
-    expect(
-      deployProblems(ready, { adminEmail: "" }, "rss.example.com", "letsencrypt"),
-    ).toMatchObject({ inputs: { adminEmail: "empty" }, blocked: true })
+  })
+
+  test("the cluster is not ready without a component or issuer the template needs", () => {
+    const https = template({ needsClusterIssuer: true })
+    expect(unready(https, "letsencrypt")).toBe(false)
+    expect(unready(https, null)).toBe(true)
     const absent = template({
       requires: [
         {
@@ -178,8 +179,8 @@ describe("app templates", () => {
         },
       ],
     })
-    expect(deployProblems(absent, {}, "", null).blocked).toBe(true)
-    expect(deployProblems(template({}), {}, "", null).blocked).toBe(false)
+    expect(unready(absent)).toBe(true)
+    expect(unready(template({}))).toBe(false)
   })
 
   test("words are shown as the catalog's cases want", () => {
@@ -206,7 +207,7 @@ describe("app templates", () => {
     expect(taglineWords(ghost, "zh-CN")).toBe("A blog.")
   })
 
-  test("the form shows the inputs without a group, then each group, required first", () => {
+  test("the form asks for the name and what a deploy must give, then the rest by group", () => {
     const email = {
       name: "email",
       label: "Email",
@@ -226,43 +227,40 @@ describe("app templates", () => {
         input({ name: "memory", group: "resources" }),
         input({ name: "title" }),
         input({ name: "ownerEmail", required: true }),
+        input({ name: "name" }),
         { ...password("key", "s", "k"), group: "unused" },
       ],
     })
-    const blocks = inputBlocks(shown).map((b) => [b.group?.name, b.inputs.map((i) => i.name)])
-    expect(blocks).toEqual([
-      [undefined, ["ownerEmail", "title"]],
+    const { copyName, required, optional } = formInputs(shown)
+    expect(copyName?.name).toBe("name")
+    expect(required.map((i) => i.name)).toEqual(["smtpHost", "ownerEmail"])
+    expect(optional.map((b) => [b.group?.name, b.inputs.map((i) => i.name)])).toEqual([
+      [undefined, ["title"]],
       ["resources", ["memory"]],
-      ["email", ["smtpHost", "smtpPort"]],
+      ["email", ["smtpPort"]],
     ])
-    const skippable = inputBlocks(shown).filter(isSkippable)
-    expect(skippable.map((b) => b.group?.name)).toEqual(["resources"])
     expect(groupWords(email, "zh-TW")).toEqual({ label: "寄信", description: "SMTP 伺服器。" })
     expect(groupWords(email, "zh-CN").label).toBe("Email")
   })
 
-  test("an empty key of a new Secret in a group a person can skip shows the group", () => {
-    const ca = input({ name: "ca", group: "tls", namesSecret: true, secretKeys: ["ca.crt"] })
-    const app = template({
-      id: "app",
-      groups: [{ name: "tls", label: "TLS", description: "The CA." }],
-      inputs: [ca],
+  test("More settings opens for a problem in it, and not for one above it", () => {
+    const provider = input({
+      name: "provider",
+      required: true,
+      namesSecret: true,
+      secretKeys: ["api-key"],
     })
-    const refusedWith = (crt: string) =>
-      skippableRefused(
-        inputBlocks(app),
-        deployProblems(app, { ca: "app-ca" }, "", null, { ca: { "ca.crt": crt } }, []),
-      )
-    expect(refusedWith("")).toBe(true)
-    expect(refusedWith("x")).toBe(false)
-  })
-
-  test("a template without groups is one block in the catalog's order, required first", () => {
-    const shown = template({
-      inputs: [input({ name: "a" }), input({ name: "b", required: true }), input({ name: "c" })],
-    })
-    const blocks = inputBlocks(shown).map((b) => [b.group, b.inputs.map((i) => i.name)])
-    expect(blocks).toEqual([[undefined, ["b", "a", "c"]]])
+    const ca = input({ name: "ca", namesSecret: true, secretKeys: ["ca.crt"] })
+    const app = template({ id: "app", inputs: [provider, ca] })
+    const refusedWith = (name: string, key: string, crt: string) => {
+      const fresh = { provider: { "api-key": key }, ca: { "ca.crt": crt } }
+      const problems = deployProblems(app, { provider: name, ca: "app-ca" }, "", fresh)
+      return optionalRefused(app, fresh, problems)
+    }
+    expect(refusedWith("app-provider", "k", "x")).toBe(false)
+    expect(refusedWith("app-provider", "", "x")).toBe(false)
+    expect(refusedWith("app-provider", "k", "")).toBe(true)
+    expect(refusedWith("Bad_Name", "k", "x")).toBe(true)
   })
 
   test("a Secret is offered for an input only when it holds every key the input reads", () => {
@@ -292,7 +290,7 @@ describe("app templates", () => {
     const open = input({ name: "open", required: true, schema: { type: "boolean" } })
     const app = template({ id: "app", inputs: [open] })
     expect(startValues(app)).toEqual({ open: "false" })
-    expect(deployProblems(app, startValues(app), "", null, {}, []).blocked).toBe(false)
+    expect(deployProblems(app, startValues(app), "", {}, []).refused).toBe(false)
     const optional = template({ id: "app", inputs: [{ ...open, required: false }] })
     expect(startValues(optional)).toEqual({ open: "" })
   })
@@ -311,19 +309,19 @@ describe("app templates", () => {
 
     const values = startValues(dify)
     const fresh = startSecrets(dify)
-    const blank = deployProblems(dify, values, "", null, fresh, [])
-    expect(blank.blocked).toBe(true)
+    const blank = deployProblems(dify, values, "", fresh, [])
+    expect(blank.refused).toBe(true)
     expect(blank.emptyKeys).toEqual({ providerSecret: ["api-key"] })
     expect(blank.inputs.storageCASecret).toBeUndefined()
 
     const filled = { providerSecret: { "api-key": "sk-1" } }
-    expect(deployProblems(dify, values, "", null, filled, []).blocked).toBe(false)
-    expect(deployProblems(dify, values, "", null, filled, ["dify-provider"]).inputs).toEqual({
+    expect(deployProblems(dify, values, "", filled, []).refused).toBe(false)
+    expect(deployProblems(dify, values, "", filled, ["dify-provider"]).inputs).toEqual({
       providerSecret: "taken",
       storageCASecret: undefined,
     })
     expect(
-      deployProblems(dify, { ...values, providerSecret: "Bad_Name" }, "", null, filled, []).inputs
+      deployProblems(dify, { ...values, providerSecret: "Bad_Name" }, "", filled, []).inputs
         .providerSecret,
     ).toBe("invalid")
   })
@@ -351,10 +349,10 @@ describe("app templates", () => {
     }
     const both = { ...values, storageCASecret: "storage-ca" }
     const other = { storageCASecret: { "ca.crt": "demo" } }
-    const first = templateReview(hermes, both, "", { ...fresh, ...other }, true)
+    const first = upgradeReview(hermes, both, "", { ...fresh, ...other })
     expect(first.secret).toBe("providerSecret")
     expect<unknown>(first.changes).toEqual([create])
-    const second = templateReview(hermes, both, "", other, true)
+    const second = upgradeReview(hermes, both, "", other)
     expect(second.secret).toBe("storageCASecret")
     expect(second.changes.map((c) => c.op)).toEqual(["create"])
     const inputs = { providerSecret: "hermes-agent-provider" }
@@ -362,20 +360,24 @@ describe("app templates", () => {
       create,
       { op: "template", template: "hermes-agent", revision: "r1", inputs },
     ])
-    expect<unknown>(templateReview(hermes, values, "", fresh, true)).toEqual({
+    expect<unknown>(upgradeReview(hermes, values, "", fresh)).toEqual({
       secret: "providerSecret",
       changes: [create],
     })
-    expect<unknown>(templateReview(hermes, values, "", {}, true)).toEqual({
-      secret: "",
+    expect<unknown>(upgradeReview(hermes, values, "", {})).toEqual({
       changes: [{ op: "upgradeTemplate", template: "hermes-agent", revision: "r1", inputs }],
     })
-    expect(templateReview(hermes, values, "", fresh, false).changes).toEqual(
-      templateChanges(hermes, values, undefined, fresh),
-    )
     expect<unknown>(templateChanges(hermes, values)).toEqual([
       { op: "template", template: "hermes-agent", revision: "r1", inputs },
     ])
+  })
+
+  test("a name is sent only when it is not the service's own", () => {
+    const app = template({ main: { kind: "Deployment", name: "miniflux" } })
+    const named = (name: string) => templateChanges(app, {}, undefined, {}, name)[0]
+    expect(named("News")).toHaveProperty("displayName", "News")
+    expect(named("miniflux")).not.toHaveProperty("displayName")
+    expect(named("")).not.toHaveProperty("displayName")
   })
 
   test("the form starts with every shown input empty", () => {
