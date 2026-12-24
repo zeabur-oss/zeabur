@@ -398,6 +398,15 @@ export const deletedBackupProjectsQuery = queryOptions({
   staleTime: 60_000,
 })
 
+/** The projects one backup of the history can bring back. */
+export const backupHoldsQuery = (backup: string) =>
+  queryOptions({
+    queryKey: ["cluster", "backups", "holds", backup],
+    queryFn: async ({ signal }) => await zeabur.listProjectsOfClusterBackup(backup, { signal }),
+    retry: false,
+    staleTime: 60_000,
+  })
+
 export async function applyClusterBackups(body: Schemas.BackupsApply) {
   return await zeabur.applyClusterBackups(body)
 }

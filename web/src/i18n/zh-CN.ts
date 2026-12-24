@@ -2721,6 +2721,7 @@ export const zhCN: Messages = {
   "clusterBackups.table.searched": (n, total) =>
     `只在最新的 ${n} 份备份里查找已删除的项目，共 ${total} 份。`,
   "clusterBackups.table.empty": "还没有项目。",
+  "clusterBackups.form.noProjects": "这份备份里没有可以还原的项目。",
   "clusterBackups.form.aProject": "项目",
   "clusterBackups.form.create": (into, source) => `创建新项目 ${into}，${source} 照常运行`,
   "clusterBackups.form.recreate": (source) => `用原来的名称重新创建 ${source}`,

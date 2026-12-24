@@ -8,6 +8,7 @@
 //! | `POST /api/v1/cluster/backups/apply` | writes those writes, as the plan returned them |
 //! | `GET /api/v1/cluster/backups/{backup}/download` | the backup's contents as a file (see [`super::backup_download`]) |
 //! | `GET /api/v1/cluster/backups/projects` | every project, with how far back it can be restored (see [`super::backup_projects`]) |
+//! | `GET /api/v1/cluster/backups/{backup}/projects` | the projects one backup can bring back (see [`super::backup_projects`]) |
 //! | `GET /api/v1/cluster/backups/deleted-projects` | the projects only the backups still hold (see [`super::backup_projects`]) |
 //!
 //! A project restore never brings back routes. The domains come back last: `attachDomains`

@@ -2985,6 +2985,7 @@ export const en = {
   "clusterBackups.table.searched": (n: number, total: number) =>
     `Deleted projects were looked for in the newest ${n} of ${total} backups.`,
   "clusterBackups.table.empty": "No projects yet.",
+  "clusterBackups.form.noProjects": "This backup holds no project to restore.",
   "clusterBackups.form.aProject": "a project",
   "clusterBackups.form.create": (into: string, source: string) =>
     `Make the new project ${into}; ${source} keeps running`,

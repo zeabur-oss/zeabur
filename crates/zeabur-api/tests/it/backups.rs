@@ -1074,6 +1074,16 @@ mod tests {
         .await;
         assert_eq!(names(&gone), ["wiki"], "{gone}");
 
+        // Any one backup says what it can bring back, however old it is.
+        let of = |backup: &str| format!("/api/v1/cluster/backups/{backup}/projects");
+        let (status, held) = send(&app, "GET", &of("zeabur-all"), None).await;
+        assert_eq!(status, StatusCode::OK, "{held}");
+        assert_eq!(held["point"]["backup"], "zeabur-all");
+        assert_eq!(held["deleted"], json!(["wiki"]), "{held}");
+        assert_eq!(held["errors"], json!([]), "{held}");
+        let (status, _) = send(&app, "GET", &of("none"), None).await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+
         let (planned, _) = applied(
             &app,
             &json!({"op": "restore", "backup": "zeabur-all", "namespace": "wiki"}),
@@ -1536,8 +1546,8 @@ mod tests {
     }
 
     /// A project can be restored only to a backup that ended with its data in the store: not one
-    /// that runs or failed, not one from before the project, and a partly failed one does not
-    /// count as far back.
+    /// that runs or failed, not one that started before the project, and a partly failed one does
+    /// not count as far back.
     #[tokio::test]
     async fn a_project_is_restorable_only_to_a_backup_that_left_its_data() {
         let run = |name: &str, phase: &str, day: u8| {
@@ -1554,6 +1564,7 @@ mod tests {
             location(),
             schedule(),
             run("older-than-the-project", "Completed", 1),
+            run("during-its-creation", "Completed", 2),
             run("good", "Completed", 3),
             run("partly", "PartiallyFailed", 4),
             run("failed", "Failed", 5),
@@ -1563,7 +1574,7 @@ mod tests {
             for name in ["shop", "blog"] {
                 let mut project = namespace(name, &json!({"zeabur.com/project": "true"}));
                 project.metadata.creation_timestamp =
-                    serde_json::from_value(json!("2026-12-02T00:00:00Z")).unwrap();
+                    serde_json::from_value(json!("2026-12-02T03:02:00Z")).unwrap();
                 s.namespaces.push(project);
             }
         });

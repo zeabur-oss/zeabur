@@ -28,6 +28,8 @@ import {
 } from "@/model/s3-destinations"
 import { Alert, AlertDescription } from "@zeabur-oss/design-system/components/alert"
 import { Button } from "@zeabur-oss/design-system/components/button"
+import { Card } from "@zeabur-oss/design-system/components/card"
+import { SectionHeader } from "@zeabur-oss/design-system/components/section-header"
 import { Input } from "@zeabur-oss/design-system/components/input"
 import { Textarea } from "@zeabur-oss/design-system/components/textarea"
 
@@ -76,7 +78,7 @@ export function S3DestinationRows() {
           }
         />
       ))}
-      <li className="px-2 py-1.5">
+      <li id="s3-destinations" className="px-2 py-1.5">
         <GateTip gate={gate}>
           <Button size="sm" variant="ghost" onClick={() => setEditing("new")}>
             <PlusIcon aria-hidden="true" data-icon="inline-start" />
@@ -94,6 +96,21 @@ export function S3DestinationRows() {
         {plan ? <DestinationsPlan planned={plan} onClose={() => setPlan(undefined)} /> : null}
       </li>
     </>
+  )
+}
+
+/** The destinations on their own: the backups of databases and disks use them without Velero. */
+export function S3Destinations() {
+  const t = useT()
+  return (
+    <section aria-label={t("s3d.title")} className="flex flex-col gap-3">
+      <SectionHeader title={t("s3d.title")} />
+      <Card variant="list">
+        <ul className="flex flex-col divide-y divide-main">
+          <S3DestinationRows />
+        </ul>
+      </Card>
+    </section>
   )
 }
 

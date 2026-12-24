@@ -272,6 +272,42 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
+  "/api/v1/cluster/backups/{backup}/projects":
+    get:
+      tags:
+      - cluster
+      summary: |-
+        The projects `backup` can bring back, read as the person. `404` for a backup that Velero does
+        not hold, or that left nothing to restore.
+      operationId: listProjectsOfClusterBackup
+      parameters:
+      - name: backup
+        in: path
+        description: The backup
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BackupHolds"
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
   /api/v1/cluster/capabilities:
     get:
       tags:
@@ -7023,6 +7059,33 @@ components:
       - stays
       - goes
       - unknown
+    BackupHolds:
+      type: object
+      description: What one backup can bring back.
+      required:
+      - point
+      - live
+      - deleted
+      - errors
+      properties:
+        deleted:
+          type: array
+          items:
+            type: string
+          description: The projects that no longer exist, by name. Each comes back under its own name.
+        errors:
+          type: array
+          items:
+            $ref: "#/components/schemas/Status"
+          description: Why the projects that no longer exist could not be looked for.
+        live:
+          type: array
+          items:
+            type: string
+          description: The projects that exist, by name. Each comes back as a new project beside it.
+        point:
+          $ref: "#/components/schemas/ProjectRestorePoint"
+          description: The backup as a time to restore to.
     BackupKeys:
       oneOf:
       - type: object

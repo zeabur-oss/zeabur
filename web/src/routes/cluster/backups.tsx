@@ -31,6 +31,7 @@ import { Settings, type Editing } from "@/routes/cluster/backup-settings"
 import { TurnOn } from "@/routes/cluster/backup-setup"
 import { ClusterFrame } from "@/routes/cluster/frame"
 import { Forbidden } from "@/routes/cluster/forbidden"
+import { S3Destinations } from "@/routes/cluster/s3-destinations"
 
 type Data = Schemas.ClusterBackups
 
@@ -39,6 +40,9 @@ export function BackupsPage() {
   return (
     <ClusterFrame tab="backups">
       <BackupsBody backups={backups} />
+      {backups.isError || refusedRead(backups) || isNotInstalled(backups.data?.error) ? (
+        <S3Destinations />
+      ) : null}
     </ClusterFrame>
   )
 }

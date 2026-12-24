@@ -2721,6 +2721,34 @@ export type BackupDeletion = {
 }
 
 /**
+ * A time a project can be restored to.
+ */
+export type ProjectRestorePoint = {
+  /** When it ended, else when it started. */
+  at: string
+  /** The backup. */
+  backup: string
+  /** It copied the files on every volume. */
+  fsBackup: boolean
+  /** Some items failed, so it may not bring everything back. */
+  partial: boolean
+}
+
+/**
+ * What one backup can bring back.
+ */
+export type BackupHolds = {
+  /** The projects that no longer exist, by name. Each comes back under its own name. */
+  deleted: string[]
+  /** Why the projects that no longer exist could not be looked for. */
+  errors: Status[]
+  /** The projects that exist, by name. Each comes back as a new project beside it. */
+  live: string[]
+  /** The backup as a time to restore to. */
+  point: ProjectRestorePoint
+}
+
+/**
  * The keys of the bucket.
  */
 export type BackupKeys =
@@ -2747,20 +2775,6 @@ export type ProjectData = {
   state: BackupState
   /** What it is. */
   target: BackupTarget
-}
-
-/**
- * A time a project can be restored to.
- */
-export type ProjectRestorePoint = {
-  /** When it ended, else when it started. */
-  at: string
-  /** The backup. */
-  backup: string
-  /** It copied the files on every volume. */
-  fsBackup: boolean
-  /** Some items failed, so it may not bring everything back. */
-  partial: boolean
 }
 
 /**
@@ -14500,6 +14514,24 @@ export const downloadClusterBackup = async (
   options?: Parameters<typeof zeaburFetch>[1],
 ): Promise<unknown> => {
   return zeaburFetch<unknown>(getDownloadClusterBackupUrl(backup), {
+    ...options,
+    method: "GET",
+  })
+}
+
+export const getListProjectsOfClusterBackupUrl = (backup: string) => {
+  return `/api/v1/cluster/backups/${encodeURIComponent(String(backup))}/projects`
+}
+
+/**
+ * @summary The projects `backup` can bring back, read as the person. `404` for a backup that Velero does
+not hold, or that left nothing to restore.
+ */
+export const listProjectsOfClusterBackup = async (
+  backup: string,
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<BackupHolds> => {
+  return zeaburFetch<BackupHolds>(getListProjectsOfClusterBackupUrl(backup), {
     ...options,
     method: "GET",
   })

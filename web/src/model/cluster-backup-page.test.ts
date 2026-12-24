@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test"
 
 import type { Schemas } from "@/api/client"
-import { causeOf, historyOf, projectRows } from "@/model/cluster-backup-page"
+import { causeOf, historyOf, projectRows, rowsOfBackup } from "@/model/cluster-backup-page"
 
 const project = (name: string, patch: Partial<Schemas.BackupProject> = {}) =>
   ({
@@ -155,4 +155,17 @@ test("backups and restores are one history, newest first", () => {
     }),
   )
   expect(history.map((entry) => entry.type)).toEqual(["restore", "backup"])
+})
+
+test("a backup older than the times a project lists can still be restored", () => {
+  const point = { backup: "old", at: "2026-09-01T03:00:00Z", partial: false, fsBackup: true }
+  const rows = rowsOfBackup(projectRows([project("shop"), project("tools")], []), {
+    point,
+    live: ["shop"],
+    deleted: ["wiki"],
+  })
+  expect(rows.map((r) => [r.project, r.deleted, r.points.map((p) => p.backup)])).toEqual([
+    ["shop", false, ["old"]],
+    ["wiki", true, ["old"]],
+  ])
 })

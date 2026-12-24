@@ -1,16 +1,20 @@
 // The drawer that restores a project from a backup into a new project while the original runs, or
 // under its own name once the original is gone, both without domains. Its plan follows.
+import { useQuery } from "@tanstack/react-query"
 import { useState } from "react"
 
 import type { Schemas } from "@/api/client"
+import { backupHoldsQuery } from "@/api/queries"
 import { rules } from "@/api/rules"
 import { FormField, NameField } from "@/components/form-field"
+import { LoadingRows } from "@/components/page"
+import { Problem } from "@/components/problem"
 import { Steps } from "@/components/restore-form"
 import { FormDrawer, ReviewFooter, ReviewForm } from "@/components/plan/plan-drawer"
 import { StatusDot } from "@/components/status"
 import { useI18n, useT, type Translate } from "@/i18n"
 import { formatDayTime } from "@/lib/format"
-import { firstPoint, type ProjectRow } from "@/model/cluster-backup-page"
+import { firstPoint, rowsOfBackup, type ProjectRow } from "@/model/cluster-backup-page"
 import { restoredName } from "@/model/database-restore"
 import { restoreProblem } from "@/model/restore-copy"
 import type { OnPlan } from "@/routes/cluster/backup-plan"
@@ -30,15 +34,25 @@ interface Form {
   into?: string
 }
 
-/** The projects the start can restore, and what the form holds after the person's picks. */
+/** The projects the start can restore: those of the chosen backup, however old it is, else all that
+ * have one. */
+function useChoices(rows: ProjectRow[], start: RestoreStart) {
+  const one = useQuery({
+    ...backupHoldsQuery(start.backup ?? ""),
+    enabled: start.backup !== undefined,
+  })
+  const held = one.data ? rowsOfBackup(rows, one.data) : []
+  const choices = start.backup ? held : rows.filter((r) => r.points.length > 0)
+  return { one, choices }
+}
+
+/** What the form holds after the person's picks. */
 function useRestore(rows: ProjectRow[], start: RestoreStart) {
   const [form, setForm] = useState<Form>(() => ({
     project: start.project ?? "",
     backup: start.backup,
   }))
-  const choices = rows.filter((r) =>
-    start.backup ? r.points.some((p) => p.backup === start.backup) : r.points.length > 0,
-  )
+  const { one, choices } = useChoices(rows, start)
   const row =
     choices.find((r) => r.project === form.project) ??
     (choices.length === 1 ? choices[0] : undefined)
@@ -48,6 +62,7 @@ function useRestore(rows: ProjectRow[], start: RestoreStart) {
   const exists = !!row && !row.deleted
   const into = form.into ?? (exists ? restoredName(row.project, new Date(), NAMESPACE_MAX) : "")
   return {
+    one,
     choices,
     row,
     point,
@@ -113,7 +128,7 @@ export function RestoreDrawer({
       }
     >
       <ReviewForm onReview={review}>
-        {start.project ? null : <ProjectField {...form} />}
+        {start.project ? null : <ProjectOfBackup {...form} />}
         <Chosen {...form} error={tried && taken} />
       </ReviewForm>
     </FormDrawer>
@@ -130,6 +145,28 @@ const isTaken = (rows: ProjectRow[], row: ProjectRow | undefined, into: string) 
   )
 
 type Restoring = ReturnType<typeof useRestore>
+
+/** Which project of the chosen backup to restore, once the backup is searched. */
+function ProjectOfBackup(form: Restoring) {
+  const t = useT()
+  const { one, choices } = form
+  if (one.isError) return <Problem error={one.error} />
+  if (one.isLoading) return <LoadingRows label={t("clusterBackups.restoreFrom")} rows={1} />
+  return (
+    <>
+      {choices.length > 0 ? (
+        <ProjectField {...form} />
+      ) : (
+        <p className="type-body text-secondary">{t("clusterBackups.form.noProjects")}</p>
+      )}
+      {(one.data?.errors ?? []).map((e) => (
+        <p key={e.message} className="type-meta text-secondary">
+          {t("clusterBackups.table.deletedUnread", e.message ?? "")}
+        </p>
+      ))}
+    </>
+  )
+}
 
 function ProjectField({ choices, row, set }: Restoring) {
   const t = useT()

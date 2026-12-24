@@ -61,6 +61,21 @@ export const projectRows = (
   deleted: readonly Schemas.DeletedProject[],
 ): ProjectRow[] => [...live.map(liveRow), ...deleted.map(deletedRow)]
 
+/** The projects one backup can bring back, with that backup among the times of each. */
+export const rowsOfBackup = (
+  rows: readonly ProjectRow[],
+  held: Pick<Schemas.BackupHolds, "point" | "live" | "deleted">,
+): ProjectRow[] => {
+  const at = (project: string, deleted: boolean): ProjectRow => {
+    const row =
+      rows.find((r) => r.project === project && r.deleted === deleted) ??
+      deletedRow({ project, points: [] })
+    const known = row.points.some((p) => p.backup === held.point.backup)
+    return { ...row, deleted, points: known ? row.points : [...row.points, held.point] }
+  }
+  return [...held.live.map((p) => at(p, false)), ...held.deleted.map((p) => at(p, true))]
+}
+
 /** The backup a restore starts with: the newest one that brings everything back. */
 export const firstPoint = (points: readonly Point[]) => points.find((p) => !p.partial) ?? points[0]
 

@@ -180,6 +180,7 @@ macro_rules! handlers {
             cluster::backups::apply,
             cluster::backup_download::download,
             cluster::backup_projects::deleted,
+            cluster::backup_projects::of_backup,
             cluster::issuers::get,
             cluster::s3_destinations::get,
             cluster::s3_destinations::plan,

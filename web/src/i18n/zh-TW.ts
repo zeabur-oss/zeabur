@@ -2730,6 +2730,7 @@ export const zhTW: Messages = {
   "clusterBackups.table.searched": (n, total) =>
     `只在最新的 ${n} 份備份裡尋找已刪除的專案，共 ${total} 份。`,
   "clusterBackups.table.empty": "還沒有專案。",
+  "clusterBackups.form.noProjects": "這份備份裡沒有可以還原的專案。",
   "clusterBackups.form.aProject": "專案",
   "clusterBackups.form.create": (into, source) => `建立新專案 ${into}，${source} 照常運作`,
   "clusterBackups.form.recreate": (source) => `用原本的名稱重新建立 ${source}`,
