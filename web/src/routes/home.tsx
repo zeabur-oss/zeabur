@@ -243,7 +243,10 @@ function useProblems(adopted: ProjectItem[]): Problems {
   const nodes = useQuery(nodesQuery)
   const problems = useQuery(clusterProblemsQuery)
   const found = problems.data?.items ?? []
-  const verdict = useVerdicts(found.map((p) => p.diagnosis))
+  const verdict = useVerdicts(
+    found.map((p) => p.diagnosis),
+    problems.dataUpdatedAt,
+  )
   const open = items.filter((i) => i.health === "fail" || i.health === "warn")
   const lifted = open.filter((i) => i.lift)
   const list = [

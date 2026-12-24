@@ -76,6 +76,19 @@ test("Home lists a domain with a wrong or missing record only when the browser d
   await expect(missing).toBeVisible()
 })
 
+test("a domain is tried again while the page stays open", async ({ page }) => {
+  await page.clock.install()
+  const url = "https://billing.example.com/"
+  const listed = page.getByText(/^billing\.example\.com points to/)
+  await page.route(url, (route) => route.abort())
+  await page.goto("/projects/billing")
+  await expect(listed).toBeVisible()
+
+  await page.route(url, (route) => route.fulfill({ body: "ok" }))
+  await page.clock.runFor("01:30")
+  await expect(listed).toHaveCount(0)
+})
+
 test("a database that starts says so once", async ({ page }) => {
   await postgres(page, (db) => ({
     ...db,

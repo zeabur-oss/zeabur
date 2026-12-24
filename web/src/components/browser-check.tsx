@@ -42,14 +42,15 @@ export function useBrowserChecks(): (address: string, tls: boolean) => BrowserCh
 const httpsUrl = (address?: string) => (address ? checkUrl(address, true) : undefined)
 
 /** Whether each of `diagnoses` is a problem: a domain without a DNS record that points here is
- * checked from the browser once, over https, which a CDN serves also where the cluster does not. */
-export function useVerdicts(diagnoses: Diagnosis[]) {
+ * checked from the browser over https, which a CDN serves also where the cluster does not. It is
+ * checked again when the diagnoses were read again (`readAt`), at most once a minute. */
+export function useVerdicts(diagnoses: Diagnosis[], readAt: number) {
   const results = checks.useValue()
   const urls = diagnoses.flatMap((d) => httpsUrl(domainIn(d)) ?? []).join(" ")
   useEffect(() => {
     for (const url of urls.split(" ").filter(Boolean))
       if (due(checks.get().get(url), Date.now())) start(url)
-  }, [urls])
+  }, [urls, readAt])
   return (d: Diagnosis) => verdictOf(d, (address) => results.get(httpsUrl(address) ?? ""))
 }
 

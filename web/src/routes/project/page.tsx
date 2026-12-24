@@ -270,13 +270,16 @@ function Suggestions({ project, data }: { project: string; data: Project }) {
 }
 
 function useProblems(project: string) {
-  const { data, error } = useQuery(projectProblemsQuery(project))
+  const { data, dataUpdatedAt, error } = useQuery(projectProblemsQuery(project))
   // With the databases' own workloads, which the server's list names too.
   const services = useQuery(projectQuery(project)).data?.services ?? []
   // While an earlier answer shows, the page's banner says that the cluster does not answer.
   const failed = error !== null && !(data && isUnreachable(error))
   const found = data?.items ?? []
-  const verdict = useVerdicts(found.map((p) => p.diagnosis))
+  const verdict = useVerdicts(
+    found.map((p) => p.diagnosis),
+    dataUpdatedAt,
+  )
   return {
     problems: found.filter((p) => verdict(p.diagnosis) === "problem"),
     services,

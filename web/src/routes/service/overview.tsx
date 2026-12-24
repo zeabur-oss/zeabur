@@ -60,7 +60,7 @@ function useStanding(project: string, service: Service, events: Event[]) {
   )
   const browser = useBrowserChecks()
   const unreachable = trace.data?.diagnoses ?? []
-  const verdict = useVerdicts(unreachable)
+  const verdict = useVerdicts(unreachable, trace.dataUpdatedAt)
   const checks = (address: string) => {
     const route = routes.find((r) => r.kind === "domain" && r.address === address)
     return browser(address, route?.hops.some((h) => h.step === "certificate") ?? false)
