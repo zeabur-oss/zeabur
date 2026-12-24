@@ -704,13 +704,10 @@ export const en = {
   "resource.unusedCount": (n: number) => `${n} unused`,
 
   // Services table
-  "table.service": "Service",
   "table.status": "Status",
-  "table.restarts": "Restarts",
   "table.domain": "Domain",
   "table.actions": "Actions",
   "table.kind": "Kind",
-  "table.pods": "Replicas",
   "services.search": "Filter services",
   "services.attention": "Needs attention",
   "services.healthy": "Healthy",
@@ -725,7 +722,6 @@ export const en = {
   "attention.more": (n: number) => `+${n}`,
   "attention.moreOf": (n: number) => `Show ${plural(n, "more service", "more services")}`,
   "events.warningsCount": (n: number) => plural(n, "warning", "warnings"),
-  "domains.withoutHttps": (n: number) => `${n} without HTTPS`,
   "domains.filter": "Filter domains",
   "domains.unreadable": (route: string, fields: string) =>
     `Can't tell which domains ${route} serves: ${fields} can't be read`,
@@ -1832,7 +1828,6 @@ export const en = {
   "title.details": (ns: string) => `${ns} details`,
   "title.buildLimits": (ns: string) => `${ns} build limits`,
   "title.pauseAll": (ns: string) => `Pause every service in ${ns}`,
-  "title.restartAll": (ns: string) => `Restart every service in ${ns}`,
   "confirm.createProject":
     "Creates the project's namespace. Services in it may run as root but can't reach the host.",
   "confirm.adopt": "Adds the project label to the namespace. Nothing in it changes.",
@@ -1997,9 +1992,18 @@ export const en = {
   "projectSettings.pauseAllHint": "Services stop. Data and settings stay.",
   "projectSettings.nothingToPause": "No service here can be paused now",
   "projectSettings.pause": "Pause",
+  "project.menu": "More actions for this project",
+  "project.viewBackups": "View backups",
+  "project.viewSuggestions": "View suggestions",
+  "project.backupsFailing": (n: number) =>
+    n === 1 ? "A backup is failing" : `${n} backups are failing`,
+  "project.lastRun": (time: string) => `Last attempt ${time}`,
+  "services.moreDomains": (n: number) => (n === 1 ? "1 more domain" : `${n} more domains`),
+  "restartAll.count": (n: number) => (n === 1 ? "Restarts 1 service" : `Restarts ${n} services`),
+  "restartAll.interrupts": (names: string) => `${names} may be down for a short time`,
+  "restartAll.others": "The other services replace their replicas one at a time",
+  "restartAll.rolling": "Every service replaces its replicas one at a time",
   "projectSettings.restartAll": "Restart all services",
-  "projectSettings.restartAllHint":
-    "Replaces the replicas of every service that can restart, in batches",
   "projectSettings.remove": "Remove from Zeabur",
   "projectSettings.removeHint": "Services keep running. They just stop showing here.",
   "projectSettings.removeAction": "Remove",
@@ -5377,10 +5381,8 @@ export const en = {
   "project.viewMap": "Map",
   "project.viewList": "List",
   "project.suggestions": (n: number) => plural(n, "suggestion", "suggestions"),
-  "project.suggestionsLoading": "Looking for suggestions…",
   "project.suggestionsBody":
     "Settings these services run without. None of them stops a service now, but each makes a problem easier to catch or avoid.",
-  "project.resources": "Resources",
   "project.activity": "Activity",
   "project.next.title": "Deploy the first service",
   "freshness.failed": "Couldn't refresh",

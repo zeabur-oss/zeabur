@@ -7,19 +7,16 @@ import { namespaceQuery, projectQuery } from "@/api/queries"
 import { membersQuery } from "@/api/members"
 import { AccessDialog, AdoptButton } from "@/components/adopt"
 import { CopyButton } from "@/components/bits"
-import { GateTip, useGates } from "@/components/gate"
 import { Notifications } from "@/components/notifications"
 import { LoadingRows } from "@/components/page"
 import { bounded } from "@/components/plan/groups"
 import { FormDrawer } from "@/components/plan/plan-drawer"
-import { usePlanner } from "@/components/plan/planner"
 import { Problem } from "@/components/problem"
 import { SettingsGroup } from "@/components/setting-rows"
 import { useT, type Translate } from "@/i18n"
 import { useProjectSummary } from "@/lib/project-name"
 import { memberName, projectPeople } from "@/model/members"
 import { mayChange } from "@/model/project"
-import type { Service } from "@/model/service"
 import { BuildLimits } from "@/routes/project/build-limits"
 import { ProjectDetails } from "@/routes/project/details"
 import { NetworkSettings } from "@/routes/project/network-settings"
@@ -74,7 +71,6 @@ export function ProjectSettings({ namespace }: { namespace: Schemas.ProjectNames
       <SettingsGroup title={t("projectSettings.advanced")}>
         <ConnectionsRow project={project} />
         <BuildRow namespace={namespace} />
-        <RestartRow project={project} />
         <NamespaceRow name={project} />
         {namespace.system ? <ShownRow namespace={namespace} /> : null}
       </SettingsGroup>
@@ -225,39 +221,6 @@ function EditRow({
           {children}
         </FormDrawer>
       ) : null}
-    </GroupRow>
-  )
-}
-
-const restartable = (s: Service) =>
-  s.kind === "Deployment" || s.kind === "StatefulSet" || s.kind === "DaemonSet"
-
-function RestartRow({ project }: { project: string }) {
-  const t = useT()
-  const services = useQuery(projectQuery(project)).data?.services.filter(restartable) ?? []
-  const planner = usePlanner(project)
-  const gate = useGates(project)("changeServices")
-  if (services.length === 0) return null
-  return (
-    <GroupRow title={t("projectSettings.restartAll")} sub={t("projectSettings.restartAllHint")}>
-      <GateTip gate={gate}>
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={() =>
-            planner.plan({
-              title: t("title.restartAll", project),
-              changes: services.map((s) => ({
-                op: "restart" as const,
-                workload: { kind: s.kind, name: s.name },
-              })),
-            })
-          }
-        >
-          {t("ops.restart")}
-        </Button>
-      </GateTip>
-      {planner.dialog}
     </GroupRow>
   )
 }

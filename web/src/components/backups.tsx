@@ -54,7 +54,7 @@ export function useBackups(project: string) {
 }
 
 /** The backup tools that schedule a target, such as k8up and velero. */
-export const toolsOf = (coverage: Coverage) => [
+const toolsOf = (coverage: Coverage) => [
   ...new Set(coverage.scheduledBy.map((s) => s.split(":")[0] ?? s)),
 ]
 

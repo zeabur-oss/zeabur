@@ -1,54 +1,33 @@
-import { useQuery } from "@tanstack/react-query"
-import { getRouteApi, Link, useNavigate } from "@tanstack/react-router"
+import { getRouteApi, Link, useNavigate, type LinkProps } from "@tanstack/react-router"
 import { useState, type ReactNode } from "react"
 import CaretDownIcon from "~icons/ph/caret-down"
 import CaretUpIcon from "~icons/ph/caret-up"
 import CaretUpDownIcon from "~icons/ph/caret-up-down"
 import DatabaseIcon from "~icons/ph/database"
-import GlobeIcon from "~icons/ph/globe"
 
 import { Segmented } from "@/components/bits"
-import { DatabaseState, EngineVersion } from "@/components/databases"
-import { PodCells } from "@/components/pods"
+import { DatabaseState } from "@/components/databases"
 import { ServiceIcon } from "@/components/service-icon"
-import { ServiceStatus, StatusDot, useStatusWord } from "@/components/status"
+import { ServiceStatus, useStatusWord } from "@/components/status"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import { Select } from "@zeabur-oss/design-system/components/select"
 import { useT } from "@/i18n"
-import { usageQuery } from "@/api/queries"
-import type { Schemas } from "@/api/client"
-import { Skeleton } from "@zeabur-oss/design-system/components/skeleton"
 import { PHONE, useMedia } from "@/lib/media"
 import { databaseLink, serviceLink } from "@/lib/place"
-import { useQuantityFormat } from "@/lib/quantity"
 import { cn } from "@/lib/utils"
-import { listItems } from "@/lib/status"
 import { dbWord, type Database } from "@/model/databases"
 import { engineVersion } from "@/model/database-parts"
-import {
-  serviceTitle,
-  domainsOf,
-  imageTag,
-  needsAttention,
-  replicaCounts,
-  statusOf,
-  type Health,
-  type Project,
-  type Service,
-} from "@/model/service"
+import { serviceTitle, domainsOf, statusOf, type Project, type Service } from "@/model/service"
 import {
   compareRows,
-  rowHealth,
   rowKey,
   rowKind,
   rowHealthy,
   rowName,
   rowNeedsAttention,
-  rowRestarts,
   rowsOf,
   type Row,
 } from "@/model/service-rows"
-import { serviceUsage } from "@/model/usage"
 import { storeTitle } from "@/model/rename"
 import { FilterBox } from "@/routes/project/filter-box"
 import type { ProjectSearch, SortKey } from "@/routes/search"
@@ -75,11 +54,6 @@ export function ServicesTable({
   const word = useStatusWord()
   const search = route.useSearch()
   const navigate = useNavigate({ from: "/projects/$project" })
-  const usageRead = useQuery(usageQuery(project))
-  const usage = usageRead.data
-  // The columns are held while metrics-server answers, so they do not push the rest aside.
-  const measuring = usageRead.isPending
-  const live = measuring || listItems(usage?.pods) !== undefined
   const [query, setQuery] = useState(typed)
   const phone = useMedia(PHONE)
   const set = (patch: Partial<ProjectSearch>) =>
@@ -122,6 +96,10 @@ export function ServicesTable({
       return (descending ? -order : order) || rowName(a).localeCompare(rowName(b))
     })
   const attention = all.filter((row) => rowNeedsAttention(row)).length
+  // A phone folds the list past the rows that need attention.
+  const [expanded, setExpanded] = useState(false)
+  const limit = rows.filter((row) => rowNeedsAttention(row)).length + PHONE_ROWS
+  const shown = !phone || expanded || rows.length <= limit + 1 ? rows : rows.slice(0, limit)
 
   const head =
     "px-3 py-2 text-left type-meta font-medium text-muted-foreground whitespace-nowrap shadow-rule"
@@ -195,77 +173,76 @@ export function ServicesTable({
         </span>
       </div>
 
-      {phone ? (
-        <ServiceLines project={project} data={data} rows={rows} />
-      ) : (
-        <div className="relative max-h-frame overflow-auto rounded-xl border border-v2-border bg-card">
-          <table className="w-full min-w-180 text-sm" aria-label={t("project.services")}>
-            <thead className="sticky top-0 z-1 bg-card">
+      <div className="relative max-h-frame overflow-auto rounded-xl border border-v2-border bg-card">
+        <table className="w-full table-fixed text-sm" aria-label={t("project.services")}>
+          <thead className="sticky top-0 z-1 bg-card">
+            <tr>
+              {sortable("name", t("data.name"), "pl-4")}
+              {sortable("status", t("table.status"))}
+              <th className={cn(head, "pr-4 max-sm:hidden")}>{t("table.domain")}</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y">
+            {rows.length === 0 ? (
               <tr>
-                {sortable("name", t("table.service"), "pl-4")}
-                {sortable("status", t("table.status"))}
-                {sortable("ready", t("table.pods"))}
-                {sortable("restarts", t("table.restarts"), "text-right")}
-                {live ? (
-                  <>
-                    <th className={cn(head, "w-20 text-right")}>{t("resources.cpu")}</th>
-                    <th className={cn(head, "w-20 text-right")}>{t("resources.memory")}</th>
-                  </>
-                ) : null}
-                <th className={cn(head, "pr-4")}>{t("table.domain")}</th>
+                <td colSpan={3} className="px-4 py-6 text-center text-sm text-muted-foreground">
+                  {t("services.noMatch")}
+                </td>
               </tr>
-            </thead>
-            <tbody className="divide-y">
-              {rows.length === 0 ? (
-                <tr>
-                  <td
-                    colSpan={live ? 7 : 5}
-                    className="px-4 py-6 text-center text-sm text-muted-foreground"
-                  >
-                    {t("services.noMatch")}
-                  </td>
-                </tr>
-              ) : null}
-              {rows.map((row) =>
-                row.database ? (
-                  <DatabaseLine
-                    key={rowKey(row)}
-                    project={project}
-                    database={row.database}
-                    live={live}
-                  />
-                ) : (
-                  <ServiceLine
-                    key={rowKey(row)}
-                    project={project}
-                    data={data}
-                    service={row.service}
-                    live={live}
-                    measuring={measuring}
-                    usage={usage}
-                  />
-                ),
-              )}
-            </tbody>
-          </table>
-        </div>
-      )}
+            ) : null}
+            {shown.map((row) =>
+              row.database ? (
+                <DatabaseLine key={rowKey(row)} project={project} database={row.database} />
+              ) : (
+                <ServiceLine
+                  key={rowKey(row)}
+                  project={project}
+                  data={data}
+                  service={row.service}
+                />
+              ),
+            )}
+          </tbody>
+        </table>
+      </div>
+      {shown.length < rows.length || (phone && expanded) ? (
+        <Button
+          variant="ghost"
+          size="xs"
+          className="-ml-2.5 self-start"
+          onClick={() => setExpanded(!expanded)}
+        >
+          {expanded ? t("services.showFewer") : t("services.showAll", rows.length)}
+        </Button>
+      ) : null}
     </div>
   )
 }
 
 const dash = <span className="text-xs text-muted-foreground">—</span>
 
-function Restarts({ count, health }: { count: number; health: Health }) {
+/** Rows a phone lists past the ones that need attention, before "Show all". */
+const PHONE_ROWS = 10
+
+function NameCell({
+  link,
+  title,
+  icon,
+  children,
+}: {
+  link: LinkProps
+  title: string
+  icon: ReactNode
+  children: ReactNode
+}) {
   return (
-    <td
-      className={cn(
-        "px-3 py-2 text-right tabular-nums",
-        count === 0 && "text-muted-foreground",
-        health === "fail" && count > 0 && "font-medium text-fail",
-      )}
-    >
-      {count}
+    <td className="py-3 pr-3 pl-4">
+      <Link {...link} className="flex min-w-0 items-center gap-2.5 rounded-md" title={title}>
+        {icon}
+        <span className="truncate font-medium hover:underline" translate="no">
+          {children}
+        </span>
+      </Link>
     </td>
   )
 }
@@ -274,115 +251,44 @@ function ServiceLine({
   project,
   data,
   service,
-  live,
-  measuring,
-  usage,
 }: {
   project: string
   data: Project
   service: Service
-  live: boolean
-  measuring: boolean
-  usage?: Schemas.ProjectUsage
 }) {
-  const status = statusOf(service)
-  const domain = domainsOf(data, service)[0]
-  const used = live ? serviceUsage(service, usage) : undefined
   return (
     <tr className="hover:bg-hover">
-      <td className="max-w-56 py-2 pr-3 pl-4">
-        <Link
-          {...serviceLink(project, service)}
-          className="flex items-center gap-2.5 rounded-md"
-          title={service.name}
-        >
-          <ServiceIcon service={service} size="sm" />
-          <span className="flex min-w-0 flex-col leading-tight">
-            <span className="truncate font-medium hover:underline" translate="no">
-              {serviceTitle(service)}
-            </span>
-            {service.image ? (
-              <span
-                className="truncate font-mono type-micro leading-tight text-muted-foreground"
-                translate="no"
-              >
-                {imageTag(service.image)}
-              </span>
-            ) : null}
-          </span>
-        </Link>
+      <NameCell
+        link={serviceLink(project, service)}
+        title={service.name}
+        icon={<ServiceIcon service={service} size="sm" />}
+      >
+        {serviceTitle(service)}
+      </NameCell>
+      <td className="px-3 py-3">
+        <ServiceStatus status={statusOf(service)} size="sm" />
       </td>
-      <td className="px-3 py-2">
-        <ServiceStatus status={status} size="sm" />
-      </td>
-      <td className="px-3 py-2">
-        <PodCells
-          pods={service.pods}
-          counts={replicaCounts(service)}
-          logsOf={{ project, service }}
-        />
-      </td>
-      <Restarts count={rowRestarts({ service })} health={status.health} />
-      {live ? <UsageCells used={used} measuring={measuring} /> : null}
-      <DomainCell host={domain?.host} />
+      <DomainCell hosts={domainsOf(data, service).map((d) => d.host)} />
     </tr>
   )
 }
 
-function UsageCells({
-  used,
-  measuring,
-}: {
-  used: ReturnType<typeof serviceUsage>
-  measuring: boolean
-}) {
+/** The first domain, and how many more the service has. */
+function DomainCell({ hosts }: { hosts: string[] }) {
   const t = useT()
-  const f = useQuantityFormat()
-  const cpu = used?.cpu
-  const memory = used?.memory
-  const oom = used?.outOfMemory ?? false
+  const [first, ...others] = hosts
   return (
-    <>
-      <MeasuredCell measuring={measuring} text={cpu === undefined ? undefined : f.cpu(cpu)} />
-      <MeasuredCell
-        measuring={measuring}
-        text={memory === undefined ? undefined : f.memory(memory)}
-        className={oom ? "font-medium text-fail-strong" : undefined}
-      >
-        {oom ? <span className="sr-only">{` ${t("usage.note.oom")}`}</span> : null}
-      </MeasuredCell>
-    </>
-  )
-}
-
-function MeasuredCell({
-  measuring,
-  text,
-  className,
-  children,
-}: {
-  measuring: boolean
-  text?: string
-  className?: string
-  children?: ReactNode
-}) {
-  return (
-    <td className={cn("px-3 py-2 text-right whitespace-nowrap tabular-nums", className)}>
-      {measuring ? <Skeleton className="ml-auto h-4 w-10" /> : (text ?? dash)}
-      {children}
-    </td>
-  )
-}
-
-function DomainCell({ host }: { host?: string }) {
-  return (
-    <td className="max-w-40 py-2 pr-4 pl-3">
-      {host ? (
-        <span className="flex items-center gap-1.5 text-xs">
-          <GlobeIcon className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
-          <span className="truncate font-mono" translate="no">
-            {host}
+    <td className="py-3 pr-4 pl-3 max-sm:hidden">
+      {first ? (
+        <span className="flex min-w-0 flex-col">
+          <span className="truncate type-mono text-muted-foreground" translate="no" title={first}>
+            {first}
           </span>
+          {others.length > 0 ? (
+            <span className="type-meta text-muted-foreground" title={others.join("\n")}>
+              {t("services.moreDomains", others.length)}
+            </span>
+          ) : null}
         </span>
       ) : (
         dash
@@ -392,138 +298,22 @@ function DomainCell({ host }: { host?: string }) {
 }
 
 /** A database an operator runs, as a row of the services table. */
-function DatabaseLine({
-  project,
-  database,
-  live,
-}: {
-  project: string
-  database: Database
-  live: boolean
-}) {
+function DatabaseLine({ project, database }: { project: string; database: Database }) {
   return (
     <tr className="hover:bg-hover">
-      <td className="max-w-56 py-2 pr-3 pl-4">
-        <Link
-          {...databaseLink(project, database)}
-          className="flex items-center gap-2.5 rounded-md"
-          title={database.name}
-        >
+      <NameCell
+        link={databaseLink(project, database)}
+        title={database.name}
+        icon={
           <DatabaseIcon aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
-          <span className="flex min-w-0 flex-col leading-tight">
-            <span className="truncate font-medium hover:underline" translate="no">
-              {storeTitle(database)}
-            </span>
-            <span className="truncate type-micro leading-tight text-muted-foreground">
-              <EngineVersion database={database} />
-            </span>
-          </span>
-        </Link>
-      </td>
-      <td className="px-3 py-2">
+        }
+      >
+        {storeTitle(database)}
+      </NameCell>
+      <td className="px-3 py-3">
         <DatabaseState database={database} />
       </td>
-      <td className="px-3 py-2">
-        <PodCells
-          pods={database.pods}
-          counts={{ ready: database.ready, desired: database.members }}
-        />
-      </td>
-      <Restarts count={rowRestarts({ database })} health={database.status.health} />
-      {live ? (
-        <>
-          <td className="px-3 py-2 text-right">{dash}</td>
-          <td className="px-3 py-2 text-right">{dash}</td>
-        </>
-      ) : null}
-      <td className="max-w-40 py-2 pr-4 pl-3">{dash}</td>
+      <DomainCell hosts={[]} />
     </tr>
-  )
-}
-
-/** Rows a phone lists past the ones that need attention, before "Show all". */
-const PHONE_ROWS = 10
-
-/** On a phone, one line per service: its status, name, status word and one fact. */
-function ServiceLines({ project, data, rows }: { project: string; data: Project; rows: Row[] }) {
-  const t = useT()
-  const word = useStatusWord()
-  const [all, setAll] = useState(false)
-  const trouble = rows.filter((row) => rowNeedsAttention(row)).length
-  const limit = trouble + PHONE_ROWS
-  const shown = all || rows.length <= limit + 1 ? rows : rows.slice(0, limit)
-  if (rows.length === 0)
-    return <p className="py-4 text-center text-sm text-muted-foreground">{t("services.noMatch")}</p>
-  const line = ({ service, database }: Row) => {
-    if (database)
-      return {
-        link: databaseLink(project, database),
-        said: t(dbWord(database.status)),
-        fact: t("attention.ready", database.ready, database.members),
-      }
-    const status = statusOf(service)
-    const domain = domainsOf(data, service)[0]
-    return {
-      link: serviceLink(project, service),
-      said: word(status),
-      fact:
-        needsAttention(status) || !domain
-          ? status.desired !== undefined
-            ? t("attention.ready", status.ready ?? 0, status.desired)
-            : undefined
-          : domain.host,
-    }
-  }
-  return (
-    <div className="flex flex-col gap-1">
-      <ul
-        aria-label={t("project.services")}
-        className="flex flex-col rounded-xl border border-v2-border bg-card"
-      >
-        {shown.map((row) => {
-          const health = rowHealth(row)
-          const { link, said, fact } = line(row)
-          return (
-            <li key={rowKey(row)} className="border-t border-rule first:border-t-0">
-              <Link
-                {...link}
-                className="flex min-w-0 items-center gap-2.5 px-3 py-2.5 focus-inset hover:bg-hover"
-              >
-                <StatusDot health={health} />
-                <span className="min-w-0 flex-1 truncate font-medium" translate="no">
-                  {rowName(row)}
-                </span>
-                <span
-                  className={cn(
-                    "shrink-0 type-meta",
-                    health === "fail" ? "text-fail" : "text-muted-foreground",
-                  )}
-                >
-                  {said}
-                </span>
-                {fact ? (
-                  <span
-                    className="max-w-28 shrink truncate type-meta text-muted-foreground tabular-nums"
-                    translate="no"
-                  >
-                    {fact}
-                  </span>
-                ) : null}
-              </Link>
-            </li>
-          )
-        })}
-      </ul>
-      {shown.length < rows.length || all ? (
-        <Button
-          variant="ghost"
-          size="xs"
-          className="-ml-2.5 self-start"
-          onClick={() => setAll(!all)}
-        >
-          {all ? t("services.showFewer") : t("services.showAll", rows.length)}
-        </Button>
-      ) : null}
-    </div>
   )
 }
