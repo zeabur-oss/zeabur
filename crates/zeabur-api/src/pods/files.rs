@@ -1,5 +1,5 @@
-//! A container's files and volumes: browse, download, preview, upload, make a folder, rename and
-//! delete, through `pods/exec` as the person (see `zeabur_kube::files`).
+//! A container's files and volumes: browse, search, download, preview, upload, make a folder, move,
+//! copy and delete, through `pods/exec` as the person (see `zeabur_kube::files`).
 //!
 //! What a mount shows and refuses, and the limits, are in `zeabur_kube::files::browse`; this
 //! reads the request, calls them and writes the response. `via` names Zeabur's debug container
@@ -18,10 +18,11 @@ use zeabur_core::message::Message;
 use zeabur_core::problem::{Denied, Kind, Problem};
 use zeabur_kube::Cluster;
 use zeabur_kube::files::browse::{
-    FileList, FileMountKind, FilePreview, FileReader, FileReaderKind, Files, LIMITS, MAX_ENTRIES,
-    MAX_PREVIEW, MAX_TRANSFER, Scope, file_list, file_preview, mark_files, mounts_of,
+    FileList, FileMatches, FileMountKind, FilePreview, FileReader, FileReaderKind, Files, LIMITS,
+    MAX_COPY, MAX_ENTRIES, MAX_MATCHES, MAX_PREVIEW, MAX_TRANSFER, Scope, file_list, file_matches,
+    file_preview, is_kubelets, mark_files, mount_of, mounts_of, working_dir_of,
 };
-use zeabur_kube::files::{self, EntryKind, Failure, FileError, FilePath, Target};
+use zeabur_kube::files::{self, EntryKind, Failure, FileError, FilePath, Target, Transfer};
 use zeabur_kube::k8s_openapi::api::core::v1::Pod;
 use zeabur_plan::terminal::{self, ContainerState};
 
@@ -45,7 +46,7 @@ pub(crate) struct FileParams {
     via: Option<String>,
     /// The absolute path.
     path: Option<String>,
-    /// Only names that contain this, ignoring case (a listing).
+    /// Only names that contain this, ignoring case (a listing; a search needs it).
     filter: Option<String>,
     /// Replace a file of the same name (an upload).
     replace: Option<bool>,
@@ -65,10 +66,10 @@ pub struct FileNewFolder {
     pub path: String,
 }
 
-/// A rename within a folder.
+/// A move, a rename or a copy.
 #[derive(Debug, Clone, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct FileRename {
+pub struct FileTransfer {
     /// The container.
     #[serde(default)]
     pub container: Option<String>,
@@ -77,8 +78,11 @@ pub struct FileRename {
     pub via: Option<String>,
     /// The entry's absolute path.
     pub path: String,
-    /// Its new name, in the same folder.
-    pub name: String,
+    /// Its new absolute path, with its name.
+    pub to: String,
+    /// Replace what is at `to`.
+    #[serde(default)]
+    pub replace: bool,
 }
 
 #[derive(Debug, Default)]
@@ -259,6 +263,15 @@ fn file_problem(
                 ("limit", &limit.to_string()),
             ],
         ),
+        FileError::TooLong(waited) => refuse(
+            Kind::Conflict,
+            &format!(
+                "{at}: the container still works on it after {} seconds, and goes on.",
+                waited.as_secs()
+            ),
+            "tooLong",
+            &[("path", at)],
+        ),
         FileError::Protocol(message) => ApiError::from(Problem::new(
             Kind::Internal,
             format!("The container answered something unexpected: {message}"),
@@ -371,6 +384,7 @@ pub(crate) async fn get(
         },
     };
     let mut mounts = mounts_of(&object, &container);
+    let mut working_dir = working_dir_of(&object, &container);
     let runs_in = match reader.kind {
         FileReaderKind::Container => Some(container.as_str()),
         FileReaderKind::DebugContainer => reader.via.as_deref(),
@@ -383,14 +397,23 @@ pub(crate) async fn get(
             pod: &pod,
             container: runs_in,
         };
-        mark_files(target, &mut mounts)
-            .await
-            .map_err(|e| file_problem(e, &pod, &project, runs_in, &FilePath::root()))?;
+        // A debug container starts in a folder of its own image.
+        let own = matches!(reader.kind, FileReaderKind::Container);
+        let (marked, started) = tokio::join!(mark_files(target, &mut mounts), async {
+            if own {
+                files::working_dir(target).await.ok()
+            } else {
+                None
+            }
+        });
+        marked.map_err(|e| file_problem(e, &pod, &project, runs_in, &FilePath::root()))?;
+        working_dir = started.or(working_dir);
     }
     Ok(Json(Files {
         mounts,
         pod,
         container,
+        working_dir: working_dir.map(|p| p.as_str().to_owned()),
         reader,
         limits: LIMITS,
     }))
@@ -424,6 +447,43 @@ pub(crate) async fn list(
     .await
     .map_err(|e| place.problem(e, &folder))?;
     Ok(Json(file_list(&folder, listing, &place.scope.mounts)))
+}
+
+/// The entries below a folder whose name contains `filter`.
+///
+/// At most [`MAX_MATCHES`], and those found within a few seconds. The kernel's folders and folders
+/// behind links are not searched. A Secret's files are named without sizes.
+#[utoipa::path(get, path = "/api/v1/projects/{project}/pods/{pod}/files/matches", tag = "pods",
+    operation_id = "searchFiles",
+    params(("project" = crate::rules::ProjectName, Path), ("pod" = String, Path), FileParams),
+    responses((status = 200, body = FileMatches),
+              Problems<400>,
+              Problems<403>,
+              Problems<404>,
+              Problems<409>))]
+pub(crate) async fn search(
+    Person(cluster): Person,
+    Path((project, pod)): Path<(String, String)>,
+    RawQuery(query): RawQuery,
+) -> Result<Json<FileMatches>, ApiError> {
+    let query = Query::parse(query.as_deref());
+    let text = query
+        .filter
+        .filter(|text| files::valid_name(text))
+        .ok_or_else(|| {
+            Problem::new(
+                Kind::BadRequest,
+                "`filter` must be a part of a name, without `/`.",
+            )
+        })?;
+    let place = Place::find(cluster, &project, &pod, query.container, query.via).await?;
+    let folder = place.path(query.path.as_deref())?;
+    let mounts = &place.scope.mounts;
+    let hidden = |path: &FilePath| is_kubelets(mounts, path);
+    let found = files::search(place.target(), &folder, &text, MAX_MATCHES, hidden)
+        .await
+        .map_err(|e| place.problem(e, &folder))?;
+    Ok(Json(file_matches(&folder, found, mounts)))
 }
 
 /// Resolves `path` and checks it may be read: a file, outside a Secret's volume, also through
@@ -497,6 +557,58 @@ pub(crate) async fn download(
     headers.insert(
         header::CONTENT_DISPOSITION,
         disposition(path.name().unwrap_or("file")),
+    );
+    Ok(response)
+}
+
+/// A folder as a tar archive, streamed as the container packs it, up to [`MAX_TRANSFER`] bytes of
+/// files. Links are kept as links.
+///
+/// `/`, a folder in a Secret's volume and a folder that holds a mount point are refused.
+#[utoipa::path(get, path = "/api/v1/projects/{project}/pods/{pod}/files/archive", tag = "pods",
+    operation_id = "downloadFolder",
+    params(("project" = crate::rules::ProjectName, Path), ("pod" = String, Path), FileParams),
+    responses((status = 200, description = "The archive's bytes", content_type = "application/x-tar"),
+              Problems<403>,
+              Problems<404>,
+              Problems<409>))]
+pub(crate) async fn archive(
+    Person(cluster): Person,
+    Path((project, pod)): Path<(String, String)>,
+    RawQuery(query): RawQuery,
+) -> Result<Response, ApiError> {
+    let query = Query::parse(query.as_deref());
+    let place = Place::find(cluster, &project, &pod, query.container, query.via).await?;
+    let path = place.path(query.path.as_deref())?;
+    let real = readable_file(&place, &path).await?;
+    place
+        .scope
+        .packable(&path, &real)
+        .map_err(|p| ApiError::from(*p))?;
+    let problem = |e| place.problem(e, &path);
+    let stat = files::stat(place.target(), &real).await.map_err(problem)?;
+    if stat.is_none_or(|s| s.kind != EntryKind::Directory) {
+        return Err(problem(FileError::Failed {
+            failure: Failure::NotADirectory,
+            message: "Not a directory".to_owned(),
+        }));
+    }
+    files::within(place.target(), &real, MAX_TRANSFER)
+        .await
+        .map_err(problem)?;
+    // The headers of many small files take more than the files.
+    let body = files::archive(place.target(), &real, 2 * MAX_TRANSFER)
+        .await
+        .map_err(problem)?;
+    let mut response = Body::from_stream(body).into_response();
+    let headers = response.headers_mut();
+    headers.insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("application/x-tar"),
+    );
+    headers.insert(
+        header::CONTENT_DISPOSITION,
+        disposition(&format!("{}.tar", path.name().unwrap_or("files"))),
     );
     Ok(response)
 }
@@ -575,11 +687,11 @@ pub(crate) async fn upload(
     };
     place.writable(&path)?;
     place.movable(&path)?;
-    match files::stat(place.target(), &path)
+    let replaces = match files::stat(place.target(), &path)
         .await
         .map_err(|e| place.problem(e, &path))?
     {
-        Some(stat) if stat.kind == EntryKind::File && query.replace => {}
+        Some(stat) if stat.kind == EntryKind::File && query.replace => true,
         Some(stat) if stat.kind == EntryKind::File => {
             return Err(place.problem(
                 FileError::Failed {
@@ -590,14 +702,17 @@ pub(crate) async fn upload(
             ));
         }
         Some(stat) => return Err(place.problem(FileError::NotAFile(stat.kind), &path)),
-        None => {}
-    }
+        None => false,
+    };
     let stream = body
         .into_data_stream()
         .map(|chunk| chunk.map(|b| b.to_vec()));
-    files::upload(place.target(), &folder, name, size, Box::pin(stream))
-        .await
-        .map_err(|e| place.problem(e, &path))?;
+    if replaces {
+        files::replace(place.target(), &path, size, Box::pin(stream)).await
+    } else {
+        files::upload(place.target(), &folder, name, size, Box::pin(stream)).await
+    }
+    .map_err(|e| place.problem(e, &path))?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -627,39 +742,119 @@ pub(crate) async fn make_folder(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// Renames a file or folder within its folder; refused when the new name is taken.
+/// Moves or renames a file or folder. Something at `to` is a `409` (`files.exists`), or is replaced
+/// with `replace`.
+///
+/// A move to another mount copies the bytes, up to [`MAX_COPY`].
 #[utoipa::path(post, path = "/api/v1/projects/{project}/pods/{pod}/files/moves", tag = "pods",
-    operation_id = "renameFile",
+    operation_id = "moveFile",
     params(("project" = crate::rules::ProjectName, Path), ("pod" = String, Path)),
-    request_body = FileRename,
-    responses((status = 204, description = "Renamed"),
+    request_body = FileTransfer,
+    responses((status = 204, description = "Moved"),
               Problems<400>,
               Problems<403>,
               Problems<404>,
               Problems<409>))]
-pub(crate) async fn rename(
+pub(crate) async fn transfer_move(
     Person(cluster): Person,
     Path((project, pod)): Path<(String, String)>,
-    Json(request): Json<FileRename>,
+    Json(request): Json<FileTransfer>,
 ) -> Result<StatusCode, ApiError> {
-    let place = Place::find(cluster, &project, &pod, request.container, request.via).await?;
+    transfer(cluster, &project, &pod, Transfer::Move, request).await
+}
+
+/// Copies a file or folder, up to [`MAX_COPY`] bytes. Something at `to` is a `409`
+/// (`files.exists`), or is replaced with `replace`.
+///
+/// Links are copied as links, but a file of a ConfigMap is copied as a file. A Secret's files are
+/// not copied.
+#[utoipa::path(post, path = "/api/v1/projects/{project}/pods/{pod}/files/copies", tag = "pods",
+    operation_id = "copyFile",
+    params(("project" = crate::rules::ProjectName, Path), ("pod" = String, Path)),
+    request_body = FileTransfer,
+    responses((status = 204, description = "Copied"),
+              Problems<400>,
+              Problems<403>,
+              Problems<404>,
+              Problems<409>))]
+pub(crate) async fn transfer_copy(
+    Person(cluster): Person,
+    Path((project, pod)): Path<(String, String)>,
+    Json(request): Json<FileTransfer>,
+) -> Result<StatusCode, ApiError> {
+    transfer(cluster, &project, &pod, Transfer::Copy, request).await
+}
+
+async fn transfer(
+    cluster: Arc<dyn Cluster>,
+    project: &str,
+    pod: &str,
+    how: Transfer,
+    request: FileTransfer,
+) -> Result<StatusCode, ApiError> {
+    let place = Place::find(cluster, project, pod, request.container, request.via).await?;
     let from = place.path(Some(&request.path))?;
-    let to = from
-        .parent()
-        .and_then(|folder| folder.join(&request.name))
-        .filter(|_| files::valid_name(&request.name))
-        .ok_or_else(|| {
-            ApiError::from(Problem::new(
-                Kind::BadRequest,
-                "`name` must be a name: not empty, `.` or `..`, without `/`.",
-            ))
-        })?;
-    place.movable(&from)?;
-    place.writable(&to)?;
-    files::rename(place.target(), &from, &to)
+    let to = place.path(Some(&request.to))?;
+    let (real_from, real_to) = (
+        real_place(&place, &from).await?,
+        real_place(&place, &to).await?,
+    );
+    for from in [&from, &real_from] {
+        match how {
+            Transfer::Move => place.movable(from)?,
+            Transfer::Copy => {
+                place.scope.whole(from).map_err(|p| ApiError::from(*p))?;
+                place.readable(from, from)?;
+            }
+        }
+    }
+    for to in [&to, &real_to] {
+        place.movable(to)?;
+    }
+    if real_to.is_within(&real_from) || real_from.is_within(&real_to) {
+        return Err(refuse(
+            Kind::Conflict,
+            &format!("{from} cannot be put at {to}: one is the other, or holds it."),
+            "intoItself",
+            &[("path", from.as_str())],
+        ));
+    }
+    // The kubelet's files are links into a folder of its own, which would not come along.
+    let source = match mount_of(&place.scope.mounts, &real_from).map(|m| m.kind) {
+        Some(FileMountKind::ConfigMap) => files::resolve(place.target(), &real_from)
+            .await
+            .map_err(|e| place.problem(e, &from))?,
+        Some(
+            FileMountKind::Claim
+            | FileMountKind::Secret
+            | FileMountKind::EmptyDir
+            | FileMountKind::Image
+            | FileMountKind::Other,
+        )
+        | None => real_from,
+    };
+    if how == Transfer::Copy || !place.scope.same_mount(&source, &real_to) {
+        files::within(place.target(), &source, MAX_COPY)
+            .await
+            .map_err(|e| place.problem(e, &from))?;
+    }
+    files::transfer(place.target(), how, &source, &real_to, request.replace)
         .await
         .map_err(|e| place.problem(e, &to))?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// `path` with the links in the folder it is in resolved, but not its own: where it really is.
+/// Refused as [`Place::path`] refuses.
+async fn real_place(place: &Place, path: &FilePath) -> Result<FilePath, ApiError> {
+    let (Some(folder), Some(name)) = (path.parent(), path.name()) else {
+        return Ok(path.clone());
+    };
+    let folder = files::resolve(place.target(), &folder)
+        .await
+        .map_err(|e| place.problem(e, path))?;
+    let real = folder.join(name);
+    place.path(real.as_ref().map(FilePath::as_str))
 }
 
 /// Deletes a file, or a folder with everything in it.
