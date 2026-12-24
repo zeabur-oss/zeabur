@@ -3899,6 +3899,12 @@ export type ClaimStorage = {
   ignoresSize?: boolean | null
   longhorn?: LonghornVolume | null
   /**
+   * A Pod that has not finished mounts it, also a Pod that no service runs; absent when the
+   * person may not list the project's Pods.
+   * @nullable
+   */
+  mounted?: boolean | null
+  /**
    * The one node the PersistentVolume's node affinity names, by `kubernetes.io/hostname`.
    * @nullable
    */

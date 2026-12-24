@@ -10206,6 +10206,13 @@ components:
               Its Longhorn volume and the healthy copies of it; absent when another driver provides the
               PersistentVolume or the person may not read `longhorn-system`.
           - type: "null"
+        mounted:
+          type:
+          - boolean
+          - "null"
+          description: |-
+            A Pod that has not finished mounts it, also a Pod that no service runs; absent when the
+            person may not list the project's Pods.
         node:
           type:
           - string
