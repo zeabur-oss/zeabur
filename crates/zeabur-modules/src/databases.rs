@@ -33,6 +33,7 @@ use zeabur_model::readiness::{Condition, Readiness};
 use zeabur_model::{Provenance, ServiceStatus, Status, StatusWord};
 
 use crate::backups::{Findings, Outcome, Run, Schedule, Target, TargetKind, Unread};
+use crate::database_standing::{Abilities, Standing};
 use crate::{Module, Read};
 
 #[expect(
@@ -207,10 +208,13 @@ pub static PROVIDERS: [DatabaseProvider; 6] = [
         module: &crate::percona_mongodb::MODULE,
         engine: Engine::Mongodb,
         clusters: crate::percona_mongodb::CLUSTERS,
-        with: &[crate::percona_mongodb::BACKUPS],
+        with: &[
+            crate::percona_mongodb::BACKUPS,
+            crate::percona_mongodb::RESTORES,
+        ],
         database: |namespace, cluster, with| {
-            use crate::percona_mongodb::{BACKUPS, database};
-            database(namespace, cluster, with.of(&BACKUPS))
+            use crate::percona_mongodb::{BACKUPS, RESTORES, database};
+            database(namespace, cluster, with.of(&BACKUPS), with.of(&RESTORES))
         },
         unmanaged: false,
         restart: false,
@@ -428,9 +432,12 @@ pub struct Backups {
     /// A backup can start now: the database runs with its store. False between setting up
     /// backups and the operator restarting the members with them.
     pub ready: bool,
+    /// How they stand, worked out by [`crate::database_standing::standing`] when the project's
+    /// databases are listed.
+    pub standing: Standing,
     /// The times a new database can start from, for an engine that archives its write-ahead
-    /// log; absent when it does not, or archiving fails.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    /// log. Not sent: [`Standing`] says them.
+    #[serde(skip)]
     pub recovery_window: Option<RecoveryWindow>,
     /// The archive of the write-ahead log fails; absent when it works or has not started.
     /// `ready` is false then, and this tells it apart from a database that is still starting.
@@ -460,15 +467,28 @@ pub struct ArchiveFailure {
 }
 
 /// The times a new database can recover to.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
-#[schema(as = DatabaseRecoveryWindow)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RecoveryWindow {
     /// The earliest time: when the oldest backup in the store finished.
     pub earliest_at: Timestamp,
     /// The newest time is this many seconds before now: the archive may not hold the most
     /// recent writes yet.
     pub lag_seconds: u64,
+    /// When archiving began to fail: the newest time is counted from then, not from now.
+    pub stopped_at: Option<Timestamp>,
+}
+
+/// How far a restore into a new database is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+#[schema(as = DatabaseRestoreStage)]
+pub enum RestoreStage {
+    /// The database is being made, or the backup is not all in it yet.
+    Restoring,
+    /// The data is in it, and it runs.
+    Restored,
+    /// The restore or the new database failed.
+    Failed,
 }
 
 /// The backup a database was made from, as Zeabur noted it on the object when it planned the
@@ -479,6 +499,8 @@ pub struct RecoveryWindow {
 pub struct Restored {
     /// The database the backup is of.
     pub from: String,
+    /// How far the restore is.
+    pub stage: RestoreStage,
     /// The backup's name.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub backup: Option<String>,
@@ -572,6 +594,9 @@ pub struct Database {
     pub app: Option<AppUser>,
     /// Its backups.
     pub backups: Backups,
+    /// What Zeabur can do with its backups; absent when it does not back the database up.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub backup_abilities: Option<Abilities>,
     /// When it was created.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub created_at: Option<Timestamp>,
@@ -661,6 +686,7 @@ impl Database {
             },
             app: None,
             backups: Backups::default(),
+            backup_abilities: None,
             created_at: object.metadata.creation_timestamp.as_ref().map(|t| t.0),
             object: written(object),
             pods: Vec::new(),
@@ -723,11 +749,16 @@ pub(crate) fn display_name(metadata: &ObjectMeta) -> Option<String> {
     zeabur_model::display_name(metadata.annotations.as_ref(), &Conventions::ZEABUR)
 }
 
-/// The backup an object was restored from, from Zeabur's annotations in its `metadata`.
-pub(crate) fn restored(metadata: &ObjectMeta) -> Option<Restored> {
+/// The backup an object in `state` was restored from, from Zeabur's annotations in its `metadata`.
+pub(crate) fn restored(metadata: &ObjectMeta, state: State) -> Option<Restored> {
     let annotations = metadata.annotations.as_ref()?;
     Some(Restored {
         from: annotations.get(RESTORED_FROM)?.clone(),
+        stage: match state {
+            State::Ready | State::Degraded | State::Paused => RestoreStage::Restored,
+            State::Failed => RestoreStage::Failed,
+            State::Progressing | State::Unknown => RestoreStage::Restoring,
+        },
         backup: annotations.get(RESTORED_BACKUP).cloned(),
         taken_at: annotations.get(RESTORED_TIME).and_then(|t| t.parse().ok()),
     })

@@ -3,7 +3,8 @@ import { describe, expect, test } from "bun:test"
 import type { Target } from "@/model/connect"
 import {
   keptSecret,
-  localInput,
+  inputTime,
+  timeOfInput,
   pointInTime,
   pointServices,
   recoveryRange,
@@ -33,7 +34,7 @@ const run = (name: string, restoreFrom?: string, outcome = "succeeded") => ({
   provider: "x",
   outcome,
   restoreFrom,
-  finishedAt: "2026-10-22T03:01:00Z",
+  startedAt: "2026-10-22T03:01:00Z",
   targets: [],
 })
 
@@ -53,7 +54,7 @@ const base = (patch: Partial<Database>): Database =>
       passwordKey: "password",
     },
     app: { username: "app", database: "app", secretName: "shop-app", passwordKey: "password" },
-    backups: { schedules: [], runs: [], ready: true },
+    backups: { schedules: [], runs: [], ready: true, standing: { state: "ok" } },
     ...patch,
   }) as Database
 
@@ -67,9 +68,22 @@ describe("restore points", () => {
         schedules: [],
         ready: true,
         runs: [run("a", "id-a"), run("b", undefined), run("c", "id-c", "failed")],
+        standing: { state: "ok", restorableTo: "2026-10-22T03:01:00Z" },
       } as Database["backups"],
     })
     expect(restorePoints(pg).map((p) => p.from)).toEqual(["id-a"])
+  })
+
+  test("there are none once the server says nothing can be restored", () => {
+    const gone = base({
+      backups: {
+        schedules: [],
+        ready: false,
+        runs: [run("a", "id-a")],
+        standing: { state: "off" },
+      } as Database["backups"],
+    })
+    expect(restorePoints(gone)).toEqual([])
   })
 
   test("the new name is the original's with the date, cut to fit", () => {
@@ -89,6 +103,7 @@ describe("restoring into a new database", () => {
         schedules: [],
         runs: [],
         ready: true,
+        standing: { state: "ok" },
         store: { name: "shop-backups", inUse: true },
       },
       object: {
@@ -128,6 +143,7 @@ describe("restoring into a new database", () => {
         schedules: [],
         runs: [],
         ready: true,
+        standing: { state: "ok" },
         store: { name: "shop-backups", inUse: true },
       },
       object: {
@@ -158,6 +174,7 @@ describe("restoring into a new database", () => {
         schedules: [],
         runs: [],
         ready: true,
+        standing: { state: "ok" },
         store: { name: "shop-backups", inUse: false },
       },
       object: {
@@ -182,7 +199,6 @@ describe("restoring into a new database", () => {
   })
 
   test("PostgreSQL recovers to a point in time inside the window, given in UTC", () => {
-    const window = { earliestAt: "2026-10-20T03:00:00Z", lagSeconds: 300 }
     const pg = base({
       engine: "postgresql",
       apiVersion: "postgresql.cnpg.io/v1",
@@ -191,22 +207,24 @@ describe("restoring into a new database", () => {
         schedules: [],
         runs: [],
         ready: true,
-        recoveryWindow: window,
+        standing: {
+          state: "ok",
+          anyTimeFrom: "2026-10-20T03:00:00Z",
+          restorableTo: "2026-10-25T11:55:00Z",
+        },
         store: { name: "shop-backups", inUse: true },
       },
       object: { spec: { instances: 1 } },
     })
-    const now = new Date("2026-10-25T12:00:00Z")
-    expect(recoveryRange(pg, now)).toEqual({
+    expect(recoveryRange(pg)).toEqual({
       from: new Date("2026-10-20T03:00:00Z"),
       to: new Date("2026-10-25T11:55:00Z"),
     })
-    expect(recoveryRange({ ...pg, backups: { ...pg.backups, recoveryWindow: null } }, now)).toBe(
-      undefined,
-    )
-    // What the viewer types is in their own zone; the plan says the instant in UTC.
-    const typed = new Date(2026, 9, 24, 15, 30, 5)
-    expect(new Date(localInput(typed))).toEqual(typed)
+    // What the person types is in the zone the page shows; the plan says the instant in UTC.
+    const typed = new Date("2026-10-24T07:30:05Z")
+    expect(inputTime(typed, true)).toBe("2026-10-24T07:30:05")
+    for (const utc of [true, false]) expect(timeOfInput(inputTime(typed, utc), utc)).toEqual(typed)
+    expect(timeOfInput("", true)).toBeUndefined()
     const point = pointInTime(new Date("2026-10-24T07:30:05.123Z"))
     expect(point.target).toBe("2026-10-24T07:30:05Z")
     const [cluster] = bodies(restoreChanges(pg, point, "copy", "demo"))
@@ -224,7 +242,13 @@ describe("restoring into a new database", () => {
       engine: "mongodb",
       apiVersion: "psmdb.percona.com/v1",
       kind: "PerconaServerMongoDB",
-      backups: { schedules: [], runs: [], ready: true, store: { name: "backups", inUse: true } },
+      backups: {
+        schedules: [],
+        runs: [],
+        ready: true,
+        standing: { state: "ok" },
+        store: { name: "backups", inUse: true },
+      },
       object: {
         metadata: { finalizers: ["percona.com/delete-psmdb-pvc"] },
         spec: {
@@ -252,7 +276,13 @@ describe("restoring into a new database", () => {
       engine: "mongodb",
       apiVersion: "psmdb.percona.com/v1",
       kind: "PerconaServerMongoDB",
-      backups: { schedules: [], runs: [], ready: true, store: { name: "backups", inUse: true } },
+      backups: {
+        schedules: [],
+        runs: [],
+        ready: true,
+        standing: { state: "ok" },
+        store: { name: "backups", inUse: true },
+      },
       object: {
         metadata: {},
         spec: { backup: { enabled: false, storages: { backups: { s3: {} } }, tasks: [] } },
@@ -268,7 +298,13 @@ describe("restoring into a new database", () => {
       engine: "mongodb",
       apiVersion: "psmdb.percona.com/v1",
       kind: "PerconaServerMongoDB",
-      backups: { schedules: [], runs: [], ready: true, store: { name: "backups", inUse: true } },
+      backups: {
+        schedules: [],
+        runs: [],
+        ready: true,
+        standing: { state: "ok" },
+        store: { name: "backups", inUse: true },
+      },
       object: {
         metadata: {},
         spec: {
@@ -293,6 +329,7 @@ describe("restoring into a new database", () => {
         schedules: [],
         runs: [],
         ready: true,
+        standing: { state: "ok" },
         store: {
           name: "shop-backups",
           destination: "s3://b/moco/demo/shop",
@@ -342,6 +379,7 @@ describe("restoring into a new database", () => {
         schedules: [],
         runs: [],
         ready: true,
+        standing: { state: "ok" },
         store: { name: "shop-scheduled", inUse: true },
       },
       object: {
@@ -372,7 +410,13 @@ describe("the copy's own Secrets", () => {
       engine: "mongodb",
       apiVersion: "psmdb.percona.com/v1",
       kind: "PerconaServerMongoDB",
-      backups: { schedules: [], runs: [], ready: true, store: { name: "backups", inUse: true } },
+      backups: {
+        schedules: [],
+        runs: [],
+        ready: true,
+        standing: { state: "ok" },
+        store: { name: "backups", inUse: true },
+      },
       object: {
         spec: { secrets: { users: "shop-users" }, backup: { storages: { backups: { s3: {} } } } },
       },
@@ -391,7 +435,13 @@ describe("the copy's own Secrets", () => {
       engine: "mysql",
       apiVersion: "moco.cybozu.com/v1beta2",
       kind: "MySQLCluster",
-      backups: { schedules: [], runs: [], ready: true, store: { name: "p", inUse: true } },
+      backups: {
+        schedules: [],
+        runs: [],
+        ready: true,
+        standing: { state: "ok" },
+        store: { name: "p", inUse: true },
+      },
       object: {
         metadata: { annotations: { "zeabur.com/app-secret": "shop-app" } },
         spec: {},
@@ -411,7 +461,13 @@ describe("the copy's own Secrets", () => {
       engine: "mariadb",
       apiVersion: "k8s.mariadb.com/v1alpha1",
       kind: "MariaDB",
-      backups: { schedules: [], runs: [], ready: true, store: { name: "s", inUse: true } },
+      backups: {
+        schedules: [],
+        runs: [],
+        ready: true,
+        standing: { state: "ok" },
+        store: { name: "s", inUse: true },
+      },
       object: {
         spec: {
           serviceAccountName: "shop-workload",
@@ -439,7 +495,13 @@ describe("the copy's own Secrets", () => {
       engine: "mariadb",
       apiVersion: "k8s.mariadb.com/v1alpha1",
       kind: "MariaDB",
-      backups: { schedules: [], runs: [], ready: true, store: { name: "s", inUse: true } },
+      backups: {
+        schedules: [],
+        runs: [],
+        ready: true,
+        standing: { state: "ok" },
+        store: { name: "s", inUse: true },
+      },
       object: {
         spec: { rootPasswordSecretKeyRef: { name: "shop-root", key: "password" } },
       },
@@ -516,7 +578,7 @@ describe("moving services between the original and the restored database", () =>
 
   test("the copy knows its source, and the source its copies", () => {
     const shop = mongo("shop", "a")
-    const copy = { ...mongo("copy", "b"), restored: { from: "shop" } }
+    const copy = { ...mongo("copy", "b"), restored: { from: "shop", stage: "restored" as const } }
     expect(restoreKin(copy, [shop, copy]).source).toBe(shop)
     expect(restoreKin(shop, [shop, copy]).copies).toEqual([copy])
   })

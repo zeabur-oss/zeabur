@@ -28,8 +28,11 @@ export interface TrendProps {
   format: (value: number) => string
   /** A value on the axis. */
   tick: (value: number) => string
-  /** The step the axis is rounded to: 1 (a millicore) for CPU, 2²⁰ (a MiB) for memory. */
+  /** The step the axis is rounded to and the least it shows: 1 (a millicore) for CPU, 2²⁰ (a MiB)
+   * for memory. */
   unit: number
+  /** The highest value there can be, such as 1 for a share. */
+  most?: number
   label: string
 }
 

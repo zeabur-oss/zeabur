@@ -2,7 +2,7 @@
 // members' logs, backups, events, and its settings with the operator's object as YAML.
 import { useQuery } from "@tanstack/react-query"
 import { getRouteApi, Link } from "@tanstack/react-router"
-import { useState, type ReactNode } from "react"
+import { type ReactNode } from "react"
 import ArchiveIcon from "~icons/ph/archive"
 import ArrowClockwiseIcon from "~icons/ph/arrow-clockwise"
 import DatabaseIcon from "~icons/ph/database"
@@ -16,28 +16,21 @@ import TextAlignLeftIcon from "~icons/ph/text-align-left"
 import WarningIcon from "~icons/ph/warning"
 
 import type { Schemas } from "@/api/client"
-import { databasesQuery, objectQuery, objectsQuery, projectQuery } from "@/api/queries"
+import { databasesQuery, projectQuery } from "@/api/queries"
 import * as zeabur from "@/api/zeabur"
 import { Ago, More } from "@/components/bits"
 import { ConnectServices } from "@/components/connect"
-import { InstallAlert } from "@/components/install-alert"
 import { Unusable } from "@/components/refused"
 import { CopyText } from "@/components/copy-text"
-import { CoverageRow, POINTS_SHOWN, PointList, useBackups } from "@/components/backups"
-import { DocsLink } from "@/components/docs-link"
 import { DatabaseState } from "@/components/databases"
 import { ReplicaCount, Started } from "@/components/pods"
 import { useReveal } from "@/components/reveal"
 import { CardRow, CardRows, RevealRow, Section, Warnings } from "@/components/store-detail"
 import { Diagnoses } from "@/components/diagnoses"
-import { FormField, NumberInput } from "@/components/form-field"
 import { GatedMenuItem, GateTip, useGate } from "@/components/gate"
 import { useDraftPlanner, usePlanner } from "@/components/plan/planner"
-import { useNow } from "@/lib/page-visible"
 import { Column, MissingIn } from "@/components/page"
 import { Problem } from "@/components/problem"
-import { BackupTimeField, S3Fields } from "@/components/s3-fields"
-import { Schedule } from "@/components/schedule"
 import { StatusPill } from "@/components/status"
 import { useT } from "@/i18n"
 import { useStorage } from "@/components/storage-class"
@@ -50,52 +43,33 @@ import {
 import { useQuantityFormat } from "@/lib/quantity"
 import { openDatabaseShell } from "@/lib/dock"
 import type { Icon } from "@/lib/icon"
+import { isStalled } from "@/model/backup-standing"
 import { workloadsOf } from "@/model/database-parts"
 import {
-  backupsForm,
   backupsOn,
-  canBackUpNow,
   connectionUri,
   deleteDatabase,
   restartDatabase,
-  backupsSummary,
-  backUpNowSummary,
   backsUp,
-  backupsNotes,
-  currentTarget,
-  ownBackups,
-  regionInSecret,
-  turnOffSummary,
-  backupKeys,
-  daysOf,
   engineName,
   eventsOf,
   asksForBackups,
-  backupFieldsUnknown,
-  backupNames,
   exportTool,
   exportUrl,
-  fixedFolder,
-  keepsEverything,
   rseqNote,
-  isStalled,
   lastRun,
-  removeBackupSummary,
-  newBackupTarget,
   amountsOf,
   serverContainer,
   storageFixed,
-  targetProblems,
-  type BackupTarget,
   type Database,
 } from "@/model/databases"
 import type { Gate } from "@/components/gate"
 import { canGrow } from "@/model/storage"
 import type { Event, Health } from "@/model/service"
 import { useProjectEvents } from "@/routes/project/data"
-import { FormButtons } from "@/routes/cluster/section"
 import { Outside } from "@/routes/database/outside"
-import { Restore, Restored } from "@/routes/database/restore"
+import { DatabaseBackups } from "@/routes/database/backups"
+import { Restored } from "@/routes/database/restore"
 import { DatabaseFiles } from "@/routes/database/files"
 import { databaseRenaming, DatabaseSettings } from "@/routes/database/settings"
 import { databaseTabs, type DatabaseTab } from "@/routes/search"
@@ -174,7 +148,6 @@ export function DatabasePage() {
     <Body
       project={project}
       database={database}
-      backupsReadable={operator !== undefined && !operator.backupsError}
       operator={operator?.component ?? undefined}
       restartable={operator?.restart === true}
       updatedAt={query.dataUpdatedAt}
@@ -186,7 +159,6 @@ export function DatabasePage() {
 function Body({
   project,
   database,
-  backupsReadable,
   operator,
   restartable,
   updatedAt,
@@ -194,7 +166,6 @@ function Body({
 }: {
   project: string
   database: Database
-  backupsReadable: boolean
   /** The component that installs the engine's operator and its backup plugin. */
   operator?: Schemas.ComponentRef
   restartable: boolean
@@ -272,12 +243,7 @@ function Body({
           />
         )),
         entry("backups", () => (
-          <Backups
-            project={project}
-            database={database}
-            readable={backupsReadable}
-            operator={operator}
-          />
+          <DatabaseBackups project={project} database={database} operator={operator} />
         )),
         entry("files", () => (
           <DatabaseFiles
@@ -308,7 +274,6 @@ function Body({
       onTab={setTab}
       actions={
         <>
-          {backupsOn(database) ? <BackUpNow project={project} database={database} /> : null}
           {restartable ? (
             <>
               <GateTip gate={changeGate} className="max-sm:hidden">
@@ -387,71 +352,16 @@ function ExportItem({ project, database }: { project: string; database: Database
   )
 }
 
-function BackUpNow({ project, database }: { project: string; database: Database }) {
-  const t = useT()
-  const planner = useDraftPlanner(project)
-  const gate = useGate(project, "backUpDatabases")
-  const starting = !database.backups.ready
-  const reason = database.backups.archiveFailure
-    ? t("db.backup.archiveFailing")
-    : starting
-      ? t("db.backup.starting")
-      : undefined
-  if (!canBackUpNow(database.engine)) return null
-  const plan = () =>
-    planner.ask(zeabur.planDatabaseBackupNow(project, database.engine, database.name), {
-      title: t("db.backup.planNow", database.name),
-      summary: backUpNowSummary(t, database),
-    })
-  return (
-    <>
-      {starting ? (
-        <span id="db-backups-starting" className="type-meta text-muted-foreground max-sm:hidden">
-          {reason}
-        </span>
-      ) : null}
-      <GateTip gate={gate} className="max-sm:hidden">
-        <Button
-          variant="outline"
-          size="sm"
-          className="max-sm:hidden"
-          disabled={starting}
-          aria-describedby={starting ? "db-backups-starting" : undefined}
-          onClick={plan}
-        >
-          <ArchiveIcon aria-hidden="true" data-icon="inline-start" />
-          {t("db.backup.now")}
-        </Button>
-      </GateTip>
-      <GateTip gate={gate} className="sm:hidden">
-        <Button
-          variant="outline"
-          size="icon-sm"
-          className="sm:hidden"
-          disabled={starting}
-          aria-label={t("db.backup.now")}
-          title={reason}
-          onClick={plan}
-        >
-          <ArchiveIcon aria-hidden="true" />
-        </Button>
-      </GateTip>
-      {planner.dialog}
-    </>
-  )
-}
-
 function LastBackup({ database }: { database: Database }) {
   const t = useT()
   const run = lastRun(database)
-  const now = useNow(60_000)
   if (!run)
     return (
       <span className="text-muted-foreground">
         {backupsOn(database) ? t("db.backup.noRun") : t("db.backup.none")}
       </span>
     )
-  const stalled = isStalled(database, run, now)
+  const stalled = isStalled(database, run)
   return (
     <>
       <StatusPill health={stalled ? "warn" : outcomeHealth[run.outcome]} size="sm">
@@ -743,409 +653,6 @@ function UsernameRow({
 function InSecret({ secret }: { secret: string }) {
   const t = useT()
   return <span className="type-meta text-muted-foreground">{t("db.inSecret", secret)}</span>
-}
-
-function Backups({
-  project,
-  database,
-  readable,
-  operator,
-}: {
-  project: string
-  database: Database
-  readable: boolean
-  operator?: Schemas.ComponentRef
-}) {
-  const t = useT()
-  const unknown = backupFieldsUnknown(database)
-  const pluginMissing = database.engine === "postgresql" && !readable && operator
-  if (database.unmanaged)
-    return (
-      <Alert>
-        <InfoIcon aria-hidden="true" />
-        <AlertDescription>{t("db.backup.unmanaged")}</AlertDescription>
-      </Alert>
-    )
-  return (
-    <div className="flex flex-col gap-7">
-      {pluginMissing ? (
-        <InstallAlert
-          variant="warn"
-          icon={<WarningIcon aria-hidden="true" />}
-          text={t("db.backup.pluginMissing")}
-          components={[operator]}
-        />
-      ) : null}
-      <ArchiveFailure failure={database.backups.archiveFailure} />
-      <BackupSetup project={project} database={database} pluginMissing={Boolean(pluginMissing)} />
-      <Runs project={project} database={database} />
-      {unknown ? null : (
-        <Section id="db-restore" title={t("db.restore.action")}>
-          <Restore project={project} database={database} />
-        </Section>
-      )}
-    </div>
-  )
-}
-
-/** The setup form, or the target in use; a warning while the backup fields are unknown. */
-function BackupSetup({
-  project,
-  database,
-  pluginMissing,
-}: {
-  project: string
-  database: Database
-  pluginMissing: boolean
-}) {
-  const t = useT()
-  if (backupFieldsUnknown(database))
-    return (
-      <Alert variant="warn">
-        <WarningIcon aria-hidden="true" />
-        <AlertDescription>{t("db.backup.unknown")}</AlertDescription>
-      </Alert>
-    )
-  if (backupsOn(database) && database.backups.store)
-    return <Target project={project} database={database} />
-  return pluginMissing ? null : <SetUp project={project} database={database} />
-}
-
-/** Why the write-ahead log does not reach the backup destination, in the operator's words. */
-function ArchiveFailure({ failure }: { failure: Database["backups"]["archiveFailure"] }) {
-  const t = useT()
-  if (!failure) return null
-  return (
-    <Alert variant="destructive" role="alert">
-      <WarningIcon aria-hidden="true" />
-      <AlertDescription>
-        <p>{t("db.backup.archiveFailed")}</p>
-        {failure.message ? (
-          <p className="type-mono wrap-anywhere" translate="no">
-            {failure.message}
-          </p>
-        ) : null}
-        {failure.destination ? (
-          <p className="wrap-anywhere">
-            <span className="type-meta">{t("db.backup.destination")}</span>{" "}
-            <span className="type-mono" translate="no">
-              {failure.destination}
-            </span>
-          </p>
-        ) : null}
-        <p className="type-meta">{t("db.backup.archiveHint")}</p>
-        {failure.since ? (
-          <p className="type-meta">
-            {t("db.backup.archiveSince")} <Ago iso={failure.since} />
-          </p>
-        ) : null}
-      </AlertDescription>
-    </Alert>
-  )
-}
-
-/** How long the destination keeps backups, as each operator counts it. */
-function useRetention(database: Database) {
-  const t = useT()
-  const retention = database.backups.store?.retention
-  if (!retention) return keepsEverything(database.engine) ? t("db.backup.keepsEverything") : "—"
-  if (database.engine === "mongodb") return t("db.backup.retentionCount", retention)
-  const days = daysOf(retention)
-  return days === undefined ? retention : t("db.backup.retentionDays", days)
-}
-
-function Target({ project, database }: { project: string; database: Database }) {
-  const t = useT()
-  const [editing, setEditing] = useState(false)
-  const planner = useDraftPlanner(project)
-  const gate = useGate(project, "changeDatabases")
-  const store = database.backups.store
-  if (!store) return null
-  const turnOff = () =>
-    planner.ask(zeabur.planStopDatabaseBackups(project, database.engine, database.name), {
-      title: t("db.backup.planOff", database.name),
-      summary: turnOffSummary(t, database),
-    })
-  return (
-    <Section
-      id="db-target"
-      title={t("db.backup.destination")}
-      action={
-        ownBackups(database) && !editing ? (
-          <div className="flex gap-2">
-            <GateTip gate={gate}>
-              <Button size="xs" variant="ghost" onClick={turnOff}>
-                {t("db.backup.turnOff")}
-              </Button>
-            </GateTip>
-            <GateTip gate={gate}>
-              <Button size="xs" variant="outline" onClick={() => setEditing(true)}>
-                {t("db.backup.edit")}
-              </Button>
-            </GateTip>
-          </div>
-        ) : null
-      }
-    >
-      {editing ? (
-        <BackupForm project={project} database={database} onCancel={() => setEditing(false)} />
-      ) : (
-        <TargetRows project={project} database={database} store={store} />
-      )}
-      {planner.dialog}
-    </Section>
-  )
-}
-
-function TargetRows({
-  project,
-  database,
-  store,
-}: {
-  project: string
-  database: Database
-  store: NonNullable<Database["backups"]["store"]>
-}) {
-  const t = useT()
-  const retention = useRetention(database)
-  const note = database.engine === "postgresql" ? "db.backup.walNote" : undefined
-  return (
-    <>
-      <CardRows>
-        <CardRow label={t("db.backup.destination")}>
-          <span className="min-w-0 truncate type-mono" translate="no">
-            {store.destination ?? store.name}
-          </span>
-        </CardRow>
-        {store.endpoint ? (
-          <CardRow label={t("db.backup.endpointFact")}>
-            <span className="min-w-0 truncate type-mono" translate="no">
-              {store.endpoint}
-            </span>
-          </CardRow>
-        ) : null}
-        <CardRow label={t("db.backup.schedule")}>
-          {database.backups.schedules.length === 0 ? (
-            <span className="text-muted-foreground">{t("db.backup.unscheduled")}</span>
-          ) : (
-            database.backups.schedules.map((s) => (
-              <span key={s.name} className="flex items-center gap-2">
-                <Schedule cron={s.cron} />
-                {s.paused ? (
-                  <StatusPill health="idle" size="sm" dot={false}>
-                    {t("backups.paused")}
-                  </StatusPill>
-                ) : null}
-              </span>
-            ))
-          )}
-        </CardRow>
-        <CardRow label={t("db.backup.retention")}>{retention}</CardRow>
-        <KeysFrom
-          project={project}
-          secret={store.secretName ?? backupNames(database.name).secret}
-        />
-      </CardRows>
-      {note ? <p className="type-meta text-muted-foreground">{t(note)}</p> : null}
-    </>
-  )
-}
-
-/** The S3 destination the keys were copied from, when they were. */
-function KeysFrom({ project, secret }: { project: string; secret: string }) {
-  const t = useT()
-  const from = useBackups(project).data?.keysFrom[secret]
-  return from ? (
-    <CardRow label={t("clusterBackups.kube.keys")}>{t("s3d.from", from)}</CardRow>
-  ) : null
-}
-
-/** The database's state and its own backups, as a volume's card shows its own. */
-function Runs({ project, database }: { project: string; database: Database }) {
-  const t = useT()
-  const planner = useDraftPlanner(project)
-  const gate = useGate(project, "backUpDatabases")
-  const now = useNow(60_000)
-  const coverage = useBackups(project).data?.coverage.find(
-    (c) =>
-      c.target.kind === "database" &&
-      c.target.name === database.name &&
-      c.target.engine === database.engine,
-  )
-  if (!coverage) return null
-  const schedule = database.backups.schedules.find((s) => !s.paused && !s.error)
-  return (
-    <Section id="db-runs" title={t("db.backup.runs")}>
-      <ul className="flex flex-col">
-        <CoverageRow
-          coverage={coverage}
-          detail={schedule ? <Schedule cron={schedule.cron} /> : undefined}
-        />
-      </ul>
-      <PointList
-        points={coverage.points.slice(0, POINTS_SHOWN)}
-        stalled={(r) => isStalled(database, r, now)}
-        action={(r) =>
-          isStalled(database, r, now) ? (
-            <GateTip gate={gate}>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() =>
-                  planner.ask(
-                    zeabur.planRemoveDatabaseBackup(
-                      project,
-                      database.engine,
-                      database.name,
-                      r.name,
-                    ),
-                    {
-                      title: t("db.backup.removeTitle", r.name),
-                      summary: removeBackupSummary(t, r),
-                    },
-                  )
-                }
-              >
-                {t("db.backup.remove")}
-              </Button>
-            </GateTip>
-          ) : null
-        }
-      />
-      {planner.dialog}
-    </Section>
-  )
-}
-
-function SetUp({ project, database }: { project: string; database: Database }) {
-  const t = useT()
-  const store = database.backups.store
-  return (
-    <Section id="db-setup" title={t("db.backup.setUp")}>
-      <div className="flex flex-col gap-1.5">
-        {store && ownBackups(database) ? (
-          <p className="text-sm text-muted-foreground">{t("db.backup.offBody")}</p>
-        ) : (
-          <>
-            {store ? (
-              <p className="type-meta text-muted-foreground">
-                {t("db.backup.storeIdle", store.name)}
-              </p>
-            ) : null}
-            <p className="text-sm text-muted-foreground">{t("db.backup.setUpBody")}</p>
-          </>
-        )}
-        <DocsLink page="cluster/s3-destinations">{t("db.backup.getBucket")}</DocsLink>
-      </div>
-      <BackupForm project={project} database={database} />
-    </Section>
-  )
-}
-
-/** Sets up backups, or changes them. A form for changes starts as the backups are, without
- * the keys. */
-function BackupForm({
-  project,
-  database,
-  onCancel,
-}: {
-  project: string
-  database: Database
-  onCancel?: () => void
-}) {
-  const t = useT()
-  const [target, setTarget] = useState<BackupTarget>(() =>
-    ownBackups(database) ? currentTarget(database) : newBackupTarget(),
-  )
-  const [tried, setTried] = useState(false)
-  const planner = useDraftPlanner(project, onCancel)
-  const gate = useGate(project, "changeDatabases")
-  const secret = backupNames(database.name).secret
-  const saved = useQuery({
-    ...objectQuery(project, {
-      group: "",
-      version: "v1",
-      resource: "secrets",
-      name: secret,
-    }),
-    retry: false,
-  }).data
-  const secrets = useQuery(objectsQuery(project, { kinds: ["core/secrets"] })).data
-  const { keysExist, regionSaved } = backupKeys(database, saved?.secretData ?? undefined, secrets)
-  const problems = targetProblems(target, keysExist)
-  const review = () => {
-    setTried(true)
-    if (problems.length > 0) return
-    planner.ask(
-      zeabur.planDatabaseBackups(
-        project,
-        database.engine,
-        database.name,
-        backupsForm(target, keysExist),
-      ),
-      {
-        title: t(backupsOn(database) ? "db.backup.planEdit" : "db.backup.plan", database.name),
-        summary: backupsSummary(t, database, target, keysExist),
-        notes: backupsNotes(t, database, target),
-      },
-    )
-  }
-  const set = (patch: Partial<BackupTarget>) => setTarget((v) => ({ ...v, ...patch }))
-  const error = (problem: (typeof problems)[number]) =>
-    tried && problems.includes(problem) ? [t(`db.backup.problem.${problem}`)] : []
-  return (
-    <>
-      <form
-        className="flex flex-col gap-4 rounded-xl border border-main bg-card p-5"
-        onSubmit={(event) => {
-          event.preventDefault()
-          review()
-        }}
-      >
-        <S3Fields
-          target={target}
-          set={set}
-          errors={error}
-          folder={fixedFolder(database.engine) ? undefined : database.name}
-          folderHint={t("db.backup.pathHint")}
-          keysHint={keysExist ? t("db.backup.keepKeys", secret) : undefined}
-          regionHint={
-            regionSaved && regionInSecret(database.engine) ? t("db.backup.keepRegion") : undefined
-          }
-        >
-          <BackupTimeField value={target.time} onChange={(time) => set({ time })} />
-          {keepsEverything(database.engine) ? null : (
-            <FormField label={t("db.backup.keep")} errors={error("keep")}>
-              <NumberInput
-                size="sm"
-                value={target.keepDays}
-                onValue={(keepDays) => set({ keepDays })}
-              />
-            </FormField>
-          )}
-        </S3Fields>
-        <FormNotes project={project} database={database} />
-        <FormButtons gate={gate} onCancel={onCancel} />
-      </form>
-      {planner.dialog}
-    </>
-  )
-}
-
-function FormNotes({ project, database }: { project: string; database: Database }) {
-  const t = useT()
-  return (
-    <>
-      {fixedFolder(database.engine) ? (
-        <p className="type-meta text-muted-foreground">
-          {t("db.backup.fixedFolder", `moco/${project}/${database.name}`)}
-        </p>
-      ) : null}
-      {keepsEverything(database.engine) ? (
-        <p className="type-meta text-muted-foreground">{t("db.backup.keepsEverything")}</p>
-      ) : null}
-    </>
-  )
 }
 
 /** The CPU and memory each member reserves, as its object asks. */
