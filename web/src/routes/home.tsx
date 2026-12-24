@@ -12,6 +12,7 @@ import {
   upgradesQuery,
 } from "@/api/queries"
 import { Ago } from "@/components/bits"
+import { useVerdicts } from "@/components/browser-check"
 import { LoadingRows } from "@/components/page"
 import { NewProjectButton } from "@/components/new-project"
 import { Problem } from "@/components/problem"
@@ -241,18 +242,24 @@ function useProblems(adopted: ProjectItem[]): Problems {
   const { items } = useAttention()
   const nodes = useQuery(nodesQuery)
   const problems = useQuery(clusterProblemsQuery)
+  const found = problems.data?.items ?? []
+  const verdict = useVerdicts(
+    found.map((p) => p.diagnosis),
+    problems.dataUpdatedAt,
+  )
   const open = items.filter((i) => i.health === "fail" || i.health === "warn")
   const lifted = open.filter((i) => i.lift)
   const list = [
     ...lifted.map((item): Row => ({ key: item.key, health: item.health, item })),
-    ...(problems.data?.items ?? []).map((problem): Row => ({
-      key: problem.id,
-      health: problem.diagnosis.severity,
-      problem,
-    })),
+    ...found
+      .filter((p) => verdict(p.diagnosis) === "problem")
+      .map((problem): Row => ({ key: problem.id, health: problem.diagnosis.severity, problem })),
   ].toSorted((a, b) => healthRank[a.health] - healthRank[b.health])
   return {
-    pending: problems.isPending || nodes.isPending,
+    pending:
+      problems.isPending ||
+      nodes.isPending ||
+      found.some((p) => verdict(p.diagnosis) === "checking"),
     notices: open.length - lifted.length,
     list,
     rolling: rollingIn(adopted),

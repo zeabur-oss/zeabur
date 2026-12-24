@@ -7,6 +7,7 @@ pub mod logs;
 pub mod metrics;
 pub mod proxy;
 pub mod releases;
+pub mod requests;
 pub mod rollout;
 pub mod runs;
 pub(crate) mod store;

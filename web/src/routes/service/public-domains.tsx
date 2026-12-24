@@ -63,7 +63,7 @@ function useDomainStates(project: string, service: Service, entries: DomainEntry
   const trace = useQuery({ ...traceQuery(project, service.kind, service.name), enabled: on })
   const routes = trace.data?.routes.filter((r) => r.kind === "domain") ?? []
   const waiting = waitingOf(service, routes)
-  const { ofDomains, unreached } = useDomainProblems(trace.data, waiting)
+  const { ofDomains, unreached } = useDomainProblems(trace, waiting)
   const open = openOf(chosen, entries, routes)
   const check = async (host: string) => {
     const route = routes.find((r) => r.address === host)

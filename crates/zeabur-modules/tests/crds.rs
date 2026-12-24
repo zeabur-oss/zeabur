@@ -62,6 +62,7 @@ mod tests {
     fn the_percona_mongodb_kinds_are_in_its_crds() {
         aligned::<percona_mongodb::crd::PerconaServerMongoDB>("percona-mongodb");
         aligned::<percona_mongodb::crd::PerconaServerMongoDBBackup>("percona-mongodb");
+        aligned::<percona_mongodb::crd::PerconaServerMongoDBRestore>("percona-mongodb");
     }
 
     #[test]

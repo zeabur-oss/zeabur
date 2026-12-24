@@ -11,6 +11,8 @@ The sections below say where each screen is, what it reads, and how to query the
 
 **Needs attention** on **Home** lists every current problem, worst first, each with its cause and the next step. Services in one project that fail for the same reason share one row. The project page and **Cluster** → **Overview** show the same problems, limited to that project or to the cluster.
 
+Addresses that don't work are listed too. When the cluster finds no DNS record for a domain, or one that points elsewhere, your browser tries the domain over HTTPS first: it may be behind a CDN or proxy, or only your own network may know the name. The domain is listed only if your browser can't reach it either.
+
 ![Home lists each problem with its cause and the next step](../images/shots/home-problems.avif)
 
 If the cause is on the cluster side, Home lists it once, with the services and domains it **Affects**. Fix that cause and those services recover together. Zeabur OSS treats these situations as cluster problems:

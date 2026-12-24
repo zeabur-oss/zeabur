@@ -2723,7 +2723,7 @@ export const en = {
   "backups.scheduledOf": (scheduled: number, total: number) => `${scheduled}/${total} scheduled`,
   "backups.volume.set": "Back up this volume",
   "backups.volume.body":
-    "K8up copies this volume's files to S3-compatible storage on a schedule. The keys and the repository password stay in a secret of this project, and the backups keep running without Zeabur.",
+    "This volume's files are copied to S3-compatible storage on a schedule. The keys and the repository password stay in a secret of this project, and the backups keep running without Zeabur.",
   "backups.volume.folderHint": (folder: string) => `${folder} when left empty.`,
   "backups.volume.keepLast": "Keep the newest",
   "backups.volume.keepDaily": "Keep daily, in days",
@@ -2736,18 +2736,18 @@ export const en = {
   "backups.volume.user": (user: number) =>
     `Backups run as user ${user}, as the service does, so they meet Strict security.`,
   "backups.volume.imageUser":
-    "The service sets no user, so backups run as K8up's non-root user and meet Strict security. They skip files that only the service's user may read: set a user in the service's security settings to include them.",
+    "The service sets no user, so backups run as a non-root user and meet Strict security. They skip files that only the service's user may read: set a user in the service's security settings to include them.",
   "backups.volume.restricted":
     "This project allows only Strict services and refuses replicas that run as root, but backups of this service run as root. Set the service to Strict, or ask an administrator to let the project allow Compatible services.",
   "backups.volume.openSecurity": "Open security settings",
   "backups.volume.stop": "Stop backups",
   "backups.volume.planStop": (claim: string) => `Stop backups of ${claim}`,
   "backups.volume.stopSaid": (claim: string, secret: string) =>
-    `K8up stops backing up ${claim}. The backups taken stay in the bucket, and secret ${secret} keeps the password that restores them.`,
-  "backups.volume.long": "K8up can't select this volume: its name is longer than 63 characters.",
+    `${claim} is no longer backed up. The backups taken stay in the bucket, and secret ${secret} keeps the password that restores them.`,
+  "backups.volume.long": "This volume can't be backed up: its name is longer than 63 characters.",
   "backups.volume.notInstalled":
-    "Volume backups need K8up, which this cluster doesn't have. An administrator can install it.",
-  "backups.volume.openK8up": "Open K8up",
+    "This cluster can't back up volumes yet. An administrator can install what it needs.",
+  "backups.volume.openK8up": "Open the component",
   "backups.volume.planNow": (claim: string) => `Back up ${claim} now`,
   "backups.volume.keeps": (list: string) => `keeps ${list}`,
   "backups.volume.keep.last": (n: number) => `the newest ${n}`,
@@ -2758,45 +2758,20 @@ export const en = {
   "backups.volume.keep.yearly": (n: number) => `${n} yearly`,
 
   "backups.volume.liveFiles":
-    "Files a running database is writing may be copied in an unfinished state. Back a database up with its own backups, or have K8up back up its dump with",
-  "volumeRestore.points": (claim: string) => `${claim} can go back to how it was at a backup.`,
-  "volumeRestore.noPoints": (claim: string) =>
-    `${claim} has no backup point to restore yet. One shows here after the first backup.`,
-  "volumeRestore.new": "New volume from a backup point",
-  "volumeRestore.inPlace": "Stop the service, clear the volume, restore in place",
-  "volumeRestore.toItself": (claim: string) => `Into ${claim} itself`,
-  "volumeRestore.toVolume": (into: string) => `Into new volume ${into}`,
+    "Files a running database is writing may be copied in an unfinished state. Back a database up with its own backups, or back up its dump instead with",
   "volumeRestore.check":
-    "K8up can report a restore as done even when it failed, so check the files before you use them.",
-  "volumeRestore.swap": "Switch the service to the new volume",
+    "A restore can read as done even when it failed, so check the files before you use them",
   "volumeRestore.swapTitle": (service: string, into: string) => `Switch ${service} to ${into}`,
   "volumeRestore.swapDowntime": (service: string) =>
     `${service} stops, then starts again, so it is down for a short time.`,
   "volumeRestore.keep": (claim: string) =>
     `The original volume ${claim} is kept. Delete it when you no longer need it.`,
-  "volumeRestore.start": "Start the service",
   "volumeRestore.startTitle": (service: string) => `Start ${service}`,
   "volumeRestore.inPlaceTitle": (claim: string) => `Restore ${claim} in place`,
   "volumeRestore.newTitle": (claim: string) => `New volume from a backup point of ${claim}`,
-  "volumeRestore.newNote": (into: string, when: string) =>
-    `The new volume ${into} holds the files as they were at the backup of ${when}.`,
   "volumeRestore.asUser": "The restore runs as the same user as the backups.",
-  "volumeRestore.cleared": (claim: string, when: string) =>
-    `${claim} gets the files of the backup of ${when}. Files added or changed after it are deleted.`,
-  "volumeRestore.clearedAll": (claim: string) =>
-    `Every file now in ${claim} is replaced by the backup point. Files added or changed after it are deleted.`,
-  "volumeRestore.stops": (service: string) =>
-    `${service} stops. You start it again once the restore is done.`,
-  "volumeRestore.noUndo": "This can't be undone.",
-  "volumeRestore.warnOverwrite":
-    "Restoring in place overwrites the volume. Files added after the backup are removed.",
   "volumeRestore.warnRepo":
     "Anyone who can restore can read every backup in this project's backup repository.",
-  "volumeRestore.understood": (claim: string) =>
-    `I understand the files now in ${claim} are cleared`,
-  "volumeRestore.onlyBackups": "Only the times of backups can be chosen, not any time.",
-  "volumeRestore.point": "Backup point",
-  "volumeRestore.zone": "In your time zone.",
   "volumeRestore.name": "New volume name",
   "volumeRestore.sameAs": (size: string, storageClass: string) =>
     `Same size and storage class as the original: ${size}, ${storageClass}.`,
@@ -3787,6 +3762,105 @@ export const en = {
   "db.commands": "Commands",
   "db.command.describe": "The database object",
   "db.command.shell": "A shell in the database",
+  "dbBackups.restorableTo": (at: string) => `Restorable to ${at}`,
+  "dbBackups.unknown": "Can't tell how backups stand",
+  "dbBackups.first": "Waiting for the first backup",
+  "dbBackups.nothing": "No backup to restore",
+  "dbBackups.next": (at: string) => `Next backup ${at}`,
+  "dbBackups.scheduled": "Backups run on schedule",
+  "dbBackups.failing": "Backups are failing. Data written since then isn't backed up",
+  "dbBackups.failingNone": "Backups are failing. The data isn't backed up",
+  "dbBackups.stalled": "A backup is stuck, and no new one starts until it's removed",
+  "dbBackups.unscheduled": "No schedule is active. New data isn't backed up",
+  "dbBackups.off": "Backups are off. Data written since then isn't backed up",
+  "dbBackups.offNone": "Data that is lost or deleted by mistake can't be recovered",
+  "dbBackups.partlyRead": "Some backups couldn't be read, so there may be a newer one",
+  "dbBackups.unread": "The backups couldn't be read. There may still be some",
+  "dbBackups.start": "Start backups",
+  "dbBackups.adjust": "Change settings",
+  "dbBackups.check": "Check settings",
+  "dbBackups.settingsOf": (name: string) => `Backup settings of ${name}`,
+  "dbBackups.place": "Location",
+  "dbBackups.noPlace": "Not chosen yet",
+  "dbBackups.content": "Contents",
+  "dbBackups.all": "All data",
+  "dbBackups.allAndLog": "All data, and every change as it happens",
+  "dbBackups.keepsAll": "every backup is kept",
+  "dbBackups.keepsDays": (days: number | string) =>
+    typeof days === "number" ? `kept for ${plural(days, "day", "days")}` : `kept for ${days}`,
+  "dbBackups.keepsCount": (count: string) => `the last ${count} are kept`,
+  "dbBackups.onlyScheduled": "This database is backed up only on its schedule, not on demand.",
+  "dbBackups.records": "Backup history",
+  "dbBackups.showAll": (n: number) => `Show all ${n}`,
+  "dbBackups.restoreFrom": (at: string) => `Restore the backup of ${at}`,
+  "dbBackups.logFailedSince": (at: string) => `Changes aren't recorded since ${at}`,
+  "dbBackups.logFailed": "Changes aren't recorded",
+  "dbBackups.runUnread": "This backup couldn't be read, so whether it succeeded isn't known.",
+  "dbBackups.outcome.failed": "Backup failed",
+  "dbBackups.outcome.partiallyFailed": "Backed up only in part",
+  "dbBackups.outcome.running": "Backing up",
+  "dbBackups.outcome.unknown": "Whether it succeeded isn't known",
+
+  "restore.action": "Restore",
+  "restore.title": (name: string) => `Restore ${name}`,
+  "restore.start": "Start restore",
+  "restore.clearAndStart": "Clear and restore",
+  "restore.when": "Restore to when",
+  "restore.byTime": "Any time",
+  "restore.byBackup": "A backup",
+  "restore.range": (from: string, to: string) => `Any time from ${from} to ${to}`,
+  "restore.outside": (from: string, to: string) => `Choose a time from ${from} to ${to}`,
+  "restore.thatTime": "the time of that backup",
+  "restore.where": "Restore to where",
+  "restore.newDisk": "A new disk",
+  "restore.newDiskHint": "Check the files first, then decide whether to switch",
+  "restore.currentDisk": "The current disk",
+  "restore.currentDiskHint": "Clears the files there now. This can't be undone",
+  "restore.happens": "What happens",
+  "restore.understood": (name: string) => `I understand that the files ${name} has now are cleared`,
+  "restore.dataFrom": (at: string) => `Data as of ${at}`,
+  "restore.mayLeave": "You can leave this page",
+  "restore.hide": "Hide",
+  "restore.move": (services: string[]) =>
+    services.length === 1 ? `Switch ${services[0]}` : `Switch ${services.length} services`,
+  "restore.moveBack": "Switch back to the original data",
+  "restore.moved": (services: string, copy: string) => `${services} now uses ${copy}`,
+  "restore.originalKept": (name: string) =>
+    `${name} is kept with the original data. Delete it once you're sure`,
+  "restore.stillOriginal": (services: string) => `${services} still uses the original data`,
+  "restore.db.create": (name: string, when: string) =>
+    `${name} is created with the data as of ${when}`,
+  "restore.db.unchanged": (name: string) => `${name} keeps running, and its data doesn't change`,
+  "restore.db.check": "You check the data, then decide whether to switch",
+  "restore.db.missing":
+    "Data written after that time isn't in the new database, and its backups start turned off.",
+  "restore.db.open": "Open database",
+  "restore.db.creating": (name: string) => `Creating ${name}`,
+  "restore.db.failed": (name: string) => `${name} couldn't be restored`,
+  "restore.db.done": (name: string) => `${name} is restored. Check its data`,
+  "restore.volume.fixed": "This service always uses its own disk and can't switch to a new one",
+  "restore.volume.cannotStop": "This kind of service can't be stopped for a restore",
+  "restore.volume.stop": (service: string) => `${service} stops and can't be used meanwhile`,
+  "restore.volume.clear": (when: string) =>
+    `The current disk is cleared and gets the files as of ${when}`,
+  "restore.volume.checkStart": (service: string) => `You check the files, then start ${service}`,
+  "restore.volume.create": (name: string, when: string) =>
+    `${name} is created with the files as of ${when}`,
+  "restore.volume.unchanged": (service: string) =>
+    `${service} keeps running, and its files don't change`,
+  "restore.volume.check": "You check the files, then decide whether to switch",
+  "restore.volume.missing": "Files written after that time aren't on the new disk.",
+  "restore.volume.lost": "Files written after that time are deleted.",
+  "restore.volume.restoring": (claim: string) => `Restoring ${claim}`,
+  "restore.volume.creating": (name: string) => `Creating ${name}`,
+  "restore.volume.failed": (name: string) => `${name} couldn't be restored`,
+  "restore.volume.done": (name: string) => `${name} is restored. Check its files`,
+  "restore.volume.doneOver": "The disk is restored. Check its files",
+  "restore.volume.stillOriginal": (service: string) => `${service} still uses the original disk`,
+  "restore.volume.stillStopped": (service: string) => `${service} is still stopped`,
+  "restore.volume.originalKept": (claim: string) =>
+    `The original disk ${claim} is kept. Delete it once you're sure`,
+
   "db.backup.unmanaged":
     "This database runs on MongoDB Controllers for Kubernetes, which has no backups for a MongoDBCommunity database. Zeabur can't back it up or restore it.",
   "db.backup.none": "Not backed up",
@@ -3801,8 +3875,6 @@ export const en = {
   "db.noBackupsIn": (range: string) => `No backups in the last ${range}`,
   "db.backup.noRun": "No backup yet",
   "db.backup.setUp": "Set up backups",
-  "db.backup.setUpBody":
-    "This database has no place to store backups yet. Set an S3 location to back it up, every day by default. The keys are kept as a secret in this project.",
   "db.backup.getBucket": "No S3 bucket yet? Get one from Cloudflare R2 or Backblaze B2",
   "githubApp.title": "GitHub App",
   "githubApp.body":
@@ -3880,6 +3952,8 @@ export const en = {
   "s3d.plan.save": (name: string) => `Save S3 destination ${name}`,
   "s3d.plan.remove": (name: string) => `Remove S3 destination ${name}`,
   "s3d.problem.taken": "This name is taken.",
+  "s3d.current": (name: string) => `Current location (${name})`,
+  "s3d.details": "Location details",
   "s3d.pick": "S3 destination",
   "s3d.manual": "Enter manually",
   "s3d.copied": (name: string) =>
@@ -3922,21 +3996,11 @@ export const en = {
   "db.backup.saidNow": (name: string, where: string) => `Back up ${name} to ${where} now.`,
   "db.backup.now": "Back up now",
   "db.backup.starting": "Ready once the database restarts with backups",
-  "db.backup.archiveFailing": "Archiving to the backup destination fails",
-  "db.backup.archiveFailed":
-    "The database cannot archive its write-ahead log to the backup destination, so backups do not work. The operator says",
-  "db.backup.archiveSince": "Failing since",
   "db.backup.archiveHint":
-    "The S3 error is only in the backup plugin's log. Check the bucket name and the keys first.",
+    "The storage's own error isn't shown here. Check the bucket name and the keys first.",
   "db.backup.planNow": (name: string) => `Back up ${name} now`,
-  "db.backup.destination": "Destination",
-  "db.backup.endpointFact": "Endpoint",
-  "db.backup.retention": "Keeps",
-  "db.backup.retentionDays": (days: number) => plural(days, "day", "days"),
-  "db.backup.retentionCount": (count: string) => `The last ${count} backups`,
   "db.backup.schedule": "Schedule",
   "db.backup.unscheduled": "No schedule",
-  "db.backup.runs": "Backups",
   "db.backup.stalled": "Stalled",
   "db.backup.stalledNote":
     "Running for over an hour, so it may be stuck. The next backup does not start until it ends or is removed.",
@@ -3944,16 +4008,11 @@ export const en = {
   "db.backup.removeTitle": (name: string) => `Remove backup ${name}`,
   "db.backup.saidRemove": (name: string) =>
     `Removes the record of backup ${name}, and the next backup can start. Files already in the backup storage stay.`,
-  "db.backup.storeIdle": (store: string) =>
-    `${store} exists, but this database does not send its backups there yet.`,
   "db.backup.pluginMissing":
-    "Backing up PostgreSQL needs the Barman Cloud plugin for CloudNativePG.",
-  "db.backup.walNote": "PostgreSQL also archives its write-ahead log there continuously.",
+    "This cluster can't back up PostgreSQL yet. An administrator can install what it needs.",
   "db.backup.keepsEverything":
     "Every backup is kept. Set a lifecycle rule on the bucket to delete old ones.",
-  "db.backup.fixedFolder": (folder: string) => `MOCO writes to ${folder} in the bucket.`,
-  "db.backup.retentionHours": (hours: string) => `${hours} of backups`,
-  "db.backup.edit": "Edit",
+  "db.backup.fixedFolder": (folder: string) => `The backups always go to ${folder} in the bucket.`,
   "db.backup.change": "Change backups",
   "db.backup.turnOff": "Turn off backups",
   "db.backup.planEdit": (name: string) => `Change backups of ${name}`,
@@ -3961,7 +4020,6 @@ export const en = {
   "db.backup.keepKeys": (secret: string) =>
     `Leave both empty to keep the keys in secret ${secret}.`,
   "db.backup.keepRegion": "Leave empty to keep the one saved with the keys.",
-  "db.backup.offBody": "Backups are off. Backups already in the bucket stay there.",
   "db.backup.saidNewKeys": (secret: string) => `Replace the access keys in secret ${secret}.`,
   "db.backup.saidCopyKeys": (secret: string, destination: string) =>
     `Replace the access keys in secret ${secret} with the keys of ${destination}.`,
@@ -3973,45 +4031,16 @@ export const en = {
   "db.backup.saidOffKept": (secret: string) =>
     `The keys stay in secret ${secret}, and backups already in the bucket stay there.`,
   "db.backup.saidOffRestart": (name: string) => `${name} restarts to stop backing up.`,
-  "db.restore.action": "New database from a backup point",
-  "db.restore.title": (name: string) => `New database from a backup point of ${name}`,
-  "db.restore.body":
-    "Zeabur creates a new database with the same settings, starting from the backup. The original is not changed.",
-  "db.restore.point": "Backup",
   "db.restore.name": "New database name",
-  "db.restore.none": "No finished backup or point in time to restore from yet.",
-  "db.restore.fromBackup": "A finished backup",
-  "db.restore.fromTime": "A point in time",
-  "db.restore.window": (from: string, to: string) =>
-    `Any time from ${from} to ${to}, in your time zone.`,
-  "db.restore.time": "Time, in your time zone",
-  "db.restore.utc": (instant: string) => `That is ${instant} UTC.`,
-  "db.restore.outside": "This time is outside the range that can be restored.",
   "db.restore.instant": (local: string, utc: string) =>
     `The new database holds the data as of ${local}, which is ${utc} UTC, not what was written after it.`,
-  "db.restore.asOfTime":
-    "The new database holds the data as of the time you choose, not what was written after it.",
-  "db.restore.making": (name: string) =>
-    `Creating ${name}. Once it is ready, you can point services to it here.`,
-  "db.restore.ready": (name: string) =>
-    `${name} is ready. Next, point the services that read the original to it. You review each change first.`,
-  "db.restore.download": (name: string) =>
-    `To download the data of this point, export it from ${name}'s page. Backup files cannot be downloaded directly yet.`,
   "db.restore.plan": (from: string, name: string) => `Restore ${from} into ${name}`,
-  "db.restore.unchanged": (from: string) =>
-    `${from} is not changed, and services keep reading it until you point them to the new database.`,
-  "db.restore.asOf":
-    "The new database holds the data as of the backup, not what was written after it.",
   "db.restore.copiedSecret": (from: string, into: string) =>
     `The backup holds the passwords in ${from}, so the new database gets its own secret ${into} with the same values. It keeps working after the original is deleted.`,
-  "db.restore.after": (from: string, into: string) =>
-    `You will have two databases. ${into} is the new one, and ${from} keeps running. Services keep using ${from} until you point them to ${into}.`,
   "db.restored.check": (name: string) => `Check that your app works with ${name}.`,
   "db.restored.remove": (name: string) => `When you no longer need ${name}, delete it.`,
   "db.restored.open": (name: string) => `Open ${name}`,
   "db.restored.from": (name: string, time: string) => `Restored from ${name}'s backup of ${time}`,
-  "db.restored.copy": (name: string, time: string) =>
-    `${name} was restored from this database's backup of ${time}`,
   "db.restored.point": "Point services here",
   "db.restored.pointTitle": (name: string) => `Point services to ${name}`,
   "db.restored.keep": (name: string) =>
@@ -4112,6 +4141,37 @@ export const en = {
     "Zeabur asks only for this project's replicas. The store itself is not split by project: anyone allowed to open it can read every project's metrics.",
   "usage.memberTenancyHint":
     "Zeabur reads the store through Zeabur Proxy, which only returns this project's metrics. Viewers and developers of the project can see them.",
+  "usage.requests": "Requests",
+  "usage.errorRate": "Error rate",
+  "usage.latency": "Response time",
+  "usage.times": (n: string) => n,
+  "usage.perMinute": (n: string) => `${n} per minute on average`,
+  "usage.requestsLine": "Requests per minute",
+  "usage.serverErrors": (n: string) => `${n} answered with 5xx`,
+  "usage.errorLine": "Share of 5xx",
+  "usage.p95Note": "95% of requests were faster",
+  "usage.p95": "95% within",
+  "usage.p50": "Half within",
+  "usage.requestsSource":
+    "Requests are from Traefik's access log: only those through a domain, about 2 minutes late",
+  "usage.needsRequestMetrics": "Requests, error rate and response time need Request metrics.",
+  "usage.needsRequestMetricsWhat":
+    "Counting starts once it is installed. Earlier requests are not added.",
+  "usage.installRequestMetrics": "Install Request metrics",
+  "usage.requestsUnreadable": "Requests cannot be read right now.",
+  "usage.requestsSoon": "No requests have been counted yet.",
+  "usage.requestsSoonWhat":
+    "The first numbers appear within 5 minutes of installing Request metrics. If they do not, install the component again to update its rules.",
+  "usage.viewComponent": "View component",
+  "usage.noDomain": "This service has no domain, so there are no requests to count.",
+  "usage.noDomainWhat":
+    "Only requests through a domain are counted, not connections from other services in the cluster.",
+  "usage.setDomain": "Set up a domain",
+  "usage.noRequests": (range: string) => `No requests in the last ${range}.`,
+  "usage.noRequestsWhat": "Choose a longer range to see earlier ones.",
+  "usage.requestsStopped": (time: string) => `Requests have not been counted since ${time}.`,
+  "usage.requestsStoppedWhat":
+    "Request metrics or VictoriaLogs stopped working. CPU and memory are not affected.",
   "usage.loadingChart": "Loading chart…",
 
   // Settings: the cluster's name
@@ -5171,14 +5231,13 @@ export const en = {
     n === 1 ? "1 service is rolling out." : `${n} services are rolling out.`,
   "home.state.node": (text: string) => `${text}.`,
   "home.state.unchecked": (n: number) =>
-    n === 1 ? "1 project could not be checked." : `${n} projects could not be checked.`,
+    n === 1 ? "1 project could not be fully checked." : `${n} projects could not be fully checked.`,
   "home.state.empty": "No projects yet.",
   "home.unchecked": (n: number) =>
     n === 1
-      ? "1 project could not be checked; its problems are not listed here."
-      : `${n} projects could not be checked; their problems are not listed here.`,
-  "problems.unchecked":
-    "Zeabur couldn't read all of the cluster's state, so a problem may be missing here.",
+      ? "1 project could not be fully checked, so a problem may be missing here."
+      : `${n} projects could not be fully checked, so a problem may be missing here.`,
+  "problems.unchecked": "Zeabur couldn't check everything, so a problem may be missing here.",
   "home.lastKnown": "Last known",
   "home.adoptTitle": "Existing namespaces",
   "home.affects": "Affects",
