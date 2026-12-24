@@ -278,16 +278,18 @@ fn removal_warnings(name: &str, nodes: &[Node], left: Option<Left>) -> Vec<Maint
 /// Reads what [`removal_warnings`] needs; nodes, pods and PersistentVolumes the person may not
 /// list leave their warnings out.
 async fn read_removal_warnings(cluster: &dyn Cluster, name: &str) -> Vec<MaintenanceWarning> {
-    let (nodes, pods) = futures_util::join!(
-        cluster.list::<Node>(None),
-        cluster.cluster_pods(super::WIDE_LIMIT)
-    );
+    let (nodes, pods) = futures_util::join!(cluster.list::<Node>(None), cluster.node_pods(name));
+    let pods = pods.and_then(|pods| {
+        pods.iter()
+            .map(ClusterPod::of)
+            .collect::<Result<Vec<_>, _>>()
+    });
     let nodes = nodes.unwrap_or_default();
     let left = match pods {
-        Ok(pods) => claimed_volumes(cluster, &pods.pods)
+        Ok(pods) => claimed_volumes(cluster, &pods)
             .await
             .ok()
-            .map(|volumes| left_on(name, &nodes, &pods.pods, &volumes)),
+            .map(|volumes| left_on(name, &nodes, &pods, &volumes)),
         Err(_) => None,
     };
     removal_warnings(name, &nodes, left)

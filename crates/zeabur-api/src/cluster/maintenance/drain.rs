@@ -108,9 +108,11 @@ pub(crate) async fn preview(
         .map_err(failed("the node's pods"))?
         .unwrap_or_default();
     let pods: Vec<Pod> = pods.into_iter().filter(drained).collect();
-    // The refusal is the same as the one of the node's pods, which `errors` has.
+    // The refusal is the same as the one of the node's pods, which `errors` has. A read that
+    // stopped at its limit cannot say that a service has no replica elsewhere.
     let elsewhere = everywhere
         .ok()
+        .filter(|everywhere| !everywhere.truncated)
         .map(|everywhere| elsewhere(&name, &everywhere.pods));
     let budgets = optional(budgets, list_of::<PodDisruptionBudget>(None), &mut errors)
         .map_err(failed("the PodDisruptionBudgets"))?;

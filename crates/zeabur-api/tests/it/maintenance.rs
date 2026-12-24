@@ -405,6 +405,34 @@ mod tests {
         );
     }
 
+    /// The wide read of the pods stops before it reaches the ones on this node.
+    #[tokio::test]
+    async fn a_removal_finds_the_replicas_of_the_node_in_a_cluster_too_large_for_one_read() {
+        let cluster = cluster();
+        cluster.update(|s| {
+            let elsewhere = (0..=5_000).map(|n| {
+                let mut pod = pod(&format!("load-{n}"), None);
+                pod.spec.as_mut().unwrap().node_name = Some("vps-1".to_owned());
+                pod
+            });
+            s.objects.insert(
+                "aaa".to_owned(),
+                NamespaceObjects {
+                    namespace: "aaa".to_owned(),
+                    pods: elsewhere.collect(),
+                    ..NamespaceObjects::default()
+                },
+            );
+        });
+        let app = app(&cluster);
+        let planned = plan(&app, "remove").await;
+        assert_eq!(
+            planned["warnings"],
+            json!([{"type": "podsLeft", "pods": 2}]),
+            "{planned}"
+        );
+    }
+
     #[tokio::test]
     async fn a_person_who_may_not_patch_nodes_is_refused() {
         let cluster = cluster();

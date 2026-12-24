@@ -338,6 +338,7 @@ export const zhCN: Messages = {
   "server.leaving": (n) => `还有 ${n} 个副本正在迁移到其他服务器。`,
   "server.services": "运行中的服务",
   "server.services.ownProjects": "只显示你能打开的项目。",
+  "server.services.partial": "集群的副本太多，一次读不完，可能漏掉部分服务。",
   "server.services.none": "这台服务器上没有项目的服务。",
   "server.services.others": (n) => `项目以外的 ${n} 个服务`,
   "server.replicasOf": (here, total) => `${here} / ${total}`,
@@ -411,7 +412,7 @@ export const zhCN: Messages = {
   "node.word.maintenance": "维护中",
   "node.word.draining": "正在迁出副本",
   "node.drainingLeft": (n) => `正在迁出副本，剩 ${n} 个`,
-  "node.pinnedLeft": (n) => `${n} 个副本的数据只在这台服务器上，会留在原地。`,
+  "node.pinnedLeft": (n) => `有 ${n} 个副本会留在这台服务器，因为数据只存在这里。`,
   "node.maintenance": (n, node) => (n === 1 ? `${node} 维护中` : `${n} 台服务器维护中`),
   "node.maintenance.why": "副本已迁走，可以停机或移除服务器。",
   "node.maintenance.fix": "维护完成后，到服务器的页面结束维护。",
@@ -488,7 +489,7 @@ export const zhCN: Messages = {
   "maint.move.run": "迁移副本",
   "maint.move.first": "先迁移副本",
   "maint.move.unchecked":
-    "Zeabur 不会检查其他服务器的空间是否足够。放不下的副本要等到有空间才会启动。",
+    "Zeabur 不会检查其他服务器剩余的 CPU 和内存够不够。放不下的副本要等到资源足够才会启动。",
   "maint.start": "开始维护",
   "maint.end": "结束维护",
   "maint.title.end": (node) => `结束 ${node} 的维护`,
@@ -498,11 +499,11 @@ export const zhCN: Messages = {
     `${node} 是集群唯一的服务器，停机时所有服务都会中断，Zeabur 也无法打开。`,
   "maint.off.lastControlPlane": (node) =>
     `${node} 是唯一负责管理集群的服务器，停机时 Zeabur 也可能无法打开。`,
-  "maint.affects": "迁移时会影响",
+  "maint.affects": "迁移副本对服务的影响",
   "maint.affects.none": "这台服务器上没有服务。",
   "maint.checking": "正在检查上面的服务",
   "maint.effect.localVolume": (claim, node) =>
-    `卷 ${claim} 只在 ${node} 上，无法迁移，服务器恢复前会停止运行。`,
+    `卷 ${claim} 只在 ${node} 上，所以服务无法迁移，${node} 恢复前会停止运行。`,
   "maint.effect.noOtherNode": "其他服务器都没有它要求的标签，要等到有符合的服务器才会启动。",
   "maint.effect.held": (budget, n) =>
     `PodDisruptionBudget ${budget} 目前${n === 0 ? "不允许中断任何副本" : `只允许中断 ${n} 个副本`}，迁移时会在这里等待。`,
@@ -516,7 +517,7 @@ export const zhCN: Messages = {
   "maint.options": "更改选项",
   "maint.remove": "移除服务器",
   "maint.title.remove": (node) => `移除 ${node}`,
-  "maint.drain.ignoreDaemonsets": "跳过每台服务器都会运行的 DaemonSet 副本",
+  "maint.drain.ignoreDaemonsets": "把 DaemonSet 的副本留在这台服务器",
   "maint.drain.deleteEmptydirData": "也迁移使用临时存储的副本，临时数据会丢失",
   "maint.drain.force": "也删除没有控制器管理的副本，删除后不会重建",
   "maint.drain.timeout": "最长等待（可选）",
@@ -540,7 +541,7 @@ export const zhCN: Messages = {
     `移除后只剩 ${n} 台控制平面服务器。少于三台时，只要再有一台故障，控制平面就会停止运行。`,
   "maint.warn.podsLeft": (n) => `上面还有 ${n} 个副本。`,
   "maint.warn.localVolumes": (services) =>
-    `${listZh("zh-CN", services)} 的卷只在这台主机上，移除后无法在其他服务器启动。`,
+    `${listZh("zh-CN", services)} 的卷只在这台主机上。移除后，服务无法在其他服务器启动。`,
 
   "projects.title": "项目",
   "projects.adopted": "项目",

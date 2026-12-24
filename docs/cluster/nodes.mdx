@@ -54,7 +54,7 @@ Replace `<node>` with the node name. [End the maintenance](#end-maintenance) aft
 Click **Maintain** and select **Move the replicas to other servers**. The drawer lists what the move does to the services:
 
 - A service whose volume is only on this server can't move. It stays stopped until the server is back.
-- A service that needs node labels no other server has stays `Pending` until a server has them.
+- A service that needs node labels stays `Pending` when no other server that takes new replicas has them, until one does.
 - A service whose PodDisruptionBudget allows no disruption now holds the move up. `drain` waits until the budget allows it.
 - A replica that isn't managed by a controller doesn't come back. `drain` stops at it unless you allow the deletion in the options.
 - A service with all its replicas on this server stops for a short time.
@@ -105,7 +105,7 @@ Then select **Remove server** from the server's menu. The dialog warns when:
 - replicas still run on the node;
 - services use volumes that exist only on the node.
 
-If the cluster would stop, or a service would lose its only volume, select the checkbox to confirm before you click **Remove server**.
+If the cluster would stop, or a service uses a volume that exists only on this server, select the checkbox to confirm before you click **Remove server**.
 
 Removing a K3s or RKE2 server also removes it from etcd. With your own kubectl, the same steps are:
 

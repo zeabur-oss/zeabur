@@ -366,6 +366,8 @@ export const en = {
     `${plural(n, "replica is", "replicas are")} still moving to other servers.`,
   "server.services": "Running services",
   "server.services.ownProjects": "Only the projects you can open are shown.",
+  "server.services.partial":
+    "The cluster has more replicas than Zeabur reads at once, so some services can be missing.",
   "server.services.none": "No service of a project runs here.",
   "server.services.others": (n: number) =>
     n === 1 ? "1 service outside projects" : `${n} services outside projects`,
@@ -528,7 +530,7 @@ export const en = {
   "maint.move.run": "Move replicas",
   "maint.move.first": "Move replicas first",
   "maint.move.unchecked":
-    "Zeabur does not check whether the other servers have enough room. A replica that does not fit waits until there is room.",
+    "Zeabur does not check whether the other servers have enough CPU and memory left. A replica that does not fit waits until there is enough.",
   "maint.start": "Start maintenance",
   "maint.end": "End maintenance",
   "maint.title.end": (node: string) => `End the maintenance of ${node}`,
@@ -539,11 +541,11 @@ export const en = {
     `${node} is the cluster's only server. Every service stops with it, and so does Zeabur.`,
   "maint.off.lastControlPlane": (node: string) =>
     `Only ${node} manages the cluster. You may not be able to open Zeabur either.`,
-  "maint.affects": "What the move does",
+  "maint.affects": "Effects on your services",
   "maint.affects.none": "No service runs here.",
   "maint.checking": "Checking the services on this server",
   "maint.effect.localVolume": (claim: string, node: string) =>
-    `Its volume ${claim} is only on ${node}. It cannot move, and stays stopped until the server is back.`,
+    `Its volume ${claim} is only on ${node}. The service cannot move, and stays stopped until ${node} is back.`,
   "maint.effect.noOtherNode":
     "No other server meets the server labels it needs. It stays stopped until one does.",
   "maint.effect.held": (budget: string, n: number) =>
@@ -560,7 +562,7 @@ export const en = {
   "maint.options": "Change options",
   "maint.remove": "Remove server",
   "maint.title.remove": (node: string) => `Remove ${node}`,
-  "maint.drain.ignoreDaemonsets": "Leave DaemonSet replicas, which run on every server",
+  "maint.drain.ignoreDaemonsets": "Leave DaemonSet replicas on this server",
   "maint.drain.deleteEmptydirData": "Move replicas that use temporary storage; that data is lost",
   "maint.drain.force":
     "Also delete replicas that no controller manages; they are not created again",

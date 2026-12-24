@@ -11,6 +11,7 @@ import { Problem } from "@/components/problem"
 import { UnreadKinds } from "@/components/refused"
 import { ColumnNames, FoldedRows, Sheet } from "@/components/section"
 import { useT } from "@/i18n"
+import type { Translate } from "@/i18n"
 import { memoryOf } from "@/lib/amount"
 import { serviceLink } from "@/lib/place"
 import { useQuantityFormat } from "@/lib/quantity"
@@ -25,6 +26,11 @@ const COLUMNS = "@lg:grid-cols-server-services"
 
 const keyOf = ({ workload: w }: NodeService) => `${w.namespace}/${w.kind}/${w.name}`
 
+function scanNote(t: Translate, scan: Schemas.NodeServices["podScan"]) {
+  if (scan === "unreadable") return t("server.services.ownProjects")
+  if (scan === "partial") return t("server.services.partial")
+}
+
 export function RunningServices({ server }: { server: string }) {
   const t = useT()
   const read = useQuery(nodeServicesQuery(server))
@@ -32,9 +38,7 @@ export function RunningServices({ server }: { server: string }) {
     <Section
       id="server-services"
       title={t("server.services")}
-      description={
-        read.data?.podScan === "unreadable" ? t("server.services.ownProjects") : undefined
-      }
+      description={read.data ? scanNote(t, read.data.podScan) : undefined}
     >
       {read.isPending ? (
         <LoadingRows label={t("common.loading")} rows={3} />

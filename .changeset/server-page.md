@@ -8,4 +8,4 @@ The page of a server lists what is wrong with it and the services that run on it
 
 **Maintain** replaces **Stop scheduling** and **Move replicas off**. It asks whether the replicas stay, which suits a restart, or move to other servers. Before a move, it names the services that stop, and those that cannot move because their volume is only on that server. **End maintenance** lets new replicas in again.
 
-Removing the last server that manages the cluster, or one with the only volume of a service, needs a second confirmation. After the removal, Zeabur OSS shows the command to run on the machine.
+Removing the last server that manages the cluster, or one with volumes that exist nowhere else, needs a second confirmation. After the removal, Zeabur OSS shows the command to run on the machine.
