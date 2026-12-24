@@ -185,6 +185,14 @@ kubectl delete helmchartconfig traefik -n kube-system
 
 helm-controller then upgrades the chart again with the distribution's values.
 
+## Unblock an address
+
+If a visitor can't open your site, CrowdSec may have blocked them. Click **Block attacks** on the components page. The panel shows whether blocking works, and lists the blocked addresses with the reason and when each block ends.
+
+Click **Unblock** beside the address, and choose how long CrowdSec should leave it alone. The visitor gets through within a minute.
+
+Zeabur OSS reads and changes the list by running CrowdSec's own `cscli` in its Pods with your account. You need the right to `create` `pods/exec` in CrowdSec's namespace.
+
 ## Remove components
 
 To remove a component Zeabur OSS installed, click it, then **Remove**. Zeabur OSS first shows what stops working, the databases or services that use the component, and what stays, such as CRDs and keys. Click **Remove** to confirm. Zeabur OSS deletes the component's objects in the reverse order; deleting a chart makes helm-controller uninstall it. Zeabur OSS refuses while another installed component needs it, or while objects of its custom resources are still in use, and names them. Objects in use are ones Zeabur OSS wrote for another component, and others outside the component's own namespace.

@@ -523,6 +523,22 @@ export type AlertmanagerChannelSettings =
     }
 
 /**
+ * An address to let through.
+ */
+export type AllowAddress = {
+  /** An IPv4 or IPv6 address, or a range (`203.0.113.0/24`). */
+  address: string
+  /** Why, for whoever reads CrowdSec's allowlist later. */
+  comment?: string
+  /**
+   * For how many days; until someone removes it when absent.
+   * @minimum 0
+   * @nullable
+   */
+  days?: number | null
+}
+
+/**
  * What a member may do in one project.
  */
 export type ProjectRole = (typeof ProjectRole)[keyof typeof ProjectRole]
@@ -3109,6 +3125,49 @@ export type BackupsPlan = {
   restore?: string | null
   /** The writes, in order; empty when nothing changes. Send them to `apply` unchanged. */
   writes: ClusterWrite[]
+}
+
+/**
+ * An address that CrowdSec blocks.
+ */
+export type BlockedAddress = {
+  /** The address or range, as CrowdSec saw it. */
+  address: string
+  /**
+   * The two-letter code of its country, when CrowdSec knows it.
+   * @nullable
+   */
+  country?: string | null
+  /** The scenarios behind it (`crowdsecurity/http-probing`), the newest first. */
+  scenarios: string[]
+  /** When the block ends. */
+  until: string
+}
+
+/**
+ * How one step of the protection goes.
+ */
+export type ProtectionState = (typeof ProtectionState)[keyof typeof ProtectionState]
+
+export const ProtectionState = {
+  works: "works",
+  waiting: "waiting",
+  stopped: "stopped",
+  off: "off",
+  unknown: "unknown",
+} as const
+
+/**
+ * The Traefik plugin that turns blocked addresses away.
+ */
+export type Blocking = {
+  /**
+   * When it last asked CrowdSec whom to block.
+   * @nullable
+   */
+  lastPull?: string | null
+  /** How it goes. */
+  state: ProtectionState
 }
 
 /**
@@ -6677,6 +6736,57 @@ export type CreatableKind = {
 export type CreatableList = {
   /** The namespaced kinds, by group then kind. */
   items: CreatableKind[]
+}
+
+/**
+ * An attack that CrowdSec saw.
+ */
+export type SeenAttack = {
+  /** The address it came from. */
+  address: string
+  /**
+   * When CrowdSec reported it.
+   * @nullable
+   */
+  at?: string | null
+  /** The scenario it matched. */
+  scenario: string
+}
+
+/**
+ * What CrowdSec decided.
+ */
+export type Decisions = {
+  /** The latest attacks, the newest first. */
+  attacks: SeenAttack[]
+  /** Whom it blocks now, the newest first. */
+  blocked: BlockedAddress[]
+  /** There are more than `blocked` holds. */
+  more: boolean
+}
+
+/**
+ * The agents that read Traefik's access log.
+ */
+export type LogReading = {
+  /**
+   * The lines read since the agents started.
+   * @minimum 0
+   */
+  lines: number
+  /** How it goes. */
+  state: ProtectionState
+}
+
+/**
+ * CrowdSec as it works now.
+ */
+export type CrowdSec = {
+  /** The last step: turning away whom CrowdSec decided to block. */
+  blocking: Blocking
+  decisions?: Decisions | null
+  /** The first step: reading the visits. */
+  reading: LogReading
 }
 
 /**
@@ -14946,6 +15056,40 @@ export const getCatalog = async (
   options?: Parameters<typeof zeaburFetch>[1],
 ): Promise<CatalogView> => {
   return zeaburFetch<CatalogView>(getGetCatalogUrl(), {
+    ...options,
+    method: "GET",
+  })
+}
+
+export const getAllowAddressUrl = () => {
+  return `/api/v1/cluster/components/crowdsec/allow`
+}
+
+/**
+ * @summary Lets an address through: adds it to CrowdSec's allowlist, so that no scenario blocks it again,
+and deletes the decisions against it. Traefik follows at its next pull, within a minute.
+ */
+export const allowAddress = async (
+  allowAddressBody: AllowAddress,
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<void> => {
+  return zeaburFetch<void>(getAllowAddressUrl(), {
+    ...options,
+    ...jsonRequestOptions("POST", allowAddressBody, options?.headers),
+  })
+}
+
+export const getGetCrowdSecUrl = () => {
+  return `/api/v1/cluster/components/crowdsec/state`
+}
+
+/**
+ * @summary Whether CrowdSec works, whom it blocks and why, read as the person.
+ */
+export const getCrowdSec = async (
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<CrowdSec> => {
+  return zeaburFetch<CrowdSec>(getGetCrowdSecUrl(), {
     ...options,
     method: "GET",
   })

@@ -411,6 +411,14 @@ export const componentPlanQuery = (
     ...reviewOnce,
   })
 
+/** Whom CrowdSec blocks and whether it works. Each read runs commands in its Pods, so it is read
+ * once per visit and not again on its own. */
+export const crowdSecQuery = queryOptions({
+  queryKey: ["cluster", "crowdsec"],
+  queryFn: ({ signal }) => zeabur.getCrowdSec({ signal }),
+  retryOnMount: false,
+})
+
 /** What in the projects uses an installed component. */
 export const componentUsersQuery = (id: string) =>
   queryOptions({
