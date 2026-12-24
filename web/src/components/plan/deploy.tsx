@@ -64,3 +64,26 @@ export function useDeploy(
   }
   return { deploy, deploying, refusal, dialog: planner.dialog }
 }
+
+/** `useDeploy` for something whose suggested name moves on (`site` → `site-2`) once the first is
+ * listed: what follows gets `made` as it was when the deploy began. */
+export function useDeployOf<T>(
+  project: string,
+  made: T,
+  onDeployed: (made: T) => void,
+  always?: (made: T) => void,
+) {
+  const began = useRef(made)
+  const deployment = useDeploy(
+    project,
+    () => onDeployed(began.current),
+    () => always?.(began.current),
+  )
+  return {
+    ...deployment,
+    deploy: (ask: PlanAsk) => {
+      began.current = made
+      return deployment.deploy(ask)
+    },
+  }
+}

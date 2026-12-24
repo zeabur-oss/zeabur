@@ -76,7 +76,7 @@ export function hasTag(image: string): boolean {
 
 /** An image as its two fields take it: the name, and the tag after its last `:`. A digest stays in
  * the name. */
-export function imageParts(image: string): { repository: string; tag: string } {
+export function splitImage(image: string): { repository: string; tag: string } {
   const value = image.trim()
   const colon = value.lastIndexOf(":")
   return value.includes("@") || colon <= value.lastIndexOf("/")

@@ -1,5 +1,5 @@
 import { useNavigate, useRouter } from "@tanstack/react-router"
-import { useRef, useState } from "react"
+import { useState } from "react"
 
 import {
   BuiltAsked,
@@ -12,7 +12,7 @@ import {
 import { useCheck } from "@/components/add/check"
 import { CreateForm, madeDomain } from "@/components/add/create-form"
 import { FolderDrop, useFolder } from "@/components/add/folder-drop"
-import { useDeploy } from "@/components/plan/deploy"
+import { useDeployOf } from "@/components/plan/deploy"
 import { useT } from "@/i18n"
 import { serviceLink } from "@/lib/place"
 import { dockerfileAt } from "@/model/git-service"
@@ -45,15 +45,13 @@ export function UploadForm({ project }: { project: string }) {
     hasFolder: !!ready,
   })
   const check = useCheck(Object.values(problems).some(Boolean))
-  const place = (deployed: string) => serviceLink(project, { kind: "Deployment", name: deployed })
-  // The live suggestion moves on (`site` → `site-2`) once the new service is listed.
-  const planned = useRef(name)
-  const deployment = useDeploy(
+  const place = (service: string) => serviceLink(project, { kind: "Deployment", name: service })
+  const deployment = useDeployOf(
     project,
-    () => void navigate(place(planned.current)),
-    () => {
-      if (ready)
-        void startUpload({ project, build: planned.current, blob: ready.packed.blob, request, t })
+    name,
+    (service) => void navigate(place(service)),
+    (build) => {
+      if (ready) void startUpload({ project, build, blob: ready.packed.blob, request, t })
     },
   )
   const ask = () => ({
@@ -68,11 +66,6 @@ export function UploadForm({ project }: { project: string }) {
       check={check}
       ask={ask}
       deployment={deployment}
-      submit={() => {
-        if (!check.check()) return
-        planned.current = name
-        void deployment.deploy(ask())
-      }}
       action={t("action.deploy")}
       made={[
         { name, detail: t("deploy.fromUpload") },

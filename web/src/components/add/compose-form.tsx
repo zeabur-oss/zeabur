@@ -14,8 +14,8 @@ import {
   objectStorageQuery,
   templatesQuery,
 } from "@/api/queries"
-import { useCheck } from "@/components/add/check"
-import { CreateForm, madeDomain, useAfterRead } from "@/components/add/create-form"
+import { useCheck, type Check } from "@/components/add/check"
+import { CreateForm, madeDomain } from "@/components/add/create-form"
 import type { Made } from "@/components/add/deploy-layout"
 import { useSettled } from "@/components/add/image-port"
 import { useTakenNames } from "@/components/add/taken"
@@ -187,17 +187,13 @@ export function ComposeForm({ project }: { project: string }) {
     changes: conversion ? composeChanges(conversion, choices, { project, ...context }) : [],
     notes: conversion ? notesOf(t, conversion, offers, diffs, choices.managed, envFiles) : [],
   })
-  const { run: submit, waiting } = useAfterRead(reading, () => {
-    if (check.check()) void deployment.deploy(ask())
-  })
   return (
     <CreateForm
       project={project}
       check={check}
       ask={ask}
       deployment={deployment}
-      submit={submit}
-      waiting={waiting}
+      reading={reading}
       action={t("action.deploy")}
       made={madeOf(t, made, offers, choices, context.domains)}
       below={
@@ -219,6 +215,40 @@ export function ComposeForm({ project }: { project: string }) {
         ) : null
       }
     >
+      <ComposeFiles
+        yaml={yaml}
+        onYaml={setYaml}
+        error={error}
+        check={check}
+        conversion={conversion}
+        envFiles={envFiles}
+        onEnvFile={(path, text) => setEnvFiles((files) => ({ ...files, [path]: text }))}
+      />
+    </CreateForm>
+  )
+}
+
+/** The file, and the `env_file`s it names. */
+function ComposeFiles({
+  yaml,
+  onYaml,
+  error,
+  check,
+  conversion,
+  envFiles,
+  onEnvFile,
+}: {
+  yaml: string
+  onYaml: (yaml: string) => void
+  error: unknown
+  check: Check
+  conversion: ReturnType<typeof useConversion>["conversion"]
+  envFiles: Files
+  onEnvFile: (path: string, text: string) => void
+}) {
+  const t = useT()
+  return (
+    <>
       <TextFile
         label={t("add.composeFile")}
         hint={t("add.composeHint")}
@@ -231,15 +261,11 @@ export function ComposeForm({ project }: { project: string }) {
             ? [toProblem(error).detail]
             : check.shown(yaml.trim() === "", () => t("add.problem.compose"))
         }
-        onChange={setYaml}
+        onChange={onYaml}
         autoFocus
       />
-      <EnvFiles
-        conversion={conversion}
-        files={envFiles}
-        onChange={(path, text) => setEnvFiles((files) => ({ ...files, [path]: text }))}
-      />
-    </CreateForm>
+      <EnvFiles conversion={conversion} files={envFiles} onChange={onEnvFile} />
+    </>
   )
 }
 

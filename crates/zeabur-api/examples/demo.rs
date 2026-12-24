@@ -3749,7 +3749,8 @@ async fn fake_github(installed: bool) -> std::io::Result<(String, Arc<FakeGitHub
                 ))
             }),
         )
-        .with_state(Arc::clone(&fake));
+        .with_state(Arc::clone(&fake))
+        .merge(repository_files());
     Ok((served(router).await?, fake))
 }
 

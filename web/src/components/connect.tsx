@@ -26,7 +26,7 @@ import { Checkbox } from "@zeabur-oss/design-system/components/checkbox"
 import { Label } from "@zeabur-oss/design-system/components/label"
 import { Select } from "@zeabur-oss/design-system/components/select"
 
-export interface Choice {
+interface Choice {
   /** `kind/name` of each service picked. */
   picked: string[]
   /** As typed; the suggested name until then. */
@@ -129,7 +129,7 @@ function EngineOption({
   )
 }
 
-export function ConnectFields({
+function ConnectFields({
   database,
   targets,
   choice,

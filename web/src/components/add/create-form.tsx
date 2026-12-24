@@ -75,8 +75,7 @@ export function CreateForm({
   check,
   ask,
   deployment,
-  submit,
-  waiting = false,
+  reading = false,
   blocked = false,
   action,
   made,
@@ -89,9 +88,8 @@ export function CreateForm({
   check: Check
   ask: () => PlanAsk
   deployment: Deployment
-  /** In place of deploying at once: a form that waits for a read first. */
-  submit?: () => void
-  waiting?: boolean
+  /** Something the form depends on is being read; Deploy waits for it. */
+  reading?: boolean
   blocked?: boolean
   action: string
   made: readonly Made[]
@@ -105,16 +103,18 @@ export function CreateForm({
 }) {
   const t = useT()
   const [viewed, setViewed] = useState<PlanAsk>()
-  const deploy = () => {
+  const { run: deploy, waiting } = useAfterRead(reading, () => {
     if (check.check()) void deployment.deploy(ask())
-  }
+  })
   return (
     <form
       ref={check.form}
       noValidate
       onSubmit={(event) => {
+        // React passes a submit in a drawer on to the form that renders it.
+        if (event.target !== event.currentTarget) return
         event.preventDefault()
-        ;(submit ?? deploy)()
+        deploy()
       }}
     >
       <DeployLayout

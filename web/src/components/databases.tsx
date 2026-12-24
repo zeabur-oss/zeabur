@@ -1,20 +1,13 @@
 import { useQuery } from "@tanstack/react-query"
 
-import type { Schemas } from "@/api/client"
 import { databasesQuery } from "@/api/queries"
 import { StatusPill } from "@/components/status"
 import { useT } from "@/i18n"
 import { Tooltip } from "@zeabur-oss/design-system/components/tooltip"
 import { engineVersion } from "@/model/database-parts"
-import { creatable, dbWord, type Database } from "@/model/databases"
+import { dbWord, type Database } from "@/model/databases"
 
 export const useDatabases = (project: string) => useQuery(databasesQuery(project))
-
-/** Engines whose operator is installed and readable, and which Zeabur creates databases of. */
-export const installedEngines = (data: Schemas.ProjectDatabases) =>
-  creatable(data.operators)
-    .filter((o) => !o.error)
-    .map((o) => o.engine)
 
 export function DatabaseState({
   database,

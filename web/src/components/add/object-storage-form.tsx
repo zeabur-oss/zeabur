@@ -1,14 +1,15 @@
 import { useQuery } from "@tanstack/react-query"
 import { useNavigate, useRouter } from "@tanstack/react-router"
-import { useRef, useState } from "react"
+import { useState } from "react"
 
 import { templatesQuery } from "@/api/queries"
+import { StoreFields } from "@/components/add/store-fields"
 import { useCheck } from "@/components/add/check"
-import { CreateForm, More } from "@/components/add/create-form"
-import { ConnectionVariables, UsedBy, useNewConnections } from "@/components/connect"
+import { CreateForm } from "@/components/add/create-form"
+import { useNewConnections } from "@/components/connect"
 import { NameField } from "@/components/form-field"
 import { useObjectStorage } from "@/components/object-storage"
-import { useDeploy } from "@/components/plan/deploy"
+import { useDeployOf } from "@/components/plan/deploy"
 import { StorageClassField, StorageSizeField, useStorage } from "@/components/storage-class"
 import { useT } from "@/i18n"
 import { parseQuantity } from "@/lib/amount"
@@ -25,31 +26,39 @@ import {
 } from "@/model/object-storage"
 import { chosenClass } from "@/model/storage"
 
+/** The form of a new object store and what is wrong with it. */
+function useNewObjectStorage(project: string) {
+  const taken = useObjectStorage(project).data?.items.map((s) => s.name) ?? []
+  const offered = newObjectStorage(useQuery(templatesQuery).data?.items)
+  const [typed, set] = useTyped({ ...offered, name: nameFromImage(offered.name, taken) })
+  const [bucket, setBucket] = useState("uploads")
+  const form = { ...typed, storage: typed.storage.trim(), buckets: bucket ? [bucket] : [] }
+  const problems = {
+    name: nameProblem(form.name, taken),
+    bucket: bucket ? bucketProblem(bucket, []) : undefined,
+    storage: parseQuantity(form.storage) === undefined,
+  }
+  return { form, set, bucket, setBucket, problems }
+}
+
 /** A new object store, with its first bucket and the services that will use it. */
 export function ObjectStorageForm({ project }: { project: string }) {
   const t = useT()
   const navigate = useNavigate()
   const router = useRouter()
   const { exact } = useQuantityFormat()
-  const taken = useObjectStorage(project).data?.items.map((s) => s.name) ?? []
-  const offered = newObjectStorage(useQuery(templatesQuery).data?.items)
-  const [form, set] = useTyped({ ...offered, name: nameFromImage(offered.name, taken) })
-  const [bucket, setBucket] = useState("uploads")
+  const { form, set, bucket, setBucket, problems } = useNewObjectStorage(project)
   const storage = useStorage(project)
-  const full = { ...form, storage: form.storage.trim(), buckets: bucket ? [bucket] : [] }
-  const connections = useNewConnections(project, pendingObjectStorage(full, project))
-  const nameIssue = nameProblem(form.name, taken)
-  const bucketIssue = bucket ? bucketProblem(bucket, []) : undefined
-  const storageBad = parseQuantity(full.storage) === undefined
-  const check = useCheck(!!(nameIssue || bucketIssue || storageBad || connections.problem))
-  const planned = useRef(form)
-  const deployment = useDeploy(
+  const connections = useNewConnections(project, pendingObjectStorage(form, project))
+  const check = useCheck(Object.values(problems).some(Boolean) || !!connections.problem)
+  const deployment = useDeployOf(
     project,
-    () => void navigate(objectStorageLink(project, planned.current)),
+    form,
+    (made) => void navigate(objectStorageLink(project, made)),
   )
   const ask = () => ({
     title: t("s3.planCreate", form.name),
-    changes: [...createObjectStorage(full), ...connections.changes()],
+    changes: [...createObjectStorage(form), ...connections.changes()],
     notes: connections.notes(),
     view: router.buildLocation(objectStorageLink(project, form)).href,
   })
@@ -59,14 +68,9 @@ export function ObjectStorageForm({ project }: { project: string }) {
       check={check}
       ask={ask}
       deployment={deployment}
-      submit={() => {
-        if (!check.check()) return
-        planned.current = form
-        void deployment.deploy(ask())
-      }}
       action={t("create.button")}
       made={[
-        { name: form.name, detail: t("deploy.storageOf", exact(full.storage, "bytes")) },
+        { name: form.name, detail: t("deploy.storageOf", exact(form.storage, "bytes")) },
         ...(bucket ? [{ name: bucket, detail: t("s3.field.bucket") }] : []),
       ]}
       notes={[t("s3.oneCopy")]}
@@ -77,32 +81,32 @@ export function ObjectStorageForm({ project }: { project: string }) {
           storage={storage}
           storageClass={form.storageClass}
           value={form.storage}
-          bad={check.tried && storageBad}
+          bad={check.tried && problems.storage}
           onChange={(value) => set({ storage: value })}
         />
         <NameField
           label={t("s3.field.bucket")}
           hint={t("s3.bucketHint")}
-          error={check.tried && bucketIssue ? t(`s3.bucket.${bucketIssue}`) : undefined}
+          error={
+            check.shown(problems.bucket, () => t(`s3.bucket.${problems.bucket ?? "empty"}`))[0]
+          }
           value={bucket}
           onChange={setBucket}
         />
       </div>
-      <NameField
-        label={t("db.field.name")}
-        error={check.tried && nameIssue ? t(`s3.name.${nameIssue}`) : undefined}
-        value={form.name}
-        onChange={(name) => set({ name })}
-      />
-      <UsedBy {...connections.fieldProps} />
-      <More refused={check.tried && !!connections.problem}>
-        <ConnectionVariables {...connections.fieldProps} tried={check.tried} />
+      <StoreFields
+        name={form.name}
+        nameError={check.shown(problems.name, () => t(`s3.name.${problems.name ?? "empty"}`))[0]}
+        onName={(name) => set({ name })}
+        connections={connections}
+        check={check}
+      >
         <StorageClassField
           storage={storage}
           value={form.storageClass}
           onChange={(name) => set({ storageClass: chosenClass(storage, name) })}
         />
-      </More>
+      </StoreFields>
     </CreateForm>
   )
 }

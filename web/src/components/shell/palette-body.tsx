@@ -22,7 +22,6 @@ import TranslateIcon from "~icons/ph/translate"
 import { logsReadable } from "@/api/logs-access"
 import { namespaceQuery, projectQuery, projectsQuery, toolsQuery } from "@/api/queries"
 import { useAddChoices, type AddChoices } from "@/components/add/menu"
-import { useOpenAdd } from "@/components/add/open-add"
 import { usePages } from "@/components/gate"
 import {
   entryItems,
@@ -75,7 +74,6 @@ export function PaletteBody() {
   const recents = recent.useValue()
   const tools = useQuery({ ...toolsQuery(place.project ?? ""), enabled: !!place.project })
   const adds = useAddChoices(place.project)
-  const openAdd = useOpenAdd()
 
   const items: Item[] = []
   const g = {
@@ -163,7 +161,6 @@ export function PaletteBody() {
         project,
         adds,
         router.buildLocation({ to: "/projects/$project/create", params: { project } }).href,
-        openAdd,
       ),
     )
   if (project)
@@ -340,7 +337,6 @@ function addItems(
   project: string,
   adds: AddChoices,
   pageHref: string,
-  openAdd: ReturnType<typeof useOpenAdd>,
 ): Item[] {
   const items: Item[] = []
   if (!adds.none)
@@ -360,7 +356,7 @@ function addItems(
       group,
       label: t("add.palette.image", project),
       icon: PackageIcon,
-      run: () => openAdd(project, "image"),
+      run: () => adds.open(project, "image"),
     })
   if (adds.git.open)
     items.push(
@@ -370,7 +366,7 @@ function addItems(
         group,
         label: t("add.palette.git", project),
         icon: GitBranchIcon,
-        run: () => openAdd(project, "git"),
+        run: () => adds.open(project, "git"),
       },
       {
         id: "action:add-upload",
@@ -378,7 +374,7 @@ function addItems(
         group,
         label: t("add.palette.upload", project),
         icon: UploadSimpleIcon,
-        run: () => openAdd(project, "upload"),
+        run: () => adds.open(project, "upload"),
       },
     )
   for (const { engine } of adds.databases.filter((d) => d.installed))
@@ -388,7 +384,7 @@ function addItems(
       group,
       label: t("add.palette.database", engineName(engine), project),
       icon: DatabaseIcon,
-      run: () => openAdd(project, engine),
+      run: () => adds.open(project, engine),
     })
   return items
 }

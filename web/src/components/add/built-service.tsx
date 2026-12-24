@@ -227,13 +227,7 @@ export function useOfferedMethods(project: string, current?: BuildMethod) {
   return offeredMethods(builds.data?.agent?.health === "ok", current)
 }
 
-export function MethodField({
-  built,
-  source,
-}: {
-  built: BuiltFormState
-  source: "git" | "upload"
-}) {
+function MethodField({ built, source }: { built: BuiltFormState; source: "git" | "upload" }) {
   const t = useT()
   const { method, automatic, found } = built
   const methods = useOfferedMethods(built.project, method)

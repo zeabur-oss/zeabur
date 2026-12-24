@@ -1,18 +1,18 @@
 import { useQuery } from "@tanstack/react-query"
 import { useNavigate, useRouter } from "@tanstack/react-router"
-import { useRef } from "react"
 import WarningIcon from "~icons/ph/warning"
 
 import type { Schemas } from "@/api/client"
 import { capabilitiesQuery, nodesQuery, templatesQuery } from "@/api/queries"
+import { StoreFields } from "@/components/add/store-fields"
 import { useCheck } from "@/components/add/check"
-import { CreateForm, More } from "@/components/add/create-form"
+import { CreateForm } from "@/components/add/create-form"
 import { SizeDetail } from "@/components/amount-input"
 import { OpenComponentButton } from "@/components/component-installs"
-import { ConnectionVariables, UsedBy, useNewConnections } from "@/components/connect"
+import { useNewConnections } from "@/components/connect"
 import { useDatabases } from "@/components/databases"
-import { FormField, NameField } from "@/components/form-field"
-import { useDeploy } from "@/components/plan/deploy"
+import { FormField } from "@/components/form-field"
+import { useDeployOf } from "@/components/plan/deploy"
 import { StorageClassField, StorageSizeField, useStorage } from "@/components/storage-class"
 import { useT, type Translate } from "@/i18n"
 import { databaseLink } from "@/lib/place"
@@ -86,6 +86,15 @@ function membersHint(form: NewDatabase, nodes: number, t: Translate): string | u
   return undefined
 }
 
+/** What to know before it is made: nothing takes over from one replica, and the engine's licence. */
+function notesOf({ engine, members }: NewDatabase, t: Translate): string[] {
+  const licence = engineLicence[engine]
+  return [
+    ...(members === 1 ? [t("deploy.oneReplica")] : []),
+    ...(licence ? [t("db.licence", engineName(engine), licence)] : []),
+  ]
+}
+
 /** The form of a new database: what the person picked, over what suits the engine and the cluster. */
 function useNewDatabase(project: string, engine: Engine, taken: string[]) {
   const nodes = useQuery(nodesQuery).data?.items.length || 1
@@ -115,36 +124,30 @@ export function DatabaseForm({ project, engine }: { project: string; engine: Eng
   const router = useRouter()
   const { exact } = useQuantityFormat()
   const taken = useDatabases(project).data?.items.map((d) => d.name) ?? []
-  const { form, set, pickClass, nodes, templates, storage } = useNewDatabase(project, engine, taken)
+  const database = useNewDatabase(project, engine, taken)
+  const { form, set, templates } = database
   const templateProblem = useTemplateProblem(engine, templates)
   const connections = useNewConnections(project, pendingDatabase(form, project))
   const nameIssue = nameProblem(form.name, taken)
   const storageIssue = storageBad(form, templates)
   const check = useCheck(!!(nameIssue || storageIssue || connections.problem))
-  const planned = useRef(form)
-  const deployment = useDeploy(project, () => void navigate(databaseLink(project, planned.current)))
+  const deployment = useDeployOf(
+    project,
+    form,
+    (made) => void navigate(databaseLink(project, made)),
+  )
   const ask = () => ({
     title: t("db.planCreate", form.name),
     changes: [...createDatabase(form, templates), ...connections.changes()],
     notes: connections.notes(),
     view: router.buildLocation(databaseLink(project, form)).href,
   })
-  const licence = engineLicence[engine]
-  const notes = [
-    ...(form.members === 1 ? [t("deploy.oneReplica")] : []),
-    ...(licence ? [t("db.licence", engineName(engine), licence)] : []),
-  ]
   return (
     <CreateForm
       project={project}
       check={check}
       ask={ask}
       deployment={deployment}
-      submit={() => {
-        if (!check.check()) return
-        planned.current = form
-        void deployment.deploy(ask())
-      }}
       blocked={!!templateProblem}
       action={t("create.button")}
       made={[
@@ -158,67 +161,96 @@ export function DatabaseForm({ project, engine }: { project: string; engine: Eng
           ),
         },
       ]}
-      notes={notes}
+      notes={notesOf(form, t)}
     >
       <TemplateProblem problem={templateProblem} engine={engine} />
+      <VersionAndSize {...database} badSize={check.tried && storageIssue} />
+      <StoreFields
+        name={form.name}
+        nameError={check.shown(nameIssue, () => t(`db.name.${nameIssue ?? "empty"}`))[0]}
+        onName={(name) => set({ name })}
+        connections={connections}
+        check={check}
+      >
+        <MoreFields {...database} />
+      </StoreFields>
+    </CreateForm>
+  )
+}
+
+function VersionAndSize({
+  form,
+  set,
+  templates,
+  storage,
+  badSize,
+}: ReturnType<typeof useNewDatabase> & { badSize: boolean }) {
+  const t = useT()
+  const { engine } = form
+  return (
+    <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
+      <FormField label={t("db.field.version")}>
+        <Select
+          size="sm"
+          className="w-full"
+          value={form.version}
+          onValueChange={(version) => set({ version })}
+          translate="no"
+          items={versionChoices(engine, templates).map((v) => ({
+            value: v,
+            label: `${engineName(engine)} ${v}`,
+          }))}
+        />
+      </FormField>
+      <StorageSizeField
+        label={form.members > 1 ? t("db.field.storage") : t("deploy.size")}
+        storage={storage}
+        storageClass={form.storageClass}
+        value={form.storage}
+        bad={badSize}
+        onChange={(value) => set({ storage: value })}
+      />
+    </div>
+  )
+}
+
+/** How many replicas, what each reserves, and the disks they are on. */
+function MoreFields({
+  form,
+  set,
+  pickClass,
+  nodes,
+  templates,
+  storage,
+}: ReturnType<typeof useNewDatabase>) {
+  const t = useT()
+  return (
+    <>
       <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
-        <FormField label={t("db.field.version")}>
+        <FormField label={t("db.field.members")} hint={membersHint(form, nodes, t)}>
           <Select
             size="sm"
             className="w-full"
-            value={form.version}
-            onValueChange={(version) => set({ version })}
-            translate="no"
-            items={versionChoices(engine, templates).map((v) => ({
-              value: v,
-              label: `${engineName(engine)} ${v}`,
+            value={String(form.members)}
+            onValueChange={(members) => set({ members: Number(members) })}
+            items={memberOptions(form.engine, templates).map((n) => ({
+              value: String(n),
+              label: String(n),
             }))}
           />
         </FormField>
-        <StorageSizeField
-          label={form.members > 1 ? t("db.field.storage") : t("deploy.size")}
-          storage={storage}
-          storageClass={form.storageClass}
-          value={form.storage}
-          bad={check.tried && storageIssue}
-          onChange={(value) => set({ storage: value })}
-        />
+        <FormField label={t("db.field.compute")} hint={t("db.computeLater")}>
+          <p className="text-sm">
+            <SizeDetail resources={startingResources(form.engine, templates)} />
+          </p>
+        </FormField>
       </div>
-      <NameField
-        label={t("db.field.name")}
-        error={check.tried && nameIssue ? t(`db.name.${nameIssue}`) : undefined}
-        value={form.name}
-        onChange={(name) => set({ name })}
+      <StorageClassField
+        storage={storage}
+        value={form.storageClass}
+        engine={replicatingEngine(form)}
+        onChange={pickClass}
       />
-      <UsedBy {...connections.fieldProps} />
-      <More refused={check.tried && !!connections.problem}>
-        <ConnectionVariables {...connections.fieldProps} tried={check.tried} />
-        <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
-          <FormField label={t("db.field.members")} hint={membersHint(form, nodes, t)}>
-            <Select
-              size="sm"
-              className="w-full"
-              value={String(form.members)}
-              onValueChange={(members) => set({ members: Number(members) })}
-              items={memberOptions(engine, templates).map((n) => ({
-                value: String(n),
-                label: String(n),
-              }))}
-            />
-          </FormField>
-          <FormField label={t("db.field.compute")} hint={t("db.computeLater")}>
-            <p className="text-sm">
-              <SizeDetail resources={startingResources(engine, templates)} />
-            </p>
-          </FormField>
-        </div>
-        <StorageClassField
-          storage={storage}
-          value={form.storageClass}
-          engine={replicatingEngine(form)}
-          onChange={pickClass}
-        />
-      </More>
-    </CreateForm>
+    </>
   )
 }

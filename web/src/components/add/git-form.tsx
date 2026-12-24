@@ -1,16 +1,18 @@
 import { useNavigate, useRouter } from "@tanstack/react-router"
-import { useRef, useState } from "react"
+import { useState } from "react"
 
 import {
   BuiltAsked,
+  type BuiltFormState,
+  type BuiltProblems,
   BuiltMore,
   BuiltPublic,
   builtForm,
   ServiceNameField,
   useBuiltFields,
 } from "@/components/add/built-service"
-import { useCheck } from "@/components/add/check"
-import { CreateForm, madeDomain, useAfterRead } from "@/components/add/create-form"
+import { useCheck, type Check } from "@/components/add/check"
+import { CreateForm, madeDomain } from "@/components/add/create-form"
 import { FieldCard } from "@/components/add/deploy-layout"
 import { useGitInspection } from "@/components/add/git-inspection"
 import {
@@ -19,9 +21,11 @@ import {
   RepositoryFields,
   useDeployKeyReveal,
   useGitSource,
+  type DeployKeyReveal,
+  type GitSourceState,
 } from "@/components/add/git-source-fields"
 import { useGitHubSource } from "@/components/add/repository-field"
-import { useDeploy } from "@/components/plan/deploy"
+import { useDeployOf } from "@/components/plan/deploy"
 import { useT } from "@/i18n"
 import { serviceLink } from "@/lib/place"
 import {
@@ -31,6 +35,34 @@ import {
   type GitService,
 } from "@/model/git-service"
 import { Button } from "@zeabur-oss/design-system/components/button"
+
+/** The service was made with a deploy key: the repository needs its public half to be built. */
+function KeyToAdd({
+  git,
+  reveal,
+  onOpen,
+}: {
+  git: ReturnType<typeof useGitSource>
+  reveal: DeployKeyReveal
+  onOpen: () => void
+}) {
+  const t = useT()
+  return (
+    <FieldCard>
+      <AddDeployKey
+        applying={false}
+        reveal={reveal}
+        host={git.keyHost}
+        page={git.repo?.deployKeyPage ?? undefined}
+      />
+      <Button size="sm" className="self-start" onClick={onOpen}>
+        {t("quickLook.open")}
+      </Button>
+    </FieldCard>
+  )
+}
+
+const repositoryName = (git: GitSourceState) => git.repo?.path.split("/").at(-1) ?? ""
 
 /** "Deploy from Git": Zeabur Builder's Build, the service that runs what it builds, and the
  * repository's credentials. `start` is the repository's address to begin with. */
@@ -42,7 +74,7 @@ export function GitForm({ project, start }: { project: string; start: string }) 
   const fields = useBuiltFields<GitService>(project, () => ({ ...newGitService(), url: start }))
   const git = useGitSource(github, fields.form, fields.set, fields.options.secrets)
   const { reading, unread, found } = useGitInspection(git)
-  const built = builtForm(fields, git.repo?.path.split("/").at(-1) ?? "", found)
+  const built = builtForm(fields, repositoryName(git), found)
   const { name } = built
 
   const resolved: GitService = { ...built.resolved, ...git.resolved }
@@ -56,72 +88,68 @@ export function GitForm({ project, start }: { project: string; start: string }) 
   }
   const check = useCheck(reading || Object.values(problems).some(Boolean))
 
-  // The live suggestion moves on (`site` → `site-2`) once the new service is listed.
-  const planned = useRef(name)
   const [keyed, setKeyed] = useState<string>()
-  const service = (deployed: string) => serviceLink(project, { kind: "Deployment", name: deployed })
+  const place = (service: string) => serviceLink(project, { kind: "Deployment", name: service })
   const reveal = useDeployKeyReveal(project)
-  const deployment = useDeploy(project, () => {
-    if (git.access !== "deployKey") return void navigate(service(planned.current))
-    setKeyed(planned.current)
-    reveal.mutate(planned.current)
+  const deployment = useDeployOf(project, name, (service) => {
+    if (git.access !== "deployKey") return void navigate(place(service))
+    setKeyed(service)
+    reveal.mutate(service)
   })
   const ask = () => ({
     title: t("add.planGit", name),
     changes: createGitService(resolved),
-    view: router.buildLocation(service(name)).href,
+    view: router.buildLocation(place(name)).href,
   })
-  const { run: submit, waiting } = useAfterRead(git.problems.url === "pending" || reading, () => {
-    if (!check.check()) return
-    planned.current = name
-    void deployment.deploy(ask())
-  })
-
   if (keyed)
-    return (
-      <FieldCard>
-        <AddDeployKey
-          applying={false}
-          reveal={reveal}
-          host={git.keyHost}
-          page={git.repo?.deployKeyPage ?? undefined}
-        />
-        <Button size="sm" className="self-start" onClick={() => void navigate(service(keyed))}>
-          {t("quickLook.open")}
-        </Button>
-      </FieldCard>
-    )
+    return <KeyToAdd git={git} reveal={reveal} onOpen={() => void navigate(place(keyed))} />
 
-  // Zeabur asks how to read the repository once it could not read it by itself.
-  const askAccess = unread || git.access === "githubApp"
-  const access = <AccessFields git={git} shown={check.shown} tried={check.tried} />
   return (
     <CreateForm
       project={project}
       check={check}
       ask={ask}
       deployment={deployment}
-      submit={submit}
-      waiting={waiting}
+      reading={git.problems.url === "pending" || reading}
       action={t("action.deploy")}
       made={[
         { name, detail: t("deploy.fromGit") },
         ...madeDomain(t, built.publicUrl ? built.host : "", built.domains),
       ]}
     >
+      <GitFields git={git} unread={unread} built={built} problems={problems} check={check} />
+    </CreateForm>
+  )
+}
+
+function GitFields({
+  git,
+  unread,
+  ...rest
+}: {
+  git: GitSourceState
+  unread: boolean
+  built: BuiltFormState
+  problems: BuiltProblems & GitSourceState["problems"]
+  check: Check
+}) {
+  const { problems, check } = rest
+  // Zeabur asks how to read the repository once it could not read it by itself.
+  const askAccess = unread && git.access !== "githubApp"
+  const access = <AccessFields git={git} shown={check.shown} tried={check.tried} />
+  return (
+    <>
       <RepositoryFields git={git} shown={check.shown} />
       {askAccess ? access : null}
-      <ServiceNameField built={built} problems={problems} check={check} />
-      <BuiltAsked built={built} problems={problems} check={check} source="git" unread={unread} />
-      <BuiltPublic built={built} problems={problems} check={check} />
+      <ServiceNameField {...rest} />
+      <BuiltAsked {...rest} source="git" unread={unread} />
+      <BuiltPublic {...rest} />
       <BuiltMore
-        built={built}
-        problems={problems}
-        check={check}
+        {...rest}
         source="git"
         access={askAccess ? undefined : access}
-        refused={!askAccess && (problems.hostKeys || problems.token)}
+        refused={!askAccess && !!(problems.hostKeys || problems.token)}
       />
-    </CreateForm>
+    </>
   )
 }

@@ -12,7 +12,7 @@ import {
   nameFromImage,
   newImageService,
   parseEnv,
-  imageParts,
+  splitImage,
   joinImage,
   portProblem,
   servedPortProblem,
@@ -167,12 +167,12 @@ describe("generatedHost", () => {
 
 describe("an image in two fields", () => {
   test("the tag goes to its own field, and a registry's port or a digest does not", () => {
-    expect(imageParts("ghcr.io/acme/web:1.4")).toEqual({
+    expect(splitImage("ghcr.io/acme/web:1.4")).toEqual({
       repository: "ghcr.io/acme/web",
       tag: "1.4",
     })
-    expect(imageParts("registry:5000/web")).toEqual({ repository: "registry:5000/web", tag: "" })
-    expect(imageParts("web:1@sha256:abc")).toEqual({ repository: "web:1@sha256:abc", tag: "" })
+    expect(splitImage("registry:5000/web")).toEqual({ repository: "registry:5000/web", tag: "" })
+    expect(splitImage("web:1@sha256:abc")).toEqual({ repository: "web:1@sha256:abc", tag: "" })
   })
 
   test("the two make the reference again, and a tag typed with the name wins", () => {

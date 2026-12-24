@@ -110,6 +110,32 @@ test("an image is deployed with one click, and only what is missing is asked", a
   await expect(page).toHaveURL(/\/services\/Deployment\/landing/)
 })
 
+test("a plan with something to decide is confirmed once, in its review", async ({ page }) => {
+  const sent: string[] = []
+  page.on("request", (request) => {
+    const step = /\/projects\/shop\/(plan|apply)$/.exec(new URL(request.url()).pathname)?.[1]
+    if (step) sent.push(step)
+  })
+  await page.route("**/api/v1/projects/shop/plan", async (route) => {
+    const response = await route.fetch()
+    const plan = await response.json()
+    await route.fulfill({
+      response,
+      json: { ...plan, risk: { level: "high", reasons: plan.risk.reasons } },
+    })
+  })
+  await page.goto(`${create}/image`)
+  await field(page, "Image").fill("nginx:1.29")
+  await field(page, "Name").fill("careful")
+  await deploy(page)
+  const review = page.getByRole("dialog", { name: "Deploy careful" })
+  await expect(review).toBeVisible()
+  expect(sent).not.toContain("apply")
+  await review.getByRole("button", { name: "Create", exact: true }).click()
+  await expect(page).toHaveURL(/\/services\/Deployment\/careful/)
+  expect(sent.filter((step) => step === "apply")).toHaveLength(1)
+})
+
 test("a Compose file is read as it is pasted, then deployed", async ({ page }) => {
   await page.goto(`${create}/compose`)
   await main(page)
