@@ -11,6 +11,7 @@ import { useLogsReadable } from "@/api/logs-access"
 import { projectQuery } from "@/api/queries"
 import { GatedMenuItem, useGates } from "@/components/gate"
 import { usePlanner } from "@/components/plan/planner"
+import { PageName, type Renaming } from "@/components/rename"
 
 import { Freshness } from "@/components/freshness"
 import { useI18n, useT } from "@/i18n"
@@ -57,7 +58,7 @@ export type ShellTab<Tab extends string> = {
 export function StoreShell<Tab extends string>({
   project,
   icon,
-  name,
+  renaming,
   state,
   kind,
   created,
@@ -73,7 +74,7 @@ export function StoreShell<Tab extends string>({
 }: {
   project: string
   icon: ReactNode
-  name: string
+  renaming: Renaming
   state: ReactNode
   /** The engine and version, under the name. */
   kind?: string
@@ -107,9 +108,7 @@ export function StoreShell<Tab extends string>({
             </span>
             <div className="flex min-w-0 flex-1 flex-col gap-1">
               <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
-                <h1 className="min-w-0 truncate type-name" translate="no">
-                  {name}
-                </h1>
+                <PageName project={project} renaming={renaming} />
                 {state}
               </div>
               <ShellMeta
@@ -134,6 +133,12 @@ export function StoreShell<Tab extends string>({
       </PageColumn>
     </Tabs>
   )
+}
+
+/** What is under a store's title: its engine, and its own name when the title is another. */
+export function useStoreKind(engine: string, store: { name: string; displayName?: string | null }) {
+  const t = useT()
+  return store.displayName ? `${engine}${t("common.sep")}${store.name}` : engine
 }
 
 /** What both store pages read: the tab shown, who may read logs, the person's gates, unreadable

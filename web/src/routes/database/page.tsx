@@ -95,9 +95,15 @@ import { useProjectEvents } from "@/routes/project/data"
 import { FormButtons } from "@/routes/cluster/section"
 import { Outside } from "@/routes/database/outside"
 import { Restore, Restored } from "@/routes/database/restore"
-import { DatabaseSettings } from "@/routes/database/settings"
+import { databaseRenaming, DatabaseSettings } from "@/routes/database/settings"
 import { databaseTabs, type DatabaseTab } from "@/routes/search"
-import { StoreMenu, StoreShell, useStorePage, type ShellTab } from "@/routes/store/shell"
+import {
+  StoreMenu,
+  StoreShell,
+  useStoreKind,
+  useStorePage,
+  type ShellTab,
+} from "@/routes/store/shell"
 import { Events, MemberLogs } from "@/routes/service/views"
 import { Alert, AlertDescription } from "@zeabur-oss/design-system/components/alert"
 import { Button } from "@zeabur-oss/design-system/components/button"
@@ -200,6 +206,11 @@ function Body({
   const terminalGate = gates("openTerminal")
   const restarter = usePlanner(project)
   const changeGate = gates("changeDatabases")
+  const renaming = databaseRenaming(database)
+  const kind = useStoreKind(
+    `${engineName(database.engine)}${database.version ? ` ${database.version}` : ""}`,
+    database,
+  )
   const restart = () =>
     restarter.plan({
       title: t("title.restart", database.name),
@@ -222,9 +233,9 @@ function Body({
     <StoreShell
       project={project}
       icon={<DatabaseIcon aria-hidden="true" className="size-5" />}
-      name={database.name}
+      renaming={renaming}
       state={<DatabaseState database={database} size="md" counts />}
-      kind={`${engineName(database.engine)}${database.version ? ` ${database.version}` : ""}`}
+      kind={kind}
       created={database.createdAt}
       updatedAt={updatedAt}
       failed={failed}

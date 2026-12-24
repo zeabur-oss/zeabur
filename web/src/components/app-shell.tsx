@@ -13,7 +13,6 @@ import { CommandPalette } from "@/components/shell/command-palette"
 import { DockSlot } from "@/components/shell/dock-slot"
 import { Sidebar } from "@/components/shell/sidebar"
 import { useT } from "@/i18n"
-import { adding } from "@/lib/adding"
 import { usePlace } from "@/lib/place"
 import { usePageTitle } from "@/lib/title"
 import { mobileNav, palette } from "@/lib/stores"
@@ -33,15 +32,12 @@ const Toaster = lazy(() =>
 const ProjectSidebar = lazy(() =>
   import("@/components/shell/project-sidebar").then((m) => ({ default: m.ProjectSidebar })),
 )
-// The forms of a new service load when one opens.
-const AddHost = lazy(() => import("@/components/add/host").then((m) => ({ default: m.AddHost })))
 
 export function AppShell() {
   const t = useT()
   const place = usePlace()
   usePageTitle()
   const mobileOpen = mobileNav.useValue()
-  const add = adding.useValue()
   const theme = useTheme()
   const pathname = useLocation({ select: (location) => location.pathname })
   const content = usePageTransition<HTMLElement>(pathname)
@@ -105,11 +101,6 @@ export function AppShell() {
         <CommandPalette />
         <PlanFallback />
         <CopyRefused />
-        {add ? (
-          <Suspense fallback={null}>
-            <AddHost key={`${add.project}/${add.what}`} add={add} />
-          </Suspense>
-        ) : null}
         <Suspense fallback={<div aria-live="polite" />}>
           <Toaster theme={theme} position="bottom-right" containerAriaLabel={t("toast.region")} />
         </Suspense>

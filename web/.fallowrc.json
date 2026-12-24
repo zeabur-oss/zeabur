@@ -21,6 +21,7 @@
     { "file": "src/routes/members.tsx", "exports": ["MembersPage"] },
     { "file": "src/routes/object-storage/page.tsx", "exports": ["ObjectStoragePage"] },
     { "file": "src/routes/problem.tsx", "exports": ["ProblemPage"] },
+    { "file": "src/routes/project/create-form.tsx", "exports": ["CreateFormPage"] },
     { "file": "src/routes/project/create-service.tsx", "exports": ["CreateServicePage"] },
     { "file": "src/routes/project/create-template.tsx", "exports": ["TemplatePage"] },
     { "file": "src/routes/project/create.tsx", "exports": ["CreatePage"] },

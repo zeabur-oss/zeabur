@@ -3045,6 +3045,38 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
+  "/api/v1/projects/{project}/git/inspect":
+    post:
+      tags:
+      - projects
+      summary: |-
+        Looks for a `Dockerfile` in a public repository on GitHub, and reads the ports it declares.
+        Refused with `403` unless the person may create Deployments in the project.
+      operationId: inspectGitSource
+      parameters:
+      - name: project
+        in: path
+        description: The project's namespace
+        required: true
+        schema:
+          $ref: "#/components/schemas/ProjectName"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/InspectSourceRequest"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SourceInspection"
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
   "/api/v1/projects/{project}/github-app":
     get:
       tags:
@@ -8906,6 +8938,32 @@ components:
             description: The workload.
       - type: object
         description: |-
+          Set the name shown for what an operator runs, a database or an object store: the
+          `zeabur.com/display-name` annotation on the operator's owner root. No operator Zeabur
+          knows restarts pods for it.
+        required:
+        - resource
+        - name
+        - op
+        properties:
+          displayName:
+            type:
+            - string
+            - "null"
+            description: The display name. Omit it or leave it blank to show the object's name again.
+            maxLength: 64
+          name:
+            type: string
+            description: Its name.
+          op:
+            type: string
+            enum:
+            - setRootDisplayName
+          resource:
+            $ref: "#/components/schemas/ResourceRef"
+            description: The root's resource.
+      - type: object
+        description: |-
           Have Stakater Reloader replace a workload's pods when a ConfigMap or Secret it reads
           changes, or stop it: the workload's `reloader.stakater.com/auto` annotation (see the
           `reload` module).
@@ -11577,6 +11635,7 @@ components:
       - kind
       - resource
       - name
+      - provenance
       - status
       - conditions
       - members
@@ -11627,6 +11686,11 @@ components:
           - "null"
           format: date-time
           description: When it was created.
+        displayName:
+          type:
+          - string
+          - "null"
+          description: The name to show in place of `name`, from the object's display-name annotation.
         engine:
           $ref: "#/components/schemas/DatabaseEngine"
           description: The engine.
@@ -11697,6 +11761,9 @@ components:
           - string
           - "null"
           description: The member taking writes.
+        provenance:
+          $ref: "#/components/schemas/Provenance"
+          description: Which tool manages the object, if any.
         provider:
           type: string
           description: The provider (module id).
@@ -15009,6 +15076,25 @@ components:
           - $ref: "#/components/schemas/RegistryLogin"
             description: Credentials typed in, used instead of `pullSecret`.
           - type: "null"
+    InspectSourceRequest:
+      type: object
+      description: The part of a repository to look into.
+      required:
+      - url
+      properties:
+        branch:
+          type:
+          - string
+          - "null"
+          description: The branch; the default one without it.
+        directory:
+          type:
+          - string
+          - "null"
+          description: The folder to build, from the repository's root.
+        url:
+          type: string
+          description: The repository's address, `https://…`, `ssh://…` or `git@host:path`.
     InstallMethod:
       type: string
       description: How Zeabur was installed, which says how to upgrade it.
@@ -23011,6 +23097,7 @@ components:
       required:
       - origin
       - name
+      - provenance
       - status
       - conditions
       - members
@@ -23049,6 +23136,11 @@ components:
           - "null"
           format: date-time
           description: When it was created.
+        displayName:
+          type:
+          - string
+          - "null"
+          description: The name to show in place of `name`, from the object's display-name annotation.
         errors:
           type: array
           items:
@@ -23096,6 +23188,9 @@ components:
           description: |-
             The pods it owns, by name, along owner references; empty when they
             cannot be read.
+        provenance:
+          $ref: "#/components/schemas/Provenance"
+          description: Which tool manages the object, if any.
         readiness:
           oneOf:
           - $ref: "#/components/schemas/ObjectReadiness"
@@ -23789,6 +23884,26 @@ components:
         teams:
           $ref: "#/components/schemas/Teams"
           description: How many teams share the cluster.
+    SourceInspection:
+      type: object
+      description: What the folder of a repository says about building it.
+      required:
+      - exposedPorts
+      properties:
+        dockerfile:
+          type:
+          - boolean
+          - "null"
+          description: |-
+            Whether the folder has a `Dockerfile`. Absent when Zeabur could not look: the repository is
+            private or not on GitHub, or GitHub did not answer.
+        exposedPorts:
+          type: array
+          items:
+            $ref: "#/components/schemas/ExposedPort"
+          description: |-
+            The ports the `Dockerfile` declares with `EXPOSE` in its last stage; empty when it declares
+            none or was not read.
     SourceKind:
       type: string
       description: |-

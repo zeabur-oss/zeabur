@@ -51,9 +51,15 @@ import {
 import type { Event } from "@/model/service"
 import { useProjectEvents } from "@/routes/project/data"
 import { BucketFilesTab } from "@/routes/object-storage/files"
-import { ObjectStorageSettings } from "@/routes/object-storage/settings"
+import { ObjectStorageSettings, storeRenaming } from "@/routes/object-storage/settings"
 import { objectStorageTabs, type ObjectStorageTab } from "@/routes/search"
-import { StoreMenu, StoreShell, useStorePage, type ShellTab } from "@/routes/store/shell"
+import {
+  StoreMenu,
+  StoreShell,
+  useStoreKind,
+  useStorePage,
+  type ShellTab,
+} from "@/routes/store/shell"
 import { Events, MemberLogs } from "@/routes/service/views"
 import { Alert, AlertDescription } from "@zeabur-oss/design-system/components/alert"
 import { Badge } from "@zeabur-oss/design-system/components/badge"
@@ -139,6 +145,7 @@ function Body({
     void navigate({ search: { tab: "files", bucket, prefix }, hash: "" })
   const page = useStorePage(project, search.tab, objectStorageTabs)
   const { tab, shown, gates, unreadable, deleter, setTab, setPod, setPrevious } = page
+  const kind = useStoreKind(`${t("s3.engine")}${store.version ? ` ${store.version}` : ""}`, store)
   const events = storeEvents(useProjectEvents(project), store)
   const entry = (id: ObjectStorageTab, render: () => ReactNode): ShellTab<ObjectStorageTab> => ({
     id,
@@ -151,9 +158,9 @@ function Body({
     <StoreShell
       project={project}
       icon={<HardDrivesIcon aria-hidden="true" className="size-5" />}
-      name={store.name}
+      renaming={storeRenaming(store)}
       state={<ObjectStorageState store={store} size="md" />}
-      kind={`${t("s3.engine")}${store.version ? ` ${store.version}` : ""}`}
+      kind={kind}
       created={store.createdAt}
       updatedAt={updatedAt}
       failed={failed}

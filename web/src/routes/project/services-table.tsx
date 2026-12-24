@@ -49,6 +49,7 @@ import {
   type Row,
 } from "@/model/service-rows"
 import { serviceUsage } from "@/model/usage"
+import { storeTitle } from "@/model/rename"
 import { FilterBox } from "@/routes/project/filter-box"
 import type { ProjectSearch, SortKey } from "@/routes/search"
 
@@ -93,7 +94,13 @@ export function ServicesTable({
   const needle = query.trim().toLowerCase()
   const words = ({ service, database }: Row) =>
     database
-      ? [database.name, database.kind, engineVersion(database), t(dbWord(database.status))]
+      ? [
+          storeTitle(database),
+          database.name,
+          database.kind,
+          engineVersion(database),
+          t(dbWord(database.status)),
+        ]
       : [
           serviceTitle(service),
           service.name,
@@ -405,7 +412,7 @@ function DatabaseLine({
           <DatabaseIcon aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
           <span className="flex min-w-0 flex-col leading-tight">
             <span className="truncate font-medium hover:underline" translate="no">
-              {database.name}
+              {storeTitle(database)}
             </span>
             <span className="truncate type-micro leading-tight text-muted-foreground">
               <EngineVersion database={database} />

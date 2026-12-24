@@ -1,12 +1,13 @@
 // The fields "Deploy from Git" and "Upload a folder" share: a service whose image a Zeabur Builder
 // Build makes. The hook keeps the form and what is derived from it; the pieces draw a field each,
-// so each drawer lays them out around its own source.
+// so each form lays them out around its own source.
 import { useQuery } from "@tanstack/react-query"
 import { useId, useState, type ReactNode } from "react"
-import CaretRightIcon from "~icons/ph/caret-right"
 
 import { buildsQuery, clusterQuery, creatableQuery } from "@/api/queries"
 import { SecurityProfileField } from "@/components/security-profile"
+import type { Check } from "@/components/add/check"
+import { FoldedFields, PublicFields } from "@/components/add/create-form"
 import { useTakenNames } from "@/components/add/taken"
 import { FormField, TrimmedInput } from "@/components/form-field"
 import { useT } from "@/i18n"
@@ -14,26 +15,14 @@ import {
   buildProfile,
   defaultPort,
   derivedMethod,
-  dockerfileAt,
   offeredMethods,
   type BuildMethod,
   type BuiltService,
   type GitService,
 } from "@/model/git-service"
-import {
-  hostPlaceholder,
-  imageOptions,
-  parseEnv,
-  rightsOf,
-  suggestedHost,
-} from "@/model/image-service"
+import { builtName, imageOptions, parseEnv, rightsOf, suggestedHost } from "@/model/image-service"
 import type { Profile } from "@/model/pod-security"
 import type { FieldProblem } from "@/model/image-service"
-import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-} from "@zeabur-oss/design-system/components/collapsible"
 import { Input } from "@zeabur-oss/design-system/components/input"
 import { Textarea } from "@zeabur-oss/design-system/components/textarea"
 import { Label } from "@zeabur-oss/design-system/components/label"
@@ -57,6 +46,14 @@ export interface Choices {
   securitySet: boolean
 }
 
+/** What Zeabur found in the repository or folder before its first build. */
+export interface FoundFiles {
+  /** Whether the folder to build has a `Dockerfile`; `undefined` when Zeabur could not look. */
+  dockerfile?: boolean
+  /** The TCP ports that Dockerfile declares, lowest first. */
+  ports?: readonly number[]
+}
+
 /** The form as the objects take it, with what the person has not typed filled in. */
 export function resolveBuilt<F extends BuiltForm>(
   form: F,
@@ -64,27 +61,25 @@ export function resolveBuilt<F extends BuiltForm>(
   context: {
     project: string
     suggested: string
-    dockerfileFound: boolean
-    /** Whether the folder has a `Dockerfile` at its root, which the agent builds as it is;
-     * `undefined` when the form cannot tell. */
-    folderDockerfile: boolean | undefined
+    found: FoundFiles
     options: ReturnType<typeof imageOptions>
     suffix: string | undefined
     env: ReturnType<typeof parseEnv>
     buildEnv: ReturnType<typeof parseEnv>
   },
 ) {
+  const { found, options } = context
   const name = choices.named ? form.name : context.suggested
-  const method = derivedMethod(choices.methoded, form.method, context.dockerfileFound)
-  const portText = choices.ported ? form.port : defaultPort(method)
-  const port = context.options.port ? portText.trim() : ""
+  const method = derivedMethod(choices.methoded, form.method, found.dockerfile ?? false)
+  const declared =
+    method === "dockerfile" && form.dockerfile === "" ? found.ports?.at(0) : undefined
+  const portText = choices.ported ? form.port : (declared?.toString() ?? defaultPort(method))
+  const port = options.port ? portText.trim() : ""
   // On by default only when the cluster has a domain suffix to fill the host from.
   const publish = choices.published ? form.publicUrl : Boolean(context.suffix)
-  const publicUrl = context.options.publicUrl && port !== "" && publish
+  const publicUrl = options.publicUrl && options.port && publish
   const host = choices.hosted ? form.host : suggestedHost(name, context.project, context.suffix)
-  const security = choices.securitySet
-    ? form.security
-    : buildProfile(method, context.folderDockerfile)
+  const security = choices.securitySet ? form.security : buildProfile(method, found.dockerfile)
   const resolved: F = {
     ...form,
     method,
@@ -97,21 +92,25 @@ export function resolveBuilt<F extends BuiltForm>(
     buildVariables: context.buildEnv.variables,
     security,
   }
-  return { name, method, port, portText, publish, publicUrl, host, security, resolved }
+  return {
+    name,
+    method,
+    /** Zeabur chooses the method from what it found. */
+    automatic: !choices.methoded && found.dockerfile !== undefined,
+    port,
+    portText,
+    /** Nothing says which port the app listens on. */
+    portUnknown: options.port && method !== "railpack" && declared === undefined,
+    publicUrl,
+    host,
+    security,
+    resolved,
+  }
 }
 
-/** `suggested` gives the name until the person types one, from the form and the names taken. */
-export function useBuiltForm<F extends BuiltForm>(
-  project: string,
-  initial: () => F,
-  suggested: (form: F, taken: string[]) => string,
-  /** Whether the repository or folder has a file at a path; left out when the form cannot tell. */
-  hasFile?: (path: string) => boolean,
-) {
+/** What the person typed and chose. */
+export function useBuiltFields<F extends BuiltForm>(project: string, initial: () => F) {
   const cluster = useQuery(clusterQuery).data
-  const domains = cluster?.domains ?? {}
-  const options = imageOptions(rightsOf(useQuery(creatableQuery(project)).data))
-  const taken = useTakenNames(project)
   const [form, setForm] = useState<F>(initial)
   const [env, setEnv] = useState("")
   const [buildEnv, setBuildEnv] = useState("")
@@ -123,62 +122,72 @@ export function useBuiltForm<F extends BuiltForm>(
     published: false,
     securitySet: false,
   })
-  const [tried, setTried] = useState(false)
   const set = (patch: Partial<F>) => setForm((f) => ({ ...f, ...patch }))
-  const typed = (choice: keyof Choices, patch: Partial<F>) => {
-    setChoices((c) => ({ ...c, [choice]: true }))
+  const typed = (choice: keyof Choices, patch: Partial<F>, chosen = true) => {
+    setChoices((c) => ({ ...c, [choice]: chosen }))
     set(patch)
   }
-  const dockerfileFound = hasFile?.(dockerfileAt(form.directory, form.dockerfile)) ?? false
-  const folderDockerfile = hasFile?.(dockerfileAt(form.directory, ""))
-  const parsedEnv = parseEnv(env)
-  const parsedBuildEnv = parseEnv(buildEnv)
-  const derived = resolveBuilt(form, choices, {
-    project,
-    suggested: suggested(form, taken),
-    dockerfileFound,
-    folderDockerfile,
-    options,
-    suffix: domains.suffixes?.[0],
-    env: parsedEnv,
-    buildEnv: parsedBuildEnv,
-  })
   return {
-    ...derived,
     project,
     form,
     set,
-    registry: cluster?.builds.registry ?? "",
-    domains,
-    options,
-    taken,
+    choices,
     env,
     setEnv,
     buildEnv,
     setBuildEnv,
-    badEnv: parsedEnv.bad,
-    badBuildEnv: parsedBuildEnv.bad,
+    domains: cluster?.domains ?? {},
+    options: imageOptions(rightsOf(useQuery(creatableQuery(project)).data)),
+    taken: useTakenNames(project),
     typeName: (name: string) => typed("named", { name } as Partial<F>),
-    chooseMethod: (method: BuildMethod) => typed("methoded", { method } as Partial<F>),
+    chooseMethod: (method: BuildMethod | "auto") =>
+      method === "auto"
+        ? typed("methoded", { dockerfile: "" } as Partial<F>, false)
+        : typed("methoded", { method } as Partial<F>),
     // Typing a path keeps Dockerfile even while the path does not match a file yet.
     typeDockerfile: (dockerfile: string) =>
       typed("methoded", { method: "dockerfile", dockerfile } as Partial<F>),
-    found: dockerfileFound && !choices.methoded,
     typePort: (port: string) => typed("ported", { port } as Partial<F>),
     typeHost: (host: string) => typed("hosted", { host } as Partial<F>),
     togglePublic: (publicUrl: boolean) => typed("published", { publicUrl } as Partial<F>),
     chooseSecurity: (security: F["security"]) => typed("securitySet", { security } as Partial<F>),
-    tried,
-    try: () => setTried(true),
-    shown: ((problem, text) => (tried && problem ? [text()] : [])) as Shown,
   }
 }
 
-export type BuiltFormState = ReturnType<typeof useBuiltForm<BuiltForm>>
+type BuiltFields<F extends BuiltForm> = ReturnType<typeof useBuiltFields<F>>
 
-interface Problems {
+/** The fields with what is derived from them. `source` gives the name until the person types
+ * one. */
+export function builtForm<F extends BuiltForm>(
+  fields: BuiltFields<F>,
+  source: string,
+  found: FoundFiles,
+) {
+  const { form, choices, project, options, domains, taken } = fields
+  const env = parseEnv(fields.env)
+  const buildEnv = parseEnv(fields.buildEnv)
+  return {
+    ...fields,
+    ...resolveBuilt(form, choices, {
+      project,
+      suggested: builtName(source, taken),
+      found,
+      options,
+      suffix: domains.suffixes?.[0],
+      env,
+      buildEnv,
+    }),
+    found,
+    badEnv: env.bad,
+    badBuildEnv: buildEnv.bad,
+  }
+}
+
+export type BuiltFormState = ReturnType<typeof builtForm<BuiltForm>>
+
+export interface BuiltProblems {
   name: FieldProblem | undefined
-  port: unknown
+  port: "invalid" | "missing" | undefined
   host: "empty" | "invalid" | undefined
   directory: unknown
   dockerfile: unknown
@@ -186,18 +195,18 @@ interface Problems {
   buildEnv: boolean
 }
 
-export function ServiceNameField({
-  built,
-  problems,
-}: {
+interface FieldsProps {
   built: BuiltFormState
-  problems: Problems
-}) {
+  problems: BuiltProblems
+  check: Check
+}
+
+export function ServiceNameField({ built, problems, check }: FieldsProps) {
   const t = useT()
   return (
     <FormField
       label={t("db.field.name")}
-      errors={built.shown(problems.name, () => t(`add.problem.name.${problems.name ?? "empty"}`))}
+      errors={check.shown(problems.name, () => t(`add.problem.name.${problems.name ?? "empty"}`))}
     >
       <TrimmedInput
         size="sm"
@@ -218,32 +227,26 @@ export function useOfferedMethods(project: string, current?: BuildMethod) {
   return offeredMethods(builds.data?.agent?.health === "ok", current)
 }
 
-export function MethodField({
-  built,
-  source,
-}: {
-  built: BuiltFormState
-  source: "git" | "upload"
-}) {
+function MethodField({ built, source }: { built: BuiltFormState; source: "git" | "upload" }) {
   const t = useT()
-  const method = built.method
+  const { method, automatic, found } = built
   const methods = useOfferedMethods(built.project, method)
+  const offered = found.dockerfile === undefined ? methods : (["auto", ...methods] as const)
   return (
     <FormField
       label={t("add.field.method")}
-      hint={t(
-        source === "upload"
-          ? built.found
-            ? "upload.methodHint.found"
-            : `upload.methodHint.${method}`
-          : `add.methodHint.${method}`,
-      )}
+      hint={
+        automatic
+          ? t(found.dockerfile ? "add.methodHint.found" : "add.methodHint.auto")
+          : t(source === "upload" ? `upload.methodHint.${method}` : `add.methodHint.${method}`)
+      }
     >
       <Select
         size="sm"
-        value={built.method}
-        onValueChange={(method) => built.chooseMethod(method as BuildMethod)}
-        items={methods.map((m) => ({ value: m, label: t(`add.method.${m}`) }))}
+        className="w-full"
+        value={automatic ? "auto" : method}
+        onValueChange={(next) => built.chooseMethod(next as BuildMethod | "auto")}
+        items={offered.map((m) => ({ value: m, label: t(`add.method.${m}`) }))}
       />
     </FormField>
   )
@@ -295,109 +298,43 @@ export function Toggle({
   )
 }
 
-/** "Public URL": the switch and, when on, the host; nothing for a service with no port. */
-export function PublicUrlFields({
-  project,
-  port,
-  canPublish,
-  on,
-  onToggle,
-  host,
-  onHost,
-  domains,
-  error,
-}: {
-  project: string
-  port: string
-  canPublish: boolean
-  on: boolean
-  onToggle: (on: boolean) => void
-  host: string
-  onHost: (host: string) => void
-  domains: { suffixes?: string[]; clusterIssuer?: string | null }
-  error: string[]
-}) {
-  const t = useT()
-  if (port === "") return null
-  if (!canPublish) return <Note>{t("add.noPublicUrl")}</Note>
-  return (
-    <div className="flex flex-col gap-3">
-      <Toggle checked={on} onChange={onToggle} label={t("add.publicUrl")} />
-      {on && (
-        <FormField
-          label={t("add.publicUrl")}
-          hideLabel
-          hint={
-            <>
-              {domains.suffixes?.length ? null : <span className="block">{t("add.hostHint")}</span>}
-              <span className="block">
-                {domains.clusterIssuer ? t("add.https", domains.clusterIssuer) : t("add.httpOnly")}
-              </span>
-            </>
-          }
-          errors={error}
-        >
-          <TrimmedInput
-            size="sm"
-            mono
-            inputMode="url"
-            value={host}
-            placeholder={hostPlaceholder(project, domains.suffixes?.[0])}
-            autoComplete="off"
-            spellCheck={false}
-            onValue={onHost}
-          />
-        </FormField>
-      )}
-    </div>
-  )
-}
-
-/** "More settings": the directory, Dockerfile, variables and security. */
-export function MoreSection({
+/** "More settings" of a built service; `access` is how the build reads its repository. */
+export function BuiltMore({
   built,
   problems,
+  check,
   source,
-}: {
-  built: BuiltFormState
-  problems: Problems
-  source: "git" | "upload"
-}) {
-  const t = useT()
-  const [shown, setShown] = useState(false)
-  const open =
-    built.tried &&
-    (!!problems.directory || !!problems.dockerfile || problems.env || problems.buildEnv)
+  access,
+  refused = false,
+}: FieldsProps & { source: "git" | "upload"; access?: ReactNode; refused?: boolean }) {
+  const { port, directory, dockerfile, env, buildEnv } = problems
+  const inside = !!directory || !!dockerfile || env || buildEnv || refused
   return (
-    <Collapsible open={shown || open} onOpenChange={setShown}>
-      <CollapsibleTrigger variant="disclosure">
-        <CaretRightIcon aria-hidden="true" />
-        {t("add.more")}
-      </CollapsibleTrigger>
-      {shown || open ? null : (
-        <p className="mt-1 type-meta text-muted-foreground">
-          {t(source === "upload" ? "upload.moreSummary" : "add.gitMoreSummary")}
-        </p>
-      )}
-      <CollapsibleContent>
-        <MoreFields
-          project={built.project}
-          source={source}
-          form={{ ...built.form, method: built.method }}
-          set={built.set}
-          onDockerfile={built.typeDockerfile}
-          security={built.security}
-          onSecurity={built.chooseSecurity}
-          env={built.env}
-          onEnv={built.setEnv}
-          buildEnv={built.buildEnv}
-          onBuildEnv={built.setBuildEnv}
-          problems={problems}
-          bad={{ env: built.badEnv, buildEnv: built.badBuildEnv }}
-          shown={built.shown}
-        />
-      </CollapsibleContent>
-    </Collapsible>
+    <FoldedFields refused={check.tried && (inside || (!!port && !built.portUnknown))}>
+      <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
+        {built.found.dockerfile === undefined ? null : (
+          <MethodField built={built} source={source} />
+        )}
+        {built.portUnknown ? null : <BuiltPort built={built} problems={problems} check={check} />}
+      </div>
+      <MoreFields
+        project={built.project}
+        source={source}
+        form={{ ...built.form, method: built.method }}
+        set={built.set}
+        onDockerfile={built.typeDockerfile}
+        security={built.security}
+        onSecurity={built.chooseSecurity}
+        env={built.env}
+        onEnv={built.setEnv}
+        buildEnv={built.buildEnv}
+        onBuildEnv={built.setBuildEnv}
+        problems={problems}
+        bad={{ env: built.badEnv, buildEnv: built.badBuildEnv }}
+        shown={check.shown}
+      />
+      {access}
+    </FoldedFields>
   )
 }
 
@@ -432,13 +369,13 @@ function MoreFields({
   onEnv: (env: string) => void
   buildEnv: string
   onBuildEnv: (env: string) => void
-  problems: Pick<Problems, "directory" | "dockerfile" | "env" | "buildEnv">
+  problems: Pick<BuiltProblems, "directory" | "dockerfile" | "env" | "buildEnv">
   bad: { env: number[]; buildEnv: number[] }
   shown: (problem: unknown, text: () => string) => string[]
 }) {
   const t = useT()
   return (
-    <div className="flex flex-col gap-4 pt-4">
+    <>
       <PathFields
         source={source}
         form={form}
@@ -483,12 +420,34 @@ function MoreFields({
         />
       </FormField>
       <SecurityProfileField project={project} built value={security} onChange={onSecurity} />
+    </>
+  )
+}
+
+/** What Zeabur asks beside the name when it could not find it out: how to build, and which port
+ * the app listens on. */
+export function BuiltAsked({
+  built,
+  problems,
+  check,
+  source,
+  unread = built.found.dockerfile === undefined,
+}: FieldsProps & {
+  source: "git" | "upload"
+  /** Zeabur looked at the files and could not read them. */
+  unread?: boolean
+}) {
+  if (!unread && !built.portUnknown) return null
+  return (
+    <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
+      {unread ? <MethodField built={built} source={source} /> : null}
+      {built.portUnknown ? <BuiltPort built={built} problems={problems} check={check} /> : null}
     </div>
   )
 }
 
 /** The port field of a service built by Zeabur Builder; nothing where the person may not set one. */
-export function BuiltPort({ built, problems }: { built: BuiltFormState; problems: Problems }) {
+function BuiltPort({ built, problems, check }: FieldsProps) {
   const t = useT()
   if (!built.options.port) return null
   return (
@@ -496,25 +455,24 @@ export function BuiltPort({ built, problems }: { built: BuiltFormState; problems
       value={built.portText}
       onChange={built.typePort}
       hint={t(`add.${built.method}PortHint`)}
-      error={built.shown(problems.port, () => t("add.problem.port.invalid"))}
+      error={check.shown(problems.port, () => t(`add.problem.port.${problems.port ?? "invalid"}`))}
     />
   )
 }
 
-/** The public URL of a service built by Zeabur Builder. */
-export function BuiltPublicUrl({ built, problems }: { built: BuiltFormState; problems: Problems }) {
+/** The public domain of a service built by Zeabur Builder. */
+export function BuiltPublic({ built, problems, check }: FieldsProps) {
   const t = useT()
   return (
-    <PublicUrlFields
+    <PublicFields
       project={built.project}
-      port={built.port}
-      canPublish={built.options.publicUrl}
-      on={built.publish}
+      canPublish={built.options.publicUrl && built.options.port}
+      on={built.publicUrl}
       onToggle={built.togglePublic}
       host={built.host}
       onHost={built.typeHost}
       domains={built.domains}
-      error={built.shown(problems.host, () => t(`add.problem.host.${problems.host ?? "empty"}`))}
+      error={check.shown(problems.host, () => t(`add.problem.host.${problems.host ?? "empty"}`))}
     />
   )
 }
@@ -533,7 +491,7 @@ export function PathFields({
   form: Pick<BuildFields, "directory" | "dockerfile" | "method">
   onDirectory: (directory: string) => void
   onDockerfile: (dockerfile: string) => void
-  problems: Pick<Problems, "directory" | "dockerfile">
+  problems: Pick<BuiltProblems, "directory" | "dockerfile">
   shown: (problem: unknown, text: () => string) => string[]
 }) {
   const t = useT()
