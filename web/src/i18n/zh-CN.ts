@@ -568,6 +568,7 @@ export const zhCN: Messages = {
   "deletion.services": (n) => `${n} 个服务`,
   "deletion.volumes": (n) => `${n} 个磁盘`,
   "deletion.dataDeleted": "里面的数据会一起删除",
+  "deletion.dataDeletedOf": (s) => `${s}${latinEnd(s)}的数据会一起删除。`,
   "deletion.dataKept": (s) => `${s}${latinEnd(s)}的数据会留在集群。`,
   "deletion.dataUnknown": (s) => `无法确定${latinStart(s)}${s}${latinEnd(s)}的数据会不会留下。`,
   "deletion.config": "域名、变量和机密变量",

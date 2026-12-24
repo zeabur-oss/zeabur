@@ -569,6 +569,7 @@ export const zhTW: Messages = {
   "deletion.services": (n) => `${n} 個服務`,
   "deletion.volumes": (n) => `${n} 個磁碟`,
   "deletion.dataDeleted": "裡面的資料會一起刪除",
+  "deletion.dataDeletedOf": (s) => `${s}${latinEnd(s)}的資料會一起刪除。`,
   "deletion.dataKept": (s) => `${s}${latinEnd(s)}的資料會留在叢集。`,
   "deletion.dataUnknown": (s) => `無法確定${latinStart(s)}${s}${latinEnd(s)}的資料會不會留下。`,
   "deletion.config": "網域、變數和機密變數",

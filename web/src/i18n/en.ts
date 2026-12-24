@@ -620,6 +620,7 @@ export const en = {
   "deletion.services": (n: number) => plural(n, "service", "services"),
   "deletion.volumes": (n: number) => plural(n, "volume", "volumes"),
   "deletion.dataDeleted": "Their data is deleted too",
+  "deletion.dataDeletedOf": (s: string) => `The data of ${s} is deleted too.`,
   "deletion.dataKept": (s: string) => `The data of ${s} stays in the cluster.`,
   "deletion.dataUnknown": (s: string) => `Unable to tell whether the data of ${s} stays.`,
   "deletion.config": "Domains, variables and secrets",

@@ -26,12 +26,19 @@ import {
   type DataFate,
   recentBackup,
   restoreAfterDeletion,
+  volumeFates,
 } from "@/model/project-deletion"
 import { scheduleOf } from "@/model/volume-backups"
 import { GroupRow } from "@/components/group"
 
 type DeletesProject = Extract<Schemas.PlanWarning, { type: "deletesProject" }>
 type Target = Schemas.BackupTarget
+
+const FATE_TEXT = {
+  deleted: "deletion.dataDeletedOf",
+  kept: "deletion.dataKept",
+  unknown: "deletion.dataUnknown",
+} as const satisfies Record<DataFate, string>
 
 function coverageOf(data: Schemas.ProjectBackups | undefined, target: Target): Coverage {
   const found = data?.coverage.find(
@@ -40,15 +47,14 @@ function coverageOf(data: Schemas.ProjectBackups | undefined, target: Target): C
   return found ?? { target, state: "unknown", scheduledBy: [], points: [], errors: [] }
 }
 
-/** What happens to the data of the volumes: deleted, except where one is kept or not known. */
+/** What happens to the data of the volumes: one sentence when all of it is deleted, else which is
+ * deleted, kept or not known. */
 function volumesText(t: Translate, volumes: Schemas.VolumeDeletion[]): string {
-  const named = (fate: DataFate) => volumes.filter((v) => dataFate(v) === fate).map((v) => v.claim)
-  const [kept, unknown] = [named("kept"), named("unknown")]
-  const said = [
-    ...(kept.length > 0 ? [t("deletion.dataKept", bounded(t, kept).text)] : []),
-    ...(unknown.length > 0 ? [t("deletion.dataUnknown", bounded(t, unknown).text)] : []),
-  ]
-  return said.length > 0 ? said.join(t("common.gap")) : t("deletion.dataDeleted")
+  const fates = volumeFates(volumes)
+  if (fates.every(({ fate }) => fate === "deleted")) return t("deletion.dataDeleted")
+  return fates
+    .map(({ fate, claims }) => t(FATE_TEXT[fate], bounded(t, claims).text))
+    .join(t("common.gap"))
 }
 
 function backupNames(t: Translate, list: Schemas.BackupDeletion[]): string {
