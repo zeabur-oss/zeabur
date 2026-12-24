@@ -2675,8 +2675,9 @@ export type BackupCoverage = {
   points: BackupRun[]
   /**
    * When the newest backup that can restore it on its own ended: for a claim, a succeeded
-   * K8up backup while a K8up schedule covers it; for the namespace, a succeeded Velero
-   * backup. Absent without one, and for a database, whose standing says it.
+   * K8up backup while it has a K8up schedule of its own, or one that selects its label; for the
+   * namespace, a succeeded Velero backup. Absent without one, and for a database, whose
+   * standing says it.
    * @nullable
    */
   restorableTo?: string | null
@@ -3898,6 +3899,12 @@ export type ClaimStorage = {
    */
   ignoresSize?: boolean | null
   longhorn?: LonghornVolume | null
+  /**
+   * A Pod that has not finished mounts it, also a Pod that no service runs; absent when the
+   * person may not list the project's Pods.
+   * @nullable
+   */
+  mounted?: boolean | null
   /**
    * The one node the PersistentVolume's node affinity names, by `kubernetes.io/hostname`.
    * @nullable

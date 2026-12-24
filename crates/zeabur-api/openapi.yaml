@@ -7372,8 +7372,9 @@ components:
           format: date-time
           description: |-
             When the newest backup that can restore it on its own ended: for a claim, a succeeded
-            K8up backup while a K8up schedule covers it; for the namespace, a succeeded Velero
-            backup. Absent without one, and for a database, whose standing says it.
+            K8up backup while it has a K8up schedule of its own, or one that selects its label; for the
+            namespace, a succeeded Velero backup. Absent without one, and for a database, whose
+            standing says it.
         scheduledBy:
           type: array
           items:
@@ -10206,6 +10207,13 @@ components:
               Its Longhorn volume and the healthy copies of it; absent when another driver provides the
               PersistentVolume or the person may not read `longhorn-system`.
           - type: "null"
+        mounted:
+          type:
+          - boolean
+          - "null"
+          description: |-
+            A Pod that has not finished mounts it, also a Pod that no service runs; absent when the
+            person may not list the project's Pods.
         node:
           type:
           - string
