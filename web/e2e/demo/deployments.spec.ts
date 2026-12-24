@@ -1,4 +1,4 @@
-import type { Status, Timeline } from "../../src/api/zeabur.ts"
+import type { Status, Timeline, WorkloadReleaseList } from "../../src/api/zeabur.ts"
 import { expect, test } from "../fixtures"
 
 test("a deployment is named by its change, and Compare lists the settings that differ", async ({
@@ -55,4 +55,17 @@ test("events that could not be read are not taken for no warnings", async ({ pag
     "The history could not be read, so recent warnings may be missing",
   )
   await expect(warnings).not.toContainText("No recent warnings")
+})
+
+test("nothing is compared while no release is known to run", async ({ page }) => {
+  await page.route("**/services/deployment/web/releases", async (route) => {
+    const response = await route.fetch()
+    const list = (await response.json()) as WorkloadReleaseList
+    const items = list.items.map((release) => ({ ...release, current: false, differences: [] }))
+    await route.fulfill({ response, json: { ...list, items } })
+  })
+  await page.goto("/projects/shop/services/Deployment/web?tab=deployments")
+  const rows = page.getByRole("region", { name: "Deployments" }).getByRole("listitem")
+  await expect(rows.first().getByRole("button", { name: /^Roll back/ })).toBeVisible()
+  await expect(rows.getByRole("button", { name: "Compare" })).toHaveCount(0)
 })
