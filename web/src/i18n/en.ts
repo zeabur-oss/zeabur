@@ -3202,7 +3202,7 @@ export const en = {
   "add.group.data": "Databases and storage",
   "add.group.dataHint":
     "Passwords are generated for you, and the connection details can go straight into a service's variables.",
-  "add.card.image": "Run a container image from any registry.",
+  "add.card.image": "Run an image from any registry.",
   "add.card.compose": "Turn a Compose file into services.",
   "add.card.template": "Start from a ready-made app.",
   "add.card.postgresql": "Relational database",
