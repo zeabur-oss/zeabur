@@ -23,6 +23,8 @@ mod tests {
             "metadata": {"name": name, "namespace": "shop", "uid": format!("d-{name}"),
                          "generation": 1},
             "spec": {"replicas": 1, "selector": {"matchLabels": {"app": name}},
+                     "strategy": {"type": "RollingUpdate",
+                                  "rollingUpdate": {"maxSurge": "25%", "maxUnavailable": "25%"}},
                      "template": {"metadata": {"labels": {"app": name}},
                                   "spec": {"containers": [{"name": "main", "image": "x"}]}}}
         });
@@ -297,14 +299,14 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_running_job_of_a_cron_job_left_out_finishes_here() {
+    async fn a_running_job_of_a_cron_job_left_out_stays_until_it_ends() {
         let app = app(&with_nightly());
         let nightly = service("CronJob", "nightly");
         let chosen = json!({"type": "chosen", "services": [nightly], "now": true});
         let kept = reserve(&app, chosen).await;
-        assert_eq!(kept["finishing"], json!([]));
+        assert_eq!(kept["staying"], json!([]));
         let left = reserve(&app, json!({"type": "chosen", "services": [], "now": true})).await;
-        assert_eq!(left["finishing"], json!([nightly]));
+        assert_eq!(left["staying"], json!([nightly]));
     }
 
     #[tokio::test]
@@ -329,6 +331,38 @@ mod tests {
         );
         assert_eq!(plan["lost"], json!([service("Pod", "toolbox")]));
         assert_eq!(taints(&cluster)[0]["effect"], "NoExecute");
+    }
+
+    #[tokio::test]
+    async fn the_rollout_strategy_says_what_a_change_stops_or_leaves_here() {
+        let app = app(&cluster_with(|shop| {
+            shop.deployments.push(read(deployment(
+                "in-place",
+                &json!({"spec": {"strategy": {"type": "RollingUpdate",
+                    "rollingUpdate": {"maxSurge": 0, "maxUnavailable": 1}}}}),
+            )));
+            shop.stateful_sets.push(read(json!({
+                "metadata": {"name": "by-hand", "namespace": "shop"},
+                "spec": {"replicas": 1, "serviceName": "by-hand",
+                         "updateStrategy": {"type": "OnDelete"},
+                         "selector": {"matchLabels": {"app": "by-hand"}},
+                         "template": {"spec": {"containers": []}}}
+            })));
+            shop.pods
+                .push(read(pod("shop", ("StatefulSet", "by-hand"), "vps-3")));
+        }));
+        let (in_place, by_hand) = (
+            service("Deployment", "in-place"),
+            service("StatefulSet", "by-hand"),
+        );
+        let chosen = json!({"type": "chosen", "services": [in_place, by_hand], "now": true});
+        let first = reserve(&app, chosen).await;
+        assert_eq!(
+            first["replaced"],
+            json!([{"workload": in_place, "stops": true}])
+        );
+        let left = reserve(&app, json!({"type": "chosen", "services": [], "now": true})).await;
+        assert_eq!(left["staying"], json!([by_hand]));
     }
 
     #[tokio::test]

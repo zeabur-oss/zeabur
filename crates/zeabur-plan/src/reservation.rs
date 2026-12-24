@@ -188,18 +188,15 @@ fn set(object: &mut Value, pointer: &str, value: Value) {
     }
 }
 
-/// Whether the service stops for a short time when its pods are replaced.
-///
-/// So does a Deployment that stops the old pod first, and one replica of a kind that replaces its
-/// pods in place. `None` when a new
-/// pod template replaces no pod now.
+/// Whether a database stops for a short time when its operator replaces its pods in place: it does
+/// with one replica. `None` when it runs no pod.
 #[must_use]
 #[expect(
     clippy::disallowed_methods,
     clippy::disallowed_types,
     reason = "a plan's working object is a Value edited by JSON Patch"
 )]
-pub fn stops_when_replaced(kind: &str, object: &Value) -> Option<bool> {
+pub fn database_stops(object: &Value) -> Option<bool> {
     let number = |at: &str| object.pointer(at).and_then(Value::as_i64);
     let replicas = number("/spec/instances")
         .or_else(|| number("/spec/replicas"))
@@ -210,18 +207,7 @@ pub fn stops_when_replaced(kind: &str, object: &Value) -> Option<bool> {
                 .min()
         })
         .unwrap_or(1);
-    match kind {
-        "CronJob" => None,
-        _ if replicas == 0 => None,
-        "DaemonSet" => Some(false),
-        "Deployment" => Some(
-            object
-                .pointer("/spec/strategy/type")
-                .and_then(Value::as_str)
-                == Some("Recreate"),
-        ),
-        _ => Some(replicas == 1),
-    }
+    (replicas != 0).then_some(replicas == 1)
 }
 
 #[cfg(test)]
@@ -363,23 +349,15 @@ mod tests {
     }
 
     #[test]
-    fn one_replica_that_is_replaced_in_place_stops() {
-        let recreate = json!({"spec": {"strategy": {"type": "Recreate"}}});
-        for (kind, object, stops) in [
-            ("Deployment", json!({"spec": {"replicas": 1}}), Some(false)),
-            ("Deployment", recreate, Some(true)),
-            ("StatefulSet", json!({"spec": {}}), Some(true)),
-            ("StatefulSet", json!({"spec": {"replicas": 3}}), Some(false)),
-            ("StatefulSet", json!({"spec": {"replicas": 0}}), None),
-            ("Cluster", json!({"spec": {"instances": 1}}), Some(true)),
-            (
-                "PerconaServerMongoDB",
-                json!({"spec": {"replsets": [{"size": 3}]}}),
-                Some(false),
-            ),
-            ("CronJob", json!({"spec": {}}), None),
+    fn a_database_with_one_replica_stops() {
+        for (spec, stops) in [
+            (json!({}), Some(true)),
+            (json!({"instances": 1}), Some(true)),
+            (json!({"replicas": 3}), Some(false)),
+            (json!({"replicas": 0}), None),
+            (json!({"replsets": [{"size": 3}]}), Some(false)),
         ] {
-            assert_eq!(stops_when_replaced(kind, &object), stops, "{kind} {object}");
+            assert_eq!(database_stops(&json!({"spec": spec})), stops, "{spec}");
         }
     }
 }

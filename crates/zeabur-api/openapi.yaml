@@ -22693,16 +22693,9 @@ components:
       - leaving
       - lost
       - stillAllowed
-      - finishing
+      - staying
       - system
       properties:
-        finishing:
-          type: array
-          items:
-            $ref: "#/components/schemas/NodeWorkload"
-          description: |-
-            The `CronJob`s that lose the node but whose running Job stays on it until it ends:
-            Kubernetes takes no toleration from a running pod.
         leaving:
           type: array
           items:
@@ -22718,6 +22711,14 @@ components:
           items:
             $ref: "#/components/schemas/ReservationEffect"
           description: The services whose replicas are replaced.
+        staying:
+          type: array
+          items:
+            $ref: "#/components/schemas/NodeWorkload"
+          description: |-
+            The services that lose the node but whose running pods stay on it until they end, such as
+            those of a `CronJob`: Kubernetes takes no toleration from a running pod, and the new
+            template replaces none.
         stillAllowed:
           type: array
           items:

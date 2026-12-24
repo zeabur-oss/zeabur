@@ -32,6 +32,7 @@ use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_kube::{
     Cluster, ClusterExt as _, ClusterPod, ClusterWorkload, DynamicObject, ResourceRef,
 };
+use zeabur_model::WorkloadKind;
 use zeabur_model::kernel::tool::Tool;
 use zeabur_model::tolerations::{tolerates, tolerates_everything};
 use zeabur_modules::{
@@ -39,9 +40,10 @@ use zeabur_modules::{
 };
 use zeabur_plan::Write;
 use zeabur_plan::edit::guarded_edit;
+use zeabur_plan::json::read_at;
 use zeabur_plan::reservation::{
-    adjusted, admitted, own_taint, reserving, same_mark, stops_when_replaced, taint_node,
-    with_taint, with_tolerations,
+    adjusted, admitted, database_stops, own_taint, reserving, same_mark, taint_node, with_taint,
+    with_tolerations,
 };
 
 use super::WIDE_LIMIT;
@@ -51,6 +53,7 @@ use crate::error::{ApiError, Problems, list_of, list_read, read_problem};
 use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Person};
 use crate::problems::CONCURRENCY;
+use crate::projects::writes::preview::strategy;
 use crate::views::Taint;
 use crate::writes::{self, ClusterWrite, WriteTarget};
 
@@ -190,9 +193,10 @@ pub struct ReservationPlan {
     pub lost: Vec<NodeWorkload>,
     /// The services not chosen that may still use the node, because of their own tolerations.
     pub still_allowed: Vec<NodeWorkload>,
-    /// The `CronJob`s that lose the node but whose running Job stays on it until it ends:
-    /// Kubernetes takes no toleration from a running pod.
-    pub finishing: Vec<NodeWorkload>,
+    /// The services that lose the node but whose running pods stay on it until they end, such as
+    /// those of a `CronJob`: Kubernetes takes no toleration from a running pod, and the new
+    /// template replaces none.
+    pub staying: Vec<NodeWorkload>,
     /// What runs on the node outside the projects and does not tolerate the taint: it leaves at
     /// once with `now`, else it does not start here again.
     pub system: Vec<NodeWorkload>,
@@ -542,7 +546,7 @@ pub(crate) async fn plan(
                 leaving: Vec::new(),
                 lost: Vec::new(),
                 still_allowed: Vec::new(),
-                finishing: Vec::new(),
+                staying: Vec::new(),
                 system: Vec::new(),
             }));
         }
@@ -558,21 +562,20 @@ pub(crate) async fn plan(
     let changes = changes(&now, &chosen, current.as_ref(), &target, &taints)?;
 
     let edited = edit(cluster, changes.edits).await?;
-    let on_node = On::the_node(
-        cluster,
-        &name,
-        &now,
-        &chosen,
-        &changes.still_allowed,
-        &target,
-    )
-    .await?;
-    let mut writes = on_node.pods;
+    let mut edits = Vec::new();
     let mut replaced = Vec::new();
     for (workload, write, stops) in edited {
-        writes.extend(write);
+        edits.extend(write);
         replaced.extend(stops.map(|stops| ReservationEffect { workload, stops }));
     }
+    let told: BTreeSet<&NodeWorkload> = chosen
+        .iter()
+        .chain(&changes.still_allowed)
+        .chain(replaced.iter().map(|effect| &effect.workload))
+        .collect();
+    let on_node = On::the_node(cluster, &name, &now, &chosen, &told, &target).await?;
+    let mut writes = on_node.pods;
+    writes.extend(edits);
     writes.extend(node_write(&name, &now.node, &taints));
     Ok(Json(ReservationPlan {
         writes,
@@ -580,7 +583,7 @@ pub(crate) async fn plan(
         leaving: on_node.leaving,
         lost: on_node.lost,
         still_allowed: changes.still_allowed,
-        finishing: on_node.finishing,
+        staying: on_node.staying,
         system: on_node.system,
     }))
 }
@@ -694,14 +697,35 @@ async fn edit(cluster: &dyn Cluster, edits: Vec<Edit>) -> Result<Vec<Edited>, Ap
                     Some(&after),
                 )
             });
-            let stops = write
-                .as_ref()
-                .and_then(|_| stops_when_replaced(kind, &object));
+            let stops = if write.is_some() {
+                stops_when_replaced(kind, &object)?
+            } else {
+                None
+            };
             Ok((edit.workload, write, stops))
         })
         .buffered(CONCURRENCY)
         .try_collect()
         .await
+}
+
+/// Whether the service stops for a short time when a new template replaces its pods. `None` when
+/// the template replaces none now: a `CronJob`, or a workload whose pods change only once someone
+/// deletes them.
+#[expect(
+    clippy::disallowed_types,
+    reason = "a plan write carries the raw object of any kind"
+)]
+fn stops_when_replaced(kind: &str, object: &Value) -> Result<Option<bool>, ApiError> {
+    let Some(kind) = WorkloadKind::parse(kind) else {
+        return Ok(database_stops(object));
+    };
+    let (strategy, stops) = strategy(kind, object)?;
+    let runs: Option<i32> = read_at(object, "/spec/replicas")?;
+    let replaces = !matches!(kind, WorkloadKind::Job | WorkloadKind::CronJob)
+        && strategy.as_deref() != Some("OnDelete")
+        && runs != Some(0);
+    Ok(replaces.then_some(stops))
 }
 
 /// What the taint does to the pods on the node.
@@ -710,33 +734,34 @@ struct On {
     pods: Vec<ClusterWrite>,
     leaving: Vec<ReservationEffect>,
     lost: Vec<NodeWorkload>,
-    finishing: Vec<NodeWorkload>,
+    staying: Vec<NodeWorkload>,
     system: Vec<NodeWorkload>,
 }
 
 impl On {
+    /// `told` are the services the plan says something else about.
     async fn the_node(
         cluster: &dyn Cluster,
         name: &str,
         now: &Now,
         chosen: &BTreeSet<NodeWorkload>,
-        still_allowed: &[NodeWorkload],
+        told: &BTreeSet<&NodeWorkload>,
         target: &NodeTaint,
     ) -> Result<Self, ApiError> {
         let evicts = target.effect == "NoExecute";
         let mut pods = Vec::new();
         let mut leaving = BTreeSet::new();
         let mut lost = Vec::new();
-        let mut finishing = BTreeSet::new();
+        let mut staying = BTreeSet::new();
         let mut system = BTreeSet::new();
         for pod in &now.pods {
             let tolerations = pod.spec.iter().flat_map(|s| s.tolerations.iter().flatten());
             let stays = tolerations.into_iter().any(|t| tolerates(t, target));
             let service = now.service_of(pod)?;
             if stays {
-                let allowed = chosen.contains(&service) || still_allowed.contains(&service);
-                if evicts && service.kind == CronJob::KIND && !allowed {
-                    finishing.insert(service);
+                let ours = now.projects.contains(&service.namespace);
+                if evicts && ours && !told.contains(&service) {
+                    staying.insert(service);
                 }
                 continue;
             }
@@ -775,7 +800,7 @@ impl On {
                 })
                 .collect(),
             lost,
-            finishing: finishing.into_iter().collect(),
+            staying: staying.into_iter().collect(),
             system: system.into_iter().collect(),
         })
     }

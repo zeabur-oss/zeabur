@@ -12936,17 +12936,18 @@ export type ReservationMark = {
  * What a plan writes, and what happens to the services.
  */
 export type ReservationPlan = {
-  /**
-   * The `CronJob`s that lose the node but whose running Job stays on it until it ends:
-   * Kubernetes takes no toleration from a running pod.
-   */
-  finishing: NodeWorkload[]
   /** The services whose replicas on the node leave at once. */
   leaving: ReservationEffect[]
   /** The pods on the node that go at once and that nothing starts again. */
   lost: NodeWorkload[]
   /** The services whose replicas are replaced. */
   replaced: ReservationEffect[]
+  /**
+   * The services that lose the node but whose running pods stay on it until they end, such as
+   * those of a `CronJob`: Kubernetes takes no toleration from a running pod, and the new
+   * template replaces none.
+   */
+  staying: NodeWorkload[]
   /** The services not chosen that may still use the node, because of their own tolerations. */
   stillAllowed: NodeWorkload[]
   /**
