@@ -119,7 +119,7 @@ pub(crate) fn next(schedule: &str, zone: &TimeZone, now: Timestamp) -> Option<Ti
                         return [None, None];
                     }
                     // The controller runs both times when the clocks repeat an hour.
-                    [time.clone().earlier().ok(), time.later().ok()]
+                    [time.earlier().ok(), time.later().ok()]
                 })
                 .flatten()
                 .filter(|&at| at > now)
