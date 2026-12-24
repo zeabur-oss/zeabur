@@ -143,6 +143,8 @@ function PodShell({
       shown={shown}
       focus={focus}
       debug={debugName !== undefined}
+      input={tab.input}
+      onTyped={() => clearInput(tab.id)}
       toolbar={
         <>
           <span

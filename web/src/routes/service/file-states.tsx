@@ -1,4 +1,4 @@
-// The files that cannot be listed: refused, without `tar`, or of a replica that does not run.
+// Files that cannot be listed: refused, without `tar`, or of a replica that does not run.
 import { useQuery } from "@tanstack/react-query"
 import type { ReactNode } from "react"
 import CubeIcon from "~icons/ph/cube"
@@ -12,7 +12,6 @@ import { permission, Refused } from "@/components/refused"
 import { YamlBlock } from "@/components/yaml"
 import { useT } from "@/i18n"
 import { sourceOf, type Files, type Mount, type Source } from "@/routes/service/file-paths"
-import { MountTable } from "@/routes/service/file-tables"
 import { Button } from "@zeabur-oss/design-system/components/button"
 
 export function RefusedFiles({ project, problem }: { project: string; problem: ProblemBody }) {
@@ -31,102 +30,52 @@ export function RefusedFiles({ project, problem }: { project: string; problem: P
   )
 }
 
-export function Notice({
+/** In place of the files: what is wrong, and the ConfigMaps and Secrets that open all the same. */
+export function Unread({
   title,
+  body,
+  mounts,
+  running,
   children,
-  action,
+  onEdit,
 }: {
   title: string
+  body: string
+  mounts: Mount[]
+  /** Shows a replica that runs. */
+  running?: { name: string; open: () => void }
   children?: ReactNode
-  action?: ReactNode
+  onEdit: (source: Source) => void
 }) {
+  const t = useT()
+  const [source] = mounts.flatMap((m) => sourceOf(m) ?? [])
   return (
-    <div className="flex flex-wrap items-center gap-3 px-4 py-4">
-      <div className="flex min-w-0 flex-1 basis-60 flex-col gap-1 type-body text-secondary">
+    <div className="flex h-full flex-col items-center justify-center gap-4 overflow-y-auto p-6 text-center text-sm text-secondary">
+      <div className="flex max-w-prose flex-col gap-1">
         <p className="font-medium text-main">{title}</p>
-        {children}
+        <p>{body}</p>
       </div>
-      {action}
+      {children}
+      {running || source ? (
+        <div className="flex flex-wrap justify-center gap-2">
+          {running ? (
+            <Button size="sm" variant="secondary" onClick={running.open}>
+              {t("files.seeReplica", running.name)}
+            </Button>
+          ) : null}
+          {source ? (
+            <Button size="sm" variant="ghost" onClick={() => onEdit(source)}>
+              {t("files.edit", source.name)}
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
     </div>
   )
 }
 
-/** A replica that does not run: the ConfigMaps and Secrets it mounts still open. */
-export function Stopped({
-  files,
-  title,
-  running,
-  onEdit,
-}: {
-  files: Files
-  /** Which replica or container does not run. */
-  title: string
-  /** Shows a replica that runs. */
-  running?: { name: string; open: () => void }
-  onEdit: (source: Source) => void
-}) {
-  const t = useT()
-  const mounts = files.mounts.filter((m) => sourceOf(m) !== undefined)
-  const reason = files.reader.reason
-  return (
-    <>
-      <Notice
-        title={reason ? t("files.stoppedWhy", title, reason) : title}
-        action={
-          running ? (
-            <Button variant="outline" size="sm" onClick={running.open}>
-              {t("files.seeReplica", running.name)}
-            </Button>
-          ) : undefined
-        }
-      >
-        <p>{t(mounts.length > 0 ? "files.stoppedSources" : "files.stoppedBody")}</p>
-      </Notice>
-      {mounts.length > 0 ? (
-        <MountTable
-          mounts={mounts}
-          onOpen={(mount) => {
-            const source = sourceOf(mount)
-            return source ? () => onEdit(source) : undefined
-          }}
-        />
-      ) : null}
-    </>
-  )
-}
-
 /** The image has no tar: its volumes can be read through a debug container that mounts them. */
-export function NoTools({
-  place,
-  files,
-  waiting,
-  onWaiting,
-  onEdit,
-}: {
-  place: Place
-  files: Files
-  waiting: boolean
-  onWaiting: () => void
-  onEdit: (source: Source) => void
-}) {
-  const t = useT()
-  const mounts = files.mounts.filter((m) => m.kind !== "image")
-  const editorOf = (mount: Mount) => {
-    const source = sourceOf(mount)
-    return source ? () => onEdit(source) : undefined
-  }
-  return (
-    <>
-      <Notice title={t("files.noToolsTitle")}>
-        <p>{t("files.noToolsBody")}</p>
-        <DebugOffer place={place} files={files} waiting={waiting} onWaiting={onWaiting} />
-      </Notice>
-      {mounts.length > 0 ? <MountTable mounts={mounts} onOpen={editorOf} /> : null}
-    </>
-  )
-}
-
-function DebugOffer({
+export function DebugOffer({
   place,
   files,
   waiting,
@@ -164,13 +113,11 @@ function DebugOffer({
   return (
     <>
       {problem ? <Problem problem={problem} /> : null}
-      <p>{t("files.addDebugBody")}</p>
-      <div className="pt-2">
-        <Button variant="outline" size="sm" onClick={start}>
-          <CubeIcon aria-hidden="true" data-icon="inline-start" />
-          {t("files.addDebug")}
-        </Button>
-      </div>
+      <p className="max-w-prose">{t("files.addDebugBody")}</p>
+      <Button variant="secondary" size="sm" onClick={start}>
+        <CubeIcon aria-hidden="true" data-icon="inline-start" />
+        {t("files.addDebug")}
+      </Button>
       {dialog}
     </>
   )

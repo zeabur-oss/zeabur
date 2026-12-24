@@ -1,0 +1,293 @@
+import { useState } from "react"
+import { toast } from "sonner"
+
+import { ApiError, toProblem, type Problem } from "@/api/client"
+import type { Listed } from "@/api/file-pages"
+import { queryClient } from "@/api/queries"
+import { freeName, goingTo } from "@/components/files/entries"
+import type { FileSource } from "@/components/files/source"
+import { useSize, type Upload } from "@/components/files/uploads"
+import { useT } from "@/i18n"
+import { join, nameOf, parentOf } from "@/lib/paths"
+
+/** An entry made, moved or uploaded here. */
+export type Placed = Pick<Listed, "path" | "folder">
+
+/** What to do with a name that is taken. */
+export type Answer = "skip" | "both" | "replace"
+
+export interface Question {
+  names: string[]
+  answer: (answer: Answer | undefined) => void
+}
+
+/** A change that can be taken back, and how. */
+interface Step {
+  back: () => Promise<void>
+}
+
+const conflict = (error: unknown) => error instanceof ApiError && error.status === 409
+
+/** What is in a folder: the names already read, or asked for one by one when it has more. */
+async function namesIn(source: FileSource, folder: string) {
+  const pages = (await queryClient.fetchInfiniteQuery(source.list(folder))).pages
+  const names = new Set(pages.flatMap((page) => page.items).map((entry) => entry.name))
+  const last = pages.at(-1)
+  const all = last?.next === undefined && last?.total === undefined
+  return {
+    add: (name: string) => names.add(name),
+    has: async (name: string) =>
+      names.has(name) || (!all && (await source.locate(join(folder, name))) !== undefined),
+  }
+}
+
+type Names = Awaited<ReturnType<typeof namesIn>>
+
+/** Where each thing goes in a folder once its taken names are answered for; `replace` when it takes
+ * the place of what is there. */
+async function* placed<T>(
+  things: readonly T[],
+  folder: string,
+  names: Names,
+  answer: Answer,
+  of: (thing: T) => { name: string; folder: boolean; own: boolean },
+): AsyncGenerator<{ thing: T; to: string; replace: boolean }> {
+  for (const thing of things) {
+    const { name, folder: isFolder, own } = of(thing)
+    const taken = await names.has(name)
+    if (taken && !own && answer === "skip") continue
+    const replace = taken && !own && answer === "replace"
+    const free = taken && !replace ? await freeName(name, isFolder, names.has) : name
+    names.add(free)
+    yield { thing, to: join(folder, free), replace }
+  }
+}
+
+/** The changes a file manager makes, one at a time, and taking them back. */
+export function useWrites(
+  source: FileSource,
+  { onPlaced }: { onPlaced: (folder: string, entries: Placed[]) => void },
+) {
+  const t = useT()
+  const size = useSize()
+  /** What is under way, in a sentence. */
+  const [busy, setBusy] = useState<string>()
+  const [problem, setProblem] = useState<Problem>()
+  const [question, setQuestion] = useState<Question>()
+  const [uploads, setUploads] = useState<Upload[]>([])
+  const [steps, setSteps] = useState<Step[]>([])
+
+  const run = async (sentence: string, change: () => Promise<void>) => {
+    setBusy(sentence)
+    setProblem(undefined)
+    try {
+      await change()
+    } catch (error) {
+      setProblem(toProblem(error))
+    }
+    await source.refresh()
+    setBusy(undefined)
+  }
+
+  const takeBack = (step: Step) => {
+    setSteps((all) => all.filter((s) => s !== step))
+    void run(t("files.undoing"), async () => {
+      await step.back()
+      toast.success(t("files.undone"))
+    })
+  }
+
+  /** Says what was done and offers to take it back; without `back`, nothing before it can be. */
+  const did = (sentence: string, back?: Step["back"]) => {
+    if (!back) {
+      setSteps([])
+      toast.success(sentence)
+      return
+    }
+    const step = { back }
+    setSteps((all) => [...all, step])
+    toast.success(sentence, {
+      action: { label: t("files.undo"), onClick: () => takeBack(step) },
+    })
+  }
+
+  /** Asks about the names that are taken; nothing when the person closes the question. */
+  const answerFor = async (names: Names, wanted: string[]): Promise<Answer | undefined> => {
+    const taken: string[] = []
+    for (const name of wanted) if (await names.has(name)) taken.push(name)
+    if (taken.length === 0) return "both"
+    return await new Promise((resolve) => {
+      setQuestion({
+        names: taken,
+        answer: (answer) => {
+          setQuestion(undefined)
+          resolve(answer)
+        },
+      })
+    })
+  }
+
+  const what = (paths: string[]) => {
+    const [only] = paths
+    return paths.length === 1 && only ? nameOf(only) : t("files.items", paths.length)
+  }
+
+  const transfer = async (entries: readonly Listed[], folder: string, how: "move" | "copy") => {
+    const going = goingTo(entries, folder, { moving: how === "move" })
+    if (going.length === 0) return
+    const paths = going.map((e) => e.path)
+    const own = (e: Listed) => parentOf(e.path) === folder
+    await run(t(`files.${how}Running`, what(paths), folder), async () => {
+      const names = await namesIn(source, folder)
+      const answer = await answerFor(
+        names,
+        going.filter((e) => !own(e)).map((e) => e.name),
+      )
+      if (!answer) return
+      const done: { from: Listed; to: string }[] = []
+      let replaced = false
+      const finish = () => {
+        if (done.length === 0) return
+        const back = async () => {
+          for (const { from, to } of done.toReversed())
+            await (how === "move"
+              ? source.move(to, from.path, false)
+              : source.remove({ path: to, folder: from.folder }))
+        }
+        const paths = done.map((d) => d.to)
+        did(t(`files.${how}Done`, what(paths), folder), replaced ? undefined : back)
+        onPlaced(
+          folder,
+          done.map((d) => ({ path: d.to, folder: d.from.folder })),
+        )
+      }
+      const targets = placed(going, folder, names, answer, (e) => ({ ...e, own: own(e) }))
+      try {
+        for await (const { thing, to, replace } of targets) {
+          await source[how](thing.path, to, replace)
+          replaced ||= replace
+          done.push({ from: thing, to })
+        }
+      } finally {
+        finish()
+      }
+    })
+  }
+
+  /** Renames an entry in its folder; says when the name is taken. */
+  const rename = async (entry: Listed, name: string): Promise<"taken" | undefined> => {
+    const to = join(parentOf(entry.path), name)
+    let taken = false
+    await run(t("files.renameRunning", entry.name), async () => {
+      try {
+        await source.move(entry.path, to, false)
+      } catch (error) {
+        if (!conflict(error)) throw error
+        taken = true
+        return
+      }
+      did(t("files.renamed", name), async () => {
+        await source.move(to, entry.path, false)
+      })
+      onPlaced(parentOf(entry.path), [{ path: to, folder: entry.folder }])
+    })
+    return taken ? "taken" : undefined
+  }
+
+  /** Makes an empty file or folder under a free name and returns its path. */
+  const make = async (folder: string, kind: "file" | "folder"): Promise<string | undefined> => {
+    let made: string | undefined
+    await run(t("files.making"), async () => {
+      const names = await namesIn(source, folder)
+      const name = await freeName(
+        kind === "folder" ? "new-folder" : "new-file.txt",
+        kind === "folder",
+        names.has,
+      )
+      const path = join(folder, name)
+      await (kind === "folder"
+        ? source.makeFolder(path)
+        : source.write(path, new File([], name), { replace: false }))
+      made = path
+      onPlaced(folder, [{ path, folder: kind === "folder" }])
+    })
+    return made
+  }
+
+  const upload = async (files: File[], folder: string) => {
+    const { largest } = source
+    if (largest !== undefined && files.some((f) => f.size > largest)) {
+      toast.error(t("files.uploadTooLarge", size(largest)))
+      return
+    }
+    await run(t("files.uploading", files.length), async () => {
+      const names = await namesIn(source, folder)
+      const answer = await answerFor(
+        names,
+        files.map((f) => f.name),
+      )
+      if (!answer) return
+      const sent: Placed[] = []
+      let failed = false
+      let shown: Upload[] = files.map((f) => ({ name: f.name, size: f.size, done: 0 }))
+      const update = (file: File, change: Partial<Upload>) => {
+        shown = shown.map((u, i) => (files[i] === file ? { ...u, ...change } : u))
+        setUploads(shown)
+      }
+      setUploads(shown)
+      const targets = placed(files, folder, names, answer, (f) => ({
+        name: f.name,
+        folder: false,
+        own: false,
+      }))
+      for await (const { thing: file, to, replace } of targets) {
+        try {
+          await source.write(to, file, { replace, onProgress: (done) => update(file, { done }) })
+          update(file, { state: "done", done: file.size })
+          sent.push({ path: to, folder: false })
+        } catch (error) {
+          failed = true
+          update(file, { state: "failed", problem: toProblem(error) })
+        }
+      }
+      // A failed one stays on screen with its problem.
+      setUploads(failed ? shown.filter((u) => u.state) : [])
+      if (sent.length === 0) return
+      if (answer === "replace") setSteps([])
+      toast.success(t("files.uploadsDone", sent.length, folder))
+      onPlaced(folder, sent)
+    })
+  }
+
+  /** Deletes the entries; the caller shows what went wrong. */
+  const remove = async (entries: readonly Listed[]) => {
+    try {
+      for (const entry of entries) await source.remove(entry)
+      const paths = entries.map((e) => e.path)
+      did(t("files.deleted", what(paths)))
+    } finally {
+      await source.refresh()
+    }
+  }
+
+  return {
+    busy,
+    problem,
+    dismiss: () => setProblem(undefined),
+    question,
+    uploads,
+    dismissUploads: () => setUploads([]),
+    canUndo: steps.length > 0,
+    undo: () => {
+      const last = steps.at(-1)
+      if (last && !busy) takeBack(last)
+    },
+    transfer,
+    rename,
+    make,
+    upload,
+    remove,
+  }
+}
+
+export type Writes = ReturnType<typeof useWrites>

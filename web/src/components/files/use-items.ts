@@ -1,0 +1,221 @@
+import { toast } from "sonner"
+import RefreshIcon from "~icons/ph/arrow-clockwise"
+import UndoIcon from "~icons/ph/arrow-counter-clockwise"
+import PasteIcon from "~icons/ph/clipboard-text"
+import CopyIcon from "~icons/ph/copy"
+import RenameIcon from "~icons/ph/cursor-text"
+import DownloadIcon from "~icons/ph/download-simple"
+import EyeIcon from "~icons/ph/eye"
+import FileIcon from "~icons/ph/file"
+import FilePlusIcon from "~icons/ph/file-plus"
+import FolderOpenIcon from "~icons/ph/folder-open"
+import FolderPlusIcon from "~icons/ph/folder-simple-plus"
+import PathIcon from "~icons/ph/link"
+import CutIcon from "~icons/ph/scissors"
+import AllIcon from "~icons/ph/selection-all"
+import TerminalIcon from "~icons/ph/terminal-window"
+import TrashIcon from "~icons/ph/trash"
+import UploadIcon from "~icons/ph/upload-simple"
+
+import type { Listed } from "@/api/file-pages"
+import { keys, type Item } from "@/components/files/menus"
+import type { Action, FileSource } from "@/components/files/source"
+import type { Writes } from "@/components/files/use-writes"
+import { useT } from "@/i18n"
+import { copyText } from "@/lib/copy"
+
+/** What was cut or copied, until it is pasted. */
+export interface Clip {
+  how: "move" | "copy"
+  entries: Listed[]
+}
+
+/** Downloads each file as if its link had been pressed. */
+function downloadAll(files: { href: string; name: string }[]) {
+  for (const { href, name } of files) {
+    const link = document.createElement("a")
+    link.href = href
+    link.download = name
+    document.body.append(link)
+    link.click()
+    link.remove()
+  }
+}
+
+const when = (allowed: boolean, item: Item): Item[] => (allowed ? [item] : [])
+
+/** What can be done with the chosen entries or with the folder on screen, for the menus and the
+ * keys alike. */
+export function useItems({
+  source,
+  folder,
+  rows,
+  clip,
+  takes,
+  writes,
+  onClip,
+  onOpen,
+  onPreview,
+  onRename,
+  onDelete,
+  onMake,
+  onUpload,
+  onAll,
+}: {
+  source: FileSource
+  folder: string
+  rows: Listed[]
+  clip?: Clip
+  /** Whether a folder takes new entries now. */
+  takes: (folder: string) => boolean
+  writes: Writes
+  onClip: (clip: Clip | undefined) => void
+  onOpen: (entry: Listed) => void
+  onPreview: () => void
+  onRename: (entry: Listed) => void
+  onDelete: (entries: Listed[]) => void
+  onMake: (kind: "file" | "folder") => Promise<void>
+  onUpload: () => void
+  onAll: () => void
+}) {
+  const t = useT()
+  const { openTerminal } = source
+
+  const copyPath = (path: string): Item => ({
+    icon: PathIcon,
+    label: t("files.copyPath"),
+    run: () => void copyText(source.address(path), () => toast.success(t("files.pathCopied"))),
+  })
+  const paste = (into: string) => {
+    if (!clip) return
+    if (clip.how === "move") onClip(undefined)
+    void writes.transfer(clip.entries, into, clip.how)
+  }
+
+  /** What the entries allow, each action with what it runs. */
+  const actionsOf = (entries: Listed[]) => {
+    const allowed = entries.map((e) => source.allows(e))
+    const all = (action: Action) =>
+      entries.length > 0 && !writes.busy && allowed.every((a) => a.has(action))
+    const only = entries.length === 1 ? entries[0] : undefined
+    const hrefs = entries.flatMap((e) => {
+      const href = source.download(e)
+      return href ? [{ href, name: e.folder ? `${e.name}.tar` : e.name }] : []
+    })
+    return {
+      only,
+      open: only?.opens ? () => onOpen(only) : undefined,
+      preview: only?.opens && !only.folder ? onPreview : undefined,
+      cut: all("move") ? () => onClip({ how: "move", entries }) : undefined,
+      copy: all("copy") ? () => onClip({ how: "copy", entries }) : undefined,
+      rename: only && all("move") ? () => onRename(only) : undefined,
+      download:
+        entries.length > 0 && hrefs.length === entries.length
+          ? () => downloadAll(hrefs)
+          : undefined,
+      remove: all("delete") ? () => onDelete(entries) : undefined,
+    }
+  }
+
+  const making: Item[] = takes(folder)
+    ? [
+        { icon: FilePlusIcon, label: t("files.newFile"), run: () => void onMake("file") },
+        { icon: FolderPlusIcon, label: t("files.newFolder"), run: () => void onMake("folder") },
+        { icon: UploadIcon, label: t("files.uploadFiles"), run: onUpload },
+      ]
+    : []
+
+  const none = () => undefined
+  const item = (
+    icon: Item["icon"],
+    label: string,
+    run: (() => void) | undefined,
+    shortcut?: string,
+  ) => when(run !== undefined, { icon, label, run: run ?? none, keys: shortcut })
+
+  return {
+    making,
+    forEntries: (entries: Listed[]): Item[][] => {
+      const can = actionsOf(entries)
+      const { only } = can
+      const into = only?.folder && clip && takes(only.path) ? only.path : undefined
+      const n = entries.length
+      return [
+        [
+          ...item(only?.folder ? FolderOpenIcon : FileIcon, t("files.open"), can.open, keys.open),
+          ...item(EyeIcon, t("files.quickLook"), can.preview, t("files.space")),
+        ],
+        [
+          ...item(CutIcon, t("files.cut"), can.cut, keys.cut),
+          ...item(CopyIcon, t("files.copy"), can.copy, keys.copy),
+          ...item(
+            PasteIcon,
+            t("files.pasteInto"),
+            into === undefined ? undefined : () => paste(into),
+          ),
+        ],
+        [
+          ...item(RenameIcon, t("files.rename"), can.rename, keys.rename),
+          ...item(
+            DownloadIcon,
+            only ? t("files.download") : t("files.downloadMany", n),
+            can.download,
+          ),
+          ...(only ? [copyPath(only.path)] : []),
+          ...item(
+            TerminalIcon,
+            t("files.terminal"),
+            only?.folder && openTerminal ? () => openTerminal(only.path) : undefined,
+          ),
+        ],
+        when(can.remove !== undefined, {
+          icon: TrashIcon,
+          label: only ? t("files.delete") : t("files.deleteMany", n),
+          keys: keys.delete,
+          destructive: true,
+          run: can.remove ?? none,
+        }),
+      ]
+    },
+    forFolder: [
+      making,
+      [
+        ...item(
+          PasteIcon,
+          t("files.paste"),
+          clip && takes(folder) ? () => paste(folder) : undefined,
+          keys.paste,
+        ),
+        ...item(AllIcon, t("files.selectAll"), rows.length > 0 ? onAll : undefined, keys.all),
+        ...item(UndoIcon, t("files.undo"), writes.canUndo ? writes.undo : undefined, keys.undo),
+      ],
+      [
+        {
+          icon: RefreshIcon,
+          label: t("files.refresh"),
+          run: () => void source.refresh().then(() => toast.success(t("files.refreshed"))),
+        },
+        copyPath(folder),
+      ],
+    ] satisfies Item[][],
+    byKey: (entries: Listed[]) => {
+      const can = actionsOf(entries)
+      const { copy } = can
+      return {
+        onOpen: can.open,
+        onPreview: can.preview,
+        onRename: can.rename,
+        onDelete: can.remove,
+        onCut: can.cut,
+        onCopy:
+          copy &&
+          (() => {
+            copy()
+            toast.success(t("files.copied", entries.length))
+          }),
+        onPaste: clip && takes(folder) ? () => paste(folder) : undefined,
+        onUndo: writes.canUndo ? writes.undo : undefined,
+      }
+    },
+  }
+}

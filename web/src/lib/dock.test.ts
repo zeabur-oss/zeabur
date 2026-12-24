@@ -11,6 +11,7 @@ import {
   openKubectl,
   openPicker,
   openShell,
+  openShellIn,
   PICKER,
   updateShell,
 } from "@/lib/dock"
@@ -55,6 +56,18 @@ describe("the dock", () => {
     openShell("shop", api, "api-2")
     expect(pods()).toStrictEqual(["api-1", "api-2"])
     expect(shown()).toMatchObject({ pod: "api-2" })
+  })
+
+  test("a folder opens in the replica's terminal, whatever its name holds", () => {
+    openShell("shop", api, "api-1")
+    openShellIn("shop", api, { pod: "api-1", container: "api" }, "/srv/it's here")
+    expect(pods()).toStrictEqual(["api-1"])
+    expect(shown()).toMatchObject({ input: "\u0015cd -- '/srv/it'\\''s here'\r" })
+    openShellIn("shop", api, { pod: "api-2", container: "api" }, "/srv")
+    expect(pods()).toStrictEqual(["api-1", "api-2"])
+    const id = dock.get().active ?? ""
+    clearInput(id)
+    expect(shown()).toMatchObject({ input: undefined })
   })
 
   test("a replica left for another in its tab can be opened again", () => {

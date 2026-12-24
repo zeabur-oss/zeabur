@@ -1,14 +1,12 @@
 import { describe, expect, test } from "bun:test"
 
 import {
-  foldersOf,
+  allowedAt,
   keyOf,
   outOfReach,
-  savable,
+  packs,
   sourceOf,
   startFolder,
-  toLineFeeds,
-  withLineEndsOf,
   type Files,
   type Mount,
 } from "@/routes/service/file-paths"
@@ -48,18 +46,10 @@ describe("where the files open", () => {
     expect(outOfReach({ ...debug, reader: { kind: "container" } }, "/app")).toBe(false)
   })
 
-  test("through a debug container the image's own folder is out of reach", () => {
+  test("through a debug container the files open at a volume", () => {
     const debug = files({ workingDir: "/app", reader: { kind: "debugContainer", via: "debug-1" } })
-    expect(startFolder(debug, false)).toBe("/")
+    expect(startFolder(debug, false)).toBe("/data")
   })
-})
-
-test("a path leads through each of its folders", () => {
-  expect(foldersOf("/")).toEqual([])
-  expect(foldersOf("/app/public")).toEqual([
-    { path: "/app", name: "app" },
-    { path: "/app/public", name: "public" },
-  ])
 })
 
 test("a file of a ConfigMap is one of its keys", () => {
@@ -74,16 +64,38 @@ test("a file of a ConfigMap is one of its keys", () => {
   expect(sourceOf(mount("/run/token", { kind: "secret" }))).toBeUndefined()
 })
 
-test("an edited file keeps its line ends", () => {
-  const original = "a\r\nb\r\n"
-  const typed = `${toLineFeeds(original)}c\n`
-  expect(withLineEndsOf(original, typed)).toBe("a\r\nb\r\nc\r\n")
-  expect(withLineEndsOf("a\n", "a\nb\n")).toBe("a\nb\n")
-})
+const actions = (at: Files, path: string, folder = false) => [...allowedAt(at, { path, folder })]
 
 test("a file is saved in place, unless its mount is read-only or is the file itself", () => {
-  expect(savable(mount("/data"))).toBe(true)
-  expect(savable(mount("/data", { readOnly: true }))).toBe(false)
-  expect(savable(mount("/data/settings.ini", { kind: "claim", file: true }))).toBe(false)
-  expect(savable(undefined)).toBe(false)
+  const at = files({
+    mounts: [
+      mount("/data", { kind: "claim" }),
+      mount("/keys", { kind: "claim", readOnly: true }),
+      mount("/data/settings.ini", { kind: "claim", file: true }),
+      mount("/"),
+    ],
+  })
+  expect(actions(at, "/data/notes.txt")).toContain("edit")
+  expect(actions(at, "/keys/notes.txt")).not.toContain("edit")
+  expect(actions(at, "/data/settings.ini")).not.toContain("edit")
+})
+
+test("a mount, and a folder that holds one, stay where they are", () => {
+  const at = files({ mounts: [mount("/app/config", { kind: "configMap" }), mount("/")] })
+  for (const path of ["/", "/app", "/app/config"]) {
+    expect(actions(at, path, true)).not.toContain("move")
+    expect(actions(at, path, true)).not.toContain("delete")
+  }
+  expect(actions(at, "/app", true)).toContain("add")
+  expect(actions(at, "/app/public", true)).toContain("move")
+  expect(packs(at, "/app")).toBe(false)
+  expect(packs(at, "/app/public")).toBe(true)
+})
+
+test("a secret's file is neither copied nor shown without opening it", () => {
+  const at = files({
+    mounts: [mount("/run/keys", { kind: "secret", readOnly: true }), mount("/")],
+  })
+  expect(actions(at, "/run/keys/tls.key")).toEqual([])
+  expect(packs(at, "/run/keys")).toBe(false)
 })

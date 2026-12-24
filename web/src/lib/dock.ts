@@ -39,6 +39,8 @@ export type DockTab =
       container?: string
       /** A database's members instead of a service's replicas: `service` is its object. */
       database?: DatabaseRef
+      /** Typed into the terminal once it is open, in place of the line being typed. */
+      input?: string
     }
   | {
       id: string
@@ -122,6 +124,32 @@ export function openShell(
   dock.set({ tabs, active: id, open: true, focus: state.focus + 1 })
 }
 
+/** Opens a terminal in a folder of a replica's container, or takes the one already open there to
+ * it. */
+export function openShellIn(
+  project: string,
+  service: ServiceRef,
+  { pod, container }: { pod: string; container: string },
+  folder: string,
+) {
+  const state = dock.get()
+  const input = typed(`cd -- '${folder.replaceAll("'", `'\\''`)}'`, true)
+  const found = state.tabs.find(
+    (tab) =>
+      tab.kind === "shell" &&
+      tab.project === project &&
+      tab.service.kind === service.kind &&
+      tab.service.name === service.name &&
+      tab.pod === pod &&
+      (tab.container ?? container) === container,
+  )
+  const id = found?.id ?? `shell:${++opened}`
+  const tabs = found
+    ? state.tabs.map((tab) => (tab.id === id && tab.kind === "shell" ? { ...tab, input } : tab))
+    : [...state.tabs, { id, kind: "shell" as const, project, service, pod, container, input }]
+  dock.set({ tabs, active: id, open: true, focus: state.focus + 1 })
+}
+
 /** Opens a terminal in the database's server, or shows the one already open. */
 export const openDatabaseShell = (
   project: string,
@@ -192,12 +220,12 @@ export function updateShell(id: string, patch: { pod?: string; container?: strin
   })
 }
 
-/** Clears a kubectl tab's input once the terminal has it, so a new session does not type it again. */
+/** Clears a tab's input once the terminal has it, so a new session does not type it again. */
 export function clearInput(id: string) {
   const state = dock.get()
   update({
     tabs: state.tabs.map((tab) =>
-      tab.id === id && tab.kind === "kubectl" ? { ...tab, input: undefined } : tab,
+      tab.id === id && tab.kind !== "node" ? { ...tab, input: undefined } : tab,
     ),
   })
 }

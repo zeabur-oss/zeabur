@@ -1,0 +1,59 @@
+import type { Listed } from "@/api/file-pages"
+import { join, within } from "@/lib/paths"
+
+export type Column = "name" | "modified" | "size"
+export interface Order {
+  by: Column
+  down: boolean
+}
+
+const names = new Intl.Collator("en", { numeric: true })
+
+/** Folders first, then by the column, then by name. */
+export function sorted(entries: readonly Listed[], { by, down }: Order): Listed[] {
+  const measure = (e: Listed) => (by === "size" ? (e.size ?? 0) : Date.parse(e.modified ?? "") || 0)
+  const sign = down ? -1 : 1
+  return entries.toSorted(
+    (a, b) =>
+      Number(b.folder) - Number(a.folder) ||
+      sign * (by === "name" ? names.compare(a.name, b.name) : measure(a) - measure(b)) ||
+      names.compare(a.name, b.name),
+  )
+}
+
+/** The part of a file's name before its extension; the whole of a folder's or a dot file's. */
+export function stemOf(name: string, folder: boolean): string {
+  const dot = name.lastIndexOf(".")
+  return folder || dot <= 0 ? name : name.slice(0, dot)
+}
+
+/** `name`, or `name-2`, `name-3` and on, with its extension kept: the first that is not taken. */
+export async function freeName(
+  name: string,
+  folder: boolean,
+  taken: (name: string) => Promise<boolean>,
+): Promise<string> {
+  const stem = stemOf(name, folder)
+  let free = name
+  for (let count = 2; await taken(free); count++)
+    free = `${stem}-${count}${name.slice(stem.length)}`
+  return free
+}
+
+/** What a name is wrong for; one path segment is right. */
+export function badName(name: string): "slash" | "reserved" | undefined {
+  if (name.includes("/")) return "slash"
+  return name === "." || name === ".." || name.includes("\0") ? "reserved" : undefined
+}
+
+/** The entries that can go to `folder`: not into themselves, nor, for a move, to where they are. */
+export const goingTo = (
+  entries: readonly Listed[],
+  folder: string,
+  { moving }: { moving: boolean },
+) => entries.filter((e) => !within(folder, e.path) && !(moving && e.path === join(folder, e.name)))
+
+/** The editor ends every line with `\n`; a file written with `\r\n` keeps its own ends. */
+export const toLineFeeds = (text: string) => text.replaceAll("\r\n", "\n")
+export const withLineEndsOf = (original: string, text: string) =>
+  original.includes("\r\n") ? text.replaceAll("\n", "\r\n") : text
