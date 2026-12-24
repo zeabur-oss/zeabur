@@ -222,8 +222,9 @@ function useNaming({
 }) {
   const { draft } = pane
   const apply = async (entry: Listed, name: string | undefined) => {
-    if (draft) return await writes.make({ ...draft, path: name ? join(folder, name) : draft.path })
-    return name ? await writes.rename(entry, name) : undefined
+    if (!name) return undefined
+    if (draft) return await writes.make({ ...draft, path: join(folder, name) })
+    return name === entry.name ? undefined : await writes.rename(entry, name)
   }
   return {
     rename: ({ path }: Listed) => {
