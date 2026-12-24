@@ -1613,9 +1613,9 @@ export const zhTW: Messages = {
   "crowdsec.notAsked.why": "Traefik 啟動後一分鐘內會取得封鎖名單。",
   "crowdsec.recording": "只記錄攻擊，沒有封鎖",
   "crowdsec.recording.why": "在下方的設定打開「封鎖攻擊者」，才會擋下他們。",
-  "crowdsec.notReading": "無法發現新的攻擊",
+  "crowdsec.notReading": "可能漏掉新的攻擊",
   "crowdsec.notReading.why":
-    "Traefik 所在的伺服器上，CrowdSec 的 agent 沒有在執行，所以沒有人檢查造訪記錄。",
+    "有些執行 Traefik 的伺服器上沒有 CrowdSec 的 agent，經過那裡的造訪不會被檢查。",
   "crowdsec.notBlocking": "擋不住剛被封鎖的位址",
   "crowdsec.notBlocking.why": "Traefik 沒有設定要向 CrowdSec 取得封鎖名單。",
   "crowdsec.notBlocking.since": (ago) =>

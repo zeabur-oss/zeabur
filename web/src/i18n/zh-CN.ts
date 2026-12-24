@@ -1609,9 +1609,9 @@ export const zhCN: Messages = {
   "crowdsec.notAsked.why": "Traefik 启动后一分钟内会取得封禁名单。",
   "crowdsec.recording": "只记录攻击，没有封禁",
   "crowdsec.recording.why": "在下方的设置打开“封禁攻击者”，才会拦下他们。",
-  "crowdsec.notReading": "无法发现新的攻击",
+  "crowdsec.notReading": "可能漏掉新的攻击",
   "crowdsec.notReading.why":
-    "Traefik 所在的服务器上，CrowdSec 的 agent 没有在运行，所以没有人检查访问记录。",
+    "有些运行 Traefik 的服务器上没有 CrowdSec 的 agent，经过那里的访问不会被检查。",
   "crowdsec.notBlocking": "拦不住刚被封禁的地址",
   "crowdsec.notBlocking.why": "Traefik 没有设置要向 CrowdSec 获取封禁名单。",
   "crowdsec.notBlocking.since": (ago) =>

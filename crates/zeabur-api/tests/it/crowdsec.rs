@@ -100,8 +100,12 @@ mod tests {
                 (DECISIONS.to_owned(), blocked.to_string().into_bytes()),
                 (ALERTS.to_owned(), json!([alert("203.0.113.7", "crowdsecurity/http-probing", &Value::Null)])
                     .to_string().into_bytes()),
-                (BOUNCERS.to_owned(), json!([{"name": "traefik", "revoked": false, "last_pull": pulled},
-                    {"name": "old", "revoked": false, "last_pull": null}]).to_string().into_bytes()),
+                (BOUNCERS.to_owned(), json!([
+                    {"name": "traefik", "type": "Crowdsec-Bouncer-Traefik-Plugin", "revoked": false,
+                        "last_pull": pulled},
+                    {"name": "firewall", "type": "crowdsec-firewall-bouncer", "revoked": false,
+                        "last_pull": Timestamp::now().to_string()},
+                    {"name": "new", "type": "", "revoked": false, "last_pull": null}]).to_string().into_bytes()),
                 (METRICS.to_owned(), json!({"acquisition":
                     {"file:/var/log/containers/traefik.log": {"reads": reads, "parsed": reads}}})
                     .to_string().into_bytes()),
@@ -166,6 +170,19 @@ mod tests {
         assert_eq!(status, StatusCode::OK, "{down}");
         assert_eq!(down["decisions"], Value::Null);
         assert_eq!(down["blocking"]["state"], "unknown");
+    }
+
+    #[tokio::test]
+    async fn a_traefik_without_an_agent_on_its_node_is_not_read() {
+        let cluster = cluster(true, true, 42, &Timestamp::now().to_string());
+        cluster.update(|s| {
+            let traefik = s.objects.get_mut("traefik").unwrap();
+            let mut second = traefik.pods[0].clone();
+            second.metadata.name = Some("traefik-2".to_owned());
+            second.spec.as_mut().unwrap().node_name = Some("c".to_owned());
+            traefik.pods.push(second);
+        });
+        assert_eq!(state(&cluster).await.1["reading"]["state"], "stopped");
     }
 
     #[tokio::test]

@@ -1770,9 +1770,9 @@ export const en = {
     "Traefik gets the list of blocked addresses within a minute of starting.",
   "crowdsec.recording": "Attackers are recorded, not blocked",
   "crowdsec.recording.why": "Turn on Block attackers in the settings below to turn them away.",
-  "crowdsec.notReading": "New attacks go unnoticed",
+  "crowdsec.notReading": "New attacks may go unnoticed",
   "crowdsec.notReading.why":
-    "CrowdSec's agent isn't running beside Traefik, so nothing reads the visits.",
+    "CrowdSec's agent isn't running on every server that has Traefik, so the visits there go unchecked.",
   "crowdsec.notBlocking": "Newly blocked addresses still get in",
   "crowdsec.notBlocking.why": "Traefik isn't set up to ask CrowdSec whom to block.",
   "crowdsec.notBlocking.since": (ago: string) =>

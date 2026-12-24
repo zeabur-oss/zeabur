@@ -3472,7 +3472,7 @@ fn crowdsec(s: &mut State) {
         ),
         (
             format!("{lapi} cscli bouncers list -o json"),
-            json!([{"name": "traefik", "revoked": false, "last_pull": now.to_string()}]),
+            json!([{"name": "traefik", "type": "Crowdsec-Bouncer-Traefik-Plugin", "revoked": false, "last_pull": now.to_string()}]),
         ),
         (
             agent.to_owned(),

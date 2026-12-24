@@ -4,7 +4,7 @@
 //! `pods/exec`, as `kubectl exec` does, so whoever may do that sees and changes the same here.
 //! The commands and their JSON are those of CrowdSec v1.8.3 (`cmd/crowdsec-cli`).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::net::IpAddr;
 use std::time::Duration;
 
@@ -43,6 +43,9 @@ const AT_ONCE: usize = 4;
 const MAX_OUTPUT: u64 = 16 * 1024 * 1024;
 const MAX_ERROR: u64 = 4 * 1024;
 const TIMEOUT: Duration = Duration::from_secs(20);
+/// The bouncer whose pulls count, by the name it gives in its `User-Agent`. The others, such as a
+/// firewall's, block nobody at Traefik.
+const TRAEFIK_BOUNCER: &str = "Crowdsec-Bouncer-Traefik-Plugin";
 /// The bouncer pulls every 60 seconds.
 const PULL_LATE: SignedDuration = SignedDuration::from_mins(5);
 const MAX_COMMENT: usize = 200;
@@ -189,13 +192,15 @@ struct Decision {
 
 #[derive(Deserialize)]
 struct Bouncer {
+    #[serde(rename = "type", default)]
+    program: String,
     revoked: bool,
     last_pull: Option<Timestamp>,
 }
 
 #[derive(Deserialize)]
 struct Metrics {
-    acquisition: std::collections::BTreeMap<String, SourceMetrics>,
+    acquisition: BTreeMap<String, SourceMetrics>,
 }
 
 #[derive(Deserialize)]
@@ -380,8 +385,8 @@ async fn decisions(cluster: &dyn Cluster, lapi: &Place) -> Result<Decisions, Api
     })
 }
 
-/// Whether the agents beside Traefik read its access log; an agent on a node without Traefik has
-/// nothing to read.
+/// Whether an agent reads the access log on every node that runs Traefik; the agents on the other
+/// nodes have nothing to read.
 async fn reading(cluster: &dyn Cluster, all: &[Pod]) -> Result<LogReading, ApiError> {
     let mut nodes = BTreeSet::new();
     for namespace in TRAEFIK_NAMESPACES {
@@ -397,18 +402,16 @@ async fn reading(cluster: &dyn Cluster, all: &[Pod]) -> Result<LogReading, ApiEr
                 }),
         );
     }
-    let agents: Vec<Option<Place>> = of_part(all, "agent")
-        .filter(|pod| {
-            let node = pod.spec.as_ref().and_then(|s| s.node_name.as_ref());
-            node.is_some_and(|node| nodes.contains(node))
+    let agents: BTreeMap<&str, Place> = of_part(all, "agent")
+        .filter_map(|pod| {
+            let node = pod.spec.as_ref()?.node_name.as_deref()?;
+            nodes.contains(node).then_some((node, place(pod)?))
         })
-        .take(MAX_AGENTS)
-        .map(place)
         .collect();
-    let stopped = agents.is_empty() || agents.iter().any(Option::is_none);
+    let stopped = agents.is_empty() || agents.len() < nodes.len();
     let ask = async |agent: Place| read(cluster, &agent, &["metrics", "show", "acquisition"]).await;
     let answers: Vec<Result<Metrics, ApiError>> =
-        futures_util::stream::iter(agents.into_iter().flatten())
+        futures_util::stream::iter(agents.into_values().take(MAX_AGENTS))
             .map(ask)
             .buffer_unordered(AT_ONCE)
             .collect()
@@ -458,7 +461,7 @@ async fn blocking(cluster: &dyn Cluster, lapi: Option<&Place>) -> Result<Blockin
     };
     let last_pull = bouncers
         .into_iter()
-        .filter(|bouncer| !bouncer.revoked)
+        .filter(|bouncer| !bouncer.revoked && bouncer.program == TRAEFIK_BOUNCER)
         .filter_map(|bouncer| bouncer.last_pull)
         .max();
     let state = match (enabled, last_pull) {
