@@ -1,5 +1,4 @@
 import type { Schemas } from "@/api/client"
-import { store } from "@/lib/stores"
 import { toYaml } from "@/lib/yaml-out"
 
 export type AddWhat =
@@ -10,22 +9,18 @@ export type AddWhat =
   | "objectStorage"
   | Schemas.DatabaseEngine
 
-export interface Adding {
-  project: string
-  what: AddWhat
-  start?: string
+// The image or address a form begins with, and a form's objects handed to the YAML page: kept in
+// memory, not the URL or storage, as they may hold a token or variable values.
+let started: { project: string; what: AddWhat; start: string } | null = null
+let handoff: { project: string; yaml: string } | null = null
+
+export function startWith(project: string, what: AddWhat, start = "") {
+  started = { project, what, start }
 }
 
-/** The form of a new service, open over any page. */
-export const adding = store<Adding | null>(null)
-
-/** `start` is the image or the repository's address the form begins with. */
-export const openAdd = (project: string, what: AddWhat, start?: string) =>
-  adding.set({ project, what, start })
-
-// A form's objects handed to the YAML page: kept in memory, not the URL or storage, as they may
-// hold variable values.
-let handoff: { project: string; yaml: string } | null = null
+/** What the form of `what` begins with; empty when nothing was pasted for it. */
+export const startOf = (project: string, what: AddWhat) =>
+  started?.project === project && started.what === what ? started.start : ""
 
 export function handOff(project: string, yaml: string) {
   handoff = { project, yaml }

@@ -2,6 +2,7 @@ import { useState } from "react"
 import FolderSimpleIcon from "~icons/ph/folder-simple"
 import GitBranchIcon from "~icons/ph/git-branch"
 
+import { useAfterRead } from "@/components/add/create-form"
 import { Note, PathFields, useOfferedMethods, type Shown } from "@/components/add/built-service"
 import { FolderDrop, useFolder } from "@/components/add/folder-drop"
 import {
@@ -10,7 +11,6 @@ import {
   RepositoryFields,
   useDeployKeyReveal,
   useGitSource,
-  useReviewAfterRead,
 } from "@/components/add/git-source-fields"
 import { gitEntry, useGitChoice } from "@/components/add/menu"
 import { useGitHubSource } from "@/components/add/repository-field"
@@ -193,7 +193,7 @@ function MethodSelect({
 /** The review of a source. With a deploy key the drawer stays open after the apply, to show the
  * key. */
 function useKeyedStep(project: string, build: string, withKey: boolean, onClose: () => void) {
-  const reveal = useDeployKeyReveal(project, build)
+  const reveal = useDeployKeyReveal(project)
   const [phase, setPhase] = useState<"form" | "applying" | "applied">("form")
   const step = usePlanStep(
     project,
@@ -201,7 +201,7 @@ function useKeyedStep(project: string, build: string, withKey: boolean, onClose:
     () => {
       if (!withKey) return
       setPhase("applied")
-      reveal.mutate()
+      reveal.mutate(build)
     },
     () => setPhase("form"),
   )
@@ -241,7 +241,7 @@ function Connect({
     git.access === "deployKey",
     onClose,
   )
-  const review = useReviewAfterRead(git, () => {
+  const { run: review } = useAfterRead(git.problems.url === "pending", () => {
     setTried(true)
     if (Object.values(problems).some(Boolean)) return
     step.plan({
@@ -285,16 +285,11 @@ function Connect({
   return (
     <PlanDrawer {...drawer} footer={<ReviewFooter onCancel={onClose} onReview={review} />}>
       <ReviewForm onReview={review}>
-        <RepositoryFields
-          git={git}
-          shown={shown}
-          aside={
-            <MethodSelect
-              project={project}
-              value={form.method}
-              onChange={(method) => set({ method })}
-            />
-          }
+        <RepositoryFields git={git} shown={shown} />
+        <MethodSelect
+          project={project}
+          value={form.method}
+          onChange={(method) => set({ method })}
         />
         {/* A Build's paths stay as its own options set them. */}
         {build ? null : (

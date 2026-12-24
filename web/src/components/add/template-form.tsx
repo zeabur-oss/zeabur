@@ -1,9 +1,16 @@
 import { useNavigate, useRouter, type LinkProps } from "@tanstack/react-router"
-import { useEffect, useRef, useState } from "react"
+import { useRef, useState } from "react"
 
 import type { Schemas } from "@/api/client"
 import type { DeployedTemplate } from "@/api/zeabur"
-import { DeployLayout, FieldCard, WillBeCreated, type Made } from "@/components/add/deploy-layout"
+import { Refusal } from "@/components/add/create-form"
+import {
+  DeployLayout,
+  FieldCard,
+  LinkButton,
+  WillBeCreated,
+  type Made,
+} from "@/components/add/deploy-layout"
 import {
   MoreSettings,
   RequiredFields,
@@ -11,7 +18,7 @@ import {
   type TemplateInputs,
 } from "@/components/add/template-fields"
 import { ReleaseSettings } from "@/components/add/template-history"
-import { LinkButton, TemplateLinks } from "@/components/add/template-links"
+import { TemplateLinks } from "@/components/add/template-links"
 import { Requirements } from "@/components/add/template-notices"
 import {
   Conflicts,
@@ -24,7 +31,6 @@ import { SwitchField } from "@/components/input-field"
 import { useDeploy } from "@/components/plan/deploy"
 import { FormDrawer } from "@/components/plan/plan-drawer"
 import { usePlanner } from "@/components/plan/planner"
-import { Problem } from "@/components/problem"
 import { useI18n, useT, type Translate } from "@/i18n"
 import { memoryOf, millicoresOf } from "@/lib/amount"
 import { databaseLink, objectStorageLink, serviceLink } from "@/lib/place"
@@ -158,20 +164,6 @@ export function DeployTemplate({
   )
 }
 
-/** Why the server refused the deploy, brought into view. */
-function Refusal({ problem }: { problem: ReturnType<typeof useDeploy>["refusal"] }) {
-  const shown = useRef<HTMLDivElement>(null)
-  useEffect(() => {
-    if (problem) shown.current?.scrollIntoView({ block: "center" })
-  }, [problem])
-  if (!problem) return null
-  return (
-    <div ref={shown}>
-      <Problem problem={problem} />
-    </div>
-  )
-}
-
 /** The services, databases and domain a deploy makes, and what they ask of the cluster. */
 function Creation({ inputs }: { inputs: TemplateInputs }) {
   const t = useT()
@@ -191,7 +183,7 @@ function Creation({ inputs }: { inputs: TemplateInputs }) {
     })
   const cpu = q.cpu(millicoresOf(template.requests) ?? 0)
   const memory = q.memory(memoryOf(template.requests) ?? 0)
-  return <WillBeCreated items={items} needs={t("add.templateNeeds", cpu, memory)} />
+  return <WillBeCreated items={items} notes={[t("add.templateNeeds", cpu, memory)]} />
 }
 
 const storeWords = (engine: Schemas.StoreEngine, t: Translate) =>
