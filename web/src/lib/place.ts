@@ -1,6 +1,12 @@
 // Where the person is (the open project, entry, service and section) for the shell, and the links
 // every page uses to reach a project entry or a place on a service.
-import { useMatches, type RegisteredRouter, type RouteIds } from "@tanstack/react-router"
+import {
+  useMatches,
+  useNavigate,
+  type LinkProps,
+  type RegisteredRouter,
+  type RouteIds,
+} from "@tanstack/react-router"
 
 import { objectKey } from "@/lib/objects"
 import { servicePlace, type ServicePlace } from "@/routes/search"
@@ -113,6 +119,12 @@ export const objectStorageLink = (project: string, store: { name: string }) => (
   params: { project, name: store.name },
   search: {},
 })
+
+/** Goes to `link` when called: where a form leads once its plan is applied. */
+export function useGoTo(link: LinkProps) {
+  const navigate = useNavigate()
+  return () => void navigate(link)
+}
 
 /** The service's logs with one replica chosen. */
 export const podLogsLink = (

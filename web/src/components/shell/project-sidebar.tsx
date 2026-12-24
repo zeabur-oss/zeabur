@@ -195,7 +195,7 @@ function ProjectNav({ project }: { project: string }) {
           title={t("column.label")}
           action={<ServicesActions project={project} data={data} />}
         >
-          {summary?.deleting ? null : <CreateServiceRow project={project} />}
+          <CreateServiceRow project={project} />
           <ServicesBody project={project} data={data} pending={view.isPending} />
         </SidebarSection>
         <SidebarSection
@@ -259,7 +259,9 @@ function CreateServiceRow({ project }: { project: string }) {
   const t = useT()
   const place = usePlace()
   const choices = useAddChoices(project)
+  const deleting = useProjectSummary(project)?.deleting
   const label = t("project.entry.create")
+  if (deleting) return null
   if (choices?.none)
     return (
       <GateTip gate={choices.gates.image} className="w-full">

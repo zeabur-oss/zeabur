@@ -1,346 +1,422 @@
-// Every way to deploy a service, with one search over them. Choosing one opens its form.
+// Objects written as YAML, created through a plan: the editor with templates, what the server
+// refuses pointed at its line, the order of creation beside it, and after a refusal part way, what
+// was created with a plan to delete exactly that.
 import { useQuery } from "@tanstack/react-query"
-import { getRouteApi, Link } from "@tanstack/react-router"
-import { useState, type ReactNode } from "react"
+import { getRouteApi, Link, useNavigate } from "@tanstack/react-router"
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react"
+import CaretDownIcon from "~icons/ph/caret-down"
 import CaretRightIcon from "~icons/ph/caret-right"
+import CheckIcon from "~icons/ph/check"
+import PlusIcon from "~icons/ph/plus"
+import WarningFillIcon from "~icons/ph/warning-fill"
+import XIcon from "~icons/ph/x"
 
-import { deployedTemplatesQuery, templatesQuery } from "@/api/queries"
-import { EntryTile, useChoose } from "@/components/add/entry-tile"
-import { addEntries, entryTestid, useAddChoices, type AddEntry } from "@/components/add/menu"
-import { GateNote } from "@/components/gate"
-import { LoadingRows } from "@/components/page"
+import type { Problem as ProblemBody, Schemas } from "@/api/client"
+import { creatableQuery } from "@/api/queries"
+import { Hint } from "@/components/bits"
+import { usePlanner } from "@/components/plan/planner"
 import { Problem } from "@/components/problem"
-import { ProjectDeleting, useDeletion } from "@/components/project-deleting"
-import { useI18n, useT } from "@/i18n"
-import { openTemplate } from "@/lib/adding"
-import { memoryOf, millicoresOf } from "@/lib/amount"
-import { useQuantityFormat } from "@/lib/quantity"
+import { StatusDot } from "@/components/status"
+import type { LineMark, YamlEditorHandle } from "@/components/yaml-editor"
+import { useT } from "@/i18n"
+import { cn } from "@/lib/utils"
+import { check, creates, documentsOf, lineOf, type Found, type YamlDocument } from "@/model/create"
+import { cleanupOf } from "@/model/undo"
+import { dropHandoff, handedOff } from "@/lib/adding"
+import { appended, offered, templateOf } from "@/model/templates"
+import { Alert, AlertDescription } from "@zeabur-oss/design-system/components/alert"
+import { Button, buttonVariants } from "@zeabur-oss/design-system/components/button"
+import { Dialog, DialogContent, DialogTitle } from "@zeabur-oss/design-system/components/dialog"
 import {
-  filterTemplates,
-  listed,
-  missing,
-  taglineWords,
-  type AppTemplate,
-} from "@/model/app-templates"
-import { pasted, type Pasted } from "@/model/pasted"
-import { buttonVariants } from "@zeabur-oss/design-system/components/button"
-import { Card } from "@zeabur-oss/design-system/components/card"
-import {
-  Empty,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyMedia,
-} from "@zeabur-oss/design-system/components/empty"
-import { Illustration } from "@zeabur-oss/design-system/components/illustration"
-import { Input } from "@zeabur-oss/design-system/components/input"
+  Menu,
+  MenuContent,
+  MenuItem,
+  MenuLabel,
+  MenuSeparator,
+  MenuTrigger,
+} from "@zeabur-oss/design-system/components/menu"
 import { PageColumn } from "@zeabur-oss/design-system/components/page-column"
 import { PageHeader } from "@zeabur-oss/design-system/components/page-header"
-import { SectionHeader } from "@zeabur-oss/design-system/components/section-header"
 
-const route = getRouteApi("/projects/$project/create")
+const YamlEditor = lazy(() =>
+  import("@/components/yaml-editor").then((m) => ({ default: m.YamlEditor })),
+)
 
-export function CreateServicePage() {
+const route = getRouteApi("/projects/$project/create/yaml")
+
+const deployment: Schemas.CreatableKind = {
+  group: "apps",
+  version: "v1",
+  resource: "deployments",
+  kind: "Deployment",
+  custom: false,
+  access: { allowed: false },
+}
+
+function whereOf(t: ReturnType<typeof useT>, at: Schemas.ProblemAt, line: number | undefined) {
+  if (line === undefined) return ""
+  return at.field
+    ? t("create.docLineField", at.change + 1, line, at.field)
+    : t("create.docLine", at.change + 1, line)
+}
+
+function marksOf(
+  t: ReturnType<typeof useT>,
+  project: string,
+  found: Found[],
+  refusedLine: number | undefined,
+  refusal: string | undefined,
+): LineMark[] {
+  const marks: LineMark[] = found.map((f) => ({
+    line: f.line,
+    tone: "warn",
+    message: t("create.found.rights", f.kind, project),
+  }))
+  if (refusedLine !== undefined && refusal)
+    marks.push({ line: refusedLine, tone: "fail", message: refusal })
+  return marks
+}
+
+export function CreatePage() {
   const { project } = route.useParams()
   const t = useT()
-  const choices = useAddChoices(project)
-  const deleting = useDeletion(project)
-  if (deleting) return <ProjectDeleting key={project} project={project} />
-  return (
-    <PageColumn width="content" gap="lg" className="my-6 md:my-8">
-      <PageHeader title={t("project.entry.create")} />
-      {!choices ? (
-        <LoadingRows label={t("common.loading")} rows={4} />
-      ) : choices.none ? (
-        <Empty variant="outline">
-          <EmptyHeader>
-            <EmptyMedia>
-              <Illustration kind="forbidden" />
-            </EmptyMedia>
-            <EmptyDescription>{t("add.viewer", project)}</EmptyDescription>
-          </EmptyHeader>
-        </Empty>
-      ) : (
-        <>
-          <Ways project={project} entries={addEntries(choices, t)} mayDeploy={choices.image} />
-          {choices.yaml ? <FromYaml project={project} /> : null}
-        </>
-      )}
-    </PageColumn>
-  )
-}
+  const navigate = useNavigate()
+  const creatable = useQuery(creatableQuery(project))
+  const [initial] = useState(() => handedOff(project) ?? templateOf(deployment))
+  // Dropped once shown: a reload after that starts from the template.
+  useEffect(() => dropHandoff(project), [project])
+  const [text, setText] = useState(initial)
+  const docs = useMemo(() => documentsOf(text), [text])
+  const found = check(docs, creatable.data)
 
-/** The search, and what it finds. Its text stays out of the URL: a pasted address can hold a
- * token. */
-function Ways({
-  project,
-  entries,
-  mayDeploy,
-}: {
-  project: string
-  entries: AddEntry[]
-  mayDeploy: boolean
-}) {
-  const t = useT()
-  const choose = useChoose(project)
-  const [query, setQuery] = useState("")
-  const address = pasted(query)
-  const target = address && entries.find((entry) => entry.what === address.what)
+  const editor = useRef<YamlEditorHandle | undefined>(undefined)
+  const jump = (line: number) => editor.current?.jump(line)
+  const [reviewed, setReviewed] = useState<string | undefined>(undefined)
+  const [partial, setPartial] = useState<
+    { problem: ProblemBody; targets: Schemas.PlanTarget[] } | undefined
+  >(undefined)
+  const toObjects = () => void navigate({ to: "/projects/$project/objects", params: { project } })
+  const lineAt = (at: Schemas.ProblemAt) => {
+    const doc = docs[at.change]
+    if (!doc) return undefined
+    return at.line ? doc.line + at.line - 1 : lineOf(doc, at.field ?? undefined)
+  }
+  const planner = usePlanner(project, toObjects, true, {
+    where: (at) => whereOf(t, at, lineAt(at)),
+    onPartial: (problem, targets) => setPartial({ problem, targets }),
+  })
+  const refusedAt = reviewed === text ? planner.refusal?.at : undefined
+  const refusedLine = refusedAt ? lineAt(refusedAt) : undefined
+  useEffect(() => {
+    if (refusedLine !== undefined) editor.current?.jump(refusedLine)
+  }, [refusedLine])
+
+  const marks = marksOf(t, project, found, refusedLine, planner.refusal?.title)
+
+  const review = () => {
+    const [only] = docs
+    setReviewed(text)
+    planner.plan({
+      title:
+        docs.length === 1 && only
+          ? t("create.planOne", only.kind ?? "", only.name ?? "")
+          : t("create.planMany", docs.length, project),
+      changes: creates(docs),
+    })
+  }
+
   return (
-    <>
-      <form
-        role="search"
-        onSubmit={(event) => {
-          event.preventDefault()
-          if (target) choose(target, address.start)?.()
-        }}
-      >
-        <Input
-          type="search"
-          value={query}
-          aria-label={t("createService.search")}
-          placeholder={t("createService.search")}
-          autoComplete="off"
-          autoCapitalize="off"
-          spellCheck={false}
-          enterKeyHint={target ? "go" : "search"}
-          autoFocus
-          onChange={(event) => setQuery(event.target.value)}
+    <div className="flex flex-col">
+      <header className="shrink-0 pt-6 pb-4 md:pt-8">
+        <PageColumn>
+          <PageHeader title={t("create.title", project)} />
+        </PageColumn>
+      </header>
+      <PageColumn gap="sm" className="mb-20">
+        <div className="flex flex-wrap items-center gap-2">
+          <Templates
+            creatable={creatable.data}
+            onAdd={(kind) => {
+              const next = appended(text, templateOf(kind))
+              editor.current?.replace(next)
+              setText(next)
+              window.setTimeout(() => jump(next.split("\n").length - 1), 0)
+            }}
+          />
+          <span className="ml-auto type-meta text-muted-foreground tabular-nums">
+            {t("create.documents", docs.length)}
+          </span>
+        </div>
+        <div className="flex gap-4">
+          <div className="flex min-w-0 flex-1 flex-col gap-3">
+            <div className="flex min-h-96 flex-col">
+              <Suspense fallback={null}>
+                <YamlEditor
+                  initial={initial}
+                  label={t("create.editor")}
+                  onChange={setText}
+                  marks={marks}
+                  onReady={(handle) => {
+                    editor.current = handle
+                  }}
+                />
+              </Suspense>
+            </div>
+            {docs.length === 0 ? (
+              <p className="type-meta text-muted-foreground">{t("create.empty")}</p>
+            ) : null}
+            {found.length > 0 ? <FoundList project={project} found={found} jump={jump} /> : null}
+          </div>
+          <Order ordered={docs} found={found} jump={jump} />
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="type-meta text-muted-foreground">
+            {found.length > 0 ? t("create.notes", found.length) : null}
+          </span>
+          <span className="ml-auto flex flex-wrap items-center justify-end gap-2">
+            <Link
+              to="/projects/$project/objects"
+              params={{ project }}
+              className={cn(buttonVariants({ variant: "ghost", size: "sm" }))}
+            >
+              {t("plan.cancel")}
+            </Link>
+            <Button size="sm" disabled={docs.length === 0} onClick={review}>
+              {t("create.review")}
+              <CaretRightIcon aria-hidden="true" data-icon="inline-end" />
+            </Button>
+          </span>
+        </div>
+      </PageColumn>
+      {planner.dialog}
+      {partial ? (
+        <Partial
+          problem={partial.problem}
+          targets={partial.targets}
+          ordered={docs}
+          onKeep={() => {
+            setPartial(undefined)
+            toObjects()
+          }}
+          onDelete={(changes) => {
+            setPartial(undefined)
+            planner.plan({ title: t("create.cleanupTitle", changes.length), changes })
+          }}
         />
-      </form>
-      {target ? (
-        <PastedTile project={project} entry={target} pasted={address} />
-      ) : (
-        <Found project={project} entries={entries} mayDeploy={mayDeploy} query={query.trim()} />
-      )}
-    </>
-  )
-}
-
-function PastedTile({
-  project,
-  entry,
-  pasted: { start },
-}: {
-  project: string
-  entry: AddEntry
-  pasted: Pasted
-}) {
-  const choose = useChoose(project)
-  return (
-    <div className="flex flex-col gap-3">
-      <ClosedNote entries={[entry]} />
-      <EntryTile entry={entry} detail={start} onClick={choose(entry, start)} />
+      ) : null}
     </div>
   )
 }
 
-/** Every way to deploy, or those that hold the words of `query`. */
-function Found({
-  project,
-  entries,
-  mayDeploy,
-  query,
+function Templates({
+  creatable,
+  onAdd,
 }: {
-  project: string
-  entries: AddEntry[]
-  mayDeploy: boolean
-  query: string
+  creatable: Schemas.CreatableList | undefined
+  onAdd: (kind: Schemas.CreatableKind) => void
 }) {
   const t = useT()
-  const choose = useChoose(project)
-  const templates = useFoundTemplates(query)
-  const words = query.toLowerCase()
-  const found = entries.filter((entry) =>
-    [entry.what, entry.label, t(`add.card.${entry.what}`)].some((text) =>
-      text.toLowerCase().includes(words),
-    ),
-  )
-  const services = found.filter((entry) => entry.group === "service")
-  const data = found.filter((entry) => entry.group !== "service")
-  const nothing = found.length === 0 && templates.items.length === 0 && !templates.waiting
+  const groups = offered(creatable)
+  const sections = [
+    { label: t("create.common"), kinds: groups.common },
+    { label: t("create.custom"), kinds: groups.custom },
+    { label: t("create.more"), kinds: groups.more },
+  ].filter((s) => s.kinds.length > 0)
   return (
-    <>
-      {services.length > 0 ? (
-        <Group id="create-code" title={t("createService.code")}>
-          <ClosedNote entries={services} />
-          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-            {services.map((entry) => (
-              <EntryTile key={entry.what} entry={entry} onClick={choose(entry)} />
+    <Menu>
+      <MenuTrigger render={<Button variant="outline" size="sm" disabled={sections.length === 0} />}>
+        <PlusIcon aria-hidden="true" data-icon="inline-start" />
+        {t("create.templateAdd")}
+        <CaretDownIcon aria-hidden="true" data-icon="inline-end" />
+      </MenuTrigger>
+      <MenuContent align="start" className="max-h-96 overflow-y-auto">
+        {sections.map((section, i) => (
+          <div key={section.label}>
+            {i > 0 ? <MenuSeparator /> : null}
+            <MenuLabel>{section.label}</MenuLabel>
+            {section.kinds.map((kind) => (
+              <MenuItem key={`${kind.group}/${kind.kind}`} onClick={() => onAdd(kind)}>
+                <span translate="no">{kind.kind}</span>
+                {kind.group ? (
+                  <span className="ml-auto type-meta text-muted-foreground" translate="no">
+                    {kind.group}
+                  </span>
+                ) : null}
+              </MenuItem>
             ))}
           </div>
-        </Group>
-      ) : null}
-      {data.length > 0 ? (
-        <Group id="create-data" title={t("add.group.data")}>
-          <ClosedNote entries={data} />
-          <Cards>
-            {data.map((entry) => (
-              <ChoiceCard
-                key={entry.what}
-                testid={`${entryTestid(entry.what)}-tile`}
-                title={entry.label}
-                onClick={choose(entry)}
-              >
-                <span className="type-meta text-secondary">{t(`add.card.${entry.what}`)}</span>
-                {entry.why ? <Lacks>{entry.why}</Lacks> : null}
-              </ChoiceCard>
-            ))}
-          </Cards>
-        </Group>
-      ) : null}
-      {templates.items.length > 0 || templates.error ? (
-        <Group id="create-apps" title={t("createService.apps")} count={templates.items.length}>
-          {templates.error ? <Problem error={templates.error} /> : null}
-          <Apps project={project} items={templates.items} open={mayDeploy} />
-        </Group>
-      ) : null}
-      <p role="status" className="type-body text-secondary empty:hidden">
-        {nothing ? t("createService.nothing", query) : null}
-      </p>
-    </>
+        ))}
+      </MenuContent>
+    </Menu>
   )
 }
 
-/** The templates `query` finds; the word for "template" finds them all. */
-function useFoundTemplates(query: string) {
-  const t = useT()
-  const { locale } = useI18n()
-  const read = useQuery(templatesQuery)
-  const items = listed(read.data?.items ?? [])
-  const found = filterTemplates(items, query, locale)
-  const all = t("add.template").toLowerCase().includes(query.toLowerCase())
-  return {
-    items: found.length === 0 && all ? items : found,
-    waiting: read.isPending,
-    error: read.data ? null : read.error,
-  }
-}
-
-function Apps({ project, items, open }: { project: string; items: AppTemplate[]; open: boolean }) {
-  const t = useT()
-  const { locale } = useI18n()
-  const q = useQuantityFormat()
-  const deployed = useQuery(deployedTemplatesQuery(project)).data?.items ?? []
-  const here = new Set(deployed.map((d) => d.template))
-  return (
-    <Cards>
-      {items.map((template) => {
-        const absent = missing(template)
-        return (
-          <ChoiceCard
-            key={template.id}
-            testid={`template-${template.id}`}
-            title={template.name}
-            onClick={open ? () => openTemplate(project, template.id) : undefined}
-          >
-            <span className="type-meta text-secondary">{taglineWords(template, locale)}</span>
-            <span className="type-meta text-tertiary">
-              {t(
-                "add.templateNeeds",
-                q.cpu(millicoresOf(template.requests) ?? 0),
-                q.memory(memoryOf(template.requests) ?? 0),
-              )}
-            </span>
-            {here.has(template.id) ? (
-              <span className="type-meta text-main">{t("add.templateDeployed")}</span>
-            ) : null}
-            {absent.length > 0 ? (
-              <Lacks>
-                {t(
-                  "add.installFirst",
-                  t(
-                    "common.list",
-                    absent.map((r) => r.name),
-                  ),
-                )}
-              </Lacks>
-            ) : null}
-          </ChoiceCard>
-        )
-      })}
-    </Cards>
-  )
-}
-
-function Group({
-  id,
-  title,
-  count,
-  children,
+function FoundList({
+  project,
+  found,
+  jump,
 }: {
-  id: string
-  title: string
-  count?: number
-  children: ReactNode
+  project: string
+  found: Found[]
+  jump: (line: number) => void
 }) {
+  const t = useT()
   return (
-    <section aria-labelledby={id} className="flex flex-col gap-3">
-      <SectionHeader id={id} title={title} count={count} />
-      {children}
-    </section>
-  )
-}
-
-const Cards = ({ children }: { children: ReactNode }) => (
-  <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{children}</div>
-)
-
-/** What the cluster lacks for a choice. */
-const Lacks = ({ children }: { children: ReactNode }) => (
-  <span className="type-meta text-warn-strong">{children}</span>
-)
-
-/** Why the person's role closes these entries, said once above them. */
-function ClosedNote({ entries }: { entries: AddEntry[] }) {
-  const closed = entries.find((entry) => !entry.gate.open)
-  return closed ? <GateNote gate={closed.gate} /> : null
-}
-
-function ChoiceCard({
-  testid,
-  title,
-  onClick,
-  children,
-}: {
-  testid: string
-  title: string
-  onClick?: () => void
-  children: ReactNode
-}) {
-  return (
-    <button
-      type="button"
-      data-testid={testid}
-      disabled={!onClick}
-      onClick={onClick}
-      className="flex min-w-0 items-center gap-3 rounded-lg border border-main bg-card px-4 py-3 text-left transition-colors hover:bg-v2-surface-hover disabled:cursor-not-allowed disabled:opacity-50"
+    <ul
+      className="flex shrink-0 flex-col rounded-xl border bg-card"
+      aria-label={t("create.notes", found.length)}
     >
-      <span className="flex min-w-0 flex-1 flex-col gap-0.5 self-start">
-        <span className="text-sm font-medium text-main">{title}</span>
-        {children}
-      </span>
-      <CaretRightIcon aria-hidden="true" className="size-4 shrink-0 text-tertiary" />
-    </button>
+      {found.map((f) => (
+        <li
+          key={f.line}
+          className="flex flex-wrap items-start gap-x-3 gap-y-1 border-b px-4 py-2.5 text-sm last:border-b-0"
+        >
+          <StatusDot health="warn" className="mt-1.5" />
+          <span className="min-w-0 flex-1">{t("create.found.rights", f.kind, project)}</span>
+          <Button variant="ghost" size="xs" onClick={() => jump(f.line)}>
+            {t("create.docLine", f.document + 1, f.line)}
+          </Button>
+        </li>
+      ))}
+    </ul>
   )
 }
 
-function FromYaml({ project }: { project: string }) {
+function Order({
+  ordered,
+  found,
+  jump,
+}: {
+  ordered: YamlDocument[]
+  found: Found[]
+  jump: (line: number) => void
+}) {
   const t = useT()
+  const toneOf = (d: YamlDocument) =>
+    found.some((f) => f.document === d.index) ? "warn" : undefined
   return (
-    <Card variant="list">
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-3 px-4 py-3">
-        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <h2 className="text-sm font-medium text-main">{t("createService.yaml")}</h2>
-          <p className="type-meta text-secondary">{t("createService.yamlHint")}</p>
+    <aside className="hidden w-64 shrink-0 flex-col self-start rounded-xl border bg-card lg:flex">
+      <header className="flex h-10 items-center gap-1.5 border-b px-4">
+        <h2 className="text-sm font-medium">{t("create.inOrder")}</h2>
+        <Hint label={t("create.inOrder")}>{t("create.inOrderHint")}</Hint>
+      </header>
+      <ol className="flex flex-col py-1">
+        {ordered.map((d, i) => {
+          const tone = toneOf(d)
+          return (
+            <li key={d.index}>
+              <button
+                type="button"
+                onClick={() => jump(d.line)}
+                className="flex w-full items-center gap-2 px-4 py-1.5 text-left outline-none hover:bg-v2-surface-hover focus-visible:bg-v2-surface-hover"
+              >
+                <span className="w-4 shrink-0 type-meta text-muted-foreground tabular-nums">
+                  {i + 1}
+                </span>
+                <span className="flex min-w-0 flex-1 flex-col">
+                  <span className="type-meta text-muted-foreground" translate="no">
+                    {d.kind ?? "?"}
+                  </span>
+                  <span className="truncate font-mono text-xs" translate="no">
+                    {d.name ?? "?"}
+                  </span>
+                </span>
+                {tone ? <StatusDot health={tone} /> : null}
+              </button>
+            </li>
+          )
+        })}
+      </ol>
+    </aside>
+  )
+}
+
+/** A create refused part way: what was created, what was refused, what was not tried. */
+function Partial({
+  targets,
+  problem,
+  ordered,
+  onKeep,
+  onDelete,
+}: {
+  problem: ProblemBody
+  targets: Schemas.PlanTarget[]
+  ordered: YamlDocument[]
+  onKeep: () => void
+  onDelete: (changes: Schemas.Change[]) => void
+}) {
+  const t = useT()
+  const applied = problem.applied ?? []
+  const refused = problem.at?.change
+  const created = (d: YamlDocument) => applied.some((a) => a.kind === d.kind && a.name === d.name)
+  const deletes = cleanupOf(applied, targets)
+  return (
+    <Dialog open onOpenChange={(open) => (open ? undefined : onKeep())}>
+      <DialogContent variant="wide" aria-describedby={undefined}>
+        <div className="flex items-center gap-2 border-b px-5 py-3">
+          <div className="min-w-0 flex-1 truncate">
+            <DialogTitle>{t("create.partialTitle", applied.length, ordered.length)}</DialogTitle>
+          </div>
+          <Button variant="ghost" size="icon-sm" aria-label={t("common.close")} onClick={onKeep}>
+            <XIcon aria-hidden="true" />
+          </Button>
         </div>
-        <Link
-          to="/projects/$project/create/yaml"
-          params={{ project }}
-          className={buttonVariants({ variant: "outline", size: "sm" })}
-        >
-          {t("createService.yamlOpen")}
-        </Link>
-      </div>
-    </Card>
+        <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-5 py-4">
+          <Alert variant="warn" role="note">
+            <WarningFillIcon aria-hidden="true" />
+            <AlertDescription>{t("create.noTransaction")}</AlertDescription>
+          </Alert>
+          <ol className="flex flex-col rounded-xl border bg-card">
+            {ordered.map((d) => {
+              const mark = created(d) ? "ok" : d.index === refused ? "fail" : "idle"
+              return (
+                <li
+                  key={d.index}
+                  className="flex items-center gap-3 border-b px-4 py-2 text-sm last:border-b-0"
+                >
+                  {mark === "ok" ? (
+                    <CheckIcon aria-hidden="true" className="size-4 text-ok" />
+                  ) : mark === "fail" ? (
+                    <XIcon aria-hidden="true" className="size-4 text-fail" />
+                  ) : (
+                    <span className="flex size-4 items-center justify-center" aria-hidden="true">
+                      <StatusDot health="idle" />
+                    </span>
+                  )}
+                  <span className="w-40 shrink-0" translate="no">
+                    {d.kind}
+                  </span>
+                  <span
+                    className={cn(
+                      "min-w-0 flex-1 truncate font-mono text-xs",
+                      mark === "idle" && "text-muted-foreground",
+                    )}
+                    translate="no"
+                  >
+                    {d.name}
+                  </span>
+                  {mark === "idle" ? (
+                    <span className="type-meta text-muted-foreground">
+                      {t("create.notAttempted")}
+                    </span>
+                  ) : null}
+                </li>
+              )
+            })}
+          </ol>
+          <Problem problem={problem} />
+        </div>
+        <div className="flex flex-wrap items-center justify-end gap-2 border-t px-5 py-3">
+          <Button variant="ghost" size="sm" onClick={onKeep}>
+            {t("create.keep")}
+          </Button>
+          {deletes.length > 0 ? (
+            <Button variant="destructive" size="sm" onClick={() => onDelete(deletes)}>
+              {t("create.deleteCreated", deletes.length)}
+            </Button>
+          ) : null}
+        </div>
+      </DialogContent>
+    </Dialog>
   )
 }

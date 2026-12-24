@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query"
-import { Link, useNavigate } from "@tanstack/react-router"
+import { Link } from "@tanstack/react-router"
 import { useState } from "react"
 import WarningIcon from "~icons/ph/warning"
 
@@ -16,7 +16,7 @@ import { usePlanStep } from "@/components/plan/planner"
 import { StatusPill } from "@/components/status"
 import { StorageClassField, StorageSizeField, useStorage } from "@/components/storage-class"
 import { useT } from "@/i18n"
-import { objectStorageLink } from "@/lib/place"
+import { objectStorageLink, useGoTo } from "@/lib/place"
 import { nameProblem, dbWord } from "@/model/databases"
 import {
   bucketProblem,
@@ -133,13 +133,10 @@ export function NewObjectStorageDrawer({
   onClose: () => void
 }) {
   const t = useT()
-  const navigate = useNavigate()
   const [form, set] = useTyped(newObjectStorage(useQuery(templatesQuery).data?.items))
   const [bucket, setBucket] = useState("uploads")
   const [tried, setTried] = useState(false)
-  const step = usePlanStep(project, onClose, () => {
-    void navigate(objectStorageLink(project, form))
-  })
+  const step = usePlanStep(project, onClose, useGoTo(objectStorageLink(project, form)))
   const storage = useStorage(project)
   const buckets = bucket ? [bucket] : []
   const full = { ...form, storage: form.storage.trim(), buckets }
