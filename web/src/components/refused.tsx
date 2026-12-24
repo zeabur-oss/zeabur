@@ -82,7 +82,7 @@ export function Refused({
                 {rules.length > 0 ? (
                   <>
                     <dt className="text-muted-foreground">{t("refused.missing")}</dt>
-                    <dd className="break-words" translate="no">
+                    <dd className="wrap-anywhere" translate="no">
                       {rules.join(", ")}
                     </dd>
                   </>
