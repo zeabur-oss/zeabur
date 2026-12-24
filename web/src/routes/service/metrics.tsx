@@ -2,20 +2,13 @@ import { Hint, Panel } from "@/components/bits"
 import { useT } from "@/i18n"
 import type { Service } from "@/model/service"
 import { hasUsage } from "@/model/usage"
-import { HistoryPanel, UsagePanel } from "@/routes/service/usage"
+import { ServiceUsage } from "@/routes/service/usage"
 
 export function MetricsTab({ project, service }: { project: string; service: Service }) {
-  return (
-    <div className="flex flex-col gap-4">
-      {hasUsage(service) ? (
-        <>
-          <UsagePanel project={project} service={service} />
-          <HistoryPanel project={project} service={service} />
-        </>
-      ) : (
-        <ResourcesCard service={service} />
-      )}
-    </div>
+  return hasUsage(service) ? (
+    <ServiceUsage project={project} service={service} />
+  ) : (
+    <ResourcesCard service={service} />
   )
 }
 

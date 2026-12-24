@@ -1,0 +1,146 @@
+// The ChartConfig carries labels only: shadcn's ChartStyle would write a <style> through
+// `dangerouslySetInnerHTML`, which Trusted Types refuses.
+import { CartesianGrid, Line, LineChart, ReferenceDot, ReferenceLine, XAxis, YAxis } from "recharts"
+
+import { useI18n } from "@/i18n"
+import { MarkShape, type TrendProps } from "@/routes/service/trend-mark"
+import {
+  ChartContainer,
+  ChartTooltip,
+  ChartTooltipContent,
+  type ChartConfig,
+} from "@zeabur-oss/design-system/components/chart"
+
+function niceCeil(value: number, unit: number): number {
+  const units = value / unit
+  if (units <= 0) return unit
+  const power = 10 ** Math.floor(Math.log10(units))
+  for (const step of [1, 1.5, 2, 2.5, 3, 4, 5, 6, 8])
+    if (step * power >= units) return step * power * unit
+  return 10 * power * unit
+}
+
+/** A line's name may hold a `.`, which Recharts reads as a path. */
+const key = (index: number) => `s${index}`
+
+function useTimeFormats(span: number) {
+  const { locale, timeZone } = useI18n()
+  const time = { hour: "2-digit", minute: "2-digit", hour12: false, timeZone } as const
+  const axis = new Intl.DateTimeFormat(
+    locale,
+    span > 86_400 ? { month: "numeric", day: "numeric", timeZone } : time,
+  )
+  const full = new Intl.DateTimeFormat(locale, { month: "short", day: "numeric", ...time })
+  return {
+    axis: (seconds: number) => axis.format(new Date(seconds * 1000)),
+    full: (seconds: number) => full.format(new Date(seconds * 1000)),
+  }
+}
+
+export default function TrendChart({
+  times,
+  lines,
+  guides,
+  marks,
+  format,
+  tick,
+  unit,
+  label,
+}: TrendProps) {
+  const time = useTimeFormats((times.at(-1) ?? 0) - (times[0] ?? 0))
+  const rows = times.map((at, i) => ({
+    time: at,
+    ...Object.fromEntries(lines.map((line, j) => [key(j), line.values[i] ?? null])),
+  }))
+  const config: ChartConfig = Object.fromEntries(
+    lines.map((line, j) => [key(j), { label: line.name }]),
+  )
+  const values = lines.flatMap((line) => line.values).filter((v) => v !== null)
+  const top = [...values, ...guides.map((g) => g.value)].reduce((a, b) => Math.max(a, b), 0)
+  const axisTop = niceCeil(top * 1.05, unit)
+  return (
+    <ChartContainer config={config} className="aspect-auto h-44 w-full" aria-label={label}>
+      <LineChart
+        data={rows}
+        syncId="usage"
+        accessibilityLayer
+        margin={{ top: 12, right: 8, bottom: 0, left: 0 }}
+      >
+        <CartesianGrid vertical={false} />
+        <XAxis
+          dataKey="time"
+          type="number"
+          scale="time"
+          domain={["dataMin", "dataMax"]}
+          tickFormatter={time.axis}
+          tickLine={false}
+          axisLine={false}
+          minTickGap={32}
+        />
+        <YAxis
+          domain={[0, axisTop]}
+          ticks={[0, axisTop / 2, axisTop]}
+          tickFormatter={tick}
+          tickLine={false}
+          axisLine={false}
+          width={64}
+        />
+        {guides.map((g) => (
+          <ReferenceLine
+            key={g.kind}
+            y={g.value}
+            stroke={g.kind === "max" ? "var(--fail)" : "var(--muted-foreground)"}
+            strokeDasharray={g.kind === "max" ? "6 4" : "2 4"}
+            ifOverflow="extendDomain"
+          />
+        ))}
+        <ChartTooltip
+          cursor
+          isAnimationActive={false}
+          content={
+            <ChartTooltipContent
+              indicator="line"
+              labelFormatter={(_, payload) => {
+                const at = payload?.[0]?.payload?.time
+                return typeof at === "number" ? time.full(at) : ""
+              }}
+              formatter={(value, name) => (
+                <span className="flex w-full items-center justify-between gap-4">
+                  <span className="font-mono text-muted-foreground" translate="no">
+                    {config[String(name)]?.label}
+                  </span>
+                  <span className="font-mono tabular-nums">{format(Number(value))}</span>
+                </span>
+              )}
+            />
+          }
+        />
+        {lines.map((line, j) => (
+          <Line
+            key={line.id}
+            dataKey={key(j)}
+            type="linear"
+            stroke={line.colour}
+            strokeOpacity={line.past ? 0.5 : 1}
+            strokeWidth={1.5}
+            dot={false}
+            connectNulls={false}
+            isAnimationActive={false}
+          />
+        ))}
+        {marks.map((mark) => (
+          <ReferenceDot
+            key={`${mark.id}@${mark.at}`}
+            x={mark.at}
+            y={0}
+            r={5}
+            shape={({ cx, cy }: { cx?: number; cy?: number }) => (
+              <MarkShape kind={mark.kind} x={cx ?? 0} y={cy ?? 0} />
+            )}
+            ifOverflow="visible"
+          />
+        ))}
+      </LineChart>
+    </ChartContainer>
+  )
+}
