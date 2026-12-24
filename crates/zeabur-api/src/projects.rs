@@ -63,6 +63,7 @@ pub mod placement;
 pub mod private_address;
 pub mod project_isolation;
 pub mod recommendations;
+pub mod scaling;
 pub mod source_upload;
 pub mod storage;
 pub(crate) mod templates;

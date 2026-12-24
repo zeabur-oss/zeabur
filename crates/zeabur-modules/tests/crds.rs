@@ -18,7 +18,7 @@ mod tests {
     use zeabur_builder_api::build_run::BuildRun;
     use zeabur_builder_api::cluster_builder::ClusterBuilder;
     use zeabur_modules::{
-        alertmanager, cert_manager, cloudnative_pg, dragonfly, falco, k8up, longhorn,
+        alertmanager, cert_manager, cloudnative_pg, dragonfly, falco, k8up, keda, longhorn,
         mariadb_operator, moco, mongodb_kubernetes, percona_mongodb, seaweedfs,
         system_upgrade_controller, velero, vertical_pod_autoscaler,
     };
@@ -30,6 +30,11 @@ mod tests {
         aligned::<k8up::crd::PodConfig>("k8up");
         aligned::<k8up::crd::Restore>("k8up");
         aligned::<k8up::crd::Snapshot>("k8up");
+    }
+
+    #[test]
+    fn the_scaled_object_is_in_its_crd() {
+        aligned::<keda::crd::ScaledObject>("keda");
     }
 
     #[test]

@@ -1,0 +1,109 @@
+import { describe, expect, test } from "bun:test"
+
+import type { Schemas } from "@/api/client"
+import {
+  hoursOf,
+  scalingChanges,
+  scalingOf,
+  scalingValid,
+  triggerOf,
+  type Hours,
+} from "@/model/scaling"
+
+const workload: Schemas.WorkloadRef = { kind: "Deployment", name: "web" }
+const nine: Hours = {
+  days: "weekdays",
+  from: 9 * 60,
+  to: 18 * 60 + 30,
+  zone: "Asia/Taipei",
+  replicas: "4",
+}
+const queue: Schemas.ScaleTrigger = {
+  type: "rabbitmq",
+  metadata: { queueName: "orders" },
+  authenticationRef: { name: "rabbitmq" },
+}
+const rule = (more: Partial<Schemas.ScalingRule> = {}): Schemas.ScalingRule => ({
+  workload,
+  name: "web",
+  minimum: 1,
+  maximum: 8,
+  triggers: [triggerOf(nine), queue],
+  state: "active",
+  ...more,
+})
+const specOf = (change?: Schemas.Change) =>
+  change?.op === "edit" ? JSON.parse(change.yaml).spec : undefined
+
+describe("hours", () => {
+  test("are cron times in their zone", () => {
+    expect(triggerOf(nine).metadata).toEqual({
+      timezone: "Asia/Taipei",
+      start: "0 9 * * 1-5",
+      end: "30 18 * * 1-5",
+      desiredReplicas: "4",
+    })
+  })
+
+  test("past midnight end on the days after", () => {
+    const night = { ...nine, from: 22 * 60, to: 6 * 60 }
+    expect(triggerOf(night).metadata.end).toBe("0 6 * * 2-6")
+    expect(triggerOf({ ...night, days: "weekend" }).metadata.end).toBe("0 6 * * 0,1")
+    expect(hoursOf(triggerOf(night))).toEqual(night)
+  })
+
+  test("are read back only from what the form writes", () => {
+    const trigger = triggerOf(nine)
+    expect(hoursOf(trigger)).toEqual(nine)
+    const monthly = { ...trigger.metadata, start: "0 9 1 * *" }
+    expect(hoursOf({ ...trigger, metadata: monthly })).toBeUndefined()
+    expect(hoursOf({ ...trigger, name: "office" })).toBeUndefined()
+    expect(hoursOf(queue)).toBeUndefined()
+  })
+})
+
+describe("changes", () => {
+  test("the first hours create the rule", () => {
+    const after = { ...scalingOf(undefined, 2), hours: [nine] }
+    const [change] = scalingChanges(workload, undefined, 2, after, ["web"])
+    expect(change).toMatchObject({
+      op: "create",
+      object: {
+        metadata: { name: "web-deployment", labels: { "zeabur.com/service": "web" } },
+        spec: { minReplicaCount: 2, maxReplicaCount: 4, triggers: [{ type: "cron" }] },
+      },
+    })
+  })
+
+  test("an edit keeps the other triggers whole", () => {
+    const before = rule({ idle: 0 })
+    const after = { ...scalingOf(before, 4), hours: [], maximum: "10" }
+    const [change] = scalingChanges(workload, before, 4, after, [])
+    expect(specOf(change)).toEqual({ maxReplicaCount: 10, triggers: [queue] })
+  })
+
+  test("without a trigger the rule goes and the service gets its fixed count", () => {
+    const before = rule({ triggers: [triggerOf(nine)] })
+    const after = { ...scalingOf(before, 4), hours: [] }
+    expect(scalingChanges(workload, before, 4, after, [])).toEqual([
+      {
+        op: "delete",
+        name: "web",
+        resource: { group: "keda.sh", version: "v1alpha1", resource: "scaledobjects" },
+      },
+      { op: "scale", workload, replicas: 1 },
+    ])
+  })
+
+  test("nothing changed is no change", () => {
+    expect(scalingChanges(workload, rule(), 4, scalingOf(rule(), 4), [])).toEqual([])
+  })
+})
+
+test("the most replicas cover what the hours ask for", () => {
+  const scaling = scalingOf(rule(), 4)
+  expect(scalingValid(scaling)).toBe(true)
+  expect(scalingValid({ ...scaling, maximum: "3" })).toBe(false)
+  expect(scalingValid({ ...scaling, hours: [{ ...nine, zone: "Mars/Base" }] })).toBe(false)
+  expect(scalingValid({ ...scaling, hours: [{ ...nine, to: nine.from }] })).toBe(false)
+})

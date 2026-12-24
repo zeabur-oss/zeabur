@@ -1200,6 +1200,18 @@ fn state() -> State {
         .chain(k8up_served())
         .chain(alerting_served())
         .chain([ServedResource {
+            verbs: ["create", "delete", "get", "list", "patch"]
+                .map(str::to_owned)
+                .to_vec(),
+            ..ServedResource::readable(
+                "keda.sh",
+                "v1alpha1",
+                "scaledobjects",
+                "ScaledObject",
+                true,
+            )
+        }])
+        .chain([ServedResource {
             verbs: ["create", "get", "list", "patch"].map(str::to_owned).to_vec(),
             ..ServedResource::readable(
                 "cert-manager.io",
@@ -1794,6 +1806,41 @@ fn autoscalers(state: &mut State) {
         "spec": {"targetRef": {"apiVersion": "apps/v1", "kind": "Deployment", "name": "api"},
             "updatePolicy": {"updateMode": "Off"}}
     })));
+}
+
+/// KEDA has more webhooks on workdays and while a queue is long, and starts the daily rollup only
+/// at night.
+fn scaling(state: &mut State) {
+    let scaled = |namespace: &str, name: &str, spec: Value, active: &str| -> DynamicObject {
+        from(json!({
+            "apiVersion": "keda.sh/v1alpha1", "kind": "ScaledObject",
+            "metadata": {"name": name, "namespace": namespace, "resourceVersion": "1",
+                "labels": {"app.kubernetes.io/name": name, "zeabur.com/service": name}},
+            "spec": spec,
+            "status": {"conditions": [{"type": "Ready", "status": "True"},
+                                      {"type": "Active", "status": active}]}
+        }))
+    };
+    let hours = |start: &str, end: &str, replicas: &str| {
+        json!({"type": "cron", "metadata": {"timezone": "Asia/Taipei", "start": start,
+            "end": end, "desiredReplicas": replicas}})
+    };
+    state.dynamic.push(scaled(
+        "payments",
+        "webhooks",
+        json!({"scaleTargetRef": {"name": "webhooks"}, "minReplicaCount": 2, "maxReplicaCount": 8,
+            "triggers": [hours("0 9 * * 1-5", "0 18 * * 1-5", "4"),
+                {"type": "rabbitmq", "metadata": {"queueName": "deliveries", "mode": "QueueLength",
+                    "value": "50"}, "authenticationRef": {"name": "rabbitmq"}}]}),
+        "True",
+    ));
+    state.dynamic.push(scaled(
+        "analytics",
+        "rollup-daily",
+        json!({"scaleTargetRef": {"name": "rollup-daily"}, "minReplicaCount": 0,
+            "maxReplicaCount": 1, "triggers": [hours("0 2 * * *", "0 4 * * *", "1")]}),
+        "False",
+    ));
 }
 
 /// A project `archive` whose Namespace is being deleted, held by a database's finalizer.
@@ -4116,6 +4163,7 @@ async fn main() -> std::io::Result<()> {
     let mut state = state();
     object_storage_keys(&mut state);
     autoscalers(&mut state);
+    scaling(&mut state);
     docs_build_pod(&mut state);
     if std::env::var_os("ZEABUR_DEMO_DELETING").is_some() {
         deleting(&mut state);
