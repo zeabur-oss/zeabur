@@ -38,6 +38,7 @@ import {
   shownItems,
   storeItems,
   type Group,
+  type GroupNames,
   type Item,
 } from "@/components/shell/palette-items"
 import { localeName, locales, useI18n, useT, type Translate } from "@/i18n"
@@ -84,7 +85,6 @@ export function PaletteBody() {
   const recents = recent.useValue()
   const tools = useQuery({ ...toolsQuery(place.project ?? ""), enabled: !!place.project })
   const adds = useAddChoices(place.project)
-  const stores = useStores(place.project)
 
   const items: Item[] = []
   const g = {
@@ -96,6 +96,7 @@ export function PaletteBody() {
     objects: t("project.entry.objects"),
     actions: t("palette.actions"),
   }
+  const stores = useStoreItems(g, place.project)
   if (!query)
     for (const r of recents)
       items.push({
@@ -215,7 +216,7 @@ export function PaletteBody() {
     }),
   )
 
-  if (project) items.push(...storeItems(g, project, stores))
+  items.push(...stores)
 
   items.push({
     id: "action:dock",
@@ -344,13 +345,13 @@ export function PaletteBody() {
 }
 
 /** The databases and object stores the sidebar lists. */
-function useStores(project: string | undefined) {
+function useStoreItems(groups: GroupNames, project: string | undefined): Item[] {
   const router = useRouter()
   const enabled = !!project
   const databases = useQuery({ ...databasesQuery(project ?? ""), enabled }).data?.items ?? []
   const stores = useQuery({ ...objectStorageQuery(project ?? ""), enabled }).data?.items ?? []
   if (!project) return []
-  return [
+  return storeItems(groups, project, [
     ...databases.map((database) => ({
       ...database,
       icon: DatabaseIcon,
@@ -361,7 +362,7 @@ function useStores(project: string | undefined) {
       icon: HardDrivesIcon,
       href: router.buildLocation(objectStorageLink(project, store)).href,
     })),
-  ]
+  ])
 }
 
 /** The ways to deploy in the project on screen. */
