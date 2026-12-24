@@ -52,7 +52,7 @@ test("Home names the failing service across projects and lists the project", asy
   const nav = page.getByRole("navigation", { name: "Main" })
   await expect(nav.getByRole("link", { name: "Home" })).toHaveAttribute("aria-current", "page")
   const status = page.getByRole("region", { name: "Status" })
-  await expect(status).toContainText(/[1-9]\d* problems? stops? /)
+  await expect(status).toContainText(/[1-9]\d* problems? affects? services/)
 
   const attention = page.getByRole("region", { name: "Needs attention" })
   // The list folds after its first problems.

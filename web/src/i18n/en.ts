@@ -249,7 +249,7 @@ export const en = {
 
   "home.title": "Home",
   "home.status": "Status",
-  "home.allProjects": (n: number) => `All ${n}`,
+  "home.allProjects": (n: number) => `All ${plural(n, "project", "projects")}`,
   "home.warningsHour": "Warnings, 1 h",
   "home.noEventsPermission": "You cannot list the cluster's events.",
   "home.noServices": "No services yet",
@@ -5746,12 +5746,13 @@ export const en = {
     services === 1
       ? "Your service is running."
       : `All ${services} services in ${plural(projects, "project", "projects")} are running.`,
-  "home.state.problems": (stopping: number, others: number) => {
-    const down = stopping === 1 ? "1 problem stops a service" : `${stopping} problems stop services`
-    if (others === 0) return `${down}.`
-    if (stopping === 0)
+  "home.state.problems": (problems: number, others: number) => {
+    const affected =
+      problems === 1 ? "1 problem affects services" : `${problems} problems affect services`
+    if (others === 0) return `${affected}.`
+    if (problems === 0)
       return others === 1 ? "1 thing needs attention." : `${others} things need attention.`
-    return `${down}, and ${others} more ${others === 1 ? "needs" : "need"} attention.`
+    return `${affected}, and ${others} other ${others === 1 ? "thing needs" : "things need"} attention.`
   },
   "home.state.rolling": (n: number) =>
     n === 1 ? "1 service is rolling out." : `${n} services are rolling out.`,
@@ -5771,12 +5772,13 @@ export const en = {
   "home.openMembers": "View members",
   "home.openTokens": "View API tokens",
   "home.lockedOut": (n: number, name: string) =>
-    n === 1 ? `${name} has no way to sign in.` : `${n} members have no way to sign in.`,
-  "home.lockedOut.fix": "Their invitation has expired or was removed. Send a new one.",
+    n === 1 ? `${name} can't sign in.` : `${n} members can't sign in.`,
+  "home.lockedOut.fix":
+    "There is no sign-in method and no valid invitation. Send a new invitation.",
   "home.expiredTokens": (n: number, name: string) =>
     n === 1 ? `The API token ${name} has expired.` : `${n} API tokens have expired.`,
   "home.expiredTokens.fix":
-    "Whatever still uses it is refused. Create a new token, or delete the old one.",
+    "Requests that use it are refused. Replace a token you still need, and delete one you don't.",
   "home.lastKnown": "Last known",
   "home.adoptTitle": "Existing namespaces",
   "home.affects": "Affects",

@@ -41,7 +41,7 @@ describe("homeState", () => {
 
   test("counts what stops a service apart from the rest", () => {
     expect(says({ stopping: 1, others: 2 })).toEqual({
-      text: "1 problem stops a service, and 2 more need attention.",
+      text: "1 problem affects services, and 2 other things need attention.",
       health: "fail",
     })
     expect(says({ others: 1 })).toEqual({ text: "1 thing needs attention.", health: "warn" })

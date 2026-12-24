@@ -8,9 +8,7 @@ import { membersQuery } from "@/api/members"
 import { clusterBackupsQuery } from "@/api/queries"
 import { usePages } from "@/components/gate"
 import { useT, type Translate } from "@/i18n"
-import { listItems } from "@/lib/status"
-import { expired } from "@/model/api-tokens"
-import { lockedOut } from "@/model/members"
+import { accessToFix } from "@/model/members"
 import { useUrgentVersions, type ClusterItem } from "@/routes/cluster/attention"
 import { buttonVariants } from "@zeabur-oss/design-system/components/button"
 
@@ -74,46 +72,37 @@ const backupItem = (t: Translate, verdict: Schemas.BackupVerdict): ClusterItem =
 })
 
 function memberItems(t: Translate, members: Schemas.MembersView, now: number): ClusterItem[] {
-  const invitations = listItems(members.invitations)
-  // Without every credential and invitation, no one can be said to have none.
-  const out =
-    invitations && members.errors.length === 0
-      ? lockedOut({ items: members.items, invitations }, now)
-      : []
-  const tokens = (listItems(members.apiTokens) ?? [])
-    .filter((token) => expired(token.expiresAt, now))
-    .map((token) => token.name)
-  const link = (hash?: string) => (
-    <Link to="/members" hash={hash} className={button}>
-      {t(hash ? "home.openTokens" : "home.openMembers")}
-    </Link>
-  )
-  const named = (names: string[]) =>
-    names.length > 1 ? names.map((name) => ({ key: name, label: name })) : undefined
-  return [
-    ...(out.length > 0
-      ? [
-          {
-            key: "locked-out",
-            health: "warn" as const,
-            text: t("home.lockedOut", out.length, out[0] ?? ""),
-            detail: t("home.lockedOut.fix"),
-            members: named(out),
-            link: link(),
-          },
-        ]
-      : []),
-    ...(tokens.length > 0
-      ? [
-          {
-            key: "expired-tokens",
-            health: "warn" as const,
-            text: t("home.expiredTokens", tokens.length, tokens[0] ?? ""),
-            detail: t("home.expiredTokens.fix"),
-            members: named(tokens),
-            link: link("api-tokens"),
-          },
-        ]
-      : []),
-  ]
+  const { lockedOut, expiredTokens } = accessToFix(members, now)
+  const items: ClusterItem[] = []
+  if (lockedOut.length > 0)
+    items.push({
+      key: "locked-out",
+      health: "warn",
+      text: t("home.lockedOut", lockedOut.length, lockedOut[0] ?? ""),
+      detail: t("home.lockedOut.fix"),
+      members: named(lockedOut),
+      link: (
+        <Link to="/members" className={button}>
+          {t("home.openMembers")}
+        </Link>
+      ),
+    })
+  if (expiredTokens.length > 0)
+    items.push({
+      key: "expired-tokens",
+      health: "warn",
+      text: t("home.expiredTokens", expiredTokens.length, expiredTokens[0] ?? ""),
+      detail: t("home.expiredTokens.fix"),
+      members: named(expiredTokens),
+      link: (
+        <Link to="/members" hash="api-tokens" className={button}>
+          {t("home.openTokens")}
+        </Link>
+      ),
+    })
+  return items
 }
+
+/** The names behind the disclosure when there are several. */
+const named = (names: string[]) =>
+  names.length > 1 ? names.map((name) => ({ key: name, label: name })) : undefined

@@ -239,7 +239,7 @@ export const zhCN: Messages = {
 
   "home.title": "首页",
   "home.status": "状态",
-  "home.allProjects": (n) => `全部 ${n} 个`,
+  "home.allProjects": (n) => `全部 ${n} 个项目`,
   "home.warningsHour": "警告（1 小时）",
   "home.noEventsPermission": "你没有列出集群事件的权限。",
   "home.noServices": "还没有服务",
@@ -5204,10 +5204,10 @@ export const zhCN: Messages = {
   "freshness.refresh": "刷新",
   "home.state.fine": (services, projects) =>
     `${projects} 个项目中的 ${services} 个服务都在正常运行。`,
-  "home.state.problems": (stopping, others) => {
-    if (others === 0) return `有 ${stopping} 件事影响服务运行。`
-    if (stopping === 0) return `有 ${others} 件事需要留意。`
-    return `${stopping} 件事影响服务运行，另外 ${others} 件需要留意。`
+  "home.state.problems": (problems, others) => {
+    if (others === 0) return `有 ${problems} 个问题影响服务运行。`
+    if (problems === 0) return `有 ${others} 项需要处理。`
+    return `有 ${problems} 个问题影响服务运行，另外 ${others} 项需要处理。`
   },
   "home.state.rolling": (n) => `${n} 个服务正在部署。`,
   "home.state.unchecked": (n) => `有 ${n} 个项目无法完整检查。`,
@@ -5216,15 +5216,15 @@ export const zhCN: Messages = {
   "problems.unchecked": "部分内容无法检查，这里可能漏列了一些问题。",
   "home.recent": "最近的项目",
   "home.firstProject": "新建第一个项目",
-  "home.firstProject.body": "项目用来放同一个产品的服务，例如网站和它的数据库。",
+  "home.firstProject.body": "相关的服务放在同一个项目，例如网站和它使用的数据库。",
   "home.openBackups": "查看备份",
   "home.openMembers": "查看成员",
   "home.openTokens": "查看 API 令牌",
   "home.lockedOut": (n, name) => (n === 1 ? `${name} 目前无法登录。` : `${n} 位成员目前无法登录。`),
-  "home.lockedOut.fix": "还没设置登录方式，邀请也已失效。请重新邀请。",
+  "home.lockedOut.fix": "没有登录方式，也没有有效的邀请。请重新邀请。",
   "home.expiredTokens": (n, name) =>
     n === 1 ? `API 令牌 ${name} 已过期。` : `${n} 个 API 令牌已过期。`,
-  "home.expiredTokens.fix": "还在使用它的程序会被拒绝。请新建令牌，或删除旧的。",
+  "home.expiredTokens.fix": "使用它的请求会被拒绝。还需要的令牌请更换，不需要的可以删除。",
   "home.lastKnown": "最后已知状态",
   "home.adoptTitle": "已有的 Namespace",
   "home.affects": "影响",

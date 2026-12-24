@@ -240,7 +240,7 @@ export const zhTW: Messages = {
 
   "home.title": "首頁",
   "home.status": "狀態",
-  "home.allProjects": (n) => `全部 ${n} 個`,
+  "home.allProjects": (n) => `全部 ${n} 個專案`,
   "home.warningsHour": "警告（1 小時）",
   "home.noEventsPermission": "你沒有列出叢集事件的權限。",
   "home.noServices": "還沒有服務",
@@ -5224,10 +5224,10 @@ export const zhTW: Messages = {
   "freshness.refresh": "重新整理",
   "home.state.fine": (services, projects) =>
     `${projects} 個專案中的 ${services} 個服務都在正常執行。`,
-  "home.state.problems": (stopping, others) => {
-    if (others === 0) return `有 ${stopping} 件事影響服務運作。`
-    if (stopping === 0) return `有 ${others} 件事需要留意。`
-    return `${stopping} 件事影響服務運作，另外 ${others} 件需要留意。`
+  "home.state.problems": (problems, others) => {
+    if (others === 0) return `有 ${problems} 個問題影響服務運作。`
+    if (problems === 0) return `有 ${others} 項需要處理。`
+    return `有 ${problems} 個問題影響服務運作，另外 ${others} 項需要處理。`
   },
   "home.state.rolling": (n) => `${n} 個服務正在部署。`,
   "home.state.unchecked": (n) => `有 ${n} 個專案無法完整檢查。`,
@@ -5236,15 +5236,15 @@ export const zhTW: Messages = {
   "problems.unchecked": "部分內容無法檢查，這裡可能少列了一些問題。",
   "home.recent": "最近的專案",
   "home.firstProject": "新增第一個專案",
-  "home.firstProject.body": "專案用來放同一個產品的服務，例如網站和它的資料庫。",
+  "home.firstProject.body": "相關的服務放在同一個專案，例如網站和它使用的資料庫。",
   "home.openBackups": "檢視備份",
   "home.openMembers": "檢視成員",
   "home.openTokens": "檢視 API 權杖",
   "home.lockedOut": (n, name) => (n === 1 ? `${name} 目前無法登入。` : `${n} 位成員目前無法登入。`),
-  "home.lockedOut.fix": "還沒設定登入方式，邀請也已經失效。請重新邀請。",
+  "home.lockedOut.fix": "沒有登入方式，也沒有有效的邀請。請重新邀請。",
   "home.expiredTokens": (n, name) =>
     n === 1 ? `API 權杖 ${name} 已到期。` : `${n} 個 API 權杖已到期。`,
-  "home.expiredTokens.fix": "還在使用它的程式會被拒絕。請建立新的權杖，或刪除舊的。",
+  "home.expiredTokens.fix": "使用它的請求會被拒絕。還需要的權杖請換新，不需要的可以刪除。",
   "home.lastKnown": "最後已知狀態",
   "home.adoptTitle": "既有的 Namespace",
   "home.affects": "影響",

@@ -9,7 +9,7 @@ import { useVerdicts } from "@/components/browser-check"
 import { LoadingRows } from "@/components/page"
 import { NewProjectButton } from "@/components/new-project"
 import { Problem } from "@/components/problem"
-import { FoldedRows, PageState, Sheet } from "@/components/section"
+import { FoldedRows, PageState, Section, Sheet } from "@/components/section"
 import { ClusterProblem, ProblemsUnchecked } from "@/components/cluster-problem"
 import { ServiceProblem } from "@/components/problem-row"
 import { StatusDot } from "@/components/status"
@@ -128,7 +128,15 @@ function Answers() {
 }
 
 function Servers() {
+  const t = useT()
   const nodes = useQuery(nodesQuery)
+  // Who may not read the servers has nothing to do with them; any other failure is said.
+  if (nodes.error && !nodes.data && !isStatus(nodes.error, 403))
+    return (
+      <Section id="home-servers" title={t("cluster.nodes")}>
+        <Problem error={nodes.error} />
+      </Section>
+    )
   return <HomeServers nodes={nodes.data?.items ?? []} />
 }
 

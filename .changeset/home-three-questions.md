@@ -2,12 +2,12 @@
 default: minor
 ---
 
-# Home says what is wrong, what changed and whether there is room
+# Home shows problems, recent projects and how full each server is
 
-The first line on Home says how many problems stop a service and how many other things need attention. The list below it starts with the problems that stop a service, and each row has one button that leads to the fix.
+The first line on Home says how many problems affect services and how many other things need attention. The list below it starts with the problems that affect services, and each row has one button that opens the page where you fix it.
 
-The list now also has what someone must act on before it stops a service: a cluster backup that failed, a member who can't sign in and whose invitation has expired, an expired API token, and a Kubernetes version that is no longer supported. You see them only if you can open the page they belong to.
+The list also has things that need action without affecting a service: a cluster backup that failed, a member with no sign-in method and no valid invitation, an expired API token, a security update for Zeabur OSS, and a Kubernetes version that is no longer supported.
 
-Below the list are the three projects that changed last, and each server with its memory and disk. The cluster totals, the list of rolling services and the number of cluster notices are gone from Home; the Cluster page and the project pages show them.
+Below the list, Home shows the three projects with the most recent changes, and how much memory and disk each server uses. The cluster totals, the list of services that are rolling out and the number of cluster notices are gone from Home. The Cluster page and the project pages show them.
 
 When a read fails, Home says that it couldn't check everything instead of saying that all services are running.
