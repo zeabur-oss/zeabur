@@ -211,6 +211,7 @@ export type ClusterEventsSearch = z.output<typeof clusterEventsSearch>
 
 /** Cluster → Components: the search, and the component whose details are open. */
 export const componentsSearch = z.object({ q: text, component: text })
+export type ComponentsSearch = z.output<typeof componentsSearch>
 
 const projectSortKeys = ["health", "name"] as const
 export type ProjectSortKey = (typeof projectSortKeys)[number]

@@ -80,48 +80,52 @@ const healthOf: Record<Exclude<ComponentWord, "update">, Health> = {
   installed: "idle",
 }
 
+const jobWords: Record<Job["state"], Record<Schemas.ComponentAction, ComponentWord>> = {
+  running: { install: "installing", remove: "removing" },
+  stopped: { install: "installFailed", remove: "removeFailed" },
+}
+
 function wordOf(
   installation: Schemas.Installation | undefined,
   health: Schemas.ComponentHealth | undefined,
-  job: Job | undefined,
 ): ComponentWord {
-  if (job?.state === "running") return job.action === "install" ? "installing" : "removing"
-  if (job) return job.action === "install" ? "installFailed" : "removeFailed"
   const need = needOf(installation, Boolean(health?.down))
-  if (need === "down") return "down"
   if (need === "apply") return installation?.unstarted?.length ? "incomplete" : "changed"
-  if (need === "update") return "update"
-  return health ? "running" : "installed"
+  return need ?? (health ? "running" : "installed")
+}
+
+function stateOf(
+  installation: Schemas.Installation | undefined,
+  health: Schemas.ComponentHealth | undefined,
+  job: Job | undefined,
+): NonNullable<ComponentEntry["installed"]> {
+  const word = job ? jobWords[job.state][job.action] : wordOf(installation, health)
+  return {
+    installation,
+    word,
+    health: word === "update" ? (health ? "ok" : "idle") : healthOf[word],
+    down: word === "down" ? (health?.down ?? undefined) : undefined,
+  }
 }
 
 /** Every component of the catalog, with what is installed of it. `health` is absent while it is
  * not read, and then no component shows as running. */
-export function entriesOf(
+export const entriesOf = (
   capabilities: Schemas.Capability[],
   health: Schemas.ComponentHealth[] | undefined,
   jobs: ReadonlyMap<string, Job>,
-): ComponentEntry[] {
-  return capabilities.flatMap((capability) =>
-    capability.components.map((component): ComponentEntry => {
-      const found = capability.installations.find((i) => i.component === component.id)
-      const installation = found && isInstalled(found) ? found : undefined
+): ComponentEntry[] =>
+  capabilities.flatMap((capability) =>
+    capability.components.map((component) => {
+      const installation = capability.installations.find(
+        (i) => i.component === component.id && isInstalled(i),
+      )
       const job = jobs.get(component.id)
       if (!installation && !job) return { component, capability }
       const state = health?.find((h) => h.component === component.id)
-      const word = wordOf(installation, state, job)
-      return {
-        component,
-        capability,
-        installed: {
-          installation,
-          word,
-          health: word === "update" ? (state ? "ok" : "idle") : healthOf[word],
-          down: word === "down" ? (state?.down ?? undefined) : undefined,
-        },
-      }
+      return { component, capability, installed: stateOf(installation, state, job) }
     }),
   )
-}
 
 const order: ComponentWord[][] = [
   ["installFailed", "removeFailed", "down"],

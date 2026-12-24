@@ -5,7 +5,7 @@ import { getRouteApi } from "@tanstack/react-router"
 import type { ReactNode } from "react"
 import CaretRightIcon from "~icons/ph/caret-right"
 
-import { isStatus } from "@/api/client"
+import { isStatus, type Schemas } from "@/api/client"
 import { capabilitiesQuery, catalogQuery, componentHealthQuery } from "@/api/queries"
 import { useOpenComponent } from "@/components/component-installs"
 import { useComponentLoss, useComponentTitle } from "@/components/component-names"
@@ -28,10 +28,11 @@ import {
   notHere,
   partsOf,
 } from "@/model/component-list"
-import { ComponentDetails, LogsLink } from "@/routes/cluster/component-details"
+import { ComponentDetails, LogsLink, nextStep } from "@/routes/cluster/component-details"
 import { Forbidden } from "@/routes/cluster/forbidden"
 import { ClusterFrame } from "@/routes/cluster/frame"
 import { Section } from "@/routes/cluster/section"
+import type { ComponentsSearch } from "@/routes/search"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import {
   Empty,
@@ -79,33 +80,35 @@ const useJobs = (): ReadonlyMap<string, Job> =>
       .map((i) => [i.id, { action: i.action, state: i.running ? "running" : "stopped" }]),
   )
 
-function Components({ list }: { list: { items: Parameters<typeof entriesOf>[0] } }) {
+/** Every component with its state, and whether the states could be read. */
+function useEntries(list: Schemas.Capability[]) {
+  const health = useQuery(componentHealthQuery)
+  const jobs = useJobs()
+  // A failed read leaves the last answer in `data`, which is no longer known to hold.
+  const known = health.isError ? undefined : health.data?.items
+  return { entries: entriesOf(list, known, jobs), unread: health.isError }
+}
+
+function Components({ list }: { list: Schemas.CapabilityList }) {
   const { t, locale } = useI18n()
-  const { memory } = useQuantityFormat()
   const titleOf = useComponentTitle()
   const { q = "", component } = route.useSearch()
   const navigate = route.useNavigate()
-  const health = useQuery(componentHealthQuery)
-  const catalog = useQuery(catalogQuery).data
-  const jobs = useJobs()
-  const show = (patch: { q?: string; component?: string }) =>
+  const { entries, unread } = useEntries(list.items)
+  const show = (patch: ComponentsSearch) =>
     void navigate({ search: (previous) => ({ ...previous, ...patch }), replace: true })
   const open = (id: string) => show({ component: id })
 
-  // A failed read leaves the last answer in `data`, which is no longer known to hold.
-  const entries = entriesOf(list.items, health.isError ? undefined : health.data?.items, jobs)
-  const nameOf = (id: string) => entries.find((e) => e.component.id === id)?.component.displayName
+  const partNames = (id: string) =>
+    entries.filter((e) => partsOf(id).includes(e.component.id)).map((e) => e.component.displayName)
   const needle = q.trim().toLowerCase()
   const matches = (entry: ComponentEntry) =>
-    textOf(entry, titleOf(entry.component), locale, partsOf(entry.component.id).map(nameOf))
+    textOf(entry, titleOf(entry.component), locale, partNames(entry.component.id))
       .toLowerCase()
       .includes(needle)
-  const all = installedOf(entries)
-  const installed = all.filter(matches)
+  const installed = installedOf(entries).filter(matches)
   const groups = installableOf(entries.filter(matches))
-  const total = idleMemory(entries.filter((e) => e.installed?.installation))
   const opened = entries.find((e) => e.component.id === component)
-  const offline = catalog !== undefined && !catalog.version
 
   return (
     <>
@@ -117,72 +120,22 @@ function Components({ list }: { list: { items: Parameters<typeof entriesOf>[0] }
           slash
         />
       ) : null}
-      {installed.length > 0 ? (
-        <Section
-          id="components-installed"
-          title={t("settings.installed")}
-          action={
-            needle || total === 0 ? undefined : (
-              <span className="type-meta text-secondary tabular-nums">
-                {t("components.idleTotal", memory(total))}
-              </span>
-            )
-          }
-        >
-          {health.isError ? (
-            <p className="type-meta text-secondary">{t("components.healthUnread")}</p>
-          ) : null}
-          <InstalledList entries={installed} onOpen={open} />
-        </Section>
-      ) : null}
-      {offline ? <Offline /> : null}
-      {groups.length > 0 ? (
-        <Section
-          id="components-available"
-          title={t("components.can")}
-          description={t("components.canWhy")}
-        >
-          <div className="gap-6 lg:columns-2">
-            {groups.map(({ key, items }) => (
-              <section
-                key={key}
-                aria-labelledby={`components-${key}`}
-                className="mb-6 flex break-inside-avoid flex-col gap-3"
-              >
-                <h3 id={`components-${key}`} className="type-body font-medium text-main">
-                  {t(`components.group.${key}`)}
-                </h3>
-                <Sheet>
-                  <ul className="divide-y divide-v2-border">
-                    {items.map((entry) => (
-                      <InstallableRow key={entry.component.id} entry={entry} onOpen={open} />
-                    ))}
-                  </ul>
-                </Sheet>
-              </section>
-            ))}
-          </div>
-        </Section>
-      ) : null}
+      <InstalledSection
+        entries={installed}
+        memory={needle ? 0 : idleMemory(entries.filter((e) => e.installed?.installation))}
+        unread={unread}
+        onOpen={open}
+      />
+      <Offline />
+      <InstallableSection groups={groups} onOpen={open} />
       {needle && installed.length === 0 && groups.length === 0 ? (
-        <Empty>
-          <EmptyHeader>
-            <EmptyTitle>{t("components.none")}</EmptyTitle>
-          </EmptyHeader>
-          <EmptyContent>
-            <Button variant="outline" size="sm" onClick={() => show({ q: undefined })}>
-              {t("components.clearSearch")}
-            </Button>
-          </EmptyContent>
-        </Empty>
+        <NoMatch onClear={() => show({ q: undefined })} />
       ) : null}
       <CatalogVersion />
       {opened ? (
         <ComponentDetails
           entry={opened}
-          parts={partsOf(opened.component.id)
-            .map(nameOf)
-            .filter((name) => name !== undefined)}
+          parts={partNames(opened.component.id)}
           onClose={() => show({ component: undefined })}
         />
       ) : null}
@@ -190,11 +143,99 @@ function Components({ list }: { list: { items: Parameters<typeof entriesOf>[0] }
   )
 }
 
+/** `memory`: the idle memory to show; none for 0. */
+function InstalledSection({
+  entries,
+  memory,
+  unread,
+  onOpen,
+}: {
+  entries: Installed[]
+  memory: number
+  unread: boolean
+  onOpen: (id: string) => void
+}) {
+  const t = useT()
+  const format = useQuantityFormat()
+  if (entries.length === 0) return null
+  return (
+    <Section
+      id="components-installed"
+      title={t("settings.installed")}
+      action={
+        memory > 0 ? (
+          <span className="type-meta text-secondary tabular-nums">
+            {t("components.idleTotal", format.memory(memory))}
+          </span>
+        ) : undefined
+      }
+    >
+      {unread ? <p className="type-meta text-secondary">{t("components.healthUnread")}</p> : null}
+      <InstalledList entries={entries} onOpen={onOpen} />
+    </Section>
+  )
+}
+
+function InstallableSection({
+  groups,
+  onOpen,
+}: {
+  groups: ReturnType<typeof installableOf>
+  onOpen: (id: string) => void
+}) {
+  const t = useT()
+  if (groups.length === 0) return null
+  return (
+    <Section
+      id="components-available"
+      title={t("components.can")}
+      description={t("components.canWhy")}
+    >
+      <div className="gap-6 lg:columns-2">
+        {groups.map(({ key, items }) => (
+          <section
+            key={key}
+            aria-labelledby={`components-${key}`}
+            className="mb-6 flex break-inside-avoid flex-col gap-3"
+          >
+            <h3 id={`components-${key}`} className="type-body font-medium text-main">
+              {t(`components.group.${key}`)}
+            </h3>
+            <Sheet>
+              <ul className="divide-y divide-v2-border">
+                {items.map((entry) => (
+                  <InstallableRow key={entry.component.id} entry={entry} onOpen={onOpen} />
+                ))}
+              </ul>
+            </Sheet>
+          </section>
+        ))}
+      </div>
+    </Section>
+  )
+}
+
+function NoMatch({ onClear }: { onClear: () => void }) {
+  const t = useT()
+  return (
+    <Empty>
+      <EmptyHeader>
+        <EmptyTitle>{t("components.none")}</EmptyTitle>
+      </EmptyHeader>
+      <EmptyContent>
+        <Button variant="outline" size="sm" onClick={onClear}>
+          {t("components.clearSearch")}
+        </Button>
+      </EmptyContent>
+    </Empty>
+  )
+}
+
 const textOf = (
   { component, capability }: ComponentEntry,
   title: string,
   locale: Locale,
-  parts: (string | undefined)[],
+  parts: string[],
 ) =>
   [
     title,
@@ -290,20 +331,12 @@ function InstalledRow({ entry, onOpen }: { entry: Installed; onOpen: (id: string
   )
 }
 
-const actions = {
-  installFailed: "components.why",
-  removeFailed: "components.why",
-  incomplete: "components.continue",
-  changed: "components.applyChanges",
-  update: "components.update",
-} as const
-
 /** What to do next about an installed component; nothing when it needs no one. */
 function RowAction({ entry: { component, installed } }: { entry: Installed }) {
   const t = useT()
   const install = useOpenComponent()
   if (installed.down) return <LogsLink workload={installed.down} />
-  const label = installed.word in actions ? actions[installed.word as keyof typeof actions] : null
+  const label = nextStep[installed.word]
   if (!label) return null
   return (
     <Button variant="outline" size="sm" onClick={() => install(component.id)}>
@@ -360,6 +393,7 @@ function InstallableRow({
 function Offline() {
   const t = useT()
   const catalog = useQuery(catalogQuery)
+  if (!catalog.data || catalog.data.version) return null
   return (
     <Section id="components-available" title={t("components.can")}>
       <Sheet>
@@ -379,8 +413,8 @@ function Offline() {
         >
           <p className="text-secondary">{t("components.catalogUnaffected")}</p>
           <p className="type-mono break-all text-secondary" translate="no">
-            {catalog.data?.url}
-            {catalog.data?.error ? `: ${catalog.data.error}` : ""}
+            {catalog.data.url}
+            {catalog.data.error ? `: ${catalog.data.error}` : ""}
           </p>
         </Entry>
       </Sheet>

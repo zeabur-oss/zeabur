@@ -12,7 +12,7 @@ import { useI18n, useT, type Translate } from "@/i18n"
 import { serviceLink } from "@/lib/place"
 import { useQuantityFormat } from "@/lib/quantity"
 import { buttonOf } from "@/model/component-button"
-import { type ComponentEntry, notHere } from "@/model/component-list"
+import { type ComponentEntry, type ComponentWord, notHere } from "@/model/component-list"
 import { updateOf } from "@/model/component-state"
 import { Button, buttonVariants } from "@zeabur-oss/design-system/components/button"
 import { Drawer } from "@zeabur-oss/design-system/components/drawer"
@@ -25,6 +25,20 @@ const sources = {
   helm: "cluster.sourceHelm",
   other: "cluster.sourceOther",
 } as const
+
+/** What a person does next about an installed component, by its state. */
+export const nextStep: Partial<
+  Record<
+    ComponentWord,
+    "components.why" | "components.continue" | "components.applyChanges" | "components.update"
+  >
+> = {
+  installFailed: "components.why",
+  removeFailed: "components.why",
+  incomplete: "components.continue",
+  changed: "components.applyChanges",
+  update: "components.update",
+}
 
 /** The logs of the workload that is down. */
 export function LogsLink({ workload }: { workload: Schemas.ObjectReference }) {
@@ -52,7 +66,6 @@ export function ComponentDetails({
   const { t, locale } = useI18n()
   const titleOf = useComponentTitle()
   const { component, installed } = entry
-  const installation = installed?.installation
   return (
     <Drawer
       open
@@ -72,18 +85,7 @@ export function ComponentDetails({
             <Fact label={t("components.column.component")}>
               <span translate="no">{component.displayName}</span>
             </Fact>
-            {installation?.version ? (
-              <Fact label={t("components.detail.version")}>
-                <Version installation={installation} />
-              </Fact>
-            ) : null}
-            {installation && installation.source !== "other" ? (
-              <Fact label={t("components.detail.from")}>
-                {installation.source === "k3s" || installation.source === "rke2"
-                  ? t(sources[installation.source])
-                  : (installation.managedBy ?? t(sources[installation.source]))}
-              </Fact>
-            ) : null}
+            <InstallationFacts installation={installed?.installation} />
             {component.memory ? (
               <Fact label={t("components.column.memory")}>
                 <Memory memory={component.memory} />
@@ -97,15 +99,10 @@ export function ComponentDetails({
             <Fact label={t("components.detail.license")}>
               <span translate="no">{component.license}</span>
             </Fact>
-            {notHere(entry) ? (
-              <Fact label={t("components.detail.runsOn")}>
-                <span translate="no">{t("common.list", component.distributions)}</span>
-              </Fact>
-            ) : null}
-            {installation ? <Evidence entry={entry} /> : null}
+            <DetectionFacts entry={entry} />
           </Facts>
         </Sheet>
-        <Notes component={component} installation={installation} />
+        <Notes component={component} installation={installed?.installation} />
         <a
           href={component.homepage}
           target="_blank"
@@ -118,6 +115,37 @@ export function ComponentDetails({
         </a>
       </div>
     </Drawer>
+  )
+}
+
+function InstallationFacts({ installation }: { installation: Schemas.Installation | undefined }) {
+  const t = useT()
+  if (!installation) return null
+  const { source, managedBy, version } = installation
+  const from = source === "k3s" || source === "rke2" ? undefined : managedBy
+  return (
+    <>
+      {version ? (
+        <Fact label={t("components.detail.version")}>
+          <Version installation={installation} />
+        </Fact>
+      ) : null}
+      {source === "other" ? null : (
+        <Fact label={t("components.detail.from")}>{from ?? t(sources[source])}</Fact>
+      )}
+    </>
+  )
+}
+
+/** What shows that the component is there, or where it could be installed. */
+function DetectionFacts({ entry }: { entry: ComponentEntry }) {
+  const t = useT()
+  if (entry.installed?.installation) return <Evidence entry={entry} />
+  if (!notHere(entry)) return null
+  return (
+    <Fact label={t("components.detail.runsOn")}>
+      <span translate="no">{t("common.list", entry.component.distributions)}</span>
+    </Fact>
   )
 }
 
@@ -264,42 +292,29 @@ function Notes(props: {
 const hasNext = (entry: ComponentEntry) =>
   !notHere(entry) && buttonOf(entry.installed?.installation) !== undefined
 
+function nextLabel(t: Translate, { component, installed }: ComponentEntry) {
+  if (!installed)
+    return t(component.unsupported ? "components.howToInstall" : "settings.installCommand")
+  const update = installed.installation && updateOf(installed.installation)
+  if (installed.word === "update" && update) return t("components.updateTo", update)
+  return t(nextStep[installed.word] ?? "components.manage")
+}
+
 /** The button that opens the component's plan. */
 function Next({ entry, onClose }: { entry: ComponentEntry; onClose: () => void }) {
   const t = useT()
   const install = useOpenComponent()
   const { component, installed } = entry
-  const installation = installed?.installation
-  const update = installation ? updateOf(installation) : undefined
-  const label = () => {
-    switch (installed?.word) {
-      case undefined:
-        return t(component.unsupported ? "components.howToInstall" : "settings.installCommand")
-      case "installFailed":
-      case "removeFailed":
-        return t("components.why")
-      case "incomplete":
-        return t("components.continue")
-      case "changed":
-        return t("components.applyChanges")
-      case "update":
-        return update ? t("components.updateTo", update) : t("components.update")
-      default:
-        return t("components.manage")
-    }
-  }
   return (
     <Button
       size="sm"
-      variant={
-        installed?.word === "running" || installed?.word === "installed" ? "outline" : "default"
-      }
+      variant={installed && !nextStep[installed.word] ? "outline" : "default"}
       onClick={() => {
         onClose()
         install(component.id)
       }}
     >
-      {label()}
+      {nextLabel(t, entry)}
     </Button>
   )
 }
