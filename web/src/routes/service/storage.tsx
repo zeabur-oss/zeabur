@@ -459,10 +459,19 @@ function VolumeFacts({
   return (
     <span className="flex min-w-0 flex-col gap-1.5">
       {word ? <span className={tone}>{t(word)}</span> : null}
-      {mount ? <StorageLine mount={mount} storage={storage} podNode={nodeOf(service)} /> : null}
-      {mount && mount.status !== "Bound" ? <Phase mount={mount} /> : null}
-      {fill ? <VolumeUse fill={fill} className="max-w-64" /> : null}
-      {fill ? <VolumeFullNote fill={fill} grows={canGrow(storage, mount?.storageClass)} /> : null}
+      {mount ? (
+        <>
+          <StorageLine mount={mount} storage={storage} podNode={nodeOf(service)} />
+          {mount.status === "Bound" ? null : <Phase mount={mount} />}
+        </>
+      ) : null}
+      {row.readOnly ? <span>{t("storage.readOnly")}</span> : null}
+      {fill ? (
+        <>
+          <VolumeUse fill={fill} className="max-w-64" />
+          <VolumeFullNote fill={fill} grows={canGrow(storage, mount?.storageClass)} />
+        </>
+      ) : null}
     </span>
   )
 }

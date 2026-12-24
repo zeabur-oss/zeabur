@@ -4617,8 +4617,8 @@ export const en = {
   "part.networking": "Networking",
   "part.storage": "Storage",
   "part.display-name": "Display name",
-  "form.serviceNameHint": (name: string) =>
-    `Leave blank to use the app label or workload name. The Kubernetes name stays ${name}.`,
+  "form.serviceNameHint":
+    "Changes only the name shown here. Domains and private addresses stay the same.",
   "confirm.serviceName": (name: string, title: string) =>
     `Show ${name} as ${title}. Its Kubernetes name stays the same.`,
   "confirm.resetServiceName": (name: string) => `Use the default display name for ${name}.`,

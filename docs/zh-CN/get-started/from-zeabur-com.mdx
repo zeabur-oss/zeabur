@@ -109,7 +109,7 @@ Coding Agent 会按下面的步骤做，你也可以自己按着做。自己迁�
 
 - **运行中的 digest**。Zeabur CLI 不会显示正在运行的镜像 digest。用 `docker buildx imagetools inspect <image>:<tag>` 把 tag 解析成 digest，固定这个 digest，并告诉用户这是 tag 当前指向的 digest。
 - **构建需要 Keel**。从 Git 部署和上传文件夹都需要 Zeabur Builder 和 Keel。创建这两种服务之前，先装好这两个组件。
-- **内存**。用镜像创建的服务，内存上限默认是 256 MiB。在 Zeabur 用得比这多的服务，会被以 `OOMKilled` 停掉。按你记下的用量，留一些余量，写进每个服务 YAML 的 `resources.limits.memory`。之后要调高，按[服务设置](../configure/service-settings.mdx)到**设置** → **计算资源**。
+- **内存**。用镜像创建的服务，内存上限默认是 256 MiB。在 Zeabur 用得比这多的服务，会被以 `OOMKilled` 停掉。按你记下的用量，留一些余量，写进每个服务 YAML 的 `resources.limits.memory`。之后要调高，按[服务设置](../configure/service-settings.mdx)到**设置** → **副本与资源**。
 - **提示**。`variable list` 和 `domain list` 会问要用哪个项目。加上 `-i=false`，并用参数指定项目和服务，命令就不会停下来等回答。
 - **输出大小**。`service exec` 最多返回 3 MB。把转储文件写在服务里的文件中，再分成小于 3 MB 的片段读出来，或从外部连到数据库。
 - **SQLite**。不要复制应用正开着的 SQLite 文件。用 `sqlite3 app.db .dump > app.sql` 做逻辑复制，再用 `sqlite3 new.db < app.sql` 恢复。

@@ -1,0 +1,120 @@
+import type { Page } from "@playwright/test"
+
+import { expect, test } from "../fixtures"
+
+async function open(page: Page, service = "web") {
+  await page.goto(`/projects/shop/services/Deployment/${service}?tab=settings`)
+  return page.getByRole("tabpanel", { name: "Settings" })
+}
+
+const review = (page: Page) => page.getByRole("button", { name: "Review changes", exact: true })
+
+test("edits wait in the bar by name, and leaving asks before they are lost", async ({ page }) => {
+  const settings = await open(page)
+  const replicas = settings.getByRole("textbox", { name: "Replicas" })
+  const before = await replicas.inputValue()
+  const after = String(Number(before) + 1)
+  await replicas.fill("many")
+  await expect(review(page)).toBeDisabled()
+  await replicas.fill(after)
+  await expect(page.getByText(`Replicas ${before} → ${after}`, { exact: true })).toBeVisible()
+  await settings.getByRole("textbox", { name: "Maximum memory" }).fill(`${256 + Number(after)}Mi`)
+  await expect(page.getByText("2 changes pending")).toBeVisible()
+
+  // Other tabs keep the edits; leaving the service does not.
+  await page.getByRole("tab", { name: "Logs" }).click()
+  await page.getByRole("tab", { name: /^Settings/ }).click()
+  await expect(replicas).toHaveValue(after)
+  await page.getByRole("link", { name: "Projects", exact: true }).click()
+  const leave = page.getByRole("dialog", { name: "Leave without saving?" })
+  await leave.getByRole("button", { name: "Stay" }).click()
+  await expect(replicas).toHaveValue(after)
+
+  await review(page).click()
+  const plan = page.getByRole("dialog", { name: "Save changes to web" })
+  await expect(plan).toContainText(`Scale web from ${before} to ${after} replicas.`)
+  await plan.getByRole("button", { name: /^(Apply|Save|Scale)/ }).click()
+  await expect(plan).toBeHidden()
+  await expect(review(page)).toBeHidden()
+  await page.reload()
+  await expect(replicas).toHaveValue(after)
+})
+
+test("a health check and a volume are set in drawers and dropped with Discard", async ({
+  page,
+}) => {
+  const settings = await open(page)
+  await settings.getByRole("button", { name: "Edit Restart check" }).click()
+  const check = page.getByRole("dialog", { name: "Restart check" })
+  await check.getByRole("combobox", { name: "Check" }).click()
+  await page.getByRole("option", { name: "Command" }).click()
+  await check.getByRole("button", { name: "Add to changes" }).click()
+  await expect(check.getByRole("textbox", { name: "Command" })).toHaveAttribute(
+    "aria-invalid",
+    "true",
+  )
+  await check.getByRole("textbox", { name: "Command" }).fill("pg_isready -q")
+  await check.getByRole("button", { name: "Add to changes" }).click()
+  await expect(check).toBeHidden()
+  await expect(settings.locator("#health-checks")).toContainText("pg_isready -q")
+
+  await settings.getByRole("button", { name: "Add a volume" }).click()
+  const volume = page.getByRole("dialog", { name: "Add a volume" })
+  await volume.getByRole("textbox", { name: "Mount path" }).fill("/data")
+  await volume.getByRole("button", { name: "Add to changes" }).click()
+  await expect(settings.locator("#storage")).toContainText("/data")
+  await expect(page.getByText("2 changes pending")).toBeVisible()
+
+  await page.getByRole("button", { name: "Discard", exact: true }).click()
+  await expect(settings.locator("#storage")).not.toContainText("/data")
+  await expect(settings.locator("#health-checks")).not.toContainText("pg_isready")
+  await expect(review(page)).toBeHidden()
+})
+
+test("a mounted volume turns read-only or is unmounted, and Undo brings it back", async ({
+  page,
+}) => {
+  await page.goto("/projects/lab/services/Deployment/editor?tab=settings#storage")
+  const storage = page.locator("#storage")
+  const edit = storage.getByRole("button", { name: /^Edit / }).first()
+  await edit.click()
+  await page.getByRole("dialog").getByRole("switch", { name: "Read-only" }).click()
+  await page.getByRole("dialog").getByRole("button", { name: "Add to changes" }).click()
+  await expect(storage).toContainText("Read-only")
+  await edit.click()
+  await page.getByRole("dialog").getByRole("button", { name: "Unmount volume" }).click()
+  await expect(storage).toContainText("Unmounts when applied; its data stays")
+  await expect(review(page)).toBeVisible()
+  await storage.getByRole("button", { name: "Undo" }).click()
+  await expect(storage).not.toContainText("Unmounts when applied")
+})
+
+test("YAML opens from its row and comes back", async ({ page }) => {
+  const settings = await open(page)
+  await settings.getByRole("button", { name: "Open YAML" }).click()
+  await expect(page).toHaveURL(/mode=yaml/)
+  await expect(page.getByRole("figure", { name: "YAML of web" })).toContainText("kind: Deployment")
+  await settings.getByRole("button", { name: "Back to settings" }).click()
+  await expect(settings.getByRole("textbox", { name: "Replicas" })).toBeVisible()
+})
+
+test("settings that Argo CD manages are text, and a card says where to change them", async ({
+  page,
+}) => {
+  await page.route("**/api/v1/projects/shop", async (route) => {
+    const response = await route.fetch()
+    const body = await response.json()
+    const managed = (service: { name: string }) =>
+      service.name === "web" ? { ...service, provenance: { tool: "Argo CD" } } : service
+    await route.fulfill({ response, json: { ...body, services: body.services.map(managed) } })
+  })
+  const settings = await open(page)
+  await expect(settings.getByText("Managed by Argo CD: change it at its source")).toBeVisible()
+  await expect(settings.getByRole("region", { name: "Replicas and resources" })).toContainText(
+    /\d+ MiB/,
+  )
+  await expect(settings.getByRole("textbox")).toHaveCount(0)
+  await expect(settings.getByRole("switch")).toHaveCount(0)
+  await expect(settings.getByRole("button", { name: "Delete service" })).toHaveCount(0)
+  await expect(settings.getByRole("button", { name: "Open YAML" })).toBeVisible()
+})

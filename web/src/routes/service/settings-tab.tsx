@@ -149,20 +149,18 @@ function Source({ project, service }: { project: string; service: Service }) {
   const data = useQuery(buildsQuery(project)).data
   const builds = buildsOf(service, data?.builds)
   const built = builds.length > 0
-  // A long-running service without a Build may connect a repository there.
-  const build =
-    built || !isTask(service.kind) ? (
-      <SettingRows id="build">
-        <BuildRows
-          project={project}
-          service={service}
-          builds={builds}
-          keelWebhook={data?.keelWebhook ?? ""}
-        />
-      </SettingRows>
-    ) : null
   const job = service.kind === "Job"
-  if (job && !build) return null
+  if (job && !built) return null
+  const build = (
+    <SettingRows id="build">
+      <BuildRows
+        project={project}
+        service={service}
+        builds={builds}
+        keelWebhook={data?.keelWebhook ?? ""}
+      />
+    </SettingRows>
+  )
   return (
     <SettingsGroup title={t("settings.group.source")}>
       {built ? build : null}
@@ -171,19 +169,20 @@ function Source({ project, service }: { project: string; service: Service }) {
           <ImageRows project={project} service={service} />
         </SettingRows>
       )}
-      {/* Built services deploy through their Build settings. */}
       {built ? null : <Unbuilt service={service}>{build}</Unbuilt>}
     </SettingsGroup>
   )
 }
 
+/** Built services deploy through their build settings. A long-running one without a Build may
+ * connect its source. */
 function Unbuilt({ service, children }: { service: Service; children: ReactNode }) {
   return (
     <>
       <SettingRows id="updates">
         <ImageUpdateRows service={service} />
       </SettingRows>
-      {children}
+      {isTask(service.kind) ? null : children}
     </>
   )
 }

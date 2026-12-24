@@ -4170,8 +4170,7 @@ export const zhCN: Messages = {
   "part.networking": "网络",
   "part.storage": "存储",
   "part.display-name": "显示名称",
-  "form.serviceNameHint": (name) =>
-    `留空时使用应用标签或工作负载名称。Kubernetes 资源名仍为 ${name}。`,
+  "form.serviceNameHint": "只更改界面上的名称，域名和私有地址不受影响",
   "confirm.serviceName": (name, title) =>
     `将 ${name} 显示为${latinStart(title)}${title}，Kubernetes 资源名保持不变。`,
   "confirm.resetServiceName": (name) => `恢复 ${name} 的默认显示名称。`,

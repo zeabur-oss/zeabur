@@ -4187,8 +4187,7 @@ export const zhTW: Messages = {
   "part.networking": "網路",
   "part.storage": "儲存空間",
   "part.display-name": "顯示名稱",
-  "form.serviceNameHint": (name) =>
-    `留空時使用應用程式標籤或工作負載名稱。Kubernetes 資源名稱仍為 ${name}。`,
+  "form.serviceNameHint": "只變更介面上的名稱，網域和私有位址不受影響",
   "confirm.serviceName": (name, title) =>
     `將 ${name} 顯示為${latinStart(title)}${title}，Kubernetes 資源名稱維持不變。`,
   "confirm.resetServiceName": (name) => `還原 ${name} 的預設顯示名稱。`,

@@ -508,7 +508,7 @@ export function DisplayNameRow({ service }: { service: Service }) {
   return (
     <SettingRow
       label={t("part.display-name")}
-      hint={t("form.serviceNameHint", service.name)}
+      hint={t("form.serviceNameHint")}
       value={service.displayName ?? fallback}
     >
       <Input
