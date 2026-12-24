@@ -4,7 +4,7 @@ import { type ComponentProps, lazy, Suspense } from "react"
 
 import type { Schemas } from "@/api/client"
 import { FormField } from "@/components/form-field"
-import { InputRow, NamespacesField, SwitchRow } from "@/components/input-field"
+import { InputRow } from "@/components/input-field"
 import { Sheet } from "@/components/section"
 import { StorageClassField, useStorage } from "@/components/storage-class"
 import { useI18n, useT, type Translate } from "@/i18n"
@@ -13,11 +13,11 @@ import {
   givenLayer,
   givenSecret,
   hasMainFields,
-  isRare,
-  rowsOf,
+  mainRows,
+  otherRows,
   type Values,
 } from "@/model/component-plan"
-import { isLayer, settingFields, type Layer, valueIn, withValue } from "@/model/component-settings"
+import { isLayer, type Layer, valueIn, withValue } from "@/model/component-settings"
 import { choicesOf, inputProblem, textOf, valueOf } from "@/model/inputs"
 import { classNamed } from "@/model/storage"
 import { Skeleton } from "@zeabur-oss/design-system/components/skeleton"
@@ -78,7 +78,7 @@ export function MainInputs({ fields, values, checked, onChange }: InputsProps) {
             <ReleaseFields
               key={release.release}
               release={release}
-              rare={false}
+              rows={mainRows(release)}
               values={values}
               checked={checked}
               onChange={onChange}
@@ -93,7 +93,7 @@ export function MainInputs({ fields, values, checked, onChange }: InputsProps) {
 export function OtherInputs({ fields, values, checked, onChange }: InputsProps) {
   const t = useT()
   const optional = fields.secrets.filter((s) => !s.required)
-  const releases = fields.releases.filter((r) => rowsOf(r).some(isRare))
+  const releases = fields.releases.filter((r) => otherRows(r).length > 0)
   return (
     <>
       {optional.length > 0 || releases.length > 0 ? (
@@ -102,7 +102,7 @@ export function OtherInputs({ fields, values, checked, onChange }: InputsProps) 
             <ReleaseFields
               key={`${release.component}/${release.release}`}
               release={release}
-              rare
+              rows={otherRows(release)}
               values={values}
               checked={checked}
               onChange={onChange}
@@ -141,14 +141,15 @@ export function OtherInputs({ fields, values, checked, onChange }: InputsProps) 
 
 /** Whether the server refuses something that no field of `MainInputs` says. */
 export const isOtherRefused = (fields: Fields, values: Values) =>
+  isFieldRefused(fields, values) ||
+  fields.releases.some((release) => problemsOfTheEditor(release, values).length > 0)
+
+/** Whether a field of `OtherInputs` holds a value that its schema refuses. */
+export const isFieldRefused = (fields: Fields, values: Values) =>
   fields.releases.some((release) => {
-    if (problemsOfTheEditor(release, values).length > 0) return true
     const given = givenLayer(values, release) ?? release.layer
     return (
-      isLayer(given) &&
-      rowsOf(release)
-        .filter(isRare)
-        .some((input) => fieldOf(release, given, input).problem)
+      isLayer(given) && otherRows(release).some((input) => fieldOf(release, given, input).problem)
     )
   })
 
@@ -216,19 +217,20 @@ function SecretRow({
   )
 }
 
-/** A row for each input of the release that is `rare` or not, else for each of its `settings` that
- * a form draws, editing its layer. */
+/** A field for each of `rows`, editing the layer of the release. */
 function ReleaseFields({
   release,
-  rare,
+  rows,
   values,
   checked,
   onChange,
-}: Omit<InputsProps, "fields"> & { release: Schemas.ComponentRelease; rare: boolean }) {
+}: Omit<InputsProps, "fields"> & {
+  release: Schemas.ComponentRelease
+  rows: Schemas.ReleaseInput[]
+}) {
   const given = givenLayer(values, release) ?? release.layer
   // A layer that is no map stays the YAML editor's to fix.
   if (!isLayer(given)) return null
-  const { catalog } = release
   const set = (paths: string[][], value: unknown) =>
     onChange(
       withLayer(
@@ -237,53 +239,22 @@ function ReleaseFields({
         paths.reduce((layer, path) => withValue(layer, path, value), given),
       ),
     )
-  const rows = rowsOf(release)
-  if (rows.length === 0)
-    return settingFields(release.schema).map((field) => {
-      const value = valueIn(given, field.path) ?? valueIn(catalog, field.path)
-      const name = field.path.join(".")
-      const label = (
-        <span className="type-mono" translate="no">
-          {name}
-        </span>
-      )
-      return field.kind === "boolean" ? (
-        <SwitchRow
-          key={name}
-          label={label}
-          description={field.description}
-          checked={value === true}
-          onChange={(on) => set([field.path], on)}
-        />
-      ) : (
-        <div key={name} className="px-5 py-4">
-          <NamespacesField
-            label={label}
-            description={field.description}
-            names={Array.isArray(value) ? value.filter((n) => typeof n === "string") : []}
-            onChange={(names) => set([field.path], names)}
-          />
-        </div>
-      )
-    })
-  return rows
-    .filter((row) => isRare(row) === rare)
-    .map((row) => {
-      const { input, paths } = row
-      const { text, fallback, problem } = fieldOf(release, given, row)
-      const Row = input.name === "storageClass" ? StorageClassRow : InputRow
-      return (
-        <Row
-          key={input.name}
-          input={input}
-          value={text}
-          fallback={fallback}
-          choices={choicesOf(input, text || fallback)}
-          problem={checked ? problem : undefined}
-          onChange={(next) => set(paths, next === "" ? undefined : valueOf(input.schema, next))}
-        />
-      )
-    })
+  return rows.map((row) => {
+    const { input, paths } = row
+    const { text, fallback, problem } = fieldOf(release, given, row)
+    const Row = input.name === "storageClass" ? StorageClassRow : InputRow
+    return (
+      <Row
+        key={input.name}
+        input={input}
+        value={text}
+        fallback={fallback}
+        choices={choicesOf(input, text || fallback)}
+        problem={checked ? problem : undefined}
+        onChange={(next) => set(paths, next === "" ? undefined : valueOf(input.schema, next))}
+      />
+    )
+  })
 }
 
 /** The kinds of disk of the cluster. A class that the cluster does not list keeps a text field. */
@@ -318,7 +289,7 @@ function fieldOf(
 function problemsOfTheEditor(release: Schemas.ComponentRelease, values: Values) {
   const given = givenLayer(values, release) ?? release.layer
   if (!isLayer(given)) return release.problems
-  const said = rowsOf(release)
+  const said = [...mainRows(release), ...otherRows(release)]
     .filter((input) => fieldOf(release, given, input).problem)
     .flatMap(({ paths }) => paths.map((path) => `${path.join(".")}: `))
   return release.problems.filter((problem) => !said.some((path) => problem.startsWith(path)))

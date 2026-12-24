@@ -10,7 +10,12 @@ import { componentPlanQuery } from "@/api/queries"
 import { planComponent } from "@/api/zeabur"
 import { partNames, useComponentEntries } from "@/components/component-entries"
 import { ComponentFacts, ManagedElsewhere } from "@/components/component-facts"
-import { isOtherRefused, MainInputs, OtherInputs } from "@/components/component-inputs"
+import {
+  isFieldRefused,
+  isOtherRefused,
+  MainInputs,
+  OtherInputs,
+} from "@/components/component-inputs"
 import { useComponentLoss, useComponentTitle } from "@/components/component-names"
 import { Conflicts, Failures, LogsLink, Warnings } from "@/components/component-notices"
 import { Leftovers, RemovalDialog } from "@/components/component-removal"
@@ -186,27 +191,23 @@ function Opened({
   const manageable = !notHere(entry) && buttonOf(installed?.installation) !== undefined
   const install = useInstall(entry, manageable)
   const { plan, draft, tried } = install
-  // The other settings while the person edits them; "Apply" gives them to the drawer.
-  const [other, setOther] = useState<Values>()
+  const [other, setOther] = useState(false)
   const [removing, setRemoving] = useState(false)
   const title = titleOf(component)
   if (plan && other)
     return (
-      <Frame
+      <OtherSettings
         title={title}
+        plan={plan}
+        draft={draft}
+        tried={tried}
+        onBack={() => setOther(false)}
+        onApply={(values) => {
+          install.setDraft(values)
+          setOther(false)
+        }}
         onClose={onClose}
-        footer={
-          <OtherFooter
-            onBack={() => setOther(undefined)}
-            onApply={() => {
-              install.setDraft(other)
-              setOther(undefined)
-            }}
-          />
-        }
-      >
-        <OtherSettings plan={plan} values={other} checked={tried} onChange={setOther} />
-      </Frame>
+      />
     )
   const running = new Set(
     entries.filter((e) => e.installed?.installation).map((e) => e.component.id),
@@ -232,7 +233,7 @@ function Opened({
           install={install}
           parts={partNames(entries, component.id)}
           nameOf={(id) => entries.find((e) => e.component.id === id)?.component.displayName ?? id}
-          onOther={() => setOther(draft)}
+          onOther={() => setOther(true)}
         />
       </Frame>
       {removing ? (
@@ -416,22 +417,32 @@ function Down({ id, down }: { id: string; down: Schemas.ObjectReference | undefi
   )
 }
 
-/** The rare settings, the values as YAML, and the steps that an install takes. */
+/** The rare settings, the values as YAML, and the steps that an install takes. "Apply" gives the
+ * values to the drawer, unless a field refuses its value. */
 function OtherSettings({
+  title,
   plan,
-  values,
-  checked,
-  onChange,
+  draft,
+  tried,
+  onBack,
+  onApply,
+  onClose,
 }: {
+  title: string
   plan: Plan
-  values: Values
-  checked: boolean
-  onChange: (values: Values) => void
+  draft: Values
+  tried: boolean
+  onBack: () => void
+  onApply: (values: Values) => void
+  onClose: () => void
 }) {
   const t = useT()
+  const [values, setValues] = useState(draft)
+  const [refused, setRefused] = useState(false)
+  const apply = () => (isFieldRefused(plan, values) ? setRefused(true) : onApply(values))
   return (
-    <>
-      <OtherInputs fields={plan} values={values} checked={checked} onChange={onChange} />
+    <Frame title={title} onClose={onClose} footer={<OtherFooter onBack={onBack} onApply={apply} />}>
+      <OtherInputs fields={plan} values={values} checked={tried || refused} onChange={setValues} />
       <Collapsible>
         <CollapsibleTrigger variant="disclosure">
           <CaretRightIcon aria-hidden="true" />
@@ -446,7 +457,7 @@ function OtherSettings({
       <DocsLink page="cluster/components" anchor={t("components.gitopsAnchor")}>
         {t("components.gitops")}
       </DocsLink>
-    </>
+    </Frame>
   )
 }
 

@@ -279,3 +279,32 @@ test("the vulnerability scanner lists the services that need a newer image", asy
   await services.getByRole("link", { name: /web.*1 critical/ }).click()
   await expect(page).toHaveURL(/\/projects\/shop\/services\/Deployment\/web/)
 })
+
+test("a chart's own setting has a field, and the field and the YAML edit one value", async ({
+  page,
+}) => {
+  await page.goto("/cluster/components")
+  await page
+    .getByRole("searchbox", { name: "Search by function or component name" })
+    .fill("Longhorn")
+  await page.getByRole("button", { name: "Disks copied to several servers" }).click()
+  const drawer = page.getByRole("dialog", { name: "Disks copied to several servers" })
+  await drawer.getByRole("button", { name: "Other settings and YAML" }).click()
+  const attacher = drawer.getByRole("textbox", { name: "csi.attacherReplicaCount" })
+  const yaml = drawer.locator(".cm-content")
+  await attacher.fill("3")
+  await expect(yaml).toContainText("attacherReplicaCount: 3")
+
+  await yaml.click()
+  await page.keyboard.press("ControlOrMeta+a")
+  await page.keyboard.insertText("csi: {attacherReplicaCount: 2}\nkeep: me\n")
+  await expect(attacher).toHaveValue("2")
+  await attacher.fill("0")
+  await expect(yaml).toContainText("keep: me")
+  await drawer.getByRole("button", { name: "Apply", exact: true }).click()
+  await expect(drawer).toContainText("Enter a whole number")
+
+  await attacher.fill("2")
+  await drawer.getByRole("button", { name: "Apply", exact: true }).click()
+  await expect(drawer.getByRole("button", { name: "Install", exact: true })).toBeEnabled()
+})
