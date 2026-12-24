@@ -95,8 +95,8 @@ test("a Developer deploys a private repository with a deploy key", async ({ page
   let publicKey = ""
   await test.step("the Developer applies the plan, then gets the deploy key it made", async () => {
     await developer.goto(`/projects/${encodeURIComponent(project)}`)
-    await developer.getByRole("button", { name: "New", exact: true }).click()
-    await developer.getByRole("menuitem", { name: "Deploy from Git", exact: true }).click()
+    await developer.getByRole("main").getByRole("link", { name: "Create service" }).click()
+    await developer.getByRole("button", { name: /^Deploy from Git/ }).click()
     const drawer = developer.getByRole("dialog", { name: "Deploy from Git" })
     await drawer.getByRole("textbox", { name: "Repository" }).fill(repository)
     await drawer.getByRole("radio", { name: /^Deploy key/ }).click()

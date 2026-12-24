@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query"
-import { Link } from "@tanstack/react-router"
+import { Link, useNavigate } from "@tanstack/react-router"
 import { useState } from "react"
 import WarningIcon from "~icons/ph/warning"
 
@@ -133,10 +133,13 @@ export function NewObjectStorageDrawer({
   onClose: () => void
 }) {
   const t = useT()
+  const navigate = useNavigate()
   const [form, set] = useTyped(newObjectStorage(useQuery(templatesQuery).data?.items))
   const [bucket, setBucket] = useState("uploads")
   const [tried, setTried] = useState(false)
-  const step = usePlanStep(project, onClose)
+  const step = usePlanStep(project, onClose, () => {
+    void navigate(objectStorageLink(project, form))
+  })
   const storage = useStorage(project)
   const buckets = bucket ? [bucket] : []
   const full = { ...form, storage: form.storage.trim(), buckets }

@@ -72,14 +72,23 @@ const newExtras = (volumeSize: string): Extras => ({
 
 /** "Docker image": a Deployment, and a Service, Ingress, volume and Secrets as the form asks, in
  * one plan. */
-export function ImageDrawer({ project, onClose }: { project: string; onClose: () => void }) {
+export function ImageDrawer({
+  project,
+  start = "",
+  onClose,
+}: {
+  project: string
+  /** The image to start with. */
+  start?: string
+  onClose: () => void
+}) {
   const t = useT()
   const storage = useStorage(project)
   const navigate = useNavigate()
   const domains = useQuery(clusterQuery).data?.domains ?? {}
   const options = imageOptions(rightsOf(useQuery(creatableQuery(project)).data))
   const taken = useTakenNames(project)
-  const [form, setForm] = useState<ImageService>(newImageService)
+  const [form, setForm] = useState<ImageService>(() => ({ ...newImageService(), image: start }))
   const [extras, more] = useTyped(newExtras(newDiskSize(storage)))
   const [named, setNamed] = useState(false)
   const [hosted, setHosted] = useState(false)
@@ -150,7 +159,7 @@ export function ImageDrawer({ project, onClose }: { project: string; onClose: ()
     const { changes } = await zeabur.previewImageService(project, imageChange(service()))
     handOff(project, createdYaml(changes))
     onClose()
-    void navigate({ to: "/projects/$project/create", params: { project } })
+    void navigate({ to: "/projects/$project/create/yaml", params: { project } })
   }
 
   const moreOpen =

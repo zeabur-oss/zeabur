@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query"
+import { useNavigate } from "@tanstack/react-router"
 import { useState } from "react"
 import WarningIcon from "~icons/ph/warning"
 
@@ -13,6 +14,7 @@ import { usePlanStep } from "@/components/plan/planner"
 import { StatusPill } from "@/components/status"
 import { StorageClassField, StorageSizeField, useStorage } from "@/components/storage-class"
 import { useT, type Translate } from "@/i18n"
+import { databaseLink } from "@/lib/place"
 import { Tooltip } from "@zeabur-oss/design-system/components/tooltip"
 import { engineVersion } from "@/model/database-parts"
 import { pendingDatabase } from "@/model/connect"
@@ -214,6 +216,7 @@ export function NewDatabaseDrawer({
   onClose: () => void
 }) {
   const t = useT()
+  const navigate = useNavigate()
   const nodeList = useQuery(nodesQuery).data?.items ?? []
   const nodes = nodeList.length || 1
   const first = firstEngine(engine, available)
@@ -222,7 +225,9 @@ export function NewDatabaseDrawer({
   const { form, set, pick, switchEngine } = useNewDatabase(first, nodes, templates, storage)
   const templateProblem = useTemplateProblem(form.engine, templates)
   const [tried, setTried] = useState(false)
-  const step = usePlanStep(project, onClose)
+  const step = usePlanStep(project, onClose, () => {
+    void navigate(databaseLink(project, form))
+  })
   const connections = useNewConnections(project, pendingDatabase(form, project))
   const nameIssue = nameProblem(form.name, taken)
   const storageIssue = storageBad(form, templates)

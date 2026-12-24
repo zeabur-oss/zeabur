@@ -32,8 +32,8 @@ const whoami = repository === "https://github.com/traefik/whoami"
 
 async function deploy(page: Page, service: string, branch = "") {
   await page.goto(`/projects/${encodeURIComponent(project)}`)
-  await page.getByRole("button", { name: "New", exact: true }).click()
-  await page.getByRole("menuitem", { name: "Deploy from Git", exact: true }).click()
+  await page.getByRole("main").getByRole("link", { name: "Create service" }).click()
+  await page.getByRole("button", { name: /^Deploy from Git/ }).click()
   const drawer = page.getByRole("dialog", { name: "Deploy from Git" })
   // Review is asked for while Zeabur still reads the address, and opens once the read answers.
   let release!: () => void

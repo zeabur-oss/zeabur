@@ -154,6 +154,16 @@ export function PaletteBody() {
       icon: TerminalWindowIcon,
       run: () => openKubectl(project),
     })
+  if (project && adds && !adds.none)
+    items.push({
+      id: "action:create-service",
+      keywords: "new add deploy app template database service",
+      group: g.actions,
+      label: t("project.entry.create"),
+      hint: project,
+      icon: PlusIcon,
+      href: router.buildLocation({ to: "/projects/$project/create", params: { project } }).href,
+    })
   if (project && adds?.image)
     items.push({
       id: "action:add-image",
@@ -199,7 +209,8 @@ export function PaletteBody() {
       group: g.actions,
       label: t("create.palette", project),
       icon: PlusIcon,
-      href: router.buildLocation({ to: "/projects/$project/create", params: { project } }).href,
+      href: router.buildLocation({ to: "/projects/$project/create/yaml", params: { project } })
+        .href,
     })
 
   for (const p of listed)

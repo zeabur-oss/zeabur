@@ -28,11 +28,11 @@ import { TooltipProvider } from "@zeabur-oss/design-system/components/tooltip"
 const Toaster = lazy(() =>
   import("@zeabur-oss/design-system/components/sonner").then((m) => ({ default: m.Toaster })),
 )
-// Only project pages show the project sidebar, with its "New" menu and the services' states.
+// Only project pages show the project sidebar, with the services' states.
 const ProjectSidebar = lazy(() =>
   import("@/components/shell/project-sidebar").then((m) => ({ default: m.ProjectSidebar })),
 )
-// The "New" forms load when one opens.
+// The forms of a new service load when one opens.
 const AddHost = lazy(() => import("@/components/add/host").then((m) => ({ default: m.AddHost })))
 
 export function AppShell() {
@@ -105,7 +105,7 @@ export function AppShell() {
         <PlanFallback />
         {add ? (
           <Suspense fallback={null}>
-            <AddHost key={`${add.project}/${add.what}`} project={add.project} what={add.what} />
+            <AddHost key={`${add.project}/${add.what}`} add={add} />
           </Suspense>
         ) : null}
         <Suspense fallback={<div aria-live="polite" />}>
