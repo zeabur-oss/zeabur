@@ -1036,8 +1036,8 @@ paths:
       tags:
       - cluster
       summary: |-
-        What draining the node would meet: pods a `PodDisruptionBudget` refuses to evict now, and pods
-        that no other node can take. Reads only; refused reads are in `errors`.
+        What draining the node would do to each service on it: which one stops, waits or cannot start
+        elsewhere. Taints and free room are not checked. Reads only; refused reads are in `errors`.
       operationId: previewNodeDrain
       parameters:
       - name: node
@@ -1164,6 +1164,35 @@ paths:
               schema:
                 $ref: "#/components/schemas/Problem"
         "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  "/api/v1/cluster/nodes/{node}/services":
+    get:
+      tags:
+      - cluster
+      summary: |-
+        The services with a replica on this node, with how many of their replicas are here and the
+        memory those use.
+      description: |-
+        Reads at most 5,000 pods. Without `list` on pods in all namespaces, only the projects the
+        person may open are here and `podScan` is `unreadable`.
+      operationId: listNodeServices
+      parameters:
+      - name: node
+        in: path
+        description: The node's name
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NodeServices"
+        "401":
           content:
             application/problem+json:
               schema:
@@ -5448,6 +5477,33 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ProjectRecommendations"
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  "/api/v1/projects/{project}/scaling":
+    get:
+      tags:
+      - projects
+      summary: |-
+        How KEDA scales the services of a project: the range of replicas, the triggers and whether the
+        rule works. Always `200`: `error` says when the cluster does not serve `ScaledObject` or the
+        person may not read it.
+      operationId: getProjectScaling
+      parameters:
+      - name: project
+        in: path
+        description: The project's namespace
+        required: true
+        schema:
+          $ref: "#/components/schemas/ProjectName"
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProjectScaling"
         "401":
           content:
             application/problem+json:
@@ -13398,39 +13454,12 @@ components:
             enum:
             - otherPorts
       description: A note of a draft. An open set.
-    DrainPodSelector:
-      type: string
-      description: The drain flag that leaves Zeabur's terminal pods out.
-      default: --pod-selector='!zeabur.com/tools'
-    DrainPreview:
-      type: object
-      description: What draining a node would meet now.
-      required:
-      - refused
-      - stuck
-      - errors
-      properties:
-        errors:
-          type: array
-          items:
-            $ref: "#/components/schemas/Status"
-          description: Reads the person was refused; the lists leave out what they would show.
-        refused:
-          type: array
-          items:
-            $ref: "#/components/schemas/RefusedPod"
-          description: Pods whose eviction a `PodDisruptionBudget` refuses now.
-        stuck:
-          type: array
-          items:
-            $ref: "#/components/schemas/StuckPod"
-          description: Pods that can be evicted but cannot start on another node.
-    DrainStuckReason:
+    DrainEffect:
       oneOf:
       - type: object
-        description: >-
-          Its claim is bound to a PersistentVolume whose node affinity names only this
-          node.
+        description: |-
+          A claim is bound to a PersistentVolume whose node affinity names only this node: the pod
+          does not start until the node takes pods again.
         required:
         - claim
         - volume
@@ -13447,17 +13476,105 @@ components:
             type: string
             description: The PersistentVolume.
       - type: object
-        description: >-
-          No other node that takes new pods matches its required node selector or node
-          affinity.
+        description: |-
+          No other node that takes new pods matches its required node selector or node affinity, or
+          there is no such node.
         required:
         - type
         properties:
           type:
             type: string
             enum:
-            - nodeSelector
-      description: Why no other node can take a pod.
+            - noOtherNode
+      - type: object
+        description: A `PodDisruptionBudget` refuses the eviction now, so the drain waits.
+        required:
+        - budget
+        - disruptionsAllowed
+        - type
+        properties:
+          budget:
+            type: string
+            description: The `PodDisruptionBudget`.
+          disruptionsAllowed:
+            type: integer
+            format: int32
+            description: The budget's `status.disruptionsAllowed`.
+          type:
+            type: string
+            enum:
+            - held
+      - type: object
+        description: |-
+          Nothing controls the pod, so nothing creates it again. `kubectl drain` stops at it unless
+          it gets `--force`.
+        required:
+        - type
+        properties:
+          type:
+            type: string
+            enum:
+            - unmanaged
+      - type: object
+        description: No replica on another node is ready, so the service stops until a new one is.
+        required:
+        - type
+        properties:
+          type:
+            type: string
+            enum:
+            - interrupted
+      description: What a drain does to a service. An open set.
+    DrainPodSelector:
+      type: string
+      description: The drain flag that leaves Zeabur's terminal pods out.
+      default: --pod-selector='!zeabur.com/tools'
+    DrainPreview:
+      type: object
+      description: What draining a node would do to the services on it now.
+      required:
+      - services
+      - podScan
+      - errors
+      properties:
+        errors:
+          type: array
+          items:
+            $ref: "#/components/schemas/Status"
+          description: Reads the person was refused; what they would show is left out.
+        podScan:
+          $ref: "#/components/schemas/PodScan"
+          description: |-
+            How much of the pods on the other nodes were read. Unless `complete`, no service has the
+            `interrupted` effect, and whether it stops is not known.
+        services:
+          type: array
+          items:
+            $ref: "#/components/schemas/DrainedService"
+          description: Each service a drain would move, the ones it hurts first.
+    DrainedService:
+      type: object
+      description: A service with pods that a drain evicts.
+      required:
+      - workload
+      - pods
+      - effects
+      properties:
+        effects:
+          type: array
+          items:
+            $ref: "#/components/schemas/DrainEffect"
+          description: >-
+            What happens to it, worst first. Empty when its replicas on other nodes keep
+            running.
+        pods:
+          type: array
+          items:
+            type: string
+          description: Its pods on the node.
+        workload:
+          $ref: "#/components/schemas/NodeWorkload"
+          description: What the pods run for.
     EgressLimitChange:
       type: object
       description: A [`Change::EgressLimit`].
@@ -16128,6 +16245,31 @@ components:
           - "null"
           format: date-time
           description: When the leader last renewed the lease.
+    LeaveCommand:
+      type: object
+      description: |-
+        A command that takes a removed machine out of the cluster. Without it the kubelet registers
+        the node again at its next start.
+      required:
+      - by
+      - command
+      - deletesVolumes
+      properties:
+        by:
+          $ref: "#/components/schemas/LeaveTool"
+          description: Whose command it is. The node does not say which one set the machine up.
+        command:
+          type: string
+          description: The command to run on the machine.
+        deletesVolumes:
+          type: boolean
+          description: It also deletes the `local-path` volumes on the machine.
+    LeaveTool:
+      type: string
+      description: What set a machine up. An open set.
+      enum:
+      - zeatend
+      - distribution
     LinkedAccountView:
       type: object
       description: >-
@@ -16708,6 +16850,7 @@ components:
       - action
       - cordoned
       - warnings
+      - leave
       properties:
         action:
           $ref: "#/components/schemas/NodeAction"
@@ -16715,14 +16858,23 @@ components:
         cordoned:
           type: boolean
           description: Whether the node is cordoned now.
+        leave:
+          type: array
+          items:
+            $ref: "#/components/schemas/LeaveCommand"
+          description: |-
+            For `remove`, what to run on the machine afterwards; empty when the distribution is not
+            one Zeabur knows, and for the other actions.
         node:
           type: string
           description: The node.
         warnings:
           type: array
           items:
-            $ref: "#/components/schemas/RemovalWarning"
-          description: For `remove`, why removing it may hurt; empty for the other actions.
+            $ref: "#/components/schemas/MaintenanceWarning"
+          description: >-
+            Why it may hurt. `cordon` has only those about the machine being off,
+            `uncordon` none.
         writes:
           type: array
           items:
@@ -16737,6 +16889,85 @@ components:
         action:
           $ref: "#/components/schemas/NodeAction"
           description: What to do.
+    MaintenanceWarning:
+      oneOf:
+      - type: object
+        description: It is the cluster's only node.
+        required:
+        - type
+        properties:
+          type:
+            type: string
+            enum:
+            - onlyNode
+      - type: object
+        description: It is the last control-plane node.
+        required:
+        - type
+        properties:
+          type:
+            type: string
+            enum:
+            - lastControlPlane
+      - type: object
+        description: Without it, etcd has no majority, so the control plane stops.
+        required:
+        - type
+        properties:
+          type:
+            type: string
+            enum:
+            - noMajority
+      - type: object
+        description: |-
+          Fewer than three control-plane nodes are left, so one more failure stops the control
+          plane.
+        required:
+        - left
+        - type
+        properties:
+          left:
+            type: integer
+            format: int64
+            description: The control-plane nodes left.
+            minimum: 0
+          type:
+            type: string
+            enum:
+            - fewControlPlanes
+      - type: object
+        description: Pods that `kubectl drain` would move are still on it.
+        required:
+        - pods
+        - type
+        properties:
+          pods:
+            type: integer
+            format: int64
+            description: How many.
+            minimum: 0
+          type:
+            type: string
+            enum:
+            - podsLeft
+      - type: object
+        description: "Pods on it use a volume that only this node has: without the node they cannot start."
+        required:
+        - workloads
+        - type
+        properties:
+          type:
+            type: string
+            enum:
+            - localVolumes
+          workloads:
+            type: array
+            items:
+              $ref: "#/components/schemas/NodeWorkload"
+            description: What they run for.
+      description: >-
+        Why stopping or removing a node may hurt. The plan shows each one; apply goes
+        on anyway.
     ManagerTool:
       type: string
       description: The tool behind a field manager, by its name.
@@ -17807,6 +18038,77 @@ components:
         yaml:
           type: string
           description: The node as YAML, without its status and the server's bookkeeping.
+    NodeService:
+      type: object
+      description: A service with a replica on the node.
+      required:
+      - workload
+      - project
+      - replicas
+      - total
+      properties:
+        project:
+          type: boolean
+          description: Its namespace is a project. `false` for what the cluster itself needs.
+        replicas:
+          type: integer
+          format: int64
+          description: Its replicas on this node.
+          minimum: 0
+        service:
+          oneOf:
+          - $ref: "#/components/schemas/ObjectReference"
+            description: >-
+              The service with a page of its own; absent for an operator's resource and a
+              single pod.
+          - type: "null"
+        total:
+          type: integer
+          format: int64
+          description: Its replicas on every node.
+          minimum: 0
+        usage:
+          oneOf:
+          - $ref: "#/components/schemas/ResourceList"
+            description: |-
+              What its replicas on this node use now, with `pods` the number measured. Absent when none
+              was measured.
+          - type: "null"
+        workload:
+          $ref: "#/components/schemas/NodeWorkload"
+          description: What runs.
+    NodeServices:
+      type: object
+      description: The services on a node.
+      required:
+      - id
+      - items
+      - podScan
+      - errors
+      properties:
+        errors:
+          type: array
+          items:
+            $ref: "#/components/schemas/Status"
+          description: What else could not be read.
+        id:
+          type: string
+          description: "`cluster/nodes/<node>/services`."
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/NodeService"
+          description: Projects first, then what uses the most memory.
+        podScan:
+          $ref: "#/components/schemas/PodScan"
+          description: |-
+            `unreadable` when the person may not list pods in all namespaces: `items` then has only
+            the projects they may open.
+        usageError:
+          oneOf:
+          - $ref: "#/components/schemas/Status"
+            description: "Why nothing has `usage`: `404` when metrics-server is not installed."
+          - type: "null"
     NodeShellApplied:
       type: object
       description: What an apply did.
@@ -18203,6 +18505,23 @@ components:
               What it uses now, from metrics-server (approximate, for autoscaling); absent
               without it.
           - type: "null"
+    NodeWorkload:
+      type: object
+      description: "What pods run for: the workload that controls them, or a pod nothing controls."
+      required:
+      - namespace
+      - kind
+      - name
+      properties:
+        kind:
+          type: string
+          description: "`Deployment`, `StatefulSet`, the kind of an operator's resource, or `Pod`."
+        name:
+          type: string
+          description: The name.
+        namespace:
+          type: string
+          description: The namespace.
     Notifications:
       type: object
       description: The channels of a project or of the cluster.
@@ -21751,6 +22070,38 @@ components:
       enum:
       - developer
       - viewer
+    ProjectScaling:
+      type: object
+      description: How KEDA scales a project's services.
+      required:
+      - id
+      - canCreate
+      - items
+      - errors
+      properties:
+        canCreate:
+          $ref: "#/components/schemas/AccessReview"
+          description: Whether the person may create a `ScaledObject` in the project.
+        error:
+          oneOf:
+          - $ref: "#/components/schemas/Status"
+            description: |-
+              Why the `ScaledObject`s could not be read: `404 NotFound` when the cluster does not serve
+              them, the refusal when the person may not read them. Absent when they were read.
+          - type: "null"
+        errors:
+          type: array
+          items:
+            $ref: "#/components/schemas/Status"
+          description: The objects that do not read, so their rules are not known.
+        id:
+          type: string
+          description: "`projects/{project}/scaling`."
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/ScalingRule"
+          description: The rules, by workload.
     ProjectStorage:
       type: object
       description: A project's storage.
@@ -22327,28 +22678,6 @@ components:
         service:
           type: string
           description: The database service, by Kubernetes name.
-    RefusedPod:
-      type: object
-      description: A pod a `PodDisruptionBudget` keeps on the node.
-      required:
-      - namespace
-      - name
-      - budget
-      - disruptionsAllowed
-      properties:
-        budget:
-          type: string
-          description: The `PodDisruptionBudget` that selects it.
-        disruptionsAllowed:
-          type: integer
-          format: int32
-          description: The budget's `status.disruptionsAllowed`.
-        name:
-          type: string
-          description: The pod.
-        namespace:
-          type: string
-          description: The pod's namespace.
     RegistryLogin:
       type: object
       description: A login to a private registry.
@@ -22561,76 +22890,6 @@ components:
         target:
           $ref: "#/components/schemas/ObjectName"
           description: The object.
-    RemovalWarning:
-      oneOf:
-      - type: object
-        description: It is the cluster's only node.
-        required:
-        - type
-        properties:
-          type:
-            type: string
-            enum:
-            - onlyNode
-      - type: object
-        description: It is the last control-plane node.
-        required:
-        - type
-        properties:
-          type:
-            type: string
-            enum:
-            - lastControlPlane
-      - type: object
-        description: |-
-          Fewer than three control-plane nodes are left, so one more failure stops the control
-          plane.
-        required:
-        - left
-        - type
-        properties:
-          left:
-            type: integer
-            format: int64
-            description: The control-plane nodes left.
-            minimum: 0
-          type:
-            type: string
-            enum:
-            - fewControlPlanes
-      - type: object
-        description: Pods that `kubectl drain` would move are still on it.
-        required:
-        - pods
-        - type
-        properties:
-          pods:
-            type: integer
-            format: int64
-            description: How many.
-            minimum: 0
-          type:
-            type: string
-            enum:
-            - podsLeft
-      - type: object
-        description: Pods on it use a volume that only this node has.
-        required:
-        - pods
-        - type
-        properties:
-          pods:
-            type: integer
-            format: int64
-            description: How many.
-            minimum: 0
-          type:
-            type: string
-            enum:
-            - localVolumes
-      description: >-
-        Why removing a node may hurt. The plan shows each one; apply removes the node
-        anyway.
     Replicas:
       type: object
       description: Ready and desired replicas (per node for a DaemonSet, completions for a Job).
@@ -23678,6 +23937,96 @@ components:
         name:
           type: string
           description: The pod's name.
+    ScaleTrigger:
+      type: object
+      description: One trigger, whole, so that writing it back loses nothing.
+      required:
+      - type
+      - metadata
+      properties:
+        authenticationRef:
+          oneOf:
+          - $ref: "#/components/schemas/TriggerAuthenticationRef"
+            description: Where its credentials are.
+          - type: "null"
+        metadata:
+          type: object
+          description: The scaler's settings.
+          additionalProperties:
+            type: string
+          propertyNames:
+            type: string
+        metricType:
+          type:
+          - string
+          - "null"
+          description: "`Utilization`, `AverageValue` or `Value`."
+        name:
+          type:
+          - string
+          - "null"
+          description: Its name.
+        type:
+          type: string
+          description: "The scaler: `cron`, `cpu`, `rabbitmq`, …."
+        useCachedMetrics:
+          type:
+          - boolean
+          - "null"
+          description: Whether the metric is read once for each polling interval.
+    ScalingRule:
+      type: object
+      description: How KEDA scales one workload.
+      required:
+      - workload
+      - name
+      - minimum
+      - maximum
+      - triggers
+      - state
+      properties:
+        idle:
+          type:
+          - integer
+          - "null"
+          format: int32
+          description: The replicas while no trigger is active, when they are not `minimum`.
+        maximum:
+          type: integer
+          format: int32
+          description: The most replicas.
+        message:
+          type:
+          - string
+          - "null"
+          description: Why it does not, in KEDA's words.
+        minimum:
+          type: integer
+          format: int32
+          description: The fewest replicas while a trigger is active.
+        name:
+          type: string
+          description: The `ScaledObject`'s name.
+        state:
+          $ref: "#/components/schemas/ScalingState"
+          description: Whether it works.
+        triggers:
+          type: array
+          items:
+            $ref: "#/components/schemas/ScaleTrigger"
+          description: What asks for replicas, as the object has them.
+        workload:
+          $ref: "#/components/schemas/WorkloadRef"
+          description: The workload.
+    ScalingState:
+      type: string
+      description: Whether KEDA scales a workload by its rule now.
+      enum:
+      - pending
+      - active
+      - idle
+      - paused
+      - failed
     SeaweedAccessKey:
       type: object
       description: An access key of the store, from an `S3Credentials`.
@@ -24856,23 +25205,6 @@ components:
         storage:
           type: string
           description: Each volume server's disk, a quantity such as `20Gi`; it only grows.
-    StuckPod:
-      type: object
-      description: A pod that no other node can take.
-      required:
-      - namespace
-      - name
-      - reason
-      properties:
-        name:
-          type: string
-          description: The pod.
-        namespace:
-          type: string
-          description: The pod's namespace.
-        reason:
-          $ref: "#/components/schemas/DrainStuckReason"
-          description: Why.
     StuckReason:
       type: string
       description: Why a rollout is stuck.
@@ -25730,6 +26062,20 @@ components:
           description: |-
             The person's tools pods there that have not stopped and are not being deleted, oldest
             first.
+    TriggerAuthenticationRef:
+      type: object
+      description: The `TriggerAuthentication` or `ClusterTriggerAuthentication` of a trigger.
+      required:
+      - name
+      properties:
+        kind:
+          type:
+          - string
+          - "null"
+          description: Its kind; `TriggerAuthentication` when left out.
+        name:
+          type: string
+          description: Its name.
     TrustedHostKey:
       type: object
       description: A host key a deploy key's Secret trusts.

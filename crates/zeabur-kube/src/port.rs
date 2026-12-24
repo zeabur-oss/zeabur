@@ -646,6 +646,8 @@ pub struct ClusterPod {
     /// A mirror pod: the kubelet's copy of a static pod (annotation
     /// `kubernetes.io/config.mirror`).
     pub mirror: bool,
+    /// Its `Ready` condition is `True`.
+    pub ready: bool,
     /// Being deleted (`metadata.deletionTimestamp` is set).
     pub terminating: bool,
     /// The `PersistentVolumeClaim`s its volumes name.

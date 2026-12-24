@@ -822,6 +822,17 @@ export const recommendationsQuery = (project: string) =>
     refetchIntervalInBackground: false,
   })
 
+/** How KEDA scales the project's services. */
+export const scalingQuery = (project: string) =>
+  queryOptions({
+    queryKey: ["project", project, "scaling"],
+    queryFn: async ({ signal }) => await zeabur.getProjectScaling(project, { signal }),
+    staleTime: 60_000,
+    // KEDA answers a new rule after a moment, and a rule becomes active on its own.
+    refetchInterval: (query) => (query.state.data?.items.length ? 60_000 : false),
+    refetchIntervalInBackground: false,
+  })
+
 /** The StorageClasses a new volume can use, and what each claim of the project is on. */
 export const storageQuery = (project: string) =>
   queryOptions({

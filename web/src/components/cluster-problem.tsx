@@ -24,19 +24,20 @@ type ListedProblem = Schemas.ListedProblem
 const NAMED = 3
 
 /** One cause in the cluster, once: what follows from it, what to do, and what it reaches. A
- * project's page leaves out the project's name, and the cluster's who can act: its reader can. */
+ * project's page leaves out the project's name, and the cluster's pages who can act: their reader
+ * can. A server's page names no server. */
 export function ClusterProblem({
   problem,
   on,
 }: {
   problem: ListedProblem
-  on: "home" | "project" | "cluster"
+  on: "home" | "project" | "cluster" | "server"
 }) {
   const t = useT()
   const write = useSentence()
   const { percent } = useQuantityFormat()
   const { diagnosis, since, nodes = [], also = [] } = problem
-  const lead = on === "cluster" ? undefined : fixLead(t, diagnosis.fault.fixer)
+  const lead = on === "cluster" || on === "server" ? undefined : fixLead(t, diagnosis.fault.fixer)
   const fix = `${lead ?? ""}${write(diagnosis.fix) ?? ""}`
   return (
     <Entry
@@ -56,7 +57,7 @@ export function ClusterProblem({
       {also.length > 0 ? (
         <p className="text-pretty text-secondary">{t("node.also", also.map(write))}</p>
       ) : null}
-      {nodes.length > 1 ? (
+      {nodes.length > 1 && on !== "server" ? (
         <Members
           label={t("cluster.showMembers", nodes.length)}
           items={nodes.map((node) => ({
@@ -84,11 +85,13 @@ function Place({
   on,
 }: {
   problem: ListedProblem
-  on: "home" | "project" | "cluster"
+  on: "home" | "project" | "cluster" | "server"
 }) {
   const t = useT()
   const names = nodes.map((node) => node.name)
   const disks = on === "cluster" && DISK.has(diagnosis.kind)
+  // What else is wrong with the server is on its own page.
+  const servers = on !== "server" && !(disks && also.length === 0)
   if (diagnosis.remedy === "seeComponents")
     return (
       <Link to="/cluster/components" className={buttonVariants({ variant: "outline", size: "sm" })}>
@@ -105,8 +108,7 @@ function Place({
         </span>
       ) : null}
       {disks ? <DisksLink names={names} /> : null}
-      {/* What else is wrong with the server is on its own page. */}
-      {disks && also.length === 0 ? null : <ServersLink names={names} />}
+      {servers ? <ServersLink names={names} /> : null}
     </>
   )
 }

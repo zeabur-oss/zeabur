@@ -13,6 +13,7 @@ import { AttentionEntry, useAttention } from "@/routes/cluster/attention"
 import { HealthSection } from "@/routes/cluster/health"
 import { UsageSection } from "@/routes/cluster/usage"
 import { Section } from "@/routes/cluster/section"
+import { RemovedServer } from "@/routes/cluster/server-remove"
 import { ServersSection } from "@/routes/cluster/servers"
 
 export function ClusterPage() {
@@ -24,6 +25,7 @@ export function ClusterPage() {
       <ServersSection />
       <UsageSection />
       <NodeAlerts />
+      <RemovedServer />
     </ClusterFrame>
   )
 }
