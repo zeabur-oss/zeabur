@@ -1659,6 +1659,8 @@ export const en = {
   "components.yaml": "Other settings (YAML)",
   "components.useDefault": "Use the default",
   "components.notSet": "Default",
+  "components.onePerLine": "One per line.",
+  "components.badItem": (item: string) => `“${item}” is not in the right format.`,
   "components.next": "Next",
   "components.check": "Review changes",
   "components.changeValues": "Change values",

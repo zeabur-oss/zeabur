@@ -9,7 +9,7 @@ metadata:
     app.kubernetes.io/name: velero
     app.kubernetes.io/instance: velero
     app.kubernetes.io/managed-by: Helm
-    helm.sh/chart: velero-12.2.3
+    helm.sh/chart: velero-12.2.6
 automountServiceAccountToken: true
 
 ---
@@ -23,7 +23,7 @@ metadata:
     app.kubernetes.io/name: velero
     app.kubernetes.io/instance: velero
     app.kubernetes.io/managed-by: Helm
-    helm.sh/chart: velero-12.2.3
+    helm.sh/chart: velero-12.2.6
 data:
   global: |
     {
@@ -40,7 +40,7 @@ metadata:
     app.kubernetes.io/name: velero
     app.kubernetes.io/instance: velero
     app.kubernetes.io/managed-by: Helm
-    helm.sh/chart: velero-12.2.3
+    helm.sh/chart: velero-12.2.6
 subjects:
   - kind: ServiceAccount
     namespace: velero
@@ -62,7 +62,7 @@ metadata:
     app.kubernetes.io/name: velero
     app.kubernetes.io/instance: velero
     app.kubernetes.io/managed-by: Helm
-    helm.sh/chart: velero-12.2.3
+    helm.sh/chart: velero-12.2.6
 rules:
 - apiGroups:
     - "*"
@@ -83,7 +83,7 @@ metadata:
     app.kubernetes.io/name: velero
     app.kubernetes.io/instance: velero
     app.kubernetes.io/managed-by: Helm
-    helm.sh/chart: velero-12.2.3
+    helm.sh/chart: velero-12.2.6
 subjects:
   - kind: ServiceAccount
     namespace: velero
@@ -105,7 +105,7 @@ metadata:
     app.kubernetes.io/instance: velero
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/version: 1.18.2
-    helm.sh/chart: velero-12.2.3
+    helm.sh/chart: velero-12.2.6
 spec:
   type: ClusterIP
   ports:
@@ -129,7 +129,7 @@ metadata:
     app.kubernetes.io/instance: velero
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/version: 1.18.2
-    helm.sh/chart: velero-12.2.3
+    helm.sh/chart: velero-12.2.6
     component: velero
 spec:
   replicas: 1
@@ -147,7 +147,7 @@ spec:
         app.kubernetes.io/instance: velero
         app.kubernetes.io/managed-by: Helm
         app.kubernetes.io/version: 1.18.2
-        helm.sh/chart: velero-12.2.3
+        helm.sh/chart: velero-12.2.6
       annotations:
         prometheus.io/path: /metrics
         prometheus.io/port: "8085"
@@ -159,7 +159,7 @@ spec:
       terminationGracePeriodSeconds: 3600
       containers:
         - name: velero
-          image: "docker.io/velero/velero:v1.18.4@sha256:c89fb5b6d1fd6afd368e0f483e6f5555fd62851a1eada8ac5c72482e674ca17b"
+          image: "docker.io/velero/velero:v1.18.2@sha256:37396519f399536e5f01427d723565ae69294ec3fb5625cf1c87c09eaa9de16b"
           imagePullPolicy: IfNotPresent
           ports:
             - name: http-monitoring
@@ -170,6 +170,7 @@ spec:
             - server
             ### Flags
             - --uploader-type=kopia
+            - --backup-sync-period=0s
             ### Global Flags
             - --repo-maintenance-job-configmap=velero-repo-maintenance
           resources:
@@ -235,7 +236,7 @@ spec:
               value: /credentials/cloud
       dnsPolicy: ClusterFirst
       initContainers:
-        - image: velero/velero-plugin-for-aws:v1.14.4@sha256:c85a7fa803569e3128c33e4f5766f84ab156c8d171c9f1dd2715581d45ce98fa
+        - image: velero/velero-plugin-for-aws:v1.14.5@sha256:10e721576fcdad8b3cf2824015f8bab859d86282bb70f4492be80bec00ff5d84
           name: velero-plugin-for-aws
           securityContext:
             allowPrivilegeEscalation: false
@@ -267,23 +268,28 @@ kind: BackupStorageLocation
 metadata:
   name: default
   namespace: velero
+  annotations:
+    helm.sh/resource-policy: "keep"
   labels:
     app.kubernetes.io/name: velero
     app.kubernetes.io/instance: velero
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/version: 1.18.2
-    helm.sh/chart: velero-12.2.3
+    helm.sh/chart: velero-12.2.6
 spec:
   provider: aws
   accessMode: ReadWrite
   default: true
   objectStorage:
-    bucket: "catalog-ci"
+    bucket: "e2e"
+    caCertRef:
+      key: ca.crt
+      name: velero-ca
   config:
     customerKeyEncryptionSecret: "velero-backup-key/key"
     region: "us-east-1"
     s3ForcePathStyle: "true"
-    s3Url: "http://minio.invalid:9000"
+    s3Url: "https://s3.example.test"
 ---
 # Source: velero/templates/upgrade-crds/serviceaccount-upgrade.yaml
 apiVersion: v1
@@ -299,7 +305,7 @@ metadata:
     app.kubernetes.io/name: velero
     app.kubernetes.io/instance: velero
     app.kubernetes.io/managed-by: Helm
-    helm.sh/chart: velero-12.2.3
+    helm.sh/chart: velero-12.2.6
 automountServiceAccountToken: true
 
 ---
@@ -317,7 +323,7 @@ metadata:
     app.kubernetes.io/name: velero
     app.kubernetes.io/instance: velero
     app.kubernetes.io/managed-by: Helm
-    helm.sh/chart: velero-12.2.3
+    helm.sh/chart: velero-12.2.6
 rules:
 - apiGroups: 
     - "apiextensions.k8s.io"
@@ -341,7 +347,7 @@ metadata:
     app.kubernetes.io/name: velero
     app.kubernetes.io/instance: velero
     app.kubernetes.io/managed-by: Helm
-    helm.sh/chart: velero-12.2.3
+    helm.sh/chart: velero-12.2.6
   annotations:
     "helm.sh/hook": pre-install,pre-upgrade,pre-rollback
     "helm.sh/hook-weight": "-3"
@@ -371,7 +377,7 @@ metadata:
     app.kubernetes.io/name: velero
     app.kubernetes.io/instance: velero
     app.kubernetes.io/managed-by: Helm
-    helm.sh/chart: velero-12.2.3
+    helm.sh/chart: velero-12.2.6
 spec:
   backoffLimit: 3
   template:
@@ -382,7 +388,7 @@ spec:
       automountServiceAccountToken: true
       containers:
         - name: velero
-          image: "docker.io/velero/velero:v1.18.4@sha256:c89fb5b6d1fd6afd368e0f483e6f5555fd62851a1eada8ac5c72482e674ca17b"
+          image: "docker.io/velero/velero:v1.18.2@sha256:37396519f399536e5f01427d723565ae69294ec3fb5625cf1c87c09eaa9de16b"
           imagePullPolicy: IfNotPresent
           command:
             - /velero
