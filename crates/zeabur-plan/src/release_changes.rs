@@ -267,7 +267,7 @@ impl Changes {
             after.image.clone(),
         );
         self.variables(before, after);
-        let words = |list: &Option<Vec<String>>| list.as_ref().map(|l| l.join(" "));
+        let words = |list: &Option<Vec<String>>| list.as_deref().map(command_text);
         self.plain(
             Topic::Command,
             "release.setting.command",
@@ -547,7 +547,21 @@ fn port_text(port: &IntOrString) -> String {
     }
 }
 
-/// What a probe asks, and the timings it has differently from `other`.
+/// The words of a command. A word that a space would split is in quotes, so two different
+/// commands never read the same.
+fn command_text(words: &[String]) -> String {
+    let quoted = |word: &String| {
+        let plain = !word.is_empty() && !word.contains(|c: char| c.is_whitespace() || c == '"');
+        if plain {
+            word.clone()
+        } else {
+            format!("{word:?}")
+        }
+    };
+    words.iter().map(quoted).collect::<Vec<_>>().join(" ")
+}
+
+/// What a probe asks, and the other settings it has differently from `other`.
 fn probe_text(probe: &Probe, other: Option<&Probe>) -> String {
     let asks = match (&probe.http_get, &probe.tcp_socket, &probe.grpc, &probe.exec) {
         (Some(http), ..) => format!(
@@ -560,8 +574,8 @@ fn probe_text(probe: &Probe, other: Option<&Probe>) -> String {
         (_, _, Some(grpc), _) => format!("gRPC :{}", grpc.port),
         (.., Some(exec)) => exec
             .command
-            .as_ref()
-            .map_or_else(String::new, |c| c.join(" ")),
+            .as_deref()
+            .map_or_else(String::new, command_text),
         (None, None, None, None) => String::new(),
     };
     let rest = |p: &Probe| {
@@ -569,6 +583,13 @@ fn probe_text(probe: &Probe, other: Option<&Probe>) -> String {
         for handler in ["httpGet", "tcpSocket", "grpc", "exec"] {
             fields.remove(handler);
         }
+        let mut handler = p.http_get.as_ref().map_or_default(top);
+        handler.extend(p.tcp_socket.as_ref().map_or_default(top));
+        handler.extend(p.grpc.as_ref().map_or_default(top));
+        for said in ["scheme", "port", "path"] {
+            handler.remove(said);
+        }
+        fields.extend(handler);
         fields
     };
     let theirs = other.map_or_else(BTreeMap::new, rest);
@@ -609,6 +630,43 @@ mod tests {
         let mut all = differences(before, after);
         assert_eq!(all.len(), 1, "{all:?}");
         all.remove(0)
+    }
+
+    #[test]
+    fn the_words_of_a_command_stay_apart() {
+        let args = |words: &Value| template(&json!({"args": words}));
+        let changed = only(
+            &args(&json!(["--message", "hello world"])),
+            &args(&json!(["--message", "hello", "world"])),
+        );
+        assert_eq!(changed.this.as_deref(), Some("--message \"hello world\""));
+        assert_eq!(changed.current.as_deref(), Some("--message hello world"));
+    }
+
+    #[test]
+    fn a_health_check_shows_each_field_that_differs() {
+        let probe = |handler: Value| template(&json!({"readinessProbe": handler}));
+        for (before, after, shown) in [
+            (
+                json!({"httpGet": {"port": 80, "httpHeaders": [{"name": "Host", "value": "a"}]}}),
+                json!({"httpGet": {"port": 80, "httpHeaders": [{"name": "Host", "value": "b"}]}}),
+                "httpHeaders",
+            ),
+            (
+                json!({"tcpSocket": {"port": 80, "host": "a"}}),
+                json!({"tcpSocket": {"port": 80, "host": "b"}}),
+                "host: a",
+            ),
+            (
+                json!({"grpc": {"port": 80, "service": "a"}}),
+                json!({"grpc": {"port": 80, "service": "b"}}),
+                "service: a",
+            ),
+        ] {
+            let changed = only(&probe(before), &probe(after));
+            assert_ne!(changed.this, changed.current);
+            assert!(changed.this.unwrap().contains(shown));
+        }
     }
 
     #[test]
