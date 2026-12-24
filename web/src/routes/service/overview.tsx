@@ -32,6 +32,7 @@ import {
 } from "@/model/service"
 import type { ServicePlace } from "@/routes/search"
 import { Attention, Underway } from "@/routes/service/attention"
+import { ScalingFact } from "@/routes/service/event-scaling"
 import { Front, PrivateAddresses } from "@/routes/service/front"
 import { TaskRuns } from "@/routes/service/task-runs"
 import { UsageGlance } from "@/routes/service/usage-glance"
@@ -180,6 +181,7 @@ function ServiceFacts({
     <Facts>
       <PrivateAddresses routes={routes} />
       <SignInFacts project={project} service={service} />
+      <ScalingFact project={project} service={service} />
       {image ? (
         <Fact label={t("overview.image")} action={<ImageAction service={service} onTab={onTab} />}>
           <ImageRef image={image} />
