@@ -145,9 +145,13 @@ const fn stuck_by(kind: DiagnosisKind) -> Option<StuckReason> {
         DiagnosisKind::ConfigMissing => Some(StuckReason::ConfigMissing),
         DiagnosisKind::RunFailed => Some(StuckReason::RunFailed),
         DiagnosisKind::PodSecurity => Some(StuckReason::PodSecurity),
-        DiagnosisKind::ProbeFailure | DiagnosisKind::Unreachable | DiagnosisKind::Unexplained => {
-            None
-        }
+        DiagnosisKind::ProbeFailure
+        | DiagnosisKind::WrongPort
+        | DiagnosisKind::Unreachable
+        | DiagnosisKind::RouteNotAccepted
+        | DiagnosisKind::Domain
+        | DiagnosisKind::BuildFailed
+        | DiagnosisKind::Unexplained => None,
     }
 }
 

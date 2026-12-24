@@ -17,7 +17,7 @@ mod rules;
 mod trace;
 
 pub use diagnose::{
-    Namespace, Owner, RECENT, diagnose, failed_job_owners, missing_claim, shortage,
+    Namespace, Owner, RECENT, diagnose, failed_job_owners, missing_claim, refused_port, shortage,
 };
 pub use durability::EphemeralData;
 pub use event::Event;

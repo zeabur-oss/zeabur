@@ -2,7 +2,7 @@
 //!
 //! A person must not read a full node or an unreachable registry as a bug of their own.
 //!
-//! - A program that exits, or a Service with no ready pod because of it, is the **code**.
+//! - A program that exits is the **code**.
 //! - A command, image name, probe, port, variable, limit or node selector the service sets is its
 //!   **configuration**; whoever may change the service fixes both.
 //! - No node with room, and a `ResourceQuota`, are the **cluster**'s: a cluster administrator adds
@@ -22,24 +22,22 @@
 use zeabur_model::{DiagnosisKind, Fault, FaultLayer, Fixer, Message, Remedy};
 
 /// The last part of a sentence key: `noLimit` of `diagnosis.outOfMemory.cause.noLimit`.
-fn variant(message: &Message) -> &str {
+pub(crate) fn variant(message: &Message) -> &str {
     message.key.rsplit('.').next().unwrap_or_default()
-}
-
-/// Whether a diagnosis of `kind` with `cause` only follows from another failure of the service: a
-/// Service with no ready pod, because none starts.
-pub(crate) fn consequence(kind: DiagnosisKind, cause: &Message) -> bool {
-    kind == DiagnosisKind::Unreachable && variant(cause) == "noReadyEndpoints"
 }
 
 /// The remedy of a diagnosis of `kind` whose cause is `cause` and fix `fix`.
 pub(crate) fn remedy(kind: DiagnosisKind, cause: &Message, fix: &Message) -> Remedy {
     match kind {
-        DiagnosisKind::CrashLoop | DiagnosisKind::RunFailed => Remedy::ReadLogs,
+        DiagnosisKind::CrashLoop | DiagnosisKind::RunFailed | DiagnosisKind::WrongPort => {
+            Remedy::ReadLogs
+        }
         DiagnosisKind::OutOfMemory => Remedy::SetMemory,
         DiagnosisKind::ProbeFailure => Remedy::SetHealthChecks,
-        DiagnosisKind::Unreachable if consequence(kind, cause) => Remedy::ReadEvents,
-        DiagnosisKind::Unreachable => Remedy::SetNetworking,
+        DiagnosisKind::Unreachable | DiagnosisKind::RouteNotAccepted | DiagnosisKind::Domain => {
+            Remedy::SetNetworking
+        }
+        DiagnosisKind::BuildFailed => Remedy::ReadBuild,
         DiagnosisKind::QuotaBlocked => Remedy::SetReplicas,
         DiagnosisKind::Unschedulable => match variant(cause) {
             "cpu" | "memory" => Remedy::SetRequests,
@@ -92,11 +90,12 @@ pub(crate) fn fault(kind: DiagnosisKind, cause: &Message) -> Fault {
                 _ => Fault::new(Configuration, You),
             }
         }
-        DiagnosisKind::ProbeFailure | DiagnosisKind::ConfigMissing => {
-            Fault::new(Configuration, You)
-        }
+        DiagnosisKind::ProbeFailure
+        | DiagnosisKind::WrongPort
+        | DiagnosisKind::RouteNotAccepted
+        | DiagnosisKind::Domain
+        | DiagnosisKind::ConfigMissing => Fault::new(Configuration, You),
         DiagnosisKind::Unreachable => match sub {
-            "noReadyEndpoints" => Fault::new(Code, You),
             "controllerDown" => {
                 Fault::new(FaultLayer::Component, Fixer::ComponentOwner).of("ingress")
             }
@@ -112,7 +111,7 @@ pub(crate) fn fault(kind: DiagnosisKind, cause: &Message) -> Fault {
             "placement" | "claimMissing" => Fault::new(Configuration, You),
             _ => Fault::new(Cluster, ClusterAdmin),
         },
-        DiagnosisKind::Unexplained => Fault::new(Unknown, You),
+        DiagnosisKind::BuildFailed | DiagnosisKind::Unexplained => Fault::new(Unknown, You),
     }
 }
 
