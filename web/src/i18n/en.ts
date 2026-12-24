@@ -1651,6 +1651,8 @@ export const en = {
   "component.down.system-upgrade-controller": "Kubernetes upgrades don't start.",
   "component.down.external-secrets": "Secrets stay as they are and aren't synced.",
   "component.down.database": "Databases keep running, but can't be created, changed or backed up.",
+  "component.down.tailscale-operator": "Services can't be reached through Tailscale.",
+  "component.down.victoria-metrics": "Usage history stops, and no notifications are sent.",
   "components.group.network": "Network",
   "components.group.observability": "Watch your services",
   "components.group.deploy": "Deployments",
@@ -1700,14 +1702,8 @@ export const en = {
   "components.majorUpdate": "Major version",
   "components.updateTo": (version: string) => `Update to ${version}`,
   "components.applyChanges": "Apply changes",
-  "components.manage": "Manage",
-  "components.unstarted": (steps: string) =>
-    `${steps} has not started. Select Continue to install it.`,
-  "components.outdatedNote":
-    "This Zeabur version changed what it adds to this component. Apply changes writes it.",
   "components.installing": "Installing…",
   "components.removing": "Removing…",
-  "components.hide": "Hide",
   "components.progress": (step: number, steps: number) => `Step ${step} of ${steps}`,
   "components.installingCount": (n: number) => `Installing ${n} component${n === 1 ? "" : "s"}`,
   "components.workingCount": (n: number) => `Working on ${n} component${n === 1 ? "" : "s"}`,
@@ -1716,12 +1712,9 @@ export const en = {
   "components.stopped": "Stopped",
   "components.installDone": "Installed",
   "components.installStopped": "Stopped. Open it to see why.",
-  "components.installed": "Installed, and every health check passes.",
   "components.removed": "Removed.",
   "components.untested": (name: string) =>
     `Zeabur Catalog has not tested ${name} on a cluster like this one.`,
-  "components.privileged": (name: string, level: string) =>
-    `${name} runs pods that need the ${level} Pod Security level.`,
   "components.someNodes": (name: string, others: string, selected: boolean) =>
     selected
       ? `${name} doesn't run on this cluster's ${others} nodes. Its replicas run on the other nodes only.`
@@ -1731,17 +1724,20 @@ export const en = {
   "components.restartStops": "one member, so it stops for a short time",
   "components.unchanged": (name: string) =>
     `Zeabur didn't install or configure ${name}, so it leaves ${name} as it is. To use the two together, add these lines to the Helm values of ${name} yourself.`,
-  "components.conflicts":
-    "Other tools changed these fields. Zeabur writes this object only after you take the fields over, which replaces their values with Zeabur's.",
-  "components.takingOver": "Zeabur takes these fields over and writes its values.",
-  "components.conflictOwner": (manager: string) => `set by ${manager}`,
-  "components.conflictNow": "Current value",
-  "components.conflictZeabur": "Zeabur's value",
+  "components.conflicts": (n: number) =>
+    `${plural(n, "setting", "settings")} changed with another tool`,
+  "components.conflictOwner": (manager: string, object: string) =>
+    `Changed by ${manager}, in ${object}`,
+  "components.conflictOptional":
+    "An update changes them to Zeabur's settings. It keeps working without the update.",
+  "components.conflictNow": "Now",
+  "components.conflictZeabur": "After",
   "components.conflictController": (managers: string) =>
-    `${managers} writes these fields back when it syncs, so Zeabur's values won't stay. Change them in the repository it syncs from, or install the component with Flux or Argo CD as described below.`,
-  "components.takeOver": "Take over fields",
+    `${managers} will change these values back`,
+  "components.takeOver": "Use Zeabur's settings",
   "components.steps": "Steps",
-  "components.rewrite": (name: string) => `Keeps running, without the settings ${name} added.`,
+  "components.rewrite": (kept: string, name: string) =>
+    `${kept} keeps running. Only the settings ${name} added are removed.`,
   "components.op.apply": "Update",
   "components.op.delete": "Delete",
   "components.checks": "Health checks",
@@ -1763,7 +1759,6 @@ export const en = {
   "components.chart.anchor": "troubleshoot-an-installation",
   "components.chart.help": "Troubleshoot the installation",
   "components.chart.deployed": "Deployed",
-  "components.chart.incomplete": "Incomplete",
   "components.chart.job": "Install job",
   "components.chart.release": "Helm release",
   "components.chart.revision": (revision: number) => `revision ${revision}`,
@@ -1779,13 +1774,6 @@ export const en = {
     "Installed components and services aren't affected. You can install or update components once the connection is back.",
   "components.catalogInMemory": (error: string) =>
     `kept in memory only, so a restart downloads it again: ${error}`,
-  "components.packaged": (by: string, chart: string) =>
-    `A built-in ${by} component. To change its settings, create a HelmChartConfig named ${chart}.`,
-  "components.packagedHow": "Example",
-  "components.valuesWhere":
-    "To change its values, use Manage or the spec.values of its HelmChartConfig. Zeabur writes its HelmChart again.",
-  "components.valuesHow": "How",
-  "components.valuesAnchor": "change-a-components-values",
   "components.memoryIdle": (idle: string) => `Uses about ${idle} of memory when idle.`,
   "components.memoryBuild": (total: string, idle: string) =>
     `Uses about ${total} of memory with one build running, ${idle} when idle.`,
@@ -1794,32 +1782,20 @@ export const en = {
   "components.memoryWork": (total: string, idle: string) =>
     `Uses about ${total} of memory while it works, ${idle} when idle.`,
   "components.packagedAnchor": "change-settings-of-built-in-components",
-  "components.values": "Values",
   "components.required": "Required",
   "components.needsValue": "Fill this in.",
   "components.keptSecret": "Set at the last install. Paste a new value to replace it.",
   "components.generatedSecret": "Leave it empty and Zeabur makes a random value.",
-  "components.defaultsWork":
-    "The defaults are enough to install. You can change these settings later.",
-  "components.fillRequired": "Fill in the required fields first.",
-  "components.advanced": "Advanced",
   "components.yaml": "Other settings (YAML)",
   "components.useDefault": "Use the default",
   "components.notSet": "Default",
   "components.onePerLine": "One per line.",
   "components.badItem": (item: string) => `“${item}” is not in the right format.`,
-  "components.next": "Next",
-  "components.check": "Review changes",
-  "components.changeValues": "Change values",
   "components.noNamespaces": "No namespaces to choose from.",
   "components.releaseHint":
     "Override other values of the Helm chart in YAML. They are kept in the cluster's HelmChartConfig, where kubectl can change them too.",
   "components.inputsHint": (names: string) =>
     `Values of the inputs ${names}, in YAML, such as storageClass: fast. Zeabur patches the release's objects with them and keeps them in an annotation on those objects.`,
-  "components.value.set": "Set",
-  "components.value.kept": "Kept from the last install",
-  "components.value.generated": "Random, made by Zeabur",
-  "components.value.empty": "Not set",
   "components.unsupported.contributesWithoutChart":
     "Zeabur can't install this because it changes other components' settings but has no Helm chart of its own.",
   "components.unsupported.newerRelease":
@@ -1827,6 +1803,66 @@ export const en = {
   "components.unsupported.unreadable":
     "This version of Zeabur can't read this component in Zeabur Catalog. Update Zeabur first.",
   "components.howToInstall": "How to install",
+  "components.for.d": (n: number) => plural(n, "day", "days"),
+  "components.for.w": (n: number) => plural(n, "week", "weeks"),
+  "components.for.y": (n: number) => plural(n, "year", "years"),
+  "components.view": "View",
+  "components.users": "Used by",
+  "components.usersUnread": "Couldn't read which services use it.",
+  "components.usersUnknown": "Zeabur can't tell which services use it.",
+  "components.usedBy.services": (n: number) =>
+    `${plural(n, "service", "services")} ${n === 1 ? "uses" : "use"} it`,
+  "components.usedBy.databases": (n: number) =>
+    `${plural(n, "database", "databases")} ${n === 1 ? "uses" : "use"} it`,
+  "components.usedBy.disks": (n: number) =>
+    `${plural(n, "disk", "disks")} ${n === 1 ? "uses" : "use"} it`,
+  "components.usedBy.stores": (n: number) =>
+    `${plural(n, "object store", "object stores")} ${n === 1 ? "uses" : "use"} it`,
+  "components.usedBy.objects": (n: number) =>
+    `${plural(n, "setting", "settings")} ${n === 1 ? "uses" : "use"} it`,
+  "components.detail.willAlso": "Also installs",
+  "components.bundled": (by: string) => `Installed and updated by ${by}`,
+  "components.bundledNext": (chart?: string) =>
+    chart
+      ? `It updates with Kubernetes. To change its settings, create a HelmChartConfig named ${chart}.`
+      : "It updates with Kubernetes.",
+  "components.byHelm": (by: string) => `Installed with ${by}`,
+  "components.notOurs": "Not installed by Zeabur",
+  "components.helmNext": "Update and remove it the way it was installed.",
+  "components.howToChange": "How to change it",
+  "components.other": "Other settings and YAML",
+  "components.otherRefused":
+    "A value in Other settings and YAML can't be used. Correct it to continue.",
+  "components.installSteps": "Install steps",
+  "components.removalSteps": "Removal steps",
+  "components.back": "Back",
+  "components.useSettings": "Apply",
+  "components.save": "Save changes",
+  "components.reinstall": "Install again",
+  "components.installingHere": "Installing. You can close this.",
+  "components.removingHere": "Removing. You can close this.",
+  "components.calm": "Running services aren't affected",
+  "components.rights": "Needs more rights",
+  "components.rightsAll": (name: string) =>
+    `${name}'s containers can get full rights on the servers.`,
+  "components.rightsMore": (name: string) =>
+    `${name}'s containers have fewer limits than Kubernetes recommends, but can't get full rights on the servers.`,
+  "components.conflictControllerNext":
+    "Change the repository it syncs, or install this component with Flux or Argo CD.",
+  "components.stepFailed": (name: string) => `${name} failed to install`,
+  "components.checkFailed": (name: string) => `${name} failed a health check`,
+  "components.chart.check.imagePull":
+    "Check that the servers can reach the image registry, then install again.",
+  "components.chart.check.fieldConflict":
+    "Find the tool that sets these fields in the logs, remove them there, then install again.",
+  "components.chart.check.timeout":
+    "Check that the servers have enough CPU, memory and disk space, then install again.",
+  "components.chart.check.chartNotFound":
+    "Check that the servers can reach the Helm chart's repository, then install again.",
+  "components.chart.check.gone": "Install again to see why it fails.",
+  "components.chart.check.unreadable": "Look for the cause in the logs, then install again.",
+  "components.chart.check.other": "Look for the cause in the logs, then install again.",
+  "components.chart.outsideNext": "It may work again. Installing again writes Zeabur's settings.",
   "settings.homepage": "Home page",
   "settings.opensInNewTab": "(opens in a new tab)",
   // Objects and YAML
