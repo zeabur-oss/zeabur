@@ -160,7 +160,6 @@ describe("the editor's first rows", () => {
       staged,
       workload,
       fallback: "app",
-      newRow: (container) => ({ id: "new", container, name: "", value: "", removed: false }),
     })
 
   test("hold the values and the keys in env order", () => {
@@ -206,7 +205,6 @@ test("a reference staged elsewhere stays a reference and writes nothing", () => 
     ],
     workload,
     fallback: "app",
-    newRow: (container) => ({ id: "new", container, name: "", value: "", removed: false }),
   })
   expect(keyEditsOf(rows)).toEqual([])
   expect(changesOf(rows)).toEqual([
