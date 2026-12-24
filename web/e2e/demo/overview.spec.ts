@@ -30,8 +30,10 @@ test("a domain's problem is written once, with the domain", async ({ page }) => 
   await expect(status(page)).not.toContainText("DNS")
   await panel.getByRole("button", { name: /^No DNS record found/ }).click()
   await expect(page).toHaveURL(/tab=networking/)
-  const check = page.getByRole("region", { name: "Domains to check" })
-  await expect(check).toContainText("api.shop.example.com has no DNS record.")
+  await page.getByRole("button", { name: "Why and what to do api.shop.example.com" }).click()
+  const why = page.getByRole("dialog", { name: "api.shop.example.com has no DNS record." })
+  await why.getByRole("button", { name: /^Show connection checks/ }).click()
+  await expect(why.getByRole("list", { name: "Connection checks" })).toBeVisible()
 })
 
 test("the last deployment is named by its change and leads to Deployments", async ({ page }) => {

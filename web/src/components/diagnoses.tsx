@@ -180,7 +180,7 @@ export function DiagnosisDrawer({ onClose, ...about }: AboutDiagnosis & { onClos
 }
 
 /** Everything under a diagnosis's cause: why, what to do, and what it was read from. */
-export function DiagnosisBody({ d, service, project, also, route, here }: AboutDiagnosis) {
+function DiagnosisBody({ d, service, project, also, route, here }: AboutDiagnosis) {
   const t = useT()
   const write = useSentence()
   const raw = rawRows(t, d, service)

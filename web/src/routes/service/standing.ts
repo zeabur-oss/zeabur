@@ -1,11 +1,29 @@
 // How a service stands: its release, its addresses, and what is wrong with either.
 import { useQuery } from "@tanstack/react-query"
 
+import type { Schemas } from "@/api/client"
 import { rolloutQuery, traceQuery } from "@/api/queries"
 import { useBrowserChecks } from "@/components/browser-check"
 import { problemsByDomain, unreachedHere, withoutReached } from "@/model/address-reach"
-import { overviewOf } from "@/model/overview"
+import { overviewOf, type Overview } from "@/model/overview"
 import { isTask, type Event, type Service } from "@/model/service"
+
+type Trace = Schemas.ServiceTrace | undefined
+
+/** What is wrong with each domain, less what this browser proves wrong, and the domains only this
+ * browser cannot reach. */
+export function useDomainProblems(trace: Trace, waiting: Overview["waiting"]) {
+  const browser = useBrowserChecks()
+  const routes = trace?.routes ?? []
+  const checks = (address: string) => {
+    const route = routes.find((r) => r.kind === "domain" && r.address === address)
+    return browser(address, route?.hops.some((h) => h.step === "certificate") ?? false)
+  }
+  return {
+    ...problemsByDomain(withoutReached(trace?.diagnoses ?? [], checks), routes),
+    unreached: new Set(unreachedHere(routes, waiting, checks).map((r) => r.address)),
+  }
+}
 
 export function useStanding(project: string, service: Service, events: Event[]) {
   const task = isTask(service.kind)
@@ -25,15 +43,7 @@ export function useStanding(project: string, service: Service, events: Event[]) 
     routes,
     events,
   )
-  const browser = useBrowserChecks()
-  const checks = (address: string) => {
-    const route = routes.find((r) => r.kind === "domain" && r.address === address)
-    return browser(address, route?.hops.some((h) => h.step === "certificate") ?? false)
-  }
-  const { ofDomains, others } = problemsByDomain(
-    withoutReached(trace.data?.diagnoses ?? [], checks),
-    routes,
-  )
+  const { ofDomains, others, unreached } = useDomainProblems(trace.data, said.waiting)
   return {
     rollout: rollout.data,
     trace,
@@ -42,6 +52,6 @@ export function useStanding(project: string, service: Service, events: Event[]) 
     problems: [...(service.diagnoses ?? []), ...others],
     ofDomains,
     /** The addresses only this browser cannot reach. */
-    unreached: new Set(unreachedHere(routes, said.waiting, checks).map((r) => r.address)),
+    unreached,
   }
 }

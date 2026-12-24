@@ -3,7 +3,7 @@ title: Show maintenance and error pages
 description: Show a 503 page on a domain during maintenance, and set custom HTML for a service’s 502, 503, and 504 responses.
 ---
 
-In the service’s **Networking** tab, open **Maintenance and error pages** from the domain row, turn on **Maintenance mode**, add the changes, then review and apply them. Visitors to that domain see the maintenance page with HTTP 503. The original service keeps running. When maintenance is complete, turn it off in the same panel to send traffic back to the original backend.
+In the service’s **Networking** tab, open **Maintenance and error pages** from the domain's **⋯** menu, turn on **Maintenance mode**, add the changes, then review and apply them. Visitors to that domain see the maintenance page with HTTP 503. The original service keeps running. When maintenance is complete, turn it off in the same panel to send traffic back to the original backend.
 
 ## Before you begin
 
@@ -24,9 +24,9 @@ If you’re moving data or changing a database schema, separately stop any progr
 
 ### Choose the domain to maintain
 
-Open the service’s **Networking** tab. In the target domain’s row, click **Maintenance and error pages for app.example.com**.
+Open the service’s **Networking** tab. In the target domain’s row, open the **⋯** menu and click **Maintenance and error pages**.
 
-![The service’s Networking tab, with the Maintenance and error pages button in the domain row](../images/shots/domain-pages-open.avif)
+![The service’s Networking tab, with Maintenance and error pages in a domain's menu](../images/shots/domain-pages-open.avif)
 
 </Step>
 <Step>
@@ -231,7 +231,7 @@ During maintenance, `kubectl get ingress` shows an additional Ingress ending in 
 
 | What you see | What to do next |
 | --- | --- |
-| The Maintenance and error pages button is disabled | Confirm that you have permission to modify routes and that the route isn’t marked as managed by another tool. |
+| **Maintenance and error pages** is disabled in the menu | Confirm that you have permission to modify routes and that the route isn’t marked as managed by another tool. |
 | The application still appears after you apply the changes | Confirm that the URL you opened uses the domain you put into maintenance mode, and check for a CDN or proxy cache in front of it. Return to **Networking** and check whether the domain row shows **In maintenance**. |
 | The maintenance page won’t load | Check the project’s `error-pages` replicas and events, and confirm that the `error-pages` NetworkPolicy allows connections from the cluster’s Ingress controller. |
 | Review changes reports multiple page servers in the project | Keep the `zeabur.com/page-server` label on only one Service. Remove it from the others. |

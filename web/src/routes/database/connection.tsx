@@ -2,7 +2,7 @@
 import { CopyButton } from "@/components/bits"
 import { ConnectServices } from "@/components/connect"
 import { FactValue, OverviewFact } from "@/components/overview-card"
-import { Mono } from "@/components/store-detail"
+import { Mono } from "@/components/reveal"
 import { useT } from "@/i18n"
 import type { Database } from "@/model/databases"
 import { Outside } from "@/routes/database/outside"

@@ -228,6 +228,9 @@ export const rules = {
   SslipName: {
     pattern: "\\.(sslip|nip)\\.io$",
   },
+  "TemplateChange.displayName": {
+    maxLength: 64,
+  },
   "VolumeBackupForm.keepDays": {
     minimum: 1,
     maximum: 365,

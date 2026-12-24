@@ -141,7 +141,7 @@ To send alerts to Slack or email, see [Send cluster alerts to a notification cha
 
 ## Connection checks
 
-The service **Overview** lists each domain, with a few words when something is wrong. Select them to open **Networking**, where **Domains to check** gives the cause and the fix. **Show connection checks** there lists each hop the request takes. Each hop lists **Expected** and **Found**. The hop with a problem includes **Fix**:
+The service **Overview** lists each domain, with a few words when something is wrong. Select them to open **Networking**, where the row of the domain says what to do. **Why and what to do** there gives the cause, and its connection checks list each hop the request takes. Each hop lists **Expected** and **Found**. The hop with a problem includes **Fix**:
 
 | Hop | What Zeabur OSS checks | Check with kubectl or another command |
 | --- | --- | --- |
@@ -156,13 +156,13 @@ The service **Overview** lists each domain, with a few words when something is w
 
 A private address `<service>.<project>.svc.cluster.local` checks only the last three hops. This check doesn't cover whether the program listens on `0.0.0.0` instead of `127.0.0.1`, which is visible only from inside the container. When DNS finds nothing, or finds a different address, the row says **Couldn't confirm that it can be reached**. A CDN or proxy in front of the domain produces that result, and so does DNS inside the cluster that answers differently from DNS outside.
 
-Each row shows one conclusion. When a domain's DNS record or certificate isn't set up, the row shows the record to add. When the cluster can't verify a domain, the row shows whether your browser reaches it, and the cluster's result moves under **Show connection checks**.
+Each row shows one conclusion. When a domain's DNS record or certificate isn't set up, the row shows the record to add. When the cluster can't verify a domain, the row shows whether your browser reaches it, and the cluster's result is under **Why and what to do**.
 
 ![The web service flags www.shop.example.com as misconfigured and offers to show the DNS record to add](../images/shots/service-overview.avif)
 
 ## Connection rules
 
-**Connection rules** on the service **Networking** tab reads NetworkPolicy to show which services are **Allowed**, partially allowed, or blocked from connecting to this service, and which **Rule** decides that. When no rule selects this service, the screen says **No rule applies to this service, so every connection is allowed.** To add or remove rules, see [Private network and connection rules](../configure/networking.mdx).
+**Connection rules** on the service **Networking** tab reads NetworkPolicy to show which services are **Allowed**, partially allowed, or blocked from connecting to this service, and which **Rule** decides that. When no rule selects this service, **Allow in** and **Allow out** say that every connection is allowed. To add or remove rules, see [Private network and connection rules](../configure/networking.mdx).
 
 ```sh
 kubectl -n shop get networkpolicy

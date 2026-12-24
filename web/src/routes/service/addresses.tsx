@@ -74,34 +74,53 @@ export function Domains({
 
 function DomainLine({ route, service, waiting, problems, onTab }: Standing & { route: Route }) {
   const t = useT()
-  const write = useSentence()
-  const { ref, health, text } = useAddressState(
-    route,
-    waitingWords(t, waiting.get(route.address), service),
-  )
+  const words = waitingWords(t, waiting.get(route.address), service)
+  const { ref, said } = useAddressState(route, words)
   const problem = problems.get(route.address)
-  const fine = health === "ok"
-  const wrong = fine ? problem && write(problem.cause) : text
+  const fine = said?.health === "ok"
   return (
     <li ref={ref} className="flex min-w-0 items-center gap-2">
-      <StatusDot health={fine && problem ? problem.severity : health} />
+      <StatusDot health={fine && problem ? problem.severity : (said?.health ?? "idle")} />
       <div className="flex min-w-0 flex-col items-start @2xl:flex-row @2xl:items-center @2xl:gap-2">
         <HostLink route={route} />
-        {wrong ? (
-          <div role="status">
-            <LineButton onClick={() => onTab("networking")}>
-              <span className="min-w-0 text-secondary">
-                {wrong}
-                <span className="sr-only"> {route.address}</span>
-              </span>
-            </LineButton>
-          </div>
-        ) : null}
+        <Wrong
+          address={route.address}
+          text={fine ? undefined : said?.text}
+          problem={problem}
+          onOpen={() => onTab("networking")}
+        />
       </div>
       {route.address.includes("*") ? null : (
         <CopyButton value={routeUrl(route)} of={route.address} />
       )}
     </li>
+  )
+}
+
+/** What is wrong with a domain, in the state's few words when it has them. */
+function Wrong({
+  address,
+  text,
+  problem,
+  onOpen,
+}: {
+  address: string
+  text?: string
+  problem?: Schemas.Diagnosis
+  onOpen: () => void
+}) {
+  const write = useSentence()
+  const words = text ?? (problem && write(problem.cause))
+  if (!words) return null
+  return (
+    <div role="status">
+      <LineButton onClick={onOpen}>
+        <span className="min-w-0 text-secondary">
+          {words}
+          <span className="sr-only"> {address}</span>
+        </span>
+      </LineButton>
+    </div>
   )
 }
 

@@ -16,6 +16,7 @@ import {
   OverviewFacts,
 } from "@/components/overview-card"
 import { ServiceIcon } from "@/components/service-icon"
+import { SignInFacts } from "@/components/sign-in"
 import { StatusDot } from "@/components/status"
 import { useT } from "@/i18n"
 import { kindName } from "@/i18n/kind-name"
@@ -115,6 +116,7 @@ export function OverviewTab({
               onOpen={() => onTab("usage")}
             />
           ) : null}
+          <SignInFacts project={project} service={service} />
           <CreatedBy project={project} service={service} />
         </OverviewFacts>
       </OverviewCard>

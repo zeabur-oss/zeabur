@@ -75,7 +75,6 @@ import { useServiceBuilds } from "@/routes/service/builds"
 import { DeploymentsTab } from "@/routes/service/deployments"
 import { NetworkingTab } from "@/routes/service/networking"
 import { OverviewTab } from "@/routes/service/overview"
-import { DomainProblems } from "@/routes/service/domain-problems"
 import { MetricsTab } from "@/routes/service/metrics"
 import { ReplicasMenu } from "@/routes/service/replicas-menu"
 import { PendingMark, SettingsTab } from "@/routes/service/settings-tab"
@@ -318,7 +317,6 @@ function ServiceView({
     usage: () => <MetricsTab project={project} service={service} />,
     networking: () => (
       <div key={draft.generation} className="flex flex-col gap-6">
-        <DomainProblems project={project} service={service} events={mine} />
         <NetworkingTab
           project={project}
           service={service}

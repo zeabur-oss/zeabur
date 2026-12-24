@@ -23,7 +23,8 @@ import { ReplicaCount } from "@/components/pods"
 import { Problem } from "@/components/problem"
 import { Unusable } from "@/components/refused"
 import { StatusDot } from "@/components/status"
-import { Mono, Revealed, useReveal, Warnings } from "@/components/store-detail"
+import { Mono, RevealValue, useReveal } from "@/components/reveal"
+import { Warnings } from "@/components/store-detail"
 import { useSentence, useT } from "@/i18n"
 import { parseQuantity } from "@/lib/amount"
 import { useNow } from "@/lib/page-visible"
@@ -276,7 +277,7 @@ function Connection({
       </OverviewFact>
       <OverviewFact label={t("db.password")}>
         <FactValue>
-          <Revealed value={password} reveal={revealed} />
+          <RevealValue value={password} reveal={revealed} />
         </FactValue>
         {secret?.problem ? <Problem problem={secret.problem} what={c.secretName} /> : null}
       </OverviewFact>
