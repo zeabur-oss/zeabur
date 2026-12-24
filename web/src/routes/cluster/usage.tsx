@@ -98,12 +98,12 @@ export function UsageSection() {
 
 function Usage({ data, resource }: { data: ClusterUsage; resource: Resource }) {
   const t = useT()
-  const totals = useQuery(nodesQuery).data?.totals
+  const nodes = useQuery(nodesQuery).data
   if (data.items.length === 0)
     return <p className="text-secondary">{t("clusterUsage.nothingRunning")}</p>
   const measured = !data.usageError
   const parts = groups(data.items, resource)
-  const { size, system, free } = wholeOf(parts, resource, measured, totals)
+  const { size, system, free } = wholeOf(parts, resource, measured, nodes)
   const scale = { resource, measured, size }
   const known = data.items.some((i) => i.adopted !== undefined)
   return (

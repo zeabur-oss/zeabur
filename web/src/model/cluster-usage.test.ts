@@ -67,7 +67,11 @@ describe("cluster usage", () => {
       allocatable: { cpu: "3", memory: "3000Mi" },
       requests: { cpu: "1", memory: "1000Mi" },
       usage: { cpu: "500m", memory: "2000Mi" },
-    } as Schemas.NodeTotals
+    }
+    const nodes = {
+      items: [{ usage: { memory: "1000Mi" } }, { usage: { memory: "1000Mi" } }],
+      totals,
+    } as Schemas.NodeList
     const used = { usage: { cpu: "100m", memory: "500Mi", pods: "1" } }
     const parts = groups(
       [
@@ -78,23 +82,25 @@ describe("cluster usage", () => {
     )
 
     test("every part and what is free add up to it", () => {
-      const { size, system, free } = wholeOf(parts, "memory", true, totals)
+      const { size, system, free } = wholeOf(parts, "memory", true, nodes)
       expect(size).toBe(4000 * MiB)
       expect(system).toBe(1500 * MiB)
       expect(free).toBe(2000 * MiB)
     })
 
     test("without measured use the shares are of what can be reserved", () => {
-      expect(wholeOf(parts, "memory", false, totals).size).toBe(3000 * MiB)
+      expect(wholeOf(parts, "memory", false, nodes).size).toBe(3000 * MiB)
     })
 
     test("nodes that were not read leave the amounts without a share", () => {
       expect(wholeOf(parts, "memory", true)).toEqual({ system: 500 * MiB })
     })
 
-    test("use that was not read is not room that is left", () => {
-      const { usage: _, ...unread } = totals
-      expect(wholeOf(parts, "memory", true, unread as Schemas.NodeTotals).free).toBeUndefined()
+    test("a server that was not measured leaves the room unknown", () => {
+      const [measured] = nodes.items
+      const partly = { items: [measured, {}], totals } as Schemas.NodeList
+      expect(wholeOf(parts, "memory", true, partly).free).toBeUndefined()
+      expect(wholeOf(parts, "memory", true, partly).size).toBe(4000 * MiB)
     })
   })
 })
