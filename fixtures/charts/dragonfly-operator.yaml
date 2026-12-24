@@ -6,10 +6,10 @@ metadata:
   name: dragonfly-operator-controller-manager
   namespace: dragonfly-operator-system
   labels:
-    helm.sh/chart: dragonfly-operator-v1.7.1
+    helm.sh/chart: dragonfly-operator-v1.9.0
     app.kubernetes.io/name: dragonfly-operator
     app.kubernetes.io/instance: dragonfly-operator
-    app.kubernetes.io/version: "v1.7.1"
+    app.kubernetes.io/version: "v1.9.0"
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/created-by: dragonfly-operator
     app.kubernetes.io/part-of: dragonfly-operator
@@ -23,10 +23,10 @@ metadata:
   name: dragonfly-operator-aggregate-to-view
   labels:
     rbac.authorization.k8s.io/aggregate-to-view: "true"
-    helm.sh/chart: dragonfly-operator-v1.7.1
+    helm.sh/chart: dragonfly-operator-v1.9.0
     app.kubernetes.io/name: dragonfly-operator
     app.kubernetes.io/instance: dragonfly-operator
-    app.kubernetes.io/version: "v1.7.1"
+    app.kubernetes.io/version: "v1.9.0"
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/created-by: dragonfly-operator
     app.kubernetes.io/part-of: dragonfly-operator
@@ -56,10 +56,10 @@ metadata:
   name: dragonfly-operator-aggregate-to-edit
   labels:
     rbac.authorization.k8s.io/aggregate-to-edit: "true"
-    helm.sh/chart: dragonfly-operator-v1.7.1
+    helm.sh/chart: dragonfly-operator-v1.9.0
     app.kubernetes.io/name: dragonfly-operator
     app.kubernetes.io/instance: dragonfly-operator
-    app.kubernetes.io/version: "v1.7.1"
+    app.kubernetes.io/version: "v1.9.0"
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/created-by: dragonfly-operator
     app.kubernetes.io/part-of: dragonfly-operator
@@ -94,10 +94,10 @@ metadata:
   name: dragonfly-operator-aggregate-to-admin
   labels:
     rbac.authorization.k8s.io/aggregate-to-admin: "true"
-    helm.sh/chart: dragonfly-operator-v1.7.1
+    helm.sh/chart: dragonfly-operator-v1.9.0
     app.kubernetes.io/name: dragonfly-operator
     app.kubernetes.io/instance: dragonfly-operator
-    app.kubernetes.io/version: "v1.7.1"
+    app.kubernetes.io/version: "v1.9.0"
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/created-by: dragonfly-operator
     app.kubernetes.io/part-of: dragonfly-operator
@@ -131,10 +131,10 @@ kind: ClusterRole
 metadata:
   name: dragonfly-operator-manager-role
   labels:
-    helm.sh/chart: dragonfly-operator-v1.7.1
+    helm.sh/chart: dragonfly-operator-v1.9.0
     app.kubernetes.io/name: dragonfly-operator
     app.kubernetes.io/instance: dragonfly-operator
-    app.kubernetes.io/version: "v1.7.1"
+    app.kubernetes.io/version: "v1.9.0"
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/created-by: dragonfly-operator
     app.kubernetes.io/part-of: dragonfly-operator
@@ -249,10 +249,10 @@ kind: ClusterRole
 metadata:
   name: dragonfly-operator-metrics-reader
   labels:
-    helm.sh/chart: dragonfly-operator-v1.7.1
+    helm.sh/chart: dragonfly-operator-v1.9.0
     app.kubernetes.io/name: dragonfly-operator
     app.kubernetes.io/instance: dragonfly-operator
-    app.kubernetes.io/version: "v1.7.1"
+    app.kubernetes.io/version: "v1.9.0"
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/created-by: dragonfly-operator
     app.kubernetes.io/part-of: dragonfly-operator
@@ -270,10 +270,10 @@ kind: ClusterRole
 metadata:
   name: dragonfly-operator-proxy-role
   labels:
-    helm.sh/chart: dragonfly-operator-v1.7.1
+    helm.sh/chart: dragonfly-operator-v1.9.0
     app.kubernetes.io/name: dragonfly-operator
     app.kubernetes.io/instance: dragonfly-operator
-    app.kubernetes.io/version: "v1.7.1"
+    app.kubernetes.io/version: "v1.9.0"
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/created-by: dragonfly-operator
     app.kubernetes.io/part-of: dragonfly-operator
@@ -299,10 +299,10 @@ kind: ClusterRoleBinding
 metadata:
   name: dragonfly-operator-manager-clusterrolebinding
   labels:
-    helm.sh/chart: dragonfly-operator-v1.7.1
+    helm.sh/chart: dragonfly-operator-v1.9.0
     app.kubernetes.io/name: dragonfly-operator
     app.kubernetes.io/instance: dragonfly-operator
-    app.kubernetes.io/version: "v1.7.1"
+    app.kubernetes.io/version: "v1.9.0"
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/created-by: dragonfly-operator
     app.kubernetes.io/part-of: dragonfly-operator
@@ -323,10 +323,10 @@ kind: ClusterRoleBinding
 metadata:
   name: dragonfly-operator-proxy-clusterrolebinding
   labels:
-    helm.sh/chart: dragonfly-operator-v1.7.1
+    helm.sh/chart: dragonfly-operator-v1.9.0
     app.kubernetes.io/name: dragonfly-operator
     app.kubernetes.io/instance: dragonfly-operator
-    app.kubernetes.io/version: "v1.7.1"
+    app.kubernetes.io/version: "v1.9.0"
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/created-by: dragonfly-operator
     app.kubernetes.io/part-of: dragonfly-operator
@@ -346,10 +346,10 @@ kind: Role
 metadata:
   name: dragonfly-operator-leader-election-role
   labels:
-    helm.sh/chart: dragonfly-operator-v1.7.1
+    helm.sh/chart: dragonfly-operator-v1.9.0
     app.kubernetes.io/name: dragonfly-operator
     app.kubernetes.io/instance: dragonfly-operator
-    app.kubernetes.io/version: "v1.7.1"
+    app.kubernetes.io/version: "v1.9.0"
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/created-by: dragonfly-operator
     app.kubernetes.io/part-of: dragonfly-operator
@@ -396,10 +396,10 @@ kind: RoleBinding
 metadata:
   name: dragonfly-operator-leader-election-rolebinding
   labels:
-    helm.sh/chart: dragonfly-operator-v1.7.1
+    helm.sh/chart: dragonfly-operator-v1.9.0
     app.kubernetes.io/name: dragonfly-operator
     app.kubernetes.io/instance: dragonfly-operator
-    app.kubernetes.io/version: "v1.7.1"
+    app.kubernetes.io/version: "v1.9.0"
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/created-by: dragonfly-operator
     app.kubernetes.io/part-of: dragonfly-operator
@@ -420,10 +420,10 @@ kind: Service
 metadata:
   name: dragonfly-operator-controller-svc
   labels:
-    helm.sh/chart: dragonfly-operator-v1.7.1
+    helm.sh/chart: dragonfly-operator-v1.9.0
     app.kubernetes.io/name: dragonfly-operator
     app.kubernetes.io/instance: dragonfly-operator
-    app.kubernetes.io/version: "v1.7.1"
+    app.kubernetes.io/version: "v1.9.0"
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/created-by: dragonfly-operator
     app.kubernetes.io/part-of: dragonfly-operator
@@ -452,10 +452,10 @@ kind: Deployment
 metadata:
   name: dragonfly-operator
   labels:
-    helm.sh/chart: dragonfly-operator-v1.7.1
+    helm.sh/chart: dragonfly-operator-v1.9.0
     app.kubernetes.io/name: dragonfly-operator
     app.kubernetes.io/instance: dragonfly-operator
-    app.kubernetes.io/version: "v1.7.1"
+    app.kubernetes.io/version: "v1.9.0"
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/created-by: dragonfly-operator
     app.kubernetes.io/part-of: dragonfly-operator
@@ -474,10 +474,10 @@ spec:
       annotations:
         kubectl.kubernetes.io/default-container: manager
       labels:
-        helm.sh/chart: dragonfly-operator-v1.7.1
+        helm.sh/chart: dragonfly-operator-v1.9.0
         app.kubernetes.io/name: dragonfly-operator
         app.kubernetes.io/instance: dragonfly-operator
-        app.kubernetes.io/version: "v1.7.1"
+        app.kubernetes.io/version: "v1.9.0"
         app.kubernetes.io/managed-by: Helm
         app.kubernetes.io/created-by: dragonfly-operator
         app.kubernetes.io/part-of: dragonfly-operator
@@ -495,7 +495,7 @@ spec:
             - --upstream=http://127.0.0.1:8080/
             - --logtostderr=true
             - --v=0
-          image: "quay.io/brancz/kube-rbac-proxy:v0.20.2@sha256:ad0fa9f0adc928b557663297bd22c610533960d77acdec289ce8a636f0ea2114"
+          image: "quay.io/brancz/kube-rbac-proxy:v0.23.1@sha256:c280684dd23793fb2f287d1f4efc84b7800b3e01205d770b98694827bfe514cb"
           imagePullPolicy: IfNotPresent
           name: kube-rbac-proxy
           securityContext:
@@ -517,6 +517,7 @@ spec:
         - name: manager
           args:
             - --leader-elect
+            - --dragonfly-image=docker.dragonflydb.io/dragonflydb/dragonfly:v2.2.1@sha256:5fb33b152ccf54d304e1914cb6b94e0a18f06a70140762f50ed51a63de49c858
             - --metrics-bind-address=127.0.0.1:8080
           env:
             - name: POD_NAMESPACE
@@ -530,7 +531,7 @@ spec:
             capabilities:
               drop:
               - ALL
-          image: "docker.dragonflydb.io/dragonflydb/operator:v1.7.1@sha256:bc0067369a456810d00715d7292da32b82f6df491fd51d6c57f2b2b3193ab490"
+          image: "docker.dragonflydb.io/dragonflydb/operator:v1.9.0@sha256:f8e9af77aaa4d82714eea7cf919c1ae2250eef7502b4cfd9f8a975854d2a00e5"
           imagePullPolicy: IfNotPresent
           livenessProbe:
             httpGet:
@@ -562,10 +563,10 @@ metadata:
   name: "dragonfly-operator-test-connection"
   namespace: dragonfly-operator-system
   labels:
-    helm.sh/chart: dragonfly-operator-v1.7.1
+    helm.sh/chart: dragonfly-operator-v1.9.0
     app.kubernetes.io/name: dragonfly-operator
     app.kubernetes.io/instance: dragonfly-operator
-    app.kubernetes.io/version: "v1.7.1"
+    app.kubernetes.io/version: "v1.9.0"
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/created-by: dragonfly-operator
     app.kubernetes.io/part-of: dragonfly-operator

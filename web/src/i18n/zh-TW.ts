@@ -1511,6 +1511,8 @@ export const zhTW: Messages = {
   "components.yaml": "其他設定（YAML）",
   "components.useDefault": "恢復預設值",
   "components.notSet": "使用預設值",
+  "components.onePerLine": "每行一個。",
+  "components.badItem": (item) => `「${item}」的格式不對。`,
   "components.next": "下一步",
   "components.check": "檢查變更",
   "components.changeValues": "修改設定值",

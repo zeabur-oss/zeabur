@@ -14886,6 +14886,11 @@ components:
           - $ref: "#/components/schemas/InputItemFormat"
             description: What a string is.
           - type: "null"
+        pattern:
+          type:
+          - string
+          - "null"
+          description: A regular expression each string matches, as `pattern` of the input.
         type:
           $ref: "#/components/schemas/InputItemType"
           description: The JSON type.
@@ -21576,18 +21581,21 @@ components:
       description: An input of a release, and where a form reads and writes its value.
       required:
       - input
-      - path
+      - paths
       properties:
         input:
           $ref: "#/components/schemas/TemplateInput"
           description: The input.
-        path:
+        paths:
           type: array
           items:
-            type: string
+            type: array
+            items:
+              type: string
           description: |-
-            The keys to its value in `layer`, else in `catalog`. A key indexes a list where the value
-            there is one.
+            The keys to each place of its value in `layer`, else in `catalog`: one or more, which a
+            form sets to the same value. A key indexes a list where the value there is one.
+          minItems: 1
     ReleaseRef:
       type: object
       description: A release, as an entry names it.

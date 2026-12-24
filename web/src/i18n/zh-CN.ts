@@ -1507,6 +1507,8 @@ export const zhCN: Messages = {
   "components.yaml": "其他设置（YAML）",
   "components.useDefault": "恢复默认值",
   "components.notSet": "使用默认值",
+  "components.onePerLine": "每行一个。",
+  "components.badItem": (item) => `“${item}”的格式不对。`,
   "components.next": "下一步",
   "components.check": "检查变更",
   "components.changeValues": "修改设置值",

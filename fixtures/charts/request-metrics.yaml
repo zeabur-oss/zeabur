@@ -1,0 +1,70 @@
+---
+# Reads VictoriaLogs and writes to VictoriaMetrics.
+apiVersion: operator.victoriametrics.com/v1beta1
+kind: VMAlert
+metadata:
+  name: request-metrics
+  namespace: observability
+spec:
+  replicaCount: 1
+  datasource:
+    url: http://vlsingle-victoria-logs.observability.svc:9428
+  remoteWrite:
+    url: http://vmsingle-vm-victoria-metrics-k8s-stack.observability.svc:8428
+  # Only the rules of this namespace: a rule reads the logs of every project.
+  ruleSelector:
+    matchLabels: {oss-catalog.zeabur.com/datasource: victoria-logs}
+  evaluationInterval: 1m
+  extraArgs:
+    # Recording rules only.
+    notifier.blackhole: "true"
+  serviceScrapeSpec:
+    endpoints:
+      - port: http
+        path: /metrics
+        metricRelabelConfigs:
+          # Without it, the default alert RecordingRulesNoData would fire on every
+          # cluster that gets no request for 30 minutes.
+          - action: drop
+            if: '{__name__="vmalert_recording_rules_last_evaluation_samples"}'
+  # Uses 10Mi without traffic and 12Mi at 1,000 requests a second.
+  resources:
+    requests: {cpu: 10m, memory: 16Mi}
+    limits: {memory: 128Mi}
+---
+apiVersion: operator.victoriametrics.com/v1beta1
+kind: VMRule
+metadata:
+  name: request-metrics
+  namespace: observability
+  labels: {oss-catalog.zeabur.com/datasource: victoria-logs}
+spec:
+  groups:
+    - name: request-metrics
+      type: vlogs
+      interval: 1m
+      rules:
+        # Requests in the last minute. The stream filter finds Traefik's lines, and
+        # the regular expression matches their whole stream.
+        - record: service_requests
+          expr: >-
+            {kubernetes.pod_namespace="traefik",kubernetes.container_name="traefik"}
+            KubernetesServiceName:*
+            | copy _stream as stream
+            | filter stream:~`^\{kubernetes\.container_name="traefik",kubernetes\.pod_name="[^"]*",kubernetes\.pod_namespace="traefik"\}$`
+            | rename KubernetesServiceNamespace as namespace, KubernetesServiceName as service
+            | replace_regexp ("^([1-5])..$", "${1}xx") at DownstreamStatus
+            | rename DownstreamStatus as code
+            | stats by (namespace, service, code) count() as requests
+        # Their durations as a VictoriaMetrics histogram, in seconds.
+        - record: service_request_duration_seconds_bucket
+          expr: >-
+            {kubernetes.pod_namespace="traefik",kubernetes.container_name="traefik"}
+            KubernetesServiceName:*
+            | copy _stream as stream
+            | filter stream:~`^\{kubernetes\.container_name="traefik",kubernetes\.pod_name="[^"]*",kubernetes\.pod_namespace="traefik"\}$`
+            | rename KubernetesServiceNamespace as namespace, KubernetesServiceName as service
+            | replace_regexp ("^([1-5])..$", "${1}xx") at DownstreamStatus
+            | rename DownstreamStatus as code
+            | math Duration / 1e9 as seconds
+            | stats by (namespace, service, code) histogram(seconds) as duration
