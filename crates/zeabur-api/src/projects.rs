@@ -437,11 +437,7 @@ pub(crate) async fn read(
     Ok(ProjectRead {
         document: ProjectDocument {
             id: id::project(project),
-            in_progress: builds.moving
-                || projection
-                    .services
-                    .iter()
-                    .any(|s| s.status.health == Health::Progress),
+            in_progress: builds.moving || projection.services.iter().any(moves),
             project: projection,
             errors: unreadable,
             extensions,
@@ -450,6 +446,18 @@ pub(crate) async fn read(
         http_routes,
         events,
     })
+}
+
+/// Whether `service` is on its way: it rolls out, or a replica that should run is not up. Outside
+/// a rollout that is a replica that starts again or on another node, and one that Kubernetes
+/// keeps trying to start.
+fn moves(service: &zeabur_model::Service) -> bool {
+    service.status.health == Health::Progress
+        || service.pods.iter().any(|pod| {
+            !pod.terminating
+                && pod.phase != "Failed"
+                && matches!(pod.health, Health::Fail | Health::Warn)
+        })
 }
 
 /// Refuses a project whose Namespace does not exist: a `list` in it answers with no items, as in

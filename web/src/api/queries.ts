@@ -159,9 +159,22 @@ export const projectQuery = (project: string) =>
     select: withoutOwnedJobs,
   })
 
-/** Whether one of a project's databases or object stores is on its way. */
-export const starting = (items: { status: { health: Schemas.Health } }[] = []) =>
-  items.some((item) => item.status.health === "progress")
+type Store = Pick<Schemas.Database, "status" | "pods"> & Partial<Pick<Schemas.Database, "backups">>
+
+/** Whether one of a project's databases or object stores is on its way: it changes, a member that
+ * should run is not up, or a backup of it runs. As the server says it of services (`inProgress`). */
+export const starting = (stores: Store[] = []) =>
+  stores.some(
+    ({ status, pods, backups }) =>
+      status.health === "progress" ||
+      pods.some(
+        (pod) =>
+          !pod.terminating &&
+          pod.phase !== "Failed" &&
+          (pod.health === "fail" || pod.health === "warn"),
+      ) ||
+      backups?.runs.some((run) => run.outcome === "running"),
+  )
 
 /** What changes with a project's objects, so it is read again when they changed. */
 const followers = new Set<unknown>([
