@@ -116,18 +116,23 @@ export const Mono = ({ text }: { text: string }) => (
 )
 
 /** A Secret's value: hidden until the person reveals it. */
-export function RevealRow({
-  label,
-  value,
-  reveal: { secret, reveal, hide, revealGate },
-}: {
-  label: string
-  value: string | undefined
-  reveal: ReturnType<typeof useReveal>
-}) {
-  const t = useT()
+export function RevealRow({ label, ...props }: { label: string } & RevealProps) {
   return (
     <CardRow label={label}>
+      <RevealValue {...props} />
+    </CardRow>
+  )
+}
+
+interface RevealProps {
+  value: string | undefined
+  reveal: ReturnType<typeof useReveal>
+}
+
+export function RevealValue({ value, reveal: { secret, reveal, hide, revealGate } }: RevealProps) {
+  const t = useT()
+  return (
+    <>
       <Mono text={value ?? "••••••••"} />
       {value !== undefined ? (
         <>
@@ -145,7 +150,7 @@ export function RevealRow({
           </Button>
         </GateTip>
       )}
-    </CardRow>
+    </>
   )
 }
 

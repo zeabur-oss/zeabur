@@ -3144,6 +3144,27 @@ export const en = {
   "createService.yaml": "Create from YAML",
   "createService.yamlHint": "Paste Kubernetes YAML to create any object.",
   "createService.yamlOpen": "Open editor",
+  "deploy.willBeCreated": "Will be created",
+  "deploy.name": "Name",
+  "deploy.domain": "Domain",
+  "deploy.domainReady": "You can use this one as it is, or enter your own.",
+  "deploy.domainOwn": "Point this domain's DNS at your cluster before people open it.",
+  "deploy.domainHttps": "Domain. Its HTTPS certificate is issued automatically.",
+  "deploy.domainHttp": "Domain, over HTTP only.",
+  "deploy.database": (engine: string) => `${engine}, used only by this app`,
+  "deploy.storage": "Object storage, used only by this app",
+  "deploy.helper": "Runs alongside the app",
+  "deploy.helpers": (n: number) => `${n} more services`,
+  "deploy.notes": "Good to know",
+  "deploy.yaml": "View YAML",
+  "deploy.yamlTitle": "YAML of this deployment",
+  "deploy.secretHint": "Saved as a secret in this project.",
+  "deploy.secretName": (label: string) => `Name of the secret for ${label}`,
+  "deploy.oneCopy": (name: string) =>
+    `This project already has ${name}, and it can hold only one. You can upgrade it here. To run another, deploy it in a different project.`,
+  "deploy.unknownTemplate": (id: string) => `There is no template called ${id}`,
+  "signIn.account": "Account",
+  "signIn.password": "Initial password",
   "add.image": "Docker image",
   "add.advanced": "Advanced",
   "add.yaml": "From YAML…",
@@ -3240,9 +3261,7 @@ export const en = {
   "add.deployServices": "Services to deploy",
   "add.templateDefault": "Template defaults",
   "add.configureService": (name: string) => `Configure ${name}`,
-  "add.browseObjects": "All objects",
   "add.serviceChanged": "The service list changed. Cancel and choose a service again.",
-  "add.allObjects": (n: number) => `All objects (${n})`,
   "add.identityError":
     "Keep the object’s API version, kind, name, namespace and template metadata.",
   "add.previousYaml": "Your previous YAML",
@@ -3287,7 +3306,7 @@ export const en = {
   "add.templateMissingBody": (many: boolean) =>
     `This app won't run without ${many ? "them" : "it"}. Install ${many ? "them" : "it"} on the cluster, then come back to deploy.`,
   "add.templateUnknown": (names: string) =>
-    `Zeabur can't tell whether ${names} is installed. If it isn't, the review says so.`,
+    `Zeabur can't tell whether ${names} is installed. If it isn't, Zeabur shows you before anything is deployed.`,
   "add.templateNoIssuer":
     "This app needs HTTPS, but Zeabur has no certificate issuer set. An administrator can set one with --cluster-issuer when starting Zeabur.",
   "plan.generated": (secrets: string) =>
@@ -3316,7 +3335,6 @@ export const en = {
     "Create the new secrets first, then review the upgrade. The secrets remain in the project if you cancel the upgrade.",
   "add.templateSecretHint":
     "Your key is saved as a secret in this project. Pick one or create it here.",
-  "add.templateRisks": (n: number) => `Before you deploy: ${plural(n, "thing", "things")} to know`,
   "add.templateRisksBody": "The template's author wrote these notes.",
   "add.templateRiskFix": "What to do",
   "add.composeTitle": "Import Docker Compose",

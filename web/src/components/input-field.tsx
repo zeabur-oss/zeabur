@@ -259,7 +259,7 @@ const Errors = ({ errors }: { errors: string[] }) =>
   ) : null
 
 /** A switch with its label and description. */
-function SwitchField({
+export function SwitchField({
   label,
   description,
   checked,

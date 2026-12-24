@@ -1,18 +1,18 @@
 // Every way to deploy a service, with one search over them. Choosing one opens its form.
 import { useQuery } from "@tanstack/react-query"
-import { getRouteApi, Link } from "@tanstack/react-router"
+import { getRouteApi, Link, type LinkProps } from "@tanstack/react-router"
 import { useState, type ReactNode } from "react"
 import CaretRightIcon from "~icons/ph/caret-right"
 
 import { deployedTemplatesQuery, templatesQuery } from "@/api/queries"
 import { EntryTile, useChoose } from "@/components/add/entry-tile"
 import { addEntries, entryTestid, useAddChoices, type AddEntry } from "@/components/add/menu"
+import { Viewer } from "@/components/add/viewer"
 import { GateNote } from "@/components/gate"
 import { LoadingRows } from "@/components/page"
 import { Problem } from "@/components/problem"
 import { ProjectDeleting, useDeletion } from "@/components/project-deleting"
 import { useI18n, useT } from "@/i18n"
-import { openTemplate } from "@/lib/adding"
 import { memoryOf, millicoresOf } from "@/lib/amount"
 import { useQuantityFormat } from "@/lib/quantity"
 import {
@@ -25,13 +25,6 @@ import {
 import { pasted, type Pasted } from "@/model/pasted"
 import { buttonVariants } from "@zeabur-oss/design-system/components/button"
 import { Card } from "@zeabur-oss/design-system/components/card"
-import {
-  Empty,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyMedia,
-} from "@zeabur-oss/design-system/components/empty"
-import { Illustration } from "@zeabur-oss/design-system/components/illustration"
 import { Input } from "@zeabur-oss/design-system/components/input"
 import { PageColumn } from "@zeabur-oss/design-system/components/page-column"
 import { PageHeader } from "@zeabur-oss/design-system/components/page-header"
@@ -51,14 +44,7 @@ export function CreateServicePage() {
       {!choices ? (
         <LoadingRows label={t("common.loading")} rows={4} />
       ) : choices.none ? (
-        <Empty variant="outline">
-          <EmptyHeader>
-            <EmptyMedia>
-              <Illustration kind="forbidden" />
-            </EmptyMedia>
-            <EmptyDescription>{t("add.viewer", project)}</EmptyDescription>
-          </EmptyHeader>
-        </Empty>
+        <Viewer project={project} />
       ) : (
         <>
           <Ways project={project} entries={addEntries(choices, t)} mayDeploy={choices.image} />
@@ -231,7 +217,14 @@ function Apps({ project, items, open }: { project: string; items: AppTemplate[];
             key={template.id}
             testid={`template-${template.id}`}
             title={template.name}
-            onClick={open ? () => openTemplate(project, template.id) : undefined}
+            to={
+              open
+                ? {
+                    to: "/projects/$project/create/template/$template",
+                    params: { project, template: template.id },
+                  }
+                : undefined
+            }
           >
             <span className="type-meta text-secondary">{taglineWords(template, locale)}</span>
             <span className="type-meta text-tertiary">
@@ -296,30 +289,45 @@ function ClosedNote({ entries }: { entries: AddEntry[] }) {
   return closed ? <GateNote gate={closed.gate} /> : null
 }
 
+const choiceCard =
+  "flex min-w-0 items-center gap-3 rounded-lg border border-main bg-card px-4 py-3 text-left transition-colors hover:bg-v2-surface-hover disabled:cursor-not-allowed disabled:opacity-50"
+
+/** Opens a page (`to`) or a form (`onClick`); closed without either. */
 function ChoiceCard({
   testid,
   title,
+  to,
   onClick,
   children,
 }: {
   testid: string
   title: string
+  to?: LinkProps
   onClick?: () => void
   children: ReactNode
 }) {
-  return (
-    <button
-      type="button"
-      data-testid={testid}
-      disabled={!onClick}
-      onClick={onClick}
-      className="flex min-w-0 items-center gap-3 rounded-lg border border-main bg-card px-4 py-3 text-left transition-colors hover:bg-v2-surface-hover disabled:cursor-not-allowed disabled:opacity-50"
-    >
+  const content = (
+    <>
       <span className="flex min-w-0 flex-1 flex-col gap-0.5 self-start">
         <span className="text-sm font-medium text-main">{title}</span>
         {children}
       </span>
       <CaretRightIcon aria-hidden="true" className="size-4 shrink-0 text-tertiary" />
+    </>
+  )
+  return to ? (
+    <Link {...to} data-testid={testid} className={choiceCard}>
+      {content}
+    </Link>
+  ) : (
+    <button
+      type="button"
+      data-testid={testid}
+      disabled={!onClick}
+      onClick={onClick}
+      className={choiceCard}
+    >
+      {content}
     </button>
   )
 }
