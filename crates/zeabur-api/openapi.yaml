@@ -3494,6 +3494,64 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
+  "/api/v1/projects/{project}/object-storage/{store}/buckets/{bucket}/copies":
+    post:
+      tags:
+      - projects
+      summary: |-
+        Copies one object inside its bucket. An object that has the key `to` is a `409`, or is replaced
+        with `replace`.
+      operationId: copyBucketObject
+      parameters:
+      - name: project
+        in: path
+        required: true
+        schema:
+          $ref: "#/components/schemas/ProjectName"
+      - name: store
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: bucket
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BucketTransfer"
+        required: true
+      responses:
+        "204":
+          description: Copied
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "409":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "503":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
   "/api/v1/projects/{project}/object-storage/{store}/buckets/{bucket}/delete/plan":
     post:
       tags:
@@ -3592,8 +3650,11 @@ paths:
     post:
       tags:
       - projects
-      summary: "Renames one object: copies it to the new key, then deletes the old one."
-      operationId: renameBucketObject
+      summary: |-
+        Moves or renames one object: copies it to the new key, then deletes the old one. An object that
+        has the key `to` is a `409`, or is replaced with `replace`.
+      description: It answers when both are done.
+      operationId: moveBucketObject
       parameters:
       - name: project
         in: path
@@ -3614,11 +3675,11 @@ paths:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/BucketMove"
+              $ref: "#/components/schemas/BucketTransfer"
         required: true
       responses:
         "204":
-          description: Renamed
+          description: Moved
         "400":
           content:
             application/problem+json:
@@ -4434,7 +4495,7 @@ paths:
           type: string
       - name: filter
         in: query
-        description: Only names that contain this, ignoring case (a listing).
+        description: Only names that contain this, ignoring case (a listing; a search needs it).
         required: false
         schema:
           type: string
@@ -4450,6 +4511,76 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Files"
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "409":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  "/api/v1/projects/{project}/pods/{pod}/files/archive":
+    get:
+      tags:
+      - pods
+      summary: |-
+        A folder as a tar archive, streamed as the container packs it, up to [`MAX_TRANSFER`] bytes of
+        files. Links are kept as links.
+      description: "`/`, a folder in a Secret's volume and a folder that holds a mount point are refused."
+      operationId: downloadFolder
+      parameters:
+      - name: project
+        in: path
+        required: true
+        schema:
+          $ref: "#/components/schemas/ProjectName"
+      - name: pod
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: container
+        in: query
+        description: The container; by default the pod's default container.
+        required: false
+        schema:
+          type: string
+      - name: via
+        in: query
+        description: Zeabur's debug container to read through (`reader.via`).
+        required: false
+        schema:
+          type: string
+      - name: path
+        in: query
+        description: The absolute path.
+        required: false
+        schema:
+          type: string
+      - name: filter
+        in: query
+        description: Only names that contain this, ignoring case (a listing; a search needs it).
+        required: false
+        schema:
+          type: string
+      - name: replace
+        in: query
+        description: Replace a file of the same name (an upload).
+        required: false
+        schema:
+          type: boolean
+      responses:
+        "200":
+          description: The archive's bytes
+          content:
+            application/x-tar: {}
         "403":
           content:
             application/problem+json:
@@ -4507,7 +4638,7 @@ paths:
           type: string
       - name: filter
         in: query
-        description: Only names that contain this, ignoring case (a listing).
+        description: Only names that contain this, ignoring case (a listing; a search needs it).
         required: false
         schema:
           type: string
@@ -4576,7 +4707,7 @@ paths:
           type: string
       - name: filter
         in: query
-        description: Only names that contain this, ignoring case (a listing).
+        description: Only names that contain this, ignoring case (a listing; a search needs it).
         required: false
         schema:
           type: string
@@ -4599,6 +4730,57 @@ paths:
       responses:
         "204":
           description: Written
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "409":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+  "/api/v1/projects/{project}/pods/{pod}/files/copies":
+    post:
+      tags:
+      - pods
+      summary: |-
+        Copies a file or folder, up to [`MAX_COPY`] bytes. Something at `to` is a `409`
+        (`files.exists`), or is replaced with `replace`.
+      description: |-
+        Links are copied as links, but a file of a ConfigMap is copied as a file. A Secret's files are
+        not copied.
+      operationId: copyFile
+      parameters:
+      - name: project
+        in: path
+        required: true
+        schema:
+          $ref: "#/components/schemas/ProjectName"
+      - name: pod
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/FileTransfer"
+        required: true
+      responses:
+        "204":
+          description: Copied
         "400":
           content:
             application/problem+json:
@@ -4660,7 +4842,7 @@ paths:
           type: string
       - name: filter
         in: query
-        description: Only names that contain this, ignoring case (a listing).
+        description: Only names that contain this, ignoring case (a listing; a search needs it).
         required: false
         schema:
           type: string
@@ -4727,7 +4909,7 @@ paths:
           type: string
       - name: filter
         in: query
-        description: Only names that contain this, ignoring case (a listing).
+        description: Only names that contain this, ignoring case (a listing; a search needs it).
         required: false
         schema:
           type: string
@@ -4796,12 +4978,91 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/Problem"
+  "/api/v1/projects/{project}/pods/{pod}/files/matches":
+    get:
+      tags:
+      - pods
+      summary: The entries below a folder whose name contains `filter`.
+      description: |-
+        At most [`MAX_MATCHES`], and those found within a few seconds. The kernel's folders and folders
+        behind links are not searched. A Secret's files are named without sizes.
+      operationId: searchFiles
+      parameters:
+      - name: project
+        in: path
+        required: true
+        schema:
+          $ref: "#/components/schemas/ProjectName"
+      - name: pod
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: container
+        in: query
+        description: The container; by default the pod's default container.
+        required: false
+        schema:
+          type: string
+      - name: via
+        in: query
+        description: Zeabur's debug container to read through (`reader.via`).
+        required: false
+        schema:
+          type: string
+      - name: path
+        in: query
+        description: The absolute path.
+        required: false
+        schema:
+          type: string
+      - name: filter
+        in: query
+        description: Only names that contain this, ignoring case (a listing; a search needs it).
+        required: false
+        schema:
+          type: string
+      - name: replace
+        in: query
+        description: Replace a file of the same name (an upload).
+        required: false
+        schema:
+          type: boolean
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FileMatches"
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
+        "409":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Problem"
   "/api/v1/projects/{project}/pods/{pod}/files/moves":
     post:
       tags:
       - pods
-      summary: Renames a file or folder within its folder; refused when the new name is taken.
-      operationId: renameFile
+      summary: |-
+        Moves or renames a file or folder. Something at `to` is a `409` (`files.exists`), or is replaced
+        with `replace`.
+      description: A move to another mount copies the bytes, up to [`MAX_COPY`].
+      operationId: moveFile
       parameters:
       - name: project
         in: path
@@ -4817,11 +5078,11 @@ paths:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/FileRename"
+              $ref: "#/components/schemas/FileTransfer"
         required: true
       responses:
         "204":
-          description: Renamed
+          description: Moved
         "400":
           content:
             application/problem+json:
@@ -4881,7 +5142,7 @@ paths:
           type: string
       - name: filter
         in: query
-        description: Only names that contain this, ignoring case (a listing).
+        description: Only names that contain this, ignoring case (a listing; a search needs it).
         required: false
         schema:
           type: string
@@ -7736,19 +7997,6 @@ components:
         prefix:
           type: string
           description: "The prefix listed: empty for the bucket's top, else ending in `/`."
-    BucketMove:
-      type: object
-      description: A rename of one object.
-      required:
-      - from
-      - to
-      properties:
-        from:
-          type: string
-          description: The object's key.
-        to:
-          type: string
-          description: Its new key; no object may have it.
     BucketNewFolder:
       type: object
       description: A folder to make.
@@ -7811,6 +8059,22 @@ components:
         tooLarge:
           type: boolean
           description: Larger than `limits.preview`.
+    BucketTransfer:
+      type: object
+      description: A move, a rename or a copy of one object.
+      required:
+      - from
+      - to
+      properties:
+        from:
+          type: string
+          description: The object's key.
+        replace:
+          type: boolean
+          description: Replace the object that has the key `to`.
+        to:
+          type: string
+          description: Its new key.
     BuildCredentials:
       type: object
       description: The Secret a `Build` reads its repository's credentials from.
@@ -13515,6 +13779,38 @@ components:
       enum:
       - replaced
       - restart
+    FileMatch:
+      type: object
+      description: One entry a search found.
+      required:
+      - folder
+      - entry
+      properties:
+        entry:
+          $ref: "#/components/schemas/FileEntry"
+          description: The entry.
+        folder:
+          type: string
+          description: The folder it is in.
+    FileMatches:
+      type: object
+      description: What a search found below a folder.
+      required:
+      - path
+      - items
+      - more
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/FileMatch"
+          description: The entries, folders first, then by name.
+        more:
+          type: boolean
+          description: The search stopped at a limit of time or number, so there may be more.
+        path:
+          type: string
+          description: The folder searched.
     FileMount:
       type: object
       description: A place in the container's file system.
@@ -13529,6 +13825,18 @@ components:
           description: |-
             What is mounted is one file, not a folder: a ConfigMap's key mounted with `subPath`, say.
             The container says so; `false` while its files are not reached (`reader`).
+        items:
+          type:
+          - object
+          - "null"
+          description: |-
+            The key of `object` each file of the volume is made of, by the file's path in the volume.
+            Absent when every key is a file under its own name. A file that is not listed is made of
+            something else.
+          additionalProperties:
+            type: string
+          propertyNames:
+            type: string
         kind:
           $ref: "#/components/schemas/FileMountKind"
           description: What it is.
@@ -13648,24 +13956,27 @@ components:
       - debugContainer
       - none
       - notRunning
-    FileRename:
+    FileTransfer:
       type: object
-      description: A rename within a folder.
+      description: A move, a rename or a copy.
       required:
       - path
-      - name
+      - to
       properties:
         container:
           type:
           - string
           - "null"
           description: The container.
-        name:
-          type: string
-          description: Its new name, in the same folder.
         path:
           type: string
           description: The entry's absolute path.
+        replace:
+          type: boolean
+          description: Replace what is at `to`.
+        to:
+          type: string
+          description: Its new absolute path, with its name.
         via:
           type:
           - string
@@ -13699,6 +14010,13 @@ components:
         reader:
           $ref: "#/components/schemas/FileReader"
           description: How the files are reached.
+        workingDir:
+          type:
+          - string
+          - "null"
+          description: |-
+            The folder the program starts in, links resolved; absent when neither the container nor
+            the pod's spec says.
     Fill:
       oneOf:
       - type: object

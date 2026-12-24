@@ -177,6 +177,33 @@ mod tests {
         assert_eq!(files["mounts"][4]["lost"], "restart");
     }
 
+    /// The browser opens where the program runs: the container says so, and the pod's spec does
+    /// while the container is not running.
+    #[tokio::test]
+    async fn the_folder_the_program_starts_in() {
+        let cluster = cluster();
+        let app = app(&cluster);
+        let (_, files) = send(&app, "GET", BASE, None).await;
+        assert_eq!(files["workingDir"], "/");
+
+        cluster.update(|s| {
+            s.files.get_mut("shop/web-1").unwrap().working_dir = Some("/app".to_owned());
+        });
+        let (_, files) = send(&app, "GET", BASE, None).await;
+        assert_eq!(files["workingDir"], "/app");
+
+        cluster.update(|s| {
+            let mut stopped = serde_json::to_value(pod()).unwrap();
+            stopped["spec"]["containers"][0]["workingDir"] = json!("/srv");
+            stopped["status"]["containerStatuses"][0]["state"] =
+                json!({"waiting": {"reason": "CrashLoopBackOff"}});
+            s.objects.get_mut("shop").unwrap().pods =
+                vec![serde_json::from_value(stopped).unwrap()];
+        });
+        let (_, files) = send(&app, "GET", BASE, None).await;
+        assert_eq!(files["workingDir"], "/srv");
+    }
+
     /// A container that keeps crashing still shows its mounts, so the Secret key that breaks its
     /// start can be found and edited; browsing waits until it runs.
     #[tokio::test]
@@ -453,6 +480,30 @@ mod tests {
         assert_eq!(problem["summary"]["key"], "files.tooLarge");
     }
 
+    /// A database refuses to read its configuration once another user owns it, so a file that is
+    /// replaced keeps its owner and permission bits, and nothing is left beside it.
+    #[tokio::test]
+    async fn a_replaced_file_keeps_its_owner_and_permissions() {
+        let cluster = cluster();
+        let rights = ("999:999".to_owned(), "600".to_owned());
+        cluster.update(|s| {
+            let files = s.files.get_mut("shop/web-1").unwrap();
+            files
+                .rights
+                .insert("/data/report.csv".to_owned(), rights.clone());
+        });
+        let app = app(&cluster);
+        let (_, before) = list(&app, "/data").await;
+        let (status, _) = upload(&app, "/data/report.csv", "&replace=true", b"new".to_vec()).await;
+        assert_eq!(status, StatusCode::NO_CONTENT);
+        assert_eq!(download(&app, "/data/report.csv").await.1, b"new");
+        cluster.update(|s| {
+            assert_eq!(s.files["shop/web-1"].rights["/data/report.csv"], rights);
+        });
+        let (_, after) = list(&app, "/data").await;
+        assert_eq!(names(&after), names(&before));
+    }
+
     #[tokio::test]
     async fn a_folder_is_made_renamed_and_deleted() {
         let app = app(&cluster());
@@ -468,15 +519,18 @@ mod tests {
 
         let (status, answer) = post(
             "moves",
-            json!({"path": "/data/-new folder", "name": "line\nbreak 2"}),
+            json!({"path": "/data/-new folder", "to": "/data/line\nbreak 2"}),
         )
         .await;
         assert_eq!(status, StatusCode::NO_CONTENT, "{answer}");
-        let (status, problem) =
-            post("moves", json!({"path": "/data/a b", "name": "report.csv"})).await;
+        let (status, problem) = post(
+            "moves",
+            json!({"path": "/data/a b", "to": "/data/report.csv"}),
+        )
+        .await;
         assert_eq!(status, StatusCode::CONFLICT);
         assert_eq!(problem["summary"]["key"], "files.exists");
-        let (status, _) = post("moves", json!({"path": "/data/a b", "name": "../x"})).await;
+        let (status, _) = post("moves", json!({"path": "/data/a b", "to": "/data/../x"})).await;
         assert_eq!(status, StatusCode::BAD_REQUEST);
 
         let delete = |path: &str| {
@@ -502,6 +556,169 @@ mod tests {
         }
         let (status, _) = delete("/data/missing").await;
         assert_eq!(status, StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn a_file_or_folder_is_moved_and_copied_to_another_mount() {
+        let app = app(&cluster());
+        let post = async |uri: &str, path: &str, to: &str, replace: bool| {
+            let body = json!({"path": path, "to": to, "replace": replace});
+            let (status, answer) = send(&app, "POST", &format!("{BASE}/{uri}"), Some(&body)).await;
+            (status, answer["summary"]["key"].as_str().map(str::to_owned))
+        };
+        let done = (StatusCode::NO_CONTENT, None);
+        assert_eq!(
+            post("moves", "/data/-rf", "/data/uploads/-rf", false).await,
+            done
+        );
+        assert_eq!(
+            post("copies", "/data/uploads", "/tmp/uploads", false).await,
+            done
+        );
+        assert_eq!(download(&app, "/tmp/uploads/-rf").await.1, b"dash");
+        assert_eq!(download(&app, "/data/uploads/-rf").await.1, b"dash");
+
+        // A folder at the new path is replaced whole, not merged or moved into.
+        assert_eq!(
+            upload(&app, "/tmp/uploads/old", "", b"x".to_vec()).await.0,
+            done.0
+        );
+        assert_eq!(
+            post("copies", "/data/uploads", "/tmp/uploads", false)
+                .await
+                .1
+                .as_deref(),
+            Some("files.exists")
+        );
+        assert_eq!(
+            post("moves", "/data/uploads", "/tmp/uploads", true).await,
+            done
+        );
+        assert_eq!(names(&list(&app, "/tmp/uploads").await.1), ["-rf"]);
+        assert_eq!(names(&list(&app, "/tmp").await.1), ["uploads", "big.log"]);
+        assert_eq!(list(&app, "/data/uploads").await.0, StatusCode::NOT_FOUND);
+
+        // A ConfigMap's file is a copy of what it holds.
+        assert_eq!(
+            post("copies", "/config/app.yaml", "/data/app.yaml", false).await,
+            done
+        );
+        assert_eq!(download(&app, "/data/app.yaml").await.1, b"port: 80\n");
+    }
+
+    #[tokio::test]
+    async fn a_move_and_a_copy_are_refused_where_a_mount_takes_none() {
+        let mut state = files();
+        state
+            .link("/data/config", "/config")
+            .link("/data/db", "/run/secrets/db");
+        let cluster = cluster();
+        cluster.update(|s| {
+            s.files.insert("shop/web-1".to_owned(), state);
+        });
+        let app = app(&cluster);
+        for (uri, path, to, key) in [
+            ("moves", "/data", "/tmp/data", "files.mountPoint"),
+            ("copies", "/data", "/tmp/data", "files.mountPoint"),
+            ("copies", "/run", "/tmp/run", "files.mountPoint"),
+            (
+                "moves",
+                "/config/app.yaml",
+                "/tmp/a",
+                "files.configMapReadOnly",
+            ),
+            ("moves", "/data/a b", "/config/a", "files.configMapReadOnly"),
+            // Through a link to the mount.
+            (
+                "moves",
+                "/data/a b",
+                "/data/config/a",
+                "files.configMapReadOnly",
+            ),
+            ("copies", "/data/db/password", "/tmp/a", "files.secret"),
+            (
+                "copies",
+                "/run/secrets/db/password",
+                "/tmp/a",
+                "files.secret",
+            ),
+            ("copies", "/proc/1/environ", "/tmp/a", "files.kernel"),
+            (
+                "copies",
+                "/data/uploads",
+                "/data/uploads/in",
+                "files.intoItself",
+            ),
+            ("copies", "/data/missing", "/tmp/a", "files.notFound"),
+        ] {
+            let body = json!({"path": path, "to": to, "replace": true});
+            let (status, problem) = send(&app, "POST", &format!("{BASE}/{uri}"), Some(&body)).await;
+            assert!(status.is_client_error(), "{path}: {problem}");
+            assert_eq!(problem["summary"]["key"], key, "{path} to {to}: {problem}");
+        }
+        assert_eq!(download(&app, "/data/a b").await.1, b"space");
+    }
+
+    #[tokio::test]
+    async fn a_search_finds_names_below_a_folder_but_not_the_kernels() {
+        let app = app(&cluster());
+        let search = async |path: &str, text: &str| {
+            let query = form_urlencoded::Serializer::new(String::new())
+                .append_pair("path", path)
+                .append_pair("filter", text)
+                .finish();
+            send(&app, "GET", &format!("{BASE}/matches?{query}"), None).await
+        };
+        let (status, found) = search("/", "REPORT").await;
+        assert_eq!(status, StatusCode::OK, "{found}");
+        assert_eq!(found["items"][0]["folder"], "/data");
+        assert_eq!(found["items"][0]["entry"]["name"], "report.csv");
+        assert_eq!(found["more"], false);
+        // A Secret's file has no size, and the kubelet's own copy of it is left out.
+        let (_, found) = search("/", "password").await;
+        assert_eq!(
+            found["items"],
+            json!([{"folder": "/run/secrets/db", "entry": {
+                "name": "password", "type": "file", "link": true, "modified": 1_760_000_000}}])
+        );
+        assert_eq!(search("/", "environ").await.1["items"], json!([]));
+        for text in ["", "a/b"] {
+            assert_eq!(search("/data", text).await.0, StatusCode::BAD_REQUEST);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_folder_downloads_as_an_archive_unless_it_reaches_into_a_mount() {
+        let cluster = cluster();
+        cluster.update(|s| {
+            if let Some(files) = s.files.get_mut("shop/web-1") {
+                files.file("/app/public/a b.html", "page");
+            }
+        });
+        let app = app(&cluster);
+        let archive = async |path: &str| {
+            let request = Request::get(format!("{BASE}/archive?{}", query(path)))
+                .body(Body::empty())
+                .unwrap();
+            raw(&app, request).await
+        };
+        let (status, bytes, headers) = archive("/app").await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(headers["content-type"], "application/x-tar");
+        let held = |text: &[u8]| bytes.windows(text.len()).any(|w| w == text);
+        assert!(held(b"./app/public/a b.html") && held(b"page"));
+        for (path, key) in [
+            ("/", "files.mountPoint"),
+            ("/run", "files.mountPoint"),
+            ("/run/secrets/db", "files.secret"),
+            ("/proc", "files.kernel"),
+            ("/data/report.csv", "files.notADirectory"),
+        ] {
+            let (status, bytes, _) = archive(path).await;
+            assert_eq!(status, StatusCode::CONFLICT, "{path}");
+            let problem: Value = serde_json::from_slice(&bytes).unwrap();
+            assert_eq!(problem["summary"]["key"], key, "{path}");
+        }
     }
 
     #[tokio::test]
