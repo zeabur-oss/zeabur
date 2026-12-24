@@ -20,8 +20,8 @@ import {
 import { FolderView } from "@/routes/service/file-list"
 import {
   join,
-  mountOf,
   nameOf,
+  outOfReach,
   parentOf,
   startFolder,
   type Files,
@@ -247,7 +247,7 @@ function Opened({
       {uploads.length > 0 ? (
         <UploadProgress uploads={uploads} onDismiss={() => setUploads([])} />
       ) : null}
-      {place.via && mountOf(files.mounts, path)?.kind === "image" ? (
+      {outOfReach(files, file ? join(path, file) : path) ? (
         // The debug container has its own files, so only the volumes are the replica's.
         <FileCard>
           <FileBar whose={whose} path={path} onOpen={onOpen} />

@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test"
 import {
   foldersOf,
   keyOf,
+  outOfReach,
   sourceOf,
   startFolder,
   toLineFeeds,
@@ -34,6 +35,16 @@ describe("where the files open", () => {
     expect(startFolder(files({ workingDir: "/app" }), true)).toBe("/data")
     expect(startFolder(files({ workingDir: "/app", mounts: [mount("/")] }), true)).toBe("/app")
     expect(startFolder(files(), false)).toBe("/")
+  })
+
+  test("a debug container reaches a single file mounted in an image folder", () => {
+    const debug = files({
+      mounts: [mount("/app/config.yaml", { kind: "configMap", file: true }), mount("/")],
+      reader: { kind: "debugContainer", via: "debug-1" },
+    })
+    expect(outOfReach(debug, "/app/config.yaml")).toBe(false)
+    expect(outOfReach(debug, "/app")).toBe(true)
+    expect(outOfReach({ ...debug, reader: { kind: "container" } }, "/app")).toBe(false)
   })
 
   test("through a debug container the image's own folder is out of reach", () => {

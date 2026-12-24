@@ -49,6 +49,11 @@ export function startFolder(files: Files, database: boolean): string {
   return files.reader.kind === "container" ? (files.workingDir ?? "/") : "/"
 }
 
+/** Whether the reader cannot reach a path: a debug container has its own files where the image's
+ * are, so it reads only what is mounted. */
+export const outOfReach = (files: Files, path: string) =>
+  files.reader.kind === "debugContainer" && mountOf(files.mounts, path)?.kind === "image"
+
 /** The ConfigMap or Secret behind a mount, for its editor. */
 export interface Source {
   kind: "ConfigMap" | "Secret"
