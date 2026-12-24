@@ -67,11 +67,11 @@ function history(
 }
 
 /** A sample of the pod at each of the hour's 241 steps. */
-const samples = (millicores: number, bytes: number): PodSample[] =>
+const samples = (millicores: number, bytes: number, name = pod): PodSample[] =>
   Array.from({ length: 241 }, (_, i) => {
     const wave = 1 + Math.sin(i / 20) / 4
     return {
-      metadata: { name: pod },
+      metadata: { name },
       timestamp: new Date((END - 3_600 + i * 15) * 1000).toISOString(),
       window: "120s",
       usage: {
@@ -194,7 +194,8 @@ test("history draws a line per replica or the total, and keeps the choice in the
   await stubHistory(
     page,
     history(
-      { items: samples(40, 100 * MiB) },
+      // With the replica it replaced, there is more than one line to add up.
+      { items: [...samples(40, 100 * MiB), ...samples(30, 80 * MiB, `${service}-old-x1y2z`)] },
       { restarts: [{ pod, at: END - 1_800, oomKilled: true }] },
     ),
   )
