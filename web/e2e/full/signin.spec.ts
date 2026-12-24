@@ -1,5 +1,5 @@
 import type { WhoAmI } from "../../src/api/zeabur.ts"
-import { expect, test } from "../fixtures.ts"
+import { expect, openReplicas, test } from "../fixtures.ts"
 import { authenticator, enrol, signInAtZeaburIdentity } from "./identity.ts"
 
 // Zeabur in a cluster with Zeabur Identity, the first admin account signs in. scripts/e2e-browser.sh sets:
@@ -55,8 +55,8 @@ test("a first admin enrols a passkey, signs in and acts with full rights", async
   await test.step("the terminal runs a command in the pod", async () => {
     await page.goto(servicePage)
     await expect(page.getByRole("heading", { level: 1, name: service })).toBeVisible()
-    await page
-      .getByRole("region", { name: "Replicas" })
+    const replicas = await openReplicas(page)
+    await replicas
       .getByRole("button", { name: /^Terminal of / })
       .first()
       .click()

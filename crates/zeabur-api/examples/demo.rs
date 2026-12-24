@@ -2788,8 +2788,8 @@ fn helm_chart_config_crd() -> DynamicObject {
     }))
 }
 
-/// Puts each pod on a node (control plane first) and gives the example pods the requests of
-/// their workloads.
+/// Gives each pod a `resourceVersion`, which a delete is planned against, puts it on a node
+/// (control plane first) and gives the example pods the requests of their workloads.
 fn place(pods: &mut [Pod]) {
     let requests = |app: &str| match app {
         "db" | "redis" => Some(("250m", "512Mi")),
@@ -2797,6 +2797,9 @@ fn place(pods: &mut [Pod]) {
         _ => None,
     };
     for (i, pod) in pods.iter_mut().enumerate() {
+        pod.metadata
+            .resource_version
+            .get_or_insert_with(|| "1".to_owned());
         if pod.status.as_ref().and_then(|s| s.phase.as_deref()) == Some("Pending") {
             continue;
         }
