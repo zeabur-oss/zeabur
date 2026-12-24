@@ -2,7 +2,6 @@ import { describe, expect, test } from "bun:test"
 
 import type { Schemas } from "@/api/client"
 import {
-  gaugeFill,
   diskShare,
   fillHealth,
   memoryParts,
@@ -157,28 +156,5 @@ describe("a node with a system reserve (#1854)", () => {
 
   test("without pods listed there is nothing reserved to show", () => {
     expect(memoryReserved({ ...node(0, "False"), requests: undefined })).toBeUndefined()
-  })
-})
-
-describe("a memory bar over capacity (#1854)", () => {
-  const mi = 1024 * 1024
-  const bar = (usage?: number, requests = 3000 * mi) =>
-    gaugeFill({ whole: 10000 * mi, allocatable: 6000 * mi, requests, usage, tight: 0.9 })
-
-  test("with use, the reserve opens the bar and the requests mark starts after it", () => {
-    const { reserve, mark } = bar(5000 * mi)
-    expect(reserve).toBeCloseTo(0.4)
-    expect(mark).toBeCloseTo(0.7)
-  })
-
-  test("requests over allocatable stop the mark at the end", () => {
-    expect(bar(5000 * mi, 6600 * mi).mark).toBe(1)
-  })
-
-  test("without use, the bar is over allocatable and draws no reserve", () => {
-    const { lead, reserve, mark } = bar(undefined)
-    expect(lead).toBeCloseTo(0.5)
-    expect(reserve).toBeUndefined()
-    expect(mark).toBeUndefined()
   })
 })

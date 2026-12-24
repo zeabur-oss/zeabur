@@ -309,22 +309,31 @@ function ProjectCard({ project, usage }: { project: ProjectItem; usage?: Usage }
   )
 }
 
-/** One card for each project, in the order given. */
+/** The most cards `recent` shows. */
+export const RECENT = 4
+
+/** One card for each project, in the order given. `recent`: the first three, or four where the
+ * cards stand in two columns. */
 export function ProjectCards({
   projects,
   label,
   usage,
+  recent = false,
 }: {
   projects: readonly ProjectItem[]
   label: string
   /** Absent: the cards leave out CPU and memory. */
   usage?: Usage
+  recent?: boolean
 }) {
   return (
     <div className="@container">
       <ul aria-label={label} className="grid grid-cols-1 gap-4 @xl:grid-cols-2 @4xl:grid-cols-3">
-        {projects.map((project) => (
-          <li key={project.name} className="min-w-0">
+        {(recent ? projects.slice(0, RECENT) : projects).map((project) => (
+          <li
+            key={project.name}
+            className={cn("min-w-0", recent && "nth-4:hidden nth-4:@xl:block nth-4:@4xl:hidden")}
+          >
             <ProjectCard project={project} usage={usage} />
           </li>
         ))}
@@ -439,7 +448,7 @@ function UsageNote({ state }: { state: ProviderState }) {
 }
 
 /** The use to show, absent when it could not be read, with why. */
-function useProjectsUsage(): { usage?: Usage; unread?: ProviderState } {
+export function useProjectsUsage(): { usage?: Usage; unread?: ProviderState } {
   const { data, isPending } = useQuery(projectsUsageQuery)
   const items = listItems(data?.namespaces)
   if (!items && !isPending)

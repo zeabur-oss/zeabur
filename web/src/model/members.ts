@@ -61,6 +61,17 @@ export function signInWarning(
   return count === 1 ? "single" : undefined
 }
 
+/** Who has no way to sign in, and no invitation that still works to get one. */
+export function lockedOut(
+  { items, invitations }: { items: readonly Member[]; invitations: readonly Invitation[] },
+  now: number,
+): string[] {
+  const invited = new Set(pendingInvitations(invitations, now).map((i) => i.username))
+  return items
+    .filter((m) => !m.disabled && signInWarning(m) === "cannot" && !invited.has(m.username))
+    .map((m) => m.username)
+}
+
 /** One passkey is one lost device away from being locked out. */
 export function needsBackup(member: Pick<Member, "passkeys">): boolean {
   return member.passkeys.length === 1

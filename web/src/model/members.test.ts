@@ -13,6 +13,7 @@ import {
   isUsername,
   lacksProjectRole,
   linkState,
+  lockedOut,
   losses,
   memberName,
   membersLayout,
@@ -25,6 +26,7 @@ import {
   signInWarning,
   sortMembers,
   writeCounts,
+  type Invitation,
   type Member,
   type Passkey,
   type ProjectGrant,
@@ -327,5 +329,30 @@ describe("project roles", () => {
     expect(lacksProjectRole({ ...refused, kind: "unavailable", kubernetes: undefined }, bob)).toBe(
       false,
     )
+  })
+})
+
+describe("lockedOut", () => {
+  const now = Date.parse("2026-10-26T09:00:00Z")
+  const invited = (username: string, expiresAt: string): Invitation => ({
+    id: `members/invitations/${username}`,
+    name: username,
+    username,
+    expiresAt,
+    newMember: true,
+    origin,
+  })
+
+  it("names who cannot sign in once their invitation has expired", () => {
+    const items = [member("ana", { passkeys: [] }), member("bo")]
+    const at = (expiresAt: string) =>
+      lockedOut({ items, invitations: [invited("ana", expiresAt)] }, now)
+    expect(at("2026-10-26T10:00:00Z")).toEqual([])
+    expect(at("2026-10-26T08:00:00Z")).toEqual(["ana"])
+  })
+
+  it("leaves out a disabled member, who cannot sign in on purpose", () => {
+    const items = [member("ana", { passkeys: [], disabled: true })]
+    expect(lockedOut({ items, invitations: [] }, now)).toEqual([])
   })
 })

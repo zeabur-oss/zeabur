@@ -249,8 +249,7 @@ export const en = {
 
   "home.title": "Home",
   "home.status": "Status",
-  "home.nodesReady": (ready: number, total: number) => `${ready}/${total} servers ready`,
-  "home.allProjects": "All projects",
+  "home.allProjects": (n: number) => `All ${n}`,
   "home.warningsHour": "Warnings, 1 h",
   "home.noEventsPermission": "You cannot list the cluster's events.",
   "home.noServices": "No services yet",
@@ -457,12 +456,8 @@ export const en = {
   "node.draining.why": "Their services start them again on other servers.",
   "node.draining.fix": "If they stop moving, select Move replicas in the server's menu again.",
   "cluster.cores": (n: string) => `${n} cores`,
-  "cluster.requestedOf": (requested: string, allocatable: string) =>
-    `${requested} of ${allocatable} reserved`,
-  "cluster.allocatable": (allocatable: string) => `${allocatable} allocatable`,
   "cluster.used": (used: string) => `${used} used`,
   "cluster.limits": (limits: string) => `${limits} maximum`,
-  "cluster.podsOf": (placed: string, room: string) => `${placed} of ${room} replicas`,
   "cluster.pods": "Replicas",
   "cluster.skewMixed": "Supported, though its minor version differs from the control plane's.",
   "cluster.skewUnsupported":
@@ -5749,11 +5744,15 @@ export const en = {
   "freshness.refresh": "Refresh",
   "home.state.fine": (services: number, projects: number) =>
     `All ${services} services in ${plural(projects, "project", "projects")} are running.`,
-  "home.state.problems": (n: number) =>
-    n === 1 ? "1 problem needs attention." : `${n} problems need attention.`,
+  "home.state.problems": (stopping: number, others: number) => {
+    const down = stopping === 1 ? "1 problem stops a service" : `${stopping} problems stop services`
+    if (others === 0) return `${down}.`
+    if (stopping === 0)
+      return others === 1 ? "1 thing needs attention." : `${others} things need attention.`
+    return `${down}, and ${others} more ${others === 1 ? "needs" : "need"} attention.`
+  },
   "home.state.rolling": (n: number) =>
     n === 1 ? "1 service is rolling out." : `${n} services are rolling out.`,
-  "home.state.node": (text: string) => `${text}.`,
   "home.state.unchecked": (n: number) =>
     n === 1 ? "1 project could not be fully checked." : `${n} projects could not be fully checked.`,
   "home.state.empty": "No projects yet.",
@@ -5762,15 +5761,25 @@ export const en = {
       ? "1 project could not be fully checked, so a problem may be missing here."
       : `${n} projects could not be fully checked, so a problem may be missing here.`,
   "problems.unchecked": "Zeabur couldn't check everything, so a problem may be missing here.",
+  "home.recent": "Recent projects",
+  "home.firstProject": "Create your first project",
+  "home.firstProject.body":
+    "A project holds the services that belong together, such as a website and its database.",
+  "home.openBackups": "View backups",
+  "home.openMembers": "View members",
+  "home.openTokens": "View API tokens",
+  "home.lockedOut": (n: number, name: string) =>
+    n === 1 ? `${name} has no way to sign in.` : `${n} members have no way to sign in.`,
+  "home.lockedOut.fix": "Their invitation has expired or was removed. Send a new one.",
+  "home.expiredTokens": (n: number, name: string) =>
+    n === 1 ? `The API token ${name} has expired.` : `${n} API tokens have expired.`,
+  "home.expiredTokens.fix":
+    "Whatever still uses it is refused. Create a new token, or delete the old one.",
   "home.lastKnown": "Last known",
   "home.adoptTitle": "Existing namespaces",
   "home.affects": "Affects",
   "home.openCluster": "View cluster",
   "home.inProgress": "In progress",
-  "home.clusterNotices": (n: number) =>
-    n === 1
-      ? "1 cluster notice, nothing down because of it."
-      : `${n} cluster notices, nothing down because of them.`,
   "origin.component": "Caused by a cluster component",
   "origin.component.hint":
     "A component the cluster runs for every project causes it, such as the ingress controller or cluster DNS.",

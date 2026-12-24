@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query"
 import { getRouteApi } from "@tanstack/react-router"
-import { useEffect, useState } from "react"
+import { useState } from "react"
 import ArchiveIcon from "~icons/ph/archive"
 import ListBulletsIcon from "~icons/ph/list-bullets"
 import LightbulbIcon from "~icons/ph/lightbulb"
@@ -36,7 +36,7 @@ import { useT } from "@/i18n"
 import { useHistoryIndex, useLocationText } from "@/lib/history"
 import { PHONE, useMedia, WIDE } from "@/lib/media"
 import { useProjectSummary } from "@/lib/project-name"
-import { projectView, rememberProject } from "@/lib/stores"
+import { projectView } from "@/lib/stores"
 import { mapReadable } from "@/model/layout"
 import { suggestionsOf } from "@/model/overview"
 import { partial } from "@/model/problems"
@@ -58,7 +58,6 @@ const PROBLEMS_SHOWN_PHONE = 3
 
 export function ProjectPage() {
   const { project } = route.useParams()
-  useEffect(() => rememberProject(project), [project])
   const deleting = useDeletion(project)
   if (deleting) return <ProjectDeleting key={project} project={project} />
   return (
