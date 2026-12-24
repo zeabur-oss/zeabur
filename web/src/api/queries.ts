@@ -258,7 +258,6 @@ export const clusterEventsQuery = ({
   type?: "all"
   namespace?: string
   kind?: string
-  reason?: string
   q?: string
 }) => {
   const params = { ...filters, type: type === "all" ? undefined : "warning", text: q, limit: 500 }

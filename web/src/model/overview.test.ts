@@ -1,8 +1,7 @@
 import { describe, expect, test } from "bun:test"
 
 import type { Schemas } from "@/api/client"
-import { en } from "@/i18n/en"
-import { eventWord, explainedBy, overviewOf, suggestionsOf, warningsAbout } from "@/model/overview"
+import { explainedBy, overviewOf, suggestionsOf, warningsAbout } from "@/model/overview"
 import type { Event } from "@/model/service"
 import { gap as gapOf, origin } from "@/test/fixtures"
 
@@ -192,28 +191,6 @@ describe("warnings on the overview", () => {
     }
     expect(explainedBy(gaveUp, [runFailed])).toBe(true)
     expect(explainedBy({ ...gaveUp, reason: "SuccessfulCreate" }, [runFailed])).toBe(false)
-  })
-
-  test("have plain words for the usual reasons, and none for an unknown one", () => {
-    expect(eventWord("BackOff")).toBe("retrying")
-    expect(eventWord("SomethingNew")).toBeUndefined()
-    expect(eventWord("toString")).toBeUndefined()
-    for (const reason of [
-      "BackOff",
-      "Unhealthy",
-      "Killing",
-      "Failed",
-      "FailedScheduling",
-      "FailedMount",
-      "FailedCreate",
-      "BackoffLimitExceeded",
-      "Evicted",
-      "OOMKilling",
-    ]) {
-      const word = eventWord(reason)
-      expect(word, reason).toBeDefined()
-      if (word) expect(en[`event.word.${word}`]).toBeTruthy()
-    }
   })
 })
 

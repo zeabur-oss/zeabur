@@ -9,13 +9,20 @@
 //!   [k8s-controllerrevision]. Their pods carry the revision in the `controller-revision-hash`
 //!   label.
 //!
+//! Each release is named by what it changed from the release before it, when the cluster still
+//! holds that one. A Deployment that returns to an earlier template reuses its ReplicaSet: the
+//! ReplicaSet gets the new number and keeps the old ones in
+//! `deployment.kubernetes.io/revision-history`.
+//!
 //! How many old releases remain is the workload's `revisionHistoryLimit` (10 by default).
 //!
 //! [k8s-deployment-rollback]: https://kubernetes.io/docs/concepts/workloads/controllers/deployment/#rolling-back-a-deployment
 //! [k8s-controllerrevision]: https://kubernetes.io/docs/reference/kubernetes-api/workload-resources/controller-revision-v1/
 
+use std::collections::BTreeMap;
+
 use k8s_openapi::api::apps::v1::{ControllerRevision, ReplicaSet};
-use k8s_openapi::api::core::v1::{Container, Pod};
+use k8s_openapi::api::core::v1::{Container, Pod, PodTemplateSpec};
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use k8s_openapi::jiff::Timestamp;
 use serde::{Deserialize, Serialize};
@@ -25,9 +32,10 @@ use serde::{Deserialize, Serialize};
 )]
 use serde_json::Value;
 use zeabur_graph::Workload;
-use zeabur_model::{WorkloadKind, WorkloadRef};
+use zeabur_model::{Message, WorkloadKind, WorkloadRef};
 
 use crate::json::{ReadError, list_at, meta_of, read_at};
+use crate::release_changes::{self, Difference};
 
 /// A namespace's `ReplicaSets` and `ControllerRevisions`, read once.
 #[derive(Debug)]
@@ -80,6 +88,8 @@ type PodTemplateJson = Value;
 pub const REVISION: &str = "deployment.kubernetes.io/revision";
 /// The annotation `kubectl` and people use to say why a release was made.
 pub const CHANGE_CAUSE: &str = "kubernetes.io/change-cause";
+/// The numbers a reused ReplicaSet had before, separated by commas.
+const REVISION_HISTORY: &str = "deployment.kubernetes.io/revision-history";
 /// The label a Deployment adds to each ReplicaSet's template.
 const POD_TEMPLATE_HASH: &str = "pod-template-hash";
 /// The label a StatefulSet or DaemonSet puts on each pod.
@@ -108,12 +118,24 @@ pub struct Release {
     pub name: String,
     /// The images of its containers, in order.
     pub images: Vec<String>,
-    /// When it was made.
+    /// When its template was first used.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub created_at: Option<Timestamp>,
     /// Why it was made, from `kubernetes.io/change-cause`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub change_cause: Option<String>,
+    /// What it changed from the release before it, the most telling first:
+    /// `release.changed.<first|image|variables|…>`. Absent when the cluster no longer holds that
+    /// release, so the change is not known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub changed: Option<Vec<Message>>,
+    /// The settings it has differently from the release that runs now.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub differences: Vec<Difference>,
+    /// The numbers it had before it was used again. `createdAt` is not the time it was last put in
+    /// use then.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub earlier_revisions: Vec<i64>,
     /// It is the template the workload runs now.
     pub current: bool,
     /// Its pods.
@@ -177,7 +199,42 @@ pub fn releases(
         WorkloadKind::Job | WorkloadKind::CronJob => Vec::new(),
     };
     out.sort_by_key(|r| std::cmp::Reverse(r.revision));
+    describe(&mut out)?;
     Ok(out)
+}
+
+/// Says what each release changed, and how it differs from the current one.
+fn describe(releases: &mut [Release]) -> Result<(), ReadError> {
+    let templates = releases
+        .iter()
+        .map(|r| read_at::<PodTemplateSpec>(&r.template, "").map(Option::unwrap_or_default))
+        .collect::<Result<Vec<_>, _>>()?;
+    let current = releases
+        .iter()
+        .zip(&templates)
+        .find_map(|(release, template)| release.current.then_some(template));
+    let by_number: BTreeMap<i64, &PodTemplateSpec> = releases
+        .iter()
+        .zip(&templates)
+        .flat_map(|(release, template)| {
+            std::iter::once(release.revision)
+                .chain(release.earlier_revisions.iter().copied())
+                .map(move |number| (number, template))
+        })
+        .collect();
+    for (release, template) in releases.iter_mut().zip(&templates) {
+        release.changed = if release.revision == 1 {
+            Some(release_changes::first())
+        } else {
+            by_number
+                .get(&(release.revision - 1))
+                .map(|before| release_changes::sentences(before, template))
+        };
+        if let Some(current) = current {
+            release.differences = release_changes::differences(template, current);
+        }
+    }
+    Ok(())
 }
 
 #[expect(
@@ -214,6 +271,13 @@ fn deployment_releases(
                 images,
                 created_at: created(&rs.metadata),
                 change_cause: annotation(&rs.metadata, CHANGE_CAUSE),
+                changed: None,
+                differences: Vec::new(),
+                earlier_revisions: annotation(&rs.metadata, REVISION_HISTORY)
+                    .iter()
+                    .flat_map(|list| list.split(','))
+                    .filter_map(|n| n.trim().parse().ok())
+                    .collect(),
                 current: current == Some(revision),
                 pods: ReleasePods {
                     ready: status.and_then(|s| s.ready_replicas).unwrap_or(0),
@@ -288,6 +352,9 @@ fn revision_releases(
                 images,
                 created_at: created(&r.metadata),
                 change_cause: annotation(&r.metadata, CHANGE_CAUSE),
+                changed: None,
+                differences: Vec::new(),
+                earlier_revisions: Vec::new(),
                 current,
                 pods: ReleasePods {
                     ready: i32::try_from(ready).unwrap_or(i32::MAX),
@@ -306,6 +373,34 @@ mod tests {
     use serde_json::{from_value, json};
 
     use super::*;
+
+    #[test]
+    fn a_release_is_compared_with_the_one_that_had_the_number_before_it() {
+        let rs = |n: i64, had: &str, image: &str| -> ReplicaSet {
+            from_value(json!({
+                "metadata": {"name": format!("web-{n}"), "ownerReferences": owner("Deployment", "web"),
+                             "annotations": {REVISION: n.to_string(), REVISION_HISTORY: had}},
+                "spec": {"selector": {}, "template": {"spec": {"containers": [
+                    {"name": "app", "image": image}]}}}
+            }))
+            .unwrap()
+        };
+        // Release 5 returned to the template of release 3, so 4 followed 5's ReplicaSet.
+        let sets = [rs(5, "3", "web:1"), rs(4, "", "web:2"), rs(2, "", "web:0")];
+        let web = WorkloadRef {
+            kind: WorkloadKind::Deployment,
+            name: "web".to_owned(),
+        };
+        let object = json!({"metadata": {"name": "web", "annotations": {REVISION: "5"}}});
+        let list = releases(&web, &object, &sets, &[], &[]).unwrap();
+        let changed = |r: &Release| r.changed.as_ref().map(|m| m[0].key.clone());
+        assert_eq!(changed(&list[0]).as_deref(), Some("release.changed.image"));
+        assert_eq!(changed(&list[1]).as_deref(), Some("release.changed.image"));
+        assert_eq!(changed(&list[2]), None, "release 1 is gone");
+        assert_eq!(list[1].differences[0].this.as_deref(), Some("web:2"));
+        assert_eq!(list[1].differences[0].current.as_deref(), Some("web:1"));
+        assert_eq!(list[0].differences, []);
+    }
 
     fn owner(kind: &str, name: &str) -> Value {
         json!([{"apiVersion": "apps/v1", "kind": kind, "name": name, "uid": "u", "controller": true}])

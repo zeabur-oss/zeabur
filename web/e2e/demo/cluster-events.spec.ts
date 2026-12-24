@@ -1,40 +1,49 @@
 import { expect, test } from "../fixtures"
 
+const search = { name: "Search services and messages" }
+
 test("the cluster's events start with warnings, and filters stay in the address", async ({
   page,
 }) => {
   await page.goto("/cluster/events")
   const main = page.getByRole("main")
-  await expect(main).toContainText("BackOff")
-  await expect(main).not.toContainText("SawCompletedJob")
+  await expect(main).toContainText("worker keeps restarting")
+  await expect(main).not.toContainText("nightly-report")
 
   await page.getByRole("button", { name: "All", exact: true }).click()
-  await expect(main).toContainText("SawCompletedJob")
+  await expect(main).toContainText("nightly-report ended a run")
 
-  await page.getByRole("searchbox", { name: "Filter events" }).fill("multi-attach")
+  await page.getByRole("searchbox", search).fill("multi-attach")
   await expect(page).toHaveURL(/q=multi-attach/)
-  await expect(main).toContainText("FailedAttachVolume")
-  await expect(main).not.toContainText("SawCompletedJob")
+  await expect(main).toContainText("cannot mount a volume")
+  await expect(main).not.toContainText("nightly-report")
 
   await page.reload()
-  await expect(page.getByRole("searchbox", { name: "Filter events" })).toHaveValue("multi-attach")
-  await expect(main).not.toContainText("SawCompletedJob")
+  await expect(page.getByRole("searchbox", search)).toHaveValue("multi-attach")
+  await expect(main).not.toContainText("nightly-report")
 })
 
-test("an event links to its service, and an empty list says how long events are kept", async ({
+test("a service that cannot pull its image has one row, which opens the service", async ({
   page,
 }) => {
-  await page.goto("/cluster/events?namespace=shop&reason=Unhealthy")
-  await expect(page.getByRole("link", { name: "worker", exact: true })).toHaveAttribute(
-    "href",
-    /\/projects\/shop\/services\/Deployment\/worker/,
-  )
+  await page.goto("/cluster/events?namespace=blog")
+  const row = page.getByRole("main").getByRole("link", { name: /web cannot pull its image/ })
+  await expect(row).toHaveCount(1)
+  await expect(row).toContainText("not found")
+  await expect(row).toHaveAttribute("href", /\/projects\/blog\/services\/Deployment\/web/)
+})
 
-  await page.goto("/cluster/events?reason=Nothing")
+test("the search finds an event by its original reason", async ({ page }) => {
+  await page.goto("/cluster/events?q=NodeNotSchedulable")
   const main = page.getByRole("main")
-  await expect(main).toContainText("one hour by default")
+  await expect(main).toContainText("vps-2 takes no new replicas")
+  await expect(main).not.toContainText("worker")
+
+  await page.goto("/cluster/events?q=Nothing")
+  await expect(main).toContainText("No events match.")
+  await expect(main).toContainText("about one hour")
   await page.getByRole("button", { name: "Clear filters" }).click()
-  await expect(main).toContainText("BackOff")
+  await expect(main).toContainText("worker keeps restarting")
 })
 
 test("an empty list says when not every event was read", async ({ page }) => {
@@ -42,9 +51,9 @@ test("an empty list says when not every event was read", async ({ page }) => {
     const response = await route.fetch()
     await route.fulfill({ response, json: { ...(await response.json()), partial: true } })
   })
-  await page.goto("/cluster/events?reason=Nothing")
+  await page.goto("/cluster/events?q=Nothing")
   const main = page.getByRole("main")
-  await expect(main).toContainText("No events match.")
+  await expect(main).toContainText("None of the events that were read match.")
   await expect(main).toContainText("some may be missing")
 })
 
@@ -72,7 +81,7 @@ test("only Refresh reads the events again", async ({ page }) => {
     if (request.method() === "GET" && request.url().includes("/api/v1/cluster/events")) reads += 1
   })
   await page.goto("/cluster/events")
-  await expect(page.getByRole("main")).toContainText("BackOff")
+  await expect(page.getByRole("main")).toContainText("worker keeps restarting")
   const before = reads
   await page.getByRole("button", { name: "Refresh", exact: true }).click()
   await expect.poll(() => reads).toBe(before + 1)
