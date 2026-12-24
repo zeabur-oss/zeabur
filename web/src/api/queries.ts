@@ -90,6 +90,8 @@ export const projectPlanQuery = (project: string, ask: { changes: Schemas.Change
   })
 
 const POLL = 5_000
+/** How often a project is read while nothing in it is on its way. */
+export const SETTLED_POLL = 15_000
 
 export interface PollOptions {
   poll?: boolean
@@ -122,12 +124,17 @@ export function withoutOwnedJobs<
   return { ...document, services: document.services.filter((service) => !owned(service)) }
 }
 
+/** A project, polled faster while a service in it is rolling out. */
 export const projectQuery = (project: string, { poll = true }: PollOptions = {}) =>
   queryOptions({
     queryKey: ["project", project],
     queryFn: async ({ signal }) => await zeabur.getProject(project, { signal }),
     select: withoutOwnedJobs,
-    refetchInterval: poll ? POLL : false,
+    refetchInterval: (query) => {
+      if (!poll) return false
+      const moves = query.state.data?.services.some((s) => s.status.health === "progress")
+      return moves ? POLL : SETTLED_POLL
+    },
     refetchIntervalInBackground: false,
   })
 
@@ -205,7 +212,7 @@ export const logsQuery = (project: string, pod: string, options: LogOptions) =>
     staleTime: 0,
   })
 
-export const CLUSTER_POLL = 30_000
+const CLUSTER_POLL = 30_000
 
 export const nodesQuery = queryOptions({
   queryKey: ["cluster", "nodes"],
@@ -645,7 +652,7 @@ export const projectTimelineQuery = (project: string) =>
   queryOptions({
     queryKey: ["project", project, "timeline"],
     queryFn: async ({ signal }) => await zeabur.getProjectTimeline(project, { signal }),
-    refetchInterval: 15_000,
+    refetchInterval: CLUSTER_POLL,
     refetchIntervalInBackground: false,
   })
 
@@ -658,21 +665,23 @@ export const evidenceQuery = (project: string, kind: string, name: string) =>
     staleTime: 0,
   })
 
-/** What is wrong in a project: each cause once, ranked by the server. */
+/** What is wrong in a project: each cause once, ranked by the server. The project's page also reads
+ * it when the project changed. */
 export const projectProblemsQuery = (project: string) =>
   queryOptions({
     queryKey: ["project", project, "problems"],
     queryFn: async ({ signal }) => await zeabur.listProjectProblems(project, { signal }),
-    refetchInterval: POLL,
+    refetchInterval: CLUSTER_POLL,
     refetchIntervalInBackground: false,
   })
 
-/** What is wrong in the cluster and in every project the person may read. */
+/** What is wrong in the cluster and in every project the person may read. The server reads every
+ * project for it, so it is read when the page opens and when the person comes back to the tab, not
+ * on a timer. */
 export const clusterProblemsQuery = queryOptions({
   queryKey: ["cluster", "problems"],
   queryFn: async ({ signal }) => await zeabur.listClusterProblems({ signal }),
-  refetchInterval: CLUSTER_POLL,
-  refetchIntervalInBackground: false,
+  refetchOnWindowFocus: true,
 })
 
 /** Same origin, so EventSource sends the cookie. */

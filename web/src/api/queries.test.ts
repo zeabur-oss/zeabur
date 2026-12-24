@@ -6,6 +6,7 @@ import {
   ZEABUR_EVERY,
   buildsQuery,
   projectQuery,
+  SETTLED_POLL,
   withoutOwnedJobs,
   zeaburQuery,
 } from "@/api/queries"
@@ -95,4 +96,19 @@ test("the cached project keeps owned Jobs so their service page opens", async ()
   } finally {
     fetched.mockRestore()
   }
+})
+
+test("a project is read more often while a service rolls out", () => {
+  const client = new QueryClient()
+  const query = projectQuery("p")
+  const every = query.refetchInterval
+  if (typeof every !== "function") throw new Error("refetchInterval is not a function")
+  const after = (health: Schemas.Health) => {
+    client.setQueryData(["project", "p"], {
+      services: [service({ status: { health, word: "rollingOut" } })],
+    })
+    return every(client.getQueryCache().build(client, { ...query, queryKey: [...query.queryKey] }))
+  }
+  expect(after("ok")).toBe(SETTLED_POLL)
+  expect(after("progress")).toBeLessThan(SETTLED_POLL)
 })
