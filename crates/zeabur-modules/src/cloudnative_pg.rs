@@ -570,6 +570,8 @@ pub fn database(
     );
     let archive_failure = archive_failure(conditions, store.as_ref());
     Ok(Database {
+        display_name: databases::display_name(&object.metadata),
+        provenance: zeabur_graph::provenance(&object.metadata),
         group: None,
         origin: zeabur_model::ObjectReference::complete(
             OPERATOR,

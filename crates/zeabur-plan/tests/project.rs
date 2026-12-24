@@ -13,10 +13,11 @@ mod tests {
     use serde_json::{Value, json};
     use zeabur_graph::Snapshot;
     use zeabur_model::{ProjectIcon, WorkloadKind, WorkloadRef};
+    use zeabur_plan::checks::ResourceRef;
     use zeabur_plan::json::apply_patch;
     use zeabur_plan::{
-        Change, ClusterInputs, Conventions, ErrorKind, Input, NodeCapacity, Plan, PlanError,
-        PlanRequest, Reads, Warning, Write, plan, plan_with,
+        Change, ClusterInputs, Conventions, ErrorKind, Fetched, Input, NodeCapacity, Plan,
+        PlanError, PlanRequest, Reads, Warning, Write, plan, plan_with,
     };
 
     const LABEL: &str = "zeabur.com/project";
@@ -577,6 +578,66 @@ mod tests {
             panic!("a new Namespace is created");
         };
         assert!(body["metadata"].get("annotations").is_none(), "{body}");
+    }
+
+    #[test]
+    fn a_database_name_changes_one_annotation_of_the_operators_object() {
+        let clusters = ResourceRef {
+            group: "postgresql.cnpg.io".to_owned(),
+            version: "v1".to_owned(),
+            resource: "clusters".to_owned(),
+        };
+        let stored = json!({
+            "apiVersion": "postgresql.cnpg.io/v1", "kind": "Cluster",
+            "metadata": {"name": "pg", "namespace": "shop", "resourceVersion": "7",
+                "annotations": {"owner": "web-team"}},
+            "spec": {"instances": 3}
+        });
+        let rename = |stored: &Value, to: Option<&str>| {
+            let reads = [Fetched {
+                resource: clusters.clone(),
+                name: "pg".to_owned(),
+                object: stored.clone(),
+            }];
+            plan(
+                Input {
+                    reads: Reads {
+                        objects: &reads,
+                        ..Reads::default()
+                    },
+                    ..Input::new(&Snapshot::default(), "2026-10-15T00:00:00Z")
+                },
+                &PlanRequest {
+                    changes: vec![Change::SetRootDisplayName {
+                        resource: clusters.clone(),
+                        name: "pg".to_owned(),
+                        display_name: to.map(ToOwned::to_owned),
+                    }],
+                },
+            )
+        };
+        let written = |plan: &Plan, stored: &Value| {
+            let [object] = plan.objects.as_slice() else {
+                panic!("one object is written");
+            };
+            let Write::Patch { operations } = &object.write else {
+                panic!("the object is patched");
+            };
+            apply_patch(stored, operations).unwrap()
+        };
+        let named = written(&rename(&stored, Some(" Orders ")).unwrap(), &stored);
+        only(
+            &stored,
+            &named,
+            "annotations",
+            "zeabur.com/display-name",
+            Some("Orders"),
+        );
+        assert_eq!(written(&rename(&named, None).unwrap(), &named), stored);
+        assert_eq!(
+            rename(&stored, Some(&"x".repeat(200))).unwrap_err().code,
+            "display_name_too_long"
+        );
     }
 
     #[test]

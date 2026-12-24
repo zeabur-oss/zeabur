@@ -27,9 +27,10 @@ use utoipa::ToSchema;
     reason = "a module reads any kind through the generic list path"
 )]
 use zeabur_kube::DynamicObject;
+use zeabur_model::adapters::Conventions;
 use zeabur_model::kernel::quantity::bytes;
 use zeabur_model::readiness::{Condition, Readiness};
-use zeabur_model::{ServiceStatus, Status, StatusWord};
+use zeabur_model::{Provenance, ServiceStatus, Status, StatusWord};
 
 use crate::backups::{Findings, Outcome, Run, Schedule, Target, TargetKind, Unread};
 use crate::database_standing::{Abilities, Standing};
@@ -530,6 +531,11 @@ pub struct Database {
     pub resource: String,
     /// Its name.
     pub name: String,
+    /// The name to show in place of `name`, from the object's display-name annotation.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub display_name: Option<String>,
+    /// Which tool manages the object, if any.
+    pub provenance: Provenance,
     /// The group it is listed in, from its labels as a workload's
     /// ([`zeabur_model::adapters::group::group_with`]).
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -637,6 +643,8 @@ impl Database {
         let name = object.metadata.name.clone().unwrap_or_default();
         let read = &provider.clusters;
         Self {
+            display_name: display_name(&object.metadata),
+            provenance: zeabur_graph::provenance(&object.metadata),
             group: None,
             origin: zeabur_model::ObjectReference::complete(
                 &format!("{}/{}", read.group, read.version),
@@ -734,6 +742,11 @@ impl Database {
                 .collect(),
         }
     }
+}
+
+/// The name to show in place of an object's own, from its `metadata`.
+pub(crate) fn display_name(metadata: &ObjectMeta) -> Option<String> {
+    zeabur_model::display_name(metadata.annotations.as_ref(), &Conventions::ZEABUR)
 }
 
 /// The backup an object in `state` was restored from, from Zeabur's annotations in its `metadata`.

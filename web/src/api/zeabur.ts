@@ -1915,6 +1915,19 @@ export type Change =
       workload: WorkloadRef
     }
   | {
+      /**
+       * The display name. Omit it or leave it blank to show the object's name again.
+       * @maxLength 64
+       * @nullable
+       */
+      displayName?: string | null
+      /** Its name. */
+      name: string
+      op: "setRootDisplayName"
+      /** The root's resource. */
+      resource: ResourceRef
+    }
+  | {
       /** On or off. */
       enabled: boolean
       op: "configReload"
@@ -4418,7 +4431,7 @@ export type ClusterCoverage =
     }
 
 /**
- * What a `Warning` event says went wrong, from its reason. An open set.
+ * What an event says went wrong, from its reason. An open set.
  */
 export type WarningKind = (typeof WarningKind)[keyof typeof WarningKind]
 
@@ -4474,7 +4487,10 @@ export type ClusterEventList = {
   items: ClusterEventView[]
   /** The kinds of the objects those events are about; sorted. */
   kinds: string[]
-  /** The namespaces with events of the type asked for, whatever the other filters; sorted. */
+  /**
+   * The namespaces of the objects with events of the type asked for, whatever the other
+   * filters; sorted.
+   */
   namespaces: string[]
   /**
    * `true` when the cluster holds more events than Zeabur read (5,000): older ones may be
@@ -6921,6 +6937,18 @@ export type PodSummary = {
 }
 
 /**
+ * Which tool manages an object, if any.
+ */
+export type Provenance = {
+  /**
+   * The `app.kubernetes.io/managed-by` label, verbatim.
+   * @nullable
+   */
+  managedBy?: string | null
+  tool?: Tool | null
+}
+
+/**
  * How far a restore into a new database is.
  */
 export type DatabaseRestoreStage = (typeof DatabaseRestoreStage)[keyof typeof DatabaseRestoreStage]
@@ -7021,6 +7049,11 @@ export type Database = {
    * @nullable
    */
   createdAt?: string | null
+  /**
+   * The name to show in place of `name`, from the object's display-name annotation.
+   * @nullable
+   */
+  displayName?: string | null
   /** The engine. */
   engine: DatabaseEngine
   /**
@@ -7080,6 +7113,8 @@ export type Database = {
    * @nullable
    */
   primary?: string | null
+  /** Which tool manages the object, if any. */
+  provenance: Provenance
   /** The provider (module id). */
   provider: string
   readiness?: ObjectReadiness | null
@@ -8036,18 +8071,6 @@ export type Port = {
    * @nullable
    */
   targetPort?: string | null
-}
-
-/**
- * Which tool manages an object, if any.
- */
-export type Provenance = {
-  /**
-   * The `app.kubernetes.io/managed-by` label, verbatim.
-   * @nullable
-   */
-  managedBy?: string | null
-  tool?: Tool | null
 }
 
 /**
@@ -12239,6 +12262,11 @@ export type SeaweedObjectStorage = {
    */
   createdAt?: string | null
   /**
+   * The name to show in place of `name`, from the object's display-name annotation.
+   * @nullable
+   */
+  displayName?: string | null
+  /**
    * The buckets, access keys and IAM objects that do not read as their kinds, each leaving out
    * only what needs it: the connection without a key it may be, a shown list without them.
    */
@@ -12270,6 +12298,8 @@ export type SeaweedObjectStorage = {
    * cannot be read.
    */
   pods: PodSummary[]
+  /** Which tool manages the object, if any. */
+  provenance: Provenance
   readiness?: ObjectReadiness | null
   /** Pods ready. */
   ready: number
@@ -12498,6 +12528,27 @@ export type Release = {
   minor: string
   /** Its first release. */
   releasedOn: string
+}
+
+/**
+ * A setting that two releases of a workload have differently.
+ */
+export type ReleaseDifference = {
+  /**
+   * Its value in the release that runs now; absent when the setting is not set.
+   * @nullable
+   */
+  current?: string | null
+  /**
+   * The setting: `release.setting.<image|variable|…>`, with the `container` when the template
+   * has several. `release.setting.field` names the `path` of a field without a name here.
+   */
+  setting: Message
+  /**
+   * Its value in this release; absent when the setting is not set.
+   * @nullable
+   */
+  this?: string | null
 }
 
 /**
@@ -13612,12 +13663,26 @@ export type WorkloadRelease = {
    */
   changeCause?: string | null
   /**
-   * When it was made.
+   * What it changed from the release before it, the most telling first:
+   * `release.changed.<first|image|variables|…>`. Absent when the cluster no longer holds that
+   * release, so the change is not known.
+   * @nullable
+   */
+  changed?: Message[] | null
+  /**
+   * When its template was first used.
    * @nullable
    */
   createdAt?: string | null
   /** It is the template the workload runs now. */
   current: boolean
+  /** The settings it has differently from the release that runs now. */
+  differences?: ReleaseDifference[]
+  /**
+   * The numbers it had before it was used again. `createdAt` is not the time it was last put in
+   * use then.
+   */
+  earlierRevisions?: number[]
   /** The images of its containers, in order. */
   images: string[]
   /** The ReplicaSet or ControllerRevision that holds it. */
@@ -13698,13 +13763,16 @@ export type ListClusterEventsParams = {
   type?: string
   /** Only events that last happened within this many seconds. */
   sinceSeconds?: number
-  /** Only events in this namespace. */
+  /** Only events about objects in this namespace. */
   namespace?: string
   /** Only events about objects of this kind (`Pod`, `Node`; any case). */
   kind?: string
   /** Only events with this reason (`BackOff`; any case). */
   reason?: string
-  /** Only events with this text in the object's name, the reason or the note (any case). */
+  /**
+   * Only events with this text in the object's kind or name, the reason or the note (any
+   * case).
+   */
   text?: string
   /**
    * The most events to return, newest first: 100 by default, at most 500 (a larger value is

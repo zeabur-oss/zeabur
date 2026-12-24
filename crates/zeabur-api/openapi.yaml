@@ -492,7 +492,7 @@ paths:
           format: int64
       - name: namespace
         in: query
-        description: Only events in this namespace.
+        description: Only events about objects in this namespace.
         required: false
         schema:
           type: string
@@ -510,8 +510,8 @@ paths:
           type: string
       - name: text
         in: query
-        description: >-
-          Only events with this text in the object's name, the reason or the note (any
+        description: |-
+          Only events with this text in the object's kind or name, the reason or the note (any
           case).
         required: false
         schema:
@@ -8853,6 +8853,32 @@ components:
             description: The workload.
       - type: object
         description: |-
+          Set the name shown for what an operator runs, a database or an object store: the
+          `zeabur.com/display-name` annotation on the operator's owner root. No operator Zeabur
+          knows restarts pods for it.
+        required:
+        - resource
+        - name
+        - op
+        properties:
+          displayName:
+            type:
+            - string
+            - "null"
+            description: The display name. Omit it or leave it blank to show the object's name again.
+            maxLength: 64
+          name:
+            type: string
+            description: Its name.
+          op:
+            type: string
+            enum:
+            - setRootDisplayName
+          resource:
+            $ref: "#/components/schemas/ResourceRef"
+            description: The root's resource.
+      - type: object
+        description: |-
           Have Stakater Reloader replace a workload's pods when a ConfigMap or Secret it reads
           changes, or stop it: the workload's `reloader.stakater.com/auto` annotation (see the
           `reload` module).
@@ -9975,9 +10001,9 @@ components:
           type: array
           items:
             type: string
-          description: >-
-            The namespaces with events of the type asked for, whatever the other filters;
-            sorted.
+          description: |-
+            The namespaces of the objects with events of the type asked for, whatever the other
+            filters; sorted.
         partial:
           type: boolean
           description: |-
@@ -10002,8 +10028,8 @@ components:
             oneOf:
             - $ref: "#/components/schemas/ObjectReference"
               description: |-
-                The service the event is about: the workload itself, or the one its pod runs for. Absent
-                for any other object, and for a pod that is gone or may not be read.
+                The service the event is about: the workload itself, or the one its pod or `ReplicaSet`
+                runs for. Absent for any other object, and for one whose pods are gone or may not be read.
             - type: "null"
       description: One event of the whole cluster.
     ClusterHealth:
@@ -11524,6 +11550,7 @@ components:
       - kind
       - resource
       - name
+      - provenance
       - status
       - conditions
       - members
@@ -11581,6 +11608,11 @@ components:
           - "null"
           format: date-time
           description: When it was created.
+        displayName:
+          type:
+          - string
+          - "null"
+          description: The name to show in place of `name`, from the object's display-name annotation.
         engine:
           $ref: "#/components/schemas/DatabaseEngine"
           description: The engine.
@@ -11651,6 +11683,9 @@ components:
           - string
           - "null"
           description: The member taking writes.
+        provenance:
+          $ref: "#/components/schemas/Provenance"
+          description: Which tool manages the object, if any.
         provider:
           type: string
           description: The provider (module id).
@@ -13056,7 +13091,9 @@ components:
         warning:
           oneOf:
           - $ref: "#/components/schemas/WarningKind"
-            description: What a `Warning` says went wrong; absent for a `Normal` event.
+            description: |-
+              What went wrong. Absent for a `Normal` event, except the one with which the kubelet waits
+              before it pulls an image again.
           - type: "null"
     Evidence:
       allOf:
@@ -21510,6 +21547,27 @@ components:
           type: string
           format: date
           description: Its first release.
+    ReleaseDifference:
+      type: object
+      description: A setting that two releases of a workload have differently.
+      required:
+      - setting
+      properties:
+        current:
+          type:
+          - string
+          - "null"
+          description: Its value in the release that runs now; absent when the setting is not set.
+        setting:
+          $ref: "#/components/schemas/Message"
+          description: |-
+            The setting: `release.setting.<image|variable|…>`, with the `container` when the template
+            has several. `release.setting.field` names the `path` of a field without a name here.
+        this:
+          type:
+          - string
+          - "null"
+          description: Its value in this release; absent when the setting is not set.
     ReleaseInput:
       type: object
       description: An input of a release, and where a form reads and writes its value.
@@ -22834,6 +22892,7 @@ components:
       required:
       - origin
       - name
+      - provenance
       - status
       - conditions
       - members
@@ -22872,6 +22931,11 @@ components:
           - "null"
           format: date-time
           description: When it was created.
+        displayName:
+          type:
+          - string
+          - "null"
+          description: The name to show in place of `name`, from the object's display-name annotation.
         errors:
           type: array
           items:
@@ -22919,6 +22983,9 @@ components:
           description: |-
             The pods it owns, by name, along owner references; empty when they
             cannot be read.
+        provenance:
+          $ref: "#/components/schemas/Provenance"
+          description: Which tool manages the object, if any.
         readiness:
           oneOf:
           - $ref: "#/components/schemas/ObjectReadiness"
@@ -25770,7 +25837,7 @@ components:
           description: An image with `sh` and `nc`.
     WarningKind:
       type: string
-      description: What a `Warning` event says went wrong, from its reason. An open set.
+      description: What an event says went wrong, from its reason. An open set.
       enum:
       - crashLoop
       - imagePull
@@ -25877,15 +25944,38 @@ components:
           - string
           - "null"
           description: Why it was made, from `kubernetes.io/change-cause`.
+        changed:
+          type:
+          - array
+          - "null"
+          items:
+            $ref: "#/components/schemas/Message"
+          description: |-
+            What it changed from the release before it, the most telling first:
+            `release.changed.<first|image|variables|…>`. Absent when the cluster no longer holds that
+            release, so the change is not known.
         createdAt:
           type:
           - string
           - "null"
           format: date-time
-          description: When it was made.
+          description: When its template was first used.
         current:
           type: boolean
           description: It is the template the workload runs now.
+        differences:
+          type: array
+          items:
+            $ref: "#/components/schemas/ReleaseDifference"
+          description: The settings it has differently from the release that runs now.
+        earlierRevisions:
+          type: array
+          items:
+            type: integer
+            format: int64
+          description: |-
+            The numbers it had before it was used again. `createdAt` is not the time it was last put in
+            use then.
         images:
           type: array
           items:

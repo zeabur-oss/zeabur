@@ -4,6 +4,7 @@ import {
   groupItems,
   pageActions,
   shownItems,
+  storeItems,
   type GroupNames,
   type Item,
 } from "@/components/shell/palette-items"
@@ -12,6 +13,7 @@ import { en } from "@/i18n/en"
 import { present } from "@/test/present"
 
 const t = translator(en)
+const icon = () => null
 const groups: GroupNames = {
   recent: "Recent",
   projects: "Projects",
@@ -62,4 +64,12 @@ describe("what the palette shows", () => {
       ["Actions", 1],
     ])
   })
+})
+
+test("a renamed database is found by its display name and by its own", () => {
+  const items = storeItems(groups, "shop", [
+    { name: "pg", displayName: "Orders", href: "/projects/shop/databases/postgresql/pg", icon },
+  ])
+  for (const query of ["orders", "pg"])
+    expect(shownItems(items, query, groups).map((i) => i.label)).toEqual(["Orders"])
 })

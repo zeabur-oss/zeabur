@@ -12,6 +12,7 @@ import type { Icon } from "@/lib/icon"
 import { addressOf, objectKey } from "@/lib/objects"
 import type { Answers } from "@/model/pages"
 import { servicesIn } from "@/model/project"
+import { storeTitle } from "@/model/rename"
 import { serviceTitle, domainsOf, serviceId, statusOf, type Service } from "@/model/service"
 
 export interface Item {
@@ -154,6 +155,23 @@ function loadedItems(e: Entries, data: Document): Item[] {
       : []
   })
   return [...services, ...objects]
+}
+
+/** The databases and object stores of the project on screen. */
+export function storeItems(
+  groups: GroupNames,
+  project: string,
+  stores: readonly { icon: Icon; href: string; name: string; displayName?: string | null }[],
+): Item[] {
+  return stores.map((store) => ({
+    id: `store:${store.href}`,
+    group: groups.services,
+    label: storeTitle(store),
+    keywords: store.name,
+    hint: project,
+    icon: store.icon,
+    href: store.href,
+  }))
 }
 
 /** What the palette shows: with a query, every item that holds all its words; without one, the

@@ -62,6 +62,7 @@ const created = (change: Schemas.Change | undefined): unknown => {
 }
 
 const postgres: Database = {
+  provenance: {},
   apiVersion: "postgresql.cnpg.io/v1",
   apiGroup: "postgresql.cnpg.io",
   apiGroupVersion: "v1",
