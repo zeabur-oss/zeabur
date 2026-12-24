@@ -26,7 +26,7 @@ use zeabur_kube::k8s_openapi::api::core::v1::{Namespace, Node};
 use zeabur_kube::{Cluster, ClusterError, ClusterExt as _};
 use zeabur_model::{AffectedNode, DiagnosisKind, DiagnosisSeverity, ListedProblem};
 
-use crate::cluster::node_health::{NodeIssueGroup, NodeIssueKind};
+use crate::cluster::node_health::{NodeIssueGroup, NodeIssueKind, percent};
 use crate::error::{ApiError, Problems, list_of, list_read};
 use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Person};
@@ -256,7 +256,8 @@ async fn read_projects(
     out
 }
 
-/// The problem `group` is, when it takes services down or is about to. A node that is not ready is
+/// The problem `group` is, when it takes services down or is about to: the worst thing wrong with
+/// its nodes, and in `also` what else is, so one server is one problem. A node that is not ready is
 /// told with the services on it, by [`zeabur_gaps::problems`].
 fn on_nodes(group: &NodeIssueGroup) -> Option<ListedProblem> {
     let (kind, name) = match group.kind {
@@ -277,29 +278,24 @@ fn on_nodes(group: &NodeIssueGroup) -> Option<ListedProblem> {
         | NodeIssueKind::ReservedCpu => return None,
     };
     let nodes = group
-        .issues
+        .nodes
         .iter()
-        .map(|issue| AffectedNode {
-            name: issue.node.clone(),
-            percent: issue.share.map(percent),
+        .map(|at| AffectedNode {
+            name: at.node.clone(),
+            percent: at.issues.first().and_then(|issue| issue.share).map(percent),
             since: None,
         })
         .collect();
-    zeabur_gaps::node_problem(
+    let mut problem = zeabur_gaps::node_problem(
         kind,
         name,
         DiagnosisSeverity::of(group.health),
         nodes,
         Vec::new(),
-    )
-}
-
-/// `share` in whole percent.
-#[expect(
-    clippy::cast_possible_truncation,
-    clippy::cast_sign_loss,
-    reason = "a share is between 0 and a little over 1"
-)]
-fn percent(share: f64) -> u32 {
-    (share * 100.0).round() as u32
+    )?;
+    // Two groups can have the same worst thing wrong, never the same node.
+    let node = group.nodes.iter().map(|at| at.node.as_str()).min()?;
+    problem.id = format!("{}/{node}", problem.id);
+    problem.also = group.says.iter().skip(1).cloned().collect();
+    Some(problem)
 }
