@@ -2,6 +2,7 @@ import { useQuery, type UseQueryResult } from "@tanstack/react-query"
 import { getRouteApi, Link } from "@tanstack/react-router"
 import { useEffect, useEffectEvent, useState, type ReactNode } from "react"
 import ArrowClockwiseIcon from "~icons/ph/arrow-clockwise"
+import CaretRightIcon from "~icons/ph/caret-right"
 
 import { isStatus, isUnreachable, type Schemas } from "@/api/client"
 import { clusterEventsQuery } from "@/api/queries"
@@ -10,15 +11,15 @@ import { FilterField } from "@/components/filter-field"
 import { UpdatedAt } from "@/components/freshness"
 import { LoadingRows } from "@/components/page"
 import { Problem } from "@/components/problem"
-import { ColumnNames, FoldedRows, Sheet } from "@/components/section"
+import { FoldedRows, Sheet } from "@/components/section"
 import { StatusDot } from "@/components/status"
 import { NotRead } from "@/components/unreachable"
 import { useT } from "@/i18n"
 import { kindName } from "@/i18n/kind-name"
+import { objectPlace } from "@/lib/objects"
 import { serviceLink } from "@/lib/place"
 import { cn } from "@/lib/utils"
-import { eventWord } from "@/model/overview"
-import { isWarning } from "@/model/service"
+import { eventRows, eventWord, type EventRow } from "@/model/events"
 import { severity } from "@/model/severity"
 import { Forbidden } from "@/routes/cluster/forbidden"
 import { ClusterFrame } from "@/routes/cluster/frame"
@@ -71,17 +72,15 @@ export function EventsPage() {
                 : t("events.noWarnings")
           }
           filtered={isFiltered(search)}
-          onClear={() =>
-            set({ namespace: undefined, kind: undefined, reason: undefined, q: undefined })
-          }
+          onClear={() => set({ namespace: undefined, kind: undefined, q: undefined })}
         />
       </div>
     </ClusterFrame>
   )
 }
 
-const isFiltered = ({ namespace, kind, reason, q }: ClusterEventsSearch) =>
-  [namespace, kind, reason, q].some(Boolean)
+const isFiltered = ({ namespace, kind, q }: ClusterEventsSearch) =>
+  [namespace, kind, q].some(Boolean)
 
 function Answer({
   events,
@@ -96,121 +95,155 @@ function Answer({
 }) {
   const t = useT()
   if (events.isPending) return <LoadingRows label={t("common.loading")} rows={8} />
-  if (events.isError) {
-    if (isUnreachable(events.error)) return <NotRead />
-    if (!isStatus(events.error, 403)) return <Problem error={events.error} />
+  if (events.isError) return <NotListed error={events.error} />
+  const { items, partial } = events.data
+  if (items.length === 0)
     return (
-      <Forbidden
-        error={events.error}
-        what={t("clusterEvents.what")}
-        missing={[{ group: "events.k8s.io", resources: ["events"], verbs: ["list"] }]}
-        role="overview"
+      <NoEvents
+        title={partial ? t("clusterEvents.noneRead") : empty}
+        filtered={filtered}
+        partial={partial}
+        onClear={onClear}
       />
     )
-  }
-  const { items, totalSize, partial } = events.data
-  if (items.length === 0)
-    return <NoEvents title={empty} filtered={filtered} partial={partial} onClear={onClear} />
   return (
     <div className={cn("@container flex flex-col gap-3", events.isPlaceholderData && "opacity-60")}>
       <Sheet>
-        <ColumnNames className="hidden @3xl:grid @3xl:grid-cols-cluster-event">
-          <span className="col-start-2">{t("clusterEvents.reason")}</span>
-          <span>{t("clusterEvents.object")}</span>
-          <span className="text-right">{t("clusterEvents.count")}</span>
-          <span className="text-right">{t("clusterEvents.time")}</span>
-        </ColumnNames>
-        <FoldedRows items={items} limit={ROWS_SHOWN} keyOf={(event) => event.id}>
-          {(event) => <EventRow event={event} />}
+        <FoldedRows items={eventRows(items)} limit={ROWS_SHOWN} keyOf={(row) => row.event.id}>
+          {(row) => <Row row={row} />}
         </FoldedRows>
       </Sheet>
-      <p className="type-meta text-secondary">
-        {t("common.sentences", [
-          totalSize > items.length
-            ? t("clusterEvents.newest", items.length, totalSize)
-            : t("clusterEvents.total", totalSize),
-          partial ? t("clusterEvents.partial") : undefined,
-          t("clusterEvents.kept"),
-        ])}
-      </p>
+      <Limits list={events.data} />
     </div>
   )
 }
 
-function EventRow({ event }: { event: ClusterEvent }) {
+function NotListed({ error }: { error: Error }) {
   const t = useT()
-  const warning = isWarning(event)
-  const word = eventWord(event.reason)
+  if (isUnreachable(error)) return <NotRead />
+  if (!isStatus(error, 403)) return <Problem error={error} />
   return (
-    <div className="grid grid-cols-cluster-event-phone gap-x-3 gap-y-1 px-5 py-3 type-body @3xl:grid-cols-cluster-event @3xl:gap-x-6">
+    <Forbidden
+      error={error}
+      what={t("clusterEvents.what")}
+      missing={[{ group: "events.k8s.io", resources: ["events"], verbs: ["list"] }]}
+      role="overview"
+    />
+  )
+}
+
+/** What the list does not hold: events past one answer, past one read, and older ones. */
+function Limits({ list: { items, totalSize, partial } }: { list: Schemas.ClusterEventList }) {
+  const t = useT()
+  return (
+    <p className="type-meta text-secondary">
+      {t("common.sentences", [
+        totalSize > items.length ? t("clusterEvents.newest", items.length, totalSize) : undefined,
+        partial ? t("clusterEvents.partial") : undefined,
+        t("clusterEvents.kept"),
+      ])}
+    </p>
+  )
+}
+
+function Row({ row: { event, count, warning } }: { row: EventRow }) {
+  const t = useT()
+  const times = count > 1 ? t("clusterEvents.times", count) : undefined
+  return (
+    <RowLink event={event}>
       <span className="flex h-5 items-center">
         <StatusDot health={warning ? severity.warningEvent : "idle"} />
       </span>
-      <div className="flex min-w-0 flex-col gap-0.5">
-        <p className="flex flex-wrap items-baseline gap-x-2 text-sm font-medium text-main">
+      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <span className="flex flex-wrap items-baseline gap-x-2">
           <span className="sr-only">{warning ? t("events.warning") : t("events.normal")}</span>
-          {word ? t(`event.word.${word}`) : null}
-          <span
-            className={word ? "type-meta font-normal text-secondary" : undefined}
-            translate="no"
-          >
-            {event.reason}
-          </span>
-        </p>
-        <p className="break-words text-secondary" translate="no">
+          <What event={event} />
+          <Whose event={event} />
+        </span>
+        <span className="type-mono break-words text-secondary" translate="no">
           {event.note}
-        </p>
-      </div>
-      <EventObject event={event} />
-      <span className="text-right type-meta leading-5 text-secondary tabular-nums @max-3xl:hidden">
-        {event.count}
+        </span>
+        <span className="type-meta text-secondary @xl:hidden">
+          <Ago iso={event.lastSeenAt} />
+          {times ? `${t("common.sep")}${times}` : null}
+        </span>
       </span>
-      <span className="text-right type-meta leading-5 text-secondary tabular-nums @max-3xl:col-start-3 @max-3xl:row-start-1">
-        <Ago iso={event.lastSeenAt} />
-        {event.count > 1 ? <span className="block @3xl:hidden">×{event.count}</span> : null}
+      <span className="flex shrink-0 flex-col items-end gap-0.5 type-meta text-secondary tabular-nums @max-xl:hidden">
+        <Ago iso={event.lastSeenAt} className="leading-5 text-main" />
+        {times}
       </span>
-    </div>
+    </RowLink>
   )
 }
 
-/** The service the event is about, or the object; then its namespace and what it is. */
-function EventObject({ event }: { event: ClusterEvent }) {
+/** "redis keeps restarting", or the reason itself when it has no plain words. */
+function What({ event }: { event: ClusterEvent }) {
   const t = useT()
-  const { regarding, service } = event
-  if (!regarding) return <span className="@max-3xl:hidden" />
-  const namespace = regarding.namespace
-  const kind = kindName(t, regarding.kind)
-  const name = service?.name ?? regarding.name
-  const place =
-    service?.namespace && serviceLink(service.namespace, service, { tab: "events" as const })
+  const word = eventWord(event)
+  const name = event.service?.name ?? event.regarding?.name ?? ""
   return (
-    <div className="flex min-w-0 flex-col gap-0.5 @max-3xl:col-span-2 @max-3xl:col-start-2">
-      <span className="flex min-w-0 text-main" title={name} translate="no">
-        {place ? (
-          <Link {...place} className="truncate hover:underline">
-            {name}
-          </Link>
-        ) : (
-          <span className="truncate">{name}</span>
-        )}
-      </span>
-      <span className="flex min-w-0 items-baseline gap-x-2 type-meta text-secondary">
-        {namespace ? (
-          <Link
-            to="/projects/$project"
-            params={{ project: namespace }}
-            className="max-w-1/2 shrink-0 truncate hover:text-main hover:underline"
-            title={namespace}
-            translate="no"
-          >
-            {namespace}
-          </Link>
-        ) : null}
-        <span className="truncate" title={regarding.name}>
-          {name === regarding.name ? kind : `${kind} ${regarding.name}`}
+    <span className="min-w-0 text-sm font-medium break-words text-main" title={event.reason}>
+      {word ? t(`event.word.${word}`, name) : `${name} ${event.reason}`}
+    </span>
+  )
+}
+
+/** The project of a service, "Server" for a server, and what any other object is. */
+function Whose({ event: { service, regarding } }: { event: ClusterEvent }) {
+  const t = useT()
+  if (!regarding) return null
+  const { kind, namespace } = regarding
+  return (
+    <span className="flex min-w-0 gap-x-2 type-meta text-secondary">
+      {namespace ? (
+        <span className="truncate" translate="no">
+          {namespace}
         </span>
+      ) : null}
+      {service ? null : (
+        <span>{kind === "Node" ? t("clusterEvents.server") : kindName(t, kind)}</span>
+      )}
+    </span>
+  )
+}
+
+const rowClass = "flex w-full items-start gap-3 px-5 py-3 text-left type-body"
+
+/** Opens the service, the servers, or the object the event is about. */
+function RowLink({ event, children }: { event: ClusterEvent; children: ReactNode }) {
+  const { service, regarding } = event
+  const className = cn(rowClass, "focus-inset hover:bg-v2-surface-hover")
+  const content = (
+    <>
+      {children}
+      <span className="flex h-5 shrink-0 items-center">
+        <CaretRightIcon className="size-4 text-secondary" aria-hidden="true" />
       </span>
-    </div>
+    </>
+  )
+  if (service?.namespace)
+    return (
+      <Link {...serviceLink(service.namespace, service, { tab: "events" })} className={className}>
+        {content}
+      </Link>
+    )
+  if (regarding?.kind === "Node")
+    return (
+      <Link to="/cluster" className={className}>
+        {content}
+      </Link>
+    )
+  const place = regarding ? objectPlace(regarding) : undefined
+  if (!place) return <div className={rowClass}>{children}</div>
+  return (
+    <Link
+      to="/projects/$project/objects"
+      params={{ project: place.project }}
+      search={{ object: place.object }}
+      className={className}
+    >
+      {content}
+    </Link>
   )
 }
 
@@ -253,8 +286,6 @@ function NoEvents({
   )
 }
 
-const ANY = ""
-
 function Filters({
   search,
   choices,
@@ -280,31 +311,7 @@ function Filters({
           ]}
         />
       </div>
-      <div className="flex w-full gap-2 sm:w-auto">
-        <Choice
-          label={t("clusterEvents.anyNamespace")}
-          value={search.namespace}
-          values={choices?.namespaces}
-          onChange={(namespace) => onChange({ namespace })}
-        />
-        <Choice
-          label={t("clusterEvents.anyKind")}
-          value={search.kind}
-          values={choices?.kinds}
-          name={(kind) => kindName(t, kind)}
-          onChange={(kind) => onChange({ kind })}
-        />
-        <Choice
-          label={t("clusterEvents.anyReason")}
-          value={search.reason}
-          values={choices?.reasons}
-          name={(reason) => {
-            const word = eventWord(reason)
-            return word ? `${t(`event.word.${word}`)} ${reason}` : reason
-          }}
-          onChange={(reason) => onChange({ reason })}
-        />
-      </div>
+      <Whom search={search} choices={choices} onChange={onChange} />
       <TextFilter value={search.q ?? ""} onChange={(q) => onChange({ q: q || undefined })} />
       <span className="ml-auto flex items-center gap-1 type-meta text-secondary max-sm:-order-1">
         {children}
@@ -313,29 +320,41 @@ function Filters({
   )
 }
 
-/** One filter's menu. The chosen value stays in it when no event has it any more. */
-function Choice({
-  label,
-  value,
-  values = [],
-  name = (it) => it,
+const ANY = ""
+/** Not a name a Namespace can have. */
+const SERVERS = "/servers"
+
+/** Every project, one of them, or the servers. A chosen one stays when no event has it any more. */
+function Whom({
+  search: { namespace, kind },
+  choices,
   onChange,
 }: {
-  label: string
-  value?: string
-  values?: readonly string[]
-  name?: (value: string) => string
-  onChange: (value?: string) => void
+  search: ClusterEventsSearch
+  choices?: Schemas.ClusterEventList
+  onChange: (patch: Partial<ClusterEventsSearch>) => void
 }) {
-  const listed = value && !values.includes(value) ? [value, ...values] : values
+  const t = useT()
+  const read = choices?.namespaces ?? []
+  const projects = namespace && !read.includes(namespace) ? [namespace, ...read] : read
+  const servers = kind === "Node" || choices?.kinds.includes("Node")
   return (
     <Select
       size="sm"
-      value={value ?? ANY}
-      onValueChange={(next) => onChange(next || undefined)}
-      aria-label={label}
-      className="grow sm:max-w-48 sm:grow-0"
-      items={[{ value: ANY, label }, ...listed.map((item) => ({ value: item, label: name(item) }))]}
+      value={kind === "Node" ? SERVERS : (namespace ?? ANY)}
+      onValueChange={(next) =>
+        onChange({
+          namespace: next === SERVERS || next === ANY ? undefined : next,
+          kind: next === SERVERS ? "Node" : undefined,
+        })
+      }
+      aria-label={t("clusterEvents.project")}
+      className="max-w-48"
+      items={[
+        { value: ANY, label: t("clusterEvents.anyProject") },
+        ...projects.map((project) => ({ value: project, label: project })),
+        ...(servers ? [{ value: SERVERS, label: t("clusterEvents.servers") }] : []),
+      ]}
     />
   )
 }

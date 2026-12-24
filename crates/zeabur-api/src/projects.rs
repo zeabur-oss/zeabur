@@ -164,27 +164,32 @@ pub(crate) async fn list(
         }
     }
     let guarded = state.settings.identity.project_roles;
+    let ((_, everywhere), can_create) = futures_util::join!(
+        namespace::rights(cluster.as_ref(), None, guarded),
+        can_create(cluster.as_ref()),
+    );
     let offered: Vec<(usize, String)> = items
         .iter()
         .enumerate()
         .filter(|(_, p)| !p.adopted && !p.system && !p.deleting)
         .map(|(i, p)| (i, p.name.clone()))
         .collect();
-    let (rights, can_create) = futures_util::join!(
-        futures_util::stream::iter(offered)
-            .map(|(i, name)| {
-                let cluster = Arc::clone(&cluster);
-                async move {
-                    (
-                        i,
-                        namespace::rights(cluster.as_ref(), &name, guarded).await.1,
-                    )
+    let rights: Vec<(usize, _)> = futures_util::stream::iter(offered)
+        .map(|(i, name)| {
+            let (cluster, everywhere) = (Arc::clone(&cluster), everywhere.clone());
+            async move {
+                // A right to every Namespace is one to each of them.
+                if everywhere.allowed {
+                    return (i, everywhere);
                 }
-            })
-            .buffered(HEALTH_CONCURRENCY)
-            .collect::<Vec<_>>(),
-        can_create(cluster.as_ref()),
-    );
+                let (_, can_adopt) =
+                    namespace::rights(cluster.as_ref(), Some(&name), guarded).await;
+                (i, can_adopt)
+            }
+        })
+        .buffered(HEALTH_CONCURRENCY)
+        .collect()
+        .await;
     for (i, can_adopt) in rights {
         if let Some(item) = items.get_mut(i) {
             item.can_adopt = Some(can_adopt);
@@ -368,10 +373,10 @@ pub(crate) async fn read(
     project: &str,
     now: Timestamp,
 ) -> Result<ProjectRead, ApiError> {
-    let (objects, events) = futures_util::future::join(
-        cluster.namespace_objects(project),
-        cluster.list::<Event>(Some(project)),
-    )
+    let (objects, events) = futures_util::future::join(cluster.namespace_objects(project), async {
+        let events = cluster.list::<Event>(Some(project)).await?;
+        Ok(events.iter().map(zeabur_gaps::Event::from_kube).collect())
+    })
     .await;
     let objects = objects
         .map_err(|e| read_problem(e, &format!("project {project}"), project_read(project)))?;
@@ -394,7 +399,7 @@ pub(crate) async fn read(
     // Diagnoses read the namespace's events too. Without them (refused, or the read failed) the
     // pods' status still tells most of it, so the document is served and names what was not read.
     let events: Vec<zeabur_gaps::Event> = match events {
-        Ok(events) => events.iter().map(zeabur_gaps::Event::from_kube).collect(),
+        Ok(events) => events,
         Err(error) => {
             unreadable.push(crate::views::unread(
                 list_read("events.k8s.io", "events", Some(project)),

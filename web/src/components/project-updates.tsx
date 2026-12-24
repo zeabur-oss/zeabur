@@ -14,8 +14,8 @@ import { usePageVisible } from "@/lib/page-visible"
 
 /**
  * Keeps an open project page up to date: every few seconds while something in the project is on
- * its way, just after a change made here and while the cluster does not answer in full, else only when the
- * person comes back to the tab.
+ * its way, just after a change made here and while the cluster does not answer in full, else only
+ * when the person comes back to the tab.
  */
 export function ProjectUpdates({ project }: { project: string }) {
   const recent = () => changedRecently(project)

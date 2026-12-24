@@ -6,14 +6,19 @@ use std::net::{IpAddr, SocketAddr};
 use std::pin::Pin;
 use std::time::Duration;
 
+use futures_util::StreamExt as _;
 use simple_dns::rdata::RData;
 use simple_dns::{CLASS, Name, Packet, PacketFlag, Question, RCODE, ResourceRecord, TYPE};
 use tokio::net::UdpSocket;
+use tokio::time::Instant;
 pub use zeabur_gaps::Resolved;
 use zeabur_model::DnsRecord;
 
 /// How long one lookup may take.
 const TIMEOUT: Duration = Duration::from_secs(3);
+
+/// How many names are looked up at the same time.
+const LOOKUPS: usize = 32;
 
 /// Looks names up.
 pub trait Resolve: Send + Sync {
@@ -248,8 +253,8 @@ fn can_probe(hosts: Option<&str>, name: &str) -> bool {
     })
 }
 
-/// Keep the system lookup as the source of addresses and errors. Only fetch
-/// alias evidence for clusters with a configured CNAME, within the same deadline.
+/// Looks `names` up, many at a time. One without an answer after twice [`TIMEOUT`] is unknown,
+/// however many there are.
 pub(crate) async fn all(
     resolver: &dyn Resolve,
     names: Vec<String>,
@@ -267,45 +272,61 @@ pub(crate) async fn all(
     } else {
         None
     };
-    let answers = futures_util::future::join_all(names.iter().map(|name| async {
-        let evidence = async {
-            let server = server?;
-            if !can_probe(hosts.as_deref(), name) {
-                return None;
-            }
-            // Configured targets supply comparison IPs. We only need the
-            // alias path of the domain being checked, not the target's path.
-            if records
-                .iter()
-                .filter_map(DnsRecord::host)
-                .any(|host| host == *name)
-            {
-                return None;
-            }
-            // RFC 3596 §2.3 defines AAAA queries independently of A.
-            // Zeabur tries IPv4 first, then IPv6 for IPv6-only chains.
-            // Both share one local time budget (RFC 1034 §5.3.3 bounds
-            // resolver work but does not prescribe this order or timeout).
-            tokio::time::timeout(TIMEOUT, async {
-                if let Some(chain) = aliases(server, name, TYPE::A).await {
-                    return Some(chain);
-                }
-                aliases(server, name, TYPE::AAAA).await
-            })
-            .await
-            .ok()?
-        };
-        // Zeabur policy: the probe can enrich a successful system answer
-        // but cannot turn a missing name or a timeout into a success.
-        match tokio::join!(resolver.resolve(name), evidence) {
-            (Resolved::Addresses(addresses), Some(aliases)) => {
-                Resolved::Aliased { addresses, aliases }
-            }
-            (answer, _) => answer,
+    let hosts = hosts.as_deref();
+    let deadline = Instant::now() + 2 * TIMEOUT;
+    futures_util::stream::iter(names)
+        .map(|name| async move {
+            let answer = look_up(resolver, &name, records, server, hosts);
+            let answer = tokio::time::timeout_at(deadline, answer).await;
+            (name, answer.unwrap_or(Resolved::Unknown))
+        })
+        .buffer_unordered(LOOKUPS)
+        .collect()
+        .await
+}
+
+/// Keep the system lookup as the source of addresses and errors. Only fetch
+/// alias evidence for clusters with a configured CNAME, within the same deadline.
+async fn look_up(
+    resolver: &dyn Resolve,
+    name: &str,
+    records: &[DnsRecord],
+    server: Option<SocketAddr>,
+    hosts: Option<&str>,
+) -> Resolved {
+    let evidence = async {
+        let server = server?;
+        if !can_probe(hosts, name) {
+            return None;
         }
-    }))
-    .await;
-    names.into_iter().zip(answers).collect()
+        // Configured targets supply comparison IPs. We only need the
+        // alias path of the domain being checked, not the target's path.
+        if records
+            .iter()
+            .filter_map(DnsRecord::host)
+            .any(|host| host == *name)
+        {
+            return None;
+        }
+        // RFC 3596 §2.3 defines AAAA queries independently of A.
+        // Zeabur tries IPv4 first, then IPv6 for IPv6-only chains.
+        // Both share one local time budget (RFC 1034 §5.3.3 bounds
+        // resolver work but does not prescribe this order or timeout).
+        tokio::time::timeout(TIMEOUT, async {
+            if let Some(chain) = aliases(server, name, TYPE::A).await {
+                return Some(chain);
+            }
+            aliases(server, name, TYPE::AAAA).await
+        })
+        .await
+        .ok()?
+    };
+    // Zeabur policy: the probe can enrich a successful system answer
+    // but cannot turn a missing name or a timeout into a success.
+    match tokio::join!(resolver.resolve(name), evidence) {
+        (Resolved::Addresses(addresses), Some(aliases)) => Resolved::Aliased { addresses, aliases },
+        (answer, _) => answer,
+    }
 }
 
 #[cfg(test)]
@@ -321,6 +342,28 @@ mod tests {
         assert!(can_probe(hosts, "public.test"));
         assert!(can_probe(hosts, "sub.app.test"));
         assert!(!can_probe(None, "app.test"));
+    }
+
+    /// Never answers.
+    struct Silent;
+
+    impl Resolve for Silent {
+        fn resolve<'a>(
+            &'a self,
+            _name: &'a str,
+        ) -> Pin<Box<dyn Future<Output = Resolved> + Send + 'a>> {
+            Box::pin(std::future::pending())
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn many_names_without_an_answer_take_no_longer_than_one() {
+        let started = Instant::now();
+        let names = (0..10 * LOOKUPS).map(|n| format!("{n}.example.test"));
+        let answers = all(&Silent, names.collect(), &[]).await;
+        assert!(answers.values().all(|a| *a == Resolved::Unknown));
+        assert!(answers.contains_key("0.example.test"));
+        assert_eq!(started.elapsed(), 2 * TIMEOUT);
     }
 
     #[tokio::test]

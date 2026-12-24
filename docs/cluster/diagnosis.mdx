@@ -11,6 +11,8 @@ The sections below say where each screen is, what it reads, and how to query the
 
 **Needs attention** on **Home** lists every current problem, worst first, each with its cause and the next step. Services in one project that fail for the same reason share one row. The project page and **Cluster** → **Overview** show the same problems, limited to that project or to the cluster.
 
+Addresses that don't work are listed too. When the cluster finds no DNS record for a domain, or one that points elsewhere, your browser tries the domain over HTTPS first: it may be behind a CDN or proxy, or only your own network may know the name. The domain is listed only if your browser can't reach it either.
+
 ![Home lists each problem with its cause and the next step](../images/shots/home-problems.avif)
 
 If the cause is on the cluster side, Home lists it once, with the services and domains it **Affects**. Fix that cause and those services recover together. Zeabur OSS treats these situations as cluster problems:
@@ -105,10 +107,10 @@ kubectl describe node <node-name>
 
 **Cluster** → **Events** lists the Kubernetes events of the whole cluster, newest first. Use it to find the cause of a problem outside your projects, such as why a replica in `kube-system` can't be placed on a node. It shows only warnings by default. Switch to **All** to see normal events too.
 
-![The cluster's Events tab shows each warning with its object and count](../images/shots/cluster-events.avif)
+![The cluster's Events tab shows what happened, the original message, and how many times it happened](../images/shots/cluster-events.avif)
 
-- Filter by namespace, object kind or reason, or search object names and messages. The URL includes the filters, so you can share the filtered list with a colleague.
-- When Zeabur OSS knows which service an object belongs to, the service's name links to that service's events.
+- Choose a project or the servers, or search. The search covers names, kinds, reasons such as `BackOff`, and messages. The URL includes the filters, so you can share the filtered list with a colleague.
+- Events of one service with the same cause share a row, with how many times they happened and when they last did. Click a row to open the service, the server or the object.
 - The list doesn't update automatically. Click **Refresh** to get the latest events.
 
 The page lists up to 500 events at a time. When more match, narrow the filters to find older ones. Opening the page needs permission to list `events.k8s.io` events in the whole cluster.

@@ -45,7 +45,7 @@ test("Home reads the problems again when the person comes back to it, not on a t
   await page.goto("/")
   const state = page.getByRole("region", { name: "Status" })
   await expect(state).toContainText("rolling out")
-  await expect(state).not.toContainText("couldn't read all")
+  await expect(state).not.toContainText("couldn't check everything")
   const first = reads
   await page.clock.runFor("02:00")
   expect(reads).toBe(first)
@@ -55,7 +55,7 @@ test("Home reads the problems again when the person comes back to it, not on a t
   // The failed read is retried a few times before it counts.
   await expect(async () => {
     await page.clock.runFor(10_000)
-    await expect(state).toContainText("couldn't read all", { timeout: 500 })
+    await expect(state).toContainText("couldn't check everything", { timeout: 500 })
   }).toPass()
 })
 
@@ -166,6 +166,46 @@ test("a project's page where nothing moves reads again when the person comes bac
   await expect.poll(() => reads).toEqual({ project: 2, problems: 2 })
 })
 
+test("Home lists a domain with a wrong or missing record only when the browser does not reach it", async ({
+  page,
+}) => {
+  const attention = page.getByRole("region", { name: "Needs attention" })
+  const elsewhere = attention.getByText(/^billing\.example\.com points to/)
+  const missing = attention.getByText("hello.example.com has no DNS record")
+  const domain = /^https:\/\/(billing|hello)\.example\.com\/$/
+  const open = async () => {
+    const checked = Promise.all(
+      ["billing", "hello"].map((name) => page.waitForRequest(`https://${name}.example.com/`)),
+    )
+    await page.goto("/")
+    await checked
+    await attention.getByRole("button", { name: /more$/ }).click()
+  }
+  await page.route(domain, (route) => route.fulfill({ body: "ok" }))
+  await open()
+  await expect(elsewhere).toHaveCount(0)
+  await expect(missing).toHaveCount(0)
+
+  await page.route(domain, (route) => route.abort())
+  await open()
+  await expect(elsewhere).toBeVisible()
+  await expect(missing).toBeVisible()
+})
+
+test("a domain is tried again when the person comes back", async ({ page }) => {
+  await page.clock.install()
+  const url = "https://billing.example.com/"
+  const listed = page.getByText(/^billing\.example\.com points to/)
+  await page.route(url, (route) => route.abort())
+  await page.goto("/projects/billing")
+  await expect(listed).toBeVisible()
+
+  await page.route(url, (route) => route.fulfill({ body: "ok" }))
+  await page.clock.runFor("01:30")
+  await comeBack(page)
+  await expect(listed).toHaveCount(0)
+})
+
 test("a database that starts says so once", async ({ page }) => {
   await postgres(page, (db) => ({
     ...db,
@@ -176,12 +216,12 @@ test("a database that starts says so once", async ({ page }) => {
   await expect(main.getByText(/^Starting/)).toHaveCount(1)
 })
 
-test("a database without a place for backups does not deny the ones listed", async ({ page }) => {
+test("a database whose backups have no storage does not deny the ones listed", async ({ page }) => {
   await postgres(page, (db) => ({ ...db, backups: { ...db.backups, store: undefined } }))
   await page.getByRole("tab", { name: "Backups" }).click()
   const main = page.getByRole("main")
-  await expect(main).toContainText("no place to store backups yet")
-  await expect(main).not.toContainText("No backups yet")
+  await expect(main).toContainText("No backup to restore")
+  await expect(main).not.toContainText("No backup yet")
 })
 
 test("a domain nobody checked has no mark of health", async ({ page }) => {

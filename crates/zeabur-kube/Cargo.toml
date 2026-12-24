@@ -23,6 +23,7 @@ zeabur-core.workspace = true
 zeabur-model.workspace = true
 futures-util.workspace = true
 http.workspace = true
+http-body-util.workspace = true
 # kube-rs's default client with a pool that closes idle connections (see `client` in lib.rs);
 # all already under kube.
 hyper.workspace = true

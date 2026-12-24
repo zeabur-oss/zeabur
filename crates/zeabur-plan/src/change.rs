@@ -272,6 +272,20 @@ pub enum Change {
         #[cfg_attr(feature = "openapi", schema(max_length = 64))]
         display_name: Option<String>,
     },
+    /// Set the name shown for what an operator runs, a database or an object store: the
+    /// `zeabur.com/display-name` annotation on the operator's owner root. No operator Zeabur
+    /// knows restarts pods for it.
+    #[serde(rename_all = "camelCase")]
+    SetRootDisplayName {
+        /// The root's resource.
+        resource: ResourceRef,
+        /// Its name.
+        name: String,
+        /// The display name. Omit it or leave it blank to show the object's name again.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "openapi", schema(max_length = 64))]
+        display_name: Option<String>,
+    },
     /// Have Stakater Reloader replace a workload's pods when a ConfigMap or Secret it reads
     /// changes, or stop it: the workload's `reloader.stakater.com/auto` annotation (see the
     /// `reload` module).
@@ -732,6 +746,7 @@ impl Change {
             | Self::Probe { .. }
             | Self::Port { .. }
             | Self::SetServiceDisplayName { .. }
+            | Self::SetRootDisplayName { .. }
             | Self::ConfigReload { .. }
             | Self::Image { .. }
             | Self::Rebuild { .. }
@@ -836,6 +851,7 @@ impl Change {
             | Self::Probe { .. }
             | Self::Port { .. }
             | Self::SetServiceDisplayName { .. }
+            | Self::SetRootDisplayName { .. }
             | Self::ConfigReload { .. }
             | Self::Image { .. }
             | Self::Rebuild { .. }

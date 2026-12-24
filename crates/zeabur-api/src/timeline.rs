@@ -49,8 +49,11 @@ pub(crate) async fn project(
     Person(cluster): Person,
     Path(project): Path<String>,
 ) -> Result<Json<Timeline>, ApiError> {
+    let read = state
+        .project_reads
+        .get(&cluster, &project, state.clock)
+        .await?;
     let cluster = cluster.as_ref();
-    let read = crate::projects::read(cluster, &project, (state.clock)()).await?;
     let mut unreadable = read.document.errors.clone();
     let history = history(cluster, &project, &mut unreadable).await?;
     let sources = Sources {
@@ -87,8 +90,11 @@ pub(crate) async fn service(
     let Some(workload_kind) = WorkloadKind::parse(&kind) else {
         return Err(not_found(&project, &kind, &name));
     };
+    let read = state
+        .project_reads
+        .get(&cluster, &project, state.clock)
+        .await?;
     let cluster = cluster.as_ref();
-    let read = crate::projects::read(cluster, &project, (state.clock)()).await?;
     let workload = zeabur_graph::workloads(&read.snapshot)
         .into_iter()
         .find(|w| w.kind() == workload_kind && w.name() == name)

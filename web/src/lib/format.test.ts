@@ -4,7 +4,7 @@ import { translator } from "@/i18n"
 import { en } from "@/i18n/en"
 import { zhCN } from "@/i18n/zh-CN"
 import { zhTW } from "@/i18n/zh-TW"
-import { formatDate, formatTime, updatedWords } from "@/lib/format"
+import { formatDate, formatDayTime, formatTime, updatedWords } from "@/lib/format"
 import { timeZoneChoice } from "@/lib/stores"
 
 const at = Date.UTC(2026, 9, 21, 12)
@@ -28,6 +28,24 @@ describe("updatedWords", () => {
 
   test("a clock behind the update still reads as just now", () => {
     expect(updatedWords(translator(en), at, later(-30))).toBe("Updated just now")
+  })
+})
+
+describe("formatDayTime", () => {
+  const now = Date.parse("2026-10-26T09:00:00Z")
+  const words = (iso: string, locale: string, zone = "Asia/Taipei") =>
+    formatDayTime(iso, locale, now, zone)
+
+  test("counts days in the zone shown, not in UTC", () => {
+    expect(words("2026-10-25T18:00:00Z", "zh-TW")).toBe("今天 02:00")
+    expect(words("2026-10-25T18:00:00Z", "zh-TW", "UTC")).toBe("昨天 18:00")
+    expect(words("2026-10-26T18:00:00Z", "en-US")).toBe("tomorrow 02:00")
+    expect(words("2026-10-23T18:00:00Z", "zh-TW")).toBe("前天 02:00")
+  })
+
+  test("names the date of an older day, spaced as the Chinese text around it", () => {
+    expect(words("2026-10-19T18:00:00Z", "zh-TW")).toBe("10 月 20 日 02:00")
+    expect(words("2026-10-19T18:00:00Z", "en-US")).toBe("Oct 20 02:00")
   })
 })
 
