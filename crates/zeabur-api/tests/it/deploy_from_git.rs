@@ -437,6 +437,27 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn refused_builds_leave_their_runs_readable() {
+        let cluster = cluster();
+        waiting_service(&cluster, Some("Building"));
+        let api = app(&cluster);
+        let builds = async || {
+            send(&api, "GET", "/api/v1/projects/shop/builds", None)
+                .await
+                .1
+        };
+        let runs = builds().await["runs"].clone();
+        assert_eq!(runs["items"][0]["name"], "site-x1");
+        cluster.update(|s| {
+            s.forbidden_in_namespaces
+                .insert("builds.builder.zeabur.com".to_owned());
+        });
+        let refused = builds().await;
+        assert_eq!(refused["error"]["denied"]["resource"], "builds");
+        assert_eq!(refused["runs"], runs);
+    }
+
+    #[tokio::test]
     async fn build_relist_distinguishes_incomplete_history_from_an_empty_list() {
         let cluster = cluster();
         waiting_service(&cluster, Some("Building"));

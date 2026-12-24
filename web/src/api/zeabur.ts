@@ -4361,8 +4361,8 @@ export type ClusterBackups = {
   canRestore: AccessReview
   error?: Status | null
   /**
-   * What could not be read besides the lists: Velero's volume backups, which the sizes come
-   * from.
+   * What could not be read besides the lists: K8up's schedules, and Velero's volume backups,
+   * which the sizes come from.
    */
   errors: Status[]
   /**

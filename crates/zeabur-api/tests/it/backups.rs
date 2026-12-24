@@ -150,6 +150,12 @@ mod tests {
                 "Forbidden",
                 "NotFound",
             ),
+            (
+                [served(), vec![k8up()]].concat(),
+                Some("schedules.k8up.io"),
+                "Forbidden",
+                "",
+            ),
         ] {
             let cluster = MemoryCluster::new(State {
                 served,
@@ -161,6 +167,13 @@ mod tests {
                 send(&app(&cluster), "GET", "/api/v1/cluster/backups", None).await;
             assert_eq!(status, StatusCode::OK, "{found}");
             assert_eq!(crate::read_error(&found), velero_state);
+            let refused: Vec<&Value> = found["errors"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|e| &e["denied"]["group"])
+                .collect();
+            assert_eq!(refused, forbidden.map(|_| "k8up.io").as_slice(), "{found}");
             let providers: Vec<(&str, &str, &Value)> = found["providers"]
                 .as_array()
                 .unwrap()
@@ -1351,6 +1364,14 @@ mod tests {
         assert_eq!(crate::read_error(&found), "Forbidden");
         assert_eq!(found["verdict"]["state"], "unknown");
         assert_eq!(found["verdict"]["error"]["reason"], "Forbidden");
+        for (list, resource) in [
+            ("locations", "backupstoragelocations"),
+            ("schedules", "schedules"),
+            ("backups", "backups"),
+        ] {
+            assert_eq!(found[list]["error"]["denied"]["resource"], resource);
+        }
+        assert_eq!(found["restores"], json!({"items": []}));
     }
 
     #[tokio::test]

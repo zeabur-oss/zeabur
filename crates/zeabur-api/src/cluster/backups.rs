@@ -94,8 +94,8 @@ pub struct ClusterBackups {
     /// The S3 destination the main location's keys were copied from.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub keys_from: Option<String>,
-    /// What could not be read besides the lists: Velero's volume backups, which the sizes come
-    /// from.
+    /// What could not be read besides the lists: K8up's schedules, and Velero's volume backups,
+    /// which the sizes come from.
     pub errors: Vec<Status>,
     /// The backup tools of the cluster: K8up for volumes and Velero for whole projects.
     pub providers: Vec<BackupProvider>,
@@ -791,19 +791,15 @@ pub(crate) async fn get(
             provider(&components, &velero::MODULE, velero_error),
         ]
     };
-    let namespace = match velero_namespace(cluster).await? {
-        Velero::In(namespace) => namespace,
+    let mut backups = match velero_namespace(cluster).await? {
+        Velero::In(namespace) => read_velero(cluster, &namespace, providers).await?,
         Velero::Several(namespaces) => return Err(several_veleros(&namespaces)),
-        Velero::NotInstalled(error) => {
-            let providers = providers(Some(error.clone()));
-            return Ok(Json(unread(None, error, providers)));
-        }
-        Velero::Refused(refusal) => {
-            let providers = providers(Some(refusal.clone()));
-            return Ok(Json(unread(None, refusal, providers)));
+        Velero::NotInstalled(error) | Velero::Refused(error) => {
+            unread(None, error.clone(), providers(Some(error)))
         }
     };
-    read_velero(cluster, &namespace, providers).await.map(Json)
+    backups.errors.extend(k8up.filter(Status::is_refusal));
+    Ok(Json(backups))
 }
 
 /// The cluster's backups as Velero keeps them in `namespace`.
@@ -836,7 +832,14 @@ async fn read_velero(
     {
         let error = error.clone();
         let providers = providers(Some(error.clone()));
-        return Ok(unread(Some(namespace), error, providers));
+        return Ok(ClusterBackups {
+            locations: locations.listed(Vec::new(), v::Location::unreadable),
+            schedules: schedules.listed(Vec::new(), v::ScheduleView::unreadable),
+            backups: backups.listed(Vec::new(), v::BackupView::unreadable),
+            restores: restores.listed(newest_restores(&restores), v::RestoreView::unreadable),
+            errors: volumes.refusal.into_iter().collect(),
+            ..unread(Some(namespace), error, providers)
+        });
     }
     let server_available = server_available(cluster, namespace).await?;
     let bytes = v::volume_bytes(&volumes.objects);

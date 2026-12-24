@@ -9881,8 +9881,8 @@ components:
           items:
             $ref: "#/components/schemas/Status"
           description: |-
-            What could not be read besides the lists: Velero's volume backups, which the sizes come
-            from.
+            What could not be read besides the lists: K8up's schedules, and Velero's volume backups,
+            which the sizes come from.
         keysFrom:
           type:
           - string
