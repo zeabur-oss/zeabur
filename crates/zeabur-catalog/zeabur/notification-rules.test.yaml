@@ -21,6 +21,11 @@ tests:
       # so at 12 minutes it is within the six hours the rule looks back.
       - series: 'kube_customresource_cnpg_backup_created{namespace="app", cluster="db", backup="nightly", phase="failed"}'
         values: "946685100x20"
+      # Down from minute 9; one failed check at minute 3 is not enough.
+      - series: 'probe_success{namespace="app", instance="https://shop.example.com", job="uptime"}'
+        values: "1 1 1 0 1 1 1 1 1 0 0 0 0 0 0 0 0 0 0 0 0"
+      - series: 'probe_success{namespace="app", instance="https://api.example.com", job="uptime"}'
+        values: "1x20"
     alert_rule_test:
       - eval_time: 12m
         alertname: ZeaburCrashLooping
@@ -48,3 +53,18 @@ tests:
             exp_annotations:
               summary: Backup nightly of PostgreSQL db failed.
               description: Backup nightly in app failed.
+      - eval_time: 5m
+        alertname: ZeaburDomainDown
+        exp_alerts: []
+      - eval_time: 12m
+        alertname: ZeaburDomainDown
+        exp_alerts:
+          - exp_labels:
+              namespace: app
+              instance: https://shop.example.com
+              severity: critical
+              zeabur_event: domain-down
+              zeabur_kind: state
+            exp_annotations:
+              summary: https://shop.example.com does not answer.
+              description: https://shop.example.com in app has failed its check for 2 minutes.

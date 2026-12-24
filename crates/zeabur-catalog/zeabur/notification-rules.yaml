@@ -143,6 +143,16 @@ spec:
           annotations:
             summary: "Certificate {{ $labels.certificate }} is not ready."
             description: "Certificate {{ $labels.certificate }} in {{ $labels.namespace }} has not been issued for an hour."
+        # The probes that Zeabur writes carry the project's namespace.
+        - alert: ZeaburDomainDown
+          expr: |
+            max by (namespace, instance) (probe_success) == 0
+            and on (namespace) kube_namespace_labels{label_zeabur_com_project!=""}
+          for: 2m
+          labels: {zeabur_event: domain-down, zeabur_kind: state, severity: critical}
+          annotations:
+            summary: "{{ $labels.instance }} does not answer."
+            description: "{{ $labels.instance }} in {{ $labels.namespace }} has failed its check for 2 minutes."
         # Zeabur creates a short-lived Job with this label to test a
         # channel. The namespace comes from the Job, so a person can
         # only test the channels of a namespace where they create Jobs.

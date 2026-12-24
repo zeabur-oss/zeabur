@@ -404,27 +404,27 @@ export const serverEn = {
     `Check why ${p.workload ?? ""}${!p.namespace || p.namespace === "none" ? `` : ` in ${p.namespace ?? ""}`} has no ready replica; its events and logs say why.`,
   "sentence.diagnosis.nodeSilent.cause": (p: P) =>
     Number(p.nodes) > 1
-      ? `${p.nodes ?? ""} nodes stopped reporting to the cluster.`
-      : `Node ${p.node ?? ""} stopped reporting to the cluster.`,
+      ? `${p.nodes ?? ""} servers stopped reporting to the cluster.`
+      : `${p.node ?? ""} stopped reporting to the cluster.`,
   "sentence.diagnosis.nodeSilent.why": () =>
-    "A node that isn't ready starts nothing new, and after a grace period, 5 minutes by default, the cluster removes its replicas so they can start elsewhere.",
+    "A server that isn't ready starts nothing new, and after a grace period, 5 minutes by default, the cluster removes its replicas so they can start elsewhere.",
   "sentence.diagnosis.nodeSilent.fix": (p: P) =>
     Number(p.nodes) > 1
-      ? `Check the machines behind them: whether they are on, their network, and their node agent (kubelet). Drain and replace one that won't come back.`
-      : `Check the machine behind ${p.node ?? ""}: whether it is on, its network, and its node agent (kubelet). If it won't come back, drain it and replace it.`,
+      ? `Check the machines behind them: whether they are on, their network, and their kubelet. Drain and replace one that won't come back.`
+      : `Check the machine behind ${p.node ?? ""}: whether it is on, its network, and its kubelet. If it won't come back, drain it and replace it.`,
   "sentence.diagnosis.nodeNotReady.cause": (p: P) =>
     Number(p.nodes) > 1
-      ? `${p.nodes ?? ""} nodes are not ready.`
-      : `Node ${p.node ?? ""} is not ready.`,
+      ? `${p.nodes ?? ""} servers are not ready.`
+      : `${p.node ?? ""} is not ready.`,
   "sentence.diagnosis.nodeNotReady.why": () =>
-    "A node that isn't ready starts nothing new, and after a grace period, 5 minutes by default, the cluster removes its replicas so they can start elsewhere.",
+    "A server that isn't ready starts nothing new, and after a grace period, 5 minutes by default, the cluster removes its replicas so they can start elsewhere.",
   "sentence.diagnosis.nodeNotReady.fix": (p: P) =>
     Number(p.nodes) > 1
-      ? `Check the machines behind them: whether they are on, their network, and their node agent (kubelet). Drain and replace one that won't come back.`
-      : `Check the machine behind ${p.node ?? ""}: whether it is on, its network, and its node agent (kubelet). If it won't come back, drain it and replace it.`,
+      ? `Check the machines behind them: whether they are on, their network, and their kubelet. Drain and replace one that won't come back.`
+      : `Check the machine behind ${p.node ?? ""}: whether it is on, its network, and its kubelet. If it won't come back, drain it and replace it.`,
   "sentence.diagnosis.nodeMemoryPressure.cause": (p: P) =>
     Number(p.nodes) > 1
-      ? `${p.nodes ?? ""} nodes are out of memory.`
+      ? `${p.nodes ?? ""} servers are out of memory.`
       : `${p.node ?? ""} is out of memory.`,
   "sentence.diagnosis.nodeMemoryPressure.why": () =>
     "The kubelet is stopping replicas to free memory.",
@@ -432,7 +432,7 @@ export const serverEn = {
     "Stop or limit the services that use the most memory, or add memory to the server.",
   "sentence.diagnosis.nodeDiskPressure.cause": (p: P) =>
     Number(p.nodes) > 1
-      ? `${p.nodes ?? ""} nodes are almost out of disk space.`
+      ? `${p.nodes ?? ""} servers are almost out of disk space.`
       : `${p.node ?? ""} is almost out of disk space.`,
   "sentence.diagnosis.nodeDiskPressure.why": () =>
     "The kubelet is removing unused images and stopping replicas to free space; new replicas cannot start.",
@@ -440,21 +440,21 @@ export const serverEn = {
     "Free space: delete old logs or volumes you no longer need, or grow the disk.",
   "sentence.diagnosis.nodePidPressure.cause": (p: P) =>
     Number(p.nodes) > 1
-      ? `${p.nodes ?? ""} nodes are running out of processes.`
+      ? `${p.nodes ?? ""} servers are running out of processes.`
       : `${p.node ?? ""} is running out of processes.`,
   "sentence.diagnosis.nodePidPressure.why": () => "New processes and replicas may fail to start.",
   "sentence.diagnosis.nodePidPressure.fix": () =>
     "Find the service that starts too many processes, and restart or limit it.",
   "sentence.diagnosis.nodeNetworkUnavailable.cause": (p: P) =>
     Number(p.nodes) > 1
-      ? `${p.nodes ?? ""} nodes have no replica network.`
+      ? `${p.nodes ?? ""} servers have no replica network.`
       : `${p.node ?? ""} has no replica network.`,
   "sentence.diagnosis.nodeNetworkUnavailable.why": () =>
     "Replicas there cannot reach other replicas or services.",
-  "sentence.diagnosis.nodeNetworkUnavailable.fix": () => "Check the network plugin on the node.",
+  "sentence.diagnosis.nodeNetworkUnavailable.fix": () => "Check the network plugin on the server.",
   "sentence.diagnosis.nodeMemoryFull.cause": (p: P) =>
     Number(p.nodes) > 1
-      ? `${p.nodes ?? ""} nodes have memory nearly full (up to ${p.percent ?? ""}%).`
+      ? `${p.nodes ?? ""} servers have memory nearly full (up to ${p.percent ?? ""}%).`
       : `${p.node ?? ""} uses ${p.percent ?? ""}% of its memory.`,
   "sentence.diagnosis.nodeMemoryFull.why": (p: P): string =>
     p.severity === "fail"
@@ -464,7 +464,7 @@ export const serverEn = {
     "Set memory limits on the services that use the most, stop one you do not need, or add memory.",
   "sentence.diagnosis.nodeDiskFull.cause": (p: P) =>
     Number(p.nodes) > 1
-      ? `${p.nodes ?? ""} nodes have disks nearly full (up to ${p.percent ?? ""}%).`
+      ? `${p.nodes ?? ""} servers have disks nearly full (up to ${p.percent ?? ""}%).`
       : `${p.node ?? ""} uses ${p.percent ?? ""}% of its disk.`,
   "sentence.diagnosis.nodeDiskFull.why": (p: P): string =>
     p.severity === "fail"
@@ -472,6 +472,30 @@ export const serverEn = {
       : "From 90% the kubelet stops replicas to free space.",
   "sentence.diagnosis.nodeDiskFull.fix": () =>
     "Delete old logs or volumes you no longer need, or grow the disk.",
+  "sentence.nodeIssue.notReady": () => "not ready",
+  "sentence.nodeIssue.memoryPressure": () => "memory has run out",
+  "sentence.nodeIssue.diskPressure": () => "disk space has almost run out",
+  "sentence.nodeIssue.networkUnavailable": () => "replicas have no network",
+  "sentence.nodeIssue.memoryFull": (p: P) =>
+    Number(p.nodes) > 1
+      ? `up to ${p.percent ?? ""}% of memory is used`
+      : `${p.percent ?? ""}% of memory is used`,
+  "sentence.nodeIssue.diskFull": (p: P) =>
+    Number(p.nodes) > 1
+      ? `up to ${p.percent ?? ""}% of the disk is used`
+      : `${p.percent ?? ""}% of the disk is used`,
+  "sentence.nodeIssue.pidPressure": () => "processes have almost run out",
+  "sentence.nodeIssue.cordoned": () => "taking no new replicas",
+  "sentence.nodeIssue.draining": () => "replicas are moving off",
+  "sentence.nodeIssue.maintenance": () => "in maintenance",
+  "sentence.nodeIssue.reservedMemory": (p: P) =>
+    Number(p.nodes) > 1
+      ? `up to ${p.percent ?? ""}% of memory is reserved`
+      : `${p.percent ?? ""}% of memory is reserved`,
+  "sentence.nodeIssue.reservedCpu": (p: P) =>
+    Number(p.nodes) > 1
+      ? `up to ${p.percent ?? ""}% of CPU is reserved`
+      : `${p.percent ?? ""}% of CPU is reserved`,
   "sentence.trace.dns.ok": (p: P) => `${p.host ?? ""} resolves.`,
   "sentence.trace.dns.notFound": (p: P) =>
     `${p.host ?? ""} doesn't resolve from inside the cluster; DNS elsewhere may still answer, so Zeabur can't tell.`,
