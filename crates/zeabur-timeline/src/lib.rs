@@ -806,26 +806,29 @@ mod tests {
 
     #[test]
     fn the_last_change_is_the_newest_write_of_a_person_or_a_tool() {
-        let last = |managed: serde_json::Value| {
-            let meta = serde_json::from_value(json!({"name": "web",
+        let last = |writes: &[(&str, &str, &str)]| {
+            let managed: Vec<_> = writes
+                .iter()
+                .map(|(manager, subresource, time)| {
+                    json!({"manager": manager, "operation": "Update",
+                        "subresource": subresource, "time": time})
+                })
+                .collect();
+            let meta: ObjectMeta = serde_json::from_value(json!({"name": "web",
                 "creationTimestamp": "2026-10-01T00:00:00Z", "managedFields": managed}))
             .unwrap();
             last_change(&meta).unwrap().to_string()
         };
-        let write = |manager: &str, subresource: &str, time: &str| {
-            json!({"manager": manager, "operation": "Update", "subresource": subresource,
-                "time": time})
-        };
         assert_eq!(
-            last(json!([
-                write("zeabur", "", "2026-10-02T00:00:00Z"),
-                write("kubectl-scale", "scale", "2026-10-03T00:00:00Z"),
-                write("kube-controller-manager", "", "2026-10-04T00:00:00Z"),
-                write("some-operator", "status", "2026-10-05T00:00:00Z"),
-            ])),
+            last(&[
+                ("zeabur", "", "2026-10-02T00:00:00Z"),
+                ("kubectl-scale", "scale", "2026-10-03T00:00:00Z"),
+                ("kube-controller-manager", "", "2026-10-04T00:00:00Z"),
+                ("some-operator", "status", "2026-10-05T00:00:00Z"),
+            ]),
             "2026-10-03T00:00:00Z"
         );
-        assert_eq!(last(json!([])), "2026-10-01T00:00:00Z");
+        assert_eq!(last(&[]), "2026-10-01T00:00:00Z");
     }
 
     /// The writer of a release made at midnight, and the managers whose writes stay.

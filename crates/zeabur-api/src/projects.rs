@@ -183,6 +183,18 @@ pub(crate) async fn list(
         namespace::rights(cluster.as_ref(), None, guarded),
         can_create(cluster.as_ref()),
     );
+    review_adoption(&cluster, &mut items, &everywhere, guarded).await;
+    Ok(Json(ProjectList { items, can_create }))
+}
+
+/// Sets whether the person may adopt each Namespace that is not a project yet. `everywhere` is
+/// the answer for all of them.
+async fn review_adoption(
+    cluster: &Arc<dyn Cluster>,
+    items: &mut [ProjectSummary],
+    everywhere: &zeabur_model::AccessReview,
+    guarded: bool,
+) {
     let offered: Vec<(usize, String)> = items
         .iter()
         .enumerate()
@@ -191,7 +203,7 @@ pub(crate) async fn list(
         .collect();
     let rights: Vec<(usize, _)> = futures_util::stream::iter(offered)
         .map(|(i, name)| {
-            let (cluster, everywhere) = (Arc::clone(&cluster), everywhere.clone());
+            let (cluster, everywhere) = (Arc::clone(cluster), everywhere.clone());
             async move {
                 // A right to every Namespace is one to each of them.
                 if everywhere.allowed {
@@ -210,7 +222,6 @@ pub(crate) async fn list(
             item.can_adopt = Some(can_adopt);
         }
     }
-    Ok(Json(ProjectList { items, can_create }))
 }
 
 /// Whether the person may create a Namespace, from one `SelfSubjectAccessReview`.

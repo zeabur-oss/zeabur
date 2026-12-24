@@ -612,7 +612,7 @@ export const en = {
   "projects.useOf": (what: string, used: string, whole: string, share: string) =>
     `${what}: ${used} of ${whole}, ${share} of the cluster`,
   "projects.order.attention": "Needs attention first",
-  "projects.order.changed": "Last change",
+  "projects.order.changed": "Latest change first",
   "projects.order.memory": "Most memory",
   "projects.order.cpu": "Most CPU",
   "projects.order.name": "Name",
