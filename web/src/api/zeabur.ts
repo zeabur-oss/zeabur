@@ -5354,6 +5354,11 @@ export const InputItemType = {
  */
 export type InputItems = {
   format?: InputItemFormat | null
+  /**
+   * A regular expression each string matches, as `pattern` of the input.
+   * @nullable
+   */
+  pattern?: string | null
   /** The JSON type. */
   type: InputItemType
 }
@@ -5467,10 +5472,11 @@ export type ReleaseInput = {
   /** The input. */
   input: TemplateInput
   /**
-   * The keys to its value in `layer`, else in `catalog`. A key indexes a list where the value
-   * there is one.
+   * The keys to each place of its value in `layer`, else in `catalog`: one or more, which a
+   * form sets to the same value. A key indexes a list where the value there is one.
+   * @minItems 1
    */
-  path: string[]
+  paths: string[][]
 }
 
 /**
@@ -5804,6 +5810,23 @@ export type ComponentApplied = {
   plan: ComponentPlan
   /** Each object written, in order; empty when no step was due. */
   written: ObjectWritten[]
+}
+
+/**
+ * Whether one installed component serves.
+ */
+export type ComponentHealth = {
+  /** The catalogue component (`traefik`). */
+  component: string
+  down?: ObjectReference | null
+}
+
+/**
+ * The health of the installed components.
+ */
+export type ComponentHealthList = {
+  /** Each component whose workloads were found, by id. One that is not here is not known. */
+  items: ComponentHealth[]
 }
 
 /**
@@ -8869,6 +8892,16 @@ export type Hop = {
   status: HopStatus
   /** Which hop. */
   step: HopStep
+}
+
+/**
+ * An image a release replaced.
+ */
+export type ImageChange = {
+  /** The image of this release. */
+  after: string
+  /** The image of the release before. */
+  before: string
 }
 
 /**
@@ -13431,6 +13464,13 @@ export type TimelineEntry = {
   /** When: the release's creation, the write, the last event, the termination. */
   at: string
   /**
+   * What a release or a write changed, one short sentence for each part, the most telling
+   * first: those of the release, or
+   * `timeline.changed.<created|replicas|deployed|settings>`. `managedFields` do not say which
+   * field a write changed, so a write that is no release is `settings`.
+   */
+  changed?: Message[]
+  /**
    * How many times, for warnings.
    * @nullable
    */
@@ -13439,6 +13479,8 @@ export type TimelineEntry = {
   evidence?: ObjectReference[]
   /** The fields the manager owns, for a write. */
   fields?: string[]
+  /** The images a release replaced. */
+  images?: ImageChange[]
   /** What it records. */
   kind: EntryKind
   /**
@@ -14195,6 +14237,16 @@ export type GetServiceRequestsParams = {
   range?: string
 }
 
+export type GetProjectTimelineParams = {
+  /**
+   * `true`: only what people and tools changed, without warnings, stops and the writes of the
+   * cluster's controllers.
+   */
+  changes?: boolean
+  /** Only the entries of this workload, as `Deployment/web`. */
+  workload?: string
+}
+
 const getHeaders = (
   ...sources: (
     | RequestInit["headers"]
@@ -14462,6 +14514,23 @@ export const getCatalog = async (
   options?: Parameters<typeof zeaburFetch>[1],
 ): Promise<CatalogView> => {
   return zeaburFetch<CatalogView>(getGetCatalogUrl(), {
+    ...options,
+    method: "GET",
+  })
+}
+
+export const getListComponentHealthUrl = () => {
+  return `/api/v1/cluster/components/health`
+}
+
+/**
+ * @summary Whether each installed component serves, from its workloads in every namespace, read as the
+person.
+ */
+export const listComponentHealth = async (
+  options?: Parameters<typeof zeaburFetch>[1],
+): Promise<ComponentHealthList> => {
+  return zeaburFetch<ComponentHealthList>(getListComponentHealthUrl(), {
     ...options,
     method: "GET",
   })
@@ -17662,8 +17731,23 @@ export const getTerminalAccessRequest = async (
   })
 }
 
-export const getGetProjectTimelineUrl = (project: ProjectName) => {
-  return `/api/v1/projects/${encodeURIComponent(String(project))}/timeline`
+export const getGetProjectTimelineUrl = (
+  project: ProjectName,
+  params?: GetProjectTimelineParams,
+) => {
+  const normalizedParams = new URLSearchParams()
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : String(value))
+    }
+  })
+
+  const stringifiedParams = normalizedParams.toString()
+
+  return stringifiedParams.length > 0
+    ? `/api/v1/projects/${encodeURIComponent(String(project))}/timeline?${stringifiedParams}`
+    : `/api/v1/projects/${encodeURIComponent(String(project))}/timeline`
 }
 
 /**
@@ -17672,9 +17756,10 @@ last write, warnings folded by reason and containers that stopped, for every wor
  */
 export const getProjectTimeline = async (
   project: ProjectName,
+  params?: GetProjectTimelineParams,
   options?: Parameters<typeof zeaburFetch>[1],
 ): Promise<Timeline> => {
-  return zeaburFetch<Timeline>(getGetProjectTimelineUrl(project), {
+  return zeaburFetch<Timeline>(getGetProjectTimelineUrl(project, params), {
     ...options,
     method: "GET",
   })

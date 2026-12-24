@@ -376,6 +376,14 @@ export const capabilitiesQuery = queryOptions({
   retryOnMount: false,
 })
 
+/** Whether the installed components serve. */
+export const componentHealthQuery = queryOptions({
+  queryKey: ["cluster", "component-health"],
+  queryFn: async ({ signal }) => await zeabur.listComponentHealth({ signal }),
+  refetchInterval: CLUSTER_POLL,
+  refetchIntervalInBackground: false,
+})
+
 /** A repository address as Zeabur Builder reads it; `422` for one it does not take. */
 export const gitRepositoryQuery = (url: string) =>
   queryOptions({
@@ -702,7 +710,17 @@ export const serviceTimelineQuery = (project: string, kind: string, name: string
 export const projectTimelineQuery = (project: string) =>
   queryOptions({
     queryKey: ["project", project, "timeline"],
-    queryFn: async ({ signal }) => await zeabur.getProjectTimeline(project, { signal }),
+    queryFn: async ({ signal }) => await zeabur.getProjectTimeline(project, undefined, { signal }),
+    refetchInterval: ({ state }) => soon(state),
+    refetchIntervalInBackground: false,
+  })
+
+/** What people and tools changed in the project, or in one workload of it ("Deployment/web"). */
+export const projectChangesQuery = (project: string, workload?: string) =>
+  queryOptions({
+    queryKey: ["project", project, "timeline", "changes", workload],
+    queryFn: async ({ signal }) =>
+      await zeabur.getProjectTimeline(project, { changes: true, workload }, { signal }),
     refetchInterval: ({ state }) => soon(state),
     refetchIntervalInBackground: false,
   })

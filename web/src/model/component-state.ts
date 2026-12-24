@@ -24,8 +24,3 @@ export function needOf(
   if (installation.unstarted?.length || installation.outdated) return "apply"
   return updateOf(installation) ? "update" : undefined
 }
-
-const order: (Need | undefined)[] = ["down", "apply", "update"]
-
-/** Failing cards first, then the ones with something to apply, then updates. */
-export const rankOf = (need: Need | undefined) => (need ? order.indexOf(need) : order.length)
