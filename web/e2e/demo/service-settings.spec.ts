@@ -113,6 +113,7 @@ test("settings that Argo CD manages are text, and a card says where to change th
   await expect(settings.getByRole("region", { name: "Replicas and resources" })).toContainText(
     /\d+ MiB/,
   )
+  await expect(settings.getByRole("region", { name: "Name" })).toContainText(/Created.*\d{4}/)
   await expect(settings.getByRole("textbox")).toHaveCount(0)
   await expect(settings.getByRole("switch")).toHaveCount(0)
   await expect(settings.getByRole("button", { name: "Delete service" })).toHaveCount(0)

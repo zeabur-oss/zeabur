@@ -227,9 +227,12 @@ function NameAndDeletion({ service, onDelete }: { service: Service; onDelete: ()
         <DisplayNameRow key={service.displayName} service={service} />
       </SettingRows>
       {service.createdAt ? (
-        <SettingRow label={t("settings.createdAt")}>
-          <Shown>{formatDate(service.createdAt, locale)}</Shown>
-        </SettingRow>
+        <ReadOnlySettings value>
+          <SettingRow
+            label={t("settings.createdAt")}
+            value={formatDate(service.createdAt, locale)}
+          />
+        </ReadOnlySettings>
       ) : null}
       {readOnly ? null : (
         <SettingRow label={t("service.delete")} hint={t("settings.deleteHint")}>
@@ -240,10 +243,6 @@ function NameAndDeletion({ service, onDelete }: { service: Service; onDelete: ()
       )}
     </SettingsGroup>
   )
-}
-
-function Shown({ children }: { children: ReactNode }) {
-  return <span className="type-body text-main">{children}</span>
 }
 
 /** A pending edit's mark on a tab. */
