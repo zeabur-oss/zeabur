@@ -948,7 +948,7 @@ pub struct Found {
 
 /// The entries below `folder` whose name contains `text` (ignoring case), at most `limit`.
 ///
-/// It stops after [`SEARCH_TIME`] or [`MAX_SEARCH_OUTPUT`] and answers with what it has.
+/// It stops after `SEARCH_TIME` or `MAX_SEARCH_OUTPUT` and answers with what it has.
 ///
 /// # Errors
 ///
@@ -1415,7 +1415,7 @@ pub enum Transfer {
 /// # Errors
 ///
 /// When `to` exists and is not to be replaced, `from` does not exist, the command fails, or it
-/// still runs after [`MOVE_TIME`] ([`FileError::TooLong`]).
+/// still runs after `MOVE_TIME` ([`FileError::TooLong`]).
 pub async fn transfer(
     target: Target<'_>,
     how: Transfer,
