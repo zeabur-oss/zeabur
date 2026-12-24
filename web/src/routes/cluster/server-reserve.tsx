@@ -13,6 +13,7 @@ import { Problem } from "@/components/problem"
 import { Entry, Sheet } from "@/components/section"
 import { useT } from "@/i18n"
 import {
+  isChanged,
   reservationForm,
   reservationRequest,
   validForm,
@@ -52,13 +53,13 @@ function Reserve({
 }) {
   const t = useT()
   // What the form was opened with: a read in the background must not change it under the person.
-  const [{ services, others, taint }] = useState(data)
-  const [form, setForm] = useState<ReservationForm>(() => reservationForm(data))
+  const [now] = useState(data)
+  const [form, setForm] = useState<ReservationForm>(() => reservationForm(now))
   const [asked, setAsked] = useState<Schemas.ReservationRequest>()
   const [tried, setTried] = useState(false)
   const review = () => {
     if (!validForm(form)) return setTried(true)
-    setAsked(reservationRequest(services, form))
+    setAsked(reservationRequest(now.services, form))
   }
   if (asked)
     return (
@@ -69,17 +70,13 @@ function Reserve({
       title={t("reserve.title", node)}
       onClose={onClose}
       footer={
-        <ReviewFooter
-          onCancel={onClose}
-          onReview={review}
-          disabled={form.who === "all" && !taint}
-        />
+        <ReviewFooter onCancel={onClose} onReview={review} disabled={!isChanged(now, form)} />
       }
     >
       <ReviewForm onReview={review}>
         <ReserveFields
-          services={services}
-          others={others}
+          services={now.services}
+          others={now.others}
           form={form}
           tried={tried}
           onChange={setForm}

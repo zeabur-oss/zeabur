@@ -387,7 +387,7 @@ export const en = {
     `Reserved for ${new Intl.ListFormat("en").format(services)}`,
   "reserve.nobody": "Reserved, with no service chosen yet",
   "reserve.services": "Services that can use it",
-  "reserve.services.none": "No services yet. Search above to add one.",
+  "reserve.services.none": "No services chosen. Search above to add one.",
   "reserve.here": "running here",
   "reserve.add": "Add a service",
   "reserve.add.empty": "No service has this name.",
@@ -456,7 +456,8 @@ export const en = {
   "labels.problem.value":
     "Use up to 63 letters, digits, -, _ or ., and begin and end with a letter or digit.",
   "labels.problem.twice": "Another label already has this name.",
-  "labels.problem.system": "Kubernetes sets the labels under this domain.",
+  "labels.problem.system":
+    "The system manages the labels under this domain. They cannot be changed here.",
   "node.yamlOf": (node: string) => `YAML of ${node}`,
   "node.address": "Internal address",
   "node.system": "System",

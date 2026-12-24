@@ -4,6 +4,7 @@ import type { Schemas } from "@/api/client"
 import {
   add,
   addable,
+  isChanged,
   labelChange,
   labelProblem,
   labelsElsewhere,
@@ -74,6 +75,19 @@ describe("who can use a server", () => {
     expect(names(unticked(data.services, form))).toStrictEqual(["web"])
   })
 
+  it("lists the permitted services first, and has nothing to review until one changes", () => {
+    const taint = { key: "dedicated", value: "vps-3", now: false, own: true }
+    const data = reservation(
+      [service("api", { here: true }), service("web", { here: true, allowed: true })],
+      taint,
+    )
+    const form = reservationForm(data)
+    expect(names(listed(data.services, form))).toStrictEqual(["web", "api"])
+    expect(isChanged(data, form)).toBe(false)
+    expect(isChanged(data, { ...form, now: true })).toBe(true)
+    expect(isChanged(data, { ...form, who: "all" })).toBe(true)
+  })
+
   it("asks for what is ticked and added, and for nothing more when all may use it", () => {
     const services = [service("api", { here: true }), service("web")]
     const [api, web] = services.map((s) => s.workload)
@@ -81,7 +95,7 @@ describe("who can use a server", () => {
     if (!api || !web) throw new Error("two services")
     form = { ...add(tick(form, api, false), web), who: "chosen" }
     expect(reservationRequest(services, form)).toMatchObject({ services: [web] })
-    expect(names(listed(services, form))).toStrictEqual(["api", "web"])
+    expect(names(listed(services, form))).toStrictEqual(["web", "api"])
     expect(reservationRequest(services, { ...form, who: "all" })).toStrictEqual({ who: "all" })
   })
 

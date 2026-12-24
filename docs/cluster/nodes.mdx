@@ -51,7 +51,7 @@ A service that Helm, Argo CD, or Flux manages can't be selected here, because th
 
 Zeabur OSS writes the taint `dedicated=<node>:NoSchedule` on the node, or `NoExecute` for **move out now**, and a matching toleration on each selected service. If another tool already uses a taint on the node, such as `nvidia.com/gpu`, set it under **Advanced settings**. Selected services can then use every node with that taint.
 
-When you select **All services** again, Zeabur OSS removes only the taint. The tolerations stay on the services, where they have no effect without the taint, so nothing restarts.
+When you select **All services** again, Zeabur OSS removes only the taint. The tolerations stay on the services, so nothing restarts.
 
 ## Label a node
 

@@ -51,7 +51,7 @@ RKE2 的 etcd 需要過半數的伺服器才能運作。要在少一台時繼續
 
 Zeabur 開源版會在節點上加入 taint `dedicated=<node>:NoSchedule`，選「立即移走」時則是 `NoExecute`，並在每個勾選的服務加入對應的 toleration。如果節點上已經有其他工具使用的 taint，例如 `nvidia.com/gpu`，可以在「進階設定」填入。這時勾選的服務也能使用其他有相同 taint 的節點。
 
-改回「所有服務」時，Zeabur 開源版只會移除 taint。服務上的 toleration 會留著，沒有 taint 時不會有任何作用，所以不需要重新啟動服務。
+改回「所有服務」時，Zeabur 開源版只會移除 taint。服務上的 toleration 會留著，所以不需要重新啟動服務。
 
 ## 為節點加上標籤
 

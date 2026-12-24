@@ -31,9 +31,15 @@ export function reservationForm({ taint, services }: Schemas.Reservation): Reser
   }
 }
 
-/** The services with a row of their own: on the server, permitted already, or added. */
-export const listed = (services: Service[], form: ReservationForm) =>
-  services.filter((s) => s.here || s.allowed || form.added.has(workloadKey(s.workload)))
+/** The services with a row of their own: those added, those permitted already, the rest here. */
+export function listed(services: Service[], form: ReservationForm): Service[] {
+  const added = (s: Service) => form.added.has(workloadKey(s.workload))
+  return [
+    ...services.filter(added),
+    ...services.filter((s) => s.allowed && !added(s)),
+    ...services.filter((s) => s.here && !s.allowed && !added(s)),
+  ]
+}
 
 /** Those a person can still add. */
 export const addable = (services: Service[], form: ReservationForm) =>
@@ -70,6 +76,11 @@ export function reservationRequest(
     taint: form.mark,
   }
 }
+
+/** Whether the form asks for something else than what is there now. */
+export const isChanged = (now: Schemas.Reservation, form: ReservationForm) =>
+  JSON.stringify(reservationRequest(now.services, form)) !==
+  JSON.stringify(reservationRequest(now.services, reservationForm(now)))
 
 /** What a label or a taint may be called, and its value, as Kubernetes accepts them. */
 const WORD = /^[A-Za-z0-9]([-A-Za-z0-9_.]{0,61}[A-Za-z0-9])?$/
