@@ -1,20 +1,25 @@
 //! The `VerticalPodAutoscaler` of each service, where the cluster serves the kind (see
 //! `zeabur_modules::vertical_pod_autoscaler`): a plan that creates a service also creates its
 //! autoscaler, and a plan that deletes a service with what it made also deletes the autoscaler
-//! that measures it. Both are changes of the plan, so the person sees them before the apply.
+//! that measures it and the `ScaledObject` that scales it (see `zeabur_modules::keda`). They are
+//! changes of the plan, so the person sees them before the apply.
 
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 
+use serde::de::DeserializeOwned;
 use zeabur_core::problem::{Denied, Kind, Problem};
 use zeabur_graph::controller_of;
+use zeabur_kube::k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use zeabur_kube::{Cluster, ClusterExt as _};
 use zeabur_model::adapters::provenance::detect_tool;
 use zeabur_model::kernel::names::LABEL_SERVICE;
 use zeabur_model::{WorkloadKind, WorkloadRef};
-use zeabur_modules::Reading;
+use zeabur_modules::keda::crd::ScaledObject;
+use zeabur_modules::keda::{self, SCALED_OBJECTS};
 use zeabur_modules::vertical_pod_autoscaler::crd::VerticalPodAutoscaler;
 use zeabur_modules::vertical_pod_autoscaler::{AUTOSCALERS, for_workload, target};
+use zeabur_modules::{Read, Reading};
 use zeabur_plan::{Change, PlanRequest, ResourceRef, ServedKind};
 
 use crate::cluster::modules;
@@ -66,7 +71,7 @@ async fn created(
     let served = kinds
         .iter()
         .any(|k| k.group == AUTOSCALERS.group && k.kind == AUTOSCALERS.kind);
-    if !served || !may(cluster, "create", project).await {
+    if !served || !may(cluster, "create", &AUTOSCALERS, project).await {
         return Ok(Vec::new());
     }
     let mut out = Vec::new();
@@ -98,23 +103,16 @@ async fn created(
     Ok(out)
 }
 
-/// Whether kube-apiserver lets the person `verb` autoscalers in `project`. The autoscaler is
+/// Whether kube-apiserver lets the person `verb` the objects of `read` in `project`. They are
 /// optional, so a person who may not create or delete one still creates or deletes the service,
 /// without it; an unanswered review counts as no.
-async fn may(cluster: &dyn Cluster, verb: &str, project: &str) -> bool {
-    let right = Denied::new(
-        verb,
-        AUTOSCALERS.group,
-        AUTOSCALERS.resource,
-        Some(project),
-        None,
-    );
+async fn may(cluster: &dyn Cluster, verb: &str, read: &Read, project: &str) -> bool {
+    let right = Denied::new(verb, read.group, read.resource, Some(project), None);
     matches!(cluster.review_access(&right).await, Ok(true))
 }
 
-/// A `delete` of each autoscaler Zeabur made for a service that `request` deletes with what it
-/// made. Nothing when the cluster does not serve the kind or the person may not list or delete
-/// it; an autoscaler left behind measures nothing.
+/// A `delete` of each autoscaler and `ScaledObject` Zeabur made for a service that `request`
+/// deletes with what it made.
 async fn deleted(
     cluster: &dyn Cluster,
     project: &str,
@@ -136,46 +134,55 @@ async fn deleted(
             zeabur_plan::workload_of(resource, name)
         })
         .collect();
-    if workloads.is_empty() || !may(cluster, "delete", project).await {
+    if workloads.is_empty() {
         return Ok(Vec::new());
     }
-    let objects = match modules::read_in(cluster, &AUTOSCALERS, Some(project)).await {
+    let mut out =
+        made_for::<VerticalPodAutoscaler>(cluster, project, &workloads, &AUTOSCALERS, target)
+            .await?;
+    out.extend(
+        made_for::<ScaledObject>(cluster, project, &workloads, &SCALED_OBJECTS, keda::target)
+            .await?,
+    );
+    Ok(out)
+}
+
+/// A `delete` of each object of `read` that Zeabur made for one of `workloads`; `target` tells
+/// which one it is for. Nothing when the cluster does not serve the kind or the person may not
+/// list or delete it.
+async fn made_for<T: kube::Resource + DeserializeOwned>(
+    cluster: &dyn Cluster,
+    project: &str,
+    workloads: &[WorkloadRef],
+    read: &Read,
+    target: impl Fn(&T) -> Option<WorkloadRef>,
+) -> Result<Vec<Change>, ApiError> {
+    if !may(cluster, "delete", read, project).await {
+        return Ok(Vec::new());
+    }
+    let objects = match modules::read_in(cluster, read, Some(project)).await {
         Ok(Reading::Objects(objects)) => objects,
         Ok(Reading::NotInstalled(_) | Reading::Refused(_)) => return Ok(Vec::new()),
         Err(error) => {
             return Err(ApiError::from(
-                error.into_problem("the VerticalPodAutoscalers"),
+                error.into_problem(&format!("the {}s", read.kind)),
             ));
         }
     };
     let resource = ResourceRef {
-        group: AUTOSCALERS.group.to_owned(),
-        version: AUTOSCALERS.version.to_owned(),
-        resource: AUTOSCALERS.resource.to_owned(),
+        group: read.group.to_owned(),
+        version: read.version.to_owned(),
+        resource: read.resource.to_owned(),
     };
     Ok(objects
         .iter()
-        .filter_map(|object| zeabur_modules::try_parsed::<VerticalPodAutoscaler>(object).ok())
-        // An autoscaler Helm, Argo CD or Flux manages, or another controller owns, is theirs to
-        // delete, as `zeabur_plan::owned` leaves such objects; it stays, and the service goes.
-        .filter(|autoscaler| {
-            detect_tool(&autoscaler.metadata).is_none()
-                && controller_of(&autoscaler.metadata).is_none()
-        })
-        // Only the autoscaler Zeabur made goes: `app.kubernetes.io/name`, which other tools write
-        // too, does not tell.
-        .filter(|autoscaler| {
-            target(autoscaler).is_some_and(|workload| {
-                workloads.contains(&workload)
-                    && autoscaler
-                        .metadata
-                        .labels
-                        .as_ref()
-                        .and_then(|labels| labels.get(LABEL_SERVICE))
-                        .is_some_and(|service| *service == workload.name)
+        .filter(|object| {
+            let parsed = zeabur_modules::try_parsed::<T>(object).ok();
+            parsed.as_ref().and_then(&target).is_some_and(|workload| {
+                workloads.contains(&workload) && is_ours(&object.metadata, &workload)
             })
         })
-        .filter_map(|autoscaler| autoscaler.metadata.name)
+        .filter_map(|object| object.metadata.name.clone())
         .map(|name| Change::Delete {
             resource: resource.clone(),
             name,
@@ -184,4 +191,17 @@ async fn deleted(
             with: None,
         })
         .collect())
+}
+
+/// Whether Zeabur made the object for `workload`. One that Helm, Argo CD or Flux manages, or
+/// another controller owns, is theirs to delete, as `zeabur_plan::owned` leaves such objects;
+/// `app.kubernetes.io/name`, which other tools write too, does not tell.
+fn is_ours(metadata: &ObjectMeta, workload: &WorkloadRef) -> bool {
+    detect_tool(metadata).is_none()
+        && controller_of(metadata).is_none()
+        && metadata
+            .labels
+            .as_ref()
+            .and_then(|labels| labels.get(LABEL_SERVICE))
+            .is_some_and(|service| *service == workload.name)
 }
