@@ -38,9 +38,11 @@ import {
   locationProblems,
   pickLocation,
   locationRequest,
+  locationSetup,
   mainLocation,
   mainSchedule,
   scheduleLocation,
+  scheduleSetup,
   backupDownloadUrl,
   locationBadge,
   outcomeHealth,
@@ -154,7 +156,7 @@ function NotInstalled({ data }: { data: Schemas.ClusterBackups }) {
   )
 }
 
-const isSetUp = (data: Data) => mainLocation(data) !== undefined && mainSchedule(data) !== undefined
+const isSetUp = (data: Data) => locationSetup(data) === "set" && scheduleSetup(data) === "set"
 
 /** How the backups went and what can be restored; then how they are set up, which comes first
  * while there is nothing to restore yet. */
@@ -171,13 +173,14 @@ function Installed({ data }: { data: Data }) {
     </>
   )
   const schedule = <ScheduleSection data={data} gate={gate} onPlan={open} />
-  const located = mainLocation(data) !== undefined
+  const needsLocation = locationSetup(data) === "none"
+  const needsSetup = needsLocation || missingSchedule(data) === "noSchedule"
   const setup = (
     <>
-      {located ? schedule : null}
+      {needsLocation ? null : schedule}
       <LocationSection data={data} gate={gate} onPlan={open} />
       {/* A schedule needs a location first. */}
-      {located ? null : schedule}
+      {needsLocation ? schedule : null}
       <S3DestinationsSection />
       <BackupCoverage data={data} />
     </>
@@ -187,15 +190,15 @@ function Installed({ data }: { data: Data }) {
       <Verdict data={data} gate={gate} onPlan={open} />
       {data.serverAvailable ? null : <ServerDown />}
       <BackupTargets />
-      {isSetUp(data) ? (
+      {needsSetup ? (
         <>
-          {history}
           {setup}
+          {history}
         </>
       ) : (
         <>
-          {setup}
           {history}
+          {setup}
         </>
       )}
       {plan ? (
@@ -267,7 +270,8 @@ function LocationSection({ data, gate, onPlan }: { data: Data; gate: Gate; onPla
   const t = useT()
   const location = mainLocation(data)
   const [editing, setEditing] = useState(false)
-  const form = editing || !location
+  const setup = locationSetup(data)
+  const form = editing || setup === "none"
   return (
     <Section
       id="backup-location"
@@ -290,6 +294,9 @@ function LocationSection({ data, gate, onPlan }: { data: Data; gate: Gate; onPla
             <span className="text-fail-strong">{l.error && reasonOf(l.error)}</span>
           </p>
         ))}
+      {setup === "unread" ? (
+        <p className="type-meta text-muted-foreground">{t("clusterBackups.locationUnread")}</p>
+      ) : null}
       {location && !editing ? <LocationView location={location} keysFrom={data.keysFrom} /> : null}
       {form ? (
         <LocationEditor
@@ -564,12 +571,22 @@ function useScope() {
       : t("common.list", namespaces)
 }
 
+/** Why there is no schedule to show. Only `noSchedule` can be set up here. */
+function missingSchedule(data: Data) {
+  const setup = scheduleSetup(data)
+  if (setup === "set") return undefined
+  if (setup === "unread") return "scheduleUnread"
+  const location = locationSetup(data)
+  if (location === "unread") return "locationUnread"
+  return location === "none" ? "needLocation" : "noSchedule"
+}
+
 function ScheduleSection({ data, gate, onPlan }: { data: Data; gate: Gate; onPlan: OnPlan }) {
   const t = useT()
   const schedule = mainSchedule(data)
   const others = data.schedules.filter((s) => !s.zeabur || s.error)
   const [editing, setEditing] = useState(false)
-  const hasLocation = mainLocation(data) !== undefined
+  const missing = missingSchedule(data)
   return (
     <Section
       id="backup-schedule"
@@ -592,12 +609,10 @@ function ScheduleSection({ data, gate, onPlan }: { data: Data; gate: Gate; onPla
           <AlertDescription>{schedule.validationErrors.join(" ")}</AlertDescription>
         </Alert>
       ) : null}
-      {!schedule && !editing ? (
-        <p className="type-meta text-muted-foreground">
-          {hasLocation ? t("clusterBackups.noSchedule") : t("clusterBackups.needLocation")}
-        </p>
+      {missing && !editing ? (
+        <p className="type-meta text-muted-foreground">{t(`clusterBackups.${missing}`)}</p>
       ) : null}
-      {editing || (!schedule && hasLocation) ? (
+      {editing || missing === "noSchedule" ? (
         <ScheduleEditor
           initial={scheduleForm(schedule)}
           current={schedule}

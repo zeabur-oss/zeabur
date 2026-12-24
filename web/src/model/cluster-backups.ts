@@ -5,6 +5,7 @@ import type { Schemas } from "@/api/client"
 import type { Translate } from "@/i18n"
 import { rules } from "@/api/rules"
 import { getDownloadClusterBackupUrl } from "@/api/zeabur"
+import { isRefused, resourceOf } from "@/lib/status"
 import { fits } from "@/model/rules"
 import { type Destination, joinFolder } from "@/model/s3-destinations"
 import type { Health } from "@/model/service"
@@ -31,6 +32,27 @@ export function unreadableObjects(data: Data): { name: string; error: Schemas.St
 export function mainSchedule(data: Data): Schedule | undefined {
   return data.schedules.find((s) => s.zeabur && !s.error)
 }
+
+/** Whether the page's own location or schedule is set. `unread`: one may exist, but the list was
+ * refused or an object in it did not read, so the page must not offer to create it. */
+export type Setup = "set" | "none" | "unread"
+
+function setupOf(
+  data: Data,
+  main: Location | Schedule | undefined,
+  listed: (Location | Schedule)[],
+  resource: string,
+): Setup {
+  if (main) return "set"
+  const refused = data.errors.some((e) => isRefused(e) && resourceOf(e) === resource)
+  return refused || listed.some((o) => o.error) ? "unread" : "none"
+}
+
+export const locationSetup = (data: Data): Setup =>
+  setupOf(data, mainLocation(data), data.locations, "backupstoragelocations.velero.io")
+
+export const scheduleSetup = (data: Data): Setup =>
+  setupOf(data, mainSchedule(data), data.schedules, "schedules.velero.io")
 
 /** The location a schedule's backups go to, when Velero has it. */
 export function scheduleLocation(data: Data, schedule: Schedule): Location | undefined {

@@ -11,10 +11,12 @@ import {
   pickLocation,
   writeThing,
   locationBadge,
+  locationSetup,
   scheduleForm,
   scheduleLocation,
   scheduleProblems,
   scheduleRequest,
+  scheduleSetup,
 } from "@/model/cluster-backups"
 import { echoT, s3Destination } from "@/test/fixtures"
 
@@ -233,5 +235,32 @@ describe("scheduleLocation", () => {
     expect(scheduleLocation(data, schedule({ location: "default" }))?.default).toBe(true)
     expect(scheduleLocation(data, schedule({ location: "gone" }))).toBeUndefined()
     expect(scheduleLocation(data, schedule())).toBeUndefined()
+  })
+})
+
+describe("what is set up", () => {
+  const error: Schemas.Status = {
+    code: 422,
+    reason: "Invalid",
+    message: "spec: invalid type",
+  }
+  const data = (patch: Partial<Schemas.ClusterBackups>) =>
+    ({ locations: [], schedules: [], errors: [], ...patch }) as Schemas.ClusterBackups
+
+  test("an object that does not match its definition may be the one, so none is not certain", () => {
+    expect(locationSetup(data({ locations: [location({ default: false, error })] }))).toBe("unread")
+    expect(scheduleSetup(data({ schedules: [schedule({ error })] }))).toBe("unread")
+  })
+
+  test("a refusal counts only for the list it names", () => {
+    const details = { kind: "schedules", group: "velero.io" }
+    const refused = data({ errors: [{ ...error, code: 403, details }] })
+    expect(scheduleSetup(refused)).toBe("unread")
+    expect(locationSetup(refused)).toBe("none")
+  })
+
+  test("the object that did read is the one, whatever else is unread", () => {
+    const locations = [location(), location({ name: "other", default: false, error })]
+    expect(locationSetup(data({ locations }))).toBe("set")
   })
 })
