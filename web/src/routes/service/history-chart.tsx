@@ -25,6 +25,11 @@ export interface Guide {
   value: number
 }
 
+const guideLine = {
+  max: { stroke: "var(--fail)", strokeDasharray: "6 4" },
+  reserved: { stroke: "var(--muted-foreground)", strokeDasharray: "2 4" },
+}
+
 /** A pod name may hold a `.`, which Recharts reads as a path. */
 const key = (index: number) => `s${index}`
 
@@ -69,20 +74,12 @@ export default function HistoryChart({
   for (const s of series) for (const v of s.values) if (v !== null && v > top) top = v
   for (const g of guides) if (g.value > top) top = g.value
   const axisTop = niceCeil(top * 1.05, unit)
+  const clock = { hour: "2-digit", minute: "2-digit", hour12: false, timeZone } as const
   const axisTime = new Intl.DateTimeFormat(
     locale,
-    span > 86_400
-      ? { month: "numeric", day: "numeric", timeZone }
-      : { hour: "2-digit", minute: "2-digit", hour12: false, timeZone },
+    span > 86_400 ? { month: "numeric", day: "numeric", timeZone } : clock,
   )
-  const fullTime = new Intl.DateTimeFormat(locale, {
-    month: "short",
-    day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false,
-    timeZone,
-  })
+  const fullTime = new Intl.DateTimeFormat(locale, { month: "short", day: "numeric", ...clock })
   const guideText = (g: Guide) =>
     `${g.kind === "max" ? t("usage.maxLine") : t("usage.reservedLine")} ${format(g.value)}`
   return (
@@ -92,14 +89,7 @@ export default function HistoryChart({
           {guides.map((g) => (
             <li key={g.kind} className="flex items-center gap-1">
               <svg aria-hidden="true" width="14" height="2" className="overflow-visible">
-                <line
-                  x1="0"
-                  x2="14"
-                  y1="1"
-                  y2="1"
-                  stroke={g.kind === "max" ? "var(--fail)" : "var(--muted-foreground)"}
-                  strokeDasharray={g.kind === "max" ? "6 4" : "2 4"}
-                />
+                <line x2="14" y1="1" y2="1" {...guideLine[g.kind]} />
               </svg>
               <span className={g.kind === "max" ? "text-fail-strong" : undefined}>
                 {guideText(g)}
@@ -128,7 +118,7 @@ export default function HistoryChart({
           <YAxis
             domain={[0, axisTop]}
             ticks={[0, axisTop / 2, axisTop]}
-            tickFormatter={(value: number) => tick(value)}
+            tickFormatter={tick}
             tickLine={false}
             axisLine={false}
             width={64}
@@ -137,13 +127,11 @@ export default function HistoryChart({
             <ReferenceLine
               key={g.kind}
               y={g.value}
-              stroke={g.kind === "max" ? "var(--fail)" : "var(--muted-foreground)"}
-              strokeDasharray={g.kind === "max" ? "6 4" : "2 4"}
+              {...guideLine[g.kind]}
               ifOverflow="extendDomain"
             />
           ))}
           <ChartTooltip
-            cursor
             isAnimationActive={false}
             content={
               <ChartTooltipContent
@@ -172,7 +160,6 @@ export default function HistoryChart({
               strokeOpacity={gone.has(s.pod) ? 0.5 : 1}
               strokeWidth={s.pod === "total" ? 2 : 1.5}
               dot={false}
-              connectNulls={false}
               isAnimationActive={false}
             />
           ))}
