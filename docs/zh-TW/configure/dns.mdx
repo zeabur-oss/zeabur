@@ -117,7 +117,7 @@ Gandi、Namecheap、HiNet 這類註冊商的 DNS 管理頁，欄位名稱各家�
 
 ## 自訂網域
 
-每個自訂網域各新增一筆 A 或 AAAA 紀錄，指向伺服器 IP。也可以新增 CNAME，指向應用程式網域底下的名稱，例如 `web-shop.apps.example.com`。服務**網路**分頁會列出這個網域要新增的紀錄，加網域的步驟見[加上公開網域與 HTTPS](./domains.mdx)。
+每個自訂網域各新增一筆 A 或 AAAA 紀錄，指向伺服器 IP。也可以新增 CNAME，指向應用程式網域底下的名稱，例如 `web-shop.apps.example.com`。服務**網路**分頁的**設定 DNS** 會列出這個網域要新增的紀錄，加網域的步驟見[加上公開網域與 HTTPS](./domains.mdx)。
 
 網域本身（例如 `example.com`）只能用 A 或 AAAA 紀錄，多數 DNS 供應商不允許在這裡用 CNAME。Cloudflare 例外，會把網域本身的 CNAME 攤平成 A 紀錄（CNAME flattening）。在 Route 53 新增網域本身的紀錄時，**Record name** 留空，不要填 `@`。
 

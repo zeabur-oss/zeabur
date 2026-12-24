@@ -55,15 +55,12 @@ export function addressRows(e: Endpoint, p: Port): AddressRow[] {
   })
 }
 
+export const isOutside = (kind: AddressKind): boolean => KINDS[kind].outside
+
 /** Whether the internet can reach the Service, as far as its type opens it: a port with an
  * address, or a stand-in for one, of a kind outside the cluster. */
 export const outside = (e: Endpoint): boolean =>
-  e.ports.some((p) => addressRows(e, p).some((row) => KINDS[row.kind].outside))
-
-/** The Service type as Kubernetes names it; a `ClusterIP` Service without a cluster IP is
- * headless. */
-export const typeLabel = (e: Endpoint): string =>
-  e.clusterIP === "None" ? "Headless" : (e.type ?? "ClusterIP")
+  e.ports.some((p) => addressRows(e, p).some((row) => isOutside(row.kind)))
 
 /** Whether any port of `endpoints` has a node port, and so needs the nodes for its addresses. */
 export const hasNodePort = (endpoints: Endpoint[]): boolean =>

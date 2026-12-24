@@ -2,25 +2,36 @@ import type { Schemas } from "@/api/client"
 import { rules } from "@/api/rules"
 import type { PublicRoute } from "@/model/service"
 
-/** Distinct host names, and how many of them serve plain HTTP. */
-export function domainsLead(routes: PublicRoute[]): { hosts: number; plain: number } {
-  const hosts = new Map<string, boolean>()
-  for (const route of routes)
-    if (route.host) hosts.set(route.host, (hosts.get(route.host) ?? false) || route.https === false)
-  return { hosts: hosts.size, plain: [...hosts.values()].filter(Boolean).length }
+/** One domain of an Ingress or HTTPRoute, with every path of it that leads to the service. */
+export interface DomainEntry extends PublicRoute {
+  key: string
+  paths: PublicRoute[]
+}
+
+export function domainEntries(routes: PublicRoute[]): DomainEntry[] {
+  const entries = new Map<string, DomainEntry>()
+  for (const route of routes) {
+    const key = `${route.ingress}/${route.host ?? ""}`
+    const entry = entries.get(key)
+    if (entry) entry.paths.push(route)
+    else entries.set(key, { ...route, key, paths: [route] })
+  }
+  return [...entries.values()]
 }
 
 const isPlain = (route: PublicRoute) => Boolean(route.host) && route.https === false
 
 /** Hosts without HTTPS first; otherwise in the order the routes list them. */
-export const plainFirst = (routes: PublicRoute[]) =>
+export const plainFirst = <R extends PublicRoute>(routes: R[]) =>
   routes.toSorted((a, b) => Number(isPlain(b)) - Number(isPlain(a)))
 
-export function filterRoutes(routes: PublicRoute[], query: string): PublicRoute[] {
+export function filterDomains(entries: DomainEntry[], query: string): DomainEntry[] {
   const needle = query.trim().toLowerCase()
-  if (!needle) return routes
-  return routes.filter((route) =>
-    [route.host, route.path].some((text) => text?.toLowerCase().includes(needle)),
+  if (!needle) return entries
+  return entries.filter(({ host, paths }) =>
+    [host, ...paths.map((route) => route.path)].some((text) =>
+      text?.toLowerCase().includes(needle),
+    ),
   )
 }
 
@@ -46,22 +57,27 @@ export function wildcardFor(host: string, suffixes: readonly string[] = []): str
 /** sslip.io and nip.io names resolve to the address they carry, with no record to add. */
 export const isSslip = (host: string) => new RegExp(rules.SslipName.pattern).test(host)
 
-/** What a domain's DNS needs, Vercel-style: fine, or the records to add and why. */
+/** What a domain's DNS needs: its records, and what the last lookup found. */
 export type DnsSetup =
-  | { as: "valid" }
+  | { as: "found"; records: DnsRecord[] }
   | { as: "missing"; records: DnsRecord[] }
   | { as: "elsewhere"; records: DnsRecord[]; resolved: string[] }
   | { as: "name"; resolved: string[] }
-  | { as: "unknown"; records: DnsRecord[] }
+  | { as: "unknown"; records: DnsRecord[]; resolved: string[] }
+
+/** Whether the person still has to look at the domain's DNS record. A name that carries a wrong
+ * address has no record to change. */
+export const needsDns = (check: DomainCheck) =>
+  check.dns !== "pointsHere" && !(check.readAsAddress && check.dns === "elsewhere")
 
 export function dnsSetup(host: string, check: DomainCheck, suffixes?: readonly string[]): DnsSetup {
-  if (check.dns === "pointsHere") return { as: "valid" }
   if (check.readAsAddress && check.dns === "elsewhere")
     return { as: "name", resolved: check.resolved ?? [] }
   const records = recordsFor(wildcardFor(host, suffixes) ?? host, check.records)
+  const resolved = check.resolved ?? []
+  if (check.dns === "pointsHere") return { as: "found", records }
   if (check.dns === "missing") return { as: "missing", records }
-  if (check.dns === "elsewhere") return { as: "elsewhere", records, resolved: check.resolved ?? [] }
-  return { as: "unknown", records }
+  return { as: check.dns, records, resolved }
 }
 
 export const isGateway = (route: Schemas.Route) => route.origin.kind === "HTTPRoute"

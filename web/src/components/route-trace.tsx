@@ -42,6 +42,9 @@ const verdict = {
 
 type Said = { health: Parameters<typeof StatusDot>[0]["health"]; text: string; tone: string }
 
+/** Whether its certificate is one of the checks, so that people reach it over HTTPS. */
+export const hasTls = (route: Route) => route.hops.some((h) => h.step === "certificate")
+
 const secureOf = (route: Route) =>
   route.hops.some((h) => h.step === "certificate" && h.status === "ok")
 
@@ -94,14 +97,10 @@ export function RouteState({
   /** Opens Networking, where a domain not set up shows what to change. */
   onSetup?: () => void
 }) {
-  const t = useT()
   const lead = conclusion(route, waiting)
-  const said: Said = waiting
-    ? { health: "idle", text: waiting, tone: "text-secondary" }
-    : { ...verdict[route.status], text: t(verdict[route.status].key) }
   return (
     <div className="flex min-w-0 flex-col gap-1">
-      <LeadLine route={route} lead={lead} said={said} onSetup={troubled ? undefined : onSetup} />
+      <AddressState route={route} waiting={waiting} onSetup={troubled ? undefined : onSetup} />
       {route.status === "unknown" && !troubled && !waiting && lead.kind !== "setup" ? (
         <RouteChecks route={route} />
       ) : null}
@@ -126,20 +125,33 @@ export function RouteChecks({ route }: { route: Route }) {
   )
 }
 
-function LeadLine({
+/** The state of an address in one line, the same on Overview and Networking. */
+export function AddressState({
   route,
-  lead,
-  said,
+  waiting,
+  bare,
   onSetup,
 }: {
   route: Route
-  lead: Lead
-  said: Said
+  waiting?: string
+  /** Leaves out the button that checks again from the browser. */
+  bare?: boolean
   onSetup?: () => void
 }) {
   const t = useT()
-  if (lead.kind === "browser") return <BrowserCheckLine address={route.address} tls={lead.tls} />
-  if (lead.kind === "verdict") return <Verdict said={said} />
+  const lead = conclusion(route, waiting)
+  if (lead.kind === "browser")
+    return <BrowserCheckLine address={route.address} tls={lead.tls} bare={bare} />
+  if (lead.kind === "verdict")
+    return (
+      <Verdict
+        said={
+          waiting
+            ? { health: "idle", text: waiting, tone: "text-secondary" }
+            : { ...verdict[route.status], text: t(verdict[route.status].key) }
+        }
+      />
+    )
   return (
     <span className="flex flex-wrap items-center gap-x-2">
       <DomainState check={lead.check} size="text-sm" />
@@ -171,7 +183,7 @@ function conclusion(route: Route, waiting: string | undefined): Lead {
   if (waiting) return { kind: "verdict" }
   const check = openSetup(route)
   if (check) return { kind: "setup", check }
-  const tls = route.hops.some((h) => h.step === "certificate")
+  const tls = hasTls(route)
   const unverified = route.kind === "domain" && route.status === "unknown"
   if (unverified && checkUrl(route.address, tls) !== undefined) return { kind: "browser", tls }
   return { kind: "verdict" }

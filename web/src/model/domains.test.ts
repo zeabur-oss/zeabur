@@ -2,9 +2,10 @@ import { describe, expect, test } from "bun:test"
 import type { Schemas } from "@/api/client"
 import {
   dnsSetup,
-  domainsLead,
-  filterRoutes,
+  domainEntries,
+  filterDomains,
   isSslip,
+  needsDns,
   plainFirst,
   recordsFor,
   wildcardFor,
@@ -19,26 +20,22 @@ const route = (host: string | undefined, https: boolean, path?: string): PublicR
   https,
 })
 
-describe("domainsLead", () => {
-  test("no routes", () => {
-    expect(domainsLead([])).toEqual({ hosts: 0, plain: 0 })
-  })
-  test("one host", () => {
-    expect(domainsLead([route("a.example.com", true)])).toEqual({ hosts: 1, plain: 0 })
-  })
-  test("counts a host once across paths, plain if any rule lacks TLS", () => {
-    expect(
-      domainsLead([
-        route("a.example.com", true, "/"),
-        route("a.example.com", false, "/api"),
-        route("b.example.com", true),
-        route(undefined, false),
-      ]),
-    ).toEqual({ hosts: 2, plain: 1 })
-  })
-  test("many hosts", () => {
-    const routes = Array.from({ length: 15 }, (_, i) => route(`h${i}.example.com`, i % 4 !== 0))
-    expect(domainsLead(routes)).toEqual({ hosts: 15, plain: 4 })
+describe("domainEntries", () => {
+  test("a host is one entry with every path, and a route apart when another route also serves it", () => {
+    const other = { ...route("a.example.com", true, "/docs"), ingress: "docs" }
+    const entries = domainEntries([
+      route("a.example.com", true, "/"),
+      route("b.example.com", true),
+      route("a.example.com", true, "/api"),
+      other,
+      route(undefined, false),
+    ])
+    expect(entries.map((e) => [e.key, e.paths.map((p) => p.path)])).toEqual([
+      ["web/a.example.com", ["/", "/api"]],
+      ["web/b.example.com", [undefined]],
+      ["docs/a.example.com", ["/docs"]],
+      ["web/", [undefined]],
+    ])
   })
 })
 
@@ -64,15 +61,18 @@ describe("plainFirst", () => {
   })
 })
 
-describe("filterRoutes", () => {
-  const routes = [route("shop.example.com", true, "/"), route("api.example.com", true, "/v1")]
-  test("an empty query keeps every route", () => {
-    expect(filterRoutes(routes, " ")).toBe(routes)
-  })
-  test("matches host or path, ignoring case", () => {
-    expect(filterRoutes(routes, "SHOP").map((r) => r.host)).toEqual(["shop.example.com"])
-    expect(filterRoutes(routes, "/v1").map((r) => r.host)).toEqual(["api.example.com"])
-    expect(filterRoutes(routes, "nothing")).toEqual([])
+describe("filterDomains", () => {
+  const entries = domainEntries([
+    route("shop.example.com", true, "/"),
+    route("api.example.com", true, "/"),
+    route("api.example.com", true, "/v1"),
+  ])
+  const hosts = (query: string) => filterDomains(entries, query).map((e) => e.host)
+  test("matches the host or any of its paths, ignoring case", () => {
+    expect(hosts(" ")).toEqual(["shop.example.com", "api.example.com"])
+    expect(hosts("SHOP")).toEqual(["shop.example.com"])
+    expect(hosts("/v1")).toEqual(["api.example.com"])
+    expect(hosts("nothing")).toEqual([])
   })
 })
 
@@ -135,8 +135,14 @@ describe("sslip.io", () => {
 })
 
 describe("dnsSetup", () => {
-  test("pointing at the cluster needs nothing", () => {
-    expect(dnsSetup("shop.example.com", check({ dns: "pointsHere" }))).toEqual({ as: "valid" })
+  test("pointing at the cluster is found, with the record that does it", () => {
+    expect(dnsSetup("shop.example.com", check({ dns: "pointsHere" }))).toEqual({
+      as: "found",
+      records: [{ type: "A", name: "shop.example.com", value: "203.0.113.10" }],
+    })
+  })
+  test("a lookup that failed is not a missing record", () => {
+    expect(dnsSetup("shop.example.com", check({ dns: "unknown" })).as).toBe("unknown")
   })
   test("a missing record names the record to add", () => {
     expect(dnsSetup("shop.example.com", check())).toEqual({
@@ -154,5 +160,15 @@ describe("dnsSetup", () => {
     expect(
       dnsSetup("shop.example.com", check({ dns: "elsewhere", resolved: ["198.51.100.7"] })),
     ).toMatchObject({ as: "elsewhere", resolved: ["198.51.100.7"] })
+  })
+})
+
+describe("needsDns", () => {
+  test("until the domain points here, except a name that carries a wrong address", () => {
+    expect(needsDns(check())).toBe(true)
+    expect(needsDns(check({ dns: "elsewhere" }))).toBe(true)
+    expect(needsDns(check({ dns: "unknown" }))).toBe(true)
+    expect(needsDns(check({ dns: "pointsHere" }))).toBe(false)
+    expect(needsDns(check({ dns: "elsewhere", readAsAddress: true }))).toBe(false)
   })
 })

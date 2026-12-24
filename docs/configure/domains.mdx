@@ -21,7 +21,7 @@ When you finish this page, visitors who open `https://app.example.com` see your 
 
 ## Before you begin
 
-- The service has a port that accepts HTTP traffic, and its private address appears under **Private network**. The domain forwards requests to this address. If it doesn't have one, follow the on-screen instructions to expose a port first.
+- The service has a port that accepts HTTP traffic, and an address appears under **Private addresses**. The domain forwards requests to this address. If it doesn't have one, follow the on-screen instructions to expose a port first.
 - You can change the domain's DNS, or someone can change it for you.
 - You have permission to change the project's domains. If Helm, Argo CD, or Flux manages the domain, update the original values or Git repository instead.
 - The cluster has cert-manager and a working issuer, so HTTPS certificates are issued and renewed automatically. cert-manager is the cluster component that requests certificates, and the issuer is where it requests them from. Wildcard domains, such as `*.example.com`, need an issuer that supports DNS-01 validation.
@@ -46,7 +46,7 @@ A cluster administrator may also have set up a Gateway, a shared entry point for
 
 ### Add to changes, then review
 
-Click **Add to changes** to add the domain to this service's draft. The cluster hasn't changed yet. Click **Review changes** at the bottom of the page. Check the domain, the service and port under **Sends to**, and the certificate settings, then apply.
+Click **Add to changes** to add the domain to this service's draft. The cluster hasn't changed yet. Click **Review changes** at the bottom of the page. Check the domain, the service it connects to, and the certificate settings, then apply.
 
 ![Reviewing changes to web before saving: app.example.com will connect to web over HTTPS](../images/shots/domain-review.avif)
 
@@ -57,7 +57,7 @@ The form has no port field. Zeabur OSS reuses the service's existing route, If i
 
 ### Configure DNS
 
-At your DNS provider, add the records shown on screen. Copy the type, name, and value exactly:
+In the domain's row, **Set up DNS** shows the record to add. It opens by itself while no record is found. Add the record at your DNS provider, using the copy button next to **Type**, **Name**, and **Value**:
 
 - Use `A` when the destination is an IPv4 address.
 - Use `AAAA` when the destination is an IPv6 address.
@@ -72,7 +72,15 @@ If the screen says **Zeabur OSS doesn't know the cluster's entry address. Ask an
 
 ### Open the address to check it
 
-Return to **Public domains** to check the DNS and certificate status. If DNS doesn't point to the cluster yet, or the certificate is still being issued, the domain row shows the next step. If issuance fails, expand **cert-manager says** to see why. cert-manager also retries on its own.
+Click **Check again** under the record. The result is one of these:
+
+- **No DNS record found**: The record isn't there yet. A new record can take a few minutes to appear.
+- **Points elsewhere**: The domain points to another address. The result shows that address, and the record shows the one to use. If a CDN or proxy is in front of the domain, this is normal.
+- **Record found**: The domain points here.
+
+If the lookup itself fails, the result says so and doesn't report the record as missing.
+
+The domain's row then shows the certificate status. If issuance fails, expand **cert-manager says** to see why. cert-manager also retries on its own.
 
 Once the status is **Valid configuration**, open the address in a browser. Confirm that it shows this service and that the browser has no certificate warnings. If the application generates absolute URLs, update settings such as `APP_URL` under [Environment variables](./variables.mdx).
 
@@ -89,7 +97,7 @@ If the project doesn't have a [page server](./maintenance.mdx#page-server) yet, 
 
 ## Change the HTTPS certificate
 
-In the domain row, click **Certificate for app.example.com** to open the side panel.
+In the domain's row, open the **⋯** menu and click **HTTPS certificate** to open the side panel.
 
 ![The certificate panel for app.example.com, with a choice between an issuer that renews automatically and your own certificate](../images/shots/domain-cert.avif)
 
@@ -160,7 +168,7 @@ If the domain is on a Gateway, the certificate is configured on the Gateway, and
 
 ## Redirect one domain to another
 
-You can set a redirect when the cluster serves domains with Traefik, or when the domain is on a Gateway. In the source domain's row, click **Redirect for app.example.com**, select **Send them to another domain**, and enter the **Domain to send them to**.
+You can set a redirect when the cluster serves domains with Traefik, or when the domain is on a Gateway. In the source domain's row, open the **⋯** menu, click **Redirect**, select **Send them to another domain**, and enter the **Domain to send them to**.
 
 Enter only the destination hostname, such as `www.example.com`. The redirect uses HTTPS and preserves the path: `app.example.com/docs` redirects to `https://www.example.com/docs`. The destination domain must already have its own DNS, route, and valid certificate.
 
@@ -176,7 +184,7 @@ To turn off a redirect, select **Show web** (`web` is the service name) in the s
 
 ## Require a password for visitors
 
-A password belongs to an Ingress, not to one domain. Under **Password and allowed IPs** below the domains, click the button in the Ingress's row, turn on **Ask for a password**, and enter a **Username** and **Password**. The username can't contain spaces or colons. The password must be at least 8 characters and no more than 72 bytes. Only domains the cluster serves with Traefik can have a password. You can't currently set one here for domains on a Gateway.
+A password belongs to an Ingress, not to one domain. In the **⋯** menu of any of its domains, click **Password and allowed IPs**, turn on **Ask for a password**, and enter a **Username** and **Password**. The username can't contain spaces or colons. The password must be at least 8 characters and no more than 72 bytes. Only domains the cluster serves with Traefik can have a password. You can't currently set one here for domains on a Gateway.
 
 <Callout type="warn">
 First, confirm that all protected domains use HTTPS. Over HTTP alone, the username and password travel in plain text.
@@ -190,24 +198,24 @@ Redirects run before password checks. If the source domain also has a redirect, 
 
 ## Rename domains, remove domains, and clean up DNS
 
-- Rename a domain: Click the edit button in the domain row, enter the new name, click **Add to changes**, then review and apply from the bottom of the page. Next, configure DNS for the new domain. If you uploaded your own certificate, replace it with one that covers the new name.
-- Remove one domain: Click the remove button in its row, review and apply from the bottom of the page, then delete unused records at your DNS provider.
-- Remove the last domain from a route: The remove button names the route that will also be removed, such as **Remove app.example.com and route web, which has no other domains**. The change review lists the route to delete.
+- Rename a domain: In its **⋯** menu, click **Edit domain**, enter the new name, click **Add to changes**, then review and apply from the bottom of the page. Next, configure DNS for the new domain. If you uploaded your own certificate, replace it with one that covers the new name.
+- Remove one domain: In its **⋯** menu, click **Remove domain**, review and apply from the bottom of the page, then delete unused records at your DNS provider.
+- Remove the last domain from a route: The menu item names the route that will also be removed, such as **Remove domain and route web, which has no other domains**. The change review lists the route to delete.
 
 For domain changes you haven't applied yet, click **Undo** in the row, or click **Discard** at the bottom of the page to discard the entire draft. Closing a side panel before clicking **Add to changes** leaves no changes in the draft.
 
 ## Verify the result
 
-In the service's **Networking** tab, under **Public domains**, each domain row shows its DNS and certificate status, along with the service and port under **Sends to**. A domain with a redirect shows **Redirects**. Under **Password and allowed IPs**, an Ingress row shows **Password protected** when a password is set, and **Some IPs only** when an allow list is set.
+In the service's **Networking** tab, under **Public domains**, each domain's row shows whether it's reachable, its certificate, and the port it sends requests to. It also shows **Redirects** when it has a redirect, **Password protected** when a password is set, and **Some IPs only** when an allow list is set. To test it again, click **Check connection**. The service's **Overview** tab shows the same status.
 
 ## Troubleshooting
 
 | What you see | What to do next |
 | --- | --- |
-| No **Add domain** button | Check for a private address under **Private network**, then confirm that you have permission to change domains. |
+| No **Add domain** button | Check for an address under **Private addresses**, then confirm that you have permission to change domains. |
 | **Points elsewhere** | Compare the DNS records with the destination shown on screen. A CDN or proxy in front of the cluster can also cause this status. In that case, confirm that the CDN's origin points to the cluster. |
 | DNS is correct, but the certificate stays pending or shows **Certificate failed** | Expand **cert-manager says**. Check the issuer and the DNS records or entry point settings needed for validation. |
-| No redirect button, and the Ingress isn't under **Password and allowed IPs** | An Ingress controller other than Traefik serves the domain. The Ingress controller is the cluster component that receives outside requests. Configure these settings in that component's own settings. |
+| The **⋯** menu has no **Redirect** or **Password and allowed IPs** | An Ingress controller other than Traefik serves the domain. The Ingress controller is the cluster component that receives outside requests. Configure these settings in that component's own settings. |
 | **Not confirmed** status, or the browser can't connect | Check DNS, the entry address, service readiness, and connection rules, in that order. Zeabur OSS checks from inside the cluster, so its results may differ from your browser's. |
 
 To temporarily block visitors while keeping the domain and service, use [maintenance mode](./maintenance.mdx).

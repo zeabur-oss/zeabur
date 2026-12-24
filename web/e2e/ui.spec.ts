@@ -1053,7 +1053,7 @@ test("a service without a shell opens a debug terminal through a plan", async ({
 test("Networking shows the short address and the full one", async ({ page }) => {
   await page.goto(`${project}/services/Deployment/${healthy}?tab=networking`)
   const panel = page.getByRole("tabpanel", { name: "Networking" })
-  const network = panel.getByRole("region", { name: "Addresses", exact: true })
+  const network = panel.getByRole("region", { name: "Private addresses", exact: true })
   await expect(network.getByText(`${healthy}:80`, { exact: true })).toBeVisible()
   await expect(network).toContainText(`${healthy}.${namespace}.svc.cluster.local:80`)
 })
@@ -1071,7 +1071,7 @@ test("a domain waiting in the draft shows in the list, in the review, and goes w
   await domains.getByRole("textbox", { name: "Domain" }).fill(host)
   await domains.getByRole("button", { name: "Add to changes" }).click()
   await expect(page.getByText("1 change pending")).toBeVisible()
-  const added = domains.getByRole("row").filter({ hasText: host })
+  const added = domains.getByRole("listitem").filter({ hasText: host })
   await expect(added).toContainText("New")
   await expect(domains).not.toContainText("has no public domain yet")
   await review(page)
@@ -1088,15 +1088,16 @@ test("a port opened on another external port lists its Service with the load bal
   page,
 }) => {
   await page.goto(`${project}/services/Deployment/${healthy}?tab=networking`)
-  const services = page
-    .getByRole("tabpanel", { name: "Networking" })
-    .getByRole("region", { name: "Addresses", exact: true })
-  await services.getByRole("button", { name: "Open a port" }).click()
+  const panel = page.getByRole("tabpanel", { name: "Networking" })
+  await panel.getByRole("button", { name: "Open a port" }).click()
   await page.getByRole("textbox", { name: "External port" }).fill("18045")
   await page.getByRole("button", { name: "Review changes", exact: true }).click()
   await confirmPlan(page, /^Open port \d+ of /, "Open port", "external port 18045")
-  const card = services.getByRole("listitem").filter({ hasText: `${healthy}-public-` })
-  await expect(card).toContainText("LoadBalancer", { timeout: 15_000 })
+  const card = panel
+    .getByRole("region", { name: "Open to the internet" })
+    .getByRole("listitem")
+    .filter({ hasText: `${healthy}-public-` })
+  await expect(card).toContainText("Load balancer", { timeout: 15_000 })
   await expect(card).toContainText(/Opens \S+ to the internet/)
   // Without a load balancer controller, the port waits for an address.
   await expect(card).toContainText(/:18045|Port 18045 waits/)

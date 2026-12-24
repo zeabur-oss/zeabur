@@ -1063,11 +1063,9 @@ export const en = {
   "verdict.trouble.unreachable": (domain: string) => `${domain} can't be reached`,
   "verdict.reach.seeDetails": "See details",
   "domain.valid": "Valid configuration",
-  "domain.invalid": "Invalid configuration",
   "domain.pending": "Issuing certificate",
   "domain.elsewhere": "Points elsewhere",
   "domain.unknown": "Not confirmed",
-  "domain.dns.missing": (host: string) => `No DNS record found for ${host}.`,
   "domain.dns.elsewhere": (list: string) =>
     `DNS points to ${list}, not to the cluster. That's expected behind a CDN or proxy. Otherwise, change the record.`,
   "domain.dns.unknown": "Couldn't look up this domain from the cluster.",
@@ -1079,8 +1077,6 @@ export const en = {
     "Zeabur doesn't know the cluster's entry address. Ask your administrator which address to point it at.",
   "domain.wildcard": (wildcard: string) =>
     `${wildcard} already covers this name, so it needs no record of its own.`,
-  "domain.wildcardMissing": (wildcard: string) =>
-    `Ask your administrator to add the ${wildcard} record:`,
   "domain.afterAdding": (host: string) => `After you add it, point ${host} here with this record:`,
   "domain.record.type": "Type",
   "domain.record.name": "Name",
@@ -1095,6 +1091,43 @@ export const en = {
     "Let's Encrypt has a limit on new certificates for this domain and turned this one down for now.",
   "domain.cert.rateLimitedShared":
     "Let's Encrypt has a limit on new certificates for sslip.io, shared by everyone who uses it, and turned this one down for now. For a site people rely on, use your own domain.",
+  "domain.noRecord": "No DNS record found",
+  "domain.setUp": "Set up DNS",
+  "domain.record": "DNS record",
+  "domain.dnsOf": (host: string) => `DNS record for ${host}`,
+  "domain.record.copy": (field: string) => `Copy ${field.toLowerCase()}`,
+  "domain.step.add": (n: number): string =>
+    n === 1 ? "Add this record at your DNS provider" : "Add these records at your DNS provider",
+  "domain.step.change": (n: number): string =>
+    n === 1
+      ? "Change the record at your DNS provider to this one"
+      : "Change the records at your DNS provider to these",
+  "domain.step.proxied":
+    "If a CDN or proxy is in front of this domain, another address is normal and you can leave the record as it is.",
+  "domain.step.wildcard": (wildcard: string) =>
+    `Ask an administrator to point ${wildcard} here. It covers this name.`,
+  "domain.step.needs": (n: number): string =>
+    n === 1 ? "This record points the domain here" : "These records point the domain here",
+  "domain.step.found": (n: number): string =>
+    n === 1 ? "This record points the domain here" : "These records point the domain here",
+  "domain.result.missing": "No record found yet. A new record can take a few minutes to appear.",
+  "domain.result.elsewhere": (list: string) => `The domain points to ${list} now.`,
+  "domain.result.unclear": (list: string) =>
+    `The domain points to ${list}. Zeabur OSS can't tell whether that is this cluster.`,
+  "domain.result.found": "Record found. The domain points here.",
+  "domain.checkedAgo": (ago: string) => `Checked ${ago}`,
+  "net.checkConnection": "Check connection",
+  "net.actionsFor": (host: string) => `Actions for ${host}`,
+  "net.menu.edit": "Edit domain",
+  "net.menu.certificate": "HTTPS certificate",
+  "net.menu.redirect": "Redirect",
+  "net.menu.pages": "Maintenance and error pages",
+  "net.menu.remove": "Remove domain",
+  "net.menu.removeWithRoute": (route: string) =>
+    `Remove domain and route ${route}, which has no other domains`,
+  "addr.openTitle": "Open to the internet",
+  "reach.anyIn": "Public domains and services in all projects",
+  "reach.anyOut": "All services and the internet",
   "domain.checkAgain": "Check again",
   "domain.checking": "Checking…",
   "pod.pods": "Replicas",
@@ -1286,27 +1319,14 @@ export const en = {
   "vars.keys": (n: number) => plural(n, "key", "keys"),
 
   // Networking
-  "net.path": "Path",
   "net.publicTitle": "Public domains",
-  "net.publicAbout": "Anyone on the internet can open these addresses.",
-  "net.publicLead": (
-    domains: number,
-    service: string,
-    ready: number,
-    total: number,
-    plain: number,
-  ) =>
-    `${domains === 1 ? "1 domain routes" : `${domains} domains all route`} to ${service}${total > 0 ? ` (${ready}/${total} ready)` : ""}${plain > 0 ? `; ${plain} without HTTPS` : ""}.`,
   "net.filter": "Filter domains",
   "net.noMatch": "No domain matches.",
   "net.noHttps": "No HTTPS",
-  "net.https": "HTTPS",
-  "net.routeMore": (host: string) => `Path, port and actions for ${host}`,
   "net.publicEmpty": (name: string) => `${name} has no public domain yet`,
   "net.publicEmptyBody": "Add a domain to open this service from a browser.",
   "net.publicNeedsPrivate":
     "A domain sends requests to the service's private address, so it needs one first.",
-  "net.sendsTo": "Sends to",
   "net.privateEmpty": (name: string) => `${name} has no private address`,
   "net.privateEmptyBody":
     "Other services and its public domains can send it traffic only once it has one.",
@@ -2467,11 +2487,8 @@ export const en = {
   // Editing
   "edit.add": "Add",
   "edit.review": "Review changes",
-  "edit.cancel": "Cancel",
-  "edit.edit": (name: string) => `Edit ${name}`,
   "edit.remove": (name: string) => `Remove ${name}`,
-  "edit.removeWithRoute": (host: string, route: string) =>
-    `Remove ${host} and route ${route}, which has no other domain`,
+  "edit.cancel": "Cancel",
   "edit.undo": (name: string) => `Keep ${name}`,
   "vars.edit": "Edit",
   "vars.addRow": "Add a variable",
@@ -2620,10 +2637,8 @@ export const en = {
   "reach.planAllowIngress": (name: string) => `Let public domains reach ${name}`,
   "reach.planAllowFrom": (from: string, to: string) => `Let ${from} reach ${to}`,
   "reach.policies": "Rules",
-  "reach.noPolicies": "This project has no connection rules, so every connection is allowed.",
-  "reach.noneSelect": "No rule applies to this service, so every connection is allowed.",
-  "reach.in": "Incoming",
-  "reach.out": "Outgoing",
+  "reach.in": "Allow in",
+  "reach.out": "Allow out",
   "reach.otherProjects": "Other projects",
   "reach.dns": "DNS lookups",
   "reach.outside": "Outside the cluster",
@@ -4720,7 +4735,6 @@ export const en = {
     `${host} uses your certificate. It expires on ${date}; replace it before then.`,
   "warn.issuerShared": (route: string, issuer: string, hosts: string) =>
     `${issuer} also signs the certificates of ${hosts}: Ingress ${route} names one issuer for all its domains.`,
-  "domainCert.open": (host: string) => `Certificate of ${host}`,
   "domainCert.gateway":
     "This domain's certificate comes from the cluster's Gateway. An administrator changes it there",
   "domainCert.title": (host: string) => `Certificate of ${host}`,
@@ -4814,7 +4828,6 @@ export const en = {
   "issuers.staging": "Staging",
   "issuers.wildcards": "signs wildcard domains",
   "issuers.noWildcard": "no wildcard domains",
-  "domainAccess.open": (host: string) => `Redirect for ${host}`,
   "domainAccess.title": (host: string) => `Redirect for ${host}`,
   "domainAccess.planTitle": (host: string) => `Change the redirect for ${host}`,
   "domainAccess.lead": "Keep the service on this domain, or send visitors to another domain.",
@@ -4848,13 +4861,11 @@ export const en = {
   "domainAccess.protected": "Password protected",
   "domainAccess.theRedirect": "this domain's redirect",
   "ingressAccess.heading": "Password and allowed IPs",
-  "ingressAccess.open": (name: string) => `Password and allowed IPs for ${name}`,
   "ingressAccess.title": (name: string) => `Password and allowed IPs for ${name}`,
   "ingressAccess.planTitle": (name: string) => `Change the password and IP settings of ${name}`,
   "ingressAccess.lead": (hosts: string) => `They apply to every domain on this Ingress (${hosts}).`,
   "ingressAccess.leadNoHost": "They apply to every request this Ingress serves.",
   "ingressAccess.theList": "the allowed IPs",
-  "domainPages.open": (host: string) => `Maintenance and error pages for ${host}`,
   "domainPages.title": (host: string) => `Maintenance and error pages for ${host}`,
   "domainPages.planTitle": (host: string) => `Change the pages of ${host}`,
   "domainPages.lead":
@@ -4918,13 +4929,11 @@ export const en = {
   "ports.external": "External port",
   "ports.externalHint":
     "Clients on the internet connect to this port. Leave it empty to use the service port.",
-  "addr.title": "Addresses",
-  "addr.about":
-    "Where clients connect to this service, for each of its Kubernetes Services. Every Service has an address in the cluster. A NodePort Service also opens its ports on the nodes. A LoadBalancer Service also gets an address from a load balancer, if the cluster supports load balancers.",
+  "addr.title": "Private addresses",
   "addr.internet": "Open to the internet",
   "addr.opens": (from: string) => `Opens ${from} to the internet`,
-  "addr.project": "In this project",
-  "addr.cluster": "From another project in this cluster",
+  "addr.project": "Services in this project",
+  "addr.cluster": "Services in other projects",
   "addr.node": "On the nodes",
   "addr.loadBalancer": "Load balancer",
   "addr.nodePortOnly": (port: number) => `Node port ${port}`,

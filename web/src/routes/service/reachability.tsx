@@ -8,11 +8,11 @@ import ShieldPlusIcon from "~icons/ph/shield-plus"
 import type { Schemas } from "@/api/client"
 import { networkPresetsQuery, queryClient } from "@/api/queries"
 import { FilterField } from "@/components/filter-field"
+import { Section } from "@/components/section"
 import { StatusPill } from "@/components/status"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import { Drawer } from "@zeabur-oss/design-system/components/drawer"
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "@zeabur-oss/design-system/components/menu"
-import { SectionHeader } from "@zeabur-oss/design-system/components/section-header"
 import { GateTip, useGate, useHereGate } from "@/components/gate"
 import { useT, type Translate } from "@/i18n"
 import { objectKey } from "@/lib/objects"
@@ -144,29 +144,22 @@ export function Reachability({
   const via = showsRules(policies)
   const row =
     "flex flex-wrap items-start gap-x-3 gap-y-1.5 border-t border-rule py-2.5 first:border-t-0"
-  const label = "w-28 shrink-0 pt-0.5 text-muted-foreground max-sm:w-full"
+  const label = "w-28 shrink-0 pt-0.5 font-medium text-main max-sm:w-full"
   const toggle = (access: Access) => {
     if (narrow()) setDrawer(access)
     else setOpen((was) => (was === access ? undefined : access))
   }
 
   return (
-    <section className="flex min-w-0 flex-col gap-3" aria-labelledby="net-rules">
-      <SectionHeader
+    <div className="flex min-w-0 flex-col gap-3">
+      <Section
         id="net-rules"
         title={t("reach.title")}
         count={rules.length > 0 ? t("reach.rulesApply", rules.length) : undefined}
-        description={
-          summary.open
-            ? policies.length === 0
-              ? t("reach.noPolicies")
-              : t("reach.noneSelect")
-            : leadSentence(t, service.name, leadOf(reach))
-        }
         action={
           !gate.open ? (
             <GateTip gate={gate}>
-              <Button variant="outline" size="xs">
+              <Button variant="outline" size="sm">
                 <ShieldPlusIcon aria-hidden="true" data-icon="inline-start" />
                 {t("reach.addPolicy")}
                 <CaretDownIcon aria-hidden="true" data-icon="inline-end" />
@@ -174,7 +167,7 @@ export function Reachability({
             </GateTip>
           ) : (
             <Menu>
-              <MenuTrigger render={<Button variant="outline" size="xs" data-testid="reach-add" />}>
+              <MenuTrigger render={<Button variant="outline" size="sm" data-testid="reach-add" />}>
                 <ShieldPlusIcon aria-hidden="true" data-icon="inline-start" />
                 {t("reach.addPolicy")}
                 <CaretDownIcon aria-hidden="true" data-icon="inline-end" />
@@ -192,84 +185,95 @@ export function Reachability({
             </Menu>
           )
         }
-      />
-      {summary.open ? null : (
-        <div className="rounded-xl border border-v2-border bg-card px-4 py-1 text-sm">
-          <div className={row}>
-            <span className={cn(label, "max-sm:hidden")}>{t("reach.policies")}</span>
-            <span className="flex min-w-0 flex-1 flex-wrap gap-1.5 max-sm:hidden">
-              {rules.map((policy) => (
-                <code key={policy} className="rounded bg-muted px-1">
-                  <RuleLink project={project} name={policy} />
-                </code>
-              ))}
-            </span>
-            <button
-              type="button"
-              className="flex w-full items-center justify-between gap-2 text-left sm:hidden"
-              onClick={() => setDrawer("rules")}
-            >
-              {t("reach.rules", rules.length)}
-              <CaretRightIcon className="size-3.5 text-muted-foreground" aria-hidden="true" />
-            </button>
-          </div>
-          <div className={row}>
-            <span className={label}>{t("reach.in")}</span>
-            <div className="flex min-w-0 flex-1 flex-col gap-1">
-              {summary.groups.map((group) =>
-                summary.few ? (
-                  <FewGroup key={group.access} group={group} project={via ? project : undefined} />
-                ) : (
-                  <div key={group.access} className="flex flex-col gap-2">
-                    <GroupButton
+      >
+        {summary.open ? (
+          <>
+            <AllowedAll title={t("reach.in")}>{t("reach.anyIn")}</AllowedAll>
+            <AllowedAll title={t("reach.out")}>{t("reach.anyOut")}</AllowedAll>
+          </>
+        ) : (
+          <div className="px-5 py-1.5 text-sm">
+            <div className={row}>
+              <span className={cn(label, "max-sm:hidden")}>{t("reach.policies")}</span>
+              <span className="flex min-w-0 flex-1 flex-wrap gap-1.5 max-sm:hidden">
+                {rules.map((policy) => (
+                  <code key={policy} className="rounded bg-muted px-1">
+                    <RuleLink project={project} name={policy} />
+                  </code>
+                ))}
+              </span>
+              <button
+                type="button"
+                className="flex w-full items-center justify-between gap-2 text-left sm:hidden"
+                onClick={() => setDrawer("rules")}
+              >
+                {t("reach.rules", rules.length)}
+                <CaretRightIcon className="size-3.5 text-muted-foreground" aria-hidden="true" />
+              </button>
+            </div>
+            <div className={row}>
+              <span className={label}>{t("reach.in")}</span>
+              <div className="flex min-w-0 flex-1 flex-col gap-1">
+                <p className="text-main">{leadSentence(t, service.name, leadOf(reach))}</p>
+                {summary.groups.map((group) =>
+                  summary.few ? (
+                    <FewGroup
+                      key={group.access}
                       group={group}
-                      expanded={open === group.access}
-                      onClick={() => toggle(group.access)}
+                      project={via ? project : undefined}
                     />
-                    {open === group.access ? (
-                      <GroupTable
+                  ) : (
+                    <div key={group.access} className="flex flex-col gap-2">
+                      <GroupButton
                         group={group}
-                        project={via ? project : undefined}
-                        onAllow={group.access === "allowed" ? undefined : allow}
+                        expanded={open === group.access}
+                        onClick={() => toggle(group.access)}
                       />
-                    ) : null}
-                  </div>
-                ),
-              )}
-              <span className="flex flex-wrap items-center gap-x-4 gap-y-1.5 py-1">
+                      {open === group.access ? (
+                        <GroupTable
+                          group={group}
+                          project={via ? project : undefined}
+                          onAllow={group.access === "allowed" ? undefined : allow}
+                        />
+                      ) : null}
+                    </div>
+                  ),
+                )}
+                <span className="flex flex-wrap items-center gap-x-4 gap-y-1.5 py-1">
+                  <span className="flex items-center gap-1.5">
+                    {t("reach.fromDomains")}
+                    <AccessPill access={reach.fromIngressController} />
+                  </span>
+                  <span className="flex items-center gap-1.5">
+                    {t("reach.otherProjects")}
+                    <AccessPill access={reach.fromOtherNamespaces} />
+                  </span>
+                </span>
+              </div>
+            </div>
+            <div className={row}>
+              <span className={label}>{t("reach.out")}</span>
+              <span className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
                 <span className="flex items-center gap-1.5">
-                  {t("reach.fromDomains")}
-                  <AccessPill access={reach.fromIngressController} />
+                  {t("reach.dns")}
+                  <AccessPill access={reach.toDns} />
                 </span>
                 <span className="flex items-center gap-1.5">
-                  {t("reach.otherProjects")}
-                  <AccessPill access={reach.fromOtherNamespaces} />
+                  {t("reach.outside")}
+                  <AccessPill access={reach.toOutside} />
                 </span>
+                <EgressLimit
+                  name={service.name}
+                  limit={egress.limit}
+                  managed={Boolean(service.provenance.tool)}
+                  onEdit={egress.open}
+                />
               </span>
             </div>
           </div>
-          <div className={row}>
-            <span className={label}>{t("reach.out")}</span>
-            <span className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
-              <span className="flex items-center gap-1.5">
-                {t("reach.dns")}
-                <AccessPill access={reach.toDns} />
-              </span>
-              <span className="flex items-center gap-1.5">
-                {t("reach.outside")}
-                <AccessPill access={reach.toOutside} />
-              </span>
-              <EgressLimit
-                name={service.name}
-                limit={egress.limit}
-                managed={Boolean(service.provenance.tool)}
-                onEdit={egress.open}
-              />
-            </span>
-          </div>
-        </div>
-      )}
-      <p className="type-meta text-muted-foreground">{t("reach.cni")}</p>
+        )}
+      </Section>
+      <p className="type-body text-secondary">{t("reach.cni")}</p>
       {egress.drawer}
       {problem ? <p className="type-meta text-fail">{problem}</p> : null}
       <ReachDrawer
@@ -282,7 +286,17 @@ export function Reachability({
         via={via}
         onAllow={allow}
       />
-    </section>
+    </div>
+  )
+}
+
+/** A direction no rule limits. */
+function AllowedAll({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <div className="flex flex-col gap-0.5 px-5 py-3">
+      <p className="text-sm font-medium text-main">{title}</p>
+      <p className="type-body text-secondary">{children}</p>
+    </div>
   )
 }
 

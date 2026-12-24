@@ -69,9 +69,9 @@ pub enum Resolved {
         /// Only IP addresses, for display.
         addresses: Vec<String>,
     },
-    /// The lookup failed, with the resolver's words.
+    /// The name has no address, with the resolver's words.
     NotFound(String),
-    /// No answer in time, or the lookup was not made.
+    /// No answer in time, the lookup failed, or it was not made.
     Unknown,
 }
 
@@ -93,9 +93,9 @@ impl Resolved {
         records: &[DnsRecord],
         wanted: &BTreeSet<String>,
     ) -> (DnsState, Vec<String>) {
-        // These are application states, not DNS response codes. The system
-        // resolver may report a lookup error without exposing the wire RCODE
-        // (RFC 1035 §4.1.1), so Missing does not prove NXDOMAIN.
+        // These are application states, not DNS response codes. Missing means the
+        // resolver answered that there is no address; a lookup that failed is
+        // Unknown, since it says nothing about the record.
         let Some(ips) = answer.and_then(Self::ips) else {
             return (
                 if matches!(answer, Some(Self::NotFound(_))) {

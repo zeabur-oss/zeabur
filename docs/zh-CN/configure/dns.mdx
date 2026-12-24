@@ -117,7 +117,7 @@ Gandi、Namecheap、HiNet 等注册商的 DNS 管理页面使用的字段名称�
 
 ## 自定义域名
 
-每个自定义域名分别添加一条 A 或 AAAA 记录，指向服务器 IP。也可以添加 CNAME，指向应用域名下的名称，例如 `web-shop.apps.example.com`。服务的**网络**选项卡会列出这个域名需要添加的记录，添加域名的步骤见[添加公开域名与 HTTPS](./domains.mdx)。
+每个自定义域名分别添加一条 A 或 AAAA 记录，指向服务器 IP。也可以添加 CNAME，指向应用域名下的名称，例如 `web-shop.apps.example.com`。服务**网络**选项卡的**设置 DNS** 会列出这个域名需要添加的记录，添加域名的步骤见[添加公开域名与 HTTPS](./domains.mdx)。
 
 域名本身（例如 `example.com`）只能使用 A 或 AAAA 记录，大多数 DNS 提供商不允许在这里使用 CNAME。Cloudflare 是个例外，会将域名本身的 CNAME 展平为 A 记录（CNAME flattening）。在 Route 53 中为域名本身添加记录时，将 **Record name** 留空，不要填写 `@`。
 

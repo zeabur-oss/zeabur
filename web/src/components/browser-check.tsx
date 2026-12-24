@@ -19,6 +19,12 @@ function start(url: string) {
   void check(url, (u, init) => fetch(u, init), Date.now).then((result) => put(url, result))
 }
 
+/** Checks a domain from the person's browser now, where the browser can check it. */
+export function checkFromBrowser(address: string, tls: boolean) {
+  const url = checkUrl(address, tls)
+  if (url) start(url)
+}
+
 /** The last result for a domain, as the lines on screen checked it. */
 export function useBrowserChecks(): (address: string, tls: boolean) => BrowserCheck | undefined {
   const results = checks.useValue()
@@ -31,7 +37,16 @@ export function useBrowserChecks(): (address: string, tls: boolean) => BrowserCh
 /** Whether the person's browser reaches a domain the cluster could not check: once it is on
  * screen and the tab is visible, again at most once a minute or when asked. What to do about one
  * it does not reach is under "Needs attention". */
-export function BrowserCheckLine({ address, tls }: { address: string; tls: boolean }) {
+export function BrowserCheckLine({
+  address,
+  tls,
+  bare,
+}: {
+  address: string
+  tls: boolean
+  /** Only the result: the row has its own button to check again. */
+  bare?: boolean
+}) {
   const t = useT()
   const [ref, seen] = useSeen<HTMLDivElement>()
   const url = checkUrl(address, tls)
@@ -68,7 +83,7 @@ export function BrowserCheckLine({ address, tls }: { address: string; tls: boole
           />
           {t(`browserCheck.${state}`)}
         </span>
-        {url ? (
+        {url && !bare ? (
           <Button
             variant="link"
             size="xs"
@@ -79,7 +94,7 @@ export function BrowserCheckLine({ address, tls }: { address: string; tls: boole
           </Button>
         ) : null}
       </span>
-      {state === "reachable" ? (
+      {state === "reachable" && !bare ? (
         <span className="type-meta text-tertiary">{t("browserCheck.scope")}</span>
       ) : null}
     </div>

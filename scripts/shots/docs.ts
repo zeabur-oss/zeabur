@@ -295,7 +295,8 @@ test("domain-cert", async ({ page, shot }) => {
   await page.goto("/projects/shop/services/Deployment/web?tab=networking", {
     waitUntil: "networkidle",
   })
-  await expect(page.locator('[data-testid="domain-cert"]').first()).toBeEnabled()
+  await page.getByTestId("domain-menu").first().click()
+  await expect(page.locator('[data-testid="domain-cert"]')).toBeEnabled()
   await page.locator('[data-testid="domain-cert"]').first().click()
   await shot({ clip: '[data-slot="dialog-content"]' })
 })
@@ -303,7 +304,8 @@ test("domain-access", async ({ page, shot }) => {
   await page.goto("/projects/shop/services/Deployment/web?tab=networking", {
     waitUntil: "networkidle",
   })
-  await expect(page.locator('[data-testid="domain-access"]').first()).toBeEnabled()
+  await page.getByTestId("domain-menu").first().click()
+  await expect(page.locator('[data-testid="domain-access"]')).toBeEnabled()
   await page.locator('[data-testid="domain-access"]').first().click()
   await shot({ clip: '[data-slot="dialog-content"]' })
 })
@@ -312,7 +314,8 @@ test("domain-pages-open", async ({ page, shot }) => {
   await page.goto("/projects/shop/services/Deployment/web?tab=networking", {
     waitUntil: "networkidle",
   })
-  await expect(page.locator('[data-testid="domain-pages"]').first()).toBeVisible()
+  await page.getByTestId("domain-menu").first().click()
+  await expect(page.locator('[data-testid="domain-pages"]')).toBeEnabled()
   await page.locator('[data-testid="domain-pages"]').first().hover()
   await shot({ clip: 'section[aria-labelledby="net-public"]', keepPointer: true })
 })
@@ -320,7 +323,8 @@ test("domain-pages-maintenance", async ({ page, shot }) => {
   await page.goto("/projects/shop/services/Deployment/web?tab=networking", {
     waitUntil: "networkidle",
   })
-  await expect(page.locator('[data-testid="domain-pages"]').first()).toBeVisible()
+  await page.getByTestId("domain-menu").first().click()
+  await expect(page.locator('[data-testid="domain-pages"]')).toBeEnabled()
   await page.locator('[data-testid="domain-pages"]').first().click()
   await page.locator('[data-slot="dialog-content"] [data-slot="switch"]').first().click()
   await shot({ clip: '[data-slot="dialog-content"]' })
@@ -329,7 +333,8 @@ test("domain-pages-review", async ({ page, shot }) => {
   await page.goto("/projects/shop/services/Deployment/web?tab=networking", {
     waitUntil: "networkidle",
   })
-  await expect(page.locator('[data-testid="domain-pages"]').first()).toBeVisible()
+  await page.getByTestId("domain-menu").first().click()
+  await expect(page.locator('[data-testid="domain-pages"]')).toBeEnabled()
   await page.locator('[data-testid="domain-pages"]').first().click()
   await page.locator('[data-slot="dialog-content"] [data-slot="switch"]').first().click()
   await page.locator('[data-slot="dialog-footer"] button:last-child').click()
@@ -345,7 +350,8 @@ test.describe(() => {
     await page.goto("/projects/shop/services/Deployment/web?tab=networking", {
       waitUntil: "networkidle",
     })
-    await expect(page.locator('[data-testid="domain-pages"]').first()).toBeVisible()
+    await page.getByTestId("domain-menu").first().click()
+    await expect(page.locator('[data-testid="domain-pages"]')).toBeEnabled()
     await page.locator('[data-testid="domain-pages"]').first().click()
     await page.locator('[data-slot="dialog-content"] [data-slot="switch"]').first().click()
     await page.locator('[data-slot="dialog-footer"] button:last-child').click()
@@ -849,7 +855,8 @@ test("ip-limit-form", async ({ page, shot }) => {
     waitUntil: "networkidle",
   })
   await expect(page.locator("main h1")).toBeVisible()
-  await page.locator('[data-testid="ingress-access"]').first().click()
+  await page.getByTestId("domain-menu").first().click()
+  await page.locator('[data-testid="ingress-access"]').click()
   await expect(page.locator('[data-testid="domain-allow"]')).toBeVisible()
   await page.locator('[data-testid="domain-allow"] [data-slot="switch"]').click()
   await page.locator('[data-testid="domain-allow"] textarea').fill("203.0.113.0/24\n2001:db8::/32")

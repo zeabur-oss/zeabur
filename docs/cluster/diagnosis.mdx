@@ -159,7 +159,7 @@ Each row shows one conclusion. When a domain's DNS record or certificate isn't s
 
 ## Connection rules
 
-**Connection rules** on the service **Networking** tab reads NetworkPolicy to show which services are **Allowed**, partially allowed, or blocked from connecting to this service, and which **Rule** decides that. When no rule selects this service, the screen says **No rule applies to this service, so every connection is allowed.** To add or remove rules, see [Private network and connection rules](../configure/networking.mdx).
+**Connection rules** on the service **Networking** tab reads NetworkPolicy to show which services are **Allowed**, partially allowed, or blocked from connecting to this service, and which **Rule** decides that. When no rule selects this service, **Allow in** and **Allow out** say that every connection is allowed. To add or remove rules, see [Private network and connection rules](../configure/networking.mdx).
 
 ```sh
 kubectl -n shop get networkpolicy
