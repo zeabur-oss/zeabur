@@ -112,7 +112,7 @@ export function ObjectsPage() {
         entry="objects"
         actions={
           <Link
-            to="/projects/$project/create"
+            to="/projects/$project/create/yaml"
             params={{ project }}
             className={buttonVariants({ size: "sm" })}
           >

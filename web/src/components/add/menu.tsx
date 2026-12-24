@@ -1,7 +1,5 @@
 import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
-import { cloneElement, Fragment } from "react"
-import CaretDownIcon from "~icons/ph/caret-down"
 import PlusIcon from "~icons/ph/plus"
 
 import type { Schemas } from "@/api/client"
@@ -13,22 +11,13 @@ import {
   databasesQuery,
   objectStorageQuery,
 } from "@/api/queries"
-import { useOpenComponent } from "@/components/component-installs"
-import { GatedMenuItem, GateTip, useGates } from "@/components/gate"
+import { GateTip, useGates } from "@/components/gate"
 import { useT, type Translate } from "@/i18n"
-import { openAdd, type AddWhat } from "@/lib/adding"
+import type { AddWhat } from "@/lib/adding"
 import { creatable, engineName, engines, type Engine } from "@/model/databases"
 import { gitNeeds } from "@/model/git-service"
 import type { Gate } from "@/components/gate"
-import { Button } from "@zeabur-oss/design-system/components/button"
-import {
-  Menu,
-  MenuContent,
-  MenuItem,
-  MenuLabel,
-  MenuSeparator,
-  MenuTrigger,
-} from "@zeabur-oss/design-system/components/menu"
+import { Button, buttonVariants } from "@zeabur-oss/design-system/components/button"
 import { isNotInstalled } from "@/lib/status"
 
 export interface AddChoices {
@@ -107,7 +96,7 @@ function gitChoice(gate: Gate, needs: ReturnType<typeof gitNeeds>): AddChoices["
   return { open: false, gate, ...needs }
 }
 
-/** What "New" offers in the project: a kind the person's role cannot add is closed, one unknown
+/** What the person can deploy in the project: a kind the person's role cannot add is closed, one unknown
  * is offered and the plan's dry run decides. */
 export function useAddChoices(project: string | undefined): AddChoices | undefined {
   const creatable = useQuery({ ...creatableQuery(project ?? ""), enabled: !!project })
@@ -131,7 +120,7 @@ export function useAddChoices(project: string | undefined): AddChoices | undefin
   }
 }
 
-/** One thing "New" offers, shared by the menu and the empty project's tiles. */
+/** One way to deploy, shared by "Create service" and the empty project. */
 export interface AddEntry {
   what: AddWhat
   group: "service" | "database" | "storage"
@@ -176,98 +165,52 @@ function operatorEntry(
   return { ...entry, why: t("add.installFirst", operator.name), install: operator }
 }
 
-/** Everything "New" offers, in the menu's order. */
+/** Every way to deploy but the app templates, which are a list of their own. */
 export function addEntries(choices: AddChoices, t: Translate): AddEntry[] {
-  const image = choices.gates.image
+  const { image, database } = choices.gates
   const store = choices.objectStorage
   return [
-    { what: "image", group: "service", label: t("add.image"), gate: image },
     gitEntry(choices.git, "git", t),
     gitEntry(choices.git, "upload", t),
+    { what: "image", group: "service", label: t("add.image"), gate: image },
     { what: "compose", group: "service", label: t("add.compose"), gate: image },
-    { what: "template", group: "service", label: t("add.template"), gate: image },
-    ...choices.databases.map((d) =>
-      operatorEntry(d.engine, "database", engineName(d.engine), d, t),
-    ),
+    ...(database.open
+      ? choices.databases.map((d) =>
+          operatorEntry(d.engine, "database", engineName(d.engine), d, t),
+        )
+      : engines.map((engine): AddEntry => ({
+          what: engine,
+          group: "database",
+          label: engineName(engine),
+          gate: database,
+        }))),
     ...(store ? [operatorEntry("objectStorage", "storage", t("s3.title"), store, t)] : []),
   ]
 }
 
-/** "New": the one entry to add a service, a database or YAML to the project. */
-export function AddMenu({ project, compact = false }: { project: string; compact?: boolean }) {
+/** Opens the page with every way to deploy. A person who may only look sees why it is closed. */
+export function CreateServiceButton({ project }: { project: string }) {
   const t = useT()
   const choices = useAddChoices(project)
-  if (!choices) return null
-  const trigger = compact ? (
-    <Button variant="ghost" size="icon-xs" aria-label={t("add.inProject", project)} />
-  ) : (
-    <Button size="sm" data-testid="add" />
-  )
   const face = (
     <>
-      <PlusIcon aria-hidden="true" data-icon={compact ? undefined : "inline-start"} />
-      {compact ? null : (
-        <>
-          {t("add.button")}
-          <CaretDownIcon aria-hidden="true" data-icon="inline-end" />
-        </>
-      )}
+      <PlusIcon aria-hidden="true" data-icon="inline-start" />
+      {t("project.entry.create")}
     </>
   )
-  // A Viewer sees what Developers use to add things, closed, with the role that opens it.
-  if (choices.none)
-    return <GateTip gate={choices.gates.image}>{cloneElement(trigger, {}, face)}</GateTip>
-  const entries = addEntries(choices, t)
-  return (
-    <Menu>
-      <MenuTrigger render={trigger}>{face}</MenuTrigger>
-      <MenuContent align={compact ? "start" : "end"} className="w-60">
-        {entries.map((entry, i) => (
-          <Fragment key={entry.what}>
-            {i > 0 && entries[i - 1]?.group !== entry.group ? <MenuSeparator /> : null}
-            <EntryItem entry={entry} onOpen={() => openAdd(project, entry.what)} />
-          </Fragment>
-        ))}
-        {!choices.gates.database.open ? (
-          <>
-            <MenuSeparator />
-            <GatedMenuItem gate={choices.gates.database}>{t("add.database")}</GatedMenuItem>
-          </>
-        ) : null}
-        {choices.yaml ? (
-          <>
-            <MenuSeparator />
-            <MenuLabel>{t("add.advanced")}</MenuLabel>
-            <MenuItem render={<Link to="/projects/$project/create" params={{ project }} />}>
-              {t("add.yaml")}
-            </MenuItem>
-          </>
-        ) : null}
-      </MenuContent>
-    </Menu>
-  )
-}
-
-/** An entry: open, closed by the role, or what the cluster lacks with a link to install it. */
-function EntryItem({ entry, onOpen }: { entry: AddEntry; onOpen: () => void }) {
-  const open = useOpenComponent()
-  const { install } = entry
-  if (entry.why === undefined)
+  if (choices?.none)
     return (
-      <GatedMenuItem gate={entry.gate} testid={entryTestid(entry.what)} onClick={onOpen}>
-        {entry.label}
-      </GatedMenuItem>
+      <GateTip gate={choices.gates.image}>
+        <Button size="sm">{face}</Button>
+      </GateTip>
     )
   return (
-    <MenuItem
-      data-testid={entryTestid(entry.what)}
-      disabled={!install}
-      onClick={install ? () => open(install.id) : undefined}
+    <Link
+      to="/projects/$project/create"
+      params={{ project }}
+      className={buttonVariants({ size: "sm" })}
     >
-      <span className="flex min-w-0 flex-col gap-0.5">
-        <span className={install ? undefined : "text-muted-foreground"}>{entry.label}</span>
-        <span className="type-meta text-muted-foreground">{entry.why}</span>
-      </span>
-    </MenuItem>
+      {face}
+    </Link>
   )
 }

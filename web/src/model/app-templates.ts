@@ -18,13 +18,16 @@ const ELSEWHERE = new Set(["error-pages"])
 export const listed = (items: readonly AppTemplate[]) =>
   items.filter((t) => !ELSEWHERE.has(t.id)).sort((a, b) => a.name.localeCompare(b.name))
 
-/** Templates whose name, id or tagline holds `query`, ignoring case. */
+/** Templates whose name, id or tagline holds `query`, ignoring case; those named by it first. */
 export function filterTemplates(items: readonly AppTemplate[], query: string, locale: string) {
   const q = query.trim().toLowerCase()
   if (!q) return [...items]
-  return items.filter((t) =>
-    [t.name, t.id, taglineWords(t, locale)].some((s) => s.toLowerCase().includes(q)),
-  )
+  const holds = (text: string) => text.toLowerCase().includes(q)
+  const named = (t: AppTemplate) => holds(t.name) || holds(t.id)
+  return [
+    ...items.filter(named),
+    ...items.filter((t) => !named(t) && holds(taglineWords(t, locale))),
+  ]
 }
 
 /** The components the template needs that the cluster does not serve. */
