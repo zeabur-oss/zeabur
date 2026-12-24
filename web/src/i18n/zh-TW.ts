@@ -1230,6 +1230,7 @@ export const zhTW: Messages = {
   "storage.deleteSaid": (service, path, claim) =>
     `${service} 不再掛載 ${path}，磁碟區（${claim}）和其中的資料會一起刪除。`,
   "storage.writable": "可讀寫",
+  "storage.blocked": (n: number) => `修正 ${n} 個磁碟區後才能儲存。`,
   "storage.problem.badPath": "輸入絕對路徑，例如 /data。",
   "storage.problem.pathTaken": "另一個掛載已使用此路徑。",
   "storage.problem.badSize": "輸入大小，例如 1 GiB。",

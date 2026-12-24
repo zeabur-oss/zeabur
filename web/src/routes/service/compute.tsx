@@ -8,6 +8,7 @@ import { AmountInput } from "@/components/amount-input"
 import { FormField } from "@/components/form-field"
 import { GateTip, useGate } from "@/components/gate"
 import { useHold } from "@/components/plan/draft"
+import { useEdit } from "@/components/plan/use-edit"
 import { usePlanner } from "@/components/plan/planner"
 import { useI18n, useT, type Translate } from "@/i18n"
 import { memoryOf, millicoresOf, type Dimension } from "@/lib/amount"
@@ -51,12 +52,8 @@ export function ComputeRows({ project, service }: { project: string; service: Se
   const t = useT()
   const readOnly = useReadOnly()
   const workload = { kind: service.kind, name: service.name }
-  // Follows the cluster until the first edit, which is then against what the person saw.
-  const [edit, setEdit] = useState<{ before: ComputeValues; values: ComputeValues }>()
   const { amount } = useQuantityFormat()
-  const now = computeOf(service)
-  const { before, values } = edit ?? { before: now, values: now }
-  const change = (next: ComputeValues) => setEdit({ before, values: next })
+  const { before, value: values, set: change } = useEdit(computeOf(service))
   const changes = readOnly ? [] : computeChanges(workload, before, values)
   useHold(
     "compute",
@@ -483,23 +480,18 @@ function LargestNode() {
 export function DisplayNameRow({ service }: { service: Service }) {
   const t = useT()
   const readOnly = useReadOnly()
-  const [value, setValue] = useState(service.displayName ?? "")
+  const { before, value, set } = useEdit(service.displayName ?? "")
   const fallback = service.appName ?? service.name
   const workload = { kind: service.kind, name: service.name }
   useHold(
     "display-name",
-    !readOnly && value.trim() !== (service.displayName ?? "")
+    !readOnly && value.trim() !== before
       ? {
           changes: [
             { op: "setServiceDisplayName", workload, displayName: value.trim() || undefined },
           ],
           said: [
-            t(
-              "draft.fromTo",
-              t("part.display-name"),
-              service.displayName ?? fallback,
-              value.trim() || fallback,
-            ),
+            t("draft.fromTo", t("part.display-name"), before || fallback, value.trim() || fallback),
           ],
           scope: { ops: ["setServiceDisplayName"], workload },
         }
@@ -518,7 +510,7 @@ export function DisplayNameRow({ service }: { service: Service }) {
         value={value}
         placeholder={fallback}
         maxLength={rules["Change.setServiceDisplayName.displayName"].maxLength}
-        onChange={(event) => setValue(event.target.value)}
+        onChange={(event) => set(event.target.value)}
       />
     </SettingRow>
   )

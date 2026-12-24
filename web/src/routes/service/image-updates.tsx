@@ -5,6 +5,7 @@ import { useState } from "react"
 import type { Schemas } from "@/api/client"
 import { capabilitiesQuery } from "@/api/queries"
 import { useHold } from "@/components/plan/draft"
+import { useEdit } from "@/components/plan/use-edit"
 import { KeelRow } from "@/routes/service/keel-row"
 import { useI18n, useT, type Translate } from "@/i18n"
 import { missingKeel } from "@/model/git-service"
@@ -70,13 +71,12 @@ function UpdatesForm({ service, updates }: { service: Service; updates: Schemas.
   const { t, locale } = useI18n()
   const readOnly = useReadOnly()
   const [now] = useState(() => new Date())
-  const [initial] = useState(() => formOf(updates, now))
-  const [form, setForm] = useState(initial)
-  const set = (patch: Partial<UpdateForm>) => setForm((f) => ({ ...f, ...patch }))
+  const { before, value: form, set: setForm } = useEdit(formOf(updates, now))
+  const set = (patch: Partial<UpdateForm>) => setForm({ ...form, ...patch })
   const workload = { kind: service.kind, name: service.name }
   const update = updateOf(updates, form, now)
   const edited =
-    !readOnly && JSON.stringify(update) !== JSON.stringify(updateOf(updates, initial, now))
+    !readOnly && JSON.stringify(update) !== JSON.stringify(updateOf(updates, before, now))
   const items = usePolicies(updates)
   const chosen = (typed: UpdateForm) =>
     [
@@ -90,7 +90,7 @@ function UpdatesForm({ service, updates }: { service: Service; updates: Schemas.
     edited && update
       ? {
           changes: [{ op: "autoUpdate", workload, update }],
-          said: [t("draft.fromTo", t("part.updates"), chosen(initial), chosen(form))],
+          said: [t("draft.fromTo", t("part.updates"), chosen(before), chosen(form))],
           scope: { ops: ["autoUpdate"], workload },
         }
       : undefined,

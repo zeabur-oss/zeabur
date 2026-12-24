@@ -1227,6 +1227,7 @@ export const zhCN: Messages = {
   "storage.deleteSaid": (service, path, claim) =>
     `${service} 不再挂载 ${path}，卷（${claim}）和其中的数据会一起删除。`,
   "storage.writable": "可读写",
+  "storage.blocked": (n: number) => `修正 ${n} 个卷后才能保存。`,
   "storage.problem.badPath": "输入绝对路径，例如 /data。",
   "storage.problem.pathTaken": "另一个挂载已使用此路径。",
   "storage.problem.badSize": "输入大小，例如 1 GiB。",

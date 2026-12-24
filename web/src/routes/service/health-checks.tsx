@@ -5,6 +5,7 @@ import type { Schemas } from "@/api/client"
 import { releasesQuery } from "@/api/queries"
 import { FormField } from "@/components/form-field"
 import { useHold } from "@/components/plan/draft"
+import { useEdit } from "@/components/plan/use-edit"
 import { useT, type Translate } from "@/i18n"
 import {
   numbered,
@@ -43,7 +44,7 @@ export function HealthCheckRows({
   const preset = port?.targetPort ?? port?.port
   return probeKinds.map((kind) => (
     <ProbeRow
-      key={`${kind}-${releases.dataUpdatedAt}`}
+      key={kind}
       kind={kind}
       current={numbered(
         templateProbe(template, container.name, kind) ?? summaryProbe(container.probes?.[kind]),
@@ -84,16 +85,16 @@ function ProbeRow({
 }) {
   const t = useT()
   const readOnly = useReadOnly()
-  const [values, setValues] = useState(current)
+  const { before, value: values, set } = useEdit(current)
   const [open, setOpen] = useState(false)
   const label = t(`form.probe.${kind}`)
-  const edited = !readOnly && JSON.stringify(values) !== JSON.stringify(current)
+  const edited = !readOnly && JSON.stringify(values) !== JSON.stringify(before)
   useHold(
     `probe:${kind}`,
     edited
       ? {
           changes: [{ op: "probe", workload, container, probe: kind, set: probeRequest(values) }],
-          said: [t("draft.fromTo", label, probeWords(t, current), probeWords(t, values))],
+          said: [t("draft.fromTo", label, probeWords(t, before), probeWords(t, values))],
           scope: { ops: ["probe"], workload, probe: kind },
         }
       : undefined,
@@ -117,7 +118,7 @@ function ProbeRow({
           description={t(`form.probeEffect.${kind}`)}
           initial={values}
           invalid={(value) => Object.values(probeProblems(value)).some(Boolean)}
-          onSave={setValues}
+          onSave={set}
           onClose={() => setOpen(false)}
         >
           {(value, set, tried) => (

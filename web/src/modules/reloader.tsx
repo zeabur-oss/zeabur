@@ -4,12 +4,12 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@zeabur-oss/design-system/components/collapsible"
-import { useState } from "react"
 import CaretRightIcon from "~icons/ph/caret-right"
 
 import type { Schemas } from "@/api/client"
 import { configReloadQuery } from "@/api/queries"
 import { useHold } from "@/components/plan/draft"
+import { useEdit } from "@/components/plan/use-edit"
 import { SettingSwitch, useReadOnly } from "@/components/setting-rows"
 import { useT } from "@/i18n"
 import type { Service } from "@/model/service"
@@ -30,12 +30,11 @@ function ConfigReloadSetting({ service }: ServiceSettingsProps) {
   const readOnly = useReadOnly()
   const cluster = useQuery(configReloadQuery)
   const reload = service.configReload
-  const now = reload?.auto ?? false
-  const [on, setOn] = useState(now)
+  const { before, value: on, set } = useEdit(reload?.auto ?? false)
   const workload = { kind: service.kind, name: service.name }
   useHold(
     "config-reload",
-    !readOnly && on !== now
+    !readOnly && on !== before
       ? {
           changes: [{ op: "configReload", workload, enabled: on }],
           said: [t(on ? "draft.turnOn" : "draft.turnOff", t("reload.switch"))],
@@ -58,7 +57,7 @@ function ConfigReloadSetting({ service }: ServiceSettingsProps) {
         </>
       }
       checked={on}
-      onChange={setOn}
+      onChange={set}
     />
   )
 }

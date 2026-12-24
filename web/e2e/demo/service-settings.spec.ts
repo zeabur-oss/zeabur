@@ -1,5 +1,6 @@
 import type { Page } from "@playwright/test"
 
+import type { Schemas } from "../../src/api/client"
 import { expect, test } from "../fixtures"
 
 async function open(page: Page, service = "web") {
@@ -147,4 +148,39 @@ test("the drawer that connects a source stays open when the service gets its fir
   arrive()
   await expect(page.locator("#build")).toContainText("Build options")
   await expect(repository).toHaveValue("git@github.com:example/private.git")
+})
+
+test("a switch nobody touched follows the cluster and stages nothing", async ({ page }) => {
+  let auto = false
+  await page.route("**/api/v1/projects/shop", async (route) => {
+    const response = await route.fetch()
+    const project = (await response.json()) as Schemas.ProjectDocument
+    const services = project.services.map((s) =>
+      s.name === "web" ? { ...s, configReload: { ...s.configReload, auto } } : s,
+    )
+    await route.fulfill({ response, json: { ...project, services } })
+  })
+  const settings = await open(page)
+  const reload = settings.getByRole("switch", { name: /^Restart when/ })
+  await expect(reload).not.toBeChecked()
+  auto = true
+  await expect(reload).toBeChecked({ timeout: 15_000 })
+  await expect(review(page)).toBeHidden()
+})
+
+test("undoing an unmount waits until no other volume has its path", async ({ page }) => {
+  await page.goto("/projects/lab/services/Deployment/editor?tab=settings#storage")
+  const storage = page.locator("#storage")
+  const edit = storage.getByRole("button", { name: /^Edit \// }).first()
+  const path = ((await edit.getAttribute("aria-label")) ?? "").replace("Edit ", "")
+  await edit.click()
+  const drawer = page.getByRole("dialog")
+  await drawer.getByRole("button", { name: "Unmount volume" }).click()
+  await storage.getByRole("button", { name: "Add a volume" }).click()
+  await drawer.getByRole("textbox", { name: "Mount path" }).fill(path)
+  await drawer.getByRole("button", { name: "Add to changes" }).click()
+  await expect(review(page)).toBeEnabled()
+  await storage.getByRole("button", { name: "Undo" }).first().click()
+  await expect(storage.getByRole("alert")).toHaveText("Another mount uses this path.")
+  await expect(review(page)).toBeDisabled()
 })

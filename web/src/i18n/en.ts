@@ -1362,6 +1362,7 @@ export const en = {
   "storage.deleteSaid": (service: string, path: string, claim: string) =>
     `${service} stops mounting ${path}, and the volume (${claim}) is deleted with its data.`,
   "storage.writable": "Read and write",
+  "storage.blocked": (n: number) => `Fix ${plural(n, "volume", "volumes")} to save.`,
   "storage.problem.badPath": "Enter an absolute path, such as /data.",
   "storage.problem.pathTaken": "Another mount uses this path.",
   "storage.problem.badSize": "Enter a size such as 1 GiB.",
