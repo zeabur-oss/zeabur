@@ -17,6 +17,7 @@ mod doctor;
 mod failure;
 mod forward;
 mod in_process;
+mod lint;
 mod output;
 mod pack;
 mod page;
@@ -60,6 +61,15 @@ enum Command {
     /// 2 for something critical, 3 when the cluster cannot be reached or a check cannot run. An
     /// invalid command line also exits 2.
     Doctor(doctor::DoctorArgs),
+    /// List what a namespace and the cluster are missing, and why services fail.
+    ///
+    /// Reads one namespace, or every namespace you can read, with your kubeconfig. It changes
+    /// nothing. Zeabur doesn't need to be installed, and a namespace doesn't need to be a project.
+    ///
+    /// Exit codes: 0 when there is at most advice, 1 for a warning, 2 when a service fails, 3 when
+    /// the cluster cannot be reached or something could not be read. An invalid command line also
+    /// exits 2.
+    Lint(lint::LintArgs),
     /// Upload a folder to a service that builds one, and build it.
     ///
     /// The files `.gitignore` and `.dockerignore` leave out are not sent. The service is made when
@@ -115,6 +125,7 @@ async fn run(command: Command, format: Format) -> Result<ExitCode, Failure> {
     let done = match command {
         Command::Ui(ui_args) => ui::run(&ui_args).await,
         Command::Doctor(doctor_args) => return doctor::run(&doctor_args, format).await,
+        Command::Lint(lint_args) => return lint::run(&lint_args, format).await,
         Command::Up(up_args) => up::run(&up_args, format).await,
         Command::Components(components_args) => components::run(&components_args).await,
         Command::Templates(templates_args) => templates::run(&templates_args).await,
@@ -126,7 +137,7 @@ async fn run(command: Command, format: Format) -> Result<ExitCode, Failure> {
 /// The docs page that explains `command`, named in `next` when it fails.
 const fn page_of(command: &Command) -> Option<&'static str> {
     match command {
-        Command::Doctor(_) => Some(page::KUBECTL),
+        Command::Doctor(_) | Command::Lint(_) => Some(page::KUBECTL),
         Command::Up(_) => Some(page::UPLOAD),
         Command::Components(_) => Some(page::COMPONENTS),
         Command::Templates(_) => Some(page::TEMPLATES),

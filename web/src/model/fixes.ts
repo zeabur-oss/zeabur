@@ -107,8 +107,9 @@ export type FixLink =
   | ReturnType<typeof serviceLink>
   | ReturnType<typeof databaseLink>
   | { to: "/cluster/backups" }
+  | { to: "/projects/$project/create/$what"; params: { project: string; what: string } }
 
-type FixLabel = "gap.setUpBackups" | "gap.openSettings"
+type FixLabel = "gap.setUpBackups" | "gap.openSettings" | "gap.createDatabase"
 
 /** The service page tab where a person sets what a fix needs. */
 const settingsTab: Partial<Record<string, "compute" | "health-checks" | "storage" | "networking">> =
@@ -144,6 +145,14 @@ export function fixLink(
   if (id === "backups.k8upSchedule") return page("storage", "gap.setUpBackups")
   if (id === "backups.veleroSchedule")
     return { link: { to: "/cluster/backups" }, label: "gap.setUpBackups" }
+  if (id === "databases.create" && params.engine)
+    return {
+      link: {
+        to: "/projects/$project/create/$what",
+        params: { project: project.namespace, what: params.engine },
+      },
+      label: "gap.createDatabase",
+    }
   const tab = settingsTab[id]
   return tab ? page(tab, "gap.openSettings") : undefined
 }

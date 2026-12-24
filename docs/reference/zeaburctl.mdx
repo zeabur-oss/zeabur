@@ -27,17 +27,19 @@ zeaburctl --version
 zeaburctl ui
 zeaburctl ui --context production --no-browser
 zeaburctl doctor --context production --output json
+zeaburctl lint --namespace shop --output json
 zeaburctl up ./site --project shop --service site
 zeaburctl components export cert-manager
 zeaburctl templates export miniflux --project shop --set domain=rss.example.com --set clusterIssuer=letsencrypt
 ```
 
-`ui`, `doctor`, `up`, and `templates export` each accept `--context`. If omitted, they use the current context in kubeconfig. The commands don't modify kubeconfig.
+`ui`, `doctor`, `lint`, `up`, and `templates export` each accept `--context`. If omitted, they use the current context in kubeconfig. The commands don't modify kubeconfig.
 
 | Command | Result | What it changes |
 |---|---|---|
 | `ui` | Opens Zeabur OSS in a local browser | Installs no components in the cluster. Changes applied in the interface go directly to the cluster |
 | `doctor` | Checks the cluster version, components, and Zeabur Identity settings | Reads only; doesn't change settings |
+| `lint` | Lists what a namespace and the cluster are missing, and why services fail | Reads only |
 | `up` | Uploads a folder to a service created from a folder and starts a build | Updates the service's Build and pushes the folder to the registry |
 | `components export` | Prints manifests or Helm commands to install Zeabur Catalog components | Doesn't connect to the cluster or change anything |
 | `templates export` | Prints the objects that deploying a Zeabur Catalog template into a project writes | Reads the cluster only to check the components the template needs; changes nothing |
@@ -47,7 +49,7 @@ zeaburctl templates export miniflux --project shop --set domain=rss.example.com 
 
 ## Output and errors
 
-Every command writes its result to stdout and its progress to stderr. Add `--output json` to any command. `doctor` and `up` then print their result as JSON. Every command prints an error as one JSON object, the last line on stderr:
+Every command writes its result to stdout and its progress to stderr. Add `--output json` to any command. `doctor`, `lint` and `up` then print their result as JSON. Every command prints an error as one JSON object, the last line on stderr:
 
 ```json
 {"kind": "needs_input", "detail": "Name the service with --service.", "next": ["https://oss.zeabur.com/docs/zeabur/deploy/upload.md"]}
@@ -63,7 +65,7 @@ Every command writes its result to stdout and its progress to stderr. Add `--out
 
 `next` lists the docs pages to read next, as Markdown, and can be empty. It never holds a secret, a token or a one-time link. Without `--output json`, an error is text on stderr that starts with `error:`.
 
-`doctor` has exit codes of its own, listed below. Every other command exits with:
+`doctor` and `lint` have exit codes of their own, listed below. Every other command exits with:
 
 | Exit code | Meaning |
 |---|---|
@@ -124,6 +126,37 @@ When results differ, critical issues take precedence over warnings, which take p
 On a cluster without the Zeabur OSS dashboard, `zeaburctl doctor` skips the Zeabur Identity checks, because only the dashboard needs Zeabur Identity. A cluster you only open with `zeaburctl ui` has no dashboard. doctor looks for a Deployment labeled `app.kubernetes.io/name=zeabur` in the projects you can see. If it can't read the namespaces or a project's Deployments, it runs the checks anyway.
 
 Whether kube-apiserver trusts the Zeabur Identity issuer is defined in the control plane's `AuthenticationConfiguration` file. RBAC can't read this file, so `zeaburctl doctor` marks this check as skipped. To check it, read that file on the control plane host.
+
+## `lint`
+
+```sh
+zeaburctl lint --namespace shop
+zeaburctl lint --namespace shop --context production --output json
+```
+
+`lint` prints the suggestions and diagnoses that the web interface shows, so a script or a coding agent can read them. It reads with your kubeconfig, changes nothing, and needs only the read rights you already have. It works on any Kubernetes cluster. Zeabur OSS doesn't need to be installed, and the namespace doesn't need to be a project.
+
+| Option | Default and purpose |
+|---|---|
+| `-n`, `--namespace <name>` | Every namespace you can read, except the ones Kubernetes keeps for itself, such as `kube-system`. Without the right to list namespaces, name one |
+| `--context <name>` | The current context in kubeconfig |
+| `--output <format>` | `text` (default) or `json` |
+
+The JSON output has these fields:
+
+- `findings`: The most serious come first. Each has a `level` (`fail`, `warning` or `advice`), its `namespace`, the `service` it is about, and either `gap` or `diagnosis`. A `gap` is something missing, with the `rule`, the object (`subject`), the `message`, the `fix` and the `citations` it rests on. A `diagnosis` says why a service fails, with the `cause`, the `fix` and the `evidence` from the cluster. A finding without a `namespace` is about the cluster.
+- `omitted`: How many findings were left out. The command prints at most 500.
+- `skipped`: What it couldn't read, and why. Findings that need those reads are missing.
+
+| Exit code | Meaning |
+|---|---|
+| `0` | Nothing found, or only advice |
+| `1` | There are warnings |
+| `2` | A service fails, the namespace doesn't exist, or the command arguments are incorrect |
+| `3` | The command can't connect to the cluster, or a read failed |
+| `4` | You can't list namespaces, and named none |
+
+A failing service takes precedence over warnings, which take precedence over reads that failed. Reads that the cluster forbids are in `skipped` and don't affect the exit code.
 
 ## `up`
 

@@ -26,7 +26,8 @@ use zeabur_core::names::LABEL_PROJECT;
 use zeabur_core::problem::Status;
 use zeabur_gaps::{
     BUILTIN, ClusterTraits, GatewayRef, IngressClassFact, Input, NamespaceFact, OpenStore,
-    ProjectPolicy, cluster_gaps, evaluate, pod_security_warn, retired_classes,
+    ProjectPolicy, cluster_gaps, databases_without_operator, evaluate, pod_security_warn,
+    retired_classes,
 };
 use zeabur_kube::k8s_openapi::api::networking::v1::IngressClass;
 use zeabur_kube::{Cluster, ClusterError, ClusterExt as _, DynamicObject, ResourceRef};
@@ -221,8 +222,9 @@ async fn delayed_classes(
 
 /// The gaps the modules find in `project`: NetworkPolicy blocking a connection the
 /// project's variables imply, services no NetworkPolicy protects, claims or databases no
-/// backup schedule covers, and a Namespace without the Pod Security warn label. Their reads are the
-/// person's; a refused read is named in `unreadable` and its rule has nothing to say.
+/// backup schedule covers, databases without an operator or a backup, and a Namespace without the
+/// Pod Security warn label. Their reads are the person's; a refused read is named in `unreadable`
+/// and its rule has nothing to say.
 async fn module_findings(
     cluster: &dyn Cluster,
     catalogue: &[zeabur_catalog::Component],
@@ -274,6 +276,12 @@ async fn module_findings(
             },
             |claim| claim_owner(projection, claim),
         ));
+        let claims: Vec<&str> = zeabur_modules::backups::unscheduled(&backups.coverage)
+            .into_iter()
+            .filter(|c| c.target.kind == zeabur_modules::backups::TargetKind::Volume)
+            .map(|c| c.target.name.as_str())
+            .collect();
+        found.extend(databases_without_operator(projection, &claims));
         unreadable.extend(backups.errors);
     }
     found.extend(longhorn_findings(cluster, project, snapshot, projection).await?);
