@@ -58,6 +58,8 @@ If usage consistently exceeds reserved resources or a replica runs out of memory
 
 Click the replica count at the top of the service's page, then click **Terminal** on a replica. The terminal opens at the bottom of the page and connects to that replica. You can also open it from **Logs** or search.
 
+To open a terminal in another service without leaving the page, click **Terminal** at the bottom of the sidebar. Choose the service or database, then click **Connect** on a replica. Click `+` beside the open terminals to add another one.
+
 </Step>
 <Step>
 
@@ -108,7 +110,7 @@ File reads and writes use `tar`, just like `kubectl cp`. If the image doesn't ha
 
 ## Open a kubectl terminal
 
-To use kubectl or helm in the browser, select **Open kubectl terminal** from the terminal area at the bottom of the page or from search. Zeabur OSS starts a temporary container for you in the `zeabur-terminals` namespace. The kubectl and helm commands inside run as you, with your permissions, and default to the current project.
+To use kubectl or helm in the browser, click **Terminal** at the bottom of the sidebar, choose **kubectl**, and click **Connect**. You can also select **Open kubectl terminal** from search. Zeabur OSS starts a temporary container for you in the `zeabur-terminals` namespace. The kubectl and helm commands inside run as you, with your permissions, and default to the current project.
 
 If you open it outside a project, such as on the **Cluster** page, it opens a cluster-wide kubectl terminal. Check that the dialog title is **Open a kubectl terminal for the cluster**. It defaults to the `default` namespace, and you can work in any namespace you have permission to access.
 
