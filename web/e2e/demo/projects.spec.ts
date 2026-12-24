@@ -54,6 +54,8 @@ test("without metrics-server the page says how to see usage, and shows no empty 
   await expect(page.getByRole("combobox", { name: "Sort by" })).toContainText(
     "Needs attention first",
   )
+  await main.getByRole("button", { name: "Install" }).click()
+  await expect(page.getByRole("dialog")).toContainText("metrics-server")
 })
 
 test("a project without a sample has empty bars beside their labels", async ({ page }) => {

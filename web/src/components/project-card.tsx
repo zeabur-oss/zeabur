@@ -7,6 +7,7 @@ import SquaresFourIcon from "~icons/ph/squares-four"
 
 import type { Schemas } from "@/api/client"
 import { projectsUsageQuery } from "@/api/queries"
+import { OpenComponentButton } from "@/components/component-installs"
 import { FilterField } from "@/components/filter-field"
 import { ColumnNames, Sheet } from "@/components/section"
 import { ProjectGlyph } from "@/components/shell/project-glyph"
@@ -429,13 +430,9 @@ function UsageNote({ state }: { state: ProviderState }) {
     <p className="flex flex-wrap items-center gap-x-3 gap-y-1 type-body text-secondary">
       {state === "not-installed" ? t("cluster.noMetrics") : t("cluster.metricsUnavailable")}
       {state === "not-installed" ? (
-        <Link
-          to="/cluster/components"
-          search={{ component: "metrics-server" }}
-          className="text-main hover:underline"
-        >
-          {t("backups.seeComponents")}
-        </Link>
+        <OpenComponentButton id="metrics-server" className="text-main hover:underline">
+          {t("usage.install")}
+        </OpenComponentButton>
       ) : null}
     </p>
   )
