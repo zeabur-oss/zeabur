@@ -33,6 +33,7 @@ import { Problem } from "@/components/problem"
 import { StatusDot } from "@/components/status"
 import { Alert, AlertDescription } from "@zeabur-oss/design-system/components/alert"
 import { Button } from "@zeabur-oss/design-system/components/button"
+import { Checkbox } from "@zeabur-oss/design-system/components/checkbox"
 import {
   Collapsible,
   CollapsibleContent,
@@ -113,10 +114,12 @@ function usePlan(
   const description = plan.data ? describe(t, ask, plan.data, podsOf, mountsOf) : undefined
   const grouped = !!description?.facts
   const light = level === "low" && !grouped
-  const named = typedName(ask.changes, project)
+  // A tick is the confirmation in place of the name.
+  const named = ask.tick ? undefined : typedName(ask.changes, project)
   const [typed, setTyped] = useState("")
   const typedInput = useRef<HTMLInputElement>(null)
-  const unconfirmed = awaitsName(ask.changes, typed, project)
+  const [ticked, setTicked] = useState(false)
+  const unconfirmed = ask.tick ? !ticked : awaitsName(ask.changes, typed, project)
 
   const confirm = () => {
     if (!plan.data) return
@@ -200,6 +203,12 @@ function usePlan(
           <ProjectDeletion project={project} plan={plan.data} reopen={reopen} />
         </>
       ) : null}
+      {ask.tick && ready ? (
+        <label className="mt-4 flex items-start gap-2.5 type-body text-main">
+          <Checkbox checked={ticked} onCheckedChange={(on) => setTicked(on === true)} />
+          {ask.tick(keepsData(plan.data))}
+        </label>
+      ) : null}
       {named !== undefined && plan.data ? (
         <div className="mt-4 flex flex-col gap-2">
           <TypeNameLabel
@@ -232,6 +241,12 @@ function usePlan(
     />
   )
   return { light, cancel, conclusion, content, action }
+}
+
+/** Whether the data of every disk the plan deletes stays in the cluster. */
+const keepsData = ({ warnings }: Schemas.PlanResponse) => {
+  const claims = warnings.filter((w) => w.type === "claimDataMayBeLost")
+  return claims.length > 0 && claims.every((w) => w.reclaimPolicy === "Retain")
 }
 
 /** The plan's apply button; none for a plan the cluster refused. */
@@ -284,6 +299,11 @@ export function PlanDialog(props: PlanProps) {
             <Button variant="ghost" size="sm" onClick={cancel}>
               {t("plan.cancel")}
             </Button>
+            {props.ask.first ? (
+              <Button variant="outline" size="sm" onClick={props.ask.first.onClick}>
+                {props.ask.first.label}
+              </Button>
+            ) : null}
             {action}
           </span>
         </div>

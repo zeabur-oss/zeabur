@@ -11,7 +11,6 @@ import {
   classNamed,
   offeredClasses,
   someGrow,
-  type Placement,
   type ProjectStorage,
   type StorageClass,
 } from "@/model/storage"
@@ -58,26 +57,6 @@ export function useGrowth(project: string, name: string | null | undefined) {
         ? t("storage.fixed", storageClass.name, growable)
         : t("storage.grows")
   return { storageClass, fixed, description }
-}
-
-export function placementWords(t: Translate, placement: Placement): string {
-  switch (placement.kind) {
-    case "node":
-      return t("storage.on.node", placement.node)
-    case "pinned":
-      return t("storage.on.pinned")
-    case "firstUse":
-      return t("storage.on.firstUse")
-    case "moves":
-      return t("storage.on.moves")
-  }
-}
-
-/** What happens to a volume's data when the volume is deleted. */
-export function reclaimWords(t: Translate, c: StorageClass): string | undefined {
-  if (c.reclaimPolicy === "Delete" || c.reclaimPolicy === "Retain")
-    return t(`storage.reclaim.${c.reclaimPolicy}`)
-  return undefined
 }
 
 /** Where a new volume goes: the cluster's StorageClasses, the default first, each in plain words.

@@ -118,8 +118,12 @@ function nameProblem(row: VolumeRow, shared: boolean): VolumeProblem | undefined
 }
 
 /** Removals first, so an added or moved volume may take a freed path; then mounts, sizes and
- * new volumes. */
-export function changesOf(rows: readonly VolumeRow[], workload: Schemas.WorkloadRef): Change[] {
+ * new volumes. `grown` names the claims a new size is for, when each replica has its own. */
+export function changesOf(
+  rows: readonly VolumeRow[],
+  workload: Schemas.WorkloadRef,
+  grown: (claim: string, size: string) => string[] = (claim) => [claim],
+): Change[] {
   const removes: Change[] = []
   const mounts: Change[] = []
   const sizes: Change[] = []
@@ -146,7 +150,8 @@ export function changesOf(rows: readonly VolumeRow[], workload: Schemas.Workload
           readOnly: row.readOnly === was.readOnly ? undefined : row.readOnly,
         })
       const size = row.size.trim()
-      if (size !== was.size) sizes.push({ op: "expandVolume", claim: was.claim, size })
+      if (size !== was.size)
+        for (const claim of grown(was.claim, size)) sizes.push({ op: "expandVolume", claim, size })
     } else if (state === "added" && !blank(row))
       adds.push({
         op: "addVolume",

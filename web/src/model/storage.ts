@@ -87,7 +87,7 @@ export const chosenClass = (
 ): string | undefined => (choice && choice !== defaultClass(storage)?.name ? choice : undefined)
 
 /** Static volumes only: a claim waits until someone makes a PersistentVolume for it. */
-const STATIC = "kubernetes.io/no-provisioner"
+export const STATIC = "kubernetes.io/no-provisioner"
 
 /** The class a new database's volumes go on when the person picks none. With two or more
  * instances the engine copies the data itself, so a local class that makes its own volumes, one
