@@ -3,7 +3,7 @@ title: Run service commands on a schedule
 description: Create scheduled jobs from an existing service, set a time zone and concurrency policy, and view the results of each run.
 ---
 
-Open the service’s **Settings** → **Scheduled tasks**, click **Add scheduled task**, enter a command, cron schedule, and time zone, then click **Review changes**. Each run starts a new container while the source service keeps running.
+Open the service’s **Settings** → **Volumes and schedules** → **Scheduled tasks**, click **Add scheduled task**, enter a command, cron schedule, and time zone, then click **Review changes**. Each run starts a new container while the source service keeps running.
 
 ## Before you start
 
@@ -18,7 +18,7 @@ Open the service’s **Settings** → **Scheduled tasks**, click **Add scheduled
 
 ### Choose a command and source container
 
-Open the application service, go to **Settings** → **Scheduled tasks**, and click **Add scheduled task**.
+Open the application service, go to **Settings** → **Volumes and schedules** → **Scheduled tasks**, and click **Add scheduled task**.
 
 In **Command**, enter a command available in the image, such as an existing `npm run cleanup` script. The job uses the source container’s working directory. All programs and files the command needs must exist in the image or a mounted volume.
 
@@ -91,7 +91,7 @@ Wait for **Succeeded** or **Failed** in **Runs**. If you have permission to read
 
 When you create a scheduled job, it copies the source container’s image, environment variable configuration, working directory, resources, security settings, and volume mounts. It also keeps the execution identity, image pull secrets, and node placement settings. Ports and health checks aren’t copied.
 
-If the source service later changes its image, the scheduled job still uses the image copied when it was created. To update the job too, open the scheduled job’s **Settings**, switch to **YAML**, click **Edit**, update `image` for the corresponding container in `spec.jobTemplate.spec.template.spec.containers`, then click **Review changes**.
+If the source service later changes its image, the scheduled job still uses the image copied when it was created. To update the job too, open the scheduled job’s **Settings**, select **Open YAML** under **How it runs**, then click **Edit**. Update `image` for the corresponding container in `spec.jobTemplate.spec.template.spec.containers`, then click **Review changes**.
 
 Plaintext environment variable values are also copies made at creation time. References to secrets or config files still point to the original objects and read their current values each time a new container starts. Before you change a shared object, remember that scheduled jobs use it too.
 
@@ -101,7 +101,7 @@ Volume mounts point to the same disk (PVC). The scheduled job doesn’t get a co
 
 ## Edit or pause a schedule
 
-Open the scheduled job’s **Settings** → **Schedule**. Change **Schedule**, **Time zone**, **Command**, **If the last run is still running**, **Successful runs to keep**, or **Failed runs to keep**, then click **Review changes** and apply. The new settings take effect on the next run. Any run already in progress continues. The **Command** field is only available for jobs created through **Add scheduled task**.
+In the scheduled job’s **Settings**, find **Schedule** under **Volumes and schedules** and click **Edit**. In the drawer, change **Schedule**, **Time zone**, **Command**, **If the last run is still running**, **Successful runs to keep**, or **Failed runs to keep**, then click **Add to changes**. Click **Review changes** at the bottom of the page and apply. The new settings take effect on the next run. Any run already in progress continues. The **Command** field is only available for jobs created through **Add scheduled task**.
 
 To pause automatic scheduling, click **Pause** next to the schedule in **Overview**, then review and apply. **Run now** remains available while the schedule is paused. To resume, click **Resume** in the same location.
 
@@ -191,7 +191,7 @@ Like `kubectl create job --from`, Zeabur OSS’s **Run now** creates a Job with 
 | `/bin/sh` or the command can’t be found | Use an image with a shell and the required program, and check the command path, working directory, and user permissions. |
 | Creation warns that each replica has its own volume | The source uses volumes from a StatefulSet’s volume templates, which can’t be copied directly as job mounts. First, arrange storage the scheduled job can use. |
 | The job keeps waiting to start | Check events in **Deployments**, available resources, and volume mounts. Check for restrictions caused by the source service’s use of those resources. |
-| The job didn’t run at the expected time | Go to **Settings** → **Schedule** to check the schedule and time zone. Confirm that **Paused** doesn’t appear next to run history, and check whether the previous run is still running. |
+| The job didn’t run at the expected time | Go to **Settings** → **Volumes and schedules** and check the schedule and time zone. Confirm that **Paused** doesn’t appear next to run history, and check whether the previous run is still running. |
 | Older logs aren’t available | Check how many successful and failed runs are kept. After completed Jobs and their replicas are removed, the page can no longer read those replicas’ logs. |
 
 ## Delete a scheduled job

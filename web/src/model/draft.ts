@@ -29,6 +29,8 @@ const PARTS: Partial<Record<Change["op"], DraftPart>> = {
   editTask: "schedule",
   setServiceDisplayName: "display-name",
   autoUpdate: "updates",
+  securityProfile: "security",
+  configReload: "security",
 }
 
 export function partOf(change: Change): DraftPart | undefined {
@@ -39,13 +41,15 @@ export function partOf(change: Change): DraftPart | undefined {
 export const partOrder: DraftPart[] = [
   "networking",
   "variables",
-  "display-name",
+  "build",
   "images",
   "updates",
-  "schedule",
   "compute",
   "health-checks",
   "storage",
+  "schedule",
+  "security",
+  "display-name",
 ]
 
 /** Whether every change of an ask waits in the draft rather than being planned at once. */
@@ -85,6 +89,8 @@ const keys: Keys = {
   editTask: (c) => `editTask:${c.cronJob}`,
   setServiceDisplayName: (c) => `setServiceDisplayName:${workloadKey(c.workload)}`,
   autoUpdate: (c) => `autoUpdate:${workloadKey(c.workload)}`,
+  securityProfile: (c) => `securityProfile:${workloadKey(c.workload)}`,
+  configReload: (c) => `configReload:${workloadKey(c.workload)}`,
   expandVolume: (c) => `expand:${c.claim}`,
   editMount: mountKey,
   removeVolume: mountKey,

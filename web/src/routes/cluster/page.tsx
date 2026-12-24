@@ -1,12 +1,14 @@
 import { useQuery } from "@tanstack/react-query"
 
-import { clusterAlertsQuery, clusterGapsQuery } from "@/api/queries"
+import { clusterAlertsQuery, clusterGapsQuery, clusterProblemsQuery } from "@/api/queries"
 import { AlertList, RecentNote } from "@/components/alerts"
 import { Unusable } from "@/components/refused"
 import { folded, hasNews } from "@/model/alerts"
 import { GapList } from "@/components/gaps"
 import { FoldedRows, PageState, Sheet } from "@/components/section"
 import { useT } from "@/i18n"
+import { worstOf } from "@/model/severity"
+import { ClusterProblem } from "@/components/cluster-problem"
 import { ClusterFrame } from "@/routes/cluster/frame"
 import { AttentionEntry, useAttention } from "@/routes/cluster/attention"
 import { HealthSection } from "@/routes/cluster/health"
@@ -59,18 +61,38 @@ function ClusterGaps() {
 
 const ATTENTION_SHOWN = 5
 
+/** The cluster's own problems, then its maintenance. */
+function useRows() {
+  const attention = useAttention()
+  const list = useQuery(clusterProblemsQuery)
+  const problems = list.data?.items.filter((problem) => !problem.project) ?? []
+  return {
+    pending: attention.pending || list.isPending,
+    checked: attention.checked && list.data?.errors.length === 0,
+    unreachable: attention.unreachable,
+    rows: [
+      ...problems.map((problem) => ({
+        key: problem.id,
+        health: problem.diagnosis.severity,
+        problem,
+      })),
+      ...attention.items.map((item) => ({ key: item.key, health: item.health, item })),
+    ],
+  }
+}
+
 function Attention() {
   const t = useT()
-  const { items, pending, checked, unreachable } = useAttention()
+  const { rows, pending, checked, unreachable } = useRows()
   if (pending) return null
-  const [worst] = items
+  const worst = rows.length > 0 ? worstOf(rows.map((row) => row.health)) : undefined
   return (
     <>
       <PageState
-        health={worst?.health ?? (checked ? "ok" : "idle")}
+        health={worst ?? (checked ? "ok" : "idle")}
         sentence={
           worst
-            ? t("cluster.state.items", items.length)
+            ? t("cluster.state.items", rows.length)
             : checked
               ? t("cluster.allClear")
               : unreachable
@@ -79,10 +101,16 @@ function Attention() {
         }
       />
       {worst ? (
-        <Section id="cluster-attention" title={t("attention.title")} count={items.length}>
+        <Section id="cluster-attention" title={t("attention.title")} count={rows.length}>
           <Sheet>
-            <FoldedRows items={items} limit={ATTENTION_SHOWN} keyOf={(item) => item.key}>
-              {(item) => <AttentionEntry item={item} />}
+            <FoldedRows items={rows} limit={ATTENTION_SHOWN} keyOf={(row) => row.key}>
+              {(row) =>
+                "item" in row ? (
+                  <AttentionEntry item={row.item} />
+                ) : (
+                  <ClusterProblem problem={row.problem} on="cluster" />
+                )
+              }
             </FoldedRows>
             {checked ? null : (
               <p className="px-5 py-3 type-meta text-secondary">{t("cluster.notChecked")}</p>

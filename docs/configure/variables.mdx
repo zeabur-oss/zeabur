@@ -89,7 +89,7 @@ After editing a key or clicking **Add key**, submit the changes for review. When
 After you edit a config file or secret, replicas that are already running keep reading the old values. The change review lists services that need a restart and services that may restart automatically.
 
 - To handle restarts manually, click **Restart** for each service that needs the new values, then check that its replicas are ready.
-- To handle restarts automatically, open the service's **Settings** → **Compute**, enable **Restart when its config files or secrets change**, then review and apply. The cluster needs Stakater Reloader, the component that restarts services when their settings change. Without it, the option alone restarts nothing.
+- To handle restarts automatically, open the service's **Settings** → **How it runs**, enable **Restart when its config files or secrets change**, then select **Review changes** at the bottom of the page and apply. The cluster needs Stakater Reloader, the component that restarts services when their settings change. Without it, the option alone restarts nothing.
 - Once enabled, the service restarts when the source changes, whether you edit it in Zeabur OSS or with another tool. If every service that reads the source has this option enabled, they'll restart together.
 
 **May still use the old value until restarted** means the source changed after a replica started. Expand the notice to see which replicas are affected. A completed Job doesn't run again when its source changes.

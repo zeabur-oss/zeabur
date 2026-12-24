@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test"
 
 import type { PlanResponse, ProjectDocument } from "../src/api/zeabur.ts"
-import { expect, openReplicas, test } from "./fixtures.ts"
+import { expect, openReplicas, openTerminalFromLogs, test } from "./fixtures.ts"
 import { present } from "./present.ts"
 
 // Runs on a real cluster (scripts/e2e-ui.sh) or the demo server. ZEABUR_E2E_URL: see
@@ -368,7 +368,7 @@ test("the service page has its tabs and an actions menu, and Logs follows a pod"
   await logsPod(page).click()
   await page.getByRole("button", { name: new RegExp(`^${pod}`) }).click()
   await expect(logsPod(page)).toHaveAccessibleName(`Replica ${pod}`)
-  const follow = page.getByRole("button", { name: "Follow" })
+  const follow = page.getByRole("button", { name: "Live updates" })
   await follow.click()
   await expect(follow).toHaveAttribute("aria-pressed", "true")
   await expect(page.getByRole("log", { name: "Log lines" })).toContainText(logLine, {
@@ -376,8 +376,7 @@ test("the service page has its tabs and an actions menu, and Logs follows a pod"
   })
 
   // The terminal opens in the dock under the page; Logs stays.
-  const logs = page.getByRole("tabpanel", { name: "Logs" })
-  await logs.getByRole("button", { name: "Terminal", exact: true }).click()
+  await openTerminalFromLogs(page)
   await expect(page.getByRole("region", { name: "Terminal" })).toBeVisible()
   await expect(page).toHaveURL(tabUrl("logs"))
   await expect(tabs.getByRole("tab", { name: "Logs" })).toHaveAttribute("aria-selected", "true")
@@ -385,7 +384,7 @@ test("the service page has its tabs and an actions menu, and Logs follows a pod"
   await tabs.getByRole("tab", { name: "Settings" }).click()
   await expect(page).toHaveURL(tabUrl("settings"))
   const settings = page.getByRole("tabpanel", { name: "Settings" })
-  await settings.getByRole("group", { name: "Views" }).getByRole("button", { name: "YAML" }).click()
+  await settings.getByRole("button", { name: "Open YAML" }).click()
   await expect(page).toHaveURL(modeUrl("settings", "yaml"))
   await expect(page.getByRole("figure", { name: `YAML of ${healthy}` })).toBeVisible()
   await page.goBack()
@@ -428,11 +427,11 @@ test("a Secret's values appear only when revealed; they and the log filter stay 
 }) => {
   await page.goto(`${project}/services/Deployment/${healthy}?tab=logs`)
   const column = page.getByRole("navigation", { name: "Project sections" })
-  await page.getByRole("textbox", { name: "Filter lines" }).fill("zeabur-e2e-nothing-matches")
+  await page.getByRole("searchbox", { name: "Search logs" }).fill("zeabur-e2e-nothing-matches")
   await column.getByRole("link", { name: new RegExp(`^${failing}\\b`) }).click()
   await expect(page).toHaveURL(new RegExp(`/services/Deployment/${failing}\\?`))
   await expect(page).toHaveURL(tabUrl("logs"))
-  await expect(page.getByRole("textbox", { name: "Filter lines" })).toHaveValue("")
+  await expect(page.getByRole("searchbox", { name: "Search logs" })).toHaveValue("")
 
   await page.goto(`${project}/services/Deployment/${healthy}?tab=variables`)
   const panel = page.getByRole("tabpanel", { name: "Variables" })
@@ -846,10 +845,12 @@ test("a change made meanwhile is planned again in the review, and saved from the
   await expect(panel).toContainText("E2E_REVIEWED", { timeout: 15_000 })
 })
 
-test("scaling goes through a plan from Compute, and is undone from its toast", async ({ page }) => {
+test("scaling goes through a plan from Settings, and is undone from its toast", async ({
+  page,
+}) => {
   await page.goto(`${project}/services/Deployment/${editor}?tab=settings#compute`)
-  const panel = page.getByRole("region", { name: "Compute" })
-  const replicas = panel.getByRole("textbox", { name: /^Replicas/ })
+  const panel = page.getByRole("region", { name: "Replicas and resources" })
+  const replicas = panel.getByRole("textbox", { name: "Replicas" })
   const before = await editorReplicas(page)
   if (before === undefined) throw new Error(`${editor} reports no replicas`)
   const more = before + 1
@@ -869,11 +870,13 @@ test("scaling goes through a plan from Compute, and is undone from its toast", a
 
 test("a readiness probe is set through a plan", async ({ page }) => {
   await page.goto(`${project}/services/Deployment/${editor}?tab=settings#health-checks`)
-  const form = page.getByRole("form", { name: "Traffic check" })
-  // The Select's list is portalled to the page's root, outside the form.
+  await page.getByRole("button", { name: "Edit Traffic check" }).click()
+  const form = page.getByRole("dialog", { name: "Traffic check" })
+  // The Select's list is portalled to the page's root, outside the drawer.
   await form.getByRole("combobox", { name: "Check" }).click()
   await page.getByRole("option", { name: "Command" }).click()
   await form.getByRole("textbox", { name: "Command" }).fill("true")
+  await form.getByRole("button", { name: "Add to changes" }).click()
   await review(page)
   await confirmPlan(
     page,
@@ -883,34 +886,35 @@ test("a readiness probe is set through a plan", async ({ page }) => {
   )
 })
 
-test("volumes are added, changed and removed in one list under Storage", async ({ page }) => {
+test("volumes are added, changed and removed from their rows in Settings", async ({ page }) => {
   await page.goto(`${project}/services/Deployment/${editor}?tab=settings#storage`)
   const part = page.locator("#storage")
-  await expect(part).toContainText(`${editor} has no volume`)
-  await part.getByRole("button", { name: "Add a volume" }).click()
-  const list = part.getByRole("group", { name: "Volumes" })
-  await list.getByRole("textbox", { name: "Mount path of the new volume" }).fill("/e2e-data")
-  await list.getByRole("button", { name: "Add a volume" }).click()
-  await list
-    .getByRole("textbox", { name: "Mount path of the new volume" })
-    .last()
-    .fill("/e2e-cache")
-  await page.getByRole("button", { name: "Save", exact: true }).click()
+  await expect(part).toContainText("No volumes")
+  for (const path of ["/e2e-data", "/e2e-cache"]) {
+    await part.getByRole("button", { name: "Add a volume" }).click()
+    const drawer = page.getByRole("dialog", { name: "Add a volume" })
+    await drawer.getByRole("textbox", { name: "Mount path" }).fill(path)
+    await drawer.getByRole("button", { name: "Add to changes" }).click()
+    await expect(drawer).toBeHidden()
+  }
+  await review(page)
   await confirmPlan(page, `Save changes to ${editor}`, "Save volumes", `${editor} gets a new`)
-  await expect(list.getByText("/e2e-cache")).toBeVisible({ timeout: 15_000 })
+  await expect(part.getByText("/e2e-cache")).toBeVisible({ timeout: 15_000 })
 
-  await part.getByRole("button", { name: "Edit", exact: true }).click()
   // k3d's local-path class cannot grow a claim, so the kept volume turns read-only instead.
-  await list.getByRole("switch", { name: "/e2e-data read-only" }).click()
-  await list.getByRole("button", { name: "Remove /e2e-cache" }).click()
-  await expect(list).toContainText("Removed")
-  await page.getByRole("button", { name: "Save", exact: true }).click()
+  await part.getByRole("button", { name: "Edit /e2e-data" }).click()
+  const data = page.getByRole("dialog")
+  await data.getByRole("switch", { name: "Read-only" }).click()
+  await data.getByRole("button", { name: "Add to changes" }).click()
+  await part.getByRole("button", { name: "Edit /e2e-cache" }).click()
+  const cache = page.getByRole("dialog")
+  await cache.getByRole("button", { name: "Unmount volume" }).click()
+  await expect(part).toContainText("Unmounts when applied")
+  await review(page)
   await confirmPlan(page, `Save changes to ${editor}`, "Save volumes", "stops mounting /e2e-cache")
-  await expect(list.getByText("/e2e-cache")).toHaveCount(0, { timeout: 15_000 })
-  await expect(list.getByText("/e2e-data")).toBeVisible()
-  await expect(list.getByRole("listitem").filter({ hasText: "/e2e-data" })).toContainText(
-    "Read-only",
-  )
+  await expect(part.getByText("/e2e-cache")).toHaveCount(0, { timeout: 15_000 })
+  await expect(part.getByText("/e2e-data")).toBeVisible()
+  await expect(part).toContainText("Read-only")
 })
 
 test("Deployments lists the releases and rolls back to one through a plan", async ({ page }) => {
@@ -1034,10 +1038,7 @@ test("a service without a shell opens a debug terminal through a plan", async ({
   await page.goto(
     `/projects/${encodeURIComponent(noShellNamespace)}/services/Deployment/${noShellName}?tab=logs`,
   )
-  await page
-    .getByRole("tabpanel", { name: "Logs" })
-    .getByRole("button", { name: "Terminal", exact: true })
-    .click()
+  await openTerminalFromLogs(page)
   const dock = page.getByRole("region", { name: "Terminal" })
   await expect(dock.getByRole("group", { name: "This container has no shell" })).toBeVisible({
     timeout: 20_000,

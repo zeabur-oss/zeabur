@@ -29,7 +29,6 @@ describe("updateItem", () => {
     expect(item.text).toBe("Zeabur 0.2.0 is out")
     expect(item.detail).toBe("Run helm upgrade with the new chart version.")
     expect(item.lift).toBe(false)
-    expect(item.problem).toBe(false)
   })
 
   test("a security release fails, names the fixed versions and goes to Home", () => {
@@ -129,7 +128,6 @@ describe("version items", () => {
       { node: "c", kubeletVersion: "v1.30.1", unsupported: false },
     ]
     const item = skewItem(t, { skew })
-    expect(item?.nodes).toStrictEqual(["a", "b"])
     expect(item?.members?.map((m) => m.label)).toStrictEqual(["a", "b"])
     expect(skewItem(t, { skew: skew.slice(0, 1) })?.members).toBe(undefined)
   })
