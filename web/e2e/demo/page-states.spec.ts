@@ -151,6 +151,40 @@ test("a database that could not be read shows once the cluster answers", async (
   expect((await answered).ok()).toBe(true)
 })
 
+test("a database restorable to any time does not keep an idle page reading", async ({ page }) => {
+  await page.clock.install()
+  const reads = await countReads(page, "internal-tools", () => ({}))
+  const path = "/api/v1/projects/internal-tools/databases"
+  const list = (await (await page.request.get(path)).json()) as Schemas.ProjectDatabases
+  const shop = (await (
+    await page.request.get("/api/v1/projects/shop/databases")
+  ).json()) as Schemas.ProjectDatabases
+  let asked = 0
+  await page.route(`**${path}`, async (route) => {
+    asked += 1
+    // As the server says it: up to the time of the read, so no two answers are the same.
+    const items = shop.items.slice(0, 1).map((database) => ({
+      ...database,
+      status: { ...database.status, health: "ok" as const },
+      pods: [],
+      backups: {
+        ...database.backups,
+        runs: [],
+        standing: { ...database.backups.standing, restorableTo: new Date(asked).toISOString() },
+      },
+    }))
+    await route.fulfill({ json: { ...list, items } })
+  })
+  await page.goto("/projects/internal-tools")
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible()
+  await expect.poll(() => asked).toBeGreaterThan(0)
+  await comeBack(page)
+  await expect.poll(() => reads.project).toBe(2)
+  await page.clock.runFor("02:00")
+  expect(asked).toBe(2)
+  expect(reads.project).toBe(2)
+})
+
 test("a project's page where nothing moves reads again when the person comes back", async ({
   page,
 }) => {

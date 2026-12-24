@@ -45,11 +45,14 @@ export function ProjectUpdates({ project }: { project: string }) {
   useEffect(() => {
     const before = last.current
     last.current = { document, databases, stores, visible }
-    const moved =
-      (before.document && before.document !== document) ||
+    const back = visible && !before.visible
+    if (back || (before.document && before.document !== document))
+      void refreshFollowers(project, false)
+    else if (
       (before.databases && before.databases !== databases) ||
       (before.stores && before.stores !== stores)
-    if (moved || (visible && !before.visible)) void refreshFollowers(project)
+    )
+      void refreshFollowers(project, true)
   }, [project, document, databases, stores, visible])
   return null
 }

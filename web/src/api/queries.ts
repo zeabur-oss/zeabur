@@ -177,29 +177,32 @@ export const starting = (stores: Store[] = []) =>
   )
 
 /** What changes with a project's objects, so it is read again when they changed. */
-const followers = new Set<unknown>([
+const followers = [
   "alerts",
   "backups",
   "builds",
-  "databases",
   "events",
-  "object-storage",
   "problems",
   "rollout",
   "timeline",
   "trace",
   "usage",
-])
+]
+const stores = ["databases", "object-storage"]
 
-/** Reads again, of what a page shows, all that changes with the project's objects. */
-export const refreshFollowers = (project: string) =>
-  queryClient.invalidateQueries(
+/** Reads again, of what a page shows, all that changes with the project's objects. Its databases and
+ * object stores are left out when it is they that changed: an answer can differ from the one before
+ * by its time alone. */
+export const refreshFollowers = (project: string, storesChanged: boolean) => {
+  const names = new Set<unknown>(storesChanged ? followers : [...followers, ...stores])
+  return queryClient.invalidateQueries(
     {
       queryKey: ["project", project],
-      predicate: (query) => followers.has(query.queryKey[2]),
+      predicate: (query) => names.has(query.queryKey[2]),
     },
     { cancelRefetch: false },
   )
+}
 
 export const namespaceQuery = (project: string) =>
   queryOptions({
