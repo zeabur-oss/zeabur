@@ -3980,8 +3980,14 @@ async fn main() -> std::io::Result<()> {
             } else {
                 cluster.update(builder_system);
             }
+            let real = zeabur_api::settings::GitHubSettings::default();
             zeabur_api::settings::GitHubSettings {
-                web_url: url.clone(),
+                // Only the manifest flow opens GitHub's pages; the repositories are on github.com.
+                web_url: if mode == "installed" {
+                    real.web_url
+                } else {
+                    url.clone()
+                },
                 api_url: url,
             }
         }
