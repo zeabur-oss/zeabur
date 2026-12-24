@@ -92,6 +92,19 @@ describe("cluster usage", () => {
       expect(wholeOf(parts, "memory", false, nodes).size).toBe(3000 * MiB)
     })
 
+    test("a pod that waits for a server takes nothing from what is not reserved", () => {
+      const waiting = groups(
+        [
+          namespace("shop", {
+            adopted: true,
+            requests: { cpu: "100m", memory: "2500Mi" },
+          }),
+        ],
+        "memory",
+      )
+      expect(wholeOf(waiting, "memory", false, nodes).free).toBe(2000 * MiB)
+    })
+
     test("nodes that were not read leave the amounts without a share", () => {
       expect(wholeOf(parts, "memory", true)).toEqual({ system: 500 * MiB })
     })
