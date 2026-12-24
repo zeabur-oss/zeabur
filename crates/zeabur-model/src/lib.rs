@@ -38,7 +38,6 @@ pub mod starting;
 pub mod status;
 pub mod table;
 mod trace;
-mod verdict;
 mod workload;
 
 pub use attribution::{Attribution, LocalObjectRef, NamespaceAttribution, Ownership, WorkloadRef};
@@ -77,7 +76,6 @@ pub use trace::{
     AddressKind, CertificateCheck, DnsRecord, DnsState, DomainCheck, DomainSetup, Hop, HopStatus,
     HopStep, RouteTrace, is_sslip, reads_as_address,
 };
-pub use verdict::{Headline, ServiceVerdict, Trouble};
 pub use workload::{
     Classification, ContainerStatusSummary, ContainerTermination, ContainerWaiting, POD_TEMPLATES,
     PodSummary, PodTemplateAt, Replicas, TaskConcurrency, TaskSchedule, WorkloadKind,

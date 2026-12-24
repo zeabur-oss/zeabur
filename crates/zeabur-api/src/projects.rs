@@ -425,9 +425,6 @@ pub(crate) async fn read(
     unreadable.extend(nodes_unreadable);
     unreadable.extend(build_error);
     unreadable.extend(policy_unreadable);
-    for service in &mut projection.services {
-        service.verdict = Some(crate::services::verdict::of(service, now));
-    }
     let health = ProjectHealth::count(
         projection
             .services

@@ -611,7 +611,6 @@ fn service(
         }),
         diagnoses: Vec::new(),
         role: ServiceRole::default(),
-        verdict: None,
     };
     service.image_updates = image_updates(workload, &service.containers);
     service.data_store = data_store(&service);

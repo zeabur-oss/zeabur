@@ -14331,62 +14331,6 @@ components:
           description: >-
             The user name the host takes with an access token as the password, for GitHub
             and GitLab.
-    Headline:
-      oneOf:
-      - type: object
-        description: It runs and nothing is wrong.
-        required:
-        - type
-        properties:
-          type:
-            type: string
-            enum:
-            - running
-      - type: object
-        description: A rollout is under way.
-        required:
-        - type
-        properties:
-          type:
-            type: string
-            enum:
-            - deploying
-      - type: object
-        description: It is scaled to zero.
-        required:
-        - type
-        properties:
-          type:
-            type: string
-            enum:
-            - stopped
-      - type: object
-        description: Something is wrong.
-        required:
-        - trouble
-        - type
-        properties:
-          trouble:
-            $ref: "#/components/schemas/Trouble"
-            description: What is wrong.
-          type:
-            type: string
-            enum:
-            - problem
-      - type: object
-        description: "The word of a task or of an idle service: completed, scheduled, paused."
-        required:
-        - word
-        - type
-        properties:
-          type:
-            type: string
-            enum:
-            - status
-          word:
-            $ref: "#/components/schemas/StatusWord"
-            description: The status word.
-      description: What a verdict says.
     Health:
       type: string
       description: "A service's health, from worst to best: what a status dot shows."
@@ -23303,13 +23247,6 @@ components:
           status:
             $ref: "#/components/schemas/ServiceStatus"
             description: Its health and the word for it, from the workload and its pods.
-          verdict:
-            oneOf:
-            - $ref: "#/components/schemas/ServiceVerdict"
-              description: >-
-                What its overview says first. The projection leaves this empty, as it does
-                `diagnoses`.
-            - type: "null"
       description: "A workload and what it uses: what people think of as \"a service\"."
     ServiceMetrics:
       type: object
@@ -23525,19 +23462,6 @@ components:
           - $ref: "#/components/schemas/EnvValueFrom"
             description: The Secret key it reads instead.
           - type: "null"
-    ServiceVerdict:
-      type: object
-      description: A service's verdict, from its status, its diagnoses and its pods.
-      required:
-      - tone
-      - headline
-      properties:
-        headline:
-          $ref: "#/components/schemas/Headline"
-          description: What it says.
-        tone:
-          $ref: "#/components/schemas/Health"
-          description: The colour of the verdict.
     ServiceVolume:
       type: object
       description: A claim of a new service and where it is mounted.
@@ -24850,53 +24774,6 @@ components:
           description: |-
             The person's tools pods there that have not stopped and are not being deleted, oldest
             first.
-    Trouble:
-      oneOf:
-      - type: object
-        description: The word for the reason of a failing pod, or for a diagnosis.
-        required:
-        - word
-        - type
-        properties:
-          type:
-            type: string
-            enum:
-            - reason
-          word:
-            $ref: "#/components/schemas/PodCause"
-            description: The word.
-      - type: object
-        description: The status word, when no reason or diagnosis has a word.
-        required:
-        - word
-        - type
-        properties:
-          type:
-            type: string
-            enum:
-            - status
-          word:
-            $ref: "#/components/schemas/StatusWord"
-            description: The status word.
-      - type: object
-        description: A health check keeps failing.
-        required:
-        - type
-        properties:
-          type:
-            type: string
-            enum:
-            - healthCheck
-      - type: object
-        description: A `ResourceQuota` keeps its pods from being created.
-        required:
-        - type
-        properties:
-          type:
-            type: string
-            enum:
-            - quota
-      description: What is wrong, in a few words.
     TrustedHostKey:
       type: object
       description: A host key a deploy key's Secret trusts.

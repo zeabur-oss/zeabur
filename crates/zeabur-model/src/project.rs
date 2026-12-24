@@ -230,9 +230,6 @@ pub struct Service {
     pub diagnoses: Vec<crate::Diagnosis>,
     /// What it does for the project; see [`Service::role_now`].
     pub role: ServiceRole,
-    /// What its overview says first. The projection leaves this empty, as it does `diagnoses`.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub verdict: Option<crate::ServiceVerdict>,
 }
 
 /// What a service does for its project, for how a client groups and draws it.
@@ -411,5 +408,80 @@ impl ResourceKind {
         Self::ALL
             .into_iter()
             .find(|kind| kind.as_str().eq_ignore_ascii_case(text))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::readiness::{Readiness, Reason, Status};
+    use crate::{
+        Classification, DataStore, PodCause, Replicas, ServiceStatus, StatusWord, WorkloadKind,
+    };
+
+    fn service(kind: WorkloadKind) -> Service {
+        Service {
+            id: "projects/p/services/deployment/web".to_owned(),
+            workload: WorkloadSummary {
+                kind,
+                name: "web".to_owned(),
+                namespace: "p".to_owned(),
+                classification: Classification::default(),
+                readiness: Readiness {
+                    status: Status::Current,
+                    reason: Reason::Available,
+                },
+                conditions: Vec::new(),
+                replicas: Some(Replicas {
+                    ready: 0,
+                    desired: 1,
+                }),
+                image: None,
+                created_at: None,
+                documentation: None,
+                schedule: None,
+                provenance: Provenance {
+                    tool: None,
+                    managed_by: None,
+                    warn_before_edit: false,
+                },
+                origin: ObjectReference::object(kind.as_str(), "web"),
+                owner_references: Vec::new(),
+            },
+            status: ServiceStatus {
+                health: Health::Ok,
+                word: StatusWord::Ready,
+                reason: None,
+                cause: None::<PodCause>,
+            },
+            pods: Vec::new(),
+            containers: Vec::new(),
+            endpoint_names: Vec::new(),
+            route_names: Vec::new(),
+            data_store: None,
+            display_name: None,
+            app_name: None,
+            config_reload: None,
+            image_updates: None,
+            run_as: None,
+            selector: None,
+            diagnoses: Vec::new(),
+            role: ServiceRole::Worker,
+        }
+    }
+
+    #[test]
+    fn a_role_comes_from_routes_then_data_store_then_kind_then_endpoints() {
+        let mut s = service(WorkloadKind::Deployment);
+        assert_eq!(s.role_now(), ServiceRole::Worker);
+        s.endpoint_names = vec!["web".to_owned()];
+        assert_eq!(s.role_now(), ServiceRole::Internal);
+        s.data_store = Some(DataStore::Postgres);
+        assert_eq!(s.role_now(), ServiceRole::Data);
+        s.route_names = vec!["web".to_owned()];
+        assert_eq!(s.role_now(), ServiceRole::Web);
+        let mut job = service(WorkloadKind::CronJob);
+        job.endpoint_names = vec!["web".to_owned()];
+        assert_eq!(job.role_now(), ServiceRole::Job);
     }
 }

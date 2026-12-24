@@ -8726,51 +8726,6 @@ export type GitRepository = {
 }
 
 /**
- * What is wrong, in a few words.
- */
-export type Trouble =
-  | {
-      type: "reason"
-      /** The word. */
-      word: PodCause
-    }
-  | {
-      type: "status"
-      /** The status word. */
-      word: StatusWord
-    }
-  | {
-      type: "healthCheck"
-    }
-  | {
-      type: "quota"
-    }
-
-/**
- * What a verdict says.
- */
-export type Headline =
-  | {
-      type: "running"
-    }
-  | {
-      type: "deploying"
-    }
-  | {
-      type: "stopped"
-    }
-  | {
-      /** What is wrong. */
-      trouble: Trouble
-      type: "problem"
-    }
-  | {
-      type: "status"
-      /** The status word. */
-      word: StatusWord
-    }
-
-/**
  * An object whose finalizers keep the Namespace.
  */
 export type HeldObject = {
@@ -11527,16 +11482,6 @@ export type WorkloadSelector = {
 }
 
 /**
- * A service's verdict, from its status, its diagnoses and its pods.
- */
-export type ServiceVerdict = {
-  /** What it says. */
-  headline: Headline
-  /** The colour of the verdict. */
-  tone: Health
-}
-
-/**
  * A workload and what it uses: what people think of as "a service".
  */
 export type Service = WorkloadSummary & {
@@ -11581,7 +11526,6 @@ export type Service = WorkloadSummary & {
   selector?: WorkloadSelector | null
   /** Its health and the word for it, from the workload and its pods. */
   status: ServiceStatus
-  verdict?: ServiceVerdict | null
 }
 
 /**
