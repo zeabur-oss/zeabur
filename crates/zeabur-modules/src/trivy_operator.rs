@@ -24,6 +24,7 @@ use k8s_openapi::apimachinery::pkg::apis::meta::v1::ObjectMeta;
 use k8s_openapi::jiff::Timestamp;
 use serde::Serialize;
 use utoipa::ToSchema;
+use zeabur_graph::controller_of;
 use zeabur_model::table::{RowController, Table, TableRow};
 use zeabur_model::{WorkloadKind, WorkloadRef};
 
@@ -161,11 +162,8 @@ pub fn current_replica_sets(replica_sets: &[ObjectMeta]) -> CurrentReplicaSets {
         let (Some(namespace), Some(name)) = (&replica_set.namespace, &replica_set.name) else {
             continue;
         };
-        let Some(deployment) = replica_set
-            .owner_references
-            .iter()
-            .flatten()
-            .find(|owner| owner.controller == Some(true) && owner.kind == "Deployment")
+        let Some(deployment) =
+            controller_of(replica_set).filter(|owner| owner.kind == "Deployment")
         else {
             continue;
         };

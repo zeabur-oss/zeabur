@@ -745,19 +745,25 @@ export const backupsQuery = (project: string) =>
     refetchIntervalInBackground: false,
   })
 
-/** A scan runs when an image changes, and about once a day after that. */
+const SCAN_POLL_MS = 120_000
+
+/** A scan runs when an image changes, and about once a day after that. It takes minutes. */
 export const serviceVulnerabilitiesQuery = (project: string, kind: string, name: string) =>
   queryOptions({
     queryKey: ["project", project, "vulnerabilities", kind, name],
     queryFn: async ({ signal }) =>
       await zeabur.getServiceVulnerabilities(project, kind, name, { signal }),
     staleTime: 60_000,
+    refetchInterval: SCAN_POLL_MS,
+    refetchIntervalInBackground: false,
   })
 
 export const clusterVulnerabilitiesQuery = queryOptions({
   queryKey: ["cluster", "vulnerabilities"],
   queryFn: async ({ signal }) => await zeabur.getClusterVulnerabilities({ signal }),
   staleTime: 60_000,
+  refetchInterval: SCAN_POLL_MS,
+  refetchIntervalInBackground: false,
 })
 
 export const projectAlertsQuery = (project: string) =>
