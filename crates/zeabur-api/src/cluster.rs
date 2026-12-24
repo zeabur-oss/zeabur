@@ -691,7 +691,7 @@ pub(crate) async fn upgrades(
     // Plans refused: `unreadable` names the missing permission. Not installed (no CRD): none.
     let statuses =
         match plans.map_err(|e| ApiError::from(e.into_problem("the cluster's upgrade plans")))? {
-            Reading::Objects(objects) => plan_statuses(&objects),
+            Reading::Objects(objects) => plan_statuses(&objects, &mut unreadable),
             Reading::NotInstalled(_) => Vec::new(),
             Reading::Refused(refusal) => {
                 unreadable.push(refusal);
@@ -748,16 +748,18 @@ async fn upgrade_plans(
     modules::read(cluster, &zeabur_modules::system_upgrade_controller::PLANS).await
 }
 
-/// The Plans as the version assessment reads them. A Plan that does not read says nothing to the
-/// assessment.
+/// The Plans as the version assessment reads them. Why a Plan does not read goes into `unreadable`.
 #[expect(
     clippy::disallowed_types,
     reason = "the cluster port answers objects of any kind"
 )]
-fn plan_statuses(objects: &[DynamicObject]) -> Vec<PlanStatus> {
-    zeabur_modules::system_upgrade_controller::plans(objects)
-        .into_iter()
-        .filter(|p| p.errors.is_empty())
+fn plan_statuses(objects: &[DynamicObject], unreadable: &mut Vec<Status>) -> Vec<PlanStatus> {
+    let (read, unread): (Vec<_>, Vec<_>) =
+        zeabur_modules::system_upgrade_controller::plans(objects)
+            .into_iter()
+            .partition(|p| p.errors.is_empty());
+    unreadable.extend(unread.into_iter().flat_map(|p| p.errors));
+    read.into_iter()
         .map(|p| PlanStatus {
             latest_version: p.latest_version,
             applying: p.applying,

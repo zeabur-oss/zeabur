@@ -2073,6 +2073,25 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_plan_that_does_not_read_is_named() {
+        let cluster = with_nodes();
+        cluster.update(|s| {
+            s.served.push(plans_served());
+            s.dynamic.push(
+                serde_json::from_value(json!({
+                    "apiVersion": "upgrade.cattle.io/v1", "kind": "Plan",
+                    "metadata": {"name": "server", "namespace": "system-upgrade"},
+                    "spec": {"channel": 7, "upgrade": {"image": "rancher/k3s-upgrade"}}
+                }))
+                .unwrap(),
+            );
+        });
+        let upgrades = get(&cluster, "/api/v1/cluster/upgrades").await;
+        assert_eq!(upgrades["errors"][0]["details"]["kind"], "Plan");
+        assert_eq!(upgrades["errors"][0]["details"]["name"], "server");
+    }
+
+    #[tokio::test]
     async fn cluster_events_filter_by_type_and_age_and_say_what_to_ask_for() {
         let cluster = cluster();
         let recent: Event = serde_json::from_value(json!({
