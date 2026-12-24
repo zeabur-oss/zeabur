@@ -1,5 +1,6 @@
 import type { Schemas } from "@/api/client"
 import { serviceId, statusOf, type Health, type Role, type Service } from "@/model/service"
+import { storeTitle } from "@/model/rename"
 
 export type Owner = Schemas.Owner
 
@@ -160,7 +161,7 @@ const groupOf = (root: Root): string =>
 
 const listedGroup = (item: Listed) => (item.root ? groupOf(item.root) : (item.database.group ?? ""))
 
-const listedName = (item: Listed) => (item.root ? rootName(item.root) : item.database.name)
+const listedName = (item: Listed) => (item.root ? rootName(item.root) : storeTitle(item.database))
 
 /** The roots and databases by group (`zeabur.com/group`, else `app.kubernetes.io/part-of`), by
  * name in each, the rows in no group last. */

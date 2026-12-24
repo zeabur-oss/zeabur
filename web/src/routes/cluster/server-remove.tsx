@@ -32,6 +32,7 @@ function warningText(t: Translate, warning: Schemas.MaintenanceWarning): string 
     case "onlyNode":
       return t("maint.warn.onlyNode")
     case "lastControlPlane":
+    case "noMajority":
       return t("maint.warn.lastControlPlane")
     case "fewControlPlanes":
       return t("maint.warn.fewControlPlanes", warning.left)

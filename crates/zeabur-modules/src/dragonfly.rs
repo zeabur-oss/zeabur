@@ -101,6 +101,8 @@ pub fn database(namespace: &str, store: &DynamicObject) -> Result<Database, NotR
         .and_then(databases::quantity);
     let storage_class = claim.and_then(|c| filled(c.storage_class_name.as_ref()));
     Ok(Database {
+        display_name: databases::display_name(&store.metadata),
+        provenance: zeabur_graph::provenance(&store.metadata),
         group: None,
         origin: zeabur_model::ObjectReference::complete(
             "dragonflydb.io/v1alpha1",
@@ -147,10 +149,11 @@ pub fn database(namespace: &str, store: &DynamicObject) -> Result<Database, NotR
             password_key: password.1,
         }),
         backups: Backups::default(),
+        backup_abilities: None,
         created_at: store.metadata.creation_timestamp.as_ref().map(|t| t.0),
         object: databases::written(store),
         pods: Vec::new(),
-        restored: databases::restored(&store.metadata),
+        restored: databases::restored(&store.metadata, state),
         unmanaged: false,
         errors: Vec::new(),
         name,

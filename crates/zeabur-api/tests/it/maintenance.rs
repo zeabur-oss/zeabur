@@ -330,6 +330,35 @@ mod tests {
         );
     }
 
+    #[tokio::test]
+    async fn only_a_ready_replica_on_another_node_keeps_a_service_running() {
+        for (ready, effects) in [
+            ("False", json!([{"type": "interrupted"}])),
+            ("True", json!([])),
+        ] {
+            let cluster = cluster();
+            cluster.update(|s| {
+                let mut other = pod("web-2", Some("ReplicaSet"));
+                other.spec.as_mut().unwrap().node_name = Some("vps-1".to_owned());
+                other.status = serde_json::from_value(json!({
+                    "phase": "Running", "conditions": [{"type": "Ready", "status": ready}]
+                }))
+                .unwrap();
+                s.objects.get_mut("shop").unwrap().pods.push(other);
+            });
+            let app = app(&cluster);
+            let (_, body) = send(&app, "GET", "/api/v1/cluster/nodes/vps-3/drain", None).await;
+            let web = body["services"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|s| s["workload"]["name"] == "web-5d8")
+                .unwrap_or_else(|| panic!("{body}"));
+            assert_eq!(web["effects"], effects, "Ready is {ready}");
+            assert_eq!(body["podScan"], "complete");
+        }
+    }
+
     async fn services(app: &axum::Router, node: &str) -> Value {
         let path = format!("/api/v1/cluster/nodes/{node}/services");
         let (status, body) = send(app, "GET", &path, None).await;

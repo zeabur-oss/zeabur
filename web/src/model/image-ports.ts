@@ -3,9 +3,10 @@
 import type { Schemas } from "@/api/client"
 
 type Inspection = Schemas.ImageInspection
+type Declares = Pick<Inspection, "exposedPorts">
 
-/** The TCP ports the image declares, lowest first. */
-export function tcpPorts(inspection: Inspection | undefined): number[] {
+/** The TCP ports an image or a Dockerfile declares, lowest first. */
+export function tcpPorts(inspection: Declares | undefined): number[] {
   return (inspection?.exposedPorts ?? []).filter((p) => p.protocol === "TCP").map((p) => p.port)
 }
 

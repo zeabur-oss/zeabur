@@ -8,6 +8,7 @@ import { GateNote, useGate } from "@/components/gate"
 import { LoadingRows } from "@/components/page"
 import { useDraft } from "@/components/plan/draft"
 import { refusedAmong, RefusedKinds } from "@/components/refused"
+import { ManagedNote } from "@/components/rename"
 import {
   GatedSettings,
   ReadOnlySettings,
@@ -26,7 +27,6 @@ import { serviceSettingsSections } from "@/modules/service-settings"
 import { refusedPlaces } from "@/routes/project/data"
 import type { ServiceMode } from "@/routes/search"
 import { YamlTab } from "@/routes/service/yaml"
-import { Alert, AlertDescription, AlertTitle } from "@zeabur-oss/design-system/components/alert"
 import { Button } from "@zeabur-oss/design-system/components/button"
 
 // One chunk for the rows: a chunk of its own for each moves shared code onto the first page load.
@@ -86,14 +86,7 @@ function Settings({ project, service, network, unreadable, onMode, onDelete }: P
   const task = isTask(service.kind)
   return (
     <ReadOnlySettings value={!!managed || !gate.open}>
-      {managed ? (
-        <Alert variant="info">
-          <AlertTitle>{t("ops.managedEdit", managed)}</AlertTitle>
-          <AlertDescription>{t("common.managedByDetail", managed)}</AlertDescription>
-        </Alert>
-      ) : (
-        <GateNote gate={gate} />
-      )}
+      {managed ? <ManagedNote tool={managed} /> : <GateNote gate={gate} />}
       <Source project={project} service={service} />
       <SettingsGroup title={t(task ? "settings.group.resources" : "settings.group.compute")}>
         <SettingRows id="compute">

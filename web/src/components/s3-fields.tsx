@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import { useEffect, useRef, type ReactNode } from "react"
+import CaretRightIcon from "~icons/ph/caret-right"
 
 import type { Schemas } from "@/api/client"
 import { s3DestinationsQuery } from "@/api/queries"
@@ -19,6 +20,11 @@ import { listItems, unreadError } from "@/lib/status"
 import type { TargetProblem } from "@/model/databases"
 import { dayName } from "@/model/image-updates"
 import { type Destination, fromDestination, manual, type S3Target } from "@/model/s3-destinations"
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@zeabur-oss/design-system/components/collapsible"
 import { Input } from "@zeabur-oss/design-system/components/input"
 import { Select } from "@zeabur-oss/design-system/components/select"
 
@@ -32,14 +38,16 @@ const MANUAL = "\u0000manual"
 export function DestinationPicker({
   value,
   blank,
+  typed,
   onPick,
 }: {
   value?: string
+  /** What typing the fields is called, when it is not "Enter manually". */
+  typed?: string
   /** Nothing is typed yet, so a destination may fill the form. */
   blank: boolean
   onPick: (destination: Destination | undefined) => void
 }) {
-  const t = useT()
   const found = useQuery(s3DestinationsQuery).data
   const items = listItems(found?.destinations) ?? []
   const usable = found !== undefined && !found.canUseKeys.denied
@@ -49,32 +57,48 @@ export function DestinationPicker({
   )
   if (items.length === 0 && value === undefined)
     return found ? <NothingToPick found={found} /> : null
-  if (!usable)
-    return (
-      <FormField label={t("s3d.pick")} hint={found && t("s3d.denied", found.namespace)}>
-        <Select
-          size="sm"
-          disabled
-          value={MANUAL}
-          items={[{ value: MANUAL, label: t("s3d.manual") }]}
-        />
-      </FormField>
-    )
+  return (
+    <DestinationSelect
+      value={value}
+      found={found}
+      typed={typed}
+      onValueChange={(name) => {
+        started.current = true
+        onPick(items.find((d) => d.name === name))
+      }}
+    />
+  )
+}
+
+/** The choice itself; a person who may not use the destinations' keys sees why it is closed. */
+function DestinationSelect({
+  value,
+  found,
+  typed,
+  onValueChange,
+}: {
+  value?: string
+  found: Schemas.S3Destinations | undefined
+  typed?: string
+  onValueChange: (name: string) => void
+}) {
+  const t = useT()
+  const usable = found !== undefined && !found.canUseKeys.denied
+  const names = usable ? (listItems(found.destinations) ?? []).map((d) => d.name) : []
+  const copied = value === undefined ? undefined : t("s3d.copied", value)
   return (
     <FormField
       label={t("s3d.pick")}
-      hint={value === undefined ? undefined : t("s3d.copied", value)}
+      hint={found?.canUseKeys.denied ? t("s3d.denied", found.namespace) : copied}
     >
       <Select
         size="sm"
+        disabled={!usable}
         value={value ?? MANUAL}
-        onValueChange={(name) => {
-          started.current = true
-          onPick(items.find((d) => d.name === name))
-        }}
+        onValueChange={onValueChange}
         items={[
-          ...items.map((d) => ({ value: d.name, label: d.name })),
-          { value: MANUAL, label: t("s3d.manual") },
+          ...names.map((name) => ({ value: name, label: name })),
+          { value: MANUAL, label: typed ?? t("s3d.manual") },
         ]}
       />
     </FormField>
@@ -118,10 +142,54 @@ function NoDestinations() {
   )
 }
 
-/** Where backups go in S3-compatible storage, and its keys. `folder` is the folder's placeholder;
- * without it there is no folder field. `children` are more fields in the same grid. The hints
- * replace the key and region fields' own. */
-export function S3Fields({
+interface S3FieldsProps {
+  target: S3
+  set: (patch: Partial<S3>) => void
+  errors: (problem: TargetProblem) => string[]
+  /** The folder's placeholder; without it there is no folder field. */
+  folder?: string
+  folderHint?: string
+  /** These replace the key and region fields' own hints. */
+  keysHint?: string
+  regionHint?: string
+  /** The S3 destination the location in use came from, for backups already set up. */
+  current?: string
+}
+
+/** Where backups go in S3-compatible storage, and its keys. A destination already says the rest, so
+ * its details stay closed; without one they are typed. */
+export function S3Fields(props: S3FieldsProps) {
+  const t = useT()
+  const { target, set, folder, current } = props
+  const known = target.destination !== undefined || current !== undefined
+  return (
+    <>
+      <DestinationPicker
+        value={target.destination}
+        blank={!target.endpoint && !target.bucket && !target.accessKey}
+        typed={current === undefined ? undefined : t("s3d.current", current)}
+        onPick={(d) => set(d ? fromDestination(d, folder) : manual())}
+      />
+      {known ? (
+        <Collapsible>
+          <CollapsibleTrigger variant="disclosure">
+            <CaretRightIcon aria-hidden="true" />
+            {t("s3d.details")}
+          </CollapsibleTrigger>
+          <CollapsibleContent>
+            <div className="flex flex-col gap-4 pt-3">
+              <LocationFields {...props} />
+            </div>
+          </CollapsibleContent>
+        </Collapsible>
+      ) : (
+        <LocationFields {...props} />
+      )}
+    </>
+  )
+}
+
+function LocationFields({
   target,
   set,
   errors,
@@ -129,17 +197,7 @@ export function S3Fields({
   folderHint,
   keysHint,
   regionHint,
-  children,
-}: {
-  target: S3
-  set: (patch: Partial<S3>) => void
-  errors: (problem: TargetProblem) => string[]
-  folder?: string
-  folderHint?: string
-  keysHint?: string
-  regionHint?: string
-  children?: ReactNode
-}) {
+}: S3FieldsProps) {
   const t = useT()
   const text = (key: Field, value: string) => (
     <Input
@@ -152,14 +210,8 @@ export function S3Fields({
       onChange={(event) => set({ [key]: event.target.value })}
     />
   )
-  const copied = target.destination !== undefined
   return (
     <>
-      <DestinationPicker
-        value={target.destination}
-        blank={!target.endpoint && !target.bucket && !target.accessKey}
-        onPick={(d) => set(d ? fromDestination(d, folder) : manual())}
-      />
       <FormField label={t("db.backup.endpoint")} errors={errors("endpoint")}>
         {text("endpoint", "https://s3.example.com")}
       </FormField>
@@ -172,13 +224,12 @@ export function S3Fields({
             {text("path", folder)}
           </FormField>
         )}
-        {copied ? null : (
+        {target.destination === undefined ? (
           <KeyFields target={target} set={set} errors={errors} text={text} hint={keysHint} />
-        )}
+        ) : null}
         <FormField label={t("db.backup.region")} hint={regionHint ?? t("db.backup.regionHint")}>
           {text("region", "")}
         </FormField>
-        {children}
       </div>
     </>
   )

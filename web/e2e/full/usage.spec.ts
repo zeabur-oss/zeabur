@@ -34,15 +34,16 @@ test("an admin sees what the test project uses; a Viewer is told it needs more r
   })
 
   await test.step("the admin sees the project and opens its services", async () => {
-    const usage = page.getByRole("region", { name: "Resource usage" })
+    const usage = page.getByRole("region", { name: "Project usage" })
     const namespace = (await (
       await page.request.get(`/api/v1/projects/${encodeURIComponent(project)}/namespace`)
     ).json()) as ProjectNamespace
+    const name = namespace.displayName ?? project
     const row = usage.getByRole("listitem").filter({
-      has: page.getByRole("link", { name: namespace.displayName ?? project, exact: true }),
+      has: page.getByRole("link", { name, exact: true }),
     })
     await expect(row).toBeVisible({ timeout: 30_000 })
-    await row.getByRole("button", { name: "Services" }).click()
+    await row.getByRole("button", { name: `Services of ${name}` }).click()
     await expect(
       row.getByRole("list", { name: "Services" }).getByRole("link", { name: service }),
     ).toBeVisible({ timeout: 30_000 })
@@ -52,7 +53,7 @@ test("an admin sees what the test project uses; a Viewer is told it needs more r
     const link = await invite(page, "e2e-usage-viewer", [{ project, role: "viewer" }])
     const viewer = await member(browser, link, "e2e-usage-viewer", zeabur)
     await viewer.goto("/cluster")
-    const usage = viewer.getByRole("region", { name: "Resource usage" })
+    const usage = viewer.getByRole("region", { name: "Project usage" })
     const refused = usage.getByText("Seeing what each namespace uses needs more rights.")
     await expect(refused).toBeVisible({ timeout: 30_000 })
   })

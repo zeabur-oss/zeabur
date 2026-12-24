@@ -152,6 +152,11 @@ export function FolderDrop({ folder, missing }: { folder: Folder; missing?: bool
       >
         <DropBody folder={folder} over={over} />
       </div>
+      {missing && state.phase === "empty" ? (
+        <p role="alert" className="type-meta text-destructive">
+          {t("upload.problem.folder")}
+        </p>
+      ) : null}
       {state.phase === "failed" ? (
         <Alert variant="destructive" role="alert">
           <AlertDescription>{state.message}</AlertDescription>

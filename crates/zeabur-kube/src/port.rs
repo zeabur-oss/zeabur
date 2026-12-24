@@ -642,6 +642,8 @@ pub struct ClusterPod {
     /// A mirror pod: the kubelet's copy of a static pod (annotation
     /// `kubernetes.io/config.mirror`).
     pub mirror: bool,
+    /// Its `Ready` condition is `True`.
+    pub ready: bool,
     /// Being deleted (`metadata.deletionTimestamp` is set).
     pub terminating: bool,
     /// The `PersistentVolumeClaim`s its volumes name.
@@ -910,9 +912,10 @@ pub struct NamespaceObjects {
     pub jobs: Vec<Job>,
     /// CronJobs.
     pub cron_jobs: Vec<CronJob>,
-    /// Pods.
+    /// Pods, without `managedFields`.
     pub pods: Vec<Pod>,
-    /// The metadata of the ReplicaSets, which tie a Deployment's pods to it.
+    /// The metadata of the ReplicaSets, which tie a Deployment's pods to it, without
+    /// `managedFields`.
     pub replica_sets: Vec<ObjectMeta>,
     /// Services.
     pub services: Vec<Service>,

@@ -1,7 +1,7 @@
 // How a Build reads a Git repository, as "Deploy from Git" and a service's Settings → Build both
 // ask for it: the repository, its branch, and the access with its deploy key or token.
 import { useMutation, type UseMutationResult } from "@tanstack/react-query"
-import { useEffect, useEffectEvent, useState, type ReactNode } from "react"
+import { useState } from "react"
 import ArrowSquareOutIcon from "~icons/ph/arrow-square-out"
 
 import { toProblem, type Schemas } from "@/api/client"
@@ -13,6 +13,7 @@ import {
   appRepository,
   GitHubAccess,
   RepositoryField,
+  RepositorySource,
   repositoryUrl,
   type GitHubSource,
 } from "@/components/add/repository-field"
@@ -81,51 +82,28 @@ export function useGitSource<F extends GitSource>(
 
 export type GitSourceState = ReturnType<typeof useGitSource<GitSource>>
 
-/** `review`, run again once the read of the address answers when it was asked for during the
- * read: review waits for the read, and a click before it answers is kept, not dropped. */
-export function useReviewAfterRead(git: GitSourceState, review: () => void) {
-  const reading = git.problems.url === "pending"
-  const [held, setHeld] = useState(false)
-  const rerun = useEffectEvent(review)
-  useEffect(() => {
-    if (!held || reading) return
-    setHeld(false)
-    rerun()
-  }, [held, reading])
-  return () => {
-    if (reading) setHeld(true)
-    review()
-  }
-}
-
-/** The repository, then its branch beside `aside` (the build method). */
-export function RepositoryFields({
-  git,
-  shown,
-  aside,
-}: {
-  git: GitSourceState
-  shown: Shown
-  aside: ReactNode
-}) {
+/** The repository beside its branch. */
+export function RepositoryFields({ git, shown }: { git: GitSourceState; shown: Shown }) {
   const t = useT()
   const { github, form, set, problems } = git
   return (
     <>
-      <RepositoryField
-        github={github}
-        url={form.url}
-        onUrl={(next) => set({ url: next })}
-        errors={shown(problems.url || problems.installation, () =>
-          github.source === "github"
-            ? t("add.problem.githubRepository")
-            : t(`add.problem.repository.${problems.url ?? "empty"}`),
-        )}
-      />
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+      <RepositorySource github={github} />
+      <div className="grid grid-cols-1 gap-5 sm:grid-cols-3">
+        <div className="sm:col-span-2">
+          <RepositoryField
+            github={github}
+            url={form.url}
+            onUrl={(next) => set({ url: next })}
+            errors={shown(problems.url || problems.installation, () =>
+              github.source === "github"
+                ? t("add.problem.githubRepository")
+                : t(`add.problem.repository.${problems.url ?? "empty"}`),
+            )}
+          />
+        </div>
         <FormField
           label={t("add.field.branch")}
-          hint={t("add.branchHint")}
           errors={shown(problems.branch, () => t("add.problem.branch"))}
         >
           <Input
@@ -138,7 +116,6 @@ export function RepositoryFields({
             onChange={(event) => set({ branch: event.target.value })}
           />
         </FormField>
-        {aside}
       </div>
     </>
   )
@@ -194,14 +171,14 @@ export function AccessFields({
   )
 }
 
-/** The public key of `build`'s deploy key, read once its apply made it. */
-export function useDeployKeyReveal(project: string, build: string) {
+/** The public key of a Build's deploy key, read once its apply made it. */
+export function useDeployKeyReveal(project: string) {
   return useMutation({
-    mutationFn: async () => await zeabur.revealDeployKey(project, build),
+    mutationFn: async (build: string) => await zeabur.revealDeployKey(project, build),
   })
 }
 
-export type DeployKeyReveal = UseMutationResult<Schemas.DeployKeyPublic, Error, void>
+export type DeployKeyReveal = UseMutationResult<Schemas.DeployKeyPublic, Error, string>
 
 /** No deploy key, a host Zeabur pins, or keys checked for these very lines. */
 const hostChecked = (

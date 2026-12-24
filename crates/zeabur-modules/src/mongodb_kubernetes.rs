@@ -177,6 +177,8 @@ pub fn database(namespace: &str, cluster: &DynamicObject) -> Result<Database, No
         format!("replicaSet={name}")
     };
     Ok(Database {
+        display_name: databases::display_name(&cluster.metadata),
+        provenance: zeabur_graph::provenance(&cluster.metadata),
         group: None,
         origin: zeabur_model::ObjectReference::complete(
             "mongodbcommunity.mongodb.com/v1",
@@ -226,6 +228,7 @@ pub fn database(namespace: &str, cluster: &DynamicObject) -> Result<Database, No
         },
         app: user,
         backups: Backups::default(),
+        backup_abilities: None,
         created_at: cluster.metadata.creation_timestamp.as_ref().map(|t| t.0),
         object: databases::written(cluster),
         pods: Vec::new(),

@@ -5,9 +5,7 @@ const worker = "/projects/shop/services/Deployment/worker"
 test("the header lists the replicas on any tab, the one in trouble first", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto(`${worker}?tab=variables`)
-  await page.getByRole("button", { name: "1 of 2 replicas ready" }).focus()
-  await page.keyboard.press("Enter")
-  const rows = page.getByRole("dialog", { name: "Replicas" }).getByRole("listitem")
+  const rows = (await openReplicas(page)).getByRole("listitem")
   await expect(rows).toHaveCount(2)
   await expect(rows.first()).toContainText("Keeps crashing")
   await expect(rows.first()).toContainText(/Restarted 14 times, last .* after exit code 2/)
