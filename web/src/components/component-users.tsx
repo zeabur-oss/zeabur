@@ -29,6 +29,7 @@ function UserLink({ user: { namespace, kind, name, database } }: { user: User })
     case "Deployment":
     case "StatefulSet":
     case "DaemonSet":
+    case "CronJob":
       return (
         <Link {...serviceLink(namespace, { kind, name })} className={linkClass}>
           {text}
@@ -81,6 +82,7 @@ const words = {
   Deployment: "components.usedBy.services",
   StatefulSet: "components.usedBy.services",
   DaemonSet: "components.usedBy.services",
+  CronJob: "components.usedBy.services",
   PersistentVolumeClaim: "components.usedBy.disks",
   Seaweed: "components.usedBy.stores",
 } as const

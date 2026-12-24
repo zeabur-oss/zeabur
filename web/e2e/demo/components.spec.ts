@@ -234,15 +234,28 @@ test("a removal says what stops and which databases use the component", async ({
     const { action } = route.request().postDataJSON() as Schemas.ComponentRequest
     return route.fulfill({ json: { ...plan, action, done: action === "install" } })
   })
+  let answerUsers = () => {}
+  const asked = new Promise<void>((resolve) => {
+    answerUsers = resolve
+  })
+  await page.route("**/api/v1/cluster/components/cloudnative-pg/users", async (route) => {
+    await asked
+    await route.continue()
+  })
   await page.goto("/cluster/components")
   await page.getByRole("button", { name: "PostgreSQL databases" }).click()
   const drawer = page.getByRole("dialog", { name: "PostgreSQL databases" })
-  await expect(drawer.getByRole("region", { name: "Used by" })).toContainText("orders")
+  const planned = page.waitForResponse(
+    (response) => response.request().postData()?.includes('"remove"') ?? false,
+  )
   await drawer.getByRole("button", { name: "Remove" }).click()
+  await planned
   const question = page.getByRole("dialog", { name: "Remove CloudNativePG" })
+  await expect(question.getByRole("button", { name: "Remove", exact: true })).toBeDisabled()
+  answerUsers()
   await expect(question).toContainText("Databases keep running")
   await expect(question).toContainText("databases use it")
-  await expect(question.getByRole("button", { name: "Remove" })).toBeEnabled()
+  await expect(question.getByRole("button", { name: "Remove", exact: true })).toBeEnabled()
 })
 
 test("without the catalog, the page says what still works", async ({ page }) => {
