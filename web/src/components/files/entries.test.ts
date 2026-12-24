@@ -66,6 +66,11 @@ test("a folder does not go into itself, and a move to the same folder is none", 
   expect(goingTo([folder, file], "/app", { moving: false })).toEqual([folder, file])
 })
 
+test("an object goes into the folder of its own name", () => {
+  const object = entry("/logs")
+  expect(goingTo([object], "/logs", { moving: true })).toEqual([object])
+})
+
 test("an edited file keeps its line ends", () => {
   const original = "a\r\nb\r\n"
   const typed = `${toLineFeeds(original)}c\n`

@@ -55,7 +55,10 @@ export const goingTo = (
   entries: readonly Listed[],
   folder: string,
   { moving }: { moving: boolean },
-) => entries.filter((e) => !within(folder, e.path) && !(moving && e.path === join(folder, e.name)))
+) =>
+  entries.filter(
+    (e) => !(e.folder && within(folder, e.path)) && !(moving && e.path === join(folder, e.name)),
+  )
 
 /** The editor ends every line with `\n`; a file written with `\r\n` keeps its own ends. */
 export const toLineFeeds = (text: string) => text.replaceAll("\r\n", "\n")
