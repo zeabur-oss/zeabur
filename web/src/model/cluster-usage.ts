@@ -85,8 +85,8 @@ export function wholeOf(
   if (!size) return { system: pods }
   if (taken === undefined) return { size, system: pods }
   const named = together(projects, resource) + together(others, resource)
-  const rest = Math.max(taken - named, pods)
-  return { size, system: rest, free: Math.max(size - named - rest, 0) }
+  // Pods that wait for a node ask for room they have not taken yet, so the parts can exceed `taken`.
+  return { size, system: Math.max(taken - named, pods), free: Math.max(size - taken, 0) }
 }
 
 export const shownName = (item: NamespaceUsage) => item.displayName ?? item.namespace
