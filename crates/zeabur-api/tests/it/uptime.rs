@@ -250,7 +250,7 @@ mod tests {
         let taken = probe("store.example.com", &["https://store.example.com/health"]);
         cluster.update(|s| {
             s.dynamic
-                .push(serde_json::from_value(taken.clone()).unwrap())
+                .push(serde_json::from_value(taken.clone()).unwrap());
         });
         let app = TestApi::new(&cluster).with_clock(now).router();
         let rename = json!([{"op": "renameDomain", "from": "shop.example.com",
