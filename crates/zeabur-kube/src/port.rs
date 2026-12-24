@@ -655,6 +655,8 @@ pub struct PodWorkload {
     pub kind: String,
     /// Its name, in the pod's namespace.
     pub name: String,
+    /// The ReplicaSet between a Deployment and the pod. Its events are about the Deployment.
+    pub replica_set: Option<String>,
 }
 
 /// The requests and limits of one container, as Kubernetes quantities (`250m`, `512Mi`).

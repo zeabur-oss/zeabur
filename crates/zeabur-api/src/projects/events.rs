@@ -147,7 +147,8 @@ pub(crate) fn event_view(project: &str, event: &Event) -> EventView {
         id: id::event(project, name),
         origin: ObjectReference::complete("events.k8s.io/v1", "Event", Some(project), name),
         regarding,
-        warning: (r#type == "Warning").then(|| WarningKind::of(&reason, &note)),
+        warning: Some(WarningKind::of(&reason, &note))
+            .filter(|&kind| r#type == "Warning" || kind == WarningKind::ImagePull),
         r#type,
         reason,
         note,

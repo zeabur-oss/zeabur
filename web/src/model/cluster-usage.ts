@@ -52,7 +52,7 @@ export interface Whole {
   /** The system and the components: the rest of what the nodes use, their own processes
    * included. */
   system: number
-  /** `undefined` when the nodes' use was not read. */
+  /** `undefined` when the use of any node was not read. */
   free?: number
 }
 
@@ -62,13 +62,18 @@ export function wholeOf(
   { projects, others, system }: Groups,
   resource: Resource,
   measured: boolean,
-  totals?: Schemas.NodeTotals,
+  nodes?: Pick<Schemas.NodeList, "items" | "totals">,
 ): Whole {
   const read = resource === "cpu" ? millicoresOf : memoryOf
   const pods = together(system, resource)
-  if (!totals) return { system: pods }
+  if (!nodes) return { system: pods }
+  const { items, totals } = nodes
   const size = read(measured && resource === "memory" ? totals.capacity : totals.allocatable)
-  const taken = read(measured ? totals.usage : totals.requests)
+  const taken = measured
+    ? items.every((node) => node.usage)
+      ? read(totals.usage)
+      : undefined
+    : read(totals.requests)
   if (!size) return { system: pods }
   if (taken === undefined) return { size, system: pods }
   const named = together(projects, resource) + together(others, resource)

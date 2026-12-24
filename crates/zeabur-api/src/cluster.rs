@@ -92,7 +92,7 @@ use zeabur_kube::k8s_openapi::api::core::v1::Node;
 use zeabur_kube::k8s_openapi::api::events::v1::Event;
 use zeabur_kube::k8s_openapi::apimachinery::pkg::api::resource::Quantity;
 use zeabur_kube::k8s_openapi::jiff::tz::TimeZone;
-use zeabur_kube::{ClusterError, ClusterExt as _, DynamicObject, PodWorkload};
+use zeabur_kube::{ClusterError, ClusterExt as _, ClusterPod, DynamicObject, PodWorkload};
 use zeabur_model::readiness::{self, Condition, GenericStatus};
 use zeabur_model::{Health, ObjectReference, ResourceList};
 use zeabur_modules::Reading;
@@ -786,13 +786,14 @@ pub(crate) struct ClusterEventParams {
     r#type: Option<String>,
     /// Only events that last happened within this many seconds.
     since_seconds: Option<i64>,
-    /// Only events in this namespace.
+    /// Only events about objects in this namespace.
     namespace: Option<String>,
     /// Only events about objects of this kind (`Pod`, `Node`; any case).
     kind: Option<String>,
     /// Only events with this reason (`BackOff`; any case).
     reason: Option<String>,
-    /// Only events with this text in the object's name, the reason or the note (any case).
+    /// Only events with this text in the object's kind or name, the reason or the note (any
+    /// case).
     text: Option<String>,
 }
 
@@ -810,6 +811,7 @@ struct ClusterEventFilter {
 impl ClusterEventFilter {
     fn keeps(&self, event: &Event) -> bool {
         let regarding = event.regarding.as_ref();
+        let kind = regarding.and_then(|r| r.kind.as_deref());
         let name = regarding.and_then(|r| r.name.as_deref());
         let reason = event.reason.as_deref();
         let same = |wanted: Option<&String>, value: Option<&str>| {
@@ -817,14 +819,14 @@ impl ClusterEventFilter {
         };
         self.cutoff
             .is_none_or(|cutoff| last_seen(event).is_some_and(|t| t.as_second() >= cutoff))
-            && same(self.namespace.as_ref(), event.metadata.namespace.as_deref())
             && same(
-                self.kind.as_ref(),
-                regarding.and_then(|r| r.kind.as_deref()),
+                self.namespace.as_ref(),
+                regarding.and_then(|r| r.namespace.as_deref()),
             )
+            && same(self.kind.as_ref(), kind)
             && same(self.reason.as_ref(), reason)
             && self.text.as_ref().is_none_or(|text| {
-                [name, reason, event.note.as_deref()]
+                [kind, name, reason, event.note.as_deref()]
                     .into_iter()
                     .flatten()
                     .any(|part| part.to_lowercase().contains(text))
@@ -832,23 +834,41 @@ impl ClusterEventFilter {
     }
 }
 
-/// The service an event is about: the workload itself, or the one its pod runs for. `None` for
-/// any other object, and for a pod that is gone or may not be read.
-fn service_of(
-    event: &Event,
-    workloads: &BTreeMap<(String, String), PodWorkload>,
-) -> Option<ObjectReference> {
+/// The workload of each pod and of each `ReplicaSet` with a pod, by namespace, kind and name.
+type Workloads = BTreeMap<(String, &'static str, String), PodWorkload>;
+
+fn workloads_of(pods: Vec<ClusterPod>) -> Workloads {
+    pods.into_iter()
+        .filter_map(|pod| Some((pod.namespace, pod.name, pod.workload?)))
+        .flat_map(|(namespace, name, workload)| {
+            let replica_set = workload.replica_set.clone().map(|replica_set| {
+                (
+                    (namespace.clone(), "ReplicaSet", replica_set),
+                    workload.clone(),
+                )
+            });
+            [Some(((namespace, "Pod", name), workload)), replica_set]
+        })
+        .flatten()
+        .collect()
+}
+
+/// The service an event is about: the workload itself, or the one its pod or `ReplicaSet` runs
+/// for. `None` for any other object, and for one whose pods are gone or may not be read.
+fn service_of(event: &Event, workloads: &Workloads) -> Option<ObjectReference> {
     let regarding = event.regarding.as_ref()?;
     let namespace = regarding
         .namespace
         .as_deref()
         .or(event.metadata.namespace.as_deref())?;
     let name = regarding.name.as_deref()?;
+    let owned = |kind| {
+        let workload = workloads.get(&(namespace.to_owned(), kind, name.to_owned()))?;
+        Some((workload.kind.as_str(), workload.name.as_str()))
+    };
     let (kind, name) = match regarding.kind.as_deref()? {
-        "Pod" => {
-            let workload = workloads.get(&(namespace.to_owned(), name.to_owned()))?;
-            (workload.kind.as_str(), workload.name.as_str())
-        }
+        "Pod" => owned("Pod")?,
+        "ReplicaSet" => owned("ReplicaSet")?,
         kind => (kind, name),
     };
     workload_reference(kind, namespace, name)
@@ -939,11 +959,7 @@ pub(crate) async fn events(
         )
     })?;
     // Without the pods, their events name no service.
-    let workloads: BTreeMap<(String, String), PodWorkload> = pods
-        .map_or_else(|_| Vec::new(), |read| read.pods)
-        .into_iter()
-        .filter_map(|pod| Some(((pod.namespace, pod.name), pod.workload?)))
-        .collect();
+    let workloads = workloads_of(pods.map_or_else(|_| Vec::new(), |read| read.pods));
     let of_type: Vec<&Event> = read
         .events
         .iter()
@@ -985,7 +1001,7 @@ pub(crate) async fn events(
                 service: service_of(e, &workloads),
             })
             .collect(),
-        namespaces: distinct(|e| e.metadata.namespace.as_ref()),
+        namespaces: distinct(|e| e.regarding.as_ref()?.namespace.as_ref()),
         kinds: distinct(|e| e.regarding.as_ref()?.kind.as_ref()),
         reasons: distinct(|e| e.reason.as_ref()),
         partial: read.truncated,

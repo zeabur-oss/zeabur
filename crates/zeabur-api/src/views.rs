@@ -383,12 +383,13 @@ pub struct EventView {
     /// The component that reported it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reporter: Option<String>,
-    /// What a `Warning` says went wrong; absent for a `Normal` event.
+    /// What went wrong. Absent for a `Normal` event, except the one with which the kubelet waits
+    /// before it pulls an image again.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub warning: Option<WarningKind>,
 }
 
-/// What a `Warning` event says went wrong, from its reason. An open set.
+/// What an event says went wrong, from its reason. An open set.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub enum WarningKind {
@@ -403,18 +404,39 @@ pub enum WarningKind {
 }
 
 impl WarningKind {
-    /// The kind of a warning with `reason` and `note`. The kubelet gives `BackOff` to a pull and
-    /// to a restart alike, so its note tells which.
+    /// What the event with `reason` and `note` says went wrong. The kubelet gives `BackOff` to a
+    /// pull and to a restart alike, and `Failed` to a pull and to a container that cannot start,
+    /// so the note tells which (`pkg/kubelet/images/image_manager.go`, Kubernetes v1.34.2).
     #[must_use]
     pub fn of(reason: &str, note: &str) -> Self {
         match reason {
-            "BackOff" if note.to_ascii_lowercase().contains("image") => Self::ImagePull,
+            "BackOff" if note.starts_with("Back-off pulling image") => Self::ImagePull,
             "BackOff" | "CrashLoopBackOff" => Self::CrashLoop,
-            "Failed" | "ErrImagePull" | "ImagePullBackOff" | "InspectFailed" => Self::ImagePull,
+            "Failed" if pull_failed(note) => Self::ImagePull,
+            "ErrImagePull" | "ImagePullBackOff" | "ErrImageNeverPull" | "InspectFailed" => {
+                Self::ImagePull
+            }
             "FailedScheduling" => Self::Unschedulable,
             _ => Self::Other,
         }
     }
+}
+
+/// Whether the note of a `Failed` event is about an image: the pull itself, or the container that
+/// waits for it (`pkg/kubelet/images/types.go`, Kubernetes v1.34.2).
+fn pull_failed(note: &str) -> bool {
+    note.starts_with("Failed to pull image")
+        || note.strip_prefix("Error: ").is_some_and(|error| {
+            [
+                "ErrImagePull",
+                "ImagePullBackOff",
+                "ImageInspectError",
+                "ErrImageNeverPull",
+                "InvalidImageName",
+            ]
+            .iter()
+            .any(|known| error.starts_with(known))
+        })
 }
 
 /// Events of a project, the newest `limit` of them.
@@ -760,8 +782,8 @@ pub struct ClusterEventView {
     /// The event.
     #[serde(flatten)]
     pub event: EventView,
-    /// The service the event is about: the workload itself, or the one its pod runs for. Absent
-    /// for any other object, and for a pod that is gone or may not be read.
+    /// The service the event is about: the workload itself, or the one its pod or `ReplicaSet`
+    /// runs for. Absent for any other object, and for one whose pods are gone or may not be read.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub service: Option<ObjectReference>,
 }
@@ -774,7 +796,8 @@ pub struct ClusterEventList {
     pub items: Vec<ClusterEventView>,
     /// How many events matched, also those past `limit`.
     pub total_size: usize,
-    /// The namespaces with events of the type asked for, whatever the other filters; sorted.
+    /// The namespaces of the objects with events of the type asked for, whatever the other
+    /// filters; sorted.
     pub namespaces: Vec<String>,
     /// The kinds of the objects those events are about; sorted.
     pub kinds: Vec<String>,
@@ -790,16 +813,35 @@ mod tests {
     use super::WarningKind;
 
     #[test]
-    fn a_warning_folds_by_its_reason_and_a_back_off_by_its_note() {
-        let pull = "Back-off pulling image \"x\"";
-        assert_eq!(WarningKind::of("BackOff", pull), WarningKind::ImagePull);
-        let restart = "Back-off restarting failed container";
-        assert_eq!(WarningKind::of("BackOff", restart), WarningKind::CrashLoop);
-        assert_eq!(WarningKind::of("ErrImagePull", ""), WarningKind::ImagePull);
-        assert_eq!(
-            WarningKind::of("FailedScheduling", ""),
-            WarningKind::Unschedulable
-        );
-        assert_eq!(WarningKind::of("FailedMount", ""), WarningKind::Other);
+    fn a_warning_folds_by_its_reason_and_a_shared_reason_by_its_note() {
+        for (reason, note, expected) in [
+            (
+                "BackOff",
+                "Back-off pulling image \"x\"",
+                WarningKind::ImagePull,
+            ),
+            (
+                "BackOff",
+                "Back-off restarting failed container image-resizer in pod web-0",
+                WarningKind::CrashLoop,
+            ),
+            (
+                "Failed",
+                "Failed to pull image \"x\": denied",
+                WarningKind::ImagePull,
+            ),
+            ("Failed", "Error: ErrImagePull", WarningKind::ImagePull),
+            ("Failed", "Error: ImagePullBackOff", WarningKind::ImagePull),
+            (
+                "Failed",
+                "Error: secret \"db\" not found",
+                WarningKind::Other,
+            ),
+            ("ErrImagePull", "", WarningKind::ImagePull),
+            ("FailedScheduling", "", WarningKind::Unschedulable),
+            ("FailedMount", "", WarningKind::Other),
+        ] {
+            assert_eq!(WarningKind::of(reason, note), expected, "{reason}: {note}");
+        }
     }
 }

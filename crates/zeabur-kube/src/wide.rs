@@ -140,6 +140,7 @@ impl RawOwner {
         PodWorkload {
             kind: kind.to_owned(),
             name: name.to_owned(),
+            replica_set: deployment.map(|_| self.name.clone()),
         }
     }
 }
