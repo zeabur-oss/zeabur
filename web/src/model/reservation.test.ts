@@ -53,7 +53,7 @@ describe("who can use a server", () => {
     expect(names(addable(data.services, form))).toStrictEqual(["web"])
     expect(names(unticked(data.services, form))).toStrictEqual(["chart"])
     expect(reservationRequest(data.services, form)).toStrictEqual({
-      who: "chosen",
+      type: "chosen",
       services: [{ namespace: "shop", kind: "Deployment", name: "api" }],
       now: false,
       taint: undefined,
@@ -96,7 +96,7 @@ describe("who can use a server", () => {
     form = { ...add(tick(form, api, false), web), who: "chosen" }
     expect(reservationRequest(services, form)).toMatchObject({ services: [web] })
     expect(names(listed(services, form))).toStrictEqual(["web", "api"])
-    expect(reservationRequest(services, { ...form, who: "all" })).toStrictEqual({ who: "all" })
+    expect(reservationRequest(services, { ...form, who: "all" })).toStrictEqual({ type: "all" })
   })
 
   it("refuses a taint Kubernetes refuses, only while it is used", () => {

@@ -22440,9 +22440,9 @@ components:
       - type: object
         description: Every service.
         required:
-        - who
+        - type
         properties:
-          who:
+          type:
             type: string
             enum:
             - all
@@ -22450,7 +22450,7 @@ components:
         description: Only the chosen services.
         required:
         - services
-        - who
+        - type
         properties:
           now:
             type: boolean
@@ -22467,7 +22467,7 @@ components:
             - $ref: "#/components/schemas/ReservationMark"
               description: The taint to use; absent for the one Zeabur derives from the node's name.
             - type: "null"
-          who:
+          type:
             type: string
             enum:
             - chosen

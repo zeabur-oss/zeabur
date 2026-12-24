@@ -215,7 +215,7 @@ mod tests {
     async fn the_chosen_services_may_stay_before_the_node_is_reserved() {
         let cluster = cluster();
         let app = app(&cluster);
-        let request = json!({"who": "chosen",
+        let request = json!({"type": "chosen",
             "services": [service("Deployment", "api"), service("MariaDB", "orders")]});
         let plan = reserve(&app, request.clone()).await;
         assert_eq!(
@@ -254,7 +254,7 @@ mod tests {
         let app = app(&cluster);
         let plan = reserve(
             &app,
-            json!({"who": "chosen", "services": [service("Deployment", "api")], "now": true}),
+            json!({"type": "chosen", "services": [service("Deployment", "api")], "now": true}),
         )
         .await;
         assert_eq!(
@@ -277,12 +277,12 @@ mod tests {
         let cluster = cluster();
         let app = app(&cluster);
         let both = [service("Deployment", "api"), service("Deployment", "web")];
-        reserve(&app, json!({"who": "chosen", "services": both})).await;
-        let plan = reserve(&app, json!({"who": "chosen", "services": [&both[0]]})).await;
+        reserve(&app, json!({"type": "chosen", "services": both})).await;
+        let plan = reserve(&app, json!({"type": "chosen", "services": [&both[0]]})).await;
         assert_eq!(written(&plan), ["Deployment/web"]);
         assert_eq!(with(&get(&app).await, "allowed"), ["api"]);
 
-        let open = reserve(&app, json!({"who": "all"})).await;
+        let open = reserve(&app, json!({"type": "all"})).await;
         assert_eq!(written(&open), ["Node/vps-3"]);
         assert_eq!(taints(&cluster), Value::Null);
     }
@@ -303,12 +303,12 @@ mod tests {
         assert_eq!(body["others"][0]["key"], "spot");
 
         let mark = json!({"key": "nvidia.com/gpu", "value": "present"});
-        let request = json!({"who": "chosen", "services": [service("Deployment", "api")],
+        let request = json!({"type": "chosen", "services": [service("Deployment", "api")],
                              "taint": mark});
         assert_eq!(written(&reserve(&app, request).await), ["Deployment/api"]);
         assert_eq!(with(&get(&app).await, "allowed"), ["api"]);
 
-        reserve(&app, json!({"who": "all"})).await;
+        reserve(&app, json!({"type": "all"})).await;
         assert_eq!(taints(&cluster)[0]["key"], "spot");
         assert_eq!(taints(&cluster).get(1), None);
     }
@@ -321,7 +321,7 @@ mod tests {
             json!([service("Deployment", "chart")]),
             json!([service("Deployment", "nothing")]),
         ] {
-            let request = json!({"who": "chosen", "services": services});
+            let request = json!({"type": "chosen", "services": services});
             let (status, body) = send(&app, "POST", &path, Some(&request)).await;
             assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
         }

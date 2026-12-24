@@ -155,7 +155,7 @@ function Consequences({
   plan: Schemas.ReservationPlan
 }) {
   const t = useT()
-  if (request.who === "all") return <p className="text-pretty">{t("reserve.open", node)}</p>
+  if (request.type === "all") return <p className="text-pretty">{t("reserve.open", node)}</p>
   const stops = [...replaced, ...leaving].filter((effect) => effect.stops)
   const names = (effects: Schemas.ReservationEffect[]) => effects.map((e) => e.workload)
   const steady = (effects: Schemas.ReservationEffect[]) => names(effects.filter((e) => !e.stops))

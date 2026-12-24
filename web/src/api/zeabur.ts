@@ -12789,7 +12789,7 @@ export type ReservationPlan = {
  */
 export type ReservationRequest =
   | {
-      who: "all"
+      type: "all"
     }
   | {
       /** The replicas of the others leave at once; else they stay until they are replaced. */
@@ -12797,7 +12797,7 @@ export type ReservationRequest =
       /** The services. */
       services: NodeWorkload[]
       taint?: ReservationMark | null
-      who: "chosen"
+      type: "chosen"
     }
 
 /**

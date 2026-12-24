@@ -66,9 +66,9 @@ export function reservationRequest(
   services: Service[],
   form: ReservationForm,
 ): Schemas.ReservationRequest {
-  if (form.who === "all") return { who: "all" }
+  if (form.who === "all") return { type: "all" }
   return {
-    who: "chosen",
+    type: "chosen",
     services: services
       .filter((s) => form.ticked.has(workloadKey(s.workload)))
       .map((s) => s.workload),

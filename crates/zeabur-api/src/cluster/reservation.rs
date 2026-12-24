@@ -144,7 +144,7 @@ pub enum ReservationFixed {
 
 /// Who may use the node from now on.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, ToSchema)]
-#[serde(tag = "who", rename_all = "camelCase")]
+#[serde(tag = "type", rename_all = "camelCase")]
 pub enum ReservationRequest {
     /// Every service.
     All,
