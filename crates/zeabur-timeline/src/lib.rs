@@ -844,6 +844,24 @@ mod tests {
     }
 
     #[test]
+    fn an_init_container_with_a_new_image_is_a_replaced_image() {
+        let of = |revision, image: &str| {
+            let mut release = with_containers(revision, &[("web", "web:1")]);
+            release.template["spec"]["initContainers"] =
+                json!([{"name": "migrate", "image": image}]);
+            release
+        };
+        let (before, after) = (of(1, "migrate:1"), of(2, "migrate:2"));
+        assert_eq!(
+            images_replaced(&[after.clone(), before], &after),
+            [ImageChange {
+                before: "migrate:1".to_owned(),
+                after: "migrate:2".to_owned(),
+            }]
+        );
+    }
+
+    #[test]
     fn a_release_used_again_does_not_say_its_last_change_at_its_first_time() {
         let mut again = with_containers(3, &[("app", "app:0")]);
         again.changed = Some(vec![Message::new("release.changed.image")]);
