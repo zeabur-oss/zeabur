@@ -71,7 +71,7 @@ describe("cluster usage", () => {
     const nodes = {
       items: [{ usage: { memory: "1000Mi" } }, { usage: { memory: "1000Mi" } }],
       totals,
-    } as Schemas.NodeList
+    } as unknown as Schemas.NodeList
     const used = { usage: { cpu: "100m", memory: "500Mi", pods: "1" } }
     const parts = groups(
       [
@@ -98,7 +98,7 @@ describe("cluster usage", () => {
 
     test("a server that was not measured leaves the room unknown", () => {
       const [measured] = nodes.items
-      const partly = { items: [measured, {}], totals } as Schemas.NodeList
+      const partly = { items: [measured, {}], totals } as unknown as Schemas.NodeList
       expect(wholeOf(parts, "memory", true, partly).free).toBeUndefined()
       expect(wholeOf(parts, "memory", true, partly).size).toBe(4000 * MiB)
     })
