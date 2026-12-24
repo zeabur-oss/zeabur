@@ -2643,9 +2643,25 @@ fn sample(name: &str, labels: &Value, value: u64) -> Value {
     json!({"metric": metric, "value": [clock().as_second(), value.to_string()]})
 }
 
-/// The disk series the sample store holds: each node's filesystem and the volume of each
-/// StatefulSet pod (which this also mounts in the pod, from its claim `data-<pod>`). The small
-/// control plane's disk and shop's database volume are nearly full.
+/// The kubelet's series of one claim's volume, `percent` full.
+fn volume(namespace: &str, claim: &str, node: &str, capacity: u64, percent: u64) -> [Value; 3] {
+    let used = capacity / 100 * percent;
+    let labels = json!({"namespace": namespace, "persistentvolumeclaim": claim, "node": node});
+    [
+        sample("kubelet_volume_stats_capacity_bytes", &labels, capacity),
+        sample("kubelet_volume_stats_used_bytes", &labels, used),
+        sample(
+            "kubelet_volume_stats_available_bytes",
+            &labels,
+            capacity - used,
+        ),
+    ]
+}
+
+/// The disk series the sample store holds: each node's filesystem, the volume of each database an
+/// operator runs, and the volume of each StatefulSet pod (which this also mounts in the pod, from
+/// its claim `data-<pod>`). The small control plane's disk and shop's database volume are nearly
+/// full.
 fn disks(objects: &mut BTreeMap<String, NamespaceObjects>) -> Vec<Value> {
     let mut series = Vec::new();
     for (namespace, objects) in objects.iter_mut() {
@@ -2694,18 +2710,26 @@ fn disks(objects: &mut BTreeMap<String, NamespaceObjects>) -> Vec<Value> {
             } else {
                 12 + claim.bytes().map(u64::from).sum::<u64>() % 40
             };
-            let used = capacity / 100 * percent;
-            let labels = json!({"namespace": namespace, "persistentvolumeclaim": claim,
-                "node": spec.node_name.clone().unwrap_or_default()});
-            series.extend([
-                sample("kubelet_volume_stats_capacity_bytes", &labels, capacity),
-                sample("kubelet_volume_stats_used_bytes", &labels, used),
-                sample(
-                    "kubelet_volume_stats_available_bytes",
-                    &labels,
-                    capacity - used,
-                ),
-            ]);
+            series.extend(volume(
+                namespace,
+                &claim,
+                spec.node_name.as_deref().unwrap_or_default(),
+                capacity,
+                percent,
+            ));
+        }
+        for claim in &objects.persistent_volume_claims {
+            let database = zeabur_graph::OwnerGraph::references(&claim.metadata)
+                .iter()
+                .any(|o| o.kind == "Cluster");
+            let size = claim
+                .spec
+                .as_ref()
+                .and_then(|spec| spec.resources.as_ref()?.requests.as_ref()?.get("storage"))
+                .and_then(|size| zeabur_core::quantity::bytes(&size.0));
+            if let (true, Some(name), Some(capacity)) = (database, &claim.metadata.name, size) {
+                series.extend(volume(namespace, name, "vps-1", capacity, 62));
+            }
         }
     }
     for (node, size, used) in [("vps-1", 40, 35), ("vps-2", 160, 61), ("vps-3", 160, 72)] {

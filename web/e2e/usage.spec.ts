@@ -16,6 +16,7 @@ const env = (name: string, fallback = "") => process.env[name] ?? fallback
 const namespace = env("ZEABUR_E2E_NAMESPACE")
 const service = env("ZEABUR_E2E_SERVICE", "talker")
 const pod = env("ZEABUR_E2E_POD")
+const short = pod.split("-").at(-1) ?? pod
 const page_ = `/projects/${encodeURIComponent(namespace)}/services/Deployment/${service}?tab=usage`
 const STORE = "observability/vmsingle-vm-victoria-metrics-k8s-stack:8428"
 const MiB = 2 ** 20
@@ -92,17 +93,21 @@ test.beforeAll(() => {
   if (!namespace || !pod) throw new Error("ZEABUR_E2E_NAMESPACE and ZEABUR_E2E_POD are not set")
 })
 
-test("live usage per replica against what it reserves, and a replica without a sample", async ({
+test("the cards show the live total, and a replica without a sample is listed", async ({
   page,
 }) => {
-  await stubUsage(page, usage(measured([{ pod, cpu: 42, memory: 120 * MiB }])))
+  await stubUsage(page, usage(measured([])))
   await stubHistory(page, history({ error: missing }))
   await page.goto(page_)
-  const panel = page.getByRole("region", { name: "Current usage" })
-  await expect(panel.getByText("Live")).toBeVisible()
-  const row = panel.getByRole("row").filter({ hasText: pod })
-  await expect(row).toContainText("0.042 cores")
-  await expect(row).toContainText("120 MiB")
+  const row = page
+    .getByRole("region", { name: "Replicas" })
+    .getByRole("row")
+    .filter({ hasText: short })
+  await expect(row).toContainText("No sample yet")
+  await stubUsage(page, usage(measured([{ pod, cpu: 42, memory: 120 * MiB }])))
+  await page.reload()
+  await expect(page.getByRole("region", { name: "CPU" })).toContainText("0.04 cores")
+  await expect(page.getByRole("region", { name: "Memory" })).toContainText("120 MiB")
 })
 
 test("without metrics-server, the reserved amounts stay and Install is offered", async ({
@@ -194,16 +199,17 @@ test("history draws a line per replica or the total, and keeps the choice in the
     ),
   )
   await page.goto(page_)
-  const panel = page.getByRole("region", { name: "History" })
-  await expect(panel.getByLabel("CPU, last hour")).toBeVisible()
-  await expect(panel.getByLabel("Memory, last hour")).toBeVisible()
-  await expect(panel.getByText(pod, { exact: true })).toBeVisible()
-  await expect(panel).toContainText(`From ${STORE}`)
-  await expect(panel).toContainText("Out of memory")
-  await panel.getByRole("button", { name: "Total" }).click()
+  const main = page.getByRole("main")
+  const memory = page.getByRole("region", { name: "Memory" })
+  await expect(main.getByLabel("CPU, last hour")).toBeVisible()
+  await expect(main.getByLabel("Memory, last hour")).toBeVisible()
+  await expect(memory.getByText(short, { exact: true })).toBeVisible()
+  await expect(main).toContainText(`History is from ${STORE}`)
+  await expect(memory).toContainText("Out of memory")
+  await main.getByRole("button", { name: "Total" }).click()
   await expect(page).toHaveURL(/split=total/)
-  await expect(panel.getByText("Total", { exact: true }).last()).toBeVisible()
-  await panel.getByRole("button", { name: "24h" }).click()
+  await expect(memory.getByText("Total", { exact: true })).toBeVisible()
+  await main.getByRole("button", { name: "24h" }).click()
   await expect(page).toHaveURL(/range=24h/)
 })
 

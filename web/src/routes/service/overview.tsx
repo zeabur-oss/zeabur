@@ -36,7 +36,7 @@ import type { ServicePlace } from "@/routes/search"
 import { Attention, Underway } from "@/routes/service/attention"
 import { Front, PrivateAddresses } from "@/routes/service/front"
 import { TaskRuns } from "@/routes/service/task-runs"
-import { UsageGlance } from "@/routes/service/usage"
+import { UsageGlance } from "@/routes/service/usage-glance"
 import { Drawer } from "@zeabur-oss/design-system/components/drawer"
 import { Tooltip } from "@zeabur-oss/design-system/components/tooltip"
 

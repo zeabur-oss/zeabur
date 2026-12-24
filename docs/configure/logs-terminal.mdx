@@ -40,12 +40,18 @@ Kubernetes keeps events for about an hour. For older problems, check log **Histo
 
 Open the service's **Usage** tab:
 
-- **Current usage**: CPU and memory usage for each replica, alongside its reserved resources and maximums. A replica whose container last stopped because it went over its memory maximum (`OOMKilled`) is marked **Out of memory**, with a note above the table. This requires metrics-server in the cluster. If it isn't installed, click **Install** to see the commands to run on the server.
-- **History**: A usage chart over time, with markers for OOMKilled events and restarts. This requires Prometheus-compatible metrics storage, such as VictoriaMetrics or Prometheus. If none is installed, click **Install VictoriaMetrics**. If you already have one, click **Choose another store** and specify its Kubernetes Service.
+- **CPU** and **Memory** each show the current usage of all replicas and its share of the maximum, then a chart over time. The long-dashed line is the maximum, the dotted line is what is reserved, dots mark restarts, and triangles mark a replica that ran out of memory (`OOMKilled`). Point at one chart to see the same time in the other.
+- At the top, choose the time range, up to 7 days, and whether the charts show each replica or the total.
+- **Volumes** shows how full each mounted volume is. For a database that an operator runs, see **Storage** in its **Overview**.
+- **Replicas** lists the current usage of each replica, and marks one that ran out of memory or uses more memory than it reserves.
 
-Once a cluster administrator enables `proxy.enabled` in the Helm chart, Viewers and Developers can see **History** for their own projects. Zeabur Proxy checks that you're a member of the project and limits queries to that project's metrics. If the proxy isn't enabled, or you select another storage service in settings, Zeabur OSS reads the storage service directly. Anyone who can read it this way can see metrics for all projects, so only administrators have access.
+Current usage needs metrics-server in the cluster. Without it, the page still shows what is reserved and the maximum. Click **Install** to add it.
 
-![The service's Usage tab, with current CPU and memory usage for each replica at the top and a historical usage chart below](../images/shots/service-usage.avif)
+Charts, restart times, and volume usage need Prometheus-compatible metrics storage, such as VictoriaMetrics or Prometheus. If none is installed, the page shows current usage as bars. Click **Install VictoriaMetrics**, or if you already have a store, click **Choose another store** and specify its Kubernetes Service.
+
+Once a cluster administrator enables `proxy.enabled` in the Helm chart, Viewers and Developers can see the charts for their own projects. Zeabur Proxy checks that you're a member of the project and limits queries to that project's metrics. If the proxy isn't enabled, or you select another storage service in settings, Zeabur OSS reads the storage service directly. Anyone who can read it this way can see metrics for all projects, so only administrators have access.
+
+![The service's Usage tab, with one chart for CPU and one for memory, each with the current value, the reserved amount, the maximum, and restarts](../images/shots/service-usage.avif)
 
 If usage consistently exceeds reserved resources or a replica runs out of memory, adjust **Compute** in [Adjust replicas, resources, and health checks](./service-settings.mdx).
 
@@ -183,7 +189,7 @@ The first command lists each replica and its debug containers. Replicas where yo
 | **No replica is running** | The service's replica count is 0, or the replicas haven't started. Check **Overview** for the cause. |
 | **No previous run: the container hasn't restarted yet.** | The container hasn't crashed. Check the logs for the current run instead. |
 | **Log history isn't turned on** | Ask an administrator to enable `proxy.enabled` in the Helm chart. |
-| **History** stopped loading after the server nodes changed | Zeabur Proxy reaches kube-apiserver only at the addresses it had at install or the last upgrade. Ask an administrator to run `helm upgrade` again, as in [Common failures](../cluster/nodes.mdx#common-failures). |
+| **History** of logs or usage stopped loading after the server nodes changed | Zeabur Proxy reaches kube-apiserver only at the addresses it had at install or the last upgrade. Ask an administrator to run `helm upgrade` again, as in [Common failures](../cluster/nodes.mdx#common-failures). |
 | **Live usage requires metrics-server.** | Click **Install**, or ask an administrator to install metrics-server. |
 | **Closed after 15 minutes without input or output.** | Click **Reopen**. |
 | The terminal doesn't respond and says permission is required | Give the Role and RoleBinding shown on the screen to an administrator to apply. |
