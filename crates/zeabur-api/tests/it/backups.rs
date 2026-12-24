@@ -18,6 +18,7 @@ mod tests {
     use zeabur_kube::{DynamicObject, NamespaceObjects, ServedResource};
 
     use crate::common::{app, send};
+    use crate::support::{grant_offered_role, refused_requests};
     use crate::velero::run_velero;
 
     const SECRET_KEY: &str = "very-secret-access-key";
@@ -149,6 +150,12 @@ mod tests {
                 "Forbidden",
                 "NotFound",
             ),
+            (
+                [served(), vec![k8up()]].concat(),
+                Some("schedules.k8up.io"),
+                "Forbidden",
+                "",
+            ),
         ] {
             let cluster = MemoryCluster::new(State {
                 served,
@@ -160,6 +167,13 @@ mod tests {
                 send(&app(&cluster), "GET", "/api/v1/cluster/backups", None).await;
             assert_eq!(status, StatusCode::OK, "{found}");
             assert_eq!(crate::read_error(&found), velero_state);
+            let refused: Vec<&Value> = found["errors"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|e| &e["denied"]["group"])
+                .collect();
+            assert_eq!(refused, forbidden.map(|_| "k8up.io").as_slice(), "{found}");
             let providers: Vec<(&str, &str, &Value)> = found["providers"]
                 .as_array()
                 .unwrap()
@@ -331,8 +345,8 @@ mod tests {
         assert_eq!(status, StatusCode::OK);
         assert_eq!(crate::read_error(&found), "");
         assert_eq!(found["namespace"], "velero");
-        assert_eq!(found["locations"][0]["bucket"], "cluster-backups");
-        assert!(found["locations"][0].get("phase").is_none());
+        assert_eq!(found["locations"]["items"][0]["bucket"], "cluster-backups");
+        assert!(found["locations"]["items"][0].get("phase").is_none());
     }
 
     #[tokio::test]
@@ -496,7 +510,7 @@ mod tests {
 
         applied(&app, &json!({"op": "pause", "paused": true})).await;
         let (_, found) = send(&app, "GET", "/api/v1/cluster/backups", None).await;
-        let view = &found["schedules"][0];
+        let view = &found["schedules"]["items"][0];
         assert_eq!(
             (&view["paused"], &view["keepDays"], &view["zeabur"]),
             (&json!(true), &json!(14), &json!(true))
@@ -593,19 +607,19 @@ mod tests {
         let app = app(&cluster);
         let (status, found) = send(&app, "GET", "/api/v1/cluster/backups", None).await;
         assert_eq!(status, StatusCode::OK, "{found}");
-        let names: Vec<&str> = found["backups"]
+        let names: Vec<&str> = found["backups"]["items"]
             .as_array()
             .unwrap()
             .iter()
             .map(|b| b["name"].as_str().unwrap())
             .collect();
         assert_eq!(names, ["zeabur-20261023030000", "zeabur-20261022030000"]);
-        assert_eq!(found["backups"][0]["failure"], "other");
+        assert_eq!(found["backups"]["items"][0]["failure"], "other");
         assert_eq!(
-            found["backups"][0]["reason"],
+            found["backups"]["items"][0]["reason"],
             "backup storage location default is unavailable"
         );
-        assert_eq!(found["backups"][1]["bytes"], 2048);
+        assert_eq!(found["backups"]["items"][1]["bytes"], 2048);
         assert_eq!(found["totalBackups"], 2);
         assert_eq!(found["canChange"], json!({"allowed": true}));
         assert_eq!(found["canRestore"], json!({"allowed": true}));
@@ -647,7 +661,7 @@ mod tests {
         )
         .await;
         assert_eq!(status, StatusCode::OK, "{found}");
-        let rows = found["backups"].as_array().unwrap();
+        let rows = found["backups"]["items"].as_array().unwrap();
         let row = |name: &str| rows.iter().find(|b| b["name"] == name).unwrap();
         assert_eq!(row("bad")["error"]["reason"], "Invalid");
         assert_eq!(
@@ -686,7 +700,7 @@ mod tests {
         ]);
         let (status, found) = send(&app(&cluster), "GET", "/api/v1/cluster/backups", None).await;
         assert_eq!(status, StatusCode::OK, "{found}");
-        let row = &found["backups"][0];
+        let row = &found["backups"]["items"][0];
         assert_eq!(row["name"], "good");
         assert!(row.get("bytes").is_none(), "{row}");
         assert_eq!(row["bytesErrors"][0]["reason"], "Invalid");
@@ -711,10 +725,10 @@ mod tests {
         assert_eq!(status, StatusCode::OK, "{found}");
         assert_eq!(found["namespace"], "backup-tools");
         assert_eq!(
-            found["schedules"][0]["error"]["reason"], "Invalid",
+            found["schedules"]["items"][0]["error"]["reason"], "Invalid",
             "{found}"
         );
-        assert_eq!(found["schedules"][0]["zeabur"], true);
+        assert_eq!(found["schedules"]["items"][0]["zeabur"], true);
     }
 
     fn backup(name: &str, phase: &str) -> DynamicObject {
@@ -950,7 +964,7 @@ mod tests {
         assert_eq!(labels["pod-security.kubernetes.io/enforce"], "baseline");
         assert_eq!(labels["pod-security.kubernetes.io/warn"], "restricted");
         let (_, found) = send(&app, "GET", "/api/v1/cluster/backups", None).await;
-        assert_eq!(found["restores"][0]["into"], "shop-copy");
+        assert_eq!(found["restores"]["items"][0]["into"], "shop-copy");
 
         for (request, status) in [
             (
@@ -1094,7 +1108,7 @@ mod tests {
                                          "httproutes.gateway.networking.k8s.io"]})
         );
         let (_, found) = send(&app, "GET", "/api/v1/cluster/backups", None).await;
-        let listed = found["restores"]
+        let listed = found["restores"]["items"]
             .as_array()
             .unwrap()
             .iter()
@@ -1350,6 +1364,14 @@ mod tests {
         assert_eq!(crate::read_error(&found), "Forbidden");
         assert_eq!(found["verdict"]["state"], "unknown");
         assert_eq!(found["verdict"]["error"]["reason"], "Forbidden");
+        for (list, resource) in [
+            ("locations", "backupstoragelocations"),
+            ("schedules", "schedules"),
+            ("backups", "backups"),
+        ] {
+            assert_eq!(found[list]["error"]["denied"]["resource"], resource);
+        }
+        assert_eq!(found["restores"], json!({"items": []}));
     }
 
     #[tokio::test]
@@ -1422,14 +1444,18 @@ mod tests {
         let cluster = velero(vec![odd, schedule()]);
         let (status, found) = send(&app(&cluster), "GET", "/api/v1/cluster/backups", None).await;
         assert_eq!(status, StatusCode::OK, "{found}");
-        let row = &found["schedules"][0];
+        let row = &found["schedules"]["items"][0];
         assert!(row.get("location").is_none(), "{row}");
         assert_eq!(row["locationErrors"][0]["code"], 422, "{row}");
 
         let cluster = velero(vec![location(), schedule()]);
         let (_, found) = send(&app(&cluster), "GET", "/api/v1/cluster/backups", None).await;
-        assert_eq!(found["schedules"][0]["location"], "default");
-        assert!(found["schedules"][0].get("locationErrors").is_none());
+        assert_eq!(found["schedules"]["items"][0]["location"], "default");
+        assert!(
+            found["schedules"]["items"][0]
+                .get("locationErrors")
+                .is_none()
+        );
     }
 
     #[tokio::test]
@@ -1473,9 +1499,9 @@ mod tests {
         let app = app(&cluster);
         let (status, found) = send(&app, "GET", "/api/v1/cluster/backups", None).await;
         assert_eq!(status, StatusCode::OK, "{found}");
-        assert_eq!(found["locations"][0]["phase"], "Available");
-        assert_eq!(found["locations"][0]["state"], "failing");
-        assert_eq!(found["backups"][0]["location"], "default");
+        assert_eq!(found["locations"]["items"][0]["phase"], "Available");
+        assert_eq!(found["locations"]["items"][0]["state"], "failing");
+        assert_eq!(found["backups"]["items"][0]["location"], "default");
         let (status, project) = send(&app, "GET", "/api/v1/projects/shop/backups", None).await;
         assert_eq!(status, StatusCode::OK, "{project}");
         let (status, targets) = send(&app, "GET", "/api/v1/cluster/backups/targets", None).await;
@@ -1521,7 +1547,11 @@ mod tests {
         let (status, found) = send(&app(&cluster), "GET", "/api/v1/cluster/backups", None).await;
         assert_eq!(status, StatusCode::OK, "{found}");
         assert_eq!(found["namespace"], "velero-2", "{found}");
-        assert_eq!(found["locations"].as_array().unwrap().len(), 1, "{found}");
+        assert_eq!(
+            found["locations"]["items"].as_array().unwrap().len(),
+            1,
+            "{found}"
+        );
         assert_eq!(found["totalBackups"], 1, "{found}");
     }
 
@@ -1575,7 +1605,55 @@ mod tests {
         let (status, found) = send(&app(&cluster), "GET", "/api/v1/cluster/backups", None).await;
         assert_eq!(status, StatusCode::OK, "{found}");
         assert_eq!(found["namespace"], "velero", "{found}");
-        assert!(found["locations"].as_array().unwrap().is_empty(), "{found}");
+        assert_eq!(found["locations"]["error"]["reason"], "NotFound", "{found}");
+    }
+
+    #[tokio::test]
+    async fn the_offered_role_reads_every_list_of_the_backups_page() {
+        let cluster = velero(vec![location(), schedule()]);
+        cluster.update(|s| {
+            s.served.push(ServedResource::readable(
+                "k8up.io",
+                "v1",
+                "schedules",
+                "Schedule",
+                true,
+            ));
+        });
+        let app = app(&cluster);
+        grant_offered_role(&cluster, &app, "backups").await;
+        let (status, found) = send(&app, "GET", "/api/v1/cluster/backups", None).await;
+        assert_eq!(status, StatusCode::OK, "{found}");
+        assert!(refused_requests(&found).is_empty(), "{found}");
+        assert_eq!(found["locations"]["items"][0]["name"], "default", "{found}");
+    }
+
+    #[tokio::test]
+    async fn a_refused_backup_list_names_its_request_in_its_place() {
+        let cluster = velero(vec![location(), schedule()]);
+        for (list, resource) in [
+            ("locations", "backupstoragelocations"),
+            ("schedules", "schedules"),
+            ("backups", "backups"),
+            ("restores", "restores"),
+        ] {
+            cluster.update(|s| {
+                s.forbidden_in_namespaces = [format!("{resource}.velero.io")].into();
+            });
+            let (_, found) = send(&app(&cluster), "GET", "/api/v1/cluster/backups", None).await;
+            assert_eq!(
+                found[list]["error"]["denied"],
+                json!({"verb": "list", "group": "velero.io", "resource": resource,
+                       "namespace": "velero"}),
+                "{found}"
+            );
+            assert_eq!(found["errors"], json!([]), "{found}");
+            assert_eq!(
+                found.get("totalBackups").is_none(),
+                list == "backups",
+                "{found}"
+            );
+        }
     }
 
     /// The newest backup is the one that started last, on both pages, even when an older one
@@ -1616,7 +1694,7 @@ mod tests {
         let app = app(&cluster);
         let (status, found) = send(&app, "GET", "/api/v1/cluster/backups", None).await;
         assert_eq!(status, StatusCode::OK, "{found}");
-        assert_eq!(found["locations"][0]["state"], "ok", "{found}");
+        assert_eq!(found["locations"]["items"][0]["state"], "ok", "{found}");
         let (status, project) = send(&app, "GET", "/api/v1/projects/shop/backups", None).await;
         assert_eq!(status, StatusCode::OK, "{project}");
         let row = project["coverage"]
@@ -1637,9 +1715,12 @@ mod tests {
         });
         let (status, found) = send(&app(&cluster), "GET", "/api/v1/cluster/backups", None).await;
         assert_eq!(status, StatusCode::OK, "{found}");
-        assert_eq!(found["locations"][0]["state"], "unknown", "{found}");
+        assert_eq!(
+            found["locations"]["items"][0]["state"], "unknown",
+            "{found}"
+        );
         assert_eq!(found["verdict"]["state"], "unknown", "{found}");
-        let row = &found["schedules"][0];
+        let row = &found["schedules"]["items"][0];
         assert!(row.get("lastSuccess").is_none(), "{row}");
         assert_eq!(row["historyErrors"][0]["reason"], "Forbidden", "{row}");
         assert_eq!(found["verdict"]["error"]["reason"], "Forbidden", "{found}");

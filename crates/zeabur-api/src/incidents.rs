@@ -14,16 +14,16 @@
 use axum::extract::State;
 use serde::Serialize;
 use utoipa::ToSchema;
-use zeabur_core::problem::Status;
+use zeabur_core::problem::{Denied, Status};
 use zeabur_gaps::{Reach, Wide};
 use zeabur_kube::k8s_openapi::api::apps::v1::{DaemonSet, Deployment};
-use zeabur_kube::k8s_openapi::api::core::v1::Node;
+use zeabur_kube::k8s_openapi::api::core::v1::{Node, Pod};
 use zeabur_kube::k8s_openapi::api::networking::v1::Ingress;
 use zeabur_kube::{Cluster, ClusterError, ClusterExt as _};
 use zeabur_model::Incident;
 
 use crate::cluster::WIDE_LIMIT;
-use crate::error::{ApiError, Problems};
+use crate::error::{ApiError, Problems, list_of};
 use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Person};
 use crate::projects::ProjectRead;
@@ -40,7 +40,7 @@ pub struct IncidentList {
 
 pub(crate) fn allowed<T>(
     result: Result<T, ClusterError>,
-    resource: &str,
+    request: Denied,
     unreadable: &mut Vec<Status>,
 ) -> Result<T, ApiError>
 where
@@ -49,9 +49,10 @@ where
     match result {
         Ok(value) => Ok(value),
         Err(error) => {
+            let what = request.resource.clone();
             let refusal = error
-                .into_unreadable(resource)
-                .map_err(|other| ApiError::from(other.into_problem(resource)))?;
+                .into_unreadable(request)
+                .map_err(|other| ApiError::from(other.into_problem(&what)))?;
             unreadable.push(refusal.into());
             Ok(T::default())
         }
@@ -68,8 +69,8 @@ pub(crate) async fn components(
         cluster.list::<DaemonSet>(None),
     );
     let refused = deployments.is_err();
-    let deployments = allowed(deployments, "deployments.apps", unreadable)?;
-    let daemon_sets = allowed(daemon_sets, "daemonsets.apps", unreadable)?;
+    let deployments = allowed(deployments, list_of::<Deployment>(None), unreadable)?;
+    let daemon_sets = allowed(daemon_sets, list_of::<DaemonSet>(None), unreadable)?;
     Ok((!refused).then(|| zeabur_gaps::components(&deployments, &daemon_sets)))
 }
 
@@ -90,9 +91,9 @@ async fn causes(
         cluster.list::<DaemonSet>(None),
         cluster.list::<Node>(None),
     );
-    let deployments = allowed(deployments, "deployments.apps", unreadable)?;
-    let daemon_sets = allowed(daemon_sets, "daemonsets.apps", unreadable)?;
-    let nodes = allowed(nodes, "nodes", unreadable)?;
+    let deployments = allowed(deployments, list_of::<Deployment>(None), unreadable)?;
+    let daemon_sets = allowed(daemon_sets, list_of::<DaemonSet>(None), unreadable)?;
+    let nodes = allowed(nodes, list_of::<Node>(None), unreadable)?;
     let classes = crate::gaps::ingress_class_facts(cluster, unreadable).await?;
     Ok((
         zeabur_gaps::components(&deployments, &daemon_sets),
@@ -152,8 +153,8 @@ pub(crate) async fn cluster(Person(cluster): Person) -> Result<Json<IncidentList
         cluster.list::<Ingress>(None),
         cluster.cluster_pods(WIDE_LIMIT),
     );
-    let ingresses = allowed(ingresses, "ingresses.networking.k8s.io", &mut unreadable)?;
-    let pods: Vec<(String, String)> = allowed(pods, "pods", &mut unreadable)?
+    let ingresses = allowed(ingresses, list_of::<Ingress>(None), &mut unreadable)?;
+    let pods: Vec<(String, String)> = allowed(pods, list_of::<Pod>(None), &mut unreadable)?
         .pods
         .into_iter()
         .filter_map(|pod| Some((pod.namespace, pod.node_name?)))

@@ -77,7 +77,7 @@ export function NodesSection() {
           <Forbidden
             error={nodes.error}
             what={t("cluster.whatNodes")}
-            missing={[{ group: "", resources: ["nodes"] }]}
+            missing={[{ group: "", resources: ["nodes"], verbs: ["list"] }]}
             role="overview"
           />
         ) : (
@@ -243,8 +243,10 @@ function Notes({ data }: { data: Schemas.NodeList }) {
         <Forbidden
           what={podsRefused ? t("cluster.whatRequests") : t("cluster.whatUsage")}
           missing={[
-            ...(podsRefused ? [{ group: "", resources: ["pods"] }] : []),
-            ...(metricsRefused ? [{ group: "metrics.k8s.io", resources: ["nodes"] }] : []),
+            ...(podsRefused ? [{ group: "", resources: ["pods"], verbs: ["list"] }] : []),
+            ...(metricsRefused
+              ? [{ group: "metrics.k8s.io", resources: ["nodes"], verbs: ["list"] }]
+              : []),
           ]}
           role="overview"
         />

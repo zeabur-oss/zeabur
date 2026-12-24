@@ -5,7 +5,7 @@ import CaretRightIcon from "~icons/ph/caret-right"
 
 import type { Schemas } from "@/api/client"
 import { Ago } from "@/components/bits"
-import { permission, Refused } from "@/components/refused"
+import { missingRights, Refused } from "@/components/refused"
 import { StatusDot } from "@/components/status"
 import {
   Collapsible,
@@ -14,7 +14,7 @@ import {
 } from "@zeabur-oss/design-system/components/collapsible"
 import { useT } from "@/i18n"
 import { folded, severityHealth, type Alert } from "@/model/alerts"
-import { isRefused, resourceOf } from "@/lib/status"
+import { isRefused } from "@/lib/status"
 
 export function AlertList({
   alerts,
@@ -96,7 +96,7 @@ export function AlertsRefused({ data }: { data: Schemas.RuntimeAlerts }) {
     <Refused
       refusal="unreadable"
       what={t("alerts.seeing")}
-      missing={data.errors.map((e) => permission("list", resourceOf(e)))}
+      missing={missingRights(data.errors)}
       line
     />
   )

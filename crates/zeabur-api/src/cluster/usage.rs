@@ -219,10 +219,13 @@ pub(crate) async fn get(Person(cluster): Person) -> Result<Json<ClusterUsage>, A
     })?;
     let mut unreadable = Vec::new();
     // A project's name, and its display name.
-    let projects: Option<BTreeMap<String, Option<String>>> =
-        optional(namespaces, "namespaces", &mut unreadable)
-            .map_err(|e| ApiError::from(e.into_problem("the cluster's namespaces")))?
-            .map(projects_of);
+    let projects: Option<BTreeMap<String, Option<String>>> = optional(
+        namespaces,
+        list_read("", "namespaces", None),
+        &mut unreadable,
+    )
+    .map_err(|e| ApiError::from(e.into_problem("the cluster's namespaces")))?
+    .map(projects_of);
 
     let mut sums: BTreeMap<String, Sum> = BTreeMap::new();
     for pod in &pods.pods {

@@ -33,7 +33,7 @@ use zeabur_kube::{Cluster, ClusterError, ClusterExt as _, DynamicObject, Resourc
 use zeabur_model::Gap;
 use zeabur_model::http_route::HttpRoute;
 
-use crate::error::{ApiError, Problems, project_read, read_problem};
+use crate::error::{ApiError, Problems, list_of, project_read, read_problem};
 use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Person};
 
@@ -85,7 +85,7 @@ pub(crate) async fn ingress_class_facts(
         Ok(objects) => class_facts(&objects.unwrap_or_default(), unreadable),
         Err(error) => {
             let refusal = error
-                .into_unreadable(&resource.key())
+                .into_unreadable(resource.listed_in(None))
                 .map_err(|other| ApiError::from(other.into_problem("IngressClasses")))?;
             unreadable.push(refusal.into());
             Vec::new()
@@ -204,10 +204,9 @@ async fn delayed_classes(
     let classes = match cluster.list::<StorageClass>(None).await {
         Ok(list) => list,
         Err(e) => {
-            let resource = "storageclasses.storage.k8s.io";
             unreadable.push(
-                e.into_unreadable(resource)
-                    .map_err(|e| ApiError::from(e.into_problem(resource)))?
+                e.into_unreadable(list_of::<StorageClass>(None))
+                    .map_err(|e| ApiError::from(e.into_problem("StorageClasses")))?
                     .into_status(),
             );
             return Ok(BTreeSet::new());
@@ -296,7 +295,7 @@ async fn namespace_findings(
             .unwrap_or_default(),
         Err(error) => {
             let refusal = error
-                .into_unreadable(&resource.key())
+                .into_unreadable(resource.got(None, project))
                 .map_err(|other| ApiError::from(other.into_problem("Namespace")))?;
             unreadable.push(refusal.into());
             return Ok(Vec::new());
@@ -329,9 +328,9 @@ async fn longhorn_findings(
             Ok(Some(found)) => bound.push((name, found)),
             Ok(None) => {}
             Err(error) => {
-                error
-                    .into_unreadable("persistentvolumes")
-                    .map_err(|e| ApiError::from(e.into_problem("persistentvolumes")))?;
+                if !error.is_refused() {
+                    return Err(ApiError::from(error.into_problem("persistentvolumes")));
+                }
                 break;
             }
         }
@@ -383,7 +382,7 @@ async fn namespace_facts(
             Ok(list) => Ok(Some(list.unwrap_or_default())),
             Err(error) => {
                 let refusal = error
-                    .into_unreadable(&resource.key())
+                    .into_unreadable(resource.listed_in(None))
                     .map_err(|other| ApiError::from(other.into_problem(&resource.kind)))?;
                 unreadable.push(refusal.into());
                 Ok::<_, ApiError>(None)
@@ -483,7 +482,9 @@ async fn open_stores(
                 }
             }
             Err(error) => {
-                if let Ok(refusal) = error.into_unreadable(&services.key()) {
+                if let Ok(refusal) =
+                    error.into_unreadable(services.listed_in(Some(fence.namespace)))
+                {
                     unreadable.push(refusal.into());
                 }
             }

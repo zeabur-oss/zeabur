@@ -43,7 +43,7 @@ pub(crate) async fn read_in(
             zeabur_core::problem::Status::not_found(read.group, read.resource),
         )),
         Err(error) => Ok(zeabur_modules::Reading::Refused(
-            error.into_unreadable(&resource.key())?.into(),
+            error.into_unreadable(resource.listed_in(namespace))?.into(),
         )),
     }
 }

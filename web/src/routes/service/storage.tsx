@@ -62,6 +62,7 @@ import {
   copiesOf,
   placementOf,
   type ProjectStorage,
+  someGrow,
 } from "@/model/storage"
 import {
   changesOf,
@@ -88,7 +89,7 @@ export function StorageTab({ project, service }: { project: string; service: Ser
   )
   const workload = { kind: service.kind, name: service.name }
   const storage = useStorage(project)
-  const growable = storage?.classes.some((c) => c.allowExpansion) ?? false
+  const growable = someGrow(storage)
   // Every replica of a Deployment mounts its claims; a StatefulSet's replicas each have their own.
   const podNode =
     service.kind === "StatefulSet"

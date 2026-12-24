@@ -44,7 +44,6 @@ const member = (username: string, patch: Partial<Member> = {}): Member => ({
   passkeys: [passkey(`${username}-1`)],
   linked: [],
   sessions: 0,
-  invitations: 0,
   you: false,
   canRemove: true,
   canChangeAccess: true,

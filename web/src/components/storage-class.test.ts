@@ -27,8 +27,8 @@ const kept: StorageClass = {
 
 const storage: ProjectStorage = {
   id: "projects/shop/storage",
-  classes: [local, kept],
-  claims: [],
+  classes: { items: [local, kept] },
+  claims: { items: [] },
   newDiskSize: "1Gi",
   errors: [],
 }

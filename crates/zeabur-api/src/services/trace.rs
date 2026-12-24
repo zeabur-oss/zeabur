@@ -130,7 +130,7 @@ pub(crate) async fn of_service(
         Ok(None) => None,
         Err(error) => {
             let refusal = error
-                .into_unreadable(&resource.key())
+                .into_unreadable(resource.listed_in(Some(project)))
                 .map_err(|other| ApiError::from(other.into_problem("Certificates")))?;
             unreadable.push(refusal.into());
             Some(Vec::new())
@@ -155,7 +155,7 @@ pub(crate) async fn of_service(
             Ok(None) => {}
             Err(error) => {
                 let refusal = error
-                    .into_unreadable(&resource.key())
+                    .into_unreadable(resource.listed_in(Some(project)))
                     .map_err(|other| ApiError::from(other.into_problem("Challenges")))?;
                 unreadable.push(refusal.into());
             }

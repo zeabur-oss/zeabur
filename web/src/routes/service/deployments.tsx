@@ -76,7 +76,7 @@ export function DeploymentsTab({
   if (releases.isPending || timeline.isPending)
     return <LoadingRows label={t("common.loading")} rows={4} />
   const items = releases.data?.items ?? []
-  const runs = builds.data?.runs ?? []
+  const { runs } = builds
   const { now, earlier } = historyOf(
     releasesOf(items, timeline.data?.items),
     buildsOf(service, builds.data?.builds),

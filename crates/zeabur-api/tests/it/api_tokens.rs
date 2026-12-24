@@ -125,7 +125,7 @@ mod tests {
         let app = TestApi::new(cluster).with_settings(settings()).router();
         let (status, body) = send(&app, "GET", "/api/v1/members", None).await;
         assert_eq!(status, StatusCode::OK, "{body}");
-        body["apiTokens"].clone()
+        body["apiTokens"]["items"].clone()
     }
 
     fn item<'a>(list: &'a Value, name: &str) -> Option<&'a Value> {
@@ -329,7 +329,7 @@ mod tests {
         assert_eq!(body["installed"], false);
         assert_eq!(body["canManageTokens"], json!({"allowed": true}));
         assert_eq!(
-            item(&body["apiTokens"], "ci").unwrap()["projects"],
+            item(&body["apiTokens"]["items"], "ci").unwrap()["projects"],
             json!([{"project": "shop", "role": "viewer"}])
         );
     }

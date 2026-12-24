@@ -320,7 +320,7 @@ function BuildEntry({
 /** The service's latest build and that build's latest run. */
 function latestBuild({ builds, built }: ReturnType<typeof useServiceBuilds>) {
   const build = built[0]?.build
-  const run = build ? runsOf(builds.data?.runs ?? [], build)[0] : undefined
+  const run = build ? runsOf(builds.runs, build)[0] : undefined
   return { build, run }
 }
 

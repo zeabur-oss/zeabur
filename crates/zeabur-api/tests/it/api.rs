@@ -1177,9 +1177,12 @@ mod tests {
         let builds = get(&cluster, "/api/v1/projects/shop/builds").await;
         assert_eq!(crate::read_error(&builds), "");
         assert_eq!(builds["builds"][0]["repository"], "zot:5000/shop/web");
-        assert_eq!(builds["runs"][0]["name"], "web-x1");
-        assert_eq!(builds["runs"][0]["pod"], "web-x1-abcde");
-        assert_eq!(builds["runs"][0]["containers"], json!(["fetch", "build"]));
+        assert_eq!(builds["runs"]["items"][0]["name"], "web-x1");
+        assert_eq!(builds["runs"]["items"][0]["pod"], "web-x1-abcde");
+        assert_eq!(
+            builds["runs"]["items"][0]["containers"],
+            json!(["fetch", "build"])
+        );
     }
 
     /// The test cluster with a custom resource besides the built-in kinds.

@@ -88,7 +88,7 @@ function Heading() {
       {plansRefused ? (
         <Forbidden
           what={t("cluster.whatUpgrades")}
-          missing={[{ group: "upgrade.cattle.io", resources: ["plans"] }]}
+          missing={[{ group: "upgrade.cattle.io", resources: ["plans"], verbs: ["list"] }]}
           role="overview"
         />
       ) : null}

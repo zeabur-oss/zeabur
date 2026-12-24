@@ -14,7 +14,7 @@ use zeabur_kube::{
 use zeabur_model::{AccessReview, ObjectReference};
 
 use super::{CONFIG_MAP, METRICS_STORE_KEY, Settings, parse_service_port};
-use crate::error::{ApiError, Problems, read_problem};
+use crate::error::{ApiError, Problems, get_read, read_problem};
 use crate::extract::Json;
 use crate::handlers::{AppState, Person};
 use crate::services::direct::{Read, ServiceHttp};
@@ -105,7 +105,10 @@ pub(crate) async fn read_config_map(cluster: &dyn Cluster, namespace: &str, name
         },
         Err(error) => Stored {
             object: None,
-            errors: error.into_unreadable("configmaps").ok().map(Into::into),
+            errors: error
+                .into_unreadable(get_read("", "configmaps", Some(namespace), name))
+                .ok()
+                .map(Into::into),
         },
     }
 }

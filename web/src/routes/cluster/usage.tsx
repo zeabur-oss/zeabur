@@ -108,7 +108,7 @@ function NotShown({ error }: { error: Error }) {
     <Forbidden
       error={error}
       what={t("clusterUsage.whatPods")}
-      missing={[{ group: "", resources: ["pods"] }]}
+      missing={[{ group: "", resources: ["pods"], verbs: ["list"] }]}
       role="overview"
     />
   )
@@ -215,8 +215,12 @@ function Notes({ data }: { data: ClusterUsage }) {
         <Forbidden
           what={metricsRefused ? t("clusterUsage.whatUsage") : t("clusterUsage.whatProjects")}
           missing={[
-            ...(metricsRefused ? [{ group: "metrics.k8s.io", resources: ["pods"] }] : []),
-            ...(namespacesRefused ? [{ group: "", resources: ["namespaces"] }] : []),
+            ...(metricsRefused
+              ? [{ group: "metrics.k8s.io", resources: ["pods"], verbs: ["list"] }]
+              : []),
+            ...(namespacesRefused
+              ? [{ group: "", resources: ["namespaces"], verbs: ["list"] }]
+              : []),
           ]}
           role="overview"
         />

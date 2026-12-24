@@ -298,9 +298,13 @@ fn summary(project: &str, resource: &ResourceRef, metadata: ObjectMeta) -> Objec
     }
 }
 
-fn unreadable(error: ClusterError, resource: &ResourceRef) -> Result<Status, ApiError> {
+fn unreadable(
+    error: ClusterError,
+    resource: &ResourceRef,
+    project: &str,
+) -> Result<Status, ApiError> {
     error
-        .into_unreadable(&resource.key())
+        .into_unreadable(resource.listed_in(Some(project)))
         .map(Into::into)
         .map_err(|other| ApiError::from(other.into_problem("the project's objects")))
 }
@@ -434,7 +438,7 @@ pub(crate) async fn list(
             }
             Ok(None) => kind.listed = true,
             Err(error) => {
-                refused.push(unreadable(error, &resource)?);
+                refused.push(unreadable(error, &resource, &project)?);
                 kind.access = AccessReview::denied();
             }
         }

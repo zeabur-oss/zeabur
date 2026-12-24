@@ -55,14 +55,14 @@ describe("An empty Deployments tab", () => {
   test("warns when the run list could not be read even without any rows", () => {
     const builds = projectBuilds({
       error: undefined,
-      errors: [
-        {
+      runs: {
+        error: {
           code: 422,
           reason: "Invalid",
           message: "invalid history",
           details: { kind: "buildruns", group: "builder.zeabur.com" },
         },
-      ],
+      },
     })
     const html = emptyTab("Deployment", "worker", [], builds)
     expect(html).toContain("Zeabur cannot read some objects")

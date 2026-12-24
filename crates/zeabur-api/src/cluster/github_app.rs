@@ -466,7 +466,7 @@ pub(crate) async fn get(
         Ok(object) => Ok(object),
         Err(error) => {
             let refusal = error
-                .into_unreadable(&resource.resource)
+                .into_unreadable(resource.got(Some(NAMESPACE), name))
                 .map_err(|e| ApiError::from(e.into_problem("the GitHub App")))?;
             unreadable.push(zeabur_kube::Unreadable::into_status(refusal));
             Ok::<_, ApiError>(None)

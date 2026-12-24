@@ -13,7 +13,7 @@ use zeabur_core::problem::{Kind, Problem, Status};
 use zeabur_kube::k8s_openapi::api::core::v1::Pod;
 use zeabur_kube::k8s_openapi::jiff::{SignedDuration, Timestamp};
 use zeabur_kube::{Cluster, ClusterError, ClusterExt as _, LogOptions, ResourceRef};
-use zeabur_model::{Health, ObjectReference};
+use zeabur_model::{Health, Listed, ObjectReference};
 use zeabur_modules::Reading;
 use zeabur_modules::zeabur_builder::phases::{
     self, BUILD_CONTAINER, BuildPhase, BuildRun, FETCH_CONTAINER, Logs, PLAN_CONTAINER,
@@ -22,7 +22,7 @@ use zeabur_modules::zeabur_builder::{
     self, BUILD_RUNS, BUILDS, CLUSTER_BUILDERS, RUN_LABEL, ZeaburBuilderBuild, ZeaburBuilderRun,
 };
 
-use crate::error::{ApiError, Problems};
+use crate::error::{ApiError, Problems, list_of};
 use crate::extract::{Json, Path};
 use crate::handlers::{AppState, Person};
 
@@ -176,7 +176,7 @@ pub struct ProjectBuilds {
     /// The `Build`s, by name.
     pub builds: Vec<ProjectBuild>,
     /// Their runs, newest first.
-    pub runs: Vec<ProjectBuildRun>,
+    pub runs: Listed<ProjectBuildRun>,
     /// A build is under way or about to be, so a client polls sooner.
     pub building: bool,
     /// The `agent` builder, whose model writes a Dockerfile: none when the cluster does not have
@@ -186,7 +186,7 @@ pub struct ProjectBuilds {
     pub agent: Option<zeabur_builder::AgentBuilder>,
     /// Keel's webhook for new images, which a `newBuilds` update tells when a `Build` names none.
     pub keel_webhook: String,
-    /// What could not be read.
+    /// What could not be read besides the lists: the pods of the runs.
     pub errors: Vec<Status>,
 }
 
@@ -212,14 +212,15 @@ pub(crate) async fn get(
     .map_err(|e| ApiError::from(e.into_problem(&format!("builds of {project}"))))
 }
 
+/// The `Build`s and their runs, each with why it was not read.
 /// The Build supplies the source and last good image independently of run history.
 /// Only a complete run list can establish the newest attempt or its absence.
-struct Sources {
-    builds: Vec<ZeaburBuilderBuild>,
-    runs: Result<Vec<BuildRun>, Status>,
-}
+type Sources = (
+    Result<Vec<ZeaburBuilderBuild>, Status>,
+    Result<Vec<BuildRun>, Status>,
+);
 
-fn read_error(read: &zeabur_modules::Read, error: ClusterError) -> Status {
+fn read_error(read: &zeabur_modules::Read, project: &str, error: ClusterError) -> Status {
     let status = match error {
         ClusterError::Status(status) => status,
         ClusterError::Decode(_) => {
@@ -228,35 +229,28 @@ fn read_error(read: &zeabur_modules::Read, error: ClusterError) -> Status {
         ClusterError::Transport(_) => Status::from_code(503, "The cluster could not be reached."),
         ClusterError::InvalidName(_) => Status::not_found(read.group, read.resource),
     };
-    zeabur_kube::Unreadable {
-        resource: read.resource().key(),
-        status,
-    }
-    .into()
+    crate::views::refused(read.resource().listed_in(Some(project)), status)
 }
 
-async fn sources(cluster: &dyn Cluster, project: &str, now: Timestamp) -> Result<Sources, Status> {
+async fn sources(cluster: &dyn Cluster, project: &str, now: Timestamp) -> Sources {
     let (builds, runs) = futures_util::join!(
         crate::cluster::modules::read_in(cluster, &BUILDS, Some(project)),
         crate::cluster::modules::read_in(cluster, &BUILD_RUNS, Some(project)),
     );
-    let builds = match builds.map_err(|e| read_error(&BUILDS, e))? {
-        Reading::Objects(objects) => {
-            zeabur_modules::try_parsed_all(&objects).map_err(|e| read_error(&BUILDS, e))?
-        }
-        Reading::NotInstalled(status) | Reading::Refused(status) => return Err(status),
+    let builds = match builds {
+        Ok(Reading::Objects(objects)) => zeabur_modules::try_parsed_all(&objects)
+            .map(|objects| zeabur_builder::builds(&objects, Some(now)))
+            .map_err(|e| read_error(&BUILDS, project, e)),
+        Ok(Reading::NotInstalled(status) | Reading::Refused(status)) => Err(status),
+        Err(e) => Err(read_error(&BUILDS, project, e)),
     };
     let runs = match runs {
-        Ok(Reading::Objects(objects)) => {
-            zeabur_modules::try_parsed_all(&objects).map_err(|e| read_error(&BUILD_RUNS, e))
-        }
+        Ok(Reading::Objects(objects)) => zeabur_modules::try_parsed_all(&objects)
+            .map_err(|e| read_error(&BUILD_RUNS, project, e)),
         Ok(Reading::NotInstalled(status) | Reading::Refused(status)) => Err(status),
-        Err(e) => Err(read_error(&BUILD_RUNS, e)),
+        Err(e) => Err(read_error(&BUILD_RUNS, project, e)),
     };
-    Ok(Sources {
-        builds: zeabur_builder::builds(&builds, Some(now)),
-        runs,
-    })
+    (builds, runs)
 }
 
 /// Keep workload diagnoses intact when either list is incomplete. A missing Builder
@@ -267,17 +261,13 @@ pub(crate) async fn apply_build_status(
     services: &mut [zeabur_model::Service],
     now: Timestamp,
 ) -> Option<Status> {
-    let sources = match sources(cluster, project, now).await {
-        Ok(sources) => sources,
-        Err(status) if status.is_not_found() => return None,
-        Err(status) => return Some(status),
-    };
-    let runs = match sources.runs {
-        Ok(objects) => zeabur_builder::runs(&objects),
-        Err(status) => return Some(status),
+    let (builds, runs) = match sources(cluster, project, now).await {
+        (Ok(builds), Ok(objects)) => (builds, zeabur_builder::runs(&objects)),
+        (Err(status), _) if status.is_not_found() => return None,
+        (Err(status), _) | (_, Err(status)) => return Some(status),
     };
     for service in services {
-        zeabur_builder::built_image(service, &sources.builds, &runs);
+        zeabur_builder::built_image(service, &builds, &runs);
     }
     None
 }
@@ -417,67 +407,56 @@ async fn read(
     project: &str,
     now: Timestamp,
 ) -> Result<ProjectBuilds, ClusterError> {
-    let mut unreadable = Vec::new();
-    let component = || crate::cluster::modules::component(catalogue, &zeabur_builder::MODULE);
-    let answer = |error| ProjectBuilds {
-        error: Some(error),
-        component: component(),
-        builds: Vec::new(),
-        runs: Vec::new(),
-        building: false,
-        agent: None,
-        keel_webhook: zeabur_plan::KEEL_WEBHOOK.to_owned(),
-        errors: Vec::new(),
-    };
-    let sources = match sources(cluster, project, now).await {
-        Ok(sources) => sources,
-        Err(status) => {
-            let mut out = answer(status.clone());
-            if !status.is_not_found() {
-                out.errors.push(status);
-            }
-            return Ok(out);
-        }
-    };
-    let complete = sources.runs.is_ok();
-    let objects = sources.runs.unwrap_or_else(|status| {
-        unreadable.push(status);
+    let mut errors = Vec::new();
+    let (builds, runs) = sources(cluster, project, now).await;
+    let pods: Vec<Pod> = if runs.is_err() {
         Vec::new()
-    });
-    let pods: Vec<Pod> = match cluster.list(Some(project)).await {
-        Ok(pods) => pods,
-        Err(error) => {
-            let key = ResourceRef::of::<Pod>().key();
-            unreadable.push(error.into_unreadable(&key)?.into());
-            Vec::new()
+    } else {
+        match cluster.list(Some(project)).await {
+            Ok(pods) => pods,
+            Err(error) => {
+                errors.push(error.into_unreadable(list_of::<Pod>(Some(project)))?.into());
+                Vec::new()
+            }
         }
     };
-    let runs = zeabur_builder::runs(&objects)
+    let runs = Listed::from(runs.map(|objects| {
+        zeabur_builder::runs(&objects)
+            .into_iter()
+            .map(|run| with_pod(run, &objects, &pods))
+            .collect()
+    }));
+    let (builds, error) = match builds {
+        Ok(builds) => (builds, None),
+        Err(error) => (Vec::new(), Some(error)),
+    };
+    let builds: Vec<ProjectBuild> = builds
         .into_iter()
-        .map(|run| with_pod(run, &objects, &pods))
-        .collect::<Vec<_>>();
-    let builds: Vec<ProjectBuild> = sources
-        .builds
-        .into_iter()
-        .map(|build| judged(build, complete.then_some(runs.as_slice())))
+        .map(|build| judged(build, runs.items()))
         .collect();
     // Every member may read `ClusterBuilder`s (`zeabur-member`); a person who cannot is not
     // offered the agent, and the form says nothing more.
-    let agent = match crate::cluster::modules::read_in(cluster, &CLUSTER_BUILDERS, None).await? {
-        Reading::Objects(objects) => {
-            zeabur_builder::agent_builder(&zeabur_modules::try_parsed_all(&objects)?)
+    let agent = if error.is_some() {
+        None
+    } else {
+        match crate::cluster::modules::read_in(cluster, &CLUSTER_BUILDERS, None).await? {
+            Reading::Objects(objects) => {
+                zeabur_builder::agent_builder(&zeabur_modules::try_parsed_all(&objects)?)
+            }
+            Reading::NotInstalled(_) | Reading::Refused(_) => None,
         }
-        Reading::NotInstalled(_) | Reading::Refused(_) => None,
     };
     Ok(ProjectBuilds {
-        error: None,
+        error,
         agent,
-        component: component(),
-        building: complete && building(&builds, &runs, now),
+        component: crate::cluster::modules::component(catalogue, &zeabur_builder::MODULE),
+        building: runs
+            .items()
+            .is_some_and(|runs| building(&builds, runs, now)),
         builds,
         runs,
         keel_webhook: zeabur_plan::KEEL_WEBHOOK.to_owned(),
-        errors: unreadable,
+        errors,
     })
 }
 

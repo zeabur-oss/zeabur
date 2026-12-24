@@ -13,8 +13,9 @@ import { PlanDiffs, PlanFrame, writeAction } from "@/components/cluster-plan"
 import { FormField } from "@/components/form-field"
 import { GateTip, gateOf } from "@/components/gate"
 import { FormDrawer, ReviewFooter, ReviewForm } from "@/components/plan/plan-drawer"
-import { RefusedKinds } from "@/components/refused"
+import { UnreadList } from "@/components/refused"
 import { useT } from "@/i18n"
+import { listItems, unreadError } from "@/lib/status"
 import type { Gate } from "@/components/gate"
 import {
   type Destination,
@@ -47,6 +48,8 @@ export function S3DestinationsSection() {
   const [editing, setEditing] = useState<Destination | "new">()
   const [plan, setPlan] = useState<Planned>()
   if (!data) return null
+  const unread = unreadError(data.destinations)
+  const items = listItems(data.destinations) ?? []
   const review = (planned: Planned) => {
     setEditing(undefined)
     setPlan(planned)
@@ -56,7 +59,7 @@ export function S3DestinationsSection() {
       id="s3-destinations"
       title={t("s3d.title")}
       description={t("s3d.body")}
-      count={data.items.length > 0 ? data.items.length : undefined}
+      count={items.length || undefined}
       action={
         <GateTip gate={gate}>
           <Button size="xs" variant="outline" onClick={() => setEditing("new")}>
@@ -65,10 +68,10 @@ export function S3DestinationsSection() {
         </GateTip>
       }
     >
-      <RefusedKinds errors={data.errors} />
-      {data.items.length > 0 ? (
+      {unread ? <UnreadList error={unread} /> : null}
+      {items.length > 0 ? (
         <ul className="flex flex-col divide-y divide-v2-border rounded-xl border border-v2-border bg-card">
-          {data.items.map((d) => (
+          {items.map((d) => (
             <DestinationRow
               key={d.name}
               destination={d}
@@ -88,7 +91,7 @@ export function S3DestinationsSection() {
       {editing ? (
         <DestinationEditor
           editing={editing === "new" ? undefined : editing}
-          taken={data.items.map((d) => d.name)}
+          taken={items.map((d) => d.name)}
           onCancel={() => setEditing(undefined)}
           onReview={(request) => review({ request, title: t("s3d.plan.save", request.name) })}
         />

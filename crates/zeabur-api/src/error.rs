@@ -7,7 +7,7 @@ use utoipa::openapi::response::{Response as ResponseDoc, ResponseBuilder};
 use utoipa::openapi::{Ref, RefOr};
 use utoipa::{IntoResponses, ToSchema};
 use zeabur_core::problem::{Denied, Kind, MEDIA_TYPE, Problem};
-use zeabur_kube::ClusterError;
+use zeabur_kube::{ClusterError, ResourceRef};
 
 use crate::extract::Json;
 
@@ -112,6 +112,11 @@ pub(crate) fn review_refusal(what: &str, denied: Denied) -> ApiError {
 /// `None`, across the cluster.
 pub(crate) fn list_read(group: &str, resource: &str, namespace: Option<&str>) -> Denied {
     Denied::new("list", group, resource, namespace, None)
+}
+
+/// A `list` of the built-in kind `K`, in `namespace` or, when that is `None`, across the cluster.
+pub(crate) fn list_of<K: zeabur_kube::k8s_openapi::Resource>(namespace: Option<&str>) -> Denied {
+    ResourceRef::of::<K>().listed_in(namespace)
 }
 
 /// A `get` of the object `name`; a subresource is part of `resource` (`pods/log`), as RBAC rules

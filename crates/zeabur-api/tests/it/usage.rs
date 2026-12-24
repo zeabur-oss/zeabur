@@ -22,7 +22,7 @@ mod tests {
     use zeabur_kube::{Identity, NamespaceObjects, ServedResource, ServicePort, WriteBody};
 
     use crate::common::send;
-    use crate::support::TestApi;
+    use crate::support::{TestApi, grant_offered_role, refused_requests};
 
     /// The store the settings name by default.
     const STORE: &str = "observability/vmsingle-vm-victoria-metrics-k8s-stack:8428";
@@ -866,5 +866,50 @@ mod tests {
         read(HISTORY).await;
         assert_eq!(store.asked.lock().unwrap().len(), 0);
         assert!(cluster.inspect(|s| s.proxy_requests.len()).unwrap() > 0);
+    }
+
+    #[tokio::test]
+    async fn the_offered_role_reads_everything_the_overview_shows() {
+        let cluster = cluster();
+        cluster.update(|s| {
+            s.served.extend([
+                ServedResource::readable(
+                    "metrics.k8s.io",
+                    "v1beta1",
+                    "nodes",
+                    "NodeMetrics",
+                    false,
+                ),
+                ServedResource::readable("metrics.k8s.io", "v1beta1", "pods", "PodMetrics", true),
+                ServedResource::readable("upgrade.cattle.io", "v1", "plans", "Plan", true),
+            ]);
+            s.nodes
+                .push(serde_json::from_value(json!({"metadata": {"name": "node-1"}})).unwrap());
+            // A claim makes the page read its PersistentVolume, to tell whether its pod can move.
+            let database = serde_json::from_value(json!({
+                "metadata": {"name": "db-0", "namespace": "shop"},
+                "spec": {"nodeName": "node-1", "containers": [{"name": "db", "image": "db:1"}],
+                         "volumes": [{"name": "data",
+                                      "persistentVolumeClaim": {"claimName": "data"}}]},
+                "status": {"phase": "Running"}
+            }))
+            .unwrap();
+            s.objects.insert(
+                "shop".to_owned(),
+                NamespaceObjects {
+                    namespace: "shop".to_owned(),
+                    pods: vec![database],
+                    ..NamespaceObjects::default()
+                },
+            );
+        });
+        let app = TestApi::new(&cluster).router();
+        grant_offered_role(&cluster, &app, "overview").await;
+        for page in ["nodes", "usage", "upgrades", "events", "health"] {
+            let uri = format!("/api/v1/cluster/{page}");
+            let (status, answer) = send(&app, "GET", &uri, None).await;
+            assert_eq!(status, StatusCode::OK, "{page}: {answer}");
+            assert!(refused_requests(&answer).is_empty(), "{page}: {answer}");
+        }
     }
 }

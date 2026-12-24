@@ -144,13 +144,13 @@ fn refused(error: ClusterError, what: &str, rule: &str, read: Denied) -> ApiErro
 /// A refusal of an optional read as an unreadable entry; any other error as it is.
 fn optional<T>(
     result: Result<T, ClusterError>,
-    resource: &str,
+    request: Denied,
     unreadable: &mut Vec<Status>,
 ) -> Result<Option<T>, ClusterError> {
     match result {
         Ok(value) => Ok(Some(value)),
         Err(error) => {
-            unreadable.push(error.into_unreadable(resource)?.into());
+            unreadable.push(error.into_unreadable(request)?.into());
             Ok(None)
         }
     }
@@ -501,7 +501,7 @@ fn pod_memory(
     namespaces: Result<Vec<zeabur_kube::k8s_openapi::api::core::v1::Namespace>, ClusterError>,
     unreadable: &mut Vec<Status>,
 ) -> Result<Option<BTreeMap<String, memory_split::PodMemory>>, ApiError> {
-    let namespaces = optional(namespaces, "namespaces", unreadable)
+    let namespaces = optional(namespaces, list_read("", "namespaces", None), unreadable)
         .map_err(|e| ApiError::from(e.into_problem("the cluster's namespaces")))?;
     let samples = match metrics {
         Ok(Reading::Objects(objects)) => zeabur_modules::try_parsed_all(&objects)
@@ -580,7 +580,7 @@ pub(crate) async fn nodes(
         )
     })?;
     let mut unreadable = Vec::new();
-    let pods = optional(pods, "pods", &mut unreadable)
+    let pods = optional(pods, list_read("", "pods", None), &mut unreadable)
         .map_err(|e| ApiError::from(e.into_problem("the cluster's pods")))?;
     let (usage, metrics) = node_usage_read(usage, &mut unreadable);
 
@@ -664,7 +664,7 @@ async fn movable_pods(
     };
     optional(
         maintenance::node_pods(cluster, nodes, &pods.pods).await,
-        "persistentvolumes",
+        list_read("", "persistentvolumes", None),
         unreadable,
     )
     .map_err(|e| ApiError::from(e.into_problem("the cluster's PersistentVolumes")))
@@ -690,7 +690,7 @@ pub(crate) async fn upgrades(
     );
     let version = version.map_err(|e| ApiError::from(e.into_problem("the cluster's version")))?;
     let mut unreadable = Vec::new();
-    let nodes = optional(nodes, "nodes", &mut unreadable)
+    let nodes = optional(nodes, list_read("", "nodes", None), &mut unreadable)
         .map_err(|e| ApiError::from(e.into_problem("the cluster's nodes")))?
         .unwrap_or_default();
     let mut extensions = UpgradeExtensions::default();

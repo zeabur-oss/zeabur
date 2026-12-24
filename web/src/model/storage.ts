@@ -1,6 +1,7 @@
 // Where a volume's data is: the StorageClass it is on, whether that class lets it grow, and the
 // node it is kept on.
 import type { Schemas } from "@/api/client"
+import { listItems } from "@/lib/status"
 
 export type StorageClass = Schemas.StorageClassView
 export type ProjectStorage = Schemas.ProjectStorage
@@ -8,7 +9,7 @@ type ClaimStorage = Schemas.ClaimStorage
 
 /** The class a new volume gets when none is named. */
 const defaultClass = (storage: ProjectStorage | undefined): StorageClass | undefined =>
-  storage?.classes.find((c) => c.default)
+  listItems(storage?.classes)?.find((c) => c.default)
 
 /** The class `name` names, or the default for none; `undefined` when it cannot be read. */
 export function classNamed(
@@ -16,13 +17,13 @@ export function classNamed(
   name: string | null | undefined,
 ): StorageClass | undefined {
   if (!name) return defaultClass(storage)
-  return storage?.classes.find((c) => c.name === name)
+  return listItems(storage?.classes)?.find((c) => c.name === name)
 }
 
 export const claimStorage = (
   storage: ProjectStorage | undefined,
   claim: string,
-): ClaimStorage | undefined => storage?.claims.find((c) => c.claim === claim)
+): ClaimStorage | undefined => listItems(storage?.claims)?.find((c) => c.claim === claim)
 
 /** The usable copies of a Longhorn volume and the copies it asks for; `undefined` when the claim
  * is not on Longhorn, Longhorn may not be read, or it does not know. */
@@ -69,9 +70,13 @@ export function placementOf(
   return { kind: "firstUse" }
 }
 
+/** Whether some class lets a volume grow; `false` when the classes were not read. */
+export const someGrow = (storage: ProjectStorage | undefined): boolean =>
+  listItems(storage?.classes)?.some((c) => c.allowExpansion) ?? false
+
 /** Classes as a picker offers them: the default first, then by name. */
 export const offeredClasses = (storage: ProjectStorage | undefined): StorageClass[] =>
-  (storage?.classes ?? []).toSorted(
+  (listItems(storage?.classes) ?? []).toSorted(
     (a, b) => Number(b.default) - Number(a.default) || a.name.localeCompare(b.name),
   )
 

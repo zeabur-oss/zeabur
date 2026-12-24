@@ -13,7 +13,7 @@ use zeabur_identity_api::user::{AccountType, User};
 use zeabur_kube::k8s_openapi::api::apps::v1::Deployment;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_kube::{Cluster, ClusterError, DynamicObject, ResourceRef};
-use zeabur_model::{AccessReview, ObjectReference};
+use zeabur_model::{AccessReview, Listed, ObjectReference};
 
 use super::access::ProjectGrant;
 use super::{API_VERSION, DEPLOYMENT, GROUP, USER_PREFIX, VERSION};
@@ -50,11 +50,6 @@ impl IdentityKind {
 
     pub(crate) fn resource(self) -> ResourceRef {
         ResourceRef::new(GROUP, VERSION, self.plural(), self.kind())
-    }
-
-    /// `credentials.identity.zeabur.com`, as refusals name it.
-    pub(crate) fn key(self) -> String {
-        format!("{}.{GROUP}", self.plural())
     }
 }
 
@@ -96,6 +91,8 @@ pub(crate) struct Directory {
     pub(crate) credentials: Vec<Credential>,
     pub(crate) invitations: Vec<Invitation>,
     pub(crate) grants: Vec<Grant>,
+    /// Why the invitations were not read.
+    pub(crate) invitations_error: Option<Status>,
     pub(crate) errors: Vec<Status>,
     /// Each member's projects, by user name; `None` when the bindings were not read.
     pub(crate) projects: Option<std::collections::BTreeMap<String, Vec<ProjectGrant>>>,
@@ -165,31 +162,29 @@ pub(crate) fn read_error(error: ClusterError, namespace: &str, kind: IdentityKin
     )
 }
 
-/// The objects of a kind that only adds to the answer; a refusal is named in `unreadable`.
+/// The objects of a kind that only adds to the answer, and why it could not be read.
 fn optional<O>(
     read: Result<Read<O>, ClusterError>,
+    namespace: &str,
     kind: IdentityKind,
-    unreadable: &mut Vec<Status>,
     undecoded: &mut Vec<Status>,
-) -> Vec<O> {
+) -> (Vec<O>, Option<Status>) {
     match read {
         Ok(Read::Objects(decoded)) => {
             undecoded.extend(decoded.undecoded);
-            decoded.objects
+            (decoded.objects, None)
         }
-        Ok(Read::NotInstalled) => Vec::new(),
+        Ok(Read::NotInstalled) => (Vec::new(), None),
         Err(error) => {
-            if let Ok(refused) = error.into_unreadable(&kind.key()) {
-                unreadable.push(refused.into());
-            }
-            Vec::new()
+            let request = kind.resource().listed_in(Some(namespace));
+            (Vec::new(), Some(crate::views::unread(request, error)))
         }
     }
 }
 
 impl Directory {
     /// Reads users and credentials, which every answer needs (a refusal is the answer), and
-    /// invitations and grants, which only add to it (a refusal is named in `unreadable`).
+    /// invitations and grants, which only add to it.
     /// `None`: Zeabur Identity is not installed.
     pub(crate) async fn load(
         cluster: &dyn Cluster,
@@ -215,20 +210,21 @@ impl Directory {
                 }
                 Read::NotInstalled => Vec::new(),
             };
-        let mut unreadable = Vec::new();
-        let invitations = optional(
+        let (invitations, invitations_error) = optional(
             invitations,
+            namespace,
             IdentityKind::Invitation,
-            &mut unreadable,
             &mut undecoded,
         );
-        let grants = optional(grants, IdentityKind::Grant, &mut unreadable, &mut undecoded);
+        let (grants, grants_error) =
+            optional(grants, namespace, IdentityKind::Grant, &mut undecoded);
         Ok(Some(Self {
             users: users.objects,
             credentials,
             invitations,
             grants,
-            errors: unreadable.into_iter().chain(undecoded).collect(),
+            invitations_error,
+            errors: grants_error.into_iter().chain(undecoded).collect(),
             projects: None,
         }))
     }
@@ -342,11 +338,6 @@ impl Directory {
             password,
             last_sign_in_at,
             sessions: grants.len(),
-            invitations: self
-                .invitations
-                .iter()
-                .filter(|i| mine(&i.spec.user))
-                .count(),
             you: is_you,
             origin: ObjectReference::complete(API_VERSION, "User", Some(namespace), &username),
             username,
@@ -392,9 +383,7 @@ impl Directory {
         namespace: &str,
         you: Option<&str>,
         now: Timestamp,
-        setup_links: SetupLinks,
-        can_manage: AccessReview,
-        project_roles: bool,
+        shown: AlwaysShown,
     ) -> Result<MembersView, ApiError> {
         let mut items: Vec<MemberView> = self
             .users
@@ -404,7 +393,7 @@ impl Directory {
                     .projects
                     .as_ref()
                     .map(|grants| grants.get(user.name()).cloned().unwrap_or_default());
-                self.member(user, namespace, you, projects, project_roles)
+                self.member(user, namespace, you, projects, shown.project_roles)
             })
             .collect();
         items.sort_by(|a, b| a.username.cmp(&b.username));
@@ -416,19 +405,46 @@ impl Directory {
             .collect::<Result<Vec<_>, _>>()?;
         invitations.sort_by(|a, b| a.expires_at.cmp(&b.expires_at).then(a.name.cmp(&b.name)));
         Ok(MembersView {
-            id: "members".to_owned(),
             installed: true,
             items,
-            invitations,
-            setup_links,
-            can_manage,
-            project_roles,
+            invitations: self
+                .invitations_error
+                .clone()
+                .map_or(Listed::Items(invitations), Listed::Error),
+            errors: self.errors.clone(),
+            ..shown.without_identity()
+        })
+    }
+}
+
+/// What the answer holds whether or not Zeabur Identity is installed.
+#[derive(Debug, Clone)]
+pub(crate) struct AlwaysShown {
+    pub(crate) setup_links: SetupLinks,
+    pub(crate) can_manage: AccessReview,
+    /// API tokens are plain ServiceAccounts: they work without Zeabur Identity.
+    pub(crate) api_tokens: Listed<super::tokens::ApiTokenView>,
+    pub(crate) can_manage_tokens: AccessReview,
+    pub(crate) project_roles: bool,
+}
+
+impl AlwaysShown {
+    /// The answer when Zeabur Identity is not installed.
+    pub(crate) fn without_identity(self) -> MembersView {
+        MembersView {
+            id: "members".to_owned(),
+            installed: false,
+            items: Vec::new(),
+            invitations: Listed::Items(Vec::new()),
+            setup_links: self.setup_links,
+            can_manage: self.can_manage,
+            project_roles: self.project_roles,
             assignable_roles: super::access::ProjectRole::ALL.to_vec(),
             default_role: super::access::ProjectRole::DEFAULT,
-            api_tokens: Vec::new(),
-            can_manage_tokens: AccessReview::default(),
-            errors: self.errors.clone(),
-        })
+            api_tokens: self.api_tokens,
+            can_manage_tokens: self.can_manage_tokens,
+            errors: Vec::new(),
+        }
     }
 }
 
@@ -630,8 +646,6 @@ pub struct MemberView {
     pub last_sign_in_at: Option<Timestamp>,
     /// Signed-in sessions (grants) that can still renew.
     pub sessions: usize,
-    /// Pending setup links.
-    pub invitations: usize,
     /// Whether this is the person asking.
     pub you: bool,
     /// What the person asking may do to this member.
@@ -681,13 +695,13 @@ pub struct MembersView {
     /// `members`.
     pub id: String,
     /// API tokens, by name: machine accounts with the access of a member.
-    pub api_tokens: Vec<super::tokens::ApiTokenView>,
+    pub api_tokens: Listed<super::tokens::ApiTokenView>,
     /// Whether Zeabur Identity is installed; when not, everything else is empty.
     pub installed: bool,
     /// Members, by user name.
     pub items: Vec<MemberView>,
     /// Pending invitations, soonest to expire first.
-    pub invitations: Vec<InvitationView>,
+    pub invitations: Listed<InvitationView>,
     /// Whether setup links can be made and redeemed.
     pub setup_links: SetupLinks,
     /// Whether the person may create invitations, as far as their rules tell.
@@ -702,9 +716,9 @@ pub struct MembersView {
     pub assignable_roles: Vec<super::access::ProjectRole>,
     /// The role a new member gets in a project unless another is chosen.
     pub default_role: super::access::ProjectRole,
-    /// What could not be read, which is left out of the members and invitations above: kinds the
-    /// person may not read (invitations, grants, role bindings), and Zeabur Identity's objects
-    /// whose shape Zeabur does not know.
+    /// What could not be read besides the lists, which is left out of the members above: kinds the
+    /// person may not read (grants, role bindings), and Zeabur Identity's objects whose shape
+    /// Zeabur does not know.
     pub errors: Vec<Status>,
 }
 
@@ -763,8 +777,22 @@ mod tests {
                 "spec": {"user": "ada", "client": "web", "audience": "zeabur", "authTime": 1_760_947_200,
                     "expiresAt": 2_000_000_000, "initialIdleExpiresAt": 2_000_000_000,
                     "initialHash": format!("sha256:{}", "0".repeat(64))}}))],
+            invitations_error: None,
             errors: Vec::new(),
             projects: None,
+        }
+    }
+
+    fn shown() -> AlwaysShown {
+        AlwaysShown {
+            setup_links: SetupLinks {
+                issuer: None,
+                accepted: None,
+            },
+            can_manage: AccessReview::allowed(),
+            api_tokens: Listed::Items(Vec::new()),
+            can_manage_tokens: AccessReview::allowed(),
+            project_roles: true,
         }
     }
 
@@ -775,12 +803,7 @@ mod tests {
                 "zeabur-identity",
                 Some("zeabur:ada"),
                 Timestamp::from_second(1_000_000_000).unwrap(),
-                SetupLinks {
-                    issuer: None,
-                    accepted: None,
-                },
-                AccessReview::allowed(),
-                true,
+                shown(),
             )
             .unwrap();
         let ada = &view.items[0];
@@ -801,7 +824,6 @@ mod tests {
         assert_eq!(bob.passkeys.len(), 0);
         assert_eq!(bob.linked[0].provider, "GitHub");
         assert_eq!(bob.last_sign_in_at, None);
-        assert_eq!(bob.invitations, 1);
         assert!(!ada.actions.can_remove && !ada.actions.can_change_access);
         // Bob's project roles were not read: saving his access would replace roles nobody saw.
         assert!(bob.actions.can_remove && !bob.actions.can_change_access);
@@ -814,17 +836,13 @@ mod tests {
                 "zeabur-identity",
                 None,
                 Timestamp::from_second(1_000_000_000).unwrap(),
-                SetupLinks {
-                    issuer: None,
-                    accepted: None,
-                },
-                AccessReview::allowed(),
-                true,
+                shown(),
             )
             .unwrap();
-        assert_eq!(view.invitations.len(), 1);
-        assert_eq!(view.invitations[0].username, "cy");
-        assert!(view.invitations[0].new_member);
+        let invitations = view.invitations.items().unwrap();
+        assert_eq!(invitations.len(), 1);
+        assert_eq!(invitations[0].username, "cy");
+        assert!(invitations[0].new_member);
     }
 
     #[test]
@@ -838,12 +856,7 @@ mod tests {
             "zeabur-identity",
             None,
             Timestamp::from_second(1_000_000_000).unwrap(),
-            SetupLinks {
-                issuer: None,
-                accepted: None,
-            },
-            AccessReview::allowed(),
-            true,
+            shown(),
         );
         assert!(refused.is_err());
     }
@@ -863,12 +876,7 @@ mod tests {
                 "zeabur-identity",
                 None,
                 Timestamp::from_second(1_000_000_000).unwrap(),
-                SetupLinks {
-                    issuer: None,
-                    accepted: None,
-                },
-                AccessReview::allowed(),
-                true,
+                shown(),
             )
             .unwrap();
         let cy = view.items.iter().find(|m| m.username == "cy").unwrap();

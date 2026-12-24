@@ -310,18 +310,21 @@ export const componentPlan = (
   ...over,
 })
 
+const notInstalled: Schemas.Status = {
+  code: 404,
+  reason: "NotFound",
+  message: "the server could not find the requested resource",
+}
+
+/** As when Zeabur Builder is not installed. */
 export const projectBuilds = (
   over: Partial<Schemas.ProjectBuilds> = {},
 ): Schemas.ProjectBuilds => ({
   building: false,
   builds: [],
   keelWebhook: "http://keel.test/webhook",
-  runs: [],
-  error: {
-    code: 404,
-    reason: "NotFound",
-    message: "the server could not find the requested resource",
-  },
+  runs: { error: notInstalled },
+  error: notInstalled,
   errors: [],
   ...over,
 })

@@ -24,7 +24,8 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
-use zeabur_core::problem::Status;
+use zeabur_core::problem::{Denied, Status};
+use zeabur_kube::ClusterError;
 use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_model::readiness::{Condition, Readiness};
 use zeabur_model::{
@@ -32,18 +33,31 @@ use zeabur_model::{
     ResourceList, Route, Service, WorkloadKind,
 };
 
-/// kube-apiserver's refusal of a list of `resource` in `group`, naming the resource in `details`
-/// as `NewForbidden` does when the answer did not.
-pub(crate) fn refused(group: &str, resource: &str, status: Status) -> Status {
-    zeabur_kube::Unreadable {
-        resource: if group.is_empty() {
-            resource.to_owned()
-        } else {
-            format!("{resource}.{group}")
-        },
-        status,
+/// kube-apiserver's answer to `request`, which failed, naming the resource in `details` as
+/// `NewForbidden` does when the answer did not.
+pub(crate) fn refused(request: Denied, status: Status) -> Status {
+    zeabur_kube::Unreadable { request, status }.into_status()
+}
+
+/// Why `request` gave nothing to read.
+pub(crate) fn unread(request: Denied, error: ClusterError) -> Status {
+    refused(request, status_of(error))
+}
+
+/// kube-apiserver's answer to a read that failed, or that there was none.
+pub(crate) fn status_of(error: ClusterError) -> Status {
+    match error {
+        ClusterError::Status(status) => status,
+        ClusterError::Transport(_) => {
+            Status::new(503, "ServiceUnavailable", "Cannot reach kube-apiserver.")
+        }
+        ClusterError::Decode(_) => Status::new(
+            502,
+            "BadGateway",
+            "Cannot read the response from kube-apiserver.",
+        ),
+        ClusterError::InvalidName(_) => Status::new(404, "NotFound", "Invalid resource name."),
     }
-    .into_status()
 }
 
 /// Who the cluster says the person is.
@@ -102,7 +116,7 @@ impl ClusterRights {
     /// Asks `cluster` for each right.
     pub async fn read(cluster: &dyn zeabur_kube::Cluster) -> Self {
         let review = |verb: &str, group: &str, resource: &str| {
-            zeabur_core::problem::Denied::new(verb, group, resource, None, None)
+            Denied::new(verb, group, resource, None, None)
         };
         let nodes = review("patch", "", "nodes");
         let delete_nodes = review("delete", "", "nodes");
