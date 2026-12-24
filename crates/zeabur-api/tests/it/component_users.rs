@@ -56,6 +56,32 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn keda_names_what_it_scales_and_the_jobs_it_starts() {
+        let user = |kind: &str, name: &str| {
+            json!({"apiVersion": "keda.sh/v1alpha1", "kind": kind,
+                "metadata": {"name": name, "namespace": "shop"}, "spec": {}})
+        };
+        let cluster = cluster(vec![
+            user("ScaledObject", "web"),
+            user("ScaledJob", "resize"),
+        ]);
+        let served =
+            |resource, kind| ServedResource::readable("keda.sh", "v1alpha1", resource, kind, true);
+        cluster.update(|s| {
+            s.served = vec![
+                served("scaledobjects", "ScaledObject"),
+                served("scaledjobs", "ScaledJob"),
+            ];
+        });
+        let (_, answer) = users(&cluster, "keda").await;
+        let items = answer["items"].as_array().unwrap();
+        for (kind, name) in [("ScaledObject", "web"), ("ScaledJob", "resize")] {
+            let expected = json!({"namespace": "shop", "name": name, "kind": kind});
+            assert!(items.contains(&expected), "{answer}");
+        }
+    }
+
+    #[tokio::test]
     async fn reloader_names_the_workloads_that_ask_for_a_restart() {
         let cluster = cluster(vec![
             deployment(
