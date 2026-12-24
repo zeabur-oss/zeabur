@@ -39,7 +39,7 @@ export function ClusterFrame({ tab, children }: { tab: ClusterTab; children: Rea
       <header className="pt-6 md:pt-8">
         <PageColumn gap="sm">
           <Heading />
-          <TabsList aria-label={t("cluster.tabs")}>
+          <TabsList aria-label={t("cluster.tabs")} className="max-w-full">
             <TabsTrigger value="overview">{t("cluster.overview")}</TabsTrigger>
             <TabsTrigger value="events">{t("clusterEvents.title")}</TabsTrigger>
             <TabsTrigger value="disks">{t("data.disks")}</TabsTrigger>
