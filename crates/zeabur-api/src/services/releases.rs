@@ -5,6 +5,7 @@ use axum::extract::State;
 use serde::Serialize;
 use utoipa::ToSchema;
 use zeabur_core::problem::{Kind, Problem};
+use zeabur_kube::k8s_openapi::jiff::Timestamp;
 use zeabur_model::WorkloadKind;
 use zeabur_plan::Release;
 
@@ -20,6 +21,10 @@ use crate::projects::writes::releases::read_history;
 pub struct ReleaseList {
     /// Newest first. Jobs and CronJobs have none.
     pub items: Vec<Release>,
+    /// The time from which every release is listed: Kubernetes removes old ones. Absent when none
+    /// was removed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub known_since: Option<Timestamp>,
 }
 
 /// The releases of a service's workload, newest first, each with its pod template; one is
@@ -52,10 +57,15 @@ pub(crate) async fn releases(
         .find(|w| w.kind() == workload_kind && w.name() == name)
         .ok_or_else(missing)?;
     if matches!(workload_kind, WorkloadKind::Job | WorkloadKind::CronJob) {
-        return Ok(Json(ReleaseList { items: Vec::new() }));
+        return Ok(Json(ReleaseList {
+            items: Vec::new(),
+            known_since: None,
+        }));
     }
     let history = read_history(cluster.as_ref(), &project).await?;
+    let items = history.of(workload, &snapshot.pods)?;
     Ok(Json(ReleaseList {
-        items: history.of(workload, &snapshot.pods)?,
+        known_since: zeabur_plan::releases::known_since(&items),
+        items,
     }))
 }

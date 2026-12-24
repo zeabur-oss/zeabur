@@ -894,6 +894,7 @@ fn state() -> State {
         place(&mut project.pods);
         objects.insert(project.namespace.clone(), project);
     }
+    nightly_runs(&mut objects);
     let pods = demo_pods(&objects);
     let live = pod_metrics(&pods);
     PODS.get_or_init(|| pods);
@@ -2433,6 +2434,41 @@ fn demo_pods(objects: &BTreeMap<String, NamespaceObjects>) -> Vec<DemoPod> {
         .collect()
 }
 
+/// The last fourteen nights of shop's report, one of which failed.
+fn nightly_runs(objects: &mut BTreeMap<String, NamespaceObjects>) {
+    let Some(shop) = objects.get_mut("shop") else {
+        return;
+    };
+    shop.jobs.extend((0..14).map(|night| {
+        let started = 7 * 60 + night * 24 * 60;
+        let seconds = 38 + (night * 7) % 11 + if night == 6 { 74 } else { 0 };
+        let failed = night == 9;
+        let ended = minutes_ago(started)
+            .parse::<Timestamp>()
+            .and_then(|t| t.checked_add(SignedDuration::from_secs(seconds)))
+            .map_or_default(|t| t.to_string());
+        let condition =
+            |kind: &str| json!([{"type": kind, "status": "True", "lastTransitionTime": ended}]);
+        from(json!({
+            "metadata": {"name": format!("nightly-report-{}", 29_350_200 - night * 1440),
+                "namespace": "shop", "uid": format!("job-nightly-report-{night}"),
+                "creationTimestamp": minutes_ago(started),
+                "ownerReferences": [{"apiVersion": "batch/v1", "kind": "CronJob",
+                    "name": "nightly-report", "uid": "cronjob-nightly-report",
+                    "controller": true}]},
+            "spec": {"template": {"spec": {"restartPolicy": "OnFailure",
+                "containers": [{"name": "report", "image": "ghcr.io/example/shop-api:2.11.0"}]}}},
+            "status": if failed {
+                json!({"startTime": minutes_ago(started), "failed": 1,
+                    "conditions": condition("Failed")})
+            } else {
+                json!({"startTime": minutes_ago(started), "completionTime": ended,
+                    "succeeded": 1, "conditions": condition("Complete")})
+            }
+        }))
+    }));
+}
+
 /// metrics-server's `PodMetrics` for every running, ready pod: it has no sample of the others.
 fn pod_metrics(pods: &[DemoPod]) -> Vec<DynamicObject> {
     pods.iter()
@@ -2467,6 +2503,12 @@ fn pattern_name(pattern: &str) -> &str {
     .iter()
     .find_map(|suffix| pattern.strip_suffix(suffix))
     .unwrap_or(pattern)
+}
+
+/// Whether `pod` is `set` with an ordinal, as an operator names a database's pods.
+fn is_member(pod: &str, set: &str) -> bool {
+    pod.rsplit_once('-')
+        .is_some_and(|(name, ordinal)| name == set && ordinal.parse::<u32>().is_ok())
 }
 
 /// The text of `promql` between `start` and the next `"`.
@@ -2551,7 +2593,7 @@ fn store(path: &str) -> Result<Value, zeabur_core::problem::Status> {
         .get()
         .into_iter()
         .flatten()
-        .filter(|p| p.namespace == namespace && p.app == service)
+        .filter(|p| p.namespace == namespace && (p.app == service || is_member(&p.name, &service)))
         .enumerate()
     {
         let rolled = !pod.stateful && start < rollout;

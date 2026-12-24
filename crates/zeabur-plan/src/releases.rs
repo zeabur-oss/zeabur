@@ -203,6 +203,23 @@ pub fn releases(
     Ok(out)
 }
 
+/// The time from which `releases`, newest first, hold every release; `None` when they reach the
+/// first one. A release used again keeps its first creation time, so it does not date the others.
+#[must_use]
+pub fn known_since(releases: &[Release]) -> Option<Timestamp> {
+    if releases
+        .iter()
+        .any(|r| r.revision == 1 || r.earlier_revisions.contains(&1))
+    {
+        return None;
+    }
+    releases
+        .iter()
+        .rev()
+        .find(|r| r.earlier_revisions.is_empty())
+        .and_then(|r| r.created_at)
+}
+
 /// Says what each release changed, and how it differs from the current one.
 fn describe(releases: &mut [Release]) -> Result<(), ReadError> {
     let templates = releases
@@ -400,6 +417,42 @@ mod tests {
         assert_eq!(list[1].differences[0].this.as_deref(), Some("web:2"));
         assert_eq!(list[1].differences[0].current.as_deref(), Some("web:1"));
         assert_eq!(list[0].differences, []);
+    }
+
+    #[test]
+    fn the_history_is_known_from_the_oldest_release_that_was_not_used_again() {
+        let known = |sets: &[(i64, &str, &str)]| {
+            let sets: Vec<ReplicaSet> = sets
+                .iter()
+                .map(|(n, had, created)| {
+                    from_value(json!({
+                        "metadata": {"name": format!("web-{n}"), "creationTimestamp": created,
+                                     "ownerReferences": owner("Deployment", "web"),
+                                     "annotations": {REVISION: n.to_string(), REVISION_HISTORY: had}},
+                        "spec": {"selector": {}, "template": {"spec": {"containers": []}}}
+                    }))
+                    .unwrap()
+                })
+                .collect();
+            let web = WorkloadRef {
+                kind: WorkloadKind::Deployment,
+                name: "web".to_owned(),
+            };
+            let object = json!({"metadata": {"name": "web"}});
+            let list = releases(&web, &object, &sets, &[], &[]).unwrap();
+            known_since(&list).map(|at| at.to_string())
+        };
+        assert_eq!(
+            known(&[
+                (12, "", "2026-10-12T00:00:00Z"),
+                (11, "", "2026-10-11T00:00:00Z"),
+                (10, "2", "2026-10-02T00:00:00Z"),
+            ])
+            .as_deref(),
+            Some("2026-10-11T00:00:00Z")
+        );
+        assert_eq!(known(&[(3, "1", "2026-10-01T00:00:00Z")]), None);
+        assert_eq!(known(&[]), None);
     }
 
     fn owner(kind: &str, name: &str) -> Value {
