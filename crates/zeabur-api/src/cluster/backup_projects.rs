@@ -6,8 +6,8 @@
 //!   the same.
 //! - `GET /api/v1/cluster/backups/deleted-projects`: the projects only the backups still hold. A
 //!   backup of the whole cluster names no namespaces, so Zeabur downloads Velero's list of its
-//!   objects, for the newest [`SEARCHED`] backups. Only the archive holds the namespaces' labels,
-//!   so Zeabur downloads it only for the newest backup that lists a namespace that is gone.
+//!   objects, for the newest `SEARCHED` backups. Only the archive holds the namespaces' labels, so
+//!   Zeabur downloads it only for the newest backup that lists a namespace that is gone.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
