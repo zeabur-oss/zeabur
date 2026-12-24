@@ -6,8 +6,8 @@ metadata:
   labels:
     app.kubernetes.io/managed-by: 'Helm'
     app.kubernetes.io/name: 'moco'
-    app.kubernetes.io/version: '0.38.0'
-    helm.sh/chart: 'moco-0.28.0'
+    app.kubernetes.io/version: '0.39.0'
+    helm.sh/chart: 'moco-0.29.0'
   name: moco-controller-manager
   namespace: 'moco-system'
 
@@ -19,8 +19,8 @@ metadata:
   labels:
     app.kubernetes.io/managed-by: 'Helm'
     app.kubernetes.io/name: 'moco'
-    app.kubernetes.io/version: '0.38.0'
-    helm.sh/chart: 'moco-0.28.0'
+    app.kubernetes.io/version: '0.39.0'
+    helm.sh/chart: 'moco-0.29.0'
     rbac.authorization.k8s.io/aggregate-to-admin: "true"
     rbac.authorization.k8s.io/aggregate-to-edit: "true"
   name: moco-backuppolicy-editor-role
@@ -52,8 +52,8 @@ metadata:
   labels:
     app.kubernetes.io/managed-by: 'Helm'
     app.kubernetes.io/name: 'moco'
-    app.kubernetes.io/version: '0.38.0'
-    helm.sh/chart: 'moco-0.28.0'
+    app.kubernetes.io/version: '0.39.0'
+    helm.sh/chart: 'moco-0.29.0'
     rbac.authorization.k8s.io/aggregate-to-view: "true"
   name: moco-backuppolicy-viewer-role
 rules:
@@ -80,8 +80,8 @@ metadata:
   labels:
     app.kubernetes.io/managed-by: 'Helm'
     app.kubernetes.io/name: 'moco'
-    app.kubernetes.io/version: '0.38.0'
-    helm.sh/chart: 'moco-0.28.0'
+    app.kubernetes.io/version: '0.39.0'
+    helm.sh/chart: 'moco-0.29.0'
   name: moco-manager-role
 rules:
   - apiGroups:
@@ -243,8 +243,8 @@ metadata:
   labels:
     app.kubernetes.io/managed-by: 'Helm'
     app.kubernetes.io/name: 'moco'
-    app.kubernetes.io/version: '0.38.0'
-    helm.sh/chart: 'moco-0.28.0'
+    app.kubernetes.io/version: '0.39.0'
+    helm.sh/chart: 'moco-0.29.0'
     rbac.authorization.k8s.io/aggregate-to-admin: "true"
     rbac.authorization.k8s.io/aggregate-to-edit: "true"
   name: moco-mysqlcluster-editor-role
@@ -276,8 +276,8 @@ metadata:
   labels:
     app.kubernetes.io/managed-by: 'Helm'
     app.kubernetes.io/name: 'moco'
-    app.kubernetes.io/version: '0.38.0'
-    helm.sh/chart: 'moco-0.28.0'
+    app.kubernetes.io/version: '0.39.0'
+    helm.sh/chart: 'moco-0.29.0'
     rbac.authorization.k8s.io/aggregate-to-view: "true"
   name: moco-mysqlcluster-viewer-role
 rules:
@@ -304,8 +304,8 @@ metadata:
   labels:
     app.kubernetes.io/managed-by: 'Helm'
     app.kubernetes.io/name: 'moco'
-    app.kubernetes.io/version: '0.38.0'
-    helm.sh/chart: 'moco-0.28.0'
+    app.kubernetes.io/version: '0.39.0'
+    helm.sh/chart: 'moco-0.29.0'
   name: moco-manager-rolebinding
 roleRef:
   apiGroup: rbac.authorization.k8s.io
@@ -324,8 +324,8 @@ metadata:
   labels:
     app.kubernetes.io/managed-by: 'Helm'
     app.kubernetes.io/name: 'moco'
-    app.kubernetes.io/version: '0.38.0'
-    helm.sh/chart: 'moco-0.28.0'
+    app.kubernetes.io/version: '0.39.0'
+    helm.sh/chart: 'moco-0.29.0'
   name: moco-leader-election-role
   namespace: 'moco-system'
 rules:
@@ -359,8 +359,8 @@ metadata:
   labels:
     app.kubernetes.io/managed-by: 'Helm'
     app.kubernetes.io/name: 'moco'
-    app.kubernetes.io/version: '0.38.0'
-    helm.sh/chart: 'moco-0.28.0'
+    app.kubernetes.io/version: '0.39.0'
+    helm.sh/chart: 'moco-0.29.0'
   name: moco-leader-election-rolebinding
   namespace: 'moco-system'
 roleRef:
@@ -380,8 +380,8 @@ metadata:
   labels:
     app.kubernetes.io/managed-by: 'Helm'
     app.kubernetes.io/name: 'moco'
-    app.kubernetes.io/version: '0.38.0'
-    helm.sh/chart: 'moco-0.28.0'
+    app.kubernetes.io/version: '0.39.0'
+    helm.sh/chart: 'moco-0.29.0'
   name: moco-webhook-service
   namespace: 'moco-system'
 spec:
@@ -401,9 +401,9 @@ metadata:
   namespace: moco-system
   labels:
     app.kubernetes.io/component: moco-controller
-    helm.sh/chart: moco-0.28.0
+    helm.sh/chart: moco-0.29.0
     app.kubernetes.io/name: moco
-    app.kubernetes.io/version: "0.38.0"
+    app.kubernetes.io/version: "0.39.0"
     app.kubernetes.io/managed-by: Helm
 spec:
   replicas: 1
@@ -425,7 +425,7 @@ spec:
               valueFrom:
                 fieldRef:
                   fieldPath: metadata.namespace
-          image: "ghcr.io/cybozu-go/moco:0.37.0@sha256:32e7cab1bdd8ea302e570685696287a9524017f26eaf4ed63d5929e8053d6fce"
+          image: "ghcr.io/cybozu-go/moco:0.39.0@sha256:eb097a944bf577a3e26bbbf173c70dfc7f04ae7cbd0dd15ea51081a030965f63"
           imagePullPolicy: IfNotPresent
           livenessProbe:
             httpGet:
@@ -497,8 +497,8 @@ metadata:
   labels:
     app.kubernetes.io/managed-by: 'Helm'
     app.kubernetes.io/name: 'moco'
-    app.kubernetes.io/version: '0.38.0'
-    helm.sh/chart: 'moco-0.28.0'
+    app.kubernetes.io/version: '0.39.0'
+    helm.sh/chart: 'moco-0.29.0'
   name: moco-mutating-webhook-configuration
 webhooks:
   - admissionReviewVersions:
@@ -555,8 +555,8 @@ metadata:
   labels:
     app.kubernetes.io/managed-by: 'Helm'
     app.kubernetes.io/name: 'moco'
-    app.kubernetes.io/version: '0.38.0'
-    helm.sh/chart: 'moco-0.28.0'
+    app.kubernetes.io/version: '0.39.0'
+    helm.sh/chart: 'moco-0.29.0'
   name: moco-validating-webhook-configuration
 webhooks:
   - admissionReviewVersions:
@@ -611,9 +611,9 @@ metadata:
   name: moco-controller-grpc
   namespace: moco-system
   labels:
-    helm.sh/chart: moco-0.28.0
+    helm.sh/chart: moco-0.29.0
     app.kubernetes.io/name: moco
-    app.kubernetes.io/version: "0.38.0"
+    app.kubernetes.io/version: "0.39.0"
     app.kubernetes.io/managed-by: Helm
 spec:
   commonName: moco-controller
@@ -634,9 +634,9 @@ metadata:
   name: moco-grpc-ca
   namespace: moco-system
   labels:
-    helm.sh/chart: moco-0.28.0
+    helm.sh/chart: moco-0.29.0
     app.kubernetes.io/name: moco
-    app.kubernetes.io/version: "0.38.0"
+    app.kubernetes.io/version: "0.39.0"
     app.kubernetes.io/managed-by: Helm
 spec:
   commonName: MOCO gRPC CA
@@ -656,9 +656,9 @@ metadata:
   name: moco-serving-cert
   namespace: moco-system
   labels:
-    helm.sh/chart: moco-0.28.0
+    helm.sh/chart: moco-0.29.0
     app.kubernetes.io/name: moco
-    app.kubernetes.io/version: "0.38.0"
+    app.kubernetes.io/version: "0.39.0"
     app.kubernetes.io/managed-by: Helm
 spec:
   dnsNames:
@@ -677,9 +677,9 @@ metadata:
   name: moco-grpc-issuer
   namespace: moco-system
   labels:
-    helm.sh/chart: moco-0.28.0
+    helm.sh/chart: moco-0.29.0
     app.kubernetes.io/name: moco
-    app.kubernetes.io/version: "0.38.0"
+    app.kubernetes.io/version: "0.39.0"
     app.kubernetes.io/managed-by: Helm
 spec:
   ca:
@@ -693,9 +693,9 @@ metadata:
   name: moco-selfsigned-issuer
   namespace: moco-system
   labels:
-    helm.sh/chart: moco-0.28.0
+    helm.sh/chart: moco-0.29.0
     app.kubernetes.io/name: moco
-    app.kubernetes.io/version: "0.38.0"
+    app.kubernetes.io/version: "0.39.0"
     app.kubernetes.io/managed-by: Helm
 spec:
   selfSigned: {}
@@ -708,8 +708,8 @@ metadata:
   labels:
     app.kubernetes.io/managed-by: 'Helm'
     app.kubernetes.io/name: 'moco'
-    app.kubernetes.io/version: '0.38.0'
-    helm.sh/chart: 'moco-0.28.0'
+    app.kubernetes.io/version: '0.39.0'
+    helm.sh/chart: 'moco-0.29.0'
   name: moco-delete-validator
 spec:
   failurePolicy: Fail
@@ -738,8 +738,8 @@ metadata:
   labels:
     app.kubernetes.io/managed-by: 'Helm'
     app.kubernetes.io/name: 'moco'
-    app.kubernetes.io/version: '0.38.0'
-    helm.sh/chart: 'moco-0.28.0'
+    app.kubernetes.io/version: '0.39.0'
+    helm.sh/chart: 'moco-0.29.0'
   name: moco-delete-validator
 spec:
   policyName: moco-delete-validator

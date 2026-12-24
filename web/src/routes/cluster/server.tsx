@@ -126,7 +126,8 @@ function maintenanceText(t: Translate, node: NodeView, kind: Schemas.NodeIssueKi
       stays,
       t("node.draining.fix"),
     ])
-  if (kind === "maintenance") return t("common.sentences", [t("node.maintenance.why"), stays])
+  if (kind === "maintenance")
+    return t("common.sentences", [t("node.maintenance.why"), stays ?? t("node.maintenance.off")])
   return t("server.kept")
 }
 

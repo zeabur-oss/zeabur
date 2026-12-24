@@ -838,6 +838,9 @@ pub struct Preconditions {
     /// `gracePeriodSeconds`: how long a pod's containers may take to stop; its own
     /// `terminationGracePeriodSeconds` when `None`, at once when `0`.
     pub grace_period_seconds: Option<u32>,
+    /// `propagationPolicy: Foreground`: the object stays until the dependents that block its
+    /// deletion are gone. In the background when `false`.
+    pub foreground: bool,
 }
 
 /// One write to one object.

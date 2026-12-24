@@ -8,8 +8,23 @@ const places = (page: Page) =>
   dock(page).getByRole("navigation", { name: "Where to open a terminal" })
 const openDock = (page: Page) => page.getByRole("button", { name: "Terminal", exact: true }).click()
 
-const PLAN = "**/api/v1/cluster/node-shells/plan"
 const APPLY = "**/api/v1/cluster/node-shells/apply"
+
+/** Makes opening a terminal need a change to the namespace the terminals run in. */
+const withNamespaceChange = (page: Page) =>
+  ownNodeShells(page, (plan) => {
+    const [first] = plan.writes
+    if (!first) throw new Error("the plan has no writes")
+    const target = {
+      apiVersion: "v1",
+      kind: "Namespace",
+      plural: "namespaces",
+      namespace: "",
+      name: plan.namespace,
+    }
+    const namespace = { ...first, target, write: { type: "patch" as const, operations: [] } }
+    return { ...plan, writes: [namespace, ...plan.writes] }
+  })
 
 test.beforeEach(({ page }) => ownNodeShells(page))
 
@@ -67,23 +82,7 @@ test("a person who does not manage the cluster gets no server terminal", async (
 })
 
 test("a change to the namespace the terminals run in is reviewed first", async ({ page }) => {
-  await page.route(PLAN, async (route) => {
-    const response = await route.fetch()
-    const plan = await response.json()
-    const [first] = plan.writes
-    const namespace = {
-      ...first,
-      target: {
-        apiVersion: "v1",
-        kind: "Namespace",
-        plural: "namespaces",
-        namespace: "",
-        name: plan.namespace,
-      },
-      write: { type: "patch", operations: [] },
-    }
-    await route.fulfill({ response, json: { ...plan, writes: [namespace, ...plan.writes] } })
-  })
+  await withNamespaceChange(page)
   let applied = false
   await page.route(APPLY, async (route) => {
     applied = true
@@ -96,6 +95,22 @@ test("a change to the namespace the terminals run in is reviewed first", async (
   expect(applied).toBe(false)
   await review.getByRole("button", { name: "Cancel" }).click()
   await expect(dock(page).getByRole("tab", { name: "Server vps-3" })).toBeHidden()
+})
+
+test("the terminal opens once that change is approved", async ({ page }) => {
+  await withNamespaceChange(page)
+  // The demo has the namespace as it should be, so only the pod is written.
+  await page.route(APPLY, async (route) => {
+    const { writes } = route.request().postDataJSON()
+    await route.continue({ postData: { writes: writes.slice(1) } })
+  })
+  await page.goto("/cluster")
+  await page.getByRole("button", { name: "Server terminal on vps-3" }).click()
+  await page
+    .getByRole("dialog", { name: "Open a server terminal on vps-3" })
+    .getByRole("button", { name: "Open terminal" })
+    .click()
+  await expect(dock(page)).toContainText("You are root on vps-3.")
 })
 
 test("a terminal that could not start says why and can be tried again", async ({ page }) => {
