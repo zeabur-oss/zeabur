@@ -5,11 +5,14 @@
 //! namespace by namespace, and each one that cannot be read is named in `errors`. The answer holds
 //! at most 5,000 claims and says when it stopped there.
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use futures_util::StreamExt as _;
 use serde::Serialize;
 use utoipa::ToSchema;
+use zeabur_core::isolation::PLATFORM_LABEL;
+use zeabur_core::names::is_system_namespace;
 use zeabur_core::problem::Status;
 use zeabur_kube::k8s_openapi::api::core::v1::PersistentVolumeClaim;
 use zeabur_kube::{ClaimName, Cluster, ClusterClaims, ClusterExt};
@@ -31,6 +34,9 @@ pub struct ClusterClaimList {
     pub id: String,
     /// Each claim, by namespace and name.
     pub items: Vec<ObjectReference>,
+    /// Which of their namespaces hold cluster components: Kubernetes' own and the ones Zeabur's
+    /// catalogue installs into. Without `list` on namespaces, only Kubernetes' own are known.
+    pub components: Vec<String>,
     /// The list stopped at 5,000 claims: there are more.
     pub partial: bool,
     /// What could not be read.
@@ -43,6 +49,7 @@ pub struct ClusterClaimList {
     operation_id = "listClusterClaims",
     responses((status = 200, body = ClusterClaimList), Problems<403>))]
 pub(crate) async fn list(Person(cluster): Person) -> Result<Json<ClusterClaimList>, ApiError> {
+    let platform = platform_namespaces(cluster.as_ref()).await;
     let mut errors = Vec::new();
     let read = match cluster.cluster_claims(WIDE_LIMIT).await {
         Ok(read) => read,
@@ -55,12 +62,31 @@ pub(crate) async fn list(Person(cluster): Person) -> Result<Json<ClusterClaimLis
     };
     let mut claims = read.claims;
     claims.sort();
+    let components: BTreeSet<&String> = claims
+        .iter()
+        .map(|claim| &claim.namespace)
+        .filter(|n| is_system_namespace(n) || platform.contains(*n))
+        .collect();
     Ok(Json(ClusterClaimList {
         id: "cluster/claims".to_owned(),
         items: claims.iter().map(reference).collect(),
+        components: components.into_iter().cloned().collect(),
         partial: read.truncated,
         errors,
     }))
+}
+
+/// The namespaces marked as the platform's; none when the person may not list namespaces.
+async fn platform_namespaces(cluster: &dyn Cluster) -> BTreeSet<String> {
+    let namespaces = cluster.namespaces().await.unwrap_or_default();
+    namespaces
+        .into_iter()
+        .filter(|n| {
+            let labels = n.metadata.labels.as_ref();
+            labels.is_some_and(|l| l.contains_key(PLATFORM_LABEL))
+        })
+        .filter_map(|n| n.metadata.name)
+        .collect()
 }
 
 /// The claims of each namespace the person may list, up to [`WIDE_LIMIT`]. When the namespaces

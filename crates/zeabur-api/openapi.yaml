@@ -10425,9 +10425,17 @@ components:
       required:
       - id
       - items
+      - components
       - partial
       - errors
       properties:
+        components:
+          type: array
+          items:
+            type: string
+          description: |-
+            Which of their namespaces hold cluster components: Kubernetes' own and the ones Zeabur's
+            catalogue installs into. Without `list` on namespaces, only Kubernetes' own are known.
         errors:
           type: array
           items:

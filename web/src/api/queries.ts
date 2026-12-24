@@ -685,6 +685,13 @@ export const projectProblemsQuery = (project: string) =>
   })
 
 /** What is wrong in the cluster and in every project the person may read. */
+/** Which namespaces have disks: every claim of the cluster, by name. */
+export const clusterClaimsQuery = queryOptions({
+  queryKey: ["cluster", "claims"],
+  queryFn: async ({ signal }) => await zeabur.listClusterClaims({ signal }),
+  staleTime: 30_000,
+})
+
 export const clusterProblemsQuery = queryOptions({
   queryKey: ["cluster", "problems"],
   queryFn: async ({ signal }) => await zeabur.listClusterProblems({ signal }),

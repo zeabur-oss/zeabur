@@ -216,6 +216,10 @@ export const clusterEventsSearch = z.object({
 })
 export type ClusterEventsSearch = z.output<typeof clusterEventsSearch>
 
+/** Cluster → Disks: the search, and the disks of one server or those nothing uses. */
+export const clusterDisksSearch = z.object({ q: text, server: text, unused: choice(["1"]) })
+export type ClusterDisksSearch = z.output<typeof clusterDisksSearch>
+
 /** Cluster → Components: the search, and the component whose details are open. */
 export const componentsSearch = z.object({ q: text, component: text })
 export type ComponentsSearch = z.output<typeof componentsSearch>

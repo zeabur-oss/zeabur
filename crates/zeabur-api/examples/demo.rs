@@ -1008,6 +1008,9 @@ fn state() -> State {
         };
         from(json!({"metadata": {"name": name, "labels": labels}}))
     };
+    let platform = |name: &str| -> Namespace {
+        from(json!({"metadata": {"name": name, "labels": {"zeabur.com/platform": "true"}}}))
+    };
     let data = demo_data();
     let mut objects = BTreeMap::new();
     for mut project in data.objects {
@@ -1045,7 +1048,7 @@ fn state() -> State {
             namespace("edge", true),
             namespace("default", false),
             namespace("kube-system", false),
-            namespace("observability", false),
+            platform("observability"),
             namespace("zeabur-api-tokens", false),
         ]
         .into_iter()

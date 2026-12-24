@@ -113,6 +113,21 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn the_namespaces_of_cluster_components_are_told_from_others() {
+        let cluster = cluster(vec![
+            namespace("kube-system", ["a".to_owned()]),
+            namespace("observability", ["b".to_owned()]),
+            namespace("shop", ["c".to_owned()]),
+        ]);
+        cluster.update(|s| {
+            s.namespaces[1].metadata.labels =
+                Some([("zeabur.com/platform".to_owned(), "true".to_owned())].into());
+        });
+        let list = claims(&cluster).await;
+        assert_eq!(list["components"], json!(["kube-system", "observability"]));
+    }
+
+    #[tokio::test]
     async fn a_list_cut_by_the_bound_says_so() {
         let many = |name: &str| namespace(name, (0..2_600).map(|i| format!("data-{i:04}")));
         let cluster = cluster(vec![many("blog"), many("shop")]);

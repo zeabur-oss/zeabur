@@ -4432,6 +4432,11 @@ export type ClusterBackups = {
  * The claims of the cluster.
  */
 export type ClusterClaimList = {
+  /**
+   * Which of their namespaces hold cluster components: Kubernetes' own and the ones Zeabur's
+   * catalogue installs into. Without `list` on namespaces, only Kubernetes' own are known.
+   */
+  components: string[]
   /** What could not be read. */
   errors: Status[]
   /** `cluster/claims`. */

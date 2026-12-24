@@ -5,6 +5,8 @@ description: Add nodes, stop scheduling, move replicas off with kubectl drain, r
 
 Go to **Cluster** → **Overview** → **Servers** to see how each server is and how full its CPU, memory, and disk are. Kubernetes calls a server a node, and so do the commands on this page. To run services on another host, see [Add a node](#add-a-node). Before taking a host down for maintenance, select **Stop scheduling** from the server's menu. When you also need to move replicas off, select **Move replicas off**.
 
+**Cluster** → **Disks** shows how much room each server has left and lists every disk in the cluster with its project and where it is kept. Filter by server, or by **Unused** to find disks you can delete. The disks of cluster components are listed for reference and can't be changed there. If some disks can't be read with your permissions, the page says so.
+
 ![Servers in the cluster overview](../images/shots/cluster-nodes.avif)
 
 The percentages are what the server uses now, measured by metrics-server. Without it, CPU and memory show what replicas reserve instead, marked as reserved. Disk use comes from the metrics store. A dash means that the figure could not be read.
