@@ -203,6 +203,37 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_claim_that_a_pod_without_a_service_mounts_is_mounted_until_the_pod_ends() {
+        let cluster = cluster();
+        let mounted = async |cluster: &MemoryCluster| {
+            let body = storage(cluster).await;
+            let claims = body["claims"]["items"].as_array().unwrap();
+            let data = claims.iter().find(|c| c["claim"] == "web-data").unwrap();
+            data["mounted"].clone()
+        };
+        assert_eq!(mounted(&cluster).await, false);
+        let pod = |phase: &str| {
+            from_value(json!({
+                "metadata": {"name": "copy", "namespace": "shop"},
+                "spec": {"containers": [{"name": "copy", "image": "busybox"}],
+                    "volumes": [{"name": "data",
+                        "persistentVolumeClaim": {"claimName": "web-data"}}]},
+                "status": {"phase": phase}
+            }))
+            .unwrap()
+        };
+        cluster.update(|s| s.objects.get_mut("shop").unwrap().pods = vec![pod("Running")]);
+        assert_eq!(mounted(&cluster).await, true);
+        cluster.update(|s| s.objects.get_mut("shop").unwrap().pods = vec![pod("Succeeded")]);
+        assert_eq!(mounted(&cluster).await, false);
+        cluster.update(|s| {
+            s.forbidden_in_namespaces = ["pods".to_owned()].into();
+        });
+        assert_eq!(mounted(&cluster).await, Value::Null);
+        assert_ne!(storage(&cluster).await["errors"], json!([]));
+    }
+
+    #[tokio::test]
     async fn a_claim_says_whether_its_size_is_ignored_also_when_the_classes_are_refused() {
         let cluster = cluster();
         let ignored = async |cluster: &MemoryCluster| -> BTreeMap<String, Value> {

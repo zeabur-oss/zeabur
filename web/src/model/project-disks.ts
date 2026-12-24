@@ -118,7 +118,7 @@ function looseDisk(
   const storageClass = classNamed(storage, classOf(stored[0], claim))
   return {
     key: name,
-    kind: claim?.orphan && complete && stored[0]?.owned === false ? "unused" : "other",
+    kind: claim?.orphan && complete && free(stored[0]) ? "unused" : "other",
     disk: {
       claims: [name],
       storageClass,
@@ -130,6 +130,10 @@ function looseDisk(
     },
   }
 }
+
+/** No other object owns it, and no replica is known to mount it, also one that no service runs. */
+const free = (stored: Schemas.ClaimStorage | undefined) =>
+  stored?.owned === false && stored.mounted === false
 
 const classOf = (stored: Schemas.ClaimStorage | undefined, claim: Claim | undefined) =>
   stored?.storageClass ?? claim?.storageClass

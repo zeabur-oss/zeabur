@@ -24,12 +24,12 @@
 //! [longhorn]: https://longhorn.io/docs/1.9.0/concepts/
 //! [longhorn-locality]: https://longhorn.io/docs/1.9.0/high-availability/data-locality/
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::Serialize;
 use utoipa::ToSchema;
 use zeabur_core::problem::{Denied, Kind, Problem, Status};
-use zeabur_kube::k8s_openapi::api::core::v1::{PersistentVolume, PersistentVolumeClaim};
+use zeabur_kube::k8s_openapi::api::core::v1::{PersistentVolume, PersistentVolumeClaim, Pod};
 use zeabur_kube::k8s_openapi::api::storage::v1::StorageClass;
 use zeabur_kube::{Cluster, ClusterExt, ResourceRef};
 use zeabur_model::{Listed, ObjectReference};
@@ -141,6 +141,10 @@ pub struct ClaimStorage {
     /// Another object owns it (`metadata.ownerReferences`), such as a database that its operator
     /// runs. It is that object's to delete.
     pub owned: bool,
+    /// A Pod that has not finished mounts it, also a Pod that no service runs; absent when the
+    /// person may not list the project's Pods.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mounted: Option<bool>,
     /// `spec.storageClassName`; absent when it names none.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub storage_class: Option<String>,
@@ -225,6 +229,7 @@ async fn read(cluster: &dyn Cluster, project: &str) -> Result<ProjectStorage, Ap
                 list.iter().map(|c| claim(project, c, &classes)).collect();
             claims.sort_by(|a, b| a.claim.cmp(&b.claim));
             errors.extend(place(cluster, &mut claims).await?);
+            errors.extend(mounts(cluster, project, &mut claims).await?);
             Listed::Items(claims)
         }
         Err(error) => Listed::Error(refused(
@@ -239,6 +244,43 @@ async fn read(cluster: &dyn Cluster, project: &str) -> Result<ProjectStorage, Ap
         new_disk_size: zeabur_model::starting::DISK.to_owned(),
         errors,
     })
+}
+
+/// Fills in whether a Pod mounts each of `claims`; the refusal when the person may not list Pods.
+async fn mounts(
+    cluster: &dyn Cluster,
+    project: &str,
+    claims: &mut [ClaimStorage],
+) -> Result<Option<Status>, ApiError> {
+    let pods = match cluster.list::<Pod>(Some(project)).await {
+        Ok(pods) => pods,
+        Err(error) => return refused(error, list_of::<Pod>(Some(project))).map(Some),
+    };
+    let mounted: BTreeSet<&str> = pods
+        .iter()
+        .filter(|pod| !finished(pod))
+        .flat_map(claims_of)
+        .collect();
+    for claim in claims {
+        claim.mounted = Some(mounted.contains(claim.claim.as_str()));
+    }
+    Ok(None)
+}
+
+/// Whether every container of `pod` has ended for good, which releases its volumes.
+fn finished(pod: &Pod) -> bool {
+    pod.status
+        .as_ref()
+        .and_then(|status| status.phase.as_deref())
+        .is_some_and(|phase| matches!(phase, "Succeeded" | "Failed"))
+}
+
+/// The claims `pod` mounts by name.
+fn claims_of(pod: &Pod) -> impl Iterator<Item = &str> {
+    pod.spec
+        .iter()
+        .flat_map(|spec| spec.volumes.iter().flatten())
+        .filter_map(|volume| Some(volume.persistent_volume_claim.as_ref()?.claim_name.as_str()))
 }
 
 /// Fills in where the data of each of `claims` is, from its PersistentVolume; the refusal when
@@ -383,11 +425,8 @@ fn claim(
     ClaimStorage {
         origin: ObjectReference::complete("v1", "PersistentVolumeClaim", Some(project), &name),
         claim: name,
-        owned: claim
-            .metadata
-            .owner_references
-            .as_ref()
-            .is_some_and(|owners| !owners.is_empty()),
+        mounted: None,
+        owned: !zeabur_graph::OwnerGraph::references(&claim.metadata).is_empty(),
         storage_class,
         capacity: claim
             .status
