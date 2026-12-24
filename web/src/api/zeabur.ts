@@ -12270,8 +12270,9 @@ export type ProjectDocument = Project & {
   /** `projects/<name>`. */
   id: string
   /**
-   * Something in it is on its way: a service rolls out, a build runs, or its new image is about
-   * to reach its service. A client reads the project again soon, and only then on a timer.
+   * Something in it is on its way: a service rolls out, a replica that should run is not up, a
+   * build runs, or its new image is about to reach its service. A client reads the project
+   * again soon, and only then on a timer.
    */
   inProgress: boolean
 }

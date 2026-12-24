@@ -66,7 +66,8 @@ mod tests {
                 "status": {"observedGeneration": 1, "replicas": 1, "updatedReplicas": 1,
                     "readyReplicas": ready, "availableReplicas": ready,
                     "conditions": [{"type": "Progressing", "status": "True",
-                        "reason": "NewReplicaSetAvailable"}]}
+                        "reason": "NewReplicaSetAvailable"},
+                        {"type": "Available", "status": if ready == 1 { "True" } else { "False" }}]}
             });
             let mut replica = pod("web-1abcd", "web-1abcd-aaaaa", waiting);
             replica["status"]["containerStatuses"][0]["restartCount"] = json!(0);
@@ -80,6 +81,10 @@ mod tests {
                         pods: vec![from_value(replica).unwrap()],
                         ..NamespaceObjects::default()
                     },
+                )]),
+                replica_sets: BTreeMap::from([(
+                    "shop".to_owned(),
+                    vec![from_value(rs(1, ready)).unwrap()],
                 )]),
                 ..State::default()
             });
