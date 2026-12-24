@@ -127,6 +127,9 @@ pub struct Diagnosis {
     /// When it last happened, when known.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_seen_at: Option<Timestamp>,
+    /// `cause` says only what is seen: nothing the cluster records tells why.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub cause_unknown: bool,
     /// Where the cause lies and who can remove it.
     pub fault: Fault,
     /// What to change, or read, to remove the cause.

@@ -109,6 +109,8 @@ mod tests {
         for wanted in [
             "# Deployment `web` in project `shop`",
             "**crashLoop** in container `app`",
+            "## Before it failed",
+            "`failure.check.logs.written` (exitCode=1)",
             "## The way to it",
             "web.shop.svc.cluster.local",
             "BackOff on Pod/web-1abcd-aaaaa ×7",
@@ -122,6 +124,36 @@ mod tests {
         for unwanted in ["hunter2", "s3cr3t-token", "managedFields"] {
             assert!(!text.contains(unwanted), "{unwanted:?} in:\n{text}");
         }
+    }
+
+    /// The cluster holds one stop and an event without its first time, so what came before the
+    /// failure is not known, and the replica's previous run is where its log is.
+    #[tokio::test]
+    async fn a_failure_without_a_known_cause_says_what_was_looked_at() {
+        let (status, body) = send(
+            &app(&cluster()),
+            "GET",
+            "/api/v1/projects/shop/services/deployment/web/failure",
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["since"], "2026-10-02T08:05:00Z");
+        assert_eq!(body["justBefore"], "unclear");
+        let checks: Vec<_> = body["checks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|check| (&check["outcome"], &check["message"]["key"]))
+            .collect();
+        assert_eq!(
+            json!(checks),
+            json!([
+                ["note", "failure.check.logs.written"],
+                ["fine", "failure.check.config.fine"],
+                ["fine", "failure.check.memory.fine"]
+            ])
+        );
     }
 
     #[tokio::test]

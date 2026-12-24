@@ -260,6 +260,7 @@ macro_rules! handlers {
             services::rollout::rollout,
             services::runs::runs,
             services::evidence::evidence,
+            services::failure::failure,
             timeline::project,
             projects::writes::plan,
             projects::writes::apply,

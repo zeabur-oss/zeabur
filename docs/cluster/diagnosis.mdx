@@ -38,6 +38,8 @@ Zeabur OSS works out which services are affected by matching Ingresses, nodes, a
 
 **Overview** starts with the service's state and since when. When something is wrong, it gives the cause in one line, how often the service restarted, and a button for the next step, such as **View logs** or **Change memory**. **Why and what to do** opens the rest. Expand **Evidence** there to see the values behind the decision. Expand **Raw error** to see the **Replica**, the **Exit code**, the restart count, and the container's message. When you report a problem, choose **Copy diagnosis** and paste the full text.
 
+When no cause is found yet, **Overview** says so. If something changed in the hour before the service started to fail, it shows that change, and **Roll back** undoes a deployment. **See the diagnosis** lists the changes before the failure and what was checked: the logs, the settings the app reads, its memory and its server. A listed change came before the failure, but it may not be the cause.
+
 Below, **Latest logs** shows what the failing replica wrote last. **Recent history** puts deployments, restarts, memory, and CPU on one time axis of 1 hour, 24 hours, or 7 days, so you can see what changed before the problem began. The time axis needs a metrics store, as [usage history](../configure/logs-terminal.mdx#view-usage) does. Without one, **Recent history** lists the deployments and the last restart of each container.
 
 ![The worker service keeps crashing. Its overview offers logs, a terminal and Copy diagnosis](../images/shots/service-problem.avif)

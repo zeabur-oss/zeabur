@@ -1585,6 +1585,10 @@ fn state() -> State {
         previous_logs: BTreeMap::from([(
             "shop/worker-84c2d-w2e5r".to_owned(),
             "\u{1b}[31mERROR\u{1b}[0m connect redis:6379: connection refused\npanic: queue unavailable".to_owned(),
+        ), (
+            // It stops without a word.
+            "lab/crasher-6949b848bd-mv6fd".to_owned(),
+            String::new(),
         )]),
         secret_values: BTreeMap::from([
             (

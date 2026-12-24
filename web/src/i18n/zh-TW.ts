@@ -930,6 +930,21 @@ export const zhTW: Messages = {
   "overview.domainsFailed": "讀不到網域",
   "overview.restarted": (n) => `已重新啟動 ${n} 次。`,
   "overview.why": "原因和處理方式",
+  "overview.causeUnknown": "尚未找到原因。",
+  "overview.seeDiagnosis": "檢視診斷",
+  "failure.title": "診斷",
+  "failure.justBefore": (change, minutes) =>
+    minutes < 1 ? `開始異常前不到 1 分鐘${change}` : `開始異常前 ${minutes} 分鐘${change}`,
+  "failure.nothingBefore": "開始異常前 1 小時內沒有變更紀錄。",
+  "failure.changes": "異常前的變更",
+  "failure.checks": "已檢查項目",
+  "failure.topic.logs": "日誌",
+  "failure.topic.config": "映像檔、環境變數與機密變數",
+  "failure.topic.memory": "記憶體",
+  "failure.topic.node": "伺服器",
+  "failure.topic.history": "更早的日誌",
+  "failure.historyOff": "無法查詢，尚未啟用日誌歷史紀錄。",
+  "failure.fixNoLogs": "讓程式在停止前把錯誤寫進日誌。如果上面的變更可能有關，可以先回復。",
   "overview.managed": (tool) => `設定由 ${tool} 管理`,
   "overview.seeAll": "檢視全部",
   "overview.updateImage": "更新映像檔",
@@ -4810,6 +4825,19 @@ export const zhTW: Messages = {
   "sentence.timeline.changed.replicas": () => "調整副本數",
   "sentence.timeline.changed.deployed": () => "部署新版本",
   "sentence.timeline.changed.settings": () => "變更設定",
+  "sentence.timeline.changed.configMap": (p) => `變更設定檔 ${p.name}`,
+  "sentence.timeline.changed.secret": (p) => `變更機密變數 ${p.name}`,
+  "sentence.failure.check.logs.empty": (p) =>
+    `停止前沒有輸出${p.exitCode ? `，結束碼 ${p.exitCode}` : ""}。`,
+  "sentence.failure.check.logs.written": (p) =>
+    `停止前的最後幾行在日誌裡${p.exitCode ? `，結束碼 ${p.exitCode}` : ""}。`,
+  "sentence.failure.check.logs.notRead": () => "無法讀取日誌。",
+  "sentence.failure.check.config.fine": () => "映像檔可正常下載，所需設定值都存在。",
+  "sentence.failure.check.memory.fine": (p) =>
+    `停止的原因不是記憶體用量${p.limit ? `，上限 ${p.limit}` : ""}。`,
+  "sentence.failure.check.node.fine": (p) => `${p.node} 運作正常，記憶體和磁碟充足。`,
+  "sentence.failure.check.node.trouble": (p) => `${p.node} 未就緒，或記憶體、磁碟、網路出了狀況。`,
+  "sentence.failure.check.node.notRead": (p) => `無法讀取 ${p.node} 的狀態。`,
   "sentence.timeline.release": (p) =>
     `修訂版本 #${p.revision}${p.images ? ` 使用 ${p.images}` : ""}${p.changeCause ? `（${p.changeCause}）` : ""}。`,
   "sentence.timeline.write.zeabur": (p) =>

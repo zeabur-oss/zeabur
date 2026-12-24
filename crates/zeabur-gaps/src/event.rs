@@ -19,6 +19,8 @@ pub struct Event {
     pub note: String,
     /// How many times it happened.
     pub count: i32,
+    /// When it first happened.
+    pub first_seen: Option<Timestamp>,
     /// When it last happened.
     pub last_seen: Option<Timestamp>,
 }
@@ -46,6 +48,11 @@ impl Event {
                 .map(|s| s.count)
                 .or(event.deprecated_count)
                 .unwrap_or(1),
+            first_seen: event
+                .deprecated_first_timestamp
+                .as_ref()
+                .map(|t| t.0)
+                .or_else(|| event.event_time.as_ref().map(|t| t.0)),
             last_seen: event
                 .series
                 .as_ref()

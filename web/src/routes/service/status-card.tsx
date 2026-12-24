@@ -17,9 +17,18 @@ import { formatAgo, formatTime } from "@/lib/format"
 import { routeOf } from "@/model/address-reach"
 import type { Overview } from "@/model/overview"
 import { sinceOf } from "@/model/recent"
-import { isHealthy, replicaCounts, restartsOf, statusOf, type Service } from "@/model/service"
+import {
+  isHealthy,
+  replicaCounts,
+  restartsOf,
+  statusOf,
+  type Health,
+  type Service,
+} from "@/model/service"
+import { saidNothing } from "@/model/failure"
 import type { ServicePlace } from "@/routes/search"
 import { UploadAction, useServiceBuilds } from "@/routes/service/builds"
+import { FailureFacts, JustBefore, useFailure } from "@/routes/service/failure"
 import { TaskActions, TaskWhen } from "@/routes/service/task-runs"
 import { Button } from "@zeabur-oss/design-system/components/button"
 import { SwapText } from "@zeabur-oss/design-system/components/swap-text"
@@ -50,51 +59,91 @@ export function StatusCard({
   /** A domain below does not work. */
   domainTrouble: boolean
 }) {
-  const { project, service, said, rollout, onTab } = standing
+  const { project, service, said, onTab } = standing
   const word = useStatusWord()
   const [opened, setOpened] = useState<Schemas.Diagnosis>()
   const status = statusOf(service)
-  // A state that is fine is not explained by what is wrong beside it, such as an address.
-  const cause = isHealthy(status) ? undefined : service.diagnoses?.[0]
+  const { cause, failure } = useCause(project, service)
   const others = problems.filter((d) => d !== cause)
-  const beside = others.length > 0 || domainTrouble
   return (
     <OverviewState
-      health={status.health === "ok" && beside ? "warn" : status.health}
+      health={healthWith(status.health, others.length > 0 || domainTrouble)}
       word={word(status)}
       beside={status.unchecked ? <Unchecked /> : null}
-      since={
-        cause ? (
-          <Why cause={cause} service={service} onMore={() => setOpened(cause)} />
-        ) : (
-          <SinceLine {...standing} />
-        )
-      }
-      actions={
-        cause ? (
-          <FixActions cause={cause} routes={routes} {...standing} />
-        ) : (
-          <PlainActions {...standing} />
-        )
-      }
+      {...(cause
+        ? {
+            since: <Why cause={cause} service={service} onMore={() => setOpened(cause)} />,
+            actions: (
+              <FixActions cause={cause} routes={routes} undo={failure?.rollback} {...standing} />
+            ),
+          }
+        : { since: <SinceLine {...standing} />, actions: <PlainActions {...standing} /> })}
     >
+      {failure ? <JustBefore failure={failure} onOpen={() => setOpened(cause)} /> : null}
       <Uploading project={project} service={service} />
       <Others problems={others} warnings={said.warnings.length} onOpen={setOpened} onTab={onTab} />
       {opened ? (
-        <DiagnosisDrawer
+        <Opened
           d={opened}
-          service={service}
-          project={project}
-          route={routeOf(opened, routes)}
-          also={
-            opened === (cause ?? others[0]) ? (
-              <HeldRelease project={project} service={service} said={said} rollout={rollout} />
-            ) : undefined
-          }
+          failure={opened === cause ? failure : undefined}
+          routes={routes}
+          holds={opened === (cause ?? others[0])}
           onClose={() => setOpened(undefined)}
+          {...standing}
         />
       ) : null}
     </OverviewState>
+  )
+}
+
+/** Why the service stands as it does, and what else is known when that is not. */
+function useCause(project: string, service: Service) {
+  // A state that is fine is not explained by what is wrong beside it, such as an address.
+  const cause = isHealthy(statusOf(service)) ? undefined : service.diagnoses?.[0]
+  return { cause, failure: useFailure(project, service, cause?.causeUnknown === true) }
+}
+
+/** A service that works shows a warning while something beside it does not. */
+const healthWith = (health: Health, trouble: boolean) =>
+  health === "ok" && trouble ? "warn" : health
+
+/** A diagnosis beside the page, with what is known where its cause is not. */
+function Opened({
+  d,
+  failure,
+  routes,
+  holds,
+  project,
+  service,
+  said,
+  rollout,
+  onClose,
+}: Omit<Standing, "onTab"> & {
+  d: Schemas.Diagnosis
+  failure?: Schemas.ServiceFailure
+  routes: Schemas.RouteTraceView[]
+  /** It holds back the release that rolls out. */
+  holds: boolean
+  onClose: () => void
+}) {
+  const t = useT()
+  return (
+    <DiagnosisDrawer
+      d={d}
+      service={service}
+      project={project}
+      route={routeOf(d, routes)}
+      known={
+        failure ? <FailureFacts project={project} service={service} failure={failure} /> : undefined
+      }
+      fix={failure && saidNothing(failure) ? t("failure.fixNoLogs") : undefined}
+      also={
+        holds ? (
+          <HeldRelease project={project} service={service} said={said} rollout={rollout} />
+        ) : undefined
+      }
+      onClose={onClose}
+    />
   )
 }
 
@@ -127,11 +176,13 @@ function Why({
     <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
       <span className="min-w-0 break-words">
         {t("common.sentences", [
-          write(cause.cause),
+          cause.causeUnknown ? t("overview.causeUnknown") : write(cause.cause),
           ...(restarts > 0 ? [t("overview.restarted", restarts)] : []),
         ])}
       </span>
-      <More onClick={onMore}>{t("overview.why")}</More>
+      <More onClick={onMore}>
+        {t(cause.causeUnknown ? "overview.seeDiagnosis" : "overview.why")}
+      </More>
     </span>
   )
 }
@@ -224,9 +275,15 @@ function FixActions({
   said,
   rollout,
   routes,
+  undo,
   onTab,
-}: Standing & { cause: Schemas.Diagnosis; routes: Schemas.RouteTraceView[] }) {
-  const goBack = said.rollout.as === "line" && rollout?.rollback ? rollout : undefined
+}: Standing & {
+  cause: Schemas.Diagnosis
+  routes: Schemas.RouteTraceView[]
+  /** What undoes the change that came just before. */
+  undo?: Schemas.PlanRequest | null
+}) {
+  const goBack = undo ?? (said.rollout.as === "line" ? rollout?.rollback : undefined)
   const route = routeOf(cause, routes)
   // What the server worked out comes before going back.
   const planned = cause.portFix != null || route?.fix != null
@@ -234,7 +291,7 @@ function FixActions({
     <>
       <LogsButton project={project} cause={cause} onTab={onTab} />
       {goBack && !planned ? (
-        <RollBack project={project} service={service} rollout={goBack} look={nextStep} />
+        <RollBack project={project} service={service} plan={goBack} look={nextStep} />
       ) : (
         <NextFix d={cause} project={project} service={service} route={route} />
       )}
@@ -285,7 +342,7 @@ function PlainActions(standing: Standing) {
         <RollBack
           project={project}
           service={service}
-          rollout={rollout}
+          plan={rollout.rollback}
           look={{ variant: "secondary" }}
         />
       </>
@@ -418,7 +475,7 @@ function HeldRelease({
           {t("rollout.ready", rollout.updatedReady, rollout.desired)}
         </span>
       </p>
-      <RollBack project={project} service={service} rollout={rollout} />
+      <RollBack project={project} service={service} plan={rollout.rollback} />
     </div>
   )
 }
@@ -426,19 +483,19 @@ function HeldRelease({
 function RollBack({
   project,
   service,
-  rollout,
+  plan,
   look = quiet,
 }: {
   project: string
   service: Service
-  rollout: RolloutProgress
+  /** The changes that go back; nothing shows without them. */
+  plan?: Schemas.PlanRequest | null
   look?: ButtonLook
 }) {
   const t = useT()
   const planner = usePlanner(project)
   const gate = useGate(project, "changeServices")
-  const { rollback } = rollout
-  if (!rollback) return null
+  if (!plan) return null
   return (
     <>
       <GateTip gate={gate}>
@@ -447,7 +504,7 @@ function RollBack({
           onClick={() =>
             void planner.plan({
               title: t("rollout.rollBack", service.name),
-              changes: rollback.changes,
+              changes: plan.changes,
               service: { kind: service.kind, name: service.name },
             })
           }

@@ -69,6 +69,19 @@ pub(crate) fn remedy(kind: DiagnosisKind, cause: &Message, fix: &Message) -> Rem
     }
 }
 
+/// Whether the sentences of a diagnosis of `kind` say only what is seen: a program that stopped
+/// with an error of its own, or a replica that is not ready and no event says why.
+pub(crate) fn cause_unknown(kind: DiagnosisKind, cause: &Message, fix: &Message) -> bool {
+    let stopped = matches!(kind, DiagnosisKind::CrashLoop | DiagnosisKind::RunFailed)
+        && matches!(variant(cause), "exitCode" | "killed" | "terminated");
+    let only_seen = kind == DiagnosisKind::Unexplained
+        && matches!(
+            variant(fix),
+            "waiting" | "terminated" | "pending" | "notReady" | "phase" | "none"
+        );
+    stopped || only_seen
+}
+
 /// The fault of a diagnosis of `kind` whose cause is `cause`.
 pub(crate) fn fault(kind: DiagnosisKind, cause: &Message) -> Fault {
     use FaultLayer::{Cluster, Code, Configuration, Unknown, Upstream};
