@@ -76,7 +76,7 @@ pub use plan::{
     ClusterInputs, ErrorKind, Fetched, Input, NodeCapacity, PlanError, PlanSettings, RESTARTED_AT,
     Reads, StorageClassInfo, Words, class_of, plan, plan_with,
 };
-pub use project::{DEFAULT_ACCOUNT, project_namespace};
+pub use project::{DEFAULT_ACCOUNT, checked_display_name, project_namespace};
 pub use project_deletion::{
     BackupDeletion, BackupFate, BackupKind, BackupStore, DatabaseDeletion, DeletionInput, HeldBy,
     ProjectBackup, ProjectDeletion, ProjectObject, VolumeDeletion,

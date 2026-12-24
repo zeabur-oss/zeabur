@@ -11,6 +11,7 @@ import { CopyButton, More } from "@/components/bits"
 import { useBrowserChecks } from "@/components/browser-check"
 import { Fact, Facts, Section, Sheet } from "@/components/section"
 import { ServiceIcon } from "@/components/service-icon"
+import { SignInFacts } from "@/components/sign-in"
 import { useT } from "@/i18n"
 import { kindName } from "@/i18n/kind-name"
 import { objectKey, parseObjectKey } from "@/lib/objects"
@@ -175,6 +176,7 @@ function ServiceFacts({
   return (
     <Facts>
       <PrivateAddresses routes={routes} />
+      <SignInFacts project={project} service={service} />
       {image ? (
         <Fact label={t("overview.image")} action={<ImageAction service={service} onTab={onTab} />}>
           <ImageRef image={image} />

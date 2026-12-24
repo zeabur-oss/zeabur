@@ -37,29 +37,28 @@ export const missing = (template: AppTemplate) =>
 /** The inputs a person sees, in the catalogue's order. */
 const shownInputs = (template: AppTemplate) => template.inputs.filter((i) => !i.generate)
 
-/** A block of the deploy form: a group of the template, or none for the first block. */
-export type InputBlock = { group?: TemplateGroup; inputs: TemplateInput[] }
+/** The input that names an install, which lets a project hold several. */
+export const isCopyName = (input: TemplateInput) =>
+  input.name === "name" && !input.generate && !input.namesSecret
 
-/**
- * The shown inputs in blocks: those without a group, then each group in the template's order.
- * Required inputs come first in each block. Empty blocks are left out.
- */
-export function inputBlocks(template: AppTemplate): InputBlock[] {
+/** Inputs under one heading: a group of the template, or none. */
+type InputBlock = { group?: TemplateGroup; inputs: TemplateInput[] }
+
+/** What the deploy form asks for: the install's name when the template takes one, what a deploy
+ * must give, and the rest in the template's groups, those without a group first. */
+export function formInputs(template: AppTemplate) {
   const inputs = shownInputs(template)
-  const block = (group: string | undefined) =>
-    inputs
-      .filter((i) => (i.group ?? undefined) === group)
-      .sort((a, b) => Number(b.required) - Number(a.required))
-  const blocks = [
-    { inputs: block(undefined) },
-    ...(template.groups ?? []).map((group) => ({ group, inputs: block(group.name) })),
-  ]
-  return blocks.filter((b) => b.inputs.length > 0)
+  const rest = inputs.filter((i) => !i.required && !isCopyName(i))
+  const block = (group?: TemplateGroup): InputBlock => ({
+    group,
+    inputs: rest.filter((i) => (i.group ?? undefined) === group?.name),
+  })
+  return {
+    copyName: inputs.find(isCopyName),
+    required: inputs.filter((i) => i.required && !isCopyName(i)),
+    optional: [block(), ...(template.groups ?? []).map(block)].filter((b) => b.inputs.length > 0),
+  }
 }
-
-/** A group that a person can skip: every input has a default or may stay empty. */
-export const isSkippable = (block: InputBlock) =>
-  !!block.group && block.inputs.every((i) => !i.required)
 
 /** A group's label and description in `locale`, else in English. */
 export function groupWords(group: TemplateGroup, locale: string) {
@@ -152,14 +151,16 @@ export function newSecretProblem(
   return secrets.includes(name) ? "taken" : undefined
 }
 
-/** What stops the deploy: a component the cluster lacks, no issuer when the template needs one,
- * the domain, an input, or a key of a new Secret left empty. `secrets` names the project's
- * Secrets, which a new one must not take the name of. */
+/** Whether the cluster lacks something the template needs: a component, or a certificate issuer. */
+export const unready = (template: AppTemplate, issuer?: string | null) =>
+  missing(template).length > 0 || (template.needsClusterIssuer && !issuer)
+
+/** What to correct in the form: the domain, an input, or a key of a new Secret left empty.
+ * `secrets` names the project's Secrets, which a new one must not take the name of. */
 export function deployProblems(
   template: AppTemplate,
   values: Record<string, string>,
   host: string,
-  issuer?: string | null,
   fresh: NewSecrets = {},
   secrets: readonly string[] = [],
   existing: readonly string[] = [],
@@ -168,7 +169,7 @@ export function deployProblems(
   const inputs = Object.fromEntries(
     shownInputs(template).map((i) => {
       const value = values[i.name] ?? ""
-      if (i.name === "name" && existing.length && !i.namesSecret) {
+      if (isCopyName(i) && existing.length) {
         if (!value) return [i.name, "empty" as const]
         if (existing.includes(value)) return [i.name, "taken" as const]
       }
@@ -181,24 +182,29 @@ export function deployProblems(
       Object.keys(keys).filter((key) => keys[key] === ""),
     ]),
   )
-  const requirements = missing(template).length > 0 || (template.needsClusterIssuer && !issuer)
-  const blocked =
-    requirements ||
+  const refused =
     domain !== undefined ||
     Object.values(inputs).some((p) => p !== undefined) ||
     Object.values(emptyKeys).some((keys) => keys.length > 0)
-  return { domain, inputs, emptyKeys, blocked }
+  return { domain, inputs, emptyKeys, refused }
 }
 
-/** Whether a deploy is refused for a group a person can skip: a value, or an empty key of a new
- * Secret. */
-export const skippableRefused = (
-  blocks: InputBlock[],
+/** Whether something under More settings stops the deploy: an optional input, an empty key of its
+ * new Secret, or the name of any new Secret. */
+export const optionalRefused = (
+  template: AppTemplate,
+  fresh: NewSecrets,
   { inputs, emptyKeys }: Pick<ReturnType<typeof deployProblems>, "inputs" | "emptyKeys">,
 ) =>
-  blocks
-    .filter(isSkippable)
-    .some((b) => b.inputs.some((i) => inputs[i.name] || emptyKeys[i.name]?.length))
+  Object.keys(fresh).some((name) => inputs[name]) ||
+  formInputs(template).optional.some((b) =>
+    b.inputs.some((i) => inputs[i.name] || emptyKeys[i.name]?.length),
+  )
+
+/** The Secrets that will hold the values Zeabur generates for the template. */
+export const generatedIn = (template: AppTemplate) => [
+  ...new Set(template.inputs.flatMap((i) => (i.generate && i.secret ? [i.secret.name] : []))),
+]
 
 /** The names of the Secrets a plan generates values in, as the server rendered them. */
 export const generatedSecrets = (objects: readonly Schemas.PlannedObject[]) => [
@@ -213,16 +219,22 @@ export const generatedSecrets = (objects: readonly Schemas.PlannedObject[]) => [
 
 /** The template change, after a create of each new Secret, named by its input's value and with
  * the template's labels. Empty optional values are left out, as the catalogue renders a missing
- * one as empty. Zeabur makes the generated values when the change is applied. */
+ * one as empty. Zeabur makes the generated values when the change is applied. `displayName` is sent
+ * only when it is not the main service's own name. */
 export function templateChanges(
   template: AppTemplate,
   values: Record<string, string>,
   domain?: string,
   fresh: NewSecrets = {},
+  displayName = "",
 ): Change[] {
   return [
     ...secretCreations(template, values, fresh),
-    { op: "template", ...templateArgs(template, values, domain) },
+    {
+      op: "template",
+      ...templateArgs(template, values, domain),
+      ...(displayName && displayName !== template.main?.name ? { displayName } : {}),
+    },
   ]
 }
 
@@ -244,9 +256,7 @@ function secretCreations(
   values: Record<string, string>,
   fresh: NewSecrets,
 ): Change[] {
-  const instance = shownInputs(template).some((i) => i.name === "name" && !i.namesSecret)
-    ? values.name
-    : undefined
+  const instance = template.inputs.some(isCopyName) ? values.name : undefined
   return shownInputs(template).flatMap((i) => {
     const stringData = fresh[i.name]
     const name = values[i.name]
@@ -367,18 +377,16 @@ function licenseName(id: string): string {
   return [name, ...exception].join(" with ")
 }
 
-/** Review one new Secret at a time before an upgrade so a partial failure cannot
+/** An upgrade makes one new Secret at a time before its own review, so a partial failure cannot
  * leave the form retrying a creation that already succeeded. */
-export function templateReview(
+export function upgradeReview(
   template: AppTemplate,
   values: Record<string, string>,
   domain: string,
   fresh: NewSecrets,
-  upgrading: boolean,
 ) {
-  if (!upgrading) return { secret: "", changes: templateChanges(template, values, domain, fresh) }
   const secret = shownInputs(template).find((i) => i.namesSecret && fresh[i.name])?.name
   if (secret)
     return { secret, changes: secretCreations(template, values, { [secret]: fresh[secret] }) }
-  return { secret: "", changes: upgradeChanges(template, values, domain) }
+  return { changes: upgradeChanges(template, values, domain) }
 }
